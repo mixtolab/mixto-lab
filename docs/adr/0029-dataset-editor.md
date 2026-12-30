@@ -1,196 +1,191 @@
-# 0029. Editor de datasets y sus rutas
+# 0029. Dataset editor and its routes
 
-Fecha: 2026-11-18. Estado: propuesta del constructor, revisada el mismo día por otra sesión con
-el modelo revisor del plan (ver «Revisión» al final). Tarea 13 de F1. Lo marcado como propuesta
-no estaba pedido.
+Date: 2026-11-18. Status: the builder's proposal, reviewed on the same day by another session with
+the plan's reviewer model (see "Review" at the end). Task 13 of F1. What is marked as a proposal
+was not asked for.
 
-Lo pedido: el editor de datasets (código, autocompletado, parámetros, tabla de resultados,
-pestañas). Queda terminada cuando el recorrido de extremo a extremo pasa en la prueba de flujo.
-Si el motor de consultas (tarea 9) no está en `main`, la ejecución queda detrás de su ruta y se
-suma después.
+The request: the dataset editor (code, autocomplete, parameters, results table, tabs). It is done when
+the end-to-end walkthrough passes in the flow test. If the query engine (task 9) is not in `main`,
+execution is left behind its route and added later.
 
-## Decisión
+## Decision
 
-- **Editor de código: CodeMirror 6** (`@codemirror/view`, `state`, `commands`, `language`,
-  `autocomplete` y `lang-sql`, más `@lezer/highlight`). Es un componente de cliente que se crea
-  una vez al montar. Los colores salen de las variables del tema (`--mx-*`), igual que el resto
-  de la interfaz: la regla de colores de `ui-rules.test.ts` pasa sin excepciones. Se elige
-  porque funciona con teclado y lector de pantalla (`role=textbox`, `aria-multiline`), pesa poco
-  frente a otras opciones y deja reemplazar el autocompletado por completo.
-- **Autocompletado como función pura** (`lib/sql-autocomplete.ts`). Recibe texto, posición y lo
-  que el dataset declara, y devuelve qué ofrecer. Dentro de `{{ }}` ofrece los parámetros
-  declarados y las variables del contexto (`user`, `workspace`, `now`) y completa el cierre; en
-  el resto del código, las columnas del último resultado medido y las palabras de SQL comunes.
-  No ofrece nada dentro de un texto entre comillas ni de un comentario. CodeMirror solo pinta
-  el resultado, así que se prueba sin navegador. Por ahora no ofrece tablas ni columnas de la
-  fuente: eso necesita el catálogo del conector y llega con las tareas que lo exponen.
-- **Parámetros declarados desde la consulta** (`lib/parameter-form.ts`). La consulta nombra
-  `{{nombre}}`; lo que aún no se declara se ofrece como un botón «Declarar nombre». Un parámetro
-  nuevo nace válido para cada uno de los siete tipos, y cambiar de tipo conserva nombre,
-  etiqueta y si es obligatorio. El panel valida con el mismo `checkDatasetDefinition` que el
-  servicio, y no deja guardar un borrador con errores (el servidor lo rechazaría igual).
-- **Tabla de resultados con filas virtualizadas** (`lib/virtual-rows.ts`). Es una `<table>` real
-  (encabezado fijo, `th scope=col`, `aria-rowcount`) que solo dibuja las filas visibles más un
-  margen, con una fila de relleno arriba y otra abajo para conservar el alto. Con 5 000 filas
-  salen unas 20. Los valores se muestran como llegan, en la forma común de su tipo: no se
-  cambia zona horaria ni formato de número (`lib/grid-cells.ts`).
-- **Rutas JSON bajo `/api/w/[slug]/`** (`datasets`, `datasets/[id]`, `draft`, `versions`,
-  `versions/[id]`, `.../publish`, `.../restore`, `compare`, `usages`, `dataset-connections`).
-  Cada ruta son unas pocas líneas: arma quién pide (`apiContext`), valida el cuerpo y la
-  dirección con el esquema de `lib/dataset-api.ts`, llama a la operación (`server/dataset-api.ts`,
-  que se prueba con la base) y responde pasando por el esquema de salida. Un cuerpo vacío en las
-  rutas que lo permiten vale `{}`; uno de más de 1 MB se rechaza. A quien no es miembro se le
-  responde 404, como en las pantallas. Todo error sale con su código estable y su motivo
-  (`details.reason`); la interfaz reacciona al motivo, nunca al texto del servidor. El navegador
-  habla con ellas por `lib/dataset-client.ts`, que devuelve los fallos como valores.
-- **Un borrador, un dueño, y el editor lo respeta.** Abrir el editor asegura el borrador de
-  quien lo abre. Guardar manda la revisión que la pantalla tiene; si otra pestaña de la misma
-  persona guardó antes, el servidor responde `stale_draft` y la pantalla ofrece cargar de nuevo
-  en vez de pisar. Llevar una versión al borrador con cambios sin guardar pide confirmar.
-- **Aviso antes de publicar encima.** Si lo publicado no es la versión de la que partió el
-  borrador (`publishedChanged`), al guardar una versión con «Publicarla ahora» un aviso explica
-  que publicar lo reemplaza. Publicar no se bloquea: es decisión de quien edita.
-- **Ejecutar usa la ruta del motor** (`POST /api/w/[slug]/queries/run`, tarea 9) con
-  `{datasetId, source: "draft" | "published", params}`. Para ejecutar el borrador, el editor lo
-  guarda antes (el motor lo lee del servidor). Los valores se arman por tipo (`buildRunParams`),
-  en la forma que lee el analizador del motor (ADR 0030): un rango va como
-  `{kind: "fixed", from, to}`, una lista como arreglo; lo vacío queda fuera y el motor usa el
-  valor por defecto. Lo que la persona escribió y no se puede leer (un rango a medias, una lista
-  de números con algo que no lo es) no se descarta en silencio: se nombra y no se ejecuta. Mientras la ruta no exista (404 o 501) la pantalla lo dice como «todavía
-  no se pueden ejecutar consultas» y no como un error. Al terminar, las columnas del resultado
-  pasan a la definición del borrador. Las pestañas Caché y Ejecuciones muestran la última
-  respuesta (origen, antigüedad, duración) y las ejecuciones de la sesión; el historial
-  persistente es del motor.
-- **Textos en dos idiomas, tipados.** Todo texto visible sale de `datasets.*` en `es.json` y
-  `en.json`; las claves de los errores del cliente son una lista cerrada (`ERROR_KEYS`) y una
-  prueba exige que existan en los dos idiomas.
-- **Acceso.** La sección «Datasets» aparece para quien tiene `query.edit`
-  (`NAV_SECTIONS` pide un permiso de objeto, así que `buildNav` pasó a preguntar `Permission` y
-  `access.allowed` arma el recurso según el permiso).
+- **Code editor: CodeMirror 6** (`@codemirror/view`, `state`, `commands`, `language`, `autocomplete` and
+  `lang-sql`, plus `@lezer/highlight`). It is a client component created once on mount. Colors come from
+  the theme variables (`--mx-*`), like the rest of the interface: the color rule in `ui-rules.test.ts`
+  passes without exceptions. It was chosen because it works with keyboard and screen reader
+  (`role=textbox`, `aria-multiline`), is lightweight compared with other options and lets autocomplete
+  be replaced entirely.
+- **Autocomplete as a pure function** (`lib/sql-autocomplete.ts`). It receives the text, the position
+  and what the dataset declares, and returns what to offer. Inside `{{ }}` it offers the declared
+  parameters and the context variables (`user`, `workspace`, `now`) and completes the closing braces;
+  elsewhere in the code, the columns of the last measured result and common SQL words. It offers nothing
+  inside a quoted string or a comment. CodeMirror only paints the result, so it is tested without a
+  browser. For now it does not offer the source's tables or columns: that needs the connector's catalog
+  and arrives with the tasks that expose it.
+- **Parameters declared from the query** (`lib/parameter-form.ts`). The query names `{{nombre}}`;
+  anything not yet declared is offered as a "Declare nombre" button. A new parameter starts out valid
+  for each of the seven types, and changing its type keeps the name, label and whether it is required.
+  The panel validates with the same `checkDatasetDefinition` as the service, and does not allow saving a
+  draft with errors (the server would reject it anyway).
+- **Results table with virtualized rows** (`lib/virtual-rows.ts`). It is a real `<table>` (fixed header,
+  `th scope=col`, `aria-rowcount`) that draws only the visible rows plus a margin, with a filler row
+  above and below to keep the height. With 5,000 rows, about 20 are rendered. Values are shown as they
+  arrive, in the common form of their type: neither time zone nor number format is changed
+  (`lib/grid-cells.ts`).
+- **JSON routes under `/api/w/[slug]/`** (`datasets`, `datasets/[id]`, `draft`, `versions`,
+  `versions/[id]`, `.../publish`, `.../restore`, `compare`, `usages`, `dataset-connections`). Each route
+  is a few lines: it builds the requester (`apiContext`), validates the body and URL against the schema
+  in `lib/dataset-api.ts`, calls the operation (`server/dataset-api.ts`, tested with the database) and
+  responds through the output schema. An empty body on routes that allow it counts as `{}`; one over 1
+  MB is rejected. Non-members get 404, as in the screens. Every error comes out with its stable code and
+  reason (`details.reason`); the interface reacts to the reason, never to the server's text. The browser
+  talks to them through `lib/dataset-client.ts`, which returns failures as values.
+- **One draft, one owner, and the editor respects that.** Opening the editor ensures a draft for whoever
+  opens it. Saving sends the revision the screen holds; if another tab of the same person saved first,
+  the server answers `stale_draft` and the screen offers to reload instead of overwriting. Loading a
+  version into a draft with unsaved changes asks for confirmation.
+- **Warning before publishing over something.** If the published version is not the one the draft
+  started from (`publishedChanged`), saving a version with "Publish it now" shows a notice explaining
+  that publishing replaces it. Publishing is not blocked: the editor decides.
+- **Running uses the engine's route** (`POST /api/w/[slug]/queries/run`, task 9) with
+  `{datasetId, source: "draft" | "published", params}`. To run the draft, the editor saves it first (the
+  engine reads it from the server). Values are built by type (`buildRunParams`), in the form the
+  engine's parser reads (ADR 0030): a range is sent as `{kind: "fixed", from, to}`, a list as an array;
+  empty values are omitted and the engine uses the default. Anything the person typed that cannot be
+  read (half a range, a list of numbers containing a non-number) is not silently discarded: it is named
+  and the query is not run. While the route does not exist (404 or 501), the screen says "queries cannot
+  be run yet" rather than showing an error. When the run finishes, the result's columns go into the
+  draft's definition. The Cache and Executions tabs show the last response (origin, age, duration) and
+  the session's executions; persistent history is the engine's.
+- **Texts in two languages, typed.** All visible text comes from `datasets.*` in `es.json` and
+  `en.json`; the client's error keys are a closed list (`ERROR_KEYS`) and a test requires them to exist
+  in both languages.
+- **Access.** The "Datasets" section appears for anyone with `query.edit` (`NAV_SECTIONS` asks for an
+  object permission, so `buildNav` now asks for a `Permission` and `access.allowed` builds the resource
+  according to the permission).
 
-## Propuestas que no estaban pedidas
+## Proposals that were not asked for
 
-- Autocompletado con las columnas medidas y las palabras de SQL, y el botón «Declarar» para los
-  parámetros que la consulta usa y no declara.
-- Atajo `Ctrl/Cmd+S` para guardar el borrador y aviso del navegador al salir con cambios sin
-  guardar. No hay guardado automático: se deja para cuando se mida cuánto cuesta una revisión.
-- La pestaña «Datos» (nombre, descripción, carpeta y conexión) dentro del editor y la lista con
-  búsqueda por texto y por carpeta.
-- `lib/dataset-api.ts` como lugar único de las formas de entrada y salida, que leen el servidor
-  y el editor.
-- `inputClass` pasó a `components/forms/classes.ts`: un archivo de cliente no puede exportar
-  constantes que se lean desde el servidor, y la lista de datasets las necesita. De paso queda
-  corregida la pantalla de auditoría, que importaba la constante del archivo de cliente.
+- Autocomplete with measured columns and SQL words, and the "Declare" button for parameters the query
+  uses but does not declare.
+- A `Ctrl/Cmd+S` shortcut to save the draft, and the browser's warning when leaving with unsaved
+  changes. There is no autosave: it is left until the cost of a revision is measured.
+- The "Data" tab (name, description, folder and connection) inside the editor, and the list with search
+  by text and by folder.
+- `lib/dataset-api.ts` as the single home of the input and output shapes, read by both the server and
+  the editor.
+- `inputClass` moved to `components/forms/classes.ts`: a client file cannot export constants that are
+  read from the server, and the dataset list needs them. Along the way, the audit screen, which imported
+  the constant from the client file, is fixed.
 
-## Queda abierto
+## What remains open
 
-- La forma exacta de los valores de `params` en `queries/run` es la que manda el editor
-  (arriba); si el motor pide otra, se cambia en `buildRunParams`, que es una función pura.
-- Catálogo de tablas y columnas de la fuente para el autocompletado (necesita el contrato del
-  conector extendido).
-- El registro de conectores de la app (`server/connectors.ts`) empieza vacío: la tarea de
-  conexiones (6) lo llena. Mientras tanto, una conexión se muestra como no instalada y
-  guardar versiones anota el conector sin su versión.
-- Usos del dataset (`usages`) desde páginas y alertas: la ruta existe y devuelve vacío hasta
-  que F2 registre su proveedor.
-- La prueba de flujo ejecuta todo menos la consulta: el motor no está en esta rama ni hay un
-  conector instalado en la salida de producción, y el recorrido lo comprueba (el aviso de
-  «todavía no se pueden ejecutar consultas»). Cuando la tarea 9 entre, se suma el paso de
-  ejecutar y ver filas.
+- The exact shape of the `params` values in `queries/run` is what the editor sends (above); if the
+  engine asks for another, it is changed in `buildRunParams`, a pure function.
+- A catalog of the source's tables and columns for autocomplete (needs the extended connector contract).
+- The app's connector registry (`server/connectors.ts`) starts out empty: the connections task (6) fills
+  it. Meanwhile, a connection is shown as not installed, and saving versions records the connector
+  without its version.
+- Dataset uses (`usages`) by pages and alerts: the route exists and returns empty until F2 registers its
+  provider.
+- The flow test runs everything except the query: the engine is not on this branch and no connector is
+  installed in the production build, and the walkthrough checks this (the "queries cannot be run yet"
+  notice). When task 9 lands, the step of running and seeing rows is added.
 
-## Revisión (2026-11-18)
+## Review (2026-11-18)
 
-Otra sesión revisó el commit de la tarea en frío, contra las reglas del repo, este ADR y lo que
-hará el motor de consultas (ADR 0022 a 0025 y el analizador del ADR 0030, que está en su propia
-rama). El revisor automático del repo no dejó hallazgos: no revisa borradores. Lo que cambió:
+Another session reviewed the task's commit cold, against the repo's rules, this ADR and what the query
+engine will do (ADRs 0022 to 0025 and the parser of ADR 0030, which is on its own branch). The repo's
+automatic reviewer left no findings: it does not review drafts. What changed:
 
-**Contrato con el motor**
+**Contract with the engine**
 
-- Un rango de fechas se mandaba como `{from, to}` y el motor solo lee `{kind: "fixed", from, to}`:
-  toda ejecución con un rango habría fallado. Corregido en `buildRunParams`.
-- El autocompletado ofrecía `{{user}}` y `{{workspace}}`, que para el motor son un error. Ahora
-  ofrece las variables completas (`user.email`, `user.groups`, `workspace.timezone`, `now`) y,
-  después del punto, sus partes.
-- Las columnas de un resultado se leían con el esquema de la definición del dataset (nombre de 1
-  a 300 caracteres, sin datos de más), pero el contrato del conector deja que un nombre venga
-  vacío o repetido y trae más datos por columna. Un resultado así se rechazaba entero. Ahora se
-  acepta y se muestra por posición; a la definición del dataset solo pasan las columnas que
-  caben en ella (`measuredColumns`), para no dejar un borrador que después no se pueda guardar.
-- Los motivos con que el motor rechaza (`invalid_template`, `invalid_parameters`,
-  `too_many_values`) tienen su texto en los dos idiomas.
+- A date range was sent as `{from, to}` and the engine only reads `{kind: "fixed", from, to}`: every run
+  with a range would have failed. Fixed in `buildRunParams`.
+- Autocomplete offered `{{user}}` and `{{workspace}}`, which for the engine are an error. Now it
+  offers the complete variables (`user.email`, `user.groups`, `workspace.timezone`, `now`) and,
+  after the dot, their parts.
+- A result's columns were read with the schema of the dataset's definition (a name of 1 to 300
+  characters, no extra data), but the connector contract allows a name to be empty or repeated and
+  carries more data per column. Such a result was rejected outright. Now it is accepted and shown by
+  position; only the columns that fit go into the dataset's definition (`measuredColumns`), so as not to
+  leave a draft that later cannot be saved.
+- The reasons the engine gives for rejecting (`invalid_template`, `invalid_parameters`,
+  `too_many_values`) have their text in both languages.
 
-**Fallas del editor**
+**Editor failures**
 
-- Guardar dos veces seguidas (el atajo apretado dos veces, o ejecutar mientras se guarda) mandaba
-  dos guardados con la misma revisión, y el segundo volvía como «el borrador cambió en otra
-  pestaña». Ahora hay un solo guardado en camino a la vez y una acción no parte sobre otra.
-- La selección del texto tenía el mismo color que la línea activa y no se veía.
-- La tecla Tab sangra dentro del editor, así que con teclado no se podía salir sin saber el
-  truco. Hay una ayuda visible, enlazada al campo: Esc y luego Tab.
-- Lo que rechaza el esquema de un parámetro (un nombre con mayúsculas, una fecha fija sin fecha,
-  una opción sin opciones) solo daba el aviso general. Ahora se dice junto al parámetro
-  (`definitionProblems`). De paso, un problema del parámetro 10 ya no aparece también en el 1.
-- Un nombre de columna repetido rompía las llaves de la tabla de resultados, de la pestaña
-  Columnas y de la comparación. Ahora van por posición.
-- La comparación mostraba las claves guardadas (`default`, `integer`) en vez de textos de los
-  dos idiomas.
-- La tabla de resultados dice cuando el resultado se cortó en el tope de filas.
-- Un campo numérico con algo que no se pudo leer (por ejemplo, coma decimal) se marca como
-  inválido en vez de quedar vacío por dentro sin avisar.
-- Dos textos nombraban tareas del plan («llega con la tarea siguiente»): un texto de la
-  pantalla no habla del plan de construcción.
+- Saving twice in a row (the shortcut pressed twice, or running while saving) sent two saves with the
+  same revision, and the second came back as "the draft changed in another tab". Now only one save is in
+  flight at a time, and an action does not start on top of another.
+- Selected text was the same color as the active line and could not be seen.
+- The Tab key indents inside the editor, so with the keyboard you could not leave it without knowing the
+  trick. There is now visible help, linked to the field: Esc and then Tab.
+- What a parameter's schema rejects (a name with capitals, a fixed date with no date, a choice with no
+  options) only produced the general notice. Now it is shown next to the parameter
+  (`definitionProblems`). Along the way, a problem with parameter 10 no longer also appears on
+  parameter 1.
+- A repeated column name broke the keys of the results table, the Columns tab and the comparison. Now
+  they go by position.
+- The comparison showed the saved keys (`default`, `integer`) instead of texts in the two languages.
+- The results table says when the result was cut off at the row cap.
+- A numeric field containing something that could not be read (for example, a decimal comma) is marked
+  invalid instead of being silently left empty internally.
+- Two texts mentioned tasks of the plan ("arrives with the next task"): on-screen text does not talk
+  about the construction plan.
 
-**La tarea 12 ya revisada**
+**Task 12 already reviewed**
 
-La rama de esta tarea partió de la tarea 12 antes de su revisión. Se le sumó la 12 revisada
-(ADR 0028, «Cambios de la revisión») y se hizo lo que esa revisión dejó para el editor:
+This task's branch started from task 12 before its review. The reviewed task 12 was merged in (ADR 0028,
+"Changes from the review") and what that review left for the editor was done:
 
-- La comparación trae ahora si las columnas cambiaron de orden. La ruta de comparar respondía
-  con una falla interna, porque su esquema de salida no conocía ese dato. Ahora lo entrega y la
-  pantalla lo dice. La ruta arma su respuesta campo por campo, para que un dato nuevo del
-  servicio no compile hasta decidir si sale.
-- Antes de publicar desde el borrador se avisa cuando lo publicado no es la versión de la que
-  partió ese borrador (`publishedChanged`): publicar lo deja atrás, y puede ser de otra persona.
-- La misma puesta al día la hizo en paralelo quien construyó la tarea, sobre la rama. Al juntar
-  las dos quedó una sola: su forma del formulario (`defaultPublish`, aviso con `role="alert"`) y
-  el texto de la revisión. El texto «se publicó otra versión desde que partió tu borrador» no
-  se usó porque `publishedChanged` también es verdadero cuando la misma persona guarda una
-  versión sin publicarla: ahí nadie publicó nada nuevo. Por lo mismo el aviso no va en el
-  encabezado (saldría casi siempre) y se quitó la clave de idioma que nadie pintaba.
+- The comparison now says whether the columns were reordered. The compare route answered with an
+  internal failure, because its output schema did not know about that field. Now it returns it and the
+  screen shows it. The route builds its response field by field, so that a new field from the service
+  does not compile until someone decides whether it goes out.
+- Before publishing from the draft, a warning is given when the published version is not the one that
+  draft started from (`publishedChanged`): publishing leaves it behind, and it may be someone else's.
+- The same update was made in parallel by the task's builder, on the branch. When the two were merged,
+  only one remained: its version of the form (`defaultPublish`, notice with `role="alert"`) and the
+  review's wording. The text "another version was published since your draft started" was not used
+  because `publishedChanged` is also true when the same person saves a version without publishing it:
+  nobody published anything new in that case. For the same reason the notice does not go in the header
+  (it would show almost always), and the language key that nothing rendered was removed.
 
-**Rutas**
+**Routes**
 
-- El tope del cuerpo se mide en bytes y se corta apenas se supera, sin leer el cuerpo entero.
-- Las respuestas salen con `cache-control: no-store`.
+- The body cap is measured in bytes and cuts off as soon as it is exceeded, without reading the whole
+  body.
+- Responses are sent with `cache-control: no-store`.
 
-**Propuestas de la revisión (no estaban pedidas)**
+**Proposals of the review (not requested)**
 
-- Con cambios sin guardar, un enlace de la propia app pregunta antes de salir
-  (`lib/leave-guard.ts`). El aviso del navegador solo cubre cerrar y recargar.
-- El registro de conectores pasó a `server/connectors.ts`, con la misma función y la misma llave
-  global que usa la tarea de conexiones (6). Así, al juntarse las dos ramas, el choque se ve y
-  queda un solo registro; con dos, los datasets verían toda conexión como «sin conector».
+- With unsaved changes, a link within the app asks before leaving (`lib/leave-guard.ts`). The browser's
+  warning only covers closing and reloading.
+- The connector registry moved to `server/connectors.ts`, with the same function and the same global key
+  the connections task (6) uses. That way, when the two branches are merged, the clash is visible and a
+  single registry remains; with two, datasets would see every connection as "no connector".
 
-**Queda abierto después de la revisión**
+**What remains open after the review**
 
-- **Choque con la tarea 6 (rutas de conexiones).** Las dos ramas crean `server/api.ts` con
-  ayudas distintas (aquí `handleApi`, `readBody`, `respond`; allá `handle`, `readJson`, `json`) y
-  las dos tocan `server/access.ts`, `lib/nav.ts` y `server/connectors.ts`. La que entre segunda a
-  `main` tiene que dejar un solo juego de ayudas. El tope de cuerpo de allá (256 KB) no alcanza
-  para un borrador: una consulta puede llegar a 100 000 caracteres.
-- Borrar una conexión que tiene datasets responde `conflict` con `in_use` (tarea 12 revisada).
-  La pantalla de conexiones es de la tarea 6 y no está en esta rama: quien junte las dos ramas
-  le pone su texto a ese motivo.
-- Al sumar la ejecución (tarea 9): mostrar la línea y la columna de cada problema de
-  `invalid_template` y el parámetro de cada problema de `invalid_parameters`. Hoy el editor solo
-  dice el motivo general.
-- Ejecutar «la versión publicada» arma los valores con los parámetros del borrador. Si la
-  publicada declara otros, el motor la rechaza: hay que leer los parámetros de la publicada.
-- Qué hace el motor con un nombre de columna vacío o de más de 300 caracteres al medir el
-  esquema del resultado (tarea 14): hoy esas columnas se muestran pero no se guardan.
-- Los parámetros que la consulta nombra los encuentra una lectura simple del texto
-  (`textContextAt`: comillas simples, dobles e invertidas, `--` y `/* */`). El analizador del
-  motor lee más variantes; cuando esté en `main`, el editor debería usar el suyo.
-- Salir con los botones atrás y adelante del navegador no pregunta.
-- Abrir el editor crea el borrador de quien entra, también por la ruta `GET`. Es la decisión de
-  arriba; se anota porque un `GET` que escribe es poco habitual.
+- **Clash with task 6 (connection routes).** The two branches create `server/api.ts` with different
+  helpers (here `handleApi`, `readBody`, `respond`; there `handle`, `readJson`, `json`) and both touch
+  `server/access.ts`, `lib/nav.ts` and `server/connectors.ts`. Whichever goes into `main` second has to
+  leave a single set of helpers. The body cap there (256 KB) is not enough for a draft: a query can
+  reach 100,000 characters.
+- Deleting a connection that has datasets returns `conflict` with `in_use` (task 12, reviewed). The
+  connections screen belongs to task 6 and is not on this branch: whoever merges the two branches gives
+  that reason its text.
+- When execution is added (task 9): show the line and column of each `invalid_template` problem and the
+  parameter of each `invalid_parameters` problem. Today the editor only says the general reason.
+- Running "the published version" builds the values with the draft's parameters. If the published one
+  declares others, the engine rejects them: the published version's parameters have to be read.
+- What the engine does, when measuring the result's schema (task 14), with a column name that is empty
+  or longer than 300 characters: today those columns are shown but not saved.
+- The parameters the query names are found by a simple reading of the text (`textContextAt`: single,
+  double and back quotes, `--` and `/* */`). The engine's parser reads more variants; once it is in
+  `main`, the editor should use that one.
+- Leaving with the browser's back and forward buttons does not ask.
+- Opening the editor creates a draft for whoever opens it, also through the `GET` route. That is the
+  decision above; it is noted because a `GET` that writes is unusual.

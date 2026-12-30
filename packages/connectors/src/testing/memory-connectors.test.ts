@@ -1,6 +1,6 @@
 /**
- * Los dos conectores de mentira, usados de punta a punta como los usará el motor: se validan los
- * datos de la conexión contra el manifiesto, se prueba, se abre una sesión y se lee por lotes.
+ * The two fake connectors, used end to end as the engine will use them: the connection data is
+ * validated against the manifest, it is tested, a session is opened and read by batches.
  */
 import { describe, expect, it } from "vitest";
 import type { ExecutionLimits, QueryParam, ResultCursor, UploadedContent } from "../connector";
@@ -54,7 +54,7 @@ function setup(overrides: Partial<MemorySourceOptions> = {}) {
 
 const call = (signal: AbortSignal = new AbortController().signal) => ({ signal });
 
-/** Lee un resultado entero y lo cierra. */
+/** Reads a whole result and closes it. */
 async function readAll(cursor: ResultCursor): Promise<{ batches: number[]; rows: Row[] }> {
   const batches: number[] = [];
   const rows: Row[] = [];
@@ -69,7 +69,7 @@ async function readAll(cursor: ResultCursor): Promise<{ batches: number[]; rows:
   return { batches, rows };
 }
 
-/** La clase del error de la fuente con que falla, o lo que haya lanzado si es otra cosa. */
+/** The class of the source error with which it fails, or what it threw if it is something else. */
 async function classOf(run: () => Promise<unknown>): Promise<unknown> {
   try {
     await run();
@@ -84,7 +84,7 @@ function uploadOf(name: string, content: string | Uint8Array): UploadedContent {
   return {
     name,
     size: bytes.length,
-    // En dos pedazos, para probar que el texto se arma bien aunque un pedazo corte una letra.
+    // In two pieces, to test that the text is built well even if a piece cuts a letter.
     async *stream() {
       const half = Math.floor(bytes.length / 2);
       yield bytes.slice(0, half);
@@ -332,11 +332,11 @@ describe("ejecutar una consulta", () => {
         "AQID",
       ],
       [
-        // No cabe exacto en un número: viaja como texto, sin perder un dígito.
+        // It does not fit exactly in a number: it travels as text, without losing a digit.
         "9007199254740993",
         "Íñigo Ñandú 東京 🧪",
         "-0.0000000001",
-        // Lo que el tipo no puede representar llega como nulo.
+        // What the type cannot represent arrives as null.
         null,
         false,
         "2032-02-29",
@@ -353,7 +353,7 @@ describe("ejecutar una consulta", () => {
         expect(column && isCommonValue(column.type, value)).toBe(true);
       });
     }
-    // Todo el resultado cabe en JSON sin cambiar.
+    // The whole result fits in JSON without changing.
     expect(JSON.parse(JSON.stringify(rows))).toEqual(rows);
     await session.close();
   });
@@ -370,14 +370,14 @@ describe("ejecutar una consulta", () => {
       ["Ana Rojas", "norte", 12],
       ["Marta Gil", "norte", 7],
     ]);
-    // Un valor con comillas y punto y coma es solo un valor.
+    // A value with quotes and semicolon is just a value.
     expect(await run(where("nombre"), { name: "p1", type: "text", value: "O'Brien; --" })).toEqual([
       ["O'Brien; --", "sur", 1],
     ]);
     expect(await run(where("compras"), { name: "p1", type: "integer", value: 0 })).toEqual([
       ["Zoe Vidal", "centro", 0],
     ]);
-    // Como en SQL: nada es igual a un valor nulo.
+    // As in SQL: nothing is equal to a null value.
     expect(await run(where("region"), { name: "p1", type: "text", value: null })).toEqual([]);
     await session.close();
   });
@@ -409,13 +409,13 @@ describe("ejecutar una consulta", () => {
     expect(await run(`${CUSTOMERS} where "no_existe" = $1`)).toBe("syntax");
     expect(await run(`${CUSTOMERS} where "region" = $1`)).toBe("syntax");
     const one: QueryParam = { name: "p1", type: "integer", value: 1 };
-    // Un parámetro que dice ser entero no se compara con una columna de texto.
+    // A parameter that says it is an integer is not compared with a text column.
     expect(await run(`${CUSTOMERS} where "region" = CAST($1 AS bigint)`, [one])).toBe("syntax");
     expect(await run(`${CUSTOMERS} where "region" = CAST($1 AS entero)`, [one])).toBe("syntax");
-    // Ni un texto que no es un número, con una de números.
+    // Nor a text that is not a number, with a number one.
     const word: QueryParam = { name: "p1", type: "text", value: "muchas" };
     expect(await run(`${CUSTOMERS} where "compras" = $1`, [word])).toBe("syntax");
-    // Dos sentencias seguidas no son una consulta, con espacio o con salto de línea.
+    // Two statements in a row are not a query, with a space or a line break.
     expect(await run(`${CUSTOMERS} ${CUSTOMERS}`)).toBe("syntax");
     expect(await run(`${CUSTOMERS}\n${CUSTOMERS}`)).toBe("syntax");
     expect(await run(`${CUSTOMERS}; ${CUSTOMERS}`)).toBe("syntax");
@@ -434,15 +434,15 @@ describe("ejecutar una consulta", () => {
     const integer = (name: string, value: number): QueryParam => ({ name, type: "integer", value });
     const nine = integer("p1", 9);
     const ten = integer("p2", 10);
-    // Una marca sola toma el tipo de la columna con que se compara.
+    // A bare placeholder takes the type of the column it is compared with.
     expect(await count(`${CUSTOMERS} where "compras" = $1`, [integer("p1", 12)])).toBe(1);
-    // Sin columna al lado no tiene de dónde sacarlo: 9 y 10 se comparan como textos.
+    // Without a column beside it has nowhere to take it from: 9 and 10 are compared as texts.
     expect(await count(`${CUSTOMERS} where $1 < $2`, [nine, ten])).toBe(0);
-    // Con su tipo en la marca, como números.
+    // With its type on the placeholder, as numbers.
     const typed = `${CUSTOMERS} where CAST($1 AS bigint) < CAST($2 AS bigint)`;
     expect(await count(typed, [nine, ten])).toBe(5);
     expect(await count(typed, [integer("p1", 10), integer("p2", 9)])).toBe(0);
-    // Un texto escrito en la consulta repite la comilla; la barra invertida es un carácter más.
+    // A text written in the query repeats the quote; the backslash is just another character.
     expect(await count(`${CUSTOMERS} where "nombre" = 'O''Brien; --'`)).toBe(1);
     expect(await count(`${CUSTOMERS} where "nombre" = 'O\\''Brien; --'`)).toBe(0);
     await session.close();
@@ -475,8 +475,8 @@ describe("ejecutar una consulta", () => {
     expect(await run({ maxBatchRows: 5 })).toEqual([5]);
     expect(await run({ maxBatchRows: 2, maxRows: 3 })).toEqual([2, 1]);
     expect(await run({ maxRows: 1 })).toEqual([1]);
-    // Un tope de 0 filas no es un límite: el contrato lo rechaza antes de llegar al conector
-    // (ADR 0106), así que el conector nunca lo ve.
+    // A cap of 0 rows is not a limit: the contract rejects it before it reaches the connector (ADR
+    // 0106), so the connector never sees it.
     await expect(run({ maxRows: 0 })).rejects.toMatchObject({
       code: "internal",
       details: {
@@ -528,7 +528,7 @@ describe("cancelar", () => {
     const pending = cursor.next();
     const reason = new Error("la persona canceló");
     controller.abort(reason);
-    // Falla con el motivo de quien canceló, no con un error de la fuente.
+    // It fails with the reason of whoever cancelled, not with a source error.
     await expect(pending).rejects.toBe(reason);
     expect(source.activity.cancelled).toBe(1);
 
@@ -579,7 +579,7 @@ describe("estimar", () => {
       },
       call(),
     );
-    // Esta fuente lee la tabla entera para filtrar: eso es lo que cuesta.
+    // This source reads the whole table to filter: that is what it costs.
     expect(estimate.rows).toBe(5);
     expect(estimate.bytesRead).toBeGreaterThan(0);
     expect(source.activity.queries).toBe(0);
@@ -599,7 +599,7 @@ describe("trabajos que se recogen después", () => {
     const ticket = await first.start(request, call());
     await first.close();
 
-    // El comprobante es un dato llano: se guarda y se lee de vuelta sin perder nada.
+    // The receipt is a plain value: it is saved and read back without losing anything.
     const stored = JSON.parse(JSON.stringify(ticket));
     expect(stored).toEqual(ticket);
     expect(JSON.stringify(stored)).not.toContain(SAMPLE_PASSWORD);
@@ -613,7 +613,7 @@ describe("trabajos que se recogen después", () => {
     expect(await second.check(stored, call())).toBe("done");
     const { rows } = await readAll(await second.collect(stored, { limits: LIMITS }, call()));
     expect(rows).toHaveLength(5);
-    // Detener uno que ya terminó no es un error.
+    // Stopping one that already finished is not an error.
     await second.stop(stored, call());
     await second.close();
   });
@@ -858,7 +858,7 @@ describe("leer un contenido que subió una persona", () => {
       )
       .catch((error: unknown) => error);
     expect(sourceErrorClass(failure)).toBe("configuration");
-    // El mensaje fijo no nombra nada de la fuente; el original nombra la columna.
+    // The fixed message names nothing of the source; the original names the column.
     expect(toSourceErrorData(failure)).toEqual({
       errorClass: "configuration",
       message: "A column cannot be read as the requested type",

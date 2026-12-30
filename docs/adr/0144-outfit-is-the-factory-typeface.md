@@ -1,118 +1,114 @@
-# 0144. La letra de fábrica es Outfit, servida desde la app
+# 0144. The factory typeface is Outfit, served from the app
 
-Fecha: 2026-11-25. Estado: en main, sin revisar. Arreglo (nivel N3). La letra la decidió el equipo
-el 25-nov-2026. No toca `packages/core/schemas/`: la forma del tema guardado no cambia.
+Date: 2026-11-25. Status: in main, not reviewed. Fix (level N3). The team decided the typeface on
+25-Nov-2026. It does not touch `packages/core/schemas/`: the saved theme's shape is unchanged.
 
-## Qué se decidió
+## What was decided
 
-1. **El tema de fábrica de la versión 2** usa `Outfit, system-ui, sans-serif` para el texto; los
-   títulos y los gráficos la siguen (ADR 0141). El código sigue con `ui-monospace, monospace`:
-   Outfit no tiene versión mono. La foto de la versión 1 no cambia.
-2. **Los temas guardados** son solo diferencias, así que no hay conversión nueva: el que no tocó su
-   letra pasa a Outfit y el que eligió una la conserva. Un tema de la versión 1 con
-   `system-ui, sans-serif` es, para la conversión, uno que no la tocó, y pasa a Outfit.
-3. **El archivo** está en `apps/web/src/fonts/outfit/`, sin paquete de npm:
-   - `outfit-variable.woff2` es `fonts/variable/Outfit[wght].woff2` del repositorio del proyecto
-     de la letra (`github.com/Outfitio/Outfit-Fonts`, commit
-     `902773808eb372f70fb34e8946dd1ffe604efc79`), sin cambios, solo con otro nombre. SHA-256:
-     `d7340c446921781adfcf7c8fbffab32867904caa14cf6170533f5a58e2051e1b`
+1. **The factory theme of version 2** uses `Outfit, system-ui, sans-serif` for text; titles and charts
+   follow it (ADR 0141). Code keeps `ui-monospace, monospace`: Outfit has no mono. The version 1
+   snapshot is unchanged.
+2. **Saved themes** are only differences, so no new conversion: whoever did not change their typeface
+   gets Outfit and whoever chose one keeps it. A version 1 theme with `system-ui, sans-serif` counts,
+   for the conversion, as unchanged, and gets Outfit.
+3. **The file** is in `apps/web/src/fonts/outfit/`, without an npm package:
+   - `outfit-variable.woff2` is `fonts/variable/Outfit[wght].woff2` of the typeface project's repository
+     (`github.com/Outfitio/Outfit-Fonts`, commit `902773808eb372f70fb34e8946dd1ffe604efc79`), without changes,
+     only with another name. SHA-256: `d7340c446921781adfcf7c8fbffab32867904caa14cf6170533f5a58e2051e1b`
      (`shasum -a 256 apps/web/src/fonts/outfit/outfit-variable.woff2`).
-   - `OFL.txt` es el del mismo commit.
-4. **Licencia:** SIL Open Font License 1.1, sin nombre reservado. El titular que dice la licencia
-   es "The Outfit Project Authors". Permite incluir y redistribuir la letra con un programa si va
-   con su aviso y su licencia, y prohíbe venderla sola. La imagen de Docker distribuye la letra, así
-   que lleva su `OFL.txt` completo en `/app/licenses/fonts/outfit/OFL.txt` (decisión del
-   orquestador, 25-nov-2026). No se pone junto al WOFF2 construido: esa carpeta se sirve por la
-   web y Next le cambia el nombre al archivo. Una carpeta por letra, para que dos `OFL.txt` no se
-   pisen. Además, el WOFF2 trae en su tabla `name` el aviso de autoría (texto 0), una frase que
-   nombra la licencia con su dirección (texto 13) y la dirección sola (texto 14), pero no el texto
-   completo. `deploy/dockerfile.test.mjs` da rojo si una letra de `apps/web/src` no tiene en la
-   etapa final del Dockerfile la copia de su licencia, o si `.dockerignore` la deja fuera.
-5. **La carga usa `next/font/local`** en `app/layout.tsx`. Next copia el archivo a
-   `/_next/static/media/`, con la huella en el nombre: lo sirve la propia app con
-   `public, max-age=31536000, immutable`, cabe en `font-src 'self'` sin tocar la política, y la
-   primera respuesta lo precarga con la cabecera `Link`. No cambian `proxy.ts` ni
-   `next.config.ts` (el Dockerfile solo suma la copia de la licencia), y quien instala no tiene nada
-   nuevo que hacer.
-6. **Qué letra se usa lo dice el tema, no la carga.** La app solo declara la cara; `body` y los
-   títulos siguen tomando `--mx-font-sans` y `--mx-font-heading`. La clase que Next pide poner
-   solo define una variable que nadie lee.
-7. **`font-display: optional`.** Con esto el texto nunca salta de una letra a otra, tarde lo que
-   tarde el archivo: el navegador lo usa solo si lo tiene al empezar a dibujar (da un margen muy
-   corto, y el archivo va precargado) y, si no, deja la de respaldo en todo ese documento. El
-   archivo queda guardado y la carga siguiente sale con Outfit.
-   - Se descartó `swap`: es el salto mismo.
-   - Se descartó `block`: esconde el texto y, si el archivo pasa del plazo del navegador, salta.
-     "Sin salto" dependería de que algo tarde menos que un plazo.
+   - `OFL.txt` is that of the same commit.
+4. **License:** SIL Open Font License 1.1, without a reserved name. The license names "The Outfit
+   Project Authors" as holder. It allows bundling and redistributing the typeface with a program
+   together with its notice and license, and forbids selling it alone. The Docker image distributes the
+   typeface, so it carries the full `OFL.txt` in `/app/licenses/fonts/outfit/OFL.txt` (orchestrator's
+   decision, 25-Nov-2026). It is not placed next to the built WOFF2: that folder is web-served and Next
+   renames the file. One folder per typeface, so two `OFL.txt` do not overwrite each other. The WOFF2's
+   `name` table also carries the copyright notice (name 0), a sentence naming the license with its URL
+   (name 13) and the URL alone (name 14), but not the full text. `deploy/dockerfile.test.mjs` goes red
+   if a typeface in `apps/web/src` lacks its license copy in the Dockerfile's final stage, or if
+   `.dockerignore` excludes it.
+5. **Loading uses `next/font/local`** in `app/layout.tsx`. Next copies the file to
+   `/_next/static/media/`, hash in the name: the app serves it with
+   `public, max-age=31536000, immutable`, it fits `font-src 'self'` without policy changes, and the
+   first response preloads it via the `Link` header. `proxy.ts` and `next.config.ts` do not change (the
+   Dockerfile only adds the license copy), and installers have nothing new to do.
+6. **The theme, not loading, decides which typeface is used.** The app only declares the face; `body`
+   and titles still use `--mx-font-sans` and `--mx-font-heading`. The class Next requires only defines
+   an unread variable.
+7. **`font-display: optional`.** So text never jumps between typefaces however late the file is: the
+   browser uses it only if available when drawing starts (with a very short grace period, and the file
+   is preloaded), otherwise it keeps the fallback for that whole document. The file stays cached and the
+   next load shows Outfit.
+   - `swap` was rejected: it is the jump itself.
+   - `block` was rejected: it hides text and, if the file exceeds the browser's deadline, jumps. "No
+     jump" would depend on beating a deadline.
 
-## Qué ve una primera visita lenta
+## What a slow first visit sees
 
-`font-display: optional` se queda así (decisión del orquestador, 25-nov-2026): evita que el texto
-salte. Quien entra por primera vez, sin el archivo guardado y por una red en que no llega dentro
-del margen del navegador:
+`font-display: optional` stays (orchestrator's decision, 25-Nov-2026): it keeps text from jumping. A
+first-time visitor without the file cached, on a network where it misses the browser's grace period:
 
-- ve la pantalla completa, con sus colores y su tamaño de siempre, y el texto en la letra del
-  sistema (`system-ui`), legible desde que se dibuja;
-- cuando el archivo termina de llegar, el texto ya dibujado **no cambia**;
-- el navegador guarda el archivo, y la siguiente carga completa de una página sale con Outfit.
+- sees the full screen, with its colors and usual sizes, text in the system typeface (`system-ui`),
+  legible from first paint;
+- when the file arrives, drawn text **does not change**;
+- the browser caches the file, and the next full page load shows Outfit.
 
-Lo comprueba, en Chromium, el recorrido "si el archivo llega tarde": retiene el archivo, mide el
-título ya pintado, lo suelta y vuelve a medirlo; tras recargar, sale con Outfit. **No se probó** qué
-letra toma el texto que aparece después al navegar dentro de la app, que no vuelve a cargar el
-documento. Sea cual sea, no se pierde ningún dato.
+The Chromium walkthrough "si el archivo llega tarde" checks it: holds the file, measures the painted
+title, releases it and measures again; after reload it shows Outfit. **Not tested:** which typeface text
+appearing later takes during in-app navigation, which does not reload the document. Either way, no data
+is lost.
 
-## Qué se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Que el archivo llega a tiempo.** No siempre: ver "Qué ve una primera visita lenta".
-- **Que, con el archivo ya guardado, la carga siguiente sale con Outfit.** El recorrido lo supone.
-  Se corrió cinco veces cada uno con 12 procesos ocupando la máquina
-  (`~/.mixto/e2e-con-turno.sh letra.spec.ts letra-telefono.spec.ts --repeat-each=5`, 30 de 30). No
-  demuestra que valga con cualquier carga: si el navegador no alcanzara, el recorrido daría rojo, y
-  no hay que taparlo reintentando.
-- **Que Next nombra la familia como la constante** (`const Outfit = localFont(…)` declara
-  `font-family: Outfit`). Se comprobó en la hoja construida con Next 16.4.6
-  (`grep -rhoE "@font-face ?\{[^}]*Outfit[^}]*\}" apps/web/.next/static`). Next no lo promete. Si
-  una versión nueva lo cambia, se ve la letra del sistema y no se pierde nada; los recorridos de
-  la letra dan rojo. `factory-font.test.ts` compara el nombre de la constante con el del tema.
-- **Que Outfit trae lo que el tema le pide.** `factory-font.test.ts` lee el archivo: eje de peso
-  que cubre 400, 500 y 600, y cifras del mismo ancho (`tnum`) para las tablas. El recorrido
-  comprueba en Chromium que los tres pesos dan anchos distintos.
-- **Que los caracteres que la letra no trae** (otros alfabetos) caen al respaldo letra por letra,
-  como hace CSS con cualquier lista de familias.
-- **Los navegadores:** los recorridos corren solo en Chromium. `optional` y `woff2` variable en
-  otros navegadores no se probaron.
+- **That the file arrives in time.** Not always: see "What a slow first visit sees".
+- **That once cached, the next load shows Outfit.** The walkthrough assumes it. Run five times each with
+  12 processes occupying the machine
+  (`~/.mixto/e2e-con-turno.sh letra.spec.ts letra-telefono.spec.ts --repeat-each=5`, 30 of 30). That
+  does not prove it under any load: if the browser failed to, the walkthrough would go red, and it must
+  not be masked by retrying.
+- **That Next names the family like the constant** (`const Outfit = localFont(…)` declares
+  `font-family: Outfit`). Checked in the stylesheet built by Next 16.4.6
+  (`grep -rhoE "@font-face ?\{[^}]*Outfit[^}]*\}" apps/web/.next/static`). Next does not promise it. If
+  a new version changes it, the system typeface shows and nothing is lost; the typeface walkthroughs go
+  red. `factory-font.test.ts` compares the constant's name with the theme's.
+- **That Outfit has what the theme needs.** `factory-font.test.ts` reads the file: a weight axis
+  covering 400, 500 and 600, and tabular figures (`tnum`) for tables. The walkthrough checks in Chromium
+  that the three weights give different widths.
+- **That characters the typeface lacks** (other alphabets) fall back letter by letter, as CSS does with
+  any family list.
+- **Browsers:** walkthroughs run only in Chromium. `optional` and variable `woff2` were not tested
+  elsewhere.
 
-## Qué lo comprueba
+## What checks it
 
-- `packages/core/src/theme.test.ts`, "la letra de fábrica": Outfit en texto, títulos y gráficos;
-  la foto de la versión 1 sin cambios; el tema que eligió letra la conserva.
-- `apps/web/src/factory-font.test.ts`: el archivo está, es el oficial (por su suma), tiene la
-  licencia al lado y adentro, los pesos y `tnum`, y se llama como lo nombra el tema.
-- `deploy/dockerfile.test.mjs`: la imagen lleva cada letra de la app con su licencia.
-- `apps/web/e2e/letra.spec.ts` y `letra-telefono.spec.ts`: en claro y en oscuro, el motor de
-  dibujo dice que el título y el texto salen con la letra de la app (no con el respaldo ni con una
-  instalada en el equipo); ningún pedido va a otro origen; precarga y caché larga; y con el archivo
-  retenido, el texto ya pintado no cambia cuando llega.
+- `packages/core/src/theme.test.ts`, "la letra de fábrica": Outfit in text, titles and charts; version 1
+  snapshot unchanged; a theme that chose a typeface keeps it.
+- `apps/web/src/factory-font.test.ts`: the file exists, is the official one (by checksum), has the
+  license beside and inside it, the weights and `tnum`, and is named as the theme names it.
+- `deploy/dockerfile.test.mjs`: the image carries each app typeface with its license.
+- `apps/web/e2e/letra.spec.ts` and `letra-telefono.spec.ts`: light and dark, the rendering engine
+  reports title and text using the app's typeface (not the fallback or a locally installed one); no
+  cross-origin requests; preload and long cache; with the file held, painted text does not change when
+  it arrives.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Otra letra en la app** pide su carpeta con su `OFL.txt` (o la licencia que tenga) y su línea
-  `COPY` en el Dockerfile. La prueba de la imagen hoy solo reconoce `OFL.txt`.
-- **Capa de gráficos (tarea 2):** `chartTheme` entrega `Outfit, system-ui, sans-serif`. Un gráfico
-  dibujado en un lienzo no se vuelve a pintar solo si la letra llega después: conviene esperar
-  `document.fonts.ready` antes de dibujar. `apps/chart-gallery` usa el tema de fábrica y no
-  carga el archivo, así que ahí se ve la letra que haya en el equipo.
-  Nota del 25-nov-2026 (tarea 2): la capa espera las caras de la letra del tema, no
-  `document.fonts.ready`, y no mide con una que no cargó. Ver el ADR 0142, punto 10.
-- **F3 (editor de tema):** una letra incluida o subida nueva necesita su archivo y su `@font-face`.
-  El tema ya la nombra por su familia. Una letra subida no puede pasar por `next/font`: habrá que
-  servirla desde la app y decidir su precarga.
-- Si el equipo prefiere ver siempre Outfit aun a costa de esconder el texto un momento, el cambio es
-  `display: "block"` en `layout.tsx` y la prueba de la letra que llega tarde.
-- No hay cursiva en el archivo: si algo usa cursiva, el navegador la inclina por su cuenta.
+- **Another app typeface** needs its folder with `OFL.txt` (or its license) and a `COPY` line in the
+  Dockerfile. The image test currently recognizes only `OFL.txt`.
+- **Chart layer (task 2):** `chartTheme` delivers `Outfit, system-ui, sans-serif`. A canvas chart does
+  not repaint if the typeface arrives later: wait for `document.fonts.ready` before drawing.
+  `apps/chart-gallery` uses the factory theme without loading the file, so it shows whatever the machine
+  has. Note of 25-Nov-2026 (task 2): the layer waits for the theme typeface's faces, not
+  `document.fonts.ready`, and does not measure with an unloaded one. See ADR 0142, point 10.
+- **F3 (theme editor):** a new bundled or uploaded typeface needs its file and `@font-face`. The theme
+  already names it by family. Uploaded typefaces cannot use `next/font`: the app must serve them and
+  decide on preload.
+- If the team prefers always showing Outfit even if text hides briefly, change `display: "block"` in
+  `layout.tsx` and the late-typeface test.
+- The file has no italic: the browser synthesizes it.
 
-## Nota del 25-nov-2026
+## Note of 25-Nov-2026
 
-El tema suma un cuarto peso, 300 (`figure`), para la cifra de un indicador. Sale del mismo archivo
-variable, y `factory-font.test.ts` y los recorridos de la letra miran ahora los cuatro. Ver el
-[ADR 0149](0149-tinta-factory-theme.md).
+The theme adds a fourth weight, 300 (`figure`), for indicator figures. Same variable file;
+`factory-font.test.ts` and the typeface walkthroughs now check all four. See [ADR
+0149](0149-tinta-factory-theme.md).

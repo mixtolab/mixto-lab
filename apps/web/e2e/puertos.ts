@@ -1,16 +1,16 @@
 /**
- * Los puertos de una corrida de los recorridos (ADR 0235). Ninguno está escrito: cada
- * corrida toma puertos libres al arrancar y los retiene hasta que su proceso muere.
+ * The ports of a run of the walkthroughs (ADR 0235). None is written: each run takes free ports on
+ * starting and holds them until its process dies.
  *
- * Retener un puerto es tener abierto el socket UDP de su mismo número: el sistema no deja que dos
- * procesos lo tengan, lo suelta solo cuando el proceso muere (no quedan archivos ni candados) y no
- * estorba al servidor TCP que después escucha ahí. Así dos corridas nunca eligen el mismo, tampoco
- * en los minutos que pasan entre elegirlo y usarlo.
+ * Holding a port is having open the UDP socket of its same number: the system does not let two
+ * processes have it, releases it only when the process dies (no files or locks are left) and does
+ * not get in the way of the TCP server that listens there afterwards. That way two runs never
+ * choose the same one, not even in the minutes that pass between choosing it and using it.
  *
- * Se eligen entre `DESDE` y `HASTA`, por debajo de los que el sistema reparte solo (desde 32768 en
- * Linux y 49152 en macOS): ni una conexión saliente ni un servidor que pide «uno cualquiera» caen
- * encima. Solo podría un programa que pida justo ese número después de elegido: ese servidor no
- * arranca y la corrida falla diciéndolo.
+ * They are chosen between `DESDE` and `HASTA`, below those the system hands out on its own (from
+ * 32768 on Linux and 49152 on macOS): neither an outgoing connection nor a server that asks for
+ * «any one» falls on them. Only a program that asks for exactly that number after it is chosen
+ * could: that server does not start and the run fails saying so.
  */
 import { randomInt } from "node:crypto";
 import { createSocket, type Socket } from "node:dgram";
@@ -19,12 +19,13 @@ import { createServer } from "node:net";
 const DESDE = 20_000;
 const HASTA = 30_000;
 
-/** Con esta variable los procesos hijos de una corrida usan los puertos que ella retiene. */
+/** With this variable the child processes of a run use the ports it holds. */
 export const VARIABLE_DE_PUERTOS = "FLOWS_PUERTOS";
 
 /**
- * Todas las direcciones en que puede haber alguien escuchando en el puerto. Se prueban una por una:
- * en macOS, escuchar en una dirección no falla por quien escucha en todas, ni al revés.
+ * All the addresses on which someone may be listening on the port. They are tried one by one: on
+ * macOS, listening on one address does not fail because of whoever listens on all, nor the other
+ * way round.
  */
 const DIRECCIONES = ["127.0.0.1", "0.0.0.0", "::1", "::"] as const;
 
@@ -33,7 +34,7 @@ export interface Reserva<N extends string> {
   liberar(): Promise<void>;
 }
 
-/** Los retenidos por este proceso. Se guardan para que sus sockets sigan abiertos. */
+/** Those held by this process. They are kept so their sockets stay open. */
 const retenidos = new Set<Socket>();
 
 function codigoDe(error: unknown): unknown {
@@ -64,7 +65,7 @@ function sePuedeEscuchar(puerto: number, direccion: string): Promise<boolean> {
     const servidor = createServer();
     servidor.once("error", (error) => {
       const codigo = codigoDe(error);
-      // Un equipo sin IPv6 no tiene quién ocupe esas direcciones.
+      // A machine without IPv6 has nobody to occupy those addresses.
       if (codigo === "EADDRNOTAVAIL" || codigo === "EAFNOSUPPORT") resolve(true);
       else if (ocupado(error)) resolve(false);
       else reject(error);
@@ -82,7 +83,7 @@ async function nadieEscucha(puerto: number): Promise<boolean> {
   return true;
 }
 
-/** Los del rango, una vuelta entera desde un punto al azar. */
+/** Those of the range, a whole turn from a random point. */
 function* alAzar(): Generator<number> {
   const cuantos = HASTA - DESDE;
   const desde = randomInt(cuantos);
@@ -101,7 +102,7 @@ function estanTodos<N extends string>(
   return nombres.every((nombre) => Number.isInteger(puertos[nombre]));
 }
 
-/** Un puerto libre y retenido para cada nombre. */
+/** A free and held port for each name. */
 export async function reservarPuertos<N extends string>(
   nombres: readonly N[],
   candidatos: Iterable<number> = alAzar(),
@@ -134,9 +135,9 @@ export async function reservarPuertos<N extends string>(
 }
 
 /**
- * Los puertos de esta corrida: el primer proceso que los pide los toma y los deja en el entorno,
- * que heredan los servidores y los procesos de prueba que lanza. Ese primer proceso es el de
- * Playwright (o el guion que arranca la app), que vive lo que dura la corrida.
+ * The ports of this run: the first process that asks for them takes them and leaves them in the
+ * environment, which the servers and test processes it launches inherit. That first process is
+ * Playwright's (or the script that starts the app), which lives as long as the run.
  */
 export async function puertosDeLaCorrida<N extends string>(
   nombres: readonly N[],

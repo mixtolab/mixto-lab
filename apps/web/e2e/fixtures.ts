@@ -1,19 +1,19 @@
 /**
- * El `test` de todos los recorridos: el de Playwright más un vigilante de la política de
- * contenido (ADR 0058). Cada recorrido lo importa de aquí y no de `@playwright/test`; una prueba
- * de `pnpm test` (`src/e2e-rules.test.ts`) falla si alguno no lo hace.
+ * The `test` of all the walkthroughs: Playwright's plus a watcher of the content policy (ADR 0058).
+ * Each walkthrough imports it from here and not from `@playwright/test`; a test of `pnpm test`
+ * (`src/e2e-rules.test.ts`) fails if any does not.
  *
- * El vigilante escucha cada página de cada contexto del navegador, también de los que un
- * recorrido abre aparte con `browser.newContext()`: el evento `securitypolicyviolation`, que el
- * navegador dispara por cada cosa que la política bloquea, y los avisos de la consola que hablan de
- * la política. Al terminar el recorrido, si vio alguno, el recorrido falla y los lista.
+ * The watcher listens to every page of every browser context, also of those a walkthrough opens
+ * apart with `browser.newContext()`: the `securitypolicyviolation` event, which the browser fires
+ * for each thing the policy blocks, and the console warnings that speak of the policy. When the
+ * walkthrough ends, if it saw any, the walkthrough fails and lists them.
  */
 import { type BrowserContext, test as base, expect } from "@playwright/test";
 
 export type { APIRequestContext, BrowserContext, Page, Request } from "@playwright/test";
 export { expect };
 
-/** Nombre con que la página le avisa al recorrido. No choca con nada de la app. */
+/** Name the page notifies the walkthrough with. It does not clash with anything of the app. */
 const BINDING = "__recorridoAvisoDePolitica";
 
 async function vigilar(context: BrowserContext, avisos: string[]): Promise<void> {
@@ -43,8 +43,8 @@ async function vigilar(context: BrowserContext, avisos: string[]): Promise<void>
 
 export const test = base.extend<{
   /**
-   * Lo que el vigilante vio en este recorrido. Solo la prueba del propio vigilante lo lee (y lo
-   * vacía); en los demás, que no esté vacío al terminar hace fallar el recorrido.
+   * What the watcher saw in this walkthrough. Only the watcher's own test reads it (and empties
+   * it); in the others, its not being empty at the end makes the walkthrough fail.
    */
   avisosDePolitica: string[];
 }>({

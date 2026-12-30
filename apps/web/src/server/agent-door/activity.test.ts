@@ -1,6 +1,6 @@
 /**
- * El interruptor, el tope diario y la actividad de la puerta de los agentes (F2b tarea 12,
- * ADR 0281), con la base y la ruta de verdad. Las herramientas y los datos son inventados.
+ * The switch, the daily cap and the activity of the agents' door (F2b task 12, ADR 0281), with the
+ * real database and route. The tools and data are made up.
  */
 
 import { createConnectorRegistry } from "@mixto/connectors";
@@ -67,8 +67,8 @@ async function newKey(): Promise<{ key: string; grantId: string }> {
 }
 
 /**
- * La respuesta se lee entera antes de seguir: el servidor termina de anotar la llamada cuando
- * cierra el flujo, no cuando entrega las cabeceras.
+ * The response is read whole before going on: the server finishes noting the call when it closes
+ * the stream, not when it delivers the headers.
  */
 const post = async (body: unknown, token: string = key): Promise<Response> => {
   const response = await send(body, token);
@@ -92,13 +92,13 @@ const send = (body: unknown, token: string) =>
 const call = (name: string, args: object = {}) =>
   post({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
 
-/** El texto de respuesta de una herramienta, que es todo lo que recibe el agente. */
+/** The response text of a tool, which is all the agent receives. */
 async function replyOf(response: Response): Promise<{
   ok: boolean;
   error?: { code: string; reason: string; retryAfterSeconds?: number };
 }> {
   const raw = await response.text();
-  // La respuesta puede llegar como evento (`data: {...}`) o como JSON suelto.
+  // The response may arrive as an event (`data: {...}`) or as loose JSON.
   const data = raw.split("\n").find((line) => line.startsWith("data:"));
   const body = JSON.parse(data ? data.slice(5) : raw) as {
     result?: { content: { text: string }[] };
@@ -238,7 +238,7 @@ describe("el interruptor", () => {
     const response = await call("flip_switch");
     const text = await response.text();
     expect(text).not.toContain("cifra-que-no-debe-salir");
-    // El agente se entera del motivo, y no de una falla interna que reintentar.
+    // The agent learns the reason, and not an internal failure to retry.
     expect((await replyOf(new Response(text))).error).toMatchObject({
       code: "forbidden",
       reason: "agents_off",
@@ -250,7 +250,7 @@ describe("el interruptor", () => {
       reason: "agents_off",
       uncertain: false,
     });
-    // La nota sí quedó escrita: el registro técnico no lo cuenta como una falla de anotar.
+    // The note was indeed written: the technical log does not count it as a failure to note.
     expect(lines.join("\n")).not.toContain("tool.not_recorded");
   });
 });

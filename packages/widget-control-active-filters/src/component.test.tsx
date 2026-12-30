@@ -14,7 +14,7 @@ import ControlActiveFilters from "./component";
 type Language = "es" | "en";
 const LANGUAGES = ["es", "en"] as const;
 
-/** Los textos de la app, los mismos que ve una persona: aquí no se copia ninguno. */
+/** The app texts, the same a person sees: none is copied here. */
 const messages = (language: Language): Record<string, unknown> =>
   JSON.parse(
     readFileSync(new URL(`../../../apps/web/messages/${language}.json`, import.meta.url), "utf8"),
@@ -60,7 +60,7 @@ function render(
     options,
     data: data ? { main: data, extra: {} } : null,
     locale: language,
-    // El espacio escribe en `es`, sea cual sea el idioma de la pantalla.
+    // The workspace writes in `es`, whatever the screen language.
     format: {
       environment: { locale: "es", timeZone: "UTC", currency: "EUR", weekStart: 1 },
       reasonText: (reason) => `(${reason})`,
@@ -86,7 +86,7 @@ const plain = (html: string) =>
     .replace(/\s+/g, " ")
     .replaceAll("&#x27;", "'")
     .trim();
-/** Un atributo como lo escribe React. */
+/** An attribute as React writes it. */
 const attr = (text: string | undefined) => (text ?? "").replaceAll("'", "&#x27;");
 
 const region = variable({ value: "Sur", isDefault: false });
@@ -116,7 +116,7 @@ describe("los filtros activos", () => {
       value: ["Centro", "Puerto"],
       isDefault: false,
     });
-    // El espacio escribe en `es`: la lista dice «y» también con la pantalla en inglés.
+    // The workspace writes in `es`: the list says «y» also with the screen in English.
     for (const language of LANGUAGES) {
       expect(plain(render(language, bound(tiendas), { showReset: false }))).toBe(
         "Tiendas Centro y Puerto",

@@ -1,13 +1,13 @@
 /**
- * Un entorno de prueba completo para el conector de la bodega: la fuente de mentira cargada con
- * los datos de la suite, cuentas de cada clase con sus llaves (generadas al arrancar, nada de
- * llaves guardadas en el repositorio) y la red por la que el conector llega a ella.
+ * A complete test environment for the warehouse connector: the fake source loaded with the suite
+ * data, accounts of each class with their keys (generated at startup, no keys kept in the
+ * repository) and the network through which the connector reaches it.
  *
- * La red es de dos clases, y las dos pasan la misma suite:
- * - La del proceso (por defecto): `fetch` entrega el pedido a la fuente de mentira sin sockets.
- *   La usa el arnés, que no puede importar `node:http` (regla 5 de `check-deps`).
- * - Una que da quien prueba (`transport`): por ejemplo, la puerta a la red de verdad delante de
- *   un servidor local, que recorre la revisión de destinos, las cabeceras y la lectura real.
+ * The network is of two classes, and both pass the same suite:
+ * - That of the process (by default): `fetch` hands the request to the fake source without sockets.
+ *   The harness uses it, which cannot import `node:http` (rule 5 of `check-deps`).
+ * - One given by whoever tests (`transport`): for example, the real network gateway in front of a
+ *   local server, which covers the destination check, the headers and the real reading.
  */
 import { generateKeyPairSync, type KeyObject } from "node:crypto";
 import {
@@ -38,19 +38,19 @@ const API_HOST = "api.bodega.test";
 const TOKEN_HOST = "acceso.bodega.test";
 const NOBODY_HOST = "nadie.bodega.test";
 
-/** Los nombres de las cuentas de la fuente de mentira. */
+/** The names of the fake source's accounts. */
 export const SIMULATED_EMAILS = {
   reader: "lectora@proyecto-de-prueba.cuentas.test",
   writer: "editora@proyecto-de-prueba.cuentas.test",
-  /** Lee todo y escribe solo en una tabla, que no es la primera que lista la fuente. */
+  /** It reads everything and writes only on one table, which is not the first the source lists. */
   partial: "editora-parcial@proyecto-de-prueba.cuentas.test",
   nobody: "sin-permiso@proyecto-de-prueba.cuentas.test",
 } as const;
 
-/** La tabla en que escribe la cuenta `partial`: la de los valores maliciosos de la suite. */
+/** The table the `partial` account writes on: that of the malicious values of the suite. */
 export const PARTIAL_WRITER_TABLE = "hostil";
 
-/** Por qué la fuente no admite los nombres raros de la suite. Queda en el informe. */
+/** Why the source does not admit the odd names of the suite. It stays in the report. */
 export const HOSTILE_NAMES_REASON =
   "table names admit only letters, marks, numbers, connectors, dashes and spaces, and column names admit no double quotes, backticks, brackets or backslashes";
 
@@ -67,7 +67,7 @@ const COLUMN_TYPES = {
   binary: "BYTES",
 } as const;
 
-/** El tipo de la fuente de una columna. Un instante (con `Z`) es TIMESTAMP; una hora de reloj, no. */
+/** The source type of a column. An instant (with `Z`) is TIMESTAMP; a clock time, no. */
 function typeOf(table: FixtureTable, index: number): string {
   const column = table.columns[index];
   if (!column) return "STRING";
@@ -84,7 +84,7 @@ function simTableOf(table: FixtureTable): SimTable {
   return { dataset: SIMULATED_DATASET, name: table.name, columns, rows: table.rows };
 }
 
-/** La tabla que tarda: cien filas y un trabajo que sigue corriendo diez segundos. */
+/** The slow table: a hundred rows and a job that keeps running ten seconds. */
 function slowTable(): SimTable {
   return {
     dataset: SIMULATED_DATASET,
@@ -103,24 +103,24 @@ function pairOf(): { publicKey: KeyObject; privateKeyPem: string } {
   };
 }
 
-/** Por dónde llega el conector a la fuente de mentira. */
+/** Where the connector reaches the fake source. */
 export interface SimulatedTransport {
   readonly network: ConnectorNetwork;
-  /** La dirección de la API y la de la ficha de acceso, como las escribe la persona. */
+  /** The address of the API and that of the access token, as the person types them. */
   readonly apiUrl: string;
   readonly tokenUrl: string;
-  /** Direcciones donde no atiende nadie. */
+  /** Addresses where nobody answers. */
   readonly unreachableApiUrl: string;
   readonly unreachableTokenUrl: string;
   stop(): Promise<void>;
 }
 
-/** Arma la red para una fuente. */
+/** Builds the network for a source. */
 export type TransportFactory = (source: SimulatedSource) => Promise<SimulatedTransport>;
 
-/** Espera una respuesta, pero la deja de esperar si se cancela. */
+/** Waits for a response, but stops waiting for it if cancelled. */
 async function untilAborted<T>(work: Promise<T>, signal: AbortSignal | null | undefined) {
-  // Si nadie llega a esperar el trabajo después de cancelar, que no quede sin dueño.
+  // If nobody gets to wait for the job after cancelling, that it is not left without an owner.
   work.catch(() => undefined);
   if (!signal) return work;
   signal.throwIfAborted();
@@ -130,7 +130,7 @@ async function untilAborted<T>(work: Promise<T>, signal: AbortSignal | null | un
   });
 }
 
-/** La red del proceso: nombres de mentira que llegan a la fuente, y uno donde no hay nadie. */
+/** The process network: fake names that reach the source, and one where there is nobody. */
 export const inProcessTransport: TransportFactory = async (source) => ({
   network: {
     async endpoint(target) {
@@ -155,22 +155,22 @@ export const inProcessTransport: TransportFactory = async (source) => ({
 export interface Simulation {
   readonly source: SimulatedSource;
   readonly network: ConnectorNetwork;
-  /** Una cuenta que lee. */
+  /** An account that reads. */
   readonly config: FieldValues;
-  /** Los mismos datos, con una llave que la fuente no conoce. */
+  /** The same data, with a key the source does not know. */
   readonly wrongCredential: FieldValues;
   readonly unreachable: FieldValues;
   readonly noReadPermission: FieldValues;
   readonly writer: FieldValues;
-  /** Una cuenta que escribe solo en una tabla que no es la primera. */
+  /** An account that writes only on a table that is not the first. */
   readonly partialWriter: FieldValues;
-  /** Los datos de una cuenta con su llave, por si la prueba necesita otros. */
+  /** The data of an account with its key, in case the test needs others. */
   configFor(email: string, privateKeyPem: string, extra?: FieldValues): FieldValues;
-  /** Los textos que no pueden aparecer en ningún error, registro ni resultado. */
+  /** The texts that cannot appear in any error, log or result. */
   readonly secrets: readonly string[];
-  /** Dónde quedó una tabla de la suite, o `undefined` si la fuente no la admite. */
+  /** Where a table of the suite ended up, or `undefined` if the source does not admit it. */
   pathOf(key: FixtureTableKey): readonly string[] | undefined;
-  /** La consulta que tarda: sirve para cortar a medio camino. */
+  /** The query that takes long: it serves to cut halfway. */
   readonly slowSql: string;
   stop(): Promise<void>;
 }
@@ -180,25 +180,25 @@ export interface SimulationOptions {
   readonly access?: Partial<Record<keyof typeof SIMULATED_EMAILS, SimAccess>>;
   readonly tokenSeconds?: number;
   readonly now?: () => number;
-  /** Cuántos bytes dice la fuente que lee cada tabla (por nombre). */
+  /** How many bytes the source says it reads of each table (by name). */
   readonly scanBytes?: Readonly<Record<string, number>>;
-  /** Cuántos bytes dice el ensayo de cada tabla, si no es lo que se lee (por nombre). */
+  /** How many bytes the dry run of each table says, if it is not what is read (by name). */
   readonly dryRunBytes?: Readonly<Record<string, number>>;
-  /** Dónde corren los trabajos de la fuente de mentira (por defecto, `US`). */
+  /** Where the jobs of the fake source run (by default, `US`). */
   readonly location?: string;
-  /** Lo que la fuente dice que es cada consulta, en vez de lo que diría (`null`: no lo dice). */
+  /** What the source says each query is, instead of what it would say (`null`: it does not say). */
   readonly statementTypeOf?: (sql: string) => string | null | undefined;
-  /** Tablas vacías de más, en otro conjunto de datos, para probar con una fuente grande. */
+  /** Extra empty tables, in another dataset, to test with a large source. */
   readonly extraTables?: number;
-  /** Sin la tabla lenta: con unos datos sin tablas, la fuente queda vacía. */
+  /** Without the slow table: with data without tables, the source is left empty. */
   readonly withoutSlowTable?: boolean;
-  /** En qué tablas escribe la cuenta `partial` (por nombre). Por defecto, en una sola. */
+  /** Which tables the `partial` account writes on (by name). By default, only on one. */
   readonly partialWrites?: readonly string[];
-  /** Tablas por las que la fuente no deja preguntar los permisos (por nombre). */
+  /** Tables the source does not let one ask permissions about (by name). */
   readonly permissionCheckDenied?: readonly string[];
 }
 
-/** El conjunto de datos de las tablas de más, y cómo se llama cada una. */
+/** The dataset of the extra tables, and what each one is called. */
 export const EXTRA_DATASET = "de_mas";
 export const extraTableName = (index: number) => `tabla_${String(index + 1).padStart(4, "0")}`;
 

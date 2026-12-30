@@ -1,7 +1,7 @@
 /**
- * La tabla por columnas (ADR 0189, segunda ronda) da exactamente las mismas celdas que las filas de
- * las que salió, también con lo que una fuente puede mandar fuera de tipo, y suelta su memoria al
- * desprenderla. Los datos son inventados.
+ * The table by columns (ADR 0189, second round) gives exactly the same cells as the rows it came
+ * from, also with what a source may send off type, and releases its memory on detaching it. The
+ * data is made up.
  */
 import type { CommonValue, Row } from "@mixto/connectors";
 import { describe, expect, it } from "vitest";
@@ -24,7 +24,7 @@ const columns = [
   { name: "c", type: "json" as const },
 ];
 
-/** Lo que el motor lee de una fila: `row[index] ?? null`. */
+/** What the engine reads from a row: `row[index] ?? null`. */
 const cellOf = (row: Row, index: number): CommonValue => row[index] ?? null;
 
 const rows: Row[] = [
@@ -58,7 +58,7 @@ describe("la tabla por columnas", () => {
   it("da las mismas celdas que las filas: sustitutos sueltos, -0, NaN, fuera de tipo, filas cortas y largas", () => {
     const packed = packRows({ columns, rows, truncated: false });
     expectSameCells(packedCells(packed), rows);
-    // Una columna que no existe se lee como nula, igual que en una fila.
+    // A column that does not exist is read as null, just as in a row.
     expect(packedCells(packed).cell(0, 7)).toBeNull();
   });
 
@@ -70,7 +70,7 @@ describe("la tabla por columnas", () => {
     ]);
     const packed = packRows({ columns, rows: repeated, truncated: true });
     expect(packed.truncated).toBe(true);
-    // Tres textos de 508 letras, no mil.
+    // Three texts of 508 letters, not a thousand.
     expect(packed.layout[0]?.entries).toBe(3);
     expect(packed.buffer.byteLength).toBeLessThan(20_000);
     expectSameCells(packedCells(packed), repeated);
@@ -100,9 +100,9 @@ describe("la tabla por columnas", () => {
     expect(turn.transfer.byteLength).toBe(0);
     expect(packed.buffer.detached).toBe(false);
     expectSameCells(packedCells(packed), rows);
-    // Leer una tabla ya soltada es un error, nunca una celda vacía.
+    // Reading an already released table is an error, never an empty cell.
     expect(() => packedCells(turn.packed).cell(0, 0)).toThrow("already released");
-    // Soltarla otra vez no hace nada.
+    // Releasing it again does nothing.
     releasePacked(turn.packed);
   });
 
@@ -112,7 +112,7 @@ describe("la tabla por columnas", () => {
     const { port1, port2 } = new MessageChannel();
     try {
       port1.postMessage(turn.packed, [turn.transfer]);
-      // Transferido: el búfer de quien lo manda queda desprendido.
+      // Transferred: the sender's buffer is left detached.
       expect(turn.transfer.detached).toBe(true);
     } finally {
       port1.close();
@@ -123,7 +123,7 @@ describe("la tabla por columnas", () => {
 
 describe("una columna de textos casi todos distintos", () => {
   it("deja el diccionario: guarda cada texto en el orden de las filas, una vez cada uno, y lee lo mismo", () => {
-    // 2.000 filas: el diccionario se deja al pasar de 500 textos distintos (una cuarta parte).
+    // 2,000 rows: the dictionary is dropped on passing 500 distinct texts (a quarter).
     const distinct: Row[] = Array.from({ length: 2000 }, (_, i) => [
       i % 5 === 0 ? null : `código ${i} ${"y".repeat(i % 40)}`,
       i,
@@ -153,7 +153,10 @@ describe("una columna de textos casi todos distintos", () => {
 });
 
 describe("armar la tabla por tandas", () => {
-  /** Un reloj que avanza 1 ms cada vez que se lo mira, y cuenta cuántas veces se lo mira por tanda. */
+  /**
+   * A clock that advances 1 ms every time it is looked at, and counts how many times it is looked at
+   * per batch.
+   */
   function turnsOf(sliceMs: number) {
     let clock = 0;
     let reads = 0;
@@ -183,8 +186,8 @@ describe("armar la tabla por tandas", () => {
   it("ninguna tanda pasa su tope: cede el turno entre una y otra, y la tabla es la misma que de una vez", async () => {
     const { slices, turns } = turnsOf(3);
     const packed = await packRowsInTurns({ columns, rows: many, truncated: false }, turns);
-    // Cada tanda mira el reloj al empezar y después de cada bloque: con un tope de 3 ms, a lo más
-    // cuatro lecturas (empezar y tres bloques de 512 filas). La primera cesión es antes de empezar.
+    // Each batch looks at the clock on starting and after each block: with a 3 ms cap, at most four
+    // reads (start and three blocks of 512 rows). The first yield is before starting.
     expect(slices[0]).toBe(0);
     expect(slices.length).toBeGreaterThan(10);
     for (const reads of slices) expect(reads).toBeLessThanOrEqual(4);
@@ -231,7 +234,7 @@ describe("armar la tabla por tandas", () => {
         })(),
         yieldTurn: async () => {
           turns += 1;
-          // El plan son 4 bloques de 512 filas: después de él, una columna sin números recibe uno.
+          // The plan is 4 blocks of 512 rows: after it, a column without numbers receives one.
           if (turns === 5) changing[1999] = ["t0", 7, null];
         },
       },
@@ -240,7 +243,7 @@ describe("armar la tabla por tandas", () => {
   });
 
   it("varios armados a la vez comparten el turno: en cada vuelta del bucle corre la tanda de uno solo", async () => {
-    // Las vueltas del bucle, a mano: lo que se deja para la próxima vuelta espera aquí.
+    // The loop turns, by hand: what is left for the next turn waits here.
     let deferred: (() => void)[] = [];
     const shared = new SharedTurns((run) => {
       deferred.push(run);
@@ -270,17 +273,17 @@ describe("armar la tabla por tandas", () => {
     const perTurn: number[] = [];
     while (finished < packings.length) {
       const before = started.length;
-      // Una vuelta: corre lo que se dejó para ella; lo que se deje mientras tanto, para la próxima.
+      // A turn: runs what was left for it; what is left meanwhile, for the next.
       const now = deferred;
       deferred = [];
       for (const run of now) run();
-      // Lo que sigue a cada turno corre en microtareas: se vacían antes de mirar.
+      // What follows each turn runs in microtasks: they are emptied before looking.
       await new Promise((resolve) => setImmediate(resolve));
       perTurn.push(started.length - before);
       if (perTurn.length > 10_000) throw new Error("The packings never finished");
     }
     expect(Math.max(...perTurn)).toBe(1);
-    // Por turnos, uno tras otro: ninguno espera a que otro termine entero.
+    // In turns, one after another: none waits for another to finish whole.
     expect(started.slice(0, 6)).toStrictEqual(["a", "b", "c", "a", "b", "c"]);
     const once = packRows({ columns, rows: many, truncated: false });
     for (const packed of await Promise.all(packings)) {
@@ -309,7 +312,7 @@ describe("lo que pesa un pedido con su tabla", () => {
   });
 
   it("cuando la tabla pesa más que las filas (muchas columnas casi vacías), pesa la tabla", () => {
-    // 300 columnas y filas de una celda: la tabla reserva una marca por fila en cada columna.
+    // 300 columns and one-cell rows: the table reserves one placeholder per row in each column.
     const wide = Array.from({ length: 300 }, (_, i) => ({ name: `c${i}`, type: "float" as const }));
     const sparse: Row[] = Array.from({ length: 2000 }, (_, i) => [i]);
     const packed = packRows({ columns: wide, rows: sparse, truncated: false });

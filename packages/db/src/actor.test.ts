@@ -43,7 +43,7 @@ async function newMember(workspaceId: string, role: string) {
   return u;
 }
 
-/** Ejecuta algo que debe fallar y devuelve el error de la base. */
+/** Runs something that must fail and returns the database error. */
 async function failure(
   run: () => Promise<unknown>,
 ): Promise<{ message: string; constraint?: string }> {
@@ -230,8 +230,8 @@ describe("la base conserva al menos un propietario por espacio", () => {
     }
   });
 
-  // Con estos niveles cada transacción mira la foto de cuando empezó y no ve el cambio de la
-  // otra: la base tiene que hacer fallar a la segunda, no dejarla pasar.
+  // With these levels each transaction looks at the snapshot of when it started and does not see
+  // the other's change: the database has to make the second fail, not let it pass.
   it.each(["repeatable read", "serializable"] as const)(
     "dos cambios a la vez tampoco lo dejan sin propietario con aislamiento %s",
     async (isolationLevel) => {
@@ -242,7 +242,7 @@ describe("la base conserva al menos un propietario por espacio", () => {
         const results = await Promise.allSettled([
           db.transaction(
             async (tx) => {
-              // La primera consulta fija la foto; el cambio llega cuando las dos ya la tienen.
+              // The first query fixes the snapshot; the change arrives when both already have it.
               await tx.execute("select pg_sleep(0.02)");
               await tx
                 .update(member)

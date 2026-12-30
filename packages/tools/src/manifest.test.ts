@@ -54,12 +54,12 @@ describe("lo que un agente nunca puede pedir", () => {
       [true, true, false],
       [true, true, true],
     ]);
-    // Un ámbito guardado que esta versión no conoce no da nada.
+    // A saved scope this version does not know gives nothing.
     expect(scopeAllows(JSON.parse('"toString"'), "read_structure")).toBe(false);
   });
 });
 
-/** Convierte sin decir en qué. */
+/** It converts without saying into what. */
 const codec = { decode: (value: string): unknown => value, encode: String };
 
 describe("la revisión de una definición", () => {
@@ -126,7 +126,7 @@ describe("la revisión de una definición", () => {
       examples: z.unknown().meta({ examples: [1] }),
       deprecated: z.any().meta({ deprecated: true }),
       "con nombre": z.unknown().meta({ id: "tool_test_open_value" }),
-      // Lo que dice la anotación no es lo que Zod comprueba.
+      // What the annotation says is not what Zod checks.
       "dice que es un texto": z.unknown().meta({ type: "string" }),
       "con valor por defecto": z.unknown().default(1),
       "que admite nulo": z.unknown().readonly().nullable(),
@@ -140,7 +140,7 @@ describe("la revisión de una definición", () => {
       "un objeto que dice que no": z.looseObject({}).meta({ additionalProperties: false }),
       json: z.json(),
       "json en una lista": z.array(z.json()),
-      // Entra descrito y sale como cualquier cosa, o al revés.
+      // It goes in described and comes out as anything, or the other way round.
       "convertido al salir": z.codec(z.string(), z.unknown(), codec),
       "encadenado al salir": z.string().pipe(z.any()),
       "convertido en una lista": z.array(z.codec(z.string(), z.unknown(), codec)),
@@ -153,7 +153,7 @@ describe("la revisión de una definición", () => {
     };
     for (const [name, value] of Object.entries(open)) {
       const output = z.strictObject({ value });
-      // Un valor por defecto trae además su propio aviso.
+      // A default value also brings its own warning.
       const isOpen = (line: string) => / open_(value|object)$/.test(line);
       const found = reasons({ ...draftNote, output }).filter(isOpen);
       expect(found, name).toHaveLength(1);
@@ -167,23 +167,23 @@ describe("la revisión de una definición", () => {
 
   it("de la entrada cuenta lo que manda el agente; de la salida, lo que se entrega", () => {
     const text = z.codec(z.string(), z.unknown(), codec).describe("Un texto.");
-    // Lo que recibe `run` no viaja a ninguna parte.
+    // What `run` receives does not travel anywhere.
     expect(reasons({ ...draftNote, input: z.strictObject({ text }) })).toEqual([]);
 
-    // Un valor convertido y descrito por los dos lados pasa.
+    // A value converted and described on both sides passes.
     const length = z.codec(z.string(), z.number(), {
       decode: (value) => value.length,
       encode: String,
     });
     expect(reasons({ ...draftNote, output: z.strictObject({ length }) })).toEqual([]);
 
-    // Entra un objeto y sale un texto: la respuesta no llevaría un objeto.
+    // An object goes in and a text comes out: the response would not carry an object.
     const output = z.codec(z.strictObject({ draft: z.string() }), z.string(), {
       decode: ({ draft }) => draft,
       encode: (draft) => ({ draft }),
     });
     expect(reasons({ ...draftNote, output })).toEqual(["/output not_an_object_schema"]);
-    // Y al revés: el agente lee que se entrega un texto, así que tampoco.
+    // And the other way round: the agent reads that a text is delivered, so neither.
     const parsed = z.codec(z.string(), z.strictObject({ draft: z.string() }), {
       decode: (draft) => ({ draft }),
       encode: ({ draft }) => draft,
@@ -192,7 +192,7 @@ describe("la revisión de una definición", () => {
   });
 
   it("lo que se entrega sale de `run`: el esquema no pone un valor suyo", () => {
-    // `JSON.parse` da `any`: TypeScript deja ponerlo donde se declaró un texto.
+    // `JSON.parse` gives `any`: TypeScript lets it be put where a text was declared.
     const wrong = () => JSON.parse('{"fila":1}');
     const text = z.string();
     const filled = {
@@ -222,7 +222,7 @@ describe("la revisión de una definición", () => {
         /^\/screen\/schema\/value.* filled_value$/,
       );
     }
-    // En la entrada sí: es cómo se le dice al agente qué pasa si no lo manda.
+    // In the input yes: it is how the agent is told what happens if it does not send it.
     const input = z.strictObject({ text: text.default("").describe("Un texto.") });
     expect(reasons({ ...draftNote, input })).toEqual([]);
 
@@ -284,7 +284,7 @@ describe("la revisión de una definición", () => {
     const input = z.strictObject({ when: z.date().describe("Cuándo.") });
     expect(reasons({ ...draftNote, input })).toEqual(["/input cannot_publish"]);
     expect(reasons({ ...draftNote, input: z.string() })).toEqual(["/input not_an_object_schema"]);
-    // Una transformación en la salida: el esquema publicado no diría lo que sale.
+    // A transformation in the output: the published schema would not say what comes out.
     const output = z.strictObject({ draft: z.string().transform((text) => text.length) });
     expect(reasons({ ...draftNote, output })).toEqual(["/output cannot_publish"]);
   });
@@ -300,7 +300,7 @@ describe("la revisión de una definición", () => {
     expect(reasons({ ...readNotebook, output: z.strictObject({ rows: rows.min(1) }) })).toEqual([
       "/output/rows list_has_minimum",
     ]);
-    // Cuenta la lista que se entrega, que es la que se corta.
+    // It counts the delivered list, which is the one cut.
     const joined = z.codec(rows, z.string(), {
       decode: (all) => all.map((row) => row.label).join(),
       encode: () => [],
@@ -312,7 +312,7 @@ describe("la revisión de una definición", () => {
     for (const list of [rows.min(1).pipe(rows), z.codec(z.string(), rows, later)]) {
       expect(reasons({ ...readNotebook, output: z.strictObject({ rows: list }) })).toEqual([]);
     }
-    // Una herramienta que olvida su lista falla: no entrega una vacía.
+    // A tool that forgets its list fails: it does not deliver an empty one.
     for (const list of [rows.default([]), rows.prefault([])]) {
       expect(reasons({ ...readNotebook, output: z.strictObject({ rows: list }) })).toContain(
         "/output/rows filled_value",

@@ -1,16 +1,16 @@
 /**
- * La comparación de período de punta a punta (tarea 7 de F2, ADR 0162): el motor de consultas y
- * su caché de verdad, el conector de Postgres y un Postgres de verdad, que filtra el rango que se
- * le pide. Lo que se prueba:
+ * The period comparison end to end (task 7 of F2, ADR 0162): the query engine and its real cache,
+ * the Postgres connector and a real Postgres, which filters the range it is asked for. What is
+ * tested:
  *
- * - se pide el mismo dataset con el rango desplazado y las series quedan alineadas;
- * - el rango relativo se resuelve una vez, con la zona del espacio;
- * - contra otra medida no hay segunda consulta;
- * - un calendario propio se lee con el acceso de quien pide, aunque esté en otra conexión;
- * - nada se lee de otro espacio ni de una conexión que nadie nombró;
- * - si el dataset o el acceso cambian entre las dos consultas, no se compara.
+ * - the same dataset is asked with the range shifted and the series are left aligned;
+ * - the relative range is resolved once, with the workspace zone;
+ * - against another measure there is no second query;
+ * - an own calendar is read with the access of whoever asks, even if it is on another connection;
+ * - nothing is read from another workspace or from a connection nobody named;
+ * - if the dataset or access change between the two queries, it does not compare.
  *
- * Las tiendas y las ventas son inventadas. Las cifras van calculadas a mano.
+ * The stores and sales are made up. The figures are calculated by hand.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -76,9 +76,9 @@ import { ShapeRunner, shapePoolOf } from "./shape-runner";
 import { addMember, insertUser, insertWorkspace, roomy } from "./test-helpers";
 import { compiledWorker, SHAPE_WORKER } from "./testing/compiled-worker";
 
-// Las formas corren en un hilo: aquí arranca ya compilado (ADR 0263).
+// The shapes run in a thread: here it starts already compiled (ADR 0263).
 const COMPILED = await compiledWorker(SHAPE_WORKER);
-/** La comparación corre en el hilo de formas (ADR 0264): las pruebas le pasan uno propio. */
+/** The comparison runs in the shapes thread (ADR 0264): the tests pass it one of their own. */
 const runner = new ShapeRunner({
   ...shapePoolOf({ INSTALLATION_SIZE: "small" }),
   workerOptions: COMPILED,
@@ -96,12 +96,12 @@ const LIMITS = {
   maxBytesRead: 10 ** 9,
 };
 
-/** La zona del espacio de la prueba, cinco o más horas detrás de UTC. Es un dato de la prueba. */
+/** The test workspace zone, five or more hours behind UTC. It is a test datum. */
 const ZONE = "America/Lima";
-/** El 1 de abril en UTC; todavía 31 de marzo en la zona del espacio. */
+/** 1 April in UTC; still 31 March in the workspace zone. */
 const NOW = new Date("2031-04-01T02:00:00Z");
 
-/** Un esquema por origen: la misma tabla con datos distintos. */
+/** A schema per origin: the same table with different data. */
 const SCHEMAS = { main: "cmp_principal", second: "cmp_segundo", foreign: "cmp_ajeno" } as const;
 
 let t: TestDatabase;
@@ -112,10 +112,13 @@ let otherWorkspaceId: string;
 let ana: Actor;
 let beto: Actor;
 let carla: Actor;
-/** Lo que la fuente hace la próxima vez que ejecuta, antes de responder. */
+/** What the source does the next time it executes, before responding. */
 let duringNextQuery: (() => Promise<void>) | null = null;
 
-/** El conector de Postgres, con un gancho al ejecutar: así una prueba cambia algo entre dos consultas. */
+/**
+ * The Postgres connector, with a hook on executing: that way a test changes something between two
+ * queries.
+ */
 function hookedConnector(): AnyConnector {
   const real = createPostgresConnector() as unknown as Connector;
   return {
@@ -125,7 +128,7 @@ function hookedConnector(): AnyConnector {
       const session = (await real.open(...args)) as ConnectorSession;
       const execute = session.execute?.bind(session);
       if (execute === undefined) return session;
-      // La sesión viene congelada: se copia en vez de envolverla.
+      // The session comes frozen: it is copied instead of wrapped.
       return {
         ...session,
         execute: async (...call: Parameters<typeof execute>) => {
@@ -139,7 +142,7 @@ function hookedConnector(): AnyConnector {
   } as unknown as AnyConnector;
 }
 
-/** Lo que llega al registro de seguridad. */
+/** What reaches the security log. */
 const denials: { reason: unknown; userId: unknown; workspaceId: unknown }[] = [];
 
 function makeDeps(): ComparedQueryDeps {
@@ -183,7 +186,7 @@ function makeDeps(): ComparedQueryDeps {
   };
 }
 
-/** La cuenta con que consulta el conector. */
+/** The account the connector queries with. */
 let reader: ReaderAccount;
 
 beforeAll(async () => {
@@ -192,7 +195,8 @@ beforeAll(async () => {
   reader = await createReaderAccount(t.url);
   dir = await mkdtemp(join(tmpdir(), "mixto-comparacion-"));
   for (const [source, schema] of Object.entries(SCHEMAS)) {
-    // `main`: marzo suma 100 + 50 + 7 = 157; febrero, 80 + 20 = 100. Las otras, cifras que se notan.
+    // `main`: March adds up 100 + 50 + 7 = 157; February, 80 + 20 = 100. The others, figures that
+    // stand out.
     const factor = source === "main" ? 1 : source === "second" ? 1000 : 1_000_000;
     await db.$client.query(
       `create schema ${schema};
@@ -227,7 +231,7 @@ const PERIOD: Extract<DatasetParameter, { type: "date_range" }> = {
   type: "date_range",
   default: { kind: "relative", preset: "this_month", days: null, previous: false },
   validation: { maxDays: null },
-  // La consulta filtra el rango por `dia` (ADR 0176).
+  // The query filters the range by `dia` (ADR 0176).
   column: "dia",
 };
 
@@ -347,7 +351,7 @@ beforeEach(async () => {
   main = await sales(ana, workspaceId, "main");
 });
 
-// ── Pedidos ────────────────────────────────────────────────────────────────────────────
+// ── Requests ───────────────────────────────────────────────────────────────────────────
 
 const PATH = "/widgets/0/data/compare";
 const SUM = { name: "total", agg: "sum", field: "monto" } as const;
@@ -428,7 +432,7 @@ const TWO_DAYS = { periodo: { kind: "fixed", from: "2031-03-28", to: "2031-03-29
 describe("contra otro período", () => {
   it("pide el mismo dataset con el rango desplazado y compara total y serie", async () => {
     const response = await ask({ total: kpi(monthBefore), dias: byDay(monthBefore) });
-    // Marzo: 100 + 50 + 7. Febrero entero: 80 + 20; el 31 de enero queda fuera.
+    // March: 100 + 50 + 7. Whole February: 80 + 20; 31 January is left out.
     expect(summary(response.results.get("total"))).toEqual({
       rows: [["157.00"]],
       compared: ["100.00"],
@@ -447,7 +451,7 @@ describe("contra otro período", () => {
       comparison: { from: "2031-02-01", to: "2031-02-28" },
       inProgress: true,
     });
-    // Dos formas con la misma comparación: una consulta por período.
+    // Two shapes with the same comparison: one query per period.
     expect(await runs()).toBe(2);
   });
 
@@ -470,7 +474,7 @@ describe("contra otro período", () => {
     );
     const outcome = response.results.get("cifra");
     if (!outcome?.ok || !outcome.comparison?.ok) throw new Error("La fórmula no se comparó");
-    // Marzo: 157 en tres ventas. Febrero: 100 en dos.
+    // March: 157 in three sales. February: 100 in two.
     expect(Number(outcome.result.rows[0]?.[0])).toBeCloseTo(1570 / 3, 6);
     expect(outcome.comparison.comparison.values.map((row) => Number(row[0]))).toEqual([500]);
   });
@@ -510,7 +514,7 @@ describe("contra otro período", () => {
               sum(monto) filter (where dia between '2031-02-01' and '2031-02-28') as antes
        from ${SCHEMAS.main}.ventas group by grouping sets ((tienda), ())`,
     );
-    /** Las cifras como número; la tienda, como viene. */
+    /** The figures as number; the store, as it comes. */
     const numbers = (row: readonly unknown[] | undefined, from = 0) =>
       (row ?? []).map((value, at) =>
         at < from || value === null || typeof value !== "string" ? value : Number(value),
@@ -540,13 +544,14 @@ describe("contra otro período", () => {
       if (want?.[3] === null) expect(row[3]).toBeNull();
       else expect(row[3]).toBeCloseTo(Number(want?.[3]), 12);
     }
-    // Ordenado por la variación, de mayor a menor; lo que no tiene con qué compararse, al final.
+    // Ordered by the variation, from largest to smallest; what has nothing to compare with, at the
+    // end.
     const changes = got.map((row) => row[3]);
     const present = changes.filter((one): one is number => typeof one === "number");
     expect(present).toEqual([...present].sort((a, b) => b - a));
     expect(changes.slice(present.length).every((one) => one === null)).toBe(true);
 
-    // Sin elegir con qué comparar, la cifra llega vacía y se dice por qué.
+    // Without choosing what to compare with, the figure arrives empty and why is said.
     const toggle = { kind: "variable", name: "alternador" } as const;
     const off = await ask(shapes(toggle), { variables: { alternador: null } });
     const plain = off.results.get("total");
@@ -560,7 +565,7 @@ describe("contra otro período", () => {
 
   it("un dataset guardado en la versión 2 sigue abriendo: compara el total y niega la serie", async () => {
     const old = await sales(ana, workspaceId, "main");
-    // Lo que dejó guardado la versión 2: el rango sin columna.
+    // What version 2 left saved: the range without a column.
     const rangeV2 = {
       name: "periodo",
       label: null,
@@ -569,8 +574,8 @@ describe("contra otro período", () => {
       default: { kind: "relative", preset: "this_month", days: null, previous: false },
       validation: { maxDays: null },
     };
-    // Una versión guardada no se cambia: se escribe otra, como la dejó la app de antes, y se
-    // publica por la app.
+    // A saved version is not changed: another is written, as the previous app left it, and
+    // published through the app.
     const [row] = await db
       .insert(datasetVersion)
       .values({
@@ -581,7 +586,7 @@ describe("contra otro período", () => {
         definition: {
           schemaVersion: 2,
           parameters: [rangeV2],
-          // Las columnas de entonces no decían moneda ni unidad.
+          // The columns of back then said neither currency nor unit.
           columns: salesColumns().map(({ currency: _currency, unit: _unit, ...column }) => column),
         },
       })
@@ -599,7 +604,8 @@ describe("contra otro período", () => {
       rows: [["157.00"]],
       compared: ["100.00"],
     });
-    // La serie sale igual, sin comparación: no se puede probar que `dia` es lo que filtra.
+    // The series comes out the same, without comparison: it cannot be proved that `dia` is what
+    // filters.
     expect(summary(response.results.get("dias"))).toEqual({
       rows: [
         ["2031-03-01", "100.00"],
@@ -611,7 +617,7 @@ describe("contra otro período", () => {
   });
 
   it("«este mes» se resuelve una vez, con la zona del espacio, y viaja fijo", async () => {
-    // En UTC ya es abril; en la zona del espacio todavía es 31 de marzo.
+    // In UTC it is already April; in the workspace zone it is still 31 March.
     const response = await ask({ total: kpi({ kind: "previous_period" }) }, { params: {} });
     expect(summary(response.results.get("total"))).toEqual({
       rows: [["157.00"]],
@@ -620,7 +626,7 @@ describe("contra otro período", () => {
   });
 
   it("si la medianoche pasa en medio del pedido, las dos consultas siguen hablando del mismo mes", async () => {
-    // La primera lectura del reloj es todavía marzo en la zona del espacio; las demás, ya abril.
+    // The first clock reading is still March in the workspace zone; the others, April already.
     let reads = 0;
     const deps = makeDeps();
     const response = await runComparedQuery(
@@ -661,7 +667,7 @@ describe("contra otro período", () => {
       compare: { spec: { against: { kind: "measure", field: "metas" } }, path: PATH },
     };
     const response = await ask({ total: request });
-    // Metas de marzo: 90 + 100 + 0 = 190.
+    // March goals: 90 + 100 + 0 = 190.
     expect(summary(response.results.get("total"))).toEqual({
       rows: [["157.00", "190.00"]],
       compared: ["190.00"],
@@ -674,7 +680,7 @@ describe("contra otro período", () => {
       ...PERIOD,
       validation: { maxDays: 28 },
     });
-    // Febrero (28 días) entra; contra enero entero (31) no.
+    // February (28 days) gets in; against whole January (31) no.
     const response = await ask(
       { total: kpi(monthBefore) },
       { datasetId: limited.datasetId, params: { periodo: FEBRUARY } },
@@ -716,7 +722,7 @@ describe("el rango tiene que llegar a la fuente", () => {
     default: null,
     validation: { minLength: null, maxLength: null },
   };
-  /** Un dataset de ventas cuya consulta no aplica el rango que declara. */
+  /** A sales dataset whose query does not apply the range it declares. */
   const unapplied = async (where: string, parameters: DatasetParameter[]) => {
     const connectionId = await connectionFor(ana, workspaceId, `Rango ${uuidv7().slice(-6)}`);
     return dataset(
@@ -733,7 +739,7 @@ describe("el rango tiene que llegar a la fuente", () => {
     name: "periodo",
   });
 
-  // Sin la guarda, las dos consultas eran la misma: 257 contra 257, «0 %, ok».
+  // Without the guard, the two queries were the same: 257 against 257, «0 %, ok».
   it("una consulta que no nombra el rango no se compara, y lo actual llega igual", async () => {
     const id = await unapplied("-- and dia between {{periodo.from}} and {{periodo.to}}", [PERIOD]);
     const response = await ask({ total: kpi(monthBefore) }, { datasetId: id });
@@ -750,7 +756,8 @@ describe("el rango tiene que llegar a la fuente", () => {
     );
     const response = await ask({ total: kpi(monthBefore) }, { datasetId: id });
     expect(summary(response.results.get("total"))).toMatchObject({ failed: NOT_APPLIED });
-    // Con el otro parámetro elegido el bloque entra, y el rango con él: norte, marzo contra febrero.
+    // With the other parameter chosen the block gets in, and the range with it: north, March against
+    // February.
     const chosen = await ask(
       { total: kpi(monthBefore) },
       { datasetId: id, params: { periodo: MARCH, zona: "norte" } },
@@ -763,7 +770,7 @@ describe("el rango tiene que llegar a la fuente", () => {
 
   it("con la caché caliente tampoco: lo guardado de esa consulta no aplicó el rango", async () => {
     const id = await unapplied("-- {{periodo.from}}", [PERIOD]);
-    // La consulta del otro período ya quedó en la caché, pedida sin la guarda.
+    // The other period query was already in the cache, asked without the guard.
     const february = () =>
       runQuery(makeDeps(), ana, workspaceId, {
         target: { kind: "dataset", datasetId: id, source: "published" },
@@ -809,8 +816,8 @@ describe("con reglas guardadas y calendario propio", () => {
     const other = await connectionFor(ana, workspaceId, "Calendarios");
     await rule(calendarRule(await calendarDataset(ana, workspaceId, other)));
     const response = await ask({ dias: byDay(COMMERCIAL) }, { params: TWO_DAYS });
-    // El 28 de marzo se compara con el 22 de abril de 2030 (40). El 29 no tiene ventas. El 23,
-    // que cae entre las dos parejas y vale 999, no entra.
+    // 28 March is compared with 22 April 2030 (40). The 29th has no sales. The 23rd, which falls
+    // between the two pairs and is worth 999, does not get in.
     expect(summary(response.results.get("dias"))).toEqual({
       rows: [["2031-03-28", "50.00"]],
       compared: ["40.00"],
@@ -855,7 +862,7 @@ describe("con reglas guardadas y calendario propio", () => {
     });
   });
 
-  /** beto ve todas las ventas; del calendario, lo que se le conceda. */
+  /** beto sees all the sales; of the calendar, what is granted to them. */
   async function restrictCalendar(calendarId: string, values: readonly string[]) {
     const region = await createUserAttribute({ db }, ana, {
       workspaceId,
@@ -906,7 +913,7 @@ describe("con reglas guardadas y calendario propio", () => {
     await rule(calendarRule(calendarId));
     await restrictCalendar(calendarId, []);
     await ask({ dias: byDay(COMMERCIAL) }, { params: TWO_DAYS });
-    // Quien puede verlo no deja ninguna línea.
+    // Whoever can see it leaves no line.
     expect(denials).toEqual([]);
     await ask({ dias: byDay(COMMERCIAL), otra: byDay(COMMERCIAL) }, { params: TWO_DAYS }, beto);
     expect(denials).toEqual([{ reason: "calendar_forbidden", userId: beto.userId, workspaceId }]);
@@ -943,7 +950,7 @@ describe("la comparación no lee datos de otro espacio ni de otra conexión", ()
     const second = await sales(ana, workspaceId, "second");
     const foreign = await sales(carla, otherWorkspaceId, "foreign");
     const total = { total: kpi(monthBefore) };
-    // Las tres quedan en la caché, con los mismos parámetros.
+    // The three stay in the cache, with the same parameters.
     const theirs = await ask(total, { datasetId: foreign.datasetId }, carla, otherWorkspaceId);
     expect(summary(theirs.results.get("total"))).toMatchObject({ rows: [["157000000.00"]] });
     const other = await ask(total, { datasetId: second.datasetId });
@@ -990,7 +997,8 @@ describe("la comparación no lee datos de otro espacio ni de otra conexión", ()
   it("una regla que apunta a un calendario de otro espacio no lo lee, aunque esté en la caché", async () => {
     const theirConnection = await connectionFor(carla, otherWorkspaceId, "Ajena");
     const theirs = await calendarDataset(carla, otherWorkspaceId, theirConnection, "foreign");
-    // El servicio no deja guardarla así: se escribe a mano, como si algo la hubiera dejado.
+    // The service does not let it be saved like this: it is written by hand, as if something had
+    // left it.
     await db.insert(comparisonRule).values({
       workspaceId,
       name: "comercial",
@@ -1025,7 +1033,8 @@ describe("la comparación no lee datos de otro espacio ni de otra conexión", ()
     duringNextQuery = async () => {
       const target = { workspaceId, datasetId: main.datasetId };
       const draft = await openDraft({ db }, ana, target);
-      // La versión nueva duplica cada monto: compararla con la anterior daría una caída inventada.
+      // The new version doubles each amount: comparing it with the previous one would give a
+      // made-up drop.
       await saveDraft({ db }, ana, {
         ...target,
         query: salesQuery(SCHEMAS.main).replace("monto,", "monto * 2 as monto,"),
@@ -1084,7 +1093,7 @@ describe("la comparación no lee datos de otro espacio ni de otra conexión", ()
     });
     await ask({ total: kpi(monthBefore) });
     const limited = await ask({ total: kpi(monthBefore) }, {}, beto);
-    // Solo el norte: marzo 100 + 7; febrero 80.
+    // Only the north: March 100 + 7; February 80.
     expect(summary(limited.results.get("total"))).toMatchObject({
       rows: [["107.00"]],
       compared: ["80.00"],
@@ -1101,7 +1110,7 @@ describe("la comparación no lee datos de otro espacio ni de otra conexión", ()
 
   it("una columna sensible para quien pide no llega ni en lo actual ni en la comparación", async () => {
     await hideAmount("sensitive");
-    // Quien sí la ve deja las dos consultas en la caché.
+    // Whoever does see it leaves both queries in the cache.
     const full = await ask({ total: kpi(monthBefore) });
     expect(summary(full.results.get("total"))).toMatchObject({
       rows: [["157.00"]],
@@ -1124,7 +1133,7 @@ describe("la comparación no lee datos de otro espacio ni de otra conexión", ()
 });
 
 describe("una serie de instantes, contra Postgres de verdad", () => {
-  /** Un dato por hora en una columna con zona, y un dataset que corta los días como diga `day`. */
+  /** One datum per hour in a column with zone, and a dataset that cuts days as `day` says. */
   async function hourly(day: string): Promise<string> {
     const schema = SCHEMAS.main;
     await db.$client.query(
@@ -1168,7 +1177,7 @@ describe("una serie de instantes, contra Postgres de verdad", () => {
   it("filtrada sin zona, la sesión corta en UTC: no se compara, y lo actual llega igual", async () => {
     const { rows, comparison } = await askHours("momento::date");
     expect(rows).toHaveLength(24);
-    // La primera hora del día UTC es la víspera en la zona del espacio.
+    // The first hour of the UTC day is the day before in the workspace zone.
     expect(rows[0]?.[0]).toBe("2031-03-28T00:00:00Z");
     expect(comparison.ok ? "comparó" : comparison.error.details.problems).toEqual([
       {
@@ -1205,7 +1214,7 @@ describe("una página compara con los permisos de quien la mira (ADR 0264)", () 
     },
   };
 
-  /** Lo que recibe el widget, ya por la ruta de datos de la página. */
+  /** What the widget receives, already through the page data route. */
   async function received(who: Actor, widget: object, maxRows?: number) {
     const deps = { db, widgets: mockRegistry(), reviewer: runner };
     const made = await createPage(deps, ana, {
@@ -1272,7 +1281,7 @@ describe("una página compara con los permisos de quien la mira (ADR 0264)", () 
   );
 
   it("con más filas que el tope, la cifra se calcula igual y solo la comparación falla", async () => {
-    // El total se pide a la fuente, como sin comparar: comparar no puede quitar el dato.
+    // The total is asked of the source, as without comparing: comparing cannot remove the datum.
     expect(await read(ana, 2)).toEqual({ rows: [["157.00"]], comparison: { failed: true } });
   });
 
@@ -1283,8 +1292,8 @@ describe("una página compara con los permisos de quien la mira (ADR 0264)", () 
       (await insertUser(db, `vera-${uuidv7()}@ejemplo.test`)).id,
       "viewer",
     );
-    // Marzo: 157. Febrero: 100. El norte: 107 y 80.
-    // Las fechas viajan al widget, con que el mes todavía no termina: la pantalla lo dice.
+    // March: 157. February: 100. The north: 107 and 80. The dates travel to the widget, with the
+    // month not yet over: the screen says so.
     const periods = {
       current: { from: "2031-03-01", to: "2031-03-31" },
       comparison: { from: "2031-02-01", to: "2031-02-28" },
@@ -1314,10 +1323,10 @@ describe("una página compara con los permisos de quien la mira (ADR 0264)", () 
       rows: [{ column: "region", attributeId: region.id }],
       columns: [],
     });
-    // La consulta sin parámetros de la página usa el período por defecto: este mes (marzo).
+    // The page's query without parameters uses the default period: this month (March).
     expect(await read(viewer)).toEqual({ rows: [["107.00"]], compared: ["80.00"], periods });
 
-    // Y la columna que no puede ver no llega ni en lo actual ni en la comparación.
+    // And the column they cannot see arrives neither in the current one nor in the comparison.
     await setDatasetAccess({ db }, ana, {
       workspaceId,
       datasetId: main.datasetId,

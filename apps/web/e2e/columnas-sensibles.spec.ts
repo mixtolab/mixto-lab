@@ -5,10 +5,10 @@ import { borrarFuente, conectarFuente, crearFuente } from "./fuente";
 import { aceptarInvitacion, completarPrimerArranque, ESPACIO, INVITADO, invitar } from "./helpers";
 
 /**
- * Marcar y desmarcar una columna como sensible desde la pantalla (ADR 0273), contra el Postgres de
- * los recorridos. Ana administra el acceso y lo hace todo en el navegador; Beto es editor y pide
- * la versión publicada por la API, como la pide una página. Las ventas y los documentos son
- * inventados.
+ * Marking and unmarking a column as sensitive from the screen (ADR 0273), against the walkthroughs'
+ * Postgres. Ana administers access and does everything in the browser; Beto is an editor and asks
+ * for the published version through the API, as a page asks for it. The sales and documents are
+ * made up.
  */
 const FUENTE = { nombre: "recorrido_clases", clave: "clave-inventada-de-clases-5521" };
 const ESQUEMA = FUENTE.nombre;
@@ -45,7 +45,7 @@ interface Respuesta {
   rows: unknown[][];
 }
 
-/** Crea un dataset por la API y publica su primera versión, con sus columnas guardadas. */
+/** Creates a dataset through the API and publishes its first version, with its columns saved. */
 async function publicarDataset(
   quien: APIRequestContext,
   conexion: string,
@@ -78,7 +78,7 @@ test("quien administra el acceso marca una columna como sensible y la desmarca",
   const dataset = await publicarDataset(page.request, conexion, "Ventas con documento");
   await publicarDataset(page.request, conexion, "Resumen de ventas");
 
-  // Beto entra como editor: no administra el acceso ni ve datos sensibles.
+  // Beto signs in as editor: does not administer access or see sensitive data.
   const enlace = await invitar(page, INVITADO.correo, "Editor");
   const deBeto = await browser.newContext({ locale: "es-ES" });
   const paginaDeBeto = await deBeto.newPage();
@@ -91,17 +91,17 @@ test("quien administra el acceso marca una columna como sensible y la desmarca",
     expect(respuesta.status()).toBe(200);
     return (await respuesta.json()) as Respuesta;
   };
-  // Por nombre y no por lugar: una columna oculta corre a las que vienen después.
+  // By name and not by place: a hidden column shifts those that come after.
   const documentos = (respuesta: Respuesta) => {
     const lugar = respuesta.columns.findIndex((columna) => columna.name === "documento");
     expect(lugar).toBeGreaterThanOrEqual(0);
     return respuesta.rows.map((fila) => fila[lugar]);
   };
 
-  // Antes de marcar nada, Beto recibe los documentos.
+  // Before anything is marked, Beto receives the documents.
   expect(documentos(await publicada(beto))).toEqual(["DOC-9001", "DOC-9002", "DOC-9003"]);
 
-  // Ana abre el dataset y va a la pestaña del acceso.
+  // Ana opens the dataset and goes to the access tab.
   await page.goto(`/w/${ESPACIO.direccion}/datasets/${dataset}`);
   await page.getByRole("tab", { name: "Acceso" }).click();
   const panel = page.getByRole("tabpanel");
@@ -114,8 +114,8 @@ test("quien administra el acceso marca una columna como sensible y la desmarca",
   const guardar = panel.getByRole("button", { name: "Guardar clases" });
   await expect(guardar).toBeDisabled();
 
-  // Marca la columna de documentos como sensible. Es la primera protección de la conexión: la
-  // pantalla lo avisa, con el otro dataset que sigue abierto, antes de guardar nada.
+  // Marks the documents column as sensitive. It is the first protection of the connection: the
+  // screen warns of it, with the other dataset that stays open, before saving anything.
   await panel.getByLabel("Clase de documento").selectOption({ label: "Sensible" });
   await expect(panel.getByText("Un cambio sin guardar")).toBeVisible();
   await guardar.click();
@@ -126,7 +126,7 @@ test("quien administra el acceso marca una columna como sensible y la desmarca",
   await expect(aviso).toContainText("Tú tienes el permiso de ver datos sensibles");
   await expect(aviso).toContainText("Otro dataset publicado de esta conexión sigue sin protección");
   await expect(aviso.getByRole("link", { name: "Resumen de ventas" })).toBeVisible();
-  // Todavía no se guardó nada.
+  // Nothing has been saved yet.
   expect(documentos(await publicada(beto))).toEqual(["DOC-9001", "DOC-9002", "DOC-9003"]);
   await aviso.getByRole("button", { name: "Guardar igual" }).click();
   await expect(panel.getByText("Guardado.")).toBeVisible();
@@ -135,7 +135,7 @@ test("quien administra el acceso marca una columna como sensible y la desmarca",
     panel.getByText("La conexión «Ventas con clases» tiene datos protegidos"),
   ).toBeVisible();
 
-  // Desde la consulta siguiente, a Beto la columna le llega vacía y marcada; a Ana, con valores.
+  // From the next query on, the column reaches Beto empty and marked; Ana, with values.
   const paraBeto = await publicada(beto);
   expect(paraBeto.columns[3]).toMatchObject({ name: "documento", masked: true });
   expect(documentos(paraBeto)).toEqual([null, null, null]);
@@ -143,7 +143,7 @@ test("quien administra el acceso marca una columna como sensible y la desmarca",
   expect(JSON.stringify(paraBeto)).not.toContain("DOC-900");
   expect(documentos(await publicada(page.request))).toEqual(["DOC-9001", "DOC-9002", "DOC-9003"]);
 
-  // Beto no ve la pestaña ni puede leer o cambiar las clases por la ruta.
+  // Beto does not see the tab and cannot read or change the classes through the route.
   await paginaDeBeto.goto(`/w/${ESPACIO.direccion}/datasets/${dataset}`);
   await expect(paginaDeBeto.getByRole("tab", { name: "Columnas" })).toBeVisible();
   await expect(paginaDeBeto.getByRole("tab", { name: "Acceso" })).toHaveCount(0);
@@ -156,13 +156,14 @@ test("quien administra el acceso marca una columna como sensible y la desmarca",
   });
   expect(intento.status()).toBe(403);
 
-  // Al recargar, la pantalla muestra lo guardado.
+  // On reload, the screen shows what is saved.
   await page.reload();
   await page.getByRole("tab", { name: "Acceso" }).click();
   await expect(panel.getByLabel("Clase de documento")).toHaveValue("sensitive");
 
-  // Otra persona cambia el acceso mientras Ana tiene la pantalla abierta (aquí, la misma Ana por
-  // la API): su guardado no entra ni pisa ese cambio, y la pantalla le pide cargar lo guardado.
+  // Another person changes the access while Ana has the screen open (here, Ana herself through the
+  // API): her save does not get in or overwrite that change, and the screen asks her to load what
+  // is saved.
   const porFuera = await page.request.patch(`${API}/datasets/${dataset}/access`, {
     data: {
       expectedRevision: ficha.revision,
@@ -176,7 +177,7 @@ test("quien administra el acceso marca una columna como sensible y la desmarca",
   await panel.getByLabel("Clase de documento").selectOption({ label: "Normal" });
   await guardar.click();
   await expect(panel.getByText("Otra persona cambió el acceso de este dataset")).toBeVisible();
-  // Rige lo que guardó la otra persona: los documentos siguen vacíos y el total ya no llega.
+  // What the other person saved applies: the documents stay empty and the total no longer arrives.
   const conLoDeAfuera = await publicada(beto);
   expect(documentos(conLoDeAfuera)).toEqual([null, null, null]);
   expect(conLoDeAfuera.columns.map((columna) => columna.name)).toEqual([
@@ -186,10 +187,10 @@ test("quien administra el acceso marca una columna como sensible y la desmarca",
   ]);
   await panel.getByRole("button", { name: "Cargar lo guardado" }).click();
   await expect(panel.getByLabel("Clase de total")).toHaveValue("hidden");
-  // Lo que Ana había elegido sigue en pantalla, sobre lo que guardó la otra persona.
+  // What Ana had chosen is still on screen, over what the other person saved.
   await expect(panel.getByLabel("Clase de documento")).toHaveValue("normal");
 
-  // Desmarca las dos y guarda: no hay nada que confirmar, y Beto vuelve a recibir los documentos.
+  // Unmarks both and saves: there is nothing to confirm, and Beto receives the documents again.
   await panel.getByLabel("Clase de total").selectOption({ label: "Normal" });
   await guardar.click();
   await expect(panel.getByText("Guardado.")).toBeVisible();
@@ -205,8 +206,8 @@ test("quien administra el acceso marca una columna como sensible y la desmarca",
     "documento",
   ]);
 
-  // Una columna agregada por su nombre que la versión publicada no trae: avisa lo que causaría, y
-  // se puede volver atrás sin guardar.
+  // A column added by its name that the published version does not bring: warns of what it would
+  // cause, and one can go back without saving.
   await panel.getByLabel("Agregar una columna por su nombre").fill("  sueldo ");
   await panel.getByRole("button", { name: "Agregar", exact: true }).click();
   await panel.getByLabel("Clase de sueldo").selectOption({ label: "Oculta" });
@@ -221,7 +222,7 @@ test("quien administra el acceso marca una columna como sensible y la desmarca",
   await expect(panel.getByLabel("Clase de sueldo")).toHaveCount(0);
   expect(documentos(await publicada(beto))).toEqual(["DOC-9001", "DOC-9002", "DOC-9003"]);
 
-  // Los tres cambios que entraron (marcar, el de afuera y desmarcar) quedaron en la auditoría.
+  // The three changes that got in (marking, the outside one and unmarking) were left in the audit.
   await page.goto(`/w/${ESPACIO.direccion}/settings/audit`);
   const filas = page.getByRole("paragraph");
   await expect(
@@ -244,15 +245,15 @@ test("quien va a «Acceso» mientras la consulta corre se queda ahí; quien ejec
   const ejecutar = page.getByRole("button", { name: "Ejecutar", exact: true });
   const panel = page.getByRole("tabpanel");
 
-  // Desde «Acceso», sin elegir otra pestaña, ejecutar lleva a Resultados como desde cualquiera.
+  // From «Acceso», without choosing another tab, running leads to Results as from any other.
   await pestana("Acceso").click();
   await expect(panel.getByLabel("Clase de documento")).toHaveValue("normal");
   await ejecutar.click();
   await expect(page.getByRole("cell", { name: "DOC-9001" })).toBeVisible();
   await elegida("Resultados");
 
-  // Las consultas que siguen se retienen: la persona elige pestaña con la consulta ya en camino, y
-  // recién entonces se la suelta.
+  // The queries that follow are held: the person chooses a tab with the query already on its way,
+  // and only then is it released.
   const retenidas: (() => void)[] = [];
   await page.route(
     (url) => url.pathname === `${API}/queries/run`,
@@ -266,18 +267,18 @@ test("quien va a «Acceso» mientras la consulta corre se queda ahí; quien ejec
   const consultaEnCamino = () => expect.poll(() => retenidas.length).toBe(1);
   const soltar = () => retenidas.shift()?.();
 
-  // Con el ratón: va a «Acceso» mientras la consulta corre y ahí se queda, con su ficha.
+  // With the mouse: goes to «Acceso» while the query runs and stays there, with its tab.
   await ejecutar.click();
   await consultaEnCamino();
   await pestana("Acceso").click();
   await expect(panel.getByLabel("Clase de documento")).toHaveValue("normal");
   soltar();
-  // El botón vuelve a «Ejecutar» cuando la ejecución terminó del todo.
+  // The button goes back to «Ejecutar» when the run has finished completely.
   await expect(ejecutar).toBeEnabled();
   await elegida("Acceso");
   await expect(panel.getByLabel("Clase de documento")).toHaveValue("normal");
 
-  // Con el teclado: desde Columnas, la flecha lleva a «Acceso», y también se respeta.
+  // With the keyboard: from Columns, the arrow leads to «Acceso», and that is respected too.
   await pestana("Columnas").click();
   await ejecutar.click();
   await consultaEnCamino();
@@ -305,8 +306,8 @@ test("lo elegido sin guardar en «Acceso» sigue ahí al cambiar de pestaña o e
     return ((await ficha.json()) as { columns: unknown[] }).columns;
   };
 
-  // Elige una clase y no guarda. Lo dicen la pestaña y la cabecera, que es donde el editor dice
-  // lo que falta guardar.
+  // Chooses a class and does not save. The tab and the header say so, which is where the editor
+  // says what is left to save.
   const enCabecera = page.getByText("Clases de columna sin guardar");
   await acceso.click();
   await expect(acceso).not.toContainText("sin guardar");
@@ -314,10 +315,11 @@ test("lo elegido sin guardar en «Acceso» sigue ahí al cambiar de pestaña o e
   await clase.selectOption({ label: "Sensible" });
   await expect(acceso).toContainText("sin guardar");
   await expect(enCabecera).toBeVisible();
-  // El borrador de la consulta no cambió: su estado sigue diciendo lo suyo.
+  // The query draft did not change: its status keeps saying its own.
   await expect(page.getByTestId("draft-state")).toHaveText("Borrador guardado");
 
-  // Se va a otra pestaña: «Acceso» sigue diciendo que hay algo sin guardar, y al volver está.
+  // Goes to another tab: «Acceso» keeps saying there is something unsaved, and on coming back it is
+  // there.
   await pestana("Columnas").click();
   await expect(acceso).toContainText("sin guardar");
   await expect(enCabecera).toBeVisible();
@@ -325,18 +327,19 @@ test("lo elegido sin guardar en «Acceso» sigue ahí al cambiar de pestaña o e
   await expect(clase).toHaveValue("sensitive");
   await expect(panel.getByText("Un cambio sin guardar")).toBeVisible();
 
-  // Ejecuta sin moverse de «Acceso»: el editor la lleva a Resultados y lo elegido no se pierde.
+  // Runs without moving from «Acceso»: the editor takes them to Results and what was chosen is not
+  // lost.
   await page.getByRole("button", { name: "Ejecutar", exact: true }).click();
   await expect(pestana("Resultados")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("cell", { name: "DOC-9001" })).toBeVisible();
   await expect(acceso).toContainText("sin guardar");
   await acceso.click();
   await expect(clase).toHaveValue("sensitive");
-  // Nada de esto guardó algo.
+  // None of this saved anything.
   expect(await guardadas()).toEqual([]);
 
-  // Un enlace de la app pregunta antes de salir, también desde otra pestaña; si se dice que no,
-  // todo sigue.
+  // A link of the app asks before leaving, also from another tab; if one says no, everything goes
+  // on.
   await pestana("Resultados").click();
   let pregunta = "";
   page.once("dialog", (dialogo) => {
@@ -349,7 +352,7 @@ test("lo elegido sin guardar en «Acceso» sigue ahí al cambiar de pestaña o e
   await acceso.click();
   await expect(clase).toHaveValue("sensitive");
 
-  // Descartar lo deja como está guardado: la pestaña deja de avisar y salir ya no pregunta.
+  // Discarding leaves it as saved: the tab stops warning and leaving no longer asks.
   await panel.getByRole("button", { name: "Descartar cambios" }).click();
   await expect(clase).toHaveValue("normal");
   await expect(acceso).not.toContainText("sin guardar");
@@ -357,7 +360,7 @@ test("lo elegido sin guardar en «Acceso» sigue ahí al cambiar de pestaña o e
   await clase.selectOption({ label: "Oculta" });
   await expect(acceso).toContainText("sin guardar");
 
-  // Al recargar, el navegador pregunta; quien acepta pierde lo elegido, que no estaba guardado.
+  // On reload, the browser asks; whoever accepts loses what was chosen, which was not saved.
   let aviso = "";
   page.once("dialog", (dialogo) => {
     aviso = dialogo.type();
@@ -370,7 +373,7 @@ test("lo elegido sin guardar en «Acceso» sigue ahí al cambiar de pestaña o e
   await expect(clase).toHaveValue("normal");
   expect(await guardadas()).toEqual([]);
 
-  // Guardar quita el aviso de la pestaña, y salir no pregunta.
+  // Saving removes the tab's warning, and leaving does not ask.
   await clase.selectOption({ label: "Sensible" });
   await panel.getByRole("button", { name: "Guardar clases" }).click();
   await panel.getByRole("button", { name: "Guardar igual" }).click();
@@ -403,9 +406,9 @@ test("un guardado que sigue en camino al salir de «Acceso» termina igual, y un
   await acceso.click();
   await clase.selectOption({ label: "Sensible" });
 
-  // Desde aquí el guardado y las lecturas de la ficha se retienen. Cada lectura se trae del
-  // servidor al pedirla y se entrega al soltarla: así una lectura hecha antes del guardado puede
-  // llegar después de él.
+  // From here the save and the tab's reads are held. Each read is fetched from the server on being
+  // asked and delivered on being released: that way a read made before the save can arrive after
+  // it.
   const guardados: (() => void)[] = [];
   const lecturas: (() => void)[] = [];
   await page.route(
@@ -430,19 +433,20 @@ test("un guardado que sigue en camino al salir de «Acceso» termina igual, y un
   await expect.poll(() => guardados.length).toBe(1);
   await expect(panel.getByRole("button", { name: "Guardando…" })).toBeDisabled();
 
-  // Sale de la pestaña con el guardado en camino y vuelve: sigue guardando, y pide la ficha.
+  // Leaves the tab with the save on its way and comes back: it is still saving, and asks for the
+  // tab's content.
   await pestana("Columnas").click();
   await expect(acceso).toContainText("sin guardar");
   await acceso.click();
   await expect.poll(() => lecturas.length).toBe(1);
   await expect(panel.getByText("Cargando el acceso…")).toBeVisible();
 
-  // El guardado termina: la pestaña deja de avisar aunque la pantalla siga esperando la ficha.
+  // The save finishes: the tab stops warning although the screen is still waiting for the content.
   guardados.shift()?.();
   await expect(acceso).not.toContainText("sin guardar");
 
-  // Llega la lectura, que salió del servidor antes del guardado y dice «normal». No pisa lo
-  // guardado: la pantalla muestra la columna como sensible y sin nada pendiente.
+  // The read arrives, which left the server before the save and says «normal». It does not
+  // overwrite what was saved: the screen shows the column as sensitive and with nothing pending.
   lecturas.shift()?.();
   await expect(clase).toHaveValue("sensitive");
   await expect(clase).toBeEnabled();

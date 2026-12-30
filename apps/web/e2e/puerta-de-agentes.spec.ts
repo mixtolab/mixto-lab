@@ -1,7 +1,7 @@
 /**
- * Condición de la tarea 3 de F2b: el cliente de referencia del protocolo lista las herramientas y
- * llama a una, contra la app construida tal como se despliega, por la red. Las herramientas son las
- * dos de prueba (`herramientas-de-prueba.ts`) y los datos son inventados.
+ * Condition of task 3 of F2b: the protocol's reference client lists the tools and calls one,
+ * against the built app as it is deployed, over the network. The tools are the two test ones
+ * (`herramientas-de-prueba.ts`) and the data is made up.
  */
 
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -66,7 +66,7 @@ test("la puerta no responde a la sesión del navegador ni a otro sitio", async (
   await completarPrimerArranque(page);
   const { key } = await newKey();
   const data = { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} };
-  // `page.request` lleva la cookie de la sesión abierta.
+  // `page.request` carries the cookie of the open session.
   const withCookie = await page.request.post(DOOR, {
     data,
     headers: { origin: FLOWS_WITH_TEST_CONNECTORS.url },

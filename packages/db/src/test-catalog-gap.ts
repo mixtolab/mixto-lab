@@ -1,73 +1,73 @@
 /**
- * Para pruebas: hace que una creación de tabla de la instancia choque con otra que se confirma
- * entre medio de sus pasos, en el hueco entre mirar el nombre de la tabla y escribir su tipo de
- * fila. La base contesta entonces «type already exists» (42710), que es la carrera
- * (ADR 0180). Con la máquina libre ese hueco dura muy poco; aquí se abre con un freno.
+ * For tests: it makes a table creation of the instance collide with another that commits in between
+ * its steps, in the gap between looking at the table name and writing its row type. The database
+ * then answers «type already exists» (42710), which is the race (ADR 0180). With the machine free
+ * that gap lasts very little; here it is opened with a brake.
  *
- * El freno es `lock table pg_type in share mode` en una sesión de la prueba (ADR 0188). Deja leer
- * `pg_type` a todos y no deja escribirlo. La instancia hace entonces todas sus búsquedas, las que
- * encuentra en su caché del catálogo y las que no, y se queda esperando justo antes de escribir el
- * tipo de su tabla: ya miró el nombre de la tabla y el de su tipo, y no vio la otra creación,
- * que todavía no se confirma. Se confirma la otra, se suelta el freno, y al escribir su tipo la
- * instancia encuentra el de la otra.
+ * The brake is `lock table pg_type in share mode` in a test session (ADR 0188). It lets everyone
+ * read `pg_type` and does not let anyone write it. The instance then does all its lookups, those it
+ * finds in its catalog cache and those it does not, and stays waiting right before writing its
+ * table's type: it already looked at the table name and that of its type, and did not see the other
+ * creation, which has not committed yet. The other is committed, the brake is released, and on
+ * writing its type the instance finds the other's.
  *
- * Antes (ADR 0180) el freno no dejaba ni leer `pg_type`, y la instancia tenía que tener su caché
- * tibia para no leerlo antes del hueco. Si la caché se vaciaba entre medio (pasa cuando otras
- * sesiones del mismo Postgres hacen mucho DDL mientras ella no lee los avisos), la instancia se
- * quedaba esperando antes de mirar el nombre de la tabla y la prueba vencía o chocaba con otro
- * código. Este freno no depende de la caché.
+ * Before (ADR 0180) the brake did not even let `pg_type` be read, and the instance had to have its
+ * cache warm so as not to read it before the gap. If the cache was emptied in between (it happens
+ * when other sessions of the same Postgres do a lot of DDL while it does not read the notices), the
+ * instance stayed waiting before looking at the table name and the test expired or collided with
+ * another code. This brake does not depend on the cache.
  *
- * Si la instancia no llega al freno, o llega y no choca con 42710, falla diciendo qué esperaba y
- * qué tenía cada proceso de la base, como lo mostraban `pg_locks` y `pg_stat_activity`. Nunca da
- * por buena una corrida que no pasó por el hueco. Si falla con la instancia todavía corriendo, la
- * corta antes de soltar el freno, para que la falla llegue sin esperar a que la instancia termine
- *.
+ * If the instance does not reach the brake, or reaches it and does not collide with 42710, it fails
+ * saying what it was waiting for and what each database process had, as `pg_locks` and
+ * `pg_stat_activity` showed it. It never takes as good a run that did not go through the gap. If it
+ * fails with the instance still running, it cuts it before releasing the brake, so that the failure
+ * arrives without waiting for the instance to finish.
  */
 import type { PoolClient } from "pg";
 import { vi } from "vitest";
 import type { Database } from "./client";
 
-/** `pg_type` y `pg_class` tienen el mismo número en toda base. */
+/** `pg_type` and `pg_class` have the same number in every database. */
 const PG_TYPE = 1247;
 const CATALOGS: ReadonlyMap<number, string> = new Map([
   [PG_TYPE, "pg_type"],
   [1259, "pg_class"],
 ]);
-/** Lo que espera, como mucho, a que la instancia llegue al freno. Lo corta `vi.waitFor`. */
+/** The most it waits for the instance to reach the brake. `vi.waitFor` cuts it. */
 const REACH_TIMEOUT_MS = 25_000;
 const REACH_INTERVAL_MS = 50;
 
-/** Un error de una sentencia de la instancia: su código y su texto. */
+/** An error of a statement of the instance: its code and its text. */
 export interface SqlFailure {
   readonly code: string;
   readonly message: string;
 }
 
 export interface GapRaceOptions<Theirs, Result> {
-  /** La base de la prueba. De ella salen las dos sesiones de la prueba: la otra creación y el freno. */
+  /** The test database. From it come the two test sessions: the other creation and the brake. */
   readonly db: Database;
-  /** Una conexión a otra base, para mirar los procesos de la de la prueba. */
+  /** A connection to another database, to look at the processes of the test one. */
   readonly monitor: Database;
-  /** La instancia: se anotan los errores con que terminan las sentencias que pasan por su pool. */
+  /** The instance: the errors with which the statements that go through its pool end are noted. */
   readonly instance: Database;
-  /** La otra creación, dentro de una transacción que queda abierta hasta el hueco. */
+  /** The other creation, inside a transaction that stays open until the gap. */
   readonly theirs: (creator: PoolClient) => Promise<Theirs>;
-  /** Lo que hace la instancia. Empieza con la otra creación abierta y el freno puesto. */
+  /** What the instance does. It starts with the other creation open and the brake set. */
   readonly run: () => Promise<Result>;
-  /** Cuánto se espera a que llegue al freno. Por omisión, 25 s. */
+  /** How long it is waited for to reach the brake. By default, 25 s. */
   readonly reachTimeoutMs?: number;
 }
 
 export interface GapRace<Theirs, Result> {
-  /** Lo que devolvió `theirs`. */
+  /** What `theirs` returned. */
   readonly theirs: Theirs;
-  /** Cómo terminó `run`. */
+  /** How `run` ended. */
   readonly outcome: PromiseSettledResult<Result>;
-  /** Los errores de las sentencias de la instancia. Entre ellos, el 42710. */
+  /** The errors of the instance's statements. Among them, the 42710. */
   readonly failures: readonly SqlFailure[];
 }
 
-/** Un proceso de la base de la prueba, con sus candados sobre relaciones. */
+/** A process of the test database, with its locks on relations. */
 interface BackendState {
   readonly pid: number;
   readonly state: string | null;
@@ -83,13 +83,13 @@ function sqlFailureOf(error: unknown): SqlFailure | undefined {
   return code === undefined ? undefined : { code, message };
 }
 
-/** Lo que se necesita de un espía: sus resultados y cómo quitarlo. */
+/** What is needed from a spy: its results and how to remove it. */
 interface QuerySpy {
   readonly mock: { readonly settledResults: readonly { type: string; value: unknown }[] };
   mockRestore(): void;
 }
 
-/** Lo que se sabe de la instancia mientras corre: sus errores y las conexiones que le prestó su pool. */
+/** What is known of the instance while it runs: its errors and the connections its pool lent it. */
 interface InstanceWatch {
   readonly failures: () => SqlFailure[];
   readonly lent: () => readonly PoolClient[];
@@ -97,9 +97,9 @@ interface InstanceWatch {
 }
 
 /**
- * Anota cómo terminan las sentencias que pasan por `pool.query` y por las conexiones que el pool
- * presta (`connect`), cuando devuelven una promesa, y guarda esas conexiones. `stop` deja todo
- * como estaba.
+ * Notes how the statements end that go through `pool.query` and through the connections the pool
+ * lends (`connect`), when they return a promise, and keeps those connections. `stop` leaves
+ * everything as it was.
  */
 function watchInstance(instance: Database): InstanceWatch {
   const pool = instance.$client;
@@ -128,23 +128,22 @@ function watchInstance(instance: Database): InstanceWatch {
   };
 }
 
-/** El proceso del servidor de una conexión de `pg`, si ya lo tiene (lo manda el servidor al abrir). */
+/** The server process of a `pg` connection, if it already has one (the server sends it on opening). */
 function processIdOf(client: PoolClient): number | undefined {
   const pid: unknown = Reflect.get(client, "processID");
   return typeof pid === "number" ? pid : undefined;
 }
 
-/** Plazo de `pg_terminate_backend` para esperar que cada proceso de la instancia termine. */
+/** Deadline of `pg_terminate_backend` to wait for each process of the instance to finish. */
 const STOP_TIMEOUT_MS = 10_000;
 
 /**
- * Corta los procesos de la instancia, con el freno y la otra creación todavía puestos. Sin esto, lo
- * que la instancia tenía pendiente sigue al soltarlos (la del diario migra entera), y cerrar su pool
- * espera a que termine: con la máquina cargada eso pasaba el plazo de la prueba, y vitest la daba
- * por vencida sin el texto de la falla. Los procesos de la instancia son los de
- * las conexiones que su pool le prestó y los que aparecieron en la base después de empezar `run`
- * (una conexión que todavía se está abriendo, o las de otro pool de lo que corre). Devuelve los que
- * siguen vivos.
+ * Cuts the instance's processes, with the brake and the other creation still set. Without this, what
+ * the instance had pending goes on when they are released (the journal one migrates whole), and
+ * closing its pool waits for it to finish: with the machine loaded that passed the test deadline,
+ * and vitest gave it up without the failure text. The instance's processes are those of the
+ * connections its pool lent it and those that appeared in the database after `run` started (a
+ * connection still opening, or those of another pool of what runs). Returns those still alive.
  */
 async function stopInstance(
   monitor: Database,
@@ -154,8 +153,8 @@ async function stopInstance(
 ): Promise<number[]> {
   const pids = new Set<number>();
   for (const client of watched.lent()) {
-    // `pg-pool` le quita su escucha de errores a la conexión que presta: sin una, el corte sería un
-    // error sin dueño.
+    // `pg-pool` removes its error listener from the connection it lends: without one, the cut would
+    // be an error with no owner.
     client.on("error", () => {});
     const pid = processIdOf(client);
     if (pid !== undefined) pids.add(pid);
@@ -194,14 +193,14 @@ async function backendsOf(monitor: Database, database: string): Promise<BackendS
   return result.rows.map((row) => ({ ...row, locks: row.locks ?? [] }));
 }
 
-/** Cierto si el proceso espera escribir `pg_type`: el freno. */
+/** True if the process waits to write `pg_type`: the brake. */
 function atTheBrake(backend: BackendState): boolean {
   return backend.locks.some(
     (lock) => lock.relation === PG_TYPE && !lock.granted && lock.mode === "RowExclusiveLock",
   );
 }
 
-/** Los procesos de la base, uno por línea, para el mensaje de una falla. */
+/** The database processes, one per line, for a failure message. */
 function describeBackends(backends: readonly BackendState[], roles: Map<number, string>): string {
   if (backends.length === 0) return "  (no process in the test database)";
   return backends
@@ -217,11 +216,12 @@ function describeBackends(backends: readonly BackendState[], roles: Map<number, 
 }
 
 /**
- * Corre `run` con la otra creación abierta y el freno puesto, espera a que la instancia llegue al
- * freno, confirma la otra creación, suelta el freno y devuelve cómo terminó la instancia. Falla si
- * la instancia no llega al freno o si no chocó con 42710. Si falla antes de que la instancia
- * termine, corta sus procesos (`stopInstance`) antes de soltar la otra creación y el freno: así lo
- * que tenía pendiente no sigue corriendo, y cerrar su pool no espera nada.
+ * Runs `run` with the other creation open and the brake set, waits for the instance to reach the
+ * brake, commits the other creation, releases the brake and returns how the instance ended. Fails
+ * if the instance does not reach the brake or if it did not collide with 42710. If it fails before
+ * the instance finishes, it cuts its processes (`stopInstance`) before releasing the other creation
+ * and the brake: that way what it had pending does not keep running, and closing its pool waits for
+ * nothing.
  */
 export async function raceInTheGap<Theirs, Result>(
   options: GapRaceOptions<Theirs, Result>,
@@ -231,7 +231,7 @@ export async function raceInTheGap<Theirs, Result>(
   const blocker = await db.$client.connect();
   const roles = new Map<number, string>();
   const watched = watchInstance(options.instance);
-  /** La base de la prueba y sus procesos antes de `run`, cuando ya se sabe. */
+  /** The test database and its processes before `run`, once known. */
   let started: { database: string; before: ReadonlySet<number> } | undefined;
   let settled: PromiseSettledResult<Result> | undefined;
   try {
@@ -255,7 +255,7 @@ export async function raceInTheGap<Theirs, Result>(
 
     const before = new Set((await backendsOf(monitor, database)).map((backend) => backend.pid));
     started = { database, before };
-    /** Los procesos de la instancia se nombran así en el texto de una falla. */
+    /** The instance's processes are named this way in the text of a failure. */
     const nameTheInstance = (backends: readonly BackendState[]) => {
       const lent = watched.lent().map(processIdOf);
       for (const backend of backends) {

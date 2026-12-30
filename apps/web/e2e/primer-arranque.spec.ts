@@ -9,12 +9,13 @@ test.beforeEach(async () => {
 test("primer arranque: crea propietario y espacio, y después el registro queda cerrado", async ({
   page,
 }) => {
-  // Con la base vacía, entrar o abrir un espacio lleva al primer arranque.
+  // With the database empty, signing in or opening a workspace leads to the first start.
   await page.goto("/");
   await expect(page).toHaveURL(/\/setup$/);
   await expect(page.getByRole("heading", { name: "Primer arranque" })).toBeVisible();
 
-  // Una contraseña hecha con el nombre de quien instala no se acepta, y la pantalla dice por qué. No queda nadie creado.
+  // A password made with the name of whoever installs is not accepted, and the screen says why. Nobody is
+  // left created.
   await enviarPrimerArranque(page, "AnaPrueba-2026!");
   await expect(page.getByText("Se arma casi solo con tu correo, tu nombre")).toBeVisible();
   await expect(page).toHaveURL(/\/setup$/);
@@ -27,7 +28,7 @@ test("primer arranque: crea propietario y espacio, y después el registro queda 
     page.getByRole("heading", { name: `Te damos la bienvenida a ${ESPACIO.nombre}` }),
   ).toBeVisible();
 
-  // Quedó el propietario, con su espacio y el tema de fábrica.
+  // The owner is left, with their workspace and the factory theme.
   const filas = await withDatabase(async (db) => {
     const r = await db.$client.query(
       `select m.role, u.email, w.slug,
@@ -40,7 +41,7 @@ test("primer arranque: crea propietario y espacio, y después el registro queda 
     { role: "owner", email: PROPIETARIO.correo, slug: ESPACIO.direccion, temas: 1 },
   ]);
 
-  // El registro queda cerrado: la pantalla no existe más.
+  // Registration is left closed: the screen no longer exists.
   const respuesta = await page.goto("/setup");
   expect(respuesta?.status()).toBe(404);
 });

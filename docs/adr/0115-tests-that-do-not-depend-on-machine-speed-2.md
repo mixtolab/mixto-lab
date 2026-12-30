@@ -1,165 +1,155 @@
-# 0115. Pruebas que no dependen de cuánto tarda la máquina (2): las limpiezas, la reserva grande y los plazos del pool
+# 0115. Tests that do not depend on machine speed (2): cleanups, the large reservation and pool deadlines
 
-Fecha: 2026-11-22. Estado: en main, sin revisar. Arreglo de otros pendientes y del punto 3
-de otro cambio (N3, de mantenimiento). Sigue el [ADR 0092](0092-tests-that-do-not-depend-on-machine-speed.md)
-(esperar el hecho, no el reloj) y el [ADR 0042](0042-test-deadlines.md) (ningún plazo sube).
-No toca ninguna ruta sensible: los archivos de producto que cambia son de apoyo de las pruebas
-(`packages/db/src/test-*`) y el arnés de los recorridos (`apps/web/e2e/limpieza.ts`). Lo marcado
-como propuesta no estaba pedido.
+Date: 2026-11-22. Status: in main, not reviewed. Fix for other pending items and point 3 of another
+change (N3, maintenance). It follows [ADR 0092](0092-tests-that-do-not-depend-on-machine-speed.md) (wait
+for the fact, not the clock) and [ADR 0042](0042-test-deadlines.md) (no deadline is raised). It touches
+no sensitive route: the product files it changes are test support (`packages/db/src/test-*`) and the
+walkthrough harness (`apps/web/e2e/limpieza.ts`). Anything marked as a proposal was not requested.
 
-## Qué pasaba
+## What was happening
 
-Tres pruebas daban rojo en el control local de un PR que no las tocaba, con la máquina
-ocupada:
+Three tests went red in the local control of a PR that did not touch them, on a busy machine:
 
-1. **Dos limpiezas a la vez fallaban con `tuple concurrently updated`.** La limpieza de los
-   recorridos (`apps/web/e2e/limpieza.ts`, ADR 0110) prometía que dos a la vez no se estorban.
-2. **Una reserva grande de la compuerta no entraba.** La prueba suponía que mientras la
-   grande esperaba sus 200 ms, las chicas daban vueltas de 80 ms: con el proceso ocupado, no pasaba.
-3. **Lo sano corría contra un plazo de 300 ms (punto 3).** Las pruebas del pool, de la
-   corredora de trabajos y de `db.ts` de la app le daban al pool un plazo corto y hacían correr por
-   él abrir una conexión, `begin`, un `insert`, `select 1` y el cierre de la corrida. Un proceso
-   ocupado más que el plazo corta una sentencia que ya había respondido, porque al volver Node
-   atiende primero el reloj y después la red (medido en la revisión).
+1. **Two concurrent cleanups failed with `tuple concurrently updated`.** The walkthrough cleanup
+   (`apps/web/e2e/limpieza.ts`, ADR 0110) promised two concurrent ones would not interfere.
+2. **A large gate reservation never got in.** The test assumed that while the large one waited its 200
+   ms, the small ones cycled in 80 ms: on a busy process, they did not.
+3. **Healthy work ran against a 300 ms deadline (point 3).** The pool, job runner and app `db.ts` tests
+   gave the pool a short deadline and then, through it, opened a connection, ran `begin`, an `insert`,
+   `select 1` and closed the run. A process stalled longer than the deadline cuts a statement that had
+   already answered, because Node handles timers before network on resuming (measured in the review).
 
-## Decisión
+## Decision
 
-### 1. Las limpiezas no corren a la vez: un candado del servidor
+### 1. Cleanups do not run concurrently: a server lock
 
-**La causa, medida** (el issue decía que no estaba comprobada). Una transacción abierta con una
-sentencia de la limpieza y otra sesión con la siguiente: si la segunda espera a la primera y la
-primera confirma, la segunda falla con `tuple concurrently updated` (XX000); si no espera, no
-comparten fila. Contra Postgres 16, por pares:
+**The measured cause** (the issue said it was unchecked). An open transaction running one cleanup
+statement and another session running the next: if the second waits and the first commits, the second
+fails with `tuple concurrently updated` (XX000); if it does not wait, they share no row. Against
+Postgres 16, in pairs:
 
-| Par de sentencias                                                      | ¿Comparten fila? |
-| ---------------------------------------------------------------------- | ---------------- |
-| `drop owned by` del mismo rol, misma base                              | sí (XX000)       |
-| `drop owned by` de dos roles distintos, misma base                     | sí (XX000)       |
-| `drop owned by` de un rol y `revoke … on database` de otro, misma base | sí (XX000)       |
-| `drop owned by` de un rol y `drop schema … cascade` de otro            | no               |
-| dos `drop schema … cascade`, misma base                                | no               |
-| `drop owned by` de roles distintos en dos bases                        | no               |
-| `drop owned by` de un mismo rol con permisos en dos bases              | sí (XX000)       |
+| Pair of statements                                                       | Do they share a row? |
+| ------------------------------------------------------------------------ | -------------------- |
+| `drop owned by` of the same role, same database                          | yes (XX000)          |
+| `drop owned by` of two different roles, same database                    | yes (XX000)          |
+| `drop owned by` of a role and `revoke … on database` of another, same db | yes (XX000)          |
+| `drop owned by` of a role and `drop schema … cascade` of another         | no                   |
+| two `drop schema … cascade`, same database                               | no                   |
+| `drop owned by` of different roles in two databases                      | no                   |
+| `drop owned by` of the same role with permissions in two databases       | yes (XX000)          |
 
-Lo que comparten es la fila de la base en `pg_database` (los permisos `connect` de cada rol de
-lectura están en ella) y la fila del rol en `pg_authid`. Con la limpieza leyendo la lista de roles
-antes de borrar, la otra falla además con `role "…" does not exist` (42704). Reproducido con 30
-rondas de 4 limpiezas a la vez sobre 6 roles: 45 de las 120 limpiezas fallaron, 32 de ellas con
-XX000 y las demás con 42704.
+What they share is the database's row in `pg_database` (which holds each read role's `connect` grant)
+and the role's row in `pg_authid`. Since cleanup reads the role list before deleting, the other also
+fails with `role "…" does not exist` (42704). Reproduced with 30 rounds of 4 concurrent cleanups over 6
+roles: 45 of 120 failed, 32 with XX000 and the rest with 42704.
 
-**El candado.** Cada limpieza (`dropReaderStoresIn`) toma, antes de abrir nada ni leer la lista,
-un candado de sesión de Postgres (`pg_advisory_lock`) y lo suelta al terminar (`withServerLock`, en
-`packages/db/src/test-database-cleanup.ts`, junto a los candados del ADR 0053). Dos limpiezas a la
-vez se ponen en fila: la segunda empieza cuando la primera terminó, y encuentra borrado lo que iba
-a borrar.
+**The lock.** Each cleanup (`dropReaderStoresIn`) takes, before opening anything or reading the list, a
+Postgres session lock (`pg_advisory_lock`) and releases it when done (`withServerLock`, in
+`packages/db/src/test-database-cleanup.ts`, next to the locks of ADR 0053). Two concurrent cleanups
+queue: the second starts after the first finishes and finds its targets already deleted.
 
-- **Alcance: el servidor, no la base.** Los roles son del servidor, y los permisos sobre una base
-  están en una fila de un catálogo compartido, no en la base. Con un candado por base bastaría hoy
-  (la tabla de arriba: dos bases con roles distintos no se tocan), pero solo porque el nombre de
-  cada rol lleva su base (`roleOf` del almacén): una suposición sobre nombres que el candado no
-  tiene por qué hacer. El del servidor sirve aunque dos bases compartan un rol, y cuesta nada: una
-  limpieza dura unos segundos y los recorridos las hacen de a una.
-- **Dónde vive el candado.** Los candados de aviso son de la base en que se toman. Todas las
-  limpiezas lo toman en la base de administración (`postgres`) del servidor de la base que limpian
-  (`serverLockUrl`: la misma URL con otra base), no en la que limpian: así vale también entre
-  limpiezas de bases distintas y no depende de la variable de los recorridos.
-- **La conexión del candado es propia** y se queda abierta mientras dura la limpieza: no sale del
-  pool de nadie. Un pool cierra sus conexiones ociosas a los 10 s y el candado de sesión se iría
-  callado con ella.
-- **Sin plazo de espera.** Lo que tarda la que lo tiene es lo que tarda; quien espera no puede
-  saberlo, y un plazo haría fallar a la segunda por lo lenta que va la primera. Si la que lo tiene
-  muere, o su conexión se cae, Postgres lo suelta solo.
-- **Lo que no cubre.** Alguien que cambie permisos de esas filas sin pasar por la limpieza (la
-  app, usando la instalación mientras se limpia) sigue fuera. Es la suposición del ADR 0110: nadie
-  usa la instalación mientras se limpia.
+- **Scope: the server, not the database.** Roles are server-wide, and grants on a database live in a
+  shared-catalog row, not in the database. A per-database lock would suffice today (per the table, two
+  databases with different roles do not collide), but only because each role's name includes its
+  database (the store's `roleOf`): a naming assumption the lock need not make. A server lock works even
+  if two databases share a role, at no cost: a cleanup takes a few seconds and walkthroughs run them one
+  at a time.
+- **Where the lock lives.** Advisory locks belong to the database where they are taken. All cleanups
+  take it in the administration database (`postgres`) of the server of the database they clean
+  (`serverLockUrl`: the same URL with another database), not in the one they clean: so it also holds
+  across cleanups of different databases and does not depend on the walkthroughs' variable.
+- **The lock has its own connection**, open for the cleanup's duration and from no pool. A pool closes
+  idle connections after 10 s and the session lock would silently go with it.
+- **No wait timeout.** The holder takes as long as it takes; the waiter cannot know how long, and a
+  timeout would fail the second because of the first's slowness. If the holder dies or its connection
+  drops, Postgres releases the lock.
+- **What it does not cover.** Anyone changing grants on those rows outside cleanup (the app, using the
+  installation during cleanup) is not covered. That is ADR 0110's assumption: nobody uses the
+  installation while it is cleaned.
 
-### 2. La reserva grande espera hechos
+### 2. The large reservation waits for facts
 
-La prueba ya no duerme ni cuenta vueltas. Ocho chicas piden de a dos y cada una suelta su lugar
-**solo** cuando el tope está lleno y la que soltó antes ya fue reemplazada por otra que esperaba, o
-cuando la grande ya es la primera de la fila (se ve en la base: tiene el candado de "primero",
-`lockHolder`, que solo toma quien pasó al frente; la admisión no sirve para verlo, porque también la
-toma, unos milisegundos, cada intento común), o cuando se acabó la prueba. Así nunca hay más de un
-lugar libre a la vez: sin la regla de pasar al frente, la grande no puede juntar el tope entero y la
-prueba da rojo sin importar la máquina. Con la regla, las chicas rebotan en la admisión, sueltan y
-la grande entra. Lo que esta prueba no ve es una grande que pasa al frente pero no se queda con la
-admisión: eso lo ven las pruebas de la admisión de la misma compuerta (tres dan rojo con el cambio).
-Comprueba lo mismo de antes: la grande entra con todos los lugares, ninguna chica entra mientras
-está adentro (se espera el hecho de ocho rechazos de las chicas estando adentro), y al soltarla las
-chicas siguen.
+The test no longer sleeps or counts rounds. Eight small ones request two at a time, and each releases
+its place **only** when the cap is full and the previous releaser has already been replaced by a waiter,
+or when the large one is first in line (visible in the database: it holds the "first" lock,
+`lockHolder`, which only the one moved to the front takes; admission cannot be used to see it, because
+every ordinary attempt also takes it for a few milliseconds), or when the test is over. So there is
+never more than one free place: without the move-to-the-front rule, the large one cannot collect the
+whole cap and the test goes red on any machine. With the rule, the small ones bounce at admission,
+release, and the large one gets in. This test does not catch a large one that moves to the front but
+does not keep the admission: the same gate's admission tests do (three go red with that change). It
+checks what it did before: the large one gets all the places, no small one gets in while it is inside
+(it waits for eight small-one rejections while inside), and once released the small ones proceed.
 
-El único tiempo que queda es el de la espera de la grande (30 s, `waitMs`): corta lo que ya falló,
-no decide nada de lo que pasa.
+The only remaining duration is the large one's wait (30 s, `waitMs`): it cuts off what has already
+failed and decides nothing.
 
-Al repetir el archivo entero con la máquina cargada salió otra prueba de la misma clase y se
-arregló aquí: "la comprobación de después de detenerlo dice qué faltaba" detenía al hijo con un
-plazo de la admisión de 500 ms, y dos comprobaciones de después suponían alcanzarlas antes de que la
-base se la quitara (2 rojas de 20). Ahora el plazo es de una hora: lo que la prueba mira (qué falta
-cuando el caso no está armado) no cambia, y no depende de la máquina.
+Rerunning the whole file on a loaded machine exposed another test of the same kind, fixed here: "la
+comprobación de después de detenerlo dice qué faltaba" stopped the child with a 500 ms admission
+deadline, and two later checks assumed they would run before the database revoked it (2 red out of 20).
+The deadline is now an hour: what the test checks (what is missing when the case is not set up) is
+unchanged and no longer depends on the machine.
 
-### 3. Lo sano no corre contra ningún plazo (punto 3)
+### 3. Healthy work runs against no deadline (point 3)
 
-Las pruebas del pool (`pool.test.ts`), de la corredora (`jobs.test.ts`) y de `db.ts`
-(`db.test.ts`) no ponen a lo sano a correr contra un plazo corto: ya no hay plazo corto. Le dan al
-pool plazos de horas (los más largos que admite la configuración, en `db.test.ts`) y el reloj de
-la prueba (`controlDeadlines`, `packages/db/src/test-deadlines.ts`) toma los relojes que el pool
-arma con ellos y no los deja correr. Lo sano (abrir una conexión, `begin`, `insert`, `select 1`,
-cerrar la corrida) nunca se corta. Lo que el intermediario trabó (`startStallingProxy`) solo lo
-termina su plazo: la prueba espera el hecho de que el pool lo armó, **mira con qué plazo**, y lo
-suelta.
+The pool (`pool.test.ts`), runner (`jobs.test.ts`) and `db.ts` (`db.test.ts`) tests no longer run
+healthy work against a short deadline: there is none. They give the pool deadlines of hours (the longest
+the configuration allows, in `db.test.ts`) and the test clock (`controlDeadlines`,
+`packages/db/src/test-deadlines.ts`) captures the timers the pool sets with them and never lets them
+run. Healthy work (opening a connection, `begin`, `insert`, `select 1`, closing the run) is never cut.
+What the intermediary stalled (`startStallingProxy`) only ends through its deadline: the test waits for
+the pool to set it, **checks which deadline it set**, and releases it.
 
-Esto es lo que cada prueba cuida, y por qué ahora lo cuida mejor:
+What each test guards, and why it now does it better:
 
-- Antes: "lo largo sobrevive 1,5 s con un plazo corto de 300 ms". Ahora: el plazo que el pool arma
-  para lo que corre dentro de una tarea es el largo, y si se rompe esa regla, es el corto y la
-  prueba da rojo en seguida (antes daba rojo solo si la sentencia pasaba del plazo corto).
-- Dos sentencias de una transacción comparten el plazo de la conexión: `begin`, el primer `insert` y
-  el que se traba no se podían separar con un alcance. Con plazos que no corren, el `begin` y el
-  primer `insert` son sanos de verdad.
-- Pedir una conexión (`connectTimeoutMs`) arma su reloj también al abrir la conexión que llena el
-  pool; ahora no corre.
+- Before: "the long one survives 1.5 s with a 300 ms short deadline". Now: the deadline the pool sets
+  for work inside a task is the long one; if that rule breaks it is the short one and the test goes red
+  immediately (before, only if the statement exceeded the short deadline).
+- A transaction's statements share the connection's deadline: a scope could not separate `begin`, the
+  first `insert` and the stalling one. With deadlines that never run, `begin` and the first `insert` are
+  truly healthy.
+- Requesting a connection (`connectTimeoutMs`) also sets its timer when opening the connection that
+  fills the pool; now it does not run.
 
-El reloj solo toma los relojes cuyo plazo es uno de los que se le dieron (los de Vitest y los demás
-pasan tal cual) y no corre solo ni con el hilo ocupado (hay prueba, con el hilo detenido 500 ms).
+The clock only captures timers whose delay is one it was given (Vitest's and others pass through) and
+never runs on its own, even with a busy thread (there is a test with the thread blocked 500 ms).
 
-## Lo que se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Quien cambia el catálogo compartido lo hace por la limpieza.** Si no (la app, una prueba que
-  crea o borra roles a la vez), el error es el de antes: `tuple concurrently updated` o
-  `role does not exist`, que llega a quien lo hizo. No se pierde ni se corrompe nada: son bases de
-  prueba.
-- **La conexión del candado no se cae a media limpieza.** Si se cae, Postgres suelta el candado y
-  otra limpieza puede entrar a la vez: el choque vuelve a ser el error de arriba.
-- **Quien tiene el candado no se detiene sin morir** (un `SIGSTOP`). Quien espera espera hasta
-  que siga o muera, hasta el plazo de lo que lo corre (Playwright, o la prueba). No se pierde nada.
-- **Un plazo capturado nunca corre solo.** Si una prueba lo olvida soltar, lo que espera se queda
-  esperando hasta el plazo de la prueba: falla por eso, no pasa en vacío.
-- **El pool y `pg-pool` arman sus plazos con el `setTimeout` global**, que es lo que el reloj de la
-  prueba reemplaza. Si un cambio de `pg` guardara su propia referencia al reloj, los plazos
-  volverían a correr de verdad y la prueba se colgaría hasta su plazo (cada una espera el hecho de
-  que el pool armó el suyo): nunca queda en verde en falso.
-- **Existe la base `postgres` y el usuario de los recorridos puede entrar a ella.** Es la base de
-  administración de las pruebas y de los recorridos (`ADMIN_DATABASE_URL`, ADR 0071), y el usuario
-  no necesita ser superusuario. Si no existe o no puede entrar, la limpieza falla al conectar con
-  el error de Postgres, antes de tocar nada.
-- **Las limpiezas esperan detrás de otras en `pnpm test`.** Las pruebas de
-  `e2e-limpieza.test.ts` y de `e2e-limpieza-carrera.test.ts` corren en hilos distintos de Vitest y
-  comparten el candado del servidor: una limpieza puede esperar a las rondas de la otra. Es el costo
-  del alcance del servidor; no se sube ningún plazo por eso (ADR 0042).
+- **Shared-catalog changes go through cleanup.** Otherwise (the app, a test creating or deleting roles
+  concurrently) the old error appears: `tuple concurrently updated` or `role does not exist`, raised to
+  whoever did it. Nothing is lost or corrupted: these are test databases.
+- **The lock connection does not drop mid-cleanup.** If it does, Postgres releases the lock and another
+  cleanup can start: the collision produces the error above.
+- **The holder does not freeze without dying** (a `SIGSTOP`). The waiter waits until it resumes or dies,
+  up to its runner's timeout (Playwright or the test). Nothing is lost.
+- **A captured deadline never fires on its own.** If a test forgets to release it, the waiter waits
+  until the test timeout: it fails, never passing vacuously.
+- **The pool and `pg-pool` set their deadlines with the global `setTimeout`**, which the test clock
+  replaces. If a `pg` change kept its own timer reference, deadlines would run for real again and the
+  test would hang until its timeout (each waits for the pool to set its deadline): never a false green.
+- **The `postgres` database exists and the walkthroughs' user can connect to it.** It is the
+  administration database of the tests and the walkthroughs (`ADMIN_DATABASE_URL`, ADR 0071), and the
+  user need not be a superuser. If it does not exist or the user cannot connect, cleanup fails on
+  connecting with Postgres's error, before touching anything.
+- **Cleanups wait behind others in `pnpm test`.** The `e2e-limpieza.test.ts` and
+  `e2e-limpieza-carrera.test.ts` tests run in separate Vitest threads and share the server lock: a
+  cleanup may wait for the other's rounds. That is the cost of server scope; no timeout is raised for it
+  (ADR 0042).
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Un recorrido o una prueba que cambie roles o permisos del servidor (`create role`, `drop role`,
-  `grant`, `revoke`, `drop owned`) a la vez que otro toma el candado de servidor
-  (`withServerLock`), con un nombre propio; o corre de a uno.
-- Una prueba de un plazo del pool le da plazos que ningún reloj alcance y usa `controlDeadlines`:
-  no un plazo corto con lo sano adentro. Si lo que prueba es qué plazo lleva una sentencia, se mira
-  el plazo armado, no cuánto dura.
-- `controlDeadlines` toma el plazo por su número: cada prueba usa números que ningún otro reloj de
-  su archivo use (los de `pool.test.ts` son 3 000 001 y 6 000 002 ms).
-- Quedan fuera de este ADR los otros ocho puntos de otro cambio.
+- A walkthrough or test that changes server roles or grants (`create role`, `drop role`, `grant`,
+  `revoke`, `drop owned`) concurrently with another takes the server lock (`withServerLock`), with its
+  own name; or runs one at a time.
+- A pool-deadline test gives deadlines no clock will reach and uses `controlDeadlines`: never a short
+  deadline around healthy work. If it tests which deadline a statement carries, it checks the deadline
+  set, not the duration.
+- `controlDeadlines` identifies a deadline by its number: each test uses numbers no other timer in its
+  file uses (those of `pool.test.ts` are 3 000 001 and 6 000 002 ms).
+- The other change's remaining eight points are out of scope for this ADR.
 
-## Cómo se comprobó
+## How it was checked
 
-Ver el PR (y la entrada del registro interno): lo que se rompió a propósito y el rojo de cada
-cosa, las pruebas de main contra este código y las veinte corridas con la máquina cargada.
+See the PR (and the internal log entry): the deliberate breakages and what went red, main's tests
+against this code and the twenty runs on a loaded machine.

@@ -29,7 +29,9 @@ const wide = (rows: unknown[][]): WidgetResult => ({
 });
 
 type Model = ReturnType<typeof readPercentBars>;
-/** La parte de cada tramo en su barra, como la dibujará la capa: el valor sobre la suma de su barra. */
+/**
+ * The share of each segment in its bar, as the layer will draw it: the value over the sum of its bar.
+ */
 const totalsOf = (model: Model) =>
   model.categories.map((_, i) => model.series.reduce((sum, one) => sum + (one.values[i] ?? 0), 0));
 const sharesOf = (model: Model, values: readonly number[]) =>
@@ -147,7 +149,8 @@ describe("lo que dibujan las barras al 100 %", () => {
       3,
       6,
     );
-    // Norte·Web suma dos filas; Sur·Local es negativo y no dibuja nada; Este y Oeste van en «Otros».
+    // Norte·Web adds two rows; Sur·Local is negative and draws nothing; Este and Oeste go into
+    // «Otros».
     expect(model.series.map((s) => [s.name, s.rows, s.measure])).toEqual([
       ["Web", [null, 3, null], 0],
       ["Local", [2, null, null], 0],

@@ -461,7 +461,7 @@ const regexKey = (pattern: unknown): string =>
 
 /**
  * The Zod text formats an options schema may use: those the F2 catalog asks for, measured with
- * texts of 20,000 characters (ADR 0157, «Cambios después de la revisión»). It is a closed list,
+ * texts of 20,000 characters (ADR 0157, «Changes after the review»). It is a closed list,
  * like core's `WIDGET_OPTION_PATTERNS`:
  * - `date`: `z.iso.date()`;
  * - `datetime`: `z.iso.datetime()`, with or without `offset` and `local`, without `precision`. No
@@ -566,7 +566,7 @@ const check = (
 
 /**
  * The nodes an options schema may have: a closed list, by node type, with each field of its
- * definition and what it may be worth (ADR 0157, «Segunda revisión»). It is what a plain schema
+ * definition and what it may be worth (ADR 0157, «Second review»). It is what a plain schema
  * with what is approved in Zod 4.6.7 produces, and nothing more:
  * - a node that is not there, or a field that is not there, gives `options_not_plain` with its
  *   path. Also what a new version of Zod adds: a new node or field does not pass until it is

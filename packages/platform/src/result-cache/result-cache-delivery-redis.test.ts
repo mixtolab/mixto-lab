@@ -1,8 +1,8 @@
 /**
- * Lo que reciben los que esperan un cálculo (ADR 0130), con dos instancias de la caché de
- * resultados, cada una con su propio cliente de Redis sobre el mismo servicio. Necesita
- * `TEST_REDIS_URL`: sin ella se salta, salvo que la corrida exija Redis
- * (`MIXTO_TEST_REQUIRE_SERVICES=redis`): entonces falla diciendo qué falta (ADR 0107).
+ * What those waiting for a computation receive (ADR 0130), with two instances of the result cache,
+ * each with its own Redis client on the same service. It needs `TEST_REDIS_URL`: without it it is
+ * skipped, unless the run demands Redis (`MIXTO_TEST_REQUIRE_SERVICES=redis`): then it fails saying
+ * what is missing (ADR 0107).
  */
 import { randomUUID } from "node:crypto";
 import { Redis } from "ioredis";

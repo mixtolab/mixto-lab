@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const SRC = fileURLToPath(new URL(".", import.meta.url));
 const files = readdirSync(SRC).filter((name) => /\.tsx?$/.test(name) && !name.includes(".test."));
 
-/** Un color escrito como valor: hexadecimal, una función de color o un nombre de CSS suelto. */
+/** A color written as a value: hexadecimal, a color function or a bare CSS name. */
 const COLOR =
   /#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\b|\b(?:rgba?|hsla?|hwb|oklab|oklch|lab|lch|color-mix)\(|(?:bg|text|border|fill|stroke|outline|ring|accent|shadow|from|to|via|decoration|caret)-(?:\[|white|black)/i;
 

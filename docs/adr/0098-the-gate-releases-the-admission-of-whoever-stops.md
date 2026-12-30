@@ -1,166 +1,168 @@
-# 0098. La compuerta suelta sola la admisión de quien se detiene
+# 0098. The gate automatically releases the admission held by a stalled process
 
-Fecha: 2026-11-22. Estado: en main, sin revisar. Arreglo (N3, de la revisión de la
-frontera F1-2). Es mantención de las pruebas: toca `packages/db/src/test-gate*.ts`, que no está en
-[la lista de rutas sensibles](../templates/sensitive-routes.md). Corrige una frase del
-[ADR 0086](0086-connection-cap-for-the-whole-test-run.md) ("Por qué no se traba").
-Sigue el [ADR 0042](0042-test-deadlines.md) y el
-[ADR 0092](0092-tests-that-do-not-depend-on-machine-speed.md): ninguna prueba nueva depende
-de cuánto tarda la máquina. Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-22. Status: in main, not reviewed. Fix (N3, from the review of boundary F1-2). It is test
+maintenance: it touches `packages/db/src/test-gate*.ts`, which is not in [the list of sensitive
+routes](../templates/sensitive-routes.md). It corrects a sentence of [ADR
+0086](0086-connection-cap-for-the-whole-test-run.md) ("Why it does not get stuck"). It follows [ADR
+0042](0042-test-deadlines.md) and [ADR 0092](0092-tests-that-do-not-depend-on-machine-speed.md): no new
+test depends on how long the machine takes. Anything marked as a proposal was not requested.
 
-## Qué pasaba
+## What was happening
 
-El ADR 0086 dice que la compuerta no puede trabarse porque quien espera "no tiene lugares tomados".
-Era cierto de los lugares, pero no de la **admisión**: el primero de la fila (el que lleva más de 5 s
-esperando) toma el candado de admisión y se queda con él mientras junta lugares. Si ese proceso
-**se detiene sin morir** (`SIGSTOP`, un proceso colgado, una máquina que se duerme, una red cortada
-sin cerrar la conexión), la base no lo ve caído: su conexión sigue abierta y con ella la admisión.
-Todos los demás rebotan en la admisión para siempre.
+ADR 0086 says the gate cannot get stuck because a waiter "holds no places". That was true of places, but
+not of **admission**: the first in the line (the one waiting for more than 5 s) takes the admission lock
+and keeps it while gathering places. If that process **stops without dying** (`SIGSTOP`, a hung process,
+a machine going to sleep, a network cut without closing the connection), the database does not see it as
+gone: its connection stays open and so does the admission. Everyone else bounces off admission forever.
 
-El revisor de la frontera F1-2 lo reprodujo: 70 lugares tomados, un archivo esperando hasta pasar
-al frente, `SIGSTOP` sobre él y soltar los 70. Un archivo de pruebas de verdad no entró y falló al
-cumplirse su espera con "otra reserva espera primero. Tienen lugares: nadie". Con los 72 lugares
-libres, ningún archivo de ningún hilo entraba. Y el mensaje no decía quién tenía la admisión, porque
-`describeHolders` miraba solo los lugares. Si el proceso **muere**, no pasa nada de esto: Postgres
-suelta todo. Es el mismo caso que otro cambio (el turno de las migraciones) y el del primer arranque: vale la decisión del equipo del 20-nov-2026, **cortarlo solo**.
+The reviewer of boundary F1-2 reproduced it: 70 places taken, a file waiting until it reached the front,
+`SIGSTOP` on it, then the 70 released. A real test file never got in and failed when its wait expired
+with "another reservation waits first. Holding places: nobody". With all 72 places free, no file of any
+thread got in. And the message did not say who held the admission, because `describeHolders` looked only
+at the places. If the process **dies**, none of this happens: Postgres releases everything. It is the
+same case as another change (the migrations turn) and the first startup: the team's decision of
+20-Nov-2026 applies, **cut it off automatically**.
 
-## Decisión
+## Decision
 
-**La admisión y el "primero" pasan a ser candados de transacción, y la transacción lleva
-`idle_in_transaction_session_timeout`.** Si quien los tiene deja de hablar, la base cierra su
-conexión, y con la conexión se van sus candados; el siguiente entra. Nadie mata nada y nadie tiene
-que dar una respuesta a tiempo para que esto funcione.
+**The admission and "first" locks become transaction locks, and the transaction sets
+`idle_in_transaction_session_timeout`.** If the holder goes silent, the database closes its connection,
+and with it go its locks; the next one gets in. Nobody kills anything and nobody has to respond in time
+for this to work.
 
-1. **El turno es una transacción.** Cada intento hace `begin`, luego
-   `set_config('idle_in_transaction_session_timeout', <plazo>, true)` (`true` = solo en esta
-   transacción) y recién después pide la admisión y, si es el primero, el "primero"
-   (`pg_try_advisory_xact_lock`). El plazo existe antes de que haya algo que soltar.
-2. **Los lugares siguen siendo candados de sesión**, los mismos de antes (ADR 0086): son de la
-   conexión de la reserva y deben vivir mientras viva el archivo. Un candado de sesión tomado dentro
-   de una transacción no se suelta al terminarla.
-3. **Entrar es un solo paso: el `commit`.** Una vez que el intento tiene sus lugares, hace `commit`:
-   eso suelta la admisión y el "primero" y termina el plazo (`set_config` local desaparece), sin un
-   paso aparte de "apagar el plazo". La reserva solo se da por tomada cuando el `commit` respondió;
-   la conexión queda sin plazo ninguno (una prueba lo mira: `show idle_in_transaction_session_timeout`
-   da 0). Si la base la cerró antes, el `commit` falla y no queda tomado nada.
-4. **Quien pierde el turno lo sabe y vuelve a la fila.** Una conexión ociosa que la base cierra
-   emite `error` y `end` (medido con pg 8.23 y Postgres 16: SQLSTATE `25P03`, "terminating connection
-   due to idle-in-transaction timeout"); sin un oyente, eso tumba al proceso. Las conexiones de la
-   compuerta lo tienen desde que se crean, y cualquier error que sea la conexión cerrada (`25P03`,
-   clase `57` o `08`, o la conexión ya cerrada) es "perdí el turno": el intento devuelve
-   `busy` con el motivo ("perdió la conexión del intento (…): la base soltó lo que tenía y vuelve a la
-   fila"), y el bucle de `acquireLease` pide otra vez. Un error de otra clase (una clave mala, un SQL
-   roto) sigue siendo un error. El que vuelve conserva su antigüedad en la fila, así que sigue
-   pasando al frente apenas puede.
-5. **El plazo sale de la configuración de las pruebas.** `GateOptions.stallMs`, que
-   `test-gate-setup.ts` lee de `MIXTO_TEST_GATE_STALL_MS` (como `MIXTO_TEST_GATE_WAIT_MS` y
-   `MIXTO_TEST_CONNECTION_CAP`). Por defecto, 30 s (`DEFAULT_STALL_MS`). Un intento sano habla cada
-   pocos milisegundos (el primero de la fila, cada 40 a 100 ms), así que 30 s dan un margen de más
-   de 300 veces. El valor solo cambia **cuánto espera el resto cuando alguien se detuvo**, nunca si
-   el resultado es correcto (ver abajo). Un valor que no es un entero desde 1 se rechaza.
-6. **El mensaje nombra a quien tiene la admisión.** Cuando un intento rebota, el motivo que recibe
-   `onWait` dice quién la tiene y cuánto lleva sin hablar ("otro proceso tiene la admisión:
-   `mixto-test-gate:<archivo>`, sin hablar hace 12,3 s"), y lo mismo para el "primero". Se lee de
-   `pg_locks` y `pg_stat_activity` con la misma conexión del intento, así que no suma conexiones al
-   margen. Si ya la soltó, lo dice. El error de "esperó N s" suma "Tiene la admisión: …" a "Tienen
-   lugares: …".
+1. **The turn is a transaction.** Each attempt does `begin`, then
+   `set_config('idle_in_transaction_session_timeout', <plazo>, true)` (`true` = only in this
+   transaction) and only then asks for admission and, if it is first, the "first" lock
+   (`pg_try_advisory_xact_lock`). The deadline exists before there is anything to release.
+2. **The places are still session locks**, the same as before (ADR 0086): they belong to the
+   reservation's connection and must live as long as the file runs. A session lock taken inside a
+   transaction is not released when it ends.
+3. **Getting in is a single step: the `commit`.** Once the attempt has its places, it does `commit`:
+   that releases admission and "first" and ends the deadline (the local `set_config` disappears), with
+   no separate "disable the deadline" step. The reservation only counts as held once the `commit` has
+   returned; the connection is left with no deadline (a test checks it:
+   `show idle_in_transaction_session_timeout` returns 0). If the database closed it earlier, the
+   `commit` fails and nothing stays held.
+4. **Whoever loses the turn knows it and rejoins the queue.** An idle connection closed by the database
+   emits `error` and `end` (measured with pg 8.23 and Postgres 16: SQLSTATE `25P03`, "terminating
+   connection due to idle-in-transaction timeout"); without a listener, that crashes the process. The
+   gate's connections have one from creation, and any connection-closed error (`25P03`, class `57` or
+   `08`, or an already closed connection) means "I lost the turn": the attempt returns `busy` with the
+   reason ("lost the attempt's connection (…): the database released what it had and it goes back to the
+   line"), and the `acquireLease` loop asks again. Any other class of error (a bad password, broken SQL)
+   is still an error. The returning process keeps its seniority in the queue, so it still reaches the
+   front as soon as it can.
+5. **The deadline comes from the test configuration.** `GateOptions.stallMs`, which `test-gate-setup.ts`
+   reads from `MIXTO_TEST_GATE_STALL_MS` (like `MIXTO_TEST_GATE_WAIT_MS` and
+   `MIXTO_TEST_CONNECTION_CAP`). By default, 30 s (`DEFAULT_STALL_MS`). A healthy attempt talks every
+   few milliseconds (the first in line, every 40 to 100 ms), so 30 s is a margin of more than 300x. The
+   value only changes **how long others wait when someone has stalled**, never whether the result is
+   correct (see below). Values that are not integers of at least 1 are rejected.
+6. **The message names who holds admission.** When an attempt bounces, the reason passed to `onWait`
+   says who holds it and how long it has been silent ("another process holds the admission:
+   `mixto-test-gate:<archivo>`, silent for 12.3 s"), and the same for the "first". It is read from
+   `pg_locks` and `pg_stat_activity` over the attempt's own connection, so it adds no connections
+   against the margin. If it has already been released, it says so. The "waited N s" error adds "Holding
+   the admission: …" to "Holding places: …".
 
-### Por qué una transacción y no `idle_session_timeout`
+### Why a transaction and not `idle_session_timeout`
 
-La alternativa era poner `idle_session_timeout` (Postgres 14 o más) en toda conexión de intento y
-apagarlo al entrar. Se descartó por dos razones:
+The alternative was setting `idle_session_timeout` (Postgres 14 or later) on every attempt connection
+and turning it off once in. It was discarded for two reasons:
 
-- **Ordena mal.** Para apagarlo hay que dar un paso aparte, y el orden importa: apagarlo con la
-  admisión todavía tomada deja una ventana con admisión y sin plazo (el mismo problema otra vez), y
-  soltar la admisión primero obliga a pensar qué pasa entre medio. Con el `commit`, soltar y quitar
-  el plazo son la misma operación.
-- **Es la decisión del equipo.** "`idle_in_transaction_session_timeout` solo en la transacción que
-  migra": el mismo mecanismo y la misma forma. Existe desde Postgres 9.6 y no exige una versión
-  nueva.
+- **Ordering is awkward.** Turning it off needs a separate step, and the order matters: turning it off
+  while still holding admission leaves a window with admission and no deadline (the same problem again),
+  and releasing admission first forces you to reason about what happens in between. With `commit`,
+  releasing and removing the deadline are one operation.
+- **It is the team's decision.** "`idle_in_transaction_session_timeout` only on the transaction that
+  migrates": the same mechanism and the same form. It has existed since Postgres 9.6 and requires no
+  newer version.
 
-### Lo que se midió con un archivo de pruebas de verdad
+### What was measured with a real test file
 
-La reproducción del issue con el espacio y el tope de fábrica: 70 lugares tomados por un proceso,
-un `vitest` de un archivo que pasa al frente de la fila y se detiene con `SIGSTOP` (él y sus
-procesos hijos), se sueltan los 70, y otro archivo pide su reserva con su configuración normal.
+The issue's reproduction with the default namespace and cap: 70 places taken by one process, a `vitest`
+run of one file that reaches the front of the queue and is stopped with `SIGSTOP` (it and its child
+processes), the 70 are released, and another file requests its reservation with its normal
+configuration.
 
-| Plazo del detenido (`MIXTO_TEST_GATE_STALL_MS`) | Espera del que pide | Entró a los | El detenido                   |
-| ----------------------------------------------- | ------------------- | ----------- | ----------------------------- |
-| 3 s                                             | 20 s                | 3 s         | sigue detenido, nadie lo mató |
-| de fábrica (30 s)                               | 90 s                | 31 s        | sigue detenido, nadie lo mató |
+| Stopped process's deadline (`MIXTO_TEST_GATE_STALL_MS`) | Requester's wait | Got in at | The stopped process             |
+| ------------------------------------------------------- | ---------------- | --------- | ------------------------------- |
+| 3 s                                                     | 20 s             | 3 s       | still stopped, nobody killed it |
+| factory (30 s)                                          | 90 s             | 31 s      | still stopped, nobody killed it |
 
-Dos cosas que esto deja escritas:
+Two things this leaves written:
 
-- **Manda el plazo del proceso detenido, no el de quien espera.** Cada proceso fija el de su propia
-  transacción: cambiar la variable solo en el archivo que espera no acorta nada.
-- **La espera tiene que ser mayor que el plazo.** `MIXTO_TEST_GATE_WAIT_MS` por debajo de
-  `MIXTO_TEST_GATE_STALL_MS` hace rendirse a un archivo antes de que la base suelte la admisión (la
-  reproducción del revisor, con la espera bajada a 20 s, necesita un plazo menor a 20 s en el proceso
-  que se detiene). La espera de fábrica es de 15 minutos.
+- **The stopped process's deadline governs, not the requester's.** Each process sets its own
+  transaction's: changing the variable only in the waiting file shortens nothing.
+- **The wait has to be longer than the deadline.** `MIXTO_TEST_GATE_WAIT_MS` below
+  `MIXTO_TEST_GATE_STALL_MS` makes a file give up before the database releases admission (the reviewer's
+  reproduction, with the wait lowered to 20 s, needs a deadline under 20 s in the process that stops).
+  The default wait is 15 minutes.
 
-Con la máquina cargada (16 procesos de CPU a propósito, dentro del turno) las cuatro pruebas nuevas
-pasaron 15 de 15 vueltas.
+With the machine loaded (16 CPU processes added on purpose, within the turn) the four new tests passed
+15 of 15 rounds.
 
-### Qué supone, y qué pasa si falla
+### What it assumes, and what happens if it fails
 
-- **Supone que quien tiene la admisión habla seguido.** Si un proceso vivo pero lento (la máquina
-  cargada) se queda más de `stallMs` sin hablar, la base le quita la admisión. No pierde nada de
-  malas maneras: su siguiente consulta falla, lo detecta (punto 4), no da la reserva por tomada y
-  vuelve a la fila. **No corre pruebas de más ni de menos**, porque el archivo solo empieza cuando el
-  `commit` responde. Lo que cuesta es una vuelta de la fila.
-- **Nunca deja entrar a más de lo que la compuerta permite.** Los lugares son candados de sesión: no
-  hay forma de tenerlos sin tener la conexión. La admisión solo sirve para que dos procesos no se
-  estorben a medias, y si la base se la quita a uno, los candados de sus lugares se van con su
-  conexión; no hay un estado donde dos procesos crean tener los mismos lugares.
-- **Un proceso que se detiene justo entre el `commit` y lo siguiente** ya es una reserva: tiene
-  lugares y no admisión. Eso es el caso de abajo, no este.
-- **Si el servidor no tiene el plazo** (cualquier Postgres desde el 9.6 lo tiene) el `set_config` da
-  error, y es un error visible, no un plazo que no se cumple en silencio.
+- **It assumes the admission holder talks often.** If a live but slow process (loaded machine) stays
+  silent longer than `stallMs`, the database takes admission away. Nothing is lost in a harmful way: its
+  next query fails, it notices (point 4), does not count the reservation as held and rejoins the queue.
+  **It does not run more or fewer tests**, because the file only starts when the `commit` returns. The
+  cost is one trip through the queue.
+- **It never lets in more than the gate allows.** Places are session locks: there is no way to hold them
+  without holding the connection. Admission only serves to stop two processes from getting half in each
+  other's way, and if the database takes it from one, that one's place locks go with its connection;
+  there is no state where two processes both believe they hold the same places.
+- **A process that stops right after the `commit`** already has a reservation: it holds places but not
+  admission. That is the case below, not this one.
+- **If the server does not have the deadline** (any Postgres since 9.6 has it) the `set_config` gives an
+  error, which is visible, not a deadline silently ignored.
 
-## Pruebas
+## Tests
 
-En `packages/db/src/test-gate.test.ts`, contra el Postgres de prueba y con un proceso hijo de verdad
-(`test-gate-fixture.ts`, ahora con las opciones de la fila y el plazo, y que cuenta por su salida cada
-vez que no entra y cuando entra). Esperan hechos, no tiempos: la base dice quién tiene la admisión
-(`pg_locks`), el sistema dice que el hijo está detenido (`ps`, estado `T`), y la salida del hijo
-dice qué pasó. El plazo de 60 s de cada una es su tope, no lo que miden; el de la admisión es de
-500 ms y la prueba pasa igual con la máquina lenta, porque quien pierde el turno por tardar vuelve a
-la fila.
+In `packages/db/src/test-gate.test.ts`, against the test Postgres and with a real child process
+(`test-gate-fixture.ts`, now with the line and deadline options, and which reports through its output
+each time it does not get in and when it does). They wait for events, not durations: the database says
+who holds admission (`pg_locks`), the system says the child is stopped (`ps`, state `T`), and the
+child's output says what happened. Each one's 60 s deadline is its cap, not what it measures; the
+admission deadline is 500 ms and the test passes just the same on a slow machine, because a process that
+loses the turn for being slow rejoins the queue.
 
-- **La reproducción del issue.** Un hijo pasa al frente de la fila con otro dueño de todos los
-  lugares y queda detenido con `SIGSTOP` teniendo la admisión y el "primero". Se sueltan todos los
-  lugares y otro archivo pide el tope entero: **entra sin que nadie mate al detenido** (que sigue
-  vivo, sin haber dicho "listo"). Falla con el código de antes: el que espera termina con "otra
-  reserva espera primero" a los 45 s de su `waitMs`.
-- **El que estaba detenido despierta (`SIGCONT`).** Se entera de que perdió la conexión, lo dice,
-  vuelve a la fila y **no entra** mientras el otro tiene los lugares (nunca hay más del tope); cuando
-  se sueltan, entra con una reserva de verdad.
-- **El mensaje.** Con un primero de la fila vivo, el motivo de `onWait` y el error final traen su
-  nombre; y el error dice "nadie" cuando ya la soltó.
-- **El plazo mal escrito** (0, 1,5, negativo) se rechaza con su motivo.
+- **The issue's reproduction.** A child reaches the front of the queue while another owner holds all the
+  places, and is stopped with `SIGSTOP` while holding admission and "first". All the places are released
+  and another file asks for the whole cap: **it gets in without anyone killing the stopped one** (which
+  is still alive and never said "done"). It fails with the previous code: the waiter ends with "another
+  reservation waits first" after the 45 s of its `waitMs`.
+- **The stopped one wakes (`SIGCONT`).** It learns it lost the connection, says so, rejoins the queue
+  and **does not get in** while the other holds the places (there are never more than the cap); when
+  they are released, it gets in with a real reservation.
+- **The message.** With a live process first in line, `onWait`'s reason and the final error carry its
+  name; and the error says "nobody" once it has released it.
+- **A malformed deadline** (0, 1.5, negative) is rejected with its reason.
 
-## Lo que no cubre
+## What it does not cover
 
-- **Un proceso detenido que ya tiene lugares** (un archivo de pruebas dentro, con su reserva) los
-  sigue teniendo. La conexión de una reserva está ociosa todo el archivo, así que no se le puede
-  poner un plazo de silencio sin cortar archivos sanos; los lugares de un archivo que se detiene
-  vuelven cuando el proceso muere o cuando se cierra su conexión. Quita lugares, no la admisión: los
-  demás siguen entrando mientras haya, y la reserva más grande esperaría. Queda abierto.
-- **Otro cambio y el primer arranque** son el mismo caso con otro turno y no se arreglan aquí: otro
-  cambio toca `packages/db/src/migrate*` (ruta sensible). El mecanismo de arriba les sirve tal cual:
-  `begin`, `set_config('idle_in_transaction_session_timeout', <plazo largo de la configuración>,
-  true)` y el candado como `pg_try_advisory_xact_lock` o `pg_advisory_xact_lock` dentro, y su prueba
-  con `SIGSTOP`. Allí el plazo es de minutos, porque la transacción que migra sí calla entre
-  sentencias mientras otra cosa trabaja.
+- **A stopped process that already holds places** (a test file inside, with its reservation) keeps
+  holding them. A reservation's connection sits idle for the whole file, so no idle deadline can be set
+  on it without cutting healthy files; a stalled file's places are returned when the process dies or its
+  connection closes. It takes away places, not admission: others keep getting in while places remain,
+  though the largest reservation would have to wait. It remains open.
+- **Another change and the first startup** are the same case with a different turn and are not fixed
+  here: another change touches `packages/db/src/migrate*` (sensitive route). The mechanism above works
+  for them as is: `begin`,
+  `set_config('idle_in_transaction_session_timeout', <plazo largo de la configuración>, true)` and the
+  lock taken inside as `pg_try_advisory_xact_lock` or `pg_advisory_xact_lock`, plus its `SIGSTOP` test.
+  There the deadline is in minutes, because the migrating transaction does go quiet between statements
+  while other work happens.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Un candado que alguien pueda tener sin hablar (un proceso detenido) va de transacción con
-  `idle_in_transaction_session_timeout` local, y una conexión que la base cierra se trata como
-  "perdí el turno", no como un error. No se arregla con un plazo del lado del cliente ni matando
-  procesos: eso depende de quien está detenido.
-- Una conexión nueva de la compuerta se crea con `newGateClient`, que ya trae el oyente de `error`.
-  Una conexión `pg` ociosa sin oyente tumba el proceso cuando la base la cierra.
-- Quien cambie `DEFAULT_STALL_MS` mantiene la cuenta: tiene que ser mucho mayor que lo que un intento
-  sano calla (decenas de milisegundos, más lo que tarde una máquina cargada en despertarlo).
-- Quien resuelva otros cambios puede copiar `beginTurn` y `lostTurn` de `test-gate.ts`.
+- A lock that someone might hold while silent (a stopped process) should be a transaction lock with a
+  local `idle_in_transaction_session_timeout`, and a connection closed by the database is treated as "I
+  lost the turn", not as an error. A client-side deadline or killing processes does not fix it: that
+  depends on the stopped one.
+- New gate connections are created with `newGateClient`, which already attaches the `error` listener. An
+  idle `pg` connection without a listener crashes the process when the database closes it.
+- Anyone changing `DEFAULT_STALL_MS` must keep the reasoning: it has to be much longer than a healthy
+  attempt's silences (tens of milliseconds, plus however long a loaded machine takes to wake it).
+- Whoever handles the other changes can copy `beginTurn` and `lostTurn` from `test-gate.ts`.

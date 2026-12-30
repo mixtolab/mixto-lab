@@ -1,6 +1,6 @@
 /**
- * Piezas comunes de los recorridos. Las personas, el espacio y las claves son inventados.
- * Las pantallas se buscan por su texto en español, el idioma con el que corre el navegador.
+ * Common pieces of the walkthroughs. The people, the workspace and the passwords are made up.
+ * Screens are looked up by their text in Spanish, the language the browser runs with.
  */
 import { expect, type Locator, type Page } from "@playwright/test";
 
@@ -18,14 +18,14 @@ export const INVITADO = {
 
 export const ESPACIO = { nombre: "Espacio de prueba", direccion: "espacio-de-prueba" };
 
-/** Código de moneda que se elige en el formulario. Es un dato de la prueba, no del producto. */
+/** Currency code chosen in the form. It is test data, not product data. */
 const MONEDA_ELEGIDA = "CLP";
 
 export type Persona = typeof PROPIETARIO;
 
 /**
- * Elige una opción en una lista de la app (un botón que abre la lista), como lo haría una persona:
- * abre la lista, toca la opción y espera que la lista se cierre.
+ * Chooses an option in a list of the app (a button that opens the list), as a person would: opens
+ * the list, touches the option and waits for the list to close.
  */
 export async function elegirOpcion(campo: Locator, opcion: string): Promise<void> {
   await campo.click();
@@ -35,7 +35,7 @@ export async function elegirOpcion(campo: Locator, opcion: string): Promise<void
   await expect(campo).toContainText(opcion);
 }
 
-/** Llena el primer arranque con la persona propietaria y la clave que se diga, y lo envía. */
+/** Fills the first start with the owner person and the password given, and submits it. */
 export async function enviarPrimerArranque(page: Page, clave = PROPIETARIO.clave): Promise<void> {
   await page.goto("/setup");
   await page.getByLabel("Tu nombre").fill(PROPIETARIO.nombre);
@@ -44,18 +44,20 @@ export async function enviarPrimerArranque(page: Page, clave = PROPIETARIO.clave
   await page.getByLabel("Repite la contraseña").fill(clave);
   await page.getByLabel("Nombre del espacio").fill(ESPACIO.nombre);
   await page.getByLabel("Moneda").selectOption(MONEDA_ELEGIDA);
-  // La zona horaria y el inicio de semana se completan solos con lo del navegador.
+  // The time zone and the week start are filled in on their own with the browser's.
   await expect(page.getByLabel("Zona horaria")).not.toHaveValue("");
   await page.getByRole("button", { name: "Crear y continuar" }).click();
 }
 
-/** Primer arranque hecho por la pantalla, como lo haría quien instala. Termina dentro del espacio. */
+/**
+ * First start done through the screen, as whoever installs would do it. Ends inside the workspace.
+ */
 export async function completarPrimerArranque(page: Page): Promise<void> {
   await enviarPrimerArranque(page);
   await page.waitForURL(`**/w/${ESPACIO.direccion}`);
 }
 
-/** Entra por la pantalla de entrada con correo y contraseña. */
+/** Signs in through the sign-in screen with email and password. */
 export async function entrar(page: Page, persona: Persona): Promise<void> {
   await page.goto("/login");
   await page.getByLabel("Correo").fill(persona.correo);
@@ -63,14 +65,14 @@ export async function entrar(page: Page, persona: Persona): Promise<void> {
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
 }
 
-/** Sale desde el menú de la cuenta y espera la pantalla de entrada. */
+/** Signs out from the account menu and waits for the sign-in screen. */
 export async function salir(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Menú de la cuenta" }).click();
   await page.getByRole("menuitem", { name: "Salir" }).click();
   await page.waitForURL("**/login**");
 }
 
-/** Crea una invitación desde Ajustes, Miembros, y devuelve el enlace que la pantalla muestra una vez. */
+/** Creates an invitation from Settings, Members, and returns the link the screen shows once. */
 export async function invitar(page: Page, correo: string, rol: string): Promise<string> {
   await page.goto(`/w/${ESPACIO.direccion}/settings/members`);
   await page.getByLabel("Correo", { exact: true }).fill(correo);
@@ -81,7 +83,9 @@ export async function invitar(page: Page, correo: string, rol: string): Promise<
   return enlace.inputValue();
 }
 
-/** La persona invitada abre el enlace, crea su cuenta y entra. Usa la página que se le pasa. */
+/**
+ * The invited person opens the link, creates their account and gets in. Uses the page passed to it.
+ */
 export async function aceptarInvitacion(
   page: Page,
   enlace: string,
@@ -95,7 +99,7 @@ export async function aceptarInvitacion(
   await page.waitForURL(`**/w/${ESPACIO.direccion}`);
 }
 
-/** Abre el enlace para cambiar la contraseña, elige una nueva y espera la pantalla de entrada. */
+/** Opens the link to change the password, chooses a new one and waits for the sign-in screen. */
 export async function elegirClaveNueva(page: Page, enlace: string, clave: string): Promise<void> {
   await page.goto(enlace);
   await expect(page.getByRole("heading", { name: "Elige una contraseña nueva" })).toBeVisible();
@@ -106,7 +110,7 @@ export async function elegirClaveNueva(page: Page, enlace: string, clave: string
   await expect(page.getByText("Tu contraseña cambió. Entra con la nueva.")).toBeVisible();
 }
 
-/** Un enlace de contraseña que ya se usó, venció o fue reemplazado muestra esta pantalla. */
+/** A password link that was already used, expired or was replaced shows this screen. */
 export async function esperarEnlaceGastado(page: Page, enlace: string): Promise<void> {
   await page.goto(enlace);
   await expect(page.getByRole("heading", { name: "Este enlace ya no sirve" })).toBeVisible();

@@ -1,14 +1,14 @@
 /**
- * La memoria de las formas cabe en la talla (ADR 0175, «Tercera ronda» y «Cuarta ronda»). Corre el
- * guion de medida (`shape-measure.ts --hilo --talla=<talla> --cola`) en un proceso aparte, con la
- * forma más pesada que el documento admite sobre el resultado más grande de fábrica (100.000 filas,
- * unos 50 MiB, cada texto suyo), en tantos hilos a la vez como tiene la talla y con su tope por
- * hilo, y con la cola llena: otras filas esperando hasta el tope de filas en curso de la talla.
- * Falla si el proceso pasa la memoria que le toca a las formas en esa talla, o si un hilo no
- * termina bien.
+ * The shape memory fits in the size (ADR 0175, «Third round» and «Fourth round»). It runs the
+ * measurement script (`shape-measure.ts --hilo --talla=<size> --cola`) in a separate process, with
+ * the heaviest shape the document admits over the largest factory result (100,000 rows, some 50
+ * MiB, each text its own), in as many threads at once as the size has and with its per-thread cap,
+ * and with the queue full: other rows waiting up to the size's cap of rows in progress. It fails if
+ * the process passes the memory that belongs to shapes in that size, or if a thread does not finish
+ * well.
  *
- * Lo que se mira es memoria, no tiempo: el aviso del temporizador del guion no cuenta aquí (con la
- * máquina cargada puede pasar su tope sin que cambie la memoria). Los datos son inventados.
+ * What is looked at is memory, not time: the script's timer warning does not count here (with the
+ * machine loaded it may pass its cap without memory changing). The data is made up.
  */
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -18,7 +18,7 @@ import { describe, expect, it } from "vitest";
 
 const SCRIPT = fileURLToPath(new URL("./shape-measure.ts", import.meta.url));
 const loader = pathToFileURL(createRequire(import.meta.url).resolve("tsx/esm")).href;
-/** Letras de más en cada fila: lleva el resultado a casi 50 MiB, el tope de fábrica de bytes. */
+/** Extra letters on each row: it takes the result to almost 50 MiB, the factory byte cap. */
 const WIDEST_PAD = 430;
 const PREFIX = "medida: ";
 
@@ -82,7 +82,8 @@ function measure(size: SizeName, extra: readonly string[] = ["--cola"]): Summary
   return summary;
 }
 
-// Una medida por máquina distinta: dos tallas con la misma máquina miden lo mismo (la primera).
+// One measurement per different machine: two sizes with the same machine measure the same (the
+// first).
 const machines = SIZE_NAMES.filter(
   (size, at) =>
     SIZE_NAMES.findIndex(
@@ -100,12 +101,12 @@ describe("la memoria de las formas cabe en cada talla", () => {
         memoryMb: machine.shapeWorkerMemoryMb,
         budgetMb: machine.appMemoryMb - APP_SERVER_MEMORY_MB,
         queueMb: machine.shapeRowsMb,
-        // La forma cupo en su hilo: con los topes de fábrica no se llega al de memoria.
+        // The shape fit in its thread: with the factory caps the memory one is not reached.
         outOfMemory: 0,
         crashed: 0,
       });
-      // La cola estaba llena: las filas del proceso pesaban casi todo el tope (a lo más una tanda
-      // de mil filas menos).
+      // The queue was full: the process rows weighed almost the whole cap (at most a batch of a
+      // thousand rows less).
       expect(summary.rowsWeightMb).toBeGreaterThan(machine.shapeRowsMb - 2);
       expect(summary.rowsWeightMb).toBeLessThanOrEqual(machine.shapeRowsMb);
       expect(summary.rssMb).toBeLessThanOrEqual(summary.budgetMb);
@@ -114,24 +115,25 @@ describe("la memoria de las formas cabe en cada talla", () => {
 });
 
 /**
- * La regla del ADR 0189: lo que la forma más pesada usa por cada byte de sus filas no
- * vuelve a subir. Las filas son las mismas de arriba (100.000, unos 50 MiB en JSON, cada texto suyo),
- * en dos variantes: la de siempre y `textos-distintos`, con un `producto` distinto en cada fila, en la
- * que el diccionario de la tabla no ahorra nada. Cada meta da rojo si las filas viajan como antes
- * (`--viaje=filas`), salvo la del proceso con textos distintos (ver abajo).
+ * The rule of ADR 0189: what the heaviest shape uses per byte of its rows does not go up again. The
+ * rows are the same as above (100,000, some 50 MiB in JSON, each text its own), in two variants: the
+ * usual one and `textos-distintos`, with a different `producto` on each row, in which the table
+ * dictionary saves nothing. Each target goes red if the rows travel as before (`--viaje=filas`), except
+ * that of the process with distinct texts (see below).
  *
- * - **El hilo**, que no depende de la carga de la máquina: el peor caso cabe en un hilo cuyo tope es
- *   `thread` veces los MiB de JSON de sus filas. Necesita 136 MiB (2,7 veces) y 184 con textos
- *   distintos (3,7); con las filas de antes, 208 (4,2).
- * - **La copia**: lo que el hilo suma al copiar, antes de aplicar la forma (lo que creció su montón y
- *   la tabla, que está fuera del montón), es a lo más `copy` veces. Mide hasta 0,6 y 1,4 veces; con las
- *   filas de antes, 3,7 (el clon en el montón del hilo). Lo que ocupa el código no cuenta.
- * - **El proceso**, con los valores de fábrica de la chica y sin cola: a lo más `process` veces.
- *   Mide 11,5 a 11,6 y, con textos distintos, 12,2 a 12,8; con las filas de antes, 12,7 a 13,6.
- *   Con textos distintos la meta no separa las dos maneras de viajar (el margen para la máquina
- *   cargada se come la diferencia): ahí cuida que no suba de lo de hoy.
+ * - **The thread**, which does not depend on the machine load: the worst case fits in a thread whose
+ *   cap is
+ *   `thread` times the MiB of JSON of its rows. It needs 136 MiB (2.7 times) and 184 with distinct
+ *   texts (3.7); with the previous rows, 208 (4.2).
+ * - **The copy**: what the thread adds on copying, before applying the shape (what its heap grew and
+ *   the table, which is outside the heap), is at most `copy` times. It measures up to 0.6 and 1.4 times; with the
+ *   previous rows, 3.7 (the clone in the thread heap). What the code takes does not count.
+ * - **The process**, with the factory values of the small one and no queue: at most `process` times.
+ *   It measures 11.5 to 11.6 and, with distinct texts, 12.2 to 12.8; with the previous rows, 12.7 to 13.6.
+ *   With distinct texts the target does not separate the two ways of travelling (the margin for the loaded
+ *   machine eats the difference): there it takes care that it does not rise from today's.
  *
- * Las tres metas van por variante en `VARIANT_RULES`, con los MiB de JSON que la regla supone.
+ * The three targets go per variant in `VARIANT_RULES`, with the MiB of JSON the rule assumes.
  */
 const VARIANT_RULES = [
   { variant: "completo", jsonMb: 49.8, thread: 3, copy: 2, process: 12.5 },

@@ -1,9 +1,9 @@
 /**
- * La puerta a la red con la revisión de destinos, contra servidores de prueba en la propia
- * máquina. Los nombres son inventados y los resuelve un resolvedor de prueba.
+ * The network gateway with destination checking, against test servers on the machine itself. The
+ * names are made up and resolved by a test resolver.
  *
- * La condición de la tarea 4: las direcciones de metadatos se bloquean siempre, también tras una
- * redirección o un nombre que resuelve a ellas.
+ * The condition of task 4: the metadata addresses are always blocked, also after a redirect or a
+ * name that resolves to them.
  */
 import http, {
   createServer,
@@ -32,7 +32,7 @@ let server: Server;
 let port: number;
 let seen: Seen[];
 
-/** Un servidor que responde, redirige a donde se le pida o devuelve lo que recibió. */
+/** A server that answers, redirects wherever asked or returns what it received. */
 function handle(req: IncomingMessage, res: ServerResponse): void {
   const chunks: Buffer[] = [];
   req.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -144,7 +144,7 @@ const METADATA_URLS = [
   "http://[2002:a9fe:a9fe::]/",
   "http://[::a9fe:a9fe]/",
   "http://[2a0f:6::5efe:a9fe:a9fe]/",
-  // Escritas como un número, en hexadecimal, en octal o con menos partes.
+  // Written as a number, in hexadecimal, in octal or with fewer parts.
   "http://2852039166/latest/meta-data/",
   "http://0xa9fea9fe/",
   "http://0251.0376.0251.0376/",
@@ -174,7 +174,7 @@ describe("condición de la tarea 4: los metadatos se bloquean siempre", () => {
         await blocked(() => network.fetch(from));
       }
     }
-    // Cada intento llegó solo al primer servidor: el salto prohibido no se intentó.
+    // Each attempt reached only the first server: the forbidden hop was not tried.
     expect(seen.every((one) => one.url.startsWith("/redirect"))).toBe(true);
     expect(seen).toHaveLength(5 * METADATA_URLS.length);
   });
@@ -204,8 +204,9 @@ describe("condición de la tarea 4: los metadatos se bloquean siempre", () => {
   });
 
   it("escrita de forma rara como servidor de una base, con el resolvedor del sistema", async () => {
-    // El sistema lee estas formas como una dirección (número, hexadecimal, octal, menos partes).
-    // Lo que importa: nunca sale un destino. Donde el sistema no las lea, no hay servidor.
+    // The system reads these forms as an address (number, hexadecimal, octal, fewer parts). What
+    // matters: a destination never goes out. Where the system does not read them, there is no
+    // server.
     const real = createGuardedNetwork({ policy: DEFAULT_NETWORK_POLICY, timeoutMs: 5_000 });
     for (const host of [
       "2852039166",
@@ -242,7 +243,7 @@ describe("destinos", () => {
     expect(await hostOf("largo.ejemplo.test")).toBe("::1");
     expect(await hostOf("mayusculas.ejemplo.test")).toBe("::ffff:7f00:1");
     expect(await hostOf("0:0:0:0:0:0:0:1")).toBe("::1");
-    // Lo que el resolvedor entrega y no es una dirección escrita entera no se usa.
+    // What the resolver delivers and is not a whole written address is not used.
     await blocked(() => network.endpoint({ host: "raro.ejemplo.test", port: 5432 }));
   });
 
@@ -258,7 +259,7 @@ describe("destinos", () => {
       await blocked(() => strict.endpoint({ host, port: 443 }));
     }
     expect((await strict.endpoint({ host: "203.1.113.78", port: 443 })).host).toBe("203.1.113.78");
-    // Sin la opción, como siempre: una conexión sí puede ir a la propia máquina.
+    // Without the option, as always: a connection can go to the machine itself.
     const plain = createGuardedNetwork(options);
     expect((await plain.endpoint({ host: mine, port: 443 })).host).toBe(mine);
   });
@@ -565,7 +566,8 @@ describe("la conexión sale directo a la dirección revisada", () => {
     });
     await new Promise<void>((done) => proxy.listen(0, "127.0.0.1", done));
     const proxyPort = (proxy.address() as AddressInfo).port;
-    // Así queda el agente global de Node cuando el entorno manda salir por un intermediario.
+    // This is how Node's global agent ends up when the environment says to go out through an
+    // intermediary.
     const before = http.globalAgent;
     http.globalAgent = new http.Agent({
       proxyEnv: { HTTP_PROXY: `http://127.0.0.1:${proxyPort}` },
@@ -590,7 +592,7 @@ describe("una dirección puede traer una credencial", () => {
   const SECRET = "ficha-que-no-sale";
   const base = () => `http://datos.ejemplo.test:${port}`;
 
-  /** Todo el texto del error, causas incluidas: no trae el secreto ni la ruta pedida. */
+  /** All the error text, causes included: it does not bring the secret or the requested path. */
   function onlyNamesTheServer(error: unknown, label: string): void {
     expect(sourceErrorClass(error), label).not.toBeNull();
     const text = textsIn(error).join("\n");
@@ -604,14 +606,14 @@ describe("una dirección puede traer una credencial", () => {
     const closedPort = (closed.address() as AddressInfo).port;
     await new Promise<void>((done) => closed.close(() => done()));
     const urls = [
-      // Dirección que no se puede leer, con un puerto fuera de rango.
+      // An address that cannot be read, with a port out of range.
       `http://datos.ejemplo.test:99999/ruta-privada?token=${SECRET}`,
-      // Usuario y contraseña en la dirección.
+      // User and password in the address.
       `http://ana:${SECRET}@datos.ejemplo.test:${port}/ruta-privada`,
-      // Destino prohibido, por dirección y por nombre.
+      // Forbidden destination, by address and by name.
       `http://169.254.169.254/ruta-privada?token=${SECRET}`,
       `http://metadatos.ejemplo.test/ruta-privada?token=${SECRET}`,
-      // Nombre que no existe y servidor que no atiende.
+      // A name that does not exist and a server that does not answer.
       `http://nadie.ejemplo.test/ruta-privada?token=${SECRET}`,
       `http://datos.ejemplo.test:${closedPort}/ruta-privada?token=${SECRET}`,
     ];
@@ -619,7 +621,7 @@ describe("una dirección puede traer una credencial", () => {
   });
 
   it("una falla al conectar o una respuesta ilegible es una falla de la fuente, sin la dirección", async () => {
-    // Un servidor que no habla HTTP, y uno que contesta con un estado que no existe.
+    // A server that does not speak HTTP, and one that answers with a status that does not exist.
     const garbage = createTcpServer((socket) => {
       socket.resume();
       socket.end("esto no es una respuesta\r\n\r\n");
@@ -633,7 +635,7 @@ describe("una dirección puede traer una credencial", () => {
     const cases: [string, string][] = [
       [`http://datos.ejemplo.test:${portOf(garbage)}`, "The server's answer could not be read"],
       [`http://datos.ejemplo.test:${portOf(odd)}`, "The server answered with an invalid status"],
-      // Pedir una conexión segura a un puerto que no la habla.
+      // Asking for a secure connection to a port that does not speak it.
       [`https://datos.ejemplo.test:${port}`, "Could not connect to the server"],
     ];
     try {

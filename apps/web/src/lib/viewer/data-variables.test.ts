@@ -1,6 +1,6 @@
 /**
- * Al cambiar una variable se vuelven a pedir solo los widgets cuyos datos dependen de ella (ADR
- * 0178). Aquí se cuenta cada petición.
+ * On changing a variable only the widgets whose data depends on it are asked again (ADR 0178). Here
+ * each request is counted.
  */
 import { describe, expect, it } from "vitest";
 import { createDataController, type DataWidget } from "./data-controller";
@@ -16,7 +16,7 @@ const WIDGETS: readonly DataWidget[] = [
 ];
 const VALUES = { periodo: { kind: "relative", preset: "today" }, region: "Norte", modo: "a" };
 
-/** Una fuente que no responde hasta que se le dice: anota cada petición y su señal. */
+/** A source that does not respond until told: it notes each request and its signal. */
 function recording() {
   const calls: { request: WidgetDataRequest; signal: AbortSignal; end: () => void }[] = [];
   const source: WidgetDataSource = {
@@ -93,7 +93,7 @@ describe("recálculo selectivo", () => {
     controller.update(VALUES, WIDGETS);
     controller.update({ ...VALUES, region: "Sur" }, WIDGETS);
     controller.update({ ...VALUES, region: "Este" }, WIDGETS);
-    // La primera sigue dueña de «ventas» y «fijo»; de la segunda ya nadie espera nada.
+    // The first still owns «ventas» and «fijo»; nobody expects anything from the second any more.
     expect(calls.map((c) => c.signal.aborted)).toEqual([false, true, false]);
   });
 

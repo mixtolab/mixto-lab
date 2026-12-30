@@ -1,79 +1,79 @@
-# 0276. Un tema guardado recuerda sobre qué tema de fábrica se hizo
+# 0276. A saved theme remembers on which factory theme it was made
 
-Fecha: 2026-12-28. Estado: aceptada. Otro pendiente; la opción («congelar la base») la eligió el equipo el
-27-dic-2026. Cambia los puntos 2 y 3 del [ADR 0141](0141-design-system-and-theme-loading.md) y
-el punto 2 del [ADR 0213](0213-the-factory-theme-moves-to-the-new-base.md). Cambia un esquema
-guardado: el tema sube a la versión 5. Toca rutas sensibles (`packages/core/schemas`).
+Date: 2026-12-28. Status: accepted. Another pending item; the option ("freeze the base") was chosen by the team on
+27-Dec-2026. Changes points 2 and 3 of [ADR 0141](0141-design-system-and-theme-loading.md) and
+point 2 of [ADR 0213](0213-the-factory-theme-moves-to-the-new-base.md). Changes a saved
+schema: the theme goes up to version 5. Touches sensitive paths (`packages/core/schemas`).
 
-## Qué pasaba
+## What was happening
 
-Un tema se guarda como lo que cambia respecto del de fábrica, y no decía de cuál. Si la app traía
-otro tema de fábrica sin subir la versión del documento, un espacio que había cambiado un color veía
-ese color mezclado con valores nuevos que nadie eligió, y algunos textos podían dejar de leerse. Las
-conversiones de la versión 2 a la 3 y de la 3 a la 4 lo evitaban guardando el tema entero, pero solo
-cuando el tema de fábrica cambiaba junto con la versión. Además, un tema guardado entero ya no podía
-pasar nunca al nuevo.
+A theme is saved as what it changes with respect to the factory one, and did not say from which. If the app brought
+another factory theme without raising the version of the document, a workspace that had changed a color saw
+that color mixed with new values nobody chose, and some texts could stop being readable. The
+conversions from version 2 to 3 and from 3 to 4 avoided it by saving the whole theme, but only
+when the factory theme changed together with the version. Besides, a theme saved whole could no longer
+ever move to the new one.
 
-## Decisión
+## Decision
 
-### 1. Los cambios van con su base
+### 1. The changes go with their base
 
-La versión 5 guarda `{ custom: { base, …cambios } }`. `base` es el número del tema de fábrica sobre
-el que se hicieron. El tema se dibuja siempre sobre ese, hasta que alguien acepta otro.
+Version 5 saves `{ custom: { base, …changes } }`. `base` is the number of the factory theme on
+which they were made. The theme is always drawn on that one, until someone accepts another.
 
-Sin `custom`, nadie eligió nada y el espacio sigue al tema de fábrica de hoy, como hasta ahora.
-La forma no deja guardar un cambio sin decir su base.
+Without `custom`, nobody chose anything and the workspace follows today's factory theme, as until now.
+The shape does not let one save a change without saying its base.
 
-### 2. Los temas de fábrica tienen número y, publicados, no cambian
+### 2. The factory themes have a number and, once published, do not change
 
-`FACTORY_THEMES` los guarda: 2 es Tinta, 3 la base del ADR 0198 y 4 el de hoy (ADR 0222). Para cambiar
-cualquier valor de fábrica se agrega un número y se sube `CURRENT_FACTORY_THEME`; no hace falta una
-versión nueva del documento. `theme-factory.test.ts` compara cada uno con su copia congelada en
-`packages/core/factory-themes`, y con quién sigue a quién (`COLOR_FOLLOWS`): cambiar un valor
-publicado, también por un color de la escala cruda, hace caer la prueba. Esa carpeta entra a la lista
-de rutas sensibles.
+`FACTORY_THEMES` keeps them: 2 is Tinta, 3 the base of ADR 0198 and 4 today's (ADR 0222). To change
+any factory value a number is added and `CURRENT_FACTORY_THEME` is raised; a new version of the
+document is not needed. `theme-factory.test.ts` compares each one with its frozen copy in
+`packages/core/factory-themes`, and with who follows whom (`COLOR_FOLLOWS`): changing a published
+value, also through a color of the raw scale, makes the test fail. That folder enters the list
+of sensitive paths.
 
-### 3. La conversión de la 4 a la 5 no cambia cómo se ve ningún tema
+### 3. The conversion from 4 to 5 does not change how any theme looks
 
-- Sin cambios: sigue sin cambios.
-- Con algunos cambios: su base es el 4, que era el de la versión 4.
-- Entero (lo que dejaban las conversiones anteriores): se busca de qué tema de fábrica salió, que es el
-  que deja menos cambios, y se guarda lo que difiere de él.
+- Without changes: it stays without changes.
+- With some changes: its base is 4, which was that of version 4.
+- Whole (what the previous conversions left): it is looked up which factory theme it came out of, which is the
+  one that leaves the fewest changes, and what differs from it is saved.
 
-Lo que se supone en el último caso es que un valor igual al de su base no era una elección, la regla
-del ADR 0141. Si lo era, no se nota hasta que alguien acepta un tema nuevo: ahí ese valor cambia, y la
-pantalla lo muestra antes. Si se eligiera mal la base, el tema se vería igual, porque lo que falta
-queda escrito.
+What is assumed in the last case is that a value equal to that of its base was not a choice, the rule
+of ADR 0141. If it was, it is not noticed until someone accepts a new theme: then that value changes, and the
+screen shows it beforehand. If the base were chosen wrong, the theme would look the same, because what is missing
+stays written.
 
-### 4. Aceptar el nuevo es un paso de una persona
+### 4. Accepting the new one is a step taken by a person
 
-En Apariencia, quien puede editarla ve que hay un tema de fábrica nuevo, qué textos quedarían bajo
-4,5 de contraste, con el valor de hoy y el que tendrían, y cada valor que cambia. Al aceptar se
-conservan los cambios del espacio y solo cambia la base. Queda en la auditoría
-(`theme.factory_accepted`) con el tema entero de antes.
+In Appearance, whoever can edit it sees that there is a new factory theme, which texts would be left under
+4.5 of contrast, with today's value and the one they would have, and each value that changes. On accepting, the
+changes of the workspace are kept and only the base changes. It stays in the audit
+(`theme.factory_accepted`) with the whole theme from before.
 
-- Vale solo para lo que la persona miró. Si el tema guardado o el de fábrica cambiaron mientras tanto,
-  no se guarda nada y se dice.
-- Un tema con textos que no se leerían **se puede aceptar igual**: se avisa y decide la persona. Que un
-  tema así no se publique es regla del editor de tema (F3).
-- No se ofrece si se vería igual, ni si el tema no se leyó entero: aceptarlo borraría lo que no se
-  entendió.
+- It holds only for what the person looked at. If the saved theme or the factory one changed in the meantime,
+  nothing is saved and it is said.
+- A theme with texts that could not be read **can be accepted anyway**: a warning is given and the person decides. That such
+  a theme not be published is a rule of the theme editor (F3).
+- It is not offered if it would look the same, nor if the theme was not read whole: accepting it would delete what was not
+  understood.
 
-### 5. Una base que la app no conoce
+### 5. A base that the app does not know
 
-La guardó una app más nueva. Se ven los cambios del espacio sobre el tema de fábrica de hoy, se avisa
-en el registro y no se ofrece aceptar nada. Lo guardado no se toca, y al volver a la app nueva se ve
-como antes.
+A newer app saved it. The changes of the workspace are seen on today's factory theme, a warning goes
+to the log and accepting nothing is offered. What is saved is not touched, and on going back to the new app it looks
+as before.
 
-### 6. El contraste se mide en un solo lugar
+### 6. Contrast is measured in a single place
 
-La medida y la lista de pares salieron de la prueba del tema de fábrica a `theme-contrast.ts`, que
-usan la prueba y la pantalla. Ahora mide también `oklch()` y colores con transparencia. Si el fondo de
-la pantalla es transparente no se puede saber, y se muestra «sin medir» en vez de darlo por bueno.
+The measure and the list of pairs moved from the factory theme test to `theme-contrast.ts`, which
+the test and the screen use. Now it also measures `oklch()` and colors with transparency. If the background of
+the screen is transparent it cannot be known, and "sin medir" is shown instead of passing it as good.
 
-## Lo que no cubre
+## What it does not cover
 
-- La escala de texto, el peso de las cifras y las medidas de componente no están en el tema: siguen
-  cambiando para todos (ADR 0222).
-- No hay botón para volver atrás después de aceptar; llega con las versiones de tema (F3, tarea 18).
-  Mientras tanto, lo de antes está en la auditoría.
+- The text scale, the weight of the figures and the component measures are not in the theme: they keep
+  changing for everyone (ADR 0222).
+- There is no button to go back after accepting; it arrives with the theme versions (F3, task 18).
+  Meanwhile, what was before is in the audit.

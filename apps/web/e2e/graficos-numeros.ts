@@ -1,8 +1,8 @@
 /**
- * Los números de un gráfico salen con la configuración regional y la moneda del espacio, no a la
- * manera de la librería (ADR 0164). El espacio escribe en español y la pantalla está en inglés:
- * la librería, que usa la coma para los miles, daría otro texto. El gráfico va en lienzo, así que
- * se anota cada texto que se pinta en él.
+ * The numbers of a chart come out with the workspace's locale and currency, not the library's way
+ * (ADR 0164). The workspace writes in Spanish and the screen is in English: the library, which uses
+ * the comma for thousands, would give another text. The chart goes on canvas, so each text painted
+ * on it is noted.
  */
 import { withDatabase } from "./db";
 import { expect, type Page, test } from "./fixtures";
@@ -10,10 +10,10 @@ import { anotarTextos, lugarDe, textos } from "./graficos-textos";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
 
 const FIGURA = "Two series by period";
-/** El período cuyo monto no es una marca del eje: solo sale en el aviso. */
+/** The period whose amount is not an axis mark: it only comes out in the tooltip. */
 const TERCERO = "Period 3";
 
-/** La cifra de cada monto pintado: un texto que es un número seguido del símbolo de su moneda. */
+/** The figure of each painted amount: a text that is a number followed by its currency symbol. */
 async function montos(page: Page, figura: string): Promise<string[]> {
   return (await textos(page, figura)).flatMap((texto) => {
     const monto = /^([\d.]+) \D+$/.exec(texto);
@@ -31,7 +31,7 @@ export function recorridoDeLosNumerosDeLosGraficos(
     await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
     await completarPrimerArranque(page);
     await withDatabase(async (db) => {
-      // La moneda es la que se eligió en el primer arranque.
+      // The currency is the one chosen on first start.
       const espacio = await db.$client.query("update workspace set locale = 'es' where slug = $1", [
         ESPACIO.direccion,
       ]);
@@ -43,15 +43,15 @@ export function recorridoDeLosNumerosDeLosGraficos(
     await expect(page.getByRole("heading", { name: "Sample charts" })).toBeVisible();
     const barras = page.getByRole("figure", { name: FIGURA });
 
-    // El eje de montos: miles con punto y la moneda del espacio, sin decimales.
+    // The amounts axis: thousands with a period and the workspace currency, without decimals.
     await expect.poll(() => montos(page, FIGURA)).toContain("40.000");
-    // El mapa de calor no dibuja cifras en reposo; su resumen las dice, sin moneda.
+    // The heatmap does not draw figures at rest; its summary says them, without currency.
     const calor = page.getByRole("figure", { name: "Intensity by period" }).locator("[data-chart]");
     await expect(calor).toHaveAttribute("aria-label", /75\.000/);
 
-    // El monto del tercer período no es una marca, solo sale en el aviso. El cursor va sobre su
-    // rótulo, a media altura: dónde cae depende de la grilla, y el centro del lienzo no es el
-    // centro del dibujo (los rótulos del eje de montos ocupan la izquierda).
+    // The amount of the third period is not a mark, it only comes out in the tooltip. The cursor
+    // goes over its label, at mid height: where it falls depends on the grid, and the center of the
+    // canvas is not the center of the drawing (the labels of the amounts axis take up the left).
     expect(await montos(page, FIGURA)).not.toContain("41.000");
     await expect.poll(() => lugarDe(page, FIGURA, TERCERO)).not.toBeNull();
     const rotulo = await lugarDe(page, FIGURA, TERCERO);
@@ -67,7 +67,7 @@ export function recorridoDeLosNumerosDeLosGraficos(
       (await calor.getAttribute("aria-label")) ?? "",
       (await barras.locator("[data-chart]").getAttribute("aria-label")) ?? "",
     ];
-    // Ni la coma de miles de la librería ni un monto sin escribir.
+    // Neither the library's thousands comma nor an unwritten amount.
     expect(todos.filter((texto) => /\d,\d{3}|\b\d{5,}\b/.test(texto))).toEqual([]);
     await medir(page);
   });

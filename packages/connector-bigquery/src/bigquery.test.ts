@@ -1,8 +1,8 @@
 /**
- * Lo que la suite de conformidad no mira: el tope de bytes antes de ejecutar (la condición de la
- * tarea), la barrera de solo lectura, cortar un trabajo, el reintento de la ficha de acceso y que
- * ningún secreto, tampoco los que la suite no ve (el cuerpo de la llave, el pedido firmado y la
- * ficha de acceso), salga en un error, un registro o un comprobante.
+ * What the conformance suite does not look at: the byte cap before running (the task condition),
+ * the read-only barrier, cutting a job, the retry of the access token and that no secret, not even
+ * those the suite does not see (the key body, the signed request and the access token), shows up in
+ * an error, a log or a receipt.
  */
 
 import { setTimeout as pause } from "node:timers/promises";
@@ -56,7 +56,7 @@ function contextOf(simulation: Simulation, signal?: AbortSignal): ConnectorConte
   };
 }
 
-/** La sesión con todos los métodos que declara el manifiesto, para llamarlos sin dudar. */
+/** The session with all the methods the manifest declares, to call them without hesitation. */
 type FullSession = Required<ConnectorSession>;
 
 function full(session: ConnectorSession): FullSession {
@@ -105,9 +105,9 @@ async function thrown(run: () => Promise<unknown>): Promise<unknown> {
 const call = (signal: AbortSignal = new AbortController().signal) => ({ signal });
 
 /**
- * Una red que entrega a la fuente el pedido que lanza un trabajo, pero no devuelve su respuesta
- * hasta que se cancela: el trabajo existe y el conector todavía no lo sabe. Con `failCuts`, la
- * fuente contesta con una falla a todo pedido de corte.
+ * A network that hands the source the request that launches a job, but does not return its response
+ * until it is cancelled: the job exists and the connector does not know it yet. With `failCuts`,
+ * the source answers every cut request with a failure.
  */
 function holdingInserts(
   onHeld: () => void,
@@ -165,7 +165,7 @@ describe("el tope de bytes se rechaza antes de ejecutar", () => {
     expect(error).toMatchObject({
       details: { errorClass: "limit_exceeded", limit: "bytes_read", max: 1_000_000 },
     });
-    // Se ensayó (no cuesta nada) y nunca se lanzó un trabajo de verdad.
+    // It was dry-run (costs nothing) and a real job was never launched.
     expect(simulation.source.stats.dryRuns).toBeGreaterThanOrEqual(1);
     expect(simulation.source.stats.jobsStarted).toBe(0);
     await session.close();
@@ -206,7 +206,7 @@ describe("el tope de bytes se rechaza antes de ejecutar", () => {
   });
 
   it("si el ensayo se queda corto, el tope viaja a la fuente, que rechaza por su cuenta", async () => {
-    // Una tabla cuyo ensayo dice cero bytes (como una tabla externa) y que lee 50 MB.
+    // A table whose dry run says zero bytes (like an external table) and that reads 50 MB.
     const simulation = await simulate({
       scanBytes: { largo: 50_000_000 },
       dryRunBytes: { largo: 0 },
@@ -224,7 +224,7 @@ describe("el tope de bytes se rechaza antes de ejecutar", () => {
       }
     });
     expect(sourceErrorClass(viaCheck)).toBe("limit_exceeded");
-    // Los dos trabajos se lanzaron y la fuente los rechazó por el tope que les llegó.
+    // Both jobs were launched and the source rejected them for the cap that reached them.
     expect(simulation.source.stats.jobsStarted).toBe(2);
     await session.close();
   });
@@ -261,7 +261,7 @@ describe("solo lectura", () => {
   });
 
   it("falla cerrada: nada que la fuente no diga que es exactamente un SELECT se lanza", async () => {
-    // La consulta es la misma lectura de siempre; lo que cambia es lo que la fuente dice que es.
+    // The query is the same read as always; what changes is what the source says it is.
     const told: (string | null)[] = [
       "SCRIPT",
       "CALL",
@@ -276,7 +276,7 @@ describe("solo lectura", () => {
       "",
       null,
     ];
-    // Una sola fuente (generar las llaves es lo lento) que dice, en cada vuelta, otra cosa.
+    // A single source (generating the keys is the slow part) that says something else each round.
     let current: string | null = null;
     const simulation = await simulate({ statementTypeOf: () => current });
     const session = await open(simulation, simulation.writer);
@@ -310,16 +310,15 @@ describe("solo lectura", () => {
   });
 
   it("la barrera se declara como sesión de solo lectura: quien clasifica es la fuente", () => {
-    // Desde el ADR 0066 la capacidad promete el efecto, y vale que la fuente clasifique cada
-    // sentencia antes de ejecutarla. Lo que no vale es un filtro del conector que lea el texto.
+    // Since ADR 0066 the capability promises the effect, and it is fine for the source to classify
+    // each statement before running it. What is not fine is a connector filter that reads the text.
     expect(BIGQUERY_MANIFEST.capabilities as readonly string[]).toContain("read_only_session");
   });
 });
 
 describe("si la credencial puede escribir", () => {
-  // Con tiempo de sobra para la revisión: lo que estas pruebas miran es qué pregunta y qué
-  // responde, y eso no puede depender de cuánto tarde la máquina. El tope de tiempo tiene sus
-  // propias pruebas, más abajo.
+  // With time to spare for the check: what these tests look at is what it asks and what it answers,
+  // and that cannot depend on how long the machine takes. The time cap has its own tests, below.
   const connector: AnyConnector = createBigQueryConnector({ writeCheckMaxMs: 10 * 60_000 });
   const writeAccessOf = async (simulation: Simulation, config = simulation.config) => {
     const report = await connector.test(config, contextOf(simulation));
@@ -334,11 +333,11 @@ describe("si la credencial puede escribir", () => {
   });
 
   it("una cuenta que escribe solo en una tabla que no es la primera no sale como que no puede", async () => {
-    // El hallazgo: mirando solo la primera tabla, esta cuenta salía `not_detected`.
+    // The finding: looking only at the first table, this account came out `not_detected`.
     const simulation = await simulate();
     const first = simulation.source.requests.length;
     expect(await writeAccessOf(simulation, simulation.partialWriter)).toBe("detected");
-    // La primera tabla que lista la fuente no es la suya.
+    // The first table the source lists is not its own.
     const asked = simulation.source.requests
       .slice(first)
       .filter((request) => request.includes("testIamPermissions"));
@@ -350,7 +349,8 @@ describe("si la credencial puede escribir", () => {
     const simulation = await simulate({ extraTables: 30 });
     const before = simulation.source.stats.permissionChecks;
     expect(await writeAccessOf(simulation)).toBe("not_detected");
-    // Las tres tablas de la suite, la lenta y las treinta de más, del otro conjunto de datos.
+    // The three tables of the suite, the slow one and the thirty extra ones, from the other
+    // dataset.
     expect(simulation.source.stats.permissionChecks - before).toBe(34);
   });
 
@@ -365,24 +365,24 @@ describe("si la credencial puede escribir", () => {
     const simulation = await simulate({ extraTables: 250 });
     const before = simulation.source.stats.permissionChecks;
     expect(await writeAccessOf(simulation, simulation.writer)).toBe("detected");
-    // Pregunta de a ocho: le basta la primera tanda.
+    // It asks eight at a time: the first batch is enough.
     expect(simulation.source.stats.permissionChecks - before).toBe(8);
   });
 
   it("con más tablas que el tope no dice que no puede: dice que no se sabe", async () => {
-    // Lo que el arreglo supone que no pasa (que alcanza a mirarlas todas), provocado.
+    // What the fix assumes does not happen (that it manages to look at all of them), provoked.
     const beyond = extraTableName(WRITE_CHECK_MAX_TABLES + 5);
     const simulation = await simulate({
       extraTables: WRITE_CHECK_MAX_TABLES + 10,
       partialWrites: [beyond],
     });
     const before = simulation.source.stats.permissionChecks;
-    // Escribe en una tabla que queda después del tope: no se alcanzó a mirar.
+    // It writes on a table that comes after the cap: it did not get looked at.
     expect(await writeAccessOf(simulation, simulation.partialWriter)).toBe("unknown");
     expect(simulation.source.stats.permissionChecks - before).toBe(WRITE_CHECK_MAX_TABLES);
-    // Y una cuenta de solo lectura tampoco recibe una revisión a medias como completa.
+    // And a read-only account does not receive a half check as complete either.
     expect(await writeAccessOf(simulation)).toBe("unknown");
-    // Si la tabla está antes del tope, se encuentra igual.
+    // If the table is before the cap, it is found just the same.
     const within = await simulate({
       extraTables: WRITE_CHECK_MAX_TABLES + 10,
       partialWrites: [extraTableName(100)],
@@ -391,7 +391,7 @@ describe("si la credencial puede escribir", () => {
   }, 60_000);
 
   it("justo en el tope la revisión es completa", async () => {
-    // Cuatro tablas de la suite más las de más: quinientas en total.
+    // Four tables of the suite plus the extra ones: five hundred in total.
     const simulation = await simulate({ extraTables: WRITE_CHECK_MAX_TABLES - 4 });
     expect(await writeAccessOf(simulation)).toBe("not_detected");
     const over = await simulate({ extraTables: WRITE_CHECK_MAX_TABLES - 3 });
@@ -403,11 +403,11 @@ describe("si la credencial puede escribir", () => {
     const report = await connector.test(simulation.config, contextOf(simulation));
     expect(report.ok).toBe(true);
     expect(report.writeAccess).toBe("unknown");
-    // No es un paso que falló: la prueba de conexión sigue pasando.
+    // It is not a step that failed: the connection test still passes.
     expect(report.steps.map((step) => `${step.step}:${step.status}`)).toContain(
       "write_check:passed",
     );
-    // Pero lo que sí encuentra, lo dice.
+    // But what it does find, it says.
     expect(await writeAccessOf(simulation, simulation.partialWriter)).toBe("detected");
   });
 
@@ -415,14 +415,14 @@ describe("si la credencial puede escribir", () => {
     const empty = await startSimulation({ tables: [] }, { withoutSlowTable: true });
     started.push(empty);
     const before = empty.source.stats.permissionChecks;
-    // Una cuenta que puede crear tablas en un proyecto vacío no se distingue de una que no.
+    // An account that can create tables in an empty project cannot be told from one that cannot.
     expect(await writeAccessOf(empty)).toBe("unknown");
     expect(await writeAccessOf(empty, empty.writer)).toBe("unknown");
     expect(empty.source.stats.permissionChecks - before).toBe(0);
   });
 
   describe("la revisión tiene su propio tiempo", () => {
-    /** La red de la simulación, con una espera antes de cada pedido cuya dirección calza. */
+    /** The simulation network, with a wait before each request whose address matches. */
     const slowNetwork = (simulation: Simulation, slow: RegExp, ms: number): ConnectorNetwork => ({
       endpoint: (target) => simulation.network.endpoint(target),
       fetch: async (url, init) => {
@@ -430,12 +430,12 @@ describe("si la credencial puede escribir", () => {
         return simulation.network.fetch(url, init);
       },
     });
-    /** El conector con una revisión de permisos que dura, como mucho, esto. */
+    /** The connector with a permission check that lasts, at most, this. */
     const lasting = (writeCheckMaxMs: number): AnyConnector =>
       createBigQueryConnector({ writeCheckMaxMs });
 
     it("si no alcanza a preguntar por todas las tablas, dice que no se sabe y la prueba pasa", async () => {
-      // 104 tablas, de a ocho, con 40 ms por pregunta: no caben en 150 ms.
+      // 104 tables, eight at a time, with 40 ms per question: they do not fit in 150 ms.
       const simulation = await simulate({ extraTables: 100 });
       const before = simulation.source.stats.permissionChecks;
       const context = {
@@ -443,14 +443,15 @@ describe("si la credencial puede escribir", () => {
         network: slowNetwork(simulation, /testIamPermissions/, 40),
       };
       const report = await lasting(150).test(simulation.config, context);
-      // Conectar, presentarse y leer pasaron: que la revisión quede a medias no bota la prueba.
+      // Connecting, presenting itself and reading passed: that the check is left halfway does not
+      // fail the test.
       expect(report.ok).toBe(true);
       expect(report.steps.map((step) => `${step.step}:${step.status}`)).toContain(
         "write_check:passed",
       );
-      // A medias no es "no encontró nada".
+      // Halfway is not "it found nothing".
       expect(report.writeAccess).toBe("unknown");
-      // Y dejó de preguntar: no siguió hasta la última tabla.
+      // And it stopped asking: it did not go on to the last table.
       expect(simulation.source.stats.permissionChecks - before).toBeLessThan(104);
     });
 
@@ -532,8 +533,8 @@ describe("cortar un trabajo", () => {
   });
 
   it("cancelar mientras se lanza corta el trabajo, también en una región sin ubicación en la conexión", async () => {
-    // La fuente crea el trabajo, pero su respuesta no vuelve hasta que se cancela. La conexión
-    // no dice la ubicación y los trabajos corren en una sola región: el corte tiene que decirla.
+    // The source creates the job, but its response does not come back until it is cancelled. The
+    // connection does not say the location and jobs run in a single region: the cut has to say it.
     let held: () => void = () => undefined;
     const isHeld = new Promise<void>((resolve) => {
       held = resolve;
@@ -642,7 +643,7 @@ describe("cortar un trabajo", () => {
       {},
       { jobId: "../../otra/ruta" },
       { jobId: "a", location: 4 },
-      // Un trabajo que el producto no lanzó: sus nombres empiezan siempre con `mixto_`.
+      // A job the product did not launch: its names always start with `mixto_`.
       { jobId: "trabajo_de_otra_persona" },
       { jobId: "mixto_abc", location: "US/../otra" },
     ]) {
@@ -815,7 +816,7 @@ describe("la credencial", () => {
 });
 
 describe("ningún secreto sale", () => {
-  /** Una red que anota lo que sale (la ficha, el pedido firmado), para buscarlo después. */
+  /** A network that notes what goes out (the token, the signed request), to look for it later. */
   function recording(seen: string[]): TransportFactory {
     return async (source) => {
       const inner = await inProcessTransport(source);
@@ -870,12 +871,12 @@ describe("ningún secreto sale", () => {
 
     const body = (pem: string) => pem.replace(/-----[A-Z ]+-----/g, "").replace(/\s+/g, "");
     const secrets = [...simulation.secrets.map(body), ...simulation.secrets, ...seen];
-    // El archivo entero, que trae nombres que sí pueden salir (el proyecto, la cuenta): solo
-    // se busca completo.
+    // The whole file, which brings names that can go out (the project, the account): it is only
+    // looked for complete.
     const files = [simulation.config, simulation.writer, simulation.wrongCredential].map((c) =>
       String(c.credentials),
     );
-    // Hay que haber visto de verdad una ficha y un pedido firmado, o la búsqueda no prueba nada.
+    // One has to have really seen a token and a signed request, or the search proves nothing.
     expect(seen.length).toBeGreaterThanOrEqual(3);
     expect(seen.some((text) => text.startsWith("ya29."))).toBe(true);
     expect(seen.some((text) => text.split(".").length === 3 && text.startsWith("eyJ"))).toBe(true);
@@ -890,7 +891,7 @@ describe("ningún secreto sale", () => {
     const seen: string[] = [];
     const simulation = await simulate({
       transport: recording(seen),
-      // Un tipo armado que repite la ficha y es larguísimo.
+      // A built type that repeats the token and is very long.
       statementTypeOf: () =>
         `${seen.find((text) => text.startsWith("ya29.")) ?? ""}${"x".repeat(500)}`,
     });
@@ -898,7 +899,7 @@ describe("ningún secreto sale", () => {
     const error = await thrown(() =>
       session.execute({ sql: largo, params: [], limits: WIDE }, call()),
     );
-    // La ficha se vio al ensayar: la fuente la repitió en lo que dijo que era la consulta.
+    // The token was seen on the dry run: the source repeated it in what it said the query was.
     const token = seen.find((text) => text.startsWith("ya29.")) ?? "";
     expect(token).not.toBe("");
     expect(sourceErrorClass(error)).toBe("permission");
@@ -916,7 +917,7 @@ describe("ningún secreto sale", () => {
     await session.estimate({ sql: largo, params: [] }, call());
     const token = seen.find((text) => text.startsWith("ya29.")) ?? "";
     expect(token).not.toBe("");
-    // La fuente de mentira repite la consulta en su mensaje: si la consulta trae la ficha...
+    // The fake source repeats the query in its message: if the query brings the token...
     const error = await thrown(() =>
       session.execute({ sql: `SELEC ${token}`, params: [], limits: WIDE }, call()),
     );

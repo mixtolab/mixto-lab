@@ -1,759 +1,734 @@
-# 0034. Cancelación, consultas largas por la cola y concurrencia por conexión
+# 0034. Cancellation, long queries through the queue and concurrency per connection
 
-Fecha: 2026-11-18. Estado: propuesta del constructor, revisada el mismo día por otra sesión con
-el modelo revisor del plan; lo que cambió la revisión está en "Cambios de la revisión", al
-final. Tarea 11 de F1. Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-18. Status: the builder's proposal, reviewed on the same day by another session with the
+plan's reviewer model; what the review changed is in "Changes from the review", at the end. Task 11 of
+F1. Anything marked as a proposal was not requested.
 
-Lo pedido: cancelar una consulta hasta la fuente, que una consulta larga corra por la cola de F0
-y se consulte por su número (igual en modo servidor y en serverless), y un máximo de consultas
-simultáneas por conexión con una cola corta, para que una página con veinte widgets no agote la
-fuente. Queda terminada cuando una consulta de varios minutos termina en modo serverless y se
-puede cancelar. De la tarea 9 (ADR 0031): el ajuste de límites por conexión entra en
-`narrowLimits`.
+The request: canceling a query all the way to the source; running a long query through F0's queue and
+asking about it by its number (the same in server mode and in serverless); and a maximum of simultaneous
+queries per connection with a short queue, so that a page with twenty widgets does not exhaust the
+source. It is done when a query of several minutes finishes in serverless mode and can be canceled. From
+task 9 (ADR 0031): the per-connection limit settings go into `narrowLimits`.
 
-## Decisión
+## Decision
 
-### Concurrencia por conexión
+### Concurrency per connection
 
-- **Un lugar por consulta que corre.** Tabla `query_slot` (migración 0021): una fila por consulta
-  que ocupa la conexión (`running`) o espera su turno (`waiting`). Se toma y se suelta en
-  transacciones cortas, bajo el bloqueo de la fila de la conexión. No hay candados de sesión, ni
-  memoria compartida, ni transacciones abiertas mientras la fuente trabaja: sirve con varias
-  instancias y con el intermediario de conexiones en modo transacción (ADR 0017). Cada fila vence
-  sola, así un proceso que se cayó no deja la conexión ocupada: la que corre, al tiempo de la
-  consulta más un margen; la que espera, a los 5 s si quien espera deja de renovarla (cambió en
-  la revisión).
-- **Cola corta, en orden de llegada.** La que no cabe espera su turno, mirando cada 25 a 250 ms,
-  hasta `QUERY_QUEUE_WAIT_SECONDS` (30); con `QUERY_QUEUE_MAX` (16) esperando, la siguiente no
-  entra. En los dos casos la respuesta es 429 `rate_limited` con `reason: "connection_busy"` y
-  `cause: "queue_full" | "queue_timeout"`. Una consulta nueva no se le adelanta a las que
-  esperan. Quien cancela mientras espera sale con `cancelled` y deja su turno.
-- **El tope.** `QUERY_MAX_CONCURRENT` (4) es el techo de la instalación; cada conexión puede
-  bajarlo (`connection.query_max_concurrent`), nunca subirlo. El tiempo de espera en la cola no
-  cuenta en el tiempo de la consulta: este empieza al tener lugar.
-- **Dónde va en el motor.** Es el paso 7, justo antes de abrir la sesión. Lo que salga de la
-  caché (tarea 10) no pasa por aquí.
+- **One slot per running query.** Table `query_slot` (migration 0021): one row per query that occupies
+  the connection (`running`) or waits its turn (`waiting`). Slots are taken and released in short
+  transactions, under a lock on the connection's row. No session locks, no shared memory, no
+  transactions open while the source works: it works with several instances and with the connection
+  intermediary in transaction mode (ADR 0017). Every row expires on its own, so a process that died does
+  not leave the connection occupied: a running one expires at the query's time plus a margin; a waiting
+  one, at 5 s if the waiter stops renewing it (changed in the review).
+- **A short queue, in order of arrival.** A query that does not fit waits its turn, checking every 25 to
+  250 ms, for up to `QUERY_QUEUE_WAIT_SECONDS` (30); with `QUERY_QUEUE_MAX` (16) waiting, the next one
+  is turned away. In both cases the response is 429 `rate_limited` with `reason: "connection_busy"` and
+  `cause: "queue_full" | "queue_timeout"`. A new query does not jump ahead of those waiting. Whoever
+  cancels while waiting leaves with `cancelled` and gives up their turn.
+- **The cap.** `QUERY_MAX_CONCURRENT` (4) is the installation's ceiling; each connection can lower it
+  (`connection.query_max_concurrent`), never raise it. Time spent waiting in the queue does not count
+  toward the query's time: that starts once it has a slot.
+- **Where it goes in the engine.** It is step 7, right before opening the session. What comes from the
+  cache (task 10) does not go through here.
 
-### Límites por conexión
+### Per-connection limits
 
-- Cinco columnas con valor entero desde 1, vacías por defecto, en `connection`: filas, segundos,
-  megabytes de resultado, gigabytes leídos y consultas a la vez. Columnas y no un documento, así
-  no cae en la versión de esquema de los documentos (ADR 0005).
-- Entran por `narrowLimits(techo, conexión, petición)`: el menor de cada uno. Una conexión con
-  más que la instalación queda en el techo.
-- El tiempo de la conexión vale para las consultas que esperan la respuesta; las de segundo
-  plano tienen el suyo (abajo).
-- Se cambian por `PATCH /api/w/[slug]/connections/[id]` con `queryLimits` (`null` quita uno) y
-  por una sección nueva de la pantalla de la conexión. Quedan en la auditoría de la conexión.
+- Five integer columns (1 or more), empty by default, on `connection`: rows, seconds, result megabytes,
+  gigabytes read and simultaneous queries. Columns rather than a document, so they do not fall under
+  document schema versions (ADR 0005).
+- They go in through `narrowLimits(techo, conexión, petición)`: the lower of each. A connection set
+  higher than the installation stays at the ceiling.
+- The connection's time applies to queries that wait for the response; background ones have their own
+  (below).
+- They are changed through `PATCH /api/w/[slug]/connections/[id]` with `queryLimits` (`null` removes
+  one) and through a new section of the connection screen. Changes are recorded in the connection's
+  audit.
 
-### Consultas largas por la cola
+### Long queries through the queue
 
-- **Tres rutas.** `POST /api/w/[slug]/queries/jobs` (mismo cuerpo que `queries/run`; responde 202
-  con el número), `GET .../queries/jobs/[jobId]` (estado y, si terminó bien, el resultado) y
-  `POST .../queries/jobs/[jobId]/cancel`. `queries/run` sigue igual: espera la respuesta dentro
-  de la petición y su tiempo máximo es `QUERY_TIMEOUT_SECONDS`.
-- **Se revisa al pedir.** Permiso (`query.edit`), parámetros y filtro de solo lectura corren al
-  pedir, con los mismos pasos 1 a 4 de la ejecución (`prepareRun`): un pedido que no vale
-  responde su error en ese momento. Lo que se guarda es lo ya resuelto (la versión del dataset
-  que se revisó, no la que esté publicada cuando le toque a la cola).
-- **Una sola ejecución, un solo número.** El número del trabajo es también el de su fila en
-  `query_run` (`runId`). La ejecución es `runQuery`, el mismo camino de siempre: el historial se
-  escribe una vez, con la duración de todas las llamadas.
-- **Tabla `query_job`.** Estado compartido entre instancias: `queued`, `running`, `succeeded`,
-  `failed`, `cancelled`; quién la tomó y hasta cuándo (`lease_until`); `run_after`; el lugar que
-  ocupa; el comprobante de la fuente; la marca de cancelar; cuándo se corta por tiempo
-  (`deadline_at`); dónde quedó el resultado y cuándo vence.
-- **La cola es el punto de entrada de tareas.** Cada llamada a `/api/internal/tick` (ADR 0012)
-  corre, junto con las tareas de la instalación y sin que unas esperen a las otras, lo que
-  `runQueryJobs` tome: lo pendiente, con `FOR UPDATE SKIP LOCKED` y una toma con vencimiento. Dos
-  instancias no toman la misma. No se usa la tabla `job`: allí cada tarea tiene una corrida
-  abierta a la vez y un tope fijo de cinco minutos, y una consulta larga es una fila por pedido.
-- **En modo servidor, sin esperar a la llamada.** El proceso sigue vivo después de responder:
-  `kickQueryJobs` toma lo pedido de inmediato (a lo más ocho a la vez por proceso). En serverless
-  lo que corre después de responder se corta, así que no se hace: empieza en la llamada siguiente
-  del programador (ADR 0017).
-- **Dos caminos, según lo que sepa hacer la fuente:**
-  1. **Con `async_jobs`** (ADR 0022). Una llamada lanza la consulta (`start`) y guarda el
-     comprobante; cada llamada siguiente pregunta (`check`) y la que la ve terminada recoge el
-     resultado (`collect`) con el mismo recorrido de límites y normalización de `executeQuery`,
-     que se reutiliza tal cual dándole un `execute` que llama a `collect`. Ninguna llamada dura
-     más que unos segundos: termina en serverless con cualquier tiempo máximo por función. Si el
-     proceso se queda vivo, espera en el mismo proceso. Cancelar es `stop`.
-  2. **Sin `async_jobs`** (Postgres, por ejemplo). La llamada que la toma la ejecuta entera. **La
-     consulta no puede durar más que esa llamada**: en serverless, el tiempo máximo por función
-     de la plataforma manda (ADR 0017). Una función cortada deja la consulta fallida como
-     interrumpida (`abandoned`) y no se vuelve a lanzar sola: sería ejecutar dos veces algo que
-     la fuente puede seguir corriendo. Cada llamada toma una sola consulta entera
-     (`WHOLE_RUNS_PER_TICK`).
-- **La cadena de tiempos de una consulta larga.** Techo `QUERY_JOB_TIMEOUT_SECONDS` (900), que
-  una petición puede bajar con `limits.timeoutMs`; el tiempo corre desde que tiene lugar en la
-  conexión, no desde que se pidió. El lugar vence a ese tiempo más 30 s y un margen; la toma
-  dura un minuto y quien corre la consulta la renueva mientras vive (cambió en la revisión). El
-  programador (`deploy/scheduler.mjs`) espera 330 s por llamada por defecto: para consultas más
-  largas hay que subir `TICK_TIMEOUT_SECONDS`.
-- **Si la conexión no tiene lugar**, la consulta vuelve a la cola con su turno (reintento en 3 s)
-  en vez de esperar dentro de la llamada; si pasa su tiempo máximo esperando, falla con
+- **Three routes.** `POST /api/w/[slug]/queries/jobs` (same body as `queries/run`; answers 202 with the
+  number), `GET .../queries/jobs/[jobId]` (status and, if it finished well, the result) and
+  `POST .../queries/jobs/[jobId]/cancel`. `queries/run` stays the same: it waits for the response inside
+  the request and its maximum time is `QUERY_TIMEOUT_SECONDS`.
+- **Checks happen at submission.** Permission (`query.edit`), parameters and the read-only filter run
+  when it is submitted, with the same steps 1 to 4 of an execution (`prepareRun`): an invalid request
+  returns its error right then. What is saved is what is already resolved (the dataset version that was
+  checked, not the one published when its turn comes in the queue).
+- **A single execution, a single number.** The job's number is also that of its row in `query_run`
+  (`runId`). The execution is `runQuery`, the same path as always: the history is written once, with the
+  duration across all calls.
+- **Table `query_job`.** State shared between instances: `queued`, `running`, `succeeded`, `failed`,
+  `cancelled`; who took it and until when (`lease_until`); `run_after`; the slot it occupies; the
+  source's receipt; the cancel mark; when it is cut off for time (`deadline_at`); where the result was
+  left and when it expires.
+- **The queue is driven by the task entry point.** Each call to `/api/internal/tick` (ADR 0012) runs,
+  alongside the installation's tasks and without either waiting for the other, whatever `runQueryJobs`
+  takes: pending work, with `FOR UPDATE SKIP LOCKED` and an expiring lease. Two instances do not take
+  the same one. The `job` table is not used: there each task has one open run at a time and a fixed
+  five-minute cap, and a long query is one row per request.
+- **In server mode, without waiting for the call.** The process stays alive after answering:
+  `kickQueryJobs` takes what was just submitted right away (at most eight at a time per process). In
+  serverless, whatever runs after answering gets cut off, so this is not done: it starts on the
+  scheduler's next call (ADR 0017).
+- **Two paths, depending on what the source can do:**
+  1. **With `async_jobs`** (ADR 0022). One call launches the query (`start`) and saves the receipt; each
+     following call asks (`check`), and the one that sees it finished collects the result (`collect`)
+     with the same walk of limits and normalization as `executeQuery`, which is reused as is by giving
+     it an `execute` that calls `collect`. No call lasts more than a few seconds: it finishes in
+     serverless whatever the maximum time per function. If the process stays alive, it waits in the same
+     process. Canceling is `stop`.
+  2. **Without `async_jobs`** (Postgres, for example). The call that takes it runs it in full. **The
+     query cannot outlast that call**: in serverless, the platform's maximum time per function applies
+     (ADR 0017). A function that is cut off leaves the query failed as interrupted (`abandoned`), and it
+     is not relaunched automatically: that would run twice something the source may still be running.
+     Each call takes a single full query (`WHOLE_RUNS_PER_TICK`).
+- **A long query's chain of times.** The ceiling is `QUERY_JOB_TIMEOUT_SECONDS` (900), which a request
+  can lower with `limits.timeoutMs`; the clock runs from when it gets a slot on the connection, not from
+  when it was requested. The slot expires at that time plus 30 s and a margin; the lease lasts one
+  minute, and whoever runs the query renews it while alive (changed in the review). The scheduler
+  (`deploy/scheduler.mjs`) waits 330 s per call by default: for longer queries, `TICK_TIMEOUT_SECONDS`
+  has to be raised.
+- **If the connection has no free slot**, the query goes back to the queue with its turn (retried in 3
+  s) instead of waiting inside the call; if it exceeds its maximum time while waiting, it fails with
   `rate_limited`.
 
-### Cancelación
+### Cancellation
 
-- **De una petición que espera** (`queries/run`): cerrar la pestaña o cortar la petición activa
-  la señal, que llega hasta la fuente donde el conector declara `cancel` (ya estaba, ADR 0031 y
-  0026). El editor suma un botón Cancelar que corta la petición. Queda como `cancelled` en el
-  historial. Hay recorrido que lo comprueba contra Postgres de verdad: la consulta deja de
-  aparecer en `pg_stat_activity`.
-- **De una consulta larga:** la ruta de cancelar cierra al instante lo que no empezó; en lo que
-  corre, deja una marca (`cancel_requested_at`) y adelanta `run_after`. Quien la corre mira la
-  marca cada segundo (`CANCEL_POLL_MS`) y activa la señal: lo corta en la fuente (con `cancel`)
-  o llama a `stop` (con `async_jobs`, en la llamada siguiente). Funciona venga de otra
-  instancia, porque lo único compartido es la fila.
-- **Lo que queda.** `cancelled` en `query_job` y en `query_run`, el lugar suelto, el
-  comprobante borrado.
+- **Of a request that is waiting** (`queries/run`): closing the tab or cutting the request fires the
+  signal, which reaches the source where the connector declares `cancel` (that already existed, ADR 0031
+  and 0026). The editor adds a Cancel button that cuts the request. It is recorded as `cancelled` in the
+  history. There is a walkthrough that checks it against a real Postgres: the query stops appearing in
+  `pg_stat_activity`.
+- **Of a long query:** the cancel route closes on the spot anything that had not started; on something
+  running, it leaves a mark (`cancel_requested_at`) and brings `run_after` forward. Whoever is running
+  it checks the mark every second (`CANCEL_POLL_MS`) and fires the signal: it stops it at the source
+  (with `cancel`) or calls `stop` (with `async_jobs`, on the next call). It works even if it comes from
+  another instance, because the only thing shared is the row.
+- **What remains.** `cancelled` in `query_job` and in `query_run`, the slot released, the receipt
+  deleted.
 
-### Lo que se guarda, y quién lo ve
+### What is saved, and who sees it
 
-- **La consulta pedida va sellada** con la caja de los secretos (contexto `query-job/<espacio>/
-  <número>`) porque lleva los valores de los parámetros, que ADR 0031 no deja guardar en claro.
-  Se borra (columna vacía, con una regla de la base que lo exige) apenas la consulta termina,
-  de cualquier manera. Lleva su versión (`request_version`); una instancia que no la conoce no la
-  toma.
-- **El resultado** queda en el almacén de archivos (`query-jobs/<espacio>/<número>.json`, con su
-  versión) y no en la base, y vence a las `QUERY_JOB_RESULT_HOURS` (24); cada llamada de tareas
-  borra lo vencido, y cada diez minutos los archivos huérfanos (una conexión borrada se lleva sus
-  filas). Mientras no vence se puede pedir las veces que haga falta.
-- **Solo quien la pidió** ve el estado y el resultado y puede cancelar, y mientras siga pudiendo
-  ejecutar consultas (`query.edit`): los resultados dependen de las variables de contexto de
-  cada persona. Para cualquier otra, 404.
-- **Se autoriza otra vez al correr**: si quien pidió ya no es miembro o ya no puede ejecutar, la
-  consulta falla con `forbidden` sin tocar la fuente (y, como no pasó la autorización, sin fila
-  en el historial).
-- **El historial (ADR 0031, paso 9).** Toda consulta pedida que pasó la autorización deja su fila
-  en `query_run`, con el número del trabajo: la que corre (`runQuery`) y también la que se cierra
-  sin correr bien, por haber quedado interrumpida (`abandoned`) o por esperar demasiado un lugar
-  (`rate_limited`); estas dos quedan sin el dataset ni la huella, que la consulta guardada ya no
-  tiene. Las únicas que no dejan fila son las canceladas antes de empezar a correr: nunca
-  llegaron a ejecutarse.
-- **Cerrar es una sola vez.** El cierre solo vale si la consulta sigue corriendo: una llamada que
-  ya había pasado su toma y otra dio por interrumpida no la reescribe como exitosa (y borra el
-  resultado que alcanzó a guardar).
-- Un error de la fuente queda en la fila como lo recibe quien edita (con el mensaje original) y
-  solo lo ve quien la pidió.
+- **The submitted query is sealed** with the secrets box (context `query-job/<espacio>/<número>`)
+  because it contains the parameter values, which ADR 0031 does not allow to be saved in the clear. It
+  is deleted (empty column, with a database rule that requires it) as soon as the query finishes,
+  however it finishes. It carries its version (`request_version`); an instance that does not know it
+  does not take it.
+- **The result** is left in the file store (`query-jobs/<espacio>/<número>.json`, with its version)
+  rather than the database, and expires after `QUERY_JOB_RESULT_HOURS` (24); each task call deletes what
+  has expired, and every ten minutes the orphan files (a deleted connection takes its rows with it).
+  Until it expires it can be requested as many times as needed.
+- **Only whoever submitted it** sees the status and the result and can cancel, and only while they can
+  still run queries (`query.edit`): results depend on each person's context variables. For anyone
+  else, 404.
+- **It is authorized again when it runs**: if the requester is no longer a member or can no longer run
+  queries, the query fails with `forbidden` without touching the source (and, since it did not pass
+  authorization, without a row in the history).
+- **The history (ADR 0031, step 9).** Every submitted query that passed authorization leaves its row in
+  `query_run`, with the job's number: the one that runs (`runQuery`) and also the one closed without
+  running properly, because it was left interrupted (`abandoned`) or waited too long for a slot
+  (`rate_limited`); these two have no dataset or fingerprint, which the saved query no longer holds. The
+  only ones that leave no row are those canceled before they started running: they never ran.
+- **A query is closed only once.** The close only holds if the query is still running: a call that had
+  already overrun its lease, and that another call gave up on as interrupted, does not rewrite it as
+  successful (and deletes the result it managed to save).
+- A source error is kept in the row as an editor receives it (with the original message), and only
+  whoever submitted it sees it.
 
-## Propuestas (no estaban pedidas)
+## Proposals (not requested)
 
-- Las dos tablas (`query_job`, `query_slot`) y las cinco columnas de `connection`.
+- The two tables (`query_job`, `query_slot`) and the five columns on `connection`.
 - `QUERY_MAX_CONCURRENT` (4), `QUERY_QUEUE_MAX` (16), `QUERY_QUEUE_WAIT_SECONDS` (30),
-  `QUERY_JOB_TIMEOUT_SECONDS` (900) y `QUERY_JOB_RESULT_HOURS` (24), y 429 para la cola llena.
-- Las rutas `queries/jobs` y que `queries/run` no pase a segundo plano por su cuenta: quien pide
-  elige. El editor ofrece "Ejecutar en segundo plano" y su mensaje de tiempo agotado lo sugiere.
-- Que el resultado vaya al almacén de archivos y que solo lo vea quien lo pidió.
-- Una consulta interrumpida no se vuelve a lanzar (en vez de reintentar).
-- Los botones Cancelar y "Ejecutar en segundo plano" del editor, y la sección de límites de la
-  pantalla de la conexión.
-- En CI, el trabajo de recorridos suma el servicio S3 de pruebas, y una tercera instalación de
-  recorridos corre en modo serverless (solo si hay `TEST_S3_*`).
+  `QUERY_JOB_TIMEOUT_SECONDS` (900) and `QUERY_JOB_RESULT_HOURS` (24), and 429 for a full queue.
+- The `queries/jobs` routes, and `queries/run` not moving to the background on its own: the requester
+  chooses. The editor offers "Run in the background" and its timeout message suggests it.
+- Putting the result in the file store and letting only the requester see it.
+- Not relaunching an interrupted query (instead of retrying).
+- The editor's Cancel and "Run in the background" buttons, and the limits section of the connection
+  screen.
+- In CI, the walkthrough job adds the test S3 service, and a third walkthrough installation runs in
+  serverless mode (only if `TEST_S3_*` is set).
 
-## Lo que cuesta
+## What it costs
 
-- **Una consulta larga contra una fuente sin `async_jobs` en serverless ocupa una llamada de
-  tareas entera.** El programador de `deploy/scheduler.mjs` deja cuatro llamadas en vuelo: con
-  cuatro de estas, una quinta consulta y el latido esperan. No hay arreglo sin que la fuente
-  sepa lanzar trabajos o sin una ruta de ejecución aparte, con su propio tiempo.
-- Una llamada de tareas nueva (en serverless, cada una) lista el almacén de resultados una vez
-  para buscar archivos huérfanos; son pocos y vencen a las 24 horas.
-- La espera de turno mira la base cada 25 a 250 ms por cada consulta que espera. Con la cola
-  corta es poco; la prueba de carga (tarea 24) lo mide.
-- Con la cola de tareas, una consulta pedida en serverless espera hasta el período del
-  programador antes de empezar (20 s con el de `deploy/`, un minuto con el de la plataforma).
-- La cancelación de una consulta larga tarda hasta un segundo en llegar a quien la corre, y en
-  una fuente con `async_jobs` en serverless, hasta la llamada siguiente.
-- No hay límite de consultas largas por persona: lo hace la tarea 24.
+- **A long query against a source without `async_jobs` in serverless occupies a whole task call.** The
+  scheduler in `deploy/scheduler.mjs` leaves four calls in flight: with four of these, a fifth query and
+  the heartbeat wait. There is no fix unless the source knows how to launch jobs or there is a separate
+  execution route with its own time limit.
+- Each new task call (in serverless, every one) lists the results store once to look for orphan files;
+  there are few and they expire in 24 hours.
+- Waiting for a turn checks the database every 25 to 250 ms for each waiting query. With a short queue
+  that is little; the load test (task 24) measures it.
+- With the task queue, a query submitted in serverless waits up to the scheduler's period before
+  starting (20 s with the one in `deploy/`, a minute with the platform's).
+- Canceling a long query takes up to a second to reach whoever runs it, and on a source with
+  `async_jobs` in serverless, until the next call.
+- There is no limit on long queries per person: task 24 adds it.
 
-## Qué toca del motor, para fusionar con las tareas 10 y 25
+## What it changes in the engine, for merging with tasks 10 and 25
 
-Cada punto está acotado para que el choque sea chico:
+Each point is contained so that conflicts stay small:
 
-- `packages/query/src/execute.ts`: solo se exporta `limitError`. Nada más cambia.
+- `packages/query/src/execute.ts`: only `limitError` is exported. Nothing else changes.
 - `apps/web/src/server/query-run.ts`:
-  - los pasos 1 a 4 salen de `runQuery` a `authorize` y `prepareRun` (más `checkRunRequest`, que
-    usa quien pide una consulta larga). **La tarea 25 (acceso a datos) debe poner lo suyo dentro
-    de `prepareRun`**, así vale igual para lo que corre directo y para lo que corre por la cola.
-    La autorización de la cola vuelve a pasar por `authorize` al correr.
-  - el paso 7 (abrir la sesión y ejecutar) queda envuelto por el lugar de la conexión y por
-    `request.driver`, que reemplaza a `executeQuery` cuando quien llama lo pide (así corre una
-    fuente con `async_jobs`). **La tarea 10 (caché) va después de `prepareRun` y antes de
-    tomar el lugar**: lo que salga de la caché no ocupa conexión. La espera compartida de una
-    llave idéntica (paso 5) también va antes, para que quien espera no tenga un lugar.
-  - `QueryRunDeps` suma `concurrency`; `QueryRunRequest` suma `runId`, `slot`, `background`,
-    `priorMs` y `driver`; `QueryRunTarget` suma `stored`.
-- `apps/web/src/server/tick.ts`: la llamada también corre `runQueryJobs`.
-- `packages/db`: migración **0014**. El diario (`_journal.json`) exige que `idx` sea la posición
-  y que las fechas crezcan: al fusionar con las migraciones 0012 y 0013 de las otras tareas hay
-  que dejarlas en ese orden y volver a generar la mía si hace falta (`pnpm db:drift` lo avisa).
-  También se suma a `F1_TABLES` y a la prueba de claves foráneas de `schema.test.ts`.
+  - steps 1 to 4 move out of `runQuery` into `authorize` and `prepareRun` (plus `checkRunRequest`, used
+    when submitting a long query). **Task 25 (data access) must put its part inside `prepareRun`**, so
+    that it applies equally to direct runs and queued ones. The queue's authorization goes through
+    `authorize` again at run time.
+  - step 7 (open the session and run) is wrapped by the connection slot and by `request.driver`, which
+    replaces `executeQuery` when the caller asks for it (this is how a source with `async_jobs` runs).
+    **Task 10 (cache) goes after `prepareRun` and before taking the slot**: what comes from the cache
+    does not occupy a connection. The shared wait for an identical key (step 5) also goes before, so
+    that whoever waits does not hold a slot.
+  - `QueryRunDeps` adds `concurrency`; `QueryRunRequest` adds `runId`, `slot`, `background`, `priorMs`
+    and `driver`; `QueryRunTarget` adds `stored`.
+- `apps/web/src/server/tick.ts`: the call also runs `runQueryJobs`.
+- `packages/db`: migration **0014**. The journal (`_journal.json`) requires `idx` to be the position and
+  dates to increase: when merging with migrations 0012 and 0013 of the other tasks, they have to be left
+  in that order and mine regenerated if needed (`pnpm db:drift` warns about it). It is also added to
+  `F1_TABLES` and to the foreign key test in `schema.test.ts`.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **10 (caché):** lo dicho arriba. Para una consulta larga la caché se mira dentro de `runQuery`
-  como siempre, al correr; falta, si se quiere, mirarla también al pedirla para responder de
-  inmediato. `from_cache` en el historial y `origin: "cache"` en el resultado ya existen.
-- **19 (retención, auditoría):** las filas de `query_job` y sus archivos los borra cada llamada
-  de tareas al vencer; `query_run` sigue por su retención de 90 días. Cancelar una consulta
-  larga queda en el registro (`query.job.cancel_requested`), no en la auditoría: decide la
-  tarea.
-- **24 (carga, límite por persona):** medir veinte pedidos a una conexión con tope 4 (cola,
-  429, tiempos de espera), el costo de mirar los lugares en la base, y cuántas consultas largas
-  caben en el programador antes de matar de hambre al latido. Falta un tope de consultas largas
-  por persona y por espacio.
-- **25 (acceso a datos):** `prepareRun`, arriba. La consulta guardada es la ya resuelta pero sin
-  filtros de fila: el worker vuelve a armarla con quien la pidió.
-- **20 (guía del conector):** una fuente que quiera consultas largas en serverless sin atar una
-  llamada declara `async_jobs`; la guía lo dice. La suite de conformidad ya prueba sus cuatro
-  métodos.
-- **F2 (páginas):** `origin: "page"` ya está en `query_job`. Una página no pide consultas largas
-  hoy; si lo hace, la ruta de estado usa a quien pidió, no a quien mira.
+- **10 (cache):** as said above. For a long query the cache is checked inside `runQuery` as usual, at
+  run time; optionally it could also be checked at submission in order to answer right away.
+  `from_cache` in the history and `origin: "cache"` in the result already exist.
+- **19 (retention, audit):** each task call deletes `query_job` rows and their files when they expire;
+  `query_run` stays under its 90-day retention. Canceling a long query is recorded in the log
+  (`query.job.cancel_requested`), not in the audit: the task decides.
+- **24 (load, per-person limit):** measure twenty requests to a connection with a cap of 4 (queue, 429,
+  waiting times), the cost of checking slots in the database, and how many long queries fit in the
+  scheduler before starving the heartbeat. A cap on long queries per person and per space is missing.
+- **25 (data access):** `prepareRun`, above. The saved query is the already resolved one, but without
+  row filters: the worker builds it again on behalf of whoever submitted it.
+- **20 (connector guide):** a source that wants long queries in serverless without tying up a call
+  declares `async_jobs`; the guide says so. The conformance suite already tests its four methods.
+- **F2 (pages):** `origin: "page"` is already in `query_job`. Pages do not submit long queries today; if
+  they do, the status route uses whoever submitted, not whoever is viewing.
 
-## Cómo se prueba
+## How it is tested
 
-- `apps/web/src/server/query-slots.test.ts` (9), con la base de verdad y dos conexiones a ella
-  como dos instancias: el tope, el orden de llegada, la cola llena, el tiempo de espera, cancelar
-  esperando, un lugar vencido y 24 pedidos a la vez sin pasar el tope.
-- `apps/web/src/server/query-jobs.test.ts` (22): cada llamada de tareas arma sus dependencias de
-  cero, como una función de serverless; lo que pasa de una a otra es la base y la fuente. Una
-  fuente con `async_jobs` que termina después de cuatro llamadas; cancelar a medias (con `stop` en
-  la fuente); tiempo máximo; la que corre entera; cancelar desde otra instancia; una llamada que
-  se corta; la conexión llena; dos instancias a la vez; quién ve qué; el permiso que se pierde; la
-  versión desconocida; lo vencido; un error de la fuente. La consulta guardada no contiene el
-  texto ni los valores.
-- `query-run.test.ts` (+6): los límites de la conexión y sus topes, el tiempo, la concurrencia
-  con tope 1, la cola llena en el historial, cancelar esperando y el lugar de una consulta que
-  falla.
-- `connections.test.ts` (+1), `dataset-client.test.ts` (+5) y la prueba de las claves de idioma.
-- Recorridos (contra Postgres de verdad, con el conector real): `consultas-largas.spec.ts`
-  (cortar la petición corta la consulta en la fuente; pedir, consultar y cancelar una larga; tope 1
-  atiende de a una), `consultas-largas-editor.spec.ts` (los dos botones del editor) y
-  `consultas-largas-serverless.spec.ts` (la app con `RUN_MODE=serverless` y los archivos en S3:
-  la consulta espera a la llamada de tareas, termina dentro de ella y se cancela desde otra
-  petición). La medición de varios minutos está en la bitácora de F1.
+- `apps/web/src/server/query-slots.test.ts` (9), with the real database and two connections to it acting
+  as two instances: the cap, the order of arrival, the full queue, the waiting time, canceling while
+  waiting, an expired slot and 24 requests at once without exceeding the cap.
+- `apps/web/src/server/query-jobs.test.ts` (22): each task call builds its dependencies from scratch,
+  like a serverless function; what carries over from one to the next is the database and the source. A
+  source with `async_jobs` that finishes after four calls; canceling halfway (with `stop` at the
+  source); maximum time; one that runs in full; canceling from another instance; a call that is cut off;
+  a full connection; two instances at once; who sees what; losing the permission; an unknown version;
+  expired items; a source error. The saved query contains neither the text nor the values.
+- `query-run.test.ts` (+6): the connection's limits and their caps, the time, concurrency with cap 1,
+  the full queue in the history, canceling while waiting and the slot of a failing query.
+- `connections.test.ts` (+1), `dataset-client.test.ts` (+5) and the language keys test.
+- Walkthroughs (against a real Postgres, with the real connector): `consultas-largas.spec.ts` (cutting
+  the request stops the query at the source; submitting, polling and canceling a long one; cap 1 serves
+  one at a time), `consultas-largas-editor.spec.ts` (the editor's two buttons) and
+  `consultas-largas-serverless.spec.ts` (the app with `RUN_MODE=serverless` and files in S3: the query
+  waits for the task call, finishes inside it and is canceled from another request). The several-minute
+  measurement is in the F1 log.
 
-## Cambios de la revisión (2026-11-18)
+## Changes from the review (2026-11-18)
 
-Otra sesión revisó la tarea desde cero, contra la condición de terminada, los ADR 0012, 0016,
-0017, 0022, 0026 y 0031 y el diff entero. Las pruebas y los controles del repositorio pasaban, y
-el recorrido serverless también. Lo que sigue se encontró buscando carreras, tomas que vencen,
-consultas que siguen en la fuente y llamadas cortadas a la mitad. Cada punto se comprobó con una
-prueba que fallaba antes del arreglo y pasa después. Hay dos excepciones, que se dicen en su
-lugar: suspender sobre una consulta cerrada y cancelar mientras se estima.
+Another session reviewed the task from scratch, against the done condition, ADRs 0012, 0016, 0017, 0022,
+0026 and 0031 and the whole diff. The tests and the repository's checks passed, as did the serverless
+walkthrough. What follows was found by looking for races, expiring leases, queries left running at the
+source and calls cut off halfway. Each point was checked with a test that failed before the fix and
+passes after. There are two exceptions, noted where they occur: suspending over a closed query and
+canceling while estimating.
 
-**La condición de terminada, ahora demostrada.** Antes, nada probaba que la consulta de la cola
-durara más de lo que permite una petición: el recorrido serverless corría una consulta de 6 s con
-el tiempo de petición por defecto (30 s). Ahora:
+**The done condition, now demonstrated.** Before, nothing proved that the queued query lasted longer
+than a request allows: the serverless walkthrough ran a 6 s query with the default request time (30 s).
+Now:
 
-- `query-jobs.test.ts`: con el tiempo de una petición en 300 ms, la misma consulta por
-  `queries/run` falla por tiempo y por la cola termina bien.
-- `consultas-largas-serverless.spec.ts`: la instalación serverless de los recorridos corre con
-  `QUERY_TIMEOUT_SECONDS=3`. La consulta de 6 s por `queries/run` falla por tiempo (y deja de
-  correr en la fuente); por la cola termina dentro de la llamada de tareas.
-- Se rompió el código a propósito para ver fallar las pruebas. Con las consultas largas usando el
-  tiempo de una petición, falla la prueba unitaria. Con la cola corriendo después de responder en
-  serverless y sin mirar la marca de cancelar, fallan los dos recorridos serverless.
+- `query-jobs.test.ts`: with a request time of 300 ms, the same query through `queries/run` fails on
+  time and through the queue finishes well.
+- `consultas-largas-serverless.spec.ts`: the walkthroughs' serverless installation runs with
+  `QUERY_TIMEOUT_SECONDS=3`. The 6 s query through `queries/run` fails on time (and stops running at the
+  source); through the queue it finishes inside the task call.
+- The code was broken on purpose to see the tests fail. With long queries using the request time, the
+  unit test fails. With the queue running after answering in serverless and not checking the cancel
+  mark, the two serverless walkthroughs fail.
 
-**Graves, arreglados:**
+**Serious, fixed:**
 
-- **Una llamada cortada dejaba la consulta "corriendo" hasta quince minutos.** La toma valía
-  `QUERY_JOB_TIMEOUT_SECONDS` más 30 s, aunque la consulta pidiera dos minutos. Mientras tanto,
-  nadie leía la marca de cancelar, el estado decía `running` y el lugar en la conexión seguía
-  tomado por el mismo tiempo. Ahora:
-  - la toma dura un minuto (`HEARTBEAT_LEASE_MS`), y quien corre la consulta la renueva en la
-    misma vuelta en que mira la marca de cancelar;
-  - una llamada cortada queda `abandoned` en a lo más un minuto;
-  - el lugar dura lo que la consulta puede durar en la fuente (su tiempo, no el techo), más el
-    margen.
+- **A cut-off call left the query "running" for up to fifteen minutes.** The lease lasted
+  `QUERY_JOB_TIMEOUT_SECONDS` plus 30 s, even if the query asked for two minutes. Meanwhile nobody read
+  the cancel mark, the status said `running` and the slot on the connection stayed taken just as long.
+  Now:
+  - the lease lasts one minute (`HEARTBEAT_LEASE_MS`), and whoever runs the query renews it in the same
+    pass that checks the cancel mark;
+  - a cut-off call is marked `abandoned` within a minute at most;
+  - the slot lasts as long as the query can last at the source (its own time, not the ceiling), plus the
+    margin.
 
-  Al darla por interrumpida, el lugar **no** se suelta. Queda hasta el fin del tiempo de la
-  consulta más el margen, porque la fuente puede seguir corriéndola: Postgres la corta recién por
-  `statement_timeout`. Soltarlo antes dejaría pasar más consultas que el tope.
-- **Quien se caía esperando un lugar trababa la cola de la conexión.** Su fila de espera vencía
-  en `QUERY_QUEUE_WAIT_SECONDS` más 10 s (40 s). Como nadie se adelanta, las que llegaban detrás
-  esperaban o recibían 429 con la conexión libre. Además, quien encontraba su fila borrada
-  recibía `queue_full`. Ahora el turno vence a los 5 s si no se renueva (`WAITING_TTL_MS`; quien
-  espera lo renueva en cada vuelta), y quien perdió su fila vuelve a la cola.
-- **Un error de la base después de tomar el lugar lo dejaba tomado.** Si fallaba algo entre tomar
-  el lugar y pasarle la consulta al motor (fijar el tiempo, buscar a quien pidió), la excepción
-  salía de `work`. El lugar quedaba ocupado hasta vencer y la consulta, en `running` hasta que
-  venciera la toma. Ahora todo eso va dentro del mismo `try`: la consulta se cierra como
-  `internal` con `reason: "start_failed"`, deja su fila en el historial y el lugar se suelta.
-- **Dos llamadas que recogían el mismo trabajo dejaban la consulta sin resultado.** Con una fuente
-  con `async_jobs`, si la toma vencía mientras una llamada recogía, otra podía recogerlo también.
-  Las dos escribían el mismo archivo, una sola cerraba, y la otra borraba el archivo al perder el
-  cierre: quedaba `succeeded` y el resultado respondía 404. Ahora la que pierde solo borra su
-  archivo si no es el que quedó en la fila. Ningún conector de hoy declara `async_jobs`; la
-  prueba usa la fuente de mentira.
+  When it is given up as interrupted, the slot is **not** released. It stays until the end of the
+  query's time plus the margin, because the source may still be running it: Postgres only stops it
+  through `statement_timeout`. Releasing it earlier would let through more queries than the cap.
+- **A waiter that died jammed the connection's queue.** Its waiting row expired after
+  `QUERY_QUEUE_WAIT_SECONDS` plus 10 s (40 s). Since nobody jumps ahead, those arriving behind waited or
+  got 429 with the connection free. Also, a waiter that found its row deleted got `queue_full`. Now the
+  turn expires after 5 s if not renewed (`WAITING_TTL_MS`; the waiter renews it on each pass), and
+  whoever lost their row rejoins the queue.
+- **A database error after taking the slot left it taken.** If something failed between taking the slot
+  and handing the query to the engine (setting the time, looking up the requester), the exception
+  escaped from `work`. The slot stayed occupied until it expired, and the query stayed `running` until
+  the lease expired. Now all of that is inside the same `try`: the query is closed as `internal` with
+  `reason: "start_failed"`, leaves its row in the history and the slot is released.
+- **Two calls collecting the same job left the query without a result.** With a source with
+  `async_jobs`, if the lease expired while one call was collecting, another could collect it too. Both
+  wrote the same file, only one closed, and the other deleted the file on losing the close: the query
+  was left `succeeded` and the result answered 404. Now the loser only deletes its file if it is not the
+  one recorded in the row. No connector today declares `async_jobs`; the test uses the fake source.
 
-**Menores, arreglados:**
+**Minor, fixed:**
 
-- Una consulta cancelada antes de tomar lugar (con la señal ya cortada) quedaba como falla
-  `internal` en vez de `cancelled`. En `main` salía como cancelada; volvió a ser así. Lo mismo al
-  cancelar mientras una fuente con `async_jobs` estima. Este último caso no tiene prueba propia:
-  la fuente de mentira no permite cancelar a mitad de la estimación. Es el mismo cambio de una
-  línea que el de la señal ya cortada, que sí la tiene.
-- El resultado de una consulta larga se podía leer durante 24 h aunque quien la pidió hubiera
-  perdido `query.edit`. Ahora el estado y el resultado vuelven a pedir el permiso: sin él, 404.
-- La cola miraba las primeras `2 × tope` consultas pendientes en orden. Con veinte o más
-  consultas enteras esperando (se toma una por llamada), las de fuentes con `async_jobs` no se
-  tomaban nunca. Ahora se buscan por separado: las enteras hasta su tope, y las otras en lo que
-  queda.
-- Una consulta que otra llamada ya había cerrado, o cuya fila se borró con su conexión, seguía
-  corriendo en la fuente hasta terminar. Ahora la vuelta que mira la marca de cancelar también
-  corta si la fila ya no está en `running`.
-- Volver a la cola (sin lugar), suspender (fuente con `async_jobs`) y guardar el comprobante de
-  la fuente ahora exigen que la consulta siga en `running`. Antes, una consulta que otra llamada
-  había dado por interrumpida volvía a `queued` y se corría de nuevo. Y si la fuente lanzaba el
-  trabajo para una consulta ya cerrada, ese trabajo quedaba corriendo sin nadie que lo detuviera.
-  Ahora no se reabre, y el trabajo se detiene en la fuente. Las dos cosas tienen prueba. Suspender
-  sobre una consulta cerrada no tenía efecto visible: solo tocaba la toma, no el estado. Su guarda
-  es solo defensiva, y no tiene prueba.
-- El editor seguía preguntando por una consulta larga, cada pocos segundos, después de salir de
-  él. Ahora, al salir, deja de preguntar (`signal` en `runInBackground`) y la consulta larga
-  sigue en la cola. Una consulta que espera respuesta (`queries/run`) sí se corta al salir, y con
-  ella la consulta en la fuente, como si se apretara Cancelar.
+- A query canceled before taking a slot (with the signal already fired) was recorded as an `internal`
+  failure instead of `cancelled`. In `main` it came out as canceled; it does again. The same for
+  canceling while a source with `async_jobs` is estimating. This last case has no test of its own: the
+  fake source does not allow canceling halfway through an estimate. It is the same one-line change as
+  for the already-fired signal, which does have one.
+- A long query's result could be read for 24 h even if its requester had lost `query.edit`. Now status
+  and result check the permission again: without it, 404.
+- The queue looked at the first `2 × tope` pending queries in order. With twenty or more full queries
+  waiting (one is taken per call), those from sources with `async_jobs` were never taken. Now they are
+  looked up separately: full ones up to their cap, and the others in what is left.
+- A query that another call had already closed, or whose row was deleted along with its connection, kept
+  running at the source until it finished. Now the pass that checks the cancel mark also stops it if the
+  row is no longer `running`.
+- Going back to the queue (without a slot), suspending (source with `async_jobs`) and saving the
+  source's receipt now require the query to still be `running`. Before, a query that another call had
+  given up as interrupted went back to `queued` and was run again. And if the source launched the job
+  for an already closed query, that job was left running with nobody to stop it. Now the query is not
+  reopened, and the job is stopped at the source. Both have a test. Suspending over a closed query had
+  no visible effect: it only touched the lease, not the status. Its guard is purely defensive and has no
+  test.
+- The editor kept polling a long query every few seconds after the user left it. Now, on leaving, it
+  stops polling (`signal` in `runInBackground`) and the long query stays in the queue. A query waiting
+  for a response (`queries/run`) is cut on leaving, and with it the query at the source, as if Cancel
+  had been pressed.
 
-**Anotado, sin cambio:**
+**Noted, without change:**
 
-- **El tiempo de una conexión no acota las consultas largas.** `connection.query_timeout_seconds`
-  solo vale para las que esperan respuesta. Quien baja el tiempo de una conexión para cuidar la
-  fuente no puede acotar las largas: su tope es el de la instalación. Propuesta de la revisión:
-  una sexta columna (`query_job_timeout_seconds`), o que la de hoy valga para las dos. Toca la
-  migración 0014.
-- **Las consultas largas no entran a la cola corta de la conexión.** Sin lugar, vuelven a
-  intentar a los 3 s, y las que esperan respuesta sí hacen fila: con tráfico directo constante,
-  una larga puede esperar hasta su tiempo máximo y fallar con `rate_limited`. Lo mide la tarea 24.
-- **Una consulta entera ocupa una llamada de tareas** (ya estaba en "Lo que cuesta"). El
-  programador deja cuatro en vuelo, y `TICK_TIMEOUT_SECONDS` (330) es menor que
-  `QUERY_JOB_TIMEOUT_SECONDS` (900). Tarea 24.
-- **Un trabajo lanzado en la fuente puede quedar huérfano.** Pasa si una consulta con comprobante
-  falla fuera de su camino de la fuente: por ejemplo, si quien la pidió pierde el permiso entre
-  dos llamadas. Se cierra sin llamar a `stop`, y la fuente la corre hasta su propio tiempo. Ningún
-  conector de hoy declara `async_jobs`.
-- **Versiones de esquema fuera del registro.** La consulta guardada (`request_version`) y el
-  archivo del resultado (`schemaVersion`) llevan su versión, pero no pasan por el registro de
-  documentos del ADR 0005. Es el mismo caso que `settingsVersion` de las conexiones. Queda como
-  excepción; cambiar alguna de las dos exige su conversión con prueba igual.
-- **`query_slot` no tiene `workspace_id`.** Cuelga de la conexión, que sí lo tiene, y se borra
-  con ella. Es una excepción a la regla de que toda fila de un espacio lo lleve.
-- **`apps/web/.env.example`** sigue sin las cinco variables nuevas. El constructor no pudo
-  escribirlo y la revisión no lo intentó; falta sumarlas.
-- **Lo que cuesta la toma renovada.** Si la base de la app deja de responder por más de un minuto,
-  quien corre una consulta larga no puede renovar su toma. La siguiente llamada que mire la da por
-  interrumpida, y quien la corría la corta en la fuente al ver que ya no está en `running`. Antes,
-  la consulta habría sobrevivido a ese corte. Se aceptó a cambio de notar en un minuto una llamada
-  muerta.
-- Cada `GET` del estado de una consulta busca, en toda la tabla, las interrumpidas. Son pocas
-  filas, pero es una consulta por cada pregunta del editor; la tarea 24 lo mide.
-- El orden de llegada entre instancias sale del número de cada fila (uuidv7, con el reloj de cada
-  instancia): con relojes desfasados es aproximado.
+- **A connection's time does not limit long queries.** `connection.query_timeout_seconds` only applies
+  to those that wait for a response. Someone who lowers a connection's time to protect the source cannot
+  limit long ones: their cap is the installation's. Proposal of the review: a sixth column
+  (`query_job_timeout_seconds`), or have today's apply to both. It touches migration 0014.
+- **Long queries do not enter the connection's short queue.** Without a slot, they retry after 3 s,
+  while those waiting for a response do line up: with constant direct traffic, a long one can wait up to
+  its maximum time and fail with `rate_limited`. Task 24 measures it.
+- **A full query occupies a task call** (already in "What it costs"). The scheduler leaves four in
+  flight, and `TICK_TIMEOUT_SECONDS` (330) is less than `QUERY_JOB_TIMEOUT_SECONDS` (900). Task 24.
+- **A job launched at the source can be orphaned.** It happens if a query with a receipt fails outside
+  its source path: for example, if its requester loses the permission between two calls. It is closed
+  without calling `stop`, and the source runs it until its own time limit. No connector today declares
+  `async_jobs`.
+- **Schema versions outside the registry.** The saved query (`request_version`) and the result file
+  (`schemaVersion`) carry their version, but do not go through ADR 0005's document registry. It is the
+  same case as the connections' `settingsVersion`. It stays as an exception; changing either of the two
+  still requires its conversion with a test.
+- **`query_slot` has no `workspace_id`.** It hangs from the connection, which does have it, and is
+  deleted with it. It is an exception to the rule that every row of a space carries it.
+- **`apps/web/.env.example`** is still missing the five new variables. The builder could not write it
+  and the review did not try; they still have to be added.
+- **The cost of the renewed lease.** If the app's database stops answering for more than a minute,
+  whoever is running a long query cannot renew its lease. The next call that checks gives it up as
+  interrupted, and whoever was running it stops it at the source on seeing it is no longer `running`.
+  Before, the query would have survived that outage. This was accepted in exchange for detecting a dead
+  call within a minute.
+- Every `GET` of a query's status looks across the whole table for interrupted ones. There are few rows,
+  but it is one query per poll from the editor; task 24 measures it.
+- The order of arrival between instances comes from each row's number (uuidv7, with each instance's
+  clock): with clocks out of sync it is approximate.
 
-**Choques esperados con la tarea 25 (acceso a datos)**, para quien junte las ramas:
+**Expected conflicts with task 25 (data access)**, for whoever merges the branches:
 
-- La tarea 25 cambia el cuerpo de `runQuery`, que aquí se partió en `authorize` y `prepareRun`.
-  La decisión de acceso y la huella (`queryFingerprint`) tienen que ir dentro de `prepareRun`,
-  así valen también para la cola.
-- `StoredTarget` no dice si la consulta guardada es la versión publicada o el borrador (solo
-  `version === null` para el borrador). La tarea 25 decide por
-  `target.kind === "dataset" && source === "published"`: una consulta guardada pasaría por texto
-  libre. Sumar el dato obliga a subir `QUERY_JOB_REQUEST_VERSION` con su conversión.
-- `DriverInput` no lleva el acceso, así que el `executeQuery` propio de `asyncDriver` no
-  filtraría.
-- `storedResultSchema`, `runResultSchema` y `jobViewSchema` (en `query-api.ts`) son estrictos y
-  rechazan un campo `masked`: sumarlo obliga a subir la versión del resultado.
-- Un resultado guardado sobrevive 24 h a un cambio de la política, y el estado no vuelve a
-  decidir el acceso, solo el permiso.
-- Los cambios de `answerError` y `canSeeSource` cambian el error que queda guardado en la
-  consulta.
-- Las migraciones 0012 (tarea 25) y 0014 (esta) chocan en el `idx` del diario y en
-  `MIGRATION_COUNT`.
-- Las dos tocan `queries/run/route.ts`, `dataset-client.ts`, `dataset-api.ts` y los archivos de
-  mensajes.
+- Task 25 changes the body of `runQuery`, which here was split into `authorize` and `prepareRun`. The
+  access decision and the fingerprint (`queryFingerprint`) have to go inside `prepareRun`, so that they
+  apply to the queue too.
+- `StoredTarget` does not say whether the saved query is the published version or the draft (only
+  `version === null` for the draft). Task 25 decides by
+  `target.kind === "dataset" && source === "published"`: a saved query would count as free SQL. Adding
+  that field forces raising `QUERY_JOB_REQUEST_VERSION`, with its conversion.
+- `DriverInput` does not carry the access, so `asyncDriver`'s own `executeQuery` would not filter.
+- `storedResultSchema`, `runResultSchema` and `jobViewSchema` (in `query-api.ts`) are strict and reject
+  a `masked` field: adding it forces raising the result's version.
+- A saved result survives a policy change for 24 h, and the status does not decide access again, only
+  the permission.
+- The changes to `answerError` and `canSeeSource` change the error that ends up saved on the query.
+- Migrations 0012 (task 25) and 0014 (this one) clash on the journal's `idx` and on `MIGRATION_COUNT`.
+- Both touch `queries/run/route.ts`, `dataset-client.ts`, `dataset-api.ts` and the message files.
 
-**Pruebas nuevas de la revisión:**
+**New tests from the review:**
 
-- `query-slots.test.ts`, +2: quien se cayó esperando no traba la cola; quien perdió su fila
-  vuelve a ella.
+- `query-slots.test.ts`, +2: a waiter that died does not jam the queue; whoever lost their row rejoins
+  it.
 - `query-jobs.test.ts`, +10:
-  - la condición de terminada;
-  - la toma renovada y el lugar acotado al tiempo de la consulta;
-  - el lugar de una interrumpida que se queda hasta su tiempo;
-  - el error de la base después de tomar el lugar;
-  - las consultas de fuentes con `async_jobs` detrás de veinticinco enteras;
-  - la doble recogida;
-  - el permiso perdido antes de leer el resultado;
-  - la fila borrada mientras corre;
-  - volver a la cola sin reabrir una consulta cerrada;
-  - el trabajo lanzado en la fuente para una consulta cerrada, que se detiene.
+  - the done condition;
+  - the renewed lease and the slot bounded to the query's time;
+  - an interrupted query's slot staying until its time is up;
+  - the database error after taking the slot;
+  - queries from sources with `async_jobs` behind twenty-five full ones;
+  - the double collection;
+  - the permission lost before reading the result;
+  - the row deleted while it runs;
+  - going back to the queue without reopening a closed query;
+  - the job launched at the source for a closed query, which is stopped.
 
-  Además, la prueba de "una llamada viva que pasó su toma" ahora comprueba que la consulta se
-  corta en la fuente.
-- `query-run.test.ts`, +1: la señal ya cortada queda como `cancelled`.
-- `dataset-client.test.ts`, +1: dejar de mirar una consulta larga deja de preguntar.
-- `consultas-largas-serverless.spec.ts`: la consulta directa falla por tiempo y la misma por la
-  cola termina.
+  Also, the test of "a live call that overran its lease" now checks that the query is stopped at the
+  source.
+- `query-run.test.ts`, +1: an already-fired signal is recorded as `cancelled`.
+- `dataset-client.test.ts`, +1: no longer watching a long query stops the polling.
+- `consultas-largas-serverless.spec.ts`: the direct query fails on time and the same one through the
+  queue finishes.
 
-## Integración con el contrato de acceso (2026-11-18)
+## Integration with the access contract (2026-11-18)
 
-Al juntar esta rama con `main`, que trae el contrato de acceso a datos (tarea 25, ADR 0032), la
-cola tenía que aplicar el contrato igual que el camino directo. Antes del arreglo, por la cola:
-lo guardado corría como SQL libre, la columna oculta llegaba, quien tiene alcance limitado podía
-pedir SQL libre, un resultado guardado se entregaba aunque la regla hubiera cambiado, la fuente
-que lanza trabajos recibía un tope de filas que cortaba antes de filtrar, y el mensaje de la
-fuente quedaba guardado con una política de por medio.
+When this branch was merged with `main`, which brings the data access contract (task 25, ADR 0032), the
+queue had to apply the contract just like the direct path. Before the fix, through the queue: a saved
+query ran as free SQL, the hidden column arrived, someone with limited scope could submit free SQL, a
+saved result was delivered even after the rule had changed, a job-launching source received a row cap
+that cut before filtering, and the source's message was saved even with a policy involved.
 
-Las pruebas nuevas están en `query-jobs-access.test.ts` (39). Las primeras 37 se escribieron
-antes del arreglo, y 33 fallaban sin él; muchas por una misma causa, lo guardado corriendo como
-SQL libre. Las otras cuatro ya pasaban: quien pierde el acceso completo entre pedir y correr
-(dos, porque el merge ya decidía al correr), el control sin política, y la consulta guardada con
-la forma 1, que la base ya leía como SQL libre. Las dos últimas (perder el permiso de ver lo
-sensible, por cada camino) se sumaron después. Para ver qué prueba vigila cada defensa, se
-quitaron una a una doce, y cada una hizo fallar al menos una prueba; las dos últimas fallan sin
-la comparación de la huella.
+The new tests are in `query-jobs-access.test.ts` (39). The first 37 were written before the fix, and 33
+failed without it; many for the same single cause, the saved query running as free SQL. The other four
+already passed: losing full access between submitting and running (two, because the merge already
+decided at run time), the control without a policy, and the query saved in format 1, which the database
+already read as free SQL. The last two (losing the permission to see sensitive data, on each path) were
+added later. To see which test guards each defense, twelve were removed one at a time, and each made at
+least one test fail; the last two fail without the fingerprint comparison.
 
-**Qué cambió, y por qué:**
+**What changed, and why:**
 
-- **La decisión va en `prepareRun`** (`decideRunAccess`), con la huella (`queryFingerprint`) que
-  la lleva. Con la versión publicada de un dataset decide su política; si no, es SQL libre y
-  pide ver toda la conexión. Como pedir (`checkRunRequest`) y correr (`runQuery`) pasan por ahí,
-  la cola decide dos veces: al pedir rechaza a quien no puede, y deja la fila del intento en el
-  historial, como el camino directo; al correr decide otra vez con quien pidió como es hoy.
-- **La consulta guardada dice si es la publicada.** `StoredTarget.dataset` suma `source` y
-  `published` (la versión y sus columnas). `QUERY_JOB_REQUEST_VERSION` pasa a 2, y la forma 1 se
-  lee como borrador, o sea SQL libre: lo más cerrado. Con `published` guardado, el aviso de que
-  la fuente cambió (`noteResultSchema`) también corre por la cola; antes no corría.
-- **Un dataset borrado entre pedir y correr no corre sin su política.** La política se va con el
-  dataset y la decisión saldría vacía. Después de decidir se mira que el dataset siga; si no,
-  `not_found`. Vale también para el camino directo.
-- **El motor es el único que ejecuta.** `QueryDriver` ya no devuelve filas: devuelve la sesión de
-  la que se recoge (`DrivenSession`). `asyncDriver` lanza, pregunta y arma esa sesión, y
-  `runQuery` hace una sola llamada a `executeQuery`, con la decisión. Al lanzar le pide a la
-  fuente el mismo tope que pediría el motor (`sourceRowLimit`, de `@mixto/query`): sin tope si
-  hay un filtro de filas. Así, `execute.ts` ya no exporta solo `limitError`: exporta también
-  `sourceRowLimit`. La prueba de la única puerta (`connection-boundary.test.ts`) suma la
-  cola a quienes llaman a `runQuery` y nombra su excepción: `start` y `collect` por `.call`.
-- **El resultado guardado lleva con qué decisión se armó.** `QUERY_JOB_RESULT_VERSION` pasa a 2:
-  las columnas aceptan `masked` y el resultado lleva `access`. Es el dataset con un HMAC de la
-  decisión (`accessKey`), o la conexión si fue SQL libre. Al leerlo, `getQueryJob` pregunta
-  `sameAccessToday`. Si cambió la regla (los valores de quien pidió, su permiso de ver lo
-  sensible, la política, un dataset que la recibe) o, en SQL libre, ya no ve toda la conexión,
-  responde 409 `conflict` con
-  `reason: "access_changed"` y no entrega lo guardado (ADR 0032, "Para las tareas que siguen",
-  tarea 11; ver "Revisión de la integración"). El editor lo muestra
-  con su texto, en es y en. La forma 1 se lee como SQL libre sobre su conexión: sin políticas en
-  ella se entrega a quien la pidió, como antes; con políticas, solo si ve toda la conexión.
-- **El mensaje de la fuente.** Con una política de por medio, la cola no lo guarda en la fila de
-  la consulta larga (`canSeeSource` es falso con `background && governed`). El historial y el
-  registro ya lo dejaban fuera (`record`). Sin política se guarda entero, como antes.
-- **Migración.** La 0014 de esta rama quedó como `0021_query_jobs` (idx 16, después de la 0020),
-  regenerada con drizzle-kit y con el mismo SQL. `MIGRATION_COUNT` pasa a 17.
-- **Pruebas de la tarea 11 tocadas por la versión nueva:** en `query-jobs.test.ts`, la versión de
-  la consulta guardada se lee de `QUERY_JOB_REQUEST_VERSION` (antes, 1 fijo), y la versión
-  desconocida es esa más uno (antes, 2, que ahora es la conocida). En las pruebas de la tarea 25,
-  las dependencias suman `concurrency`, que exige el tipo.
-- **Dos cambios de conducta de la cola, sin regla que los pidiera:** un dataset borrado entre
-  pedir y correr ahora falla con `not_found` (antes corría lo guardado), y el aviso de que la
-  fuente cambió ahora corre también por la cola.
+- **The decision goes in `prepareRun`** (`decideRunAccess`), with the fingerprint (`queryFingerprint`)
+  that carries it. For a dataset's published version its policy decides; otherwise it is free SQL and
+  requires seeing the whole connection. Since submitting (`checkRunRequest`) and running (`runQuery`)
+  both go through there, the queue decides twice: at submission it rejects whoever cannot, and records
+  the attempt's row in the history, like the direct path; at run time it decides again for the requester
+  as they are today.
+- **The saved query says whether it is the published one.** `StoredTarget.dataset` adds `source` and
+  `published` (the version and its columns). `QUERY_JOB_REQUEST_VERSION` becomes 2, and format 1 is read
+  as a draft, that is, free SQL: the most restrictive. With `published` saved, the warning that the
+  source changed (`noteResultSchema`) also runs through the queue; before, it did not.
+- **A dataset deleted between submitting and running does not run without its policy.** The policy goes
+  with the dataset, and the decision would come out empty. After deciding, it is checked that the
+  dataset is still there; if not, `not_found`. This applies to the direct path too.
+- **The engine is the only thing that runs.** `QueryDriver` no longer returns rows: it returns the
+  session to collect from (`DrivenSession`). `asyncDriver` launches, polls and builds that session, and
+  `runQuery` makes a single call to `executeQuery`, with the decision. At launch it asks the source for
+  the same cap the engine would (`sourceRowLimit`, from `@mixto/query`): no cap if there is a row
+  filter. So `execute.ts` no longer exports only `limitError`: it also exports `sourceRowLimit`. The
+  single-door test (`connection-boundary.test.ts`) adds the queue to the callers of `runQuery` and names
+  its exception: `start` and `collect` through `.call`.
+- **The saved result carries the decision it was built with.** `QUERY_JOB_RESULT_VERSION` becomes 2:
+  columns accept `masked` and the result carries `access`. That is the dataset with an HMAC of the
+  decision (`accessKey`), or the connection if it was free SQL. When it is read, `getQueryJob` asks
+  `sameAccessToday`. If the rule changed (the requester's values, their permission to see sensitive
+  data, the policy, a dataset that gets one) or, for free SQL, they no longer see the whole connection,
+  it answers 409 `conflict` with `reason: "access_changed"` and does not deliver what was saved (ADR
+  0032, "For the tasks that follow", task 11; see "Review of the integration"). The editor shows it with
+  its own text, in es and en. Format 1 is read as free SQL on its connection: with no policies on it, it
+  is delivered to the requester as before; with policies, only if they see the whole connection.
+- **The source's message.** With a policy involved, the queue does not save it in the long query's row
+  (`canSeeSource` is false with `background && governed`). The history and the log already left it out
+  (`record`). Without a policy it is saved in full, as before.
+- **Migration.** This branch's 0014 ended up as `0021_query_jobs` (idx 16, after 0020), regenerated with
+  drizzle-kit and with the same SQL. `MIGRATION_COUNT` becomes 17.
+- **Task 11 tests affected by the new version:** in `query-jobs.test.ts`, the saved query's version is
+  read from `QUERY_JOB_REQUEST_VERSION` (before, a hard-coded 1), and the unknown version is that one
+  plus one (before, 2, which is now the known one). In task 25's tests, the dependencies add
+  `concurrency`, which the type requires.
+- **Two changes in the queue's behavior that no rule asked for:** a dataset deleted between submitting
+  and running now fails with `not_found` (before, the saved query ran), and the warning that the source
+  changed now also runs through the queue.
 
-**Lo que no se pudo cumplir por la cola** (anotado, sin cambio):
+**What could not be met through the queue** (noted, without change):
 
-- **Quien ve toda la conexión no recibe el mensaje de la fuente por la cola** cuando hay una
-  política: lo que entrega la cola es lo guardado, y el mensaje no se guarda. Tiene que volver a
-  ejecutar por el camino directo para leerlo.
-- **Una fuente que lanza trabajos arma el resultado entero en su lado.** El filtro de filas lo
-  aplica el motor al recoger. Con un filtro, al lanzar no hay tope de filas (solo el tiempo y los
-  bytes leídos), y el resultado sin filtrar queda en la fuente hasta que se detiene o vence. Por
-  el camino directo el motor deja de leer al juntar las visibles; aquí la fuente ya lo calculó.
-- **Si la regla cambia entre lanzar y recoger**, la consulta recoge con la decisión de la llamada
-  que recoge, pero la fuente ya recibió el tope de la decisión de antes. Pasar de ver todo a un
-  filtro puede dejar el resultado corto sin marcarlo cortado. Nunca entrega de más: el filtro y
-  las columnas son los de hoy.
-- **El estado de una consulta que no terminó bien** (en cola, corriendo, fallida) se vuelve a
-  autorizar con el permiso, no con la decisión de acceso. No lleva filas, y su error no lleva el
-  mensaje de la fuente cuando hay política.
-- **Más casos de trabajo huérfano en la fuente** (cambió en la revisión de la integración: ahora
-  se detiene). Si entre lanzar y recoger quien pidió pierde el
-  acceso, o se borra el dataset, la consulta se cierra con `forbidden` o `not_found` sin llamar a
-  `stop`, y la fuente la sigue corriendo hasta su propio tiempo. No se recoge, así que nada se
-  filtra, pero la bodega cobra por lectura. Amplía el caso que ya anotó la revisión ("Un trabajo
-  lanzado en la fuente puede quedar huérfano"), que decía que ningún conector declaraba
-  `async_jobs`: la bodega ya lo declara.
+- **Someone who sees the whole connection does not get the source's message through the queue** when
+  there is a policy: what the queue delivers is what was saved, and the message is not saved. They have
+  to run again on the direct path to read it.
+- **A job-launching source builds the whole result on its side.** The row filter is applied by the
+  engine when collecting. With a filter, there is no row cap at launch (only time and bytes read), and
+  the unfiltered result stays in the source until it is stopped or expires. On the direct path the
+  engine stops reading once it has gathered the visible rows; here the source already computed it.
+- **If the rule changes between launching and collecting**, the query collects with the decision of the
+  collecting call, but the source already received the cap of the earlier decision. Going from seeing
+  everything to a filter can leave the result short without marking it truncated. It never delivers
+  more: the filter and columns are today's.
+- **The status of a query that did not finish well** (queued, running, failed) is re-authorized with the
+  permission, not with the access decision. It carries no rows, and its error does not carry the
+  source's message when there is a policy.
+- **More cases of orphan jobs at the source** (changed in the integration review: they are now stopped).
+  If the requester loses access between launch and collection, or the dataset is deleted, the query is
+  closed with `forbidden` or `not_found` without calling `stop`, and the source keeps running it until
+  its own time limit. It is not collected, so nothing leaks, but the warehouse charges per read. It
+  widens the case the review had already noted ("A job launched at the source can be orphaned"), which
+  said no connector declared `async_jobs`: the warehouse now does.
 
-**La bodega de la tarea 15**, que llegó a `main` durante esta integración, es la primera fuente
-real con `async_jobs`: la cola la conduce con `asyncDriver`. Su `start` no le pasa el tope de
-filas a la fuente (solo los bytes y el tiempo), y `collect` lee con los límites del motor: el
-resultado corto por un cambio de regla entre lanzar y recoger no le pasa a ella. Las pruebas de
-la cola usan la fuente de prueba (`memory-sql`); no hay una prueba de la cola contra la bodega
-simulada.
+**Task 15's warehouse**, which arrived in `main` during this integration, is the first real source with
+`async_jobs`: the queue drives it with `asyncDriver`. Its `start` does not pass the row cap to the
+source (only bytes and time), and `collect` reads with the engine's limits: the short result from a rule
+change between launch and collection does not happen with it. The queue's tests use the test source
+(`memory-sql`); there is no test of the queue against the simulated warehouse.
 
-## Revisión de la integración (2026-11-18)
+## Review of the integration (2026-11-18)
 
-Otra sesión, con el modelo revisor del plan, revisó en frío el cruce de la cola con el contrato
-de acceso (ADR 0032): el código de los últimos commits, no solo este documento. Buscó que una
-consulta por la cola le entregara a alguien una fila o una columna que no debe ver, o dejara un
-dato ajeno en la fila de la consulta larga, el historial, los registros o el resultado guardado.
+Another session, with the plan's reviewer model, reviewed cold the intersection of the queue with the
+access contract (ADR 0032): the code of the latest commits, not just this document. It looked for a
+queued query that delivers to someone a row or column they must not see, or leaves data that is not
+theirs in the long query's row, the history, the logs or the saved result.
 
-**No se encontró un camino por el que una fila o el valor de una columna llegue a quien no
-debe.** Hay una sola llamada a `executeQuery`, y la decisión con que lee es la de la llamada que
-recoge. Lo que cambió, cada cosa con su prueba vista fallar antes del arreglo:
+**No path was found by which a row or a column value reaches someone who must not see it.** There is a
+single call to `executeQuery`, and the decision it reads with is that of the collecting call. What
+changed, each with its test seen failing before the fix:
 
-**Graves:** ninguno.
+**Serious:** none.
 
-**Menores, arreglados:**
+**Minor, fixed:**
 
-- **Lo guardado de un dataset borrado se volvía a entregar.** La decisión de un dataset que ya
-  no existe sale vacía, igual que la de uno que nunca tuvo política. Un resultado armado cuando
-  el dataset no tenía política dejaba de entregarse al ponerle una (409), y volvía a entregarse
-  al borrar el dataset, porque borrar se lleva la política. Ahora `sameAccessToday` exige que el
-  dataset siga, como ya lo exigía `decideRunAccess` al correr. Cuesta que el resultado de un
-  dataset borrado deja de leerse aunque nunca haya tenido política.
-- **El trabajo que quedaba sin dueño en la fuente ahora se detiene.** Si entre lanzar y recoger
-  quien pidió pierde el permiso o el acceso, o se borra el dataset, la consulta se cerraba sin
-  llamar a `stop` y la fuente la seguía corriendo hasta su propio tiempo. Lo mismo si se
-  cancelaba mientras la llamada que recoge abría la sesión (este caso se leyó en el código y no
-  tiene prueba propia; los otros tres, sí). La bodega de la tarea 15 cobra por lectura. Ahora `work` pide `stopSourceJob` (en `query-run.ts`, que es quien abre sesiones)
-  cuando la consulta se cierra sin haber llegado a quien conduce su fuente. No lee ni entrega
-  nada, así que no lleva decisión de acceso. Reemplaza lo que decían "Un trabajo lanzado en la
-  fuente puede quedar huérfano" y "Más casos de trabajo huérfano en la fuente".
-- **La prueba de la única puerta dejaba pasar a la cola ejecutando por su cuenta.** La excepción
-  sumada para la cola aceptaba `execute` y `read` por `.call`, no solo `start` y `collect`, y
-  nada miraba que la cola no leyera el cursor que recoge. Se comprobó cambiando el código: con
-  la cola llamando a `execute.call(session, …)`, o leyendo ella misma el cursor de `collect` y
-  anotando las filas en el registro, `connection-boundary.test.ts` pasaba; en el segundo caso
-  pasaban las 47 pruebas. Ahora:
-  - la excepción vale solo para `start` y `collect`, también por `.apply` y `.bind`;
-  - nadie en la app saca `execute` ni `read` de una sesión, y un cursor (`.next(`) lo leen solo
-    los de una lista nueva, `CURSOR_READERS`, hoy vacía. La tarea 17 (carga de archivos, todavía
-    sin fusionar) lee cursores en `server/files.ts`: al juntarse va a fallar a propósito, y se
-    suma a esa lista con su prueba, como ya hace con quienes abren sesiones;
-  - en la cola, `collect` aparece tres veces y ninguna más, y su llamada es el `execute` de la
-    sesión que recibe el motor.
-- **Una columna oculta dejaba el aviso de que la fuente había cambiado.** El aviso
-  (`noteResultSchema`) compara las columnas que guardó la versión publicada con las del
-  resultado, y a nadie que lea el dataset le llega una oculta. Cada ejecución de un dataset con
-  una columna oculta marcaba que la fuente la había quitado. Ya pasaba en `main` por el camino
-  directo, y la integración lo llevó también a la cola. Ahora las ocultas no se comparan, y un
-  cambio de verdad en otra columna sigue quedando marcado. No es una fuga: el aviso lleva
-  nombres de columnas, no valores.
-- **"ADR 0032, regla 7" no existe.** El código y este documento citaban esa regla para no
-  entregar lo guardado cuando la regla cambia. El ADR 0032 tiene seis reglas y tres de la caché.
-  Lo que sí dice, en "Para las tareas que siguen", tarea 11: "Su resultado es de esa llave de
-  acceso: quien lo recoge pasa por la misma decisión". Las citas apuntan ahora ahí. El ADR 0032
-  no se tocó.
+- **The saved result of a deleted dataset was delivered again.** The decision for a dataset that no
+  longer exists comes out empty, the same as for one that never had a policy. A result built when the
+  dataset had no policy stopped being delivered when one was added (409), and was delivered again when
+  the dataset was deleted, because deleting takes the policy with it. Now `sameAccessToday` requires the
+  dataset to still exist, as `decideRunAccess` already did at run time. The cost is that the result of a
+  deleted dataset can no longer be read even if it never had a policy.
+- **The job left ownerless at the source is now stopped.** If the requester lost the permission or
+  access between launch and collection, or the dataset was deleted, the query was closed without calling
+  `stop` and the source kept running it until its own time limit. The same if it was canceled while the
+  collecting call was opening the session (this case was read in the code and has no test of its own;
+  the other three do). Task 15's warehouse charges per read. Now `work` calls `stopSourceJob` (in
+  `query-run.ts`, which is what opens sessions) when the query is closed without having reached whoever
+  drives its source. It reads and delivers nothing, so it carries no access decision. This replaces what
+  "A job launched at the source can be orphaned" and "More cases of orphan jobs at the source" said.
+- **The single-door test let the queue run on its own.** The exception added for the queue accepted
+  `execute` and `read` through `.call`, not only `start` and `collect`, and nothing checked that the
+  queue did not read the cursor it collects. This was checked by changing the code: with the queue
+  calling `execute.call(session, …)`, or reading `collect`'s cursor itself and logging the rows,
+  `connection-boundary.test.ts` passed; in the second case all 47 tests passed. Now:
+  - the exception holds only for `start` and `collect`, also through `.apply` and `.bind`;
+  - nobody in the app takes `execute` or `read` out of a session, and a cursor (`.next(`) is read only
+    by those on a new list, `CURSOR_READERS`, empty today. Task 17 (file upload, not yet merged) reads
+    cursors in `server/files.ts`: when merged it will fail on purpose, and it gets added to that list
+    with its test, as already happens with those that open sessions;
+  - in the queue, `collect` appears exactly three times, and its call is the `execute` of the session
+    the engine receives.
+- **A hidden column triggered the warning that the source had changed.** The warning
+  (`noteResultSchema`) compares the columns saved by the published version with those of the result, and
+  a hidden one reaches nobody who reads the dataset. Every execution of a dataset with a hidden column
+  marked it as removed by the source. This already happened in `main` on the direct path, and the
+  integration carried it to the queue too. Now hidden columns are not compared, and a real change in
+  another column is still flagged. It is not a leak: the warning carries column names, not values.
+- **"ADR 0032, rule 7" does not exist.** The code and this document cited that rule for not delivering
+  what was saved when the rule changes. ADR 0032 has six rules and three cache ones. What it does say,
+  in "For the tasks that follow", task 11, is: "Its result belongs to that access key: whoever collects
+  it goes through the same decision". The citations now point there. ADR 0032 was not touched.
 
-**Pruebas que faltaban**, sin cambio en el código (pasaban al escribirlas):
+**Missing tests**, with no code change (they passed as soon as they were written):
 
-- **Lo que cambia entre lanzar el trabajo y recogerlo.** Las 39 pruebas cambiaban la regla antes
-  de la primera llamada de tareas o después de guardar el resultado, nunca en el medio. Ahora,
-  con el trabajo ya lanzado en la fuente: otros valores, ningún valor, perder el permiso de ver
-  lo sensible, una política que llega y una que deja de calzar. En cada caso lo recogido es lo
-  que hoy daría el camino directo, lo guardado en el almacén no lleva lo de antes, y la fuente
-  corrió un solo trabajo.
-- **El mensaje de la fuente cuando falla al preguntar o al recoger.** La prueba que había solo
-  hacía fallar la fuente al lanzar. Ahora también en `check` y en `collect`, con el dataset con
-  política y con SQL libre sobre la conexión de la fuente que lanza trabajos.
-- **Una consulta que sale bien no deja valores** en la fila de la consulta larga, el historial
-  ni el registro.
+- **What changes between launching the job and collecting it.** The 39 tests changed the rule before the
+  first task call or after saving the result, never in between. Now, with the job already launched at
+  the source: different values, no value, losing the permission to see sensitive data, a policy that
+  arrives and one that stops matching. In each case what is collected is what the direct path would give
+  today, what is saved in the store does not include the earlier data, and the source ran a single job.
+- **The source's message when it fails on polling or collecting.** The existing test only made the
+  source fail at launch. Now also on `check` and on `collect`, with a dataset that has a policy and with
+  free SQL on the connection of the job-launching source.
+- **A query that succeeds leaves no values** in the long query's row, the history or the log.
 
-**Defensas quitadas de a una** (23 cambios al código, ninguno queda en el repo), cada uno con al
-menos una prueba que falla: el SQL libre sin exigir ver toda la conexión; no mirar que el dataset
-siga, al correr y al entregar; lo guardado sin la decisión del dataset; el tope de filas de
-siempre al lanzar con filtro; no preguntar si la regla cambió, y cada rama de esa pregunta por
-separado (SQL libre, huella, solo si lo guardado tenía política, solo si hoy la hay); la forma 1
-de la consulta leída como publicada; la forma 1 del resultado leída como un dataset sin política;
-el intento rechazado sin su fila en el historial; el mensaje de la fuente en la fila de la
-consulta larga, en el historial y en el registro; el motor sin la decisión cuando conduce la
-cola; la marca `masked`; decidir al entregar con el actor de la petición sin volver a leerlo; no
-detener el trabajo sin dueño; y los tres cambios a la cola de la prueba de la única puerta. Dos
-cambios más (el error que sale con el original adentro, y la falla interna anotada entera en el
-registro) no los ve ninguna prueba de la cola: la cola no anota la causa del error, y sus
-pruebas no provocan una falla interna. Los vigilan las pruebas de la tarea 25
-(`data-access.test.ts`), que fallan con cada uno.
+**Defenses removed one at a time** (23 code changes, none kept in the repo), each with at least one
+failing test: free SQL without requiring the whole connection; not checking that the dataset still
+exists, at run time and at delivery; saving without the dataset's decision; the usual row cap at launch
+with a filter; not asking whether the rule changed, and each branch of that question separately (free
+SQL, fingerprint, only if what was saved had a policy, only if there is one today); format 1 of the
+query read as published; format 1 of the result read as a dataset without a policy; the rejected attempt
+without its row in the history; the source's message in the long query's row, in the history and in the
+log; the engine without the decision when the queue drives it; the `masked` mark; deciding at delivery
+with the request's actor without reading it again; not stopping the ownerless job; and the three changes
+to the queue from the single-door test. Two more changes (the error that comes out with the original
+inside, and the internal failure logged in full) are not seen by any queue test: the queue does not
+record the error's cause, and its tests do not provoke an internal failure. Task 25's tests
+(`data-access.test.ts`) guard them, and they fail with each one.
 
-**`sourceRowLimit`: aceptable, no grave.** Sin tope de filas cuando hay filtro es lo que el ADR
-0032 ya pide por el camino directo. Para la bodega no cambia lo que se cobra: su `start` y su
-`execute` lanzan el mismo trabajo y ninguno le pasa el tope de filas a la fuente, que siempre
-arma el resultado entero. Lo que se cobra lo acotan el ensayo previo y el tope de bytes que
-viaja a la fuente, iguales por los dos caminos. Tampoco tumba la app: el motor lee por lotes
-(la bodega entrega páginas de a lo más 10 000 filas), descarta lo que no pasa la puerta y guarda
-solo las filas visibles, hasta el tope de filas y de tamaño; lo acota el tiempo de la consulta.
-Una fuente futura que sí haga caso al tope de filas al lanzar arma de más con un filtro: su
-conector lo recorta por su cuenta, como ya dice el ADR 0032.
+**`sourceRowLimit`: acceptable, not serious.** Having no row cap when there is a filter is what ADR 0032
+already requires on the direct path. For the warehouse it does not change what is charged: its `start`
+and its `execute` launch the same job and neither passes the row cap to the source, which always builds
+the whole result. What is charged is bounded by the prior dry run and the byte cap that travels to the
+source, the same on both paths. Nor does it take the app down: the engine reads in batches (the
+warehouse delivers pages of at most 10,000 rows), discards what does not pass the door and keeps only
+the visible rows, up to the row and size cap; the query's time bounds it. A future source that does
+honor the row cap at launch builds more with a filter: its connector trims it itself, as ADR 0032
+already says.
 
-**Anotado, sin cambio:**
+**Noted, without change:**
 
-- **Recoger con un filtro de filas puede no caber en una llamada.** Con filtro, la llamada que
-  recoge lee el resultado entero de la fuente. En serverless, si la función se corta ahí, la
-  consulta no queda interrumpida (tiene comprobante): otra llamada la vuelve a recoger desde el
-  principio, hasta que vence su tiempo y falla por tiempo. No entrega de más, pero "ninguna
-  llamada dura más que unos segundos" no vale para ese caso. Leído en el código, sin prueba.
-  Para la tarea 24.
-- **Publicar otra versión no invalida lo guardado.** La huella que va con el resultado lleva el
-  dataset y la decisión, no la versión. Si alguien publica una versión nueva para sacar una
-  columna, quien ya pidió la anterior puede leer su resultado hasta 24 horas. No es un cambio de
-  regla (el ADR 0032 protege a quien lee, no de quien escribe), pero su regla 1 de la caché sí
-  pide la versión en la llave. Propuesta: sumar la versión publicada a la huella. Lo decide el equipo.
-- **El resultado que ya no se entrega sigue en el almacén** hasta que vence. Nadie lo lee por la
-  app, y si la regla vuelve a ser la de antes se entrega otra vez.
-- **Cancelar no vuelve a pedir el permiso.** Quien perdió `query.edit` todavía puede cancelar lo
-  suyo y ver su estado y su error, sin resultado. Se dejó así a propósito: cancelar detiene un
-  gasto.
-- **El error guardado de una consulta sin política** lleva el mensaje de la fuente, y se sigue
-  mostrando a quien la pidió aunque después llegue una política. Es lo que ya recibió al correr.
-- **Quedan trabajos sin dueño** si la fuente no responde al preguntar (la consulta se cierra con
-  ese error y no se detiene), si no se puede abrir la sesión para detener, o si la fuente rechaza
-  el corte: queda en el registro (`query.job.stop_failed`), con la clase del error.
-- **Una llamada a la fuente que no responde no la corta el tiempo de la consulta.** Quien conduce
-  una fuente que lanza trabajos mira el tiempo entre una llamada y otra (`check`, `start`), no
-  durante. Lo señaló la revisión automática de otro cambio. El lugar en la conexión vence solo, así
-  que no la traba para siempre, y la bodega pone su propio plazo a cada pedido. No toca el
-  acceso; queda para la tarea 20 (guía del conector) o la 24.
-- **No hay prueba de la cola contra la bodega simulada**, como ya decía la integración.
+- **Collecting with a row filter may not fit in one call.** With a filter, the collecting call reads the
+  whole result from the source. In serverless, if the function is cut off there, the query is not left
+  interrupted (it has a receipt): another call collects it again from the start, until its time runs out
+  and it fails on time. It does not deliver more, but "no call lasts more than a few seconds" does not
+  hold for that case. Read in the code, without a test. For task 24.
+- **Publishing another version does not invalidate what was saved.** The fingerprint that goes with the
+  result carries the dataset and the decision, not the version. If someone publishes a new version to
+  remove a column, whoever had already submitted the previous one can read its result for up to 24
+  hours. It is not a rule change (ADR 0032 protects against readers, not against writers), but its cache
+  rule 1 does ask for the version in the key. Proposal: add the published version to the fingerprint.
+  The team decides.
+- **A result that is no longer delivered stays in the store** until it expires. Nobody reads it through
+  the app, and if the rule goes back to what it was, it is delivered again.
+- **Canceling does not check the permission again.** Someone who lost `query.edit` can still cancel
+  their own query and see its status and error, without the result. This was left on purpose: canceling
+  stops a cost.
+- **The saved error of a query without a policy** carries the source's message, and it is still shown to
+  its requester even if a policy arrives later. It is what they already received when running.
+- **Jobs are left ownerless** if the source does not answer when polled (the query is closed with that
+  error and the job is not stopped), if the session cannot be opened to stop it, or if the source
+  rejects the cancellation: it is recorded in the log (`query.job.stop_failed`), with the error class.
+- **A call to the source that does not answer is not cut off by the query's time.** Whoever drives a
+  job-launching source checks the time between calls (`check`, `start`), not during them. The automatic
+  review of another change pointed it out. The connection slot expires on its own, so it does not jam
+  forever, and the warehouse sets its own deadline on each request. It does not affect access; it is
+  left for task 20 (connector guide) or 24.
+- **There is no test of the queue against the simulated warehouse**, as the integration already said.
 
-**Comprobado**, sin caché: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`,
-`pnpm check:agnostic` y `node scripts/check-migrations.mjs`. La migración `0021_query_jobs` se
-aplicó dos veces sobre una base vacía (17 migraciones, las dos tablas y las cinco columnas), y
-sobre una base con las 16 de `main`, que la aplica y queda igual al repetir. Los 32 recorridos,
-con el turno, ninguno saltado. Los números de las pruebas están en la bitácora de F1.
+**Checked**, without cache: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`,
+`pnpm check:agnostic` and `node scripts/check-migrations.mjs`. Migration `0021_query_jobs` was applied
+twice to an empty database (17 migrations, the two tables and the five columns), and to a database with
+the 16 from `main`, which applies it and stays the same on a second run. The 32 walkthroughs, with the
+turn, none skipped. The test counts are in the F1 log.
 
-## El candado del reparto (arreglo, 2026-11-22)
+## The allocation lock (fix, 2026-11-22)
 
-Estado: en main, sin revisar. Lo encontró la revisión propia (menores 1 y 2 de su informe).
-Nivel N3, sin migración. Toca `query-slots.ts` y `query-jobs.ts`; no toca `query-run*.ts`, ni la
-firma de `acquireSlot`, ni el error que ve el motor.
+Status: in main, not reviewed. It was found by its own review (minor items 1 and 2 of its report). Level
+N3, no migration. It touches `query-slots.ts` and `query-jobs.ts`; it does not touch `query-run*.ts`, or
+the signature of `acquireSlot`, or the error the engine sees.
 
-### Qué pasaba
+### What was happening
 
-1. **El reparto se frenaba con cualquier transacción abierta que apuntara a la conexión.** Cada
-   paso tomaba la fila de la conexión con `for update`, y eso espera al `for key share` que toma,
-   por la llave foránea, cualquier inserción en una tabla que apunta a la conexión (`dataset`,
-   `materialization`, `file_upload`, `catalog_snapshot`, los secretos, `query_slot`). La espera
-   estaba dentro de la transacción: ni `maxWaitMs` ni la señal la cortaban. Medido en otro cambio:
-   `acquireSlot` con `maxWaitMs: 200` seguía bloqueado a los 1,5 s.
-2. **Cerrar la consulta y soltar su lugar eran dos escrituras.** Un proceso que moría entre las
-   dos dejaba la consulta cerrada y el lugar sin dueño hasta que vencía.
+1. **Slot allocation stalled behind any open transaction that pointed at the connection.** Each step
+   locked the connection's row with `for update`, which waits for the `for key share` that any insert
+   into a table pointing at the connection takes through the foreign key (`dataset`, `materialization`,
+   `file_upload`, `catalog_snapshot`, the secrets, `query_slot`). The wait was inside the transaction:
+   neither `maxWaitMs` nor the signal cut it. Measured in another change: `acquireSlot` with
+   `maxWaitMs: 200` was still blocked at 1.5 s.
+2. **Closing the query and releasing its slot were two writes.** A process that died between the two
+   left the query closed and the slot ownerless until it expired.
 
-### Qué candado se toma, y por qué
+### Which lock is taken, and why
 
-- **`for no key update` sobre la fila de la conexión.** Dos pasos del reparto se siguen
-  excluyendo (este candado choca consigo mismo), que es lo que mantiene el tope: cada paso cuenta
-  los lugares que corren con el candado ya tomado, y la base, en `read committed`, le muestra lo
-  que el paso anterior confirmó. Pero ya no choca con el `for key share` de las inserciones que
-  apuntan a la conexión. La prueba del tope (la de `query-slots.test.ts` y las dos de tope de
-  `query-jobs.test.ts`) da rojo si se quita este candado: se comprobó quitándolo.
-- **Lo que sí sigue chocando** es lo que cambia o borra la fila de la conexión (un `update`, un
-  `delete`, un `for update` de otra transacción). Una de esas, lenta, ya no deja colgada a la
-  cola: ver el plazo.
-- **Por qué no un candado consultivo** (`pg_advisory_xact_lock`). La llave tendría que salir de un
-  hash del número de la conexión, un dato que puede repetirse: dos conexiones se esperarían entre
-  sí sin razón, y no habría forma de distinguirlo de un choque verdadero. El de sesión
-  (`pg_advisory_lock`) no sirve con el intermediario de conexiones en modo transacción (ADR 0017).
-  Y no cuida que la conexión se borre mientras se reparte, que la fila sí. La fila ya es el
-  recurso que se reparte; no hace falta otra llave.
-- **Por qué no `for share` ni `for key share`**: no se excluyen entre sí, y el tope se pasaría.
+- **`for no key update` on the connection's row.** Two allocation steps still exclude each other (this
+  lock conflicts with itself), which is what keeps the cap: each step counts the running slots with the
+  lock already taken, and the database, under `read committed`, shows it what the previous step
+  committed. But it no longer conflicts with the `for key share` of inserts pointing at the connection.
+  The cap tests (the one in `query-slots.test.ts` and the two in `query-jobs.test.ts`) go red if this
+  lock is removed: this was checked by removing it.
+- **What does still conflict** is whatever changes or deletes the connection's row (an `update`, a
+  `delete`, another transaction's `for update`). A slow one no longer leaves the queue hanging: see the
+  deadline.
+- **Why not an advisory lock** (`pg_advisory_xact_lock`). The key would have to come from a hash of the
+  connection's number, which can collide: two connections would wait for each other for no reason, with
+  no way to tell it apart from a real conflict. The session-level one (`pg_advisory_lock`) does not work
+  with the connection intermediary in transaction mode (ADR 0017). Nor does it protect against the
+  connection being deleted during allocation, which the row does. The row is already the resource being
+  allocated; no other key is needed.
+- **Why not `for share` or `for key share`**: they do not exclude each other, and the cap would be
+  exceeded.
 
-### El plazo: tramos de 250 ms
+### The deadline: stretches of 250 ms
 
-Todo el paso corre con `lock_timeout` local a su transacción (`set_config('lock_timeout', …, true)`
-como primera sentencia), así que cualquier candado del paso, no solo el de la fila (el `delete` de
-lo vencido contra una fila de `query_slot` tomada, o la comprobación de la llave foránea al
-insertar), tiene plazo. El plazo no es lo que queda de `maxWaitMs` entero sino un tramo,
-`LOCK_WAIT_MS` (250 ms), o menos si queda menos:
+The whole step runs with a `lock_timeout` local to its transaction
+(`set_config('lock_timeout', …, true)` as the first statement), so every lock in the step, not only the
+row one (the `delete` of expired entries hitting a locked `query_slot` row, or the foreign key check on
+insert), has a deadline. The deadline is not all that is left of `maxWaitMs` but a stretch,
+`LOCK_WAIT_MS` (250 ms), or less if less is left:
 
-- **La señal corta la espera.** Entre un tramo y otro `acquireSlot` mira su señal y sale con
-  `cancelled`, como cuando espera su turno. Con un solo plazo largo, la señal no habría valido
-  hasta el final.
-- **No choca con el plazo de una sentencia del pool** (ADR 0088: 30 s por defecto, igual que
-  `QUERY_QUEUE_WAIT_SECONDS`). Con un `lock_timeout` igual a lo que queda de la espera, quién vence
-  primero lo decidiría el reloj, y si gana el del pool la conexión se cierra y el error es
-  `internal`, no la espera vencida de siempre.
-- **Pasado el tramo**, la transacción se deshace entera (no queda nada a medias) y el paso vuelve
-  como `contended`. Si ya se pasó `maxWaitMs`, la llamada lanza `rate_limited` con
-  `cause: "queue_timeout"`, igual que una espera vencida de hoy, y su turno en la cola se borra.
-  Si no, vuelve a intentar.
-- **El `lock_timeout` nunca es 0**: con 0 la base no pone plazo. Va de 1 ms en adelante.
+- **The signal cuts the wait.** Between stretches, `acquireSlot` checks its signal and leaves with
+  `cancelled`, as when it waits its turn. With a single long deadline, the signal would not have counted
+  until the end.
+- **It does not clash with the pool's statement timeout** (ADR 0088: 30 s by default, the same as
+  `QUERY_QUEUE_WAIT_SECONDS`). With a `lock_timeout` equal to what is left of the wait, the clock would
+  decide which expires first, and if the pool's wins, the connection is closed and the error is
+  `internal`, not the usual expired wait.
+- **When the stretch ends**, the transaction is rolled back entirely (nothing is left halfway) and the
+  step returns as `contended`. If `maxWaitMs` has passed, the call throws `rate_limited` with
+  `cause: "queue_timeout"`, the same as today's expired wait, and its turn in the queue is deleted. If
+  not, it tries again.
+- **`lock_timeout` is never 0**: with 0 the database sets no deadline. It goes from 1 ms up.
 
-### Quien no espera (`wait: false`)
+### Whoever does not wait (`wait: false`)
 
-Es el caso de la cola de consultas largas (`query-jobs.ts`): si el paso no consigue el candado en
-un tramo, `acquireSlot` devuelve `null`, lo mismo que "no hay lugar". La consulta vuelve a la cola
-con su turno y se reintenta (`NO_SLOT_RETRY_MS`); si pasa más que `jobTimeoutMs` desde que se pidió,
-falla con `connection_busy`, como ya pasaba con una conexión llena. Antes esa llamada se colgaba
-dentro de la transacción, con la consulta tomada (`running`), hasta que otra llamada la diera por
-interrumpida. No espera más que un tramo.
+This is the case of the long query queue (`query-jobs.ts`): if the step does not get the lock within one
+stretch, `acquireSlot` returns `null`, the same as "there is no slot". The query goes back to the queue
+with its turn and is retried (`NO_SLOT_RETRY_MS`); if more than `jobTimeoutMs` has passed since it was
+submitted, it fails with `connection_busy`, as already happened with a full connection. Before, that
+call hung inside the transaction, with the query taken (`running`), until another call gave it up as
+interrupted. It does not wait more than one stretch.
 
-### Lo que cuesta, y lo que se supone
+### What it costs, and what is assumed
 
-- **Los turnos pueden vencer.** Un turno que espera vive `WAITING_TTL_MS` (5 s) si quien espera no
-  lo renueva, y renueva solo al lograr el candado. Si un candado ajeno dura más que eso, los
-  turnos vencen y, al destrabarse, quienes esperaban vuelven a la cola al final: se pierde el orden
-  de llegada de ese rato. Nadie falla por eso, y nadie pasa del tope. Es lo que ya pasaba con una
-  pausa larga de quien esperaba.
-- **Sin plazo el candado esperaba en el orden de la base**; ahora, tras cada tramo, quien reintenta
-  vuelve al final de esa fila. Con pasos de milisegundos y candados ajenos lentos no se nota, y la
-  espera total sigue acotada por `maxWaitMs`.
-- **Se supone `read committed`**, el aislamiento por defecto de Postgres (ADR 0061 explica por qué
-  el candado de las migraciones lo pide a propósito). Con `repeatable read` el paso vería los
-  lugares de antes de esperar el candado y el tope no se sostendría. La base de la app no lo cambia
-  y ninguna prueba lo pide; si alguien lo cambiara, la prueba del tope da rojo.
+- **Turns can expire.** A waiting turn lives `WAITING_TTL_MS` (5 s) if the waiter does not renew it, and
+  it only renews on getting the lock. If someone else's lock lasts longer than that, turns expire and,
+  once unjammed, the waiters rejoin the queue at the end: the order of arrival from that period is lost.
+  Nobody fails because of it, and nobody exceeds the cap. It is what already happened when a waiter
+  paused for long.
+- **Without a deadline, waiters on the lock queued in the database's order**; now, after each stretch, a
+  retrier goes back to the end of that line. With millisecond steps and other people's slow locks it is
+  not noticeable, and the total wait is still bounded by `maxWaitMs`.
+- **`read committed` is assumed**, Postgres's default isolation level (ADR 0061 explains why the
+  migration lock asks for it explicitly). Under `repeatable read` the step would see the slots as they
+  were before waiting for the lock and the cap would not hold. The app's database does not change it and
+  no test asks for it; if someone did, the cap test goes red.
 
-### Cerrar y soltar, en una sola transacción
+### Closing and releasing, in a single transaction
 
-`finish` (cierra la consulta de cualquier manera) cierra la fila y suelta el lugar en una
-transacción, y `failAbandoned` (da por interrumpidas las que perdieron su toma) cierra y suelta o
-acorta el lugar, también en una (vuelve a leer las filas adentro, con `for update`, para soltar el
-lugar que tienen anotado al cerrar). `query_job.slot_id` no es llave foránea de `query_slot`, así
-que cerrar y soltar no se esperan entre sí por una llave. Si el proceso muere en medio, la base deshace las dos: la consulta
-sigue abierta con su lugar anotado, y la limpieza de las interrumpidas la recoge. Lo que no se hace
-dentro de la transacción es el historial (`recordClosed`) ni borrar el archivo de un resultado
-perdido: no son lo que ata el lugar. `cancelQueryJob` no soltaba ningún lugar: una consulta en la
-cola (`queued`) nunca tiene lugar anotado, porque un lugar se anota recién al tomarlo y se vuelve a
-`queued` solo sin lugar.
+`finish` (closes the query in any way) closes the row and releases the slot in one transaction, and
+`failAbandoned` (gives up as interrupted those that lost their lease) closes and releases or shortens
+the slot, also in one (it reads the rows again inside, with `for update`, to release the slot they have
+recorded at close time). `query_job.slot_id` is not a foreign key to `query_slot`, so closing and
+releasing do not wait for each other because of a key. If the process dies in between, the database
+rolls back both: the query stays open with its slot recorded, and the cleanup of interrupted queries
+picks it up. What is not done inside the transaction is the history (`recordClosed`) or deleting a lost
+result's file: they are not what ties up the slot. `cancelQueryJob` released no slot: a queued query
+(`queued`) never has a slot recorded, because one is only recorded when taken, and a query only goes
+back to `queued` without a slot.
 
-### Para las tareas que siguen
+### For the tasks that follow
 
-- **Tomar el lugar y anotarlo en la consulta siguen siendo dos escrituras** (`acquireSlot`, y
-  después el `update` de `query_job.slot_id`). Si el proceso muere entre las dos, el lugar queda sin
-  dueño hasta que vence. No pasa del tope y no es "al cerrar", así que no se cerró aquí; arreglarlo
-  pide que el reparto reciba la transacción de quien lo llama, o que el lugar nazca con el dueño.
-  Va como issue.
-- **Una transacción larga que cambia una conexión** (`update` o `delete` de su fila) ya no cuelga
-  la cola, pero sí la deja devolviendo `queue_timeout` mientras dure. Si alguna lo hace por
-  minutos (hoy `connections.ts` y `files.ts` son cortas; `packages/platform` y el catálogo no se
-  revisaron), conviene que esa transacción no toque la fila de la conexión.
-- **La tarea 24 (carga)** puede medir cuántos `contended` por minuto hay bajo carga: no se cuentan
-  hoy.
+- **Taking the slot and noting it in the query are still two writes** (`acquireSlot`, and
+  then the `update` of `query_job.slot_id`). If the process dies between the two, the slot is left without
+  an owner until it expires. It does not pass the cap and it is not "on closing", so it was not closed here; fixing it
+  asks for the allocation to receive the caller's transaction, or for the slot to be born with its owner.
+  It goes as an issue.
+- **A long transaction that changes a connection** (`update` or `delete` of its row) no longer hangs
+  the queue, but it does leave it returning `queue_timeout` while it lasts. If any does so for
+  minutes (today `connections.ts` and `files.ts` are short; `packages/platform` and the catalog were not
+  reviewed), that transaction had better not touch the connection's row.
+- **Task 24 (load)** can measure how many `contended` there are per minute under load: they are not
+  counted today.
 
-### Cómo se prueba
+### How it is tested
 
-- `query-slots.test.ts` (7 nuevas, "el candado de la conexión no espera sin plazo"): una transacción
-  de otro cliente que inserta una fila que apunta a la conexión y no confirma; otra que tiene
-  tomada la fila (`for update`) y otra que la cambia (`update`), cada una con `wait: true` (vuelve
-  como espera vencida, con más de un tramo de plazo, y no deja su turno) y con `wait: false`
-  (devuelve `null`, con una espera de cola de un minuto); cancelar mientras el candado está
-  tomado; y quien espera su turno lo conserva y recibe el lugar al soltarse. Esperan hechos
-  (`pg_stat_activity`: que una sentencia espera un candado), no tiempos; si el código se cuelga, las cierra el plazo de la
-  prueba, y la transacción ajena se cierra sola con él. Con el código de `main`, seis de las siete
-  fallan por plazo (la del turno pasa: es de regresión).
-- `query-jobs.test.ts` (3 nuevas): un disparador en la base hace fallar el `delete` del lugar (al
-  terminar, y al dar por interrumpida una consulta sin tiempo fijado) o su `update` (al acortarlo,
-  con el tiempo fijado), como si el proceso muriera entre las dos escrituras. No se mata un proceso:
-  el disparador prueba que son todo o nada, que es lo que la base garantiza al cortarse la conexión. Con `main`, la consulta queda cerrada con su
-  lugar sin dueño (las tres fallan); ahora queda abierta y con su lugar, y la siguiente llamada la
-  cierra y lo suelta.
+- `query-slots.test.ts` (7 new, "the connection's lock does not wait without a deadline"): another
+  client's transaction that inserts a row pointing at the connection and does not commit; another that
+  has locked the row (`for update`) and another that changes it (`update`), each with `wait: true` (it
+  returns as an expired wait, after more than one deadline stretch, and does not leave its turn behind)
+  and with `wait: false` (it returns `null`, with a queue wait of one minute); canceling while the lock
+  is taken; and whoever waits their turn keeps it and gets the slot when it is released. They wait for
+  facts (`pg_stat_activity`: that a statement is waiting for a lock), not for times; if the code hangs,
+  the test's deadline closes them, and the other transaction closes itself along with it. With `main`'s
+  code, six of the seven fail on the deadline (the turn one passes: it is a regression test).
+- `query-jobs.test.ts` (3 new): a database trigger makes the slot's `delete` fail (on finishing, and on
+  giving up as interrupted a query with no set time) or its `update` (on shortening it, with the time
+  set), as if the process died between the two writes. No process is killed: the trigger proves they are
+  all or nothing, which is what the database guarantees when the connection is cut. With `main`, the
+  query is left closed with its slot ownerless (all three fail); now it stays open with its slot, and
+  the next call closes it and releases it.
 
-## Nota del 27-dic-2026: cancelar pide el mismo permiso que mirar
+## Note of 27-Dec-2026: canceling asks for the same permission as looking
 
-`cancelQueryJob` solo miraba que la consulta fuera propia: quien había perdido `query.edit` ya no la
-podía mirar, pero sí cancelarla. No abría datos ni tocaba lo de otra persona. Se eligió que pida el
-permiso, como las demás rutas, en vez de anotar una excepción: mirar y cancelar comparten
-`assertStillQueries` y responden 404, como si la consulta no existiera.
+`cancelQueryJob` only checked that the query was the requester's own: someone who had lost `query.edit`
+could no longer view it, but could cancel it. It exposed no data and touched nobody else's things. It
+was decided that it require the permission, like the other routes, instead of noting an exception:
+viewing and canceling share `assertStillQueries` and answer 404, as if the query did not exist.
 
-Lo que cuesta: la consulta de quien pierde el permiso mientras corre ya no la puede cortar esa
-persona; sigue hasta terminar o hasta su tiempo máximo (`QUERY_JOB_TIMEOUT_SECONDS`). La que todavía
-espera falla con `forbidden` al autorizarse de nuevo, sin tocar la fuente.
+The cost: someone who loses the permission while their query runs can no longer stop it; it goes on
+until it finishes or reaches its maximum time (`QUERY_JOB_TIMEOUT_SECONDS`). One still waiting fails
+with `forbidden` when it is authorized again, without touching the source.

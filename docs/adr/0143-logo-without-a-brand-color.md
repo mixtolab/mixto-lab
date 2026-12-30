@@ -1,78 +1,72 @@
-# 0143. El logo va en negro o blanco según el fondo, sin color de marca
+# 0143. The logo goes in black or white according to the background, without a brand color
 
-Fecha: 2026-11-25. Estado: en main, sin revisar. Arreglo, N2. No toca rutas
-sensibles. Cambia dos puntos del [ADR 0126](0126-the-app-logo.md): el color del logo y de
-dónde salen los íconos.
+Date: 2026-11-25. Status: in main, not reviewed. Fix, N2. It does not touch sensitive paths. It changes
+two points of [ADR 0126](0126-the-app-logo.md): the color of the logo and where the icons come from.
 
-## Decisión
+## Decision
 
-Decisión del equipo (25-nov-2026): el logo no tiene color de marca; va en negro sobre fondo claro y
-en blanco sobre fondo oscuro. El índigo `#3d32e0`, que era una propuesta, queda descartado.
+The team's decision (25-Nov-2026): the logo has no brand color; black on light backgrounds, white on
+dark. The indigo `#3d32e0`, which was a proposal, is discarded.
 
-- **En la app**, `Logo` pone él mismo el color del texto principal del tema (`text-foreground`).
-  No lo hereda: la barra lateral y la superior pintan su texto con otro token. Las pantallas le
-  pasan solo tamaño y lugar. Que el texto se lea sobre `background` y sobre `surface` ya lo exige
+- **In the app**, `Logo` itself applies the theme's main text color (`text-foreground`). It does not
+  inherit it: sidebar and top bar use another token for text. Screens pass only size and placement. That
+  this text is legible on `background` and `surface` is already required by
   `packages/core/src/theme.test.ts`.
-- **Dos reglas lo cuidan.** `ui-rules.test.ts` admite una sola forma de importar `Logo` y de
-  llamarlo (`variant` y `className` escritos como texto) y una lista de clases de tamaño y lugar;
-  todo lo demás da rojo. `components/logo.test.tsx` mira qué clases y atributos dibuja el
-  componente. `e2e/logo.spec.ts` compara el color pintado con el del tema, en claro y oscuro, en
-  escritorio y teléfono: eso cubre también un estilo que llegue desde un elemento de afuera.
-- **Pestaña**: `app/icon.svg`, el símbolo con una hoja propia que lo pinta `#111214` y, con
-  `prefers-color-scheme: dark`, blanco. De respaldo, los PNG de 16, 32 y 48 con el símbolo negro
-  sobre transparente.
-- **Pantalla de inicio** (propuesta: el issue pide el cuadrado negro; la forma es de aquí): un
-  cuadrado `#111214` sin esquinas redondeadas, que las recorta el teléfono, con el símbolo en
-  blanco. Sale del SVG nuevo `mixto-icon-square-black.svg`, que es el cuadrado de antes con
-  el fondo negro.
-- **`docs/brand/logo/`**: se quitan los SVG y PNG índigo (quedan en la historia de git).
-  `node scripts/generate-brand.mjs` genera desde los SVG el resto de los PNG con el Chromium del
-  Playwright del repo y copia a `apps/web/src/app/` los de la app. El ícono de app, el perfil, la
-  vista previa de enlace y las dos vistas generales pasan a negro y blanco. El perfil y la vista
-  previa llevan el símbolo o el logo en blanco sobre `#111214` (propuesta).
-- **Variantes vivas** (interpretación del orquestador, 25-nov-2026): el bloque 3D usaba justo el
-  índigo de marca, escrito como `rgb(61,50,224)` armado con cuentas, así que pasa a grises, con
-  su fondo, y se regenera su PNG. Partículas, holográfico y cristal usan colores de su efecto, no
-  el de marca, y quedan como estaban.
-- **La prueba de la marca**, `scripts/brand.test.mjs`, va con `node --test` porque turbo no mira
-  `docs/` y daría por pasada una corrida vieja. Prohíbe `#3d32e0` en todo `docs/brand/logo/`: en
-  hexadecimal, en `rgb()` (también el armado con cuentas) y en píxeles a 8 niveles o menos. Fuera
-  de `variantes/`, y en los íconos de la app, no admite ningún color. Los SVG solo usan `#111214`
-  y blanco. Compara byte a byte los PNG de la app con los de `docs/brand`, que el ADR 0126
-  dejaba sin comprobar. Un archivo de otra clase, un PNG que no sabe leer o un ícono nuevo en la
-  app dan rojo.
+- **Two rules look after it.** `ui-rules.test.ts` allows one way of importing and calling `Logo`
+  (`variant` and `className` as literals) and a list of size and placement classes; everything else goes
+  red. `components/logo.test.tsx` checks the classes and attributes the component renders.
+  `e2e/logo.spec.ts` compares the painted color with the theme's, light and dark, desktop and phone:
+  that also covers style from an outer element.
+- **Tab**: `app/icon.svg`, the symbol with its own stylesheet painting it `#111214`, or white under
+  `prefers-color-scheme: dark`. Fallback: 16, 32 and 48 PNGs with the black symbol on transparent.
+- **Home screen** (a proposal: the issue asks for the black square; the shape is ours): a `#111214`
+  square without rounded corners (the phone trims them), white symbol. From the new SVG
+  `mixto-icon-square-black.svg`, the previous square with a black background.
+- **`docs/brand/logo/`**: indigo SVGs and PNGs are removed (still in git history).
+  `node scripts/generate-brand.mjs` generates the other PNGs from the SVGs with the repo Playwright's
+  Chromium and copies the app's to `apps/web/src/app/`. App icon, profile, link preview and both
+  overviews move to black and white. Profile and preview carry the white symbol or logo on `#111214` (a
+  proposal).
+- **Live variants** (orchestrator's interpretation, 25-Nov-2026): the 3D block used exactly the brand
+  indigo, written as `rgb(61,50,224)` built from sums, so it moves to grays, background included, and
+  its PNG is regenerated. Particles, holographic and glass use their effects' colors, not the brand's,
+  and stay.
+- **The brand test**, `scripts/brand.test.mjs`, runs with `node --test` because turbo does not watch
+  `docs/` and would treat an old run as passing. It forbids `#3d32e0` anywhere in `docs/brand/logo/`:
+  hex, `rgb()` (including the sum-built form) and pixels within 8 levels. Outside `variantes/`, and in
+  the app icons, it allows no color. SVGs use only `#111214` and white. It compares the app PNGs byte
+  for byte with `docs/brand`'s, which ADR 0126 left unchecked. Another file type, an unreadable PNG or a
+  new app icon goes red.
 
-## Qué se supone y qué pasa si falla
+## What is assumed and what happens if it fails
 
-- Se supone que el navegador aplica la hoja del SVG cuando lo dibuja como imagen, aunque la
-  respuesta traiga la política de contenido de la app, que no admite estilos en línea. En
-  Chromium es así: lo comprueba `e2e/logo.spec.ts` dibujándolo con las cabeceras reales. Abierto
-  como página (`/icon.svg` en la barra) la hoja sí se bloquea. La política no se tocó.
-- En Firefox y Safari no se probó. Si Firefox bloqueara la hoja, el ícono quedaría negro también
-  en oscuro. Un navegador que no usa íconos SVG toma un PNG negro. En los dos casos, en una barra
-  oscura el ícono se ve poco; no se pierde nada.
-- Qué ícono elige cada navegador no queda en una prueba: el `headless_shell` de los recorridos no
-  pide el ícono de la pestaña. Se comprobó a mano una vez (25-nov-2026) con el Chromium completo
-  153 de Playwright (`chromium.launch({ channel: "chromium" })`), sirviendo en un puerto libre los
-  cinco `<link>` que emite la app con una política sin estilos en línea: en claro y en oscuro
-  pidió solo `/icon.svg`. Si una versión futura prefiriera un PNG, la pestaña quedaría negra
-  también en oscuro.
-- Un tema cuyo texto no se lea sobre `surface` deja el logo poco visible, igual que el texto.
-- La regla de las llamadas lee el código como texto. Una forma de usar `Logo` que no reconoce da
-  rojo, no verde.
+- It assumes the browser applies the SVG's stylesheet when drawing it as an image, even though the
+  response carries the app's content policy, which forbids inline styles. Chromium does:
+  `e2e/logo.spec.ts` checks by drawing it with the real headers. Opened as a page (`/icon.svg` in the
+  address bar) the stylesheet is blocked. The policy is unchanged.
+- Not tested in Firefox or Safari. If Firefox blocked the stylesheet, the icon would stay black in dark
+  too. A browser not using SVG icons takes a black PNG. Either way the icon is barely visible on a dark
+  bar; nothing is lost.
+- Which icon each browser picks is not tested: the walkthroughs' `headless_shell` does not request the
+  tab icon. Checked by hand once (25-Nov-2026) with Playwright's full Chromium 153
+  (`chromium.launch({ channel: "chromium" })`), serving on a free port the five `<link>` the app emits
+  with a no-inline-styles policy: in light and dark it requested only `/icon.svg`. If a future version
+  preferred a PNG, the tab would stay black in dark too.
+- A theme whose text is illegible on `surface` leaves the logo barely visible, like the text.
+- The call rule reads code as text. An unrecognized way of using `Logo` goes red, not green.
 
-Cada regla se rompió a propósito y su prueba dio rojo: una llamada con `text-primary`
-(`ui-rules.test.ts`); `Logo` con `text-primary` o sin clase de color (`logo.test.tsx`); un PNG
-índigo en la app, un PNG y un SVG índigo en `docs/brand/logo/`, el bloque 3D de antes (su HTML y
-su PNG) y el SVG de la pestaña sin modo oscuro (`scripts/brand.test.mjs`). Con una construcción
-que llevaba `Logo` en el color principal, un PNG índigo y el SVG sin modo oscuro, fallaron los
-casos de `e2e/logo.spec.ts` (`~/.mixto/e2e-con-turno.sh e2e/logo.spec.ts`).
+Each rule was deliberately broken and its test went red: a call with `text-primary`
+(`ui-rules.test.ts`); `Logo` with `text-primary` or without a color class (`logo.test.tsx`); an indigo
+PNG in the app, an indigo PNG and SVG in `docs/brand/logo/`, the previous 3D block (HTML and PNG) and
+the tab SVG without dark mode (`scripts/brand.test.mjs`). With a build carrying `Logo` in the primary
+color, an indigo PNG and the SVG without dark mode, `e2e/logo.spec.ts`'s cases failed
+(`~/.mixto/e2e-con-turno.sh e2e/logo.spec.ts`).
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Una pantalla nueva escribe `<Logo />` con clases de tamaño y lugar. Si hace falta una clase de
-  lugar que la lista no tiene, se suma a `CLASE_DE_TAMANO_O_LUGAR`, nunca una de color.
-- Los PNG de la marca no se editan a mano: se cambia el SVG o el generador y se vuelve a correr.
-- Posible mejora: un PNG de respaldo con cuadro negro y símbolo blanco
-  (`mixto-icon-black.svg`) se vería en barras claras y oscuras. El issue pidió un PNG negro.
-- La nota "Marca" del registro interno todavía nombra el índigo: la corrige el orquestador.
+- A new screen writes `<Logo />` with size and placement classes. A placement class missing from the
+  list is added to `CLASE_DE_TAMANO_O_LUGAR`, never a color one.
+- Brand PNGs are not hand-edited: change the SVG or generator and rerun.
+- Possible improvement: a fallback PNG with a black square and white symbol (`mixto-icon-black.svg`)
+  would be visible on light and dark bars. The issue asked for a black PNG.
+- The internal log's "Marca" note still names indigo: the orchestrator will fix it.

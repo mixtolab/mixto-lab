@@ -1,6 +1,6 @@
 /**
- * Ejecutar una consulta (tarea 9 de F1): los nueve pasos del lado de la app, con la base de
- * verdad y las fuentes de mentira. Las personas, fuentes y valores son inventados.
+ * Running a query (task 9 of F1): the nine steps on the app side, with the real database and the
+ * fake sources. The people, sources and values are made up.
  */
 import { randomBytes } from "node:crypto";
 import { createConnectorRegistry } from "@mixto/connectors";
@@ -55,14 +55,14 @@ const box = createSecretBox({
   purpose: STORED_SECRETS_PURPOSE,
 });
 
-/** El techo de las pruebas: chico, para ver cada límite sin mover muchos datos. */
+/** The test ceiling: small, to see each limit without moving much data. */
 const CEILING = {
   maxRows: 1000,
   timeoutMs: 10_000,
   maxResultBytes: 1024 * 1024,
   maxBytesRead: 10 ** 9,
 };
-/** La concurrencia de las pruebas: holgada, salvo donde una prueba la baja. */
+/** The test concurrency: roomy, except where a test lowers it. */
 const CONCURRENCY = { maxConcurrent: 8, maxWaiting: 16, maxWaitMs: 5000 };
 const SLOW_PORT = 7001;
 
@@ -215,7 +215,7 @@ describe("una consulta suelta de punta a punta", () => {
     expect(run?.paramsHash).toMatch(/^[0-9a-f]{64}$/);
     expect(run?.bytesRead).toBeGreaterThan(0);
     expect(run?.resultBytes).toBeGreaterThan(0);
-    // Ni el valor ni las filas quedan en el historial ni en el registro.
+    // Neither the value nor the rows are left in the history or in the log.
     expect(JSON.stringify(run)).not.toContain("norte");
     expect(lines.some((line) => line.includes('"query.run"'))).toBe(true);
     expect(lines.join("\n")).not.toContain("norte");
@@ -232,7 +232,7 @@ describe("una consulta suelta de punta a punta", () => {
       parameters: [REGION],
       params: { region: "norte" },
     });
-    // Con una variable de contexto, la huella cambia con quien pide.
+    // With a context variable, the fingerprint changes with whoever asks.
     await failure(runQuery(deps, editor, workspaceId, withEmail));
     await failure(runQuery(deps, owner, workspaceId, withEmail));
     const hashes = (await runs()).map((run) => run.paramsHash);
@@ -243,7 +243,7 @@ describe("una consulta suelta de punta a punta", () => {
   });
 
   it("el contexto lo pone el servidor: los grupos de quien pide y la zona del espacio", async () => {
-    // La fuente de mentira no entiende esta consulta, pero la huella se calcula antes.
+    // The fake source does not understand this query, but the fingerprint is calculated first.
     const usesContext = adHoc(
       `${CUSTOMERS} where "region" in ({{user.groups}}) and {{workspace.timezone}} = 'x'`,
     );
@@ -261,7 +261,7 @@ describe("una consulta suelta de punta a punta", () => {
     await db.update(workspace).set({ timezone: "Etc/GMT+5" }).where(eq(workspace.id, workspaceId));
     expect(await hashNow()).not.toBe(inGroup);
 
-    // Lo que manda la petición como contexto no entra: no está declarado.
+    // What the request sends as context does not get in: it is not declared.
     const error = await failure(
       runQuery(
         deps,
@@ -377,7 +377,7 @@ describe("límites", () => {
         adHoc(CUSTOMERS, { connectionId: late.id }),
       ),
     );
-    // Respondió con la sesión todavía sin abrir.
+    // It responded with the session still not open.
     expect(opened).toBe(0);
     expect(error.details).toMatchObject({ errorClass: "timeout", limit: "time", max: 100 });
     const [run] = await runs();
@@ -503,8 +503,8 @@ describe("lo que se rechaza", () => {
     });
 
     it("el error dice con qué tipo viajó cada parámetro, sin su valor", async () => {
-      // Un número comparado con una columna de texto: con el tipo en la marca, la fuente ya no
-      // lo toma por texto.
+      // A number compared with a text column: with the type on the placeholder, the source no
+      // longer takes it for text.
       const error = await failure(
         runQuery(
           deps,
@@ -540,7 +540,7 @@ describe("lo que se rechaza", () => {
           }),
         ),
       );
-      // Ni el de texto ni el que la consulta no usa.
+      // Neither the text one nor the one the query does not use.
       expect(toPublicError(error)).toMatchObject({
         details: { typedParameters: [{ parameter: "codigo", type: "integer" }] },
       });
@@ -580,7 +580,7 @@ describe("lo que se rechaza", () => {
     });
 
     it("dos parámetros sin columna al lado se comparan como números", async () => {
-      // Lo que antes pedía escribir `{{a}}::int`: 9 es menor que 10, no al revés.
+      // What before asked for writing `{{a}}::int`: 9 is less than 10, not the other way.
       const compare = (a: number, b: number) =>
         runQuery(
           deps,
@@ -650,7 +650,7 @@ describe("límites y concurrencia por conexión (tarea 11)", () => {
     const base = await runQuery(deps, editor, workspaceId, adHoc(CUSTOMERS));
     expect(base).toMatchObject({ truncated: true, truncatedBy: "rows" });
     expect(base.rows).toHaveLength(3);
-    // Pedir más que la conexión no los sube; pedir menos sí los baja.
+    // Asking for more than the connection does not raise them; asking for less does lower them.
     const more = await runQuery(
       deps,
       editor,
@@ -665,7 +665,7 @@ describe("límites y concurrencia por conexión (tarea 11)", () => {
       adHoc(CUSTOMERS, { limits: { maxRows: 1 } }),
     );
     expect(fewer.rows).toHaveLength(1);
-    // Una conexión con más que el techo de la instalación queda en el techo.
+    // A connection with more than the installation ceiling is left at the ceiling.
     await limitsOf(sqlConnection, { maxRows: 1_000_000 });
     const ceiling = await runQuery(
       { ...deps, limits: { ...CEILING, maxRows: 2 } },
@@ -674,7 +674,7 @@ describe("límites y concurrencia por conexión (tarea 11)", () => {
       adHoc(CUSTOMERS),
     );
     expect(ceiling.rows).toHaveLength(2);
-    // Vaciarlo devuelve el techo.
+    // Emptying it returns the ceiling.
     await limitsOf(sqlConnection, { maxRows: null });
     expect((await runQuery(deps, editor, workspaceId, adHoc(CUSTOMERS))).truncated).toBe(false);
     const detail = await getConnection(deps, owner, { workspaceId, connectionId: sqlConnection });
@@ -690,7 +690,7 @@ describe("límites y concurrencia por conexión (tarea 11)", () => {
 
   it("el tiempo de la conexión corta lo que espera respuesta, pero no lo que corre por la cola", async () => {
     await limitsOf(slowConnection, { timeoutSeconds: 1 });
-    // Esta fuente tarda más que el segundo que le deja la conexión.
+    // This source takes longer than the second the connection leaves it.
     Object.assign(slow.options, { batchDelayMs: 1500 });
     const direct = await failure(
       runQuery(
@@ -716,19 +716,20 @@ describe("límites y concurrencia por conexión (tarea 11)", () => {
     const watch = setInterval(() => {
       peak = Math.max(peak, slow.activity.running);
     }, 10);
-    // Una vez se cortó por plazo sin que se sepa en qué: si vuelve a caer, que diga hasta
-    // dónde llegó cada consulta, qué lugares quedaron tomados y en qué estaba la base.
+    // Once it was cut by deadline without knowing on what: if it happens again, let it say how far
+    // each query got, which slots were left taken and what state the database was in.
     const started = performance.now();
     const before = { ...slotCounters };
     const finished: number[] = [];
     onTestFailed(async () => {
-      // Primero lo que está en memoria: si lo trabado es la base, esto queda escrito igual.
+      // First what is in memory: if what is stuck is the database, this is written all the same.
       console.error(
         `Consultas terminadas, en ms: ${JSON.stringify(finished)}. A la fuente: ${slow.activity.queries}, ` +
           `corriendo ${slow.activity.running}. Candados reintentados: ` +
           `${slotCounters.contended - before.contended}, interbloqueos: ${slotCounters.deadlocked - before.deadlocked}.`,
       );
-      // La base se lee por una conexión aparte y con plazo: el pool de la prueba puede ser lo trabado.
+      // The database is read through a separate connection and with a deadline: the test pool may be
+      // what is stuck.
       const aside = createDatabase(t.url, {
         poolMax: 1,
         connectTimeoutMs: 2000,
@@ -836,7 +837,7 @@ describe("límites y concurrencia por conexión (tarea 11)", () => {
     expect(await db.select().from(querySlot)).toHaveLength(0);
   });
 
-  // Revisión: quien se fue antes de que la consulta tomara lugar la canceló; no es una falla.
+  // Review: whoever left before the query took a slot cancelled it; it is not a failure.
   it("una petición cortada antes de tomar lugar queda como cancelada, no como falla interna", async () => {
     const controller = new AbortController();
     controller.abort();
@@ -890,7 +891,7 @@ describe("un dataset", () => {
     expect(draft.rows).toEqual([["Zoe Vidal", "centro", 0]]);
 
     const recorded = (await runs()).map((run) => [run.datasetId, run.datasetVersion, run.status]);
-    // Lo que no se pudo resolver queda sin dataset: no se sabe todavía qué corrió.
+    // What could not be resolved is left without dataset: it is not yet known what ran.
     expect(recorded).toEqual([
       [null, null, "failed"],
       [created.id, 1, "succeeded"],
@@ -917,7 +918,7 @@ describe("un dataset", () => {
     await deleteDataset({ db }, owner, { ...target, confirm: true });
 
     const recorded = (await runs()).map((run) => [run.datasetId, run.datasetVersion, run.status]);
-    // El número de la versión que corrió se conserva: es parte de lo que pasó.
+    // The number of the version that ran is kept: it is part of what happened.
     expect(recorded).toEqual([[null, 1, "succeeded"]]);
   });
 });
@@ -938,7 +939,7 @@ describe("prueba del secreto filtrado", () => {
         })
       ).id;
     const errors: unknown[] = [];
-    // Al abrir la sesión, y al leer el resultado: el conector repite sus secretos en ambos.
+    // On opening the session, and on reading the result: the connector repeats its secrets in both.
     for (const user of ["rechazada", "lectora"]) {
       const connectionId = await connect(user);
       errors.push(

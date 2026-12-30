@@ -1,6 +1,6 @@
 /**
- * El analizador de la consulta: qué encuentra, qué deja como texto y qué rechaza, con línea y
- * columna.
+ * The query analyzer: what it finds, what it leaves as text and what it rejects, with line and
+ * column.
  */
 import type { SqlDialect } from "@mixto/connectors";
 import { isAppError } from "@mixto/core";
@@ -86,7 +86,7 @@ describe("lo que encuentra", () => {
   });
 
   it("lee las comillas de cada dialecto", () => {
-    // La comilla repetida no cierra el nombre: lo que sigue sigue citado.
+    // The repeated quote does not close the name: what follows is still quoted.
     expect(codes("select `a``{{b}}` from t", POSITIONAL)).toEqual(["parameter_in_quotes"]);
     expect(codes("select [x{{b}}] from t", NAMED)).toEqual(["parameter_in_quotes"]);
     expect(codes("select [a]]{{b}}] from t", NAMED)).toEqual(["parameter_in_quotes"]);
@@ -134,7 +134,7 @@ describe("lo que rechaza, con su lugar", () => {
     expect(codes("select '?', `?`", POSITIONAL)).toEqual([]);
     expect(codes("select @p1", NAMED)).toEqual(["placeholder_in_text"]);
     expect(codes("select @pa, @x1, [@p1]", NAMED)).toEqual([]);
-    // Hay fuentes que no distinguen mayúsculas en el nombre de una marca.
+    // There are sources that do not distinguish upper case in the name of a placeholder.
     expect(codes("select @P1", NAMED)).toEqual(["placeholder_in_text"]);
   });
 
@@ -157,13 +157,13 @@ describe("lo que rechaza, con su lugar", () => {
     expect(codes("]]\n".repeat(TEMPLATE_MAX_LENGTH / 3))).toHaveLength(20);
     expect(codes(`'${"{{a}}".repeat(19_000)}'`)).toHaveLength(20);
     expect(codes("{{a}}".repeat(20_000))).toEqual(["too_many_references"]);
-    // Antes de la revisión, cada uno tardaba varios segundos.
+    // Before the review, each took several seconds.
     expect(performance.now() - started).toBeLessThan(2_000);
   });
 
   it("línea y columna con cada fin de línea", () => {
     const text = "ab\ncd\r\nef\rgh\n\n";
-    // La cuenta simple: una línea nueva después de cada `\n`, y de cada `\r` sin `\n` detrás.
+    // The simple count: a new line after each `\n`, and after each `\r` without `\n` behind.
     const counted = (at: number) => {
       let line = 1;
       let start = 0;
@@ -210,15 +210,16 @@ describe("lecturas posibles", () => {
 
 describe("un texto con escapes que sigue en la línea siguiente", () => {
   it("el trozo que sigue se lee con los escapes del primero", () => {
-    // Detrás de `E'x'`, el trozo de la línea siguiente lleva escapes: `\'` no lo cierra, y el
-    // parámetro queda dentro del texto. Leído como un texto suelto, quedaba fuera.
+    // Behind `E'x'`, the piece of the next line carries escapes: `\'` does not close it, and the
+    // parameter is left inside the text. Read as a lone text, it was left outside.
     expect(codes("select E'x'\n'\\' , {{a}} , ' from t", NUMBERED)).toEqual([
       "parameter_in_quotes",
     ]);
     expect(codes("select E'x' -- nota\n'\\' , {{a}} , ' from t", NUMBERED)).toEqual([
       "parameter_in_quotes",
     ]);
-    // Y al revés: el trozo cierra donde lo cierra la fuente, y el parámetro queda fuera.
+    // And the other way round: the piece closes where the source closes it, and the parameter is
+    // left outside.
     const text = "select E'x'\n'\\'' , {{a}} from t";
     expect(parseTemplate(text, NUMBERED).parameters).toEqual(["a"]);
   });
@@ -229,9 +230,9 @@ describe("un texto con escapes que sigue en la línea siguiente", () => {
 
   it("es una variante más, y se prueba solo si el texto la puede cambiar", () => {
     const base = dialectProfile(INLINE);
-    // Barra, prefijo y continuación: ocho lecturas.
+    // Slash, prefix and continuation: eight readings.
     expect(profilesFor("select E'a\\'\n'b'", base)).toHaveLength(8);
-    // Sin salto de línea, sin barra o sin prefijo, no hay nada que seguir.
+    // Without a line break, without a slash or without a prefix, there is nothing to follow.
     expect(profilesFor("select E'a\\' 'b'", base)).toHaveLength(4);
     expect(profilesFor("select E'a'\n'b'", base)).toHaveLength(1);
     expect(profilesFor("select 'a\\'\n'b'", base)).toHaveLength(4);
@@ -240,11 +241,12 @@ describe("un texto con escapes que sigue en la línea siguiente", () => {
 
 describe("el escape de los textos lo declara el dialecto, aparte del de los nombres", () => {
   it("una consulta con una comilla escapada con barra invertida se lee bien", () => {
-    // El caso que dejó anotado el ADR 0030: nombres con la comilla repetida, textos con barra.
+    // The case ADR 0030 left noted: names with the repeated quote, texts with a slash.
     const text = "select * from t where cliente = 'O\\'Brien' and region = {{region}}";
     expect(codes(text, TEXT_BACKSLASH)).toEqual([]);
     expect(parseTemplate(text, TEXT_BACKSLASH).parameters).toEqual(["region"]);
-    // Donde la barra es un carácter más, el texto termina antes y el parámetro queda adentro.
+    // Where the slash is just another character, the text ends earlier and the parameter is left
+    // inside.
     expect(codes(text, NUMBERED)).toEqual(["parameter_in_quotes"]);
   });
 
@@ -252,16 +254,16 @@ describe("el escape de los textos lo declara el dialecto, aparte del de los nomb
     const text = "select * from t where ruta = 'c:\\' and region = {{region}}";
     expect(codes(text, NAME_BACKSLASH)).toEqual([]);
     expect(codes(text, NUMBERED)).toEqual([]);
-    // Donde la barra escapa, la comilla no cerró: lo que sigue es parte del texto.
+    // Where the slash escapes, the quote did not close: what follows is part of the text.
     expect(codes(text, TEXT_BACKSLASH)).toEqual(["parameter_in_quotes"]);
   });
 
   it("los nombres citados siguen leyéndose con su propio escape", () => {
-    // Nombre con la comilla repetida: la barra no escapa su cierre.
+    // Name with the repeated quote: the slash does not escape its closing.
     expect(codes('select "a\\" , {{a}} from t', TEXT_BACKSLASH)).toEqual([]);
-    // Nombre con barra invertida: la comilla escapada no lo cierra.
+    // Name with a backslash: the escaped quote does not close it.
     expect(codes("select `a\\` , {{a}} ` from t", NAME_BACKSLASH)).toEqual(["parameter_in_quotes"]);
-    // Un texto entre comillas dobles, en un dialecto que no cita con ellas, es un texto.
+    // A text between double quotes, in a dialect that does not quote with them, is a text.
     expect(codes('select "a\\" , {{a}} from t', NAME_BACKSLASH)).toEqual([]);
   });
 
@@ -281,18 +283,18 @@ describe("el escape de los textos lo declara el dialecto, aparte del de los nomb
 
   it("con escapes distintos se suma su lectura exacta, sin doblar las demás", () => {
     const text = "select '\\'' -- x";
-    // Tres variantes que este texto puede cambiar: ocho lecturas, como antes.
+    // Three variants this text can change: eight readings, as before.
     expect(profilesFor(text, dialectProfile(NUMBERED))).toHaveLength(8);
     expect(profilesFor(text, dialectProfile(NAME_BACKSLASH))).toHaveLength(8);
-    // Barra en los textos y no en los nombres: a las cuatro en que la barra escapa en los textos
-    // se suma la del dialecto, en que no escapa en los nombres.
+    // Slash in texts and not in names: to the four in which the slash escapes in texts is added
+    // that of the dialect, in which it does not escape in names.
     const profiles = profilesFor(text, dialectProfile(TEXT_BACKSLASH));
     expect(profiles).toHaveLength(12);
     const pairs = new Set(
       profiles.map((p) => `${p.backslashEscapes}/${p.identifierBackslashEscapes}`),
     );
     expect([...pairs].sort()).toEqual(["false/false", "true/false", "true/true"]);
-    // Sin una barra en el texto no hay nada que leer distinto.
+    // Without a slash in the text there is nothing to read differently.
     expect(profilesFor("select 1 -- x", dialectProfile(TEXT_BACKSLASH))).toHaveLength(2);
   });
 });

@@ -1,6 +1,6 @@
 /**
- * Una base de prueba propia en un MongoDB de verdad, con las cuentas que cada prueba pida. La usan
- * las pruebas de este conector, su arnés y las de la app.
+ * A test database of its own in a real MongoDB, with the accounts each test asks for. The tests of
+ * this connector, its harness and those of the app use it.
  */
 import { randomBytes } from "node:crypto";
 import type { ConnectorContext } from "@mixto/connectors";
@@ -14,19 +14,19 @@ export interface TestDatabase {
   readonly name: string;
   readonly host: string;
   readonly port: number;
-  /** La base, con la cuenta que administra el servidor. */
+  /** The database, with the account that administers the server. */
   readonly admin: Db;
-  /** La cuenta que solo lee esta base. */
+  /** The account that only reads this database. */
   readonly reader: MongodbConfig;
-  /** La cuenta que además escribe en ella. */
+  /** The account that also writes in it. */
   readonly writer: MongodbConfig;
-  /** Crea otra cuenta con estos permisos y ninguno más. */
+  /** Creates another account with these permissions and no other. */
   account(privileges: readonly Document[]): Promise<MongodbConfig>;
-  /** Cuántas órdenes corren ahora en el servidor sobre esta base. */
+  /** How many commands are running now in the server on this database. */
   activeWork(): Promise<number>;
-  /** Cuántos cursores quedan abiertos en el servidor sobre esta base. */
+  /** How many cursors are left open in the server on this database. */
   openCursors(): Promise<number>;
-  /** Cuántos pedidos de documentos de esta colección recibe el servidor mientras dura el trabajo. */
+  /** How many document requests of this collection the server receives while the job lasts. */
   requestsDuring(collection: string, work: () => Promise<void>): Promise<number>;
   drop(): Promise<void>;
 }
@@ -41,8 +41,8 @@ export function testContext(signal: AbortSignal = new AbortController().signal):
 }
 
 /**
- * Crea una base con un nombre al azar en el servidor de `TEST_MONGODB_URL`, cuya cuenta tiene que
- * poder crear bases y usuarios.
+ * Creates a database with a random name in the server of `TEST_MONGODB_URL`, whose account has to
+ * be able to create databases and users.
  */
 export async function createMongodbTestDatabase(): Promise<TestDatabase> {
   const url = process.env[MONGODB_URL_VARIABLE];
@@ -62,7 +62,7 @@ export async function createMongodbTestDatabase(): Promise<TestDatabase> {
   const admin = client.db(name);
   let accounts = 0;
 
-  // Los usuarios y los roles se crean en la base de la prueba: se van con ella.
+  // The users and roles are created in the test database: they go away with it.
   const user = async (role: string | { role: string; db: string }): Promise<MongodbConfig> => {
     accounts += 1;
     const login = `cuenta_${accounts}`;
@@ -102,7 +102,7 @@ export async function createMongodbTestDatabase(): Promise<TestDatabase> {
     activeWork: async () => (await running({ active: true })).length,
     openCursors: async () => (await running({ type: "idleCursor" })).length,
     async requestsDuring(collection, work) {
-      // El registro de órdenes es de cada base: no ve lo que hagan otras pruebas a la vez.
+      // The command log is per database: it does not see what other tests do at the same time.
       const match = { ns: `${name}.${collection}`, op: { $in: ["query", "getmore"] } };
       const seen = () => admin.collection("system.profile").countDocuments(match);
       await admin.command({ profile: 2 });

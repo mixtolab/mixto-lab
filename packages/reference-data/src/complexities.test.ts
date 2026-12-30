@@ -1,6 +1,6 @@
 /**
- * Una sección por cada fila de la tabla de complejidades de "Datos de referencia"
- * (el registro interno). El ADR 0152 remite a estas pruebas, área por área.
+ * A section for each row of the complexities table of "Datos de referencia" (the internal record).
+ * ADR 0152 refers to these tests, area by area.
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import { easterSunday } from "./calendar";
@@ -73,8 +73,8 @@ describe("Ventas", () => {
     const ids = new Set(sales().map((s) => s.venta_id));
     const dependents = sales().filter((s) => s.tipo !== "venta");
     expect(dependents.every((s) => s.venta_origen_id !== null)).toBe(true);
-    // Casi todas apuntan a una venta que está; las que no, son del día que nunca llegó o de un
-    // envío atrasado que todavía no entra.
+    // Almost all point to a sale that is there; those that do not, belong to the day that never
+    // arrived or to a delayed send that has not come in yet.
     const dangling = dependents.filter((s) => !ids.has(s.venta_origen_id));
     expect(dangling.length / dependents.length).toBeLessThan(0.02);
   });
@@ -109,7 +109,7 @@ describe("Ventas", () => {
     const clock = createClock(TEST_CONFIG.clock);
     const wrong = sales().filter((s) => {
       const local = clock.local(minutes(s.vendido_en));
-      // Una corrección lleva el instante y el día de la venta que corrige.
+      // A correction carries the instant and the day of the sale it corrects.
       return local.hour !== s.hora_local || formatDate(local.day) !== s.fecha_negocio;
     });
     expect(wrong).toEqual([]);
@@ -140,7 +140,7 @@ describe("Tiempo", () => {
   });
 
   it("los feriados móviles cambian de fecha cada año", () => {
-    // Domingos de Pascua conocidos.
+    // Known Easter Sundays.
     expect([2023, 2024, 2025, 2026].map((y) => formatDate(easterSunday(y)))).toEqual([
       "2023-04-09",
       "2024-03-31",
@@ -158,7 +158,7 @@ describe("Tiempo", () => {
       .filter(
         (d) => text(d.evento).includes("Semana Violeta") && day(d.fecha) <= parseDate("2026-01-01"),
       );
-    // Cuatro ediciones de cuatro días.
+    // Four editions of four days.
     expect(eventDays.length).toBe(16);
     const perDay = groupBy(
       sales().filter((s) => s.tipo === "venta"),
@@ -182,8 +182,8 @@ describe("Tiempo", () => {
     expect(
       online.filter((s) => short.includes(text(s.fecha_negocio)) && s.hora_local === 2),
     ).toEqual([]);
-    // La hora repetida: la misma hora local desde dos horas distintas en UTC. Con muchas boletas
-    // solo ese día, para que las dos tengan venta.
+    // The repeated hour: the same local time from two different UTC times. With many receipts just
+    // that day, so both have sales.
     const busy = createContext({
       ...TEST_CONFIG,
       size: { ...SIZES.chico, ticketsPerStoreDay: 500 },
@@ -201,8 +201,9 @@ describe("Llegada de datos", () => {
   it("nada de lo que hay llegó después del corte, y la hora en curso está incompleta", () => {
     const cutoff = parseInstant(TEST_CONFIG.cutoff);
     expect(sales().every((s) => minutes(s.cargado_en) <= cutoff)).toBe(true);
-    // El corte cae a las 18:30 locales (ya sin horario de verano). Con muchas boletas solo ese
-    // día: de la hora en curso llegó una parte, y de la anterior, todo lo que no viene atrasado.
+    // The cutoff falls at 18:30 local (already without daylight saving). With many receipts just
+    // that day: part of the current hour arrived, and all of the previous one that does not come
+    // delayed.
     const busy = createContext({
       ...TEST_CONFIG,
       size: { ...SIZES.chico, ticketsPerStoreDay: 500 },
@@ -211,7 +212,7 @@ describe("Llegada de datos", () => {
       (s) => s.kind === "venta" && s.localHour === 18,
     );
     const loaded = today18.filter((s) => isLoaded(busy.resolved, s));
-    // Ha pasado media hora, menos lo que tarda en llegar: entre un décimo y la mitad.
+    // Half an hour has passed, minus what it takes to arrive: between a tenth and half.
     expect(loaded.length / today18.length).toBeGreaterThan(0.1);
     expect(loaded.length / today18.length).toBeLessThan(0.5);
     expect(sales().some((s) => s.fecha_negocio === "2026-11-01" && Number(s.hora_local) > 18)).toBe(
@@ -245,7 +246,7 @@ describe("Llegada de datos", () => {
       const lost = earlier.rows(table).filter((row) => !later.has(JSON.stringify(row)));
       expect({ table, lost: lost.length }).toEqual({ table, lost: 0 });
     }
-    // Un día que ya estaba cerrado en el primer corte cambia después.
+    // A day that was already closed at the first cutoff changes later.
     const closed = (r: Run) =>
       r
         .records("venta_lineas")
@@ -344,11 +345,11 @@ describe("Metas", () => {
     ]);
     const budgets = run.records("presupuestos");
     expect(budgets.every((b) => text(b.mes).endsWith("-01"))).toBe(true);
-    // De noviembre de 2022 a diciembre de 2026: 50 meses por 3 cadenas y 6 marcas.
+    // From November 2022 to December 2026: 50 months by 3 chains and 6 brands.
     expect(budgets.length).toBe(50 * CHAINS.length * BRANDS.length);
     const total = budgets.reduce((sum, b) => sum + minorUnits(b.importe), 0);
     expect(total).toBe(minorUnits(run.manifest.totals.budgets.amount));
-    // Es una meta de la venta con tienda: del mismo orden, no igual.
+    // It is a goal of the sales with store: of the same order, not equal.
     const storeNet = Object.values(run.manifest.totals.sales.byChain).reduce(
       (sum, m) => sum + minorUnits(m.net),
       0,
@@ -367,7 +368,7 @@ describe("Otras fuentes", () => {
         .map((c) => text(c.fecha))
         .sort()
         .at(-1);
-    // La venta va al día; el tráfico y el inventario, a ayer; la dotación, a la semana pasada.
+    // Sales are up to the day; traffic and inventory, to yesterday; staffing, to last week.
     expect([latest("ventas"), latest("trafico"), latest("inventario"), latest("dotacion")]).toEqual(
       ["2026-11-01", "2026-10-31", "2026-10-31", "2026-10-25"],
     );
@@ -379,7 +380,7 @@ describe("Otras fuentes", () => {
     expect(tickets / visits).toBeGreaterThan(0.05);
     expect(tickets / visits).toBeLessThan(0.6);
     const photo = run.records("inventario").filter((i) => i.fecha === "2026-10-31");
-    // Nueve tiendas abiertas (una cerró) por tres variantes cada una.
+    // Nine open stores (one closed) by three variants each.
     expect(photo.length).toBe(9 * 3);
     expect(run.records("dotacion").every((d) => Number(d.personas) > 0)).toBe(true);
   });
@@ -437,8 +438,8 @@ describe("Volumen", () => {
     const ratio = doubled / lines().length;
     expect(ratio).toBeGreaterThan(1.85);
     expect(ratio).toBeLessThan(2.15);
-    // El tamaño completo pide al menos veinte veces las boletas por día de este, en doce veces las
-    // tiendas. La cifra medida está en el ADR 0152.
+    // The full size asks for at least twenty times the receipts per day of this one, in twelve
+    // times the stores. The measured figure is in ADR 0152.
     expect(SIZES.completo.stores * SIZES.completo.ticketsPerStoreDay).toBeGreaterThan(
       300 * SIZES.chico.stores * SIZES.chico.ticketsPerStoreDay,
     );

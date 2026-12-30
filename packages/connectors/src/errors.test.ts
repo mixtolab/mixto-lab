@@ -42,13 +42,13 @@ describe("errores de la fuente", () => {
   });
 
   it("el mensaje original puede traer un dato de una fila: no sale si nadie lo pide", () => {
-    // Así contesta una fuente cuando un valor no calza con su tipo: repite el valor.
+    // This is how a source answers when a value does not match its type: it repeats the value.
     const error = new SourceError("syntax", "The source rejected the query", {
       sourceMessage: 'invalid input syntax for type integer: "sueldo-de-otra-persona-4d1e"',
     });
     const reachesAnyone = JSON.stringify([toPublicError(error), error.message, error.details]);
     expect(reachesAnyone).not.toContain("sueldo-de-otra-persona-4d1e");
-    // Quien tiene permiso lo recibe porque la ruta lo pide a propósito.
+    // Whoever has permission receives it because the route asks for it on purpose.
     expect(toSourceErrorData(error)?.sourceMessage).toContain("sueldo-de-otra-persona-4d1e");
   });
 
@@ -89,7 +89,7 @@ describe("errores de la fuente", () => {
     expect(isSourceError(new SourceError("syntax", "Bad query"))).toBe(true);
     expect(sourceErrorClass(new AppError("forbidden", "No"))).toBeNull();
     expect(sourceErrorClass(new Error("boom"))).toBeNull();
-    // Un error con el código pero sin una clase conocida no cuenta.
+    // An error with the code but without a known class does not count.
     const strange = new AppError("source_error", "?", { details: { errorClass: "weird" } });
     expect(isSourceError(strange)).toBe(false);
   });
@@ -114,8 +114,8 @@ describe("errores de la fuente", () => {
   });
 
   describe("entre dos copias del módulo", () => {
-    // Las pantallas y las rutas de la API traen cada una su copia; el registro de conectores y
-    // la puerta a la red viven en el proceso y los usan las dos.
+    // The screens and the API routes each bring their own copy; the connector registry and the
+    // network gateway live in the process and both use them.
     async function otherCopy() {
       vi.resetModules();
       return await import("./errors");

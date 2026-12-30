@@ -1,7 +1,7 @@
 /**
- * Las herramientas de borrador de página por la puerta (F2b tarea 7): el guion fijo que crea y
- * modifica una página, un conflicto que se informa sin perder nada, y que la herramienta y la ruta
- * de la app den lo mismo con los mismos permisos. Con la base de verdad y llaves de verdad.
+ * The page draft tools through the door (F2b task 7): the fixed script that creates and modifies a
+ * page, a conflict that is reported without losing anything, and that the tool and the app route
+ * give the same with the same permissions. With the real database and real keys.
  */
 import { applyPageChange, createLogger, serializePage, validatePage } from "@mixto/core";
 import { type Database, page, pageVersion } from "@mixto/db";
@@ -26,7 +26,7 @@ import {
 
 const BOX = { x: 0, y: 0, w: 4, h: 2 };
 
-/** Cada widget en su fila (`row`), para que no se superpongan. */
+/** Each widget in its row (`row`), so they do not overlap. */
 const widget = (id: string, row = 0) => {
   const box = { ...BOX, y: row * 2 };
   return {
@@ -146,7 +146,7 @@ describe("el guion fijo", () => {
     const made = await created(agent, "Cosechas del huerto", document("Cosechas"));
     expect(made.page.slug).toBe("cosechas-del-huerto");
     expect(made.version.number).toBe(1);
-    // Es un borrador: nadie lo publicó.
+    // It is a draft: nobody published it.
     const [row] = await db.select().from(page).where(eq(page.id, made.page.id));
     expect(row?.publishedVersionId).toBeNull();
 
@@ -175,7 +175,7 @@ describe("el guion fijo", () => {
     const [first, , third] = await versionsOf(made.page.id);
     expect(third?.document).toMatchObject({ title: "Cosechas", widgets: [] });
     expect(first?.document).toMatchObject({ title: "Cosechas" });
-    // Seguía sin publicar.
+    // It was still unpublished.
     const [after] = await db.select().from(page).where(eq(page.id, made.page.id));
     expect(after?.publishedVersionId).toBeNull();
   });
@@ -330,7 +330,7 @@ describe("la misma puerta que la app", () => {
     const made = await created(agent, "Datos ajenos");
     const operations = [{ op: "dataset.add", name: "ajeno", value: { id: far.ids.datasetId } }];
     const reply = await agent.call("change_page", { page: made.page.id, base: 1, operations });
-    // No se puede publicar, y el borrador lo dice con su ruta.
+    // It cannot be published, and the draft says so with its path.
     expect(reply.ok, reply.text).toBe(true);
     expect(reply.data.check.publishable).toBe(false);
     expect(reply.text).toContain("/datasets/ajeno");
@@ -386,15 +386,15 @@ describe("un guardado ajeno entre la lectura y el candado", () => {
     if (!row) throw new Error("falta la versión");
     let call: Promise<Awaited<ReturnType<typeof agent.call>>> | undefined;
     await db.transaction(async (tx) => {
-      // La persona tiene tomada la fila de la página: la llamada espera en el candado.
+      // The person holds the page row: the call waits at the lock.
       await tx.select().from(page).where(eq(page.id, id)).for("update");
       call = agent.call("change_page", {
         page: id,
         base: 1,
         operations: [{ op: "page.set", path: "/title", value: "Del agente" }],
       });
-      // Se pregunta sin espera ni tope hasta ver la llamada detenida en el candado: si nunca se
-      // detiene, la prueba se corta por su plazo, y no pasa sin haber probado la carrera.
+      // It is asked without waiting or cap until the call is seen stopped at the lock: if it never
+      // stops, the test is cut by its deadline, and does not pass without having tested the race.
       for (;;) {
         const waiting = await db.execute<{ n: number }>(
           sql`select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()`,

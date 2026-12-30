@@ -1,9 +1,9 @@
 /**
- * Un modelo que lee las copias guardadas de sus datasets (F5a tarea 7, ADR 0272), contra un Postgres
- * de verdad y con los datos de referencia (inventados). El mismo modelo está dos veces: uno sobre
- * datasets que se consultan en vivo, y otro sobre los mismos datasets guardados y repartidos en dos
- * conexiones. Las cifras contra la cuenta a mano se prueban en `model-engine.test.ts`; aquí, que las
- * copias no cambian ninguna.
+ * A model that reads the saved copies of its datasets (F5a task 7, ADR 0272), against a real
+ * Postgres and with the reference data (made up). The same model is there twice: one over datasets
+ * queried live, and another over the same datasets saved and spread across two connections. The
+ * figures against the count by hand are tested in `model-engine.test.ts`; here, that the copies
+ * change none.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -85,7 +85,7 @@ import { addMember, insertUser, insertWorkspace, roomy } from "./test-helpers";
 import { compiledWorker, SHAPE_WORKER } from "./testing/compiled-worker";
 import { buildModel, columnsOf, must, random, SOURCES, type Source } from "./testing/model-fixture";
 
-/** Lo que una petición a la ruta encuentra, y lo que hace el motor antes de responder. */
+/** What a request to the route finds, and what the engine does before responding. */
 const world = vi.hoisted(
   (): {
     userId: string | null;
@@ -143,11 +143,11 @@ let deps: SavedDatasetDeps;
 let workspaceId: string;
 let slug: string;
 let role: string;
-/** Ve todas las regiones. */
+/** Sees all regions. */
 let ana: Actor;
-/** Ve una sola región. */
+/** Sees a single region. */
 let beto: Actor;
-/** Las dos conexiones: la misma base, con nombres distintos. */
+/** The two connections: the same database, with different names. */
 let one: string;
 let other: string;
 const liveIds = new Map<Source, string>();
@@ -185,7 +185,7 @@ async function publish(name: string, ids: ReadonlyMap<Source, string>): Promise<
   return created.id;
 }
 
-/** Los datos de las dos conexiones. */
+/** The data of the two connections. */
 const connectionConfig = () => {
   const url = new URL(t.url);
   return {
@@ -207,12 +207,12 @@ const keep = (source: Source, settings: Partial<SavedSettings> = {}) =>
   );
 const refresh = (source: Source) =>
   refreshSavedDataset(deps, ana, { workspaceId, datasetId: must(savedIds.get(source)) });
-/** Vuelve a guardar un dataset que se dejó de guardar: apagarlo bota su copia. */
+/** Saves again a dataset that stopped being saved: turning it off throws away its copy. */
 const again = async (source: Source) => {
   await keep(source);
   await refresh(source);
 };
-/** La copia que está puesta. */
+/** The copy that is in place. */
 const copyOf = async (source: Source): Promise<string> => {
   const [row] = await db
     .select({ copyId: datasetSaved.copyId })
@@ -321,7 +321,7 @@ beforeAll(async () => {
   };
   for (const [i, source] of SOURCES.entries()) {
     liveIds.set(source, await make(source, one, "en vivo"));
-    // Las tablas que se cruzan quedan en conexiones distintas.
+    // The tables that are crossed are left in different connections.
     savedIds.set(source, await make(source, i % 2 === 0 ? one : other, "guardado"));
     await keep(source);
     await refresh(source);
@@ -392,7 +392,7 @@ const failure = async (promise: Promise<unknown>): Promise<AppError> => {
   return found;
 };
 
-/** Las filas del historial desde la última prueba, de la más vieja a la más nueva. */
+/** The history rows since the last test, from oldest to newest. */
 const runs = () => db.select().from(queryRun).orderBy(queryRun.createdAt, queryRun.id);
 beforeEach(async () => {
   await db.delete(queryRun);
@@ -400,7 +400,7 @@ beforeEach(async () => {
 
 const BY_REGION: Question = { measures: ["venta"], by: [{ dimension: "region" }] };
 
-/** Una regla de comparación con su propio calendario guardado, y una pregunta que la usa. */
+/** A comparison rule with its own saved calendar, and a question that uses it. */
 const calendarRule = async (name: string) => {
   const calendar = await createDataset({ db }, ana, {
     workspaceId,
@@ -457,7 +457,7 @@ describe("las cifras", () => {
         by: [{ dimension: "cliente" }],
         limit: { count: 5, rest: true },
       },
-      // Un instante: su día depende de la zona del modelo.
+      // An instant: its day depends on the model's zone.
       {
         measures: ["boletas_total"],
         by: [{ dimension: "fecha", level: "day" }],
@@ -507,31 +507,33 @@ describe("las cifras", () => {
         const saved = await ask(actor, savedModel, question);
         expect(saved.answer, JSON.stringify(question)).toEqual(live.answer);
         expect(live.saved).toBeNull();
-        // A beto no le sale lo que no se puede limitar a su región: ahí no se leyó nada.
+        // Beto does not get what cannot be limited to their region: nothing was read there.
         if (actor === ana) expect(saved.saved).toMatchObject({ late: false });
         rows += live.answer.rows.length;
       }
     }
     expect(rows).toBeGreaterThan(500);
-    // Y ninguna de las guardadas tocó la fuente: sus datasets son de dos conexiones.
+    // And none of the saved ones touched the source: its datasets belong to two connections.
     const mixed = await ask(beto, liveModel, BY_REGION);
     expect(mixed.answer.rows).toHaveLength(1);
   });
 
   it("si una tabla no está guardada, la pregunta sale entera de la fuente que las tiene a todas", async () => {
-    // Líneas y tiendas son de conexiones distintas: sin una copia no hay dónde juntarlas.
+    // Lines and stores belong to different connections: without a copy there is nowhere to join
+    // them.
     await keep("tiendas", { enabled: false });
     try {
       const error = await failure(ask(ana, savedModel, BY_REGION));
       expect(error).toMatchObject({ code: "conflict", details: { reason: "needs_saved_copy" } });
       expect(await runs()).toEqual([]);
-      // Lo que no la usa sigue saliendo de las copias.
+      // What does not use it keeps coming from the copies.
       const brands = { measures: ["venta"], by: [{ dimension: "marca" }] };
       expect((await ask(ana, savedModel, brands)).saved).not.toBeNull();
     } finally {
       await again("tiendas");
     }
-    // Ventas y tiendas comparten conexión: ahí se juntan, sin mezclar con la copia de la otra.
+    // Sales and stores share a connection: there they join, without mixing with the other one's
+    // copy.
     await keep("ventas", { enabled: false });
     try {
       const question = {
@@ -626,7 +628,7 @@ describe("una copia que dejó de valer", () => {
       const after = await ask(ana, savedModel, lines);
       expect(after.answer).toEqual(before.answer);
       expect(after.saved).toBeNull();
-      // Con una tabla de la otra conexión ya no hay dónde.
+      // With a table of the other connection there is no longer anywhere.
       expect((await failure(ask(ana, savedModel, BY_REGION))).details).toMatchObject({
         reason: "needs_saved_copy",
         table: "lineas",
@@ -642,7 +644,8 @@ describe("lo que dice la respuesta de las copias", () => {
   it("si el motor dejó las copias por la conexión, no dice que las leyó", async () => {
     const lines = { measures: ["lineas"] };
     const wanted = (await ask(ana, liveModel, lines)).answer;
-    // El motor mira antes de leer y casi nunca se muda ya empezado: aquí lee una copia y se muda.
+    // The engine looks before reading and almost never moves once started: here it reads a copy and
+    // moves.
     world.first = async (input) => {
       const [datasetId, found] = must([...input.datasets].find(([, one]) => one.places[0]?.saved));
       const place = must(found.places[0]);
@@ -695,7 +698,7 @@ describe("lo que dice la respuesta de las copias", () => {
 });
 
 describe("un refresco a mitad de una pregunta", () => {
-  /** El almacén de siempre, que hace algo antes de abrir su enésima sesión de lectura. */
+  /** The usual store, which does something before opening its nth read session. */
   const before = (nth: number, act: () => Promise<unknown>) => {
     let opened = 0;
     const wrapped: MaterializationStore = new Proxy<MaterializationStore>(store, {
@@ -713,7 +716,7 @@ describe("un refresco a mitad de una pregunta", () => {
     });
     return { using: { ...deps, store: wrapped }, opened: () => opened };
   };
-  /** Dos hechos: más de una sentencia sobre las líneas. */
+  /** Two facts: more than one statement over the lines. */
   const question = {
     measures: ["venta", "presupuesto"],
     by: [{ dimension: "marca" }],
@@ -727,7 +730,7 @@ describe("un refresco a mitad de una pregunta", () => {
     expect(answer).toEqual(wanted);
     const now = await copyOf("presupuestos");
     expect(now).not.toBe(old);
-    // La primera vuelta: una que salió y una que no estaba. La segunda, todas de nuevo.
+    // The first round: one that came out and one that was not there. The second, all again.
     expect(opened()).toBe(4);
     expect((await runs()).every((run) => run.status === "succeeded")).toBe(true);
     const copies = await db
@@ -752,7 +755,7 @@ describe("un refresco a mitad de una pregunta", () => {
       `drop table "${place.schema}"."${copyTableOf(await copyOf("presupuestos"))}"`,
     );
     try {
-      // Presupuestos y marcas son de conexiones distintas: sin la copia no hay dónde.
+      // Budgets and brands belong to different connections: without the copy there is nowhere.
       const error = await failure(ask(ana, savedModel, question));
       expect(error).toMatchObject({ details: { reason: "needs_saved_copy" } });
     } finally {
@@ -766,7 +769,7 @@ describe("por dónde corre", () => {
   it("vale el límite más bajo de las conexiones de sus copias", async () => {
     const byStore = { measures: ["venta"], by: [{ dimension: "tienda" }] };
     expect((await ask(ana, savedModel, byStore)).answer.rows.length).toBeGreaterThan(2);
-    // Una por turno: no basta con mirar la primera.
+    // One per turn: looking at the first is not enough.
     for (const limited of [one, other]) {
       await db.update(connection).set({ queryMaxRows: 2 }).where(eq(connection.id, limited));
       try {
@@ -797,11 +800,11 @@ describe("por dónde corre", () => {
         origin: "editor",
       });
     expect((await read()).rows).toHaveLength(1);
-    // Las dos por igual: no basta con mirar la primera.
+    // Both alike: looking at the first is not enough.
     for (const leaving of [one, other]) {
       await db.update(connection).set({ deletingAt: new Date() }).where(eq(connection.id, leaving));
       try {
-        // Quien pregunta al modelo ni llega ahí: sus datasets ya no están.
+        // Whoever asks the model does not even get there: its datasets are no longer there.
         expect((await failure(ask(ana, savedModel, BY_REGION))).details).toMatchObject({
           reason: "unknown_name",
         });
@@ -815,12 +818,12 @@ describe("por dónde corre", () => {
   it("el historial nombra la conexión si es una sola, y no muestra cifras de varias", async () => {
     await ask(ana, savedModel, { measures: ["lineas"] });
     expect(new Set((await runs()).map((run) => run.connectionId))).toEqual(new Set([other]));
-    // A beto se le limita por la región de la tienda, que es de la otra conexión.
+    // Beto is limited by the region of the store, which is in the other connection.
     await db.delete(queryRun);
     await ask(beto, savedModel, { measures: ["lineas"] });
     expect(new Set((await runs()).map((run) => run.connectionId))).toEqual(new Set([null]));
-    // A quien lista todo no le salen las cifras de lo que otra persona leyó de varias conexiones: no
-    // hay una sola que diga si las puede ver.
+    // Whoever lists everything does not get the figures of what another person read from several
+    // connections: there is not a single one that says whether they can see them.
     const { runs: listed } = await listQueryRuns({ db }, ana, workspaceId, {});
     expect(listed.length).toBeGreaterThan(0);
     expect(listed.every((run) => run.rowCount === null && run.bytesRead === null)).toBe(true);
@@ -849,14 +852,14 @@ describe("por dónde corre", () => {
     expect((await broken(ana, true)).details.sourceError).toBeDefined();
     expect((await broken(beto, true)).details.sourceError).toBeUndefined();
     expect((await broken(beto, false)).details.sourceError).toBeDefined();
-    // Lo guardado en el historial no lo lleva cuando hay política.
+    // What is saved in the history does not carry it when there is a policy.
     const [first] = await runs();
     expect(JSON.stringify(must(first).error)).not.toContain("zero");
   });
 });
 
 describe("un agente", () => {
-  /** La instalación da filas; cada conexión puede elegir otra cosa. */
+  /** The installation gives rows; each connection can choose something else. */
   const agentDeps = (): SavedDatasetDeps => ({ ...deps, agentOutput: "rows" });
   type Chosen = Pick<
     typeof connection.$inferSelect,
@@ -890,17 +893,17 @@ describe("un agente", () => {
             code: "forbidden",
             details: { reason: "agent_output_restricted", level: agentOutput, answer: "rows" },
           });
-          // A la persona no le cambia nada.
+          // Nothing changes for the person.
           expect((await ask(ana, savedModel, BY_REGION)).answer).toEqual(person);
         } finally {
           await choose(closed, initial);
         }
       }
     }
-    // Sin nivel de la instalación ni de la conexión, lo más cerrado.
+    // Without an installation or connection level, the most closed.
     const bare = await failure(asAgent({ ...deps, store: watched }));
     expect(bare.details).toMatchObject({ reason: "agent_output_restricted", level: "structure" });
-    // Se decide antes de abrir ninguna copia.
+    // It is decided before opening any copy.
     expect(opened).toBe(0);
   });
 
@@ -982,7 +985,7 @@ describe("un agente", () => {
       columns: [{ column: "fecha", class: "sensitive" }],
     });
     expect((await ask(ana, liveModel, question)).answer).toEqual(person);
-    // Se le dice que no tiene permiso, no que al calendario le faltan fechas.
+    // They are told they have no permission, not that the calendar is missing dates.
     expect(await failure(asAgent())).toMatchObject({
       code: "forbidden",
       details: { problems: [{ path: "/compare/calendar", reason: "calendar_forbidden" }] },
@@ -1043,7 +1046,7 @@ describe("una copia atrasada", () => {
 
   it("también la del calendario de una regla de comparación", async () => {
     const { question } = await calendarRule("segun_calendario");
-    // El modelo va en vivo: lo único guardado es el calendario.
+    // The model goes live: the only thing saved is the calendar.
     expect((await ask(ana, liveModel, question)).saved?.late).toBe(false);
     expect((await ask(ana, liveModel, question, { ...deps, now: later })).saved?.late).toBe(true);
   });

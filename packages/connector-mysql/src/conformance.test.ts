@@ -1,6 +1,6 @@
 /**
- * La condición de la tarea: el conector pasa la suite de conformidad contra un MySQL y un MariaDB
- * de verdad (`TEST_MYSQL_URL`, `TEST_MARIADB_URL`).
+ * The task condition: the connector passes the conformance suite against a real MySQL and MariaDB
+ * (`TEST_MYSQL_URL`, `TEST_MARIADB_URL`).
  */
 import { failedChecks, formatReport, runConformance } from "@mixto/connectors/conformance";
 import { serviceSuite } from "@mixto/connectors/testing/services";
@@ -17,8 +17,8 @@ for (const [service, variable, harness] of SERVERS) {
     it("pasa todas las comprobaciones que le tocan", { timeout: 120_000 }, async () => {
       const report = await runConformance(harness());
       expect(failedChecks(report), formatReport(report)).toEqual([]);
-      // Solo se salta lo que no le toca: no lee recursos y no declara estimar ni trabajos que se
-      // recogen después.
+      // Only what does not apply to it is skipped: it reads no resources and declares no estimating
+      // or jobs collected later.
       const skipped = report.checks.filter((check) => check.status === "skipped");
       expect(skipped.map((check) => check.id)).toEqual(["read_options", "estimate", "async_jobs"]);
       expect(report.checks.filter((check) => check.status === "passed")).toHaveLength(25);

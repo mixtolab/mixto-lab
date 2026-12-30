@@ -1,8 +1,8 @@
 /**
- * Un modelo que responde con un resumen en lugar de su detalle (F5a tarea 7, ADR 0286), contra un
- * Postgres de verdad y con los datos de referencia (inventados). La vara es el mismo motor sin
- * resúmenes: con ellos, cada respuesta tiene que ser idéntica, avisos incluidos. Que el detalle dé lo
- * que da la cuenta a mano ya lo prueba `model-engine.test.ts`.
+ * A model that answers with a summary instead of its detail (F5a task 7, ADR 0286), against a real
+ * Postgres and with the reference data (made up). The yardstick is the same engine without summaries:
+ * with them, each response has to be identical, warnings included. That the detail gives what the
+ * count by hand gives is already tested by `model-engine.test.ts`.
  */
 import { createPostgresConnector, POSTGRES_MANIFEST } from "@mixto/connector-postgres";
 import { createReaderAccount, type ReaderAccount } from "@mixto/connector-postgres/testing";
@@ -41,7 +41,7 @@ import {
 } from "./testing/model-fixture";
 
 const MODEL_ID = "11111111-1111-4111-8111-111111111111";
-/** Donde están las copias: el detalle y sus resúmenes, juntos. */
+/** Where the copies are: the detail and its summaries, together. */
 const COPIES = "copias";
 
 let t: TestDatabase;
@@ -77,7 +77,7 @@ afterAll(async () => {
   await reader?.drop();
 });
 
-// ── Los datasets y sus resúmenes ───────────────────────────────────────────────────────
+// ── The datasets and their summaries ───────────────────────────────────────────────────
 
 const NO_POLICY: DataAccessPolicy = { rows: [], columns: [] };
 
@@ -134,7 +134,7 @@ const group = (name: string, source = name, cut: GroupColumn["cut"] = null): Gro
   cut,
 });
 
-/** Lo que trae cada resumen de las líneas, además de por qué agrupa. */
+/** What each summary of the lines brings, besides what it groups by. */
 const LINE_COUNTS: readonly DatasetSummaryColumn[] = [
   { kind: "sum", column: "importe", source: "importe_neto" },
   { kind: "sum", column: "unidades", source: "unidades" },
@@ -193,7 +193,7 @@ const BY_MONTH: SummarySpec = {
   ],
 };
 
-/** Semanas que parten el lunes y trimestres de año calendario. */
+/** Weeks that start on Monday and calendar-year quarters. */
 const BY_WEEK: SummarySpec = {
   id: 103,
   of: "venta_lineas",
@@ -220,7 +220,7 @@ const BY_QUARTER: SummarySpec = {
   ],
 };
 
-/** Las boletas por el día en que se vendieron, en la zona de un modelo. */
+/** Receipts by the day they were sold, in a model's zone. */
 const salesByMoment = (zone: string): SummarySpec => ({
   id: 105,
   of: "ventas",
@@ -268,7 +268,7 @@ function datasets(
   );
 }
 
-// ── Preguntar ──────────────────────────────────────────────────────────────────────────
+// ── Asking ─────────────────────────────────────────────────────────────────────────────
 
 const A: Config = { zone: "Europe/Madrid", weekStart: 1, yearStartMonth: 4, currency: "XAA" };
 const B: Config = { zone: "Asia/Kolkata", weekStart: 7, yearStartMonth: 1, currency: "XQB" };
@@ -311,14 +311,14 @@ async function ask(question: Record<string, unknown>, options: Ask): Promise<Dat
   });
 }
 
-/** Los resúmenes que leyó la última pregunta, por su número. */
+/** The summaries the last question read, by their number. */
 const used = () =>
   [...new Set(statements.flatMap((one) => one.datasets))]
     .filter((id) => id.startsWith("00000000-0000-4000-8000-0000000001"))
     .map((id) => Number(id.slice(-3)))
     .sort();
 
-/** La respuesta con resúmenes, la del detalle y qué resúmenes leyó. */
+/** The response with summaries, that of the detail and which summaries it read. */
 async function both(question: Record<string, unknown>, options: Ask) {
   const plain = await ask(question, { ...options, summaries: [] });
   expect(used()).toEqual([]);
@@ -335,7 +335,7 @@ const reasonOf = async (promise: Promise<unknown>) => {
   return "no falló";
 };
 
-// ── Al azar ────────────────────────────────────────────────────────────────────────────
+// ── Random ─────────────────────────────────────────────────────────────────────────────
 
 const LINE_MEASURES = ["venta", "unidades", "lineas", "promedio", "mayor", "boletas"];
 
@@ -385,7 +385,7 @@ describe("preguntas al azar", () => {
     timeout: 600_000,
   }, async () => {
     const { counted, detail } = await cases(A, 5);
-    // Cada resumen respondió alguna vez, y algunas preguntas fueron al detalle.
+    // Each summary answered at some time, and some questions went to the detail.
     for (const spec of [BY_DAY, BY_MONTH, BY_WEEK, BY_QUARTER]) {
       expect(counted.get(spec.id) ?? 0, `resumen ${spec.id}`).toBeGreaterThan(0);
     }
@@ -395,7 +395,7 @@ describe("preguntas al azar", () => {
   it("con otra semana y otro año, lo mismo", { timeout: 600_000 }, async () => {
     const { counted } = await cases(B, 13);
     expect(counted.get(BY_MONTH.id) ?? 0).toBeGreaterThan(0);
-    // Sus semanas parten el domingo: las del resumen, el lunes. Por semana no se usa.
+    // Its weeks start on Sunday: the summary's, on Monday. By week it is not used.
     const weekly = { measures: ["venta"], by: [{ dimension: "fecha", level: "week" }] };
     const {
       plain,
@@ -413,14 +413,14 @@ describe("preguntas al azar", () => {
   });
 });
 
-// ── Cuándo sí y cuándo no ───────────────────────────────────────────────────────────────
+// ── When yes and when no ────────────────────────────────────────────────────────────────
 
 describe("cuál responde", () => {
   const model = buildModel(A);
 
   it("el de menos filas entre los que responden", async () => {
     const question = { measures: ["venta"], by: [{ dimension: "marca" }] };
-    // Por marca responden el diario, el mensual y el trimestral; el trimestral es el más chico.
+    // By brand the daily, monthly and quarterly ones answer; the quarterly is the smallest.
     const {
       plain,
       summed,
@@ -458,7 +458,8 @@ describe("cuál responde", () => {
   it("lo que no se suma, ni lo que no trae, sale del detalle", async () => {
     const distinct = { measures: ["boletas"], by: [{ dimension: "marca" }] };
     expect((await both(distinct, { model, summaries: [BY_DAY] })).used).toEqual([]);
-    // Las cadenas valen por fecha: la unión necesita el día tal cual, y el mensual no lo tiene.
+    // The strings count by date: the join needs the day as is, and the monthly one does not have
+    // it.
     const chains = { measures: ["venta"], by: [{ dimension: "cadena" }] };
     const monthly = await both(chains, { model, summaries: [BY_MONTH] });
     expect(monthly.summed).toEqual(monthly.plain);
@@ -469,12 +470,12 @@ describe("cuál responde", () => {
   });
 
   it("una medida que el resumen no responde deja su grupo entero en el detalle", async () => {
-    // Las dos se cuentan en la misma sentencia: va entera al detalle.
+    // Both are counted in the same statement: it goes whole to the detail.
     const together = { measures: ["lineas", "boletas"], by: [{ dimension: "marca" }] };
     const same = await both(together, { model, summaries: [BY_DAY] });
     expect(same.summed).toEqual(same.plain);
     expect(same.used).toEqual([]);
-    // Un monto va en su propia sentencia: ella sí sale del resumen.
+    // An amount goes in its own statement: it does come from the summary.
     const apart = { measures: ["venta", "boletas"], by: [{ dimension: "marca" }] };
     const split = await both(apart, { model, summaries: [BY_DAY] });
     expect(split.summed).toEqual(split.plain);

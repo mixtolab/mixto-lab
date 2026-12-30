@@ -6,8 +6,8 @@ import { setZodJitless } from "./zod-jitless";
 const APP = fileURLToPath(new URL("../..", import.meta.url));
 
 /**
- * Corre `body` en un proceso de Node propio, con la Zod instalada y la función de verdad: Zod se
- * carga una vez por proceso, así que cada orden de carga necesita uno nuevo.
+ * Runs `body` in a Node process of its own, with the installed Zod and the real function: Zod is
+ * loaded once per process, so each load order needs a new one.
  */
 function inFreshProcess(body: string): string {
   const script = `const setZodJitless = ${setZodJitless.toString()};\n${body}`;

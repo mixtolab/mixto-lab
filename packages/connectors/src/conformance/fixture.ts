@@ -1,26 +1,26 @@
 /**
- * Los datos de prueba de la suite de conformidad. Los define la suite, no el conector: así
- * todos los conectores se miden contra lo mismo. Quien prueba un conector los carga en su
- * fuente de prueba (`ConformanceHarness.start`) con los medios de esa fuente, y la suite los
- * lee de vuelta por el conector.
+ * The conformance suite's test data. The suite defines it, not the connector: that way all
+ * connectors are measured against the same. Whoever tests a connector loads it into their test
+ * source (`ConformanceHarness.start`) with that source's means, and the suite reads it back through
+ * the connector.
  *
- * Cinco tablas:
- * - `types`: una columna por cada tipo común y los casos que suelen fallar: nulos, decimales de
- *   alta precisión, enteros que no caben en un número de máquina, fechas con zona y texto fuera
- *   de ASCII.
- * - `long`: 250 filas numeradas, para los lotes y el límite de filas.
- * - `hostile`: valores armados para romper una consulta que los pega en el texto o los escapa
- *   mal.
- * - `hostile_column`: una columna con comillas y barras invertidas en su nombre.
- * - `hostile_table`: una tabla con comillas y barras invertidas en su nombre.
+ * Five tables:
+ * - `types`: one column per common type and the cases that tend to fail: nulls, high precision
+ *   decimals, integers that do not fit in a machine number, dates with zone and non-ASCII
+ *   text.
+ * - `long`: 250 numbered rows, for the batches and the row limit.
+ * - `hostile`: values built to break a query that pastes them into the text or escapes them
+ *   badly.
+ * - `hostile_column`: a column with quotes and backslashes in its name.
+ * - `hostile_table`: a table with quotes and backslashes in its name.
  *
- * Las dos últimas están separadas porque hay fuentes que aceptan nombres raros en las columnas y
- * no en las tablas.
+ * The last two are separate because there are sources that accept odd names in columns and not in
+ * tables.
  *
- * Aparte va la de las fórmulas (ADR 0228), solo si el dialecto declara `formulas`: valores en las
- * orillas de lo que calcula una fórmula, con vacíos en todas las columnas.
+ * Apart goes that of the formulas (ADR 0228), only if the dialect declares `formulas`: values at
+ * the edges of what a formula calculates, with empties in all columns.
  *
- * Todos los datos son inventados.
+ * All the data is made up.
  */
 import { type CommonType, type CommonValue, isInstant } from "../values";
 
@@ -30,12 +30,12 @@ export interface FixtureColumn {
 }
 
 export interface FixtureTable {
-  /** Cómo la llama la suite. No cambia. */
+  /** What the suite calls it. It does not change. */
   readonly key: FixtureTableKey;
-  /** El nombre que lleva en la fuente. */
+  /** The name it has in the source. */
   readonly name: string;
   readonly columns: readonly FixtureColumn[];
-  /** Las filas, en la forma única de cada tipo. La primera columna es siempre `id`. */
+  /** The rows, in the single form of each type. The first column is always `id`. */
   readonly rows: readonly (readonly CommonValue[])[];
 }
 
@@ -48,23 +48,23 @@ export const FIXTURE_TABLE_KEYS = [
 ] as const;
 export type FixtureTableKey = (typeof FIXTURE_TABLE_KEYS)[number];
 
-/** Lo que se carga en la fuente de prueba. */
+/** What is loaded into the test source. */
 export interface ConformanceFixture {
   readonly tables: readonly FixtureTable[];
-  /** La de las fórmulas. Solo la recibe un conector `sql` cuyo dialecto las declara. */
+  /** That of the formulas. Only a `sql` connector whose dialect declares them receives it. */
   readonly formulas?: Omit<FixtureTable, "key">;
 }
 
 /**
- * Un nombre con las tres comillas de cierre, barras invertidas y una barra seguida de comilla.
- * Con el escape equivocado, alguna de ellas cierra el nombre antes de tiempo.
+ * A name with the three closing quotes, backslashes and a slash followed by a quote. With the wrong
+ * escape, one of them closes the name ahead of time.
  */
 export const HOSTILE_COLUMN_NAME = 'nombre "raro" `con` [corchetes] \\ y \\" fin';
 export const HOSTILE_TABLE_NAME = 'tabla "rara" `con` ]barras\\ \\` \\"';
 
 /**
- * Valores armados para romper una consulta que pega el valor en el texto, o que lo escapa mal.
- * Cada uno es el valor de una fila de `hostile`: buscarlo debe traer esa fila y ninguna otra.
+ * Values built to break a query that pastes the value into the text, or escapes it badly. Each one
+ * is the value of a row of `hostile`: searching for it must bring that row and no other.
  */
 export const MALICIOUS_VALUES: readonly string[] = [
   "' OR '1'='1",
@@ -152,7 +152,7 @@ const TYPE_ROWS: readonly (readonly CommonValue[])[] = [
 
 const LONG_ROWS = 250;
 
-/** Las filas de `long`. */
+/** The rows of `long`. */
 export const LONG_ROW_COUNT = LONG_ROWS;
 
 const FORMULA_COLUMNS: readonly FixtureColumn[] = [
@@ -172,7 +172,9 @@ const FORMULA_COLUMNS: readonly FixtureColumn[] = [
   { name: "reloj", type: "datetime" },
   { name: "documento", type: "json" },
 ];
-/** Los valores de cada columna de `formulas`. Con largos distintos, las filas combinan distinto. */
+/**
+ * The values of each column of `formulas`. With different lengths, the rows combine differently.
+ */
 const FORMULA_VALUES: readonly (readonly CommonValue[])[] = [
   [
     "Ana Rojas",
@@ -275,13 +277,13 @@ const FORMULA_VALUES: readonly (readonly CommonValue[])[] = [
 const FORMULA_ROWS = 60;
 
 export interface FixtureOptions {
-  /** Suma la tabla de las fórmulas. */
+  /** Adds the formulas table. */
   readonly formulas?: boolean;
-  /** Los instantes de esa tabla que la fuente puede guardar (`instantRange` del arnés). */
+  /** The instants of that table the source can store (`instantRange` of the harness). */
   readonly instantRange?: readonly [first: string, last: string] | undefined;
 }
 
-/** Los datos de la suite. Las columnas de tipos que la fuente no tiene quedan fuera. */
+/** The suite data. The columns of types the source does not have are left out. */
 export function conformanceFixture(
   unsupported: readonly CommonType[] = [],
   { formulas = false, instantRange }: FixtureOptions = {},
@@ -301,7 +303,7 @@ export function conformanceFixture(
       formulaKept.map(({ index }) => {
         if (index === 0) return row + 1;
         const values = FORMULA_VALUES[index - 1] ?? [];
-        // La última fila está vacía entera.
+        // The last row is entirely empty.
         return row === FORMULA_ROWS - 1 ? null : held(values[row % values.length] ?? null);
       }),
     ),

@@ -1,63 +1,58 @@
-# 0109. La caché de resultados fecha al empezar, en un solo lugar
+# 0109. The result cache timestamps at the start, in one place
 
-Fecha: 2026-11-22. Estado: aceptada, revisada (frontera F1-3). N3, con la decisión del equipo del
-22-nov-2026: **fechar al empezar** (está escrita en el [ADR 0041](0041-result-cache.md),
-"Decisión del equipo sobre el camino directo"). Viene de la revisión propia. No toca
-rutas sensibles: `packages/platform/src/result-cache/` no está en la lista. Lo marcado como
-propuesta no estaba pedido.
+Date: 2026-11-22. Status: accepted, reviewed (boundary F1-3). N3, with the team's decision of
+22-Nov-2026: **timestamp at the start** (it is written in [ADR 0041](0041-result-cache.md), "Team
+decision on the direct path"). It comes from the review of its own. It touches no sensitive routes:
+`packages/platform/src/result-cache/` is not on the list. Anything marked as a proposal was not
+requested.
 
-## Qué pasaba
+## What was happening
 
-El camino directo de la caché (`serve`) fechaba lo guardado con la hora en que terminaba de
-calcular; `put` (la cola) lo fechaba con la hora en que empezó. Un cálculo detenido más que la
-política dejaba lo que leyó al principio fechado como nuevo, y la caché lo entregaba pasada su
-política, también encima de lo que otro había guardado después.
+The cache's direct path (`serve`) stamped what it saved with the time computation finished; `put` (the
+queue) stamped it with the start time. A computation stalled longer than the policy left data read at
+the start stamped as fresh, and the cache served it past its policy, even over results saved later by
+others.
 
-## Decisión
+## Decision
 
-1. **Una sola regla de fechado para los dos caminos.** `store` (con `datingOf`) decide la fecha, si
-   se guarda y cuánto vive la entrada; `put` y `computeAndStore` solo la llaman. La fecha es la de
-   cuando empezó el cálculo (nunca desde el futuro); no se guarda lo que ya pasó su política ni el
-   tope de vida de la instalación; la entrada vive en el adaptador lo que le queda desde ahora.
-2. **"Empezar" es justo antes de llamar a `compute`.** La lectura de la fuente ocurre adentro de
-   `compute`. Es conservador: a lo más deja sin guardar algo recién calculado, nunca entrega algo
-   vencido. Así no hizo falta tocar la cola ni `query-run*.ts`, que son rutas sensibles.
-3. **Lo `computed` se entrega aunque no se guarde**, con `storedAt` del inicio y un `expiresAt`
-   que puede estar en el pasado. Nadie lo usa cuando lo calculó la propia petición.
-4. **`keep` se pregunta solo si lo calculado aún vale, y se vuelve a medir después.** La pregunta
-   puede tardar hasta `operationMs`; sin la segunda medición, lo que venció durante la pregunta se
-   guardaba con un plazo que ya no le correspondía (propuesta mía, no estaba pedida).
+1. **A single timestamping rule for both paths.** `store` (with `datingOf`) decides the date, whether to
+   save and how long the entry lives; `put` and `computeAndStore` just call it. The date is when
+   computation started (never in the future); anything already past its policy or the installation's
+   lifetime cap is not saved; the entry lives in the adapter for the time remaining from now.
+2. **"Start" is just before calling `compute`.** The source read happens inside `compute`. It is
+   conservative: at worst something freshly computed goes unsaved, never something expired served. So
+   neither the queue nor `query-run*.ts` (sensitive routes) needed changes.
+3. **A `computed` result is delivered even if not saved**, with `storedAt` at the start and an
+   `expiresAt` that may be in the past. Nobody uses it when the request computed it itself.
+4. **`keep` is only asked if the computed result is still valid, and validity is re-measured
+   afterwards.** The call can take up to `operationMs`; without the second measurement, something that
+   expired during it was saved with a lifetime it no longer had (my proposal, not requested).
 
-## Qué se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Se supone que el reloj de la app no retrocede.** Si lo hiciera, la fecha de lo guardado sería
-  la de ahora (nunca una fecha futura), y lo guardado vale a lo más lo que la política dice desde
-  ahí. No se pierde ni se corrompe nada: a lo más se vuelve a calcular.
-- **Se supone que la hora que toma quien calcula es anterior a lo que lee.** Si se tomara después
-  de leer, lo guardado parecería más nuevo de lo que es. Está tomada antes de `compute`, y una
-  prueba la fija (`storedAt` igual a t0 aunque el reloj avance durante el cálculo).
-- ~~**Se acepta una consulta de más:** un cálculo largo que cruza su política ya no deja nada en la
-  caché, y la siguiente petición calcula de nuevo en vez de recibir algo viejo.~~ **Corregido el
-  23-nov-2026 ([ADR 0130](0130-those-waiting-receive-the-result-they-waited-for.md)): no era
-  una consulta de más, era una por cada petición que esperaba, en fila.** Lo que sigue valiendo es
-  que la siguiente petición, la que llega después de que el cálculo terminó, calcula de nuevo. Los
-  que ya esperaban reciben el cálculo que esperaban, por una entrega aparte que no es una entrada de
-  la caché.
+- **It is assumed that the app's clock does not go backwards.** If it did, the saved date would be now
+  (never a future date), and the entry would be valid at most for the policy's duration from then.
+  Nothing is lost or corrupted: at worst it is recomputed.
+- **It is assumed that the timestamp is taken before the data is read.** Taken after reading, saved data
+  would look newer than it is. It is taken before `compute`, and a test pins it (`storedAt` equals t0
+  even if the clock advances during computation).
+- ~~**One extra query is accepted:** a long computation that outlives its policy no longer leaves
+  anything in the cache, and the next request recomputes instead of getting something old.~~ **Corrected
+  on 23-Nov-2026 ([ADR 0130](0130-those-waiting-receive-the-result-they-waited-for.md)): it was not one
+  extra query but one per waiting request, in series.** What still holds is that the next request,
+  arriving after the computation finished, recomputes. Those already waiting receive the computation
+  they were waiting for, through a separate delivery that is not a cache entry.
 
-## Lo que no cambia
+## What does not change
 
-Un cálculo que termina dentro de su política se guarda y se sirve, ahora hasta `inicio + política`
-(antes, hasta `fin + política`). Es lo que pide el plan: la caché de F1 no sirve nada más viejo que
-su política.
+A computation finishing within its policy is saved and served, now until `start + policy` (previously
+`end + policy`). That is what the plan asks: F1's cache serves nothing older than its policy.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **La tarea 31 (servir lo vencido, ADR 0041 / plan de F1)** parte de que `ServedResult.storedAt`
-  de un resultado `computed` es el inicio del cálculo y que ninguna entrada guardada supera su
-  política: servir lo vencido tiene que ser una decisión explícita de quien llama, no algo que la
-  caché haga sola.
-- Quien agregue otro camino que guarde (un precalentado, por ejemplo) debe pasar por `store`, no
-  llamar a `write` directo.
-- `put` sigue pudiendo reemplazar una entrada más nueva por una más vieja de la misma llave (dos
-  consultas largas iguales). Nunca pasa de su política; si alguna vez importa, se resuelve en
-  `store` comparando fechas.
+- **Task 31 (serving what is expired, ADR 0041 / plan of F1)** relies on a `computed` result's
+  `ServedResult.storedAt` being the computation's start and on no saved entry exceeding its policy:
+  serving expired data must be the caller's explicit decision, not something the cache does on its own.
+- Anyone adding another write path (prewarming, say) must go through `store`, not call `write` directly.
+- `put` can still replace a newer entry with an older one for the same key (two identical long queries).
+  It never exceeds the policy; if it ever matters, fix it in `store` by comparing dates.

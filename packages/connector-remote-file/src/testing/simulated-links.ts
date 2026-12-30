@@ -1,66 +1,65 @@
 /**
- * Un servidor de archivos por enlace, de mentira y con datos inventados: un servidor HTTP en un
- * puerto que pide el sistema (nunca uno fijo). Responde como cualquier servidor que comparte
- * archivos con quien tiene el enlace:
+ * A fake file-by-link server with made-up data: an HTTP server on a port asked from the system
+ * (never a fixed one). It answers like any server that shares files with whoever has the link:
  *
- * - `GET /compartido/{clave}/{nombre}`: el archivo, con `content-type` y `content-length` (o en
- *   trozos, sin largo, si el archivo lo pide). La clave es lo que hace secreto al enlace: con otra,
- *   el servidor responde 404, como uno que no quiere decir si el archivo existe. Un archivo que no
- *   está, también 404.
- * - `GET /compartido/{clave}/`: la carpeta; no se lista, 403.
- * - `GET /salto/{n}`: una redirección armada por la prueba (`redirect`), al destino que diga.
+ * - `GET /compartido/{key}/{name}`: the file, with `content-type` and `content-length` (or in
+ *   chunks, without length, if the file asks). The key is what makes the link secret: with another,
+ *   the server answers 404, like one that does not want to say whether the file exists. A file that is not
+ *   there, 404 too.
+ * - `GET /compartido/{key}/`: the folder; it is not listed, 403.
+ * - `GET /salto/{n}`: a redirect built by the test (`redirect`), to the destination it says.
  *
- * Cualquier método que no sea `GET` responde 405 y se cuenta como una escritura: el conector nunca
- * debería provocar ninguna. Cada petición queda anotada (sin la clave, que se reemplaza por `***`)
- * para que las pruebas miren qué se pidió.
+ * Any method that is not `GET` answers 405 and is counted as a write: the connector should never
+ * cause any. Each request is noted (without the key, which is replaced by `***`) so the tests look
+ * at what was asked.
  */
 import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
 export interface SimLinkFile {
   readonly bytes: Uint8Array;
-  /** El tipo que se anuncia. Por defecto, `text/csv`. */
+  /** The type announced. By default, `text/csv`. */
   readonly contentType?: string;
-  /** Entregar en trozos de este tamaño, esperando `delayMs` entre uno y otro. */
+  /** Deliver in chunks of this size, waiting `delayMs` between one and the other. */
   readonly chunkBytes?: number;
   readonly delayMs?: number;
-  /** No anunciar el largo (`transfer-encoding: chunked`). */
+  /** Do not announce the length (`transfer-encoding: chunked`). */
   readonly unsized?: boolean;
-  /** Anunciar una codificación del cuerpo (`content-encoding`), sin aplicarla. */
+  /** Announce an encoding of the body (`content-encoding`), without applying it. */
   readonly contentEncoding?: string;
 }
 
 export interface LoggedLinkRequest {
   readonly method: string;
-  /** La ruta pedida, con la clave reemplazada por `***`. */
+  /** The path asked, with the key replaced by `***`. */
   readonly path: string;
   readonly status: number;
 }
 
 export interface LinkStats {
   readonly requests: LoggedLinkRequest[];
-  /** Peticiones que siguen en curso (las descargas lentas cuentan mientras entregan). */
+  /** Requests still in progress (slow downloads count while delivering). */
   inFlight: number;
-  /** Peticiones que no fueron `GET`. */
+  /** Requests that were not `GET`. */
   writes: number;
-  /** Cuántas veces se entregó cada archivo, por nombre. */
+  /** How many times each file was delivered, by name. */
   readonly downloads: Map<string, number>;
 }
 
 export interface SimulatedLinks {
-  /** `http://127.0.0.1:{puerto}`. */
+  /** `http://127.0.0.1:{port}`. */
   readonly origin: string;
-  /** La clave de la carpeta compartida: el secreto del enlace. */
+  /** The key of the shared folder: the link's secret. */
   readonly key: string;
-  /** El enlace a la carpeta, terminado en `/`. Con `key` se arma uno con otra clave. */
+  /** The link to the folder, ending in `/`. With `key` one with another key is built. */
   folderLink(key?: string): string;
-  /** El enlace a un archivo de la carpeta. */
+  /** The link to a file of the folder. */
   fileLink(name: string, key?: string): string;
-  /** Pone o reemplaza un archivo de la carpeta. */
+  /** Puts or replaces a file of the folder. */
   put(name: string, file: SimLinkFile | string): void;
-  /** Arma `/salto/{n}`, que redirige a `location` con `status`, y devuelve su dirección. */
+  /** Builds `/salto/{n}`, which redirects to `location` with `status`, and returns its address. */
   redirect(location: string, status?: number): string;
-  /** Se llama antes de entregar cada archivo, con cuántas veces se entregó ya. */
+  /** Called before delivering each file, with how many times it was already delivered. */
   onDownload: ((name: string, delivered: number) => void) | null;
   readonly stats: LinkStats;
   close(): Promise<void>;
@@ -77,7 +76,7 @@ function wait(ms: number): Promise<void> {
 }
 
 export async function startSimulatedLinks(): Promise<SimulatedLinks> {
-  // Una clave inventada en cada arranque, larga como las de un enlace compartido.
+  // A key made up on each startup, long like those of a shared link.
   const key = randomBytes(18).toString("base64url");
   const files = new Map<string, SimLinkFile>();
   const redirects: { location: string; status: number }[] = [];

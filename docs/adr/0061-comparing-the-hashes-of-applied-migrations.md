@@ -1,350 +1,344 @@
-# 0061. Comparar las huellas de las migraciones aplicadas
+# 0061. Comparing the fingerprints of applied migrations
 
-Fecha: 2026-11-20. Estado: aceptada, revisada. Arreglo (N3), decidido por el equipo el
-19-nov-2026 como complemento del [ADR 0048](0048-a-migration-in-main-is-not-edited.md) y de otro cambio.
-Toca una ruta sensible (`packages/db/src/migrate*`): lleva revisión propia. Lo marcado como
-propuesta no estaba pedido.
+Date: 2026-11-20. Status: accepted, reviewed. Fix (N3), decided by the team on 19-Nov-2026 as a
+complement of [ADR 0048](0048-a-migration-in-main-is-not-edited.md) and of another change. It touches a
+sensitive route (`packages/db/src/migrate*`): it carries a review of its own. Anything marked as a
+proposal was not requested.
 
-## Qué pasaba
+## What was happening
 
-Drizzle anota en `drizzle.__drizzle_migrations` la huella de cada migración que aplica y su fecha
-del diario, pero no las compara: aplica lo que tenga una fecha posterior a la última anotada. Otro
-cambio impide fusionar una migración de main editada, pero no mira una base que ya quedó distinta de
-los archivos. Eso pasa si:
+Drizzle records in `drizzle.__drizzle_migrations` the fingerprint of each migration it applies and its
+journal date, but does not compare them: it applies what has a date later than the last one recorded.
+Another change prevents merging an edit to a migration already in main, but does not check a database
+that already differs from the files. That happens if:
 
-- se editó una migración antes de la regla del ADR 0048;
-- se restauró una copia de la base hecha por otra versión;
-- se corre una versión de la app que no es la que migró la base, en particular al volver a una
-  versión anterior después de migrar: la base trae migraciones que esa versión no tiene, y su
-  código escribiría sobre un esquema que no entiende.
+- a migration was edited before the rule of ADR 0048;
+- a copy of the database made by another version was restored;
+- a version of the app other than the one that migrated the database is run, in particular when going
+  back to a previous version after migrating: the database has migrations that version does not have,
+  and its code would write over a schema it does not understand.
 
-## Decisión
+## Decision
 
-1. **Qué se compara.** `runMigrations`, dentro del turno de migrar (ADR 0054) y antes de aplicar
-   nada, lee todas las filas del diario y las compara con la carpeta de migraciones:
-   - Cada fila con la migración de **su misma fecha** (`created_at` contra la fecha del diario de
-     la carpeta, como texto: exacta). La huella tiene que ser igual.
-   - La huella de los archivos es la que calcula drizzle (`readMigrationFiles`: SHA-256 del `.sql`
-     entero, tal cual). No se recalcula aquí: se usa la que ya trae, la misma que drizzle anotó.
-     El nombre de cada migración sale del diario de la carpeta (`meta/_journal.json`), porque
-     `readMigrationFiles` no lo devuelve.
-   - La comparación va **después de tomar el turno** y de dejar el índice único (ADR 0054, punto
-     7). Con el turno tomado nadie anota en medio, y una instancia que esperaba compara con lo que
-     la otra dejó anotado, no con lo de antes (prueba). Con las fechas ya únicas, cada fila tiene a
-     lo más un archivo con el que compararse.
-   - La transacción de migrar fija su nivel de aislamiento en `read committed`, tenga la base el
-     que tenga por defecto: es lo que hace cierto el punto anterior. Ver "Cambios de la revisión".
-2. **Tres clases de diferencia, y las tres hacen fallar sin aplicar nada:**
-   - **Editada.** La fila y el archivo de su fecha tienen otra huella. Una migración ya aplicada
-     se cambió.
-   - **Aplicada sin archivo.** Una fila a la que ningún archivo de esta versión corresponde por
-     fecha (o que no tiene fecha: la columna lo admite). La base está más adelante que el código,
-     o viene de otra rama.
-   - **Saltada (propuesta).** Un archivo con fecha anterior a la última aplicada y sin fila.
-     Drizzle lo saltaría para siempre y nada lo avisaría: la base queda sin una migración que los
-     archivos dicen que tiene. En main no puede pasar (`scripts/check-migrations.mjs` exige fechas
-     estrictamente crecientes), pero sí en una base que migró desde una rama y después recibió
-     main.
-     Una lista vacía quiere decir que la base es un prefijo exacto de los archivos y lo que falta
-     está pendiente de verdad.
-3. **Qué pasa con una fila aplicada que los archivos no tienen: falla, no avisa y sigue.** La
-   razón está en cómo se vuelve atrás una instalación: la única vuelta atrás que Mixto Lab sostiene
-   es restaurar el respaldo de antes de actualizar, porque las migraciones solo van hacia adelante
-   y la versión anterior no abre lo que guardó la nueva
-   ([restore.md](../deployment/restore.md), ADR 0005 y 0019). Sin esta comparación, poner el
-   código viejo sobre la base nueva no encuentra nada pendiente, `migrate` termina en verde y la
-   app vieja arranca y **escribe sobre una base que no entiende**. Con ella, `migrate` falla y
-   `app` no arranca: en modo servidor la app espera a que `migrate` termine bien (`compose.yaml`).
-   Avisar y seguir dejaría pasar justo eso.
-4. **El error dice qué, con qué huellas y qué hacer.** `MigrationJournalError` (un `AppError`,
-   código `conflict`), con la lista de diferencias en `problems` y en `details`. El mensaje trae,
-   por cada diferencia, el nombre de la migración, su fecha y las dos huellas (la del archivo y la
-   que anotó la base), y después qué hacer según la clase. Si hay más de diez, cuenta el resto.
-   Termina diciendo que no se aplicó nada y que no hay forma de saltarse la comprobación.
-5. **El error no muestra secretos.** Se arma solo con nombres de archivo, fechas y huellas. No
-   lleva el SQL, ni rutas, ni la dirección de la base ni nada de la conexión. Una huella de la base
-   que no tenga la forma de una (64 caracteres hexadecimales: una base tocada a mano) se corta a 80
-   caracteres y se cita entre comillas. El registro ya oculta contraseñas en los textos
-   (`scrub`). Hay prueba de que el mensaje no contiene la dirección ni la contraseña de la base.
-6. **Cómo se sale de una diferencia.** No hay variable, opción ni ajuste que acepte una diferencia:
-   la comprobación no se salta. Se sale haciendo que la base y los archivos coincidan, y eso pasa
-   por el repo o por quien opera la base:
-   - **Editada:** se deja el archivo como estaba (`git checkout`) y el cambio va en una migración
-     nueva al final del diario (ADR 0048). Si la base la migró otra versión, se corre esa versión.
-   - **Aplicada sin archivo:** se corre la versión que migró la base, o se restaura el respaldo de
-     antes de actualizar (`docs/deployment/restore.md`).
-   - **Saltada:** se crea la base de nuevo, o se restaura un respaldo anterior a la última
-     migración que anotó.
-     Quien opera la base puede corregir el diario con SQL (es su base), pero eso no se hace desde la
-     app ni desde ninguna opción de ella.
+1. **What is compared.** `runMigrations`, inside the migration turn (ADR 0054) and before applying
+   anything, reads all the journal's rows and compares them with the migrations folder:
+   - Each row with the migration of **its same date** (`created_at` against the date of the folder's
+     journal, as text: exact). The fingerprints have to match.
+   - The files' fingerprint is the one drizzle computes (`readMigrationFiles`: SHA-256 of the whole
+     `.sql`, as is). It is not recomputed here: the one drizzle already provides is used, the same one
+     it recorded. The name of each migration comes from the folder's journal (`meta/_journal.json`),
+     because `readMigrationFiles` does not return it.
+   - The comparison goes **after taking the turn** and leaving the unique index (ADR 0054, point 7).
+     While one instance holds the turn nobody records anything in between, and an instance that was
+     waiting compares with what the other one recorded, not with what was there before (test). With
+     dates already unique, each row has at most one file to compare with.
+   - The migration transaction sets its isolation level at `read committed`, whatever the database
+     default is: that is what makes the previous point true. See "Changes from the review".
+2. **Three classes of difference, and all three make it fail without applying anything:**
+   - **Edited.** The row and the file with its date have different fingerprints. An already applied
+     migration was changed.
+   - **Applied without a file.** A row with no file of this version matching its date (or that has no
+     date: the column admits it). The database is ahead of the code, or comes from another branch.
+   - **Skipped (proposal).** A file with a date earlier than the last one applied, and no row. Drizzle
+     would skip it forever with no warning: the database is left without a migration the files say it
+     has. In main it cannot happen (`scripts/check-migrations.mjs` requires strictly increasing dates),
+     but it can in a database that migrated from a branch and then received main. An empty list means
+     the database is an exact prefix of the files and what is missing is truly pending.
+3. **What happens with an applied row the files do not have: it fails, it does not warn and carry on.**
+   The reason lies in how an installation is rolled back: the only way back Mixto Lab supports is
+   restoring the backup from before upgrading, because migrations only go forward and the previous
+   version does not open what the new one wrote ([restore.md](../deployment/restore.md), ADR 0005 and
+   0019). Without this comparison, putting the old code on the new database finds nothing pending,
+   `migrate` finishes green and the old app starts and **writes over a database it does not
+   understand**. With it, `migrate` fails and `app` does not start: in server mode the app waits for
+   `migrate` to finish well (`compose.yaml`). Warning and carrying on would let through exactly that.
+4. **The error says what, with which fingerprints and what to do.** `MigrationJournalError` (an
+   `AppError`, code `conflict`), with the list of differences in `problems` and in `details`. The
+   message gives, for each difference, the name of the migration, its date and the two fingerprints (the
+   file's and the one the database recorded), and then what to do according to the class. If there are
+   more than ten, it counts the rest. It ends by saying that nothing was applied and that there is no
+   way of skipping the check.
+5. **The error shows no secrets.** It is built only with file names, dates and fingerprints. It carries
+   no SQL, no paths, no database address and nothing about the connection. A database fingerprint that
+   does not have the shape of one (64 hexadecimal characters: a database touched by hand) is cut to 80
+   characters and put in quotes. The log already hides passwords in texts (`scrub`). There is a test
+   that the message does not contain the database's address or password.
+6. **How to resolve a difference.** There is no variable, option or setting that accepts a difference:
+   the check is not skipped. You resolve it by making the database and the files agree, and that happens
+   in the repo or through whoever operates the database:
+   - **Edited:** restore the file to what it was (`git checkout`) and put the change in a new migration
+     at the end of the journal (ADR 0048). If another version migrated the database, run that version.
+   - **Applied without a file:** run the version that migrated the database, or restore the backup from
+     before upgrading (`docs/deployment/restore.md`).
+   - **Skipped:** create the database again, or restore a backup taken before the last migration it
+     recorded. Whoever operates the database may correct the journal with SQL (it is their database),
+     but the app offers no way or option to do that.
 
-## Lo que se supone
+## What is assumed
 
-- **Los archivos `.sql` llegan sin cambios de bytes a cada máquina.** La huella es la del archivo
-  tal cual: otro fin de línea (CRLF por LF) es otra huella. Git ya no los cambia: `.gitattributes`
-  fija el fin de línea de `packages/db/drizzle/*.sql` en LF (y el de todo el repositorio), y esa
-  regla le gana a la conversión de la máquina (`core.autocrlf`). La imagen del modo servidor copia la carpeta tal cual. Queda
-  supuesto que nadie copia el código por un medio que reescriba los fines de línea, y que no
-  queda un clon con conversión hecho antes de esta regla (hoy no hay ninguna instalación,
-  el registro interno). Si falla, falla del lado seguro: no aplica nada y nombra las migraciones;
-  se sale clonando de nuevo. Ver "Cambios de la revisión".
-- **Todo lo que está en main tiene una sola versión en la historia de main.** Se verificó el
-  19-nov-2026 recorriendo la historia y no se supuso (ver "Cómo se verificó"). Una base creada
-  desde cualquier punta de main pasa la comparación.
-- **Una base creada desde una rama de trabajo puede no pasar.** Una migración corregida en una
-  rama antes de entrar a main (ADR 0048, punto 2) deja su versión vieja en las bases de esa
-  rama. Esas bases no son de una instalación: se crean de nuevo.
-- **`migrate` es el punto donde la app deja de arrancar.** Lo es en modo servidor (la app espera a
-  `migrate`, y `install.sh` falla). En serverless, `runMigrations` corre "antes de publicar cada
-  versión" (`docs/deployment/serverless.md`): publicar una versión vieja sin pasar por ese paso
-  no la comprueba. Era un hueco: lo cierra el [ADR 0065](0065-the-serverless-app-compares-the-database-on-start.md)
-  (la app serverless compara al arrancar), en las versiones que lo traen.
+- **The `.sql` files arrive without byte changes on each machine.** The fingerprint is of the file as
+  is: a different line ending (CRLF for LF) gives a different fingerprint. Git no longer changes them:
+  `.gitattributes` fixes the line ending of `packages/db/drizzle/*.sql` to LF (and that of the whole
+  repository), and that rule overrides the machine's conversion (`core.autocrlf`). The server mode image
+  copies the folder as is. It remains assumed that nobody copies the code by a means that rewrites line
+  endings, and that no converted clone made before this rule is left (today there is no installation,
+  the internal log). If it fails, it fails on the safe side: it applies nothing and names the
+  migrations; cloning again fixes it. See "Changes from the review".
+- **Every migration in main has a single version in main's history.** This was verified on 19-Nov-2026
+  by walking the history, not assumed (see "How it was verified"). A database created from any head of
+  main passes the comparison.
+- **A database created from a working branch may not pass.** A migration corrected on a
+  branch before entering main (ADR 0048, point 2) leaves its old version in that branch's
+  databases. Those databases are not an installation's: they are created again.
+- **`migrate` is the point where the app stops starting.** That is the case in server mode (the app
+  waits for `migrate`, and `install.sh` fails). In serverless, `runMigrations` runs "before publishing
+  each version" (`docs/deployment/serverless.md`): publishing an old version without going through that
+  step skips the check. It was a gap: [ADR
+0065](0065-the-serverless-app-compares-the-database-on-start.md) closes it (the serverless app
+  compares on starting), in the versions that bring it.
 
-## Cómo se verificó que main no trabe ninguna base
+## How it was verified that main locks no database out
 
-El issue pedía comprobar que ninguna migración tiene dos versiones en la historia de main. Se
-recorrió, no se supuso:
+The issue asked to check that no migration has two versions in main's history. It was
+walked, not assumed:
 
-- Los 78 PR fusionados a main tienen su commit de fusión en la cadena de primeros padres de main
-  (`git log origin/main --first-parent`, 79 commits: los 78 y el primero). Esos son los únicos
-  estados que tuvo main. Hay más commits en la historia completa (449), de las ramas de trabajo:
-  ahí, ocho migraciones tienen más de una versión (la 0006, la 0011 y otras), porque se corrigieron
-  en la rama antes de entrar, como permite el ADR 0048. Nunca estuvieron en main.
-- Sobre esos 79 estados, por cada `.sql` de `packages/db/drizzle/`
-  (`git log origin/main --first-parent --format=%H -- <archivo>` y el blob de cada commit): una
-  sola versión cada uno. Lo mismo para cada entrada del diario (tag, fecha, `breakpoints`,
-  `version`): 22 entradas, 22 combinaciones distintas, ninguna con dos versiones ni dos fechas
-  iguales. Ningún `.sql` se borró ni renombró en la cadena de main.
-- La 0011, que la revisión de la tarea 9 corrigió en su lugar, entró a main una sola vez (ya con la corrección; la revisión otro cambio fue a la rama de la tarea).
-- Una base creada desde main, por `runMigrations` y por el `migrate` de drizzle, pasa la
-  comparación: lo prueban "deja el mismo diario que drizzle" y "una base que migró drizzle pasa".
+- The 78 PRs merged to main have their merge commit in main's first-parent chain
+  (`git log origin/main --first-parent`, 79 commits: the 78 and the first). Those are the only
+  states main had. There are more commits in the complete history (449), of the working branches:
+  there, eight migrations have more than one version (0006, 0011 and others), because they were corrected
+  on the branch before entering, as ADR 0048 allows. They were never in main.
+- Over those 79 states, for each `.sql` of `packages/db/drizzle/`
+  (`git log origin/main --first-parent --format=%H -- <archivo>` and each commit's blob): a single
+  version each. The same for each journal entry (tag, date, `breakpoints`, `version`): 22 entries, 22
+  different combinations, none with two versions or two equal dates. No `.sql` was deleted or renamed in
+  main's chain.
+- 0011, which the review of task 9 corrected in place, entered main only once (already with the correction; the other change's review went to the task's branch).
+- A database created from main, by `runMigrations` and by drizzle's `migrate`, passes the
+  comparison: "deja el mismo diario que drizzle" and "una base que migró drizzle pasa" test it.
 
-## Lo que cuesta
+## What it costs
 
-- Una base restaurada o creada desde una versión que no es una punta de main no pasa. Es lo que
-  se busca; el error dice qué hacer.
-- `migrate` lee todo el diario en cada corrida (unas decenas de filas) y las huellas ya las
-  calculaba para leer los archivos.
-- Una diferencia en la base deja de poder resolverse por la vía fácil de "correr otra vez". Quien
-  opera tiene que decidir entre la versión que migró y el respaldo.
+- A database restored or created from a version that is not a head of main does not pass. That is
+  intended; the error says what to do.
+- `migrate` reads the whole journal on each run (a few dozen rows), and the fingerprints were already
+  being computed when reading the files.
+- A difference in the database can no longer be resolved the easy way, by "running it again". Whoever
+  operates has to decide between the version that migrated and the backup.
 
-## Cómo se prueba
+## How it is tested
 
-- `packages/db/src/migrate-journal.test.ts` (sin base): la comparación sobre lo leído, cada clase
-  de diferencia, la fecha exacta, las filas sin fecha, el nombre de cada migración y la forma del
-  mensaje.
-- `packages/db/src/migrate.test.ts`, "las huellas de lo ya aplicado", sobre una base de prueba y
-  una carpeta armada con `migrationsFolderWith`, con una migración pendiente en cada caso de
-  falla:
-  - archivos sin cambios: pasa, aplica lo pendiente, y correrlo otra vez no hace nada;
-  - con la primera y con la última migración aplicada editadas en la carpeta: falla, nombra la
-    migración, trae las dos huellas, no aplica la pendiente ni cambia el diario, y el mensaje no
-    trae la dirección de la base ni su contraseña;
-  - tres formas de fila sin archivo (la base más adelante que los archivos, una fila sin fecha y
-    una más vieja que todo): falla sin aplicar nada;
-  - un archivo más viejo que la última aplicada y sin fila: falla (propuesta);
-  - una instancia que espera el turno compara con lo que la otra anotó mientras ella esperaba;
-  - dos instancias a la vez sobre una base ya migrada con una pendiente: la aplican una sola vez;
-  - una base migrada por el `migrate` de drizzle pasa.
-- De la revisión, en el mismo bloque, con la base en `repeatable read` y en `serializable` por
-  defecto: la versión anterior que espera el turno mientras la nueva migra falla con una fila sin
-  archivo, y dos instancias a la vez aplican lo pendiente una sola vez sin que ninguna falle. Sin
-  fijar el aislamiento, fallan las cuatro.
-- De la revisión, en `migrate-journal.test.ts`: git contesta `eol: lf` para cada `.sql` de la
-  carpeta (`git check-attr`), y ninguno trae un retorno de carro. Sin `.gitattributes`, la primera
-  falla.
-- De la revisión, fuera del paquete (`node --test`, sin la caché de `turbo`):
-  `deploy/install.test.mjs`, qué respaldo nombra `install.sh` y qué versión deja anotada cuando
-  la versión no arranca; y `deploy/line-endings.test.mjs`, que git saca con LF todo archivo del
-  repositorio.
-- Con la comparación quitada, siete de las diez pruebas de ese bloque fallan (las tres que pasan
-  son las de "sin cambios", la de drizzle y la de dos instancias, que no deben cambiar). Siguen pasando las del turno
-  (ADR 0054) y las de `migration-0005` y `migration-0027`, que migran en dos tandas con carpetas
-  que son prefijo de la carpeta de verdad.
+- `packages/db/src/migrate-journal.test.ts` (without a database): the comparison over what was read,
+  each class of difference, the exact date, rows without a date, each migration's name and the shape of
+  the message.
+- `packages/db/src/migrate.test.ts`, "las huellas de lo ya aplicado", on a test database and
+  a folder built with `migrationsFolderWith`, with a pending migration in each failure
+  case:
+  - files without changes: it passes, applies what is pending, and running it again does nothing;
+  - with the first and with the last applied migration edited in the folder: it fails, names the
+    migration, gives both fingerprints, neither applies the pending one nor changes the journal, and the
+    message does not contain the database's address or password;
+  - three forms of row without a file (the database further ahead than the files, a row without a date and
+    one older than everything): it fails without applying anything;
+  - a file older than the last applied and without a row: it fails (proposal);
+  - an instance waiting for the turn compares with what the other recorded while it waited;
+  - two instances at once on an already migrated database with one pending: apply it only once;
+  - a database migrated by drizzle's `migrate` passes.
+- From the review, in the same block, with the database in `repeatable read` and in `serializable` by
+  default: the previous version waiting for the turn while the new one migrates fails with a row without
+  a file, and two instances at once apply what is pending only once without any failing. Without
+  fixing the isolation, the four fail.
+- From the review, in `migrate-journal.test.ts`: git answers `eol: lf` for each `.sql` of the folder
+  (`git check-attr`), and none contains a carriage return. Without `.gitattributes`, the first fails.
+- From the review, outside the package (`node --test`, without `turbo`'s cache):
+  `deploy/install.test.mjs`, which backup `install.sh` names and which version it leaves recorded when
+  the version does not start; and `deploy/line-endings.test.mjs`, that git checks out every file in the
+  repository with LF.
+- With the comparison removed, seven of the ten tests of that block fail (the three that pass
+  are those of "without changes", drizzle's and that of two instances, which must not change). Those of the turn
+  (ADR 0054) and those of `migration-0005` and `migration-0027`, which migrate in two batches with folders
+  that are a prefix of the real folder, keep passing.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Toda migración nueva entra al final del diario, con fecha mayor que la última (ADR 0048):
-  cualquier otra cosa hace fallar `migrate` en las bases que ya la aplicaron, y ahora la falla es
-  la de este ADR.
-- Si una tarea arma una carpeta de migraciones para una prueba y migra la misma base dos veces
-  con carpetas distintas, la segunda tiene que traer a la primera como prefijo exacto (mismo SQL y
-  misma fecha en cada migración). `migrationsFolderWith` da la misma fecha a su primera migración
-  extra, así que dos carpetas hechas por separado chocan en ella.
-- Un cambio al esquema de `drizzle.__drizzle_migrations` (si una versión nueva de drizzle lo
-  cambia) tiene que revisar `compareJournal`: asume `hash` y `created_at`.
-- Una migración nueva se escribe con fin de línea LF, como las genera drizzle. Git la guarda y la
-  saca así (`.gitattributes`); la prueba "los bytes de las migraciones" avisa si no.
-- Todo archivo de texto del repositorio sale con LF (`.gitattributes`). Un archivo que necesite
-  otro fin de línea, por ejemplo un dato de prueba con CRLF, se marca `-text` ahí: si no, git lo
-  guarda con LF.
-- Queda abierto: comprobar también al arrancar la app, solo de lectura, para el modo serverless.
+- Every new migration goes at the end of the journal, with a date later than the last (ADR 0048):
+  anything else makes `migrate` fail on databases that already applied it, and now the failure is that
+  of this ADR.
+- If a task builds a migrations folder for a test and migrates the same database twice
+  with different folders, the second has to bring the first as an exact prefix (same SQL and
+  same date on each migration). `migrationsFolderWith` gives the same date to its first extra
+  migration, so two folders made separately collide on it.
+- A change to the schema of `drizzle.__drizzle_migrations` (if a new drizzle version changes
+  it) has to review `compareJournal`: it assumes `hash` and `created_at`.
+- A new migration is written with LF line ending, as drizzle generates them. Git stores and checks them
+  out that way (`.gitattributes`); the test "los bytes de las migraciones" warns if not.
+- Every text file of the repository is checked out with LF (`.gitattributes`). A file that needs another
+  line ending, for example a test datum with CRLF, is marked `-text` there: otherwise git stores it with
+  LF.
+- Still open: also checking when the app starts, read-only, for serverless mode.
 
-## Cambios de la revisión (2026-11-20)
+## Changes from the review (2026-11-20)
 
-Revisó Fable 5.2, esfuerzo alto. Dos hallazgos graves, arreglados cada uno con su prueba; lo demás
-se reprodujo.
+Reviewed by Fable 5.2, high effort. Two serious findings, each fixed with its test; the rest held up
+when reproduced.
 
-### Grave 1: con otro nivel de aislamiento en la base, la comparación miraba un diario viejo
+### Serious 1: with a different isolation level in the database, the comparison looked at an old journal
 
-El PR afirmaba que la instancia que espera el turno compara con lo que la otra dejó anotado. Es
-cierto solo si la transacción corre en `read committed`. La transacción partía con `begin` a
-secas, así que tomaba el nivel que la base tenga por defecto (`default_transaction_isolation`, que
-quien opera puede poner por base o por rol). Con `repeatable read` o `serializable`, una
-transacción mira la base como estaba en su primera sentencia, y esa sentencia (los ajustes de
-`DEAD_CLIENT_SETTINGS`) va antes de esperar el turno. Al recibirlo, lee el diario de antes.
+The PR claimed that the instance waiting for the turn compares with what the other one recorded. It is
+true only if the transaction runs in `read committed`. The transaction started with a bare `begin`, so
+it took the database's default level (`default_transaction_isolation`, which an operator may set per
+database or per role). With `repeatable read` or `serializable`, a transaction sees the database as it
+was at its first statement, and that statement (the settings of `DEAD_CLIENT_SETTINGS`) runs before
+waiting for the turn. So when it gets the turn, it reads the old journal.
 
-Medido contra Postgres, con la base en cada uno de esos dos niveles:
+Measured against Postgres, with the database at each of those two levels:
 
-- **La versión anterior espera el turno mientras la nueva migra.** No tiene nada pendiente, no ve
-  la fila que la nueva anotó y termina en verde. Es justo el caso del punto 3: `migrate` pasa y la
-  app vieja arranca sobre una base que no entiende. La comparación no dice nada.
-- **La que espera trae otro SQL con la misma fecha** (la prueba del turno de este ADR). No sale
-  `MigrationJournalError`: aplica lo suyo y falla al anotar. En `repeatable read`, con 23505, por
-  el índice del ADR 0054; en `serializable`, con 40001. La base deshace lo que hizo.
-- **Dos instancias iguales con una migración pendiente.** La segunda la aplica otra vez y falla
-  (`CREATE TABLE` de lo que ya existe). Esto ya pasaba con otro cambio, antes de este PR: se comprobó
-  con el `migrate.ts` de `ef1e250`. Nada queda aplicado dos veces, por el índice, pero la
-  condición "dos a la vez siguen migrando de a una" no se cumplía.
+- **The previous version waits for the turn while the new one migrates.** It has nothing pending, does
+  not see the row the new one recorded and finishes green. This is exactly the case of point 3:
+  `migrate` passes and the old app starts on a database it does not understand. The comparison says
+  nothing.
+- **The waiting one has different SQL with the same date** (the turn test of this ADR). No
+  `MigrationJournalError` is raised: it applies its own and fails when recording it. In
+  `repeatable read`, with 23505, through ADR 0054's index; in `serializable`, with 40001. The database
+  rolls back what it did.
+- **Two equal instances with a pending migration.** The second applies it again and fails
+  (`CREATE TABLE` of what already exists). This already happened before this PR: it was checked with
+  `ef1e250`'s `migrate.ts`. Nothing is left applied twice, because of the index, but the condition "two
+  at once still migrate one at a time" was not met.
 
-Arreglo: la transacción empieza con `begin transaction isolation level read committed`
-(`BEGIN`, en `migrate.ts`). Cada sentencia ve lo confirmado hasta ese momento, así que lo que se
-lee con el turno tomado es lo que hay. Es el nivel con que ya corrían las migraciones en toda base
-que no lo cambia. No se reordenaron las sentencias para tomar el turno primero: eso solo
-funcionaría mientras nadie agregue una lectura antes.
+Fix: the transaction starts with `begin transaction isolation level read committed` (`BEGIN`, in
+`migrate.ts`). Each statement sees what was committed until that moment, so what is read with the turn
+taken is what is there. It is the level migrations already ran with on every database that does not
+change it. The statements were not reordered to take the turn first: that would only work as long as
+nobody added a read before it.
 
-### Grave 2: un clon con conversión de fines de línea trababa una base buena
+### Serious 2: a clone with line ending conversion locked a good database
 
-El PR lo dejaba como supuesto y como pendiente. Se reprodujo: un clon de esta rama con
-`core.autocrlf=true` saca los 22 `.sql` con CRLF (`git ls-files --eol`: `i/lf w/crlf`), y con esa
-carpeta `runMigrations` sobre una base buena falla con las 22 como editadas. El consejo del error
-(dejar el archivo como estaba) no sirve: en git los archivos son los mismos. El caso real es
-serverless, donde `migrate` se corre "desde el proceso de publicación o desde tu máquina"
-(`docs/deployment/serverless.md`): una vez desde una máquina con conversión y otra desde una sin
-ella. Antes de este PR no importaba, porque nadie comparaba.
+The PR left it as an assumption and as pending. It was reproduced: a clone of this branch with
+`core.autocrlf=true` checks out the 22 `.sql` files with CRLF (`git ls-files --eol`: `i/lf w/crlf`), and
+with that folder `runMigrations` on a good database fails reporting all 22 as edited. The error's advice
+(restoring the file) is no help: in git the files are the same. The real case is serverless, where
+`migrate` is run "from the publishing process or from your machine" (`docs/deployment/serverless.md`):
+once from a machine with conversion and another from one without it. Before this PR it did not matter,
+because nothing compared them.
 
-Tenía que cerrarse ahora y no después: hoy ninguna base tiene anotadas huellas de archivos con
-CRLF, y fijar los fines de línea más tarde trabaría a las que sí las tuvieran.
+It had to be closed now and not later: today no database has recorded fingerprints of CRLF files, and
+fixing line endings later would lock those that did.
 
-Arreglo: `.gitattributes` en la raíz, con `packages/db/drizzle/*.sql text eol=lf`. Comprobado con
-un clon con `core.autocrlf=true` después del cambio: los `.sql` salen con LF y con las mismas
-huellas.
+Fix: `.gitattributes` at the root, with `packages/db/drizzle/*.sql text eol=lf`. Checked with a clone
+with `core.autocrlf=true` after the change: the `.sql` files are checked out with LF and with the same
+fingerprints.
 
-### Lo que se comprobó y se sostiene
+### What was checked and holds
 
-- **La historia de main, rehecha.** Sobre la cadena de primeros padres de `origin/main` (80
-  estados al revisar; 79 en `ef1e250`, con 78 PR, como dice el PR), el diario de cada estado es
-  prefijo exacto del siguiente por fecha y huella, las fechas van estrictamente en orden y ningún
-  `.sql` trae CRLF. Es más de lo que miró el PR (una sola versión por archivo): descarta también
-  una migración que hubiera entrado en medio. 22 migraciones, ninguna con dos versiones.
-- **La huella.** `readMigrationFiles` de drizzle 0.45.4 calcula el SHA-256 del texto del archivo
-  entero, y su `migrate` anota esa huella con la fecha del diario. Una base migrada por drizzle o
-  por la versión anterior pasa.
-- **La clase "saltada" es correcta.** El `migrate` de drizzle 0.45.4 aplica solo lo que tiene
-  fecha mayor que la última anotada (`pg-core/dialect.js`): un archivo más viejo sin fila no se
-  aplicaría nunca. Una base de main no puede tenerlo: `scripts/check-migrations.mjs` exige fechas
-  en orden estricto y el CI lo corre, y la historia lo confirma. Dos ramas que entran en otro
-  orden no lo producen: la segunda tiene que volver a generar su migración para pasar esa
-  comprobación.
-- **El archivo armado y la imagen.** `dist/migrate.mjs` no lleva el SQL adentro: lee la carpeta
-  `../drizzle`, que la imagen copia tal cual. Corrido contra una base de prueba, y dentro de la
-  imagen en la prueba de la vuelta atrás.
-- **El error.** Con una fila sin archivo, con el diario ilegible (una columna renombrada) y con una
-  fecha repetida, la línea del registro no trae la dirección ni la clave. Un texto con forma de
-  dirección puesto a mano en `hash` sale con la clave tapada.
-- **La vuelta atrás, corrida de verdad en los dos modos.**
-  - Servidor, con Docker, en un proyecto de compose aparte: instalar, actualizar a una versión
-    con una migración nueva, volver el código y `./install.sh`: `migrate` se niega y la app no
-    arranca. `./restore.sh --replace` con el respaldo de antes de actualizar termina, la tabla
-    nueva no está y todo queda arriba. El respaldo de la versión nueva se rechaza con el código
-    anterior.
-  - Serverless, sobre el Postgres de prueba: respaldo con el `pg_dump` de la guía, migrar a la
-    versión nueva, `db:migrate` de la anterior falla; restaurar el respaldo y `db:migrate` de la
-    anterior pasa.
-- **Lo que afirma el PR.** Con la comparación quitada fallan siete de las diez pruebas del bloque.
-  Las pruebas de `migrate.test.ts` que venían de otro cambio y de su revisión no cambiaron: el PR solo
-  agrega.
+- **Main's history, checked again.** Over the first-parent chain of `origin/main` (80 states at review
+  time; 79 at `ef1e250`, with 78 PRs, as the PR says), the journal of each state is an exact prefix of
+  the next by date and fingerprint, the dates go strictly in order and no `.sql` contains CRLF. That
+  goes further than the PR did (a single version per file): it also rules out a migration that might
+  have entered in the middle. 22 migrations, none with two versions.
+- **The fingerprint.** `readMigrationFiles` of drizzle 0.45.4 computes the SHA-256 of the whole file's
+  text, and its `migrate` records that fingerprint with the journal date. A database migrated by drizzle
+  or by the previous version passes.
+- **The "skipped" class is right.** The `migrate` of drizzle 0.45.4 applies only what has a date later
+  than the last noted (`pg-core/dialect.js`): an older file without a row would never be applied. A main
+  database cannot have it: `scripts/check-migrations.mjs` requires dates in strict order and CI runs it,
+  and the history confirms it. Two branches merged in a different order do not produce it: the second
+  has to regenerate its migration to pass that check.
+- **The built file and the image.** `dist/migrate.mjs` does not bundle the SQL: it reads the folder
+  `../drizzle`, which the image copies as is. Run against a test database, and inside the image in the
+  rollback test.
+- **The error.** With a row without a file, with the unreadable journal (a renamed column) and with a
+  repeated date, the log line does not bring the address or the password. An address-like text put by
+  hand in `hash` comes out with the password masked.
+- **The rollback, run for real in both modes.**
+  - Server, with Docker, in a separate compose project: installing, upgrading to a version with a new
+    migration, rolling the code back and running `./install.sh`: `migrate` refuses and the app does not
+    start. `./restore.sh --replace` with the backup from before upgrading finishes, the new table is
+    gone and everything comes up. The new version's backup is rejected with the previous code.
+  - Serverless, on the test Postgres: backup with the guide's `pg_dump`, migrating to the
+    new version, the previous one's `db:migrate` fails; restoring the backup and the previous one's `db:migrate`
+    passes.
+- **What the PR reports.** With the comparison removed, seven of the ten tests of the block fail. The
+  tests of `migrate.test.ts` that came from another change and its review did not change: the PR only
+  adds.
 
-### Tres menores arreglados después (2026-11-20)
+### Three minor ones fixed afterwards (2026-11-20)
 
-El orquestador pidió arreglar tres de los menores antes de fusionar, porque el primero lo
-empeoraba este mismo cambio: con la comparación, la vuelta atrás del modo servidor pasa siempre
-por un `install.sh` que falla.
+The orchestrator asked for three of the minor ones to be fixed before merging, because this very change
+made the first one worse: with the comparison, the server mode rollback always goes through a failing
+`install.sh`.
 
-- **`install.sh` en la vuelta atrás.** Al volver el código a la versión anterior, la migración se
-  niega sobre la base que dejó la nueva, y el guion nombraba como "el respaldo de antes de esta
-  actualización" el que acababa de tomar, que es de la base nueva; además dejaba `MIXTO_VERSION`
-  en la versión nueva, y los respaldos de después de restaurar anotaban una versión que no corría.
-  Ahora:
-  - Reconoce la vuelta atrás con datos, no con el texto del registro: la imagen de esta versión
-    quedó hecha (por eso construir y levantar van por separado) y el respaldo que acaba de tomar
-    anota una última migración posterior a todas las del diario de este código.
-  - Dice que el fallo es el esperado y nombra el respaldo que sirve: de los de antes de
-    actualizar, el más nuevo que hizo esta versión (`mixtoVersion`) **y** que no trae una
-    migración posterior a las de este código (`lastMigrationAt`). La versión sola no alcanza: se
-    repite si se va y se vuelve dos veces, y `install.sh` corrido dos veces sin restaurar deja un
-    respaldo con esta versión anotada sobre la base nueva. Si ninguno cumple, lo dice y no nombra
-    ninguno.
-  - Lee las fichas (`manifest.json`) por el servicio de respaldo, que es quien las escribe, y no
-    desde la máquina. En Linux ese servicio corre como administrador y deja las carpetas cerradas
-    (`umask 077`): quien corre `install.sh` puede no tener permiso para abrirlas, y el guion
-    caería sin avisar a nombrar el último por orden. Si no logra leerlas, lo dice, no nombra
-    ninguno y la versión anotada vuelve a la que estaba.
-  - Deja anotada la versión de este código, que es la que corre cuando `restore.sh` termina y
-    vuelve a crear el servicio de respaldo. Si la imagen no alcanzó a construirse, la versión
-    vuelve a la que estaba, como antes. Una actualización hacia adelante que falla sigue igual.
-  - `docs/deployment/restore.md` dice que ese aviso es el esperado y qué hacer.
-- **Fines de línea de todo el repositorio.** `.gitattributes` lleva `* text=auto eol=lf`, además
-  de la línea de las migraciones. Es la misma causa del grave 2: un clon con conversión dejaba con
-  CRLF los guiones de `deploy/server`, que así no corren ni en la máquina ni en los contenedores.
-  Es una regla para todo y no una lista, para que un guion nuevo quede cubierto sin anotarlo. No
-  cambia nada en el índice (ningún archivo estaba guardado con CRLF) y lo binario no se toca.
-- **La vuelta atrás en serverless.** El error de una fila sin archivo manda también a
-  `docs/deployment/serverless.md`, que ahora tiene [Going back to the previous version](../deployment/serverless.md#going-back-to-the-previous-version) con lo que se
-  corrió: respaldo antes de migrar, restaurar en una base vacía, `db:migrate` de la versión
-  anterior en verde y recién entonces publicar. Restaurar encima de la base nueva no sirve:
-  `pg_restore` se niega, y forzado con `--clean` deja las tablas de la versión nueva con un diario
-  que dice que no se aplicaron, sin que `db:migrate` lo note.
+- **`install.sh` on rollback.** When the code was rolled back to the previous version, the migration
+  refused to run on the database the new one had left, and the script named as "the backup from before
+  this upgrade" the one it had just taken, which is of the new database; it also left `MIXTO_VERSION` at
+  the new version, and backups taken after restoring recorded a version that was not running. Now:
+  - It recognizes the rollback with data, not with the log's text: this version's image was built (that
+    is why building and starting are separate steps) and the backup it has just taken records a last
+    migration later than every one in this code's journal.
+  - It says the failure is expected and names the backup to use: among those from before upgrading, the
+    newest made by this version (`mixtoVersion`) **and** that contains no migration later than this
+    code's (`lastMigrationAt`). The version alone is not enough: it repeats if you go back and forth
+    twice, and running `install.sh` twice without restoring leaves a backup of the new database labeled
+    with this version. If none qualifies, it says so and names none.
+  - It reads the manifests (`manifest.json`) through the backup service, which writes them, and not from
+    the host machine. On Linux that service runs as administrator and leaves the folders closed
+    (`umask 077`): whoever runs `install.sh` may not have permission to open them, and the script would
+    silently fall back to naming the last one in order. If it cannot read them, it says so, names none,
+    and the recorded version goes back to what it was.
+  - It records this code's version, which is the one that runs when `restore.sh` finishes and creates
+    the backup service again. If the image failed to build, the version goes back to what it was, as
+    before. A failed forward upgrade behaves as before.
+  - `docs/deployment/restore.md` says that warning is expected and what to do.
+- **Line endings across the whole repository.** `.gitattributes` carries `* text=auto eol=lf`, besides
+  the migrations line. It is the same cause as serious 2: a converted clone left the `deploy/server`
+  scripts with CRLF, so they ran neither on the machine nor in the containers. It is a rule for
+  everything rather than a list, so a new script is covered without adding it. It changes nothing in the
+  index (no file was stored with CRLF) and binaries are not touched.
+- **The rollback in serverless.** The error of a row without a file also points to
+  `docs/deployment/serverless.md`, which now has [Going back to the previous
+version](../deployment/serverless.md#going-back-to-the-previous-version) with what was run: backup
+  before migrating, restoring on an empty database, the previous version's `db:migrate` green and only
+  then publishing. Restoring on top of the new database does not work: `pg_restore` refuses, and forcing
+  it with `--clean` leaves the new version's tables with a journal that says they were not applied, and
+  `db:migrate` does not notice.
 
-Corrido de verdad con Docker sobre el commit del arreglo, en un proyecto de compose aparte:
-instalar, actualizar a una versión con una migración nueva, volver el código y `./install.sh` dos
-veces, sin restaurar entre una y otra. Las dos veces el aviso dice que es lo esperado y nombra el
-primer respaldo, no los recién tomados. Con esa orden, `restore.sh --replace` termina; `.env` y el
-servicio de respaldo quedan con la versión anterior, y un respaldo tomado después la anota. Con un clon hecho con `core.autocrlf=true`, ningún archivo
-sale con CRLF. La vuelta atrás de serverless se corrió con las órdenes de la guía, tal como están
-escritas, contra el Postgres de prueba; restaurar con el respaldo de un Postgres administrado no
-se probó.
+Run for real with Docker on the fix's commit, in a separate compose project: installing, upgrading to a
+version with a new migration, rolling the code back and running `./install.sh` twice, without restoring
+in between. Both times the warning says it is expected and names the first backup, not the newly taken
+ones. With that command, `restore.sh --replace` finishes; `.env` and the backup service are left on the
+previous version, and a backup taken afterwards records it. With a clone made with `core.autocrlf=true`,
+no file is checked out with CRLF. The serverless rollback was run with the guide's commands, as written,
+against the test Postgres; restoring with a managed Postgres's backup was not tested.
 
-**Lo que se supone ahora.** Entre el `install.sh` que falla en la vuelta atrás y el
-`restore.sh`, `.env` anota la versión de este código y la base todavía es la de la nueva. Un
-respaldo tomado en ese rato (el diario, o el de otro `install.sh`) anota una versión que no es la
-de su base. Si pasa, no se pierde nada: `restore.sh` lo rechaza con el código anterior porque
-mira las migraciones y no la versión, y `install.sh` no lo nombra. Anotar bien ese rato pide que
-`restore.sh` escriba la versión al terminar, sabiendo de qué versión es la imagen; no se hizo
-aquí.
+**What is assumed now.** Between the `install.sh` that fails on rollback and the `restore.sh`, `.env`
+records this code's version while the database is still the new one's. A backup taken in that window
+(the daily one, or another `install.sh` run) records a version that does not match its database. If it
+happens, nothing is lost: `restore.sh` rejects it with the previous code because it looks at migrations
+and not the version, and `install.sh` does not name it. Recording that window correctly would require
+`restore.sh` to write the version when it finishes, knowing which version the image is; it was not done
+here.
 
-### Menores, sin cambio (van a issue)
+### Minor ones, unchanged (left for an issue)
 
-- `details.problems` lleva la huella que anotó la base sin cortar; el mensaje sí la corta. Una
-  base tocada a mano puede dejar una línea de registro muy larga.
-- Ninguna prueba fija cómo calcula drizzle la huella (SHA-256 del archivo): si una versión nueva
-  la calculara de otra forma, las pruebas pasarían y toda base dejaría de calzar. Falta una que
-  la compare con una huella calculada aparte.
-- Con una fecha repetida en el diario, quien opera ve el error crudo de crear el índice (23505),
-  sin decir qué hacer. Viene del ADR 0054.
-- Con todas las migraciones como editadas, el consejo del error no menciona los fines de línea.
-- `.gitattributes` está en la raíz y no entra en lo que `turbo` mira para la tarea `test` de
-  `@mixto/db`: si alguien lo borra, la prueba que lo cuida puede salir de la caché sin correr.
-  La de `deploy/line-endings.test.mjs` corre sin esa caché.
-- En una actualización hacia adelante que falla, `install.sh` sigue nombrando el último respaldo
-  por orden y anotando la versión anterior aunque la migración nueva haya alcanzado a correr.
-  Salió al arreglar la vuelta atrás; no se tocó.
-- Por lo mismo de las carpetas cerradas, en Linux `restore.sh` necesita permiso para leer el
-  respaldo que se le da (comprueba sus huellas desde la máquina). Es anterior a este cambio y no
-  se comprobó en una máquina Linux: sale de leer `compose.yaml` y `backup.sh`.
+- `details.problems` carries the fingerprint the database recorded without truncating it; the message
+  does truncate it. A hand-edited database may produce a very long log line.
+- No test pins down how drizzle computes the fingerprint (SHA-256 of the file): if a new version
+  computed it differently, the tests would pass and every database would stop matching. A test comparing
+  it with a separately computed fingerprint is missing.
+- With a repeated date in the journal, the operator sees the raw error of creating the index (23505),
+  without saying what to do. It comes from ADR 0054.
+- With all migrations as edited, the error's advice does not mention line endings.
+- `.gitattributes` is at the root and is not among the inputs `turbo` watches for the `test` task of
+  `@mixto/db`: if someone deletes it, the test that guards it may be served from cache without running.
+  That of `deploy/line-endings.test.mjs` runs without that cache.
+- On a failing forward upgrade, `install.sh` still names the last backup in order, recorded with the
+  previous version, even if the new migration did run. This surfaced while fixing the rollback; it was
+  not touched.
+- For the same closed-folders reason, on Linux `restore.sh` needs permission to read the backup given to
+  it (it checks its fingerprints from the machine). This predates the change and was not checked on a
+  Linux machine: it comes from reading `compose.yaml` and `backup.sh`.
 
-### Lo que queda
+### What remains
 
-- En serverless, publicar una versión anterior sin correr `migrate` no se comprueba (ya anotado).
-- Un proceso detenido con el turno hace esperar a los demás sin plazo: es otro cambio, que espera una
-  decisión.
+- In serverless, publishing a previous version without running `migrate` is not checked (already noted).
+- A process stopped while holding the turn makes the others wait with no deadline: that is another
+  change, awaiting a decision.

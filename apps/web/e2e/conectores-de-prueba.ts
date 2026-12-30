@@ -1,11 +1,11 @@
 /**
- * Se carga antes que la app en la instalación de los recorridos con conectores de mentira
- * (`serve.ts conectores`). Deja armado el registro de conectores del proceso con la fuente de
- * prueba de `@mixto/connectors/testing`, que pide un secreto de varias líneas y repite sus
- * secretos en todo lo que devuelve. La app usa el registro que encuentra (`server/connectors.ts`)
- * en lugar de armar el suyo: el producto no cambia ni lleva código de prueba.
+ * Loaded before the app in the walkthroughs installation with fake connectors
+ * (`serve.ts conectores`). It leaves the process's connector registry built with the test source of
+ * `@mixto/connectors/testing`, which asks for a multi-line secret and repeats its secrets in
+ * everything it returns. The app uses the registry it finds (`server/connectors.ts`) instead of
+ * building its own: the product does not change or carry test code.
  *
- * `serve.ts` lo arma con esbuild en un archivo suelto y lo pasa a Node con `--import`.
+ * `serve.ts` builds it with esbuild into a loose file and passes it to Node with `--import`.
  */
 import { createConnectorRegistry } from "@mixto/connectors";
 import { createLeakyConnector } from "@mixto/connectors/testing";

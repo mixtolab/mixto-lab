@@ -7,7 +7,9 @@ import {
 import { resetInstallation } from "./db";
 import { test } from "./fixtures";
 
-/** La pantalla de cuenta en escritorio (ADR 0060; otro cambio, ADR 0117). El mismo recorrido va en teléfono. */
+/**
+ * The account screen on desktop (ADR 0060; another change, ADR 0117). The same walkthrough goes on a phone.
+ */
 test.beforeEach(async () => {
   await resetInstallation();
 });

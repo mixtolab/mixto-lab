@@ -7,7 +7,7 @@ const harness = discoveryHarness(() => ({
   good: {
     all: { input: {}, total: 2 },
     search: { input: { search: "nuevas" }, total: 1 },
-    // «parcela» está en el texto de la consulta: la búsqueda no lo mira.
+    // «parcela» is in the query text: the search does not look at it.
     query: { input: { search: "parcela" }, total: 0 },
   },
   bad: LONG_SEARCH,

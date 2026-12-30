@@ -17,7 +17,7 @@ const store = { type: "choice", label: "Tienda", default: null };
 
 describe("control-select", () => {
   it("pasa la suite del contrato de widget", async () => {
-    // Las opciones salen de los datos y elegir escribe la región.
+    // The options come from the data and choosing writes the region.
     const basic: NonNullable<Examples[1]>[string] = {
       parts: {
         options: {},
@@ -33,7 +33,8 @@ describe("control-select", () => {
     };
     const examples: NonNullable<Examples[1]> = {
       basic,
-      // La cascada: varias regiones, con su texto aparte, y la tienda se limpia al cambiarlas.
+      // The cascade: several regions, with their text apart, and the store is cleared on changing
+      // them.
       complete: {
         parts: {
           options: { search: "always", showLabel: false, allowAll: false },
@@ -55,7 +56,7 @@ describe("control-select", () => {
       frozen,
       examples: {
         1: examples,
-        // La versión 2 suma el texto de «nada elegido».
+        // Version 2 adds the «nothing chosen» text.
         2: {
           ...examples,
           worded: {

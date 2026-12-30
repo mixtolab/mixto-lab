@@ -1,420 +1,408 @@
-# 0111. Servir y refrescar lo vencido, el catálogo en el editor y la política por defecto de la conexión
+# 0111. Stale-while-revalidate, the catalog in the editor and the connection's default policy
 
-Fecha: 2026-11-22. Estado: aceptada, revisada. Tarea 31 de F1 (N3). Lleva revisión
-propia: toca `apps/web/src/server/query-run.ts` y `query-run-cache.ts` (el motor y la salida de
-datos, `docs/templates/sensitive-routes.md`). Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-22. Status: accepted, reviewed. Task 31 of F1 (N3). It has its own review: it touches
+`apps/web/src/server/query-run.ts` and `query-run-cache.ts` (the engine and data output,
+`docs/templates/sensitive-routes.md`). Anything marked as a proposal was not requested.
 
-**Contratos aprobados por el equipo.** El 22-nov-2026 aprobó la promesa nueva de la caché, tal como se
-la propuso (abajo, "La promesa"). Cambia la que dejó el [ADR 0041](0041-result-cache.md)
-("nunca sirve un resultado vencido"), que aprueba el equipo. El equipo aprobó **solo** esa promesa. Las demás
-decisiones de la propuesta las tomó el orquestador, no el equipo: la migración 0033 (con el cambio de que
-el "a lo más un refresco pendiente por llave" lo cuide un índice único parcial en `query_job`, no un
-marcador en la caché), el refresco por la cola de consultas largas, el rechazo en fuentes
-`async_jobs` bajo serverless y la vara del catálogo del editor.
+**Contracts approved by the team.** On 22-Nov-2026 the team approved the cache's new promise, as
+proposed (below, "The promise"). It changes the one [ADR 0041](0041-result-cache.md) left ("it never
+serves an expired result"), which requires team approval. The team approved **only** that promise. The
+proposal's other decisions were made by the orchestrator, not the team: migration 0033 (with the change
+that "at most one pending refresh per key" is enforced by a partial unique index on `query_job`, not a
+marker in the cache), refreshing through the long query queue, rejection for `async_jobs` sources under
+serverless and the access bar for the editor's catalog.
 
-## Decisiones del equipo
+## Team decisions
 
-- **22-nov-2026, la promesa.** La caché no entrega lo vencido, salvo a un dataset que lo pidió con
-  "servir y refrescar": marcado, con un tope propio de 1 segundo a 7 días, con la misma llave, y
-  recalculado en segundo plano de a uno por llave. Apagada por defecto. El tope de vida de la
-  instalación sigue mandando. Una invalidación, una versión nueva o un cambio de permiso dejan de
-  entregar lo vencido de inmediato.
-- **22-nov-2026, el umbral de aviso (salió de la revisión).** En una conexión con umbral de aviso
-  ([ADR 0090](0090-run-history-and-estimate.md)), el refresco de lo vencido corre **sin
-  pedir la confirmación**, igual que el precalentado: queda marcado en el historial
-  (`read_unconfirmed`) y en la auditoría (`query_run.read_unconfirmed`), a nombre de quien recibió
-  lo vencido. Al encender la opción en un dataset de una conexión con umbral, la pantalla avisa
-  que los refrescos no piden confirmar (es/en). Quien ejecuta sigue teniendo que confirmar.
+- **22-Nov-2026, the promise.** The cache never serves expired results, except to a dataset that opted
+  in with "serve and refresh": flagged, with its own cap of 1 second to 7 days, under the same key, and
+  recomputed in the background one at a time per key. Off by default. The installation's lifetime cap
+  still applies. An invalidation, a new version or a permission change immediately stops serving stale
+  results.
+- **22-Nov-2026, the warning threshold (it came out of the review).** In a connection with a warning
+  threshold ([ADR 0090](0090-run-history-and-estimate.md)), a stale refresh runs **without asking for
+  confirmation**, like prewarming: it is flagged in the history (`read_unconfirmed`) and audit log
+  (`query_run.read_unconfirmed`), attributed to whoever received the stale result. When the option is
+  turned on for a dataset of a connection with a threshold, the screen warns that refreshes do not ask
+  for confirmation (es/en). Manual runs still require confirmation.
 
-La tarea pedía tres cosas: el editor completa tablas y columnas con el catálogo de la conexión, la
-conexión fija en pantalla su política de caché por defecto, y un dataset con "servir y refrescar"
-entrega lo vencido marcado y lo refresca en segundo plano.
+The task asked for three things: the editor autocompletes tables and columns from the connection's
+catalog, the connection's default cache policy is set on screen, and a dataset with "serve and refresh"
+returns stale results flagged and refreshes them in the background.
 
-## La promesa
+## The promise
 
-La caché no entrega lo vencido, **salvo a un dataset que encendió la opción**. Entonces lo entrega
-marcado, dentro de un tope, con la misma llave del [ADR 0041](0041-result-cache.md), y lo
-recalcula en segundo plano de a uno por llave. Cada frase, con su prueba:
+The cache does not serve expired results, **except to a dataset that turned the option on**. Then it
+serves them flagged, within a cap, under the same [ADR 0041](0041-result-cache.md) key, and recomputes
+them in the background one at a time per key. Each sentence, with its test:
 
-1. **Qué se entrega y cómo va marcado.** Sin la opción, todo igual que antes (las pruebas
-   no cambian). Con ella, si hay una entrada de la misma llave vencida pero dentro del tope, `runQuery`
-   la entrega al momento, sin ir a la fuente ni esperar a nadie. La respuesta de la API sigue con
-   `origin: "cache"`, con `ageSeconds` y `expiresAt` (ya pasado), y suma `stale: boolean` y
-   `refresh: "started" | "pending" | "unavailable" | null` (propuesta). La unión de `origin` no
-   cambia. En el editor, una franja "Resultado anterior" dice desde cuándo venció y qué pasó con el
-   refresco. Solo la versión publicada. El precalentado (`cache: "fill"`), la cola de consultas
-   largas, el borrador y el SQL suelto nunca reciben lo vencido.
-2. **Hasta cuánto.** Un número de segundos por dataset, de 1 a 604.800 (7 días) (propuesta). Apagada
-   por defecto; al encenderla la pantalla propone 1 hora. Pasado `vence + N` la petición va por el
-   camino normal y espera. El tope de vida de la instalación (`QUERY_CACHE_MAX_AGE_HOURS`) sigue
-   siendo absoluto: nada se entrega con más edad, tampoco vencido. **Por qué hay tope y no "sin
-   tope":** si el refresco falla siempre (fuente caída, permiso perdido), "sin tope" serviría datos
-   de cualquier edad para siempre y sin que nadie lo note; el tope obliga a decir cuánta edad se
-   tolera y devuelve el error real cuando pasa. Con una política `manual` o sin caché, la opción no
-   hace nada.
-3. **Nunca algo ajeno.** Lo vencido se busca con la misma llave: la huella con la decisión de acceso,
-   la conexión y su estado, el dataset y su versión, los límites, las generaciones. No hay una llave
-   aparte ni "la última entrada del dataset". La decisión de acceso y `query.edit` se toman en cada
-   pedido, antes de buscar.
-4. **Quién refresca, y cuántos a la vez.** Una consulta de la cola de consultas largas
-   ([ADR 0034](0034-cancellation-queue-and-concurrency.md)), a nombre de quien recibió lo vencido, con sus
-   mismos valores y los **mismos límites** con que corrió (el tiempo va en la llave). Es durable:
-   sirve en serverless. La decisión de acceso se toma de nuevo al correr.
-   - **A lo más un refresco pendiente por llave, en todas las instancias:** lo cuida la base, con un
-     índice único parcial sobre `query_job.refresh_key` mientras el trabajo está en cola o corriendo.
-     Un segundo que choca se responde `pending`. No hay un marcador aparte en la caché.
-   - **A lo más un cálculo de la llave a la vez:** el trabajo toma, al correr, el mismo reclamo con
-     dueño del [ADR 0075](0075-the-cache-claim-has-an-owner.md) que usa `serve`
-     (`ResultCache.refresh`). Si otro calcula (otro refresco o un lector que ya no podía recibir lo
-     vencido), no calcula ni espera, y termina bien: no puede trabar el lugar de la conexión que ya
-     tiene. Un lector que pasó el tope y calcula en línea espera a ese mismo reclamo.
-   - **A lo más `QUERY_QUEUE_MAX` refrescos pendientes por conexión** (revisión): contados e
-     insertados bajo el candado de la fila de la conexión. Pasado el tope la respuesta es
-     `refresh: "unavailable"` y lo vencido se sigue entregando. Y en la cola, lo que pidió una
-     persona se toma antes que cualquier refresco.
-   - **A lo más un refresco por llave por minuto** (`REFRESH_COOLDOWN_MS`, propuesta): después de
-     que termina uno, sea como sea, no se lanza otro de la misma llave hasta pasado el minuto. Es un
-     límite de frecuencia, no de seguridad: sin él, una fuente caída recibiría un intento por cada
-     lector. Si se equivoca, se refresca un poco antes o un poco después; nunca se pierde ni se
-     daña nada. Mientras tanto la respuesta dice `refresh: "unavailable"` y se sigue entregando lo
-     vencido.
-   - Qué más lo limita: el lugar por conexión (`query_slot`, ADR 0034). El refresco entra como una
-     consulta larga más; no se salta el tope de la conexión.
-5. **Si falla, tarda o muere.** Falla: no se guarda nada, queda como ejecución fallida en el
-   historial y lo vencido se sigue entregando hasta su tope. Tarda más que su plazo: se corta por
-   tiempo, igual que fallar. Muere a la mitad: la cola cierra el trabajo (queda fallido como
-   interrumpido), el reclamo vence solo en 15 segundos, y el siguiente lector que reciba lo vencido,
-   pasado el minuto, lanza otro. La entrada vieja queda como estaba hasta que `store` guarde una
-   nueva. Todo lo que guarda pasa por `store` ([ADR 0109](0109-the-cache-is-dated-at-the-start-in-one-place.md)):
-   fechado al empezar, sin guardar lo que ya venció.
-6. **Invalidar, versión, permiso.** Una invalidación a mano (tarea 19), una versión nueva, mover el
-   dataset, cambiar la conexión o sus secretos, los límites, los valores, el permiso o la política de
-   acceso cambian la llave: lo vencido de la llave anterior no se entrega. Apagar la opción, o poner
-   "sin caché", deja de entregarlo en el pedido siguiente (la opción de hoy decide). Encenderla no
-   revive nada: la entrada solo vive más si se guardó con la opción encendida.
+1. **What is served and how it is flagged.** Without the option, everything works as before (tests
+   unchanged). With it, if there is an expired entry under the same key but within the cap, `runQuery`
+   returns it at once, without hitting the source or waiting for anyone. The API response still says
+   `origin: "cache"`, with `ageSeconds` and `expiresAt` (already past), and adds `stale: boolean` and
+   `refresh: "started" | "pending" | "unavailable" | null` (proposal). The union of `origin` does not
+   change. In the editor, a "Previous result" strip says when it expired and what happened with the
+   refresh. Published version only. Prewarming (`cache: "fill"`), the long query queue, drafts and ad
+   hoc SQL never receive stale results.
+2. **How stale.** A number of seconds per dataset, from 1 to 604,800 (7 days) (proposal). Off by
+   default; on turning it on the screen proposes 1 hour. Past `expires + N` the request takes the normal
+   path and waits. The installation's lifetime cap (`QUERY_CACHE_MAX_AGE_HOURS`) is still absolute:
+   nothing older is served, expired or not. **Why a cap rather than "no cap":** if the refresh keeps
+   failing (source down, permission lost), "no cap" would serve data of any age forever without anyone
+   noticing; the cap forces a stated age tolerance and surfaces the real error once exceeded. With a
+   `manual` policy or no cache, the option does nothing.
+3. **Never someone else's data.** Stale results are looked up by the same key: the fingerprint with the
+   access decision, the connection and its state, the dataset and its version, the limits, the
+   generations. There is no separate key or "the last entry of the dataset". The access decision and
+   `query.edit` are evaluated on every request, before looking.
+4. **Who refreshes, and how many at once.** A query of the long query queue ([ADR
+0034](0034-cancellation-queue-and-concurrency.md)), attributed to whoever received the stale result,
+   with the same values and the **same limits** it ran with (time is part of the key). It is durable: it
+   works on serverless. The access decision is re-evaluated at run time.
+   - **At most one pending refresh per key, across all instances:** enforced by the database with a
+     partial unique index on `query_job.refresh_key` while the job is queued or running. A second,
+     colliding one gets `pending`. There is no separate marker in the cache.
+   - **At most one computation per key at a time:** when it runs, the job takes the same owned claim of
+     [ADR 0075](0075-the-cache-claim-has-an-owner.md) that `serve` uses (`ResultCache.refresh`). If
+     someone else is computing (another refresh, or a reader past the stale window), it neither computes
+     nor waits, and ends successfully: it must not block the connection slot it already holds. A reader
+     past the cap computing inline waits on that same claim.
+   - **At most `QUERY_QUEUE_MAX` pending refreshes per connection** (review): counted and inserted under
+     the connection row lock. Past the cap the response is `refresh: "unavailable"` and the stale result
+     keeps being served. And in the queue, what a person asked for is taken before any refresh.
+   - **At most one refresh per key per minute** (`REFRESH_COOLDOWN_MS`, proposal): after one finishes,
+     however it ends, no other for the same key is launched until the minute passes. It is a rate limit,
+     not a safety mechanism: without it, a down source would get one attempt per reader. If it is off,
+     refreshes happen a bit sooner or later; nothing is ever lost or damaged. Meanwhile the response
+     says `refresh: "unavailable"` and the stale result keeps being served.
+   - The other limit: the per-connection slot (`query_slot`, ADR 0034). The refresh is just another long
+     query; it does not bypass the connection's cap.
+5. **If it fails, is slow or dies.** Failure: nothing is saved, it appears as a failed run in the
+   history and the stale result keeps being served up to its cap. Exceeding its deadline: cut by time,
+   same as failing. Dying halfway: the queue closes the job (marked failed as interrupted), the claim
+   expires on its own in 15 seconds, and the next reader of the stale result, after the minute, launches
+   another. The old entry stays as it was until `store` saves a new one. Everything it saves goes
+   through `store` ([ADR 0109](0109-the-cache-is-dated-at-the-start-in-one-place.md)): timestamped at
+   the start, without saving what has already expired.
+6. **Invalidate, version, permission.** A manual invalidation (task 19), a new version, moving the
+   dataset, changing the connection or its secrets, the limits, the values, the permission or the access
+   policy changes the key: stale results under the previous key are not served. Turning the option off,
+   or setting "no cache", stops serving them from the next request (the current setting decides).
+   Turning it on revives nothing: an entry only lives longer if it was saved with the option on.
 
-## Cómo está hecho
+## How it is built
 
-- **`@mixto/platform`** (`result-cache.ts`): `ServeRequest.staleMs` (tolerancia: entregar lo vencido
-  es una decisión explícita de quien llama, como pide el ADR 0109), `ServedResult.origin: "stale"`,
-  `keepStaleMs` (cuánto más vive en el adaptador lo que se guarda), y `refresh()`, que toma el
-  reclamo con dueño y reutiliza `leader`. La suite `testing/result-cache-stale.ts` corre contra la
-  caché en memoria, en Postgres y en Redis, con el reloj de la prueba.
-  - **El punto 1 del [ADR 0109](0109-the-cache-is-dated-at-the-start-in-one-place.md) no cambia**
-    (revisión; el PR lo había cambiado a "lo que le queda más `keepStaleMs`"). La entrada vive en
-    el adaptador lo que le queda a su política, con la opción o sin ella. Quien guarda con
-    `keepStaleMs` deja además **una copia en otra clave** (`qstale/…`), que vive `keepStaleMs` más
-    y que solo lee quien pidió lo vencido. El porqué está en "Cambios de la revisión". La suite
-    de otro cambio pasa tal cual. Lo que nace vencido sigue sin guardarse.
-  - Quien guarda para otros sin recibir lo vencido (el precalentado) pasa `keepStaleMs` sin
-    `staleMs`: guarda para quien sí lo entrega, pero él calcula (hubo un error al construirlo que
-    entregaba lo vencido al precalentado; la prueba del precalentado lo ata).
-- **Migración 0033** (`0033_cache_stale_and_refresh`): `dataset.cache_stale_seconds` (entero, de 1 a
-  604.800, vacío = nunca) y `query_job.refresh_key` con el índice único parcial
-  `query_job_refresh_pending_idx` y el índice de mirada `query_job_refresh_idx`. Columnas llanas: no
-  cambia ningún documento guardado. Ninguna fila existente cambia.
-- **La solicitud sellada de la cola sube de la forma 3 a la 4** (`QUERY_JOB_REQUEST_VERSION`): lleva
-  `refresh: { key, keyLimits }` si es un refresco. Una forma 3 se lee como "no es un refresco", y la
-  forma 3 no admite el campo. La prueba de `query-jobs.test.ts` que fijaba la versión en 3 cambió a 4.
-- **El refresco guarda bajo la llave de quien recibió lo vencido.** Los límites de contenido (filas,
-  bytes del resultado y bytes leídos) del trabajo tienen que ser los mismos que los de la llave; el
-  tiempo no cuenta, porque un corte por tiempo es un error, nunca un resultado a medias. Si la
-  instalación cambió esos límites entre pedirlo y correrlo, no se guarda nada (`limits_changed`).
-- **Una fuente que lanza trabajos (`async_jobs`) en serverless:** la cola mira la caché en la llamada
-  que lanza el trabajo y nunca guarda (ADR 0041, integración con la tarea 11). Ahí el refresco
-  cobraría en la fuente sin refrescar nada. La opción se rechaza al encenderla (`stale_not_available`)
-  y `runQuery` no entrega lo vencido, aunque la columna esté puesta. En modo servidor sí vale.
-- **Quien refresca:** `QueryRunDeps.refresh` (la app lo arma con `submitRefreshJob`). Sin él, ningún
-  dataset entrega lo vencido.
+- **`@mixto/platform`** (`result-cache.ts`): `ServeRequest.staleMs` (tolerance: serving stale data is
+  the caller's explicit decision, as ADR 0109 requires), `ServedResult.origin: "stale"`, `keepStaleMs`
+  (how much longer a saved entry lives in the adapter), and `refresh()`, which takes the owned claim and
+  reuses `leader`. The suite `testing/result-cache-stale.ts` runs against the cache in memory, in
+  Postgres and in Redis, with the test's clock.
+  - **Point 1 of [ADR 0109](0109-the-cache-is-dated-at-the-start-in-one-place.md) does not change**
+    (review; the PR had changed it to "remaining time plus `keepStaleMs`"). The entry lives in the
+    adapter for its policy's remaining time, with or without the option. Saving with `keepStaleMs`
+    additionally leaves **a copy under another key** (`qstale/…`), which lives `keepStaleMs` longer and
+    is read only by callers who asked for stale results. The reason is in "Changes from the review". The
+    other change's suite passes as is. Something born expired is still not saved.
+  - A writer that saves for others without receiving stale results (prewarming) passes `keepStaleMs`
+    without `staleMs`: it saves for those who do serve them, but it computes (a bug during construction
+    served stale results to prewarming; the prewarming test pins it).
+- **Migration 0033** (`0033_cache_stale_and_refresh`): `dataset.cache_stale_seconds` (integer, 1 to
+  604,800, empty = never) and `query_job.refresh_key` with the partial unique index
+  `query_job_refresh_pending_idx` and the lookup index `query_job_refresh_idx`. Plain columns: no stored
+  document changes. No existing row changes.
+- **The queue's sealed request goes up from form 3 to 4** (`QUERY_JOB_REQUEST_VERSION`): it carries
+  `refresh: { key, keyLimits }` for refreshes. A form 3 reads as "not a refresh", and form 3 does not
+  allow the field. The `query-jobs.test.ts` test pinning version 3 changed to 4.
+- **The refresh saves under the key of whoever received the stale result.** The job's content limits
+  (rows, result bytes and bytes read) must match the key's; time does not count, because a time cutoff
+  is an error, never a partial result. If the installation changed those limits between request and
+  execution, nothing is saved (`limits_changed`).
+- **A source that launches jobs (`async_jobs`) on serverless:** the queue checks the cache on the call
+  that launches the job and never saves (ADR 0041, integration with task 11). A refresh there would
+  incur cost at the source without refreshing anything. The option is rejected when turned on
+  (`stale_not_available`) and `runQuery` does not serve stale results even if the column is set. In
+  server mode it works.
+- **Who refreshes:** `QueryRunDeps.refresh` (the app builds it with `submitRefreshJob`). Without it, no
+  dataset serves stale results.
 
-## El catálogo en el editor
+## The catalog in the editor
 
-Una ruta de solo lectura, `GET /api/w/[slug]/connections/[id]/catalog/hints`, lee la foto
-**guardada** del catálogo (nunca va a la fuente) y devuelve tablas que calzan con lo escrito y las
-columnas de las tablas que la consulta ya nombra. Hoy el catálogo pide `connection.manage`; el
-editor lo necesita con `query.edit`, así que **exige `query.edit` y ver toda la conexión**
-(`hasFullConnectionAccess`, la misma vara del borrador y de publicar). Una conexión con una regla
-de fila o una clase de columna protegida no da nombres de tablas ni de columnas a quien no la ve
-entera, ni en la respuesta ni en el error. No hay permiso nuevo (el contrato del ADR 0006 no
-cambia). El autocompletado (tablas tras `FROM`/`JOIN`, columnas por alias o por las tablas
-nombradas) es una función pura en `lib/sql-autocomplete.ts`.
+A read-only route, `GET /api/w/[slug]/connections/[id]/catalog/hints`, reads the **saved** catalog
+snapshot (it never hits the source) and returns tables matching what was typed and the columns of tables
+the query already names. The catalog currently requires `connection.manage`; the editor needs it with
+`query.edit`, so **it requires `query.edit` and seeing the whole connection**
+(`hasFullConnectionAccess`, the same bar as drafts and publishing). A connection with a row rule or a
+protected column class gives no table or column names to anyone who does not see all of it, neither in
+the response nor in errors. There is no new permission (ADR 0006's contract does not change).
+Autocomplete (tables after `FROM`/`JOIN`, columns by alias or from the named tables) is a pure function
+in `lib/sql-autocomplete.ts`.
 
-## La política por defecto de la conexión
+## The connection's default policy
 
-La ruta existía (ADR 0041). Ahora la pantalla de la conexión la muestra: cuál rige hoy y de dónde
-sale, y el formulario para fijarla o quitarla. Es el mismo formulario del dataset, extraído
-(`components/cache/policy-fields.tsx`). Sin migración.
+The route existed (ADR 0041). Now the connection screen shows it: which policy applies and where it
+comes from, with a form to set or remove it. It is the dataset's form, extracted
+(`components/cache/policy-fields.tsx`). No migration.
 
-## Qué se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Se supone que la caché es compartida entre instancias** (Postgres o Redis) para que el reclamo
-  del refresco las ordene. Con `CACHE_DRIVER=memory` hay una sola instancia, que ya exige la
-  configuración. Si falla, dos instancias calcularían lo mismo: una consulta de más.
-- **Con la cola de refrescos de la conexión llena, la respuesta es `refresh: "unavailable"`**, como
-  decía la propuesta. El PR no lo había construido (`submitRefreshJob` no miraba la cola); lo
-  construyó la revisión: ver "Cambios de la revisión", punto 3. Mientras tanto se sigue
-  entregando lo vencido hasta su tope.
-- **La cola junta un trabajo por llave distinta:** con valores de parámetros o límites distintos
-  hay una llave (y un refresco) por cada uno, hasta el tope de refrescos pendientes de la conexión.
-- **El reloj de la app no retrocede**, como en el ADR 0109. Si lo hiciera, la fecha de lo guardado
-  sería la de ahora y a lo más se vuelve a calcular. Desde la revisión esto vale también con la
-  opción encendida: un reloj atrasado o que retrocede ya no hace pasar lo vencido por vigente.
-- **Un refresco puede esperar mucho en la cola** (revisión). Como lo que pide una persona se toma
-  primero, con consultas largas llegando sin parar un refresco puede no tomarse por un buen rato.
-  Mientras espera, los lectores reciben `pending` y el refresco ocupa uno de los lugares del tope
-  de su conexión. No se pierde nada: lo vencido se sigue entregando hasta su tope y, pasado, el
-  lector calcula por el camino directo, sin la cola.
-- **Se supone que el candado de la fila de la conexión se suelta en 250 ms** cuando un refresco va
-  a contarse. Si no (otro reparte lugares o cambia la conexión justo entonces), el refresco no se
-  encola, la respuesta es `unavailable`, y el siguiente lector lo vuelve a pedir. No se pierde nada.
-- **Un refresco que ya lanzó su trabajo en la fuente en otra llamada** (`ticket`) no guarda en la
-  caché (`cache: "off"`, ADR 0041): solo puede pasar en modo servidor tras reiniciar el proceso. Lo
-  calculado se descarta; no se pierde ni se daña nada.
-- **Un refresco en vuelo cuando se invalida** guarda bajo la llave anterior: nadie la ve. Un
-  refresco que todavía está en cola cuando se invalida corre después, lee las generaciones nuevas y
-  guarda lo nuevo, que es lo correcto.
+- **It is assumed that the cache is shared between instances** (Postgres or Redis) so the refresh claim
+  coordinates them. With `CACHE_DRIVER=memory` there is a single instance, which the configuration
+  already requires. If it fails, two instances would compute the same thing: one extra query.
+- **With the connection's refresh queue full, the response is `refresh: "unavailable"`**, as proposed.
+  The PR had not built it (`submitRefreshJob` did not check the queue); the review did: see "Changes
+  from the review", point 3. Meanwhile the stale result keeps being served up to its cap.
+- **The queue accumulates one job per distinct key:** different parameter values or limits each have
+  their own key (and refresh), up to the connection's pending-refresh cap.
+- **The app's clock does not go backwards**, as in ADR 0109. If it did, the saved date would be now and
+  at worst it is recomputed. Since the review this also holds with the option on: a lagging or backward
+  clock no longer passes off expired results as fresh.
+- **A refresh can wait a long time in the queue** (review). Since user requests are taken first, with
+  long queries arriving nonstop a refresh may wait a good while. Meanwhile readers get `pending` and the
+  refresh holds one of its connection's slots. Nothing is lost: the stale result keeps being served up
+  to its cap and past it the reader computes on the direct path, without the queue.
+- **It is assumed that the connection row lock is released within 250 ms** when counting refreshes. If
+  not (another process is allocating slots or changing the connection), the refresh is not queued, the
+  response is `unavailable`, and the next reader requests it again. Nothing is lost.
+- **A refresh whose source job was launched in an earlier call** (`ticket`) does not save to the cache
+  (`cache: "off"`, ADR 0041): this can only happen in server mode after a process restart. The computed
+  result is discarded; nothing is lost or damaged.
+- **A refresh in flight at invalidation** saves under the previous key: nobody sees it. A refresh still
+  queued at invalidation runs afterwards, reads the new generations and saves the new result, which is
+  correct.
 
-## Cómo se prueba
+## How it is tested
 
-- `platform/src/testing/result-cache-stale.ts` (27 casos por adaptador desde la revisión, con el reloj de la prueba):
-  memoria, Postgres y Redis. Sin `staleMs` lo vencido nunca se entrega; con él, marcado, sin calcular
-  ni reclamar, hasta `vence + staleMs` (también cuando el adaptador guarda la entrada más tiempo: el
-  borde es de quien lee), dentro del tope de vida; lo guardado vive `keepStaleMs` más y lo que nace
-  vencido no se guarda; `refresh` calcula una vez, no espera, suelta su reclamo, no guarda si falla
-  ni lo que venció mientras calculaba, y un reclamo de un proceso muerto vence solo.
-- `apps/web/src/server/query-cache-stale.test.ts` (43 casos desde la revisión, **con los tres
-  adaptadores**: Postgres con una base por instancia, memoria con una caché compartida y Redis; 129
-  en total): cada frase de
-  la promesa, con dos "procesos" (dos grupos de conexiones) y la cola de verdad. Incluye el
-  refresco en vuelo cuando se invalida (con la fuente retenida), el que tarda más que su plazo, la
-  fuente con trabajos en modo servidor y la ruta con su esquema estricto.
-- `catalog-hints.test.ts`, `sql-autocomplete-catalog.test.ts`, `catalog-hints-client.test.ts`: el
-  catálogo del editor, con la base (un editor con una regla de fila o una clase de columna no recibe
-  ni un nombre, ni en la respuesta ni en el error) y sin ella (el autocompletado).
-- `schema.test.ts` y `migration-0033.test.ts`: las dos restricciones, el índice único y la migración
-  sobre una base con datos.
-- Recorridos: `editor-catalogo-y-cache-conexion.spec.ts`, `servir-y-refrescar.spec.ts` y
+- `platform/src/testing/result-cache-stale.ts` (27 cases per adapter since the review, with the test's
+  clock): memory, Postgres and Redis. Without `staleMs` expired results are never served; with it,
+  flagged, without computing or claiming, up to `expires + staleMs` (even when the adapter keeps the
+  entry longer: the reader owns the boundary), within the lifetime cap; saved entries live `keepStaleMs`
+  longer and ones born expired are not saved; `refresh` computes once, does not wait, releases its
+  claim, does not save on failure or if it expired while computing, and a dead process's claim expires
+  on its own.
+- `apps/web/src/server/query-cache-stale.test.ts` (43 cases since the review, **with the three
+  adapters**: Postgres with one database per instance, memory with a shared cache and Redis; 129 in
+  total): each sentence of the promise, with two "processes" (two connection pools) and the real queue.
+  It includes a refresh in flight at invalidation (with the source held), one that exceeds its deadline,
+  a jobs source in server mode and the route with its strict schema.
+- `catalog-hints.test.ts`, `sql-autocomplete-catalog.test.ts`, `catalog-hints-client.test.ts`: the
+  editor's catalog, with the database (an editor with a row rule or column class gets not a single name,
+  neither in the response nor in errors) and without it (autocomplete).
+- `schema.test.ts` and `migration-0033.test.ts`: the two constraints, the unique index and the migration
+  on a database with data.
+- Walkthroughs: `editor-catalogo-y-cache-conexion.spec.ts`, `servir-y-refrescar.spec.ts` and
   `servir-y-refrescar-serverless.spec.ts`.
 
-**Las defensas quitadas de a una** (sin dejarlas en el repo): 20 cambios. Los 20 hacen fallar alguna
-prueba. Tres sobrevivieron la primera vez y se arreglaron con una prueba nueva cada uno: el borde
-de lo que acepta quien lee lo tapaba el plazo de la entrada en el adaptador; el plazo restante del
-trabajo coincide con el del lector en la primera corrida, así que usar otra llave no se notaba; y lo
-que guarda la cola lo tapaba lo que había dejado el precalentado.
+**Defenses removed one at a time** (not committed): 20 changes. All 20 make some test fail. Three
+survived the first time and each got a new test: the reader's acceptance boundary was masked by the
+entry's TTL in the adapter; the job's remaining deadline coincides with the reader's on the first run,
+so using a different key went unnoticed; and what the queue saves was masked by what prewarming had
+left.
 
-| Defensa quitada                                              | Pruebas que fallan |
-| ------------------------------------------------------------ | ------------------ |
-| No entregar lo vencido                                       | 21                 |
-| El tope de vida sobre lo vencido                             | 1                  |
-| El borde de lo que acepta quien lee (`<=`)                   | 3                  |
-| Que lo guardado viva `staleMs` más                           | 21                 |
-| No guardar lo que nace vencido                               | 3                  |
-| El refresco calcula aunque otro tenga el reclamo             | 6                  |
-| El refresco acepta lo vencido al mirar de nuevo              | 21                 |
-| El refresco no suelta su reclamo                             | 30                 |
-| `serve` no guarda para quien entrega vencido (`keepStaleMs`) | 18                 |
-| Entregar sin quien refresque                                 | 3                  |
-| Entregar de una fuente con trabajos en serverless            | 3                  |
-| El precalentado recibe lo vencido                            | 6                  |
-| El refresco guarda con los límites del trabajo (otra llave)  | 3                  |
-| Sin la revisión de límites cambiados                         | 3                  |
-| Sin el enfriamiento de un minuto                             | 3                  |
-| Sin el índice único al encolar                               | 1                  |
-| No marcar lo vencido (`stale`)                               | 66                 |
-| El refresco no guarda para quien entrega vencido             | 3                  |
-| La cola no guarda para quien entrega vencido                 | 3                  |
-| Encender la opción en una fuente sin refresco que guarde     | 3                  |
+| Defense removed                                                    | Tests that fail |
+| ------------------------------------------------------------------ | --------------- |
+| Not delivering what is expired                                     | 21              |
+| The lifetime cap on what is expired                                | 1               |
+| The reader's acceptance boundary (`<=`)                            | 3               |
+| That what is saved lives `staleMs` longer                          | 21              |
+| Not saving what is born expired                                    | 3               |
+| The refresh computes even though another holds the claim           | 6               |
+| The refresh accepts what is expired when looking again             | 21              |
+| The refresh does not release its claim                             | 30              |
+| `serve` does not save for whoever delivers expired (`keepStaleMs`) | 18              |
+| Delivering without someone to refresh                              | 3               |
+| Delivering from a source with jobs on serverless                   | 3               |
+| Prewarming receives what is expired                                | 6               |
+| The refresh saves with the job's limits (another key)              | 3               |
+| Without the review of changed limits                               | 3               |
+| Without the one-minute cooldown                                    | 3               |
+| Without the unique index on queueing                               | 1               |
+| Not marking what is expired (`stale`)                              | 66              |
+| The refresh does not save for whoever delivers expired             | 3               |
+| The queue does not save for whoever delivers expired               | 3               |
+| Turning on the option in a source without a refresh that saves     | 3               |
 
-Del catálogo: sin pedir ver toda la conexión caen 2 pruebas; sin `query.edit`, 1.
+For the catalog: without requiring full connection visibility 2 tests fail; without `query.edit`, 1.
 
-## Propuestas (no estaban pedidas)
+## Proposals (not requested)
 
-`stale` y `refresh` en la respuesta; el tope de 1 segundo a 7 días; el enfriamiento de un minuto;
-`ResultCache.refresh`; `keepStaleMs`; la forma 4 de la solicitud de la cola; el índice de mirada
-`query_job_refresh_idx`; la ruta `GET .../catalog/hints`; el formulario compartido de la política.
+`stale` and `refresh` in the response; the cap of 1 second to 7 days; the one-minute cooldown;
+`ResultCache.refresh`; `keepStaleMs`; form 4 of the queue's request; the lookup index
+`query_job_refresh_idx`; the route `GET .../catalog/hints`; the shared policy form.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Quien agregue otro camino que guarde (un refresco programado de F4, por ejemplo) pasa por `store`
-  y, si guarda para quien entrega lo vencido, pasa `keepStaleMs` de la política del dataset.
-- **F2 (páginas):** una página que lea un dataset con la opción recibe `stale: true` y su
-  `refresh`; tiene que mostrarlo (la franja del editor es la referencia).
-- **Entregar lo vencido a un precalentado** está prohibido por prueba: no lo cambien sin decidirlo.
-- La tarea 21 (medición): medir el costo de los refrescos con muchos datasets vencidos a la vez.
+- Anyone adding another write path (an F4 scheduled refresh, say) goes through `store` and, if saving
+  for consumers of stale results, passes the dataset policy's `keepStaleMs`.
+- **F2 (pages):** a page reading a dataset with the option receives `stale: true` and its `refresh`; it
+  has to show it (the editor strip is the reference).
+- **Serving stale results to prewarming** is forbidden by a test: do not change it without a decision.
+- Task 21 (measurement): measure the cost of refreshes with many datasets expiring at once.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión propia del 22-nov-2026 (Fable 5.2, esfuerzo alto), sobre otro cambio. Cuatro hallazgos
-graves, los cuatro arreglados con una prueba que falla sin el arreglo. Codex no revisó este PR
-(su revisión falló por cupo): no había hilos que mirar.
+An independent review on 22-Nov-2026 (Fable 5.2, high effort), on another change. Four serious findings,
+all fixed with a test that fails without the fix. Codex did not review this PR (its review failed for
+lack of quota): there were no threads to check.
 
-**Las pruebas de main sobre el código del PR.** Se puso la versión de main de cada archivo de
-prueba que el PR cambió sobre el código del PR. Fallan cuatro, las cuatro declaradas en el PR y a
-propósito: `query-jobs-access.test.ts` "la consulta guardada lleva la versión de su forma" y
-`query-jobs.test.ts` "la forma 3 de la consulta guardada lleva lo aceptado; la 2 se lee sin
-confirmación" (esperaban la forma 3; es la 4), y `schema.test.ts` "se pueden correr de nuevo sin
-efecto" y "varias instancias pueden migrar a la vez sobre una base vacía" (esperaban 27
-migraciones; son 28). Las de `datasets-ui`, `dataset-client` y las dos de la caché de resultados
-pasan enteras con la versión de main.
+**Main's tests on the PR's code.** Main's version of each test file the PR changed was run against the
+PR's code. Four fail, all declared in the PR and intentional: `query-jobs-access.test.ts` "la consulta
+guardada lleva la versión de su forma" and `query-jobs.test.ts` "la forma 3 de la consulta guardada
+lleva lo aceptado; la 2 se lee sin confirmación" (they expected form 3; it is 4), and `schema.test.ts`
+"se pueden correr de nuevo sin efecto" and "varias instancias pueden migrar a la vez sobre una base
+vacía" (they expected 27 migrations; there are 28). Those of `datasets-ui`, `dataset-client` and the two
+of the result cache pass completely with main's version.
 
-### 1. El reloj: lo vencido salía como vigente y sin marca (grave, de la fase)
+### 1. The clock: expired results came out as fresh and unflagged (serious, phase-level)
 
-Con la opción, la entrada vivía en el adaptador su política **más** el tope de lo vencido. El borde
-entre vigente y vencido quedaba entonces solo en la comparación que hace cada proceso con su propio
-reloj. Antes de esta tarea ese borde lo cuidaba además el plazo de la entrada en el adaptador, que
-cuenta el servicio de caché igual para todas las instancias (ADR 0075 y 0097).
+With the option, the entry lived in the adapter for its policy **plus** the stale cap. The boundary
+between fresh and expired then existed only in each process's comparison against its own clock. Before
+this task it was also enforced by the entry's TTL in the adapter, which the cache service measures
+identically for all instances (ADR 0075 and 0097).
 
-Reproducción: un adaptador con su reloj, quien guarda con ese reloj y quien lee con el reloj dos
-minutos atrasado. Se guarda con `keepStaleMs`, pasa la política, y quien lee **sin** `staleMs`
-recibe `origin: "cache"` con lo vencido. Lo mismo guardado sin `keepStaleMs` (lo de main) es un
-fallo de caché. En la app: una instancia atrasada entregaba lo vencido como vigente a un dataset
-que acababa de apagar la opción, a la cola de consultas largas y al "ya está vigente" del
-precalentado; con la opción encendida lo entregaba sin marca. Rompe las frases 1 y 2 de la promesa.
-La suite de lo vencido no lo veía porque arma el adaptador y la caché con un solo reloj.
+Reproduction: an adapter with its own clock, a writer on that clock and a reader two minutes behind.
+Saved with `keepStaleMs`, the policy elapses, and a reader **without** `staleMs` gets `origin: "cache"`
+with the expired result. Saved without `keepStaleMs` (main's behavior) it is a cache miss. In the app: a
+lagging instance served expired results as fresh to a dataset that had just turned the option off, to
+the long query queue and to prewarming's "already fresh" check; with the option on it served them
+unflagged. It breaks sentences 1 and 2 of the promise. The stale suite missed it because it builds the
+adapter and cache with a single clock.
 
-Arreglo (`result-cache.ts`), sin tocar el contrato de `Cache` ni migrar nada:
+Fix (`result-cache.ts`), without touching the `Cache` contract or migrating anything:
 
-- La entrada de siempre vuelve a vivir lo que le queda a su política, con la opción o sin ella.
-  Quien no pidió lo vencido lee solo esa clave, así que no encuentra nada pasado de su política,
-  tenga la hora que tenga su proceso. Para quien no usa la opción todo es como en main.
-- Quien guarda con `keepStaleMs` deja además una copia en otra clave (`qstale/<espacio>/<llave>`),
-  con el mismo sobre, que vive la política más `keepStaleMs` y nunca más que el tope de vida.
-  Solo la lee quien pasó `staleMs`. Los dos bordes los cuenta el servicio.
-- El reloj del proceso vuelve a medir, con la política y el tope de hoy, y solo acorta: una copia
-  que ese reloj todavía no da por vencida no se entrega, ni como vigente ni como vencida (ese
-  proceso calcula).
-- Guardar sin `keepStaleMs` borra la copia anterior: si no, tras apagar y encender la opción se
-  entregaría algo más viejo que lo último que se calculó.
-- Un resultado grande usa un solo archivo para las dos claves; la limpieza de archivos no lo borra
-  mientras viva alguna, y `evict` borra las dos.
+- The regular entry again lives for its policy's remaining time, with or without the option. Readers who
+  did not ask for stale results read only that key, so they find nothing past its policy, whatever their
+  process's time. For those not using the option, everything is as in main.
+- Whoever saves with `keepStaleMs` leaves besides a copy in another key (`qstale/<espacio>/<llave>`),
+  with the same envelope, living for the policy plus `keepStaleMs` and never beyond the lifetime cap.
+  Only callers passing `staleMs` read it. The service measures both boundaries.
+- The process clock measures again, with the current policy and cap, and only shortens: a copy that
+  clock does not yet consider expired is served neither as fresh nor as stale (that process computes).
+- Saving without `keepStaleMs` deletes the previous copy: otherwise, after toggling the option off and
+  on, something older than the last computation would be served.
+- A large result uses one file for both keys; file cleanup does not delete it while either is alive, and
+  `evict` deletes both.
 
-Qué se supone: si cambia la política o el tope **después** de guardar, el borde nuevo lo mide el
-reloj del proceso, como pasa en main con cualquier cambio de política. Cuesta: un resultado chico
-guardado con la opción ocupa dos entradas, y cada guardado hace una operación más en la caché.
+Assumption: if the policy or cap changes **after** saving, the process clock measures the new boundary,
+as in main for any policy change. Cost: a small result saved with the option takes two entries, and each
+save makes one more cache operation.
 
-Pruebas (en la suite compartida, con los tres adaptadores y el reloj de la prueba): un proceso
-atrasado no recibe lo vencido como vigente; con `staleMs` no lo recibe sin marca; no lo recibe
-pasado su tope; bajar el tope de vida después de guardar corta lo vencido; la copia no vive más que
-el tope de vida; guardar sin `keepStaleMs` borra la copia; el archivo de un resultado grande. Y en
-la app, una instancia atrasada con la opción, tras apagarla, por la cola y por el precalentado.
+Tests (in the shared suite, with the three adapters and the test's clock): a lagging process does not
+get expired results as fresh; with `staleMs` it does not get them unflagged; nor past their cap;
+lowering the lifetime cap after saving cuts stale results; the copy does not outlive the lifetime cap;
+saving without `keepStaleMs` deletes the copy; a large result's file. And in the app, a lagging instance
+with the option, after turning it off, via the queue and via prewarming.
 
-### 2. El refresco nunca corría sobre el umbral de aviso (grave, de la fase)
+### 2. The refresh never ran above the warning threshold (serious, phase-level)
 
-El refresco se encolaba sin `confirmRead` y con el origen del lector. En una conexión con umbral de
-aviso, si la estimación lo alcanzaba, terminaba siempre en `read_confirmation_required`: no
-guardaba nada, y los lectores recibían `refresh: "started"` una vez por minuto hasta pasar el tope.
-La condición de terminada dice "lo refresca en segundo plano". El equipo decidió que corra sin
-confirmar, como el precalentado (arriba, "Decisiones del equipo"). Es una línea en el motor
-(`unattended` también con `cache: "refresh"`), `stale.unconfirmedReads` en la ficha del dataset y el
-aviso en la pantalla (`StaleWarnings`, `staleNotices`). Probado con una fuente que corre entera y
-con una que lanza trabajos en modo servidor (ahí la confirmación la pide quien conduce la sesión),
-y el aviso, con un recorrido: no está con la opción apagada ni sin umbral, y aparece al marcarla.
+The refresh was queued without `confirmRead` and with the reader's origin. In a connection with a
+warning threshold, if the estimate reached it, it always ended in `read_confirmation_required`: nothing
+was saved, and readers got `refresh: "started"` once a minute until exceeding the cap. The done
+condition says "it refreshes it in the background". The team decided it runs without confirmation, like
+prewarming (above, "Team decisions"). It is one line in the engine (`unattended` also with
+`cache: "refresh"`), `stale.unconfirmedReads` on the dataset card and the on-screen warning
+(`StaleWarnings`, `staleNotices`). Tested with a source that runs synchronously and one that launches
+jobs in server mode (there the session driver asks for confirmation), and the warning with a
+walkthrough: absent with the option off or no threshold, shown when the option is checked.
 
-### 3. La cola: los refrescos demoraban a las personas y no tenían tope (grave, de mantenimiento)
+### 3. The queue: refreshes delayed users and were uncapped (serious, maintenance-level)
 
-La cola toma lo pendiente por orden de llegada, sin mirar de quién es ni de qué conexión, y una
-consulta entera por llamada de tareas. Reproducido: con seis llaves vencidas leídas por una
-persona, la consulta larga de otra, **en otra conexión**, terminó en la séptima llamada. En main
-pasa lo mismo con seis consultas largas pedidas a mano (es de la tarea 24); lo nuevo era llegar ahí
-solo leyendo. Y la propuesta aprobada decía que con la cola llena la respuesta sería `unavailable`:
-no estaba construido.
+The queue takes pending items in arrival order, regardless of owner or connection, one whole query per
+task call. Reproduced: with six expired keys read by one person, another's long query, **on another
+connection**, finished on the seventh call. In main the same happens with six manually requested long
+queries (that belongs to task 24); what was new was getting there just by reading. And the approved
+proposal said that with a full queue the response would be `unavailable`: that was not built.
 
-- **Prioridad** (`claim`): en cada familia, lo que pidió una persona se toma antes que los
-  refrescos. Un refresco no tiene a nadie esperando.
-- **Tope** (`enqueue`): una conexión admite a lo más `QUERY_QUEUE_MAX` refrescos en cola o
-  corriendo (al menos uno; con cero la opción entregaría lo vencido sin refrescarlo nunca). Contar e
-  insertar van en una transacción, bajo el candado de la fila de la conexión (`for no key update`,
-  el mismo del reparto de lugares, ADR 0034), con 250 ms de espera como máximo. Sin variable de
-  entorno nueva y sin migración. Pasado el tope: `refresh: "unavailable"`.
+- **Priority** (`claim`): within each family, user requests are taken before refreshes. Nobody is
+  waiting on a refresh.
+- **Cap** (`enqueue`): a connection allows at most `QUERY_QUEUE_MAX` refreshes queued or running (at
+  least one; with zero the option would serve stale results and never refresh them). Counting and
+  inserting happen in one transaction, under the connection row lock (`for no key update`, as in slot
+  allocation, ADR 0034), waiting at most 250 ms. No new environment variable, no migration. Past the
+  cap: `refresh: "unavailable"`.
 
-Con dos procesos de verdad, 16 lecturas a la vez de 16 llaves y un tope de 3: tres rondas, tres
-trabajos en cada una. Sin el candado, la misma corrida dejó 10.
+With two real processes, 16 concurrent reads of 16 keys and a cap of 3: three rounds, three jobs each.
+Without the lock, the same run left 10.
 
-Queda como está, por diseño: un refresco que corre ocupa un lugar de su conexión como cualquier
-consulta larga, y los refrescos de una persona demoran los de otra (que sigue recibiendo lo
-vencido, marcado).
+By design, unchanged: a running refresh occupies a connection slot like any long query, and one person's
+refreshes delay another's (who keeps receiving the stale result, flagged).
 
-### 4. La forma 3 corrida por la cola (prueba que faltaba)
+### 4. Form 3 run through the queue (a test that was missing)
 
-La conversión 3 → 4 solo se probaba sobre `readStoredRequest`, con un objeto armado a mano. Ahora
-hay una fila con `request_version = 3` y el cuerpo sellado como lo escribía el `submitQueryJob` de
-main, corrida por la cola: corre con lo aceptado, deja su resultado y no es un refresco.
+The 3 → 4 conversion was only tested on `readStoredRequest`, with a hand-built object. Now there is a
+row with `request_version = 3` and the sealed body as main's `submitQueryJob` wrote it, run through the
+queue: it runs with what was accepted, leaves its result and is not a refresh.
 
-### Lo que se comprobó y no falló
+### What was checked and did not fail
 
-- **Con procesos de verdad:** diez lecturas a la vez en dos procesos dejan un solo trabajo (uno
-  `started`, nueve `pending`). Con `kill -9` al proceso que refrescaba, a mitad de la consulta: los
-  lectores reciben `pending` hasta que vence su toma, la llamada de tareas cierra el trabajo como
-  interrumpido, el reclamo de la caché vence solo a los 15 segundos, y el refresco siguiente
-  calcula. La llave no queda trabada.
-- **Mientras el refresco espera en la cola:** si quien recibió lo vencido pierde `query.edit` o
-  sale del espacio, o el dataset se borra, el trabajo falla sin tocar la fuente. Si se publica una
-  versión nueva, corre el texto viejo y guarda bajo la llave de la versión vieja: la nueva no lo
-  recibe.
-- **La llave:** el refresco arma su llave al correr, con la decisión de acceso de ese momento; lo
-  único que trae de afuera son los límites, sellados, y los de contenido se comparan.
-- **La migración 0033**, el catálogo del editor (ruta, autocompletado y error), los textos es/en y
-  los colores: sin hallazgos.
+- **With real processes:** ten concurrent reads in two processes leave a single job (one `started`, nine
+  `pending`). With `kill -9` on the refreshing process mid-query: readers get `pending` until its claim
+  expires, the task call closes the job as interrupted, the cache claim expires on its own in 15
+  seconds, and the next refresh computes. The key does not stay blocked.
+- **While the refresh waits in the queue:** if whoever received the stale result loses `query.edit` or
+  leaves the space, or the dataset is deleted, the job fails without touching the source. If a new
+  version is published, it runs the old text and saves under the old version's key: the new one does not
+  receive it.
+- **The key:** the refresh builds its key at run time, with that moment's access decision; the only
+  external inputs are the sealed limits, and the content limits are compared.
+- **Migration 0033**, the editor's catalog (route, autocomplete and error), the es/en texts and
+  the colors: no findings.
 
-### Las defensas rotas a propósito
+### The defenses broken on purpose
 
-Sobre el código del PR, 15, de a una: entregar lo vencido sin `staleMs`; sin tope propio; sin mirar
-el tope de vida en lo vencido; lo vencido sin marca; el precalentado lo recibe; apagar la opción no
-corta; entregar sin quien refresque; encolar sin el índice único; sin la mirada previa; el refresco
-calcula con el reclamo de otro; el refresco corre como una consulta larga común; guarda con los
-límites del trabajo; encender en serverless con una fuente de trabajos; el catálogo sin ver toda la
-conexión; el catálogo sin `query.edit`. Catorce dieron rojo. **Sobrevivió una:** dejar de mirar el
-tope de vida en lo vencido no hacía fallar nada, porque el plazo de la entrada en el adaptador lo
-tapaba. Ahora tiene su prueba (bajar el tope de vida después de guardar).
+On the PR's code, 15, one at a time: serving stale without `staleMs`; without its own cap; ignoring the
+lifetime cap on stale results; stale without a flag; prewarming receiving it; turning off the option not
+cutting it; serving with nobody to refresh; queueing without the unique index; without the prior check;
+the refresh computing over another's claim; the refresh running as an ordinary long query; saving with
+the job's limits; enabling on serverless with a jobs source; the catalog without full connection
+visibility; the catalog without `query.edit`. Fourteen went red. **One survived:** ignoring the lifetime
+cap on stale results broke nothing, because the entry's TTL in the adapter covered it. Now it has its
+own test (lowering the lifetime cap after saving).
 
-Sobre los arreglos, todas con rojo: en la caché, no mirar en la copia el tope de vida, el tope
-propio o si este reloj la da por vencida; que la entrada viva `keepStaleMs` más; no borrar la copia
-anterior; que la limpieza no mire la copia; que `evict` no la borre; que la copia viva sin tope de
-vida. En la cola, quitar el orden nuevo; no contar; contar sin el candado; correr el tope en uno;
-contar los de toda la instalación. En el umbral, volver a pedir la confirmación; que la ficha no
-diga que hay umbral; que el aviso salga con la opción apagada, o sin umbral; que la pantalla no lo
-muestre; y que el formulario no le diga al aviso que la opción está encendida (rojo en el
-recorrido).
+On the fixes, all with red: in the cache, not checking on the copy the lifetime cap, its own cap or
+whether this clock considers it expired; the entry living `keepStaleMs` longer; not deleting the
+previous copy; cleanup ignoring the copy; `evict` not deleting it; the copy living without a lifetime
+cap. In the queue, removing the new ordering; not counting; counting without the lock; shifting the cap
+by one; counting the whole installation. For the threshold, asking for confirmation again; the card not
+saying there is a threshold; the warning showing with the option off or without a threshold; the screen
+not showing it; and the form not telling the warning that the option is on (red in the walkthrough).
 
-Las reproducciones con procesos de verdad se corrieron a mano y no quedaron en el repo: lanzan
-procesos con `tsx` y esperan 15 segundos reales a que venza un reclamo. Lo que afirman lo cuidan
-las pruebas con dos grupos de conexiones.
+The real-process reproductions were run by hand and not committed: they launch processes with `tsx` and
+wait a real 15 seconds for a claim to expire. What they assert is covered by the two-connection-pool
+tests.
 
-### Menores (no se arreglan aquí)
+### Minor findings (not fixed here)
 
-1. El refresco corre igual si entre pedirlo y correrlo se apagó la opción o se publicó otra versión:
-   una consulta de más a la fuente, que no le sirve a nadie.
-2. El historial no distingue un refresco de una ejecución de la persona (lleva su origen), ni marca
-   que una entrega fue de lo vencido.
-3. Una consulta larga con los mismos límites que un lector comparte su llave pero no toma el
-   reclamo (ADR 0041): puede calcular a la par de un refresco. "A lo más un cálculo por llave" vale
-   entre lectores y refrescos.
-4. En `result-cache-stale.ts`, "el lector espera al refresco" usa una espera real de 30 ms: con la
-   máquina cargada pasa sin haber probado la espera.
-5. En la app ninguna prueba cuida el tope propio del lector (lo tapa el plazo de la copia en el
-   adaptador); lo cuida la suite de `platform`.
-6. Los recorridos esperan 1,3 segundos reales a que venza una política de un segundo. Es un mínimo,
-   no un plazo: no falla por lentitud.
-7. Con la cola de refrescos de una conexión llena, cada lectura vencida de una llave sin refresco
-   vuelve a revisar el pedido, sellarlo y tomar el candado de la conexión para recibir
-   `unavailable`. Y un refresco que espera mucho en la cola (ver "Qué se supone") no tiene plazo
-   propio mientras nadie lo toma.
-8. Cambiar la política de un dataset no invalida lo guardado: alargarla da por vigente lo que con
-   la anterior ya había vencido (era así antes de esta tarea).
-9. Los refrescos de una persona demoran los de otra, y un refresco que corre ocupa un lugar de su
-   conexión. Medirlo en la tarea 24.
+1. The refresh runs anyway if, between request and execution, the option was turned off or another
+   version published: one extra source query that serves nobody.
+2. The history does not distinguish a refresh from a user run (it carries their origin), nor does it
+   flag stale deliveries.
+3. A long query with a reader's limits shares its key but does not take the claim (ADR 0041): it can
+   compute alongside a refresh. "At most one computation per key" holds between readers and refreshes.
+4. In `result-cache-stale.ts`, "el lector espera al refresco" uses a real 30 ms wait: on a loaded
+   machine it passes without having tested the wait.
+5. No app test covers the reader's own cap (the copy's TTL in the adapter masks it); the `platform`
+   suite covers it.
+6. The walkthroughs wait a real 1.3 seconds for a one-second policy to expire. It is a minimum, not a
+   deadline: slowness does not make it fail.
+7. With a connection's refresh queue full, every stale read of a key with no refresh re-checks the
+   request, seals it and takes the connection lock just to get `unavailable`. And a refresh waiting long
+   in the queue (see "What is assumed") has no deadline of its own until someone takes it.
+8. Changing a dataset's policy does not invalidate saved entries: lengthening it treats as fresh what
+   had already expired under the previous one (already so before this task).
+9. One person's refreshes delay another's, and a running refresh occupies a connection slot. Measure it
+   in task 24.
 
-Las suites, después de la revisión: la de lo vencido en `platform` tiene 27 casos por adaptador (eran 20), y
-la de la app, 43 por adaptador (129 con los tres).
+The suites, after the review: the `platform` stale suite has 27 cases per adapter (there were 20), and
+the app's, 43 per adapter (129 across all three).
 
-Lo que el PR dejó en "Queda abierto": el tope con la cola llena quedó construido; las comillas del
-autocompletado y lo que no lee (comas en `FROM`, subconsultas, CTE) es menor; mostrar `stale` en
-las páginas es de F2; medir el costo de los refrescos es de la tarea 21; y el refresco que ya había
-lanzado su trabajo en la fuente y descarta lo calculado es menor.
+What the PR left in "What remains open": the full-queue cap was built; autocomplete's quoting and what
+it does not parse (commas in `FROM`, subqueries, CTEs) is minor; showing `stale` in pages is F2's;
+measuring refresh cost is task 21's; and the refresh whose source job was already launched and discards
+its result is minor.
 
-## Nota del 27-nov-2026 (ADR 0183)
+## Note of 27-Nov-2026 (ADR 0183)
 
-El refresco de lo vencido que recibió quien solo ve una página se autoriza por esa página, como su
-lectura: la página viaja en la solicitud de la cola, que sube a la forma 5 (`page`; la 4 se lee
-sin página, lo más cerrado), y el motor vuelve a comprobar al correr que la versión publicada de la
-página declara el dataset. Antes salía `unavailable` y nadie lo refrescaba.
+The refresh of a stale result received by a page-only viewer is authorized by that page, like their
+read: the page travels in the queue request, which goes up to form 5 (`page`; form 4 reads as having no
+page, the most restrictive), and at run time the engine re-checks that the page's published version
+declares the dataset. Before, it came out `unavailable` and nobody refreshed it.

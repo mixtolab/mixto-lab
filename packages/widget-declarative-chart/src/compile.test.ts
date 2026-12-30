@@ -1,6 +1,6 @@
 /**
- * Lo que el esquema acepta compila a una opción que la capa acepta, y lo que solo se ve con datos
- * se rechaza antes de dibujar, con su campo (ADR 0210).
+ * What the schema accepts compiles to an option the layer accepts, and what is only seen with data
+ * is rejected before drawing, with its field (ADR 0210).
  */
 import type { WidgetResult } from "@mixto/widgets";
 import { describe, expect, it, vi } from "vitest";
@@ -63,7 +63,7 @@ describe("lo que el esquema acepta, la capa lo acepta", () => {
           expect(compiled.option.series.map((one) => one.type)).toEqual(
             [first, second, second].map((kind) => (kind === "bar" ? "bar" : "line")),
           );
-          // Un solo eje vertical por gráfico (reglas de los gráficos, ADR 0198).
+          // A single vertical axis per chart (chart rules, ADR 0198).
           expect(Array.isArray(compiled.option.yAxis)).toBe(false);
         });
       }

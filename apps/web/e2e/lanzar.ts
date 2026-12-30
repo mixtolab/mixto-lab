@@ -1,7 +1,7 @@
 /**
- * Lanza la app armada como proceso propio de los recorridos. Muere con quien la lanzó, también si
- * a éste lo matan sin aviso: al morir se cierra el canal entre los dos y la app sale (ADR 0235).
- * Así no queda un servidor huérfano después de una corrida cortada.
+ * Launches the built app as a process of the walkthroughs' own. It dies with whoever launched it,
+ * also if that one is killed without warning: on dying the channel between the two closes and the
+ * app exits (ADR 0235). That way no orphan server is left after a cut run.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 

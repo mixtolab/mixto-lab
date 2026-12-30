@@ -1,8 +1,8 @@
 /**
- * Pruebas del transformador de contraseñas (ADR 0096), con el costo de la app. Demuestran dos
- * puntos de otro cambio: el hash nuevo usa el costo de OWASP y guarda sus parámetros, y un hash con los
- * parámetros de antes (N = 16384, r = 16, p = 1) sigue entrando y pide rehacerse. Las contraseñas
- * son inventadas.
+ * Tests of the password transformer (ADR 0096), with the app's cost. They show two points of another
+ * change: the new hash uses the OWASP cost and keeps its parameters, and a hash with the previous
+ * parameters (N = 16384, r = 16, p = 1) still signs in and asks to be redone. The passwords are made
+ * up.
  */
 import { scryptSync } from "node:crypto";
 import { hashPassword as libraryHash } from "better-auth/crypto";
@@ -24,17 +24,17 @@ import { CHEAP_COST } from "./testing/cheap-password-hash";
 import { isRealCostWork, realCostWatch } from "./testing/real-cost";
 
 /**
- * Hashes que dejó la librería con su formato de antes, generados el 21-nov-2026 con
- * `better-auth/crypto` 1.7.25. Van escritos tal cual: si el formato viejo se leyera mal (la sal
- * como bytes y no como texto, otro largo, sin NFKC), estas pruebas fallan aunque el código nuevo
- * sea coherente consigo mismo.
+ * Hashes the library left with its previous format, generated on 21-Nov-2026 with
+ * `better-auth/crypto` 1.7.25. They go written as is: if the old format were read wrong (the salt
+ * as bytes and not as text, another length, without NFKC), these tests fail even if the new code is
+ * consistent with itself.
  */
 const LEGACY = {
   ascii: {
     password: "clave de antes, de 2026",
     hash: "bb90d94a27afc347d2b70c37336b43bd:63877dbb78b65caf76fa6211c815825d02f0c18ec7499ce327493dda564a2bc42deeeb8b149c671d42a00a1ce20cd2b0f1bb109f803170789eac51bc05fd78e7",
   },
-  // Letras anchas y una ligadura: NFKC las vuelve "Clave fijada añeja".
+  // Wide letters and a ligature: NFKC turns them into "Clave fijada añeja".
   unicode: {
     password: "Ｃｌａｖｅ ﬁjada añeja",
     hash: "6e4c1a3378f3df28e12d367ab0cc4548:4a8b235c4f18ea6ef764d3240f7c09d7b1b8643401683d651c0ccb7952037d1a00f41b97b53a6d4097e07f816186df11864a07a19e8077d2c696f8e753ca0eec",
@@ -45,13 +45,13 @@ const PASSWORD = "una frase inventada para el hash 7";
 
 type Call = { N: number; r: number; p: number; keyBytes: number };
 
-/** El trabajo de una transformación (N·r·p) y el de una comparación de hoy. */
+/** The work of one transformation (N·r·p) and that of a comparison today. */
 const workOf = (calls: Call[]) => calls.reduce((sum, c) => sum + c.N * c.r * c.p, 0);
 const TODAY_WORK = 131_072 * 8;
 
 /**
- * Un transformador que anota con qué parámetros transforma cada vez, y cuántas transformaciones
- * llegó a tener en curso a la vez.
+ * A transformer that notes with which parameters it transforms each time, and how many
+ * transformations it got to have in progress at once.
  */
 function counting() {
   const calls: Call[] = [];
@@ -70,9 +70,9 @@ function counting() {
 }
 
 /**
- * Un transformador que la prueba destraba a mano: cada transformación queda en curso hasta que
- * se la suelta (`release`) o se la hace fallar (`fail`). `until` espera a que haya llegado la
- * transformación número `n`: el hecho, no el reloj.
+ * A transformer the test unblocks by hand: each transformation stays in progress until released
+ * (`release`) or made to fail (`fail`). `until` waits until transformation number `n` has arrived:
+ * the fact, not the clock.
  */
 function manual() {
   const calls: {
@@ -98,7 +98,7 @@ function manual() {
   return { calls, derive, until };
 }
 
-/** Un hash de hoy bien formado, de una contraseña cualquiera: 16 bytes de sal y 32 de resultado. */
+/** A well-formed hash of today, of any password: 16 bytes of salt and 32 of result. */
 const TODAY_SALT = Buffer.alloc(16, 7);
 const TODAY_STORED = `$scrypt$ln=17,r=8,p=1$${TODAY_SALT.toString("base64").replace(/=+$/, "")}$${"B".repeat(43)}`;
 
@@ -108,7 +108,7 @@ describe("el hash nuevo", { timeout: 30_000 }, () => {
     const stored = await hashPassword(PASSWORD);
     const match = /^\$scrypt\$ln=17,r=8,p=1\$([A-Za-z0-9+/]+)\$([A-Za-z0-9+/]+)$/.exec(stored);
     expect(match).not.toBeNull();
-    // 16 bytes de sal y 32 de resultado.
+    // 16 bytes of salt and 32 of result.
     expect(Buffer.from(match?.[1] ?? "", "base64")).toHaveLength(16);
     expect(Buffer.from(match?.[2] ?? "", "base64")).toHaveLength(32);
     expect(needsRehash(stored)).toBe(false);
@@ -125,7 +125,7 @@ describe("el hash nuevo", { timeout: 30_000 }, () => {
   });
 
   it("los parámetros salen de lo guardado: un costo distinto entra y pide rehacerse", async () => {
-    // Lo que dejaría una versión con otro costo (más bajo o más alto que el de hoy).
+    // What a version with another cost (lower or higher than today's) would leave.
     const older = await createPasswordHasher({ ln: 15, r: 8, p: 1 }).hashPassword(PASSWORD);
     expect(older.startsWith("$scrypt$ln=15,r=8,p=1$")).toBe(true);
     expect(await verifyPassword(older, PASSWORD)).toBe(true);
@@ -146,7 +146,7 @@ describe("el hash viejo, con los parámetros de antes", { timeout: 30_000 }, () 
       expect(await verifyPassword(hash, `${password}x`)).toBe(false);
       expect(needsRehash(hash)).toBe(true);
     }
-    // El de letras anchas entra también escrito con letras comunes: el formato viejo usaba NFKC.
+    // The wide-letter one also signs in written with common letters: the old format used NFKC.
     expect(await verifyPassword(LEGACY.unicode.hash, "Clave fijada añeja")).toBe(true);
   });
 
@@ -160,22 +160,23 @@ describe("el hash viejo, con los parámetros de antes", { timeout: 30_000 }, () 
   it("comparar uno viejo hace el trabajo de uno de hoy, una transformación tras otra", async () => {
     const { calls, running, hasher } = counting();
     expect(await hasher.verifyPassword(LEGACY.ascii.hash, "no es la clave")).toBe(false);
-    // El viejo hace la cuarta parte; lo que falta (6 de 8) se transforma a continuación.
+    // The old one does a quarter; what is missing (6 of 8) is transformed next.
     expect(calls).toEqual([
       { N: 16_384, r: 16, p: 1, keyBytes: 64 },
       { N: 131_072, r: 6, p: 1, keyBytes: 32 },
     ]);
     expect(workOf(calls)).toBe(TODAY_WORK);
-    // No a la vez: con dos en curso tardaría lo de una de hoy solo si hay otro hilo libre.
+    // Not at once: with two in progress it would take what one of today's takes only if there is
+    // another free thread.
     expect(running.most).toBe(1);
-    // Y no responde con el segundo paso todavía en curso.
+    // And it does not answer with the second step still in progress.
     expect(running.now).toBe(0);
   });
 });
 
 describe("toda comparación hace el trabajo de una de hoy (SA-05)", { timeout: 30_000 }, () => {
   it("uno de hoy con menos costo se completa hasta el de hoy", async () => {
-    // Lo que queda guardado el día que suba `SCRYPT_COST`, hasta que su dueño entre.
+    // What stays saved the day `SCRYPT_COST` goes up, until its owner signs in.
     const older = await createPasswordHasher({ ln: 15, r: 8, p: 1 }).hashPassword(PASSWORD);
     const { calls, running, hasher } = counting();
     expect(await hasher.verifyPassword(older, "no es la clave")).toBe(false);
@@ -214,7 +215,8 @@ describe("toda comparación hace el trabajo de una de hoy (SA-05)", { timeout: 3
   });
 
   it("si falta poco, el relleno usa parámetros que scrypt acepta y suma lo mismo", async () => {
-    // Con 7 de 8 hecho falta r = 1, y scrypt no acepta N = 2^17 con r = 1: va N = 2^16 con r = 2.
+    // With 7 of 8 done r = 1 is needed, and scrypt does not accept N = 2^17 with r = 1: N = 2^16
+    // goes with r = 2.
     const almost = await createPasswordHasher({ ln: 17, r: 7, p: 1 }).hashPassword(PASSWORD);
     const { calls, hasher } = counting();
     expect(await hasher.verifyPassword(almost, PASSWORD)).toBe(true);
@@ -247,10 +249,10 @@ describe("lo que no es un hash", { timeout: 30_000 }, () => {
       "texto suelto",
       "abc:def",
       "$scrypt$ln=17,r=8,p=1$sal",
-      // Parámetros fuera de rango: no se le pide al proceso esa memoria.
+      // Out-of-range parameters: the process is not asked for that memory.
       "$scrypt$ln=30,r=8,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-      // Dentro de los rangos, pero con más de 8 veces el trabajo de hoy: 16 GiB de memoria, o
-      // 16 veces el tiempo.
+      // Within the ranges, but with more than 8 times today's work: 16 GiB of memory, or 16 times
+      // the time.
       "$scrypt$ln=22,r=32,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
       "$scrypt$ln=17,r=8,p=16$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
       // Within the ranges and the work cap, but scrypt rejects them (N >= 2^(16·r)).
@@ -272,17 +274,17 @@ describe("los turnos: de a pocas, en fila y sin soltar el turno entre los dos pa
   it("nada se mete entre los dos pasos de una comparación", async () => {
     const { calls, derive, until } = manual();
     const hasher = createPasswordHasher(SCRYPT_COST, derive, createTurns(1, PASSWORD_QUEUE_MAX));
-    // Llega una comparación contra un hash viejo y, detrás, otra contra uno de hoy.
+    // A comparison arrives against an old hash and, behind, another against one of today.
     const old = hasher.verifyPassword(LEGACY.ascii.hash, "no es la clave");
     const next = hasher.verifyPassword(TODAY_STORED, "no es la clave");
     await until(1);
-    // La segunda espera su turno: todavía no transformó nada.
+    // The second waits its turn: it has not transformed anything yet.
     expect(calls.map((call) => call.params.N)).toEqual([16_384]);
 
     calls[0]?.release();
     await until(2);
-    // El segundo paso de la vieja va antes que la comparación que llegó mientras corría el
-    // primero. Sin el turno quedaba detrás, y una ráfaga lanzada justo después la delataba.
+    // The second step of the old one goes before the comparison that arrived while the first ran.
+    // Without the turn it was left behind, and a burst launched right after gave it away.
     expect(calls[1]?.params).toEqual({ N: 131_072, r: 6, p: 1, keyBytes: 32 });
     expect(calls).toHaveLength(2);
 
@@ -298,7 +300,7 @@ describe("los turnos: de a pocas, en fila y sin soltar el turno entre los dos pa
 
   it("en el proceso no corren más de PASSWORD_TURNS a la vez, sean hashes o comparaciones", async () => {
     expect(PASSWORD_TURNS).toBe(2);
-    // Sin pasarle turnos, usa los del proceso, como `hashPassword` y `verifyPassword`.
+    // Without passing turns, it uses the process ones, like `hashPassword` and `verifyPassword`.
     const { running, hasher } = counting();
     await Promise.all([
       hasher.hashPassword(PASSWORD),
@@ -341,7 +343,7 @@ describe("los turnos: de a pocas, en fila y sin soltar el turno entre los dos pa
     await until(1);
     calls[0]?.fail(new Error("scrypt falló en la prueba"));
     await expect(broken).rejects.toThrow("scrypt falló en la prueba");
-    // Si el turno se perdiera, la que sigue no llegaría nunca a transformar.
+    // If the turn were lost, the next would never get to transform.
     await until(2);
     calls[1]?.release();
     expect(await next).toMatch(/^\$scrypt\$ln=17,r=8,p=1\$/);
@@ -349,8 +351,8 @@ describe("los turnos: de a pocas, en fila y sin soltar el turno entre los dos pa
 });
 
 describe("el vigía del costo real no queda mudo (ADR 0207)", { timeout: 30_000 }, () => {
-  // Si el vigía dejara de contar (otro umbral, otra función de scrypt, otra librería), todos los
-  // archivos pasarían en verde aunque transformaran con el costo de la app.
+  // If the watcher stopped counting (another threshold, another scrypt function, another library),
+  // all files would pass green even if they transformed with the app's cost.
   const counted = () => realCostWatch()?.expensive ?? Number.NaN;
 
   it("cuenta transformar y comparar con el costo de la app", async () => {
@@ -358,7 +360,7 @@ describe("el vigía del costo real no queda mudo (ADR 0207)", { timeout: 30_000 
     const before = counted();
     const stored = await hashPassword(PASSWORD);
     expect(counted()).toBe(before + 1);
-    // Comparar con el formato viejo son dos llamadas, de 1/4 y 3/4 del trabajo de hoy.
+    // Comparing with the old format is two calls, of 1/4 and 3/4 of today's work.
     await verifyPassword(LEGACY.ascii.hash, "no es la clave");
     expect(counted()).toBe(before + 2);
     await verifyPassword(stored, PASSWORD);

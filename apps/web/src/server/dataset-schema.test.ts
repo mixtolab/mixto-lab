@@ -1,6 +1,6 @@
 /**
- * Aviso de cambio de esquema (tarea 14 de F1, ADR 0038), con la base de verdad y una fuente de
- * mentira cuyas tablas se pueden cambiar a mitad de la prueba. Todo lo que hay aquí es inventado.
+ * Schema change warning (task 14 of F1, ADR 0038), with the real database and a fake source whose
+ * tables can be changed halfway through the test. Everything here is made up.
  */
 import { randomBytes } from "node:crypto";
 import { createConnectorRegistry } from "@mixto/connectors";
@@ -67,7 +67,7 @@ let datasetDeps: DatasetDeps;
 let workspaceId: string;
 let ana: Actor;
 let connectionId: string;
-/** Las tablas de la fuente, que cada prueba puede cambiar como lo haría la fuente de verdad. */
+/** The source tables, which each test can change as the real source would. */
 let tables: MemoryTable[];
 
 beforeAll(async () => {
@@ -91,7 +91,7 @@ beforeEach(async () => {
     logger: createLogger({ level: "error", sink: () => undefined }),
     limits: LIMITS,
     fingerprintKey: fingerprintKey("secreto-de-la-instalacion-para-pruebas-123456"),
-    // El tope de consultas a la vez por conexión (tarea 11).
+    // The cap of queries at once per connection (task 11).
     concurrency: { maxConcurrent: 4, maxWaiting: 8, maxWaitMs: 2000 },
   };
   datasetDeps = { db, registry };
@@ -108,12 +108,12 @@ beforeEach(async () => {
   ).id;
 });
 
-/** Cambia la tabla de la fuente, como cuando alguien le cambia una columna. */
+/** Changes the source table, like when someone changes one of its columns. */
 function changeSource(change: Partial<MemoryTable>): void {
   tables[0] = { ...SAMPLE_CUSTOMERS, ...change };
 }
 
-/** Un dataset publicado cuya versión guardó estas columnas. */
+/** A published dataset whose version saved these columns. */
 async function publishedDataset(columns: readonly DatasetColumn[]) {
   const d = await createDataset(datasetDeps, ana, {
     workspaceId,
@@ -178,7 +178,7 @@ describe("aviso de cambio de esquema", () => {
       ],
     });
     const result = await runPublished(target);
-    // Quien corre la consulta recibe lo que la fuente entregó, aunque cambió.
+    // Whoever runs the query receives what the source delivered, even though it changed.
     expect(result.columns.map((c) => c.name)).toEqual(["nombre", "region", "pedidos"]);
 
     const change = await changeOf(target);
@@ -217,7 +217,7 @@ describe("aviso de cambio de esquema", () => {
       rows: SAMPLE_CUSTOMERS.rows.map(([a, b, c]) => [b, a, c]),
     });
     await runPublished(target);
-    // Dos columnas que cambian de lugar entre sí: se nombra una, la que se movió.
+    // Two columns that swap places: one is named, the one that moved.
     expect((await changeOf(target))?.changes).toEqual([
       { kind: "moved", column: "region", from: 1, to: 0 },
     ]);
@@ -258,7 +258,7 @@ describe("aviso de cambio de esquema", () => {
     changeSource({ columns: [{ name: "nombre", type: "text" }], rows: [] });
     await runPublished(target);
     expect(await changeOf(target)).not.toBeNull();
-    // Se guarda y publica otra versión, que parte de lo que entrega la fuente hoy.
+    // Another version is saved and published, starting from what the source delivers today.
     const draft = await openDraft(datasetDeps, ana, target);
     await saveDraft(datasetDeps, ana, {
       ...target,
@@ -315,7 +315,7 @@ describe("lo que la revisión agregó", () => {
     const target = await publishedDataset(CUSTOMER_COLUMNS);
     const newer = { schemaVersion: 99, lo: "que sea" };
     await db.update(dataset).set({ schemaChange: newer }).where(eq(dataset.id, target.datasetId));
-    // Esta app no lo sabe leer: no lo muestra.
+    // This app cannot read it: it does not show it.
     expect(await changeOf(target)).toBeNull();
     changeSource({ columns: [{ name: "nombre", type: "text" }], rows: [] });
     await runPublished(target);
@@ -327,7 +327,7 @@ describe("lo que la revisión agregó", () => {
   });
 
   it("un dataset guardado antes de esta tarea (documento de la versión 1) no da falsa alarma", async () => {
-    // Se escribe a mano como lo dejó la app de antes: versión publicada y borrador en la 1.
+    // It is written by hand as the previous app left it: published version and draft at 1.
     const v1 = {
       schemaVersion: 1,
       parameters: [],
@@ -355,10 +355,10 @@ describe("lo que la revisión agregó", () => {
       .set({ definition: v1, baseVersionId: version.id })
       .where(eq(datasetDraft.datasetId, d.id));
 
-    // Ejecutar la publicada con la fuente igual no marca nada.
+    // Running the published one with the source unchanged marks nothing.
     await runPublished(target);
     expect(await changeOf(target)).toBeNull();
-    // El borrador se abre en la versión 2, sin cambios respecto de la publicada.
+    // The draft opens at version 2, with no changes relative to the published one.
     const draft = await openDraft(datasetDeps, ana, target);
     expect(draft.dirty).toBe(false);
     expect(draft.definition.columns).toEqual(CUSTOMER_COLUMNS);
@@ -368,7 +368,7 @@ describe("lo que la revisión agregó", () => {
       to: { kind: "draft" },
     });
     expect(diff.identical).toBe(true);
-    // Y si la fuente cambia, el aviso nombra la columna como con cualquier otra versión.
+    // And if the source changes, the warning names the column as with any other version.
     changeSource({
       columns: [
         { name: "nombre", type: "text" },
@@ -428,7 +428,7 @@ describe("nombres de columna vacíos o demasiado largos (ADR 0038)", () => {
 });
 
 describe("columnas ocultas y aviso de cambio", () => {
-  /** La fuente de siempre con una columna más, que nadie ha clasificado. */
+  /** The usual source with one more column, which nobody has classified. */
   const withSalary = () =>
     changeSource({
       columns: [...SAMPLE_CUSTOMERS.columns, { name: "salario", type: "decimal" }],
@@ -445,7 +445,7 @@ describe("columnas ocultas y aviso de cambio", () => {
 
   const allNames = CUSTOMER_COLUMNS.map((column) => column.name);
 
-  /** Lo que dejó la app de antes con todas las columnas ocultas: el aviso, a mano. */
+  /** What the previous app left with all columns hidden: the warning, by hand. */
   const seedChange = (datasetId: string, value: unknown) =>
     db.update(dataset).set({ schemaChange: value }).where(eq(dataset.id, datasetId));
 
@@ -454,7 +454,7 @@ describe("columnas ocultas y aviso de cambio", () => {
     await hide(target, allNames);
     withSalary();
     const result = await runPublished(target);
-    // Lo que se oculta no llega; lo nuevo sí, y por eso el aviso tiene que salir.
+    // What is hidden does not arrive; the new does, and that is why the warning has to come out.
     expect(result.columns.map((c) => c.name)).toEqual(["salario"]);
     expect((await changeOf(target))?.changes).toEqual([
       { kind: "added", column: "salario", type: "decimal" },
@@ -472,7 +472,7 @@ describe("columnas ocultas y aviso de cambio", () => {
   });
 
   it("ocultar todo no es lo mismo que no tener columnas guardadas", async () => {
-    // Una versión sin columnas guardadas sigue sin tener con qué comparar.
+    // A version without saved columns still has nothing to compare with.
     const target = await publishedDataset([]);
     await hide(target, allNames);
     withSalary();
@@ -493,7 +493,7 @@ describe("columnas ocultas y aviso de cambio", () => {
   });
 
   it("un dataset de antes del arreglo, sin aviso guardado: la primera ejecución avisa lo verdadero y nada más", async () => {
-    // Antes del arreglo no se comparaba con todo oculto: no hay aviso guardado.
+    // Before the fix it was not compared with everything hidden: there is no saved warning.
     const target = await publishedDataset(CUSTOMER_COLUMNS);
     await hide(target, allNames);
     await seedChange(target.datasetId, null);
@@ -516,7 +516,8 @@ describe("columnas ocultas y aviso de cambio", () => {
       changes: [{ kind: "removed", column: "compras", type: "integer" }],
     };
     await seedChange(target.datasetId, stale);
-    // La fuente no cambió desde que se ocultó todo: lo viejo ya no dice nada de lo que se ve.
+    // The source did not change since everything was hidden: the old no longer says anything of
+    // what is seen.
     await runPublished(target);
     expect(await changeOf(target)).toBeNull();
 

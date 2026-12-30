@@ -1,6 +1,6 @@
 /**
- * How long the check of a page that compares against another period takes (ADR 0177, «Cambios de la
- * revisión»). It is not a test: a time depends on the machine. It is run by hand, from the root:
+ * How long the check of a page that compares against another period takes (ADR 0177, «Changes from
+ * the review»). It is not a test: a time depends on the machine. It is run by hand, from the root:
  *
  * pnpm exec tsx apps/web/src/server/measure/page-review-period-measure.ts pesado pnpm exec tsx
  * apps/web/src/server/measure/page-review-period-measure.ts plano pnpm exec tsx

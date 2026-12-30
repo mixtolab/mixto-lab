@@ -1,8 +1,8 @@
 /**
- * La función de formato (ADR 0164). Cada texto está escrito a mano: calcularlo con `Intl` haría
- * que la prueba se comparara consigo misma. Los fijan los datos de idioma de Node 24.22.3
- * (ICU 79.1, CLDR 49.0); si otra versión escribe algo distinto, aquí se ve. Los espacios y las
- * marcas invisibles van con `\u`.
+ * The format function (ADR 0164). Each text is written by hand: calculating it with `Intl` would
+ * make the test compare with itself. The language data of Node 24.22.3 (ICU 79.1, CLDR 49.0) fix
+ * them; if another version writes something different, it shows here. Spaces and invisible marks go
+ * with `\u`.
  */
 import { describe, expect, it } from "vitest";
 import { DATASET_COLUMN_FORMATS, type DatasetColumnType } from "./datasets";
@@ -46,7 +46,7 @@ const date = (dateStyle: "short" | "medium" | "long" | "weekday"): ValueFormat =
 const DATETIME: ValueFormat = { kind: "datetime", dateStyle: "medium", timeStyle: "short" };
 const TIME: ValueFormat = { kind: "time", timeStyle: "medium" };
 
-/** Los mismos casos en cada configuración regional: formato y valor. */
+/** The same cases in each locale: format and value. */
 const CASES = {
   decimalText: [NUMBER, "-1234567.8900"],
   fourDigits: [NUMBER, 1234],
@@ -78,7 +78,7 @@ type Written = Record<keyof typeof CASES, string> & {
 };
 
 const NOW = new Date("2026-06-15T12:00:00Z");
-/** Distancias desde `NOW`: segundos, minutos, horas, días, semanas, meses, años y futuro. */
+/** Distances from `NOW`: seconds, minutes, hours, days, weeks, months, years and future. */
 const AGO = [
   "2026-06-15T11:59:30Z",
   "2026-06-15T11:57:00Z",
@@ -91,9 +91,9 @@ const AGO = [
 ];
 
 /**
- * La marca de la tarde en en-IN la pone la versión de los datos de idioma del Node que corre, no la
- * app (ADR 0260): el Node oficial (la imagen que se entrega y CI) trae CLDR 48 y escribe «pm»; uno
- * enlazado a un ICU con CLDR 49 (el de Homebrew del Mac) escribe «PM».
+ * The afternoon mark in en-IN is set by the version of the language data of the Node that runs, not
+ * by the app (ADR 0260): the official Node (the delivered image and CI) brings CLDR 48 and writes
+ * «pm»; one linked to an ICU with CLDR 49 (the Mac's Homebrew one) writes «PM».
  */
 const TARDE_EN_IN = Number(process.versions.cldr?.split(".")[0]) >= 49 ? "PM" : "pm";
 
@@ -220,7 +220,7 @@ const REGIONS: readonly { environment: FormatEnvironment; written: Written }[] =
       hugeInteger: "12\u202f345\u202f678\u202f901\u202f234\u202f567\u202f891",
       twoDecimals: "1\u202f234\u202f567,01",
       percent: "12,345\u00a0%",
-      // La moneda lleva tres decimales.
+      // The currency has three decimals.
       money: "-1\u202f234\u202f567,500\u00a0KWD",
       moneyCompact: "1,2\u00a0M\u00a0KWD",
       compact: "1,2\u00a0M",
@@ -252,7 +252,7 @@ const REGIONS: readonly { environment: FormatEnvironment; written: Written }[] =
     },
   },
   {
-    // De derecha a izquierda, con sus cifras y sus marcas de dirección.
+    // Right to left, with its digits and its direction marks.
     environment: { locale: "ar-EG", currency: "JPY" },
     written: {
       decimalText:
@@ -262,7 +262,7 @@ const REGIONS: readonly { environment: FormatEnvironment; written: Written }[] =
         "\u0661\u0662\u066c\u0663\u0664\u0665\u066c\u0666\u0667\u0668\u066c\u0669\u0660\u0661\u066c\u0662\u0663\u0664\u066c\u0665\u0666\u0667\u066c\u0668\u0669\u0661",
       twoDecimals: "\u0661\u066c\u0662\u0663\u0664\u066c\u0665\u0666\u0667\u066b\u0660\u0661",
       percent: "\u0661\u0662\u066b\u0663\u0664\u0665\u066a\u061c",
-      // La moneda no lleva decimales: se redondea.
+      // The currency has no decimals: it is rounded.
       money: "\u061c-\u200f\u0661\u066c\u0662\u0663\u0664\u066c\u0665\u0666\u0668\u00a0JP\u00a5",
       moneyCompact: "\u200f\u0661\u066b\u0662\u00a0\u0645\u0644\u064a\u0648\u0646\u00a0JP\u00a5",
       compact: "\u0661\u066b\u0662\u00a0\u0645\u0644\u064a\u0648\u0646",
@@ -357,21 +357,21 @@ describe("zonas horarias", () => {
   const at = (timeZone: string, value: unknown) =>
     write({ locale: "es", timeZone }, SECONDS_SHOWN, value);
 
-  // La hora esperada sale de la diferencia con UTC antes y después de cada cambio.
+  // The expected time comes from the difference with UTC before and after each change.
   it.each([
-    // De UTC-3 a UTC-4: la hora de las 23 se repite.
+    // From UTC-3 to UTC-4: the 23 o'clock hour repeats.
     ["America/Santiago", "2026-04-05T02:59:59Z", "4 abr 2026, 23:59:59"],
     ["America/Santiago", "2026-04-05T03:00:00Z", "4 abr 2026, 23:00:00"],
-    // De UTC-4 a UTC-3: de las 0 se salta a la 1.
+    // From UTC-4 to UTC-3: from 0 it jumps to 1.
     ["America/Santiago", "2026-09-06T03:59:59Z", "5 sept 2026, 23:59:59"],
     ["America/Santiago", "2026-09-06T04:00:00Z", "6 sept 2026, 1:00:00"],
-    // De UTC+1 a UTC+2.
+    // From UTC+1 to UTC+2.
     ["Europe/Madrid", "2026-03-29T00:59:59Z", "29 mar 2026, 1:59:59"],
     ["Europe/Madrid", "2026-03-29T01:00:00.5Z", "29 mar 2026, 3:00:00"],
-    // De UTC+2 a UTC+1: dos instantes distintos con la misma hora de reloj.
+    // From UTC+2 to UTC+1: two different instants with the same clock time.
     ["Europe/Madrid", "2026-10-25T00:30:00Z", "25 oct 2026, 2:30:00"],
     ["Europe/Madrid", "2026-10-25T01:30:00Z", "25 oct 2026, 2:30:00"],
-    // Media hora y tres cuartos de hora.
+    // Half an hour and three quarters of an hour.
     ["Asia/Kolkata", "2026-03-05T20:00:00Z", "6 mar 2026, 1:30:00"],
     ["Pacific/Chatham", "2026-03-05T20:00:00Z", "6 mar 2026, 9:45:00"],
   ])("%s, %s", (timeZone, instant, expected) => {
@@ -404,7 +404,7 @@ describe("zonas horarias", () => {
   });
 
   it("las puntas del calendario", () => {
-    // En una zona al oeste de UTC todavía es el año anterior al 1: no se escribe como año 1.
+    // In a zone west of UTC it is still the year before 1: it is not written as year 1.
     expect(at("Etc/GMT+12", "0001-01-01T00:00:00Z")).toBe("<out_of_range>");
     expect(at("Etc/GMT+12", "0001-01-02T00:00:00Z")).toBe("1 ene 1, 12:00:00");
     expect(at("Etc/UTC", "0001-01-01T00:00:00Z")).toBe("1 ene 1, 0:00:00");
@@ -456,7 +456,7 @@ describe("valores difíciles", () => {
     [Number.POSITIVE_INFINITY, "infinite"],
     [Number.NEGATIVE_INFINITY, "infinite"],
     ["-Infinity", "infinite"],
-    // Desde 310 cifras `Intl` escribe «\u221e».
+    // From 310 digits `Intl` writes «\u221e».
     ["9".repeat(301), "too_large"],
     ["9".repeat(1000), "too_large"],
     [10n ** 300n, "too_large"],
@@ -522,7 +522,7 @@ describe("valores difíciles", () => {
   it("un valor muy chico no se escribe como cero", () => {
     expect(write({ locale: "en" }, NUMBER, `0.${"0".repeat(150)}123`)).toBe("1.23E-151");
     expect(write({ locale: "en" }, NUMBER, -1e-150)).toBe("-1E-150");
-    // Uno grande con demasiados decimales se redondea en el decimal 100.
+    // A large one with too many decimals is rounded at decimal 100.
     expect(write({ locale: "en" }, NUMBER, `1.${"1".repeat(150)}`)).toBe(`1.${"1".repeat(100)}`);
     expect(write({ locale: "en" }, NUMBER, `0.${"0".repeat(120)}`)).toBe(`0.${"0".repeat(100)}`);
   });
@@ -657,7 +657,7 @@ describe("el ajuste de la columna y lo que cambia el widget", () => {
   ) => ({ type, format, decimals });
 
   it("todo formato de un dataset es una forma de la función", () => {
-    // `plain` es un número sin separador de miles; los demás se llaman igual que su forma.
+    // `plain` is a number without a thousands separator; the others are named like their shape.
     const kinds = DATASET_COLUMN_FORMATS.map((f) => (f === "plain" ? "number" : f));
     expect(kinds.filter((kind) => !VALUE_FORMAT_KINDS.includes(kind))).toEqual([]);
   });
@@ -669,9 +669,9 @@ describe("el ajuste de la columna y lo que cambia el widget", () => {
     const write = (format: typeof shape, currency?: string) =>
       format && createFormatter({ locale: "es-CL", currency }).of(format)(1234567);
     expect(write(shape, "CLP")).toEqual({ ok: true, text: "US$1.234.567" });
-    // Tampoco necesita que el espacio tenga una.
+    // Nor does it need the workspace to have one.
     expect(write(shape)).toEqual({ ok: true, text: "US$1.234.567" });
-    // Sin moneda propia, la del espacio.
+    // Without its own currency, the workspace's.
     expect(write(resolveFormat({ ...amount, currency: null }), "CLP")).toEqual({
       ok: true,
       text: "$1.234.567",
@@ -752,7 +752,7 @@ describe("el ajuste de la columna y lo que cambia el widget", () => {
   it("una forma que no sirve para el tipo se deja de lado y queda la de abajo", () => {
     expect(resolveFormat(column("integer", "currency"), { kind: "date" })?.kind).toBe("currency");
     expect(resolveFormat(column("date"), { kind: "datetime" })?.kind).toBe("date");
-    // Un ajuste guardado que ya no calza (el widget agrupó y cambió el tipo).
+    // A saved setting that no longer fits (the widget grouped and changed the type).
     expect(resolveFormat(column("integer", "date"))?.kind).toBe("number");
     expect(resolveFormat(column("text", "number"), { kind: "currency" })).toBeNull();
   });
@@ -775,15 +775,16 @@ describe("el ajuste de la columna y lo que cambia el widget", () => {
 });
 
 describe("el número como queda escrito (ADR 0184)", () => {
-  /** Valores en el borde de cada redondeo: los que más fácil separan dos maneras de redondear. */
+  /** Values at the edge of each rounding: those that most easily separate two ways of rounding. */
   const EDGES = [
     0, 0.0004, 0.00049, 0.0005, 0.00051, -0.0004, -0.0005, 0.00045, 0.00055, 0.00125, 0.00135, 0.29,
     0.749473, 0.9995, 0.99949, 0.99996, 1, 1.014736, -0.1, 1e-12, -1e-12, 12.3456,
   ];
 
   it("redondea igual que la función de formato: el mismo cero y el mismo texto", () => {
-    // La función de formato escribe; `roundAsWritten` decide con lo escrito (la flecha, la meta).
-    // Se comparan valor por valor, con otras cifras (`ar-EG`), en porcentaje y en número.
+    // The format function writes; `roundAsWritten` decides with what is written (the arrow, the
+    // goal). They are compared value by value, with other digits (`ar-EG`), in percentage and in
+    // number.
     for (const locale of ["es", "en", "ar-EG"]) {
       const formatter = createFormatter({ locale, timeZone: "UTC" });
       for (const [kind, digits] of [
@@ -796,7 +797,7 @@ describe("el número como queda escrito (ADR 0184)", () => {
           const text = say(write(value));
           const shown = roundAsWritten(value, digits);
           expect(text === zero, `${locale} ${kind} ${value}`).toBe(shown === 0);
-          // El número redondeado, escrito, da el mismo texto que el original.
+          // The rounded number, written, gives the same text as the original.
           expect(say(write(shown)), `${locale} ${kind} ${value}`).toBe(text);
         }
       }
@@ -986,7 +987,7 @@ describe("los nombres del calendario", () => {
 describe("la hoja de un mes", () => {
   it("escribe un día de calendario sin correrlo de día, en el idioma pedido", () => {
     const es = calendarWriter("es");
-    // El 1 de marzo de 2026 fue domingo: en una zona al oeste de UTC, leído como instante, sería sábado.
+    // March 1, 2026 was a Sunday: in a zone west of UTC, read as an instant, it would be Saturday.
     expect(es.weekdayLong("2026-03-01")).toBe("domingo");
     expect(es.dayNumber("2026-03-01")).toBe("1");
     expect(es.month("2026-09-14")).toBe("septiembre de 2026");

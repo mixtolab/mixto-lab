@@ -1,237 +1,230 @@
-# 0023. Suite de conformidad del conector
+# 0023. Connector conformance suite
 
-Fecha: 2026-11-18. Estado: construida y revisada en una sesión nueva el mismo día; lo que
-cambió la revisión está en "Cambios de la revisión". Tarea 2 de F1. Lo marcado como propuesta
-no estaba pedido.
+Date: 2026-11-18. Status: built and reviewed in a new session on the same day; what
+the review changed is in "Changes from the review". Task 2 of F1. What is marked as a proposal
+was not asked for.
 
-Lo pedido: una suite que cualquier conector, propio o de un tercero, tiene que pasar, y que se
-corre con un comando. Queda terminada cuando el conector de mentira la pasa y una versión rota
-a propósito falla en el punto esperado. Además, por el ADR 0022: la lista de entradas
-maliciosas ataca también los nombres citados con `quoteIdentifier`, y la suite comprueba que el
-mensaje fijo de un error no repite lo que se le mandó a la fuente.
+The request: a suite that any connector, our own or a third party's, has to pass, run with a single
+command. It is done when the fake connector passes it and a deliberately broken version fails at the
+expected point. Also, because of ADR 0022: the list of malicious inputs also attacks names quoted with
+`quoteIdentifier`, and the suite checks that an error's fixed message does not repeat what was sent to
+the source.
 
-## Decisión
+## Decision
 
-**La suite trae sus propios datos; el conector trae cómo cargarlos.** Quien prueba un conector
-entrega un arnés (`ConformanceHarness`): el conector y una función `start` que levanta su
-fuente de prueba y le carga los datos de la suite, con los medios de esa fuente (para una base,
-`create table` e `insert`; para la de mentira, tablas en memoria). Después la suite hace todo a
-través del conector, como lo haría el motor. Así todos los conectores se miden contra lo mismo,
-y la suite no sabe de qué fuente se trata.
+**The suite brings its own data; the connector brings the way to load it.** Whoever tests a connector
+supplies a harness (`ConformanceHarness`): the connector and a `start` function that brings up its test
+source and loads the suite's data into it, by that source's own means (for a database, `create table`
+and `insert`; for the fake one, in-memory tables). The suite then does everything through the connector,
+as the engine would. That way all connectors are measured against the same thing, and the suite does not
+know which source it is.
 
-**Los datos de la suite** (`fixture.ts`), inventados:
+**The suite's data** (`fixture.ts`), made up:
 
-| Tabla            | Para qué                                                                                                                                                            |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `types`          | Una columna por cada tipo común, con nulos, decimales de 29 cifras, enteros sobre 2^53, fechas con zona, hora de reloj sin zona y texto fuera de ASCII.             |
-| `long`           | 250 filas numeradas, para los lotes y el límite de filas.                                                                                                           |
-| `hostile`        | 34 valores armados para romper una consulta: comillas, barras invertidas, comentarios, marcas de parámetro, comillas parecidas de otros alfabetos, saltos de línea. |
-| `hostile_column` | Una columna cuyo nombre trae las tres comillas de cierre, barras invertidas y una barra seguida de comilla.                                                         |
-| `hostile_table`  | Una tabla con un nombre así.                                                                                                                                        |
+| Table            | What for                                                                                                                                              |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `types`          | One column per common type, with nulls, decimals of 29 figures, integers over 2^53, zoned dates, wall-clock time without zone and text outside ASCII. |
+| `long`           | 250 numbered rows, for batches and the row limit.                                                                                                     |
+| `hostile`        | 34 values built to break a query: quotes, backslashes, comments, parameter marks, look-alike quotes of other alphabets, line breaks.                  |
+| `hostile_column` | A column whose name brings the three closing quotes, backslashes and a backslash followed by a quote.                                                 |
+| `hostile_table`  | A table with such a name.                                                                                                                             |
 
-**Las consultas que arma la suite** son siempre `SELECT * FROM <tabla> [WHERE <columna> =
-<valor>]`, citadas con `qualifiedName` y `quoteIdentifier`, con la marca de parámetro del
-dialecto o, si el dialecto no tiene parámetros, con `literal` del conector. Más una consulta mal
-escrita y, si el conector declara sesión de solo lectura, un `DELETE`. Las familias `tabular` y
-`api` reciben la lectura que su arnés dice que corresponde a cada tabla.
+**The queries the suite builds** are always `SELECT * FROM <tabla> [WHERE <columna> = <valor>]`, quoted
+with `qualifiedName` and `quoteIdentifier`, with the dialect's parameter placeholder or, if the dialect
+has no parameters, with the connector's `literal`. To these are added a badly written query and, if the
+connector declares a read-only session, a `DELETE`. The `tabular` and `api` families receive the read
+that their harness says corresponds to each table.
 
-**22 comprobaciones, en orden.** Cada una corre por su cuenta, con un tiempo máximo, y cierra
-lo que abrió; que una falle no detiene a las demás.
+**22 checks, in order.** Each one runs on its own, with a maximum time, and closes what it opened; one
+failure does not stop the others.
 
-| Comprobación         | Qué exige                                                                                                                        |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `manifest`           | El conector pasa `checkConnector` y los datos de prueba calzan con sus campos.                                                   |
-| `settings_versions`  | Un ejemplo guardado por cada `settingsVersion` anterior, que se lee a través de las conversiones.                                |
-| `connection_test`    | La prueba de conexión pasa con pasos en orden, y no dice `not_detected` a una credencial que escribe.                            |
-| `wrong_credential`   | Una credencial mala falla en `authenticate`, como `authentication`, en `test` y en `open`.                                       |
-| `unreachable`        | Un servidor sin nadie falla en `resolve` o `connect`, como `unavailable`, `timeout` o `configuration`.                           |
-| `no_read_permission` | Una cuenta que no puede leer falla en `read`, como `permission`.                                                                 |
-| `session_methods`    | La sesión trae justo los métodos declarados (`missingSessionMethods` y ninguno de más) y se cierra dos veces.                    |
-| `catalog`            | El catálogo lista las tablas con sus columnas y tipos, y avisa cuando se corta.                                                  |
-| `types`              | Cada valor llega con su tipo y en su forma única (`isCommonValue`), igual al cargado.                                            |
-| `batches`            | Ningún lote vacío ni más grande que lo pedido, `null` al final y de nuevo después, cerrar dos veces.                             |
-| `row_limit`          | Nunca entrega menos filas que el límite, y cerrar antes de tiempo deja la sesión libre.                                          |
-| `parameters`         | Un parámetro de cada uno de los ocho tipos llega con su valor exacto; nada es igual a nulo.                                      |
-| `malicious_values`   | Cada valor malicioso trae su fila y ninguna otra, y nada cambia; `literal` no escribe tal cual un valor sin la forma de su tipo. |
-| `identifier_names`   | Los nombres raros se leen y se filtran bien: el `identifierEscape` declarado es el de la fuente.                                 |
-| `error_classes`      | Una consulta mal escrita, y una tabla o una columna que no existe, son `syntax` (`configuration` en lectura).                    |
-| `error_messages`     | El mensaje fijo y el error público no repiten la marca que se mandó a la fuente, tampoco al estimar ni en un trabajo.            |
-| `abort`              | Un llamado cancelado, o que ya parte cancelado, termina a tiempo y la sesión sigue usable; con `cancel`, la fuente se detiene.   |
-| `estimate`           | Con `estimate`, dice bytes o filas, y una consulta mal escrita es `syntax`.                                                      |
-| `async_jobs`         | Con `async_jobs`, un trabajo lanzado en una sesión se revisa, se recoge y se detiene desde otra.                                 |
-| `read_only_session`  | Con `read_only_session`, un `DELETE` con una cuenta que puede escribir falla como `permission`.                                  |
-| `secrets`            | Ningún secreto de prueba aparece en un diagnóstico, error, línea del registro ni nada devuelto.                                  |
-| `requirements`       | Si el conector pidió la red, declara `outbound_network`.                                                                         |
+| Check                | What it requires                                                                                                                       |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `manifest`           | The connector passes `checkConnector` and the test data fit its fields.                                                                |
+| `settings_versions`  | A saved example for each previous `settingsVersion`, which is read through the conversions.                                            |
+| `connection_test`    | The connection test passes with steps in order, and does not say `not_detected` to a credential that writes.                           |
+| `wrong_credential`   | A bad credential fails at `authenticate`, as `authentication`, in `test` and in `open`.                                                |
+| `unreachable`        | A server with nobody there fails at `resolve` or `connect`, as `unavailable`, `timeout` or `configuration`.                            |
+| `no_read_permission` | An account that cannot read fails at `read`, as `permission`.                                                                          |
+| `session_methods`    | The session brings exactly the declared methods (`missingSessionMethods` and none extra) and closes twice.                             |
+| `catalog`            | The catalog lists the tables with their columns and types, and warns when it is cut.                                                   |
+| `types`              | Each value arrives with its type and in its single form (`isCommonValue`), equal to what was loaded.                                   |
+| `batches`            | No batch empty or larger than asked, `null` at the end and again after, closing twice.                                                 |
+| `row_limit`          | It never delivers fewer rows than the limit, and closing early leaves the session free.                                                |
+| `parameters`         | A parameter of each of the eight types arrives with its exact value; nothing equals null.                                              |
+| `malicious_values`   | Each malicious value brings its row and no other, and nothing changes; `literal` does not write as is a value without its type's form. |
+| `identifier_names`   | Odd names are read and filtered well: the declared `identifierEscape` is the source's.                                                 |
+| `error_classes`      | A badly written query, and a table or column that does not exist, are `syntax` (`configuration` in reading).                           |
+| `error_messages`     | The fixed message and the public error do not repeat the mark sent to the source, neither on estimating nor in a job.                  |
+| `abort`              | A canceled call, or one that already starts canceled, ends in time and the session remains usable; with `cancel`, the source stops.    |
+| `estimate`           | With `estimate`, it says bytes or rows, and a badly written query is `syntax`.                                                         |
+| `async_jobs`         | With `async_jobs`, a job launched in one session is checked, collected and stopped from another.                                       |
+| `read_only_session`  | With `read_only_session`, a `DELETE` with an account that can write fails as `permission`.                                             |
+| `secrets`            | No test secret appears in a diagnosis, error, log line or anything returned.                                                           |
+| `requirements`       | If the connector asked for the network, it declares `outbound_network`.                                                                |
 
-**El comando.** `pnpm conformance <archivo>[#exportación] [--only id,id]`, desde la raíz o
-desde el paquete. El archivo exporta el arnés o una función que lo arma. Imprime una línea por
-comprobación (`PASS`, `FAIL` o `SKIP`, con el motivo) y sale con 0 si pasa todo, 1 si algo
-falla y 2 si el comando está mal escrito. Termina apenas escribe el informe, aunque el conector
-haya dejado algo vivo. Desde una prueba se usa `runConformance(arnés)`, que devuelve el informe. La integración continua corre el comando sobre los tres conectores de
-mentira.
+**The command.** `pnpm conformance <archivo>[#exportación] [--only id,id]`, from the root or from the
+package. The file exports the harness or a function that builds it. It prints one line per check
+(`PASS`, `FAIL` or `SKIP`, with the reason) and exits with 0 if everything passes, 1 if something fails
+and 2 if the command is malformed. It ends as soon as it has written the report, even if the connector
+left something running. From a test, use `runConformance(arnés)`, which returns the report. Continuous
+integration runs the command on the three fake connectors.
 
-**Un tercer conector de mentira, `memory-inline`.** Su fuente no tiene parámetros y lee la
-barra invertida como escape dentro de un valor y dentro de un nombre. Es el banco de prueba de
-`literal` y de `identifierEscape: "backslash"`, que `memory-sql` no ejercita.
+**A third fake connector, `memory-inline`.** Its source has no parameters and reads the backslash as an
+escape inside a value and inside a name. It is the test bench for `literal` and for
+`identifierEscape: "backslash"`, which `memory-sql` does not exercise.
 
-## Propuestas (no estaban pedidas)
+## Proposals (they were not asked for)
 
-- **El arnés y sus piezas.** La forma exacta de lo que entrega quien prueba un conector:
-  cuentas de cada clase (buena, credencial mala, servidor sin nadie, sin permiso, que puede
-  escribir), la ruta de cada tabla, una consulta lenta para cancelar, y `activeWork` para saber
-  si la fuente sigue trabajando después de cancelar.
-- **Lo que una fuente no puede guardar se declara.** `unsupportedTypes` saca esas columnas de
-  los datos; `hostileNamesUnsupported` explica por qué no se crearon los nombres raros y la
-  comprobación queda saltada con ese motivo a la vista. Sin explicación, falla.
-- **Cancelar se prueba aunque el conector no declare `cancel`.** El contrato pide a todo
-  conector que un llamado cancelado termine pronto; `cancel` agrega que la fuente deje de
-  trabajar, y eso se comprueba solo si el arnés da `activeWork`. Un conector que declara
-  `cancel` sin consulta lenta en su arnés no pasa.
-- **Los secretos se buscan antes de cualquier limpieza**, en lo que el conector entrega y
-  escribe, y también escritos como en una dirección (`encodeURIComponent`). El registro de la
-  app oculta campos con nombre de secreto, pero el contrato dice que el conector no los escribe.
-  Un secreto de prueba de menos de 8 caracteres se rechaza: no se puede buscar sin falsos
-  avisos. El informe reemplaza los secretos por `[secret]`, porque se imprime en la integración.
-- **Los conectores de mentira declaran `outbound_network`.** Llegan a su fuente por la puerta
-  a la red del contexto, aunque la red sea de mentira; sin declararlo, `requirements` falla.
-- **Tiempos por defecto**: 60 segundos por comprobación y 5 para que un llamado cancelado
-  termine. El arnés los puede cambiar.
-- **Textos del informe en inglés**, como los mensajes de error del producto: los lee quien
-  escribe un conector.
-- **El decimal se compara por su valor** (`1.50` es `1.5`), porque conserva los decimales de su
-  columna en la fuente. Todo lo demás se compara tal cual.
+- **The harness and its pieces.** The exact form of what someone testing a connector supplies: accounts
+  of each kind (good, bad credential, server with nobody there, no permission, can write), the path of
+  each table, a slow query to cancel, and `activeWork` to find out whether the source keeps working
+  after a cancellation.
+- **What a source cannot store is declared.** `unsupportedTypes` removes those columns from the data;
+  `hostileNamesUnsupported` explains why the odd names were not created, and the check is skipped with
+  that reason shown. Without an explanation, it fails.
+- **Canceling is tested even if the connector does not declare `cancel`.** The contract asks every
+  connector for a canceled call to end soon; `cancel` adds that the source stops working, and that is
+  only checked if the harness provides `activeWork`. A connector that declares `cancel` with no slow
+  query in its harness does not pass.
+- **Secrets are searched for before any cleaning**, in what the connector returns and writes, and also
+  in URL-encoded form (`encodeURIComponent`). The app's log hides fields with secret-like names, but the
+  contract says the connector does not write secrets. A test secret shorter than 8 characters is
+  rejected: it cannot be searched for without false alarms. The report replaces secrets with `[secret]`,
+  because it is printed in continuous integration.
+- **The fake connectors declare `outbound_network`.** They reach their source through the context's
+  network door, even if the network is fake; without declaring it, `requirements` fails.
+- **Default times**: 60 seconds per check and 5 for a canceled call to end. The harness can change them.
+- **Report texts in English**, like the product's error messages: whoever writes a connector reads them.
+- **A decimal is compared by its value** (`1.50` is `1.5`), because in the source it keeps its column's
+  decimals. Everything else is compared as is.
 
-## Lo que cuesta
+## What it costs
 
-- Las consultas de la suite son las más simples posibles. Un conector que entiende solo esas
-  pasa, aunque falle con consultas más largas: eso lo prueban las pruebas propias del conector.
-- La suite no ve si un conector entrega por partes de verdad (`streaming`): solo que respeta el
-  protocolo de lotes.
-- Pasar la suite no prueba que el resultado se corta e informa al llegar al límite: eso lo hace
-  el motor (tarea 9), que cuenta. La suite exige del conector lo que le toca: nunca entregar
-  menos que el límite y terminar a tiempo cuando se cancela.
-- "El formulario se genera sin errores", que pedía el plan, se comprueba hoy solo como que los
-  campos y los datos de prueba son válidos: el formulario llega con la tarea 6, que debe sumar
-  esa comprobación.
+- The suite's queries are as simple as possible. A connector that understands only those passes, even if
+  it fails on longer queries: that is what the connector's own tests cover.
+- The suite cannot see whether a connector really delivers in parts (`streaming`): only that it follows
+  the batch protocol.
+- Passing the suite does not prove that the result is truncated and reported when the limit is reached:
+  the engine does that (task 9), by counting. The suite asks the connector for its part: never
+  delivering fewer rows than the limit and ending in time when canceled.
+- "The form is generated without errors", which the plan asked for, is today only checked in the sense
+  that the fields and the test data are valid: the form arrives with task 6, which must add that check.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Tareas 5, 15, 17 y 18.** Cada referencia trae su arnés, como `testing/memory-harness.ts`, y
-  una prueba que corre `runConformance` y exige que no falle nada. La 5 levanta su base en un
-  contenedor y crea las tablas con nombres raros; la 15 declara lo que su fuente no admite.
-- **Tarea 6.** Suma a `manifest` que el formulario se dibuje desde los campos.
-- **Tarea 9.** El motor cuenta los límites; la suite solo garantiza que el conector no corta
-  antes.
-- **Tarea 20.** La guía para escribir un conector parte del arnés de los conectores de mentira.
+- **Tasks 5, 15, 17 and 18.** Each reference connector brings its harness, like
+  `testing/memory-harness.ts`, and a test that runs `runConformance` and requires that nothing fail. 5
+  brings up its database in a container and creates the tables with odd names; 15 declares what its
+  source does not support.
+- **Task 6.** It adds to `manifest` that the form is drawn from the fields.
+- **Task 9.** The engine counts the limits; the suite only guarantees that the connector does not cut
+  off early.
+- **Task 20.** The guide to writing a connector starts from the fake connectors' harness.
 
-## Cómo se prueba
+## How it is tested
 
-- Los tres conectores de mentira pasan: `memory-sql` las 22 comprobaciones; `memory-rows` 16,
-  y salta las que son solo de `sql`; `memory-inline` 19.
-- 31 versiones rotas a propósito, al menos una por cada comprobación que se puede romper. Cada
-  una falla en su comprobación y solo en esa. Entre ellas: un `literal` que solo repite la comilla en una
-  fuente que lee barras invertidas (`malicious_values`), un `identifierEscape` que no es el de
-  la fuente (`identifier_names`), un mensaje fijo que repite la consulta (`error_messages`), un
-  conector que escribe la contraseña en el registro (`secrets`) y uno que no corta al cancelar
-  (`abort`).
-- Un conector que no pasa la revisión falla en `manifest` y no corre lo demás; una fuente que
-  no arranca se informa; una comprobación que se cuelga falla por tiempo sin detener las demás.
-- El comando: qué carga, qué imprime y con qué sale en cada caso, y que termina con un conector
-  que deja un temporizador vivo.
+- The three fake connectors pass: `memory-sql` all 22 checks; `memory-rows` 16, skipping those that only
+  apply to `sql`; `memory-inline` 19.
+- 31 deliberately broken versions, at least one for each check that can be broken. Each one fails its
+  check and only that one. Among them: a `literal` that only doubles the quote on a source that reads
+  backslashes (`malicious_values`), an `identifierEscape` that is not the source's (`identifier_names`),
+  a fixed message that repeats the query (`error_messages`), a connector that writes the password to the
+  log (`secrets`) and one that does not stop when canceled (`abort`).
+- A connector that does not pass the check fails at `manifest` and runs nothing else; a source that does
+  not start is reported; a check that hangs fails on time without stopping the others.
+- The command: what it loads, what it prints and what it exits with in each case, and that it ends with
+  a connector that leaves a timer running.
 
-## Cambios de la revisión (2026-11-18)
+## Changes from the review (2026-11-18)
 
-Otra sesión revisó la suite desde cero. Los tres conectores de mentira pasaban y las 22
-versiones rotas fallaban donde debían. Lo que sigue se encontró armando conectores rotos que la
-suite dejaba pasar, o usando el comando. Tres puntos (el secreto codificado en el informe, el
-secreto dentro de una fila y las opciones de recurso) los marcó también el revisor automático
-del repositorio. Todo quedó con su prueba. Lo marcado como propuesta es de la revisión y no
-estaba pedido.
+Another session reviewed the suite from scratch. The three fake connectors passed and the 22 broken
+versions failed where they should. What follows was found by building broken connectors that the suite
+let through, or by using the command. Three points (the encoded secret in the report, the secret inside
+a row and the resource options) were also flagged by the repository's automatic reviewer. Everything got
+a test. What is marked as a proposal comes from the review and was not requested.
 
-- **El mensaje fijo se miraba en tres fallas, todas de `execute`.** Pasaba un conector que
-  repetía la consulta en mayúsculas, uno que nombraba la columna que no existe y uno que
-  repetía la consulta solo al estimar o al lanzar un trabajo. Ahora la marca se busca sin mirar
-  mayúsculas, se provoca también una columna que no existe, y `error_messages` pasa por
-  `estimate` y por `start` y `check` cuando el conector los declara.
-- **Cancelar.** Un conector que seguía entregando filas después de cancelar fallaba recién
-  cuando la consulta lenta terminaba sola. Ahora tiene `abortWithinMs` desde la señal, esté en
-  el llamado que esté. Y se prueba un segundo caso (propuesta): el llamado que parte con la
-  señal ya cancelada, que es como llega cuando su tiempo se cumplió justo antes. Un conector que
-  solo escucha el aviso y no mira si la señal ya venía cancelada se quedaba colgado ahí. El
-  título decía "también por tiempo" sin probarlo aparte: el tiempo cumplido llega al conector
-  como una cancelación más, y eso es lo que se prueba.
-- **El comando se quedaba colgado** si el conector dejaba algo vivo (una conexión sin cerrar, un
-  temporizador), que es justo lo que hace un conector con fallas. Ahora sale apenas escribe el
-  informe.
-- **Una fuente de prueba que fallaba al apagarse hacía perder el informe entero.** Ahora el
-  informe se entrega igual, y apagar tiene el mismo tiempo máximo que una comprobación.
-- **El informe podía imprimir parte de un secreto**: los textos largos se cortan antes de
-  quitar los secretos, y uno cortado por la mitad no se reconocía. Tampoco se quitaba el secreto
-  escrito como en una dirección. Los dos casos quedan cubiertos.
-- **`literal` solo se atacaba con valores de tipo texto** (propuesta). Los otros siete tipos
-  llegan a `literal` y casi todos se escriben sin comillas. Ahora, con un valor que no tiene la
-  forma de su tipo (un entero que no son dígitos, armado para cerrar una comilla), `literal`
-  tiene que rechazarlo o encerrarlo: no puede escribirlo tal como llegó. Es la segunda barrera;
-  la primera es del motor (ver tarea 9 más abajo).
-- **Un secreto dentro de una fila no se veía**: las filas que entrega un resultado no quedaban
-  anotadas, y `secrets` promete mirar todo lo devuelto. Ahora se anotan las columnas y cada lote.
-- **`settings_versions` no exigía las opciones de recurso** en el ejemplo guardado de un conector
-  `tabular` o `api`. Si algún paso desde esa versión las convierte, el ejemplo tiene que
-  traerlas: sin eso, esa conversión pasaba sin probarse.
-- Faltaban versiones rotas: el escape de nombres equivocado en el otro sentido (declara
-  barra invertida y la fuente repite la comilla), y la contraseña escrita como en una dirección,
-  que la comprobación `secrets` ya buscaba sin que ninguna prueba lo ejercitara.
-- `session_methods` usa `missingSessionMethods`, como pedía el ADR 0022, y el comprobante de un
-  trabajo se revisa como dato JSON en vez de forzar su tipo.
+- **The fixed message was checked on three failures, all from `execute`.** A connector passed that
+  repeated the query in capitals, another that named the missing column, and another that repeated the
+  query only when estimating or launching a job. Now the mark is searched for ignoring case, a missing
+  column is also provoked, and `error_messages` goes through `estimate` and through `start` and `check`
+  when the connector declares them.
+- **Canceling.** A connector that kept delivering rows after a cancellation only failed when the slow
+  query ended by itself. Now it has `abortWithinMs` from the signal, whichever call it is in. And a
+  second case is tested (proposal): a call that starts with the signal already canceled, which is how it
+  arrives when its time ran out just before. A connector that only listened for the event and did not
+  check whether the signal was already aborted hung there. The title said "also by time" without testing
+  it separately: an expired time reaches the connector as just another cancellation, and that is what is
+  tested.
+- **The command hung** if the connector left something running (an unclosed connection, a timer), which
+  is exactly what a faulty connector does. Now it exits as soon as it has written the report.
+- **A test source that failed on shutdown lost the whole report.** Now the report is delivered anyway,
+  and shutdown has the same maximum time as a check.
+- **The report could print part of a secret**: long texts were cut before secrets were removed, and one
+  cut in half was not recognized. Nor was a secret in URL-encoded form removed. Both cases are covered.
+- **`literal` was only attacked with text values** (proposal). The other seven types also reach
+  `literal` and almost all are written without quotes. Now, given a value that does not have its type's
+  form (an integer that is not digits, built to close a quote), `literal` has to reject it or enclose
+  it: it cannot write it as it arrived. This is the second barrier; the first is the engine's (see task
+  9 below).
+- **A secret inside a row went unseen**: the rows a result delivers were not recorded, and `secrets`
+  promises to look at everything returned. Now the columns and each batch are recorded.
+- **`settings_versions` did not require the resource options** in the saved example of a `tabular` or
+  `api` connector. If some step from that version converts them, the example has to include them:
+  otherwise that conversion went untested.
+- Some broken versions were missing: the wrong name escape in the other direction (it declares backslash
+  and the source doubles the quote), and a password in URL-encoded form, which the `secrets` check
+  already looked for without any test exercising it.
+- `session_methods` uses `missingSessionMethods`, as ADR 0022 asked, and a job's receipt is checked as
+  JSON data instead of having its type forced.
 
-Revisado y sin cambios: las dos cosas que el ADR 0022 pedía a esta tarea se cumplen. Los dos
-nombres raros delatan un `identifierEscape` equivocado en los seis cruces de comilla y escape
-(repetir la comilla o barra invertida, con comilla doble, invertida o corchete), también en una
-fuente que acepta las dos formas de escape. El arnés, lo que una fuente declara que no admite,
-los tiempos por defecto y el informe en inglés se sostienen.
+Reviewed and unchanged: the two things ADR 0022 asked of this task are met. The two odd names expose a
+wrong `identifierEscape` in all six combinations of quote and escape (doubled quote or backslash, with
+double quote, backtick or bracket), including on a source that accepts both forms of escape. The
+harness, the declaration of what a source does not support, the default times and the report in English
+all hold up.
 
-Anotado, sin cambio:
+Noted, without change:
 
-- **Tarea 9 (motor).** Antes de llamar a `literal`, y antes de mandar cualquier parámetro, el
-  motor comprueba cada valor con `isCommonValue` contra su tipo. La suite solo mira que
-  `literal` no empeore las cosas si eso fallara.
-- El mensaje fijo no se compara con los datos de la conexión (servidor, usuario). No hay forma
-  de hacerlo sin falsos avisos: un usuario de prueba suele llamarse como una palabra cualquiera.
-  Las contraseñas sí se buscan, en `secrets`.
-- Un conector que declara `cancel` y cuyo arnés no entrega `activeWork` pasa sin que nadie haya
-  visto a la fuente dejar de trabajar. Las referencias (5, 15, 17, 18) deben entregarlo si su
-  fuente permite contar las consultas en curso.
-- Cuando una fuente declara que no admite nombres raros, `identifier_names` se salta y el
-  escape de nombres queda sin probar: con un nombre que no existe, un escape equivocado y uno
-  correcto fallan igual.
+- **Task 9 (engine).** Before calling `literal`, and before sending any parameter, the engine checks
+  each value with `isCommonValue` against its type. The suite only checks that `literal` does not make
+  things worse if that failed.
+- The fixed message is not compared with the connection data (server, user). There is no way to do it
+  without false alarms: a test user is usually named after some ordinary word. Passwords are searched
+  for, in `secrets`.
+- A connector that declares `cancel` and whose harness does not provide `activeWork` passes without
+  anyone having seen the source stop working. The reference connectors (5, 15, 17, 18) must provide it
+  if their source allows counting the queries in progress.
+- When a source declares that it does not support odd names, `identifier_names` is skipped and the name
+  escape goes untested: with a name that does not exist, a wrong escape and a right one fail the same
+  way.
 
-## Cambio de la tarea 17
+## Change of task 17
 
-La fuente de prueba puede omitir `wrongCredential` y `unreachable` (ADR 0040): un conector de
-archivos no tiene credencial ni red. Solo vale si el conector no tiene campos secretos
-(`wrong_credential` se salta) o no declara `outbound_network` (`unreachable` se salta); si no,
-la comprobación falla con un mensaje que lo dice. Quien las entrega, como antes, las sigue
-pasando por las mismas comprobaciones.
+The test source can leave out `wrongCredential` and `unreachable` (ADR 0040): a file connector has no
+credential or network. This is only valid if the connector has no secret fields (`wrong_credential` is
+skipped) or does not declare `outbound_network` (`unreachable` is skipped); otherwise the check fails
+with a message saying so. Sources that provide them keep going through the same checks as before.
 
-## Cambio de la tarea 26 (ADR 0066, 2026-11-20)
+## Change of task 26 (ADR 0066, 2026-11-20)
 
-La suite pasa de 22 a 26 comprobaciones. Las nuevas: `read_options` (las opciones de una lectura
-se validan contra el manifiesto), `parameter_types` (dos parámetros sin columna al lado se
-comparan con su tipo), `string_escape` (el escape de los textos que declara el dialecto es el de
-la fuente) y `single_statement` (dos sentencias sin punto y coma fallan, si el dialecto dice que
-hace falta). La fuente de prueba entrega además `missingRead(marca)`, obligatoria sin catálogo
-(`error_classes` y `error_messages` ya no se saltan), y `partialWriter`, una cuenta que escribe
-solo en una parte (`connection_test`). `memory-sql` pasa 25 y salta `read_options`; `memory-rows`
-pasa 17. El detalle, en el [ADR 0066](0066-second-round-of-the-connector-contract.md).
+The suite goes from 22 to 26 checks. The new ones: `read_options` (a read's options are validated
+against the manifest), `parameter_types` (two parameters with no column next to them are compared
+according to their type), `string_escape` (the text escape the dialect declares is the source's) and
+`single_statement` (two statements without a semicolon fail, if the dialect says one is needed). The
+test source also provides `missingRead(marca)`, required without a catalog (`error_classes` and
+`error_messages` are no longer skipped), and `partialWriter`, an account that can write only in part
+(`connection_test`). `memory-sql` passes 25 and skips `read_options`; `memory-rows` passes 17. Details
+in [ADR 0066](0066-second-round-of-the-connector-contract.md).
 
-## Cambio de otro cambio (ADR 0106, 2026-11-22)
+## A later change (ADR 0106, 2026-11-22)
 
-La suite pasa de 26 a 27 comprobaciones. La nueva, `limits`, va entre `row_limit` y
-`read_options`. Manda cada método con límites (`execute` o `read`; `start` y `collect` si el
-conector declara `async_jobs`; `introspect` si declara `catalog`) con cada límite que no es un
-número finito y mayor que 0, con cada obligatorio que falta y sin límites. Exige que cada uno
-falle como `invalid_limits` sin dejar la sesión ocupada. Como `read_options`, la hace cumplir el
-contrato y no el conector: está para que un cambio al contrato que deje de revisar los límites haga
-fallar la suite de todos. Cada conector pasa una más: `memory-sql` pasa 26 y salta
-`read_options`, y `memory-rows` pasa 18. El detalle, en el
-[ADR 0106](0106-the-contract-checks-the-limits.md).
+The suite goes from 26 to 27 checks. The new one, `limits`, sits between `row_limit` and `read_options`.
+It calls every method that takes limits (`execute` or `read`; `start` and `collect` if the connector
+declares `async_jobs`; `introspect` if it declares `catalog`) with each limit that is not a finite
+number greater than 0, with each required one missing and with no limits at all. It requires each call
+to fail as `invalid_limits` without leaving the session busy. As with `read_options`, the contract
+enforces this, not the connector: the check is there so that a change to the contract that stops
+checking the limits makes everyone's suite fail. Each connector passes one more: `memory-sql` passes 26
+and skips `read_options`, and `memory-rows` passes 18. Details in [ADR
+0106](0106-the-contract-checks-the-limits.md).

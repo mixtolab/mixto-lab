@@ -1,67 +1,66 @@
 /**
- * Un proveedor de planillas de mentira, escrito de cero según la interfaz pública de la API de
- * planillas de Google (v4), con datos inventados: un servidor HTTP en un puerto que pide el
- * sistema (nunca uno fijo). Responde lo que responde la interfaz de verdad en lo que el conector
- * usa:
+ * A fake spreadsheet provider, written from scratch following the public interface of Google's
+ * spreadsheets API (v4), with made-up data: an HTTP server on a port asked from the system (never a
+ * fixed one). It answers what the real interface answers in what the connector uses:
  *
- * - `POST /oauth2/token`: cambia un pedido firmado (JWT, RS256) por una ficha de acceso. Revisa
- *   la firma con la llave pública de la cuenta, quién lo emite (`iss`), a quién va (`aud`: esta
- *   misma dirección) y qué permiso pide (`scope`). Un pedido malo responde 400 `invalid_grant`.
- * - `GET /v4/spreadsheets/{id}`: los datos de la planilla, recortados a lo que pida `fields`
- *   (`properties` con el idioma y la zona, y las hojas, cada una con su título y el tamaño de su
- *   cuadrícula, `gridProperties`). Con `ranges` salen solo las hojas que tocan esos rangos
+ * - `POST /oauth2/token`: exchanges a signed request (JWT, RS256) for an access token. It checks
+ *   the signature with the account's public key, who issues it (`iss`), whom it goes to (`aud`: this
+ *   same address) and what permission it asks for (`scope`). A bad request answers 400 `invalid_grant`.
+ * - `GET /v4/spreadsheets/{id}`: the spreadsheet data, trimmed to what `fields` asks
+ *   (`properties` with the language and the zone, and the sheets, each with its title and the size of its
+ *   grid, `gridProperties`). With `ranges` only the sheets those ranges touch come out
  *   ("limiting the range returns only the portions of the spreadsheet that intersect the
- *   requested ranges"). Con `ranges` y una máscara que pida
- *   `sheets.data`, o con `includeGridData=true` (que con máscara se ignora), entrega las celdas de
- *   esos rangos, un bloque por rango: de cada una, el tipo de su formato
- *   (`effectiveFormat.numberFormat.type`, que no se escribe si el formato es el de por defecto) y
- *   su valor (`effectiveValue`: `numberValue`, `stringValue`, `boolValue` o `errorValue`; una
- *   fecha es su número de serie, y una celda sin dato no lo trae). `startRow` y `startColumn`
- *   valen cero y no se escriben, como en la interfaz de verdad.
- * - Las respuestas de la API de planillas llevan sangría y saltos de línea salvo que el pedido
- *   diga `prettyPrint=false` (el parámetro común del documento de descubrimiento, que por defecto
- *   es verdadero).
- * - `GET /v4/spreadsheets/{id}/values/{rango}`: los valores de un rango en notación A1
- *   (`'Hoja'!A1:D10`, `A:D`, `3:20`, la hoja entera). Entiende `majorDimension`,
- *   `valueRenderOption` (`FORMATTED_VALUE`, por defecto, entrega todo como texto;
- *   `UNFORMATTED_VALUE` entrega números y booleanos) y `dateTimeRenderOption` (`SERIAL_NUMBER`,
- *   por defecto, entrega las fechas como número de días desde el 30 de diciembre de 1899, con la
- *   hora como fracción y sin zona; `FORMATTED_STRING`, como texto en el formato de la celda, que
- *   sin patrón propio depende del idioma de la planilla). Omite
- *   las celdas vacías del final de cada fila y las filas vacías del final, y rinde las vacías del
- *   medio como `""`, como la interfaz de verdad.
+ *   requested ranges"). With `ranges` and a mask that asks for
+ *   `sheets.data`, or with `includeGridData=true` (which with a mask is ignored), it delivers the cells of
+ *   those ranges, one block per range: of each one, the type of its format
+ *   (`effectiveFormat.numberFormat.type`, which is not written if the format is the default one) and
+ *   its value (`effectiveValue`: `numberValue`, `stringValue`, `boolValue` or `errorValue`; a
+ *   date is its serial number, and a cell without data does not bring it). `startRow` and `startColumn`
+ *   are zero and are not written, as in the real interface.
+ * - The responses of the spreadsheets API carry indentation and line breaks unless the request
+ *   says `prettyPrint=false` (the common parameter of the discovery document, which by default
+ *   is true).
+ * - `GET /v4/spreadsheets/{id}/values/{range}`: the values of a range in A1 notation
+ *   (`'Hoja'!A1:D10`, `A:D`, `3:20`, the whole sheet). It understands `majorDimension`,
+ *   `valueRenderOption` (`FORMATTED_VALUE`, by default, delivers everything as text;
+ *   `UNFORMATTED_VALUE` delivers numbers and booleans) and `dateTimeRenderOption` (`SERIAL_NUMBER`,
+ *   by default, delivers the dates as number of days since December 30, 1899, with the
+ *   time as a fraction and without zone; `FORMATTED_STRING`, as text in the cell's format, which
+ *   without a pattern of its own depends on the spreadsheet's language). It omits
+ *   the empty cells at the end of each row and the empty rows at the end, and renders the empty ones in the
+ *   middle as `""`, like the real interface.
  *
- * Los errores llevan la forma de los de la interfaz de verdad: `{ "error": { "code", "message",
- * "status" } }` con 401 `UNAUTHENTICATED`, 403 `PERMISSION_DENIED`, 404 `NOT_FOUND`, 400
- * `INVALID_ARGUMENT` (un rango que no se entiende o una hoja que no existe) y 429
- * `RESOURCE_EXHAUSTED`.
+ * Errors have the shape of those of the real interface:
+ * `{ "error": { "code", "message", "status" } }` with 401 `UNAUTHENTICATED`, 403
+ * `PERMISSION_DENIED`, 404 `NOT_FOUND`, 400 `INVALID_ARGUMENT` (a range that is not understood or a
+ * sheet that does not exist) and 429 `RESOURCE_EXHAUSTED`.
  *
- * - `GET /drive/v3/files/{id}` y `GET /drive/v3/files`: la API de archivos (la de Drive v3), en el
- *   mismo servidor que en la de verdad vive aparte. Entregan lo que pide `fields` (aquí se usa
- *   `capabilities/canEdit`, y con `files` y `nextPageToken` para listar con `pageSize` y
- *   `pageToken`) de las planillas compartidas con la cuenta: `canEdit` es verdadero si la cuenta
- *   es editora de esa planilla y falso si solo es lectora. No ve las que no se le compartieron.
- *   La lista trae también las que están en la papelera, salvo que la búsqueda (`q`) diga
+ * - `GET /drive/v3/files/{id}` and `GET /drive/v3/files`: the files API (Drive v3's), on the
+ *   same server that in the real one lives apart. They deliver what `fields` asks (here
+ *   `capabilities/canEdit` is used, and with `files` and `nextPageToken` to list with `pageSize` and
+ *   `pageToken`) of the spreadsheets shared with the account: `canEdit` is true if the account
+ *   is an editor of that spreadsheet and false if it is only a reader. It does not see those not shared with it.
+ *   The list also brings those in the trash, unless the search (`q`) says
  *   `trashed=false`.
  *
- * Cada API revisa el permiso de la ficha, como la de verdad: la de planillas acepta los permisos
- * de planillas y de archivos de lectura y escritura completos, y la de archivos, los de archivos;
- * una ficha con otro permiso recibe 403 `PERMISSION_DENIED`. Una ficha que solo tiene el permiso de
- * lectura de planillas no ve la API de archivos, y una que solo tiene el de los datos de los
- * archivos no lee valores.
+ * Each API checks the token's permission, like the real one: the spreadsheets one accepts the full
+ * read and write permissions of spreadsheets and of files, and the files one, those of files; a
+ * token with another permission receives 403 `PERMISSION_DENIED`. A token that only has the
+ * spreadsheet read permission does not see the files API, and one that only has that of the files'
+ * data does not read values.
  *
- * Cualquier método que no sea `GET` en la API se rechaza con 405 y se cuenta como una escritura:
- * el conector nunca debería provocar ninguna.
+ * Any method that is not `GET` on the API is rejected with 405 and counted as a write: the
+ * connector should never cause any.
  *
- * Es una ayuda de prueba: vive en `src/testing/`, que la regla 5 de `scripts/check-deps.mjs` deja
- * abrir un servidor en la propia máquina, y que el código del conector no puede importar.
+ * It is a test helper: it lives in `src/testing/`, which rule 5 of `scripts/check-deps.mjs` lets
+ * open a server on the machine itself, and which the connector code cannot import.
  */
 import { createVerify, generateKeyPairSync, randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { CommonValue } from "@mixto/connectors";
 import type { FixtureTable } from "@mixto/connectors/conformance";
 
-/** El tipo del formato de una celda (`numberFormat.type` de la interfaz pública). */
+/** The type of a cell's format (`numberFormat.type` of the public interface). */
 export type SimFormat =
   | "DATE"
   | "TIME"
@@ -72,7 +71,7 @@ export type SimFormat =
   | "SCIENTIFIC"
   | "TEXT";
 
-/** El tipo de un error de fórmula (`ErrorType` de la interfaz pública) y cómo lo muestra la celda. */
+/** The type of a formula error (`ErrorType` of the public interface) and how the cell shows it. */
 export type SimError = "DIVIDE_BY_ZERO" | "N_A" | "REF" | "VALUE" | "NAME" | "NUM";
 
 const ERROR_SHOWN: Readonly<Record<SimError, string>> = {
@@ -85,16 +84,16 @@ const ERROR_SHOWN: Readonly<Record<SimError, string>> = {
 };
 
 /**
- * Lo que puede guardar una celda: texto, número, sí o no, nada, o un número con formato.
- * `{ date }`, `{ datetime }` y `{ time }` son atajos de una fecha (`AAAA-MM-DD`), una fecha con
- * hora de reloj (`AAAA-MM-DDTHH:mm:ss`) y una hora (`HH:mm:ss`): la planilla las guarda como
- * número de serie con el formato `DATE`, `DATE_TIME` y `TIME`. `{ serial, format }` es cualquier
- * número con su formato (una fecha con hora en una celda `DATE`, una duración, una moneda), y
- * `pattern` es un patrón propio de la celda (`yyyy-MM-dd`) en vez del que da el idioma.
- * `{ empty }` es una celda vacía que ya tiene ese formato (una columna formateada de fecha antes de
- * llenarla). `{ error, message }` es una fórmula que da error: la lectura de valores la entrega
- * como texto (`#DIV/0! (mensaje)` sin formato, que es lo que mostró la planilla de verdad en otro
- * cambio, y `#DIV/0!` con formato) y el pedido de celdas como `errorValue`.
+ * What a cell can hold: text, number, yes or no, nothing, or a number with format. `{ date }`,
+ * `{ datetime }` and `{ time }` are shortcuts for a date (`YYYY-MM-DD`), a date with clock time
+ * (`YYYY-MM-DDTHH:mm:ss`) and a time (`HH:mm:ss`): the spreadsheet saves them as a serial number
+ * with the format `DATE`, `DATE_TIME` and `TIME`. `{ serial, format }` is any number with its
+ * format (a date with time in a `DATE` cell, a duration, a currency), and `pattern` is a pattern of
+ * the cell's own (`yyyy-MM-dd`) instead of the one the language gives. `{ empty }` is an empty cell
+ * that already has that format (a column formatted as date before filling it). `{ error, message }`
+ * is a formula that gives an error: the values read delivers it as text (`#DIV/0! (mensaje)`
+ * without format, which is what the real spreadsheet showed in another change, and `#DIV/0!` with
+ * format) and the cells request as `errorValue`.
  */
 export type SimCell =
   | string
@@ -111,98 +110,102 @@ export type SimCell =
 export interface SimSheet {
   readonly name: string;
   rows: SimCell[][];
-  /** Cuánto tarda el servicio en responder una lectura de esta hoja. */
+  /** How long the service takes to answer a read of this sheet. */
   readonly delayMs?: number;
 }
 
 export interface SimSpreadsheet {
   readonly id: string;
   readonly sheets: SimSheet[];
-  /** El idioma de la planilla (`es_ES`, `en_US`, `de_DE`): de él depende cómo se muestra una fecha. */
+  /** The spreadsheet's language (`es_ES`, `en_US`, `de_DE`): how a date is shown depends on it. */
   locale: string;
-  /** Su zona horaria, en formato CLDR. Los números de serie de las horas se miden en ella. */
+  /** Its time zone, in CLDR format. The serial numbers of the times are measured in it. */
   timeZone: string;
-  /** Los correos de las cuentas con las que está compartida, como lectoras o como editoras. */
+  /** The emails of the accounts it is shared with, as readers or as editors. */
   readonly sharedWith: Set<string>;
-  /** Los correos, entre esos, de las cuentas que pueden editarla. Las demás solo leen. */
+  /** The emails, among those, of the accounts that can edit it. The others only read. */
   readonly editors: Set<string>;
   /**
-   * Está en la papelera. Sigue compartida y se sigue leyendo; la lista de archivos la trae igual,
-   * salvo que la búsqueda pida `trashed=false`.
+   * It is in the trash. It is still shared and still read; the files list brings it just the same,
+   * unless the search asks for `trashed=false`.
    */
   trashed: boolean;
 }
 
 export interface SimAccount {
   readonly email: string;
-  /** El archivo JSON de la llave, como lo descarga quien crea la cuenta. */
+  /** The JSON file of the key, as whoever creates the account downloads it. */
   readonly credentials: string;
 }
 
 export interface LoggedRequest {
   readonly method: string;
-  /** La ruta con sus parámetros. */
+  /** The path with its parameters. */
   readonly target: string;
   readonly headers: Readonly<Record<string, string>>;
 }
 
 export interface ServiceStats {
   requests: number;
-  /** Fichas de acceso entregadas. */
+  /** Access tokens delivered. */
   tokens: number;
-  /** Lecturas de valores que se respondieron. */
+  /** Values reads that were answered. */
   reads: number;
-  /** Pedidos de celdas (su valor y su formato) con `spreadsheets.get` que se respondieron. */
+  /** Cells requests (their value and format) with `spreadsheets.get` that were answered. */
   gridReads: number;
-  /** Peticiones de escritura recibidas (siempre se rechazan). */
+  /** Write requests received (they are always rejected). */
   writes: number;
-  /** Páginas de la lista de planillas que la API de archivos respondió. */
+  /** Pages of the spreadsheet list the files API answered. */
   fileLists: number;
-  /** Los permisos que pidieron los pedidos firmados que se aceptaron, uno por cada ficha. */
+  /** The permissions the accepted signed requests asked for, one per token. */
   scopes: string[];
-  /** Peticiones que el servicio sigue atendiendo, sin que quien pidió haya cortado. */
+  /** Requests the service is still serving, without whoever asked having cut. */
   inFlight: number;
 }
 
-/** Cuánto pesaron, en bytes, las respuestas tal como salieron: las de valores y las de celdas. */
+/**
+ * How much, in bytes, the responses weighed as they went out: the values ones and the cells ones.
+ */
 export interface ResponseBytes {
   values: number;
   formats: number;
-  /** Lo que pesó cada respuesta de celdas, en el orden en que salieron. */
+  /** What each cells response weighed, in the order they went out. */
   readonly cells: number[];
-  /** Lo que pesaron las respuestas que solo traían el tamaño de la cuadrícula de una hoja. */
+  /** What the responses that only brought the grid size of a sheet weighed. */
   sizes: number;
 }
 
-/** Una respuesta que una prueba le manda dar al servicio en lugar de la que daría. */
+/** A response a test tells the service to give instead of the one it would give. */
 export interface Intercepted {
   readonly status: number;
   readonly body?: unknown;
   readonly headers?: Record<string, string>;
-  /** Manda las cabeceras y la mitad del cuerpo, y corta la conexión. */
+  /** Sends the headers and half of the body, and cuts the connection. */
   readonly cut?: boolean;
 }
 
 export interface SimulatedSheetsOptions {
-  /** Las tablas de la suite de conformidad, cargadas como hojas de una planilla. */
+  /** The tables of the conformance suite, loaded as sheets of a spreadsheet. */
   readonly tables?: readonly FixtureTable[];
-  /** Cuánto tarda la hoja `lenta`. */
+  /** How long the `lenta` sheet takes. */
   readonly slowMs?: number;
 }
 
 export interface SimulatedSheets {
-  /** `http://127.0.0.1:<puerto>`. */
+  /** `http://127.0.0.1:<port>`. */
   readonly origin: string;
-  /** La dirección de la API (`apiUrl` de la conexión). */
+  /** The API address (`apiUrl` of the connection). */
   readonly apiUrl: string;
-  /** La dirección donde se cambia el pedido firmado por una ficha (`tokenUrl` de la conexión). */
+  /**
+   * The address where the signed request is exchanged for a token (`tokenUrl` of the connection).
+   */
   readonly tokenUrl: string;
-  /** La dirección de la API de archivos (`driveUrl` de la conexión). */
+  /** The address of the files API (`driveUrl` of the connection). */
   readonly filesUrl: string;
   /**
-   * Una cuenta con la planilla de la suite compartida como lectora, una sin nada compartido, una
-   * cuyo pedido el servicio rechaza y una que no tiene nada compartido todavía: para que edite
-   * una planilla hay que compartírsela como editora con `addSpreadsheet`.
+   * An account with the suite spreadsheet shared as reader, one with nothing shared, one whose
+   * request the service rejects and one that has nothing shared yet: for it to edit a spreadsheet
+   * it has to be shared with it as editor with `addSpreadsheet`.
    */
   readonly accounts: {
     readonly reader: SimAccount;
@@ -210,20 +213,20 @@ export interface SimulatedSheets {
     readonly stranger: SimAccount;
     readonly editor: SimAccount;
   };
-  /** La planilla de la suite, compartida con `reader`. */
+  /** The suite spreadsheet, shared with `reader`. */
   readonly suite: SimSpreadsheet;
   readonly stats: ServiceStats;
   readonly responseBytes: ResponseBytes;
   readonly log: LoggedRequest[];
-  /** Lo que respondería una lectura de valores de esa hoja, sin pasar por la red. */
+  /** What a values read of that sheet would answer, without going through the network. */
   peek(
     spreadsheet: string,
     sheet: string,
     render: { readonly valueRender?: string; readonly dateRender?: string },
   ): unknown[][];
   /**
-   * Suma una planilla compartida con las cuentas que se digan, como lectoras, y con las de
-   * `editors`, como editoras.
+   * Adds a spreadsheet shared with the accounts said, as readers, and with those of `editors`, as
+   * editors.
    */
   addSpreadsheet(
     sheets: readonly SimSheet[],
@@ -231,23 +234,25 @@ export interface SimulatedSheets {
     editors?: readonly SimAccount[],
     properties?: { readonly locale?: string; readonly timeZone?: string },
   ): SimSpreadsheet;
-  /** Los permisos que el cambio del pedido firmado por una ficha rechaza (`unauthorized_client`). */
+  /**
+   * The permissions the exchange of the signed request for a token rejects (`unauthorized_client`).
+   */
   readonly deniedScopes: Set<string>;
-  /** Mientras sea falso, la API de archivos responde que no está habilitada en el proyecto. */
+  /** While false, the files API answers that it is not enabled in the project. */
   filesApiEnabled: boolean;
-  /** Cuánto tarda la API de archivos en responder. Con `Infinity`, no responde nunca. */
+  /** How long the files API takes to answer. With `Infinity`, it never answers. */
   filesDelayMs: number;
   /**
-   * Se llama justo antes de responder una lectura: `values` (de valores) o `grid` (de formatos).
-   * Es la forma de que la planilla cambie en medio de una carga sin depender de un reloj.
+   * Called just before answering a read: `values` (of values) or `grid` (of formats). It is the way
+   * for the spreadsheet to change in the middle of a load without depending on a clock.
    */
   beforeRead: ((kind: "values" | "grid") => void) | null;
-  /** Una respuesta que se da en lugar de la de verdad, mientras la función no devuelva `undefined`. */
+  /** A response given instead of the real one, while the function does not return `undefined`. */
   intercept:
     | ((request: {
         method: string;
         path: string;
-        /** Los parámetros del pedido, para forzar la respuesta de uno solo de varios a la misma ruta. */
+        /** The request parameters, to force the response of only one of several to the same path. */
         query: URLSearchParams;
       }) => Intercepted | undefined)
     | null;
@@ -256,10 +261,10 @@ export interface SimulatedSheets {
 
 export const SIM_SLOW_SHEET = "lenta";
 
-/** El tipo de archivo de una planilla en la API de archivos. */
+/** The file type of a spreadsheet in the files API. */
 const SPREADSHEET_TYPE = "application/vnd.google-apps.spreadsheet";
 
-// ── Las cuentas ────────────────────────────────────────────────────────────────────────
+// ── The accounts ───────────────────────────────────────────────────────────────────────
 
 interface AccountRecord {
   readonly account: SimAccount;
@@ -287,7 +292,7 @@ function newAccount(email: string): AccountRecord {
   };
 }
 
-// ── Notación A1 ────────────────────────────────────────────────────────────────────────
+// ── A1 notation ────────────────────────────────────────────────────────────────────────
 
 function columnIndex(letters: string): number {
   let index = 0;
@@ -300,7 +305,7 @@ interface Area {
   readonly columns: [number, number | null];
 }
 
-/** Un rango sin la hoja (`A1:D10`, `A:D`, `3:20`, `B2`), o `null` si no se entiende. */
+/** A range without the sheet (`A1:D10`, `A:D`, `3:20`, `B2`), or `null` if not understood. */
 function areaOf(text: string): Area | null {
   const cell = /^([A-Za-z]{1,3})([0-9]*)$/;
   const parts = text.split(":");
@@ -333,7 +338,7 @@ interface Reference {
   readonly area: Area | null;
 }
 
-/** `'Hoja'!A1:D10`, `'It''s'`, `Hoja!A:D`. `null` si no se entiende. */
+/** `'Hoja'!A1:D10`, `'It''s'`, `Hoja!A:D`. `null` if not understood. */
 function referenceOf(text: string): Reference | null {
   let sheet = "";
   let rest = text;
@@ -364,19 +369,22 @@ function referenceOf(text: string): Reference | null {
   return area === null ? null : { sheet, area };
 }
 
-// ── Valores ────────────────────────────────────────────────────────────────────────────
+// ── Values ─────────────────────────────────────────────────────────────────────────────
 
 const DAY_MS = 86_400_000;
 const EPOCH_MS = Date.parse("1899-12-30T00:00:00Z");
 
-/** Un número con su formato: lo que la planilla guarda de una fecha y de un número formateado. */
+/** A number with its format: what the spreadsheet saves of a date and of a formatted number. */
 interface Serial {
   readonly serial: number;
   readonly format: SimFormat;
   readonly pattern?: string;
 }
 
-/** La celda como número con formato, o `null` si es texto, sí o no, un número sin formato o vacía. */
+/**
+ * The cell as a number with format, or `null` if it is text, yes or no, a number without format or
+ * empty.
+ */
 function serialOf(cell: SimCell): Serial | null {
   if (cell === null || typeof cell !== "object" || "empty" in cell || "error" in cell) return null;
   if ("serial" in cell) {
@@ -392,11 +400,11 @@ function serialOf(cell: SimCell): Serial | null {
   return { serial: wall(`1899-12-30T${cell.time}`), format: "TIME" };
 }
 
-/** El tipo del formato de la celda, o `undefined` si tiene el de por defecto. */
+/** The type of the cell's format, or `undefined` if it has the default one. */
 function formatOf(cell: SimCell): { format: SimFormat; pattern?: string } | undefined {
   if (cell !== null && typeof cell === "object" && "empty" in cell) return { format: cell.empty };
   const number = serialOf(cell);
-  // Un número con formato `NUMBER` y sin patrón tiene el de por defecto: no se escribe.
+  // A number with `NUMBER` format and without a pattern has the default one: it is not written.
   if (number === null || (number.format === "NUMBER" && number.pattern === undefined)) {
     return undefined;
   }
@@ -407,10 +415,10 @@ function formatOf(cell: SimCell): { format: SimFormat; pattern?: string } | unde
 }
 
 /**
- * El tamaño de la cuadrícula de una hoja (`GridProperties` de la interfaz pública: "el número de
- * filas de la cuadrícula" y el de columnas). El simulador no guarda filas vacías después de la
- * última ni columnas después de la más ancha: su cuadrícula mide lo que sus filas. Insertar o
- * borrar una fila o una columna la cambia, como en la planilla de verdad; cambiar una celda, no.
+ * The size of a sheet's grid (`GridProperties` of the public interface: "the number of rows in the
+ * grid" and that of columns). The simulator does not keep empty rows after the last one or columns
+ * after the widest one: its grid measures what its rows do. Inserting or deleting a row or a column
+ * changes it, as in the real spreadsheet; changing a cell does not.
  */
 function gridSizeOf(sheet: SimSheet): { rowCount: number; columnCount: number } {
   let columns = 1;
@@ -419,9 +427,9 @@ function gridSizeOf(sheet: SimSheet): { rowCount: number; columnCount: number } 
 }
 
 /**
- * El valor de la celda como lo entrega el pedido de celdas (`ExtendedValue` de la interfaz
- * pública): un número (una fecha es su número de serie), un texto, un sí o no o un error. Sin
- * ningún campo, la celda no tiene dato: no se escribe.
+ * The cell value as the cells request delivers it (`ExtendedValue` of the public interface): a
+ * number (a date is its serial number), a text, a yes or no or an error. Without any field, the
+ * cell has no data: it is not written.
  */
 function effectiveValueOf(cell: SimCell): Record<string, unknown> | undefined {
   if (cell === null) return undefined;
@@ -434,17 +442,19 @@ function effectiveValueOf(cell: SimCell): Record<string, unknown> | undefined {
   return number === null ? undefined : { numberValue: number.serial };
 }
 
-/** Con qué patrón se muestra cada formato de fecha en un idioma, si la celda no trae el suyo. */
+/**
+ * With which pattern each date format is shown in a language, if the cell does not bring its own.
+ */
 const LOCALE_PATTERNS: Readonly<Record<string, { date: string; time: string; dateTime: string }>> =
   {
-    // La planilla de verdad mostró 04/03/2031 en es_ES; en_US, como en la documentación
-    // pública (`9/26/2008`, `3:59:00 PM`, `9/26/08 15:59:00`); de_DE, como el idioma de esa región.
+    // The real spreadsheet showed 04/03/2031 in es_ES; en_US, as in the public documentation
+    // (`9/26/2008`, `3:59:00 PM`, `9/26/08 15:59:00`); de_DE, like that region's language.
     es_ES: { date: "dd/MM/yyyy", time: "H:mm:ss", dateTime: "dd/MM/yyyy H:mm:ss" },
     en_US: { date: "M/d/yyyy", time: "h:mm:ss a", dateTime: "M/d/yy HH:mm:ss" },
     de_DE: { date: "dd.MM.yyyy", time: "HH:mm:ss", dateTime: "dd.MM.yyyy HH:mm:ss" },
   };
 
-/** El texto de una fecha o una hora con un patrón de la interfaz pública (`dd/MM/yyyy H:mm:ss`). */
+/** The text of a date or a time with a pattern of the public interface (`dd/MM/yyyy H:mm:ss`). */
 function show(serial: number, pattern: string): string {
   const total = Math.round(serial * DAY_MS);
   const days = Math.floor(total / DAY_MS);
@@ -470,7 +480,7 @@ function show(serial: number, pattern: string): string {
   return pattern.replace(/yyyy|yy|MM|M|dd|d|HH|H|hh|h|mm|ss|a/g, (token) => parts[token] ?? token);
 }
 
-/** Cómo muestra la planilla un número con formato, según su idioma. */
+/** How the spreadsheet shows a number with format, according to its language. */
 function shown(value: Serial, locale: string): string {
   const patterns = LOCALE_PATTERNS[locale] ?? LOCALE_PATTERNS.en_US;
   if (patterns === undefined) return String(value.serial);
@@ -480,7 +490,7 @@ function shown(value: Serial, locale: string): string {
     case "DATE_TIME":
       return show(value.serial, value.pattern ?? patterns.dateTime);
     case "TIME": {
-      // Una duración (de un día o más, o negativa) se muestra en horas transcurridas.
+      // A duration (of a day or more, or negative) is shown in elapsed hours.
       if (value.serial >= 0 && value.serial < 1)
         return show(value.serial, value.pattern ?? patterns.time);
       const total = Math.round(Math.abs(value.serial) * DAY_MS);
@@ -504,7 +514,7 @@ function render(cell: SimCell, valueRender: string, dateRender: string, locale: 
   const number = serialOf(cell);
   if (number !== null) {
     if (IS_DATE_FORMAT(number.format)) {
-      // `dateTimeRenderOption` no cuenta con los valores ya formateados, que siempre son texto.
+      // `dateTimeRenderOption` does not count with already formatted values, which are always text.
       return formatted || dateRender === "FORMATTED_STRING" ? shown(number, locale) : number.serial;
     }
     return formatted ? shown(number, locale) : number.serial;
@@ -517,7 +527,7 @@ function render(cell: SimCell, valueRender: string, dateRender: string, locale: 
 const isBlank = (cell: SimCell | undefined) =>
   cell === null || (typeof cell === "object" && "empty" in cell);
 
-/** Las filas de un rango, con las celdas vacías del final de cada fila y las filas vacías omitidas. */
+/** The rows of a range, with the empty cells at the end of each row and the empty rows omitted. */
 function valuesOf(
   sheet: SimSheet,
   area: Area | null,
@@ -533,7 +543,7 @@ function valuesOf(
     const row = sheet.rows[at] ?? [];
     const lastColumn = area?.columns[1] ?? row.length - 1;
     const cells = row.slice(firstColumn, lastColumn + 1);
-    // Lo vacío del final no se entrega.
+    // The empty at the end is not delivered.
     let end = cells.length;
     while (end > 0 && isBlank(cells[end - 1])) end -= 1;
     out.push(cells.slice(0, end).map((cell) => render(cell, valueRender, dateRender, locale)));
@@ -542,7 +552,7 @@ function valuesOf(
   return out;
 }
 
-/** Una tabla de la suite, como hoja: el encabezado y una fila por registro. */
+/** A table of the suite, as a sheet: the header and one row per record. */
 function sheetOf(table: FixtureTable): SimSheet {
   const cellOf = (type: string, value: CommonValue): SimCell => {
     if (value === null) return null;
@@ -550,7 +560,7 @@ function sheetOf(table: FixtureTable): SimSheet {
     if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
       return value;
     }
-    // Un documento: una planilla lo guarda como texto.
+    // A document: a spreadsheet saves it as text.
     return JSON.stringify(value);
   };
   return {
@@ -564,7 +574,7 @@ function sheetOf(table: FixtureTable): SimSheet {
   };
 }
 
-// ── El servicio ────────────────────────────────────────────────────────────────────────
+// ── The service ────────────────────────────────────────────────────────────────────────
 
 function send(
   response: ServerResponse,
@@ -583,7 +593,9 @@ function send(
   return Buffer.byteLength(text);
 }
 
-/** La API de planillas responde con sangría y saltos de línea salvo que se pida `prettyPrint=false`. */
+/**
+ * The spreadsheets API answers with indentation and line breaks unless `prettyPrint=false` is asked.
+ */
 const isPretty = (url: URL) => url.searchParams.get("prettyPrint") !== "false";
 
 const STATUS_NAMES: Readonly<Record<number, string>> = {
@@ -602,7 +614,7 @@ function failure(response: ServerResponse, status: number, message: string): voi
 
 function waitFor(ms: number, response: ServerResponse): Promise<boolean> {
   return new Promise((resolve) => {
-    // Un plazo infinito no responde nunca: solo se sale cuando quien pidió corta.
+    // An infinite deadline never answers: one only leaves when whoever asked cuts.
     const timer = Number.isFinite(ms) ? setTimeout(() => resolve(true), ms) : undefined;
     response.once("close", () => {
       clearTimeout(timer);
@@ -617,10 +629,10 @@ async function readText(request: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-/** El único permiso de solo lectura que reconoce el servicio: lo que debe pedir el conector. */
+/** The only read-only permission the service recognizes: what the connector must ask. */
 export const SIM_READ_ONLY_SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly";
 
-/** El segundo permiso de solo lectura: los datos de los archivos, no su contenido. */
+/** The second read-only permission: the files' data, not their content. */
 export const SIM_FILES_READ_ONLY_SCOPE = "https://www.googleapis.com/auth/drive.metadata.readonly";
 
 const SCOPES = new Set([
@@ -633,7 +645,7 @@ const SCOPES = new Set([
   "https://www.googleapis.com/auth/drive",
 ]);
 
-/** Con cuáles permisos responde la API de planillas, y con cuáles la de archivos. */
+/** With which permissions the spreadsheets API answers, and with which the files one. */
 const SHEETS_API_SCOPES = new Set([
   SIM_READ_ONLY_SCOPE,
   "https://www.googleapis.com/auth/spreadsheets",
@@ -649,8 +661,8 @@ const FILES_API_SCOPES = new Set([
 ]);
 
 /**
- * Lo que pide `fields`, en la notación del proveedor: nombres separados por coma, rutas con `/` y
- * subcampos entre paréntesis (`nextPageToken,files(capabilities/canEdit)`). Entrega solo eso.
+ * What `fields` asks, in the provider's notation: names separated by comma, paths with `/` and
+ * subfields in parentheses (`nextPageToken,files(capabilities/canEdit)`). It delivers only that.
  */
 function pick(value: unknown, fields: string): unknown {
   type Node = { whole: boolean; children: Map<string, Node> };
@@ -708,7 +720,7 @@ export async function startSimulatedSheets(
   };
   const reader = addAccount(newAccount("lectora@proyecto-inventado.ejemplo.test"));
   const nobody = addAccount(newAccount("sin-acceso@proyecto-inventado.ejemplo.test"));
-  // Mismo correo que la lectora, otra llave: el servicio rechaza su firma.
+  // Same email as the reader, another key: the service rejects its signature.
   const stranger = newAccount("lectora@proyecto-inventado.ejemplo.test").account;
   const editor = addAccount(newAccount("editora@proyecto-inventado.ejemplo.test"));
 
@@ -739,7 +751,7 @@ export async function startSimulatedSheets(
       locale: properties.locale ?? "es_ES",
       timeZone: properties.timeZone ?? "GMT-04:00",
       sheets: sheets.map((sheet) => ({ ...sheet, rows: sheet.rows.map((row) => [...row]) })),
-      // Quien edita también la ve.
+      // Whoever edits also sees it.
       sharedWith: new Set([...sharedWith, ...editors].map((account) => account.email)),
       editors: new Set(editors.map((account) => account.email)),
       trashed: false,
@@ -809,7 +821,8 @@ export async function startSimulatedSheets(
     if (scope === "" || !scope.split(" ").every((one) => SCOPES.has(one))) {
       return bad("invalid_scope", "Invalid OAuth scope or ID token audience provided.");
     }
-    // Un permiso que el proyecto no concede: el cambio se rechaza, como cuando no se autorizó.
+    // A permission the project does not grant: the exchange is rejected, as when it was not
+    // authorized.
     if (scope.split(" ").some((one) => deniedScopes.has(one))) {
       return bad(
         "unauthorized_client",
@@ -828,8 +841,8 @@ export async function startSimulatedSheets(
   };
 
   /**
-   * La ficha de la petición, si sirve para esta API: si no, responde 401 (no hay ficha o venció) o
-   * 403 (la ficha no tiene ninguno de los permisos que esta API acepta) y entrega `undefined`.
+   * The request's token, if it serves for this API: if not, it answers 401 (no token or expired) or
+   * 403 (the token has none of the permissions this API accepts) and delivers `undefined`.
    */
   const grantOf = (
     request: IncomingMessage,
@@ -852,10 +865,10 @@ export async function startSimulatedSheets(
     return grant;
   };
 
-  /** `GET /v4/spreadsheets/{id}`: la planilla, y las celdas de los rangos pedidos si se piden. */
+  /** `GET /v4/spreadsheets/{id}`: the spreadsheet, and the cells of the asked ranges if asked. */
   const answerSpreadsheet = (response: ServerResponse, url: URL, spreadsheet: SimSpreadsheet) => {
     const fields = url.searchParams.get("fields");
-    // Con una máscara, `includeGridData` se ignora: las celdas salen solo si la máscara las pide.
+    // With a mask, `includeGridData` is ignored: the cells come out only if the mask asks for them.
     const wantsGrid =
       fields === null
         ? url.searchParams.get("includeGridData") === "true"
@@ -893,7 +906,7 @@ export async function startSimulatedSheets(
             values: row.slice(firstColumn, lastColumn + 1).map((cell) => {
               const format = formatOf(cell);
               const value = effectiveValueOf(cell);
-              // Ni el formato por defecto ni el valor de una celda sin dato se escriben.
+              // Neither the default format nor the value of a cell without data is written.
               return {
                 ...(value === undefined ? {} : { effectiveValue: value }),
                 ...(format === undefined
@@ -910,7 +923,7 @@ export async function startSimulatedSheets(
             }),
           });
         }
-        // Lo que vale cero no se escribe.
+        // What is zero is not written.
         return {
           ...(firstRow === 0 ? {} : { startRow: firstRow }),
           ...(firstColumn === 0 ? {} : { startColumn: firstColumn }),
@@ -925,7 +938,7 @@ export async function startSimulatedSheets(
         locale: spreadsheet.locale,
         timeZone: spreadsheet.timeZone,
       },
-      // Con `ranges` solo sale lo que toca los rangos pedidos: las demás hojas no vienen.
+      // With `ranges` only what touches the asked ranges comes out: the other sheets do not come.
       sheets: spreadsheet.sheets
         .filter(
           (sheet) =>
@@ -997,7 +1010,9 @@ export async function startSimulatedSheets(
     responseBytes.values += send(response, 200, answer, {}, isPretty(url));
   };
 
-  /** La API de archivos: lo que se ve de las planillas compartidas con la cuenta, y si puede editarlas. */
+  /**
+   * The files API: what is seen of the spreadsheets shared with the account, and whether it can edit them.
+   */
   const handleFiles = async (
     request: IncomingMessage,
     response: ServerResponse,
@@ -1035,7 +1050,7 @@ export async function startSimulatedSheets(
     const one = /^\/drive\/v3\/files\/([^/]+)$/.exec(url.pathname);
     if (one?.[1] !== undefined) {
       const spreadsheet = spreadsheets.get(decodeURIComponent(one[1]));
-      // La API de verdad no distingue una planilla que no existe de una que no se compartió.
+      // The real API does not tell a spreadsheet that does not exist from one that was not shared.
       if (spreadsheet === undefined || !spreadsheet.sharedWith.has(grant.email)) {
         return failure(response, 404, "File not found.");
       }
@@ -1046,7 +1061,8 @@ export async function startSimulatedSheets(
     if (!query.includes(`mimeType='${SPREADSHEET_TYPE}'`)) {
       return failure(response, 400, "Invalid Value");
     }
-    // Como la de verdad: sin `trashed` en la búsqueda, la lista trae también lo de la papelera.
+    // Like the real one: without `trashed` in the search, the list also brings what is in the
+    // trash.
     const trashed = /\btrashed\s*=\s*(true|false)\b/.exec(query)?.[1];
     const size = Number(url.searchParams.get("pageSize") ?? "100");
     if (!Number.isInteger(size) || size < 1 || size > 1000) {
@@ -1118,7 +1134,8 @@ export async function startSimulatedSheets(
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    // Puerto 0: lo elige el sistema, y no choca con los puertos fijos de otros recorridos.
+    // Port 0: the system picks it, and it does not clash with the fixed ports of other
+    // walkthroughs.
     server.listen(0, "127.0.0.1", () => resolve());
   });
   const address = server.address();
@@ -1157,7 +1174,7 @@ export async function startSimulatedSheets(
     beforeRead: null,
     close() {
       return new Promise<void>((resolve) => {
-        // Las conexiones que el conector deja abiertas (keep-alive) no dejan cerrar solas.
+        // The connections the connector leaves open (keep-alive) do not let it close on its own.
         server.closeAllConnections();
         server.close(() => resolve());
       });

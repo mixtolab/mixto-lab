@@ -1,12 +1,13 @@
 /**
- * El conector de Postgres por una conexión cifrada, y contra un servidor que no contesta.
+ * The Postgres connector over an encrypted connection, and against a server that does not answer.
  *
- * El Postgres de las pruebas no tiene por qué saber cifrar, así que aquí se le pone delante un
- * servidor de mentira que negocia el cifrado como lo hace Postgres y pasa lo demás tal cual. El
- * certificado y su llave son de prueba, hechos para este archivo con un nombre inventado
- * (`base.ejemplo.test`) y la dirección de la propia máquina. No protegen nada.
+ * The test Postgres has no reason to know how to encrypt, so here a fake server that negotiates
+ * encryption as Postgres does is put in front of it and passes the rest as is. The certificate and
+ * its key are test ones, made for this file with a made-up name (`base.ejemplo.test`) and the
+ * address of the machine itself. They protect nothing.
  *
- * Va en un archivo aparte porque cambia, mientras dura, las autoridades en que confía el proceso.
+ * It goes in a separate file because it changes, while it lasts, the authorities the process
+ * trusts.
  */
 import { type AddressInfo, connect, createServer, type Server, type Socket } from "node:net";
 import tls from "node:tls";
@@ -41,15 +42,15 @@ MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgEzyb5YRt+snL1+eH
 xPZDdbuJutGlwxiP9QNfGpaJ0+2SYc/u1X2Hk0yoqAkGL1c1TWqx4df2
 -----END PRIVATE KEY-----`;
 
-/** El nombre del certificado. */
+/** The certificate name. */
 const NAME = "base.ejemplo.test";
-/** Otro nombre que lleva al mismo servidor, y que el certificado no tiene. */
+/** Another name that leads to the same server, and that the certificate does not have. */
 const OTHER_NAME = "otra.ejemplo.test";
-/** Una dirección de documentación: nadie la tiene, y el certificado tampoco. */
+/** A documentation address: nobody has it, and neither does the certificate. */
 const WRITTEN_ADDRESS = "192.0.2.10";
 const LOCAL = "127.0.0.1";
 
-/** El pedido con que un cliente de Postgres pregunta si el servidor cifra. */
+/** The request with which a Postgres client asks whether the server encrypts. */
 const ENCRYPTION_REQUEST = 80877103;
 
 let connector: AnyConnector;
@@ -65,7 +66,7 @@ const sockets = new Set<Socket>();
 function track(socket: Socket): void {
   sockets.add(socket);
   socket.on("close", () => sockets.delete(socket));
-  // Un corte del otro lado no es un error de la prueba.
+  // A cut from the other side is not an error of the test.
   socket.on("error", () => {});
 }
 
@@ -80,7 +81,7 @@ beforeAll(async () => {
   source = await postgresHarness().start(conformanceFixture());
   const upstream = { host: String(source.config.host), port: Number(source.config.port) };
 
-  // Negocia el cifrado y pasa lo demás, ya descifrado, al Postgres de las pruebas.
+  // Negotiates encryption and passes the rest, already decrypted, to the test Postgres.
   front = createServer((socket) => {
     track(socket);
     socket.once("data", (first) => {
@@ -105,7 +106,7 @@ beforeAll(async () => {
   });
   frontPort = await listen(front);
 
-  // Recibe la conexión y no contesta nunca.
+  // Receives the connection and never answers.
   silent = createServer(track);
   silentPort = await listen(silent);
 
@@ -126,7 +127,7 @@ beforeEach(() => {
   tls.setDefaultCACertificates([...trusted, TEST_CERTIFICATE]);
 });
 
-/** Un contexto cuya red lleva cada nombre o dirección de la prueba a la propia máquina. */
+/** A context whose network takes each name or address of the test to the machine itself. */
 function contextOf(signal?: AbortSignal): ConnectorContext {
   const base = createTestContext({
     hosts: { [NAME]: LOCAL, [OTHER_NAME]: LOCAL, [LOCAL]: LOCAL, [WRITTEN_ADDRESS]: LOCAL },
@@ -202,7 +203,7 @@ describe("conexión cifrada", () => {
     );
     expect(await readAll(cursor)).toEqual([[7]]);
     await session.close();
-    // La sesión y el corte: dos conexiones, las dos cifradas y con el nombre escrito.
+    // The session and the cut: two connections, both encrypted and with the typed name.
     expect(serverNames).toEqual([NAME, NAME]);
   });
 
@@ -217,13 +218,13 @@ describe("conexión cifrada", () => {
   it("una dirección numérica vale si el certificado la trae", async () => {
     const report = await connector.test(configOf({ host: LOCAL }), contextOf());
     expect(report.ok).toBe(true);
-    // A un servidor no se le indica una dirección numérica como nombre.
+    // A server is not given a numeric address as name.
     expect(serverNames).toEqual([false]);
   });
 
   it("se comprueba la dirección escrita, no aquella a la que se conecta", async () => {
-    // La red de la prueba lleva la dirección escrita a la propia máquina, como haría un
-    // transporte. El certificado trae la dirección de la máquina, pero no la que se escribió.
+    // The test network takes the typed address to the machine itself, as a transport would. The
+    // certificate brings the machine's address, but not the one typed.
     const report = await connector.test(configOf({ host: WRITTEN_ADDRESS }), contextOf());
     expect(failedOf(report)?.step).toBe("connect");
     expect(failedOf(report)?.error?.errorClass).toBe("configuration");

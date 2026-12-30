@@ -1,99 +1,92 @@
-# 0124. Cómo se mide cada criterio de aceptación de F1
+# 0124. How each F1 acceptance criterion is measured
 
-Fecha: 2026-11-23. Estado: en main, sin revisar. Tarea 21 de F1, en modo preparación (N2). No
-cierra otro cambio: deja las herramientas y las cifras provisionales; la medición que cuenta se hace al final,
-con el código terminado. No toca rutas sensibles. Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-23. Status: in main, not reviewed. F1 task 21, in preparation mode (N2). It does not close
+another change: it provides the tools and provisional figures; the measurement that counts happens at
+the end, on finished code. It touches no sensitive paths. Anything marked as a proposal was not
+requested.
 
-## Qué se decidió
+## What was decided
 
-La tarea 21 mide los once criterios de aceptación del registro interno sobre el código terminado y va al
-final. Faltan trabajos que cambian justo lo que se mide, así que se
-adelantó lo que no depende de ellos: cómo se mide cada criterio, con las herramientas listas, para que al
-final solo quede correrlas y anotar. El detalle por criterio está en
-el registro interno; aquí van las decisiones.
+Task 21 measures the internal log's eleven acceptance criteria on the finished code, and comes last.
+Pending work will still change exactly what is measured, so the independent part was done early: how
+each criterion is measured, with tools ready, leaving only running them and recording results.
+Per-criterion detail is in the internal log; here are the decisions.
 
-### 1. Lo que depende del reloj va en los guiones, no en la suite
+### 1. Clock-dependent checks go in scripts, not the suite
 
-Ninguna prueba de la suite espera ni mide un plazo. Lo que se juzga con milisegundos (la respuesta desde
-caché, el costo del motor, los cuadros de la grilla) va en guiones de medición que se corren a mano
-(`pnpm --filter @mixto/web medir:f1`). A la suite entran solo comprobaciones que no dependen del reloj:
-las filas que la grilla pone en el árbol, que cada acción de auditoría se nombre en una prueba, que ningún
-conector traiga interfaz, y el plan de las corridas por adaptador de caché.
+No suite test waits on or measures a deadline. Millisecond judgments (cached response, engine cost, grid
+frames) go in hand-run measurement scripts (`pnpm --filter @mixto/web medir:f1`). Only clock-independent
+checks enter the suite: the rows the grid puts in the tree, that every audit action is named in a test,
+that no connector ships UI, and the per-cache-adapter run plan.
 
-### 2. Toda cifra, dentro del turno y con tres corridas
+### 2. Every figure: within the turn, three runs
 
-Una medición corre dentro del turno del control local (`lockf -k ~/.mixto/ci-local.turno ...`): fuera de
-él, otro hilo puede estar cargando la máquina. Cada medición se repite en 3 corridas de 100 repeticiones
-(`MEDIR_CORRIDAS`, `MEDIR_REPETICIONES` para depurar) y la cifra que se anota es **la mediana de los
-percentiles 95 de las corridas**. Cada salida lleva la fecha, la revisión de git, la máquina y la carga del
-equipo al empezar y al terminar; si la carga pasó de la mitad de los núcleos, la salida dice que las
-cifras no valen. Todo corre en su propia base y en un puerto que pide el sistema, nunca en los de los
-recorridos (`e2e/env.ts`).
+Measurements run within the local control's turn (`lockf -k ~/.mixto/ci-local.turno ...`): outside it
+another thread may be loading the machine. Each is 3 runs of 100 repetitions (`MEDIR_CORRIDAS`,
+`MEDIR_REPETICIONES` for debugging) and the recorded figure is **the median of the runs' 95th
+percentiles**. Each output records date, git revision, machine and load at start and end; if load
+exceeded half the cores, the output says the figures do not count. Everything runs on its own database
+and a system-assigned port, never the walkthroughs' (`e2e/env.ts`).
 
-### 3. Qué es cada cifra de "Velocidad"
+### 3. What each "Speed" figure is
 
-- **Respuesta desde caché (p95 < 100 ms "en el servidor").** Es el tiempo de respuesta HTTP de la ruta de
-  ejecutar un dataset publicado con política por duración, medido desde la misma máquina, con una persona,
-  después de comprobar que la respuesta sale de la caché (`origin: "cache"`) y trae todas sus filas. Incluye
-  la sesión, los permisos y leer la caché; no incluye red. Se juzga en 1.000 filas (**propuesta**: el plan
-  no dice cuántas); 100 y 100.000 filas y 10 y 100 personas a la vez van como dato.
-- **Costo propio del motor (< 50 ms, descontando la fuente).** Medición en proceso (`e2e/medir-motor.ts`)
-  con lo de verdad menos la fuente: la base de la app, los lugares, el historial, los permisos y la
-  política "sin caché". Lo único inventado es la fuente (en memoria, datos inventados) y se mide el tiempo
-  que pasa dentro de ella: abrir, ejecutar, leer cada tanda y cerrar. Costo del motor = `runQuery` entero
-  menos eso. Se juzga en 1.000 filas, por el dataset publicado; la consulta suelta y los tamaños de 10 y
-  10.000 filas van como dato. Por HTTP se mide aparte, como dato, no como criterio.
-- **"Sin trabarse" con 100.000 filas** (la regla es del equipo, 23-nov-2026, con la carga incluida):
-  1. como máximo **200 filas en el árbol** de la página con 100.000 cargadas, en cualquier posición y con
-     ventanas muy altas: es determinista y va como **prueba** (`results-grid-100k.test.tsx`);
-  2. al desplazarse, el **cuadro p95 ≤ 33 ms** (dos cuadros a 60 Hz; 50 ms serían 20 cuadros por segundo);
-  3. **ninguna tarea del navegador de más de 100 ms** (responder a la persona en menos de 100 ms), mientras
-     se desplaza **y mientras llegan y se dibujan las 100.000 filas**: una grilla que se congela al recibir
-     el resultado también está trabada. De la llegada se anota además el tiempo hasta las primeras filas.
-     Los puntos 2 y 3 se miden en Chromium (`e2e/medir-vara-f1.ts`). Un control comprueba que el observador de
-     tareas largas ve una tarea de 150 ms puesta a propósito; si no la ve, la medición se detiene en vez de
-     anotar ceros. El navegador avisa las tareas de 50 ms o más, que alcanza para juzgar las de 100 ms.
+- **Cached response (p95 < 100 ms "on the server").** The HTTP response time of the route running a
+  published dataset with a duration policy, measured on the same machine, one person, after checking the
+  response comes from cache (`origin: "cache"`) with all rows. It includes session, permissions and
+  cache read, not network. Judged at 1,000 rows (**proposal**: the plan does not say); 100 and 100,000
+  rows and 10 and 100 concurrent people are reported as data.
+- **Engine overhead (< 50 ms, excluding the source).** An in-process measurement (`e2e/medir-motor.ts`)
+  with everything real but the source: app database, slots, history, permissions and the "no cache"
+  policy. Only the source is fake (in-memory, made-up data), and time inside it is measured: open,
+  execute, read each batch, close. Engine cost = full `runQuery` minus that. Judged at 1,000 rows via
+  the published dataset; the ad hoc query and 10 and 10,000 rows are data. Over HTTP it is measured
+  separately, as data, not criterion.
+- **"Without getting stuck" with 100,000 rows** (the team's rule, 23-Nov-2026, loading included):
+  1. at most **200 rows in the page tree** with 100,000 loaded, at any position and with very tall
+     windows: deterministic, so a **test** (`results-grid-100k.test.tsx`);
+  2. while scrolling, **frame p95 ≤ 33 ms** (two frames at 60 Hz; 50 ms would be 20 fps);
+  3. **no browser task over 100 ms** (respond to the user within 100 ms), while scrolling **and while
+     the 100,000 rows arrive and render**: a grid freezing on receipt is stuck too. Time to first rows
+     is also recorded. Points 2 and 3 are measured in Chromium (`e2e/medir-vara-f1.ts`). A control
+     checks the long-task observer sees a deliberate 150 ms task; if not, the measurement stops rather
+     than recording zeros. The browser reports tasks of 50 ms or more, enough to judge 100 ms.
 
-### 4. La comparación con F0 es de método, no de cifras
+### 4. Comparison with F0 is of method, not figures
 
-F0 se midió en una máquina de la nube de 4 núcleos y 16 GB; esta medición, en el Mac del control local.
-Los valores absolutos **no se comparan**. Lo que se conserva es el método (la app construida y servida
-desde su salida `standalone`, una instancia, cliente en la misma máquina, 100 repeticiones, mediana y p95
-por rango más cercano) y se repiten las pantallas del armazón de F0 en la misma corrida, para tener "el F0
-de hoy" en esta máquina.
+F0 was measured on a 4-core, 16 GB cloud machine; this one on the local control's Mac. Absolute values
+**are not compared**. What is kept is the method (app built and served from `standalone` output, one
+instance, client on the same machine, 100 repetitions, nearest-rank median and p95), and the F0 shell
+screens are rerun in the same run to get "today's F0" on this machine.
 
-### 5. Portabilidad: la matriz ahora, la corrida completa al final
+### 5. Portability: matrix now, full run at the end
 
-Una corrida de los recorridos levanta las instalaciones en modo servidor y, con S3, las de serverless. La
-combinación del criterio (modo × adaptador de caché) es una de esas corridas con un adaptador distinto:
-`scripts/e2e-by-combination.mjs`. Hoy las instalaciones fijan `CACHE_DRIVER=postgres` en
-`apps/web/e2e/env.ts` (archivo de otro cambio, que no se toca aquí): el guion **no corre** los demás adaptadores
-mientras `env.ts` no lea `FLOWS_CACHE_DRIVER`, porque darían un verde que no dice nada. El cambio que hay
-que hacer allí está en el propio guion (`ENV_TS_CHANGE`) y en "Queda abierto" del PR.
+One walkthrough run brings up server-mode installations and, with S3, serverless ones. The criterion's
+combination (mode × cache adapter) is one such run per adapter: `scripts/e2e-by-combination.mjs`. Today
+the installations fix `CACHE_DRIVER=postgres` in `apps/web/e2e/env.ts` (another change's file, untouched
+here): the script **does not run** other adapters while `env.ts` does not read `FLOWS_CACHE_DRIVER`,
+since they would give a meaningless green. The needed change is in the script itself (`ENV_TS_CHANGE`)
+and the PR's "What remains open".
 
-## Qué se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Que la fuente en memoria represente a una fuente real descontada.** Si una fuente real tardara
-  distinto, no cambia el costo del motor: se descuenta lo que se mide dentro de ella. Si el conector
-  dejara trabajo fuera de sus llamadas (por ejemplo, en un temporizador propio), ese tiempo se le cargaría
-  al motor: la cifra sale más alta, nunca más baja. No se pierde ni se corrompe ningún dato: la medición
-  corre en una base propia que borra al terminar.
-- **Que el equipo esté quieto.** Si no lo está, la salida lo marca y las cifras no valen. Se repite.
-- **Que el observador de tareas largas del navegador vea lo que pasa.** Lo comprueba su control; si
-  Playwright dejara de dar el número de forma confiable, se dice en el documento, no se cambia por otro más
-  fácil.
+- **That the in-memory source stands in for a subtracted real source.** A real source taking different
+  time does not change engine cost: time inside it is subtracted. If the connector did work outside its
+  calls (say, on its own timer), it would be charged to the engine: the figure comes out higher, never
+  lower. No data is lost or corrupted: the measurement uses its own database, deleted afterwards.
+- **That the machine is quiet.** If not, the output says so, the figures do not count, and it is rerun.
+- **That the browser's long-task observer sees what happens.** Its control checks this; if Playwright
+  stopped reporting it reliably, the document says so rather than substituting an easier figure.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Al cerrar F1 (tarea 21 completa): correr `pnpm --filter @mixto/web build` y, dentro del turno,
-  `pnpm --filter @mixto/web medir:f1`, y anotar las cifras en el registro interno con la
-  revisión de main. La lista de lo que se vuelve a medir y por qué está en ese documento.
-- Quien cambie lo que se mide (la cola, el motor de consultas, la grilla de resultados, lo que cada petición
-  hace antes de responder) puede volver a correr `medir:f1` para ver el efecto; si una cifra queda sobre su
-  umbral, no se sube el umbral: se arregla la causa.
-- Cuando entre otro cambio, sumar a `env.ts` lo que dice `ENV_TS_CHANGE` y correr
-  `node scripts/e2e-by-combination.mjs` (con `--comando="$HOME/.mixto/e2e-con-turno.sh"`).
-- Una acción de auditoría nueva se suma a `AUDIT_ACTIONS` con su prueba: `audit-coverage.test.ts` da rojo
-  si se queda sin ella.
-- Un conector nuevo no trae `.tsx`, `.css` ni librerías de interfaz: `no-ui-per-connector.test.mjs`
-  da rojo.
+- At F1 close (task 21 complete): run `pnpm --filter @mixto/web build` and, within the turn,
+  `pnpm --filter @mixto/web medir:f1`, and record figures in the internal log with main's revision. That
+  document lists what to re-measure and why.
+- Anyone changing what is measured (queue, query engine, results grid, per-request pre-response work)
+  can rerun `medir:f1` to see the effect; a figure over threshold means fixing the cause, not raising
+  the threshold.
+- When another change lands, add to `env.ts` what `ENV_TS_CHANGE` says and run
+  `node scripts/e2e-by-combination.mjs` (with `--comando="$HOME/.mixto/e2e-con-turno.sh"`).
+- A new audit action goes into `AUDIT_ACTIONS` with its test: `audit-coverage.test.ts` goes red without
+  it.
+- A new connector ships no `.tsx`, `.css` or UI libraries: `no-ui-per-connector.test.mjs` goes red.

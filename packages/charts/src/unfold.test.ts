@@ -15,7 +15,7 @@ const PACE = { duration: 800, easing: "cubic-bezier(0.23,1,0.32,1)" };
 const START = 1_000_000;
 const NAMES = ["a", "b", "c", "d"];
 
-function open(option: object, box: HTMLElement | null = null) {
+function open(option: object, box: HTMLElement | null = null, onPick?: () => void) {
   const { chart, handle } = openChart(
     box,
     {
@@ -24,6 +24,7 @@ function open(option: object, box: HTMLElement | null = null) {
       values: MARKED,
       language: "en",
       motion: PACE,
+      ...(onPick ? { onPick } : {}),
     },
     SVG_SURFACE,
   );
@@ -220,6 +221,33 @@ describe("whatever changes halfway", () => {
     run(80, 80);
     expect(turn(parts()[0]?.[2])).toBe(0);
     chart.dispose();
+  });
+
+  // A click went to the part under the finger, and half open there was none.
+  it("a finger on a chart that is picked from ends it, before the library looks for the part", () => {
+    const heard = new Map<string, () => void>();
+    const box = {
+      clientWidth: SVG_SURFACE.width,
+      clientHeight: SVG_SURFACE.height,
+      setAttribute: () => undefined,
+      addEventListener: (name: string, hear: () => void, how?: { capture?: boolean }) => {
+        if (how?.capture) heard.set(name, hear);
+      },
+      removeEventListener: (name: string) => heard.delete(name),
+    };
+    const { chart, handle, parts, run } = open(
+      ring(50, 30, 20),
+      box as unknown as HTMLElement,
+      () => undefined,
+    );
+    run(60);
+    expect(turn(parts()[0]?.[2])).toBe(0);
+    heard.get("pointerdown")?.();
+    const whole = (parts()[0] ?? []).reduce((sum, one) => sum + turn(one), 0);
+    expect(whole).toBeCloseTo(2 * Math.PI, 5);
+    handle.dispose();
+    expect(heard.size).toBe(0);
+    expect(chart.isDisposed()).toBe(true);
   });
 
   it("other data leave the parts as they end up", () => {

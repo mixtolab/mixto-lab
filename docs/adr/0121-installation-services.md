@@ -1,224 +1,210 @@
-# 0121. Los servicios de la instalación quedan fuera del alcance de las conexiones
+# 0121. The installation's services are off limits to connections
 
-Fecha: 2026-11-23. Estado: aceptada, revisada. Arreglo (N4, frontera F1-5). Toca
-dos rutas sensibles: `packages/connectors/src/network/` y `apps/web/src/server/connector-network.ts`.
-Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-23. Status: accepted, reviewed. Fix (N4, boundary F1-5). It touches two sensitive paths:
+`packages/connectors/src/network/` and `apps/web/src/server/connector-network.ts`. Anything marked as a
+proposal was not requested.
 
-## Qué pasaba
+## What was happening
 
-Las redes privadas están abiertas de fábrica (`CONNECTOR_PRIVATE_NETWORKS=allow`, ADR 0025): quien
-instala para sí suele tener sus bases en su red. Con eso, una conexión podía apuntar a la base de
-la propia app, a su almacén, a su caché o a la app misma. Para entrar necesitaba credenciales, pero
-quien administra conexiones podía saber si un puerto responde, probar claves contra la base de la
-app y, con el conector de API, pedirle a la app sus rutas desde adentro. El ADR 0025 lo dejaba en
-"Lo que cuesta" y la salida era `deny`, que cierra también las bases de la red propia.
+Private networks are open by default (`CONNECTOR_PRIVATE_NETWORKS=allow`, ADR 0025): self-hosters
+usually keep their databases on their network. So a connection could target the app's own database, file
+store, cache or the app itself. Access needed credentials, but a connection administrator could probe
+whether a port answers, try passwords against the app database and, with the API connector, request the
+app's routes from inside. ADR 0025 left this under "What it costs", with `deny` as the way out, which
+also blocks one's own network's databases.
 
-## Decisión
+## Decision
 
-### Qué se bloquea
+### What is blocked
 
-Una lista de los servicios de la instalación, armada al arrancar desde la configuración
-(`connectorInstallation`, en `apps/web/src/server/connector-network.ts`). Un destino que lleva a
-uno de ellos se rechaza **siempre**, diga lo que diga `CONNECTOR_PRIVATE_NETWORKS`:
+A list of installation services, built at startup from the configuration (`connectorInstallation`, in
+`apps/web/src/server/connector-network.ts`). A destination leading to one is **always** rejected,
+whatever `CONNECTOR_PRIVATE_NETWORKS` says:
 
-| Servicio   | De dónde sale                                                                                            | `CONNECTOR_INSTALLATION_ALLOW` lo abre |
-| ---------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| `database` | `DATABASE_URL`, leída por el conductor (`readDatabaseTransport`: `?host=`, `PGHOST`, `PGPORT`, socket)   | sí, con `database`                     |
-| `files`    | `S3_ENDPOINT` y, con `S3_URL_STYLE=virtual`, `<contenedor>.<servidor>` (`s3RequestHost`, el del almacén) | sí, con `files`                        |
-| `cache`    | `REDIS_URL`                                                                                              | sí, con `cache`                        |
-| `app`      | `APP_URL`, con el puerto del protocolo si no lo escribe                                                  | sí, con `app`                          |
-| `listener` | `PORT` (de fábrica 3000) en esta máquina: donde escucha la app aunque `APP_URL` diga otra cosa           | no                                     |
-| `declared` | `CONNECTOR_INSTALLATION_SERVICES`: lo que ninguna variable nombra (en el compose, `app,proxy`)           | no                                     |
+| Service    | Where it comes from                                                                                      | `CONNECTOR_INSTALLATION_ALLOW` opens it |
+| ---------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| `database` | `DATABASE_URL`, read by the driver (`readDatabaseTransport`: `?host=`, `PGHOST`, `PGPORT`, socket)       | yes, with `database`                    |
+| `files`    | `S3_ENDPOINT` and, with `S3_URL_STYLE=virtual`, `<contenedor>.<servidor>` (`s3RequestHost`, the store's) | yes, with `files`                       |
+| `cache`    | `REDIS_URL`                                                                                              | yes, with `cache`                       |
+| `app`      | `APP_URL`, with the protocol's port if it does not write it                                              | yes, with `app`                         |
+| `listener` | `PORT` (3000 from the factory) on this machine: where the app listens even if `APP_URL` says otherwise   | no                                      |
+| `declared` | `CONNECTOR_INSTALLATION_SERVICES`: what no variable names (in the compose, `app,proxy`)                  | no                                      |
 
-Cada servidor se lee de quien conecta, no de una copia de su lógica: si el conductor de Postgres
-cambia cómo junta `?host=` con `PGHOST`, la lista cambia con él. Un `S3_ENDPOINT` o un `REDIS_URL`
-puestos entran aunque el modo de archivos o de caché no los use. Una entrada sin puerto bloquea el
-servidor entero. Una entrada que no se lee, o una `DATABASE_URL` que el conductor no sabe abrir,
-detiene el arranque nombrando la variable.
+Each server is read from the actual connecting code, not a copy of its logic: if the Postgres driver
+changes how it merges `?host=` with `PGHOST`, the list follows. A configured `S3_ENDPOINT` or
+`REDIS_URL` is included even if the file or cache mode does not use it. An entry without a port blocks
+the whole server. An unreadable entry, or a `DATABASE_URL` the driver cannot open, stops startup naming
+the variable.
 
-`CONNECTOR_INSTALLATION_ALLOW` es la salida para quien tiene a propósito sus datos en el mismo
-servidor que la app (el caso común: el Postgres de la app con otra base de datos de negocio).
-Abre solo lo que nombra. El puerto de la app y lo declarado no se abren nunca: quien no quiere
-bloquear algo, no lo declara.
+`CONNECTOR_INSTALLATION_ALLOW` is the way out for those deliberately keeping data on the app's server
+(commonly: the app's Postgres with another business database). It opens only what it names. The app port
+and declared services are never opened: to not block something, do not declare it.
 
-### Cómo se compara un destino con la lista (decisión del equipo)
+### How a destination is matched against the list (team decision)
 
-Cuándo se compara por dirección está en una sola función, `comparesByAddress`
+When to compare by address lives in a single function, `comparesByAddress`
 (`packages/connectors/src/network/installation.ts`):
 
-- **Por nombre y puerto se compara siempre** (lo sumó la revisión, punto 1; la decisión del equipo
-  es cuándo se compara por dirección): el nombre escrito (o el de cada
-  salto de una redirección), en una sola forma (`normalizeName`: sin mayúsculas, sin el punto
-  final, en ASCII si es internacional), contra los nombres de la lista; y las direcciones del
-  destino contra las IP que la configuración trae escritas. No depende de lo que conteste el DNS:
-  el nombre de un servicio es ese servicio.
-- **Si alguna dirección del destino es privada, compartida o de esta máquina, se compara además
-  por dirección resuelta y puerto.** Así no se salta con otro nombre (`db`, `localhost`, una IP) ni
-  con otra forma de escribir la dirección. Entre una dirección pública y una privada, gana la
-  privada.
-- **Si todas son públicas, solo por nombre.** En una dirección pública caben muchos sitios (una
-  plataforma, una base administrada, un almacén de una nube): comparar por dirección bloquearía a
-  todos los que la comparten. Un nombre compartido no bloquea a otro nombre.
+- **Name-and-port comparison always happens** (added by the review, point 1; the team's decision
+  concerns when to compare by address): the written name (or each redirect hop's), normalized
+  (`normalizeName`: lowercase, no trailing dot, ASCII if internationalized), against listed names; and
+  the destination's addresses against IPs written literally in the configuration. It does not depend on
+  DNS answers: a service's name is that service.
+- **If any destination address is private, shared or local, resolved address and port are compared
+  too.** So another name (`db`, `localhost`, an IP) or another spelling cannot bypass it. Between public
+  and private addresses, private wins.
+- **If all are public, name only.** One public address hosts many sites (a platform, a managed database,
+  cloud file storage): address comparison would block all sharing it. A shared address does not block
+  another name.
 
-**Esta máquina es un solo destino.** Un servicio que escucha en todas sus direcciones contesta en
-cualquiera de ellas: si un servicio de la lista es de esta máquina (un socket, `localhost`,
-cualquier dirección de `127.0.0.0/8`, `::1`, `0.0.0.0`, `::`, o un nombre que resuelve a ella), su
-puerto se bloquea en `127.0.0.0/8`, `::1` y cada dirección de las interfaces, que se leen en cada
-intento.
+**This machine is a single destination.** A service listening on all addresses answers on any: if a
+listed service is local (a socket, `localhost`, any `127.0.0.0/8` address, `::1`, `0.0.0.0`, `::`, or a
+name resolving to it), its port is blocked on `127.0.0.0/8`, `::1` and every interface address, read on
+each attempt.
 
-**Los nombres de la lista se resuelven en cada intento**, con el mismo plazo y la misma
-cancelación que el destino. Nada se guarda: un contenedor que vuelve con otra dirección cuenta
-desde el intento siguiente. Solo se resuelven cuando hace falta comparar por dirección.
+**Listed names are resolved on each attempt**, with the destination's timeout and cancellation. Nothing
+is cached: a container coming back with a new address counts from the next attempt. They are only
+resolved when address comparison is needed.
 
-**Un nombre de la lista que no resuelve no se adivina**: el intento se rechaza (`unavailable`) y
-el mensaje de la fuente dice de qué variable sale y con qué código falló. El nombre no va en el
-mensaje, que lo lee quien prueba una conexión o ejecuta una consulta: va solo al registro
-(`connector.installation_unresolved`), con la variable y el código (revisión, punto 2). Dar por
-bueno el destino abriría la base cada vez que el DNS falla; tomar lo de la última vez supondría que
-no cambió.
+**A listed name that does not resolve is not guessed**: the attempt is rejected (`unavailable`) and the
+source message says which variable it comes from and the failure code. The name is not in the message,
+which is read by whoever tests a connection or runs a query: only the log gets it
+(`connector.installation_unresolved`), with variable and code (review, point 2). Accepting the
+destination would open the database whenever DNS fails; reusing the last answer would assume nothing
+changed.
 
-### El orden
+### The order
 
-Lo que se bloquea siempre (metadatos, enlace local, lo que no se enruta) se rechaza sin esperar a
-la lista. Después, los servicios de la instalación. Después, `CONNECTOR_BLOCKED_NETWORKS` y las
-redes privadas, como en el ADR 0025. Un servicio de la instalación se rechaza con el mismo error
-de un destino prohibido (`configuration`, "That destination is not allowed"), y su mensaje dice el
-nombre escrito y qué servicio es ("this installation's database"), nunca la dirección resuelta.
+Always-blocked ranges (metadata, link-local, unroutable) are rejected without waiting for the list. Then
+installation services. Then `CONNECTOR_BLOCKED_NETWORKS` and private networks, as in ADR 0025. An
+installation service is rejected with the same error as a forbidden destination (`configuration`, "That
+destination is not allowed"), and the message gives the written name and which service it is ("this
+installation's database"), never the resolved address.
 
-### Propuestas (no estaban pedidas)
+### Proposals (not requested)
 
-- `listener`: el puerto de la app en esta máquina, que `APP_URL` no dice cuando delante hay un
-  proxy.
-- Bloquear el servidor entero cuando una entrada declarada no lleva puerto.
-- Anotar en `app.start` cuántos servicios tiene la lista y qué abre la salida.
+- `listener`: the app's local port, which `APP_URL` does not show behind a proxy.
+- Blocking the whole server for a declared entry without a port.
+- Logging in `app.start` how many services the list has and what the way out opens.
 
-## Lo que se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Que un servicio no cambia de dirección entre la pregunta y la conexión.** Se resuelve en cada
-  intento, justo antes de conectar. Si cambia en ese instante, ese intento puede llegar a él con
-  las credenciales que haya escrito quien administra la conexión. No se pierde ni se corrompe nada:
-  es el mismo alcance que había antes de este arreglo, en una ventana de milisegundos.
-- **Que el DNS entrega todas las direcciones de un servicio cada vez que se le pregunta** (lo
-  sumó la revisión). El destino y la lista se preguntan por separado. Si un nombre de la lista
-  tiene varias direcciones y el DNS reparte una distinta en cada respuesta, un destino escrito con
-  una de esas direcciones, o con otro nombre que lleva a ella, puede pasar cuando a la lista le
-  tocó otra. El nombre del servicio se rechaza igual, por nombre. No se pierde ni se corrompe nada:
-  es el alcance de antes de este arreglo, y necesita la clave del servicio. Se cierra escribiendo
-  esas direcciones en `CONNECTOR_INSTALLATION_SERVICES`.
-- **Que una base pública dedicada se compara por nombre.** Si la base de la app está en una IP
-  pública y la conexión escribe esa IP (u otro nombre que lleva a ella), se alcanza. Necesita su
-  clave. Otro cambio (ADR 0125) acota los intentos **de las pruebas de conexión**, que son el camino
-  directo de adivinarla: 30 borradores por hora y 60 pruebas por hora por persona (1 440 al día),
-  contados entre todos sus espacios. Crear una conexión o cambiar su destino o su clave cuenta en
-  los mismos topes ([ADR 0244](0244-creating-or-changing-a-connection-counts-as-testing-it.md)).
-  Quien quiera cerrarla escribe su IP en `CONNECTOR_INSTALLATION_SERVICES` o en
-  `CONNECTOR_BLOCKED_NETWORKS`.
-- **Que el DNS de la app es el de las conexiones.** Si `APP_URL` tiene un nombre que solo resuelve
-  afuera (DNS dividido), cada intento hacia una red privada falla con `unavailable` y el nombre de
-  la variable. Se arregla poniendo `app` en `CONNECTOR_INSTALLATION_ALLOW` (la app sigue bloqueada
-  por `PORT`) o haciendo que el nombre resuelva. La guía de instalación lo dice.
-- **Que las interfaces que ve el proceso son las de la máquina.** En un contenedor, la IP del
-  anfitrión de Docker no es de las interfaces del contenedor: un servicio publicado en el
-  anfitrión y alcanzado por esa IP no cuenta como esta máquina. Se declara en
+- **That a service does not change address between lookup and connection.** It is resolved on each
+  attempt, right before connecting. If it changes in that instant, the attempt can reach it with the
+  credentials the connection administrator entered. Nothing is lost or corrupted: the same reach as
+  before this fix, within milliseconds.
+- **That DNS returns all of a service's addresses every time** (added by the review). Destination and
+  list are queried separately. If a listed name has several addresses and DNS hands out a different one
+  each time, a destination written as one of them, or another name leading to it, can get through when
+  the list got another. The service name itself is still rejected by name. Nothing is lost or corrupted:
+  pre-fix reach, and it needs the service password. Close it by listing those addresses in
   `CONNECTOR_INSTALLATION_SERVICES`.
+- **That a dedicated public database is compared by name.** If the app database has a public IP and a
+  connection writes that IP (or another name leading to it), it is reached. It needs the password.
+  Another change (ADR 0125) bounds **connection test** attempts, the direct path to guessing it: 30
+  drafts per hour and 60 tests per hour per person (1,440 a day), across all their spaces. Creating a
+  connection or changing its destination or password counts toward the same caps ([ADR
+0244](0244-creating-or-changing-a-connection-counts-as-testing-it.md)). To close it, list the IP in
+  `CONNECTOR_INSTALLATION_SERVICES` or `CONNECTOR_BLOCKED_NETWORKS`.
+- **That connections use the app's DNS.** If `APP_URL` uses a name resolving only externally (split
+  DNS), every attempt to a private network fails with `unavailable` and the variable name. Fix by adding
+  `app` to `CONNECTOR_INSTALLATION_ALLOW` (the app stays blocked via `PORT`) or making the name resolve.
+  The installation guide says so.
+- **That the process sees the machine's interfaces.** In a container, the Docker host's IP is not one of
+  its interfaces: a host-published service reached by that IP does not count as this machine. Declare it
+  in `CONNECTOR_INSTALLATION_SERVICES`.
 
-## Lo que cuesta
+## What it costs
 
-- Cada intento hacia una red privada resuelve los nombres de la lista (en paralelo, con el plazo
-  de la puerta). Hacia una dirección pública no se resuelve nada.
-- Un nombre de la lista que no resuelve deja sin conexiones privadas a la instalación hasta que
-  resuelva. Es ruidoso a propósito: el mensaje y el registro dicen cuál.
-- Quien tiene sus datos en el mismo Postgres que la app ahora tiene que decirlo
-  (`CONNECTOR_INSTALLATION_ALLOW=database`). La guía, en [Upgrading](../installation.md#upgrading), lo avisa.
+- Each attempt to a private network resolves the listed names (in parallel, with the gate's timeout).
+  Nothing is resolved for public addresses.
+- A listed name failing to resolve leaves the installation without private connections until it
+  resolves. Deliberately noisy: message and log name it.
+- Those keeping data on the app's Postgres must now say so (`CONNECTOR_INSTALLATION_ALLOW=database`).
+  The guide's [Upgrading](../installation.md#upgrading) section warns about it.
 
-## Cómo se prueba
+## How it is tested
 
-- `packages/connectors/src/network/installation.test.ts`: la condición de la tarea (base,
-  almacén también en estilo virtual, caché, app y su puerto, lo declarado, por nombre, por
-  dirección y tras una redirección, con las redes privadas abiertas; otra dirección privada pasa);
-  esta máquina por cada forma y por sus interfaces; por nombre en lo público (un nombre compartido
-  no bloquea a otro, mayúsculas, punto final, IDN, la IP escrita, público y privado a la vez); un
-  servicio que cambia de dirección entre intentos; un nombre que no resuelve; la salida; y que lo
-  que se bloquea siempre gana. Y el bloque "revisión": el nombre de un servicio con un
-  DNS que reparte o que falla a ratos, un servicio escrito como `0.0.0.0` o `::`, y que ningún
-  rechazo entrega un servidor ni una dirección de la configuración.
-- `apps/web/src/server/connector-installation.test.ts`: de dónde sale cada servicio, la base que
-  abre el conductor (`?host=`, `PGPORT`, socket), la salida, el arranque detenido y el registro.
+- `packages/connectors/src/network/installation.test.ts`: the task's done condition (database, store
+  including virtual style, cache, app and port, declared, by name, by address and after a redirect, with
+  private networks open; another private address passes); this machine in every form and via its
+  interfaces; name matching for public addresses (a shared address does not block another name,
+  capitals, trailing dot, IDN, literal IP, public and private together); a service changing address
+  between attempts; a name that does not resolve; the way out; and always-blocked winning. The "review"
+  block: a service name with a DNS that rotates or intermittently fails, a service written as `0.0.0.0`
+  or `::`, and no rejection revealing a configured server or address.
+- `apps/web/src/server/connector-installation.test.ts`: where each service comes from, the database the
+  driver opens (`?host=`, `PGPORT`, socket), the way out, startup failure and the log.
 - `packages/core/src/config-installation.test.ts`, `installation-services.test.ts`,
-  `packages/db/src/transport-port.test.ts` y `packages/platform/src/files/s3-host.test.ts`: la
-  forma de las variables, el puerto del conductor y el servidor del almacén.
-- El recorrido `apps/web/e2e/servicios-de-la-instalacion.spec.ts`, contra la instalación con
-  correo (la protección entera): una conexión de Postgres hacia la base de la app, por su nombre y
-  por `127.0.0.1`, y hacia la propia app, falla en el primer paso con su motivo; una guardada por la
-  API hacia la base (guardar no sale a la red) falla al probarla; otro puerto de la misma máquina
-  pasa ese paso. Las instalaciones de los recorridos `FLOWS` y `FLOWS_SERVERLESS` llevan
-  `CONNECTOR_INSTALLATION_ALLOW=database`, porque sus fuentes viven en el Postgres de la app.
+  `packages/db/src/transport-port.test.ts` and `packages/platform/src/files/s3-host.test.ts`: variable
+  formats, the driver port and the store server.
+- The walkthrough `apps/web/e2e/servicios-de-la-instalacion.spec.ts`, against the installation with
+  email (full protection): a Postgres connection to the app database, by name and by `127.0.0.1`, and to
+  the app itself, fails at the first step with its reason; one saved via the API pointing at the
+  database (saving does not touch the network) fails on testing; another port on the same machine passes
+  that step. The `FLOWS` and `FLOWS_SERVERLESS` walkthrough installations set
+  `CONNECTOR_INSTALLATION_ALLOW=database`, since their sources live in the app's Postgres.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Quien agregue un servicio a la instalación (otro almacén, un servicio de correo propio, una cola)
-  lo suma a `connectorInstallation` con el servidor que lee quien conecta, y le da un nombre en
-  `InstallationService` y en `INSTALLATION_SERVICE_VARIABLES`. Si la instalación puede querer
-  alcanzarlo, va también en `INSTALLATION_ALLOWABLE`.
-- Un conector nuevo no hace nada: la puerta revisa la lista en `endpoint` y en cada salto de
-  `fetch`. Un controlador que descubre servidores por su cuenta sigue la regla del ADR 0025.
-- Una prueba o un arnés que arma la puerta sin `installation` no tiene lista: es lo que reciben las
-  pruebas de conectores, a propósito.
-- Si cambia la regla de cuándo comparar además por dirección, cambia `comparesByAddress` y nada
-  más. Por nombre se compara siempre, en `installationServiceOf` (`guarded-network.ts`), antes de
-  resolver la lista: eso lo puso la revisión y no es parte de la decisión del equipo.
+- Anyone adding an installation service (another file store, your own email service, a queue) adds it to
+  `connectorInstallation` with the server the connecting code reads, and names it in
+  `InstallationService` and in `INSTALLATION_SERVICE_VARIABLES`. If an installation may want to reach
+  it, it also goes in `INSTALLATION_ALLOWABLE`.
+- A new connector does nothing: the gate checks the list in `endpoint` and on every `fetch` hop. A
+  driver discovering servers itself follows ADR 0025's rule.
+- A test or harness building the gate without `installation` has no list: connector tests get that, on
+  purpose.
+- To change when addresses are also compared, change only `comparesByAddress`. Name comparison always
+  happens, in `installationServiceOf` (`guarded-network.ts`), before resolving the list: added by the
+  review, not part of the team's decision.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisó: Fable 5.2, esfuerzo alto, el 23-nov-2026 (PR de revisión sobre `claude/arreglo-164`). No
-pasaba sin graves: tres, los tres de la fase (rompen la promesa aprobada) y los tres arreglados,
-cada uno con una prueba que falla sin el arreglo.
+Reviewed by: Fable 5.2, high effort, on 23-Nov-2026 (review PR on `claude/arreglo-164`). It did not pass
+clean: three serious findings, all phase-level (breaking the approved promise) and all fixed, each with
+a test that fails without the fix.
 
-1. **El nombre de la base pasaba con un DNS que reparte (promesa: "por nombre").** Un destino con
-   una dirección privada se comparaba solo por dirección. El destino y la lista se preguntan por
-   separado: si el DNS contesta una dirección a uno y otra a la otra (un servicio con varias
-   direcciones repartidas de a una, o un cambio entre las dos preguntas), no coinciden, y el mismo
-   nombre que trae `DATABASE_URL` pasaba. Ahora el nombre se compara siempre, antes de resolver la
-   lista (`installationServiceOf`, en `guarded-network.ts`): el nombre de un servicio es ese
-   servicio, resuelva a lo que resuelva, y se rechaza con el error de destino prohibido aunque la
-   lista no se pueda resolver. Lo que el nombre no puede cerrar (la dirección escrita, u otro
-   nombre, con ese mismo DNS) quedó en "Lo que se supone".
-2. **El mensaje de "no resuelve" entregaba el servidor de la base (promesa: el rechazo no dice
-   más).** Decía `<servidor>, from DATABASE_URL, could not be resolved`. Ese mensaje de la fuente
-   lo lee quien prueba una conexión (`connection.manage`) y quien ejecuta una consulta y ve la
-   conexión entera (`query.edit`): con el DNS caído, cualquiera de ellos veía el servidor de la
-   base, del Redis o de lo declarado. Ahora dice la variable y el código, y que el registro de la
-   instalación nombra el servidor; el nombre va solo al registro, que ya lo anotaba.
-3. **Un servicio escrito como `0.0.0.0` o `::` quedaba abierto por `127.0.0.1` (promesa: "por
-   dirección").** `postgres://…@0.0.0.0:5432/…` es una dirección que la configuración acepta y a la
-   que el conductor conecta: llega a esta máquina. La lista la guardaba como una dirección
-   cualquiera, que ningún destino iguala (como destino se bloquea siempre), y `127.0.0.1:5432` y
-   `localhost:5432` pasaban. Ahora `hostOf` (`installation.ts`) la cuenta como esta máquina, igual
-   que cualquier dirección de `127.0.0.0/8` y sus formas en IPv6.
+1. **The database name got through with rotating DNS (promise: "by name").** A destination with a
+   private address was compared only by address. Destination and list are resolved separately: if DNS
+   gave each a different address (a multi-address service handed out one at a time, or a change between
+   lookups), they did not match, and the very name in `DATABASE_URL` got through. Now the name is always
+   compared, before resolving the list (`installationServiceOf`, in `guarded-network.ts`): a service's
+   name is that service, whatever it resolves to, and is rejected with the forbidden-destination error
+   even if the list cannot be resolved. What the name cannot close (a literal address, or another name,
+   with that DNS) is left under "What is assumed".
+2. **The "does not resolve" message revealed the database server (promise: the rejection says no
+   more).** It said `<servidor>, from DATABASE_URL, could not be resolved`. That source message is read
+   by whoever tests a connection (`connection.manage`) or runs a query and sees the whole connection
+   (`query.edit`): with DNS down, any of them saw the database, Redis or declared server. Now it states
+   the variable and code, and that the installation log names the server; the name only goes to the log,
+   which already recorded it.
+3. **A service written as `0.0.0.0` or `::` stayed reachable via `127.0.0.1` (promise: "by address").**
+   `postgres://…@0.0.0.0:5432/…` is accepted by the configuration and connected to by the driver: it
+   reaches this machine. The list kept it as an ordinary address, which no destination equals (as a
+   destination it is always blocked), so `127.0.0.1:5432` and `localhost:5432` got through. Now `hostOf`
+   (`installation.ts`) treats it as this machine, like any `127.0.0.0/8` address and its IPv6 forms.
 
-Lo que la revisión deja escrito y no cambió:
+Noted by the review and left unchanged:
 
-- **El rechazo dice qué servicio es** ("this installation's database"), y queda así: lo decidió
-  el orquestador el 23-nov-2026, al consultarle la revisión. La regla es que el mensaje de la
-  fuente nunca trae un servidor ni una dirección que la persona no haya escrito; decir qué es lo
-  que ella escribió está bien, y era parte del diseño aprobado. Callar el servicio casi no
-  protege: con las redes privadas abiertas, un destino privado rechazado ya es un servicio de la
-  instalación, y el puerto dice cuál. Esa regla tiene ahora su prueba ("ningún rechazo le entrega
-  a la persona un servidor ni una dirección de la configuración").
-- **Los menores**, para un issue: no hay recorrido con la protección entera en serverless ni en la
-  prueba de la imagen (los dos llevan la salida `database`); un aviso en el registro por cada
-  intento y por cada nombre que no resuelve; con `deny` o una lista de rangos, un destino privado
-  que la regla igual rechaza espera a la lista y puede contestar `unavailable`; la lista se
-  resuelve entera aunque solo importen las entradas del puerto del destino; y la fila `RS-02`
-  nombra lo que queda solo para la base, cuando vale igual para la app y el almacén en una
-  dirección pública.
+- **The rejection names the service** ("this installation's database"), and it stays that way: the
+  orchestrator decided so on 23-Nov-2026 when the review asked. The rule: the source message never
+  includes a server or address the person did not write; echoing what they wrote is fine, and was part
+  of the approved design. Hiding the service barely protects: with private networks open, a rejected
+  private destination is already an installation service, and the port says which. That rule now has its
+  test ("ningún rechazo le entrega a la persona un servidor ni una dirección de la configuración").
+- **Minor findings**, for an issue: no walkthrough exercises the full protection on serverless or in the
+  image test (both set the `database` way out); one log warning per attempt and per unresolved name;
+  with `deny` or a range list, a private destination the rule would reject anyway waits for the list and
+  may answer `unavailable`; the whole list is resolved though only entries on the destination's port
+  matter; and row `RS-02` names the residual only for the database, though it holds equally for the app
+  and store on public addresses.
 
-## Nota (24-nov-2026): el archivo remoto
+## Note (24-Nov-2026): the remote file
 
-La revisión de la frontera F1-4 (el registro interno, grave 1) mostró que, con esta
-regla de fábrica, un enlace del archivo remoto (tarea 22) lee como tabla cualquier servicio de la red
-interna que no sea de la instalación y no pida clave. Por ejemplo, un panel o un servidor de archivos.
-La tarea 22 decía "un destino interno se rechaza". El equipo decidió que manda esta regla. "Destino
-interno" quiere decir lo que la regla de la instalación no permite. El plan y el ADR 0108 lo dicen
-desde ese día. La prueba que arma la puerta como la app, con la configuración de fábrica, va en otro
-cambio.
+The boundary F1-4 review (internal log, serious finding 1) showed that, under this default, a remote
+file link (task 22) can read as a table any internal-network service that is not the installation's and
+asks for no password, such as a dashboard or file server. Task 22 said "an internal destination is
+rejected". The team decided this rule wins: "internal destination" means what the installation's rule
+disallows. The plan and ADR 0108 have said so since that day. The test building the gate as the app
+does, with default configuration, goes in another change.

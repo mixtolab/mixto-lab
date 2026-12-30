@@ -1,6 +1,6 @@
 /**
- * La suite de conformidad del conector: lo que todo conector, propio o de un tercero, tiene que
- * pasar. Se corre con `pnpm conformance <módulo>` o, desde una prueba, con `runConformance`.
+ * The connector's conformance suite: what every connector, our own or a third party's, has to pass.
+ * It is run with `pnpm conformance <module>` or, from a test, with `runConformance`.
  */
 export * from "./checks";
 export * from "./command";

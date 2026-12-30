@@ -1,6 +1,6 @@
 /**
- * Condición de la tarea 8: cambiar un color del tema en la base cambia la interfaz sin
- * recompilar. El tema se lee en cada petición, así que basta con leerlo otra vez.
+ * Condition of task 8: changing a theme color in the database changes the interface without
+ * recompiling. The theme is read on each request, so reading it again is enough.
  */
 import {
   type Actor,
@@ -106,8 +106,8 @@ describe("tema leído desde la base", () => {
       .where(eq(theme.workspaceId, id));
     const compiled = await workspaceCompiledTheme(t.db, id);
     expect(compiled.ignored).toEqual([]);
-    // Cambió un color, así que conserva el aspecto que tenía: lo suyo sobre Tinta, que era el tema
-    // de fábrica cuando se guardó, y no la base nueva (ADR 0213).
+    // It changed a color, so it keeps the look it had: its own over Tinta, which was the factory
+    // theme when it was saved, and not the new base (ADR 0213).
     expect(compiled.tokens.dark).toMatchObject({ ...factoryThemeV2.dark, primary: "#14b8a6" });
     expect(compiled.tokens.light).toMatchObject(factoryThemeV2.light);
     expect(compiled.tokens.light.background).not.toBe(factoryTheme.light.background);
@@ -142,7 +142,7 @@ describe("tema leído desde la base", () => {
     await ensureDefaultTheme(t.db, id);
     const first = await workspaceCompiledTheme(t.db, id);
     expect(await workspaceCompiledTheme(t.db, id)).toBe(first);
-    // Sin tocar `updated_at`: la versión es el contenido.
+    // Without touching `updated_at`: the version is the content.
     await t.db.execute(
       sql`update theme set tokens = '{"schemaVersion": 2, "radius": 3}' where workspace_id = ${id}`,
     );
@@ -151,7 +151,7 @@ describe("tema leído desde la base", () => {
 });
 
 describe("aceptar un tema de fábrica nuevo", () => {
-  /** Un cambio que sobre Tinta se lee y sobre el tema de hoy no. */
+  /** A change that over Tinta reads and over today's theme does not. */
   const OWN = { light: { primaryForeground: "#a8a29a" } };
 
   async function spaceWith(slug: string, tokens: Record<string, unknown>) {

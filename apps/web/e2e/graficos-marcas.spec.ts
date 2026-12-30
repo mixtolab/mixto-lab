@@ -1,9 +1,8 @@
 /**
- * Las marcas de un eje de tiempo caen en la zona del espacio, no en la del navegador (ADR 0169). El
- * navegador está en `Asia/Kolkata` (+05:30) y el espacio en `America/Santiago`: cada marca de día
- * tiene que ser una medianoche del espacio. El 6 de septiembre de 2026 no la tiene (el reloj salta
- * de las 23:59 a la 01:00), así que su marca es la 01:00. El gráfico va en lienzo: se anota cada
- * texto que se pinta en él.
+ * The marks of a time axis fall in the workspace's zone, not the browser's (ADR 0169). The browser
+ * is on `Asia/Kolkata` (+05:30) and the workspace on `America/Santiago`: each day mark has to be a
+ * midnight of the workspace. 6 September 2026 does not have one (the clock jumps from 23:59 to
+ * 01:00), so its mark is 01:00. The chart goes on canvas: each text painted on it is noted.
  */
 import { sinDesbordeHorizontal } from "./cuenta";
 import { resetInstallation, withDatabase } from "./db";
@@ -12,9 +11,9 @@ import { anotarTextos, textos } from "./graficos-textos";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
 
 const FIGURA = "Una serie en el tiempo";
-/** Un rótulo del eje: fecha y hora cortas. */
+/** An axis label: short date and time. */
 const ROTULO = /^(\d{1,2})\/9\/26, (\d{1,2}:\d{2})$/;
-/** Cada día de la muestra y la hora de su primer instante en Santiago. */
+/** Each day of the sample and the time of its first instant in Santiago. */
 const MEDIANOCHES: Record<string, string> = {
   "3": "0:00",
   "4": "0:00",
@@ -27,7 +26,7 @@ const MEDIANOCHES: Record<string, string> = {
 function recorrido(
   donde: string,
   medir: (page: Page) => Promise<void>,
-  /** Cuántos rótulos tienen que caber, como poco. */
+  /** How many labels have to fit, at least. */
   alMenos: number,
 ): void {
   test(`gráficos${donde}: cada marca de día cae en la medianoche del espacio`, async ({ page }) => {
@@ -69,7 +68,7 @@ test.beforeEach(async () => {
 
 recorrido("", async () => {}, 5);
 
-/** En teléfono (390×844): además, nada ensancha la pantalla. */
+/** On a phone (390×844): besides, nothing widens the screen. */
 test.describe("en teléfono", () => {
   test.use({ viewport: { width: 390, height: 844 } });
   recorrido(" en teléfono", (page) => sinDesbordeHorizontal(page, "gráficos"), 2);

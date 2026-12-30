@@ -1,196 +1,194 @@
-# 0094. El código que la app lleva de un conector pasa siempre por su `src/`
+# 0094. The code the app takes from a connector always comes from its `src/`
 
-Fecha: 2026-11-21. Estado: aceptada, revisada. Menor 6 de la revisión de la
-frontera F1-2. Toca rutas sensibles (`scripts/connectors-installed.cjs`) y pasó por su revisión
-propia: cinco hallazgos graves, todos de mantenimiento. Cuatro quedaron arreglados; el quinto
-(la configuración de la app puede desviar un conector y no es ruta sensible) **quedó abierto**,
-porque no se cerraba desde los archivos de esta tarea (hoy está cerrado: esos
-archivos son rutas sensibles). Ver "Cambios de la revisión", que también
-corrige lo que este texto decía y no era así. También toca `scripts/check-deps.mjs` (no está en la
-lista).
+Date: 2026-11-21. Status: accepted, reviewed. Minor 6 of the review of boundary F1-2. It touches
+sensitive routes (`scripts/connectors-installed.cjs`) and went through its own review: five serious
+findings, all maintenance-level. Four were fixed; the fifth (the app's configuration can divert a
+connector and is not a sensitive route) **stayed open**, because it could not be closed from this task's
+files (it is closed now: those files are sensitive routes). See "Changes from the review", which also
+corrects statements in this text that were not true. It also touches `scripts/check-deps.mjs` (which is
+not on the list).
 
-## El problema
+## The problem
 
-`docs/templates/sensitive-routes.txt` cubre `packages/connector-*/src/`: cualquier cambio ahí se
-revisa aparte, porque ese código corre en la app con acceso a credenciales. La regla supone que
-todo el código de un conector que la app carga vive en `src/`, y nadie lo hacía cumplir:
-`findConnectors` aceptaba cualquier `exports` que apuntara a un archivo que existiera (por
-ejemplo `"./lib/index.ts"`), y un `import "../lib/x"` desde `src/` también entraba. Un cambio en
-`lib/` llegaba a la app sin ser ruta sensible.
+`docs/templates/sensitive-routes.txt` covers `packages/connector-*/src/`: any change there is reviewed
+separately, because that code runs in the app with access to credentials. The rule assumes that all the
+connector code the app loads lives in `src/`, and nothing enforced it: `findConnectors` accepted any
+`exports` pointing to an existing file (for example `"./lib/index.ts"`), and an `import "../lib/x"` from
+`src/` also got in. A change in `lib/` reached the app without going through a sensitive route.
 
-## Lo decidido
+## What was decided
 
-1. **El registro lo exige** (`scripts/connectors-installed.cjs`, `findConnectors`). Todos los
-   destinos de `exports` (cadena, subrutas, condiciones, listas de alternativas, recursivo), y los
-   de `main`, `module`, `browser`, `types`, `typings` e `imports`, tienen que ser `./src/...`
-   sin tramos vacíos, `.`, `..`, `node_modules` ni comodines, y el archivo, ya resuelto en disco,
-   tiene que quedar dentro del `src/` real del conector (un enlace simbólico que sale se rechaza).
-   La carpeta del conector y su `src/` tienen que ser carpetas propias, no enlaces, y bajo `src/`
-   no hay enlaces ni `node_modules` (lo sumó la revisión). Falla con un error que nombra conector
-   y campo, o el archivo. Como lo usan `.pnpmfile.cjs` (instalación) y `generate-connectors.mjs`,
-   el conector no entra ni a la app ni al registro.
-2. **Los imports de `src/` hacia fuera, en `scripts/check-deps.mjs`** (regla 4, que ya prohibía
-   salir del paquete): en un `@mixto/connector-*`, un import relativo de un archivo de `src/` que
-   no resuelve dentro de `src/` es un error. Es la misma pasada que ya revisa los imports de todos
-   los paquetes y corre en el CI; así no hay regla repetida en otro sitio. Desde la revisión vale
-   igual para el paquete que los conectores comparten (`@mixto/source-kit`), y los enlaces bajo
-   `src/` los mira la regla del registro, que `check-deps` llama.
+1. **The registry requires it** (`scripts/connectors-installed.cjs`, `findConnectors`). All targets of
+   `exports` (string, subpaths, conditions, fallback lists, recursively), and of `main`, `module`,
+   `browser`, `types`, `typings` and `imports`, must be `./src/...` with no empty segments, `.`, `..`,
+   `node_modules` or wildcards, and the file, once resolved on disk, must remain inside the connector's
+   real `src/` (a symbolic link pointing outside is rejected). The connector's folder and its `src/`
+   must be real folders, not links, and there are no links or `node_modules` under `src/` (added by the
+   review). It fails with an error naming the connector and the field, or the file. Since
+   `.pnpmfile.cjs` (install) and `generate-connectors.mjs` use it, such a connector enters neither the
+   app nor the registry.
+2. **The imports of `src/` outward, in `scripts/check-deps.mjs`** (rule 4, which already forbade leaving
+   the package): in a `@mixto/connector-*`, a relative import from a file in `src/` that does not
+   resolve inside `src/` is an error. It is the same pass that already checks imports across all
+   packages and runs in CI, so the rule is not duplicated elsewhere. Since the review it applies equally
+   to the package the connectors share (`@mixto/source-kit`), and links under `src/` are checked by the
+   registry rule, which `check-deps` calls.
 
-## Por qué esa y no otra
+## Why that one and not another
 
-- Una regla de lint (Biome) no sabe de la frontera del paquete y se apaga con un comentario;
-  `check-deps` ya recorre cada archivo con su paquete y ya tiene la regla "no salir del paquete".
-- Comprobar los imports en el registro (al instalar) exigiría leer y analizar todo `src/` con el
-  código de `.pnpmfile.cjs`, que se ejecuta en la máquina de quien instala y debe ser corto
-  (ADR 0049). El registro cierra la puerta de entrada (`exports`, la carpeta y los enlaces, que
-  se ven sin leer ningún archivo); `check-deps` cierra la de salida.
-- Los enlaces simbólicos se rechazan en vez de resolverse: con ellos la ruta escrita ya no dice
-  dónde está el código, y la regla se podría burlar con un `src/x.ts -> ../lib/x.ts`.
+- A lint rule (Biome) knows nothing about package boundaries and can be turned off with a comment;
+  `check-deps` already walks each file with its package and already has the rule "do not leave the
+  package".
+- Checking the imports in the registry (on installing) would require reading and analyzing the whole
+  `src/` with the code of `.pnpmfile.cjs`, which runs on the machine of whoever installs and must be
+  short (ADR 0049). The registry closes the way in (`exports`, the folder and the links, which can be
+  checked without reading any file); `check-deps` closes the way out.
+- Symbolic links are rejected rather than resolved: with them, the written path no longer says where the
+  code is, and the rule could be dodged with a `src/x.ts -> ../lib/x.ts`.
 
-## Lo que se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- `check-deps` mira imports escritos como cadena fija (`import`, `export … from`, `import()`,
-  `require`), con cualquiera de las tres comillas, con comentarios en medio y con escapes (desde
-  la revisión, punto 4). Los lee del texto con un patrón, no con un analizador. Un import armado
-  en tiempo de ejecución (`import(variable)`, `"../" + "lib"`, `new URL("../lib",
-  import.meta.url)`, un `require` con otro nombre) no se ve. Si falla, el código de afuera entra
-  a la app sin revisión de ruta sensible, pero sigue sin poder pasar por otro `exports` y el
-  resto de reglas (red, paquetes declarados) lo siguen mirando; no se pierden ni corrompen datos.
-  La línea que lo arma sí está en `src/`, y esa pasa por su revisión. Queda anotado como abierto.
-- Los archivos de `imagen/`, `verificacion/` y similares pueden importar de `src/`; la regla va
-  en un solo sentido.
+- `check-deps` checks imports written as a fixed string (`import`, `export … from`, `import()`,
+  `require`), with any of the three quotes, with comments in between and with escapes (since the review,
+  point 4). It reads them from the text with a pattern, not with a parser. An import built at run time
+  (`import(variable)`, `"../" + "lib"`, `new URL("../lib", import.meta.url)`, a renamed `require`) is
+  not seen. If this assumption fails, outside code enters the app without sensitive-route review, but it
+  still cannot go through another `exports`, and the other rules (network, declared packages) still
+  check it; no data is lost or corrupted. The line that builds the import is in `src/`, and that does
+  get reviewed. It is noted as open.
+- The files of `imagen/`, `verificacion/` and similar can import from `src/`; the rule only applies in
+  one direction.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Un conector nuevo se crea con `pnpm connector:new` y ya cumple. Lo que dos conectores
-  comparten va en `packages/source-kit` (ADR 0095), que cumple la misma regla, no en una carpeta
-  hermana de `src/` ni en otro conector. Un paquete compartido **nuevo** no queda cubierto solo:
-  hay que sumarlo a `docs/templates/sensitive-routes.txt` y a `SHARED_NAME` en `check-deps`.
-- Si se agrega un campo de `package.json` que resuelva código (por ejemplo `bin`), sumarlo a
-  `ENTRY_FIELDS` en `connectors-installed.cjs`.
+- A new connector is created with `pnpm connector:new` and already complies. What two connectors share
+  goes in `packages/source-kit` (ADR 0095), which follows the same rule, not in a sibling folder of
+  `src/` or in another connector. A **new** shared package is not covered automatically: it has to be
+  added to `docs/templates/sensitive-routes.txt` and to `SHARED_NAME` in `check-deps`.
+- If a `package.json` field that resolves code is added (for example `bin`), add it to
+  `ENTRY_FIELDS` in `connectors-installed.cjs`.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión propia (2026-11-22), en otra sesión y desde cero, con Fable 5.2 y esfuerzo
-alto. **La condición de terminada se cumple**: con un conector de `"exports": "./lib/index.ts"`,
-en una copia del repo, `pnpm install` termina en 1 con el motivo (conector y campo), la generación
-del registro también, y el conector no queda en el archivo generado; los conectores de hoy, la
-plantilla y uno creado con `pnpm connector:new` siguen entrando.
+A review of its own (2026-11-22), in another session and from scratch, with Fable 5.2 and high effort.
+**The done condition is met**: with a connector declaring `"exports": "./lib/index.ts"`, in a copy of
+the repo, `pnpm install` exits with 1 and the reason (connector and field), so does registry generation,
+and the connector does not end up in the generated file; today's connectors, the template and one
+created with `pnpm connector:new` still get in.
 
-Lo que no se sostenía es la frase del título. Se probó cada camino en una copia del repo, con un
-archivo fuera de `src/` que lleva una marca, y se buscó la marca en la app ya compilada
-(`next build`). Cinco hallazgos graves, **todos de mantenimiento**: ninguno pierde datos ni abre
-un acceso del producto; dejan llegar a la app código que no pasa por una ruta sensible. En los
-cinco, la instalación, `check-deps` y el build daban verde (y `pnpm typecheck` del paquete, en los
-cuatro primeros) y la marca quedaba en la app. Los cuatro primeros se arreglaron en el PR de revisión, cada uno con una prueba que falla sin
-su arreglo (comprobado quitando cada arreglo de a uno). El quinto queda abierto.
+What did not hold was the title's claim. Each path was tested in a copy of the repo, with a file outside
+`src/` carrying a marker, and the marker was searched for in the built app (`next build`). Five serious
+findings, **all maintenance-level**: none loses data or opens access to the product; they let code that
+does not go through a sensitive route reach the app. In all five, install, `check-deps` and the build
+were green (and so was the package's `pnpm typecheck` in the first four) and the marker ended up in the
+app. The first four were fixed in the review PR, each with a test that fails without its fix (checked by
+removing each fix one at a time). The fifth remains open.
 
-1. **La carpeta del conector podía ser un enlace.** `packages/connector-x` como enlace simbólico
-   a `otros/x`: el conector entero vive en `otros/x/src/`, y ni el enlace ni esos archivos calzan
-   con ninguna ruta sensible. `findConnectors` seguía el enlace y comparaba `src/` con la carpeta
-   ya resuelta, así que todo calzaba. _Arreglo:_ el registro mira la carpeta antes que nada, sin
-   seguir enlaces, y la rechaza. _Prueba:_ "un conector cuya carpeta es un enlace a otra carpeta
-   del repo no entra".
+1. **The connector's folder could be a link.** `packages/connector-x` as a symbolic link to `otros/x`:
+   the whole connector lives in `otros/x/src/`, and neither the link nor those files match any sensitive
+   route. `findConnectors` followed the link and compared `src/` with the already-resolved folder, so
+   everything matched. _Fix:_ the registry checks the folder before anything else, without following
+   links, and rejects it. _Test:_ "un conector cuya carpeta es un enlace a otra carpeta del repo no
+   entra".
 
-2. **Los comodines se aceptaban, y `check-deps` no los cubría.** El código decía "un patrón: sus
-   archivos los cubre la regla de `check-deps`". No es así: con `"./*": "./src/*"`, el
-   empaquetador de la app resuelve `@mixto/connector-x/../lib/x.ts` a `lib/x.ts` (el `..` llena el
-   comodín), y `check-deps` no mira un import por nombre de paquete. El compilador de tipos no lo
-   resuelve, y eso se calla con un `@ts-expect-error`. Sin el comodín, el mismo import no resuelve
-   (control hecho). _Arreglo:_ un destino con `*` se rechaza en `exports` e `imports`: cada entrada
-   se escribe entera. Ningún conector ni la plantilla usaban comodines. _Prueba:_ los tres casos
-   "un conector con un comodín…".
+2. **Wildcards were accepted, and `check-deps` did not cover them.** The code said "a pattern: its files
+   are covered by the `check-deps` rule". That is not true: with `"./*": "./src/*"`, the app's bundler
+   resolves `@mixto/connector-x/../lib/x.ts` to `lib/x.ts` (the `..` fills the wildcard), and
+   `check-deps` does not look at an import by package name. The type checker does not resolve it, and
+   that is silenced with a `@ts-expect-error`. Without the wildcard, the same import does not resolve
+   (control checked). _Fix:_ a target containing `*` is rejected in `exports` and `imports`: each entry
+   is written out in full. No connector or the template used wildcards. _Test:_ the three cases "un
+   conector con un comodín…".
 
-3. **El paquete compartido quedaba fuera de la regla.** `packages/source-kit` (tarea 23, ADR 0095)
-   llega a la app dentro de los conectores, pero no es un conector y nadie miraba su
-   `package.json`: cambiar `"./cells": "./src/cells.ts"` por `"./lib/cells.ts"` lleva `lib/` a la
-   app sin tocar una ruta sensible. Es el caso de otro cambio, un paquete más allá. _Arreglo:_ la regla
-   quedó escrita una sola vez (`sourceProblems`, en `connectors-installed.cjs`) y `check-deps` se
-   la aplica al paquete compartido y a la plantilla, que el registro no mira: la carpeta no es un
-   enlace, `src/` es propia, no hay enlaces ni `node_modules` debajo, `exports` existe (sin él se
-   puede importar cualquier archivo del paquete) y ningún campo sale de `src/`. Además, ningún
-   import relativo de su `src/` sale de `src/`, y el paquete de ese nombre tiene que vivir en
-   `packages/source-kit`, que es lo que mira la regla de rutas sensibles (igual que un paquete
-   con nombre de conector vive en `packages/connector-<id>`). _Pruebas:_ "el paquete compartido
-   cumple la regla de src/…", "…vive en su carpeta…", "al paquete que comparten los conectores le
-   vale la regla de src/".
+3. **The shared package was left out of the rule.** `packages/source-kit` (task 23, ADR 0095) reaches
+   the app inside the connectors, but it is not a connector and nobody checked its `package.json`:
+   changing `"./cells": "./src/cells.ts"` to `"./lib/cells.ts"` takes `lib/` into the app without
+   touching a sensitive route. It is the other change's case, one package further on. _Fix:_ the rule
+   was written only once (`sourceProblems`, in `connectors-installed.cjs`) and `check-deps` applies it
+   to the shared package and to the template, which the registry does not check: the folder is not a
+   link, `src/` is its own, there are no links or `node_modules` under it, `exports` exists (without it,
+   any file in the package can be imported) and no field leaves `src/`. Besides, no relative import of
+   its `src/` leaves `src/`, and the package of that name has to live in `packages/source-kit`, which is
+   what the sensitive-routes rule matches (just as a package with a connector name lives in
+   `packages/connector-<id>`). _Tests:_ "el paquete compartido cumple la regla de src/…", "…vive en su
+   carpeta…", "al paquete que comparten los conectores le vale la regla de src/".
 
-4. **`check-deps` no veía todo lo que el PR decía que veía.** El PR afirma que un import de `src/`
-   hacia fuera y todo enlace bajo `src/` son error. Tres formas pasaban en verde:
-   - **Archivos y carpetas con punto.** El recorrido se salta lo que empieza con punto (está
-     pensado para `.next` y `.turbo`), así que `src/.interno/puente.ts` con
-     `export * from "../../lib/x"` no se leía. _Arreglo:_ dentro del `src/` de un conector o del
-     paquete compartido se mira todo.
-   - **`src/node_modules`.** La búsqueda de enlaces se saltaba ese nombre. Un enlace
-     `src/node_modules -> ../lib` (git no lo ignora: la regla `node_modules/` es de carpetas) deja
-     escribir `import "ayuda"` y cargar `lib/ayuda` sin una ruta relativa. _Arreglo:_ bajo `src/`
-     no se salta nada, y una carpeta `node_modules` ahí es un error por sí sola.
-   - **Imports que el patrón no reconocía.** `import(/* nota */ "../lib/x")` e
-     ``import(`../lib/x`)`` son cadenas fijas, que es lo que el PR decía mirar, y no calzaban con
-     el patrón. _Arreglo:_ el patrón acepta comentarios y cero espacios entre la palabra y la
-     cadena, las tres comillas, y lee los escapes (`"\x2e\x2e/lib"`). Se comparó con el patrón
-     anterior en los 735 archivos fuente del repo: no deja de ver ningún import. Cada tramo del
-     patrón calza de una sola manera: la primera versión, con 28 comentarios seguidos, tardaba
-     2,4 segundos y se doblaba con cada uno más (habría colgado `pnpm lint`); la que quedó lee
-     5.000 en menos de un milisegundo.
+4. **`check-deps` did not see everything the PR claimed.** The PR states that an import leaving `src/`
+   and any link under `src/` are errors. Three forms passed green:
+   - **Files and folders with a dot.** The walk skips what starts with a dot (meant for `.next` and
+     `.turbo`), so `src/.interno/puente.ts` with `export * from "../../lib/x"` was not read. _Fix:_
+     inside the `src/` of a connector or of the shared package everything is looked at.
+   - **`src/node_modules`.** The link search skipped that name. A link `src/node_modules -> ../lib` (git
+     does not ignore it: the `node_modules/` rule only matches folders) allows writing `import "ayuda"`
+     and loading `lib/ayuda` without a relative path. _Fix:_ nothing under `src/` is skipped, and a
+     `node_modules` folder there is an error in itself.
+   - **Imports the pattern did not recognize.** `import(/* nota */ "../lib/x")` and
+     ``import(`../lib/x`)`` are fixed strings, which is what the PR said it checked, yet did not match
+     the pattern. _Fix:_ the pattern accepts comments and no space between the keyword and the string,
+     all three quote kinds, and reads escapes (`"\x2e\x2e/lib"`). It was compared with the previous
+     pattern on the repo's 735 source files: it misses no import it saw before. Each segment of the
+     pattern can match in only one way: the first version took 2.4 seconds with 28 consecutive comments,
+     doubling with each additional one (it would have hung `pnpm lint`); the final one reads 5,000 in
+     under a millisecond.
 
-   _Pruebas:_ "en el src/ de un conector se miran también los archivos y carpetas con punto",
-   "src/node_modules no entra…", "un import se lee aunque lleve comentarios…" y "leer los imports
-   no se cuelga con muchos comentarios seguidos" (corre aparte, con plazo: da rojo, no se cuelga).
+   _Tests:_ "en el src/ de un conector se miran también los archivos y carpetas con punto",
+   "src/node_modules no entra…", "un import se lee aunque lleve comentarios…" and "leer los imports no
+   se cuelga con muchos comentarios seguidos" (it runs separately, with a deadline: it goes red rather
+   than hanging).
 
-5. **Abierto: la configuración de la app también decide qué código lleva, y no es ruta
-   sensible.** Reproducido igual que los otros: con
-   `"paths": { "@mixto/connector-api": ["../../packages/connector-api/lib/index.ts"] }` en
-   `apps/web/tsconfig.json`, el registro generado carga `lib/index.ts` en vez de `src/index.ts`;
-   la marca queda en la app, con la instalación, `check-deps` y el build en verde. Cambian dos
-   archivos, y ninguno calza con una ruta sensible. Un alias en `apps/web/next.config.ts` debería
-   poder lo mismo (no se probó). **No se arregló aquí**: no se
-   cierra desde el registro ni desde `check-deps` (un alias se puede escribir de muchas formas), y
-   la lista de rutas sensibles es del orquestador. _Propuesta:_ sumar `apps/web/tsconfig.json`,
-   `tsconfig.base.json` y `apps/web/next.config.ts` a `docs/templates/sensitive-routes.txt`.
+5. **Open: the app's configuration also decides what code it takes, and it is not a sensitive route.**
+   Reproduced the same way as the others: with
+   `"paths": { "@mixto/connector-api": ["../../packages/connector-api/lib/index.ts"] }` in
+   `apps/web/tsconfig.json`, the generated registry loads `lib/index.ts` instead of `src/index.ts`; the
+   marker ends up in the app, with install, `check-deps` and the build green. Two files change, and
+   neither matches a sensitive route. An alias in `apps/web/next.config.ts` should be able to do the
+   same (not tested). **It was not fixed here**: it cannot be closed from the registry or `check-deps`
+   (an alias can be written in many ways), and the sensitive-routes list belongs to the orchestrator.
+   _Proposal:_ add `apps/web/tsconfig.json`, `tsconfig.base.json` and `apps/web/next.config.ts` to
+   `docs/templates/sensitive-routes.txt`.
 
-   **Nota del 27-dic-2026:** hecho: los tres están en la lista de rutas sensibles.
+   **Note of 27-Dec-2026:** done: the three are in the list of sensitive routes.
 
-**Lo que se sumó sin ser hallazgo** (lo dejó para aquí la revisión de la tarea 23, ADR 0095), cada
-cosa con su prueba:
+**Additions that were not findings** (the review of task 23, ADR 0095, deferred them to here), each with
+its test:
 
-- **Ningún conector depende de otro, en `check-deps`** (regla 6): un `@mixto/connector-*`, o el
-  paquete compartido, que declara un `@mixto/connector-*` en cualquiera de los cuatro campos de
-  dependencias es un error que ve `pnpm lint`. La prueba que borra cada conector e instala sigue
-  en `scripts/independent-connectors.test.mjs`.
-- **La regla de la red (regla 5) vale también para `@mixto/source-kit`**, como anunció el
-  ADR 0095: corre dentro de los conectores. Hoy el paquete la pasa sin cambios.
-- **La guía** dice dónde va lo que dos conectores comparten y con qué reglas, que un conector que
-  carga recursos trae su prueba en la app y su recorrido (como las tareas 28 y 23), y las formas
-  nuevas que el registro rechaza.
+- **No connector depends on another, in `check-deps`** (rule 6): a `@mixto/connector-*`, or the shared
+  package, that declares a `@mixto/connector-*` in any of the four dependency fields is an error that
+  `pnpm lint` reports. The test that deletes each connector and installs is still in
+  `scripts/independent-connectors.test.mjs`.
+- **The network rule (rule 5) also applies to `@mixto/source-kit`**, as ADR 0095 announced: it runs
+  inside the connectors. Today the package passes it without changes.
+- **The guide** says where code shared by two connectors goes and under what rules, that a connector
+  that loads resources brings its test in the app and its walkthrough (like tasks 28 and 23), and the
+  new forms the registry rejects.
 
-**De paso, en las mismas líneas.** La búsqueda de enlaces bajo `src/` pasó de `check-deps` al
-registro: antes un enlace que no era destino de `exports` solo lo veía el lint, y el build de la
-imagen (que instala y compila, sin lint) lo llevaba. Y `src/` tiene que llamarse así, exacto: en
-un disco que no distingue mayúsculas el registro aceptaba `Src/` (el build fallaba después, sin
-decir por qué, porque el empaquetador sí las distingue).
+**Along the way, in the same lines.** The search for links under `src/` moved from `check-deps` to the
+registry: before, a link that was not an `exports` target was caught only by lint, and the image build
+(which installs and compiles without lint) accepted it. And `src/` must be named exactly that: on a
+case-insensitive disk the registry accepted `Src/` (the build failed later without saying why, because
+the bundler is case-sensitive).
 
-**Lo que se supone ahora, y qué pasa si falla.**
+**What is assumed now, and what happens if it fails.**
 
-- **Los imports se leen del texto, con un patrón.** Lo robusto es leerlos del árbol del archivo,
-  con un analizador. No se hizo porque no hay uno que se pueda llamar desde `scripts/` sin sumar
-  una dependencia a la raíz y cambiar `pnpm-lock.yaml` (el `typescript` instalado, 7.0.2, ya no
-  trae la API de análisis). Queda propuesto para un issue. Si falla: lo dicho arriba en "Lo que
-  se supone"; no se pierden ni corrompen datos.
-- **Un conector puede declarar otro paquete del repo**, y solo parte de ese código es ruta
-  sensible (hoy todos declaran `@mixto/core`). Es lo que ya valía para la app; se anota porque
-  este ADR decía que un paquete aparte quedaba cubierto solo, y no.
+- **Imports are read from the text, with a pattern.** The robust way is to read them from the file's
+  syntax tree with a parser. It was not done because none can be called from `scripts/` without adding a
+  root dependency and changing `pnpm-lock.yaml` (the installed `typescript`, 7.0.2, no longer brings the
+  analysis API). It is proposed for an issue. If it fails: what was said above in "What is assumed"; no
+  data is lost or corrupted.
+- **A connector can declare another package of the repo**, and only part of that code is on a sensitive
+  route (today all declare `@mixto/core`). This already held for the app; it is noted because this ADR
+  said a separate package was covered automatically, and it is not.
 
-**Lo que se miró y está bien.**
+**What was checked and is fine.**
 
-- Un destino con `%2e%2e` que no existe en disco pasa el registro, pero no lleva a nada: el
-  empaquetador no lo resuelve (el build falla con "Can't resolve") y Node lo rechaza.
-- Una dependencia `link:` o `file:` a una carpeta del conector la rechaza `check:supply`
-  (versiones exactas, y `workspace:` solo para `@mixto/*`).
-- `publishConfig` no cuenta: la imagen instala y compila, no empaqueta los conectores.
-- Los mensajes nombran el conector y el campo, o el archivo, también en la salida de
+- A target with `%2e%2e` that does not exist on disk passes the registry but leads nowhere: the bundler
+  does not resolve it (the build fails with "Can't resolve") and Node rejects it.
+- A `link:` or `file:` dependency to a connector's folder is rejected by `check:supply`
+  (exact versions, and `workspace:` only for `@mixto/*`).
+- `publishConfig` does not count: the image installs and compiles, it does not package the connectors.
+- The messages name the connector and the field, or the file, also in the output of
   `pnpm install`.
-- Las pruebas del PR dan rojo sin su arreglo (12 del registro y 2 de `check-deps`). Rotos a
-  propósito, de a uno, no dan rojo: los campos `browser` y `typings`, y los tramos vacío, `.`,
-  `node_modules` y la barra invertida (no tienen caso propio), y `..` y "no empieza por `./src/`" (los tapa
-  la comprobación en disco). Va como menor.
+- The PR's tests go red without their fix (12 for the registry and 2 for `check-deps`). Broken on
+  purpose one at a time, these do not go red: the `browser` and `typings` fields, empty segments, `.`,
+  `node_modules` and backslash (they have no case of their own), and `..` and "does not start with
+  `./src/`" (covered by the on-disk check). This is recorded as minor.

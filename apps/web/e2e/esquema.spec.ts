@@ -4,8 +4,8 @@ import { borrarFuente, cambiarFuente, conectarFuente, crearFuente } from "./fuen
 import { completarPrimerArranque, ESPACIO } from "./helpers";
 
 /**
- * Esquema del resultado (tarea 14): los ajustes por columna, y el aviso cuando la fuente cambia
- * una columna después de publicar. La fuente es de verdad; los datos son inventados.
+ * Result schema (task 14): the per-column settings, and the warning when the source changes a
+ * column after publishing. The source is real; the data is made up.
  */
 const FUENTE = { nombre: "recorrido_esquema", clave: "clave-inventada-de-esquema-5519" };
 
@@ -39,7 +39,7 @@ test("esquema: ajustes por columna, y cambiar una columna en la fuente marca el 
   await consulta(page).click();
   await page.keyboard.insertText("select * from ventas");
 
-  // Al ejecutar el borrador se miden las columnas, y se pueden ajustar.
+  // On running the draft the columns are measured, and they can be adjusted.
   const ejecutar = page.getByRole("button", { name: "Ejecutar", exact: true });
   await ejecutar.click();
   await expect(page.getByText("2 filas", { exact: true })).toBeVisible();
@@ -50,27 +50,27 @@ test("esquema: ajustes por columna, y cambiar una columna en la fuente marca el 
   await page.locator("#column-1-format").selectOption("currency");
   await page.locator("#column-1-decimals").selectOption("2");
 
-  // Volver a medir conserva los ajustes.
+  // Measuring again keeps the settings.
   await ejecutar.click();
   await expect(page.getByText("2 filas", { exact: true })).toBeVisible();
   await page.getByRole("tab", { name: "Columnas" }).click();
   await expect(page.locator("#column-1-label")).toHaveValue("Total vendido");
   await expect(page.locator("#column-1-format")).toHaveValue("currency");
 
-  // Se publica con esas columnas guardadas.
+  // It is published with those columns saved.
   await page.getByRole("button", { name: "Guardar versión" }).click();
   const formulario = page.getByRole("form", { name: "Guardar una versión" });
   await formulario.getByLabel("Publicarla ahora").check();
   await formulario.getByRole("button", { name: "Guardar versión" }).click();
   await expect(aviso(page, "Ahora los lectores ven la versión 1.")).toBeVisible();
 
-  // Ejecutar la publicada con la fuente igual no avisa nada.
+  // Running the published one with the source the same warns of nothing.
   await page.getByLabel("Qué ejecutar").selectOption("published");
   await ejecutar.click();
   await expect(page.getByText("2 filas", { exact: true })).toBeVisible();
   await expect(page.getByTestId("schema-change")).toHaveCount(0);
 
-  // La fuente cambia una columna: ejecutar la publicada marca el dataset y nombra la columna.
+  // The source changes a column: running the published one marks the dataset and names the column.
   await cambiarFuente(FUENTE, "alter table ventas rename column total to monto");
   await ejecutar.click();
   const cambio = page.getByTestId("schema-change");
@@ -79,11 +79,11 @@ test("esquema: ajustes por columna, y cambiar una columna en la fuente marca el 
   await expect(cambio).toContainText("Falta la columna total (decimal)");
   await expect(cambio).toContainText("Columna nueva: monto (decimal)");
 
-  // Sigue marcado al volver a abrir el dataset.
+  // It is still marked on opening the dataset again.
   await page.reload();
   await expect(page.getByTestId("schema-change")).toContainText("Falta la columna total");
 
-  // Cuando la fuente vuelve a lo de antes, la marca se quita al ejecutar de nuevo.
+  // When the source goes back to how it was, the mark is removed on running again.
   await cambiarFuente(FUENTE, "alter table ventas rename column monto to total");
   await page.getByLabel("Qué ejecutar").selectOption("published");
   await page.getByRole("button", { name: "Ejecutar", exact: true }).click();

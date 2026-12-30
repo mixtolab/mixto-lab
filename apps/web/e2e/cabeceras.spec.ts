@@ -12,10 +12,10 @@ import { completarPrimerArranque, ESPACIO, salir } from "./helpers";
 import { exigirS3EnElRecorrido } from "./servicios";
 
 /**
- * Lo que el servidor le dice al navegador (S2: CN-01, SR-02, SR-05 y CN-02; ADR 0058), pedido a la
- * app de verdad: una página, una ruta de API, un archivo estático y una página que no existe, en
- * modo servidor y en modo serverless, sin https y con https. Cada respuesta lleva cada cabecera
- * con su valor; la de https (HSTS) solo cuando la app va por https.
+ * What the server tells the browser (S2: CN-01, SR-02, SR-05 and CN-02; ADR 0058), asked to the
+ * real app: a page, an API route, a static file and a page that does not exist, in server mode and
+ * in serverless mode, without https and with https. Each response carries each header with its
+ * value; the https one (HSTS) only when the app goes over https.
  */
 
 const UN_ANO = 31_536_000;
@@ -24,7 +24,7 @@ interface Caso {
   nombre: string;
   instancia: FlowsInstance;
   https: boolean;
-  /** La instalación serverless solo existe con el servicio S3 de las pruebas. */
+  /** The serverless installation only exists with the test S3 service. */
   necesitaS3?: boolean;
 }
 
@@ -56,15 +56,15 @@ function directivas(politica: string): Map<string, string[]> {
 
 interface Esperado {
   https: boolean;
-  /** Una página que el servidor arma: su política trae un nonce. */
+  /** A page the server builds: its policy brings a nonce. */
   conNonce: boolean;
-  /** Ruta con un token de un solo uso. */
+  /** Route with a single-use token. */
   conToken?: boolean;
-  /** Un archivo de la construcción: guarda su propia caché. */
+  /** A build file: keeps its own cache. */
   estatico?: boolean;
 }
 
-/** Comprueba cada cabecera de seguridad de una respuesta. Devuelve el nonce, si trae uno. */
+/** Checks each security header of a response. Returns the nonce, if it brings one. */
 function revisarCabeceras(cabeceras: Record<string, string>, esperado: Esperado): string | null {
   const politica = cabeceras["content-security-policy"];
   expect(politica, "Content-Security-Policy").toBeTruthy();
@@ -80,7 +80,7 @@ function revisarCabeceras(cabeceras: Record<string, string>, esperado: Esperado)
     expect(scripts, `script-src no abre ${abierto}`).not.toContain(abierto);
     expect(estilos, `style-src no abre ${abierto}`).not.toContain(abierto);
   }
-  // Lo único abierto de más: imágenes `data:`, para los dibujos de los conectores (ADR 0058).
+  // The only extra thing open: `data:` images, for the connectors' drawings (ADR 0058).
   expect(d.get("img-src")).toEqual(["'self'", "data:"]);
   for (const [nombre, valores] of d) {
     if (nombre !== "img-src") expect(valores, `${nombre} no abre data:`).not.toContain("data:");
@@ -117,7 +117,7 @@ function revisarCabeceras(cabeceras: Record<string, string>, esperado: Esperado)
   return nonce;
 }
 
-/** Los nonces que la página puso en sus scripts y estilos. */
+/** The nonces the page put in its scripts and styles. */
 function noncesDelHtml(html: string): Set<string> {
   return new Set(
     [...html.matchAll(/<(?:script|style)\b[^>]*\snonce="([^"]+)"/g)].map((m) => m[1] ?? ""),
@@ -128,38 +128,38 @@ async function revisarInstalacion(request: APIRequestContext, caso: Caso): Promi
   const base = caso.instancia.url;
   const https = caso.https;
 
-  // Una página. La que muestre (entrar o el primer arranque) depende de lo que tenga la base.
+  // A page. Which one it shows (sign-in or first start) depends on what the database has.
   const pagina = await request.get(`${base}/login`);
   expect(pagina.status()).toBe(200);
   const nonce = revisarCabeceras(pagina.headers(), { https, conNonce: true });
   const html = await pagina.text();
-  // El marco puso el nonce de esta respuesta en sus scripts, y la página no trae otro.
+  // The frame put this response's nonce in its scripts, and the page brings no other.
   expect([...noncesDelHtml(html)]).toEqual([nonce]);
 
-  // Una ruta de API.
+  // An API route.
   const api = await request.get(`${base}/api/health`);
   revisarCabeceras(api.headers(), { https, conNonce: true });
 
-  // Un archivo estático de la construcción, sacado de la propia página.
+  // A static build file, taken from the page itself.
   const script = html.match(/<script\b[^>]*\ssrc="(\/_next\/static\/[^"]+\.js)"/)?.[1];
   expect(script, "la página trae un script de la construcción").toBeTruthy();
   const estatico = await request.get(`${base}${script}`);
   expect(estatico.status()).toBe(200);
   revisarCabeceras(estatico.headers(), { https, conNonce: false, estatico: true });
 
-  // Una página que no existe.
+  // A page that does not exist.
   const noExiste = await request.get(`${base}/esta-ruta-no-existe-${Date.now()}`);
   expect(noExiste.status()).toBe(404);
   revisarCabeceras(noExiste.headers(), { https, conNonce: true });
 
-  // Lo que el propio paso previo responde (un envío desde otro sitio) también las lleva.
+  // What the earlier step itself responds (a submission from another site) carries them too.
   const rechazado = await request.post(`${base}/api/health`, {
     headers: { origin: "https://otro.ejemplo.test" },
   });
   expect(rechazado.status()).toBe(403);
   revisarCabeceras(rechazado.headers(), { https, conNonce: true });
 
-  // Las rutas con un token de un solo uso no mandan su dirección a nadie ni se indexan (SR-02).
+  // Routes with a single-use token do not send their address to anyone and are not indexed (SR-02).
   for (const ruta of [
     "/invite/token-inventado-de-prueba",
     "/reset-password/token-inventado-de-prueba",
@@ -204,7 +204,7 @@ test("con https, salir borra la cookie de sesión con __Host- y Secure, y pide l
   expect(atributos.some((parte) => parte === "max-age=0" || parte.startsWith("expires="))).toBe(
     true,
   );
-  // Ninguna cookie de la app sale sin `Secure` ni sin el prefijo bajo https.
+  // No cookie of the app goes out without `Secure` or without the prefix under https.
   for (const valor of cookies) {
     expect(valor).toMatch(/^__Host-/);
     expect(valor.split(";").map((parte) => parte.trim().toLowerCase())).toContain("secure");
@@ -215,9 +215,9 @@ test("las preferencias se leen con el nombre de su instalación: __Host- solo co
   request,
 }) => {
   /**
-   * La raíz de la página que se arma con estas cookies (idioma y modo de color). Se pide una que no
-   * existe: no redirige según lo que tenga la base, y al seguir una redirección Playwright no repite
-   * la cabecera `cookie` puesta a mano.
+   * The root of the page that is built with these cookies (language and color mode). One that does
+   * not exist is asked for: it does not redirect according to what the database has, and on
+   * following a redirect Playwright does not repeat the `cookie` header set by hand.
    */
   const raiz = async (instancia: FlowsInstance, cookie: string) => {
     const respuesta = await request.get(`${instancia.url}/pagina-que-no-existe`, {
@@ -230,10 +230,11 @@ test("las preferencias se leen con el nombre de su instalación: __Host- solo co
   const conPrefijo = "__Host-mixto-locale=en; __Host-mixto-mode=dark";
   const sinPrefijo = "mixto-locale=en; mixto-mode=dark";
 
-  // Con https solo cuenta la cookie con `__Host-`: la otra pudo plantarla una conexión sin cifrar.
+  // With https only the cookie with `__Host-` counts: the other could have been planted by an
+  // unencrypted connection.
   expect(await raiz(FLOWS_HTTPS, conPrefijo)).toBe('<html lang="en" data-mode="dark">');
   expect(await raiz(FLOWS_HTTPS, sinPrefijo)).toBe('<html lang="es" data-mode="system">');
-  // Por http no hay prefijo (el navegador no guardaría la cookie).
+  // Over http there is no prefix (the browser would not keep the cookie).
   expect(await raiz(FLOWS, sinPrefijo)).toBe('<html lang="en" data-mode="dark">');
   expect(await raiz(FLOWS, conPrefijo)).toBe('<html lang="es" data-mode="system">');
 });
@@ -253,13 +254,14 @@ test.describe("lo que guarda el navegador", () => {
       const conSesion = await page.request.get(ruta);
       expect(conSesion.status(), ruta).toBe(200);
       revisarCabeceras(conSesion.headers(), { https: false, conNonce: true });
-      // La misma pantalla pedida como la pide la app al navegar sin recargar.
+      // The same screen asked for as the app asks for it on navigating without reloading.
       const navegando = await page.request.get(ruta, { headers: { rsc: "1" } });
       expect(navegando.status(), `${ruta} (navegación)`).toBe(200);
       expect(navegando.headers()["cache-control"], `${ruta} (navegación)`).toBe("no-store");
     }
 
-    // Salir: la respuesta pide al navegador borrar su caché y lo guardado, y borra la cookie.
+    // Signing out: the response asks the browser to clear its cache and what is stored, and deletes
+    // the cookie.
     const respuesta = page.waitForResponse(
       (r) => r.url().endsWith("/api/auth/sign-out") && r.request().method() === "POST",
     );
@@ -271,7 +273,7 @@ test.describe("lo que guarda el navegador", () => {
     const cookies = await salida.headerValues("set-cookie");
     expect(cookies.some((valor) => /^mixto\.session_token=;/.test(valor))).toBe(true);
 
-    // Ya fuera, la página con sesión no se abre: ni desde la red ni desde una copia.
+    // Once out, the page with a session does not open: neither from the network nor from a copy.
     const despues = await page.request.get(espacio, { maxRedirects: 0 });
     expect(despues.status()).toBe(307);
     await page.goBack();

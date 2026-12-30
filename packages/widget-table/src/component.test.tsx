@@ -9,7 +9,7 @@ import { FIRST_PAINT_ROWS, OVERSCAN, WINDOW_STEP } from "./rows";
 
 type Language = "es" | "en";
 
-/** Los textos de la app, los mismos que ve una persona: aquí no se copia ninguno. */
+/** The app texts, the same a person sees: none is copied here. */
 const messages = (language: Language): Record<string, unknown> =>
   JSON.parse(
     readFileSync(new URL(`../../../apps/web/messages/${language}.json`, import.meta.url), "utf8"),
@@ -91,7 +91,7 @@ function render(
 }
 
 const plain = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
-/** Las filas de datos dibujadas, por su lugar en el resultado. */
+/** The data rows drawn, by their place in the result. */
 const drawn = (html: string) => [...html.matchAll(/data-row="(\d+)"/g)].map((m) => Number(m[1]));
 const headers = (html: string) =>
   [...html.matchAll(/<th[^>]*>(.*?)<\/th>/g)].map((m) => plain(m[1] ?? "").trim());
@@ -105,7 +105,7 @@ describe("la tabla", () => {
     const text = plain(html);
     expect(text).toContain("1500 €");
     expect(text).toContain("-20 €");
-    // Lo que falta lo escribe la función de formato, no queda en blanco.
+    // What is missing is written by the format function, it is not left blank.
     expect(text).toContain("(missing)");
     expect(html).toContain('aria-rowcount="4"');
     expect(problems).toEqual([]);
@@ -121,7 +121,7 @@ describe("la tabla", () => {
       expect(html).toContain(`aria-label="${label}"`);
       expect(plain(html)).toContain(columns);
       expect(plain(html)).toContain("Total");
-      // Los valores se escriben con el idioma del espacio, no con el de la pantalla.
+      // Values are written with the workspace language, not the screen's.
       expect(plain(html)).toContain("1780 €");
       expect(problems).toEqual([]);
     }
@@ -144,10 +144,10 @@ describe("la tabla", () => {
     expect(html).toContain(`data-spacer="${100_000 - expected}"`);
     expect(html).toContain(`viewBox="0 0 1 ${100_000 - expected}"`);
     expect(html).toContain('aria-rowcount="100001"');
-    // Sin anclaje de desplazamiento: si no, al cambiar la ventana el navegador corre la zona al
-    // final (ADR 0191, punto 1; el recorrido `tablas.spec.ts` lo mide en el navegador).
+    // Without scroll anchoring: if not, on changing the window the browser scrolls the area to the
+    // end (ADR 0191, point 1; the walkthrough `tablas.spec.ts` measures it in the browser).
     expect(html).toMatch(/<section[^>]*data-virtual="true"[^>]*\[overflow-anchor:none\]/);
-    // La fila que fija el ancho trae el valor más largo de cada columna, sin alto.
+    // The row that fixes the width brings the longest value of each column, without height.
     expect(html).toMatch(/data-sizer="".*Tienda 10000.*99\.999 €/);
     expect(html).not.toContain("style=");
   });
@@ -162,7 +162,7 @@ describe("la tabla", () => {
     expect(plain(render("en", main, { rows: "pages", pageSize: 25 }))).toContain(
       "Rows 1 to 25 of 60",
     );
-    // Una sola página no lleva el paso de páginas.
+    // A single page does not carry the pager.
     expect(plain(render("es", main, { rows: "pages", pageSize: 100 }))).not.toContain("Filas 1 a");
   });
 
@@ -237,16 +237,16 @@ describe("la tabla", () => {
         },
       ],
     });
-    // La regla compara lo avanzado, no el valor: 50 % es menos que 90 %.
+    // The rule compares progress, not the value: 50 % is less than 90 %.
     expect(html).toContain('data-tone="warning"');
     expect(html).toContain('data-tone="success"');
     expect(html).toContain('data-icon="check"');
-    // Lo que la página no nombra queda sin tono, con su punto.
+    // What the page does not name is left without a tone, with its dot.
     expect(html).toContain('data-tone="neutral"');
-    // 1.500 de 3.000 es la mitad, escrita como todo porcentaje.
+    // 1,500 of 3,000 is half, written like any percentage.
     expect(html).toContain('data-share="50"');
     expect(html).toMatch(/50,0\s%/);
-    // Contra una medida de comparación, sin tope propio.
+    // Against a comparison measure, without a cap of its own.
     const against = render(
       "es",
       result({ slots: { columns: ["zona", "venta"], against: ["venta_antes"] } }),
@@ -256,7 +256,7 @@ describe("la tabla", () => {
     );
     expect(against).toContain('data-share="100"');
     expect(against).toMatch(/150,0\s%/);
-    // Contra un total que no sirve (cero), queda el valor escrito.
+    // Against a total that does not serve (zero), the written value remains.
     expect(against).toContain("-20");
   });
 
@@ -303,12 +303,12 @@ describe("la tabla", () => {
         ],
       },
     );
-    // 1500 es el mayor: su barra va entera; 300 es la quinta parte.
+    // 1500 is the largest: its bar goes whole; 300 is the fifth part.
     expect(html).toContain('d="M0 0h100v1H0z"');
     expect(html).toContain('d="M0 0h20v1H0z"');
     expect(html).toMatch(/data-tone="danger"[^>]*>-20 €<span class="sr-only"> mal<\/span>/);
     const text = plain(html);
-    // (1500 − 1000) / 1000 y (300 − 600) / 600; contra cero no hay variación.
+    // (1500 − 1000) / 1000 and (300 − 600) / 600; against zero there is no variation.
     expect(text).toContain("+50,0 %");
     expect(text).toContain("-50,0 %");
     expect(text).toContain("Sin comparación");
@@ -319,7 +319,7 @@ describe("la tabla", () => {
     const options = { bars: true };
     expect(bars(render("es", result(), options))).toBeGreaterThanOrEqual(3);
     expect(bars(render("es", result(), { bars: false }))).toBe(0);
-    // Con otra forma pedida para esa columna, la barra no se pone en su lugar.
+    // With another shape asked for that column, the bar is not put in its place.
     const link = { bars: true, columns: [{}, {}, { display: "link" }] };
     expect(bars(render("es", result(), link))).toBe(0);
   });
@@ -342,9 +342,10 @@ describe("la tabla", () => {
     expect(problems).toEqual([]);
     expect(text).toContain("+50,0 %");
     expect(text).toContain("-50,0 %");
-    // Contra qué fechas, y que el período todavía no termina: sin eso, una parte se lee como caída.
+    // Against which dates, and that the period has not ended yet: without that, a part reads as a
+    // drop.
     expect(text).toContain("Período en curso: se compara con 1 feb 2031 a 28 feb 2031 completo");
-    // En curso no se juzga: en gris, sin «mejor» ni «peor». Cerrado, sí.
+    // In progress it is not judged: in grey, without «better» or «worse». Closed, yes.
     expect(text).not.toMatch(/mejor|peor/);
     const periods = { current: { from: "2031-03-01", to: "2031-03-31" }, comparison: null };
     const closed = {
@@ -375,7 +376,7 @@ describe("la tabla", () => {
   it("una columna que parte escondida no se dibuja, y el botón del menú de columnas queda", () => {
     const html = render("es", result(), { columns: [{}, { hidden: true }] });
     expect(headers(html)).toEqual(["zona", "venta", "ficha"]);
-    // El menú se abre en el navegador (su lista la prueba `tablas.spec.ts`); aquí, su botón.
+    // The menu opens in the browser (its list is tested by `tablas.spec.ts`); here, its button.
     const menuButton = /<button[^>]*aria-haspopup="menu"[^>]*>Columnas<\/button>/;
     expect(html).toMatch(menuButton);
     expect(render("es", result(), { chooseColumns: false })).not.toMatch(menuButton);

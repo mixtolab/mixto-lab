@@ -1,45 +1,42 @@
-# 0150. Evidencia de uso en el PR y una regla automática por hallazgo
+# 0150. Evidence of use in the PR and one automatic rule per finding
 
-Fecha: 2026-11-25. Estado: aceptada. Paso 2 del carril de verificación (sigue al ADR 0148). Solo
-cambia plantillas.
+Date: 2026-11-25. Status: accepted. Step 2 of the verification track (follows ADR 0148). Templates only.
 
-## Contexto
+## Context
 
-Con el ADR 0148 hay una forma de usar la app como una persona y dejar evidencia. Pero nada pide
-usarla, y los constructores siguen cerrando un cambio visible con pruebas y recorridos. Esas pruebas
-solo dicen que pasa lo que alguien previó.
+ADR 0148 provides a way to use the app as a person and leave evidence. But nothing asks for it, and
+builders keep closing visible changes with tests and walkthroughs. Those only show that what someone
+foresaw happens.
 
-Las revisiones, por su lado, encuentran fallas que vuelven: la misma clase aparece en otra tarea
-porque nada la ataja sola. La pasada de F1 a F2 juntó esas clases (K1 a K15) y las automatizó de a
-una, pero cada revisión nueva todavía entrega sus hallazgos sin decir cómo atajarlos la próxima vez.
+Reviews, meanwhile, keep finding recurring failures: the same class reappears in another task because
+nothing stops it automatically. The F1-to-F2 pass collected those classes (K1 to K15) and automated them
+one by one, but each new review still delivers findings without saying how to prevent them.
 
-## Qué se decidió
+## What was decided
 
-1. **Evidencia de uso.** Si el cambio se ve o se usa en la app (una pantalla, un formulario, un flujo,
-   un mensaje), el constructor lo verifica con `verify-mixto` y pega en el PR una sección
-   «Evidencia». Ahí va qué hizo como persona, qué entradas de la funcionalidad probó y cuáles no, y lo
-   que deja la habilidad. Si el cambio no se ve en la app, lo dice en una línea. Un recorrido en verde
-   no la reemplaza.
-2. **Una regla por hallazgo.** Cada grave y cada menor de una revisión, propia o de frontera, dice qué
-   regla automática lo habría atajado: una prueba, una comprobación de `scripts/`, una regla de lint o
-   de la compuerta. También dice el archivo donde viviría. Si la regla ya existía y no lo atajó, dice
-   por qué.
-   - **En una revisión propia:** en un grave, la regla va en el PR de arreglo cuando es de los archivos
-     de la tarea. Si es de otra herramienta, va a la lista de menores con su clase.
-   - **En una revisión de frontera:** la regla va escrita en el informe y la suma quien arregla.
-3. **Las revisiones miran la evidencia.** Si el PR afirma un uso que no se reproduce, es grave, porque
-   afirma una corrida que no se reproduce. Si la evidencia falta en un cambio visible, es menor.
+1. **Evidence of use.** If the change is visible or used in the app (a screen, form, flow, message), the
+   builder verifies it with `verify-mixto` and pastes an «Evidencia» section into the PR: what they did
+   as a user, which feature entries they tried and which not, and what the skill leaves. If not visible
+   in the app, they say so in one line. A green walkthrough does not replace it.
+2. **One rule per finding.** Each serious and minor finding of a review, separate or boundary, states
+   which automatic rule would have stopped it: a test, a `scripts/` check, a lint rule or a gate rule.
+   It also names the file where it would live. If the rule existed and missed it, why.
+   - **In a review of its own:** for a serious finding, the rule goes in the fix PR if within the task's
+     files. If it belongs to another tool, it goes to the minor-findings list with its class.
+   - **In a boundary review:** the rule is written in the report and the fixer adds it.
+3. **The reviews look at the evidence.** A claimed use that does not reproduce is serious: it claims a
+   run that does not reproduce. Missing evidence on a visible change is minor.
 
-## Lo que no se decidió
+## What was not decided
 
-- La evidencia no la exige una comprobación automática todavía. Decidir solo desde el diff si un
-  cambio «se ve en la app» es frágil. Por ahora la miran el orquestador y las revisiones. Si en la
-  práctica se omite, se automatiza con lo que digan los casos reales.
-- Los pasos 3 y 4 del carril quedan para después:
-  - el paso 3 prueba a ciegas que las plantillas se siguen;
-  - el paso 4 es una pasada nocturna y fusionar sin el orquestador.
+- No automatic check requires the evidence yet. Deciding from the diff alone whether a change "is seen
+  in the app" is fragile. For now the orchestrator and reviews check. If skipped in practice, it gets
+  automated based on real cases.
+- Steps 3 and 4 of the track are left for later:
+  - step 3 blind-tests that templates are followed;
+  - step 4 is a nightly pass and merging without the orchestrator.
 
-## Si falla
+## If it fails
 
-Si la habilidad no puede levantar la app (memoria de Docker, el turno), el constructor lo dice en el
-PR y no inventa evidencia. Así se pierde tiempo, no datos.
+If the skill cannot start the app (Docker memory, the turn), the builder says so in the PR without
+inventing evidence. Time is lost, not data.

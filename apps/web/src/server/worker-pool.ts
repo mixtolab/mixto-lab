@@ -669,7 +669,7 @@ export class WorkerPool {
    * owners with more threads and, among them, from the slice that has taken longest. From the others
    * the request is withdrawn. A job does not ask for the turn from another of its same owner: the
    * one that has the thread goes on until it finishes, and the one that waits gets in when it is
-   * freed (ADR 0175, «Cuarta ronda»).
+   * freed (ADR 0175, «Fourth round»).
    */
   #askTurns(): void {
     const running = [...this.#slots].filter((slot) => slot.owner !== undefined);

@@ -1,12 +1,12 @@
 /**
- * Lo común de los recorridos de los widgets de tablas (tarea 13 de F2, ADR 0191): una página con
- * la tabla, la lista de ranking y una tabla de 100.000 filas, sobre el dataset de ventas de los
- * indicadores. La ruta de datos la reemplaza el navegador, como en `indicadores.ts`: los números
- * los pone esa respuesta y son todos inventados.
+ * What is common to the table widget walkthroughs (task 13 of F2, ADR 0191): a page with the table,
+ * the ranking list and a 100,000-row table, over the sales dataset of the KPIs. The data route is
+ * replaced by the browser, as in `indicadores.ts`: that response sets the numbers and they are all
+ * made up.
  */
 import { expect, type Page } from "./fixtures";
 
-/** Cuántas filas tiene la tabla grande: lo que el plan pide recorrer sin trabas. */
+/** How many rows the big table has: what the plan asks to go through without hitches. */
 export const FILAS_GRANDE = 100_000;
 
 type Caja = { x: number; y: number; w: number; h: number };
@@ -45,7 +45,7 @@ const COLUMNAS = [
   { label: "Tickets", against: 0, display: "change" },
 ];
 
-/** La tabla con totales, la lista de ranking y la tabla grande, con sus tamaños recomendados. */
+/** The table with totals, the ranking list and the big table, with their recommended sizes. */
 export const WIDGETS_TABLAS = [
   widget(
     "tabla",
@@ -92,8 +92,8 @@ export const WIDGETS_TABLAS = [
 ];
 
 /**
- * La tabla grande con la primera columna fija en teléfono (`phone: "pinned"`, ADR 0191 punto 3):
- * la que se desplaza dentro de su zona también a 390 px.
+ * The big table with the first column fixed on a phone (`phone: "pinned"`, ADR 0191 point 3): the
+ * one that scrolls inside its zone also at 390 px.
  */
 export const WIDGET_GRANDE_FIJA = widget(
   "grande_fija",
@@ -127,10 +127,13 @@ export const COMPARED_TABLE = {
   typeVersion: 5,
 };
 
-/** La venta inventada de la fila `n` de la tabla grande: repartida, sin azar, y distinta en cada fila. */
+/**
+ * The made-up sale of row `n` of the big table: spread out, without randomness, and different in each
+ * row.
+ */
 export const ventaDe = (n: number) => ((n * 7919) % FILAS_GRANDE) + 1;
 
-/** Reemplaza `fetch` solo para la ruta de datos y responde lo que entregará el motor de forma. */
+/** Replaces `fetch` only for the data route and responds what the shape engine will deliver. */
 export async function fuenteDeTablas(page: Page): Promise<void> {
   await page.addInitScript((filas) => {
     const original = window.fetch.bind(window);
@@ -138,7 +141,7 @@ export async function fuenteDeTablas(page: Page): Promise<void> {
       const url = String(input instanceof Request ? input.url : input);
       if (!/\/pages\/[0-9a-f-]+\/data$/.test(url)) return original(input, init);
       const pedido = JSON.parse(String(init?.body)) as { widgets: string[] };
-      // El motor dice de dónde sale cada medida (ADR 0243): aquí son sumas.
+      // The engine says where each measure comes from (ADR 0243): here they are sums.
       const medida = (name: string, type = "integer") => ({
         name,
         type,
@@ -160,7 +163,7 @@ export async function fuenteDeTablas(page: Page): Promise<void> {
         data: { main, extra },
       });
       const fecha = (n: number) => `2026-03-${String(n).padStart(2, "0")}`;
-      // Treinta días: la venta sube y baja, los tickets contra una venta anterior fija.
+      // Thirty days: sales go up and down, the tickets against a fixed earlier sale.
       const dias = Array.from({ length: 30 }, (_, i) => {
         const n = i + 1;
         return [fecha(n), 1000 + ((n * 37) % 30) * 100, 40 + n, 50];
@@ -231,14 +234,14 @@ export async function fuenteDeTablas(page: Page): Promise<void> {
   }, FILAS_GRANDE);
 }
 
-/** La zona con desplazamiento de la tabla de una celda. */
+/** The scrolling zone of a cell's table. */
 export const zona = (page: Page, titulo: string) =>
   page.getByRole("region", { name: titulo, exact: true }).locator("section[data-virtual]");
 
 /**
- * Lo que mide la ventana de filas de la zona: el alto de fila del tema (el dibujo de prueba), el
- * alto de cada fila dibujada, cuántas hay y dónde queda la fila `n` (1 es la primera de datos)
- * respecto del borde de abajo del encabezado fijo.
+ * What the zone's row window measures: the theme row height (the test drawing), the height of each
+ * drawn row, how many there are and where row `n` (1 is the first data row) is with respect to the
+ * bottom edge of the fixed header.
  */
 export async function medirZona(page: Page, titulo: string, n: number) {
   const medida = await zona(page, titulo).evaluate((section, fila) => {
@@ -258,24 +261,25 @@ export async function medirZona(page: Page, titulo: string, n: number) {
     };
   }, n);
   expect(medida.tema, "el alto de fila del tema").toBeGreaterThan(0);
-  // Lo que el espaciador de arriba mide de más que sus filas: la media línea del borde que lo une a
-  // la primera fila dibujada (bordes unidos), o 0 si no hay espaciador arriba.
+  // How much the upper spacer measures beyond its rows: the half line of the border that joins it
+  // to the first drawn row (collapsed borders), or 0 if there is no spacer above.
   const arriba = medida.primeraDibujada > 1 ? medida.huecos[0] : undefined;
   const sobraArriba = arriba ? arriba.alto - arriba.filas * medida.tema : 0;
   return { ...medida, sobraArriba };
 }
 
 /**
- * Tope de cada espera dentro del navegador: tantos cuadros, unos diez segundos a 60 por segundo.
- * Lo corta el bucle mismo, que devuelve `null` si lo esperado no llegó; el recorrido da rojo.
+ * Cap of each wait inside the browser: so many frames, some ten seconds at 60 per second. The loop
+ * itself cuts it, returning `null` if what was expected did not arrive; the walkthrough goes red.
  */
 const TOPE_DE_CUADROS = 600;
 
 /**
- * Cuánto tarda, en milisegundos, desde una acción (un clic o desplazar la zona) hasta el cuadro en que lo esperado está dibujado: el elemento `buscar` (dentro de la celda)
- * con el texto `texto`, o la fila `fila` justo bajo el encabezado (a menos de un píxel: el espaciador
- * de arriba suma, una vez, la media línea del borde; ver `sobraArriba`). Solo mide: no compara contra un
- * plazo. `null` si en `TOPE_DE_CUADROS` cuadros no llegó.
+ * How long it takes, in milliseconds, from an action (a click or scrolling the zone) until the frame in which
+ * what was expected is drawn: the `buscar` element (inside the cell) with the text `texto`, or row `fila`
+ * right under the header (less than a pixel away: the upper spacer adds, once, the half line of the border;
+ * see `sobraArriba`). It only measures: it does not compare against a deadline. `null` if it did not arrive
+ * within `TOPE_DE_CUADROS` frames.
  */
 export async function tiempoHasta(
   destino: ReturnType<Page["locator"]>,
@@ -285,9 +289,9 @@ export async function tiempoHasta(
   return destino.evaluate(
     (elemento, { accion, espera, tope }) =>
       new Promise<number | null>((listo) => {
-        // La celda del visor (una sección sin `data-virtual`): lo esperado se busca ahí y no en
-        // toda la página, que tiene otras tablas. No la zona: al ordenar, la tabla arma una zona
-        // nueva y la de antes queda fuera de la página.
+        // The viewer cell (a section without `data-virtual`): what is expected is looked for there
+        // and not on the whole page, which has other tables. Not the zone: on sorting, the table
+        // builds a new zone and the earlier one is left outside the page.
         const region = elemento.closest("section:not([data-virtual])") ?? document.body;
         const llego = () => {
           if ("texto" in espera) {
@@ -316,9 +320,10 @@ export async function tiempoHasta(
 }
 
 /**
- * Desplaza la zona `paso` píxeles por cuadro durante `cuadros` cuadros, como un dedo o una rueda
- * que no paran, y devuelve lo que duró cada cuadro (ms, de menor a mayor) y cuántas veces la
- * fila que tocaba no estaba bajo el encabezado. Solo mide: no compara contra un plazo.
+ * Scrolls the zone `paso` pixels per frame for `cuadros` frames, like a finger or a wheel that do
+ * not stop, and returns how long each frame lasted (ms, from smallest to largest) and how many
+ * times the row that was due was not under the header. It only measures: it does not compare
+ * against a deadline.
  */
 export async function recorrerZona(
   page: Page,
@@ -336,9 +341,9 @@ export async function recorrerZona(
           const ahora = performance.now();
           if (hechos > 0) {
             duraciones.push(ahora - antes);
-            // Lo que se desplazó en el cuadro anterior ya está dibujado: la fila que toca está
-            // justo bajo el encabezado, a menos de un píxel (el desplazamiento cae siempre en el
-            // borde de una fila; el espaciador de arriba suma, una vez, la media línea del borde).
+            // What was scrolled in the previous frame is already drawn: the row that is due is
+            // right under the header, less than a pixel away (the scroll always falls on the edge
+            // of a row; the upper spacer adds, once, the half line of the border).
             const fila = Math.floor(section.scrollTop / alto) + 2;
             const buscada = section.querySelector(`tbody tr[aria-rowindex="${fila}"]`);
             const cabeza = section.querySelector("thead")?.getBoundingClientRect().bottom;
@@ -362,7 +367,7 @@ export async function recorrerZona(
   );
 }
 
-/** La mediana y el peor de una lista ordenada, redondeados a décimas. */
+/** The median and the worst of a sorted list, rounded to tenths. */
 export const resumen = (ordenadas: readonly number[]) => {
   const decimas = (n: number) => Math.round(n * 10) / 10;
   return {

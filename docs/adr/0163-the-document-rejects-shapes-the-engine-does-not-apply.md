@@ -1,174 +1,160 @@
-# 0163. El documento de página rechaza las formas que el motor no aplica
+# 0163. The page document rejects the shapes the engine does not apply
 
-Fecha: 2026-11-26. Estado: aceptada, revisada. Arreglo: corrige el contrato de la tarea 3
-de F2 (ADR 0151, documento de página v1). Lo marcado como propuesta no lo pedía el issue. La
-revisión sumó una cuarta forma y un segundo corpus a la prueba («Cambios de la revisión»).
+Date: 2026-11-26. Status: accepted, reviewed. Fix: corrects F2 task 3's contract (ADR 0151, page
+document v1). Anything marked as a proposal was not requested by the issue. The review added a fourth
+shape and a second test corpus ("Changes from the review").
 
-## Contexto
+## Context
 
-«Documento sólido» pide que toda página guardada valide y se pueda ver. La revisión de la tarea 6
-(ADR 0160, «Cambios de la revisión») encontró tres formas (`shape`) que `validatePage` aceptaba y
-que el motor de forma rechaza con cualquier dataset:
+"Solid document" requires every saved page to validate and be viewable. Task 6's review (ADR 0160,
+"Changes from the review") found three shapes (`shape`) that `validatePage` accepted but the shape
+engine rejects with any dataset:
 
-1. `limit.rest: true` sin `groupBy` ni `measures`;
-2. un `sort` por un calculado `cumulative`, o por un calculado que sale de uno;
-3. sin `groupBy` ni `measures`, un calculado que nombra a otro declarado después, o a sí mismo.
+1. `limit.rest: true` without `groupBy` or `measures`;
+2. a `sort` by a `cumulative` calculated field, or by one derived from it;
+3. without `groupBy` or `measures`, a calculated field naming a later one, or itself.
 
-Ninguna depende de las columnas del dataset, que el documento no conoce. Por eso el arreglo va en
-`validatePage` y no en el motor ni en la revisión del guardado. La revisión encontró una cuarta de
-la misma clase (sin `groupBy` ni `measures`, un calculado con el nombre del campo de un filtro), que
-entra con las otras tres.
+None depends on dataset columns, unknown to the document. So the fix goes in `validatePage`, not the
+engine or the save check. The review found a fourth of the same kind (without `groupBy` or `measures`, a
+calculated field named like a filter's field), included with the other three.
 
-## Qué se decidió
+## What was decided
 
-**Las reglas van en las reglas cruzadas (`checkPage`), no en el esquema.** El esquema de la v1
-(`pageV1Schema`) y su copia congelada (`packages/core/schemas/page.v1.json`) quedan como estaban.
-Valen para la forma principal y para cada forma de `extra`.
+**Rules go in cross rules (`checkPage`), not the schema.** The v1 schema (`pageV1Schema`) and its frozen
+copy (`packages/core/schemas/page.v1.json`) are unchanged. Rules apply to the main shape and every
+`extra` shape.
 
-| Forma                                                     | Ruta del problema                          | Razón                 | `params`                             |
-| --------------------------------------------------------- | ------------------------------------------ | --------------------- | ------------------------------------ |
-| `rest` sin `groupBy` ni `measures`                        | `…/shape/limit/rest`                       | `rest_needs_measures` | ninguno                              |
-| Orden por un acumulado o por lo que sale de uno           | `…/shape/sort/<j>/field`                   | `sort_by_cumulative`  | `name`; con una variable, `variable` |
-| Calculado que nombra a uno declarado después o a sí mismo | `…/shape/calculated/<i>/<clave del campo>` | `unknown_field`       | `name`                               |
-| Calculado con el nombre del campo de un filtro (revisión) | `…/shape/calculated/<i>/name`              | `duplicate_name`      | `name`                               |
+| Shape                                                 | Path of the problem                        | Reason                | `params`                            |
+| ----------------------------------------------------- | ------------------------------------------ | --------------------- | ----------------------------------- |
+| `rest` without `groupBy` or `measures`                | `…/shape/limit/rest`                       | `rest_needs_measures` | none                                |
+| Sort by a running total or derivative                 | `…/shape/sort/<j>/field`                   | `sort_by_cumulative`  | `name`; with a variable, `variable` |
+| Calculated field naming a later one or itself         | `…/shape/calculated/<i>/<clave del campo>` | `unknown_field`       | `name`                              |
+| Calculated field named like a filter's field (review) | `…/shape/calculated/<i>/name`              | `duplicate_name`      | `name`                              |
 
-- **Dos razones nuevas** en `PAGE_PROBLEM_REASONS`: `rest_needs_measures` y `sort_by_cumulative`.
-  Llevan el nombre con que el motor rechaza lo mismo, para que quien busque uno encuentre el otro.
-- **La tercera usa `unknown_field`, que ya existía.** Con `groupBy` o `measures` el documento ya
-  respondía así a un calculado que nombra a uno declarado después: el mismo error tiene la misma
-  razón y la misma ruta en los dos casos. La clave del campo es `field`, `numerator` o
-  `denominator`.
-- **Orden por una variable de campo.** Basta que uno de sus candidatos sea un acumulado o salga de
-  uno: la persona puede elegirlo. Es la misma regla que ya valía para un candidato que la forma no
-  entrega. `params.name` es ese candidato.
-- **Qué es «salir de un acumulado».** Un calculado `cumulative`, o uno que nombra (en `field`,
-  `numerator` o `denominator`) a un calculado anterior que ya lo es. Es la misma cuenta que hace el
-  motor (`afterOrder`).
-- **La cuarta, de la revisión, usa `duplicate_name`, que ya existía.** Vale sin `groupBy` ni
-  `measures`, como la tercera, y por la misma causa: ahí el campo de un filtro es una columna del
-  dataset, y la salida trae todas las columnas. Un calculado con ese nombre no se puede aplicar con
-  ningún dataset: si la columna existe, el motor da `duplicate_field`; si no existe, el filtro no
-  tiene campo y da `unknown_field`. El problema va en el nombre del calculado, que es lo que se
-  arregla. Con `groupBy` o `measures` sigue validando: la salida no trae las columnas del dataset.
-- **Lo que no cambia.** `rest: true` con `groupBy` y sin `measures` sigue validando: el motor lo
-  aplica y no agrega la fila del resto.
+- **Two new reasons** in `PAGE_PROBLEM_REASONS`: `rest_needs_measures` and `sort_by_cumulative`, named
+  as the engine's rejections, so searching one finds the other.
+- **The third uses `unknown_field`, which already existed.** With `groupBy` or `measures` the document
+  already answered so to a calculated field naming a later one: same mistake, same reason and path. The
+  field key is `field`, `numerator` or `denominator`.
+- **Sort by a field variable.** One candidate being a running total or derivative suffices: the person
+  can choose it. Same rule as for a candidate the shape does not deliver. `params.name` is that
+  candidate.
+- **"Derived from a running total":** a `cumulative` calculated field, or one naming (in `field`,
+  `numerator` or `denominator`) an earlier one that already is. Same computation as the engine's
+  (`afterOrder`).
+- **The fourth, from the review, uses `duplicate_name`, which already existed.** Applies without
+  `groupBy` or `measures`, like the third, for the same reason: there a filter's field is a dataset
+  column, and the output carries all columns. Such a calculated field works with no dataset: if the
+  column exists, `duplicate_field`; if not, the filter lacks its field, `unknown_field`. The problem
+  goes on the calculated field's name, which is what gets fixed. With `groupBy` or `measures` it still
+  validates: output carries no dataset columns.
+- **What does not change.** `rest: true` with `groupBy` and no `measures` still validates: the engine
+  applies it without adding the rest row.
 
-### Qué quiere decir «sin conocer las columnas»
+### What "without knowing the columns" means
 
-Al documento le toca lo que falla aunque al dataset no le falte nada. Sobre un dataset así,
-`validatePage` acepta una forma si y solo si el motor la aplica: esa es la regla que fija la prueba.
+The document answers for what fails even when the dataset lacks nothing. On such a dataset,
+`validatePage` accepts a shape if and only if the engine applies it: the rule the test pins.
 
-«No le falta nada» deja afuera esto, y solo esto. Cada fila dice quién lo revisa:
+"Lacks nothing" excludes exactly the following. Each row says who checks it:
 
-| Lo que queda afuera                                                                   | Problema del motor                  | Quién lo revisa                                       |
-| ------------------------------------------------------------------------------------- | ----------------------------------- | ----------------------------------------------------- |
-| Una columna que el dataset no tiene                                                   | `unknown_field`                     | El publicar: `unknown_column` (ADR 0159)              |
-| Una columna que el dataset trae dos veces                                             | `ambiguous_field`                   | El publicar: `ambiguous_column` (ADR 0159)            |
-| Un valor de filtro que ningún tipo acepta, o dos usos de un campo con tipos distintos | `invalid_value`                     | Nadie todavía: otro cambio                            |
-| Una columna cuyo tipo no sirve al uso que le da una medida, un calculado o el orden   | `wrong_type`                        | Nadie, y otro cambio no lo nombra (ver la revisión)   |
-| Sin `groupBy` ni `measures`, un calculado con el nombre de una columna del dataset    | `duplicate_field`                   | Nadie todavía: otro cambio                            |
-| Una columna que esa persona no puede ver                                              | `field_masked`                      | El motor, al mirar: depende de quién pide (ADR 0032)  |
-| El valor que trae una variable al mirar la página, o una variable que no llega        | `invalid_value`, `unknown_variable` | Quien resuelve las variables (tareas 6 y 8, ADR 0151) |
-| Un resultado cortado                                                                  | `truncated_input`                   | El motor, al mirar (ADR 0160)                         |
+| Excluded                                                                        | Engine problem                      | Who checks it                                            |
+| ------------------------------------------------------------------------------- | ----------------------------------- | -------------------------------------------------------- |
+| A missing column                                                                | `unknown_field`                     | Publishing: `unknown_column` (ADR 0159)                  |
+| A column brought twice                                                          | `ambiguous_field`                   | Publishing: `ambiguous_column` (ADR 0159)                |
+| A filter value no type accepts, or two uses of a field with different types     | `invalid_value`                     | Nobody yet: another change                               |
+| A column type unfit for its use in a measure, calculated field or sort          | `wrong_type`                        | Nobody, and no other change names it (see the review)    |
+| Without `groupBy` or `measures`, a calculated field named like a dataset column | `duplicate_field`                   | Nobody yet: another change                               |
+| A column that person cannot see                                                 | `field_masked`                      | The engine, at view: depends on the requester (ADR 0032) |
+| A variable's value at view time, or a missing variable                          | `invalid_value`, `unknown_variable` | Whoever resolves the variables (tasks 6 and 8, ADR 0151) |
+| A truncated result                                                              | `truncated_input`                   | The engine, at view (ADR 0160)                           |
 
-Las dos primeras ya se revisan. Las tres últimas no son del documento: dependen de quién mira y de
-con qué valores. Las tres del medio dependen del dataset y hoy no las revisa nadie al publicar. De
-la última de esas tres, al documento le toca la parte que se ve sin el dataset: el calculado que
-se llama como un campo que la misma forma filtra (la cuarta forma).
+The first two are already checked. The last three are not the document's: they depend on viewer and
+values. The middle three depend on the dataset and nobody checks them at publish today. For the last of
+those, the document covers what is visible without the dataset: a calculated field named like one the
+same shape filters (fourth shape).
 
-Dentro de lo que sí cubre, la prueba mira la forma, las ranuras y la medida de `compare`. No mira
-los campos que el motor recibe en `keep` (el punto elegido y las opciones del widget), que arma
-quien llama al motor y no la forma.
+Within scope, the test covers shape, slots and `compare`'s measure, not the engine's `keep` fields
+(chosen point and widget options), built by the caller, not the shape.
 
-### La prueba que ata el documento con el motor
+### The test that ties the document to the engine
 
-`packages/query/src/shape-page.test.ts`. `core` no importa a nadie, así que la prueba vive donde se
-ven los dos.
+`packages/query/src/shape-page.test.ts`. `core` imports nothing, so the test lives where both are
+visible.
 
-- **El corpus no se elige a mano.** Es el producto de las alternativas de cada parte de la forma
-  (filtros, `groupBy`, medidas, calculados, orden y límite), armadas desde las listas cerradas de
-  `core`: cada operación de filtro, cada agregación y cada operación de calculado. Los calculados
-  van sueltos, encadenados, hacia adelante, sobre sí mismos, repetidos y sobre una columna de
-  agrupación.
-- **Los resultados.** Un dataset inventado con una columna de cada tipo que el corpus usa, con
-  filas y sin ellas, y el mismo con una columna más por cada nombre de calculado. El segundo
-  muestra que la tercera forma no se arregla con que el dataset traiga esa columna.
-- **Lo que afirma.** Para cada forma, `validatePage` la acepta si y solo si el motor la aplica
-  sobre alguno de esos resultados, con cada elección posible de las variables de campo. Vale en los
-  dos sentidos: una regla nueva del motor sin su par en el documento da rojo, y una regla nueva del
-  documento que el motor no tiene, también.
-- **El segundo corpus, de la revisión: formas generadas, con nombres que chocan.** El producto
-  cruza las operaciones, pero sus nombres se eligieron para no chocar. El segundo corpus son 8.000
-  formas que salen de una semilla fija (las mismas en cada corrida), con todos los nombres sacados
-  de un pozo de seis: una columna de agrupación se repite, una medida se llama como una columna, un
-  calculado como el campo de un filtro, una ranura nombra dos veces lo mismo. Traen además lo que
-  el producto deja fijo: variables de campo en las ranuras, el mismo campo dos veces en el orden,
-  la comparación contra una columna de agrupación, un widget sin forma y filtros con una variable
-  sin elegir o con una lista. Con nombres que chocan no hay un dataset «al que no le falta nada»
-  que se pueda fijar de antemano, así que cada forma se prueba con todos: un dataset por cada
-  subconjunto de los nombres que menciona, con columnas numéricas. `validatePage` la acepta si y
-  solo si el motor la aplica sobre alguno, elija lo que elija la persona. La prueba exige además
-  que al menos una de cada cuatro valga, que al menos una de cada cuatro no, y que entre las que
-  valen haya 20 o más de cada clase de la lista `KINDS_OF_ACCEPTED`.
-- **Los problemas del motor, clasificados.** Una tabla dice de cada `ShapeProblem` si puede darse
-  sobre un dataset completo (y entonces el documento lo tiene que decir antes) o si sale de afuera.
-  Un problema nuevo del motor no compila hasta que esté en la tabla. La prueba exige que el corpus
-  provoque todos los del primer grupo y ninguno del segundo.
+- **The corpus is not hand-picked.** It is the product of each shape part's alternatives (filters,
+  `groupBy`, measures, calculated fields, sort, limit), built from `core`'s closed lists: every filter,
+  aggregation and calculation operation. Calculated fields appear loose, chained, forward,
+  self-referencing, repeated and over a grouping column.
+- **Results.** A mock dataset with a column per type used, with and without rows, plus a variant with
+  one extra column per calculated field name. The second shows that a dataset carrying the column does
+  not fix the third shape.
+- **Assertion.** For each shape, `validatePage` accepts it iff the engine applies it over one of those
+  results, for every choice of field variables. Both directions: an unmirrored new engine rule goes red,
+  as does a new document rule the engine lacks.
+- **Second corpus, from the review: generated shapes with colliding names.** The product crosses
+  operations, but its names never collide. The second corpus is 8,000 shapes from a fixed seed, all
+  names drawn from a pool of six: repeated grouping columns, measures named like columns, calculated
+  fields like filter fields, slots naming the same thing twice. It also varies what the product fixes:
+  field variables in slots, a field twice in sort, comparison against a grouping column, a shapeless
+  widget and filters with unchosen variables or lists. With colliding names no "lacks nothing" dataset
+  can be fixed in advance, so each shape is tried against one dataset per subset of its mentioned names,
+  numeric columns. `validatePage` accepts it iff the engine applies it over one, whatever the choice.
+  The test also requires at least one in four valid, at least one in four invalid, and 20+ valid of each
+  `KINDS_OF_ACCEPTED` class.
+- **Engine problems, classified.** A table states whether each `ShapeProblem` can happen on a complete
+  dataset (so the document must say it first) or comes from outside. A new engine problem does not
+  compile until listed. The test requires the corpus to provoke all of the first group and none of the
+  second.
 
-## Lo que se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Que no hay páginas guardadas en ningún lado.** No existe ninguna instalación real, y las tablas
-  de páginas entraron a main el mismo día (tarea 5). Por eso se ajusta la v1 sin subir de
-  versión y sin conversión: no hay documento que convertir. Si fallara, una página guardada con
-  alguna de las tres formas dejaría de validar. Esa página ya hoy no se puede ver, porque el motor
-  la rechaza. No se pierde ni se cambia nada: el documento queda guardado como llegó y se puede
-  leer; lo que no se puede es volver a publicarlo ni guardar otra versión igual, y la respuesta
-  dice la ruta y la razón. Se arregla editando la forma.
-- **Que una regla nueva del motor se nota en el corpus.** El producto cruza todas las alternativas
-  de las listas cerradas, con los bordes de `limit.count`, y el segundo corpus cruza los nombres y
-  las partes que el producto deja fijas. Una regla que solo se dispare con un valor que ninguno de
-  los dos usa (una lista de más de tres elementos, un `count` en particular, un nombre escrito de
-  cierta manera) no daría rojo. Si pasara, la página validaría y no se podría ver: el motor la
-  rechaza con su razón, sin tocar nada guardado. Quien sume una regla así al motor suma su
-  alternativa al corpus, y si es una clase nueva de forma, su fila a `KINDS_OF_ACCEPTED`.
-- **Que las columnas numéricas le sirven a cada uso del segundo corpus.** Sus datasets traen solo
-  columnas `float`, y sus filtros, valores numéricos. Una regla del motor que dependa del tipo no se
-  nota ahí: los tipos son del publicar.
-- **Que el dataset de la prueba le sirve a cada uso del corpus.** Si una regla nueva del motor
-  sobre tipos lo rompe, la prueba da rojo con un problema «de afuera», y ahí se ajusta el corpus.
+- **That no saved pages exist.** No real installation exists, and page tables merged the same day (task
+  5). So v1 is adjusted without version bump or conversion: nothing to convert. If wrong, a saved page
+  with any of the three shapes would stop validating. It cannot be viewed even today, since the engine
+  rejects it. Nothing lost or changed: the document stays saved and readable; it cannot be republished
+  or saved again unchanged, with path and reason given. Fix by editing the shape.
+- **That new engine rules show up in the corpus.** The product crosses all closed-list alternatives with
+  `limit.count` edges, and the second corpus crosses names and parts the product fixes. A rule firing
+  only on a value neither uses (a list over three items, a specific `count`, a particular name) would
+  not go red. Then the page validates but cannot be viewed: the engine rejects it with its reason,
+  touching nothing saved. Whoever adds such a rule adds its corpus alternative and, for a new shape
+  class, a `KINDS_OF_ACCEPTED` row.
+- **That numeric columns suit every second-corpus use.** Its datasets have only `float` columns, its
+  filters numeric values. Type-dependent engine rules do not show there: types belong to publishing.
+- **That the test dataset suits every corpus use.** If a new type rule breaks it, the test goes red with
+  an "outside" problem, and the corpus is adjusted.
 
-## Propuestas: lo que el issue no pedía
+## Proposals: what the issue did not ask for
 
-- **La prueba afirma los dos sentidos**, no solo el que pide el issue. Así el documento tampoco
-  puede rechazar una forma que el motor aplica sin que alguien lo decida.
-- **Los textos de las razones nuevas.** Hoy ninguna razón del documento de página tiene clave de
-  idioma: el ADR 0151 se las deja al editor (tarea 22 y F3). Para cuando lleguen:
+- **The test asserts both directions**, not only the requested one. So the document cannot reject an
+  engine-applicable shape without someone deciding it.
+- **The texts of the new reasons.** No page document reason has a language key today: ADR 0151 leaves
+  them to the editor (task 22 and F3). For then:
 
-  | Razón                 | es                                                                                             | en                                                                                |
+  | Reason                | es                                                                                             | en                                                                                |
   | --------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
   | `rest_needs_measures` | «Lo demás» solo se puede juntar en una fila si la forma agrupa o tiene medidas.                | "The rest" can only be merged into one row when the shape groups or has measures. |
   | `sort_by_cumulative`  | No se puede ordenar por {name}: es un acumulado, y el acumulado se calcula después de ordenar. | Cannot sort by {name}: it is a running total, which is computed after sorting.    |
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Quien cambie el motor de forma** corre `shape-page.test.ts`. Si agrega un rechazo que no
-  depende de las columnas, lo agrega también a `checkPage`, con su razón y su caso en
-  `page-document.test.ts`.
-- **Quien cambie `checkPage`** en lo que toca a la forma, lo mismo al revés.
-- **Tarea 22 y F3 (el editor).** Las dos razones nuevas piden su clave es y en, como las demás.
-- **La revisión al publicar (`page-references.ts`, ADR 0159).** Lo que depende de las columnas sigue
-  siendo suyo, y le faltan las dos filas del medio de la tabla de arriba. Una idea: correr el
-  motor sobre las columnas reales y cero filas, y así no escribir sus reglas en un segundo lugar.
+- **Whoever changes the shape engine** runs `shape-page.test.ts`. A new column-independent rejection
+  also goes into `checkPage`, with its reason and case in `page-document.test.ts`.
+- **Whoever changes `checkPage`** regarding shapes: likewise in reverse.
+- **Task 22 and F3 (the editor).** The two new reasons need es and en keys, like the others.
+- **The check on publishing (`page-references.ts`, ADR 0159).** Column-dependent checks remain its job,
+  and the two middle rows above are missing. Idea: run the engine over real columns with zero rows, so
+  its rules are not written twice.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisó Fable 5.2 con esfuerzo alto, el 2026-11-26, sobre `42286c5`. Dos graves, los dos de la fase y
-los dos arreglados en el PR de la revisión; un tercero, de la fase, queda abierto porque no es de
-estos archivos.
+Reviewed by Fable 5.2 with high effort, 2026-11-26, at `42286c5`. Two serious findings, both phase-level
+and fixed in the review PR; a third phase-level one stays open, as it is outside these files.
 
-### Grave arreglado (de la fase): una cuarta forma validaba y el motor no la aplica con ningún dataset
+### Serious, fixed (of the phase): a fourth shape validated and the engine does not apply it with any dataset
 
-Sin `groupBy` ni `measures`, un calculado con el nombre del campo de un filtro de la misma forma:
+Without `groupBy` or `measures`, a calculated field named like a filter's field in the same shape:
 
 ```json
 {
@@ -177,151 +163,138 @@ Sin `groupBy` ni `measures`, un calculado con el nombre del campo de un filtro d
 }
 ```
 
-`validatePage` la aceptaba. El motor la rechaza siempre: con la columna `monto` da
-`duplicate_field`, y sin ella, `unknown_field` (medido con datasets de `peso`, de `monto`, de los
-dos y vacío). Es de la misma familia que la tercera forma: un nombre que la forma usa como columna
-del dataset y además declara como calculado. El arreglo cubría ese choque en los campos de los
-calculados y no en los de los filtros. Como se ve sin conocer las columnas, va en `validatePage` y
-no en otro cambio.
+`validatePage` accepted it. The engine always rejects it: with column `monto`, `duplicate_field`;
+without, `unknown_field` (measured with datasets of `peso`, `monto`, both and empty). Same family as the
+third shape: a name used as a dataset column and also declared as a calculated field. The fix covered
+that collision in calculated fields' references, not in filters. Visible without columns, so it goes in
+`validatePage`, not another change.
 
-Arreglo: la cuarta fila de la tabla de «Qué se decidió». Tres casos nuevos en `CASES`
-(`page-document.test.ts`): en la forma principal, con un filtro por variable y en una forma
-adicional. Sin la regla fallan los 3 (medido), y la prueba que ata da rojo con 33 formas generadas.
-La regla automática que lo ataja desde ahora es el segundo corpus de `shape-page.test.ts`.
+Fix: the fourth table row in "What was decided". Three new `CASES` (`page-document.test.ts`): main
+shape, variable filter and extra shape. Without the rule all 3 fail (measured), and the tying test goes
+red with 33 generated shapes. The automated guard from now on is `shape-page.test.ts`'s second corpus.
 
-Por qué no lo atajó la prueba que ata: su corpus elegía los nombres de los calculados para que no
-fueran columnas («Ninguno es una columna del dataset»), y mandaba todo choque de nombres a otro cambio.
+Why the tying test missed it: its corpus chose calculated-field names that were not columns ("None is a
+column of the dataset") and deferred every name collision to another change.
 
-### Grave arreglado (de la fase): la prueba que ata no ataba las reglas que no estaban en su corpus
+### Serious, fixed (of the phase): the tying test did not tie the rules that were not in its corpus
 
-El issue pide una prueba con la que «una regla nueva del motor no puede volver a abrir el hueco».
-Con el corpus del PR, estas mutaciones dejaban la prueba en verde. Se corrieron sobre copias del
-motor, del documento y de la prueba, y todas usan un problema que el motor ya tiene, para probar el
-corpus y no la guarda de tipos:
+The issue requires a test by which "a new engine rule cannot open the gap again". With the PR's corpus,
+these mutations stayed green. Run on copies of engine, document and test, all using existing engine
+problems, to test the corpus, not the type guard:
 
-| Mutación                                                                   | Con el corpus del PR | Con el segundo corpus |
-| -------------------------------------------------------------------------- | -------------------- | --------------------- |
-| Motor: no se ordena dos veces por el mismo campo                           | verde                | rojo                  |
-| Motor: una ranura no nombra dos veces un campo                             | verde                | rojo                  |
-| Motor: no se mide una columna de agrupación                                | verde                | rojo                  |
-| Motor: una variable de campo en una ranura no elige un acumulado           | verde                | rojo                  |
-| Motor: la comparación no va contra una columna de agrupación               | verde                | rojo                  |
-| Motor: una forma con medidas no lleva un filtro con la variable sin elegir | no se corrió         | rojo                  |
-| Motor: sin forma no hay comparación contra una medida                      | no se corrió         | rojo                  |
-| Documento: se quita `duplicate_name` de un `groupBy` repetido              | verde                | rojo                  |
-| Documento: se quita `duplicate_name` de una medida repetida                | verde                | rojo                  |
-| Documento: no se revisan las variables de campo de las ranuras             | verde                | rojo                  |
-| Control, motor: un acumulado pide orden                                    | rojo                 | rojo                  |
-| Control, documento: se quita `duplicate_name` de un calculado repetido     | rojo                 | rojo                  |
+| Mutation                                                        | With the PR's corpus | With the second corpus |
+| --------------------------------------------------------------- | -------------------- | ---------------------- |
+| Engine: no sorting twice on a field                             | green                | red                    |
+| Engine: a slot names no field twice                             | green                | red                    |
+| Engine: grouping columns are not measured                       | green                | red                    |
+| Engine: a slot field variable never picks a running total       | green                | red                    |
+| Engine: no comparison against a grouping column                 | green                | red                    |
+| Engine: measure shapes have no unchosen-variable filter         | not run              | red                    |
+| Engine: no comparison against a measure without a shape         | not run              | red                    |
+| Document: repeated-`groupBy` `duplicate_name` removed           | green                | red                    |
+| Document: repeated-measure `duplicate_name` removed             | green                | red                    |
+| Document: slot field variables unchecked                        | green                | red                    |
+| Control, engine: running totals require a sort                  | red                  | red                    |
+| Control, document: repeated-calculated `duplicate_name` removed | red                  | red                    |
 
-Las tres del documento son las más claras: son reglas que el motor ya tiene y que no dependen de
-las columnas, y su par en `validatePage` se podía borrar sin que la prueba lo notara.
+The three document ones are clearest: existing column-independent engine rules whose `validatePage`
+mirrors could be deleted unnoticed.
 
-Arreglo: el segundo corpus («La prueba que ata el documento con el motor»). No reemplaza al
-producto, que sigue cruzando cada operación de las listas cerradas.
+Fix: the second corpus ("The test tying document to engine"). It does not replace the product, which
+still crosses each closed-list operation.
 
-Además, `engineProblems` decía que el motor aplica una forma si, para cada elección de la persona,
-había algún dataset que servía. Lo correcto es al revés: tiene que haber un dataset que sirva con
-cada elección, porque una página se ve sobre un dataset. Con los dos corpus da lo mismo; quedó de
-la forma correcta.
+Also, `engineProblems` considered a shape applicable if every choice had some working dataset. The
+reverse is right: one dataset must work with every choice, since a page is viewed over one dataset. Both
+corpora give the same result; the correct form was kept.
 
-### Grave que quedó abierto: el tipo de una columna no lo revisaba nadie, y otro cambio no lo nombraba
+### Serious, left open: nobody checked the type of a column, and no other change named it
 
-**Nota del 27-dic-2026:** ya está cerrado: al publicar se revisan las columnas reales. Ver la nota del final.
-Lo que sigue describe cómo era entonces.
+**Note of 27-Dec-2026:** now closed: publish checks real columns. See the final note. What follows
+describes how it was then.
 
-La tabla de «Qué quiere decir sin conocer las columnas» mandaba a otro cambio todo `wrong_type`. Otro cambio
-(cuerpo y comentario) nombra los valores de un filtro, dos usos de un mismo campo y el calculado con
-nombre de columna; no nombra el tipo de la columna que usa una medida, un calculado o el orden.
-Medido con `validatePage`, `validatePageWidgets` y `checkPageReferences` (ADR 0159) sobre un dataset
-con `venta` decimal, `tienda` de texto y `fecha`:
+The "What 'without knowing the columns' means" table deferred every `wrong_type` to another change. That
+change (body and comment) names filter values, two uses of a field and the column-named calculated
+field, but not column types used by measures, calculated fields or sort. Measured with `validatePage`,
+`validatePageWidgets` and `checkPageReferences` (ADR 0159) over a dataset with decimal `venta`, text
+`tienda` and `fecha`:
 
-- `avg` sobre `tienda`: ningún problema en las tres, y el motor da `wrong_type`;
-- `share` del `min` de `fecha`: lo mismo;
-- sin `groupBy` ni `measures`, `share` sobre `tienda`: lo mismo.
+- `avg` over `tienda`: no problem in any of the three, while the engine gives `wrong_type`;
+- `share` of the `min` of `fecha`: the same;
+- without `groupBy` or `measures`, `share` over `tienda`: the same.
 
-Con `sum` sobre `tienda` el publicar sí avisa, pero por el tipo de la ranura (`wrong_column_type`)
-y solo si la medida va a una ranura numérica. No se corrió, se leyó en `filterTest`: un filtro sobre
-una columna `json` o `binary`, y un filtro que compara una columna con una variable de otro tipo
-(una decimal con una variable `boolean`).
+With `sum` over `tienda` publish does warn, but on slot type (`wrong_column_type`) and only for numeric
+slots. Not run, read in `filterTest`: a filter on a `json` or `binary` column, and one comparing a
+column to a variable of another type (decimal vs `boolean`).
 
-Depende de las columnas, así que no es de `validatePage`: es del publicar, como lo demás de otro cambio.
-No se arregló aquí porque `apps/web/src/server/page-references.ts` no es de este arreglo. La tabla
-quedó corregida. Falta que otro cambio lo nombre, o un issue propio. La idea del final de este ADR
-(correr el motor sobre las columnas reales y cero filas) cubre la clase entera.
+It depends on columns, so not `validatePage`'s but publish's, like the rest of that change. Not fixed
+here since `apps/web/src/server/page-references.ts` is outside this fix. The table was corrected. It
+remains for another change or issue to name it. The idea at the end (run the engine over real columns
+with zero rows) covers the whole class.
 
-### Menores
+### Minor ones
 
-- **K6b. El ejemplo del calculado con nombre de columna no es el que dice.** El cuerpo del PR
-  («Queda abierto») y el comentario de otro cambio dicen que
-  `calculated: [{ name: "monto", op: "cumulative", field: "monto" }]` pasa `validatePage`. No
-  pasa: da `unknown_field` en `…/calculated/0/field`, por la tercera regla (se nombra a sí mismo).
-  El caso que sí pasa y que el motor rechaza con `duplicate_field` es un calculado con el nombre
-  de una columna que no nombra: `{ name: "tienda", op: "share", field: "venta" }` (medido). Lo
-  habría atajado la regla de la plantilla sobre K6a y K6b: un ejemplo escrito en el PR se corre
-  antes de escribirlo.
-- **K6b. El cuerpo del PR afirma sin salvedad que una regla nueva del motor da rojo.** El ADR sí
-  traía la salvedad («Lo que se supone»); el PR, no. Con el corpus del PR, cinco reglas nuevas
-  daban verde (la tabla de arriba).
+- **K6b. The column-named calculated field example is not what it claims.** The PR body («Queda
+  abierto») and another change's comment say
+  `calculated: [{ name: "monto", op: "cumulative", field: "monto" }]` passes `validatePage`. It does
+  not: `unknown_field` at `…/calculated/0/field`, via the third rule (self-reference). The passing case
+  the engine rejects with `duplicate_field` is a calculated field named like a column it does not
+  reference: `{ name: "tienda", op: "share", field: "venta" }` (measured). The template's K6a/K6b rule
+  would have caught it: run examples before writing them into the PR.
+- **K6b. The PR body asserts without caveat that new engine rules go red.** The ADR carried the caveat
+  ("What is assumed"); the PR did not. With the PR's corpus five new rules stayed green (table above).
 
-### Lo que se comprobó y está bien
+### What was checked and is fine
 
-- **Las cifras del PR.** Quitando una guarda a la vez, en `page-document.test.ts` fallan 2, 5 y 4
-  casos, y `shape-page.test.ts` da rojo con cada una. Los 12 casos nuevos son 12.
-- **La compuerta.** Las dos declaraciones se sostienen: la prueba de razones de main falla con el
-  código del PR porque hay dos razones más, y el caso con agregación es una guarda de lo que ya
-  había. La revisión no la corrió.
-- **La versión.** Al leer una página guardada solo se aplica el esquema (`pageDocument.parse` en
-  `readDocument`, `apps/web/src/server/pages.ts`), y las cuatro reglas están en las reglas
-  cruzadas: una página guardada con alguna de las formas se sigue leyendo. Al guardar otra versión
-  o al publicar, la respuesta es `invalid_page` con la ruta y la razón. En el repo, ninguna página
-  de ejemplo trae alguna de las cuatro formas: las de `fixtures/page/` validan.
-- **El costo.** Medido con dos páginas de unos 620 KB, antes de sumar la cuarta regla: 20 widgets
-  con 11 formas (220 formas) y 200 widgets con una. Cada forma lleva 50 calculados en cadena y 10
-  órdenes por una variable de 50 candidatos. La mediana de 7 corridas de `validatePage` fue de
-  25 ms con el arreglo y 23 ms con main en la primera, y de 24 ms y 23 ms en la segunda. Con un
-  acumulado al inicio de cada cadena, 15 ms: cada orden da su problema (2.200 y 2.000) y se
-  devuelven 101. Las comprobaciones nuevas recorren una vez los calculados y los candidatos, y la
-  cuarta regla, una vez los filtros: el costo sigue siendo lineal. Otro cambio (juntar problemas del
-  esquema) no cambia con este arreglo.
-- **La guarda de tipos.** Con un miembro más en `ShapeProblem`, el typecheck de `@mixto/query`
-  falla en la tabla `ENGINE_PROBLEMS`: los archivos de prueba sí entran al typecheck.
-- **`unknown_field`.** En la tercera forma quiere decir lo mismo que en el resto del documento: el
-  campo que se nombra no existe en ese punto. Nadie fuera de `core` decide por esa razón.
+- **The PR's figures.** Removing one guard at a time, 2, 5 and 4 cases fail in `page-document.test.ts`,
+  and `shape-page.test.ts` goes red each time. The 12 new cases are 12.
+- **The gate.** Both declarations hold: main's reasons test fails on the PR's code due to two more
+  reasons, and the aggregation case guards existing behavior. The review did not run it.
+- **The version.** Reading a saved page applies only the schema (`pageDocument.parse` in `readDocument`,
+  `apps/web/src/server/pages.ts`), and the four rules are cross rules: saved pages with those shapes
+  still read. Saving another version or publishing answers `invalid_page` with path and reason. No repo
+  sample page has any of the four shapes: those in `fixtures/page/` validate.
+- **The cost.** Measured on two ~620 KB pages, before the fourth rule: 20 widgets with 11 shapes (220
+  shapes) and 200 widgets with one. Each shape has 50 chained calculated fields and 10 sorts on a
+  50-candidate variable. Median of 7 `validatePage` runs: 25 ms with the fix vs 23 ms with main on the
+  first, 24 vs 23 ms on the second. With a running total at each chain start, 15 ms: every sort errors
+  (2,200 and 2,000) and 101 are returned. New checks walk calculated fields and candidates once, the
+  fourth rule walks filters once: cost stays linear. Another change (merging schema problems) is
+  unaffected.
+- **The type guard.** Adding a `ShapeProblem` member fails `@mixto/query`'s typecheck on the
+  `ENGINE_PROBLEMS` table: test files are typechecked.
+- **`unknown_field`.** In the third shape it means what it does elsewhere: the named field does not
+  exist at that point. Nothing outside `core` branches on that reason.
 
-### Observaciones
+### Observations
 
-- Las dos razones nuevas no tienen texto en es ni en en. El issue lo pedía, pero hoy ninguna razón
-  del documento de página tiene clave de idioma ni hay pantalla que las muestre (ADR 0151). Los
-  textos propuestos quedan en este ADR para la tarea 22.
-- En la tercera forma, un calculado que se llama como la columna que acumula
-  (`{ name: "monto", op: "cumulative", field: "monto" }`) recibe `unknown_field` en su `field`.
-  Es cierto con cualquier dataset, pero a la persona le serviría más leer que el nombre choca.
-- La prueba que ata compara si cada lado acepta o rechaza, no con qué razón. Una forma que el
-  documento rechaza por una razón y el motor por otra no distingue cuál de las dos reglas falta.
+- The two new reasons have no es or en text. The issue asked for it, but no page document reason has a
+  language key today and no screen shows them (ADR 0151). Proposed texts stay here for task 22.
+- In the third shape, a calculated field named like the column it accumulates
+  (`{ name: "monto", op: "cumulative", field: "monto" }`) gets `unknown_field` on `field`. True for any
+  dataset, but a name-collision message would serve the user better.
+- The tying test compares accept/reject, not reasons. A shape rejected by document and engine for
+  different reasons does not reveal which rule is missing.
 
-## Aprobado
+## Approved
 
-**Aprobado con los cambios de la revisión.** Fable 5.2 con esfuerzo alto, el 2026-11-26. Es la
-revisión propia que aprueba el resumen de un contrato en F2 (el registro interno, «Contratos aprobados
-por el equipo»).
+**Approved with the review's changes.** Fable 5.2 with high effort, 2026-11-26. This own review approves
+an F2 contract summary (internal log, "Contracts approved by the team").
 
-Lo que se aprueba, como cambio al contrato de la tarea 3 (ADR 0151, documento de página v1), sin
-subir la versión del esquema:
+Approved, as a change to task 3's contract (ADR 0151, page document v1), without bumping the schema
+version:
 
-1. Las cuatro filas de la tabla de «Qué se decidió»: las tres del issue y la cuarta de la revisión.
-2. Dos razones nuevas en `PAGE_PROBLEM_REASONS`: `rest_needs_measures` y `sort_by_cumulative`.
-   `unknown_field` y `duplicate_name` suman un caso cada una, con el sentido que ya tenían.
-3. El esquema de la v1 y su copia congelada (`packages/core/schemas/page.v1.json`) no cambian. Un
-   documento que antes validaba y ahora no es uno que el motor no aplica con ningún dataset.
-4. El supuesto de «Lo que se supone»: no hay páginas guardadas, así que no hay conversión. Si
-   fallara, no se pierde ni se cambia nada guardado.
+1. The four rows of the "What was decided" table: the issue's three and the review's fourth.
+2. Two new reasons in `PAGE_PROBLEM_REASONS`: `rest_needs_measures` and `sort_by_cumulative`.
+   `unknown_field` and `duplicate_name` gain one case each, with their existing meanings.
+3. The v1 schema and its frozen copy (`packages/core/schemas/page.v1.json`) do not change. A document
+   that validated before but not now is one the engine applies with no dataset.
+4. The "What is assumed" assumption: no saved pages, hence no conversion. If wrong, nothing saved is
+   lost or changed.
 
-Lo que tendría que cambiar para que el contrato quede entero no es de este arreglo: el tipo de las
-columnas al publicar («Grave abierto», arriba) y lo demás de otro cambio.
+What a complete contract still needs is outside this fix: column types at publish ("Serious, left open",
+above) and the rest of the other change.
 
-## Nota del 2026-11-26: lo que quedaba al publicar
+## Note of 2026-11-26: what was left to publishing
 
-Las tres filas de la tabla que decían «Nadie todavía» o «Nadie», y el «Grave abierto», las revisa
-ahora el publicar (ADR 0177), corriendo el motor sobre las columnas reales, como proponía «Para las
-tareas que siguen».
+The three "Nobody yet"/"Nobody" rows and the "Serious, left open" are now checked at publish (ADR 0177),
+by running the engine over real columns, as "For the tasks that follow" proposed.

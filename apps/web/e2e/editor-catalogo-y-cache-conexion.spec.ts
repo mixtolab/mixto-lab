@@ -14,12 +14,12 @@ import {
 } from "./helpers";
 
 /**
- * Dos pantallas de la tarea 31 de F1 (ADR 0111), con la app construida y el conector de Postgres
- * de verdad. Las tablas y las ventas son inventadas.
+ * Two screens of task 31 of F1 (ADR 0111), with the built app and the real Postgres connector. The
+ * tables and sales are made up.
  *
- * - El editor de datasets completa tablas y columnas con lo que guardó el catálogo de la conexión.
- * - La conexión fija su política de caché por defecto en pantalla, y un dataset que no eligió la
- *   suya la hereda: la segunda ejecución sale de la caché.
+ * - The dataset editor completes tables and columns with what the connection catalog saved.
+ * - The connection sets its default cache policy on screen, and a dataset that did not choose its
+ *   own inherits it: the second run comes from the cache.
  */
 const FUENTE = { nombre: "recorrido_catalogo_editor", clave: "clave-inventada-de-editor-4417" };
 const ESQUEMA = FUENTE.nombre;
@@ -58,13 +58,14 @@ test("el editor completa las tablas y las columnas con el catálogo de la conexi
   const conexion = await conectarFuente(page.request, FUENTE, "Fuente del editor");
   const dataset = await nuevoDataset(page, conexion, "Con catálogo");
 
-  // Sin haber leído el catálogo no hay nada que ofrecer, y el editor sigue funcionando.
+  // Without having read the catalog there is nothing to offer, and the editor keeps working.
   await page.goto(`/w/${ESPACIO.direccion}/datasets/${dataset}`);
   await consulta(page).click();
   await page.keyboard.insertText("select * from ped");
   await expect(page.getByRole("option", { name: /pedidos/ })).toHaveCount(0);
 
-  // Se lee el catálogo (lo hace quien administra la conexión) y el editor ya ofrece los nombres.
+  // The catalog is read (whoever administers the connection does it) and the editor now offers the
+  // names.
   const leido = await page.request.post(`${API}/connections/${conexion}/catalog/refresh`);
   expect(leido.ok()).toBe(true);
   await page.goto(`/w/${ESPACIO.direccion}/datasets/${dataset}`);
@@ -78,13 +79,13 @@ test("el editor completa las tablas y las columnas con el catálogo de la conexi
     page.getByRole("option", { name: new RegExp(`${ESQUEMA}\\.clientes`) }),
   ).toBeVisible();
 
-  // Escribir acota la lista, y elegir una escribe su ruta.
+  // Typing narrows the list, and choosing one writes its path.
   await page.keyboard.insertText("recorrido_catalogo_editor.ped");
   await expect(page.getByRole("option", { name: /clientes/ })).toHaveCount(0);
   await page.getByRole("option", { name: new RegExp(`${ESQUEMA}\\.pedidos`) }).click();
   await expect(consulta(page)).toContainText(`select * from ${ESQUEMA}.pedidos`);
 
-  // Con la tabla ya nombrada, las columnas salen de ella, con su alias y todo.
+  // With the table already named, the columns come from it, with its alias and all.
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.insertText(`select  from ${ESQUEMA}.pedidos p`);
   await page.keyboard.press("ControlOrMeta+Home");
@@ -119,14 +120,14 @@ test("la conexión fija su política de caché por defecto y el dataset sin pol�
     return (await respuesta.json()) as { origin: string };
   };
 
-  // Sin política en ningún lado, la instalación no guarda nada.
+  // Without a policy anywhere, the installation saves nothing.
   await page.goto(`/w/${ESPACIO.direccion}/connections/${conexion}`);
   await expect(page.getByText("Rige hoy en esta conexión")).toBeVisible();
   await expect(page.getByText("sin caché (la de la instalación)")).toBeVisible();
   expect((await correr()).origin).toBe("source");
   expect((await correr()).origin).toBe("source");
 
-  // Se fija en pantalla: por duración, diez minutos.
+  // It is set on screen: by duration, ten minutes.
   await page.getByLabel("Política por defecto de esta conexión").selectOption("duration");
   await page.getByLabel("Cantidad").fill("10");
   await page.getByRole("button", { name: "Guardar política" }).click();
@@ -138,13 +139,13 @@ test("la conexión fija su política de caché por defecto y el dataset sin pol�
     effective: { source: "connection" },
   });
 
-  // El dataset, que no eligió la suya, la hereda: la segunda ejecución sale de la caché.
+  // The dataset, which did not choose its own, inherits it: the second run comes from the cache.
   const heredada = await page.request.get(`${API}/datasets/${dataset}/cache`);
   expect(await heredada.json()).toMatchObject({ effective: { source: "connection" } });
   expect((await correr()).origin).toBe("source");
   expect((await correr()).origin).toBe("cache");
 
-  // Se quita: vuelve a regir la de la instalación, y la pantalla lo cuenta tras recargar.
+  // It is removed: the installation's applies again, and the screen tells it after reloading.
   await page.getByLabel("Política por defecto de esta conexión").selectOption("inherit");
   await page.getByRole("button", { name: "Guardar política" }).click();
   await expect(page.getByText("sin caché (la de la instalación)")).toBeVisible();
@@ -175,7 +176,7 @@ test("quien no ve toda la conexión no recibe ningún nombre del catálogo, ni p
     true,
   );
 
-  // Beto entra como editor y, sin ninguna regla, recibe los nombres como cualquiera.
+  // Beto signs in as editor and, without any rule, receives the names like anyone.
   const enlace = await invitar(page, INVITADO.correo, "Editor");
   const deBeto = await browser.newContext({ locale: "es-ES" });
   const paginaDeBeto = await deBeto.newPage();
@@ -186,7 +187,7 @@ test("quien no ve toda la conexión no recibe ningún nombre del catálogo, ni p
   expect(antes.status()).toBe(200);
   expect(JSON.stringify(await antes.json())).toContain("pedidos");
 
-  // Se le pone una regla de filas a la conexión: Beto ve solo una parte, Ana todo.
+  // A row rule is put on the connection: Beto sees only a part, Ana everything.
   await withDatabase(async (db) => {
     const uno = async (consulta: ReturnType<typeof sql>) => {
       const fila = (await db.execute<{ id: string }>(consulta)).rows[0];
@@ -210,16 +211,16 @@ test("quien no ve toda la conexión no recibe ningún nombre del catálogo, ni p
     );
   });
 
-  // Por la ruta: a Beto se le niega, y lo que recibe no nombra ninguna tabla ni columna.
+  // Through the route: Beto is denied, and what he receives names no table or column.
   const negada = await hints(paginaDeBeto.request);
   expect(negada.status()).toBe(403);
   const cuerpo = await negada.text();
   expect(cuerpo).toContain("data_access_restricted");
   expect(cuerpo).not.toMatch(/pedidos|clientes|monto_total/);
-  // A Ana, que lo ve todo, no.
+  // Ana, who sees everything, is not.
   expect(JSON.stringify(await (await hints(page.request)).json())).toContain("pedidos");
 
-  // En el editor de Beto no se ofrece ningún nombre; en el de Ana, sí.
+  // In Beto's editor no name is offered; in Ana's, yes.
   await paginaDeBeto.goto(`/w/${ESPACIO.direccion}/datasets/${dataset}`);
   await consulta(paginaDeBeto).click();
   await paginaDeBeto.keyboard.press("ControlOrMeta+a");

@@ -1,111 +1,110 @@
-# 0084. Un instante se lleva a UTC antes de mirar si cabe en el rango
+# 0084. An instant is converted to UTC before checking whether it fits the range
 
-Fecha: 2026-11-20. Estado: aceptada, revisada (frontera F1-2; ver "Cambios de la revisión", al final). Arreglo (nivel N2, frontera F1-2). Toca `packages/connectors/src/values.ts` (ruta sensible):
-lleva revisión propia.
+Date: 2026-11-20. Status: accepted, reviewed (boundary F1-2; see "Changes from the review", at the end). Fix (level N2, boundary F1-2). It touches `packages/connectors/src/values.ts` (a sensitive route):
+it carries a review of its own.
 
-## Contexto
+## Context
 
-El contrato de los valores comunes (ADR 0022 y 0066) dice que un `datetime` con zona es un
-instante, que viaja en UTC, y que lo que cae fuera de los años 0001 a 9999 llega como `null`.
-`toDatetime` miraba si el año **escrito** cabía antes de llevar el instante a UTC. Pero con otra
-`timezone` en la sesión Postgres escribe el mismo instante con la hora de ese lugar:
-`9999-12-31 23:00:00+00` sale como `10000-01-01 08:00:00+09`, y `0001-01-01 00:00:00+00` como un
-año a. C. (`0001-12-31 19:17:14-04:42:46 BC` en Santiago). El conversor entregaba `null`, sin
-error, para un instante que sí cabe. Pasaba igual en el conector de Postgres y en el almacén.
+The common values contract (ADR 0022 and 0066) says that a `datetime` with a zone is an instant, which
+travels in UTC, and that what falls outside the years 0001 to 9999 arrives as `null`. `toDatetime`
+checked whether the **written** year fit before converting the instant to UTC. But with another
+`timezone` in the session, Postgres writes the same instant in that place's local time:
+`9999-12-31 23:00:00+00` comes out as `10000-01-01 08:00:00+09`, and `0001-01-01 00:00:00+00` as a year
+BC (`0001-12-31 19:17:14-04:42:46 BC` in Santiago). The converter delivered `null`, without error, for
+an instant that does fit. It happened the same way in the Postgres connector and in the store.
 
-## Decisión
+## Decision
 
-- El año se mira **después** de llevar el instante a UTC. Con zona, la fecha escrita se valida como
-  calendario (mes, día, año bisiesto) sin límite de año, el desfase se resta y recién entonces
-  `formatInstant` comprueba 0001 a 9999.
-- Los años a. C. con zona se leen como años astronómicos (1 a. C. = año 0, 2 a. C. = año -1), igual
-  que los escribe Postgres, y se llevan a UTC con la misma cuenta. El año `0000` sin `BC` es ese
-  mismo año 0, escrito a la manera de ISO 8601 (lo sumó la revisión).
-- Sin zona (hora de reloj) no hay a dónde llevar nada: el año escrito tiene que caber, como antes.
-- Un año que `Date` no puede representar (más de 275 760) sigue dando `null`: ningún desfase de
-  menos de un día lo trae de vuelta. Lo ilegible (zona de más de 23 horas, texto que no calza) sigue
-  lanzando el error interno, nunca un `null` en silencio.
-- Revisadas las otras dos formas: `date` no lleva zona ni hora, así que no hay desfase que mirar
-  (el año escrito es el que cuenta); `time` no acepta zona (`10:15:30+02` es un valor inválido y
-  falla). No tienen el hueco.
-- Fijar `TimeZone` en las sesiones no es la solución: cualquier consulta puede cambiarla
-  (`set_config`), y otras fuentes escriben con su zona.
+- The year is checked **after** converting the instant to UTC. With a zone, the written date is
+  validated as a calendar date (month, day, leap year) with no year limit, the offset is subtracted, and
+  only then does `formatInstant` check 0001 to 9999.
+- Years BC with a zone are read as astronomical years (1 BC = year 0, 2 BC = year -1), matching how
+  Postgres writes them, and are converted to UTC with the same arithmetic. The year `0000` without `BC`
+  is that same year 0, written in ISO 8601 style (added by the review).
+- Without a zone (wall-clock time) there is nothing to convert: the written year has to fit, as before.
+- A year `Date` cannot represent (above 275,760) still gives `null`: no offset of less than a day brings
+  it back into range. Unreadable input (a zone of more than 23 hours, text that does not match) still
+  throws the internal error, never a silent `null`.
+- The other two types reviewed: `date` carries no zone or time, so there is no offset to consider (the
+  written year is what counts); `time` does not accept a zone (`10:15:30+02` is an invalid value and
+  fails). Neither has the gap.
+- Pinning `TimeZone` in the sessions is not the solution: any query can change it (`set_config`), and
+  other sources write in their own zone.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Un conector que entregue instantes como texto con zona puede hacerlo con cualquier desfase; el
-  conversor común los lleva a UTC. Un conector que entregue `Date` no tiene el problema.
-- Si el contrato suma otro tipo con zona (por ejemplo `timetz`), el rango se mira siempre sobre el
-  valor ya llevado a UTC, no sobre lo escrito.
+- A connector that delivers instants as text with a zone can do so with any offset; the common converter
+  converts them to UTC. A connector that delivers `Date` does not have the problem.
+- If the contract adds another type with a zone (for example `timetz`), the range is always checked on
+  the value already converted to UTC, not on what was written.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión propia (2026-11-21), en otra sesión y desde cero. Un hallazgo grave, arreglado
-con su prueba. Lo demás se sostiene.
+A review of its own (2026-11-21), in another session and from scratch. One serious finding, fixed
+with its test. The rest holds.
 
-**El grave: el año `0000` con zona seguía llegando nulo**
+**The serious one: the year `0000` with a zone still arrived as null**
 
-- El arreglo llevaba a UTC los años de cinco cifras y los que Postgres escribe con `BC`, pero
-  cortaba antes cualquier año escrito `0000` ("no existe el año 0"). En ISO 8601 sí existe: es el
-  1 a. C., y es como escribe el año anterior al 0001 una fuente que no usa eras (una API, un
-  archivo). `0000-12-31T19:00:00-05:00` es el comienzo del año 0001 visto cinco horas al oeste de
-  UTC, y llegaba `null` sin aviso: el mismo hueco con otra forma de escribir el año.
-- Se reprodujo por el conector de API sin corregir ningún tipo: de tres registros con el mismo
-  campo (`2031-03-04T10:15:30Z`, `0000-12-31T19:00:00-05:00`, `0001-01-01T00:00:00Z`) la columna
-  sale `datetime` y el segundo valor llega nulo, aunque es el mismo instante que el tercero.
-- Ahora, con zona y sin `BC`, el `0000` es el año astronómico 0 y se lleva a UTC como los demás.
-  Sigue nulo lo que cae en el año 0000 ya en UTC (`0000-12-31T23:59:59Z`), el `0000` sin zona y el
-  `0000 … BC`, que no existe. Postgres nunca escribe `0000` y lo rechaza al leerlo, así que para
-  Postgres y el almacén nada cambia.
-  Desde la revisión del ADR 0089 hay una salvedad: el `0000` sin zona escrito con
-  `24:00:00` o `23:59:60` en su último día llega como `0001-01-01T00:00:00`, que es la hora que
-  nombra.
-- Prueba en `values.test.ts` ("el año 0000 con zona es el 1 a. C. de ISO 8601…"): falla con el
-  código del PR y con el de main.
+- The fix converted five-digit years and those Postgres writes with `BC`, but rejected any year written
+  `0000` up front ("year 0 does not exist"). In ISO 8601 it does exist: it is 1 BC, and it is how a
+  source without eras (an API, a file) writes the year before 0001. `0000-12-31T19:00:00-05:00` is the
+  start of year 0001 seen five hours west of UTC, and arrived as `null` without warning: the same gap
+  with another way of writing the year.
+- It was reproduced through the API connector without overriding any type: of three records with the
+  same field (`2031-03-04T10:15:30Z`, `0000-12-31T19:00:00-05:00`, `0001-01-01T00:00:00Z`) the column
+  comes out `datetime` and the second value arrives as null, even though it is the same instant as the
+  third.
+- Now, with a zone and without `BC`, `0000` is astronomical year 0 and is converted to UTC like the
+  others. Whatever still falls in year 0000 once in UTC (`0000-12-31T23:59:59Z`), `0000` without a zone
+  and `0000 … BC`, which does not exist, stay null. Postgres never writes `0000` and rejects it as
+  input, so nothing changes for Postgres and the store. Since the review of ADR 0089 there is an
+  exception: `0000` without a zone written with `24:00:00` or `23:59:60` on its last day arrives as
+  `0001-01-01T00:00:00`, which is the time it denotes.
+- Test in `values.test.ts` ("el año 0000 con zona es el 1 a. C. de ISO 8601…"): it fails with the
+  PR's code and with main's.
 
-**Lo que la revisión midió y se sostiene**
+**What the review measured and holds**
 
-Salvo donde se dice otra cosa, cada pasada corrió con el código del PR. El arreglo de la revisión
-solo cambia la clase del año `0000`, como muestra la comparación con main, que sí corrió con él.
+Except where said otherwise, each pass ran with the PR's code. The review's fix only changes the
+year-`0000` class, as the comparison with main shows; that did run with it.
 
-- **Las pruebas del PR fallan con main como dice:** 3 del conversor, 9 del conector de Postgres y 9
-  del almacén, con el `values.ts` de main puesto en su lugar.
-- **Lo que ya andaba llega igual.** Tres millones de textos al azar (años de 0000 a seis cifras,
-  fechas y horas válidas e inválidas, fracciones, las cinco formas del desfase, con y sin `BC`)
-  por el conversor de main y por el nuevo: son idénticos, valor o error, salvo en tres clases, todas
-  con zona: año de cinco cifras o más, `BC`, y año `0000`. En esas, el nuevo coincide en todos los
-  casos con una cuenta aparte hecha con enteros grandes, y todo lo que entrega tiene la forma común.
-- **Contra Postgres de verdad (16.16), por el conector**, ya con el arreglo de la revisión: las 487
-  zonas del servidor y cinco zonas POSIX más, con 115 instantes (los dos bordes con microsegundos,
-  justo fuera de cada borde, los extremos del tipo, `infinity` y una muestra al azar). Son 56.580
-  valores, cada uno comparado con lo que el mismo servidor dice que es ese instante en UTC; 1.754
-  de los que caben salieron escritos con cinco cifras o con `BC`. Ninguno llega corrido, redondeado
-  ni nulo sin deber.
-- **Por el almacén**, las 487 zonas con 24 instantes: 11.688 valores, 1.039 con cinco cifras o
-  `BC`, sin fallas. Esta pasada corrió con el código del PR, antes del arreglo del `0000`, que no
-  toca ninguna forma que Postgres escriba. El texto que un Postgres 17.12 escribe para esos mismos
-  11.688 casos se pasó por el conversor, sin fallas (no por el almacén).
-- **`DateStyle`.** Con `ISO` en cualquier orden (`DMY`, `MDY`, `YMD`) el valor llega bien. Con
-  `SQL`, `Postgres` y `German` la consulta falla con el error interno del conversor, para
-  `timestamptz`, `timestamp` y `date`: nunca llega un valor distinto.
-- **`timetz`** llega como texto, tal como lo escribe la fuente (no está en la tabla de tipos del
-  conector ni del almacén): no pasa por el rango. Un `timestamptz` dentro de un arreglo o de un
-  rango también es texto.
-- **API y archivos**, corridos con el arreglo: los dos infieren `datetime` solo con años de cuatro
-  cifras, así que un `0000-…` con zona ahora cuenta como `datetime` al inferir el tipo y llega con
-  su valor. Un año de cinco cifras deja la columna como texto, sin perder el valor; con el tipo
-  corregido a mano, llega el instante. **BigQuery**, leído en el código y sin correr: pide sus
-  instantes en microsegundos y no pasa por este camino.
+- **The PR's tests fail with main, as it says:** 3 of the converter, 9 of the Postgres connector and 9
+  of the store, with main's `values.ts` swapped in.
+- **What already worked arrives unchanged.** Three million random texts (years from 0000 to six digits,
+  valid and invalid dates and times, fractions, the five forms of the offset, with and without `BC`)
+  through main's converter and the new one: they are identical, value or error, except in three classes,
+  all with a zone: year of five digits or more, `BC`, and year `0000`. In those, the new one matches an
+  independent big-integer calculation in every case, and everything it delivers has the common form.
+- **Against a real Postgres (16.16), through the connector**, already with the review's fix: the
+  server's 487 zones and five more POSIX zones, with 115 instants (the two edges with microseconds, just
+  outside each edge, the type's extremes, `infinity` and a random sample). That is 56,580 values, each
+  compared with what the same server says that instant is in UTC; 1,754 of those that fit came out
+  written with five digits or with `BC`. None arrives shifted, rounded or spuriously null.
+- **Through the store**, the 487 zones with 24 instants: 11,688 values, 1,039 with five digits or `BC`,
+  without failures. This pass ran with the PR's code, before the `0000` fix, which touches no form
+  Postgres writes. The text a Postgres 17.12 writes for those same 11,688 cases was passed through the
+  converter, without failures (not through the store).
+- **`DateStyle`.** With `ISO` in any order (`DMY`, `MDY`, `YMD`) the value arrives correctly. With
+  `SQL`, `Postgres` and `German` the query fails with the converter's internal error, for `timestamptz`,
+  `timestamp` and `date`: a wrong value never arrives.
+- **`timetz`** arrives as text, just as the source writes it (it is not in the type table of the
+  connector or the store): it does not go through the range check. A `timestamptz` inside an array or a
+  range is also text.
+- **API and files**, run with the fix: both infer `datetime` only with four-digit years, so a `0000-…`
+  with a zone now counts as `datetime` during type inference and arrives with its value. A five-digit
+  year leaves the column as text, without losing the value; with the type set by hand, the instant
+  arrives. **BigQuery**, checked by reading the code, not run: it requests its instants in microseconds
+  and does not go through this path.
 
-**Precisiones al texto de arriba**
+**Refinements to the text above**
 
-- "Lo ilegible sigue lanzando el error interno" vale para los años de cuatro cifras. Con un año de
-  cinco cifras, con `BC` o con `0000`, un desfase ilegible daba `null` en main y ahora lanza el
-  error, como en el resto de los años. Es un cambio, y es el correcto: un desfase que no se puede
-  leer es una falla de quien entrega, no un dato fuera de rango.
-- Postgres sí escribe desfases de más de 23 horas: con una zona POSIX (`XXX+24`, `<+30>-30`, hasta
-  167:59) puesta por la consulta con `set_config`. El conversor no los lee y la consulta falla con
-  el error interno, para cualquier instante; ya pasaba en main (en el borde, main daba `null`). No
-  llega ningún valor equivocado. Por eso sigue valiendo que ningún desfase legible trae de vuelta
-  un año que `Date` no representa. "Con cualquier desfase", en "Para las tareas que siguen", quiere
-  decir hasta 23:59:59. Queda como menor, para un issue.
+- "Unreadable input still throws the internal error" holds for four-digit years. With a year of five
+  digits, with `BC` or with `0000`, an unreadable offset gave `null` in main and now throws the error,
+  as in the other years. It is a change, and it is the right one: an unreadable offset is a failure of
+  whoever delivers it, not an out-of-range value.
+- Postgres does write offsets of more than 23 hours: with a POSIX zone (`XXX+24`, `<+30>-30`, up to
+  167:59) set by the query with `set_config`. The converter does not read them and the query fails with
+  the internal error, for any instant; it already happened in main (at the edge, main gave `null`). No
+  wrong value arrives. So it still holds that no readable offset brings back a year `Date` cannot
+  represent. "Any offset", in "For the tasks that follow", means up to 23:59:59. It remains as a minor
+  one, for an issue.

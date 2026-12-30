@@ -1,6 +1,6 @@
 /**
- * Interruptores que no escriben ningún estilo y hacen pintar piezas que las muestras no
- * encienden, cada una con colores por defecto propios.
+ * Switches that write no style and make pieces be painted that the samples do not turn on, each
+ * with its own default colors.
  */
 import type { ChartOption, ChartSeriesType } from "../option";
 import { FIXTURES } from "./fixtures";
@@ -33,7 +33,7 @@ const cartesian = {
   yAxis: { type: "value" },
 };
 
-/** Lo que una opción declara y la capa dibuja, y las marcas sobre una serie (ADR 0194). */
+/** What an option declares and the layer draws, and the marks on a series (ADR 0194). */
 export const DECLARED = {
   marks: {
     ...cartesian,
@@ -114,8 +114,8 @@ export const DECLARED = {
     })),
   },
   /**
-   * El mismo árbol, con la parte del total en la etiqueta de cada rectángulo (ADR 0204). Costa es
-   * 60 de 200 (0,3) y 60 de su grupo (0,6): solo la raíz da lo que se pide.
+   * The same tree, with the share of the total in the label of each rectangle (ADR 0204). Costa is
+   * 60 of 200 (0.3) and 60 of its group (0.6): only the root gives what is asked.
    */
   shares: {
     ...FIXTURES.treemap,
@@ -124,8 +124,8 @@ export const DECLARED = {
         type: "treemap",
         name: "Reparto",
         labelShows: "share",
-        // Partes que se escriben cortas: el formateador de mentira escribe el número entero, y uno
-        // largo no cabe en el rectángulo (la librería lo corta).
+        // Shares written short: the fake formatter writes the whole number, and a long one does not
+        // fit in the rectangle (the library cuts it).
         data: [
           {
             name: "Norte",
@@ -142,14 +142,14 @@ export const DECLARED = {
     ],
   },
   /**
-   * Barras al 100 %: el dato es el valor y la capa dibuja la parte de la pila (ADR 0204). Cada
-   * barra tiene otro todo (120 y 50), así que una parte calculada contra el total de la serie o de
-   * todas las barras no da lo mismo.
+   * Bars at 100 %: the datum is the value and the layer draws the share of the stack (ADR 0204).
+   * Each bar has another whole (120 and 50), so a share calculated against the total of the series
+   * or of all bars does not give the same.
    */
   shareStack: {
     tooltip: { trigger: "axis" },
     xAxis: { type: "category", data: ["Enero", "Febrero"] },
-    // Sin forma de porcentaje en el eje, para que sus marcas no se confundan con las partes.
+    // Without a percentage format on the axis, so its marks are not confused with the shares.
     yAxis: { type: "value", min: 0, max: 1 },
     series: [
       {
@@ -183,7 +183,7 @@ export const VARIANTS: ReadonlyArray<readonly [string, ChartOption]> = [
   ["un árbol que dice la parte del total", DECLARED.shares],
   ["barras al 100 % que dicen su parte", DECLARED.shareStack],
   ["flujos con sus vecinos enfocados", variant("sankey", {}, { emphasis: { focus: "adjacency" } })],
-  // Revisión: con símbolos, el resaltado del radar sigue saliendo del tema.
+  // Review: with symbols, the radar highlight still comes from the theme.
   ["un radar con sus valores", variant("radar", {}, { symbol: "circle", label: { show: true } })],
   ["barras elegidas", variant("bar", {}, select)],
   ["una línea elegida", variant("line", {}, select)],

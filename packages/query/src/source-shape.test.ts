@@ -1,7 +1,7 @@
 /**
- * Los totales exactos que contesta la fuente para las fórmulas de un widget (ADR 0274), con una fuente de
- * mentira que dice cuántos decimales promete. Contra las bases de verdad se prueba en la app
- * (`query-pushdown-mysql.test.ts`), y todas ellas prometen lo mismo.
+ * The exact totals the source answers for a widget's formulas (ADR 0274), with a fake source that says
+ * how many decimals it promises. Against the real databases it is tested in the app
+ * (`query-pushdown-mysql.test.ts`), and all of them promise the same.
  */
 import type { CommonType } from "@mixto/connectors";
 import { AppError, isAppError } from "@mixto/core";
@@ -22,7 +22,7 @@ const CONTEXT: ShapeContext = {
   },
 };
 
-/** Lo que muestra el widget si la fuente contesta esos totales, uno por tienda. */
+/** What the widget shows if the source answers those totals, one per store. */
 async function shown(type: CommonType, exactDecimals: number | undefined, totals: string[]) {
   const parsed = parseFormula("SUM([venta])", { kind: "dataset", isMeasure: () => false });
   if (!parsed.ok) throw new Error(parsed.problem.reason);
@@ -72,7 +72,7 @@ describe("los ceros con que la fuente rellena un total exacto", () => {
 });
 
 describe("la fila del resto en una fuente que admite pocos valores (ADR 0287)", () => {
-  /** La fuente contesta tres tiendas; al contar el resto, falla con ese error. */
+  /** The source answers three stores; on counting the rest, it fails with that error. */
   const asked = (failure: Error) =>
     shapeInSource({
       columns: [

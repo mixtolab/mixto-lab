@@ -1,12 +1,12 @@
 /**
- * Cuánto espera la forma chica de una persona mientras otra ocupa los dos hilos con formas pesadas
- * (ADR 0175, reproducción de la revisión). No es una prueba: dice lo medido y sale.
+ * How long one person's small shape waits while another occupies the two threads with heavy shapes (ADR 0175,
+ * reproduction of the review). It is not a test: it says what was measured and exits.
  *
  *   pnpm --filter @mixto/web exec tsx e2e/medir-reparto.ts [small|medium|large]
  *
- * Con el `ShapeRunner` de fábrica de la talla (sin ella, la chica): la persona A pide dos veces 12 formas pesadas sobre 100.000
- * filas, y en seguida la persona B pide una cuenta sobre 2 filas. Imprime cuándo sale B y cuándo
- * terminan los pedidos de A. Los datos son inventados.
+ * With the factory `ShapeRunner` of the size (without it, the small one): person A asks twice for 12 heavy
+ * shapes over 100,000 rows, and right after person B asks for a count over 2 rows. It prints when B comes out
+ * and when A's requests finish. The data is made up.
  */
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
@@ -50,9 +50,10 @@ const count: ShapeRequest = {
   slots: { campos: ["n"] },
 };
 const context = { timezone: "Etc/GMT+3", locale: "es", variables: {} };
-// Aquí el archivo del hilo es TypeScript: se corre con su cargador, como en las pruebas.
+// Here the thread file is TypeScript: it is run with its loader, as in the tests.
 const loader = pathToFileURL(createRequire(import.meta.url).resolve("tsx/esm")).href;
-// Los hilos de la talla que se pide (`pnpm … medir-reparto.ts [small|medium|large]`; sin ella, la chica).
+// The threads of the size asked for (`pnpm … medir-reparto.ts [small|medium|large]`; without it, the
+// small one).
 const sizeText = process.argv[2] ?? "small";
 const size = SIZE_NAMES.find((name) => name === sizeText);
 if (size === undefined) throw new Error(`usage: medir-reparto.ts [${SIZE_NAMES.join("|")}]`);
@@ -66,7 +67,7 @@ const heavyJob = {
   context,
 };
 const start = performance.now();
-// Los dos pedidos de A toman los dos hilos en el acto; el de B llega detrás.
+// A's two requests take the two threads right away; B's arrives behind.
 const ofA = [runner.run(heavyJob, "persona-a"), runner.run(heavyJob, "persona-a")].map((run) =>
   run.then(() => performance.now() - start),
 );

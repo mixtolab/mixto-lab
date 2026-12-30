@@ -13,12 +13,12 @@ import {
 } from "./helpers";
 
 /**
- * El acceso a datos por fila y columna, de punta a punta por la API (tarea 25 de F1, ADR 0032),
- * contra el Postgres de los recorridos y con el conector de Postgres de verdad. Dos personas
- * piden lo mismo y cada una recibe lo suyo. Las ventas y los documentos son inventados.
+ * Data access by row and column, end to end through the API (task 25 of F1, ADR 0032), against the
+ * walkthroughs' Postgres and with the real Postgres connector. Two people ask the same and each
+ * receives their own. The sales and documents are made up.
  *
- * Los atributos y la política se escriben directo en la base: sus rutas y sus pantallas llegan
- * en F4 (tarea 17). Todo lo demás va por la API, como lo haría la pantalla.
+ * The attributes and the policy are written directly in the database: their routes and screens
+ * arrive in F4 (task 17). Everything else goes through the API, as the screen would do it.
  */
 const FUENTE = { nombre: "recorrido_acceso", clave: "clave-inventada-de-acceso-4417" };
 const ESQUEMA = FUENTE.nombre;
@@ -31,8 +31,8 @@ test.beforeAll(async () => {
       (3, 'norte', 300, 'DOC-9003'),
       (4, null, 400, 'DOC-9004')
     ) as v(id, region, total, documento)`,
-    // Tipos que no se comparan bien: texto de largo fijo, un entero que no cabe en un número,
-    // un decimal con ceros de más, un real, y textos que solo difieren en mayúsculas o espacios.
+    // Types that do not compare well: fixed-length text, an integer that does not fit in a number,
+    // a decimal with extra zeros, a real, and texts that only differ in upper case or spaces.
     fichas: `select * from (values
       (1, 'norte'::char(8), 9007199254740993::bigint, 10.50::numeric(10,2), 1.5::float8, 'Norte'),
       (2, 'sur'::char(8), 9007199254740992::bigint, 20.00::numeric(10,2), 2.5::float8, 'norte'),
@@ -69,7 +69,7 @@ test("dos personas piden el mismo dataset y cada una recibe solo lo suyo, por cu
   await completarPrimerArranque(page);
   const conexion = await conectarFuente(page.request, FUENTE, "Ventas con acceso");
 
-  // Ana crea el dataset, escribe la consulta y la publica.
+  // Ana creates the dataset, writes the query and publishes it.
   const creado = await page.request.post(`${API}/datasets`, {
     data: { connectionId: conexion, name: "Ventas por región" },
   });
@@ -88,7 +88,7 @@ test("dos personas piden el mismo dataset y cada una recibe solo lo suyo, por cu
   });
   expect(version.status()).toBe(201);
 
-  // Beto entra como editor.
+  // Beto signs in as editor.
   const enlace = await invitar(page, INVITADO.correo, "Editor");
   const deBeto = await browser.newContext({ locale: "es-ES" });
   const paginaDeBeto = await deBeto.newPage();
@@ -107,14 +107,15 @@ test("dos personas piden el mismo dataset y cada una recibe solo lo suyo, por cu
     return ((await respuesta.json()) as Respuesta).rows.map((fila) => fila[0]);
   };
 
-  // Sin política, todo es como antes: quien edita consultas ve todo, por los tres caminos.
+  // Without a policy, everything is as before: whoever edits queries sees everything, through the
+  // three paths.
   expect(await ids(await publicada(beto))).toEqual([1, 2, 3, 4]);
   expect(await ids(await suelta(beto))).toEqual([1, 2, 3, 4]);
   expect((await beto.get(`${API}/datasets/${dataset}/draft`)).status()).toBe(200);
   expect(await ids(await delBorrador(beto))).toEqual([1, 2, 3, 4]);
 
-  // Se define el acceso: un atributo "region", Beto con el norte y Ana con el comodín; el
-  // dataset filtra por región y su columna de documentos es sensible.
+  // Access is defined: a "region" attribute, Beto with the north and Ana with the wildcard; the
+  // dataset filters by region and its documents column is sensitive.
   await withDatabase(async (db) => {
     const uno = async (consulta: ReturnType<typeof sql>) => {
       const resultado = await db.execute<{ id: string }>(consulta);
@@ -142,7 +143,7 @@ test("dos personas piden el mismo dataset y cada una recibe solo lo suyo, por cu
     );
   });
 
-  // La versión publicada: Beto recibe el norte, con el documento vacío y marcado.
+  // The published version: Beto receives the north, with the document empty and marked.
   const paraBeto = await publicada(beto);
   expect(paraBeto.status()).toBe(200);
   const loDeBeto = (await paraBeto.json()) as Respuesta;
@@ -159,7 +160,7 @@ test("dos personas piden el mismo dataset y cada una recibe solo lo suyo, por cu
   ]);
   expect(JSON.stringify(loDeBeto)).not.toContain("DOC-900");
 
-  // Ana, con el comodín y el permiso de su rol, recibe todo.
+  // Ana, with the wildcard and the permission of her role, receives everything.
   const paraAna = await publicada(ana);
   const loDeAna = (await paraAna.json()) as Respuesta;
   expect(loDeAna.rows).toEqual([
@@ -170,14 +171,14 @@ test("dos personas piden el mismo dataset y cada una recibe solo lo suyo, por cu
   ]);
   expect(loDeAna.columns.some((columna) => columna.masked)).toBe(false);
 
-  // El SQL libre ya no corre para Beto: ni una consulta suelta ni su borrador.
+  // Free SQL no longer runs for Beto: neither a loose query nor their draft.
   for (const intento of [await suelta(beto), await delBorrador(beto)]) {
     expect(intento.status()).toBe(403);
     const falla = (await intento.json()) as Falla;
     expect(falla.error.details.reason).toBe("data_access_restricted");
     expect(JSON.stringify(falla)).not.toContain("DOC-900");
   }
-  // Tampoco puede publicar otra consulta sobre la misma conexión para leer por ahí.
+  // Nor can they publish another query over the same connection to read through there.
   const otro = await beto.post(`${API}/datasets`, {
     data: { connectionId: conexion, name: "Todas las ventas" },
   });
@@ -194,11 +195,11 @@ test("dos personas piden el mismo dataset y cada una recibe solo lo suyo, por cu
   });
   expect(publicar.status()).toBe(403);
   expect(((await publicar.json()) as Falla).error.details.reason).toBe("data_access_restricted");
-  // Ana sí corre SQL libre.
+  // Ana does run free SQL.
   expect(await ids(await suelta(ana))).toEqual([1, 2, 3, 4]);
 
-  // El historial anota lo que recibió cada quien, y los rechazos. Las huellas de Ana y de Beto
-  // sobre el mismo dataset son distintas: no compartirían un resultado guardado.
+  // The history notes what each received, and the rejections. Ana's and Beto's fingerprints over
+  // the same dataset are different: they would not share a saved result.
   const historial = await withDatabase(async (db) => {
     const resultado = await db.execute<{
       status: string;
@@ -224,11 +225,11 @@ test("dos personas piden el mismo dataset y cada una recibe solo lo suyo, por cu
 });
 
 /**
- * Lo que sumó la revisión: los casos que solo se ven con una fuente de verdad. Tipos que no se
- * comparan bien (texto de largo fijo, enteros que no caben en un número, decimales con ceros,
- * reales), nombres con mayúsculas y acentos, columnas repetidas, parámetros y bloques
- * opcionales, y un error de la fuente que repite un valor de una fila ajena. En cada caso la
- * comparación acierta o el dataset no entrega nada: nunca entrega de más.
+ * What the review added: the cases that are only seen with a real source. Types that do not compare
+ * well (fixed-length text, integers that do not fit in a number, decimals with zeros, reals), names
+ * with upper case and accents, repeated columns, parameters and optional blocks, and a source error
+ * that repeats a value of another's row. In each case the comparison is right or the dataset
+ * delivers nothing: it never delivers too much.
  */
 test("con tipos, nombres y errores de una fuente de verdad, nadie recibe de más", async ({
   page,
@@ -243,7 +244,7 @@ test("con tipos, nombres y errores de una fuente de verdad, nadie recibe de más
   const ana = page.request;
   const beto = paginaDeBeto.request;
 
-  // Los atributos: Beto tiene el norte, una cuenta y una cuota; Ana, el comodín en todo.
+  // The attributes: Beto has the north, an account and a quota; Ana, the wildcard in everything.
   const acceso = await withDatabase(async (db) => {
     const uno = async (consulta: ReturnType<typeof sql>) => {
       const fila = (await db.execute<{ id: string }>(consulta)).rows[0];
@@ -275,7 +276,9 @@ test("con tipos, nombres y errores de una fuente de verdad, nadie recibe de más
   });
 
   type Parametro = Record<string, unknown>;
-  /** Ana crea un dataset, lo publica y le pone su política. Todavía sin política, corre libre. */
+  /**
+   * Ana creates a dataset, publishes it and sets its policy. Still without a policy, it runs free.
+   */
   async function publicar(
     nombre: string,
     consulta: string,
@@ -326,8 +329,8 @@ test("con tipos, nombres y errores de una fuente de verdad, nadie recibe de más
   };
   const fichas = (columnas: string) => `select ${columnas} from ${ESQUEMA}.fichas order by id`;
 
-  // Texto de largo fijo: la fuente lo entrega relleno con espacios, y "norte" no es "norte   ".
-  // Beto no recibe nada; no recibe de más. Ana, con el comodín, recibe todo.
+  // Fixed-length text: the source delivers it padded with spaces, and "norte" is not "norte ". Beto
+  // receives nothing; they do not receive too much. Ana, with the wildcard, receives everything.
   const fijo = await publicar("Zona de largo fijo", fichas("id, zona_fija"), {
     columna: "zona_fija",
     atributo: "region",
@@ -335,15 +338,15 @@ test("con tipos, nombres y errores de una fuente de verdad, nadie recibe de más
   expect(await filas(beto, fijo)).toEqual([]);
   expect(await filas(ana, fijo)).toHaveLength(3);
 
-  // Un entero que no cabe en un número viaja como texto y se compara exacto: la cuenta de al
-  // lado, que solo difiere en la última cifra, no pasa.
+  // An integer that does not fit in a number travels as text and is compared exactly: the next-door
+  // account, which only differs in the last digit, does not pass.
   const cuenta = await publicar("Cuentas grandes", fichas("id, cuenta"), {
     columna: "cuenta",
     atributo: "cuentas",
   });
   expect(await filas(beto, cuenta)).toEqual([[1, "9007199254740993"]]);
 
-  // Un decimal se compara por su valor: 10.5 es 10.50.
+  // A decimal is compared by its value: 10.5 is 10.50.
   const cuota = await publicar("Cuotas", fichas("id, cuota"), {
     columna: "cuota",
     atributo: "cuotas",
@@ -353,7 +356,7 @@ test("con tipos, nombres y errores de una fuente de verdad, nadie recibe de más
     [3, "10.50"],
   ]);
 
-  // Un real no se compara con un atributo: el dataset no entrega nada, a nadie.
+  // A real is not compared with an attribute: the dataset delivers nothing, to anyone.
   const real = await publicar("Índices", fichas("id, indice"), {
     columna: "indice",
     atributo: "cuotas",
@@ -365,12 +368,12 @@ test("con tipos, nombres y errores de una fuente de verdad, nadie recibe de más
     });
   }
 
-  // Un nombre con mayúscula y acento se busca tal cual, y el texto se compara exacto: ni
-  // "Norte" ni "norte " son "norte".
+  // A name with upper case and accent is looked up as is, and the text is compared exactly: neither
+  // "Norte" nor "norte " is "norte".
   const conAlias = fichas('id, etiqueta as "Región"');
   const exacto = await publicar("Etiquetas", conAlias, { columna: "Región", atributo: "region" });
   expect(await filas(beto, exacto)).toEqual([[2, "norte"]]);
-  // La política escrita con otro nombre no encuentra su columna: no entrega nada, a nadie.
+  // The policy written with another name does not find its column: it delivers nothing, to anyone.
   const otroNombre = await publicar("Etiquetas mal nombradas", conAlias, {
     columna: "region",
     atributo: "region",
@@ -379,7 +382,7 @@ test("con tipos, nombres y errores de una fuente de verdad, nadie recibe de más
     expect(await rechazo(quien, otroNombre)).toMatchObject({ problem: "column_missing" });
   }
 
-  // Dos columnas con el mismo nombre: la fila tiene que pasar en las dos.
+  // Two columns with the same name: the row has to pass in both.
   const repetida = await publicar(
     "Región repetida",
     `select id, region, case when id = 3 then 'sur' else region end as region
@@ -388,7 +391,7 @@ test("con tipos, nombres y errores de una fuente de verdad, nadie recibe de más
   );
   expect(await filas(beto, repetida)).toEqual([[1, "norte", "norte"]]);
 
-  // Un parámetro o un bloque opcional no ensanchan el alcance, tampoco con comillas adentro.
+  // A parameter or an optional block do not widen the scope, not even with quotes inside.
   const conFiltro = await publicar(
     "Ventas con filtro",
     `select id, region, total, documento from ${ESQUEMA}.ventas
@@ -423,7 +426,7 @@ test("con tipos, nombres y errores de una fuente de verdad, nadie recibe de más
   expect(await ids({ region: "norte" })).toEqual([1, 3]);
   expect(JSON.stringify(await filas(beto, conFiltro))).not.toContain("DOC-900");
 
-  // Un error de la fuente que repite un valor de una fila: convertir el documento a número.
+  // A source error that repeats a value of a row: converting the document to a number.
   const rota = await publicar(
     "Documentos como número",
     `select id, region, documento::int as numero from ${ESQUEMA}.ventas order by id`,
@@ -434,17 +437,18 @@ test("con tipos, nombres y errores de una fuente de verdad, nadie recibe de más
   const loDeBeto = JSON.stringify(await paraBeto.json());
   expect(loDeBeto).toContain("source_error");
   expect(loDeBeto).not.toContain("DOC-900");
-  // Ana, que ve toda la conexión, sí lee el mensaje de la fuente en su respuesta.
+  // Ana, who sees the whole connection, does read the source message in her response.
   const paraAna = await pedir(ana, rota);
   expect(paraAna.status()).toBe(424);
   expect(JSON.stringify(await paraAna.json())).toContain("DOC-900");
-  // Y el SQL libre de Ana sobre esta conexión, que ya tiene políticas, tampoco lo deja guardado.
+  // And Ana's free SQL over this connection, which already has policies, does not leave it saved
+  // either.
   const suelta = await ana.post(`${API}/queries/run`, {
     data: { connectionId: conexion, text: `select documento::int from ${ESQUEMA}.ventas` },
   });
   expect(suelta.status()).toBe(424);
   expect(JSON.stringify(await suelta.json())).toContain("DOC-900");
-  // En el historial no queda el mensaje de la fuente para ninguna de las tres.
+  // The history does not keep the source message for any of the three.
   const guardado = await withDatabase(async (db) => {
     const resultado = await db.execute<{ error_class: string | null; error: unknown }>(
       sql`select error_class, error from query_run where status = 'failed' and error_code = 'source_error' order by created_at, id`,

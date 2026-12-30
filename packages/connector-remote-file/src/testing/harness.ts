@@ -1,25 +1,26 @@
 /**
- * Cómo se prueba el conector de archivo remoto con la suite de conformidad: contra una fuente de
- * mentira por proveedor, que se levanta en un puerto libre y se alcanza por la puerta a la red de
- * verdad. Las tablas de la suite se escriben como archivos CSV (con el mismo armador que usa el
- * conector de archivos) y se leen de vuelta por el conector:
+ * How the remote file connector is tested with the conformance suite: against one fake source per
+ * provider, raised on a free port and reached through the real network gateway. The suite tables
+ * are written as CSV files (with the same builder the file connector uses) and read back through
+ * the connector:
  *
  *   pnpm conformance packages/connector-remote-file/src/testing/harness.ts#remoteFileHarness
  *
- * `remoteFileHarness` es el del almacén de objetos, el que corre `pnpm conformance:connectors`;
- * `linkHarness` es el del enlace a una carpeta y `driveHarness` el de la carpeta en la nube.
- * `conformance.test.ts` corre los tres.
+ * `remoteFileHarness` is the object store one, the one `pnpm conformance:connectors` runs;
+ * `linkHarness` is that of the link to a folder and `driveHarness` that of the cloud folder.
+ * `conformance.test.ts` runs all three.
  *
- * Los tipos que un archivo no distingue (decimales que son `float`, JSON y binarios) se corrigen
- * con `typeOverrides`, como en el conector de archivos.
+ * The types a file does not distinguish (decimals that are `float`, JSON and binaries) are
+ * corrected with `typeOverrides`, as in the file connector.
  *
- * Lo que cada fuente no puede dar, y el informe lo dice:
- * - Con un enlace no hay "una cuenta que entra y no puede leer": quien tiene el enlace lee el
- *   archivo. `noReadPermission` falta, y la suite lo salta con esa razón.
- * - `writer` y `partialWriter`: ni el enlace ni el almacén dejan saber si la credencial puede
- *   escribir sin intentarlo, así que con ellos la prueba dice siempre `unknown`. La suite comprueba
- *   que no diga `not_detected` con una credencial que sí puede. La carpeta en la nube sí lo dice:
- *   con ella, las dos cuentas que pueden editar dan `detected`.
+ * What each source cannot give, and the report says so:
+ * - With a link there is no "account that signs in and cannot read": whoever has the link reads the
+ *   file. `noReadPermission` is missing, and the suite skips it with that reason.
+ * - `writer` and `partialWriter`: neither the link nor the store lets one know whether the
+ *   credential can
+ *   write without trying, so with them the test always says `unknown`. The suite checks
+ *   that it does not say `not_detected` with a credential that can. The cloud folder does say it:
+ *   with it, both accounts that can edit give `detected`.
  */
 import type { CommonType } from "@mixto/connectors";
 import type {
@@ -44,41 +45,41 @@ import {
 import { type SimulatedLinks, startSimulatedLinks } from "./simulated-links";
 import { type SimStoreKey, type SimulatedStore, startSimulatedStore } from "./simulated-store";
 
-/** Lo que el archivo no dice de sí mismo, en la tabla de tipos. */
+/** What the file does not say of itself, in the type table. */
 export const TYPE_OVERRIDES: Readonly<Record<string, CommonType>> = {
   flotante: "float",
   documento: "json",
   binario: "binary",
 };
 
-/** Lo que guardaba la versión 1: un enlace y las opciones de un archivo de texto. Vale tal cual. */
+/** What version 1 saved: a link and the options of a text file. Valid as it is. */
 const STORED_V1 = {
   config: { provider: "link", link: "https://archivos.example/compartido/", allowPlainHttp: false },
   resource: { file: "ventas.csv", format: "auto", delimiter: "semicolon", header: true },
 };
 
-/** Lo que guardaba la versión 2: la marca decimal elegida y sin orden de fechas. */
+/** What version 2 saved: the chosen decimal mark and no date order. */
 const STORED_V2 = {
   config: STORED_V1.config,
   resource: { ...STORED_V1.resource, decimalSeparator: "comma" },
 };
 
-/** Lo que guardaba la versión 3: la marca y el orden en automático. Vale tal cual. */
+/** What version 3 saved: the mark and the order on automatic. Valid as it is. */
 const STORED_V3 = {
   config: STORED_V1.config,
   resource: { ...STORED_V1.resource, decimalSeparator: "auto", dateOrder: "auto" },
 };
 
-/** Un puerto donde no atiende nadie. */
+/** A port where nobody answers. */
 const NOBODY_PORT = 1;
-/** El archivo lento: una fila cada 50 ms, cinco segundos en total. */
+/** The slow file: a row every 50 ms, five seconds in total. */
 const SLOW_ROWS = 100;
 const SLOW_DELAY_MS = 50;
 export const SLOW_FILE = "lento.csv";
 
 const encoder = new TextEncoder();
 
-/** El nombre del archivo de cada tabla de la suite. */
+/** The file name of each table of the suite. */
 export function fileNameOf(key: FixtureTableKey): string {
   return `${key}.csv`;
 }
@@ -96,7 +97,7 @@ function slowBytes(): Uint8Array {
   return encoder.encode(`${lines.join("\n")}\n`);
 }
 
-/** Cómo se lee cada tabla: su archivo, con los encabezados en la primera fila. */
+/** How each table is read: its file, with the headers in the first row. */
 function tableRead(key: FixtureTableKey): FixtureRead {
   const options = { file: fileNameOf(key), format: "auto", header: true };
   return key === "types" ? { options, typeOverrides: TYPE_OVERRIDES } : { options };
@@ -107,10 +108,10 @@ function commonSource(
 ): Pick<ConformanceSource, "path" | "read" | "missingRead" | "slow"> {
   const keys = new Set(fixture.tables.map((table) => table.key));
   return {
-    // Sin catálogo, lo que se lee lo dicen las opciones: aquí la tabla cuenta como su archivo.
+    // Without a catalog, what is read is said by the options: here the table counts as its file.
     path: (key) => (keys.has(key) ? [fileNameOf(key)] : undefined),
     read: tableRead,
-    // Un archivo que no está en la carpeta: `configuration`. La marca va en el nombre.
+    // A file that is not in the folder: `configuration`. The mark goes in the name.
     missingRead: (marker) => ({ options: { file: `${marker}.csv`, header: true } }),
     slow: {
       read: { options: { file: SLOW_FILE, header: true }, typeOverrides: { id: "integer" } },
@@ -118,31 +119,31 @@ function commonSource(
   };
 }
 
-// ── Almacén de objetos ───────────────────────────────────────────────────────────────────────
+// ── Object store ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * Cómo se nombran el almacén de objetos y la carpeta en la nube en el campo `provider`. Para que
- * las pruebas de la app los elijan sin nombrar el proveedor.
+ * How the object store and the cloud folder are named in the `provider` field. So the app tests
+ * choose them without naming the provider.
  */
 export const STORE_PROVIDER = S3_ID;
 export const CLOUD_FOLDER_PROVIDER = DRIVE_ID;
 
-/** La carpeta del contenedor donde se cargan las tablas. */
+/** The container folder where the tables are loaded. */
 export const STORE_PREFIX = "suite/datos";
 export const STORE_BUCKET = "contenedor-de-prueba";
 export const STORE_REGION = "region-inventada-1";
 
-/** Las llaves del almacén de prueba, todas inventadas. */
+/** The keys of the test store, all made up. */
 export interface StoreAccounts {
-  /** Lee y lista la carpeta de la suite. */
+  /** It reads and lists the suite folder. */
   readonly reader: SimStoreKey;
-  /** Solo lee (`s3:GetObject`), sin listar: el permiso mínimo. */
+  /** It only reads (`s3:GetObject`), without listing: the minimum permission. */
   readonly getOnly: SimStoreKey;
-  /** Es una llave que el almacén conoce, pero no puede leer la carpeta de la suite. */
+  /** It is a key the store knows, but it cannot read the suite folder. */
   readonly outsider: SimStoreKey;
-  /** Lee la carpeta y además podría escribir en ella. */
+  /** It reads the folder and could also write in it. */
   readonly writer: SimStoreKey;
-  /** Lee la carpeta y podría escribir en otra. */
+  /** It reads the folder and could write in another. */
   readonly partialWriter: SimStoreKey;
 }
 
@@ -165,7 +166,7 @@ function storeAccounts(store: SimulatedStore): StoreAccounts {
   };
 }
 
-/** Los datos de una conexión con el almacén simulado, con la llave que se diga. */
+/** The data of a connection with the simulated store, with the key said. */
 export function storeConfig(store: SimulatedStore, key: SimStoreKey) {
   return {
     provider: STORE_PROVIDER,
@@ -177,7 +178,7 @@ export function storeConfig(store: SimulatedStore, key: SimStoreKey) {
     accessKeyId: key.accessKeyId,
     secretAccessKey: key.secretAccessKey,
     testFile: fileNameOf("types"),
-    // El almacén de mentira habla http en esta máquina.
+    // The fake store speaks http on this machine.
     allowPlainHttp: true,
   } as const;
 }
@@ -199,10 +200,10 @@ async function startStoreSource(
   observe?.(store, accounts);
   const config = storeConfig(store, accounts.reader);
   return {
-    // La puerta de verdad, con la regla por defecto: esta máquina se alcanza, los metadatos no.
+    // The real gateway, with the default rule: this machine is reached, the metadata is not.
     network: createGuardedNetwork({ policy: DEFAULT_NETWORK_POLICY }),
     config,
-    // La llave existe, pero con otro secreto: la firma no coincide.
+    // The key exists, but with another secret: the signature does not match.
     wrongCredential: {
       ...config,
       secretAccessKey: "secreto-equivocado-que-no-firma-bien",
@@ -218,8 +219,8 @@ async function startStoreSource(
 }
 
 /**
- * El arnés del conector con el almacén de objetos. `observe` recibe el almacén simulado y sus
- * llaves cuando se levanta, para que una prueba mire qué se pidió.
+ * The connector's harness with the object store. `observe` receives the simulated store and its
+ * keys when it is raised, so a test looks at what was asked.
  */
 export function remoteFileHarness(
   observe?: (store: SimulatedStore, accounts: StoreAccounts) => void,
@@ -233,15 +234,15 @@ export function remoteFileHarness(
   };
 }
 
-// ── Enlace a una carpeta ─────────────────────────────────────────────────────────────────────
+// ── Link to a folder ─────────────────────────────────────────────────────────────────────────
 
-/** Los datos de una conexión con un enlace a la carpeta del servidor simulado. */
+/** The data of a connection with a link to the simulated server's folder. */
 export function linkConfig(links: SimulatedLinks, key?: string) {
   return {
     provider: "link",
     link: links.folderLink(key),
     testFile: fileNameOf("types"),
-    // El servidor de mentira habla http en esta máquina.
+    // The fake server speaks http on this machine.
     allowPlainHttp: true,
   } as const;
 }
@@ -258,7 +259,7 @@ async function startLinkSource(
   return {
     network: createGuardedNetwork({ policy: DEFAULT_NETWORK_POLICY }),
     config,
-    // Un enlace con otra clave: el servidor no lo acepta.
+    // A link with another key: the server does not accept it.
     wrongCredential: linkConfig(links, "clave-que-no-es-la-del-enlace"),
     unreachable: { ...config, link: `http://127.0.0.1:${NOBODY_PORT}/compartido/x/` },
     writer: config,
@@ -269,7 +270,7 @@ async function startLinkSource(
   };
 }
 
-/** El arnés del conector con un enlace a una carpeta. */
+/** The connector's harness with a link to a folder. */
 export function linkHarness(observe?: (links: SimulatedLinks) => void): ConformanceHarness {
   return {
     connector: createRemoteFileConnector(),
@@ -280,21 +281,21 @@ export function linkHarness(observe?: (links: SimulatedLinks) => void): Conforma
   };
 }
 
-// ── Carpeta en la nube ───────────────────────────────────────────────────────────────────────
+// ── Cloud folder ─────────────────────────────────────────────────────────────────────────────
 
-/** Las cuentas de servicio de la carpeta de prueba, todas inventadas. */
+/** The service accounts of the test folder, all made up. */
 export interface DriveAccounts {
-  /** La carpeta de la suite se le compartió como lectora. */
+  /** The suite folder was shared with it as reader. */
   readonly reader: SimDriveAccount;
-  /** Existe, pero no se le compartió nada. */
+  /** It exists, but nothing was shared with it. */
   readonly outsider: SimDriveAccount;
-  /** La carpeta de la suite se le compartió como editora. */
+  /** The suite folder was shared with it as editor. */
   readonly writer: SimDriveAccount;
-  /** Lectora de la carpeta de la suite, y editora de un archivo de otra carpeta. */
+  /** Reader of the suite folder, and editor of a file of another folder. */
   readonly partialWriter: SimDriveAccount;
 }
 
-/** Los datos de una conexión con la carpeta simulada, con la cuenta que se diga. */
+/** The data of a connection with the simulated folder, with the account said. */
 export function driveConfig(drive: SimulatedDrive, folder: SimDriveFile, account: SimDriveAccount) {
   return {
     provider: CLOUD_FOLDER_PROVIDER,
@@ -303,12 +304,12 @@ export function driveConfig(drive: SimulatedDrive, folder: SimDriveFile, account
     apiUrl: drive.apiUrl,
     tokenUrl: drive.tokenUrl,
     testFile: fileNameOf("types"),
-    // El proveedor de mentira habla http en esta máquina.
+    // The fake provider speaks http on this machine.
     allowPlainHttp: true,
   } as const;
 }
 
-/** La llave de una cuenta con la de otra: la firma no es de la cuenta que dice ser. */
+/** The key of one account with another's: the signature is not of the account it says it is. */
 function withKeyOf(account: SimDriveAccount, other: SimDriveAccount): string {
   const own = JSON.parse(account.credentials) as Record<string, unknown>;
   const theirs = JSON.parse(other.credentials) as Record<string, unknown>;
@@ -354,8 +355,8 @@ async function startDriveSource(
 }
 
 /**
- * El arnés del conector con la carpeta en la nube. `observe` recibe el proveedor simulado, la
- * carpeta y las cuentas cuando se levanta, para que una prueba mire qué se pidió.
+ * The connector's harness with the cloud folder. `observe` receives the simulated provider, the
+ * folder and the accounts when it is raised, so a test looks at what was asked.
  */
 export function driveHarness(
   observe?: (drive: SimulatedDrive, folder: SimDriveFile, accounts: DriveAccounts) => void,

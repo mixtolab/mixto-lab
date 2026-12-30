@@ -1,10 +1,9 @@
 /**
- * La caché de resultados (tarea 10, ADR 0041) sobre las conexiones de archivos (tarea 17, ADR 0040):
- * sus filas viven en el almacén de materialización, y una consulta sobre el almacén ve solo las
- * tablas de su conexión (ADR 0064). Lo que se prueba es que recargar una tabla de la conexión,
- * quitarla o cargar otra cambia lo que entrega la caché desde la consulta siguiente (nunca sale lo
- * viejo), y que lo que carga otra conexión no la toca: no puede leerlo. Las ventas y las personas
- * son inventadas.
+ * The result cache (task 10, ADR 0041) over file connections (task 17, ADR 0040): their rows live in
+ * the materialization store, and a query over the store sees only the tables of its connection (ADR
+ * 0064). What is tested is that reloading a table of the connection, removing it or loading another
+ * changes what the cache delivers from the next query on (the old never comes out), and that what
+ * another connection loads does not touch it: it cannot read it. The sales and people are made up.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -77,9 +76,9 @@ let deps: FileDeps;
 let queryDeps: QueryRunDeps;
 let workspaceId: string;
 let ana: Actor;
-/** Edita datasets pero solo ve el norte. */
+/** Edits datasets but only sees the north. */
 let beto: Actor;
-/** Dos conexiones de archivos del mismo espacio: sus tablas viven juntas en el almacén. */
+/** Two file connections of the same workspace: their tables live together in the store. */
 let connectionA: string;
 let connectionB: string;
 const roles = new Set<string>();
@@ -106,7 +105,10 @@ afterAll(async () => {
   await rm(folder, { recursive: true, force: true });
 });
 
-/** Sube un archivo a una conexión y lo carga en una tabla (si ya existía, dice que la reemplaza). */
+/**
+ * Uploads a file to a connection and loads it into a table (if it already existed, says it replaces
+ * it).
+ */
 async function load(
   connectionId: string,
   table: string,
@@ -203,7 +205,7 @@ beforeEach(async () => {
     ).id;
   connectionA = await connect("Archivos de ventas");
   connectionB = await connect("Archivos de metas");
-  // El rol de lectura de cada conexión es del servidor entero: se borra al final.
+  // The read role of each connection belongs to the whole server: it is dropped at the end.
   for (const id of [connectionA, connectionB])
     roles.add((await store.placeOf({ workspaceId, connectionId: id })).role);
 });
@@ -256,22 +258,22 @@ describe("recargar un archivo no deja salir lo viejo de la caché", () => {
     expect(second.origin).toBe("cache");
     expect(amounts(second)).toEqual([100, 200, 300]);
 
-    // Recargar la misma tabla con otros datos.
+    // Reload the same table with other data.
     await load(connectionA, "ventas", sales([10, "norte", 7], [11, "centro", 9]));
     const reloaded = await run(ana, dataset);
     expect(reloaded.origin).toBe("source");
     expect(ids(reloaded)).toEqual([10, 11]);
     expect(amounts(reloaded)).toEqual([7, 9]);
-    // Y lo nuevo sí se guarda.
+    // And the new is indeed saved.
     const again = await run(ana, dataset);
     expect(again.origin).toBe("cache");
     expect(ids(again)).toEqual([10, 11]);
   });
 
   it("una recarga hecha por una instancia con el formato anterior no deja en la caché la carga de antes", async () => {
-    // Durante una actualización sin detener todo, una instancia con el código anterior carga en
-    // el esquema del espacio (ADR 0064). Lo que entrega la consulta siguiente, y lo que guarda la
-    // caché bajo la huella nueva, tiene que ser esa carga y no la que ya estaba en la conexión.
+    // During an update without stopping everything, an instance with the previous code loads into
+    // the workspace schema (ADR 0064). What the next query delivers, and what the cache saves under
+    // the new fingerprint, has to be that load and not the one already in the connection.
     const owner = { workspaceId, connectionId: connectionA };
     roles.add(await loadWithLegacyFormat(db, store, owner, "ventas", 2));
     const dataset = await newDataset("Ventas", connectionA, "select count(*)::int from ventas");
@@ -288,9 +290,9 @@ describe("recargar un archivo no deja salir lo viejo de la caché", () => {
   });
 
   it("un dataset de A no lee la tabla que cargó B: falla con su motivo y no guarda nada", async () => {
-    // Antes del ADR 0064 el almacén era uno por espacio y esto corría. Ahora la tabla de B no está
-    // en el lugar de A: la base no la encuentra, y por eso lo que cargue B no puede cambiar lo que
-    // entrega una consulta de A.
+    // Before ADR 0064 the store was one per workspace and this ran. Now B's table is not in A's
+    // place: the database does not find it, and so what B loads cannot change what a query of A
+    // delivers.
     await load(connectionB, "metas", sales([1, "norte", 50], [2, "sur", 60]));
     const dataset = await newDataset("Metas", connectionA, "select * from metas order by id");
     const reasonOf = async () => {
@@ -302,7 +304,7 @@ describe("recargar un archivo no deja salir lo viejo de la caché", () => {
     };
     expect(await reasonOf()).toBe("table_not_in_connection");
     await load(connectionB, "metas", sales([1, "norte", 500], [2, "sur", 600], [3, "centro", 700]));
-    // No quedó nada guardado de la primera vez, y la segunda falla igual.
+    // Nothing was saved from the first time, and the second fails the same.
     expect(await reasonOf()).toBe("table_not_in_connection");
   });
 
@@ -330,25 +332,25 @@ describe("recargar un archivo no deja salir lo viejo de la caché", () => {
   });
 
   it("cargar una tabla de otra conexión no toca lo guardado de esta, que no puede leerla", async () => {
-    // Antes del ADR 0064 una consulta sobre el almacén podía leer cualquier tabla del espacio, y
-    // cargar una cambiaba la llave de todas. Ahora lo que carga B no está al alcance de A (la
-    // prueba de arriba): lo guardado de A sigue valiendo.
+    // Before ADR 0064 a query over the store could read any table of the workspace, and loading one
+    // changed the key of all. Now what B loads is out of A's reach (the test above): what A saved
+    // stays valid.
     await load(connectionA, "ventas", sales([1, "norte", 100]));
     const dataset = await newDataset("Ventas", connectionA, "select * from ventas");
     await run(ana, dataset);
     expect((await run(ana, dataset)).origin).toBe("cache");
     await load(connectionB, "otra", sales([1, "sur", 1]));
     expect((await run(ana, dataset)).origin).toBe("cache");
-    // Y una tabla nueva de A sí cambia la llave: puede leerla.
+    // And a new table of A does change the key: it can read it.
     await load(connectionA, "otra_de_a", sales([1, "sur", 1]));
     expect((await run(ana, dataset)).origin).toBe("source");
   });
 
   it("una carga que no llegó a marcarse lista no deja servir lo viejo después de cambiar la tabla", async () => {
-    // Lo que deja `materialize` si falla (o muere) entre cambiar la tabla y marcar la fila como
-    // lista: la fila en `loading` con el número de esa carga, y la tabla ya cambiada. Nadie la
-    // retoma sola, y por una hora nadie puede recargar ni quitar esa tabla (revisión de la
-    // integración).
+    // What `materialize` leaves if it fails (or dies) between changing the table and marking the
+    // row as ready: the row in `loading` with the number of that load, and the table already
+    // changed. Nobody takes it up by itself, and for an hour nobody can reload or remove that table
+    // (integration review).
     await load(connectionA, "ventas", sales([1, "norte", 100]));
     const dataset = await newDataset("Ventas", connectionA, "select * from ventas order by id");
     expect((await run(ana, dataset)).origin).toBe("source");
@@ -358,7 +360,7 @@ describe("recargar un archivo no deja salir lo viejo de la caché", () => {
       update materialization
          set status = 'loading', load_id = gen_random_uuid(), load_started_at = now()
        where workspace_id = ${workspaceId} and table_name = 'ventas'`);
-    // Mientras la fila dice que se está cargando, lo que se consulta no se guarda.
+    // While the row says it is loading, what is queried is not saved.
     const during = await run(ana, dataset);
     expect(during.origin).toBe("source");
     expect(ids(during)).toEqual([1]);
@@ -383,10 +385,10 @@ describe("recargar un archivo no deja salir lo viejo de la caché", () => {
   for (const background of [false, true]) {
     const path = background ? "por la cola" : "directo";
     it(`${path}: lo que se calculó mientras cambió lo cargado no se guarda; quitar la tabla después no lo revive`, async () => {
-      // Quitar una tabla hace que la huella vuelva a un valor que ya tuvo (la fila desaparece).
-      // Si una carga entera cae entre leer la huella y leer los datos, lo calculado ve la tabla
-      // nueva pero queda bajo la huella de antes; al quitarla, esa huella vuelve a armarse
-      // (revisión de la integración).
+      // Removing a table makes the fingerprint return to a value it already had (the row
+      // disappears). If a whole load falls between reading the fingerprint and reading the data,
+      // what was calculated sees the new table but stays under the previous fingerprint; on
+      // removing it, that fingerprint is built again (integration review).
       await load(connectionA, "ventas", sales([1, "norte", 100]));
       const dataset = await newDataset("Ventas", connectionA, "select * from ventas order by id");
       const listed = await listFiles(deps, ana, { workspaceId, connectionId: connectionA });
@@ -403,7 +405,7 @@ describe("recargar un archivo no deja salir lo viejo de la caché", () => {
       expect(listed.tables).toHaveLength(1);
       await removeVentas();
 
-      // La carga cae justo antes de que la consulta abra su sesión en el almacén.
+      // The load falls just before the query opens its session in the store.
       let loadFirst = true;
       queryDeps = {
         ...queryDeps,
@@ -430,7 +432,7 @@ describe("recargar un archivo no deja salir lo viejo de la caché", () => {
       } catch (caught) {
         error = caught;
       }
-      // Sin la tabla, falla como sin caché: no se entrega lo de la tabla quitada.
+      // Without the table, it fails as without cache: that of the removed table is not delivered.
       expect(isAppError(error)).toBe(true);
     });
   }
@@ -443,11 +445,11 @@ describe("recargar un archivo no deja salir lo viejo de la caché", () => {
     expect(before).not.toBeNull();
     expect(await storeStamp(db, mine)).toBe(before);
 
-    // Lo que carga B cambia la suya, no la de A.
+    // What B loads changes its own, not A's.
     await load(connectionB, "metas", sales([1, "norte", 50]));
     expect(await storeStamp(db, mine)).toBe(before);
     expect(await storeStamp(db, theirs)).not.toBe(before);
-    // Una carga en curso en B deja sin huella a B, no a A.
+    // A load in progress in B leaves B without a fingerprint, not A.
     await db.execute(sql`
       update materialization
          set status = 'loading', load_id = gen_random_uuid(), load_started_at = now()
@@ -516,7 +518,7 @@ describe("el precalentado de un dataset de archivos", () => {
       { workspaceId, datasetId: dataset },
       true,
     );
-    // Cada vuelta, un poco después de la anterior: el dataset vuelve a tocar cada minuto.
+    // Each turn, a little after the previous one: the dataset touches again each minute.
     let minutes = 0;
     const warm = () => {
       minutes += 2;
@@ -525,11 +527,11 @@ describe("el precalentado de un dataset de archivos", () => {
     expect(await warm()).toMatchObject({ checked: 1, warmed: 1, fresh: 0, failed: 0 });
     expect(await warm()).toMatchObject({ checked: 1, warmed: 0, fresh: 1 });
 
-    // B carga una tabla: no está al alcance de A, así que lo guardado de A sigue valiendo.
+    // B loads a table: it is out of A's reach, so what A saved stays valid.
     await load(connectionB, "metas", sales([1, "norte", 50]));
     expect(await warm()).toMatchObject({ checked: 1, warmed: 0, fresh: 1 });
 
-    // A recarga la suya: hay que calcular de nuevo, y lo nuevo es lo que se entrega.
+    // A reloads its own: it has to be calculated again, and the new is what is delivered.
     await load(connectionA, "ventas", sales([2, "sur", 200]));
     expect(await warm()).toMatchObject({ checked: 1, warmed: 1, fresh: 0 });
     const served = await run(ana, dataset);

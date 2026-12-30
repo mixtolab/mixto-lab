@@ -32,8 +32,8 @@ export function indexRows(text) {
   const mark = (i, what) => problems.push(`${INDEX}:${i + 1}: ${what}`);
   const start = lines.findIndex((l) => l.startsWith("|"));
   if (start === -1) return { rows, problems: [`${INDEX}:1: there is no table of decisions`] };
-  if (cells(lines[start])?.[0] !== "N.º" || !SEPARATOR.test(lines[start + 1] ?? "")) {
-    mark(start, "the table does not start with its header (`| N.º | … | … |`) and its separator");
+  if (cells(lines[start])?.[0] !== "No." || !SEPARATOR.test(lines[start + 1] ?? "")) {
+    mark(start, "the table does not start with its header (`| No. | … | … |`) and its separator");
     return { rows, problems };
   }
   let i = start + 2;

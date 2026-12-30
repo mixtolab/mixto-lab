@@ -1,9 +1,9 @@
 /**
- * Matriz de permisos: las 11 acciones de F0, las 2 del contrato de acceso a datos (ADR 0032) y la
- * de verificar (ADR 0239), por 4 roles: 56 celdas. Cada celda es una prueba.
+ * Permission matrix: the 11 actions of F0, the 2 of the data access contract (ADR 0032) and that of
+ * verifying (ADR 0239), by 4 roles: 56 cells. Each cell is a test.
  *
- * La matriz está escrita a mano, aparte de las listas de roles del código: es la copia de la
- * tabla aprobada en el plan. Si alguien cambia un rol sin cambiar la matriz, falla la celda.
+ * The matrix is written by hand, apart from the role lists of the code: it is the copy of the table
+ * approved in the plan. If someone changes a role without changing the matrix, the cell fails.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -22,7 +22,7 @@ import {
 const S = true;
 const N = false;
 
-/** Permiso, acción en palabras, y si puede: propietario, administrador, editor, lector. */
+/** Permission, action in words, and whether it can: owner, administrator, editor, reader. */
 const MATRIX: readonly (readonly [Permission, string, boolean, boolean, boolean, boolean])[] = [
   ["page.view", "ver páginas publicadas a las que tiene acceso", S, S, S, S],
   ["agent.use", "usar el agente", S, S, S, S],
@@ -53,7 +53,7 @@ const ELSEWHERE = "0193a000-0000-7000-8000-000000000002";
 const actorWith = (role: string, workspaceId = HOME): Actor =>
   actorFromMember({ userId: "0193a000-0000-7000-8000-0000000000aa", workspaceId, role });
 
-/** Un recurso del tipo que el permiso espera, en el espacio pedido. */
+/** A resource of the type the permission expects, in the asked workspace. */
 function resourceFor(permission: Permission, workspaceId: string): Resource {
   const type = PERMISSIONS[permission].on;
   return type === "workspace"

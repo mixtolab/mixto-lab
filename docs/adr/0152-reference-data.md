@@ -1,109 +1,103 @@
-# 0152. El generador de datos de referencia
+# 0152. The reference data generator
 
-Fecha: 2026-11-25. Estado: en main, sin revisar. Tarea 27 de F2 (N3). No toca rutas
-sensibles.
+Date: 2026-11-25. Status: in main, not reviewed. F2 task 27 (N3). It does not touch sensitive paths.
 
-## Contexto
+## Context
 
-La tarea 23 mide la paridad con la vara sobre un conjunto de datos serio, y el registro interno
-("Datos de referencia") pide un generador con semilla fija de una empresa de retail inventada, con
-una lista de complejidades, que cargue los datos en las familias de conectores de F1. F1 no dejó
-una versión chica: lo que había son las muestras `tienda` de la suite de conformidad
-(`packages/connectors/src/testing/memory-source.ts`), que son de la suite y no se tocan.
+Task 23 measures parity with the yardstick over a substantial data set, and the internal log ("Reference
+data") asks for a fixed-seed generator of an invented retail company, with a list of complexities, that
+loads data into the F1 connector families. F1 left no small version: only the conformance suite's
+`tienda` samples (`packages/connectors/src/testing/memory-source.ts`), which belong to the suite and are
+not touched.
 
-## Decisión
+## Decision
 
-1. **Paquete propio**, `packages/reference-data` (`@mixto/reference-data`). La única dependencia de
-   fuera es `pg`, que ya estaba en el lockfile. No declara ningún conector: con eso, borrar la
-   carpeta de uno sigue sin romper `pnpm install` (ADR 0081). La prueba que lee los datos por los
-   conectores vive en la app, que es la que los lleva, y los toma de su registro.
-2. **Determinismo.** El azar es propio y de enteros (FNV-1a y splitmix32). Cada parte (un canal,
-   una tienda y un día; un producto) tiene su secuencia, sacada de la semilla y de su clave: el
-   orden no cambia ningún valor y no hay que recordar una parte para generar otra. No se usa
-   `Math.random`, el reloj ni `Intl`. El dinero va en la unidad mínima, como entero.
-3. **Nada fijo del equipo ni del producto.** La configuración es un documento con
-   `schemaVersion`: semilla, primer día, instante de corte, regla de la hora local, decimales de la
-   moneda y tamaño. La regla de la hora (desfase y, si hay, cuándo empieza y termina el horario de
-   verano) se entrega escrita, no como nombre de zona: la base de zonas cambia con la versión de
-   Node, y con ella cambiarían los datos de una misma semilla.
-4. **Llegada de datos.** Cada documento lleva `cargado_en` y solo existe si llegó hasta el corte.
-   De ahí salen la hora en curso incompleta, los envíos atrasados y las correcciones de días
-   cerrados. Una corrida con un corte posterior trae las filas de hechos de una anterior sin
-   cambiar ninguna y suma las que llegaron después (hay prueba). No vale para `cargas`, que es un
-   resumen del corte, ni para las dimensiones que muestran solo lo ya ocurrido (cierres, cambios de
-   cadena y de colección).
-5. **Qué total se anuncia.** El manifiesto trae filas y SHA-256 de cada tabla, y los totales "como
-   quedan cargados al corte": devoluciones, notas de crédito y correcciones incluidas. La venta no
-   trae filas repetidas. El tráfico sí, y anuncia las dos cifras (`visitsAsLoaded` y `visits`). Las
-   sumas son de enteros; si una se pasa de los enteros exactos, la corrida se detiene.
-6. **Memoria acotada.** Quedan las dimensiones, un lote de 2.000 filas por tabla, los totales por
-   llave (mes, canal, marca, cadena, año), la tabla de cargas (a lo más 4 fuentes por 3.660 días) y
-   las horas de hasta 64 días, que al llenarse se vacían y se recalculan.
-7. **Un destino por familia.**
-   - `sql`: Postgres. Un esquema nuevo, en una sola transacción: o queda entero o no queda nada. No
-     escribe en un esquema que ya existe. De dos cargas al mismo, la segunda espera en
-     `create schema` y falla. Cortan las esperas: la conexión (10 s), un candado (30 s) y cada
-     orden (30 min, en el servidor; el cliente, 10 s después). El manifiesto queda en la tabla
-     `manifiesto`.
-   - `tabular`: un CSV por tabla y `manifest.json`. Se escribe en una carpeta de trabajo propia que
-     al final toma el nombre pedido. De dos corridas a la misma carpeta, una la toma entera y la
-     otra falla y borra lo suyo. Una corrida matada a la fuerza deja su carpeta `.…parcial-…`.
-   - `api`: un servicio HTTP de solo lectura, por páginas, bajo `/v1`, con ficha. Guarda en memoria
-     lo que sirve, con un tope de 600.000 filas: si las tablas pedidas lo pasan, no parte. Por
-     omisión, tráfico, dotación y presupuestos. Escucha solo en este equipo.
+1. **Its own package**, `packages/reference-data` (`@mixto/reference-data`). Its only external
+   dependency is `pg`, already in the lockfile. It declares no connector, so deleting a connector folder
+   still does not break `pnpm install` (ADR 0081). The test reading the data through connectors lives in
+   the app, which carries them, and takes them from its registry.
+2. **Determinism.** Randomness is custom integer (FNV-1a and splitmix32). Each part (a channel, a store
+   and a day; a product) has its own sequence derived from seed and key: order changes no value and no
+   part must be remembered to generate another. `Math.random`, the clock and `Intl` are not used. Money
+   is in minor units, as integers.
+3. **Nothing tied to the team or product.** Configuration is a document with `schemaVersion`: seed,
+   first day, cutoff instant, local time rule, currency decimals and size. The time rule (offset and
+   daylight saving start and end, if any) is written out, not a zone name: the zone database changes
+   with Node versions, which would change same-seed data.
+4. **Data arrival.** Each document carries `cargado_en` and exists only if it arrived by the cutoff.
+   Hence the incomplete current hour, late sends and corrections of closed days. A later cutoff returns
+   an earlier run's fact rows unchanged plus those that arrived since (tested). Not so for `cargas`, a
+   cutoff summary, or for dimensions showing only what has happened (closings, chain and collection
+   changes).
+5. **Which totals are announced.** The manifest carries each table's rows and SHA-256, and totals "as
+   loaded at the cutoff": returns, credit notes and corrections included. Sales have no duplicate rows.
+   Traffic does, and announces both figures (`visitsAsLoaded` and `visits`). Sums are of integers; if
+   one exceeds exact integers, the run stops.
+6. **Bounded memory.** Held: dimensions, a 2,000-row batch per table, totals per key (month, channel,
+   brand, chain, year), the loads table (at most 4 sources × 3,660 days) and hours for up to 64 days,
+   emptied and recalculated when full.
+7. **One destination per family.**
+   - `sql`: Postgres. A new schema in one transaction: all or nothing. Never writes into an existing
+     schema. Of two loads to the same one, the second waits at `create schema` and fails. Waits are
+     bounded: connection (10 s), lock (30 s), statement (30 min server-side; client 10 s later). The
+     manifest is kept in the `manifiesto` table.
+   - `tabular`: one CSV per table and `manifest.json`, written into a private working folder renamed to
+     the requested name at the end. Of two runs to one folder, one wins whole and the other fails and
+     deletes its own. A force-killed run leaves its `.…parcial-…` folder.
+   - `api`: a read-only, paginated HTTP service under `/v1`, with a token. Serves from memory, capped at
+     600,000 rows: if requested tables exceed it, it does not start. Default: traffic, staffing,
+     budgets. Listens locally only.
 
-   BigQuery es de la familia `sql` y no tiene destino propio: haría falta el servicio de verdad. Las
-   planillas en línea y los archivos remotos leen los mismos CSV, una vez subidos a su servicio.
-8. **La página de referencia todavía no existe** (tarea 23). La condición de terminada se comprueba
-   contra lo que la va a alimentar: los totales anunciados contra consultas directas a lo cargado
-   (`postgres.test.ts`) y contra lo que entregan los conectores de Postgres, de archivos y de API
-   (`apps/web/src/server/reference-data.test.ts`).
+   BigQuery is in the `sql` family with no destination of its own: it needs the real service. Online
+   spreadsheets and remote files read the same CSVs once uploaded.
+8. **The reference page does not exist yet** (task 23). The done condition is checked against its future
+   feed: announced totals vs direct queries on loaded data (`postgres.test.ts`) and vs what the
+   Postgres, file and API connectors deliver (`apps/web/src/server/reference-data.test.ts`).
 
-## Las complejidades, y dónde se comprueba cada una
+## The complexities, and where each one is checked
 
-Cada fila de la tabla del registro interno es un `describe` con su nombre en
+Each row of the internal log's table is a named `describe` in
 `packages/reference-data/src/complexities.test.ts`.
 
-| Área             | Cómo está en los datos                                                                                                                                                                                  |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Ventas           | Cuatro canales con reglas propias (tabla `canales`); devoluciones y cambios con líneas en negativo; notas de crédito sin unidades; descuento por línea y por boleta, prorrateado; instante y hora local |
-| Tiempo           | Cuatro años; calendario de semanas con trimestres 4-5-4 y un año de 53 semanas; Pascua y feriados por semana del mes; cuatro eventos de nombre inventado; días de 23 y 25 horas                         |
-| Llegada de datos | Envíos atrasados que llegan entre dos y siete días después, correcciones de 2 a 12 días después con la fecha del día cerrado, corte a media hora, un día de venta que nunca llega                       |
-| Tiendas          | Una apertura, un cierre, una remodelación y dos cambios de cadena con su historia; el nombre se escribe distinto en `trafico`, y cadena y marca en `presupuestos`                                       |
-| Productos        | Departamento, categoría y subcategoría; color y medida; historia de colecciones; sin clasificar; imágenes, algunas faltan (son direcciones de un dominio reservado: no hay archivos)                    |
-| Metas            | Importe y unidades por mes, cadena y marca                                                                                                                                                              |
-| Otras fuentes    | Tráfico (llega al día siguiente), dotación (el lunes siguiente), inventario (foto diaria, a la mañana siguiente) y la tabla `cargas`                                                                    |
-| Permisos         | `usuarios_prueba` y `permisos_prueba` (marca y tienda, con `*`, y una persona sin nada); las columnas personales van marcadas en `schema.ts`                                                            |
-| Volumen          | El tamaño `completo` (abajo)                                                                                                                                                                            |
-| Suciedad         | Nulos, envíos de tráfico repetidos, clientes repetidos escritos distinto, códigos, medidas y horas como texto, textos con comillas, saltos de línea, tabulación, fórmula, etiquetas y otros alfabetos   |
+| Area          | How it is in the data                                                                                                                                                                            |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Sales         | Four channels with their own rules (`canales` table); returns and exchanges with negative lines; credit notes without units; discount per line and per receipt, prorated; instant and local time |
+| Time          | Four years; week calendar with 4-5-4 quarters and a 53-week year; Easter and holidays by week of the month; four events with invented names; 23 and 25 hour days                                 |
+| Data arrival  | Late sends that arrive between two and seven days later, corrections 2 to 12 days later with the date of the closed day, cutoff at half an hour, a sales day that never arrives                  |
+| Stores        | One opening, one closing, one remodeling and two changes of chain with their history; the name is written differently in `trafico`, and chain and brand in `presupuestos`                        |
+| Products      | Department, category and subcategory; color and size; history of collections; unclassified; images, some are missing (they are addresses of a reserved domain: there are no files)               |
+| Targets       | Amount and units by month, chain and brand                                                                                                                                                       |
+| Other sources | Traffic (arrives the next day), staffing (the following Monday), inventory (daily snapshot, the next morning) and the `cargas` table                                                             |
+| Permissions   | `usuarios_prueba` and `permisos_prueba` (brand and store, with `*`, and a person with nothing); personal columns are marked in `schema.ts`                                                       |
+| Volume        | The `completo` size (below)                                                                                                                                                                      |
+| Dirt          | Nulls, repeated traffic sends, repeated customers written differently, codes, sizes and hours as text, texts with quotes, line breaks, tab, formula, tags and other alphabets                    |
 
-**Qué queda sin cargar.** El tamaño `completo` se generó entero sin destino, pero no se cargó en
-ninguna base ni se escribió en archivos: el Postgres de las pruebas comparte 4 GB con otros
-contenedores. Las pruebas usan `chico` y tamaños menores.
+**Not loaded.** The `completo` size was fully generated without a destination, but never loaded into a
+database or written to files: the test Postgres shares 4 GB with other containers. Tests use `chico` and
+smaller.
 
-## Cifras
+## Figures
 
-Medidas en un Mac con Apple M4 Pro y 24 GB, con Node 24 y la configuración de semilla `referencia`, desde
-2022-11-01, corte 2026-11-01T18:30:00Z, dos decimales, horario de verano inventado y
-`"size": "completo"`:
+Measured on a Mac with Apple M4 Pro and 24 GB, with Node 24 and the configuration with seed `referencia`, from
+2022-11-01, cutoff 2026-11-01T18:30:00Z, two decimals, invented daylight saving and `"size": "completo"`:
 
 ```sh
 /usr/bin/time -l pnpm --filter @mixto/reference-data generate resumen --config completo.json
 ```
 
-Sin destino (`resumen`): genera, suma y calcula las sumas de control, sin escribir ni cargar.
+Without a destination (`resumen`): generates, sums and checksums, no writing or loading.
 
-| Qué                            | Cifra                 |
-| ------------------------------ | --------------------- |
-| Líneas de venta                | 44.551.446            |
-| Documentos de venta            | 24.889.289            |
-| Fotos de inventario            | 20.915.280            |
-| Horas de tráfico y de dotación | 2.099.532 y 2.065.776 |
-| Clientes                       | 400.000               |
-| Tiempo                         | 144 s                 |
-| Memoria residente máxima       | 316 MB                |
+| What                          | Figure                  |
+| ----------------------------- | ----------------------- |
+| Sales lines                   | 44,551,446              |
+| Sales documents               | 24,889,289              |
+| Inventory snapshots           | 20,915,280              |
+| Traffic hours and staff hours | 2,099,532 and 2,065,776 |
+| Customers                     | 400,000                 |
+| Time                          | 144 s                   |
+| Maximum resident memory       | 316 MB                  |
 
-## Cómo se usa
+## How it is used
 
 ```sh
 cat > referencia.json <<'JSON'
@@ -119,10 +113,10 @@ REFERENCE_DATA_DATABASE_URL=postgres://… pnpm --filter @mixto/reference-data g
 REFERENCE_DATA_API_TOKEN=… pnpm --filter @mixto/reference-data generate api --config referencia.json --puerto 4321
 ```
 
-La dirección de la base y la ficha entran por variables de entorno, no como argumentos. Es una
-herramienta de quien desarrolla: una instalación de la app no la necesita ni la lleva.
+Database address and token come via environment variables, not arguments. It is a developer tool: app
+installations neither need nor ship it.
 
-Para conectarlo a la app con una cuenta que solo lee, después de cargar:
+To connect it to the app with a read-only account, after loading:
 
 ```sql
 create role lector login password '…';
@@ -130,45 +124,40 @@ grant usage on schema referencia to lector;
 grant select on all tables in schema referencia to lector;
 ```
 
-## Supuestos, y qué pasa si fallan
+## Assumptions, and what happens if they fail
 
-- La regla de la hora admite cambios entre la 1 y las 4 y un adelanto de hasta 60 minutos. Una
-  zona que cambia a medianoche o que cambió de regla en la historia no se puede escribir: la
-  configuración se rechaza o los datos usan una sola regla. No se pierde nada.
-- Para que un agrupado por hora de la app calce con `hora_local`, la zona que se configure en la
-  app tiene que cumplir la misma regla. `fecha_negocio` y `hora_local` vienen guardadas y no
-  dependen de eso.
-- El calendario elige el mes en que termina el año comercial para que haya un año de 53 semanas
-  entero dentro de la historia. Con una historia de cuatro años siempre lo hay (prueba con 732
-  comienzos, de 2000 a 2060). Con una más corta puede no haberlo.
-- Casi todas las devoluciones apuntan a una venta que está. Las que no, son del día que nunca
-  llegó o de un envío que todavía no entra: así pasa en una fuente real.
+- The time rule admits switches between 1 and 4 a.m. and shifts up to 60 minutes. A zone that switches
+  at midnight or changed its rule historically cannot be expressed: the configuration is rejected or
+  data use one rule. Nothing is lost.
+- For the app's hourly grouping to match `hora_local`, the app's zone must follow the same rule.
+  `fecha_negocio` and `hora_local` are stored and independent of it.
+- The calendar picks the fiscal year-end month so a full 53-week year falls within history. A four-year
+  history always has one (tested with 732 starts, 2000 to 2060). A shorter one may not.
+- Almost all returns point to an existing sale. The rest belong to the day that never arrived or a send
+  not yet in: real sources do that.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Tarea 23:** cargar con el destino `postgres`, y comparar cada número de la página con
-  `manifiesto.contenido->'totals'` y con una consulta directa. Las consultas de
-  `postgres.test.ts` sirven de punto de partida (la venta por cadena se une con
-  `tiendas_cadena` por rango de fechas, y por año comercial con `calendario`).
-- La carga grande, de `mediano` hacia arriba, y su tiempo, quedan por medir cuando la 23 lo
-  necesite. Si la carga por lotes con `unnest` no alcanza, la alternativa es `copy`, que pide una
-  dependencia nueva.
-- El inventario es una serie propia: no sale de la venta. Si un widget cruza los dos, habrá que
-  derivarlo.
-- El presupuesto cubre solo la venta con tienda (los canales sin tienda no tienen cadena).
-- F6 puede publicar estos datos como ejemplo del producto.
-- `permisos_prueba` nombra las marcas por su nombre y las tiendas por su código, con `*` para
-  todo, y las tablas de hechos llevan `marca_id` y `tienda_id`. Para probar los permisos de la app
-  con el contrato de acceso (ADR 0032), el dataset tiene que traer las columnas del nombre y del
-  código, y el `*` pasa al comodín del contrato.
+- **Task 23:** load via the `postgres` destination, and compare each page number with
+  `manifiesto.contenido->'totals'` and a direct query. The queries of `postgres.test.ts` serve as a
+  starting point (sales by chain are joined with `tiendas_cadena` by date range, and by business year
+  with `calendario`).
+- Large loads (`mediano` up) and their time are to be measured when 23 needs them. If batched `unnest`
+  is not enough, the alternative is `copy`, needing a new dependency.
+- Inventory is an independent series, not derived from sales. A widget crossing them will need it
+  derived.
+- Budgets cover only store sales (storeless channels have no chain).
+- F6 can publish these data as the product's example.
+- `permisos_prueba` names brands by their name and stores by their code, with `*` for all, and the fact
+  tables carry `marca_id` and `tienda_id`. To test app permissions with the access contract (ADR 0032),
+  the dataset must include name and code columns, and `*` becomes the contract's wildcard.
 
-## Cambio de rubro (26-dic-2026)
+## Change of trade (26-Dec-2026)
 
-El equipo decidió, antes de publicar el repo, que la empresa inventada fuera de hogar y ferretería, para
-que no se parezca a ningún negocio real conocido. Cambian los departamentos, las categorías, las
-medidas, los nombres de producto difíciles y la forma del número de documento de las personas. La
-columna `talla` de `variantes` pasa a `medida`. Las cadenas, las marcas, las tiendas, las
-cantidades y los totales de la venta local quedan igual. Cambia la venta en el exterior en moneda
-base: la moneda inventada `XBB` pasa a `XQB` (`XBB` es un código ISO real) y, como el código entra
-en la semilla de sus tipos de cambio, cambian esos tipos y lo que se calcula con ellos. Las cargas hechas antes de este cambio hay que rehacerlas:
-los datos se generan, no se guardan, así que no hay nada que convertir.
+Before publishing the repo, the team decided the invented company should be in home and hardware, to
+resemble no known real business. Departments, categories, sizes, the tricky product names and the format
+of personal ID numbers change. The `talla` column of `variantes` becomes `medida`. Chains, brands,
+stores, quantities and local sales totals are unchanged. Foreign sales in base currency change: the
+invented currency `XBB` becomes `XQB` (`XBB` is a real ISO code), and since the code seeds its exchange
+rates, the rates and derived values change. Earlier loads must be redone: data are generated, not
+stored, so nothing to convert.

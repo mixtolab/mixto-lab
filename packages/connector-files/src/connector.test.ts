@@ -17,7 +17,7 @@ import { createFilesConnector } from "./connector";
 import { FILES_MANIFEST } from "./manifest";
 import { csvText, uploadedBytes, uploadedText, uploadedWorkbook, workbookBytes } from "./testing";
 
-/** Las opciones de lectura con los valores por defecto del manifiesto, como las entrega el contrato. */
+/** The read options with the manifest's default values, as the contract delivers them. */
 const DEFAULT_OPTIONS = {
   delimiter: "auto",
   header: true,
@@ -88,7 +88,7 @@ describe("manifiesto", () => {
       "jsonl",
       "ndjson",
     ]);
-    // Un libro no es texto: la plataforma no lo revisa como texto al subirlo.
+    // A workbook is not text: the platform does not check it as text on upload.
     expect(FILES_MANIFEST.resource.upload.text.map((entry) => entry.extension)).toEqual([
       "csv",
       "tsv",
@@ -129,7 +129,7 @@ describe("manifiesto", () => {
   it("lo guardado antes de la versión 4 se sigue leyendo como entonces, salvo la coma elegida", () => {
     const upgraded = (settingsVersion: number, values: Record<string, string>) =>
       readStoredResourceOptions(createFilesConnector(), { settingsVersion, values });
-    // «Punto» venía puesto: nadie sabe si se eligió.
+    // «Punto» came set: nobody knows whether it was chosen.
     for (const version of [1, 2, 3]) {
       expect(upgraded(version, { decimalSeparator: "point" })).toMatchObject({
         decimalSeparator: "plain",
@@ -138,7 +138,7 @@ describe("manifiesto", () => {
     }
     expect(upgraded(3, {})).toMatchObject({ decimalSeparator: "plain", dateOrder: "iso" });
     expect(upgraded(3, { decimalSeparator: "comma" })).toMatchObject({ decimalSeparator: "comma" });
-    // Lo de la 4 ya se eligió con las opciones nuevas.
+    // That of 4 was already chosen with the new options.
     expect(upgraded(4, { decimalSeparator: "point", dateOrder: "auto" })).toMatchObject({
       decimalSeparator: "point",
       dateOrder: "auto",
@@ -267,7 +267,7 @@ describe("tipos de las columnas", () => {
     expect(streams).toBe(1);
     await readWith(counted);
     expect(streams).toBe(3);
-    // En automático hay que mirar los valores para saber cómo se escriben los números.
+    // On automatic one has to look at the values to know how the numbers are written.
     await readWith(counted, { typeOverrides });
     expect(streams).toBe(5);
   });
@@ -277,7 +277,7 @@ describe("tipos de las columnas", () => {
     const read = await readWith(uploadedText("a.csv", "a;b;c\n1,5;1.234;1.5\n-2,25;7;2\n"), {
       options,
     });
-    // El punto separa miles; donde no forma grupos de tres, no es un número.
+    // The point separates thousands; where it does not form groups of three, it is not a number.
     expect(typesOf(read)).toEqual(["decimal", "integer", "text"]);
     expect(read.rows[0]).toEqual(["1.5", 1234, "1.5"]);
     expect(read.rows[1]?.[0]).toBe("-2.25");
@@ -461,7 +461,7 @@ describe("límites y cancelación", () => {
         await new Promise(() => undefined);
       },
     };
-    // Mientras todavía se sabe poco del archivo (el separador, el encabezado)...
+    // While little is still known of the file (the separator, the header)...
     const controller = new AbortController();
     const opening = openWith(never, {
       typeOverrides: { n: "integer" },
@@ -470,7 +470,7 @@ describe("límites y cancelación", () => {
     controller.abort(new Error("cancelado"));
     expect(await opening).toBeInstanceOf(Error);
 
-    // ...y con las filas ya llegando.
+    // ...and with the rows already arriving.
     const second = new AbortController();
     const cursor = await openWith(never, {
       options: { delimiter: "comma", decimalSeparator: "point" },
@@ -588,7 +588,7 @@ describe("archivos armados para hacer daño", () => {
   });
 
   it("filas muy largas salen en lotes acotados por tamaño, no solo por número de filas", async () => {
-    // 240 filas de 100.000 caracteres: 24 MB. Con un lote de 5.000 filas cabría el archivo entero.
+    // 240 rows of 100,000 characters: 24 MB. With a batch of 5,000 rows the whole file would fit.
     const line = `${"x".repeat(49_999)},${"y".repeat(49_999)}\n`;
     const upload = uploadedText("a.csv", `a,b\n${line.repeat(240)}`, { chunk: 4 * 1024 * 1024 });
     const cursor = await openWith(upload, {
@@ -608,7 +608,7 @@ describe("archivos armados para hacer daño", () => {
       await cursor.close();
     }
     expect(rows).toBe(240);
-    // Ningún lote pasa del tope más una fila.
+    // No batch passes the cap plus one row.
     expect(Math.max(...sizes)).toBeLessThanOrEqual(MAX_BATCH_CHARS + 100_000);
     expect(sizes.length).toBeGreaterThanOrEqual(3);
   });
@@ -633,7 +633,8 @@ describe("el separador de un archivo sin salto de línea al final", () => {
   });
 
   it("una sola fila más larga que la muestra de 64 KB también se lee con su separador", async () => {
-    // Mil columnas de 73 caracteres: 73 KB en una fila sin salto, más que la muestra.
+    // A thousand columns of 73 characters: 73 KB in a row without a line break, more than the
+    // sample.
     const names = Array.from(
       { length: 1000 },
       (_, index) => `columna_${String(index).padStart(4, "0")}_${"x".repeat(60)}`,
@@ -657,11 +658,11 @@ describe("el separador de un archivo sin salto de línea al final", () => {
 });
 
 describe("lotes acotados por lo que de verdad pesan", () => {
-  /** Cuánto pesa una fila convertida: lo que ocupan sus textos (aquí todo viaja como texto). */
+  /** How much a converted row weighs: what its texts take (here everything travels as text). */
   const weight = (row: Row) =>
     row.reduce<number>((sum, value) => sum + String(value ?? "").length, 0);
 
-  /** Recorre el resultado lote a lote, sin guardar las filas: mide y suelta. */
+  /** Goes through the result batch by batch, without keeping the rows: measures and lets go. */
   async function measure(cursor: ResultCursor, sample?: () => void) {
     const batches: { rows: number; chars: number }[] = [];
     let rows = 0;
@@ -687,7 +688,7 @@ describe("lotes acotados por lo que de verdad pesan", () => {
   };
 
   it("100 columnas por 2000 filas de 1e999: ningún lote pasa del tope más una fila", async () => {
-    // 1,2 MB de archivo; cada celda ya convertida son mil dígitos: 200 millones de caracteres.
+    // 1.2 MB of file; each converted cell is a thousand digits: 200 million characters.
     const upload = uploadedText("a.csv", decimals(100, 2000), { chunk: 64 * 1024 });
     const cursor = await openWith(upload, { limits: { maxBatchRows: 5000 } });
     expect(cursor.columns.every((column) => column.type === "decimal")).toBe(true);
@@ -697,13 +698,13 @@ describe("lotes acotados por lo que de verdad pesan", () => {
     expect(Math.max(...batches.map((batch) => batch.chars))).toBeLessThanOrEqual(
       MAX_BATCH_CHARS + oneRow,
     );
-    // El tope corta de verdad: no es un solo lote ni uno por fila.
+    // The cap really cuts: it is not a single batch nor one per row.
     expect(batches.length).toBeGreaterThan(20);
     expect(batches.length).toBeLessThan(2000);
   }, 60_000);
 
   it("el cero con exponente negativo, el peor decimal, también se acota", async () => {
-    // `-1e-999` se escribe con siete caracteres y se guarda con mil dos.
+    // `-1e-999` is written with seven characters and stored with a thousand and two.
     const upload = uploadedText("a.csv", decimals(100, 400, "-1e-999"), { chunk: 64 * 1024 });
     const cursor = await openWith(upload, { limits: { maxBatchRows: 5000 } });
     const { rows, batches } = await measure(cursor);
@@ -728,7 +729,7 @@ describe("lotes acotados por lo que de verdad pesan", () => {
     );
   }, 60_000);
 
-  /** Filas de valores de texto de un millón de caracteres, con su encabezado. */
+  /** Rows of text values of a million characters, with their header. */
   const millions = (columns: number, rows: number) => {
     const big = "x".repeat(1_000_000);
     const row = `${Array.from({ length: columns }, () => big).join(",")}\n`;
@@ -737,7 +738,7 @@ describe("lotes acotados por lo que de verdad pesan", () => {
   };
 
   it("con las filas más largas que se leen, un lote no pasa de dos veces el tope", async () => {
-    // Ocho valores de un millón de caracteres: una fila casi del tope de un lote.
+    // Eight values of a million characters: a row almost at the cap of a batch.
     const cursor = await openWith(uploadedText("a.csv", millions(8, 5)), {
       limits: { maxBatchRows: 5000 },
     });
@@ -751,8 +752,9 @@ describe("lotes acotados por lo que de verdad pesan", () => {
   }, 60_000);
 
   it("una fila más larga que el tope de una fila no se lee: es un error de configuración", async () => {
-    // Nueve valores de un millón: antes salía en un lote de ella sola, y con mil valores así
-    // una sola fila eran mil millones de caracteres. Falla igual con los tipos ya elegidos.
+    // Nine values of a million: before, it came out in a batch of its own, and with a thousand such
+    // values a single row was a billion characters. It fails the same with the types already
+    // chosen.
     const text = millions(9, 3);
     const overrides = Object.fromEntries(
       Array.from({ length: 9 }, (_, index) => [`t${index}`, "text" as const]),
@@ -771,7 +773,7 @@ describe("lotes acotados por lo que de verdad pesan", () => {
   }, 60_000);
 
   it("una fila que pasa del tope solo al convertirse tampoco se lee, y dice cuál es", async () => {
-    // Diez listas de `1e20`: 2 millones de caracteres en el archivo y 8,8 millones convertidas.
+    // Ten lists of `1e20`: 2 million characters in the file and 8.8 million converted.
     const list = `"[${Array.from({ length: 40_000 }, () => "1e20").join(",")}]"`;
     const header = Array.from({ length: 10 }, (_, index) => `j${index}`);
     const small = Array.from({ length: 10 }, () => "[1]").join(",");
@@ -787,9 +789,9 @@ describe("lotes acotados por lo que de verdad pesan", () => {
   }, 60_000);
 
   it("un lote liviano de filas que ocupan mucho en el archivo también se corta", async () => {
-    // Un texto corto y un JSON de un millón de espacios: la fila pesa 22 caracteres convertida
-    // y un millón en el archivo. El texto es un pedazo del trozo leído y lo retiene mientras
-    // viva: un lote contado solo por lo convertido se quedaría con el archivo entero.
+    // A short text and a JSON of a million spaces: the row weighs 22 characters converted and a
+    // million in the file. The text is a piece of the chunk read and holds it while it lives: a
+    // batch counted only by what is converted would keep the whole file.
     const line = `${"k".repeat(20)},[${" ".repeat(999_976)}]\n`;
     expect(line.length).toBe(1_000_000);
     const cursor = await openWith(uploadedText("a.csv", `t,j\n${line.repeat(30)}`), {
@@ -798,7 +800,7 @@ describe("lotes acotados por lo que de verdad pesan", () => {
     });
     const { rows, batches } = await measure(cursor);
     expect(rows).toBe(30);
-    // Lo que ocupan en el archivo las filas de un lote: a lo más el tope más una fila.
+    // What the rows of a batch take in the file: at most the cap plus one row.
     for (const batch of batches) {
       expect(batch.rows * line.length).toBeLessThanOrEqual(MAX_BATCH_CHARS + line.length);
     }
@@ -806,7 +808,7 @@ describe("lotes acotados por lo que de verdad pesan", () => {
   }, 60_000);
 
   it("con 1000 columnas por 2000 filas de 1e999 la memoria no pasa de unos cientos de MB", async () => {
-    // Sin el arreglo, el lote de la carga (5000 filas) junta 2000 filas de un millón de caracteres: 2 GB.
+    // Without the fix, the load batch (5000 rows) gathers 2000 rows of a million characters: 2 GB.
     const upload = uploadedText("a.csv", decimals(1000, 2000), { chunk: 1024 * 1024 });
     const baseline = process.memoryUsage().heapUsed;
     let peak = baseline;
@@ -816,8 +818,9 @@ describe("lotes acotados por lo que de verdad pesan", () => {
     });
     expect(rows).toBe(2000);
     const growthMb = (peak - baseline) / (1024 * 1024);
-    // Un lote es a lo más 8 Mi caracteres (unos 8 MB de texto): la cota deja mucho margen para
-    // lo que el recolector aún no soltó, y queda lejos del gigabyte que daría un lote sin tope.
+    // A batch is at most 8 Mi characters (some 8 MB of text): the bound leaves much margin for what
+    // the collector has not yet freed, and stays far from the gigabyte a batch without a cap would
+    // give.
     expect(growthMb).toBeLessThan(300);
   }, 120_000);
 });

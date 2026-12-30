@@ -1,7 +1,7 @@
 /**
- * Los widgets de indicadores en el visor, en teléfono (390 px; tarea 12 de F2, ADR 0173): las
- * tarjetas y los medidores van de a dos, la fila a lo ancho con sus indicadores de a dos, y nada
- * obliga a desplazarse de lado. La ruta de datos (tarea 8) la reemplaza el navegador.
+ * The KPI widgets in the viewer, on a phone (390 px; task 12 of F2, ADR 0173): the cards and the
+ * gauges go two by two, the row full width with its KPIs two by two, and nothing forces one to
+ * scroll sideways. The data route (task 8) is replaced by the browser.
  */
 import { LOCALE_COOKIE } from "../src/i18n/locales";
 import { cookieName } from "../src/lib/cookie-names";
@@ -50,7 +50,7 @@ test("teléfono (390 px): las tarjetas y los medidores van de a dos y la fila a 
     });
     return medida;
   };
-  // De a dos: Venta neta y Unidades comparten renglón; Conversión baja al siguiente.
+  // Two by two: Venta neta and Unidades share a line; Conversión drops to the next.
   const [venta, unidades, conversion] = await Promise.all(
     ["Venta neta", "Unidades", "Conversión"].map(caja),
   );
@@ -58,7 +58,7 @@ test("teléfono (390 px): las tarjetas y los medidores van de a dos y la fila a 
   expect(unidades?.x ?? 0).toBeGreaterThan(venta?.right ?? 0);
   expect(conversion?.y ?? 0).toBeGreaterThan(venta?.y ?? 0);
   expect(conversion?.x).toBe(venta?.x);
-  // La fila ocupa todo el ancho y parte sus cuatro indicadores en dos renglones de a dos.
+  // The row takes the whole width and splits its four KPIs into two lines of two.
   const fila = await caja("Resumen de la semana");
   expect(fila.width).toBeGreaterThan(300);
   const terminos = await celda(page, "Resumen de la semana")
@@ -67,17 +67,18 @@ test("teléfono (390 px): las tarjetas y los medidores van de a dos y la fila a 
   expect(terminos[1]).toBe(terminos[0]);
   expect(terminos[3]).toBe(terminos[2]);
   expect(terminos[2] ?? 0).toBeGreaterThan(terminos[0] ?? 0);
-  // La cifra del medidor cabe dentro de su arco también en la celda angosta.
+  // The gauge figure fits inside its arc also in the narrow cell.
   const medidor = celda(page, "Meta de la semana");
   const arco = await medidor.locator("svg").first().boundingBox();
   const cifra = await cifraDelMedidor(page, "Meta de la semana");
   expect(cifra.left).toBeGreaterThan(arco?.x ?? 0);
   expect(cifra.right).toBeLessThan((arco?.x ?? 0) + (arco?.width ?? 0));
 
-  // Las viñetas llenan el ancho de su celda sin estirarla (segunda tanda, ADR 0209).
+  // The bullets fill the width of their cell without stretching it (second batch, ADR 0209).
   await comprobarVineta(page, "Venta contra la meta");
   await comprobarVineta(page, "Devoluciones del mes");
-  // El número destacado pide una fila y crece hasta su texto: no queda hueco debajo (ADR 0209).
+  // The highlighted number asks for one row and grows up to its text: no gap is left below (ADR
+  // 0209).
   const destacado = celda(page, "Clientes nuevos");
   const texto = await destacado.locator("p").last().boundingBox();
   const fondo = await destacado.evaluate(

@@ -1,12 +1,12 @@
 /**
- * Qué comprobaciones de la suite de conformidad no pueden saltarse, según lo que el manifiesto
- * declara. `conformance.test.ts` lo usa para que una prueba que pasa porque casi todo se saltó no
- * cuente como pasada. La lista sale del manifiesto y no se edita al cambiar de familia.
+ * Which checks of the conformance suite cannot be skipped, according to what the manifest declares.
+ * `conformance.test.ts` uses it so that a test that passes because almost everything was skipped
+ * does not count as passed. The list comes from the manifest and is not edited on changing family.
  */
 import type { Capability, ConnectorManifest } from "@mixto/connectors";
 import type { ConformanceReport } from "@mixto/connectors/conformance";
 
-/** Las comprobaciones que el manifiesto hace obligatorias. */
+/** The checks the manifest makes mandatory. */
 export function requiredChecks(manifest: ConnectorManifest): string[] {
   const declares = (capability: Capability) => manifest.capabilities.includes(capability);
   const hasSecret = manifest.config.fields.some((field) => field.kind === "secret");
@@ -21,18 +21,18 @@ export function requiredChecks(manifest: ConnectorManifest): string[] {
     "batches",
     "row_limit",
     "requirements",
-    // Toda fuente puede recibir un pedido de algo que no existe: una consulta sobre una tabla que
-    // falta o, en una que lee recursos, un recurso que falta (sin catálogo, la lectura que tiene
-    // que fallar la entrega el arnés: `missingRead`).
+    // Every source can receive a request for something that does not exist: a query on a missing
+    // table or, in one that reads resources, a missing resource (without a catalog, the harness
+    // delivers the read that has to fail: `missingRead`).
     "error_classes",
     "error_messages",
     ...(declares("catalog") ? ["catalog"] : []),
-    // Con secretos hay una credencial equivocada que probar y un secreto que buscar.
+    // With secrets there is a wrong credential to try and a secret to look for.
     ...(hasSecret ? ["wrong_credential", "secrets"] : []),
-    // Con red hay un servidor al que no se llega.
+    // With network there is a server one cannot reach.
     ...(manifest.requirements.includes("outbound_network") ? ["unreachable"] : []),
-    // Una fuente sql recibe valores y consultas escritas con su dialecto; una que lee recursos,
-    // opciones de lectura.
+    // A sql source receives values and queries written in its dialect; one that reads resources,
+    // read options.
     ...(asksQueries
       ? [
           "parameters",
@@ -43,7 +43,8 @@ export function requiredChecks(manifest: ConnectorManifest): string[] {
           "single_statement",
         ]
       : ["read_options"]),
-    // Quien dice cómo se calcula una fórmula en su fuente prueba que da lo mismo que el servidor.
+    // Whoever says how a formula is calculated in its source proves that it gives the same as the
+    // server.
     ...(manifest.family === "sql" && manifest.dialect.formulas !== undefined ? ["formulas"] : []),
     ...(declares("cancel") ? ["abort"] : []),
     ...(declares("estimate") ? ["estimate"] : []),
@@ -53,20 +54,20 @@ export function requiredChecks(manifest: ConnectorManifest): string[] {
 }
 
 /**
- * Las comprobaciones que se pueden saltar con una razón verdadera, y cuál es esa razón (tal como
- * la escribe la suite). Cualquier otra saltada, o con otra razón, no se acepta.
+ * The checks that can be skipped with a true reason, and what that reason is (as the suite writes
+ * it). Any other skipped, or with another reason, is not accepted.
  */
 const EXCUSES: Readonly<Record<string, RegExp>> = {
-  // La fuente no tiene permisos: no hay una cuenta que entre y no pueda leer.
+  // The source has no permissions: there is no account that signs in and cannot read.
   no_read_permission: /no account without read permission/,
-  // La fuente no admite nombres con comillas (`hostileNamesUnsupported` en el arnés).
+  // The source does not admit names with quotes (`hostileNamesUnsupported` in the harness).
   identifier_names: /does not admit these names/,
-  // El dialecto declara que dos sentencias se separan sin punto y coma (`statementSeparator:
-  // "optional"`): no hay nada que preguntarle a la fuente.
+  // The dialect declares that two statements are separated without a semicolon
+  // (`statementSeparator: "optional"`): there is nothing to ask the source.
   single_statement: /statements need no semicolon/,
 };
 
-/** Las comprobaciones obligatorias que no pasaron y tampoco se saltaron por una razón aceptada. */
+/** The mandatory checks that did not pass and were not skipped for an accepted reason either. */
 export function missingChecks(manifest: ConnectorManifest, report: ConformanceReport): string[] {
   const passed = new Set(report.checks.filter((c) => c.status === "passed").map((c) => c.id));
   const excused = new Set(

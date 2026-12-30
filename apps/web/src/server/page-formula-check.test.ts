@@ -1,6 +1,6 @@
 /**
- * Lo que dice publicar de las fórmulas de un widget sin modelo de datos (ADR 0274): qué está mal y dónde,
- * según las columnas de verdad del dataset. Los datos son inventados.
+ * What publishing says about the formulas of a widget without a data model (ADR 0274): what is wrong and
+ * where, according to the real columns of the dataset. The data is made up.
  */
 import { type DatasetColumn, type DatasetDefinition, uuidv7, validatePage } from "@mixto/core";
 import { parseFormula } from "@mixto/core/formula";
@@ -43,7 +43,7 @@ const definition: DatasetDefinition = {
   ],
 };
 
-/** `[nombre]` es un campo de la forma si está en `fields`; si no, una columna del dataset. */
+/** `[name]` is a field of the shape if it is in `fields`; if not, a column of the dataset. */
 function text(source: string, fields: readonly string[] = []) {
   const isMeasure = (name: string) => fields.includes(name);
   const parsed = parseFormula(source, { kind: "dataset", isMeasure });

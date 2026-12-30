@@ -15,8 +15,8 @@ const tokens = (patch: Partial<ThemeTokens> = {}): ThemeTokens => ({
 });
 
 /**
- * Las declaraciones que reciben los elementos de un selector fuera de las consultas `@media`:
- * las de todos los bloques cuya lista termina en él, en orden.
+ * The declarations the elements of a selector receive outside the `@media` queries: those of all
+ * the blocks whose list ends in it, in order.
  */
 function declarations(css: string, selector: string): Map<string, string> {
   const outside = css.slice(0, css.indexOf("@media"));
@@ -39,9 +39,8 @@ function declarations(css: string, selector: string): Map<string, string> {
 }
 
 /**
- * Las cadenas de la hoja que quedan abiertas o que se tragan parte de su estructura, leídas como
- * las lee el navegador: una cadena va de una comilla a la siguiente del mismo tipo. Vacío si la
- * hoja está bien.
+ * The stylesheet strings that stay open or swallow part of its structure, read as the browser reads
+ * them: a string goes from a quote to the next of the same type. Empty if the stylesheet is fine.
  */
 function openStrings(css: string): string[] {
   const bad: string[] = [];
@@ -80,7 +79,7 @@ describe("tema como variables CSS", () => {
       expect(dark.get(cssVar(token))).toBe(factoryTheme.dark[token]);
     }
     expect(light.get("--mx-radius")).toBe("6px");
-    // El de los paneles es fijo: no es un múltiplo del radio base.
+    // That of the panels is fixed: it is not a multiple of the base radius.
     expect(light.get("--mx-radius-panel")).toBe("16px");
     expect(css).toContain('@media (prefers-color-scheme: dark){:root[data-mode="system"]{');
   });
@@ -90,7 +89,8 @@ describe("tema como variables CSS", () => {
     expect(declarations(css, ":root").get("--mx-border-strong")).toBe(
       "color-mix(in srgb,var(--mx-border),var(--mx-foreground) 8%)",
     );
-    // Lo que da esa mezcla con el tema de fábrica, contra el de la muestra: #dad7d0 y #3a3936.
+    // What that mixture gives with the factory theme, against that of the sample: #dad7d0 and
+    // #3a3936.
     const rgb = (hex: string) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
     for (const [mode, sample] of [
       ["light", "#dad7d0"],
@@ -158,8 +158,8 @@ describe("tema como variables CSS", () => {
     expect(declarations(css, ":root").get("--mx-chart-font")).toBe(factoryTheme.fontSans);
   });
 
-  // Revisión de la tarea 24: contar comillas no ve una cadena abierta cuando las de un tipo van
-  // dentro de las del otro. Con `fontMono: "'"'` la página quedaba sin ningún color.
+  // Review of task 24: counting quotes does not see an open string when those of one type go inside
+  // those of the other. With `fontMono: "'"'` the page was left without any color.
   describe("una tipografía mal formada no deja una cadena abierta en la hoja", () => {
     const HOSTILE = [
       "\"'\"'",
@@ -178,8 +178,8 @@ describe("tema como variables CSS", () => {
     it.each(FONTS.flatMap((font) => HOSTILE.map((value) => [font, value] as const)))(
       "%s = %s",
       (font, value) => {
-        // Las demás letras van fijas: si siguieran a esta, el valor saldría varias veces y las
-        // comillas de una aparición cerrarían las de la otra.
+        // The other fonts go fixed: if they followed this one, the value would appear several times
+        // and the quotes of one appearance would close those of another.
         const fixed = { fontSans: "serif", fontMono: "monospace", fontHeading: "serif" };
         const css = themeCss(tokens({ ...fixed, chartFont: "serif", [font]: value }));
         expect(openStrings(css)).toEqual([]);
@@ -190,8 +190,8 @@ describe("tema como variables CSS", () => {
       },
     );
 
-    // El tema guardado y la hoja usan la misma regla: lo que el esquema de la versión actual
-    // admite es justo lo que la hoja escribe, ni más ni menos.
+    // The saved theme and the stylesheet use the same rule: what the schema of the current version
+    // admits is exactly what the stylesheet writes, no more and no less.
     describe("el esquema del tema admite una letra si y solo si la hoja la escribe", () => {
       const WRITTEN = [
         "system-ui, sans-serif",
@@ -200,7 +200,7 @@ describe("tema como variables CSS", () => {
         "Segoe UI",
         '"Letra, con coma"',
         '"Source Sans 3", sans-serif',
-        // Una palabra clave de CSS entre comillas, o dentro de un nombre, es una letra.
+        // A CSS keyword between quotes, or inside a name, is a font.
         '"inherit", serif',
         "inherited",
         "revert-layers",
@@ -211,9 +211,9 @@ describe("tema como variables CSS", () => {
       ];
       const DISCARDED = [
         ...HOSTILE,
-        // La del informe de la revisión: una palabra sin comillas que empieza con número.
+        // That of the review report: an unquoted word that starts with a number.
         "Source Sans 3, sans-serif",
-        // Una palabra clave de CSS como familia entera: el navegador no la toma por letra.
+        // A CSS keyword as a whole family: the browser does not take it for a font.
         "inherit",
         "INITIAL",
         "unset, serif",
@@ -258,7 +258,7 @@ describe("tema como variables CSS", () => {
     const css = themeCss(tokens());
     expect(css).toContain('[data-mx-scope="light"],:root{');
     expect(css).toContain('[data-mx-scope="dark"],:root[data-mode="dark"]{');
-    // Las variables que apuntan a otra se declaran también en esos elementos.
+    // The variables that point to another are also declared on those elements.
     expect(css.startsWith("[data-mx-scope],:root{")).toBe(true);
     expect(declarations(css, ":root").get("--mx-table-header")).toBe("var(--mx-surface)");
   });

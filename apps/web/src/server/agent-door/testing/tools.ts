@@ -1,6 +1,6 @@
 /**
- * Dos herramientas inventadas para probar la puerta: una que lee estructura y otra que escribe un
- * borrador. Las usan las pruebas y los recorridos; la app no las carga.
+ * Two made-up tools to test the door: one that reads structure and another that writes a draft. The
+ * tests and walkthroughs use them; the app does not load them.
  */
 import { workspace } from "@mixto/db";
 import { defineTool, type ToolManifest } from "@mixto/tools";
@@ -17,7 +17,7 @@ const LIMITS: ToolManifest["limits"] = {
   maxItems: null,
 };
 
-/** Lo que `write_note` recibió, para saber si de verdad corrió. */
+/** What `write_note` received, to know whether it really ran. */
 export const writtenNotes: string[] = [];
 
 export const describeSpace = defineTool<AgentToolServices>()({

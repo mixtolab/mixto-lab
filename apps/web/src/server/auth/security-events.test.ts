@@ -1,8 +1,7 @@
 /**
- * Los eventos de seguridad de la entrada (SR-07, ADR 0122), contra una base real: una entrada que
- * funciona, una salida, un intento fallido y un intento bloqueado dejan cada uno su línea, con la
- * persona y la ruta, y ninguna lleva la contraseña, el token ni el correo escrito. Los datos son
- * inventados.
+ * The security events of the sign-in (SR-07, ADR 0122), against a real database: a sign-in that
+ * works, a sign-out, a failed attempt and a blocked attempt each leave their line, with the person
+ * and the route, and none carries the password, the token or the typed email. The data is made up.
  */
 import { createHash } from "node:crypto";
 import { createLogger } from "@mixto/core";
@@ -17,9 +16,9 @@ import { createSecurityLog } from "./security-log";
 import { type AuthService, createAuthService, type WithHeaders } from "./service";
 import { createUserWithPassword } from "./users";
 
-// Cuentan intentos y cruzan sesiones: corren el mismo scrypt con un costo chico.
-// Y deja correr algo justo después de comprobar una contraseña: así una prueba cambia la guardada
-// en el momento en que una entrada ya la dio por buena.
+// They count attempts and cross sessions: they run the same scrypt with a small cost. And it lets
+// something run just after checking a password: that way a test changes the saved one at the moment
+// a sign-in has already taken it as good.
 const hooks = vi.hoisted(() => ({ afterVerify: null as null | (() => Promise<void>) }));
 vi.mock("./password-hash", async (importOriginal) => {
   const cheap = (await import("./testing/cheap-password-hash")).withCheapCost(
@@ -53,17 +52,17 @@ const START = new Date("2031-03-04T10:00:00Z").getTime();
 type Line = Record<string, unknown>;
 
 /**
- * Lo que una prueba usa para entrar y para leer el registro: sus líneas, su reloj y un servicio
- * que escribe solo ahí. Nada de esto se comparte entre pruebas (ADR 0168): a una prueba que
- * Vitest corta por plazo no se le detiene el bucle, y con las listas en el módulo seguía
- * escribiendo en las que la prueba siguiente ya estaba contando.
+ * What a test uses to sign in and to read the log: its lines, its clock and a service that writes
+ * only there. None of this is shared between tests (ADR 0168): a test that Vitest cuts by deadline
+ * does not have its loop stopped, and with the lists in the module it kept writing into those the
+ * next test was already counting.
  */
 function openLog(
   options: {
     level?: "debug" | "info";
     config?: AuthConfig;
     resolveAddress?: () => null;
-    /** Si el servicio anota la dirección que trae la petición. Por defecto, sí. */
+    /** Whether the service notes the address the request brings. By default, yes. */
     addressFromHeader?: boolean;
   } = {},
 ) {
@@ -100,7 +99,10 @@ function openLog(
     raw,
     named: (msg: string) => lines.filter((line) => line.msg === msg),
     everything: () => raw.join("\n"),
-    /** Adelanta el reloj del registro y del límite: es lo único que mueve sus ventanas. */
+    /**
+     * Moves forward the clock of the log and of the limit: it is the only thing that moves their
+     * windows.
+     */
     advance(ms: number) {
       at += ms;
     },
@@ -188,8 +190,8 @@ describe("entrar con contraseña", () => {
   it("una entrada que la librería dio por buena pero que ya no vale se anota como fallo, no como entrada", async () => {
     const log = openLog();
     const person = await newPerson();
-    // Mientras se comprueba la contraseña, otra cosa la cambia (un enlace de recuperación): la
-    // sesión que nace con la de antes no vale.
+    // While the password is being checked, something else changes it (a recovery link): the session
+    // born with the previous one is not valid.
     hooks.afterVerify = async () => {
       await db
         .update(account)
@@ -259,7 +261,7 @@ describe("intentos fallidos", () => {
       expect(written).not.toContain(sha(secret));
       expect(written).not.toContain(`e:${sha(secret)}`);
     }
-    // Ni la huella con la que el límite cuenta los intentos del correo.
+    // Nor the fingerprint with which the limit counts the email's attempts.
     expect(written).not.toContain(sha(`${pasted.toLowerCase()}@example.test`));
   });
 
@@ -290,7 +292,7 @@ describe("intentos fallidos", () => {
     }
     expect(log.named("auth.sign_in_blocked")).toHaveLength(1);
     expect(log.named("auth.sign_in_blocked")[0]).toMatchObject({ by: "email" });
-    // Un intento bloqueado no es un fallo más: no se cuenta dos veces.
+    // A blocked attempt is not one more failure: it is not counted twice.
     expect(log.named("auth.sign_in_failed")).toHaveLength(EMAIL_THROTTLE.maxFailures);
     log.advance(61_000);
     await log.service.signIn({ email: "otra.persona@example.test", password: WRONG }, request());
@@ -343,8 +345,8 @@ describe("salir", () => {
       decodeURIComponent((cookies.get("cookie") ?? "").split("=")[1] ?? "").split(".")[0] ?? "";
     log.lines.length = 0;
     log.raw.length = 0;
-    // La base lee pero no borra: la librería sola atraparía el error, vencería la cookie y diría
-    // que salió.
+    // The database reads but does not delete: the library alone would catch the error, expire the
+    // cookie and say they signed out.
     await db.execute(sql`
       create function test_refuse_session_delete() returns trigger language plpgsql as
       $$ begin raise exception 'borrado rechazado por la prueba'; end $$`);
@@ -352,7 +354,7 @@ describe("salir", () => {
       create trigger test_refuse_session_delete before delete on session
       for each row execute function test_refuse_session_delete()`);
     try {
-      // La salida falla: no hay respuesta con la cookie vencida que entregar.
+      // The sign-out fails: there is no response with the expired cookie to deliver.
       await expect(log.service.signOut(cookies)).rejects.toThrow();
     } finally {
       await db.execute(sql`drop trigger test_refuse_session_delete on session`);
@@ -362,7 +364,7 @@ describe("salir", () => {
     expect(alive).toHaveLength(1);
     expect(log.named("auth.signed_out")).toHaveLength(0);
     expect(log.everything()).not.toContain(token);
-    // Con la base de vuelta, la misma cookie sí sale, y entonces sí se anota.
+    // With the database back, the same cookie does sign out, and then it is noted.
     await log.service.signOut(cookies);
     expect(log.named("auth.signed_out")).toEqual([expect.objectContaining({ userId: person.id })]);
     expect(log.everything()).not.toContain(token);
@@ -384,9 +386,9 @@ describe("una rociada no tapa a los demás", () => {
   it("mil intentos desde direcciones distintas llenan el tope del evento; el intento de otra persona queda contado y el resumen lo dice", async () => {
     const log = openLog();
     const victim = await newPerson();
-    // El tope global del evento se llena casi entero llamando al registro, que es el mismo que
-    // usa el servicio; los últimos entran por la entrada de verdad y cruzan el tope. Las 250
-    // entradas de antes recorrían todas la misma rama.
+    // The event's global cap is filled almost entirely by calling the log, which is the same the
+    // service uses; the last ones come in through the real sign-in and cross the cap. The previous
+    // 250 sign-ins all walked the same branch.
     const cap = SECURITY_LOG_LIMITS["auth.sign_in_failed"].global;
     const real = 10;
     for (let i = 0; i < cap - real / 2; i += 1) {
@@ -404,22 +406,22 @@ describe("una rociada no tapa a los demás", () => {
     const before = log.named("auth.sign_in_failed").length;
     expect(before).toBe(cap);
     await log.service.signIn({ email: victim.email, password: WRONG }, request());
-    // El tope global del evento ya estaba lleno: el intento de la otra persona no tiene detalle...
+    // The event's global cap was already full: the other person's attempt has no detail...
     expect(log.named("auth.sign_in_failed")).toHaveLength(before);
     expect(log.named("auth.sign_in_failed").some((line) => line.userId === victim.id)).toBe(false);
-    // ... pero entra en la cuenta de lo suprimido, que sale al cerrar la ventana.
+    // ... but goes into the count of the suppressed, which comes out on closing the window.
     const written = before;
     log.advance(61_000);
     await log.service.signIn({ email: "una.mas@example.test", password: WRONG }, request());
-    // La librería tiene su propio cupo y su propio resumen: aquí se mira el de los fallos.
+    // The library has its own quota and its own summary: here that of the failures is looked at.
     const ofFailures = (msg: string) =>
       log.named(msg).filter((line) => line.event === "auth.sign_in_failed");
     expect(ofFailures("security_log.summary")).toEqual([
-      // Los reales que no cupieron y el de la otra persona.
+      // The real ones that did not fit and the other person's.
       expect.objectContaining({ written, suppressedByGlobal: real / 2 + 1 }),
     ]);
     expect(ofFailures("security_log.limited")).toHaveLength(1);
-    // Los demás eventos siguen escribiendo con detalle mientras tanto.
+    // The other events keep writing with detail meanwhile.
     const person = await newPerson();
     await log.service.signIn({ email: person.email, password: PASSWORD }, request());
     expect(log.named("auth.signed_in")).toHaveLength(1);
@@ -428,8 +430,8 @@ describe("una rociada no tapa a los demás", () => {
 
 describe("quien prueba miles de contraseñas no llena el registro", () => {
   it("intentos fallidos muy por encima de los topes dejan un número acotado de líneas, de cualquier nombre, y lo demás queda contado", async () => {
-    // La instalación limita por dirección y las peticiones no la traen: el peor caso, porque
-    // además de la línea de la librería cada intento dejaba el aviso de dirección sin resolver.
+    // The installation limits by address and the requests do not bring it: the worst case, because
+    // besides the library's line each attempt left the unresolved-address warning.
     const log = openLog({
       level: "info",
       config: { ...CONFIG, CLIENT_IP_HEADER: "x-client-address" },
@@ -437,9 +439,9 @@ describe("quien prueba miles de contraseñas no llena el registro", () => {
       addressFromHeader: false,
     });
     const person = await newPerson();
-    // Los tres topes que este camino toca son de 10 por ventana (por sujeto en los fallos y en
-    // cada mensaje de la librería; en total en el aviso de dirección): con 25 intentos cada uno
-    // se pasa por 15 o más. Más intentos recorren la misma rama y solo alargan la prueba.
+    // The three caps this path touches are 10 per window (per subject on failures and on each
+    // library message; in total on the address warning): with 25 attempts each is passed by 15 or
+    // more. More attempts walk the same branch and only lengthen the test.
     const attempts = 25;
     for (let i = 0; i < attempts; i += 1) {
       await log.service.signIn(
@@ -450,14 +452,16 @@ describe("quien prueba miles de contraseñas no llena el registro", () => {
     for (let i = 0; i < 5; i += 1) {
       await log.service.signIn({ email: person.email, password: WRONG }, request());
     }
-    // Con detalle: 10 fallos sin cuenta y los 5 de la cuenta; 10 y 5 de la librería (un cupo por
-    // mensaje); 10 avisos de dirección; y un aviso de límite por cada evento que llegó a su tope.
+    // With detail: 10 failures without account and the 5 of the account; 10 and 5 of the library
+    // (one quota per message); 10 address warnings; and one limit warning for each event that
+    // reached its cap.
     expect(log.named("auth.sign_in_failed")).toHaveLength(15);
     expect(log.named("auth.library")).toHaveLength(15);
     expect(log.named("auth.address_unresolved")).toHaveLength(10);
     expect(log.named("security_log.limited")).toHaveLength(3);
     expect(log.lines).toHaveLength(43);
-    // Nada se pierde sin rastro: al cerrar la ventana, cada evento dice cuánto no se detalló.
+    // Nothing is lost without trace: on closing the window, each event says how much was not
+    // detailed.
     log.advance(61_000);
     await log.service.signIn({ email: "una.mas@example.test", password: WRONG }, request());
     const suppressed = Object.fromEntries(
@@ -474,15 +478,15 @@ describe("quien prueba miles de contraseñas no llena el registro", () => {
     const log = openLog();
     const person = await newPerson();
     const blocked = 40;
-    // Va lento: entre un intento y el siguiente pasa un segundo del reloj del producto, 49 en
-    // total, dentro de una ventana de un minuto. Las líneas dependen de ese reloj, nunca de
-    // cuánto tarde la máquina.
+    // It goes slow: between one attempt and the next passes one second of the product clock, 49 in
+    // total, within a one-minute window. The lines depend on that clock, never on how long the
+    // machine takes.
     for (let i = 0; i < EMAIL_THROTTLE.maxFailures + blocked; i += 1) {
       if (i > 0) log.advance(1000);
       await log.service.signIn({ email: person.email, password: WRONG }, request());
     }
-    // Los diez fallos antes del bloqueo, con su línea de la librería cada uno; un solo aviso de
-    // bloqueo; y el aviso de que se empezó a limitar. Los rechazados no suman nada más.
+    // The ten failures before the block, each with its library line; a single block warning; and
+    // the warning that limiting started. The rejected add nothing else.
     expect(log.named("auth.sign_in_failed")).toHaveLength(EMAIL_THROTTLE.maxFailures);
     expect(log.named("auth.library")).toHaveLength(EMAIL_THROTTLE.maxFailures);
     expect(log.named("auth.sign_in_blocked")).toHaveLength(1);

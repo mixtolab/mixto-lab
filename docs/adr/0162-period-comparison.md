@@ -1,384 +1,359 @@
-# 0162. La comparación de período y sus dos reglas de alineado
+# 0162. Period comparison and its two alignment rules
 
-Fecha: 2026-11-26. Estado: aceptada, revisada. Tarea 7 de F2. Lo marcado como propuesta no
-lo pedía el plan.
+Date: 2026-11-26. Status: accepted, reviewed. F2 task 7. Anything marked as a proposal was not
+requested.
 
-## Contexto
+## Context
 
-El porqué de F2 («Enlace de datos») pide que el motor pida el mismo dataset con el rango desplazado,
-alinee las dos series y entregue valor, comparación y variación. La regla la define quien arma la
-página (respuesta 4 del equipo): un desplazamiento, un calendario propio, o una consulta que ya trae la
-columna de comparación. El documento de página ya la nombra (ADR 0151, `compare`) y el motor de
-forma ya agrupa y mide (ADR 0160).
+The rationale of F2 ("Data binding") asks that the engine request the same dataset with the range shifted,
+align the two series and deliver value, comparison and variation. The rule is defined by whoever builds the
+page (the team's answer 4): a shift, a calendar of their own, or a query that already brings the comparison
+column. The page document already names it (ADR 0151, `compare`) and the shape engine already groups and
+measures (ADR 0160).
 
-## Las dos reglas de alineado
+## The two alignment rules
 
-Alinear es decir con qué fecha se compara cada fecha. Hay dos reglas:
+Aligning is saying with which date each date is compared. There are two rules:
 
-1. **Desplazamiento** (`shift`): tantos días, semanas, meses o años atrás.
-2. **Calendario propio** (`calendar`): un dataset de la persona dice, fecha por fecha, con cuál se
-   compara.
+1. **Shift** (`shift`): so many days, weeks, months or years back.
+2. **Own calendar** (`calendar`): a dataset of the person says, date by date, with which one it is compared.
 
-La tercera forma del porqué, una columna que la consulta ya trae (`compare.against.kind =
-"measure"`), no alinea fechas: ni se desplaza ni se consulta de nuevo.
+The third form of the rationale, a column the query already brings (`compare.against.kind = "measure"`),
+does not align dates: it neither shifts nor queries again.
 
-**Por qué estas dos y no otras.**
+**Why these two and not others.**
 
-- **No por posición** (el primer punto con el primero, el segundo con el segundo). Con un día sin
-  datos en cualquiera de las dos series, todo lo que sigue queda corrido y parece correcto. Las
-  filas se emparejan por llave: las dimensiones iguales y la fecha pasada por la regla.
-- **No «misma fecha» y «mismo día de la semana» como dos reglas hechas** (el valor por defecto de la
-  pregunta 4, antes de la respuesta del equipo). Las dos son desplazamientos que la persona elige: un
-  año atrás es la misma fecha; 52 semanas atrás, el mismo día de la semana. Traerlas hechas sería una
-  regla del producto.
-- **Ningún calendario ni feriado de fábrica.** Un calendario comercial o un feriado móvil solo lo
-  sabe quien lo usa: va como datos suyos.
+- **Not by position** (the first point with the first, the second with the second). With a day without data
+  in either of the two series, everything that follows ends up shifted and looks right. Rows are paired by
+  key: the equal dimensions and the date passed through the rule.
+- **Not "same date" and "same weekday" as two ready-made rules** (the default value of question 4, before
+  the team's answer). Both are shifts the person chooses: one year back is the same date; 52 weeks back, the
+  same weekday. Bringing them ready-made would be a rule of the product.
+- **No factory calendar or holiday.** A retail calendar or a movable holiday is known only by whoever uses
+  it: it goes as their data.
 
-`previous_period` y `previous_year` del documento son desplazamientos. `previous_year` es un año.
-`previous_period` (propuesta): si el rango son meses enteros, retrocede tantos meses como tiene (mes,
-trimestre o año anterior, como `resolveRangePreset` con `previous`); si no, tantos días como dura. Un
-rango de 28 días que justo es un febrero entero cuenta como un mes: se compara con enero entero.
+`previous_period` and `previous_year` of the document are shifts. `previous_year` is one year.
+`previous_period` (proposal): if the range is whole months, it goes back as many months as it has (month,
+quarter or year before, like `resolveRangePreset` with `previous`); if not, as many days as it lasts. A
+28-day range that happens to be a whole February counts as a month: it is compared with the whole January.
 
-## Cada fecha con su pareja
+## Each date with its partner
 
-La tabla se comprueba en `compare.test.ts` (con el motor de forma de verdad), en
-`compare-dates.test.ts` y, para los cambios de hora, en una zona del norte y una del sur.
+The table is checked in `compare.test.ts` (with the real shape engine), in `compare-dates.test.ts` and, for
+the clock changes, in one northern and one southern zone.
 
-| Caso                                     | Desplazamiento                              | Calendario                                                                        |
-| ---------------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------- |
-| 29 de febrero contra un año sin él       | Sin pareja (`no_counterpart`)               | La que diga; sin fila, error                                                      |
-| 29 a 31 de marzo contra un febrero de 28 | Sin pareja. No se repite el 28              | Dos fechas contra la misma es error                                               |
-| Una semana que cruza el año              | Aritmética de días                          | La que diga                                                                       |
-| El mes en curso (rango del mes entero)   | Contra el mes anterior entero; `inProgress` | La que diga, para el rango entero: uno que llega solo hasta hoy es `missing_date` |
-| Un día sin datos en el actual            | El punto sale en `comparisonOnly`           | Igual                                                                             |
-| Un día sin datos en el anterior          | `no_comparison`                             | Igual                                                                             |
+| Case                                      | Shift                                          | Calendar                                                                             |
+| ----------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------ |
+| 29 February against a year without it     | No partner (`no_counterpart`)                  | Whatever it says; without a row, error                                               |
+| 29 to 31 March against a 28-day February  | No partner. The 28th is not repeated           | Two dates against the same one is an error                                           |
+| A week that crosses the year              | Day arithmetic                                 | Whatever it says                                                                     |
+| The month in progress (whole month range) | Against the whole previous month; `inProgress` | Whatever it says, for the whole range: one that reaches only today is `missing_date` |
+| A day without data in the current one     | The point comes out in `comparisonOnly`        | The same                                                                             |
+| A day without data in the previous one    | `no_comparison`                                | The same                                                                             |
 
-- **Sin pareja es `null`, nunca «la más parecida»** (propuesta): recortar al 28 contaría ese día
-  varias veces.
-- **El rango que se pide** (`shiftRange`). En meses y años, un extremo que no existe se acerca hacia
-  adentro. Si el rango son meses enteros, se compara con meses enteros: febrero contra los 31 días de
-  enero. Toda pareja cae dentro del rango pedido (lo comprueba una prueba sobre más de 10.000
-  parejas). Al revés no: puede haber fechas pedidas que no son pareja de ninguna. Cuentan en el total
-  de la comparación (es el período anterior entero) y en la serie salen en `comparisonOnly`. Por eso
-  **el total de la comparación puede no ser la suma de la serie alineada**.
-- **El mes en curso no se recorta** a los días transcurridos (propuesta): sería una regla del
-  producto. Sale `periods.inProgress` para que la pantalla lo diga. Quien quiera «hasta hoy contra
-  hasta el mismo día» elige un rango que termine hoy.
-- **Calendario.** Las parejas tienen que ser anteriores a su fecha y a lo más 36.600 días atrás
-  (propuesta: es lo que significa «fuera de rango»). La comparación es **exactamente** el conjunto de
-  parejas. Si no es un tramo seguido, las filas de origen se filtran por la fecha antes de la forma,
-  así totales y participaciones salen solo de ellas; si el resultado no trae esa fecha (un total), es
-  `calendar_not_contiguous` y no un total con días de más.
+- **Without a partner it is `null`, never "the most similar one"** (proposal): trimming to the 28th would
+  count that day several times.
+- **The range that is asked for** (`shiftRange`). In months and years, an end that does not exist is brought
+  inward. If the range is whole months, it is compared with whole months: February against the 31 days of
+  January. Every partner falls within the asked range (a test over more than 10,000 pairs checks it). Not
+  the other way round: there may be asked dates that are the partner of none. They count in the comparison
+  total (it is the whole previous period) and in the series they come out in `comparisonOnly`. That is why
+  **the comparison total may not be the sum of the aligned series**.
+- **The month in progress is not trimmed** to the days elapsed (proposal): it would be a product rule.
+  `periods.inProgress` comes out so that the screen can say it. Whoever wants "up to today against up to the
+  same day" chooses a range that ends today.
+- **Calendar.** The partners have to be earlier than their date and at most 36,600 days back (proposal: that
+  is what "out of range" means). The comparison is **exactly** the set of partners. If it is not a
+  continuous stretch, the source rows are filtered by date before the shape, so totals and shares come only
+  from them; if the result does not bring that date (a total), it is `calendar_not_contiguous` and not a
+  total with extra days.
 
-## Cambios de hora
+## Clock changes
 
-Una fecha sola es aritmética de días. Un `datetime` se compara por **el reloj de la zona del
-espacio**: las 09:00 con las 09:00. La hora que se repite al atrasar son dos puntos, primera con
-primera y segunda con segunda; la que no existe al adelantar no tiene pareja. Si **todos** los puntos
-de los dos lados son el primer instante de su día, la serie es por día y solo cuenta la fecha: así un
-día que empieza a la 01:00 se compara con uno que empieza a las 00:00. La zona llega de la
-configuración del espacio. Supuesto: ninguna zona cambia dos veces en una misma hora (el adelanto se
-pregunta en los bordes de cada hora). Si fallara, los puntos de esa hora se leerían con el reloj
-equivocado.
+A plain date is day arithmetic. A `datetime` is compared by **the clock of the workspace's zone**: 09:00
+with 09:00. The hour that repeats when the clock goes back is two points, first with first and second with
+second; the one that does not exist when it goes forward has no partner. If **all** the points of both sides
+are the first instant of their day, the series is daily and only the date counts: that way a day that starts
+at 01:00 is compared with one that starts at 00:00. The zone comes from the workspace's configuration.
+Assumption: no zone changes twice within one hour (the offset is asked at the edges of each hour). If it
+failed, the points of that hour would be read with the wrong clock.
 
-### En qué zona corta los días la fuente
+### In which zone the source cuts the days
 
-El rango viaja como fechas y los días los corta la consulta de cada dataset. Si devuelve instantes,
-la serie se alinea con el reloj de la zona del espacio, y eso solo es correcto si la consulta cortó
-los días en esa misma zona. No es lo que pasa por defecto: el conector de Postgres abre la sesión con
-`TimeZone=UTC` (`packages/connector-postgres/src/connection.ts`), así que un `timestamptz` filtrado
-sin más se filtra por día UTC.
+The range travels as dates, and each dataset's query cuts the days. If it returns instants, the series
+is aligned by the workspace zone clock, correct only if the query cut days in that zone. That is not the
+default: the Postgres connector opens sessions with `TimeZone=UTC`
+(`packages/connector-postgres/src/connection.ts`), so a `timestamptz` filtered as is gets UTC days.
 
-Se midió con una fuente de un dato por hora que entrega el día UTC pedido, en una zona atrasada y con
-el cambio de hora entre los dos períodos: la tolerancia de «un punto antes del rango» aceptaba la
-víspera, y una hora salía `no_comparison` aunque la fuente la tenía (cae fuera de la ventana UTC del
-rango desplazado). Tolerar además un día después, para las zonas adelantadas, repetía el defecto.
-Limitar la serie a columnas `date` sacaba la comparación por hora y los cambios de hora que pide la
-tarea. Por eso (propuesta):
+Measured with a one-value-per-hour source delivering the requested UTC day, in a zone behind UTC with a
+clock change between periods: the "one point before the range" tolerance accepted the previous evening,
+and one hour came out `no_comparison` although the source had it (outside the shifted range's UTC
+window). Tolerating one day after too, for zones ahead of UTC, repeated the defect. Limiting series to
+`date` columns would lose hourly comparison and the clock changes the task requires. Hence (proposal):
 
-- una columna `date` y una hora **sin** zona siguen igual: antes del rango puede caer un tramo;
-- un **instante** antes del rango solo vale si es el principio de su día en la zona del espacio (un
-  tramo cortado en ella), y uno solo; después del rango, ninguno;
-- si el instante que sobra es del día de al lado, la razón es `date_dimension_other_zone`: la
-  consulta tiene que cortar los días en la zona del espacio, o devolver la fecha como `date` o como
-  hora sin zona. Más lejos, es `date_dimension_outside_range`.
+- a `date` columns and times **without** zone are unchanged: a bucket may fall before the range;
+- an **instant** before the range counts only if it is its day's start in the workspace zone (a bucket
+  cut there), and only one; after the range, none;
+- if the extra instant belongs to the adjacent day, the reason is `date_dimension_other_zone`: the query
+  must cut days in the workspace zone, or return `date` or zoneless time. Further out,
+  `date_dimension_outside_range`.
 
-Los totales sin fecha en el resultado no se miran: son sobre los días de la fuente, los mismos en los
-dos períodos. **Supuesto:** la comprobación ve la zona de la fuente por las horas que entrega. Si una
-fuente corta en otra zona y en los bordes de ese pedido no tiene ningún dato, pasa; con un cambio de
-hora entre los períodos, una hora del borde puede salir `no_comparison`. No se pierden ni se cambian
-datos, y no se empareja nada que no corresponda.
+Dateless totals are not checked: they cover the source's days, identical in both periods.
+**Assumption:** the check sees the source zone through delivered hours. A source cutting in another zone
+with no data at request edges passes; with a clock change between periods, an edge hour may come out
+`no_comparison`. No data lost or changed, nothing wrongly paired.
 
-## Valor, comparación y variación
+## Value, comparison and variation
 
-Por cada medida: `{ value, comparison, variation: { delta, ratio, status } }`. `delta` es
-`valor - comparación`, exacto en `integer` y `decimal` (la aritmética del ADR 0160). `ratio` es
-`delta / |comparación|` (propuesta: el valor absoluto, para que el signo sea el del cambio). **Con
-comparación cero o nula, `ratio` es `null` y `status` dice por qué**; nunca `Infinity` ni `NaN`.
+For each measure: `{ value, comparison, variation: { delta, ratio, status } }`. `delta` is
+`value - comparison`, exact for `integer` and `decimal` (ADR 0160 arithmetic). `ratio` is
+`delta / |comparison|` (proposal: absolute value, so the sign matches the change). **With zero or null
+comparison, `ratio` is `null` and `status` says why**; never `Infinity` or `NaN`.
 
-| `status`                                                                  | `delta`         | `ratio` |
-| ------------------------------------------------------------------------- | --------------- | ------- |
-| `ok`                                                                      | número          | número  |
-| `zero_base`                                                               | el valor        | `null`  |
-| `no_comparison`, `no_value`, `no_counterpart`, `not_comparable`, `masked` | `null`          | `null`  |
-| `too_large` (solo con flotantes o cocientes que no caben)                 | número o `null` | `null`  |
+| `status`                                                                  | `delta`          | `ratio` |
+| ------------------------------------------------------------------------- | ---------------- | ------- |
+| `ok`                                                                      | number           | number  |
+| `zero_base`                                                               | the value        | `null`  |
+| `no_comparison`, `no_value`, `no_counterpart`, `not_comparable`, `masked` | `null`           | `null`  |
+| `too_large` (only with floats or non-fitting quotients)                   | number or `null` | `null`  |
 
-Sobre una fila del resto (`limit.rest`), la comparación son las filas del otro período que no son de
-los grupos que quedaron. Una participación, un acumulado y lo que sale de ellos no se pueden sacar de
-esas filas: `not_comparable`.
+On a rest row (`limit.rest`), the comparison is the other period's rows not in the remaining groups.
+Shares, running totals and derivatives cannot come from those rows: `not_comparable`.
 
-## Lo que no se compara
+## What is not compared
 
-Son errores `validation_failed` o `forbidden` con `details.reason = "comparison_not_applicable"` y
-`details.problems`, cada uno `{ path, reason, params }` como en el documento (ADR 0151, punto 4). La
-ruta es la de `compare` en el documento. Los del calendario cuelgan de `<ruta>/against/calendar`, y
-los de sus filas siguen hasta la celda: `.../rows/3/<columna>` o `.../dates/<fecha>`.
+`validation_failed` or `forbidden` errors with `details.reason = "comparison_not_applicable"` and
+`details.problems`, each `{ path, reason, params }` as in the document (ADR 0151, point 4). The path is
+`compare`'s. Calendar ones hang from `<ruta>/against/calendar`, row ones down to the cell:
+`.../rows/3/<columna>` or `.../dates/<fecha>`.
 
-- Reglas: `rule_not_found`, `rule_not_in_page`, `unknown_variable`, `invalid_value`.
-- Rango: `range_param_missing`, `range_param_ambiguous`, `range_param_unknown`, `range_not_chosen`,
-  `comparison_range_rejected` (el dataset no admite el rango desplazado) y `range_param_not_applied`
-  (la consulta del dataset no aplica el rango: ver «Cambios de la revisión»).
-- Calendario: `calendar_not_found`, `calendar_forbidden`, `calendar_failed`,
-  `calendar_column_missing`, `calendar_wrong_type`, `calendar_masked`, `calendar_truncated`,
-  `calendar_not_contiguous`, y de sus filas `invalid_date`, `missing_value`, `duplicate_date`,
-  `missing_date`, `out_of_range` (lista con el tope del documento, 100).
-- Resultado: `nothing_to_compare`, `against_not_numeric`, `duplicate_key`, `comparison_truncated`,
-  `date_filter_not_comparable` (un filtro de la forma sobre una fecha recortaría el otro período),
+- Rules: `rule_not_found`, `rule_not_in_page`, `unknown_variable`, `invalid_value`.
+- Range: `range_param_missing`, `range_param_ambiguous`, `range_param_unknown`, `range_not_chosen`,
+  `comparison_range_rejected` (the dataset rejects the shifted range) and `range_param_not_applied` (the
+  query does not apply the range: see "Changes from the review").
+- Calendar: `calendar_not_found`, `calendar_forbidden`, `calendar_failed`, `calendar_column_missing`,
+  `calendar_wrong_type`, `calendar_masked`, `calendar_truncated`, `calendar_not_contiguous`, and for
+  rows `invalid_date`, `missing_value`, `duplicate_date`, `missing_date`, `out_of_range` (a list capped
+  as in the document, 100).
+- Result: `nothing_to_compare`, `against_not_numeric`, `duplicate_key`, `comparison_truncated`,
+  `date_filter_not_comparable` (a shape date filter would trim the other period),
   `date_dimension_ambiguous`, `date_dimension_outside_range`, `date_dimension_other_zone`.
-- Entre las dos consultas: `dataset_changed`, `access_changed`.
+- Between the two queries: `dataset_changed`, `access_changed`.
 
-Una variable de comparación que pide una regla solo puede nombrar **una que la página ya nombra**
-(propuesta): así la dirección web no suma reglas ni calendarios, y se sabe de antemano qué datasets
-usa la página.
+A rule-requesting comparison variable can only name **one the page already names** (proposal): the URL
+adds no rules or calendars, and the page's datasets are known upfront.
 
-## Las reglas guardadas
+## The saved rules
 
-- Tabla `comparison_rule` (migración 0039): espacio, nombre único en el espacio, el documento
-  `comparison-rule` v1 con su versión de esquema, y `revision`.
-- Rutas: `GET` y `POST /api/w/[slug]/comparison-rules`; `GET`, `PATCH` y `DELETE` en
-  `/comparison-rules/[ruleId]`. **Todo pide `page.edit`** (propuesta: las reglas son de quien arma
-  páginas; quien mira no las lee, el servidor las aplica por él). Cada cambio queda en la auditoría.
-- El **nombre no cambia**: las páginas la nombran con él (propuesta). Cambiar pide `baseRevision`
-  (409 `stale_rule`). Un cambio rige desde ya en las páginas publicadas que la nombran.
-- Borrar una regla que usa la versión publicada o la última de una página pide confirmar. Tope: 500
-  por espacio.
-- Guardar una de calendario pide que su dataset esté publicado en el espacio y traiga las dos
-  columnas como fechas. El calendario no es clave foránea: borrar su dataset se permite, y la regla
-  queda con su error.
-- **El calendario es un dataset en uso** (`pageDatasetsInUse` en `@mixto/core`): lo miran publicar
-  (`broken_comparison_calendar`, que toma la regla y sus datasets con `for share`) y «dónde se usa»
-  de un dataset, que suma la regla (`comparison_rule`) y las páginas que la nombran. La consulta que
-  busca esas páginas repite en SQL los lugares de `pageComparisonRuleNames`; una prueba compara las
-  dos.
-- Dos cambios a la vez: crear toma la fila del espacio (`for no key update`) para contar el tope;
-  cambiar y borrar, la de la regla; guardar un calendario toma su dataset con `for share`. Las
-  esperas las corta el plazo de sentencia del pool (ADR 0088).
+- Table `comparison_rule` (migration 0039): workspace, workspace-unique name, the `comparison-rule` v1
+  document with schema version, and `revision`.
+- Routes: `GET` and `POST /api/w/[slug]/comparison-rules`; `GET`, `PATCH` and `DELETE` at
+  `/comparison-rules/[ruleId]`. **All require `page.edit`** (proposal: rules belong to page builders;
+  viewers do not read them, the server applies them). Each change is audited.
+- **Names are immutable**: pages reference rules by name (proposal). Updates require `baseRevision` (409
+  `stale_rule`) and take effect at once on published pages naming them.
+- Deleting a rule used by a page's published or latest version asks confirmation. Cap: 500 per
+  workspace.
+- Saving a calendar rule requires its dataset published in the workspace with both columns as dates. No
+  foreign key: the dataset can be deleted, leaving the rule in error.
+- **The calendar is a dataset in use** (`pageDatasetsInUse` in `@mixto/core`): publish checks it
+  (`broken_comparison_calendar`, locking rule and datasets `for share`), as does a dataset's "where it
+  is used", adding the rule (`comparison_rule`) and the pages naming it. That pages query mirrors
+  `pageComparisonRuleNames`' places in SQL; a test compares both.
+- Concurrency: create locks the workspace row (`for no key update`) to count the cap; update and delete,
+  the rule's; saving a calendar locks its dataset `for share`. Waits are bounded by the pool's statement
+  deadline (ADR 0088).
 
-## La entrada en la app
+## The entry point in the app
 
 `runComparedQuery` (`apps/web/src/server/query-compare.ts`).
 
-- Todo sale de `runQuery` con el actor de quien pide: lo actual, el otro período y el calendario.
-  **El calendario puede estar en otra conexión del mismo espacio** (decisión del orquestador,
-  2026-11-26): lo nombra a propósito quien define la regla, y se lee con el acceso de quien mira. De
-  otro espacio no existe (`calendar_not_found`). El otro período sale del mismo dataset.
-- Si el acceso de quien mira le esconde filas o columnas del calendario y con lo que ve no se puede
-  alinear, la respuesta es `calendar_forbidden`, no «faltan fechas».
-- **Lo negado queda en el registro de seguridad** (ADR 0122). Un `forbidden` que sale como aviso no
-  pasa por `handleApi`: la entrada lo anota, una línea por razón y por pedido. Quien la llama le
-  pasa el registro (`securityLog`, obligatorio) y los datos de la petición (`requestInfo`).
-- El rango se resuelve una vez, con el mismo instante, y viaja fijo en las dos consultas.
-- Si las dos consultas no corrieron sobre la misma versión y conexión (se lee de `query_run`), o la
-  decisión de acceso de quien pide es otra al terminar, no se compara. Supuesto: el acceso no cambia
-  y vuelve a cambiar en medio de un pedido; si pasara, la variación mezclaría dos alcances que la
-  persona tuvo, y el pedido siguiente ya sale bien.
-- Una comparación que falla no deja sin datos actuales a su forma, y nunca se reemplaza por otra.
-- **Cuántas consultas.** La de lo actual, una por cada rango distinto que haya que desplazar y una
-  por cada calendario distinto. Un pedido admite hasta 2.200 formas (`SHAPED_RESULTS_MAX`: 200
-  widgets por 11 resultados), así que ese es el tope de rangos distintos. Van de a una, cada una con
-  los plazos del motor, y quien deja de esperar corta las que faltan (`signal`). La lista de
-  consultas recordadas vive lo que dura el pedido.
-- **`request.limits` rige para todas, el calendario incluido** (propuesta). Solo puede bajar límites:
-  es lo que quien pide está dispuesto a gastar en el pedido. Si con ellos el calendario llega
-  cortado, la respuesta es `calendar_truncated`, nunca un alineado a medias. La tarea 8 no debe bajar
-  `maxRows` pensando en lo que dibuja un widget: cortaría también las filas de las que salen las
-  formas.
+- Everything (current data, other period, calendar) comes from `runQuery` with the requester's actor.
+  **The calendar may be on another connection of the same workspace** (orchestrator's decision,
+  2026-11-26): the rule author names it on purpose, read with the viewer's access. Another workspace's
+  does not exist (`calendar_not_found`). The other period comes from the same dataset.
+- If the viewer's access hides calendar rows or columns so that it cannot be aligned, the answer is
+  `calendar_forbidden`, not "missing dates".
+- **Denials go to the security log** (ADR 0122). A `forbidden` returned as a notice bypasses
+  `handleApi`: the entry point records it, one line per reason and request. Callers pass the log
+  (`securityLog`, mandatory) and request data (`requestInfo`).
+- The range is resolved once, from one instant, and fixed in both queries.
+- If the two queries did not run on the same version and connection (read from `query_run`), or the
+  requester's access decision differs at the end, there is no comparison. Assumption: access does not
+  change and revert mid-request; if it did, the variation would mix two scopes the person had, and the
+  next request is right.
+- A failed comparison leaves its shape's current data, and is never replaced by another.
+- **Query count.** The current data's, plus one per distinct shifted range and one per distinct
+  calendar. A request admits up to 2,200 shapes (`SHAPED_RESULTS_MAX`: 200 widgets times 11 results),
+  capping distinct ranges. They run one at a time under engine deadlines, and a caller who stops waiting
+  cancels the rest (`signal`). The query memo lives as long as the request.
+- **`request.limits` applies to all of them, calendar included** (proposal). It can only lower limits:
+  what the requester will spend. A calendar truncated by it gives `calendar_truncated`, never half an
+  alignment. Task 8 must not lower `maxRows` for what a widget draws: it would also truncate the shapes'
+  source rows.
 
-## Supuestos
+## Assumptions
 
-- **La única dimensión de fecha del resultado es la fecha que el rango filtra.** El documento no
-  dice cuál es. Se comprueba lo que se puede: ningún punto después del final del rango y a lo más uno
-  antes del principio (la semana o el mes ya empezado), en los dos períodos (con instantes, lo de «En qué zona corta los días la fuente»). Si otra fecha (el alta
-  de quien compra, con el rango sobre la compra) cupiera entera en esos límites, se desplazaría como
-  si fuera la del rango y la comparación emparejaría filas que no corresponden. No se pierden ni se
-  cambian datos. Cerrarlo pide que el documento nombre la fecha (versión 2). Por la misma
-  comprobación, una consulta que trae a propósito más fechas que su rango no se puede comparar por
-  serie.
-- Las columnas medida de una forma que no agrupa son las que la versión publicada marca como medida.
+- **The result's only date dimension is the range-filtered date.** The document does not say which it
+  is. What is checkable is checked: no point after the range end and at most one before its start (the
+  already-begun week or month), in both periods (for instants, per "In which zone the source cuts the
+  days"). Another date (the buyer's sign-up date, range on purchase) fitting entirely within those
+  limits would be shifted as the range date, pairing unrelated rows. No data is lost or changed. Closing
+  it needs the document to name the date (version 2). By the same check, a query deliberately returning
+  more dates than its range cannot be compared as a series.
+- A non-grouping shape's measure columns are those the published version marks as measures.
 
-## Costo, medido
+## Cost, measured
 
-`pnpm exec tsx packages/query/src/measure/compare-measure.ts America/Santiago` (100.000 filas por
-lado, Node 24.22.3, mediana de 5, máquina de desarrollo). «Dos formas» es aplicar la forma a cada
-resultado, que se haría igual; «Comparar» las incluye.
+`pnpm exec tsx packages/query/src/measure/compare-measure.ts America/Santiago` (100,000 rows per side,
+Node 24.22.3, median of 5, development machine). "Two shapes" applies the shape to each result, done
+anyway; "Compare" includes them.
 
-| Caso                              | Dos formas | Comparar |
-| --------------------------------- | ---------- | -------- |
-| total                             | 21 ms      | 19 ms    |
-| un grupo por fila (día y tienda)  | 120 ms     | 281 ms   |
-| 200 grupos, 10 primeros con resto | 40 ms      | 59 ms    |
-| un instante distinto por fila     | 116 ms     | 589 ms   |
+| Case                              | Two shapes | Compare |
+| --------------------------------- | ---------- | ------- |
+| total                             | 21 ms      | 19 ms   |
+| one group per row (day and store) | 120 ms     | 281 ms  |
+| 200 groups, first 10 with rest    | 40 ms      | 59 ms   |
+| a distinct instant per row        | 116 ms     | 589 ms  |
 
-La máquina estaba cargada por otros trabajos: sirven las proporciones más que las cifras. Leer
-instantes es lo caro, y por eso el adelanto de la zona se pregunta a `Intl` una vez por hora y no
-una vez por instante. Es trabajo sincrónico, como el motor de forma. No se midió con más de
-100.000 filas.
+The machine was loaded by other jobs: proportions are more useful than figures. Parsing instants is the
+costly part, so zone offsets are asked of `Intl` once per hour, not per instant. Synchronous work, like
+the shape engine. Not measured above 100,000 rows.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Tarea 21 (editor).** La pantalla para crear y editar reglas va ahí: aquí solo hay API (decisión
-  del orquestador, 2026-11-26). También traduce con claves es y en las razones de arriba y
+- **Task 21 (editor).** The rule create/edit screen goes there: here only an API (orchestrator's
+  decision, 2026-11-26). It also translates, with es and en keys, the reasons above and
   `broken_comparison_calendar`.
-- **Tarea 8 (ruta en lote).** Llama a `runComparedQuery` con la página publicada: la forma, `compare`
-  con su ruta y `pageRules` (`pageComparisonRuleNames`) salen de ella, nunca de la petición. Para el
-  permiso y las referencias, los datasets son `pageDatasetsInUse`. Hoy `runQuery` pide `query.edit`:
-  quien solo mira todavía no puede pedir nada de esto.
-- **Tarea 26 (contexto para agentes).** Los datasets en uso salen de `pageDatasetsInUse`.
-- **Usos de un dataset sin nombre.** A quien no puede ver de dónde sale un uso le llega con
-  `name` vacío (páginas, ADR 0159, y ahora reglas), y el aviso de cambio de esquema une los nombres
-  tal cual. Hoy no pasa: todo rol de fábrica con `query.edit` tiene `page.edit`. Los roles a medida
-  de F4 tienen que decir «otros usos» en vez de un nombre vacío.
-- **Tareas 9 y 12 a 15.** Cada `status` y cada razón tienen que verse como estados; `forbidden` es el
-  de sin permiso. `comparisonOnly` son los huecos de la serie actual.
-- **Tarea 17 (alternador).** Con el documento v1, un alternador solo ofrece las reglas que la página
-  ya nombra en un widget o en un valor por defecto. Para ofrecer varias, el documento necesita la
-  lista de opciones de la variable.
-- **Quien escribe un dataset con `timestamptz`** y quiere su serie comparada corta los días en la
-  zona del espacio. Que el motor le pase esa zona a la consulta, en vez de escribirla a mano, es una
-  mejora posible.
-- **Versión 2 del documento.** Nombrar la dimensión de fecha de una comparación.
-- Un total contra un calendario con parejas salteadas necesitaría que la forma pueda filtrar por una
-  lista de fechas antes de agrupar.
+- **Task 8 (batch route).** It calls `runComparedQuery` with the published page: shape, `compare` with
+  its path and `pageRules` (`pageComparisonRuleNames`) come from it, never the request. For permissions
+  and references, datasets are `pageDatasetsInUse`. Today `runQuery` requires `query.edit`: view-only
+  users cannot request any of this yet.
+- **Task 26 (context for agents).** Datasets in use come from `pageDatasetsInUse`.
+- **Nameless dataset uses.** Users who cannot see a use's source get it with an empty `name` (pages, ADR
+  0159, and now rules), and the schema-change notice joins names as is. It does not happen today: every
+  factory role with `query.edit` has `page.edit`. F4's custom roles must say "other uses" instead of an
+  empty name.
+- **Tasks 9 and 12 to 15.** Each `status` and reason must appear as states; `forbidden` is the
+  no-permission one. `comparisonOnly` are gaps in the current series.
+- **Task 17 (toggle).** With document v1, a toggle only offers rules the page already names in a widget
+  or default value. Offering several needs the variable's options list in the document.
+- **Authors of `timestamptz` datasets** wanting series comparisons cut days in the workspace zone.
+  Having the engine pass that zone to the query, instead of handwriting it, is a possible improvement.
+- **Version 2 of the document.** Name a comparison's date dimension.
+- A total against a calendar with skipped partners would need shapes able to filter by a date list
+  before grouping.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisó: Opus 5.5, alto (2026-11-26).
+Reviewed by: Opus 5.5, high (2026-11-26).
 
-### Un rango que no llega a la fuente daba un 0 % falso (grave, de la fase)
+### A range that does not reach the source gave a false 0 % (serious, of the phase)
 
-La comparación pedía el otro período cambiando el valor del parámetro de rango, pero nada probaba
-que ese valor llegara a la consulta. Si no llega, las dos consultas son la misma y la variación sale
-`0`, `status: "ok"`: un número falso sin aviso. Se provocó con dos datasets de ventas inventadas, con
-el total de marzo contra febrero (salía 257 contra 257):
+The comparison requested the other period by changing the range parameter, but nothing proved the value
+reached the query. If not, both queries are identical and variation is `0`, `status: "ok"`: a silent
+false number. Provoked with two mock sales datasets, March total against February (257 against 257):
 
-1. la consulta declara el rango y no lo nombra (lo nombra solo en un comentario);
-2. la consulta lo nombra en un bloque opcional `[[ ... ]]` junto a otro parámetro que quedó vacío:
-   el bloque entero queda fuera, y el rango con él.
+1. the query declares the range but does not use it (only names it in a comment);
+2. the query names it in an optional `[[ ... ]]` block with another, empty parameter: the whole block
+   drops, range included.
 
-**Arreglo.** Se prueba con la compilación que de verdad corre (el dialecto de la conexión o el del
-almacén, y los bloques resueltos con sus valores), no leyendo el texto aparte:
+**Fix.** Verified on the actual compilation (connection or store dialect, blocks resolved with values),
+not by reading text separately:
 
-- `prepareQuery` (`packages/query/src/compile.ts`) devuelve `applied`: los parámetros que entraron al
-  texto final. Lo decide el mismo recorrido que escribe el texto.
-- `runQuery` (`apps/web/src/server/query-run.ts`) admite `requireParameters`, solo para quien llama
-  dentro del servidor: la ruta de consultas no lo toma (su cuerpo es estricto y una prueba lo mira).
-  Si alguno no entró, `validation_failed` con `parameter_not_applied`, **antes** de la llave de la
-  caché: tampoco se sirve lo guardado de esa misma consulta (probado con la caché caliente).
-- `runComparedQuery` lo pide en la consulta del otro período y lo devuelve como
-  `range_param_not_applied`, con la ruta de `compare`. Lo actual llega igual.
+- `prepareQuery` (`packages/query/src/compile.ts`) returns `applied`: the parameters that entered the
+  final text, decided by the same pass that writes it.
+- `runQuery` (`apps/web/src/server/query-run.ts`) admits `requireParameters`, for server-internal
+  callers only: the query route rejects it (strict body, tested). If any did not enter,
+  `validation_failed` with `parameter_not_applied`, **before** the cache key: the cached result is not
+  served either (tested with warm cache).
+- `runComparedQuery` requires it in the other-period query and reports `range_param_not_applied`, with
+  `compare`'s path. Current data still arrives.
 
-Como las demás razones de este ADR, `range_param_not_applied` todavía no tiene texto en es y en:
-ninguna pantalla muestra comparaciones. Las traduce la tarea que las dibuje (9, 12 a 15 y 21).
+Like this ADR's other reasons, `range_param_not_applied` has no es or en text yet: no screen shows
+comparisons. The task drawing them translates them (9, 12 to 15 and 21).
 
-Supuesto: si el valor del rango entra al texto, filtra. Una consulta que lo nombra sin filtrar con él
-(`select {{periodo.from}} as desde, ...`) pasa la guarda; no se puede saber leyendo el texto.
+Assumption: a range value entering the text filters. A query naming it without filtering on it
+(`select {{periodo.from}} as desde, ...`) passes the guard; text reading cannot tell.
 
-### El primer abierto: otra fecha que cabe en el rango
+### The first open one: another date that fits in the range
 
-**(a) No se puede negar con el documento v1.** Para negar «cuando no se puede probar que es la fecha
-del rango» hace falta algo que la nombre, y nada lo hace: el parámetro `date_range` del dataset dice
-nombre, valor por defecto y `maxDays`; la variable `date_range` de la página, nombre y valor por
-defecto; y el texto de la consulta sabe qué parámetros usa, no qué columna del resultado es la fecha
-que filtran. Con eso, «no se puede probar» es siempre cierto y negarlo sería negar toda serie. La
-guarda de arriba no lo cierra: prueba que el rango llega a la fuente, no por qué columna filtra (la
-compra) ni que sea la que la forma agrupa (el alta). Sigue valiendo lo de «Supuestos».
+**(a) The v1 document cannot refuse it.** Refusing "when it cannot be proved to be the range's date"
+needs something naming that date, and nothing does: the dataset's `date_range` parameter declares name,
+default and `maxDays`; the page's `date_range` variable, name and default; the query text knows which
+parameters it uses, not which result column is the filtered date. So "cannot be proved" is always true,
+and refusing would refuse every series. The guard above does not close it: it proves the range reaches
+the source, not which column it filters (the purchase) nor that it is the grouped one (the sign-up).
+"Assumptions" still holds.
 
-**(b) Lo que lo cierra (propuesta para el equipo: cambia un contrato aprobado).** Que el dataset diga qué
-columna de su resultado lleva la fecha del rango:
+**(b) What closes it (proposal for the team: changes an approved contract).** Have the dataset say which
+result column carries the range date:
 
-- **Campo:** en la definición del dataset, el parámetro `date_range` suma `column: string | null`, el
-  nombre de la columna del resultado que trae la fecha que el rango filtra (o el tramo que sale de
-  ella: la semana, el mes). Va en el dataset y no en la página porque lo sabe quien escribe la
-  consulta, y lo heredan todas las páginas.
-- **Conversión:** la versión nueva de la definición pone `column: null` en cada `date_range` que
-  existe. Con `null`, una forma con una dimensión de fecha no se compara (`date_dimension_unproven`,
-  con su ruta); un total sí, porque la guarda de esta revisión ya prueba que el rango llega. Con un
-  nombre, la dimensión de fecha tiene que ser esa columna. Publicar una versión revisa que la columna
-  exista y sea `date` o `datetime`.
-- La otra salida, `compare.dateField` en el documento de página v2, deja la respuesta a cada página y
-  la repite en cada una.
+- **Field:** in the dataset definition, the `date_range` parameter adds `column: string | null`, the
+  result column carrying the range-filtered date (or a derived bucket: week, month). It goes in the
+  dataset, not the page, since the query author knows it and all pages inherit it.
+- **Conversion:** the new definition version sets `column: null` on each existing `date_range`. With
+  `null`, a date-dimension shape is not compared (`date_dimension_unproven`, with path); totals are,
+  since this review's guard already proves the range arrives. With a name, the date dimension must be
+  that column. Publishing a version checks the column exists and is `date` or `datetime`.
+- The alternative, `compare.dateField` in page document v2, leaves it to each page, repeated per page.
 
-### El segundo abierto: una fuente que corta los días en otra zona
+### The second open one: a source that cuts the days in another zone
 
-Es un defecto de la fuente, no de la comparación: la consulta filtra por día UTC (la sesión del
-conector está en UTC) y la serie se lee en la zona del espacio. Cuando la fuente trae horas del día
-de al lado, la comparación lo dice (`date_dimension_other_zone`, con su ruta). Cuando en los bordes
-no trae nada, no se nota: con un cambio de hora entre los períodos, una hora del borde sale
-`no_comparison`, que dice «sin dato» aunque la fuente lo tenga en otra ventana. Nunca empareja lo que
-no corresponde ni da un número falso. Todavía no hay texto que la persona vea (ninguna pantalla
-dibuja comparaciones). Lo correcto está en la consulta: cortar los días con `{{workspace.timezone}}`.
+A source defect, not the comparison's: the query filters by UTC day (the connector session is UTC) while
+the series is read in the workspace zone. When the source brings adjacent-day hours, the comparison says
+so (`date_dimension_other_zone`, with path). With nothing at the edges it goes unnoticed: with a clock
+change between periods, an edge hour is `no_comparison`, meaning "no data" although the source has it in
+another window. It never wrongly pairs or gives a false number. No user-visible text yet (no screen
+draws comparisons). The right fix is in the query: cut days with `{{workspace.timezone}}`.
 
-### El costo
+### The cost
 
-La tabla de «Costo, medido» se reproduce con el mismo arnés (Node 24.22.3, carga de 9 a 11): 18,
-283, 55 y 592 ms en la columna «Comparar».
+The "Cost, measured" table reproduces with the same harness (Node 24.22.3, load 9 to 11): 18, 283, 55
+and 592 ms in "Compare".
 
-Las consultas a la fuente se contaron con una prueba temporal de la entrada contra Postgres de
-verdad, que no quedó en el repositorio: 40 formas con desplazamientos de 1 a 40 días hicieron 41
-consultas, de a una, en 640 ms sobre una tabla de nueve filas. Es una más por rango distinto (la
-lista recordada va por `[parámetro, desde, hasta]`), sin tope propio: el único es
-`SHAPED_RESULTS_MAX`, así que un pedido puede hacer 2.201 consultas. Lo que dura lo acota solo el
-plazo de cada una (hasta 2.201 veces el plazo de la conexión) y la señal de quien deja de esperar.
-No se cuelga, porque cada consulta tiene su plazo y la señal corta las que faltan, pero a la fuente
-no la protege nada propio de la comparación. Queda como menor de la revisión: un tope de rangos
-distintos por pedido, con su razón en cada forma que lo pase.
+Source queries were counted with a temporary entry-point test against real Postgres, not kept in the
+repository: 40 shapes with 1 to 40 day shifts made 41 queries, one at a time, in 640 ms over a nine-row
+table. One more per distinct range (memo keyed by `[parámetro, desde, hasta]`), with no cap of its own
+beyond `SHAPED_RESULTS_MAX`, so a request can make 2,201 queries. Duration is bounded only by per-query
+deadlines (up to 2,201 times the connection deadline) and the caller's signal. It does not hang, but
+nothing in the comparison protects the source. Left as a minor finding: a per-request cap on distinct
+ranges, with its reason on each shape over it.
 
-## Al juntar la tarea 11 (función de formato, ADR 0164)
+## On merging task 11 (format function, ADR 0164)
 
-La regla del formato único (`scripts/check-format.mjs`) entró a main después de esta tarea y dio
-rojo con `compare-times.ts`, que usa `Intl.DateTimeFormat` para leer el adelanto de una zona, no
-para escribir texto. El ADR 0164 pone ese uso (la aritmética de zonas de `query`) entre las
-excepciones que se declaran, y así se declaró. Lo que no cierra: ya son cuatro archivos que leen
-la zona cada uno a su manera (`dates.ts`, `cache-expiry.ts`, `query-run-prune.ts` y este). Va a
-un lector único en `@mixto/core` en otro cambio, que borra las cuatro excepciones.
+The single-format rule (`scripts/check-format.mjs`) merged after this task and went red on
+`compare-times.ts`, which uses `Intl.DateTimeFormat` to read a zone offset, not write text. ADR 0164
+lists that use (`query`'s zone arithmetic) among declarable exceptions, so it was declared. Not closed:
+four files now read the zone each their own way (`dates.ts`, `cache-expiry.ts`, `query-run-prune.ts` and
+this one). A single `@mixto/core` reader goes in another change, deleting the four exceptions.
 
-## Nota del 26-nov-2026: la fecha del rango (ADR 0176)
+## Note of 26-Nov-2026: the date of the range (ADR 0176)
 
-El primer abierto de la revisión se cerró con la propuesta (b): la definición del dataset pasó a la
-versión 3 y su parámetro `date_range` dice `column`. Con `null`, una forma con dimensión de fecha
-se niega con `date_dimension_unproven`; con un nombre, la dimensión tiene que ser esa columna
-(`date_dimension_not_range`). El supuesto «La única dimensión de fecha del resultado es la fecha
-que el rango filtra» ya no se supone: lo dice el dataset. Detalle en el ADR 0176.
+The review's first open item was closed with proposal (b): the dataset definition moved to version 3 and
+its `date_range` parameter says `column`. With `null`, a date-dimension shape is refused with
+`date_dimension_unproven`; with a name, the dimension must be that column (`date_dimension_not_range`).
+"The result's only date dimension is the range-filtered date" is no longer assumed: the dataset states
+it. Details in ADR 0176.
 
-## Nota del 2026-11-27: la regla que llega por la dirección (tarea 10, ADR 0178)
+## Note of 2026-11-27: the rule that arrives through the address (task 10, ADR 0178)
 
-Un valor de variable que nombra una regla que la página no nombra ya no llega al motor desde la
-dirección web, la preferencia ni la petición de datos: `parseVariableValue` lo rechaza, la variable
-vale lo de la página y, si venía en la dirección, se dice. `rule_not_in_page` sigue en el motor
-para quien lo llame con otros valores.
+A variable value naming a rule the page does not name no longer reaches the engine from URL, preference
+or data request: `parseVariableValue` rejects it, the variable takes the page's value and, if from the
+URL, this is stated. `rule_not_in_page` remains in the engine for callers with other values.
 
-## Nota del 2026-11-27 (ADR 0177, arreglo)
+## Note of 2026-11-27 (ADR 0177, fix)
 
-Desde el ADR 0177, publicar una página corre también `pickRangeParam` y `comparePeriod` sin filas
-sobre las columnas y los parámetros de la versión publicada del dataset: `range_param_missing`,
-`range_param_ambiguous`, `date_filter_not_comparable` y los tres `date_dimension_*` de columnas ya no
-llegan a quien mira una página recién publicada. Las demás razones siguen saliendo solo al mirar.
+Since ADR 0177, publishing a page also runs `pickRangeParam` and `comparePeriod` without rows over the
+published dataset version's columns and parameters: `range_param_missing`, `range_param_ambiguous`,
+`date_filter_not_comparable` and the three column `date_dimension_*` reasons no longer reach viewers of
+a freshly published page. Other reasons still surface only on viewing.
 
-## Nota del 27-nov-2026: el lector de zonas de core (ADR 0187)
+## Note of 27-Nov-2026: the zone reader of core (ADR 0187)
 
-`compare-times.ts` ya no arma su `Intl.DateTimeFormat`: lee la zona con `zoneClock` de `@mixto/core`
-en su forma para series, que pregunta el adelanto en los bordes de cada hora y los recuerda mientras
-el lector vive, como antes. Un instante del 0001-01-01 o del 9999-12-31 que en la zona cae dentro
-del calendario se lee; antes daba `date_out_of_range` porque preguntaba por el día anterior. El
-costo de «un instante distinto por fila» quedó igual o menor, también con una serie revuelta
-de más de 10.000 horas (ADR 0187, «Cómo se comprueba» y «Cambios de la revisión»).
+`compare-times.ts` no longer builds its own `Intl.DateTimeFormat`: it reads the zone via `@mixto/core`'s
+`zoneClock` in series form, asking offsets at each hour's edges and remembering them while the reader
+lives, as before. 0001-01-01 or 9999-12-31 instants falling inside the calendar in the zone are now
+read; before they gave `date_out_of_range` for asking the previous day. "A distinct instant per row"
+cost stayed equal or lower, also on a shuffled series of over 10,000 hours (ADR 0187, "How it is
+checked" and "Changes from the review").

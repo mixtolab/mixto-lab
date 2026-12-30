@@ -1,7 +1,7 @@
 /**
- * Condición de la tarea 10: cada acción de la tarea 9 deja una fila con autor, antes y después,
- * escrita junto con el cambio. Aquí se recorre cada una contra Postgres real, y se comprueba que
- * un cambio que falla no deja fila y que ninguna fila guarda el enlace ni su hash.
+ * Condition of task 10: each action of task 9 leaves a row with author, before and after, written
+ * together with the change. Here each one is walked against real Postgres, and it is checked that a
+ * change that fails leaves no row and that no row keeps the link or its hash.
  */
 import { type Actor, OWNER_ROLE } from "@mixto/core";
 import { type AuditRow, auditLog, listAudit } from "@mixto/db";
@@ -31,7 +31,7 @@ const settings = (over: Partial<WorkspaceSettings> = {}): WorkspaceSettings => (
 });
 
 async function rows(id = workspaceId): Promise<AuditRow[]> {
-  // De la más vieja a la más nueva, para leer el recorrido en orden.
+  // From the oldest to the newest, to read the walkthrough in order.
   return (await listAudit(t.db, { workspaceId: id }, { limit: 200 })).rows.reverse();
 }
 
@@ -47,7 +47,7 @@ afterEach(async () => {
 });
 
 describe("cada acción de la tarea 9 deja su fila", () => {
-  // Crea y migra una segunda base dentro de la prueba, además de la del `beforeEach`.
+  // Creates and migrates a second database inside the test, besides that of the `beforeEach`.
   it("primer arranque: espacio creado, con la persona propietaria como autora", {
     timeout: 30_000,
   }, async () => {
@@ -101,7 +101,7 @@ describe("cada acción de la tarea 9 deja su fila", () => {
     const beto = await insertUser(t.db, "beto@ejemplo.test", "Beto");
     await addMember(t.db, workspaceId, beto.id, "viewer");
     await setMemberRole(t.db, owner, { workspaceId, userId: beto.id, role: "editor" });
-    // Mismo rol otra vez: no es un cambio, no deja fila.
+    // Same role again: it is not a change, it leaves no row.
     await setMemberRole(t.db, owner, { workspaceId, userId: beto.id, role: "editor" });
     await removeMember(t.db, owner, { workspaceId, userId: beto.id }, revokeSessions);
     const all = await rows();
@@ -128,7 +128,7 @@ describe("cada acción de la tarea 9 deja su fila", () => {
       email: "eva@ejemplo.test",
       role: "editor",
     });
-    // Entra por otro camino antes de usar el enlace.
+    // They sign in by another path before using the link.
     await addMember(t.db, workspaceId, eva.id, "viewer");
     await acceptInvitation(t.db, { token: inv.token, signedInUserId: eva.id, newAccount: null });
     const accepted = (await rows()).find((r) => r.action === "invitation.accepted");
@@ -174,7 +174,7 @@ describe("cada acción de la tarea 9 deja su fila", () => {
       role: "editor",
       replacedInvitations: [first.invitation.id],
     });
-    // Aceptar: el autor es quien aceptó, con la cuenta que se creó en ese mismo paso.
+    // Accept: the author is whoever accepted, with the account created in that same step.
     expect(all[2]).toMatchObject({
       actorId: accepted.userId,
       actorName: "Dani",

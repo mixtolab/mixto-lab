@@ -1,9 +1,9 @@
 /**
- * La compuerta de conexiones de las pruebas (ADR 0086), contra el Postgres de prueba de verdad.
+ * The test connection gate (ADR 0086), against the real test Postgres.
  *
- * Cada caso usa su propio espacio de llaves y un tope chico, para no gastar lugares de la corrida
- * real. Las conexiones de la compuerta quedan fuera del presupuesto del archivo (son de otra
- * reserva): su margen está declarado en la configuración de Vitest de este paquete.
+ * Each case uses its own key space and a small cap, so as not to spend slots of the real run. The
+ * gate's connections are outside the file's budget (they are of another reservation): their margin
+ * is declared in this package's Vitest configuration.
  */
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -53,9 +53,9 @@ async function take(size: number, space: string, cap: number, label = "caso"): P
 }
 
 /**
- * Cuántos lugares del espacio tiene tomados alguien, o solo la conexión `holder`, mirado desde otra
- * conexión. Con una reserva esperando, el total no es fijo: cada intento suyo toma los lugares
- * libres por un instante y, si no le alcanzan, los suelta.
+ * How many slots of the space someone has taken, or only the `holder` connection, looked at from
+ * another connection. With a reservation waiting, the total is not fixed: each of its attempts
+ * takes the free slots for an instant and, if they are not enough, releases them.
  */
 async function placesTaken(space: string, holder?: number): Promise<number> {
   const client = new Client({
@@ -75,13 +75,13 @@ async function placesTaken(space: string, holder?: number): Promise<number> {
   }
 }
 
-/** El número con que el servidor conoce una conexión ya abierta. */
+/** The number with which the server knows an already open connection. */
 function backendOf(client: Client): number {
   if ("processID" in client && typeof client.processID === "number") return client.processID;
   throw new Error("la conexión no tiene número de proceso: no está abierta");
 }
 
-/** Quién tiene hoy un candado de transacción del espacio (la admisión o el "primero"), si alguien. */
+/** Who holds today a transaction lock of the space (admission or the "first"), if anyone. */
 async function lockHolder(space: string, part: "admission" | "head"): Promise<string | null> {
   const client = new Client({
     connectionString: adminUrl,
@@ -102,18 +102,21 @@ async function lockHolder(space: string, part: "admission" | "head"): Promise<st
   }
 }
 
-/** Espera un hecho (no un tiempo): vuelve a mirar hasta que se cumple. El límite es el de la prueba. */
+/** Waits for a fact (not a time): looks again until it holds. The limit is the test's. */
 async function until(fact: () => Promise<boolean> | boolean): Promise<void> {
   while (!(await fact())) await sleep(20);
 }
 
 interface Child {
   readonly process: ChildProcess;
-  /** Cada línea que el hijo escribió por su salida, en orden. */
+  /** Each line the child wrote to its output, in order. */
   readonly lines: string[];
 }
 
-/** Lanza el hijo de la compuerta y junta lo que cuenta. No espera a que entre: eso lo mira cada prueba. */
+/**
+ * Launches the gate child and gathers what it reports. It does not wait for it to get in: each test looks
+ * at that.
+ */
 function startChild(
   space: string,
   cap: number,
@@ -137,7 +140,7 @@ function startChild(
   return { process, lines };
 }
 
-/** Detiene al hijo con `SIGSTOP` y espera a que el sistema lo diga detenido (estado `T`). */
+/** Stops the child with `SIGSTOP` and waits for the system to say it is stopped (state `T`). */
 async function stop(child: Child): Promise<void> {
   const pid = child.process.pid;
   if (pid === undefined) throw new Error("el hijo no tiene número de proceso");
@@ -149,13 +152,17 @@ async function stop(child: Child): Promise<void> {
   );
 }
 
-/** Lo más que se espera a que un caso se arme antes de decir que no se armó (falla, no pasa vacía). */
+/**
+ * The most waited for a case to be set up before saying it was not set up (it fails, it does not pass
+ * empty).
+ */
 const ARM_LIMIT_MS = 50_000;
 
 /**
- * Espera a que un hecho que arma el caso se cumpla; si no se cumple dentro del límite, el caso no se
- * armó y lo dice. El límite no se mide: solo decide cuándo una prueba que no puede armarse deja de
- * esperar y falla con su motivo, en vez de agotar su plazo con un "timed out" sin explicación.
+ * Waits for a fact that sets up the case to hold; if it does not hold within the limit, the case was
+ * not set up and it says so. The limit is not measured: it only decides when a test that cannot be
+ * set up stops waiting and fails with its reason, instead of using up its deadline with an
+ * unexplained "timed out".
  */
 async function untilArmed(
   fact: () => Promise<boolean> | boolean,
@@ -172,10 +179,10 @@ async function untilArmed(
 }
 
 /**
- * Por qué un hijo detenido con la admisión y el "primero" no está como el caso lo necesita, o `null`
- * si lo está. Se mira **después** de detenerlo: el hijo tenía la admisión y el "primero" cuando se
- * detuvo (si la base se las quitó antes de que el sistema lo detuviera, ya no las tiene), todavía no
- * entró y quien llena el tope sigue teniendo sus lugares.
+ * Why a child stopped with admission and the "first" is not as the case needs, or `null` if it is.
+ * It is looked at **after** stopping it: the child had admission and the "first" when it was stopped
+ * (if the database took them away before the system stopped it, it no longer has them), it has not
+ * got in yet and whoever fills the cap still has their slots.
  */
 async function unarmedReason(
   space: string,
@@ -196,12 +203,13 @@ async function unarmedReason(
 }
 
 /**
- * Un hijo que pasó al frente de la fila (con la admisión y el "primero") mientras otro tiene todos
- * los lugares, y que queda detenido con ellas en la mano. Devuelve al hijo y a quien tiene los lugares.
+ * A child that moved to the front of the queue (with admission and the "first") while another holds all
+ * the slots, and that is left stopped with them in hand. Returns the child and who holds the slots.
  *
- * Si el caso no se arma, falla diciéndolo; nunca devuelve un caso vacío. Si la base le quitó la
- * admisión al hijo antes de que el sistema lo detuviera (la máquina lo congeló más que el plazo),
- * lo despierta y lo vuelve a armar: esa es la única vuelta que se da, y el caso se comprueba cada vez.
+ * If the case is not set up, it fails saying so; it never returns an empty case. If the database took
+ * admission from the child before the system stopped it (the machine froze it longer than the
+ * deadline), it wakes it and sets it up again: that is the only retry, and the case is checked each
+ * time.
  */
 async function stoppedHead(
   space: string,
@@ -258,7 +266,8 @@ describe("compuerta de conexiones: el semáforo", () => {
       },
       () => {},
     );
-    // Ya probó y no entró (queda 1 de los 2 que pide), y sigue sin fallar.
+    // It already tried and did not get in (1 of the 2 it asks for is left), and it keeps not
+    // failing.
     while (waits.length === 0) await sleep(20);
     expect(waits[0]).toContain("quedan 1 de los 2");
     expect(entered).toBe(false);
@@ -274,7 +283,7 @@ describe("compuerta de conexiones: el semáforo", () => {
   it("los lugares de una reserva se cuentan aparte de los que un intento toma por un instante", async () => {
     const space = namespace();
     const first = await take(3, space, 4);
-    // Un intento a medias: tomó el lugar libre y todavía no lo suelta.
+    // A half attempt: it took the free slot and has not released it yet.
     const attempt = new Client({ connectionString: adminUrl });
     clients.push(attempt);
     await attempt.connect();
@@ -315,7 +324,7 @@ describe("compuerta de conexiones: el semáforo", () => {
       onWait: (reason) => waits.push(reason),
     });
     while (waits.length === 0) await sleep(20);
-    // El hijo muere de golpe: sin `release`, sin aviso, sin plazo que cumplir.
+    // The child dies suddenly: without `release`, without notice, without a deadline to meet.
     child.kill("SIGKILL");
     await exited;
     const lease = await waiting;
@@ -376,20 +385,21 @@ describe("compuerta de conexiones: el semáforo", () => {
     const fits = cap / size;
     const bigName = `${GATE_APPLICATION_NAME}:la grande`;
     let bigInside = false;
-    // Si la grande es la primera de la fila (tiene el candado de "primero", que solo toma quien pasó
-    // al frente): las chicas ya no entran. La admisión no sirve para esto, porque también la toma,
-    // unos milisegundos, cada intento común.
+    // If the big one is the first in the queue (it has the "first" lock, which only whoever moved to
+    // the front takes): the small ones no longer get in. Admission does not serve for this, because
+    // each ordinary attempt also takes it, for a few milliseconds.
     let bigAtFront = false;
     let stop = false;
-    // Lo que cuentan las chicas, para esperar hechos y no tiempos.
+    // What the small ones report, to wait for facts and not times.
     let held = 0;
     let entries = 0;
     let refusals = 0;
     let entriesWhileBigInside = 0;
-    // Una chica suelta su lugar solo cuando el tope está lleno y la que soltó antes ya fue
-    // reemplazada por otra que esperaba, o cuando la grande ya está al frente (o se acabó la
-    // prueba). Así nunca hay más de un lugar libre a la vez: sin la regla de pasar al frente, la
-    // grande no puede juntar el tope entero. No hay pausas de reloj en la fila.
+    // A small one releases its slot only when the cap is full and the one released before was
+    // already replaced by another that was waiting, or when the big one is already at the front (or
+    // the test is over). That way there is never more than one free slot at once: without the rule
+    // of moving to the front, the big one cannot gather the whole cap. There are no clock pauses in
+    // the queue.
     let handedOff = 0;
     const mayRelease = () => {
       if (stop || bigAtFront) return true;
@@ -399,7 +409,8 @@ describe("compuerta de conexiones: el semáforo", () => {
       }
       return false;
     };
-    // Ocho que piden de a 2 una y otra vez: siempre hay alguna esperando el lugar que otra suelta.
+    // Eight asking for 2 again and again: there is always one waiting for the slot another
+    // releases.
     const churn = async (n: number) => {
       while (!stop) {
         const lease = await acquireLease(size, {
@@ -429,12 +440,13 @@ describe("compuerta de conexiones: el semáforo", () => {
     const churners = Array.from({ length: 8 }, (_, n) => churn(n));
     const watching = watcher();
     try {
-      // La fila está en marcha: lugares que cambian de mano y chicas que esperan.
+      // The queue is running: slots changing hands and small ones waiting.
       await until(() => entries >= 8 && refusals >= 8);
-      // La grande pide todo el tope. Pasados 200 ms de espera, pasa al frente de la fila. Hasta que
-      // entre, ningún reloj decide nada: las chicas sueltan por los hechos de arriba, y si la
-      // regla de pasar al frente se rompe, la grande no entra y la prueba acaba por el plazo de su
-      // espera (la única medida de tiempo aquí, y solo corta lo que ya falló).
+      // The big one asks for the whole cap. After 200 ms of waiting, it moves to the front of the
+      // queue. Until it gets in, no clock decides anything: the small ones release by the facts
+      // above, and if the rule of moving to the front breaks, the big one does not get in and the
+      // test ends by the deadline of its wait (the only measure of time here, and it only cuts what
+      // already failed).
       const big = await acquireLease(cap, {
         adminUrl,
         cap,
@@ -445,16 +457,16 @@ describe("compuerta de conexiones: el semáforo", () => {
       });
       bigInside = true;
       leases.push(big);
-      // Entró con todos los lugares para ella.
+      // It got in with all the slots for itself.
       expect(await placesTaken(space)).toBe(cap);
-      // Mientras está adentro, las chicas siguen pidiendo y esperando su turno: nadie entra.
+      // While it is inside, the small ones keep asking and waiting their turn: nobody gets in.
       const refusalsInside = refusals;
       await until(() => refusals >= refusalsInside + 8);
       expect(entriesWhileBigInside).toBe(0);
       expect(await placesTaken(space)).toBe(cap);
       await big.release();
       bigInside = false;
-      // Al soltar, las chicas siguen: nadie quedó trabado.
+      // On releasing, the small ones go on: nobody was left stuck.
       const after = entries;
       await until(() => entries >= after + 3);
     } finally {
@@ -528,17 +540,17 @@ describe("compuerta de conexiones: el semáforo", () => {
 });
 
 describe("compuerta de conexiones: quien tiene la admisión se queda callado (ADR 0098)", () => {
-  // Cada caso lanza un proceso hijo (que tarda en arrancar) y espera hechos de la base, no relojes:
-  // el plazo de 60 s es el tope de la prueba, no lo que se mide. El plazo de la admisión (`stallMs`)
-  // es de 500 ms para no esperar de más, y la prueba pasa igual con la máquina lenta: quien pierde
-  // el turno por tardar vuelve a la fila.
+  // Each case launches a child process (which takes a while to start) and waits for database facts,
+  // not clocks: the 60 s deadline is the test cap, not what is measured. The admission deadline
+  // (`stallMs`) is 500 ms so as not to wait too much, and the test passes just the same with a slow
+  // machine: whoever loses the turn for taking long goes back to the queue.
   const STALL_MS = 500;
 
   it("un proceso detenido con la admisión no deja afuera a los demás: la base se la quita sola", async () => {
     const space = namespace();
     const cap = 6;
     const { child, occupant } = await stoppedHead(space, cap, 4, STALL_MS);
-    // Se sueltan todos los lugares, y el detenido sigue con la admisión: nadie lo mata.
+    // All the slots are released, and the stopped one keeps admission: nobody kills it.
     await occupant.release();
     expect(await placesTaken(space)).toBe(0);
     const entered = await acquireLease(cap, {
@@ -547,14 +559,16 @@ describe("compuerta de conexiones: quien tiene la admisión se queda callado (AD
       namespace: space,
       label: "la que entra",
       stallMs: STALL_MS,
-      // Falla con el motivo, y no cuelga 15 minutos, si la admisión no se suelta sola.
+      // It fails with the reason, and does not hang 15 minutes, if admission is not released on its
+      // own.
       waitMs: 45_000,
     });
     leases.push(entered);
     expect(await placesTaken(space)).toBe(cap);
     expect(child.lines).not.toContain("listo");
     expect(child.process.exitCode).toBeNull();
-    // La reserva que entró no arrastra el plazo del turno: la conexión queda sin plazo.
+    // The reservation that got in does not drag the turn deadline along: the connection is left
+    // without a deadline.
     const shown = await entered.client.query<{ idle_in_transaction_session_timeout: string }>(
       "show idle_in_transaction_session_timeout",
     );
@@ -578,7 +592,8 @@ describe("compuerta de conexiones: quien tiene la admisión se queda callado (AD
     });
     leases.push(entered);
 
-    // Despierta con una conexión que la base ya cerró: lo cuenta y vuelve a pedir su reserva.
+    // It wakes with a connection the database already closed: it reports it and asks for its
+    // reservation again.
     const before = child.lines.length;
     child.process.kill("SIGCONT");
     await until(() =>
@@ -586,10 +601,10 @@ describe("compuerta de conexiones: quien tiene la admisión se queda callado (AD
     );
     expect(child.lines).not.toContain("listo");
     expect(child.process.exitCode).toBeNull();
-    // Nunca hubo más de los lugares del tope, y todos son de quien entró.
+    // There were never more than the cap's slots, and all belong to whoever got in.
     expect(await placesTaken(space)).toBe(cap);
 
-    // Cuando los lugares se sueltan, entra: con una reserva de verdad, y entra solo él.
+    // When the slots are released, it gets in: with a real reservation, and only it gets in.
     await entered.release();
     await until(() => child.lines.includes("listo"));
     expect(await placesTaken(space)).toBe(4);
@@ -599,7 +614,7 @@ describe("compuerta de conexiones: quien tiene la admisión se queda callado (AD
     const space = namespace();
     const cap = 6;
     await take(cap, space, cap, "los-que-llenan");
-    // Un primero de la fila que está vivo y sigue hablando: tiene la admisión, no está detenido.
+    // A first of the queue that is alive and still talking: it holds admission, it is not stopped.
     const child = startChild(space, cap, 4, { starveAfterMs: 0 });
     const name = `${GATE_APPLICATION_NAME}:hijo-de-prueba`;
     await untilArmed(
@@ -640,8 +655,9 @@ describe("compuerta de conexiones: quien tiene la admisión se queda callado (AD
 
 describe("compuerta de conexiones: que los casos se armen (ADR 0102)", () => {
   it("un caso que no puede armarse falla diciendo por qué, no pasa sin probar nada", async () => {
-    // El hijo no pasa al frente de la fila (espera mucho antes de hacerlo): nunca tiene la admisión
-    // con el "primero", así que el caso no se arma. El límite de 1,5 s solo decide cuándo se rinde.
+    // The child does not move to the front of the queue (it waits long before doing so): it never
+    // holds admission with the "first", so the case is not set up. The 1.5 s limit only decides
+    // when it gives up.
     await expect(
       stoppedHead(namespace(), 6, 4, 500, {
         child: { starveAfterMs: 1 << 30 },
@@ -653,20 +669,20 @@ describe("compuerta de conexiones: que los casos se armen (ADR 0102)", () => {
   it("la comprobación de después de detenerlo dice qué faltaba: la admisión, el primero o los lugares", async () => {
     const space = namespace();
     const cap = 4;
-    // Nadie tiene nada: falta la admisión.
+    // Nobody has anything: admission is missing.
     expect(await unarmedReason(space, cap, { lines: [] })).toMatch(/no tenía la admisión.*nadie/);
-    // Con el tope lleno y un hijo detenido con ambas cosas, el caso está armado. La base le quita la
-    // admisión a quien lleva callado `stallMs`: aquí no tiene que pasar nunca (el hijo se mata al
-    // final del archivo), así que el plazo es de una hora y no de medio segundo. Con 500 ms, las
-    // dos comprobaciones de abajo dependían de que la máquina las alcanzara antes de que la base lo
-    // cortara, y con la máquina cargada daban rojo (2 de 20 corridas).
+    // With the cap full and a child stopped with both things, the case is set up. The database takes
+    // admission from whoever has been silent for `stallMs`: here it must never happen (the child is
+    // killed at the end of the file), so the deadline is an hour and not half a second. With 500 ms,
+    // the two checks below depended on the machine reaching them before the database cut it, and
+    // with the machine loaded they went red (2 of 20 runs).
     const armed = await stoppedHead(space, cap, 2, 3_600_000);
     expect(await unarmedReason(space, cap, armed.child)).toBeNull();
-    // Si el hijo ya había entrado, no estaba esperando.
+    // If the child had already got in, it was not waiting.
     expect(await unarmedReason(space, cap, { ...armed.child, lines: ["listo"] })).toMatch(
       /ya había entrado/,
     );
-    // Si quien llena el tope soltó sus lugares, el caso ya no es el mismo.
+    // If whoever fills the cap released their slots, the case is no longer the same.
     await armed.occupant.release();
     expect(await unarmedReason(space, cap, armed.child)).toMatch(/quien llena el tope tenía 0/);
   }, 60_000);
@@ -689,14 +705,14 @@ describe("compuerta de conexiones: el aviso de quien espera (ADR 0102)", () => {
       await notifier.idle();
     };
     await tick(0, "primero");
-    // Los intentos siguientes (cada 100 a 800 ms) no repiten el aviso.
+    // The following attempts (every 100 to 800 ms) do not repeat the notice.
     for (let i = 0; i < 50; i += 1) await tick(500, `intento ${i}`);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain(
       "src/el-archivo.test.ts espera su reserva de 9 lugares desde hace 0 s",
     );
     expect(lines[0]).toContain("quien-tiene-lugares: 72. Tiene la admisión: nadie");
-    // Pasado el primer espacio, sale el segundo; el siguiente espacio es el doble.
+    // Past the first gap, the second comes out; the next gap is double.
     await tick(DEFAULT_NOTICE_MS, "segundo");
     expect(lines).toHaveLength(2);
     await tick(DEFAULT_NOTICE_MS, "no todavía");
@@ -704,7 +720,7 @@ describe("compuerta de conexiones: el aviso de quien espera (ADR 0102)", () => {
     await tick(DEFAULT_NOTICE_MS, "tercero");
     expect(lines).toHaveLength(3);
     expect(lines[2]).toContain("tercero");
-    // El espacio no pasa del tope aunque la espera sea larguísima.
+    // The gap does not exceed the cap even if the wait is very long.
     for (let i = 0; i < 6; i += 1) await tick(MAX_NOTICE_MS, "larga");
     const before = lines.length;
     await tick(MAX_NOTICE_MS - 1, "antes del tope");
@@ -733,8 +749,8 @@ describe("compuerta de conexiones: el aviso de quien espera (ADR 0102)", () => {
     const space = namespace();
     const cap = 6;
     await take(cap, space, cap, "los-que-llenan");
-    // Un primero de la fila vivo (tiene la admisión) y otro hijo que espera detrás, con el mismo
-    // aviso que da cada archivo de pruebas (`acquireLeaseWithNotices`), cada 1 ms para no esperar.
+    // A live first of the queue (it holds admission) and another child waiting behind, with the
+    // same notice each test file gives (`acquireLeaseWithNotices`), every 1 ms so as not to wait.
     const first = startChild(space, cap, 4, { starveAfterMs: 0 });
     const name = `${GATE_APPLICATION_NAME}:hijo-de-prueba`;
     await untilArmed(
@@ -743,7 +759,8 @@ describe("compuerta de conexiones: el aviso de quien espera (ADR 0102)", () => {
     );
     const waiting = startChild(space, cap, 1, { starveAfterMs: 1 << 30, noticeMs: 1 });
     const notices = () => waiting.lines.filter((line) => line.startsWith("aviso|"));
-    // El aviso sale al empezar a esperar y vuelve a salir después: es periódico, no uno solo.
+    // The notice comes out on starting to wait and comes out again later: it is periodic, not a
+    // single one.
     await untilArmed(() => notices().length >= 2, "el que espera no avisó dos veces");
     for (const line of notices().slice(0, 2)) {
       expect(line).toContain("hijo-de-prueba espera su reserva de 1 lugares");
@@ -756,7 +773,7 @@ describe("compuerta de conexiones: el aviso de quien espera (ADR 0102)", () => {
 });
 
 describe("compuerta de conexiones: el conteo de cada archivo", () => {
-  // Estas pruebas provocan a propósito el aviso que el conteo escribe en la salida de errores.
+  // These tests deliberately provoke the notice the count writes to the error output.
   beforeEach(() => {
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
@@ -764,7 +781,7 @@ describe("compuerta de conexiones: el conteo de cada archivo", () => {
     vi.restoreAllMocks();
   });
 
-  /** Corre `work` con otro presupuesto puesto, y deja el del archivo como estaba. */
+  /** Runs `work` with another budget set, and leaves the file's as it was. */
   async function withBudget<T>(
     budget: ConnectionBudget | null,
     work: () => Promise<T>,
@@ -816,7 +833,7 @@ describe("compuerta de conexiones: el conteo de cada archivo", () => {
       const first = new Client({ connectionString: adminUrl });
       await first.connect();
       const second = new Client({ connectionString: adminUrl });
-      // Pide su lugar con el primero todavía abierto; entra cuando el primero termina de cerrar.
+      // Asks for its slot with the first still open; it gets in when the first finishes closing.
       const opening = second.connect();
       await sleep(50);
       expect(budget.open).toBe(1);
@@ -839,7 +856,7 @@ describe("compuerta de conexiones: el conteo de cada archivo", () => {
       );
       expect(unreservedConnections()).toHaveLength(2);
     });
-    // Lo anotado de la prueba no puede hacer fallar a este archivo al terminar.
+    // What the test noted cannot make this file fail on finishing.
     forgetUnreservedConnections();
   });
 

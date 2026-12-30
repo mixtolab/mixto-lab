@@ -15,7 +15,7 @@ import ControlDateRange, { RangePanel } from "./component";
 type Language = "es" | "en";
 const LANGUAGES = ["es", "en"] as const;
 
-/** Los textos de la app, los mismos que ve una persona: aquí no se copia ninguno. */
+/** The app texts, the same a person sees: none is copied here. */
 const messages = (language: Language): Record<string, unknown> =>
   JSON.parse(
     readFileSync(new URL(`../../../apps/web/messages/${language}.json`, import.meta.url), "utf8"),
@@ -55,9 +55,9 @@ type RenderArgs = [
   data?: WidgetResult | null,
   problems?: string[],
 ];
-/** La ficha, como se ve en la página. */
+/** The chip, as it looks on the page. */
 const renderChip = (...args: RenderArgs) => renderWith(ControlDateRange, ...args);
-/** Lo que tiene el cuadro que abre la ficha. */
+/** What the box the chip opens has. */
 const render = (...args: RenderArgs) => renderWith(RangePanel, ...args);
 
 function renderWith(
@@ -74,7 +74,7 @@ function renderWith(
     options,
     data: data ? { main: data, extra: {} } : null,
     locale: language,
-    // El espacio escribe en `es`, sea cual sea el idioma de la pantalla.
+    // The workspace writes in `es`, whatever the screen language.
     format: {
       environment: { locale: "es", timeZone: "UTC", currency: "EUR", weekStart: 1 },
       reasonText: (reason) => `(${reason})`,
@@ -100,12 +100,12 @@ const plain = (html: string) =>
     .replace(/\s+/g, " ")
     .replaceAll("&#x27;", "'")
     .trim();
-/** El texto de los atajos marcados. */
+/** The text of the checked shortcuts. */
 const checked = (html: string) =>
   [...html.matchAll(/<button type="button" aria-pressed="true"[^>]*>(.*?)<\/button>/g)].map((m) =>
     plain(m[1] ?? ""),
   );
-/** Los días marcados en la hoja. */
+/** The days marked on the sheet. */
 const days = (html: string) =>
   [...html.matchAll(/data-day="([0-9-]+)"[^>]*aria-pressed="true"/g)].map((m) => m[1]);
 
@@ -117,7 +117,7 @@ describe("el rango de fechas", () => {
       expect(plain(html)).toBe(`Período ${range?.thisMonth}`);
       expect(html).toContain(`aria-label="Período: ${range?.thisMonth}"`);
       expect(html).not.toContain(range?.lastMonth);
-      // Un rango que no es de los ofrecidos se lee igual en la ficha.
+      // A range that is not one of those offered reads the same on the chip.
       const other = renderChip(language, bound(variable({ value: SHORTCUT_VALUE.last90 })), {
         custom: false,
       });
@@ -151,13 +151,13 @@ describe("el rango de fechas", () => {
         expect(plain(html)).toContain(text);
       }
       expect(checked(html)).toEqual([range?.thisMonth]);
-      // Con un atajo elegido, cada opción guarda el lugar del visto bueno: quedan alineadas.
+      // With a shortcut chosen, each option keeps the place of the check mark: they stay aligned.
       expect(html.match(/<span class="inline-flex size-4/g)).toHaveLength(6);
-      // La hoja es propia: ningún campo de fecha del navegador.
+      // The sheet is its own: no browser date field.
       expect(html).not.toContain('type="date"');
       expect(html).toContain(`aria-label="${range?.previousMonth}"`);
       expect(html).toContain(`aria-label="${range?.nextMonth}"`);
-      // Sin dos fechas elegidas no hay nada que aplicar.
+      // Without two chosen dates there is nothing to apply.
       expect(html).toMatch(/<button type="submit"[^>]*disabled=""/);
       expect(problems).toEqual([]);
     }
@@ -169,7 +169,8 @@ describe("el rango de fechas", () => {
       const problems: string[] = [];
       const html = render(language, bound(shown), {}, null, problems);
       expect(checked(html)).toEqual([]);
-      // Sin atajo elegido no se guarda el lugar del visto bueno: las opciones no quedan corridas.
+      // Without a chosen shortcut the place of the check mark is not kept: the options are not left
+      // shifted.
       expect(html).not.toMatch(/<span class="inline-flex size-4/);
       expect(days(html)).toEqual(["2026-03-01", "2026-03-02", "2026-03-03", "2026-03-04"]);
       expect(html).toMatch(/<button type="submit"[^>]*disabled=""/);

@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import TextWidget from "./component";
 
-/** Datos inventados: una fila, como la entrega la forma. */
+/** Made-up data: one row, as the shape delivers it. */
 const main: WidgetResult = {
   columns: [
     { name: "canal", type: "text", role: "dimension" },
@@ -37,11 +37,11 @@ const paragraph = (text: string, more: Record<string, unknown> = {}) => ({
   blocks: [{ kind: "paragraph", content: [{ kind: "text", text, ...more }] }],
 });
 
-/** Lo único que el texto puede dibujar: estas etiquetas, con estos atributos. */
+/** The only thing the text can draw: these tags, with these attributes. */
 const TAGS = new Set(["div", "p", "h3", "ul", "ol", "li", "span", "strong", "em"]);
 const ATTRIBUTES = new Set(["class", "data-mx-text-value"]);
 
-/** Las etiquetas y atributos que hay en el HTML dibujado. El texto escapado no cuenta. */
+/** The tags and attributes there are in the drawn HTML. Escaped text does not count. */
 function elements(html: string): { tag: string; attributes: string[] }[] {
   return [...html.matchAll(/<([a-zA-Z][a-zA-Z0-9-]*)([^>]*)>/g)].map(([, tag = "", rest = ""]) => ({
     tag: tag.toLowerCase(),
@@ -60,7 +60,7 @@ function expectOnlyText(html: string) {
   }
 }
 
-/** Intentos de meter código, como los escribiría alguien que puede editar la página. */
+/** Attempts to inject code, as someone who can edit the page would write them. */
 const ATTACKS = [
   "<script>alert(1)</script>",
   '<img src="x" onerror="alert(1)">',
@@ -72,7 +72,7 @@ const ATTACKS = [
   "![imagen](data:image/svg+xml,<svg onload=alert(1)>)",
   "**<b onmouseover=alert(1)>negrita</b>**",
   '<div style="background:url(javascript:alert(1))">',
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: es el ataque, una plantilla escrita como texto
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: it is the attack, a template written as text
   "${alert(1)} {{constructor.constructor('alert(1)')()}}",
   "&lt;script&gt;alert(1)&lt;/script&gt;",
 ];
@@ -86,7 +86,7 @@ describe("el texto no ejecuta código incrustado", () => {
       for (const more of [{}, { bold: true }, { italic: true }, { bold: true, italic: true }]) {
         const html = render(paragraph(attack, more));
         expectOnlyText(html);
-        // El texto llega entero: se ve, no se borra ni se corrige.
+        // The text arrives whole: it is seen, it is not erased or corrected.
         expect(html).toContain(
           attack
             .replaceAll("&", "&amp;")
@@ -204,7 +204,7 @@ describe("el texto", () => {
         },
       ],
     });
-    // Moneda y separadores del espacio (es, EUR), no del idioma de la pantalla (en).
+    // Currency and separators of the workspace (es, EUR), not of the screen language (en).
     expect(html).toMatch(/48\.200\.000\s€/);
   });
 

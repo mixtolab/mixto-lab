@@ -1,22 +1,22 @@
 /**
- * Medición de la vara para F1 (tarea 21, ADR 0124): lo que se mide contra la app ya construida.
- * No es una prueba: levanta la app como `medir-vara.ts` (F0) y escribe tablas en Markdown para
- * el registro interno. El costo del motor sin caché va aparte (`medir-motor.ts`).
+ * Measurement of the bar for F1 (task 21, ADR 0124): what is measured against the already built app.
+ * It is not a test: it brings up the app like `medir-vara.ts` (F0) and writes Markdown tables for the
+ * internal record. The engine cost without cache goes apart (`medir-motor.ts`).
  *
  *   pnpm --filter @mixto/web build
  *   lockf -k ~/.mixto/ci-local.turno pnpm --filter @mixto/web medir:vara
  *
- * Mide, en una app con una sola instancia, su propia base y un puerto libre (nunca los de los
- * recorridos):
- *   1. las pantallas del armazón de F0, otra vez, para tener "el F0 de hoy" en esta máquina;
- *   2. una respuesta desde la caché, por la ruta de ejecutar un dataset publicado: mediana y p95 en
- *      100, 1.000 y 100.000 filas, con una persona, y con 10 y 100 a la vez como dato;
- *   3. la grilla del editor con 100.000 filas, en Chromium: tiempo hasta las primeras filas, la tarea
- *      más larga mientras llegan y se dibujan, los cuadros al desplazarse y las filas en el árbol.
+ * It measures, in an app with a single instance, its own database and a free port (never those of the
+ * walkthroughs):
+ *   1. the F0 frame screens, again, to have "today's F0" on this machine;
+ *   2. a response from the cache, through the route of running a published dataset: median and p95 at
+ *      100, 1,000 and 100,000 rows, with one person, and with 10 and 100 at once as data;
+ *   3. the editor grid with 100,000 rows, on Chromium: time to the first rows, the longest task
+ *      while they arrive and are drawn, the frames on scrolling and the rows in the tree.
  *
- * Cada medición se repite en `MEDIR_CORRIDAS` corridas (3 por omisión) y la cifra que se anota es la
- * mediana de los p95 de las corridas. Las reglas con que se juzga están en el documento y aquí
- * arriba de cada constante.
+ * Each measurement is repeated in `MEDIR_CORRIDAS` runs (3 by default) and the figure noted is the
+ * median of the p95s of the runs. The rules it is judged with are in the document and here above each
+ * constant.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { cp, mkdtemp, rm } from "node:fs/promises";
@@ -40,21 +40,24 @@ import {
   tiempo,
 } from "./medir-comun";
 
-/** `MEDIR_REPETICIONES` baja las repeticiones para depurar el guion; las cifras anotadas usan 100. */
+/** `MEDIR_REPETICIONES` lowers the repetitions to debug the script; the noted figures use 100. */
 const REPETICIONES = Number(process.env.MEDIR_REPETICIONES ?? "100");
 
-/** Umbrales del plan (el registro interno, "Velocidad") y las reglas de "sin trabarse" (ADR 0124). */
+/**
+ * Thresholds of the plan (the internal record, "Velocidad") and the rules of "without stalling" (ADR
+ * 0124).
+ */
 const UMBRAL_CACHE_P95_MS = 100;
-/** El tamaño con que se juzga la respuesta desde caché; los demás son dato. */
+/** The size the cached response is judged with; the others are data. */
 const FILAS_DEL_CRITERIO = 1000;
 const FILAS_GRILLA = 100_000;
-/** Cuántas veces se frena el procesador en la medición de la grilla que se da como dato. */
+/** How many times the processor is slowed in the grid measurement given as data. */
 const LENTITUD = 4;
-/** Dos cuadros a 60 Hz: más que eso se nota al desplazarse. */
+/** Two frames at 60 Hz: more than that is noticed on scrolling. */
 const UMBRAL_CUADRO_P95_MS = 33;
-/** Responder a la persona en menos de 100 ms: ninguna tarea del navegador pasa de esto. */
+/** Responding to the person in under 100 ms: no browser task goes over this. */
 const UMBRAL_TAREA_MS = 100;
-/** Las filas que la grilla pinta como mucho, con 100.000 cargadas. */
+/** The rows the grid paints at most, with 100,000 loaded. */
 const UMBRAL_FILAS_EN_EL_ARBOL = 200;
 
 const TAMANOS_CACHE = [100, FILAS_DEL_CRITERIO, FILAS_GRILLA] as const;
@@ -67,7 +70,7 @@ interface Pagina {
   readonly cabeceras: Record<string, string>;
 }
 
-/** Lo que mide la página al recibir y dibujar las filas, y al desplazarse. */
+/** What the page measures on receiving and drawing the rows, and on scrolling. */
 interface MedidaGrilla {
   readonly primerasFilasMs: number;
   readonly todasMs: number;
@@ -76,13 +79,13 @@ interface MedidaGrilla {
   readonly tareaMasLargaDesplazandoMs: number;
   readonly cuadrosMs: readonly number[];
   readonly filasMaximasEnElArbol: number;
-  /** Lo que pesa la respuesta de la ruta de ejecutar, en bytes. */
+  /** What the response of the run route weighs, in bytes. */
   readonly bytesDeLaRespuesta: number;
 }
 
 /**
- * Lo que corre dentro de la página va como texto: `tsx` agrega ayudas a las funciones que se pasan
- * a `page.evaluate` (`__name`) y la página no las tiene.
+ * What runs inside the page goes as text: `tsx` adds helpers to the functions passed to
+ * `page.evaluate` (`__name`) and the page does not have them.
  */
 const OBSERVAR = `(total) => {
   const m = { t0: 0, primeras: null, todas: null, tareas: [] };
@@ -98,7 +101,7 @@ const OBSERVAR = `(total) => {
   }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-rowcount"] });
 }`;
 
-/** El control del observador: una tarea larga a propósito tiene que aparecer, o no se mide nada. */
+/** The observer's control: a long task on purpose has to appear, or nothing is measured. */
 const TAREA_DE_CONTROL = `async () => {
   // Dentro de una tarea del navegador (un temporizador): lo que corre por el protocolo de
   // depuración no cuenta como tarea y el observador no lo ve.
@@ -126,9 +129,9 @@ const LEER_LLEGADA = `() => {
 }`;
 
 /**
- * Desplazarse: un cuadro tras otro, 50 filas por cuadro (un tirón fuerte) de punta a punta, luego
- * saltos grandes y vaivenes. Se anota el tiempo entre un cuadro y el siguiente y las filas que hay en
- * el árbol en cada uno.
+ * Scrolling: one frame after another, 50 rows per frame (a strong fling) end to end, then big jumps
+ * and back and forth. The time between one frame and the next and the rows there are in the tree at
+ * each one are noted.
  */
 const DESPLAZAR = `async (desde) => {
   const m = window.__m;
@@ -154,8 +157,8 @@ const DESPLAZAR = `async (desde) => {
 }`;
 
 /**
- * `lentitud` frena el procesador del navegador esa cantidad de veces (dato, no criterio): una máquina
- * rápida esconde las tareas largas que un portátil modesto sí tendría.
+ * `lentitud` slows the browser processor that many times (data, not criterion): a fast machine hides
+ * the long tasks a modest laptop would have.
  */
 async function medirGrilla(page: Page, dataset: string, lentitud = 1): Promise<MedidaGrilla> {
   if (lentitud > 1) {
@@ -172,13 +175,14 @@ async function medirGrilla(page: Page, dataset: string, lentitud = 1): Promise<M
   await page.evaluate(`(${MARCAR_INICIO})()`);
   const respuesta = page.waitForResponse((r) => r.url().includes(`${API}/queries/run`));
   await boton.click();
-  // Con función y no con texto: la política de contenido de la app no deja evaluar texto ahí.
+  // With a function and not with text: the app's content policy does not allow evaluating text
+  // there.
   await page.waitForFunction(
     () => (window as unknown as { __m: { todas: number | null } }).__m.todas !== null,
     null,
     { timeout: 180_000 },
   );
-  // Un respiro para que lleguen las tareas que siguen a dibujar (el navegador las avisa tarde).
+  // A breather for the tasks that follow drawing to arrive (the browser reports them late).
   await page.waitForTimeout(1500);
   const llegada = (await page.evaluate(`(${LEER_LLEGADA})()`)) as {
     primeras: number;
@@ -205,7 +209,7 @@ async function medirGrilla(page: Page, dataset: string, lentitud = 1): Promise<M
   };
 }
 
-/** Suma las repeticiones de una corrida a la lista de corridas de su medición. */
+/** Adds a run's repetitions to the list of runs of its measurement. */
 function agregar(mapa: Record<string, number[][]>, clave: string, tiempos: number[]): void {
   const lista = mapa[clave] ?? [];
   lista.push(tiempos);
@@ -226,7 +230,8 @@ async function main(): Promise<void> {
   let servidor: ChildProcess | null = null;
   let fuenteCreada = false;
   try {
-    // La salida standalone no trae los archivos estáticos: se copian a su lado, como al desplegar.
+    // The standalone output does not bring the static files: they are copied beside it, as on
+    // deploying.
     await cp(".next/static", ".next/standalone/apps/web/.next/static", { recursive: true });
     servidor = spawn(process.execPath, [".next/standalone/apps/web/server.js"], {
       stdio: "ignore",
@@ -235,10 +240,10 @@ async function main(): Promise<void> {
         ...appEnvironment(archivos),
         DATABASE_URL: base.url,
         APP_URL: url,
-        // El techo de filas de la instalación, el de fábrica: los recorridos lo bajan a 20.
+        // The installation row ceiling, the factory one: the walkthroughs lower it to 20.
         QUERY_MAX_ROWS: "100000",
-        // La fuente de la medición vive en el mismo Postgres de la instalación: sin esto, las
-        // conexiones no llegan a él (ADR 0121).
+        // The measurement source lives in the same Postgres as the installation: without this, the
+        // connections do not reach it (ADR 0121).
         CONNECTOR_INSTALLATION_ALLOW: "database",
         PORT: String(puerto),
         HOSTNAME: "localhost",
@@ -256,7 +261,7 @@ async function main(): Promise<void> {
       const cookies = (await contexto.cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
       const cabeceras = { cookie: cookies, origin: url };
 
-      // Los datos: tablas de ocho columnas con datos inventados.
+      // The data: eight-column tables with made-up data.
       const tablas: Record<string, string> = {};
       for (const filas of TAMANOS_CACHE) {
         tablas[`ventas_${filas}`] =
@@ -316,7 +321,7 @@ async function main(): Promise<void> {
         false,
       );
 
-      // Lo que se mide.
+      // What is measured.
       const pantallas: Pagina[] = [
         { nombre: "Entrar (pública)", ruta: "/login", cabeceras: {} },
         { nombre: "Inicio del espacio", ruta: `/w/${ESPACIO.direccion}`, cabeceras },
@@ -335,8 +340,8 @@ async function main(): Promise<void> {
           source: "published",
         });
 
-      // La primera llamada llena la caché; las siguientes tienen que salir de ella. Se comprueba:
-      // una cifra de la fuente no es una cifra de caché.
+      // The first call fills the cache; the following ones have to come from it. It is checked: a
+      // figure from the source is not a cache figure.
       for (const filas of TAMANOS_CACHE) {
         await correrCache(filas);
         const respuesta = await fetch(`${url}${API}/queries/run`, {

@@ -18,33 +18,34 @@ import { expect, test } from "./fixtures";
 import { lanzarApp } from "./lanzar";
 
 /**
- * Un error de consulta que nadie atrapa no imprime el token de la sesión (ADR 0123).
+ * A query error nobody catches does not print the session token (ADR 0123).
  *
- * Se arranca la salida `standalone` de verdad, la que se despliega, y se lee todo lo que imprime,
- * la salida estándar y la de error. La tabla de sesiones queda con candado mientras dura cada
- * pedido y la app espera cada consulta 1 segundo: la lectura de la sesión vence y falla con el
- * token entre sus valores. El candado se suelta recién cuando llegó la respuesta, así que la falla
- * no depende de quién llega primero. Se provoca en una página, en una ruta y en una acción, que
- * no atrapan el error y lo dejan a Next; y en una ruta que sí lo atrapa y lo escribe en el
- * registro de la app, que tiene que salir una sola vez y sin envolver.
+ * The real `standalone` output, the one that is deployed, is started, and everything it prints is
+ * read, standard output and error output. The sessions table is left locked while each request
+ * lasts and the app waits 1 second for each query: the session read expires and fails with the
+ * token among its values. The lock is released only when the response has arrived, so the failure
+ * does not depend on who arrives first. It is provoked on a page, on a route and on an action,
+ * which do not catch the error and leave it to Next; and on a route that does catch it and writes
+ * it to the app log, where it has to come out only once and unwrapped.
  *
- * Cada caso mira también lo que sí tiene que salir (el 500 y la línea tapada de ese error): si un
- * día alguien atrapa el error en esa ruta, el recorrido no pasa sin probar nada.
+ * Each case also looks at what does have to come out (the 500 and the masked line of that error):
+ * if someday someone catches the error on that route, the walkthrough does not pass without testing
+ * anything.
  */
 
-// Todo inventado.
+// All made up.
 const TOKEN = "token-de-sesion-inventado-recorrido-4205";
 const PASSWORD_TYPED = "contrasena-escrita-inventada-4206";
 const USER_ID = "0193a000-0000-7000-8000-000000004201";
 const ACCOUNT_ID = "0193a000-0000-7000-8000-000000004202";
 const SESSION_ID = "0193a000-0000-7000-8000-000000004203";
-/** El nombre de la cookie de sesión de una instalación servida por http (ADR 0058). */
+/** The name of the session cookie of an installation served over http (ADR 0058). */
 const SESSION_COOKIE = "mixto.session_token";
 
 const env = appEnvironment("", FLOWS_BOOT);
 const AUTH_SECRET = env.AUTH_SECRET ?? "";
 
-/** La cookie de sesión firmada como la firma la librería de sesiones: `token.firma`, en base64. */
+/** The session cookie signed as the session library signs it: `token.signature`, in base64. */
 function signedSessionCookie(): string {
   const signature = createHmac("sha256", AUTH_SECRET).update(TOKEN).digest("base64");
   return encodeURIComponent(`${TOKEN}.${signature}`);
@@ -70,7 +71,7 @@ async function freshDatabase(): Promise<void> {
     await db.execute(
       sql`insert into "user" (id, name, email) values (${USER_ID}, 'Persona Inventada', 'persona@ejemplo.test')`,
     );
-    // Con una contraseña guardada, la cuenta ofrece volver a identificarse con ella (ADR 0117).
+    // With a password saved, the account offers to authenticate again with it (ADR 0117).
     await db.execute(
       sql`insert into account (id, user_id, provider_id, account_id, password)
           values (${ACCOUNT_ID}, ${USER_ID}, 'credential', ${USER_ID}, 'transformada-inventada')`,
@@ -84,7 +85,7 @@ async function freshDatabase(): Promise<void> {
   }
 }
 
-/** Espera a que atienda; si muere antes, lo dice con lo que imprimió. */
+/** Waits for it to serve; if it dies first, says so with what it printed. */
 async function untilServing(): Promise<void> {
   let alive = true;
   void exited.then(() => {
@@ -102,8 +103,8 @@ async function untilServing(): Promise<void> {
 }
 
 /**
- * Corre `work` con la tabla de sesiones con candado, y lo suelta cuando `work` termina. Toda
- * lectura de la sesión que llegue mientras tanto espera, vence su plazo y falla.
+ * Runs `work` with the sessions table locked, and releases it when `work` finishes. Every session
+ * read that arrives meanwhile waits, its deadline expires and it fails.
  */
 async function withSessionsLocked<T>(work: () => Promise<T>): Promise<T> {
   const db = createDatabase(flowsDatabaseUrl(FLOWS_BOOT), { poolMax: 1 });
@@ -134,8 +135,8 @@ function json(line: string): Record<string, unknown> | null {
 }
 
 /**
- * La línea que dejó un error de la lectura de la sesión que nadie atrapó: Next la imprimió por la
- * consola, y salió como línea del registro, con la consulta sin sus valores y el plazo vencido.
+ * The line an uncaught session read error left: Next printed it to the console, and it came out as
+ * a log line, with the query without its values and the expired deadline.
  */
 function uncaughtQueryLine(line: string): boolean {
   const entry = json(line);
@@ -148,10 +149,10 @@ function uncaughtQueryLine(line: string): boolean {
 }
 
 /**
- * Espera a que el error de la lectura de la sesión termine de imprimirse, salga como salga: el
- * motivo del plazo vencido va en su causa, después de la consulta y sus valores, tanto en la línea
- * del registro como en el error crudo. Después mira que no se filtró nada y, al final, que salió
- * como línea del registro: así, sin el arreglo, la prueba falla diciendo qué se filtró.
+ * Waits for the session read error to finish printing, however it comes out: the reason of the
+ * expired deadline goes in its cause, after the query and its values, both in the log line and in
+ * the raw error. Afterwards it checks that nothing leaked and, at the end, that it came out as a
+ * log line: that way, without the fix, the test fails saying what leaked.
  */
 async function expectUncaughtErrorPrintedSafely(mark: number): Promise<void> {
   await expect.poll(() => output.slice(mark).includes("database_statement_timeout")).toBe(true);
@@ -159,12 +160,12 @@ async function expectUncaughtErrorPrintedSafely(mark: number): Promise<void> {
   expect(linesSince(mark).some(uncaughtQueryLine)).toBe(true);
 }
 
-/** Lo que vale para todo lo que imprimió el proceso hasta ahora. */
+/** What holds for everything the process has printed so far. */
 function expectNothingLeaked(): void {
   expect(output).not.toContain(TOKEN);
   expect(output).not.toContain(PASSWORD_TYPED);
   expect(output).not.toMatch(/\bparams\b/);
-  // Desde que arrancó la app, ningún error sale crudo: ni su consulta ni su traza fuera del registro.
+  // Since the app started, no error comes out raw: neither its query nor its trace outside the log.
   const started = output.indexOf('"msg":"app.start"');
   expect(started).toBeGreaterThanOrEqual(0);
   for (const line of linesSince(started)) {
@@ -187,11 +188,12 @@ test.beforeAll(async () => {
     FILES_DIR: filesDir,
     PORT: String(FLOWS_BOOT.port),
     HOSTNAME: "localhost",
-    // `info`: así sale `app.start`, que marca desde dónde la consola ya pasa por el registro.
+    // `info`: that way `app.start` comes out, which marks from where on the console already goes
+    // through the log.
     LOG_LEVEL: "info",
     DATABASE_QUERY_TIMEOUT_SECONDS: "1",
-    // Con proveedor, para la ruta que vuelve a identificarse con él. Nadie lo llega a llamar: la
-    // ruta lee la sesión antes.
+    // With a provider, for the route that authenticates again with it. Nobody gets to call it: the
+    // route reads the session first.
     OIDC_ISSUER: FLOWS_OIDC_ISSUER,
     OIDC_CLIENT_ID: FLOWS_OIDC_CLIENT_ID,
     OIDC_CLIENT_SECRET: FLOWS_OIDC_CLIENT_SECRET,
@@ -301,7 +303,7 @@ test("una ruta que atrapa el error: su línea del registro sale una vez y sin en
   const [line] = failed();
   expect(line?.startsWith('{"time":')).toBe(true);
   expect(line).toContain("Failed query: ");
-  // La consola cambiada no la volvió a envolver: ninguna línea suya la trae adentro.
+  // The swapped console did not wrap it again: no line of the app carries it inside.
   for (const other of linesSince(mark)) {
     const msg = json(other)?.msg;
     if (typeof msg === "string" && msg.startsWith("console.")) {

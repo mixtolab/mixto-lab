@@ -8,15 +8,15 @@ test.beforeEach(async () => {
 
 type Modo = "light" | "dark";
 
-/** Deja guardado el modo de color de la persona, como lo hace el menú de la cuenta. */
+/** Leaves the person's color mode saved, as the account menu does. */
 async function ponerModo(page: Page, modo: Modo): Promise<void> {
   await page.context().addCookies([{ name: "mixto-mode", value: modo, url: "http://localhost" }]);
 }
 
 /**
- * El logo está a la vista, uno solo, con su nombre accesible (el de la clave `app.name`), y va en
- * el color del texto del tema en ese modo (ADR 0143): ni el principal ni otro, oscuro en claro y
- * claro en oscuro. `forma` dice cuál se ve: el nombre con el símbolo o el símbolo solo.
+ * The logo is in view, only one, with its accessible name (that of the `app.name` key), and goes in
+ * the theme's text color in that mode (ADR 0143): neither the primary nor another, dark in light
+ * and light in dark. `forma` says which is seen: the name with the symbol or the symbol alone.
  */
 async function logoDelTema(page: Page, modo: Modo, forma: "completo" | "símbolo"): Promise<void> {
   await expect(page.locator("html")).toHaveAttribute("data-mode", modo);
@@ -24,7 +24,7 @@ async function logoDelTema(page: Page, modo: Modo, forma: "completo" | "símbolo
   await expect(logo).toHaveCount(1);
   await expect(logo).toBeVisible();
   const medidas = await logo.evaluate((svg) => {
-    // El color que da cada variable del tema, tal como el navegador lo escribe.
+    // The color each theme variable gives, as the browser writes it.
     const delTema = (variable: string) => {
       const probe = document.createElement("span");
       probe.style.color = `var(${variable})`;
@@ -33,7 +33,8 @@ async function logoDelTema(page: Page, modo: Modo, forma: "completo" | "símbolo
       probe.remove();
       return color;
     };
-    // La claridad de un color ya pintado, de 0 (negro) a 255 (blanco), sea cual sea su formato.
+    // The lightness of an already painted color, from 0 (black) to 255 (white), whatever its
+    // format.
     const claridad = (color: string) => {
       const canvas = document.createElement("canvas");
       const context = canvas.getContext("2d");
@@ -43,9 +44,9 @@ async function logoDelTema(page: Page, modo: Modo, forma: "completo" | "símbolo
       const [r = 0, g = 0, b = 0] = context.getImageData(0, 0, 1, 1).data;
       return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     };
-    // En el tema de fábrica el principal es la tinta del texto (ADR 0149): para saber cuál de
-    // los dos toma el logo, mientras se mide el principal es otro. Cambiar el estilo desde un
-    // script no pasa por la política de contenido.
+    // In the factory theme the primary is the text ink (ADR 0149): to know which of the two the
+    // logo takes, while it is measured the primary is another. Changing the style from a script
+    // does not go through the content policy.
     const raiz = document.documentElement;
     raiz.style.setProperty("--mx-primary", "rgb(1, 2, 3)");
     const color = getComputedStyle(svg).color;
@@ -61,7 +62,7 @@ async function logoDelTema(page: Page, modo: Modo, forma: "completo" | "símbolo
     raiz.style.removeProperty("--mx-primary");
     return medidas;
   });
-  // Si el texto y el principal fueran iguales, lo de abajo no distinguiría cuál toma el logo.
+  // If the text and the primary were equal, what is below would not tell which the logo takes.
   expect(medidas.texto).not.toBe(medidas.principal);
   expect(medidas.color).toBe(medidas.texto);
   expect(medidas.rellenos).toEqual(
@@ -74,7 +75,7 @@ async function logoDelTema(page: Page, modo: Modo, forma: "completo" | "símbolo
   else expect(medidas.ancho).toBeCloseTo(medidas.alto, 0);
 }
 
-/** Las tres pantallas públicas y el armazón de un espacio, en un modo y con un ancho. */
+/** The three public screens and the frame of a workspace, in one mode and with one width. */
 async function recorrerElLogo(page: Page, modo: Modo, armazon: "completo" | "símbolo") {
   await page.goto("/setup");
   await ponerModo(page, modo);
@@ -98,7 +99,7 @@ for (const modo of ["light", "dark"] as const) {
   }) => {
     await recorrerElLogo(page, modo, "completo");
 
-    // Con la barra lateral plegada queda el símbolo solo, que es otra llamada.
+    // With the sidebar collapsed the symbol alone is left, which is another call.
     await page.getByRole("button", { name: "Plegar" }).click();
     await logoDelTema(page, modo, "símbolo");
   });
@@ -115,9 +116,9 @@ test.describe("en teléfono (390 px)", () => {
 });
 
 /**
- * Dibuja una imagen que la app sirve, como la dibuja el navegador, y cuenta sus píxeles: los que
- * se ven, los que tienen color y la claridad de uno del cuerpo del símbolo (arriba a la
- * izquierda, a un décimo del ancho y a media altura).
+ * Draws an image the app serves, as the browser draws it, and counts its pixels: those that are
+ * seen, those that have color and the lightness of one of the body of the symbol (top left, a tenth
+ * of the width in and at mid height).
  */
 async function dibujar(page: Page, href: string) {
   return page.evaluate(async (src) => {
@@ -137,7 +138,7 @@ async function dibujar(page: Page, href: string) {
     for (let i = 0; i < data.length; i += 4) {
       const [r = 0, g = 0, b = 0, a = 0] = data.subarray(i, i + 4);
       if (a > 0) visibles += 1;
-      // Pesado por la opacidad, como en `scripts/brand.test.mjs`.
+      // Weighted by opacity, as in `scripts/brand.test.mjs`.
       if (((Math.max(r, g, b) - Math.min(r, g, b)) * a) / 255 > 6) conColor += 1;
     }
     const cuerpo = context.getImageData(lado / 10, lado / 2, 1, 1).data;
@@ -154,7 +155,7 @@ test("logo: la página declara los íconos de la pestaña y la app, y se sirven"
     { rel: "icon", sizes: "any", tipo: "image/svg+xml" },
     { rel: "apple-touch-icon", sizes: "180x180", tipo: "image/png" },
   ];
-  // Ni uno más: un ícono que se sume sin pasar por aquí no se habría mirado.
+  // Not one more: an icon added without going through here would not have been looked at.
   await expect(page.locator('link[rel*="icon"]')).toHaveCount(esperados.length);
   for (const { rel, sizes, tipo } of esperados) {
     const enlace = page.locator(`link[rel="${rel}"][sizes="${sizes}"]`);
@@ -173,8 +174,8 @@ test("logo: la página declara los íconos de la pestaña y la app, y se sirven"
 test("logo: el ícono SVG de la pestaña va en negro en claro y en blanco en oscuro", async ({
   page,
 }) => {
-  // Se dibuja con las cabeceras de la app: si la política de contenido bloqueara su hoja de
-  // estilos, quedaría negro también en oscuro.
+  // It is drawn with the app headers: if the content policy blocked its style sheet, it would stay
+  // black also in dark.
   for (const [colorScheme, esperado] of [
     ["light", [17, 18, 20, 255]],
     ["dark", [255, 255, 255, 255]],

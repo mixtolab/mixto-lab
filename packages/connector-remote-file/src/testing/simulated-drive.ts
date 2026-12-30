@@ -1,33 +1,34 @@
 /**
- * Un proveedor de carpetas en la nube de mentira, escrito de cero según la interfaz pública de la
- * API de archivos de Google Drive (v3) en lo que el adaptador usa, con datos inventados: un servidor
- * HTTP en un puerto que pide el sistema (nunca uno fijo).
+ * A fake cloud folder provider, written from scratch following the public interface of Google Drive's
+ * files API (v3) in what the adapter uses, with made-up data: an HTTP server on a port asked from the
+ * system (never a fixed one).
  *
- * - `POST /oauth2/token`: cambia un pedido firmado (JWT, RS256) de una cuenta de servicio por una
- *   ficha de acceso. Revisa la firma con la llave pública de la cuenta, quién lo emite (`iss`), a
- *   quién va (`aud`: esta misma dirección), su vigencia y qué permiso pide (`scope`). Un pedido malo
- *   responde 400 `invalid_grant`.
- * - `GET /drive/v3/files/{id}`: los datos de un archivo o carpeta (`id`, `name`, `mimeType`, `size`,
- *   `parents`, `trashed`, `capabilities.canEdit`), los que pida `fields`.
- * - `GET /drive/v3/files/{id}?alt=media`: el contenido. Entiende `Range: bytes=a-b`. Un documento
- *   propio del proveedor (tipo `application/vnd.google-apps.*`) no se baja: 403
+ * - `POST /oauth2/token`: exchanges a signed request (JWT, RS256) of a service account for an
+ *   access token. It checks the signature with the account's public key, who issues it (`iss`), whom it
+ *   goes to (`aud`: this same address), its validity and what permission it asks for (`scope`). A bad request
+ *   answers 400 `invalid_grant`.
+ * - `GET /drive/v3/files/{id}`: the data of a file or folder (`id`, `name`, `mimeType`, `size`,
+ *   `parents`, `trashed`, `capabilities.canEdit`), those `fields` asks.
+ * - `GET /drive/v3/files/{id}?alt=media`: the content. It understands `Range: bytes=a-b`. A document
+ *   of the
+ *   provider's own (type `application/vnd.google-apps.*`) is not downloaded: 403
  *   `fileNotDownloadable`.
- * - `GET /drive/v3/files?q=…`: los archivos que la cuenta ve, filtrados por `q` (sin `q`, todos),
- *   en páginas (`pageSize`, `pageToken`, `nextPageToken`). Entiende las cláusulas que se usan, unidas
- *   con `and`: `'{id}' in parents`, `name = '…'` (con `\'` y `\\`), `trashed = false` y
- *   `mimeType != '…'`. Otra cláusula responde 400 `invalid`. Como la de verdad, puede entregar
- *   páginas cortas o vacías antes del final, y decir que la búsqueda no fue completa (`listing`).
+ * - `GET /drive/v3/files?q=…`: the files the account sees, filtered by `q` (without `q`, all),
+ *   in pages (`pageSize`, `pageToken`, `nextPageToken`). It understands the clauses used, joined
+ *   with `and`: `'{id}' in parents`, `name = '…'` (with `\'` and `\\`), `trashed = false` and
+ *   `mimeType != '…'`. Another clause answers 400 `invalid`. Like the real one, it can deliver
+ *   short or empty pages before the end, and say that the search was not complete (`listing`).
  *
- * Una cuenta ve un archivo si se le compartió ese archivo o una carpeta que lo contiene, y puede
- * editarlo si se le compartió como editora. Lo que no ve responde 404 `notFound`, como la interfaz
- * de verdad, que no dice si existe.
+ * An account sees a file if that file or a folder containing it was shared with it, and can edit it
+ * if it was shared as editor. What it does not see answers 404 `notFound`, like the real interface,
+ * which does not say whether it exists.
  *
- * Los permisos de la ficha se revisan como en la de verdad: leer datos pide uno de los de archivos
- * (`drive`, `drive.readonly`, `drive.metadata.readonly`); bajar el contenido, `drive` o
- * `drive.readonly`. Una ficha sin el permiso recibe 403 `insufficientPermissions`.
+ * The token permissions are checked like in the real one: reading data asks for one of the file ones
+ * (`drive`, `drive.readonly`, `drive.metadata.readonly`); downloading the content, `drive` or
+ * `drive.readonly`. A token without the permission receives 403 `insufficientPermissions`.
  *
- * Cualquier método que no sea `GET` en la API responde 403 `insufficientPermissions` y se cuenta
- * como una escritura: el conector nunca debería provocar ninguna.
+ * Any method that is not `GET` on the API answers 403 `insufficientPermissions` and is counted as a
+ * write: the connector should never cause any.
  */
 import { createVerify, generateKeyPairSync, type KeyObject, randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -43,7 +44,7 @@ const KNOWN_SCOPES = new Set([...METADATA_SCOPES]);
 
 export interface SimDriveAccount {
   readonly email: string;
-  /** El archivo JSON de la cuenta de servicio, con su llave privada inventada. */
+  /** The JSON file of the service account, with its made-up private key. */
   readonly credentials: string;
 }
 
@@ -54,10 +55,10 @@ export interface SimDriveFile {
   readonly parents: readonly string[];
   bytes: Uint8Array;
   trashed: boolean;
-  /** Las cuentas con que se compartió, como lectoras o como editoras. */
+  /** The accounts it was shared with, as readers or as editors. */
   readonly readers: Set<string>;
   readonly editors: Set<string>;
-  /** Entregar el contenido en trozos de este tamaño, esperando `delayMs` entre uno y otro. */
+  /** Deliver the content in chunks of this size, waiting `delayMs` between one and the other. */
   chunkBytes?: number;
   delayMs?: number;
 }
@@ -67,21 +68,24 @@ export interface LoggedDriveRequest {
   readonly path: string;
   readonly query: string;
   readonly status: number;
-  /** Los permisos de la ficha con que se pidió. */
+  /** The permissions of the token it was asked with. */
   readonly scopes: readonly string[];
 }
 
 export interface DriveStats {
   readonly requests: LoggedDriveRequest[];
   inFlight: number;
-  /** Peticiones que no fueron `GET` a la API. */
+  /** Requests to the API that were not `GET`. */
   writes: number;
-  /** Fichas entregadas, y con qué permiso. */
+  /** Tokens delivered, and with what permission. */
   readonly grants: string[];
-  /** Las fichas mismas y los pedidos firmados que llegaron: para mirar que no salgan del conector. */
+  /**
+   * The tokens themselves and the signed requests that arrived: to check that they do not come out of
+   * the connector.
+   */
   readonly tokens: string[];
   readonly assertions: string[];
-  /** Cuántas veces se bajó cada archivo, por id. */
+  /** How many times each file was downloaded, by id. */
   readonly downloads: Map<string, number>;
 }
 
@@ -89,30 +93,30 @@ export interface SimulatedDrive {
   readonly origin: string;
   readonly apiUrl: string;
   readonly tokenUrl: string;
-  /** Suma una cuenta de servicio, con un par de llaves inventado. */
+  /** Adds a service account, with a made-up key pair. */
   addAccount(name: string): SimDriveAccount;
-  /** Una carpeta nueva, dentro de `parent` si se dice. */
+  /** A new folder, inside `parent` if said. */
   addFolder(name: string, parent?: string): SimDriveFile;
-  /** Un archivo nuevo dentro de una carpeta. */
+  /** A new file inside a folder. */
   addFile(
     folder: string,
     name: string,
     content: string | Uint8Array,
     options?: { mimeType?: string; chunkBytes?: number; delayMs?: number },
   ): SimDriveFile;
-  /** Comparte un archivo o carpeta con una cuenta. */
+  /** Shares a file or folder with an account. */
   share(file: SimDriveFile, account: SimDriveAccount, role: "reader" | "writer"): void;
   readonly files: ReadonlyMap<string, SimDriveFile>;
-  /** Se llama antes de entregar un contenido, con cuántas veces se entregó ya. */
+  /** Called before delivering a content, with how many times it was already delivered. */
   onDownload: ((file: SimDriveFile, delivered: number) => void) | null;
-  /** Deja de aceptar las fichas entregadas, como si vencieran antes de lo dicho. */
+  /** Stops accepting the delivered tokens, as if they expired before what was said. */
   revokeTokens(): void;
   /**
-   * Cómo entrega las listas. `shortPages`: una página vacía y otra de a un archivo, alternadas,
-   * hasta el final. `incomplete`: cada página dice que la búsqueda no fue completa.
+   * How it delivers the lists. `shortPages`: an empty page and one of one file, alternating, until
+   * the end. `incomplete`: each page says the search was not complete.
    */
   listing: { readonly shortPages?: boolean; readonly incomplete?: boolean };
-  /** Si se dice, el contenido de un archivo responde con una redirección a esta dirección. */
+  /** If said, a file's content answers with a redirect to this address. */
   redirectDownloads: string | null;
   readonly stats: DriveStats;
   close(): Promise<void>;
@@ -150,14 +154,14 @@ function send(response: ServerResponse, status: number, body: unknown): number {
   return status;
 }
 
-/** Un error con la forma de los de la interfaz de verdad. */
+/** An error with the shape of those of the real interface. */
 function apiError(response: ServerResponse, code: number, reason: string, message: string): number {
   return send(response, code, {
     error: { code, message, errors: [{ domain: "global", reason, message }] },
   });
 }
 
-/** Lee el texto entre comillas simples de una cláusula, con `\'` y `\\`. */
+/** Reads the single-quoted text of a clause, with `\'` and `\\`. */
 function quoted(text: string): string | null {
   if (!text.startsWith("'") || !text.endsWith("'") || text.length < 2) return null;
   const inner = text.slice(1, -1);
@@ -180,7 +184,7 @@ function quoted(text: string): string | null {
 
 type Filter = (file: SimDriveFile) => boolean;
 
-/** Parte `q` en cláusulas unidas con ` and ` que no estén dentro de comillas. */
+/** Splits `q` into clauses joined by ` and ` that are not inside quotes. */
 function clausesOf(q: string): string[] {
   const out: string[] = [];
   let current = "";
@@ -206,7 +210,7 @@ function clausesOf(q: string): string[] {
 }
 
 function filterOf(q: string): Filter | null {
-  // Sin búsqueda, todo lo que la cuenta ve.
+  // Without a search, everything the account sees.
   if (q.trim() === "") return () => true;
   const filters: Filter[] = [];
   for (const clause of clausesOf(q)) {
@@ -256,7 +260,7 @@ export async function startSimulatedDrive(): Promise<SimulatedDrive> {
   let origin = "";
   const idOf = () => randomBytes(21).toString("base64url");
 
-  /** Las carpetas que contienen un archivo, hacia arriba. */
+  /** The folders that contain a file, upwards. */
   const ancestors = (file: SimDriveFile): SimDriveFile[] => {
     const out: SimDriveFile[] = [];
     const pending = [...file.parents];
@@ -453,7 +457,7 @@ export async function startSimulatedDrive(): Promise<SimulatedDrive> {
     if (url.pathname === "/drive/v3/files") {
       const filter = filterOf(params.get("q") ?? "");
       if (filter === null) return apiError(response, 400, "invalid", "Invalid Value");
-      // La ficha de página es `desde:vuelta`: la vuelta decide, con páginas cortas, si va vacía.
+      // The page token is `from:turn`: the turn decides, with short pages, whether it goes empty.
       const [fromText = "0", turnText = "0"] = (params.get("pageToken") ?? "0:0").split(":");
       const from = Number(fromText) || 0;
       const turn = Number(turnText) || 0;

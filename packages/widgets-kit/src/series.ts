@@ -460,8 +460,8 @@ const projectionAt = (result: WidgetResult, part: SeriesPart) =>
 /**
  * The field each series of the option draws, in its order: that of its column. A projection says
  * that of the series it continues: the person sees a single series, with its dotted stretch, and
- * what they choose is that measure (ADR 0192, «El clic»). It goes in the same order as
- * `seriesOption`.
+ * what they choose is that measure (ADR 0192, «The click on a point or on a category»).
+ * It goes in the same order as `seriesOption`.
  */
 export function seriesFields(result: WidgetResult, plan: SeriesPlan): readonly string[] {
   return plan.series.flatMap((part) => {

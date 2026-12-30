@@ -4,19 +4,19 @@ import { expect, type Page, test } from "./fixtures";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
 
 /**
- * Una conexión no llega a los servicios de la propia instalación (ADR 0121): con las redes
- * privadas abiertas, que es lo de fábrica, quien crea una conexión hacia la base de la app o hacia
- * la propia app ve el rechazo en el primer paso de la prueba, con su motivo. Otro destino de la
- * misma máquina sigue pasando ese paso.
+ * A connection does not reach the services of the installation itself (ADR 0121): with private
+ * networks open, which is the factory setting, whoever creates a connection to the app database or
+ * to the app itself sees the rejection at the first step of the test, with its reason. Another
+ * target on the same machine still passes that step.
  *
- * Corre contra la instalación con correo, que no abre ningún servicio de la instalación
- * (`CONNECTOR_INSTALLATION_ALLOW` vacía): la protección entera. Las cuentas y claves son
- * inventadas y ninguna llega a usarse.
+ * It runs against the installation with email, which opens no service of the installation
+ * (`CONNECTOR_INSTALLATION_ALLOW` empty): the whole protection. The accounts and passwords are made
+ * up and none gets used.
  */
 test.use({ baseURL: FLOWS_WITH_MAIL.url });
 
 const SERVIDOR = new URL(ADMIN_DATABASE_URL);
-/** El servidor y el puerto de la base de la app, como los dice su `DATABASE_URL`. */
+/** The server and port of the app database, as its `DATABASE_URL` says them. */
 const BASE_DE_LA_APP = { servidor: SERVIDOR.hostname, puerto: SERVIDOR.port || "5432" };
 const CLAVE = "clave-inventada-de-servicios-5204";
 const API = `/api/w/${ESPACIO.direccion}`;
@@ -42,7 +42,9 @@ async function probar(page: Page, servidor: string, puerto: string) {
   return prueba;
 }
 
-/** El primer paso falla con "los datos no sirven" y el mensaje de la fuente dice qué servicio es. */
+/**
+ * The first step fails with "the data is not valid" and the source message says which service it is.
+ */
 async function esperarRechazo(page: Page, servidor: string, puerto: string, servicio: string) {
   const prueba = await probar(page, servidor, puerto);
   await expect(prueba).toHaveAttribute("data-ok", "false");
@@ -51,7 +53,7 @@ async function esperarRechazo(page: Page, servidor: string, puerto: string, serv
   await expect(resolver.getByText("Los datos de la conexión no sirven")).toBeVisible();
   await resolver.getByText("Mensaje de la fuente").click();
   await expect(resolver.locator("pre")).toContainText(servicio);
-  // Ningún paso después del primero llegó a correr.
+  // No step after the first got to run.
   await expect(prueba.locator("[data-status=failed]")).toHaveCount(1);
   expect(await prueba.textContent()).not.toContain(CLAVE);
 }
@@ -60,20 +62,21 @@ test("una conexión hacia la base de la app se rechaza en el primer paso, por no
   page,
 }) => {
   await completarPrimerArranque(page);
-  // Por el nombre con que la app la abre.
+  // By the name the app opens it with.
   await esperarRechazo(
     page,
     BASE_DE_LA_APP.servidor,
     BASE_DE_LA_APP.puerto,
     "this installation's database",
   );
-  // Por una dirección de esta máquina, aunque la app la nombre de otro modo.
+  // By an address of this machine, even if the app names it another way.
   await esperarRechazo(page, "127.0.0.1", BASE_DE_LA_APP.puerto, "this installation's database");
 });
 
 test("una conexión guardada hacia la base de la app se rechaza al probarla", async ({ page }) => {
   await completarPrimerArranque(page);
-  // Guardar no sale a la red: la puerta mira el destino cada vez que la conexión se usa.
+  // Saving does not go out to the network: the gateway looks at the target each time the connection
+  // is used.
   const creada = await page.request.post(`${API}/connections`, {
     data: {
       name: "Guardada hacia la instalación",
@@ -111,7 +114,7 @@ test("una conexión hacia la propia app se rechaza en el primer paso", async ({ 
 
 test("otro destino de esta máquina sigue pasando el primer paso", async ({ page }) => {
   await completarPrimerArranque(page);
-  // Un puerto donde no escucha nadie: la puerta lo deja pasar y la conexión falla después.
+  // A port where nobody listens: the gateway lets it through and the connection fails afterwards.
   const prueba = await probar(page, BASE_DE_LA_APP.servidor, "1");
   await expect(prueba).toHaveAttribute("data-ok", "false");
   await expect(prueba.locator("[data-step=resolve]")).toHaveAttribute("data-status", "passed");

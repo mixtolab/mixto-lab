@@ -1,11 +1,11 @@
 /**
- * El cifrado de la conexión a la base en modo serverless (ADR 0120).
+ * The encryption of the database connection in serverless mode (ADR 0120).
  *
- * La regla mira lo que el conductor (`pg`) va a hacer, no las palabras de la dirección. La tabla de
- * formas de abajo es la que da rojo el día que `pg` cambie lo que significa una: por ejemplo, si
- * `require` pasara a la semántica de libpq (cifrar sin verificar), `require` dejaría de estar entre
- * las formas verificadas y la instalación que lo usa se rechazaría. Por eso las guías piden
- * `verify-full`.
+ * The rule looks at what the driver (`pg`) is going to do, not at the words of the address. The
+ * table of forms below is the one that goes red the day `pg` changes what one means: for example,
+ * if `require` moved to libpq's semantics (encrypt without verifying), `require` would stop being
+ * among the verified forms and the installation using it would be rejected. That is why the guides
+ * ask for `verify-full`.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,7 +27,7 @@ const url = (query = "", host = REMOTE) =>
   `postgres://app:clave-inventada-5521@${host}:5432/mixto${query}`;
 
 beforeEach(() => {
-  // Lo que el conductor lee del entorno: que la máquina que corre la prueba no lo decida.
+  // What the driver reads from the environment: let the machine running the test not decide it.
   for (const name of ["PGSSLMODE", "PGHOST", "PGSSLNEGOTIATION"]) vi.stubEnv(name, "");
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -44,7 +44,7 @@ describe("lo que el conductor hace con cada forma de pedir (o no pedir) TLS", ()
     ["ssl=true", "?ssl=true", "verified"],
     ["ssl=1", "?ssl=1", "verified"],
     ["sslmode=no-verify", "?sslmode=no-verify", "unverified"],
-    // Con la semántica de libpq, `require` y `prefer` cifran sin comprobar quién contesta.
+    // With libpq's semantics, `require` and `prefer` encrypt without checking who answers.
     ["uselibpqcompat y require", "?uselibpqcompat=true&sslmode=require", "unverified"],
     ["uselibpqcompat y prefer", "?uselibpqcompat=true&sslmode=prefer", "unverified"],
     ["uselibpqcompat y verify-full", "?uselibpqcompat=true&sslmode=verify-full", "verified"],
@@ -88,7 +88,8 @@ describe("lo que el conductor hace con cada forma de pedir (o no pedir) TLS", ()
   });
 
   it("una forma que el conductor no puede leer no se da por buena", () => {
-    // Sin una autoridad propia, libpq no deja `verify-ca`; y un certificado que no está no se lee.
+    // Without an authority of its own, libpq does not allow `verify-ca`; and a certificate that is
+    // not there is not read.
     expect(readDatabaseTransport(url("?uselibpqcompat=true&sslmode=verify-ca"))).toBeUndefined();
     expect(
       readDatabaseTransport(url("?sslmode=verify-full&sslrootcert=/no/existe/ca.pem")),
@@ -99,7 +100,8 @@ describe("lo que el conductor hace con cada forma de pedir (o no pedir) TLS", ()
 describe("a quién conecta el conductor", () => {
   it("el de la dirección, y `?host=` y `PGHOST` cuando la dirección no lo trae", () => {
     expect(readDatabaseTransport(url())?.host).toBe(REMOTE);
-    // Un parámetro `host` pisa el de la dirección: lo que cuenta es adonde irá la conexión.
+    // A `host` parameter overrides that of the address: what counts is where the connection will
+    // go.
     expect(readDatabaseTransport(url("?host=otro.ejemplo.test", "localhost"))?.host).toBe(
       "otro.ejemplo.test",
     );
@@ -152,7 +154,7 @@ describe("databaseTransportProblems", () => {
   });
 
   it("lo que cuenta es el servidor al que conecta el conductor, no el que dice la dirección", () => {
-    // La dirección dice localhost, pero `?host=` lo manda a otra máquina.
+    // The address says localhost, but `?host=` sends it to another machine.
     expect(problems(url("?host=otra.ejemplo.test", "localhost"))).toHaveLength(1);
     vi.stubEnv("PGHOST", "otra.ejemplo.test");
     expect(problems("postgres://app:clave@/mixto")).toHaveLength(1);
@@ -164,7 +166,7 @@ describe("databaseTransportProblems", () => {
     expect(problems(url("?sslmode=no-verify"), ["ejemplo.test"])).toEqual([]);
     expect(problems(url(), ["otro.ejemplo.test"])).toHaveLength(1);
     expect(problems(url("", "11.1.2.3"), ["10.0.0.0/8"])).toHaveLength(1);
-    // El nombre no se resuelve: un rango no cubre un nombre.
+    // The name is not resolved: a range does not cover a name.
     expect(problems(url(), ["10.0.0.0/8"])).toHaveLength(1);
   });
 
@@ -260,7 +262,8 @@ describe("lo que revisa un comando antes de conectarse", () => {
       if (result.ok) continue;
       expect(result.problems.map((problem) => problem.variable)).toEqual([variable]);
       expect(JSON.stringify(result.problems)).not.toContain("clave-inventada-5521");
-      // El registro tapa lo que parece un secreto: el aviso no puede parecerlo, o llega cortado.
+      // The log covers what looks like a secret: the warning cannot look like it, or it arrives
+      // cut.
       expect(redact(result.problems)).toEqual(result.problems);
     }
   });
@@ -277,7 +280,7 @@ describe("el conductor no baja a texto plano", () => {
       await plain.connect();
       const { rows } = await plain.query<{ ssl: string }>("show ssl");
       await plain.end();
-      // Una base de pruebas con TLS no sirve para esta comprobación.
+      // A test database with TLS does not serve for this check.
       if (rows[0]?.ssl === "on") return;
       for (const mode of ["prefer", "require"]) {
         const target = new URL(databaseUrl);

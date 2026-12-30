@@ -1,135 +1,137 @@
 /**
- * Lo que entrega quien prueba un conector: el conector y cómo levantar su fuente de prueba. La
- * suite no sabe de qué fuente se trata. Le pide a la fuente de prueba que cargue los datos de la
- * suite (`fixture.ts`), y después todo lo hace a través del conector, como lo haría el motor.
+ * What whoever tests a connector delivers: the connector and how to raise its test source. The
+ * suite does not know what source it is. It asks the test source to load the suite data
+ * (`fixture.ts`), and then does everything through the connector, as the engine would.
  *
- * Un conector de la familia `sql` recibe consultas que la suite arma con su dialecto. Son pocas
- * formas, y una fuente de prueba que no es una base de verdad tiene que entenderlas todas:
+ * A connector of the `sql` family receives queries the suite builds with its dialect. There are few
+ * forms, and a test source that is not a real database has to understand them all:
  *
- * - `select * from <tabla>`
- * - `select * from <tabla> where <columna> = <valor>`: el valor es la marca del parámetro (sola
- *   o con su tipo, `CAST(<marca> AS <tipo>)`, si el dialecto declara `parameterTypes`), lo que
- *   escribe `literal` en un dialecto sin parámetros, o un texto entre comillas simples escrito
- *   con el `stringEscape` del dialecto.
- * - `select * from <tabla> where <valor> < <valor>`: dos parámetros sin columna al lado.
- * - dos de esas sentencias seguidas, sin punto y coma: tiene que ser un error, salvo que el
- *   dialecto diga que no hace falta.
- * - una consulta mal escrita y, si declara sesión de solo lectura, un `delete`.
+ * - `select * from <table>`
+ * - `select * from <table> where <column> = <value>`: the value is the parameter placeholder (bare
+ *   or with its type, `CAST(<placeholder> AS <type>)`, if the dialect declares `parameterTypes`), what
+ *   `literal` writes in a dialect without parameters, or a single-quoted text written
+ *   with the dialect's `stringEscape`.
+ * - `select * from <table> where <value> < <value>`: two parameters without a column beside.
+ * - two of those statements in a row, without a semicolon: it has to be an error, unless the
+ *   dialect says it is not needed.
+ * - a badly written query and, if it declares a read-only session, a `delete`.
  *
- * Un conector de las familias `tabular` y `api` recibe las lecturas que su fuente de prueba dice
- * que corresponden a cada tabla.
+ * A connector of the `tabular` and `api` families receives the reads its test source says
+ * correspond to each table.
  */
 import type { AnyConnector, ConnectorNetwork, ReadRequest } from "../connector";
 import type { FieldValues } from "../fields";
 import type { CommonType } from "../values";
 import type { ConformanceFixture, FixtureTableKey } from "./fixture";
 
-/** Lo guardado por una versión anterior del conector, tal como esa versión lo escribía. */
+/** What was saved by an earlier version of the connector, just as that version wrote it. */
 export interface StoredExample {
   readonly config: Readonly<Record<string, unknown>>;
   /**
-   * Las opciones de un recurso, para las familias `tabular` y `api`. Obligatorias si algún paso
-   * desde esa versión las convierte (`upgrades[n].resource`).
+   * The options of a resource, for the `tabular` and `api` families. Mandatory if some step from
+   * that version converts them (`upgrades[n].resource`).
    */
   readonly resource?: Readonly<Record<string, unknown>>;
 }
 
-/** Cómo leer una tabla de la suite con un conector de las familias `tabular` o `api`. */
+/** How to read a table of the suite with a connector of the `tabular` or `api` families. */
 export type FixtureRead = Omit<ReadRequest, "limits">;
 
-/** Algo que tarda: sirve para comprobar que cancelar corta a tiempo. */
+/** Something that takes long: it serves to check that cancelling cuts in time. */
 export type SlowRequest = { readonly sql: string } | { readonly read: FixtureRead };
 
-/** La fuente de prueba ya levantada, con los datos de la suite cargados. */
+/** The test source already raised, with the suite data loaded. */
 export interface ConformanceSource {
-  /** La puerta a la red que lleva hasta la fuente de prueba. */
+  /** The network gateway that leads to the test source. */
   readonly network: ConnectorNetwork;
-  /** Una cuenta que puede leer todo lo que se cargó. */
+  /** An account that can read everything loaded. */
   readonly config: FieldValues;
   /**
-   * Los mismos datos, con una credencial que la fuente rechaza. Solo puede faltar si el
-   * conector no tiene campos secretos: sin credencial no hay una equivocada.
+   * The same data, with a credential the source rejects. It can only be missing if the connector
+   * has no secret fields: without a credential there is no wrong one.
    */
   readonly wrongCredential?: FieldValues;
   /**
-   * Datos que apuntan a un servidor donde no atiende nadie. Solo puede faltar si el conector no
-   * declara `outbound_network`: sin red no hay un servidor al que no se llegue.
+   * Data pointing to a server where nobody answers. It can only be missing if the connector does
+   * not declare `outbound_network`: without network there is no server one cannot reach.
    */
   readonly unreachable?: FieldValues;
-  /** Una cuenta que entra pero no puede leer. Falta solo si la fuente no tiene permisos. */
+  /** An account that signs in but cannot read. Missing only if the source has no permissions. */
   readonly noReadPermission?: FieldValues;
   /**
-   * Una cuenta que puede escribir. Con ella se comprueba que la prueba de conexión lo advierte;
-   * que lee, o que se rechaza si el conector declara `requiresReadOnlyCredential`; y, si declara
-   * `read_only_session`, que la sesión igual no escribe.
+   * An account that can write. With it it is checked that the connection test warns about it; that
+   * it reads, or that it is rejected if the connector declares `requiresReadOnlyCredential`; and,
+   * if it declares `read_only_session`, that the session still does not write.
    */
   readonly writer?: FieldValues;
   /**
-   * Una cuenta que puede escribir solo en una parte de lo cargado, y no en lo primero que la
-   * fuente lista (por ejemplo, en una sola tabla que no es la primera). Con ella se comprueba que
-   * la prueba de conexión no dice `not_detected` después de mirar solo una parte. Falta solo si
-   * la fuente no da permisos por recurso.
+   * An account that can write only on a part of what was loaded, and not on the first the source
+   * lists (for example, on a single table that is not the first). With it it is checked that the
+   * connection test does not say `not_detected` after looking at only a part. Missing only if the
+   * source does not give permissions per resource.
    */
   readonly partialWriter?: FieldValues;
   /**
-   * Dónde quedó cada tabla de la suite: su ruta, como la da el catálogo. `undefined` si no se
-   * pudo crear (solo vale para las de nombres raros, con `hostileNamesUnsupported`).
+   * Where each table of the suite ended up: its path, as the catalog gives it. `undefined` if it
+   * could not be created (only valid for those of odd names, with `hostileNamesUnsupported`).
    */
   path(table: FixtureTableKey): readonly string[] | undefined;
   /**
-   * Dónde quedó la tabla de las fórmulas (`fixture.formulas`). Obligatoria si el dialecto declara
-   * `formulas`: sin ella no hay con qué comprobar sus plantillas.
+   * Where the formulas table ended up (`fixture.formulas`). Mandatory if the dialect declares
+   * `formulas`: without it there is nothing to check its templates with.
    */
   formulasPath?(): readonly string[];
   /**
-   * Familias `tabular` y `api`: cómo pedir cada tabla de la suite. Si el manifiesto declara
-   * `resource.upload`, al menos una de las dos que la suite lee (`types` y `long`) llega como
-   * archivo subido (`upload`): un conector que declara subidas las prueba (ADR 0100).
+   * `tabular` and `api` families: how to ask for each table of the suite. If the manifest declares
+   * `resource.upload`, at least one of the two the suite reads (`types` and `long`) arrives as an
+   * uploaded file (`upload`): a connector that declares uploads tests them (ADR 0100).
    */
   read?(table: FixtureTableKey): FixtureRead;
   /**
-   * Familias `tabular` y `api`: una lectura de algo que no existe, que la fuente tiene que
-   * rechazar como `configuration`. Lo que se pide lleva la marca que entrega la suite (en la
-   * ruta, en el nombre, donde la fuente lo reciba), para buscarla después en el mensaje fijo del
-   * error. Es obligatoria cuando las lecturas no traen `resource`: con un recurso del catálogo,
-   * la suite arma sola la ruta que no existe.
+   * `tabular` and `api` families: a read of something that does not exist, which the source has to
+   * reject as `configuration`. What is asked carries the mark the suite delivers (in the path, in
+   * the name, wherever the source receives it), to look for it afterwards in the error's fixed
+   * message. It is mandatory when the reads do not bring `resource`: with a catalog resource, the
+   * suite builds the non-existent path on its own.
    */
   missingRead?(marker: string): FixtureRead;
-  /** Por qué la fuente no admite los nombres raros, si no se crearon. Queda en el informe. */
+  /**
+   * Why the source does not admit the odd names, if they were not created. It stays in the report.
+   */
   readonly hostileNamesUnsupported?: string;
   /**
-   * Una consulta o lectura que tarda varios segundos en entregarlo todo. Sin ella no se puede
-   * comprobar que cancelar corta, y un conector que declara `cancel` no pasa.
+   * A query or read that takes several seconds to deliver everything. Without it it cannot be
+   * checked that cancelling cuts, and a connector that declares `cancel` does not pass.
    */
   readonly slow?: SlowRequest;
   /**
-   * Cuántas consultas siguen corriendo en la fuente. Con ella, la suite comprueba además que
-   * cancelar detiene el trabajo en la fuente, como promete la capacidad `cancel`.
+   * How many queries are still running in the source. With it, the suite also checks that
+   * cancelling stops the work in the source, as the `cancel` capability promises.
    */
   activeWork?(): Promise<number>;
-  /** Apaga la fuente y borra lo que se cargó. */
+  /** Shuts down the source and deletes what was loaded. */
   stop(): Promise<void>;
 }
 
 export interface ConformanceHarness {
-  /** El conector que se prueba. */
+  /** The connector being tested. */
   readonly connector: AnyConnector;
-  /** Levanta la fuente de prueba y le carga los datos de la suite. */
+  /** Raises the test source and loads the suite data into it. */
   start(fixture: ConformanceFixture): Promise<ConformanceSource>;
   /**
-   * Un ejemplo de lo guardado por cada `settingsVersion` anterior a la actual, sin saltarse
-   * ninguna. Sin él no se puede saber si la conversión funciona.
+   * An example of what was saved by each `settingsVersion` before the current one, without skipping
+   * any. Without it it cannot be known whether the conversion works.
    */
   readonly storedExamples?: Readonly<Record<number, StoredExample>>;
-  /** Tipos que la fuente no puede guardar tal cual. Sus columnas no se cargan ni se prueban. */
+  /** Types the source cannot store as they are. Their columns are not loaded or tested. */
   readonly unsupportedTypes?: readonly CommonType[];
   /**
-   * El primer y el último instante que guarda la fuente, si no llegan a los años 0001 y 9999. Los de la
-   * tabla de las fórmulas que quedan fuera se cargan vacíos.
+   * The first and last instant the source stores, if they do not reach years 0001 and 9999. Those of
+   * the formulas table that fall outside are loaded empty.
    */
   readonly instantRange?: readonly [first: string, last: string];
-  /** Cuánto puede tardar en cortar un llamado cancelado. Por defecto, 5 segundos. */
+  /** How long it can take to cut a cancelled call. By default, 5 seconds. */
   readonly abortWithinMs?: number;
-  /** Cuánto puede tardar cada comprobación. Por defecto, 60 segundos. */
+  /** How long each check can take. By default, 60 seconds. */
   readonly checkTimeoutMs?: number;
 }

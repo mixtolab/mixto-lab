@@ -1,8 +1,8 @@
 /**
- * Pruebas del comando de consola `reset-link` contra una base real. Demuestran que genera un
- * enlace de un solo uso que vence a los 30 minutos, que no muestra ni guarda contraseñas, que
- * deja su auditoría y que el archivo armado para la imagen corre solo, lejos del código.
- * Las personas, los correos y las claves son inventados.
+ * Tests of the console command `reset-link` against a real database. They show that it generates a
+ * single-use link that expires in 30 minutes, that it does not show or keep passwords, that it
+ * leaves its audit and that the file built for the image runs alone, far from the code. The people,
+ * the emails and the keys are made up.
  */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -25,9 +25,9 @@ import { CREDENTIAL_PROVIDER, createUserWithPassword } from "../server/auth/user
 import { addMember, insertWorkspace, openSession } from "../server/test-helpers";
 import { type CommandIo, runResetLinkCommand } from "./reset-link";
 
-// Las personas de estas pruebas se crean y cambian su contraseña aquí, en el proceso de la prueba:
-// con el costo chico (ver `../server/auth/testing/cheap-password-hash`). El comando, en su proceso
-// hijo, no transforma contraseñas. El costo de la app al restablecer lo prueba
+// The people of these tests are created and change their password here, in the test process: with
+// the small cost (see `../server/auth/testing/cheap-password-hash`). The command, in its child
+// process, does not transform passwords. The app cost on reset is tested by
 // `password-storage.test.ts` (ADR 0207).
 vi.mock("../server/auth/password-hash", async (importOriginal) =>
   (await import("../server/auth/testing/cheap-password-hash")).withCheapCost(
@@ -75,8 +75,8 @@ async function newWorkspace(): Promise<string> {
 }
 
 /**
- * Corre el comando como lo correría quien opera, guardando lo que escribe en cada salida. Con
- * `clock: "database"` corre sin reloj de prueba, como fuera de las pruebas.
+ * Runs the command as whoever operates would, keeping what it writes on each output. With
+ * `clock: "database"` it runs without a test clock, as outside the tests.
  */
 async function command(
   argv: string[],
@@ -131,10 +131,10 @@ describe("comando reset-link", () => {
     expect(rows[0]?.origin).toBe("operator");
     expect(rows[0]?.createdBy).toBeNull();
     expect(rows[0]?.expiresAt.getTime()).toBe(START.getTime() + PASSWORD_RESET_TTL_MS);
-    // No toca la contraseña: la persona elige la suya al abrir el enlace.
+    // It does not touch the password: the person chooses theirs on opening the link.
     expect(await passwordHashOf(person.id)).toBe(before);
 
-    // El token va solo por la salida estándar; el registro dice de quién y hasta cuándo.
+    // The token only goes to standard output; the log says whose it is and until when.
     expect(result.err.join("\n")).not.toContain(token);
     expect(result.err.join("\n")).not.toContain(sha256(token));
     expect(result.events).toHaveLength(1);
@@ -206,7 +206,7 @@ describe("comando reset-link", () => {
         and(eq(auditLog.action, "password_reset.completed"), eq(auditLog.entityId, person.id)),
       );
     expect(completed?.after).toMatchObject({ origin: "operator", linkCreatedBy: null });
-    // Un enlace que no llegó por correo no da el correo por comprobado.
+    // A link that did not arrive by email does not count the email as checked.
     const [owner] = await db.select().from(user).where(eq(user.id, person.id));
     expect(owner?.emailVerified).toBe(false);
   });
@@ -225,7 +225,7 @@ describe("comando reset-link", () => {
 
   it("cuenta los 30 minutos con el reloj de la base, no con el de la máquina donde corre", async () => {
     const person = await newPerson();
-    // La máquina de quien opera cree que es otro siglo.
+    // The operator's machine believes it is another century.
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2001-01-01T00:00:00Z") });
     let result: Awaited<ReturnType<typeof command>>;
     try {
@@ -240,14 +240,14 @@ describe("comando reset-link", () => {
     expect(expiresAt).toBeLessThanOrEqual(expected);
     expect(expiresAt).toBeGreaterThan(expected - MINUTE);
     expect(result.events.at(-1)).toMatchObject({ expiresAt: row?.expiresAt.toISOString() });
-    // Para la app, que mira su propio reloj, el enlace está vigente.
+    // For the app, which looks at its own clock, the link is valid.
     expect(await findPasswordReset(db, tokenOf(result.out[0] ?? ""))).toEqual({
       email: person.email,
     });
   });
 
   it("vale hasta que vence aunque la persona ya no esté en ningún espacio", async () => {
-    // No lo generó nadie con un permiso que se pueda perder: no hay qué volver a comprobar.
+    // Nobody with a permission that can be lost generated it: there is nothing to check again.
     const person = await newPerson();
     const workspaceId = await newWorkspace();
     await addMember(db, workspaceId, person.id, "viewer");
@@ -280,14 +280,15 @@ describe("comando reset-link", () => {
   });
 
   it("sirve también para quien puede entrar con el proveedor de identidad", async () => {
-    // Quien opera ya tiene la base: las reglas de los administradores no lo limitan.
+    // Whoever operates already has the database: the administrators' rules do not limit them.
     const person = await newPerson({ emailVerified: true });
     const token = tokenOf((await command([person.email])).out[0] ?? "");
     expect(await findPasswordReset(db, token, START, { providerConfigured: true })).not.toBeNull();
   });
 
   it("avisa a quien opera si la persona entra con el proveedor, y genera el enlace igual", async () => {
-    // Esa persona no notaría una contraseña nueva: quien opera tiene que saberlo antes de entregar.
+    // That person would not notice a new password: whoever operates has to know it before
+    // delivering.
     const person = await newPerson();
     await db
       .insert(account)
@@ -376,7 +377,7 @@ describe("el archivo armado para la imagen", () => {
       await copyFile(join(built, "reset-link.mjs"), join(alone, "reset-link.mjs"));
       const { stdout, stderr } = await run(process.execPath, ["reset-link.mjs", person.email], {
         cwd: alone,
-        // Como en la imagen: solo las variables de la instalación.
+        // As in the image: only the installation variables.
         env: { NODE_ENV: "production", PATH: process.env.PATH, DATABASE_URL: t.url, APP_URL },
       });
       const lines = stdout.trim().split("\n");

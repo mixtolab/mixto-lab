@@ -1,7 +1,7 @@
 /**
- * Condición de la tarea 9, segunda mitad: al quitar a alguien pierde la sesión abierta y deja de
- * entrar al espacio. Además, cambiar roles respeta los permisos y nunca deja el espacio sin
- * propietario, ni siquiera con dos cambios a la vez.
+ * Condition of task 9, second half: on removing someone they lose the open session and stop getting
+ * into the workspace. Also, changing roles respects permissions and never leaves the workspace
+ * without an owner, not even with two changes at once.
  */
 import { type Actor, isAppError, OWNER_ROLE } from "@mixto/core";
 import { findActor } from "@mixto/db";
@@ -64,7 +64,7 @@ describe("condición de la tarea 9", () => {
     expect(change).toEqual({ before: { userId: accepted.userId, role: "editor" }, after: null });
     expect(await sessionsOf(t.db, accepted.userId)).toBe(0);
     expect(await findActor(t.db, { userId: accepted.userId, workspaceId })).toBeNull();
-    // Quien quita conserva su propia sesión.
+    // Whoever removes keeps their own session.
     expect(await sessionsOf(t.db, owner.userId)).toBe(1);
   });
 
@@ -168,7 +168,7 @@ describe("cambiar roles", () => {
 describe("quien pide se vuelve a leer con el candado puesto", () => {
   it("un administrador al que ya le bajaron el rol no cambia ni quita a nadie", async () => {
     const dani = await insertUser(t.db, "dani@ejemplo.test");
-    // El actor que trae la petición todavía dice administrador.
+    // The actor the request brings still says administrator.
     const stale = await addMember(t.db, workspaceId, dani.id, "admin");
     const beto = await insertUser(t.db, "beto@ejemplo.test");
     await addMember(t.db, workspaceId, beto.id, "viewer");
@@ -203,10 +203,10 @@ describe("aislamiento entre espacios", () => {
     await addMember(t.db, otherId, fede.id, "viewer");
     await openSession(t.db, fede.id);
 
-    // Desde el espacio propio, la persona del otro espacio no se encuentra.
+    // From one's own workspace, the person of the other workspace is not found.
     const fromOwn = removeMember(t.db, owner, { workspaceId, userId: fede.id }, revokeSessions);
     await expect(fromOwn).rejects.toSatisfy(failsWith("not_found"));
-    // Nombrando el otro espacio, no hay permiso.
+    // Naming the other workspace, there is no permission.
     const inOther = removeMember(
       t.db,
       owner,

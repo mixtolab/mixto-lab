@@ -14,7 +14,7 @@ import { readDonut } from "./model";
 
 type Language = "es" | "en";
 
-/** Los textos de la app, los mismos que ve una persona: aquí no se copia ninguno. */
+/** The app texts, the same a person sees: none is copied here. */
 const messages = (language: Language): Record<string, unknown> =>
   JSON.parse(
     readFileSync(new URL(`../../../apps/web/messages/${language}.json`, import.meta.url), "utf8"),
@@ -76,7 +76,7 @@ function render(
   return { html, text: html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " "), problems };
 }
 
-/** Lo que el widget le pasa al gráfico, para mirar qué nombres le da (ADR 0193). */
+/** What the widget passes to the chart, to look at which names it gives (ADR 0193). */
 const drawn = vi.hoisted(() => [] as unknown[]);
 vi.mock("@mixto/widgets-kit/chart", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@mixto/widgets-kit/chart")>();
@@ -89,7 +89,7 @@ vi.mock("@mixto/widgets-kit/chart", async (importOriginal) => {
   };
 });
 
-/** La columna `from` con el nombre técnico `ventas_netas` y, si se da, un rótulo. */
+/** The `from` column with the technical name `ventas_netas` and, if given, a label. */
 function technical(main: WidgetResult, from: string, label?: string): WidgetResult {
   const rename = (name: string) => (name === from ? "ventas_netas" : name);
   return {
@@ -105,7 +105,7 @@ function technical(main: WidgetResult, from: string, label?: string): WidgetResu
   };
 }
 
-/** Lo que el widget dibuja: su HTML y la opción que le pasó al gráfico, como texto. */
+/** What the widget draws: its HTML and the option it passed to the chart, as text. */
 function seen(language: Language, main: WidgetResult, options: unknown = {}): string {
   drawn.length = 0;
   const { html, problems } = render(language, main, options);
@@ -187,7 +187,7 @@ describe("la dona: el nombre de una columna (ADR 0193)", () => {
 });
 
 describe("la dona: la lista y el aviso escriben igual el mismo valor (ADR 0193)", () => {
-  /** Lo que la capa escribe en el aviso: la forma de la serie con la función única. */
+  /** What the layer writes in the tooltip: the series shape with the single function. */
   const tooltipText = (value: number) => {
     const series = (drawn.at(-1) as { series: { valueFormat?: ValueFormat }[] }).series[0];
     const shape = series?.valueFormat;

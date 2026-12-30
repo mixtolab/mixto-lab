@@ -1,423 +1,419 @@
-# 0090. Historial de ejecuciones y estimación antes de ejecutar
+# 0090. Run history and estimate before running
 
-Fecha: 2026-11-21. Estado: aceptada, revisada. Tarea 30 de F1 (N3). Toca rutas
-sensibles (`apps/web/src/server/query-run.ts`, que ahora también estima y hace cumplir el umbral,
-`apps/web/src/server/connections.ts`, que lo guarda, y `packages/query/src/execute.ts`, donde se
-comprueba) y lleva su revisión propia. Trae una migración (la 0031). Lo marcado como propuesta no
-estaba pedido. La revisión cambió dónde se cumple el umbral y qué se entrega de la estimación
-cuando hay un filtro de filas: ver "Cambios de la revisión".
+Date: 2026-11-21. Status: accepted, reviewed. Task 30 of F1 (N3). It touches sensitive routes
+(`apps/web/src/server/query-run.ts`, which now also estimates and enforces the threshold,
+`apps/web/src/server/connections.ts`, which saves it, and `packages/query/src/execute.ts`, where it is
+checked) and carries its own review. It brings a migration (0031). Anything marked as a proposal was not
+requested. The review changed where the threshold is enforced and how much of the estimate is delivered
+when there is a row filter: see "Changes from the review".
 
-Lo pedido: una sola ruta para listar ejecuciones, con filtros y por páginas, que usan la pestaña
-del editor y el agente; decidir quién ve el campo `error` del historial y si se recorta (la duda
-que dejó la revisión de la tarea 9, ADR 0031 y 0036); y estimar antes de ejecutar, sin ejecutar
-nunca la consulta y sin inventar un número cuando la fuente no sabe estimar. Queda terminada
-cuando las ejecuciones se listan con filtros por la misma ruta que usará el agente, la pestaña del
-editor lee de ahí, y estimar avisa el costo antes de ejecutar en una fuente que cobra.
+The request: a single route to list runs, with filters and pagination, used by the editor's tab and the
+agent; deciding who sees the history's `error` field and whether it is trimmed (the doubt left by the
+review of task 9, ADR 0031 and 0036); and estimating before running, without ever running the query and
+without inventing a number when the source cannot estimate. It is done when runs are listed with filters
+through the same route the agent will use, the editor's tab reads from there, and estimating warns of
+the cost before running on a source that charges.
 
-**Decisión del equipo (21-nov-2026) sobre "una fuente que cobra":** un umbral en la conexión, y sobre
-el umbral se confirma. Está en "El umbral de aviso de la conexión", más abajo. Reemplaza lo que
-esta tarea había propuesto (un aviso solo a pedido).
+**Team decision (21-Nov-2026) on "a source that charges":** a threshold in the connection, and above
+the threshold one confirms. It is in "The connection's warning threshold", further below. It replaces what
+this task had proposed (a warning only on request).
 
-## Decisión
+## Decision
 
-### 1. La ruta: `GET /api/w/[slug]/queries/runs`
+### 1. The route: `GET /api/w/[slug]/queries/runs`
 
-Una sola ruta. El servicio es `listQueryRuns` (`apps/web/src/server/query-history.ts`) y recibe el
-actor de la persona: la pestaña lo llama por la ruta y el agente (F5) lo hará con el actor de
-quien le pregunta, como todo lo demás (ADR 0006).
+A single route. The service is `listQueryRuns` (`apps/web/src/server/query-history.ts`) and receives the
+person's actor: the tab calls it through the route and the agent (F5) will do so with the actor of
+whoever asks it, like everything else (ADR 0006).
 
-- **Filtros** (`lib/run-history-api.ts`, `runHistoryQuery`): `datasetId`, `connectionId`,
-  `userId`, `status` (`succeeded`, `failed`, `cancelled`), `origin` (`editor`, `page`, `agent`,
-  `prewarm`), `from` (incluido) y `to` (excluido), y `limit`. Las fechas son instantes con su zona
-  (`Z` o desfase): sin zona no se sabe qué instante es, y el producto no fija ninguna. El esquema
-  es estricto: un nombre que no existe es un error, no se ignora, porque un filtro mal escrito
-  devolvería más de lo que se pidió. `from` tiene que ser anterior a `to`.
-- **Páginas.** De a 25 por defecto, hasta 100. Se ordena por la hora de la base (`created_at`) y,
-  a igual hora, por `id`, de la más nueva a la más vieja, con el mismo cursor `{ at, id }` con
-  microsegundos que la auditoría (ADR 0077): `next` es el cursor de la página siguiente, o nada si
-  no hay más. Se reutilizan `parseAuditCursor` y `encodeAuditCursor` de `@mixto/db`, que no saben
-  de auditoría (solo de `{ at, id }`). Un cursor mal formado, cortado, de antes o inventado es
-  `validation_failed` con motivo `invalid_cursor`; nunca llega al SQL sin validarse.
-- **Sin migración.** El índice `query_run_workspace_created_idx (workspace_id, created_at)` sirve
-  al orden y al espacio; el desempate por `id` lo hace la base sobre las filas de igual hora. El
-  filtro por dataset tiene su índice parcial. Los filtros por persona, estado y origen se aplican
-  sobre ese recorrido, y la retención de 90 días (tarea 19) acota la tabla.
-- **Quién ve qué.** Sin permisos nuevos (el catálogo de permisos es un contrato aprobado):
-  - `audit.view` ("ver auditoría y uso") ve las ejecuciones de todas las personas del espacio.
-  - `query.edit` ve las propias.
-  - Sin ninguno de los dos, `forbidden`.
-  - Quien no ve las de las demás y pide el filtro `userId` de otra persona recibe `forbidden` con
-    motivo `history_other_people`, no una lista vacía: así "nadie ejecutó" no se confunde con "no
-    puedes verlo". Pedir el filtro con su propio id es igual a no filtrar.
-  - Todo va acotado al espacio de quien pide (`workspace_id`), y el actor de otro espacio es
+- **Filters** (`lib/run-history-api.ts`, `runHistoryQuery`): `datasetId`, `connectionId`, `userId`,
+  `status` (`succeeded`, `failed`, `cancelled`), `origin` (`editor`, `page`, `agent`, `prewarm`), `from`
+  (included) and `to` (excluded), and `limit`. Dates are instants with their zone (`Z` or offset):
+  without a zone there is no telling which instant it is, and the product assumes none. The schema is
+  strict: a name that does not exist is an error, it is not ignored, because a misspelled filter would
+  return more than was asked for. `from` has to be before `to`.
+- **Pages.** 25 at a time by default, up to 100. Ordering is by the database's time (`created_at`) and,
+  for equal times, by `id`, newest first, with the same cursor `{ at, id }` with microseconds as the
+  audit (ADR 0077): `next` is the cursor of the next page, or nothing if there are no more.
+  `parseAuditCursor` and `encodeAuditCursor` from `@mixto/db` are reused, which know nothing of the
+  audit (only of `{ at, id }`). A malformed, truncated, stale or made-up cursor is `validation_failed`
+  with reason `invalid_cursor`; it never reaches SQL without being validated.
+- **Without a migration.** The index `query_run_workspace_created_idx (workspace_id, created_at)` serves
+  the ordering and the space; the database breaks ties by `id` among rows with equal time. The filter by
+  dataset has its partial index. The filters by person, status and origin are applied over that scan,
+  and the 90-day retention (task 19) bounds the table.
+- **Who sees what.** Without new permissions (the permission catalog is an approved contract):
+  - `audit.view` ("view audit and usage") sees the runs of all people in the space.
+  - `query.edit` sees their own.
+  - Without either of the two, `forbidden`.
+  - Whoever does not see others' and asks for the `userId` filter of another person receives `forbidden`
+    with reason `history_other_people`, not an empty list: so "nobody ran anything" is not mistaken for
+    "you cannot see it". Asking for the filter with one's own id is the same as not filtering.
+  - Everything is scoped to the requester's space (`workspace_id`), and an actor from another space gets
     `forbidden`.
-  - La respuesta trae `scope` (`all` u `own`) para que la pantalla sepa si ofrecer "Todas las
-    personas".
-  - _Propuesta:_ que `audit.view` abra las de todas las personas. Si el equipo prefiere un permiso
-    propio ("ver el historial"), es un cambio del contrato de permisos (F4, roles a medida).
-- **Lo que sale.** Una lista cerrada de campos (`runHistoryItemDto`): quién (su id, y su nombre
-  solo para quien ve las de todas o para sus propias filas), origen, estado, si salió de la caché,
-  conexión, dataset y versión (vacíos si se borraron), duración, filas, corte, bytes del resultado
-  y bytes leídos, y el error. No sale la huella de los valores (`params_hash`), ni el texto de la
-  consulta (que nunca se guarda), ni el `error` guardado tal cual. Es lo que cumple el criterio
-  "Secretos": una prueba corre un conector que repite sus secretos en sus errores y busca cada
-  trozo en lo que listan cuatro personas distintas.
-- **Las cifras de lo que leyó la fuente, con una restricción de filas.** Lo que una ejecución
-  leyó (`bytesRead`) es de antes del filtro de filas. A quien hoy no recibe todas las filas del
-  dataset de esa ejecución (su decisión de acceso es `filtered` o `none`) le diría cuánto hay de
-  lo que no ve, y eligiendo los valores con que ejecuta lo sondea. Se decide al leer, como el
-  campo `error`:
-  - `bytesRead` no se le entrega, sea la ejecución suya o de otra persona.
-  - De la ejecución de otra persona tampoco se le entregan `rowCount`, `resultBytes` ni
-    `truncatedBy`: son las filas que recibió esa otra persona, que pueden ser justo las que ella
-    no ve. De las propias sí: es lo que ella misma recibió.
-  - Sin dataset (una consulta suelta, o se borró) decide la conexión: se entregan a quien hoy la
-    ve entera. Sin conexión no se puede saber, y no se entregan a nadie.
-  - La fila lo dice con `sizesWithheld`, y la pantalla dice que no muestra las filas en vez de
-    mostrar un cero.
-  - La duración (`durationMs`) sigue saliendo: es un indicio grueso, anotado como menor.
+  - The response brings `scope` (`all` or `own`) so the screen knows whether to offer "All
+    people".
+  - _Proposal:_ have `audit.view` open up everyone's runs. If the team prefers a permission of its own
+    ("view the history"), it is a change of the permissions contract (F4, custom roles).
+- **What comes out.** A closed list of fields (`runHistoryItemDto`): who (their id, and their name only
+  for whoever sees everyone's or for their own rows), origin, status, whether it came from the cache,
+  connection, dataset and version (empty if deleted), duration, rows, cut, bytes of the result and bytes
+  read, and the error. The fingerprint of the values (`params_hash`) does not come out, nor the text of
+  the query (which is never saved), nor the saved `error` as is. This is what meets the "Secrets"
+  criterion: a test runs a connector that echoes its secrets in its errors and searches for every piece
+  in what four different people can list.
+- **The figures of what the source read, with a row restriction.** What a run read (`bytesRead`) is
+  measured before the row filter. For someone who today does not receive all the rows of that run's
+  dataset (their access decision is `filtered` or `none`), it would reveal how much there is of what
+  they cannot see, and by choosing the parameter values they could probe it. This is decided at read
+  time, like the `error` field:
+  - `bytesRead` is not delivered to them, whether the run is theirs or another person's.
+  - Nor are `rowCount`, `resultBytes` or `truncatedBy` of another person's run: they describe the rows
+    that person received, which may be exactly the ones this reader cannot see. For their own runs they
+    are delivered: it is what they themselves received.
+  - Without a dataset (an ad hoc query, or a deleted one) the connection decides: they are delivered to
+    whoever today sees it in full. Without a connection there is no way to know, and they are delivered
+    to nobody.
+  - The row says so with `sizesWithheld`, and the screen says it does not show the rows instead of
+    showing a zero.
+  - The duration (`durationMs`) is still included: it is a coarse clue, noted as minor.
 
-### 2. El campo `error`: quién lo ve y si se recorta
+### 2. The `error` field: who sees it and whether it is trimmed
 
-El historial guarda, de una falla de la fuente, `{ errorClass, message, sourceMessage }`
-(`toSourceErrorData`): `message` es el mensaje fijo del conector, que por contrato no trae nombres
-ni valores; `sourceMessage` es el original de la fuente, que puede repetir un valor de una fila o
-el de un parámetro que escribió otra persona (ADR 0031). La decisión se toma **al leer**, no solo
-al guardar: una fila escrita antes de que existiera una política trae el mensaje completo.
+For a source failure the history saves `{ errorClass, message, sourceMessage }` (`toSourceErrorData`):
+`message` is the connector's fixed message, which by contract brings no names or values; `sourceMessage`
+is the source's original, which may repeat a value of a row or that of a parameter another person wrote
+(ADR 0031). The decision is made **at read time**, not only when saving: a row written before a policy
+existed carries the whole message.
 
-- **Lo ve cualquiera que liste:** el código de la app, la clase del error de la fuente, el
-  motivo y el límite (`reason`, `limit`: texto corto de letras minúsculas, números y guion bajo,
-  lo demás no sale) y el mensaje fijo del conector, sin credenciales (`scrub`).
-- **Solo lo ve quien corrió esa ejecución:** el mensaje original de la fuente, y solo si hoy
-  puede editar consultas y ve toda la conexión (`connectionAccess`: sin política, o con ella y
-  acceso completo). Es la misma regla con que se le mostró al ejecutar (`canSeeSource` en
-  `runQuery`), tomada ahora. Si la conexión se borró, o no se puede saber, no se muestra.
-  Quien ve la auditoría ve la clase y el código de la ejecución de otra persona, no su mensaje:
-  de otra forma no vería nunca el valor de un parámetro ajeno (el historial guarda solo su huella
-  a propósito).
-- **Se recorta** a 300 caracteres (sin partir un carácter), con una marca
-  (`sourceMessageTruncated`). La fuente puede mandar hasta 4000 (`MAX_SOURCE_MESSAGE_LENGTH`) y la
-  lista trae hasta 100 filas por página.
-- **Nada más del `error` guardado sale:** ni las columnas que nombra una política que no calza
-  (`access_policy_not_applicable`: son nombres de la configuración, pero no de quien lista), ni
-  lo que traiga de más.
+- **Anyone who lists sees it:** the app's code, the source's error class, the
+  reason and the limit (`reason`, `limit`: short text of lowercase letters, numbers and underscore,
+  the rest does not come out) and the connector's fixed message, without credentials (`scrub`).
+- **Only whoever ran that run sees it:** the source's original message, and only if today they can edit
+  queries and see the whole connection (`connectionAccess`: without a policy, or with one and full
+  access). It is the same rule under which it was shown to them when they ran it (`canSeeSource` in
+  `runQuery`), applied now. If the connection was deleted, or it cannot be known, it is not shown.
+  Someone with audit access sees the class and code of another person's run, not its message, so that
+  they never see the value of someone else's parameter (the history deliberately saves only its
+  fingerprint).
+- **It is trimmed** to 300 characters (without splitting a character), with a flag
+  (`sourceMessageTruncated`). The source can send up to 4000 (`MAX_SOURCE_MESSAGE_LENGTH`) and the list
+  brings up to 100 rows per page.
+- **Nothing else of the saved `error` comes out:** neither the columns named by a policy that does not
+  match (`access_policy_not_applicable`: they are configuration names, not the lister's business), nor
+  anything extra it carries.
 
-### 3. Estimar antes de ejecutar: `POST /api/w/[slug]/queries/estimate`
+### 3. Estimate before running: `POST /api/w/[slug]/queries/estimate`
 
-`estimateQuery` (`query-run.ts`) recibe el mismo cuerpo que `queries/run` y hace los mismos pasos
-1 a 4 (permiso `query.edit`, acceso a datos, parámetros, filtro de solo lectura). De ahí sale a la
-fuente **solo por `session.estimate`**: nunca por `execute` ni `start`. Para el motor y para la
-fuente es un ensayo (`dryRun` en la bodega; `explain` sin ejecutar en Postgres).
+`estimateQuery` (`query-run.ts`) receives the same body as `queries/run` and does the same steps 1 to 4
+(`query.edit` permission, data access, parameters, read-only filter). From there it reaches the source
+**only through `session.estimate`**: never through `execute` or `start`. For the engine and for the
+source it is a dry run (`dryRun` in the warehouse; `explain` without running in Postgres).
 
-- **Tres respuestas distintas**, para no inventar un número:
-  - `unsupported`: el conector no declara `estimate` (o su sesión no lo trae). No se abre la
-    sesión.
-  - `unknown`: sabe estimar, pero esta vez no informó ni bytes ni filas. Trae el tope y el umbral.
-  - `estimated`: lo que informó. Un dato que no informó va vacío. Trae el tope de lectura que
-    valdría al ejecutar (instalación, conexión y petición: el de la petición lo baja, nunca lo
-    sube) y `overLimit`, que dice que los bytes estimados pasan ese tope. Si lo pasan, ejecutar no
-    iría a la fuente: el motor lo rechaza antes (ADR 0031, paso 6). Trae también el umbral de la
-    conexión (`confirmReadBytes`) y `overConfirm` (ver abajo). `overLimit` y `overConfirm` son dos
-    cuentas distintas: uno corta, el otro pide confirmar.
-- **Sin precio ni moneda.** La fuente informa bytes y filas; el producto no sabe cuánto cobra y no
-  fija una moneda. El editor muestra los bytes (en B, KB, MB, GB o TB según el tamaño) y dice que
-  Mixto Lab no conoce lo que cobra la fuente.
-- **Con una política de por medio** no se devuelve `rows`: es el conteo antes del filtro de filas.
-- **Con un filtro de filas de por medio tampoco se devuelven los bytes** (`withheld: true`,
-  `bytesRead` vacío). En una fuente que los calcula desde el plan (Postgres: filas por ancho) los
-  bytes son ese mismo conteo y cambian con los valores: una persona que no ve las filas de un
-  cliente averiguaba cuántas eran. `overLimit` y `overConfirm` sí se calculan con lo que informó
-  la fuente, y el tope contra el que se dice `overLimit` es el de la instalación y la conexión,
-  sin lo que baje la petición: con el número oculto, bajar el tope de a poco lo recuperaba. Lo
-  mismo vale al ejecutar (`runLimits` en `query-run.ts`): con un filtro de filas, la petición no
-  baja el tope de bytes leídos. Los demás límites sí los baja.
-- **Una estimación no es una ejecución:** no deja fila en `query_run` (tampoco el intento de SQL
-  libre que se rechaza por el acceso a datos: no sale ninguna fila de la fuente, y queda una
-  línea de aviso en el registro, `query.estimate.failed`, con el código y el motivo) y no toca la
-  caché. Deja una línea `query.estimate` en el registro, sin texto ni valores.
-- **Toma un lugar en la conexión** y se corta con el mismo plazo que una ejecución, con la señal
-  de quien pide. Si no, un editor podría saltarse el tope de consultas a la vez de la tarea 11
-  pidiendo estimaciones. El lugar se suelta siempre (`finally`); la sesión también.
-- **Los errores** salen por `answerError`, como al ejecutar: el mensaje de la fuente solo a quien
-  edita (y, con política, ve toda la conexión); sin número de ejecución (`runId` vacío): no hay
-  ejecución a la que apuntar. Por eso `answerError` ahora acepta `runId: null`.
+- **Three different answers**, so that no number is invented:
+  - `unsupported`: the connector does not declare `estimate` (or its session does not bring it). The
+    session is not opened.
+  - `unknown`: it can estimate, but this time it reported neither bytes nor rows. It includes the cap
+    and the threshold.
+  - `estimated`: what it reported. A value it did not report is left empty. It includes the read cap
+    that would apply when running (installation, connection and request: the request's lowers it, never
+    raises it) and `overLimit`, which says that the estimated bytes exceed that cap. If they do, a run
+    would never reach the source: the engine rejects it first (ADR 0031, step 6). It also includes the
+    connection's threshold (`confirmReadBytes`) and `overConfirm` (see below). `overLimit` and
+    `overConfirm` are two different calculations: one cuts, the other asks to confirm.
+- **Without price or currency.** The source reports bytes and rows; the product does not know what it
+  charges and assumes no currency. The editor shows the bytes (in B, KB, MB, GB or TB depending on the
+  size) and says that Mixto Lab does not know what the source charges.
+- **With a policy in the way** `rows` is not returned: it is the count before the row filter.
+- **With a row filter in the way the bytes are not returned either** (`withheld: true`, `bytesRead`
+  empty). In a source that computes them from the plan (Postgres: rows times width) the bytes are that
+  same count and change with the parameter values: a person who could not see a client's rows could find
+  out how many there were. `overLimit` and `overConfirm` are computed with what the source reported, and
+  `overLimit` is judged against the installation's and the connection's cap, ignoring any lowering by
+  the request: with the number hidden, lowering the cap step by step would recover it. The same applies
+  when running (`runLimits` in `query-run.ts`): with a row filter, the request cannot lower the
+  bytes-read cap. It does lower the other limits.
+- **An estimate is not a run:** it leaves no row in `query_run` (nor the attempt of free SQL rejected by
+  data access: no row leaves the source, and a warning line is logged, `query.estimate.failed`, with the
+  code and reason) and does not touch the cache. It leaves a `query.estimate` line in the log, without
+  text or values.
+- **It takes a slot on the connection** and is cut at the same deadline as a run, using the requester's
+  signal. Otherwise, an editor could get around task 11's cap on concurrent queries by asking for
+  estimates. The slot is always released (`finally`); the session too.
+- **Errors** are answered through `answerError`, as when running: the source's message only to someone
+  who can edit (and, with a policy, sees the whole connection); with no run number (`runId` empty),
+  since there is no run to point to. That is why `answerError` now accepts `runId: null`.
 
-### 4. La pantalla
+### 4. The screen
 
-- **La pestaña "Ejecuciones"** pasa de la lista de la sesión (en memoria, se perdía al salir) al
-  historial del servidor, filtrado por el dataset que se edita: estado, y "Todas las personas /
-  Solo las mías" para quien ve las de todas. De a 20, con "Ver más". Se vuelve a pedir cuando
-  termina una ejecución. Las ejecuciones fallidas muestran su motivo por las mismas claves de
-  error que el aviso del editor, y el mensaje de la fuente solo si la ruta lo mandó.
-- **Estimar a pedido.** El botón "Estimar costo" junto a "Ejecutar" se queda (decisión mía, no
-  pedida): sirve en cualquier conector que estima, tenga la conexión umbral o no, para mirar antes
-  de decidir. Guarda el borrador (la fuente estima el texto guardado), pide los mismos valores que
-  ejecutar y muestra lo que la fuente dijo, o que no sabe estimar, o que no informó. Si el
-  resultado de la versión publicada ya está en la caché, no se lee de la fuente: el aviso lo
-  dice, porque la estimación no mira la caché. Se quita sola si cambia el texto, los valores,
-  qué se ejecuta o la conexión.
-- **Confirmar al ejecutar:** ver la sección siguiente.
-- Todos los textos van por las claves de idioma (`datasets.runs`, `datasets.estimate`, es y en).
-  Los colores salen del tema (`border-danger`, `text-danger`, `text-muted-foreground`).
+- **The "Runs" tab** moves from the session's list (in memory, lost on leaving) to the server's history,
+  filtered by the dataset being edited: status, and "All people / Only mine" for whoever sees
+  everyone's. 20 at a time, with "See more". It is fetched again when a run finishes. Failed runs show
+  their reason through the same error keys as the editor's warning, and the source's message only if the
+  route sent it.
+- **Estimate on request.** The "Estimate cost" button next to "Run" stays (my decision, not requested):
+  it works with any connector that can estimate, whether or not the connection has a threshold, so one
+  can look before deciding. It saves the draft (the source estimates the saved text), asks for the same
+  values as a run and shows what the source said, or that it cannot estimate, or that it reported
+  nothing. If the result of the published version is already in the cache, the source is not read: the
+  warning says so, because the estimate does not look at the cache. The warning disappears on its own if
+  the text, the values, what would run or the connection change.
+- **Confirming on running:** see the next section.
+- All texts go through the language keys (`datasets.runs`, `datasets.estimate`, es and en).
+  The colors come from the theme (`border-danger`, `text-danger`, `text-muted-foreground`).
 
-## El umbral de aviso de la conexión (decisión del equipo, 21-nov-2026)
+## The connection's warning threshold (team decision, 21-Nov-2026)
 
-"Una fuente que cobra por consulta" no se puede reconocer por el conector: el manifiesto no dice
-quién cobra, y `estimate` ("costo sin ejecutar", ADR 0022) lo declaran también las fuentes
-gratuitas (Postgres estima con `explain`). Que una cuenta cobre depende de su tarifa, no del
-conector. Por eso el equipo decidió que lo fije quien administra la conexión, y el contrato del conector
-no cambia.
+The connector cannot identify "a source that charges per query": the manifest does not say who charges,
+and `estimate` ("cost without running", ADR 0022) is also declared by free sources (Postgres estimates
+with `explain`). Whether an account is charged depends on its pricing plan, not on the connector. So the
+team decided that the connection's administrator sets it, and the connector contract does not change.
 
-- **Dónde se guarda:** `connection.query_confirm_read_mb` (migración `0031_connection_confirm_read`,
-  nueva; una columna que acepta nulo y su restricción `>= 1`). Es un número, no un documento con
-  versión de esquema: no hay conversión que escribir. Megabytes, como los demás límites de la
-  conexión (`query_max_result_mb`); de 1 a 10.000.000 (10 TB). Vacío: la conexión no pide
-  confirmar. **No es un límite**: con la confirmación la consulta corre, y no pasa por
-  `narrowLimits`. El límite de lectura (`query_max_read_gb`) sigue siendo otra cosa.
-- **Quién lo fija:** quien puede editar la conexión (`connection.manage`), por el mismo
-  `PATCH .../connections/[id]` y el mismo formulario de límites de la pantalla de la conexión
-  (`queryLimits.confirmReadMb`), con su fila de auditoría antes y después. Un editor sin
-  `connection.manage` recibe `forbidden`.
-- **Lo hace cumplir el motor, no la pantalla.** `runQuery` es el único camino que va a una
-  fuente, y ahí se mira el umbral, con la estimación que el paso 6 ya hace en cada ejecución
-  (`passReadConfirmation` en `packages/query/src/execute.ts`; en una fuente que lanza trabajos, el
-  conductor de `query-jobs.ts` lo llama antes de lanzar el suyo). Vale igual para la pantalla, el
-  agente y cualquier llamada a `queries/run` o `queries/jobs`:
-  - Lo estimado no llega al umbral (`bytesRead < umbral`): ejecuta.
-  - Llega (`>=`, "desde"), o la fuente estima pero no informó bytes (no se puede saber): **no se
-    ejecuta**. Responde 409 `conflict` con motivo `read_confirmation_required` y, en los detalles,
-    `estimatedBytesRead`, `confirmReadBytes` y `withheld`. No es una ejecución ni una falla: no
-    deja fila en `query_run`, y queda una línea `query.run.confirmation_required` en el registro,
-    sin texto ni valores.
-  - Para ejecutarla, quien pide vuelve a llamar con lo que aceptó: `confirmRead: { bytesRead }`,
-    el número que le mostró el rechazo (o `null` si no había número). **Lo aceptado cubre hasta
-    ese número y no más.** Si entre el aviso y la confirmación lo estimado creció (otra persona
-    publicó otra versión, cambió la fuente), el motor vuelve a rechazar con el número nuevo.
-    Aceptar sin número cubre solo el caso sin número.
-  - La fuente no sabe estimar (no declara `estimate`): ejecuta directo, como antes.
-  - La estimación falla o tarda: es la ejecución la que falla, con su error. Nada corre en
-    silencio, porque no hay un paso aparte que pueda fallar sin que se note.
-  - Lo que sale de la caché no lee de la fuente y no pide confirmar.
-  - Sin umbral nada cambia: ni los recorridos ni Postgres.
-- **Con un filtro de filas de por medio** el rechazo no dice el número (`withheld: true`,
-  `estimatedBytesRead` vacío), por lo mismo que la estimación. Esa persona acepta sin número
-  (`bytesRead: null`), y ningún número aceptado se compara: si se comparara, sería una forma de
-  preguntar "¿pasa de tanto?".
-- **La cola.** El pedido guardado de una consulta larga lleva lo aceptado: pasa a la forma 3
-  (`QUERY_JOB_REQUEST_VERSION`), con su conversión y su prueba. Las formas 1 y 2 se leen sin
-  confirmación, lo más cerrado. El umbral se mira al correr, igual que por el camino directo: sin
-  lo aceptado, la consulta larga termina `failed` con `read_confirmation_required` y no se
-  ejecuta ni lanza un trabajo en la fuente.
-- **Quién no confirma: el precalentado** (_propuesta_, aceptada por el orquestador el
-  21-nov-2026; se le contó al equipo). `origin: "prewarm"` no tiene una persona delante: lo configuró
-  quien administra y corre solo. Si exigiera confirmación, un dataset precalentado sobre una
-  conexión con umbral dejaría de precalentarse sin que nadie lo viera. Corre, y queda a la vista:
-  la fila del historial lleva `read_unconfirmed` (columna nueva de `query_run`, en la misma
-  migración 0031) y hay una fila de auditoría `query_run.read_unconfirmed`, a nombre de quien
-  encendió el precalentado, con el umbral y lo estimado. `editor`, `agent` y `page` sí confirman;
-  cómo se le pide a quien mira una página lo decide F2.
-- **Qué hace la pantalla.** Ejecuta. Si el motor responde `read_confirmation_required`, muestra
-  lo que dijo (lo estimado, el umbral) con "Ejecutar" y "Cancelar". "Cancelar" no ejecuta nada.
-  "Ejecutar" reenvía la petición con lo aceptado. La pantalla no estima por su cuenta ni guarda
-  si la conexión tiene umbral: no hay nada suyo que pueda quedar viejo. Si cambia el texto, los
-  valores, qué se ejecuta o la conexión, la confirmación pendiente se quita.
+- **Where it is saved:** `connection.query_confirm_read_mb` (migration `0031_connection_confirm_read`,
+  new; a nullable column and its constraint `>= 1`). It is a number, not a versioned document: there is
+  no conversion to write. Megabytes, like the other limits of the connection (`query_max_result_mb`);
+  from 1 to 10,000,000 (10 TB). Empty: the connection does not ask to confirm. **It is not a limit**:
+  with confirmation the query runs, and it does not go through `narrowLimits`. The read limit
+  (`query_max_read_gb`) is still a separate thing.
+- **Who sets it:** anyone who can edit the connection (`connection.manage`), through the same
+  `PATCH .../connections/[id]` and the same limits form of the connection screen
+  (`queryLimits.confirmReadMb`), with its audit row before and after. An editor without
+  `connection.manage` receives `forbidden`.
+- **The engine enforces it, not the screen.** `runQuery` is the only path that goes to a source, and
+  that is where the threshold is checked, using the estimate that step 6 already makes on every run
+  (`passReadConfirmation` in `packages/query/src/execute.ts`; for a source that launches jobs, the
+  driver in `query-jobs.ts` calls it before launching its own). It applies equally to the screen, the
+  agent and any call to `queries/run` or `queries/jobs`:
+  - The estimate is below the threshold (`bytesRead < umbral`): it runs.
+  - It reaches it (`>=`, "from"), or the source estimates but did not report bytes (it cannot be known):
+    **it does not run**. It answers 409 `conflict` with reason `read_confirmation_required` and, in the
+    details, `estimatedBytesRead`, `confirmReadBytes` and `withheld`. It is neither a run nor a failure:
+    it leaves no row in `query_run`, and a `query.run.confirmation_required` line is logged, without
+    text or values.
+  - To run it, the requester calls again with what they accepted: `confirmRead: { bytesRead }`, the
+    number the rejection showed them (or `null` if there was no number). **The acceptance covers up to
+    that number and no more.** If between the warning and the confirmation the estimate grew (another
+    person published another version, the source changed), the engine rejects again with the new number.
+    Accepting without a number covers only the no-number case.
+  - The source cannot estimate (it does not declare `estimate`): it runs directly, as before.
+  - The estimate fails or takes too long: the run itself fails, with its error. Nothing runs silently,
+    because there is no separate step that could fail unnoticed.
+  - Results served from the cache read nothing from the source and ask for no confirmation.
+  - Without a threshold nothing changes, for the walkthroughs or for Postgres.
+- **With a row filter in the way** the rejection does not say the number (`withheld: true`,
+  `estimatedBytesRead` empty), for the same reason as the estimate. That person accepts without a number
+  (`bytesRead: null`), and no accepted number is compared: comparing one would be a way of asking "is it
+  more than this much?".
+- **The queue.** A long query's saved request carries what was accepted: it goes to shape 3
+  (`QUERY_JOB_REQUEST_VERSION`), with its conversion and its test. Shapes 1 and 2 are read without
+  confirmation, the most closed. The threshold is checked at run time, as on the direct path: without
+  what was accepted, the long query ends `failed` with `read_confirmation_required` and does not run or
+  launch a job in the source.
+- **Who does not confirm: prewarming** (_proposal_, accepted by the orchestrator on 21-Nov-2026; the
+  team was told). `origin: "prewarm"` has no person in front of it: an administrator configured it and
+  it runs unattended. If confirmation were required, a dataset prewarmed over a connection with a
+  threshold would stop being prewarmed without anyone seeing it. It runs, and remains visible: the
+  history row carries `read_unconfirmed` (a new column of `query_run`, in the same migration 0031) and
+  there is an audit row `query_run.read_unconfirmed`, under the name of whoever turned on prewarming,
+  with the threshold and the estimate. `editor`, `agent` and `page` do confirm; F2 decides how to ask
+  someone who is viewing a page.
+- **What the screen does.** It runs. If the engine answers `read_confirmation_required`, it shows what
+  it said (what was estimated, the threshold) with "Run" and "Cancel". "Cancel" runs nothing. "Run"
+  resends the request with what was accepted. The screen neither estimates on its own nor remembers
+  whether the connection has a threshold: it holds nothing that can go stale. If the text, the values,
+  what would run or the connection change, the pending confirmation is dropped.
 
-## Supuestos y qué pasa si fallan
+## Assumptions and what happens if they fail
 
-- **Lo que se compara con el umbral es lo que la fuente estima.** Una fuente puede estimar de
-  menos y no pedir confirmación por una lectura que después resulta grande. No se pierde ni se
-  corrompe nada, y el tope de lectura sigue cortando; falta el aviso. Es el mismo supuesto que
-  "La estimación vale lo que valga la fuente", más abajo.
-- **Confirmar es de quien llama.** El motor comprueba que la petición trae lo aceptado y que
-  alcanza; no puede saber si detrás hubo una persona. Un cliente que mande de entrada un número
-  enorme en `confirmRead` se salta el aviso, igual que una persona que confirma sin leer. Por eso
-  la pantalla solo reenvía el número que mostró, y el agente no manda `confirmRead` por su
-  cuenta. Lo que corta de verdad sigue siendo el tope de lectura.
-- **Queda un sí o no contra el umbral.** Con un filtro de filas, la persona no recibe el número,
-  pero sí sabe si su consulta llegó al umbral o al tope, que fijó quien administra y ella no
-  mueve. Es una pregunta fija por consulta, no una forma de recuperar el número: el tope de
-  bytes ya no lo baja la petición cuando hay un filtro de filas.
-- **Quien tiene `query.edit` puede ver las ejecuciones propias de cualquier dataset del espacio.**
-  Hoy un dataset no tiene visibilidad propia: la política de acceso decide qué datos ve cada
-  persona, no si ve que el dataset existe. Si F2 o F3 le dan una visibilidad propia a datasets o
-  páginas, `listQueryRuns` tiene que filtrar por ella (ver "Para las tareas que siguen"). Si no se
-  hace, la lista mostraría ejecuciones de lo que la persona ya no ve (código, duración, filas:
-  nunca los datos).
-- **La hora de la base solo se compara con ella misma.** Mismos supuestos y mismo efecto que el
-  ADR 0077: una transacción larga puede confirmar una fila "más vieja" que otra ya listada, y
-  aparece al volver a abrir la lista; nada se pierde ni se repite dentro de un recorrido.
-- **El filtro por persona, estado u origen se aplica sobre el recorrido por hora.** Con millones de
-  ejecuciones de otras personas en un espacio, pedir "solo las mías" lee más filas de las que
-  devuelve. La retención acota la tabla a 90 días; si falla el supuesto, la lista es lenta, no
-  equivocada. Un índice `(workspace_id, user_id, created_at)` sería una migración nueva: queda
-  abierto.
-- **La estimación vale lo que valga la fuente.** Una fuente puede estimar de menos. Por eso al
-  ejecutar siguen los otros tres sitios donde se hace cumplir el tope de bytes (ADR 0035): el
-  ensayo propio del conector, el tope que viaja a la fuente y lo que informa la fuente por lote.
-  Si la estimación se queda corta, ejecutar igual no pasa del tope.
-- **El mensaje fijo del conector no trae valores.** Es lo que pide el contrato (ADR 0022) y lo
-  vigilan la suite de conformidad y la prueba del secreto filtrado. Si un conector lo rompiera,
-  saldría en esta lista a quien la vea; además pasa por `scrub`, que oculta credenciales.
-- **Recortar a 300 caracteres corta el mensaje de la fuente.** Quien necesite el entero lo lee al
-  volver a ejecutar (la respuesta de la ejecución trae hasta 4000).
+- **What is compared with the threshold is what the source estimates.** A source may underestimate, so
+  no confirmation is asked for a read that later turns out to be large. Nothing is lost or corrupted,
+  and the read cap still cuts; the warning is missing. It is the same assumption as "The estimate is
+  only as good as the source", further below.
+- **Confirming is the caller's responsibility.** The engine checks that the request brings what was
+  accepted and that it is enough; it cannot know whether there was a person behind it. A client that
+  sends a huge number from the start in `confirmRead` skips the warning, the same as a person who
+  confirms without reading. That is why the screen only resends the number it showed, and the agent
+  never sends `confirmRead` on its own. The read cap is still what actually cuts.
+- **A yes/no against the threshold remains.** With a row filter, the person does not receive the number,
+  but does learn whether their query reached the threshold or the cap, which the administrator set and
+  they cannot move. It is one fixed question per query, not a way to recover the number: the cap of
+  bytes is no longer lowered by the request when there is a row filter.
+- **Anyone with `query.edit` can see their own runs of any dataset in the space.** Today a dataset has
+  no visibility of its own: the access policy decides what data each person sees, not whether they see
+  that the dataset exists. If F2 or F3 give datasets or pages a visibility of their own, `listQueryRuns`
+  has to filter by it (see "For the tasks that follow"). If it is not done, the list would show runs of
+  what the person no longer sees (code, duration, rows: never the data).
+- **The database's time is only compared with itself.** The same assumptions and the same effect as ADR
+  0077: a long transaction can commit a row "older" than another already listed, and it appears when the
+  list is opened again; nothing is lost or repeated within a traversal.
+- **The filter by person, status or origin is applied over the scan by time.** With millions of other
+  people's runs in a space, asking for "only mine" reads far more rows than it returns. Retention bounds
+  the table to 90 days; if the assumption fails, the list is slow, not wrong. An index
+  `(workspace_id, user_id, created_at)` would be a new migration: it remains open.
+- **The estimate is only as good as the source.** A source may underestimate. That is why on running the
+  other three places where the byte cap is enforced (ADR 0035) remain: the connector's own dry run, the
+  cap that travels to the source and what the source reports per batch. Even if the estimate falls
+  short, a run still cannot exceed the cap.
+- **The connector's fixed message brings no values.** The contract requires this (ADR 0022), and the
+  conformance suite and the leaked-secret test enforce it. If a connector broke it, the value would show
+  up in this list for whoever sees it; it also goes through `scrub`, which hides credentials.
+- **Trimming to 300 characters cuts the source's message.** Whoever needs it whole reads it by
+  running again (the run's response brings up to 4000).
 
-## Lo que cuesta
+## What it costs
 
-- El editor ya no muestra las ejecuciones de la sesión mientras se escriben: espera a que
-  terminen y se vuelve a pedir la lista. Una ejecución que falló antes de la autorización (un
-  valor sin llenar, que la pantalla rechaza sola) nunca estuvo en el servidor, y no aparece.
-- Cada persona con `audit.view` ve las ejecuciones de todo el espacio, incluidas las que
-  intentaron SQL libre sobre una conexión con política y fueron rechazadas (ADR 0032): sin texto y
-  sin valores.
+- The editor no longer shows the session's runs as they happen: it waits for them to finish and fetches
+  the list again. A run that failed before authorization (a value left empty, which the screen rejects
+  by itself) never reached the server, and does not appear.
+- Each person with `audit.view` sees the runs of the whole space, including those that
+  tried free SQL over a connection with a policy and were rejected (ADR 0032): without text and
+  without values.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Agente (F5a):** llama a `GET queries/runs` y a `POST queries/estimate` con el actor de quien
-  pregunta; no hay un camino aparte. Las respuestas tienen esquema estricto y códigos estables
-  (`history_other_people`, `invalid_cursor`, `invalid_fields`). El paso 3 del analista ("estima el
-  costo") usa `estimate`: `unsupported` y `unknown` se dicen tal cual, no se inventa un costo.
-- **F2 (páginas):** una ejecución con `origin: "page"` la corre quien mira la página (`page.view`,
-  sin `query.edit`) y hoy esa persona no puede listar nada. Quien dé una pantalla de historial a
-  quien mira páginas decide aquí qué ve. Y si un dataset o una página tienen visibilidad propia,
-  `listQueryRuns` filtra por ella.
-- **Agente (F5a):** no tiene que estimar antes para cumplir el umbral: `runQuery` lo detiene con
-  `read_confirmation_required`. Le toca mostrarle a quien le preguntó lo que dice el rechazo y,
-  si acepta, volver a llamar con `confirmRead`. Nunca manda `confirmRead` por su cuenta.
-- **F2 (páginas):** `origin: "page"` también confirma. Quien construya las páginas decide cómo
-  se le pide a quien mira una (o si una página sobre el umbral se resuelve con caché o
-  precalentado).
-- **Precio:** convertir bytes a dinero necesita un precio por unidad y una moneda de la
-  instalación; es configuración, no código.
-- **Pantalla:** la ruta ya filtra por conexión, origen y fechas; el editor ofrece estado y persona.
-  Una pantalla de historial del espacio (F4, "Centro de operación") los usa tal cual.
+- **Agent (F5a):** it calls `GET queries/runs` and `POST queries/estimate` with the actor of whoever
+  asks; there is no separate path. The responses have a strict schema and stable codes
+  (`history_other_people`, `invalid_cursor`, `invalid_fields`). Step 3 of the analyst ("estimate the
+  cost") uses `estimate`: `unsupported` and `unknown` are said as they are, a cost is not invented.
+- **F2 (pages):** a run with `origin: "page"` is run by whoever looks at the page (`page.view`, without
+  `query.edit`) and today that person cannot list anything. Whoever builds a history screen for page
+  viewers decides here what they see. And if a dataset or a page have a visibility of their own,
+  `listQueryRuns` filters by it.
+- **Agent (F5a):** it does not have to estimate first to honor the threshold: `runQuery` stops it with
+  `read_confirmation_required`. It is up to the agent to show the person who asked what the rejection
+  says and, if they accept, call again with `confirmRead`. It never sends `confirmRead` on its own.
+- **F2 (pages):** `origin: "page"` also confirms. Whoever builds pages decides how a viewer is asked (or
+  whether a page above the threshold is solved with cache or prewarming).
+- **Price:** converting bytes into money needs a unit price and a currency for the installation; it is
+  configuration, not code.
+- **Screen:** the route already filters by connection, origin and dates; the editor offers status and
+  person. A history screen for the space (F4, "Operation center") can use them as they are.
 
-## Cómo se prueba
+## How it is tested
 
-- `apps/web/src/server/query-history.test.ts` (30, con la base de verdad; las de la revisión:
-  la conexión que se está quitando, y las cifras con una restricción de filas, propias y de otra
-  persona, sin dataset, sin conexión, al quitar la política y de punta a punta): quién ve qué (cada
-  permiso, el rechazo de pedir a otra persona, otro espacio, conexión o dataset borrados);
-  cada filtro; el recorrido de páginas contra el orden que dice la base, con filas de la misma hora
-  y de microsegundos distintos y varios tamaños de página; el esquema de la ruta (lo que rechaza);
-  el campo `error` en cada celda (quien corrió, otra persona, con política, sin conexión,
-  recorte, lista cerrada de campos, un valor repetido por la fuente) y la prueba del secreto
-  filtrado sobre la lista.
-- `apps/web/src/server/query-estimate.test.ts` (20): con la fuente en memoria que informa bytes
-  y filas, que no ejecuta (`activity.queries` queda en 0), sin historial ni lugar tomado después;
-  el tope; un conector que no estima (no se abre su sesión); uno que no informó; los mismos permisos
-  y el mismo acceso que ejecutar; el plazo, y que quien deja de esperar corta en la fuente. Y el
-  umbral en la estimación: sin umbral nunca dice que hay que confirmar; con umbral, debajo no, en
-  el umbral y encima sí; sin bytes no se puede decir que lo alcanza; quitarlo, que el de una
-  conexión no es el de otra, y con un filtro de filas, sin entregar el número.
-- `apps/web/src/server/query-estimate-postgres.test.ts` (7, contra un Postgres de verdad): que la
-  estimación cambia con el valor del parámetro, que quien tiene un filtro de filas no recibe el
-  número ni lo recupera bajando el tope, ni al estimar ni al ejecutar, y lo que el planificador
-  evalúa al estimar (una función inmutable que escribe no deja nada; una que se demora se corta
-  en el plazo y deja de correr en la fuente).
-- `apps/web/src/server/query-read-confirm.test.ts` (14): el umbral en el motor. Una llamada
-  directa sobre el umbral se rechaza sin ejecutar, sin historial y sin lugar tomado; el umbral
-  puesto después de abrir el editor también rechaza; lo aceptado no cubre una estimación mayor ni
-  una versión publicada entre el aviso y la confirmación; sin bytes; con filtro de filas; el
-  precalentado (por `runQuery` y por su tarea, `runPrewarm`: historial y auditoría); la caché; y
-  el cuerpo de las rutas.
-- `apps/web/src/server/query-jobs.test.ts`: lo mismo por la cola, por los dos caminos (una fuente
-  que lanza trabajos y una que corre entera), y las formas 2 y 3 del pedido guardado.
-- `packages/query/src/execute.test.ts`: `passReadConfirmation` y el paso 6 de `executeQuery`.
-- `apps/web/src/server/connections.test.ts`: el umbral se fija, se quita, queda en la auditoría,
-  no vale 0 y solo quien administra conexiones lo cambia.
-- `apps/web/e2e/umbral-de-lectura.spec.ts`: contra un Postgres de verdad con una tabla cuyo plan
-  calcula varios megabytes: con umbral, lo grande se detiene y muestra su costo; "Cancelar" no
-  ejecuta nada; llamar directo a `queries/run` y a `queries/jobs` tampoco (el historial sigue
-  vacío); "Ejecutar" ejecuta; lo chico ejecuta directo; sin umbral, lo grande ejecuta directo; y
-  con el editor ya abierto, poner el umbral detiene la ejecución siguiente sin recargar.
-- `apps/web/src/components/datasets/datasets-ui.test.tsx` y
-  `components/connections/query-limits-form.test.tsx`: los avisos de la estimación y de la
-  confirmación (lo que dijo el motor, sin número, con filtro de filas) en es y en, que el cliente
-  lee el rechazo y reenvía lo aceptado, el historial y el campo del umbral.
-- `apps/web/e2e/datasets.spec.ts`: contra un Postgres de verdad, estimar (con su `explain`) y la
-  pestaña leyendo el historial, con su filtro por estado.
+- `apps/web/src/server/query-history.test.ts` (30, with the real database; those from the review: the
+  connection being removed, and the figures under a row restriction, one's own and another person's,
+  without a dataset, without a connection, on removing the policy and end to end): who sees what (each
+  permission, the rejection of asking for another person, another space, deleted connection or dataset);
+  each filter; the traversal of pages against the order the database says, with rows of the same time
+  and different microseconds and several page sizes; the route's schema (what it rejects); the `error`
+  field in each cell (who ran it, another person, with a policy, without a connection, trimming, closed
+  list of fields, a value repeated by the source) and the leaked-secret test over the list.
+- `apps/web/src/server/query-estimate.test.ts` (20): with the in-memory source that reports bytes
+  and rows, that does not run (`activity.queries` stays at 0), without history or a slot taken afterwards;
+  the cap; a connector that does not estimate (its session is not opened); one that did not report; the same permissions
+  and the same access as running; the deadline, and that whoever stops waiting cuts at the source. And the
+  threshold in the estimate: without a threshold it never says one has to confirm; with a threshold, below no, at
+  the threshold and above yes; without bytes one cannot say it reaches it; removing it, that one connection's
+  is not another's, and with a row filter, without delivering the number.
+- `apps/web/src/server/query-estimate-postgres.test.ts` (7, against a real Postgres): that the estimate
+  changes with the parameter's value, that whoever has a row filter does not receive the number or
+  recover it by lowering the cap, neither on estimating nor on running, and what the planner evaluates
+  while estimating (an immutable function that writes leaves nothing behind; a slow one is cut at the
+  deadline and stops running in the source).
+- `apps/web/src/server/query-read-confirm.test.ts` (14): the threshold in the engine. A direct call
+  above the threshold is rejected without running, leaving no history and taking no slot; a threshold
+  set after the editor was opened also rejects; an acceptance does not cover a larger estimate or a
+  version published between the warning and the confirmation; without bytes; with a row filter;
+  prewarming (through `runQuery` and through its task, `runPrewarm`: history and audit); the cache; and
+  the body of the routes.
+- `apps/web/src/server/query-jobs.test.ts`: the same through the queue, by the two paths (a source
+  that launches jobs and one that runs whole), and shapes 2 and 3 of the saved request.
+- `packages/query/src/execute.test.ts`: `passReadConfirmation` and step 6 of `executeQuery`.
+- `apps/web/src/server/connections.test.ts`: the threshold is fixed, removed, stays in the audit,
+  is not valid at 0 and only whoever administers connections changes it.
+- `apps/web/e2e/umbral-de-lectura.spec.ts`: against a real Postgres with a table whose plan computes
+  several megabytes: with a threshold, a large query stops and shows its cost; "Cancel" runs nothing;
+  calling `queries/run` and `queries/jobs` directly runs nothing either (the history stays empty); "Run"
+  runs it; a small query runs directly; without a threshold, a large one runs directly; and with the
+  editor already open, setting the threshold stops the next run without reloading.
+- `apps/web/src/components/datasets/datasets-ui.test.tsx` and
+  `components/connections/query-limits-form.test.tsx`: the warnings of the estimate and of the
+  confirmation (what the engine said, without a number, with a row filter) in es and en, that the client
+  reads the rejection and resends what was accepted, the history and the threshold field.
+- `apps/web/e2e/datasets.spec.ts`: against a real Postgres, estimating (with its `explain`) and the tab
+  reading the history, with its status filter.
 
-## Cambios de la revisión (2026-11-21)
+## Changes from the review (2026-11-21)
 
-Otra sesión revisó la tarea desde cero, antes de entrar a main, buscando fallas. Encontró cuatro
-graves y los arregló, cada uno con una prueba que falla sin el arreglo. El cuarto lo había
-clasificado como menor; el orquestador lo subió a grave, con razón: es la misma fuga que el
-segundo, por otra puerta.
+Another session reviewed the task from scratch, before it went into main, looking for failures. It found
+four serious issues and fixed them, each with a test that fails without the fix. It had classified the
+fourth as minor; the orchestrator rightly raised it to serious: it is the same leak as the second,
+through another door.
 
-1. **La confirmación del umbral vivía solo en la pantalla (grave).** `runQuery` no miraba el
-   umbral: cualquier llamada a `queries/run` o `queries/jobs` ejecutaba sobre él sin confirmar, y
-   el agente habría tenido que acordarse de estimar antes. Fallaba también sin salir de la
-   pantalla: el editor leía al abrirse si la conexión tenía umbral, así que uno puesto después no
-   valía hasta recargar; y entre el aviso y "Ejecutar" otra persona podía publicar otra versión,
-   que corría sin volver a estimarse. Era un parche donde cabía lo robusto, y dejaba la decisión
-   del equipo a merced de quien llamara. Ahora lo hace cumplir el motor, como dice "El umbral de
-   aviso de la conexión": con la estimación de esa misma ejecución, con lo aceptado viajando en
-   la petición y cubriendo solo hasta ese número, y sin dejar fila en el historial cuando
-   rechaza. La pantalla ya no estima antes de ejecutar ni guarda nada sobre el umbral
-   (`confirmsRead` se quitó): reacciona al rechazo.
-   - El pedido guardado de una consulta larga pasó a la forma 3, con su conversión.
-   - `packages/query/src/execute.ts` es ruta sensible: el cambio ahí es `passReadConfirmation` y
-     una opción de `executeQuery` (`readConfirmation`); sin la opción, el motor hace lo de antes.
-   - La migración 0031 se volvió a generar en su lugar (todavía no estaba en main): suma
+1. **The threshold confirmation lived only on the screen (serious).** `runQuery` did not look at the
+   threshold: any call to `queries/run` or `queries/jobs` ran over it without confirming, and the agent
+   would have had to remember to estimate first. It failed even within the screen: the editor read on
+   opening whether the connection had a threshold, so one set afterwards did not apply until a reload;
+   and between the warning and "Run" another person could publish another version, which ran without
+   being estimated again. It was a patch where a robust fix was possible, and it left the team's
+   decision at the mercy of the caller. Now the engine enforces it, as "The connection's warning
+   threshold" says: using that same run's estimate, with the acceptance traveling in the request and
+   covering only up to that number, and leaving no history row when it rejects. The screen no longer
+   estimates before running or keeps anything about the threshold (`confirmsRead` was removed): it
+   reacts to the rejection.
+   - The saved request of a long query went to shape 3, with its conversion.
+   - `packages/query/src/execute.ts` is a sensitive route: the change there is `passReadConfirmation`
+     and an option of `executeQuery` (`readConfirmation`); without the option, the engine behaves as
+     before.
+   - Migration 0031 was generated again in its place (it was not yet in main): it adds
      `query_run.read_unconfirmed`.
-   - _Propuesta, aceptada por el orquestador:_ el precalentado no confirma y queda anotado en el
-     historial y en la auditoría (acción nueva `query_run.read_unconfirmed`).
-2. **Con un filtro de filas, la estimación decía cuántas filas hay de lo que la persona no ve
-   (grave).** La tarea ocultaba `rows` "porque es el conteo antes del filtro", pero entregaba los
-   bytes, que en Postgres son filas por ancho. Contra un Postgres de verdad, una persona que solo
-   ve el norte recibía 486.000 bytes para un cliente del sur y 27.000 para otro, y ninguna fila
-   de los dos al ejecutar. Ahora, con un filtro de filas, la estimación y el rechazo del umbral
-   van sin número (`withheld`), y `overLimit` no se compara con un tope que la persona pueda
-   mover.
-3. **Bajando `maxBytesRead` al ejecutar se recuperaba ese mismo número (grave).** Con un filtro
-   de filas, `queries/run` con un tope pedido de 100.000 bytes rechazaba al cliente grande del sur
-   y dejaba pasar al chico: una pregunta de sí o no sobre lo estimado antes del filtro, y con unas
-   veinte, el número entero. El camino es anterior a esta tarea (el paso 6 del ADR 0031), pero el
-   umbral nuevo lo abarataba: en una conexión con umbral, la rama que antes ejecutaba y dejaba su
-   fila en el historial ahora respondía `read_confirmation_required`, sin ejecutar y sin rastro.
-   Por eso se cerró aquí: con un filtro de filas, lo que la petición baje del tope de bytes leídos
-   no vale, ni al ejecutar, ni por la cola, ni al estimar (`runLimits`). Lo pedido se valida igual,
-   y a quien ve todas las filas su tope le sigue valiendo.
+   - _Proposal, accepted by the orchestrator:_ prewarming does not confirm and is noted in the
+     history and in the audit (new action `query_run.read_unconfirmed`).
+2. **With a row filter, the estimate said how many rows there are of what the person does not see
+   (serious).** The task hid `rows` "because it is the count before the filter", but delivered the
+   bytes, which in Postgres are rows times width. Against a real Postgres, a person who only sees the
+   north received 486,000 bytes for one southern client and 27,000 for another, and no rows for either
+   when running. Now, with a row filter, the estimate and the threshold rejection carry no number
+   (`withheld`), and `overLimit` is not compared with a cap the person can move.
+3. **Lowering `maxBytesRead` on running recovered that same number (serious).** With a row filter,
+   `queries/run` with a requested cap of 100,000 bytes rejected the large southern client and let the
+   small one through: a yes/no question about the pre-filter estimate, and with about twenty of them,
+   the exact number. The path is older than this task (step 6 of ADR 0031), but the new threshold made
+   it cheaper: on a connection with a threshold, the branch that previously ran and left its history row
+   now answered `read_confirmation_required`, without running and without a trace. That is why it was
+   closed here: with a row filter, a lower bytes-read cap requested by the caller is ignored when
+   running, through the queue and when estimating (`runLimits`). The request is validated the same way,
+   and for someone who sees all rows their cap still applies.
 
-4. **El historial entregaba lo que leyó la fuente a quien no recibe todas las filas (grave).**
-   La ruta del historial es nueva de esta tarea, y traía `bytesRead` de cada ejecución: el mismo
-   número de antes del filtro que la estimación ya no entrega, ahora medido en vez de estimado.
-   Además, a quien ve las ejecuciones de todas las personas le decía cuántas filas recibió otra
-   persona de un dataset del que ella ve solo una parte. Ahora esas cifras no salen, como dice
-   "Las cifras de lo que leyó la fuente", en la sección 1.
-   - Al arreglarlo apareció un hueco de los arreglos 2 y 3: miraban solo la decisión `filtered`, y
-     a quien no le llega **ninguna** fila (`none`, le falta un valor en un atributo) el motor
-     igual le estima y le ejecuta la consulta en la fuente. Esa persona seguía recibiendo el
-     número por la estimación, por el rechazo del umbral y bajando el tope. Las cuatro puertas
-     usan ahora la misma pregunta, `rowsHeldBack` (`packages/query/src/execute.ts`): no recibe
-     todas las filas, por filtro o porque no recibe ninguna.
+4. **The history delivered what the source read to whoever does not receive all rows (serious).** The
+   history route is new in this task, and it returned each run's `bytesRead`: the same pre-filter number
+   the estimate no longer delivers, now measured instead of estimated. Also, to someone who sees
+   everyone's runs it showed how many rows another person received from a dataset of which the reader
+   sees only part. Those figures are now withheld, as "The figures of what the source read" says, in
+   section 1.
+   - Fixing it exposed a gap in fixes 2 and 3: they only looked at the `filtered` decision, but for
+     someone who gets **no** rows (`none`, an attribute has no value) the engine still estimates and
+     runs the query in the source. That person kept receiving the number through the estimate, through
+     the threshold rejection and by lowering the cap. The four doors now use the same question,
+     `rowsHeldBack` (`packages/query/src/execute.ts`): the person does not receive all rows, either
+     because of a filter or because they receive none.
 
-Lo que se comprobó y resistió:
+What was checked and held up:
 
-- **El historial.** Rompiendo a mano cinco reglas (acotar al espacio, "solo las mías", el mensaje
-  de la fuente solo a quien corrió, ver toda la conexión, quitar credenciales), sus pruebas caen.
-  No se encontró un filtro ni una página que entregue algo de otro espacio o de otra persona. Una
-  conexión que se está quitando (`deleting_at`) no le abre el mensaje de la fuente a quien no la
-  veía entera: quedó como prueba.
-- **Estimar no ejecuta.** `explain` va como sentencia preparada (una sola), dentro de la
-  transacción de solo lectura y con plazo. El planificador sí evalúa una función declarada
-  inmutable con argumentos constantes: una que escribe falla y no deja nada, y una que se demora
-  se corta en el plazo y deja de correr en la fuente (unos 60 ms después). Es anterior a esta
-  tarea: el paso 6 ya estimaba en cada ejecución. En la bodega es un ensayo (`dryRun`).
-- **La migración 0031** corre sobre una tabla con filas, el esquema no deriva de ella, y el
-  umbral rechaza 0, negativos y lo que no cabe; por la ruta, además, decimales, textos y más de
-  10.000.000.
-- **Textos y colores:** las claves de es y en son las mismas, y los componentes nuevos no
-  escriben textos ni colores.
+- **The history.** Breaking five rules by hand (scoping to the space, "only mine", the source's message
+  only to whoever ran it, seeing the whole connection, removing credentials), its tests fail. No filter
+  or page was found that delivers anything of another space or another person. A connection being
+  removed (`deleting_at`) does not expose the source's message to someone who did not see it in full:
+  that was left as a test.
+- **Estimating does not run.** `explain` goes as a prepared statement (a single one), inside the
+  read-only transaction and with a deadline. The planner does evaluate a function declared immutable
+  with constant arguments: one that writes fails and leaves nothing behind, and a slow one is cut at the
+  deadline and stops running in the source (about 60 ms later). This predates this task: step 6 already
+  estimated on each run. In the warehouse it is a dry run (`dryRun`).
+- **Migration 0031** runs on a table with rows, the schema does not drift from it, and the
+  threshold rejects 0, negatives and what does not fit; through the route, besides, decimals, texts and more than
+  10,000,000.
+- **Texts and colors:** the es and en keys match, and the new components hard-code no text or colors.
 
-Queda abierto (no se arregló aquí):
+It remains open (not fixed here):
 
-- Menores: la lista está en el PR de la revisión y en el issue que abra el orquestador.
+- Minor findings: the list is in the review PR and in the issue the orchestrator opens.
 
-## Nota del 27-nov-2026 (ADR 0183)
+## Note of 27-Nov-2026 (ADR 0183)
 
-Lo que pide una página publicada que declara el dataset no pregunta por el umbral de aviso: publicar
-la página cuenta como la confirmación de quien la publicó, y quien la mira no tiene cómo confirmar.
-Corre como el precalentado y el refresco (`unattended`): queda marcado en el historial
-(`readUnconfirmed`) y en la auditoría (`query_run.read_unconfirmed`, con `pageId`). El tope de
-bytes leídos sigue cortando. Fuera de la página, quien ejecuta sigue confirmando como aquí.
+Queries made by a published page that declares the dataset do not prompt at the warning threshold:
+publishing the page counts as the publisher's confirmation, and a viewer has no way to confirm. It runs
+like prewarming and the refresh (`unattended`): it is marked in the history (`readUnconfirmed`) and in
+the audit (`query_run.read_unconfirmed`, with `pageId`). The cap of bytes read still cuts. Outside the
+page, whoever runs a query still confirms as described here.

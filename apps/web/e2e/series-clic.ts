@@ -1,12 +1,13 @@
 /**
- * El clic en un punto y en una categoría de un gráfico de series (ADR 0205), de punta a punta: la
- * capa entrega el clic, `WidgetChart` se lo pasa al widget por React, el widget emite `select` con
- * la fila y, sobre un punto, el campo de su serie, y el visor escribe la variable de la página
- * (ADR 0195). Se mira en la dirección (`v.<variable>`), que es donde el visor guarda lo elegido.
+ * The click on a point and on a category of a series chart (ADR 0205), end to end: the layer
+ * delivers the click, `WidgetChart` passes it to the widget through React, the widget emits
+ * `select` with the row and, over a point, the field of its series, and the viewer writes the page
+ * variable (ADR 0195). It is looked at in the address (`v.<variable>`), which is where the viewer
+ * keeps what was chosen.
  *
- * El lienzo no tiene elementos que tocar: se ubica cada barra y cada categoría leyendo sus
- * píxeles (lo que tiene color es una serie; las líneas de la grilla son grises). Todo se mide
- * antes de tocar, con el aviso cerrado, para que su dibujo no se cuente como una serie.
+ * The canvas has no elements to touch: each bar and each category is located by reading its pixels
+ * (what has color is a series; the grid lines are gray). Everything is measured before touching,
+ * with the tooltip closed, so that its drawing is not counted as a series.
  */
 import type { Locator } from "@playwright/test";
 import { expect, type Page } from "./fixtures";
@@ -14,7 +15,7 @@ import { ESPACIO } from "./helpers";
 import { celda } from "./series";
 import { crearPagina } from "./visor";
 
-/** La región (de una celda), la métrica (del campo de la serie) y el día (de una celda). */
+/** The region (from a cell), the metric (from the series field) and the day (from a cell). */
 const VARIABLES = {
   region: { type: "choice", label: "Región", default: null },
   metrica: {
@@ -45,7 +46,7 @@ const desdeCelda = (variable: string, field: string) => ({
   variable,
   from: { kind: "point", field },
 });
-/** Sin `from`: escribe el valor del evento, el campo de la serie tocada. */
+/** Without `from`: writes the event value, the field of the touched series. */
 const conValor = (variable: string) => ({ on: "select", action: "set_variable", variable });
 
 const widget = (
@@ -114,19 +115,19 @@ const WIDGETS = [
   ),
 ];
 
-/** Lo que se lee del lienzo, en píxeles de la página relativos a él. */
+/** What is read from the canvas, in page pixels relative to it. */
 interface Lectura {
-  /** Dónde empieza y termina la grilla: lo que abarcan sus líneas grises. */
+  /** Where the grid starts and ends: what its gray lines span. */
   readonly grilla: { readonly izquierda: number; readonly derecha: number } | null;
-  /** La fila más baja con color: la base de las barras. */
+  /** The lowest row with color: the base of the bars. */
   readonly base: number | null;
-  /** Los tramos con color a lo ancho, tres píxeles sobre la base: cada barra. */
+  /** The stretches with color widthwise, three pixels above the base: each bar. */
   readonly barras: readonly { readonly desde: number; readonly hasta: number }[];
-  /** En cada `x` pedida, los tramos con color de arriba abajo. */
+  /** At each asked `x`, the stretches with color from top to bottom. */
   readonly columnas: readonly (readonly { readonly desde: number; readonly hasta: number }[])[];
 }
 
-/** Lee el lienzo del gráfico de una celda. */
+/** Reads the canvas of a cell's chart. */
 async function leer(lienzo: Locator, columnas: readonly number[] = []): Promise<Lectura> {
   return lienzo.evaluate((elemento, xs) => {
     if (!(elemento instanceof HTMLCanvasElement)) throw new Error("no es un lienzo");
@@ -141,7 +142,7 @@ async function leer(lienzo: Locator, columnas: readonly number[] = []): Promise<
       const [r = 0, g = 0, b = 0, a = 0] = [data[i], data[i + 1], data[i + 2], data[i + 3]];
       return a > 128 && Math.max(r, g, b) - Math.min(r, g, b) >= 40;
     };
-    // El fondo puede venir pintado en el lienzo: una línea gris es lo que se aparta de él.
+    // The background may come painted on the canvas: a gray line is what departs from it.
     const fondo = [data[en(1, 1)] ?? 0, data[en(1, 1) + 1] ?? 0, data[en(1, 1) + 2] ?? 0];
     const fondoA = data[en(1, 1) + 3] ?? 0;
     const gris = (x: number, y: number) => {
@@ -168,7 +169,7 @@ async function leer(lienzo: Locator, columnas: readonly number[] = []): Promise<
       }
       return lista;
     };
-    // La grilla: la línea gris más larga a lo ancho (las del eje de valores la cruzan entera).
+    // The grid: the longest gray line widthwise (those of the value axis cross it whole).
     let grilla: { izquierda: number; derecha: number } | null = null;
     for (let y = 0; y < height; y++) {
       for (const tramo of tramos(width, (x) => gris(x, y))) {
@@ -201,7 +202,7 @@ async function leer(lienzo: Locator, columnas: readonly number[] = []): Promise<
 
 type Toque = (lienzo: Locator, x: number, y: number) => Promise<void>;
 
-/** En escritorio, un clic de ratón; en el teléfono, un toque. */
+/** On desktop, a mouse click; on the phone, a tap. */
 export const conRaton: Toque = async (lienzo, x, y) => {
   await lienzo.hover({ position: { x, y } });
   await lienzo.click({ position: { x, y } });
@@ -211,7 +212,7 @@ export const conDedo: Toque = (lienzo, x, y) => lienzo.tap({ position: { x, y } 
 const variable = (page: Page, nombre: string) =>
   new URL(page.url()).searchParams.get(`v.${nombre}`);
 
-/** Espera a que la dirección diga lo que el clic tenía que escribir. */
+/** Waits for the address to say what the click had to write. */
 async function dirige(page: Page, esperado: Record<string, string | null>) {
   for (const [nombre, valor] of Object.entries(esperado)) {
     await expect.poll(() => variable(page, nombre), { message: `v.${nombre}` }).toBe(valor);
@@ -221,7 +222,7 @@ async function dirige(page: Page, esperado: Record<string, string | null>) {
 const lienzoDe = (page: Page, titulo: string) =>
   celda(page, titulo).locator("[data-chart] canvas").first();
 
-/** Espera a que el gráfico de una celda esté dibujado: un lienzo vacío tiene un solo color. */
+/** Waits for a cell's chart to be drawn: an empty canvas has a single color. */
 async function dibujado(page: Page, titulo: string): Promise<Locator> {
   const lienzo = lienzoDe(page, titulo);
   await lienzo.scrollIntoViewIfNeeded();
@@ -229,7 +230,7 @@ async function dibujado(page: Page, titulo: string): Promise<Locator> {
   return lienzo;
 }
 
-/** Publica la página con los tres gráficos que eligen. */
+/** Publishes the page with the three charts that choose. */
 export async function publicarClic(page: Page, dataset: string): Promise<void> {
   await crearPagina(page, dataset, "series-clic", WIDGETS, true, VARIABLES);
 }
@@ -237,25 +238,24 @@ export async function publicarClic(page: Page, dataset: string): Promise<void> {
 const centro = (tramo: { desde: number; hasta: number }) => (tramo.desde + tramo.hasta) / 2;
 
 /**
- * El recorrido: en las barras, un clic en un punto (la barra del costo de Norte) escribe la región
- * de su fila y la medida de su serie; un clic en una categoría (sobre la barra del costo de Sur,
- * donde no hay barra) escribe solo la región. En la línea, la categoría de un día escribe el día y
- * no la medida, y su punto escribe además la medida. En el combinado, la barra de un día escribe
- * el día y la venta.
+ * The walkthrough: on the bars, a click on a point (Norte's cost bar) writes the region of its row
+ * and the measure of its series; a click on a category (above Sur's cost bar, where there is no
+ * bar) writes only the region. On the line, a day's category writes the day and not the measure,
+ * and its point also writes the measure. On the combo, a day's bar writes the day and the sales.
  */
 export async function comprobarClic(page: Page, toque: Toque): Promise<void> {
   await page.goto(`/w/${ESPACIO.direccion}/p/series-clic`);
   await page.mouse.move(0, 0);
-  // Al hidratarse, el visor completa la dirección con todas las variables, también las que están
-  // en su valor por defecto (ADR 0178): la región y el día sin nada (`vn`) y la métrica en la
-  // venta. Se espera esa dirección antes de tocar; leerla apenas abre la página compite con la
-  // hidratación y da una cosa u otra según quién llegue primero.
+  // On hydrating, the viewer completes the address with all the variables, also those at their
+  // default value (ADR 0178): the region and the day with nothing (`vn`) and the metric on sales.
+  // That address is waited for before touching; reading it right as the page opens competes with
+  // hydration and gives one thing or another depending on who arrives first.
   await expect
     .poll(() => new URL(page.url()).searchParams.getAll("vn").sort(), { message: "vn" })
     .toEqual(["dia", "region"]);
   await dirige(page, { region: null, metrica: "venta", dia: null });
 
-  // Las barras van por región en orden (Centro, Norte, Sur), venta y costo en cada una.
+  // The bars go by region in order (Centro, Norte, Sur), sales and cost in each.
   const barras = await dibujado(page, TITULOS.barras);
   const enBarras = await leer(barras);
   expect(enBarras.barras, JSON.stringify(enBarras)).toHaveLength(6);
@@ -267,12 +267,12 @@ export async function comprobarClic(page: Page, toque: Toque): Promise<void> {
 
   await toque(barras, centro(costoNorte), enBarras.base - 10);
   await dirige(page, { region: "Norte", metrica: "costo" });
-  // Sobre la barra, en el hueco de su categoría: la región cambia, la medida no.
+  // Above the bar, in the gap of its category: the region changes, the measure does not.
   await toque(barras, centro(costoSur), techoSur - 12);
   await dirige(page, { region: "Sur", metrica: "costo" });
 
-  // La línea: doce días, la venta hasta el 9 y la proyección desde el 9. Cada día ocupa un tramo
-  // igual de la grilla y su punto va al medio.
+  // The line: twelve days, sales up to the 9th and the projection from the 9th. Each day takes an
+  // equal stretch of the grid and its point goes in the middle.
   await page.mouse.move(0, 0);
   const linea = await dibujado(page, TITULOS.linea);
   const enLinea = await leer(linea);
@@ -283,16 +283,16 @@ export async function comprobarClic(page: Page, toque: Toque): Promise<void> {
   const punto3 = enDia3?.[0];
   const trazo5 = enDia5?.[0];
   if (!punto3 || !trazo5) throw new Error(`sin la línea: ${JSON.stringify(enLinea)}`);
-  // Lejos de la línea, en el día 5: la categoría. El día cambia y la medida no.
+  // Far from the line, at day 5: the category. The day changes and the measure does not.
   await toque(linea, dia(4), Math.max(4, trazo5.desde - 30));
   await dirige(page, { dia: "2026-03-05", metrica: "costo" });
-  // Sobre el punto del día 3: la fila de su día y la medida de su serie.
+  // On the point of day 3: the row of its day and the measure of its series.
   await toque(linea, dia(2), centro(punto3));
   await dirige(page, { dia: "2026-03-03", metrica: "venta" });
 
-  // El combinado: las barras de la venta, una por día; la del día 2 escribe el día y la venta.
+  // The combo: the sales bars, one per day; that of day 2 writes the day and the sales.
   const combinado = await dibujado(page, TITULOS.combinado);
-  // Elegir otra vez la región elegida la quita (ADR 0195, punto 2).
+  // Choosing the chosen region again removes it (ADR 0195, point 2).
   await toque(barras, centro(costoSur), enBarras.base - 10);
   await dirige(page, { region: null, metrica: "costo" });
   const enCombinado = await leer(combinado);

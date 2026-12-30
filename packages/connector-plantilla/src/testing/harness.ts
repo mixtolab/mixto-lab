@@ -1,25 +1,23 @@
 /**
- * Cómo se prueba el conector con la suite de conformidad (ADR 0023). Quien prueba un conector
- * entrega un arnés: el conector, y una función `start` que levanta su fuente de prueba y le
- * carga los datos de la suite. Después la suite hace todo a través del conector, como lo haría
- * el motor.
+ * How the connector is tested with the conformance suite (ADR 0023). Whoever tests a connector
+ * delivers a harness: the connector, and a `start` function that raises its test source and loads
+ * the suite data into it. Then the suite does everything through the connector, as the engine
+ * would.
  *
  *   pnpm conformance packages/connector-plantilla/src/testing/harness.ts#plantillaHarness
  *
- * Lo que tienes que darle a la suite, y por qué:
- * - `config`: una cuenta que puede leer todo lo cargado.
- * - `wrongCredential`: los mismos datos con una credencial que la fuente rechaza.
- * - `unreachable`: datos que apuntan a un servidor donde no atiende nadie.
- * - `noReadPermission`: una cuenta que entra pero no puede leer.
- * - `writer`: una cuenta que puede escribir, para comprobar que la prueba de conexión lo advierte.
- * - `partialWriter`: una que escribe solo en una parte (aquí, en la última tabla), para comprobar
- *   que la prueba de conexión no dice "no puede escribir" después de mirar solo lo primero.
- * - `path` y `read`: dónde quedó cada tabla de la suite y cómo pedirla.
- * - `slow` y `activeWork`: algo que tarda, para comprobar que cancelar corta, y cuántas lecturas
- *   siguen en curso en la fuente.
- * Si tu fuente no puede dar alguna (no tiene permisos, no tiene red), el arnés la omite y la suite
- * salta lo que no aplica diciéndolo en el informe: mira `ConformanceSource` en
- * `@mixto/connectors/conformance`.
+ * What you have to give the suite, and why:
+ * - `config`: an account that can read everything loaded.
+ * - `wrongCredential`: the same data with a credential the source rejects.
+ * - `unreachable`: data pointing to a server where nobody answers.
+ * - `noReadPermission`: an account that signs in but cannot read.
+ * - `writer`: an account that can write, to check that the connection test warns about it.
+ * - `partialWriter`: one that writes only on a part (here, on the last table), to check
+ *   that the connection test does not say "cannot write" after looking only at the first.
+ * - `path` and `read`: where each table of the suite ended up and how to ask for it.
+ * - `slow` and `activeWork`: something that takes long, to check that cancelling cuts, and how many
+ *   reads
+ *   are still in progress in the source. If your source cannot give some (it has no permissions, has no network), the harness omits it and the suite skips what does not apply saying so in the report: see `ConformanceSource` in `@mixto/connectors/conformance`.
  */
 import type { ConnectorNetwork } from "@mixto/connectors";
 import type {
@@ -35,13 +33,13 @@ import { createFakeDriver, type FakeSource } from "./fake-source";
 const HOST = "datos.ejemplo.test";
 const ADDRESS = "10.20.30.40";
 const PORT = 7000;
-/** Un servidor que se resuelve pero donde no atiende ninguna fuente. */
+/** A server that resolves but where no source answers. */
 const NOBODY_HOST = "nadie.ejemplo.test";
 const NOBODY_ADDRESS = "10.20.30.99";
-/** Las contraseñas de prueba son largas y reconocibles: la suite las busca donde no deben estar. */
+/** Test passwords are long and recognizable: the suite looks for them where they must not be. */
 const PASSWORD = "clave-de-prueba-7f3a";
 const WRONG_PASSWORD = "otra-clave-equivocada-91";
-/** Dónde quedan las tablas de la suite. */
+/** Where the suite tables end up. */
 const NAMESPACE = "conformidad";
 const SLOW_TABLE = "lento";
 
@@ -52,9 +50,9 @@ export function plantillaHarness(): ConformanceHarness {
     connector,
     abortWithinMs: 1000,
     checkTimeoutMs: 20_000,
-    // Si subes `settingsVersion` en el manifiesto, la suite necesita un ejemplo de lo que guardaba
-    // cada versión anterior, tal como lo guardaba (con `resource` si esa versión cambió las
-    // opciones del recurso):
+    // If you raise `settingsVersion` in the manifest, the suite needs an example of what each
+    // previous version saved, just as it saved it (with `resource` if that version changed the
+    // resource options):
     //   storedExamples: {
     //     1: { config: { server: HOST, port: PORT, user: "lectora", password: PASSWORD } },
     //   },
@@ -82,7 +80,7 @@ export function plantillaHarness(): ConformanceHarness {
             columns: table.columns,
             rows: table.rows,
           })),
-          // Una fila cada 50 ms: cien filas tardan cinco segundos en entregarse.
+          // A row every 50 ms: a hundred rows take five seconds to be delivered.
           {
             path: [NAMESPACE, SLOW_TABLE],
             columns: [{ name: "id", type: "integer" as const }],
@@ -93,7 +91,7 @@ export function plantillaHarness(): ConformanceHarness {
       };
       sources.splice(0, sources.length, source);
 
-      // La red de prueba conoce solo los nombres que le damos.
+      // The test network knows only the names we give it.
       const network: ConnectorNetwork = createTestContext({
         hosts: { [HOST]: ADDRESS, [NOBODY_HOST]: NOBODY_ADDRESS },
       }).network;

@@ -1,10 +1,10 @@
 /**
- * Reglas de la interfaz que se comprueban leyendo el código:
- * - los dos idiomas tienen exactamente las mismas claves y ningún texto vacío;
- * - ningún componente escribe un color propio (todos salen del tema guardado);
- * - ninguno arma un botón a mano: salen de `@mixto/ui` (ADR 0240);
- * - ninguna llamada a `Logo` le pasa un color (ADR 0143);
- * - ningún componente escribe texto visible fuera de las claves de idioma.
+ * Interface rules checked by reading the code:
+ * - the two languages have exactly the same keys and no empty text;
+ * - no component writes a color of its own (all come from the saved theme);
+ * - none builds a button by hand: they come from `@mixto/ui` (ADR 0240);
+ * - no call to `Logo` passes it a color (ADR 0143);
+ * - no component writes visible text outside the language keys.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -36,7 +36,7 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/** Quita comentarios para no confundir la documentación con código. */
+/** Removes comments so as not to confuse documentation with code. */
 function withoutComments(text: string): string {
   return text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
 }
@@ -60,7 +60,7 @@ describe("textos en dos idiomas", () => {
 
 describe("colores solo desde el tema", () => {
   const LITERAL_COLOR = /#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|oklch|oklab|lab|lch|hwb|color)\(/;
-  // Clases de color que no salen del tema: la paleta de Tailwind y los colores con nombre.
+  // Color classes that do not come from the theme: the Tailwind palette and the named colors.
   const PALETTE_CLASS =
     /\b(bg|text|border|ring|fill|stroke|outline|from|to|via|shadow|decoration|divide|accent|caret|placeholder)-(black|white|(slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3})\b|\b(bg|text|border)-\[#/;
 
@@ -85,7 +85,7 @@ describe("colores solo desde el tema", () => {
 });
 
 describe("botones solo desde las piezas comunes", () => {
-  // El alto de un control junto al relleno de un botón, en la misma cadena de clases.
+  // The height of a control next to the padding of a button, in the same class string.
   const BOTON_A_MANO =
     /(["'`])(?=[^"'`]*\bh-control\b)(?=[^"'`]*\bbg-(primary|danger)(?![\w/-]))[^"'`]*\1/;
 
@@ -102,10 +102,10 @@ describe("botones solo desde las piezas comunes", () => {
 });
 
 describe("textos visibles solo desde las claves de idioma", () => {
-  // Texto suelto entre etiquetas JSX: `>Hola<` o `> Guardar cambios <`. Una flecha de tipo
-  // (`=> Promise<S>`) no es texto.
+  // Loose text between JSX tags: `>Hola<` or `> Guardar cambios <`. A type arrow (`=> Promise<S>`)
+  // is not text.
   const JSX_TEXT = /(?<!=)>\s*[\p{L}][^<>{}]*</u;
-  // Atributos visibles con texto fijo.
+  // Visible attributes with fixed text.
   const TEXT_ATTRIBUTE = /\b(aria-label|title|placeholder|alt)="[^"]*\p{L}[^"]*"/u;
 
   it("ningún componente escribe texto visible", () => {
@@ -137,21 +137,21 @@ describe("textos visibles solo desde las claves de idioma", () => {
 });
 
 /**
- * Las clases que una llamada a `Logo` puede pasar: tamaño y lugar. Es una lista de lo que se
- * admite, no de lo que se prohíbe: una clase que no está aquí (un color, un relleno, una
- * opacidad, un valor entre corchetes) da rojo sin que nadie haya tenido que preverla.
+ * The classes a call to `Logo` may pass: size and place. It is a list of what is admitted, not of
+ * what is forbidden: a class that is not here (a color, a fill, an opacity, a value in brackets)
+ * gives red without anyone having had to foresee it.
  */
 const CLASE_DE_TAMANO_O_LUGAR =
   /^((sm|md|lg|xl|2xl):)?(hidden|block|(h|w|size|m[xytrbl]?)-(\d+(\.5)?|auto)|self-(start|center|end))$/;
 
-/** La única forma de importar el logo y de escribir una llamada: lo demás no se puede revisar. */
+/** The only way to import the logo and to write a call: the rest cannot be checked. */
 const IMPORTA_LOGO = 'import { Logo } from "@/components/logo";';
 const LLAMADA_A_LOGO = /^<Logo(\s+variant="(full|symbol)")?(\s+className="([^"{}]*)")?\s*\/>/;
 
 /**
- * Lo que un archivo hace con el logo y no se admite. Fuera de su importación, el nombre `Logo`
- * solo puede aparecer en una llamada escrita entera: sin esparcir atributos, sin `style`, sin
- * clases calculadas y sin pasar el componente a otro nombre.
+ * What a file does with the logo and is not admitted. Outside its import, the name `Logo` may only
+ * appear in a call written whole: without spreading attributes, without `style`, without computed
+ * classes and without passing the component to another name.
  */
 function faltasDelLogo(text: string): string[] {
   const faltas: string[] = [];

@@ -183,9 +183,9 @@ describe("columnas y tipos", () => {
       { solo: "0000-00-00", mezcla: "2031-03-04", momento: "2031-02-30T10:00:00Z" },
       { solo: "2031-02-30", mezcla: "0000-00-00", momento: null },
     ]);
-    // Sin ninguna fecha que exista, la columna queda como texto y no pierde sus valores. Con
-    // alguna, es fecha, y lo que no existe llega nulo, como cualquier valor que el tipo no puede
-    // representar.
+    // Without any date that exists, the column stays as text and does not lose its values. With
+    // any, it is a date, and what does not exist arrives null, like any value the type cannot
+    // represent.
     expect(columns).toEqual([
       { name: "solo", type: "text" },
       { name: "mezcla", type: "date" },
@@ -198,8 +198,8 @@ describe("columnas y tipos", () => {
   });
 
   it("un segundo intercalar con fracción no llega nulo entre otras fechas", () => {
-    // El segundo intercalar del 31-dic-2016, como lo escribe un servicio con la hora de su lugar.
-    // Postgres lo lee como el comienzo del minuto siguiente, con su fracción.
+    // The leap second of 31-Dec-2016, as a service writes it with its local time. Postgres reads it
+    // as the start of the next minute, with its fraction.
     const { columns, rows } = rowsOf([
       { creado: "2017-01-01T08:59:59.500+09:00" },
       { creado: "2017-01-01T08:59:60.500+09:00" },
@@ -214,8 +214,8 @@ describe("columnas y tipos", () => {
   });
 
   it("una hora que no existe entre otras fechas es un error que se ve, no un nulo", () => {
-    // El segundo intercalar del 31-dic-2016 en UTC y con fracción: Postgres lo rechaza, porque su
-    // hora escrita pasa de `24:00:00`. Antes llegaba nulo sin aviso.
+    // The leap second of 31-Dec-2016 in UTC and with a fraction: Postgres rejects it, because its
+    // written time passes `24:00:00`. Before, it arrived null without notice.
     for (const written of [
       "2016-12-31T23:59:60.500Z",
       "2031-03-04T25:00:00Z",
@@ -229,11 +229,11 @@ describe("columnas y tipos", () => {
       }
       expect(sourceErrorClass(thrown), written).toBe("configuration");
       if (!isSourceError(thrown)) continue;
-      // El error dice la columna y nunca el valor.
+      // The error says the column and never the value.
       expect(thrown.message).toBe("A column cannot be read as its type");
       expect(JSON.stringify(thrown)).not.toContain(written);
     }
-    // Sola, sin otra fecha que diga que la columna es de fechas, queda como texto y no se pierde.
+    // Alone, without another date saying the column is of dates, it stays as text and is not lost.
     const { columns, rows } = rowsOf([{ creado: "2016-12-31T23:59:60.500Z" }]);
     expect(columns).toEqual([{ name: "creado", type: "text" }]);
     expect(rows).toEqual([["2016-12-31T23:59:60.500Z"]]);
@@ -255,7 +255,7 @@ describe("columnas y tipos", () => {
     const { columns, rows } = rowsOf([{ a: { b: 1 } }, { a: null }, { a: {} }]);
     expect(columns).toEqual([{ name: "a.b", type: "integer" }]);
     expect(rows).toEqual([[1], [null], [null]]);
-    // Y si después deja de ser objeto, se nota.
+    // And if later it stops being an object, it is noticed.
     const plan = planColumns([{ a: { b: 1 } }, { a: null }], 3, {});
     expect(() => encodeRecord({ a: 7 }, plan)).toThrow("changed shape");
   });

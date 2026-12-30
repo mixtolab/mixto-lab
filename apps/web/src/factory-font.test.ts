@@ -1,8 +1,8 @@
 /**
- * Los archivos de las letras de fábrica (ADR 0144 y 0222): que estén, que sean los de la
- * distribución oficial, que lleven su licencia al lado, que traigan lo que el tema les pide y que
- * se llamen como el tema las nombra. Que el navegador las dibuje lo comprueba el recorrido
- * `e2e/letra.spec.ts`.
+ * The files of the factory fonts (ADR 0144 and 0222): that they are there, that they are those of
+ * the official distribution, that they carry their license next to them, that they bring what the
+ * theme asks of them and that they are named as the theme names them. That the browser draws them
+ * is checked by the walkthrough `e2e/letra.spec.ts`.
  */
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -15,8 +15,9 @@ const SRC = resolve(import.meta.dirname);
 const LAYOUT = join(SRC, "app", "layout.tsx");
 
 /**
- * Lo que se busca de la autoría de Geist: el aviso de su `OFL.txt` y el que lleva dentro el archivo
- * no son el mismo, y los dos nombran a su titular, que aquí no se escribe (es una plataforma).
+ * What is looked for of Geist's authorship: the notice of its `OFL.txt` and the one the file
+ * carries inside are not the same, and both name its holder, which is not written here (it is a
+ * platform).
  */
 const GEIST_COPYRIGHT = "Copyright (c) 2023";
 const GEIST_EMBEDDED = "Copyright 2024 The Geist Project Authors";
@@ -24,8 +25,8 @@ const OUTFIT_COPYRIGHT =
   "Copyright 2021 The Outfit Project Authors (https://github.com/Outfitio/Outfit-Fonts)";
 
 /**
- * Cada letra con el archivo oficial que le corresponde: las dos de Geist son las del paquete
- * `geist` 1.10.0 (ADR 0222) y la de Outfit, `fonts/variable/Outfit[wght].woff2` de
+ * Each font with the official file that corresponds to it: the two of Geist are those of the
+ * `geist` 1.10.0 package (ADR 0222) and that of Outfit, `fonts/variable/Outfit[wght].woff2` of
  * Outfitio/Outfit-Fonts, commit 9027738 (ADR 0144).
  */
 const OFFICIAL = {
@@ -49,7 +50,7 @@ const OFFICIAL = {
 type Family = keyof typeof OFFICIAL;
 const FAMILIES = Object.keys(OFFICIAL) as Family[];
 
-/** Los archivos que la raíz de la app le da a `next/font/local`, por el nombre de su constante. */
+/** The files the app root gives to `next/font/local`, by the name of their constant. */
 function declaredFonts(): Map<string, string> {
   const source = readFileSync(LAYOUT, "utf8");
   return new Map(
@@ -66,7 +67,7 @@ function fileOf(family: Family): string {
   return file;
 }
 
-/** Las etiquetas de tabla que WOFF2 abrevia con un número, en el orden de su especificación. */
+/** The table tags that WOFF2 abbreviates with a number, in the order of its specification. */
 const KNOWN_TAGS = (
   "cmap head hhea hmtx maxp name OS/2 post cvt_ fpgm glyf loca prep CFF_ VORG EBDT EBLC gasp " +
   "hdmx kern LTSH PCLT VDMX vhea vmtx BASE GDEF GPOS GSUB EBSC JSTF MATH CBDT CBLC COLR CPAL " +
@@ -75,7 +76,7 @@ const KNOWN_TAGS = (
   .split(" ")
   .map((tag) => tag.replace("_", " "));
 
-/** Las tablas de un WOFF2, ya descomprimidas. */
+/** The tables of a WOFF2, already decompressed. */
 function woff2Tables(bytes: Buffer): Map<string, Buffer> {
   const count = bytes.readUInt16BE(12);
   const compressed = bytes.readUInt32BE(20);
@@ -100,7 +101,7 @@ function woff2Tables(bytes: Buffer): Map<string, Buffer> {
     }
     const original = base128();
     const version = flags >> 6;
-    // `glyf` y `loca` van transformadas salvo con la versión 3; las demás, al revés.
+    // `glyf` and `loca` go transformed except with version 3; the others, the other way round.
     const transformed = tag === "glyf" || tag === "loca" ? version !== 3 : version !== 0;
     entries.push({ tag, length: transformed ? base128() : original });
   }
@@ -121,7 +122,7 @@ function table(tables: Map<string, Buffer>, tag: string): Buffer {
   return found;
 }
 
-/** El rango del eje de peso de una letra variable. */
+/** The range of the weight axis of a variable font. */
 function weightAxis(tables: Map<string, Buffer>): { min: number; max: number } {
   const fvar = table(tables, "fvar");
   const [start, count, size] = [fvar.readUInt16BE(4), fvar.readUInt16BE(8), fvar.readUInt16BE(10)];
@@ -133,7 +134,7 @@ function weightAxis(tables: Map<string, Buffer>): { min: number; max: number } {
   throw new Error("the font has no weight axis");
 }
 
-/** Las funciones OpenType de sustitución, como `tnum` (cifras del mismo ancho). */
+/** The OpenType substitution features, like `tnum` (figures of the same width). */
 function substitutionFeatures(tables: Map<string, Buffer>): string[] {
   const gsub = table(tables, "GSUB");
   const list = gsub.readUInt16BE(6);
@@ -142,7 +143,9 @@ function substitutionFeatures(tables: Map<string, Buffer>): string[] {
   );
 }
 
-/** Un texto de la tabla `name` (plataforma Windows, UTF-16): 0 es la autoría y 13 la licencia. */
+/**
+ * A text of the `name` table (Windows platform, UTF-16): 0 is the authorship and 13 the license.
+ */
 function fontName(tables: Map<string, Buffer>, id: number): string {
   const name = table(tables, "name");
   const strings = name.readUInt16BE(4);
@@ -163,7 +166,7 @@ describe("los archivos de las letras de fábrica", () => {
     expect([...declaredFonts().keys()].sort()).toEqual([...FAMILIES].sort());
     expect(firstFamily(factoryTheme.fontSans)).toBe("Geist" satisfies Family);
     expect(firstFamily(factoryTheme.fontMono)).toBe("GeistMono" satisfies Family);
-    // Outfit es la de Tinta: la conservan los temas convertidos (ADR 0213).
+    // Outfit is that of Tinta: converted themes keep it (ADR 0213).
     expect(firstFamily(factoryThemeV2.fontSans)).toBe("Outfit" satisfies Family);
   });
 
@@ -182,7 +185,7 @@ describe("los archivos de las letras de fábrica", () => {
       const license = readFileSync(join(dirname(file), "OFL.txt"), "utf8");
       expect(license).toContain(OFFICIAL[family].copyright);
       expect(license).toContain("SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007");
-      // La distribución de Geist escribe «AND» donde la de Outfit escribe «&».
+      // The Geist distribution writes «AND» where that of Outfit writes «&».
       expect(license).toMatch(/PERMISSION (&|AND) CONDITIONS/);
       const tables = woff2Tables(readFileSync(file));
       expect(fontName(tables, 0)).toContain(OFFICIAL[family].embedded);
@@ -209,7 +212,8 @@ describe("los archivos de las letras de fábrica", () => {
         expect(weight, name).toBeLessThanOrEqual(axis.max);
       }
       expect(NUMERIC_VARIANT).toBe("tabular-nums");
-      // La de código es de ancho fijo: todas sus cifras ya miden lo mismo, sin función aparte.
+      // The code one is fixed width: all its figures already measure the same, without a separate
+      // feature.
       if (family !== "GeistMono") expect(substitutionFeatures(tables)).toContain("tnum");
     },
   );

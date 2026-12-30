@@ -1,7 +1,7 @@
 /**
- * El fondo de la celda y el de sus gráficos: un gráfico se dibuja en lienzo y no ve la clase de la
- * celda, así que la celda le declara su superficie (ADR 0194). Con el fondo de la página, el lienzo
- * se veía como un rectángulo de otro color dentro de la tarjeta.
+ * The background of the cell and that of its charts: a chart is drawn on a canvas and does not see
+ * the cell's class, so the cell declares its surface to it (ADR 0194). With the page background,
+ * the canvas looked like a rectangle of another color inside the card.
  */
 import { chartTheme, resolveTheme } from "@mixto/core";
 import { useChartTheme } from "@mixto/widgets-kit/chart-theme";
@@ -33,7 +33,7 @@ const widget: ViewWidget = {
   parent: null,
   areas: null,
   hasData: false,
-  // Sin dibujar, la celda muestra igual lo que lleva debajo: ahí va la sonda.
+  // Without drawing, the cell shows the same as what it carries below: the probe goes there.
   status: "unavailable",
   frame: "card",
   options: null,
@@ -42,7 +42,7 @@ const widget: ViewWidget = {
 };
 const loader = { load: (): Promise<ViewComponent> => new Promise(() => undefined) };
 
-/** Deja en `into` el fondo con que se dibujaría un gráfico ahí. */
+/** Leaves in `into` the background a chart would be drawn with there. */
 function Probe({ into }: { into: string[] }) {
   into.push(useChartTheme().background);
   return null;
@@ -51,8 +51,8 @@ function Probe({ into }: { into: string[] }) {
 describe("el fondo de los gráficos de una celda", () => {
   it("es el de la celda, no el de la página", () => {
     const found: string[] = [];
-    // De fábrica la hoja y las tarjetas van en blanco (ADR 0222): para ver de cuál toma el fondo se
-    // usa un tema que las distingue.
+    // From the factory the sheet and the cards go in white (ADR 0222): to see which one the
+    // background is taken from, a theme that tells them apart is used.
     const tokens = resolveTheme({ light: { surface: "#f0f0f0" } });
     const html = renderToStaticMarkup(
       <NextIntlClientProvider locale="es" messages={es} timeZone="Etc/UTC">
@@ -141,14 +141,15 @@ describe("un widget cuyos datos fallan", () => {
 
   it("en un control sin tarjeta, el error pide su alto y va en tarjeta, con el nombre del control", () => {
     const html = failed("internal", "bare");
-    // Sin alto que le dé la grilla, un estado que llena la celda quedaba cortado y su botón, tapado.
+    // Without a height given by the grid, a state that fills the cell was cut and its button,
+    // covered.
     expect(html).not.toContain("absolute inset-0");
     expect(html).toContain(
       `<div class="${CELL_CLASS}"><p aria-hidden="true" class="m-0 text-body font-strong">Ventas</p>`,
     );
     expect(html).toContain(es.viewer.dataErrors.internal);
     expect(html).toContain(es.viewer.retry);
-    // Con tarjeta, el estado sigue ocupando la celda que da la grilla.
+    // With a card, the state still takes the cell the grid gives.
     expect(failed("internal")).toContain("absolute inset-0");
   });
 
@@ -171,7 +172,8 @@ describe("un widget cuyos datos fallan", () => {
         />
       </NextIntlClientProvider>,
     );
-    // Si al cargar pidiera su propio alto, la página bajaría para volver a subir con los datos.
+    // If on loading it asked for its own height, the page would go down only to go up again with
+    // the data.
     expect(html).toContain('<div role="status" aria-busy="true" class="flex h-control min-w-24">');
     // A narrow filter has no room for a sentence: a chip-sized shape, and the words for readers.
     expect(html).toContain(`<span class="sr-only">${es.dataStates.loading.title}</span>`);

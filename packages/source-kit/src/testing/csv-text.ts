@@ -1,14 +1,14 @@
 /**
- * Armar un archivo CSV de prueba, para los conectores que leen archivos. Solo para pruebas: nada
- * de aquí se instala en una app de verdad.
+ * Building a test CSV file, for connectors that read files. Only for tests: nothing from here is
+ * installed in a real app.
  */
 import type { CommonValue, UploadedContent } from "@mixto/connectors";
 
 const SPECIAL = /[",\r\n]/;
 
 /**
- * Un valor como lo escribe un archivo: sin comillas si no hace falta, vacío si es nulo, y entre
- * comillas (`""`) si es un texto vacío, para que no se confunda con un dato que falta.
+ * A value as a file writes it: without quotes if not needed, empty if null, and between quotes
+ * (`""`) if it is an empty text, so it is not confused with a missing value.
  */
 export function csvValue(value: CommonValue, delimiter = ","): string {
   if (value === null) return "";
@@ -23,7 +23,7 @@ export function csvValue(value: CommonValue, delimiter = ","): string {
   return text;
 }
 
-/** Las filas como texto CSV, con el encabezado que se pida. */
+/** The rows as CSV text, with whatever header is asked. */
 export function csvText(
   header: readonly string[] | null,
   rows: readonly (readonly CommonValue[])[],
@@ -38,7 +38,7 @@ export function csvText(
   return `${lines.join(lineBreak)}${lineBreak}`;
 }
 
-/** Un contenido subido hecho con bytes que ya están en memoria, entregado en trozos de `chunk`. */
+/** An uploaded content made of bytes already in memory, delivered in chunks of `chunk`. */
 export function uploadedBytes(
   name: string,
   bytes: Uint8Array,
@@ -56,7 +56,7 @@ export function uploadedBytes(
   };
 }
 
-/** Un contenido subido hecho con texto. */
+/** An uploaded content made of text. */
 export function uploadedText(
   name: string,
   text: string,

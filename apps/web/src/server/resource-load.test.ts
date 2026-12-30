@@ -1,12 +1,11 @@
 /**
- * Cargar un recurso de la API al almacén, consultarlo con SQL desde un dataset y refrescarlo a
- * mano (tarea 28 de F1, ADR 0091). Contra el servicio simulado de la referencia, con la base y el
- * almacén de verdad. Los pedidos, las regiones y las personas son inventados.
+ * Loading an API resource to the store, querying it with SQL from a dataset and refreshing it by
+ * hand (task 28 of F1, ADR 0091). Against the simulated service of the reference, with the real
+ * database and store. The orders, regions and people are made up.
  *
- * Lo que se prueba, y sobre todo lo que el arreglo supone que no pasa: que una lectura se corte a
- * mitad de camino (un 500, un valor que no calza con el tipo, cancelar, pasarse de un tope), que
- * dos refrescos lleguen a la vez, que lo guardado ya no se pueda leer, y que un secreto de la
- * conexión llegue a algún lado.
+ * What is tested, and above all what the fix assumes does not happen: that a read is cut halfway (a
+ * 500, a value that does not match the type, cancelling, passing a cap), that two refreshes arrive
+ * at once, that what is saved can no longer be read, and that a connection secret gets anywhere.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -91,7 +90,7 @@ const CEILING = {
 const HOUR = 3600;
 const CEILING_LIMITS = { maxRows: 1000, maxBatchRows: 100, timeoutMs: 5000 };
 
-// ── El servicio de pedidos ─────────────────────────────────────────────────────────────
+// ── The orders service ─────────────────────────────────────────────────────────────────
 
 type Order = Record<string, unknown>;
 
@@ -111,26 +110,26 @@ const ORDERS: readonly Order[] = [
   order(5, "sur", 500, "Eli Mora"),
 ];
 
-/** Cómo responde `/pedidos`: de a dos por página, por número de página, y se le puede romper. */
+/** How `/pedidos` responds: two per page, by page number, and it can be broken. */
 interface Orders {
   rows: Order[];
-  /** Esta página responde 500. */
+  /** This page responds 500. */
   failAtPage: number | null;
-  /** Cuánto espera cada página antes de responder. */
+  /** How long each page waits before responding. */
   delayMs: number;
-  /** Esta página espera hasta que se suelte. */
+  /** This page waits until it is released. */
   hold: { page: number; until: Promise<void> } | null;
-  /** Lo que escribió en el cuerpo de un error: repite la credencial que le llegó. */
+  /** What it wrote in the body of an error: repeats the credential that reached it. */
   echoCredential: boolean;
   /**
-   * Esta página manda sus cabeceras y después gotea el cuerpo sin terminarlo nunca: un byte cada
-   * pocos milisegundos, más seguido que el plazo de inactividad de la red.
+   * This page sends its headers and then drips the body without ever finishing it: one byte every
+   * few milliseconds, more often than the network inactivity deadline.
    */
   dripAtPage: number | null;
-  /** Cuántas respuestas empezaron a gotear, y cuántas de ellas vieron cerrarse su conexión. */
+  /** How many responses started to drip, and how many of them saw their connection close. */
   dripsStarted: number;
   dripsClosed: number;
-  /** Las páginas que se pidieron, en orden. */
+  /** The pages that were asked, in order. */
   pages: number[];
 }
 
@@ -195,7 +194,7 @@ function ordersHandler(
   })();
 }
 
-/** Las opciones de `/pedidos`, como las escribe la persona en el formulario del recurso. */
+/** The options of `/pedidos`, as the person writes them in the resource form. */
 const OPTIONS = {
   path: "/pedidos",
   recordsPath: "datos",
@@ -205,7 +204,7 @@ const OPTIONS = {
   pageParam: "pagina",
 } as const;
 
-// ── La instalación de la prueba ────────────────────────────────────────────────────────
+// ── The test installation ──────────────────────────────────────────────────────────────
 
 let t: TestDatabase;
 let db: Database;
@@ -217,9 +216,9 @@ let fileDeps: FileDeps;
 let queryDeps: QueryRunDeps;
 let workspaceId: string;
 let ana: Actor;
-/** Administra conexiones pero solo ve el norte. */
+/** Administers connections but only sees the north. */
 let beto: Actor;
-/** Solo mira páginas. */
+/** Only looks at pages. */
 let viewer: Actor;
 let connectionId: string;
 let logLines: string[];
@@ -316,7 +315,7 @@ afterEach(async () => {
   await service.close();
 });
 
-/** Una conexión de API al servicio simulado. El rol de lectura del almacén se borra al final. */
+/** An API connection to the simulated service. The store read role is dropped at the end. */
 async function connect(name: string, token = service.tokens.reader): Promise<string> {
   const created = await createConnection(roomy(fileDeps), ana, {
     workspaceId,
@@ -398,7 +397,7 @@ const ids = (result: { rows: readonly (readonly unknown[])[] }) => result.rows.m
 
 const BY_ID = "select id, region, monto from pedidos order by id";
 
-// ── Cargar ─────────────────────────────────────────────────────────────────────────────
+// ── Load ───────────────────────────────────────────────────────────────────────────────
 
 describe("cargar un recurso de la API al almacén", () => {
   it("lo deja listo, con sus columnas aplanadas y el origen anotado para refrescarlo", async () => {
@@ -412,15 +411,15 @@ describe("cargar un recurso de la API al almacén", () => {
       "cliente.nombre",
     ]);
     expect(table.upload).toBeNull();
-    // Lo anotado son las opciones de hoy, con sus valores por defecto, y la versión del conector.
+    // What is noted is today's options, with their default values, and the connector version.
     expect(table.resource).toMatchObject({
       settingsVersion: 1,
       options: { path: "/pedidos", pagination: "page", maxPages: 100, flattenDepth: 3 },
       typeOverrides: {},
     });
-    // Pidió las tres páginas con datos y la vacía que dice que no hay más.
+    // It asked for the three pages with data and the empty one that says there are no more.
     expect(orders.pages).toEqual([1, 2, 3, 4]);
-    // Y no escribió nada en el servicio.
+    // And it wrote nothing in the service.
     expect(service.stats.writes).toBe(0);
   });
 
@@ -457,7 +456,7 @@ describe("cargar un recurso de la API al almacén", () => {
       }),
     );
     expect(failure.code).toBe("source_error");
-    // La primera carga que falla no deja una tabla vacía a la vista.
+    // The first load that fails does not leave an empty table in sight.
     expect(
       await db.select().from(materialization).where(eq(materialization.workspaceId, workspaceId)),
     ).toEqual([]);
@@ -534,7 +533,7 @@ describe("cargar un recurso de la API al almacén", () => {
   });
 });
 
-// ── Permisos y filas ───────────────────────────────────────────────────────────────────
+// ── Permissions and rows ───────────────────────────────────────────────────────────────
 
 describe("los permisos y los filtros de filas son los de cualquier dataset del almacén", () => {
   it("quien no administra conexiones no ve, carga, refresca ni quita nada", async () => {
@@ -585,10 +584,10 @@ describe("los permisos y los filtros de filas son los de cualquier dataset del a
       expect(failure.code).toBe("forbidden");
       expect(failure.details.reason).toBe("data_access_restricted");
     }
-    // Ni siquiera se pidió algo a la fuente.
+    // Nothing was even asked of the source.
     expect(service.stats.requests).toBe(before);
 
-    // Lo que se consulta pasa por el motor: cada quien recibe sus filas, antes y después de refrescar.
+    // What is queried goes through the engine: each receives their rows, before and after refreshing.
     expect(ids(await run(ana, dataset))).toEqual([1, 2, 3, 4, 5]);
     expect(ids(await run(beto, dataset))).toEqual([1, 3]);
     orders.rows.push(order(6, "norte", 600, "Fede Lara"), order(7, "sur", 700, "Gabi Ortiz"));
@@ -628,12 +627,12 @@ describe("los permisos y los filtros de filas son los de cualquier dataset del a
         target: { kind: "dataset", datasetId: dataset, source: "published" },
         params: {},
       });
-    // El almacén no estima (no lo declara): nadie recibe números de una tabla de API, tampoco
-    // quien tiene el filtro de por medio. Es lo mismo que con una tabla de archivos.
+    // The store does not estimate (does not declare it): nobody receives numbers of an API table,
+    // not even whoever has the filter in between. It is the same as with a files table.
     expect(await estimate(ana)).toEqual({ kind: "unsupported" });
     expect(await estimate(beto)).toEqual({ kind: "unsupported" });
-    // El historial: Beto administra y ve las ejecuciones de todos, pero no las cifras que
-    // cuentan filas que su filtro le quita (tarea 30). Las suyas sí traen sus filas.
+    // The history: Beto administers and sees everyone's runs, but not the figures that count rows
+    // their filter takes from them (task 30). Their own do bring their rows.
     expect(ids(await run(beto, dataset))).toEqual([1, 3]);
     expect(ids(await run(ana, dataset))).toEqual([1, 2, 3, 4, 5]);
     const seen = await listQueryRuns({ db }, beto, workspaceId, { datasetId: dataset });
@@ -653,7 +652,7 @@ describe("los permisos y los filtros de filas son los de cualquier dataset del a
     for (const item of ofBeto) {
       expect(item).toMatchObject({ rowCount: 2, bytesRead: null });
     }
-    // Ana ve todas las filas: a ella no se le quita nada.
+    // Ana sees all rows: nothing is removed from them.
     const whole = await listQueryRuns({ db }, ana, workspaceId, { datasetId: dataset });
     expect(whole.runs.every((item) => !item.sizesWithheld)).toBe(true);
     expect(whole.runs.find((item) => item.user?.id === ana.userId)?.rowCount).toBe(5);
@@ -686,7 +685,7 @@ describe("los permisos y los filtros de filas son los de cualquier dataset del a
   });
 });
 
-// ── Refrescar ──────────────────────────────────────────────────────────────────────────
+// ── Refresh ────────────────────────────────────────────────────────────────────────────
 
 describe("refrescar a mano", () => {
   it("trae lo nuevo, en la misma tabla, y la caché del dataset no entrega lo viejo", async () => {
@@ -700,7 +699,7 @@ describe("refrescar a mano", () => {
     const refreshed = await refresh(loaded.id);
     expect(refreshed).toMatchObject({ id: loaded.id, status: "ready", rowCount: 6, error: null });
     expect(refreshed.refreshedAt?.getTime()).toBeGreaterThan(loaded.refreshedAt?.getTime() ?? 0);
-    // Se volvió a leer con lo mismo que se cargó.
+    // It was read again with the same it was loaded with.
     expect(refreshed.resource).toEqual(loaded.resource);
 
     const after = await run(ana, dataset);
@@ -713,7 +712,7 @@ describe("refrescar a mano", () => {
   it("una columna nueva en el servicio aparece al refrescar, y la auditoría anota cada carga sin valores", async () => {
     const loaded = await load();
     orders.rows = orders.rows.map((row) => ({ ...row, canal: "web" }));
-    // La primera página decide las columnas: una columna nueva desde la primera página entra.
+    // The first page decides the columns: a new column from the first page gets in.
     const refreshed = await refresh(loaded.id);
     expect(refreshed.columns.map((column) => column.name)).toContain("canal");
     const audit = await db.select().from(auditLog).where(eq(auditLog.workspaceId, workspaceId));
@@ -736,18 +735,18 @@ describe("refrescar a mano", () => {
     const dataset = await newDataset("Pedidos", BY_ID, null);
     const before = await rowOf(loaded.id);
     const asked = service.stats.requests;
-    // Otro recurso, el mismo nombre, y la petición no dice que reemplaza la tabla.
+    // Another resource, the same name, and the request does not say it replaces the table.
     const clash = await appFailure(load("pedidos", { query: "estado=abierto", pageSize: 5 }));
     expect(clash.code).toBe("conflict");
     expect(clash.details).toEqual({ reason: "table_exists", tableId: loaded.id });
-    // No se le pidió nada a la fuente, y la tabla y su origen son los de antes.
+    // Nothing was asked of the source, and the table and its origin are the previous ones.
     expect(service.stats.requests).toBe(asked);
     expect(await rowOf(loaded.id)).toEqual(before);
     expect(ids(await run(ana, dataset))).toEqual([1, 2, 3, 4, 5]);
     const [listed] = (await listResourceTables(deps, ana, target())).tables;
     expect(listed?.resource?.options).not.toHaveProperty("query");
 
-    // Decir que reemplaza otra tabla, o una que ya no existe, tampoco la toca.
+    // Saying it replaces another table, or one that no longer exists, does not touch it either.
     const other = await load("otra");
     const wrong = await appFailure(load("pedidos", { pageSize: 5 }, ana, other.id));
     expect(wrong.code).toBe("validation_failed");
@@ -757,15 +756,15 @@ describe("refrescar a mano", () => {
     );
     expect(await rowOf(loaded.id)).toEqual(before);
 
-    // Diciendo cuál, sí: es la misma tabla, con el origen nuevo.
+    // Saying which, yes: it is the same table, with the new origin.
     const replaced = await load("pedidos", { pageSize: 5 }, ana, loaded.id);
     expect(replaced).toMatchObject({ id: loaded.id, status: "ready" });
     expect(replaced.resource?.options.pageSize).toBe(5);
   });
 
   it("dos cargas nuevas con el mismo nombre que se cruzan: la segunda no pisa a la primera", async () => {
-    // Las dos pasan la revisión de antes de leer (todavía no hay tabla). Quien decide es tomar
-    // el nombre: la que llega cuando la otra ya terminó se encuentra con la tabla y no sigue.
+    // Both pass the check before reading (there is no table yet). Who decides is taking the name:
+    // the one that arrives when the other already finished finds the table and does not go on.
     let release: () => void = () => {};
     orders.pages = [];
     orders.hold = {
@@ -782,7 +781,7 @@ describe("refrescar a mano", () => {
     orders.hold = null;
     const quick = await load();
     expect(quick.resource?.options.pageSize).toBe(PAGE_SIZE);
-    // La fila como la dejó la carga que terminó, antes de soltar a la otra.
+    // The row as the load that finished left it, before releasing the other.
     const settled = await rowOf(quick.id);
     release();
     const result = await slow;
@@ -790,7 +789,7 @@ describe("refrescar a mano", () => {
     if (!isAppError(result.error)) throw new Error("It was expected to fail");
     expect(result.error.code).toBe("conflict");
     expect(result.error.details).toEqual({ reason: "table_exists", tableId: quick.id });
-    // La que llegó tarde ni la tomó: misma carga, misma hora, mismo origen.
+    // The one that arrived late did not even take it: same load, same time, same origin.
     expect(settled.status).toBe("ready");
     expect(await rowOf(quick.id)).toEqual(settled);
     const [listed] = (await listResourceTables(deps, ana, target())).tables;
@@ -799,7 +798,7 @@ describe("refrescar a mano", () => {
   });
 
   it("no refresca una tabla que no viene de un recurso, ni una que no existe", async () => {
-    // Una tabla cargada de otra manera (sin origen anotado).
+    // A table loaded another way (without a noted origin).
     const bare = await materialize(db, store, {
       workspaceId,
       connectionId,
@@ -820,14 +819,14 @@ describe("refrescar a mano", () => {
     const before = service.stats.requests;
     const dataset = await newDataset("Pedidos", BY_ID, null);
 
-    // Un documento de una versión de esquema que esta versión no conoce.
+    // A document of a schema version this version does not know.
     await db
       .update(materialization)
       .set({ resourceLoad: { schemaVersion: 99, queOcurrio: "otra cosa" } })
       .where(eq(materialization.id, loaded.id));
     expect((await appFailure(refresh(loaded.id))).details.reason).toBe("unreadable_resource_load");
 
-    // Opciones escritas con una versión del conector más nueva que la instalada.
+    // Options written with a connector version newer than the installed one.
     await db
       .update(materialization)
       .set({
@@ -842,7 +841,7 @@ describe("refrescar a mano", () => {
     const newer = await appFailure(refresh(loaded.id));
     expect(newer.details).toMatchObject({ reason: "newer_version" });
 
-    // Una versión de opciones que el documento no admite (la 0 no existe).
+    // An options version the document does not admit (0 does not exist).
     await db
       .update(materialization)
       .set({
@@ -851,7 +850,7 @@ describe("refrescar a mano", () => {
       .where(eq(materialization.id, loaded.id));
     expect((await appFailure(refresh(loaded.id))).details.reason).toBe("unreadable_resource_load");
 
-    // Opciones que ya no calzan con los campos del conector.
+    // Options that no longer match the connector fields.
     await db
       .update(materialization)
       .set({
@@ -872,10 +871,10 @@ describe("refrescar a mano", () => {
   });
 });
 
-// ── Lo que falla a mitad de camino ─────────────────────────────────────────────────────
+// ── What fails halfway ─────────────────────────────────────────────────────────────────
 
 describe("un refresco que falla deja la carga anterior entera, nunca una a medias", () => {
-  /** La tabla como se consulta: sus filas, y lo que dice su fila de cuenta. */
+  /** The table as it is queried: its rows, and what its audit row says. */
   async function snapshot(id: string, dataset: string) {
     const row = await rowOf(id);
     return {
@@ -893,14 +892,14 @@ describe("un refresco que falla deja la carga anterior entera, nunca una a media
     const dataset = await newDataset("Pedidos", BY_ID, null);
     const before = await snapshot(loaded.id, dataset);
 
-    // Cambia lo que daría una carga entera, y rompe la segunda página.
+    // Changes what a whole load would give, and breaks the second page.
     orders.rows = orders.rows.map((row) => ({ ...row, monto: 9 }));
     orders.failAtPage = 2;
     orders.pages = [];
     const failure = await appFailure(refresh(loaded.id));
     expect(failure.code).toBe("source_error");
     expect(failure.details.errorClass).toBe("unavailable");
-    // Alcanzó a leer la primera página: la falla fue a mitad de camino, no antes.
+    // It managed to read the first page: the failure was halfway, not before.
     expect(orders.pages).toEqual([1, 2]);
 
     expect(await snapshot(loaded.id, dataset)).toEqual(before);
@@ -910,7 +909,7 @@ describe("un refresco que falla deja la carga anterior entera, nunca una a media
       code: "source_error",
       source: { errorClass: "unavailable" },
     });
-    // La pantalla ve la tabla con su error y sus datos de antes.
+    // The screen sees the table with its error and its previous data.
     const [listed] = (await listResourceTables(deps, ana, target())).tables;
     expect(listed).toMatchObject({
       status: "failed",
@@ -918,7 +917,7 @@ describe("un refresco que falla deja la carga anterior entera, nunca una a media
       error: { code: "source_error", errorClass: "unavailable" },
     });
 
-    // Cuando el servicio se arregla, el refresco siguiente deja todo lo nuevo y limpia el error.
+    // When the service is fixed, the next refresh leaves all the new and clears the error.
     orders.failAtPage = null;
     const fixed = await refresh(loaded.id);
     expect(fixed).toMatchObject({ status: "ready", rowCount: 5, error: null });
@@ -936,7 +935,7 @@ describe("un refresco que falla deja la carga anterior entera, nunca una a media
     const dataset = await newDataset("Pedidos", BY_ID, null);
     const before = await snapshot(loaded.id, dataset);
 
-    // La tercera página (fila 5) trae un monto que no es un número.
+    // The third page (row 5) brings an amount that is not a number.
     orders.rows[4] = { ...orders.rows[4], monto: "quinientos" };
     const failure = await appFailure(refresh(loaded.id));
     expect(failure.code).toBe("source_error");
@@ -962,8 +961,8 @@ describe("un refresco que falla deja la carga anterior entera, nunca una a media
 
     orders.rows = orders.rows.map(({ monto: _monto, ...rest }) => rest);
     const refreshed = await refresh(loaded.id);
-    // Los tipos confirmados fijan las columnas: un dataset que nombra `monto` sigue corriendo, y
-    // recibe nulos, en vez de romperse cuando el servicio deja de mandar el campo.
+    // The confirmed types fix the columns: a dataset that names `monto` keeps running, and receives
+    // nulls, instead of breaking when the service stops sending the field.
     expect(refreshed.status).toBe("ready");
     expect(refreshed.columns.find((column) => column.name === "monto")?.type).toBe("decimal");
     const after = (await run(ana, dataset)).rows[0] ?? [];
@@ -989,14 +988,14 @@ describe("un refresco que falla deja la carga anterior entera, nunca una a media
       () => "terminó",
       (error: unknown) => (error instanceof Error ? error.name : "otra cosa"),
     );
-    // Espera a que la lectura llegue a la segunda página y la corta ahí.
+    // Waits for the read to reach the second page and cuts it there.
     for (let tries = 0; tries < 200 && !orders.pages.includes(2); tries += 1) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     expect(orders.pages).toContain(2);
     controller.abort();
     release();
-    // Cortó: no terminó, y lo dice con el error de la cancelación.
+    // It cut: it did not finish, and says so with the cancellation error.
     expect(await outcome).toBe("AbortError");
 
     expect(await snapshot(loaded.id, dataset)).toMatchObject({
@@ -1005,7 +1004,7 @@ describe("un refresco que falla deja la carga anterior entera, nunca una a media
       refreshedAt: before.refreshedAt,
       rowCount: before.rowCount,
     });
-    // Cortar tampoco bloquea la tabla: el refresco siguiente corre.
+    // Cutting does not block the table either: the next refresh runs.
     orders.hold = null;
     expect((await refresh(loaded.id)).status).toBe("ready");
   });
@@ -1028,7 +1027,7 @@ describe("un refresco que falla deja la carga anterior entera, nunca una a media
     const second = await appFailure(refresh(loaded.id));
     expect(second.code).toBe("conflict");
     expect(second.details.reason).toBe("loading");
-    // El que estaba corriendo sigue y termina bien.
+    // The one running goes on and finishes well.
     release();
     expect((await first).status).toBe("ready");
     const dataset = await newDataset("Pedidos", BY_ID, null);
@@ -1090,7 +1089,7 @@ describe("un refresco que falla deja la carga anterior entera, nunca una a media
     const loaded = await load();
     const dataset = await newDataset("Pedidos", BY_ID, null);
     const before = await snapshot(loaded.id, dataset);
-    // Con un máximo de dos peticiones, las tres páginas no caben.
+    // With a maximum of two requests, the three pages do not fit.
     const capped = await appFailure(
       loadResource(deps, ana, {
         ...target(),
@@ -1133,10 +1132,12 @@ describe("un refresco que falla deja la carga anterior entera, nunca una a media
   });
 });
 
-// ── Lo que el refresco suponía que no pasa (revisión) ──────────────────────────────────
+// ── What the refresh assumed does not happen (review) ──────────────────────────────────
 
 describe("un refresco que se cruza con otro cambio de la tabla antes de tomar su nombre", () => {
-  /** Un refresco que ya leyó con qué opciones cargar y espera la primera página de la fuente. */
+  /**
+   * A refresh that already read with which options to load and waits for the source's first page.
+   */
   async function heldRefresh(id: string) {
     let release: () => void = () => {};
     orders.pages = [];
@@ -1152,7 +1153,7 @@ describe("un refresco que se cruza con otro cambio de la tabla antes de tomar su
     );
     await until(() => orders.pages.includes(1));
     expect(orders.pages).toEqual([1]);
-    // Solo espera el refresco: lo que se pida después responde.
+    // Only the refresh waits: what is asked afterwards responds.
     orders.hold = null;
     return { outcome, release };
   }
@@ -1161,26 +1162,26 @@ describe("un refresco que se cruza con otro cambio de la tabla antes de tomar su
     const loaded = await load();
     expect(loaded.resource?.options.pageSize).toBe(PAGE_SIZE);
     const { outcome, release } = await heldRefresh(loaded.id);
-    // Otra persona cambia cómo se lee la tabla, y su carga termina bien.
+    // Another person changes how the table is read, and their load finishes well.
     const changed = await load("pedidos", { pageSize: 5 }, ana, loaded.id);
     expect(changed).toMatchObject({ id: loaded.id, status: "ready" });
     expect(changed.resource?.options.pageSize).toBe(5);
-    // La fila como la dejó el cambio, antes de soltar al refresco.
+    // The row as the change left it, before releasing the refresh.
     const settled = await rowOf(loaded.id);
     release();
     const result = await outcome;
-    // El refresco iba a cargar con las opciones de antes: no sigue, y lo dice.
+    // The refresh was going to load with the previous options: it does not go on, and says so.
     expect(result.ok).toBe(false);
     if (result.ok || !isAppError(result.error)) throw new Error("It was expected to fail");
     expect(result.error.code).toBe("conflict");
     expect(result.error.details.reason).toBe("changed");
-    // La tabla y su origen son los del cambio, no los que el refresco había leído.
+    // The table and its origin are those of the change, not what the refresh had read.
     expect(settled.status).toBe("ready");
     expect(await rowOf(loaded.id)).toEqual(settled);
     const [listed] = (await listResourceTables(deps, ana, target())).tables;
     expect(listed?.resource?.options.pageSize).toBe(5);
     expect(listed?.error).toBeNull();
-    // Y el refresco siguiente, que lee lo de ahora, corre.
+    // And the next refresh, which reads the current, runs.
     expect((await refresh(loaded.id)).resource?.options.pageSize).toBe(5);
   });
 
@@ -1193,14 +1194,14 @@ describe("un refresco que se cruza con otro cambio de la tabla antes de tomar su
     expect(result.ok).toBe(false);
     if (result.ok || !isAppError(result.error)) throw new Error("It was expected to fail");
     expect(result.error.code).toBe("not_found");
-    // Quitada quedó: ni fila de cuenta ni tabla que consultar.
+    // It was removed: neither audit row nor table to query.
     expect((await listResourceTables(deps, ana, target())).tables).toEqual([]);
     const dataset = await newDataset("Pedidos", BY_ID, null);
     expect((await appFailure(run(ana, dataset))).code).toBe("source_error");
   });
 });
 
-/** Espera a que pase algo que tiene que pasar. No afirma nada: lo afirma quien llama. */
+/** Waits for something that has to happen to happen. It asserts nothing: the caller asserts. */
 async function until(done: () => boolean) {
   for (let tries = 0; tries < 2000 && !done(); tries += 1) {
     await new Promise((resolve) => setTimeout(resolve, 5));
@@ -1208,9 +1209,9 @@ async function until(done: () => boolean) {
 }
 
 /**
- * Un reloj que vence cuando la prueba lo dice. Así el plazo se cumple justo en el momento que se
- * quiere probar (con la fuente ya sin contestar), sin competir contra milisegundos: con la
- * máquina cargada, un plazo corto de verdad podría vencer antes de llegar a la fuente.
+ * A clock that expires when the test says so. That way the deadline is met just at the moment to be
+ * tested (with the source already not answering), without competing against milliseconds: with the
+ * machine loaded, a really short deadline could expire before reaching the source.
  */
 function manualClock() {
   const pending: { ms: number; fire: () => void }[] = [];
@@ -1226,7 +1227,7 @@ function manualClock() {
         if (at >= 0) pending.splice(at, 1);
       };
     },
-    /** Vence los plazos que estén corriendo. */
+    /** Expires the deadlines that are running. */
     expire: () => {
       for (const entry of pending.splice(0)) entry.fire();
     },
@@ -1253,7 +1254,8 @@ describe("una fuente que no termina de responder no deja una carga esperando sin
         options: OPTIONS,
       }),
     );
-    // El servicio ya mandó sus cabeceras y gotea: el plazo de inactividad de la red no vence.
+    // The service already sent its headers and drips: the network inactivity deadline does not
+    // expire.
     await until(() => orders.dripsStarted === 1);
     expect(orders.dripsStarted).toBe(1);
     expect(clock.asked).toEqual([RESOURCE_PREVIEW_TIMEOUT_MS]);
@@ -1276,7 +1278,7 @@ describe("una fuente que no termina de responder no deja una carga esperando sin
     );
     await until(() => orders.dripsStarted === 1);
     expect(orders.dripsStarted).toBe(1);
-    // El plazo de la carga corre desde que se abre la fuente, no desde que se toma el nombre.
+    // The load deadline runs from when the source is opened, not from when the name is taken.
     expect(clock.asked).toEqual([MATERIALIZATION_MAX_LOAD_MS]);
     expect(
       await db.select().from(materialization).where(eq(materialization.workspaceId, workspaceId)),
@@ -1286,7 +1288,7 @@ describe("una fuente que no termina de responder no deja una carga esperando sin
     await until(() => orders.dripsClosed === 1);
     expect(orders.dripsClosed).toBe(1);
     expect((await listResourceTables(deps, ana, target())).tables).toEqual([]);
-    // Una carga que termina bien suelta su reloj: no queda un plazo corriendo detrás.
+    // A load that finishes well releases its clock: no deadline is left running behind.
     orders.dripAtPage = null;
     const quiet = manualClock();
     const loaded = await loadResource({ ...deps, timeouts: { after: quiet.after } }, ana, {
@@ -1308,7 +1310,7 @@ describe("una fuente que no termina de responder no deja una carga esperando sin
       const clock = manualClock();
       orders.dripAtPage = page;
       const started = orders.dripsStarted;
-      // Sin `signal`: es como lo llamará un refresco programado (ADR 0091).
+      // Without `signal`: it is how a scheduled refresh will call it (ADR 0091).
       const outcome = outcomeOf(
         refreshResource({ ...deps, timeouts: { after: clock.after } }, ana, {
           ...target(),
@@ -1322,21 +1324,22 @@ describe("una fuente que no termina de responder no deja una carga esperando sin
       await until(() => orders.dripsClosed === started + 1);
       expect(orders.dripsClosed).toBe(started + 1);
       const row = await rowOf(loaded.id);
-      // En la segunda página la carga ya había tomado el nombre: queda fallida, con lo de antes.
+      // On the second page the load had already taken the name: it is left failed, with the
+      // previous.
       expect(row.status).toBe(page === 1 ? "ready" : "failed");
       expect(row.refreshedAt).toEqual(before.refreshedAt);
       expect(row.resourceLoad).toEqual(before.resourceLoad);
       expect(row.rowCount).toBe(5);
       expect(ids(await run(ana, dataset))).toEqual([1, 2, 3, 4, 5]);
     }
-    // La fila no quedó tomada: con el servicio arreglado, el refresco corre.
+    // The row was not left taken: with the service fixed, the refresh runs.
     orders.dripAtPage = null;
     expect((await refresh(loaded.id)).status).toBe("ready");
   });
 
   it("con el reloj de verdad también vence, llegue o no a la fuente antes del plazo", async () => {
     orders.dripAtPage = 1;
-    // Pase lo que pase primero (el plazo o el goteo), termina con el error del plazo.
+    // Whichever happens first (the deadline or the drip), it ends with the deadline error.
     expect(
       await outcomeOf(
         previewResource({ ...deps, timeouts: { previewMs: 150 } }, ana, {
@@ -1355,7 +1358,7 @@ describe("una fuente que no termina de responder no deja una carga esperando sin
         }),
       ),
     ).toBe("timeout");
-    // Y ninguna respuesta que haya empezado a gotear queda con su conexión abierta.
+    // And no response that started to drip is left with its connection open.
     await until(() => orders.dripsClosed === orders.dripsStarted);
     expect(orders.dripsClosed).toBe(orders.dripsStarted);
     expect((await listResourceTables(deps, ana, target())).tables).toEqual([]);
@@ -1363,9 +1366,9 @@ describe("una fuente que no termina de responder no deja una carga esperando sin
 });
 
 /**
- * Un conector que no hace caso de la cancelación: abrir la sesión o abrir la lectura esperan hasta
- * que la prueba los suelte, pase lo que pase con la señal. Y uno de sus campos admite textos más
- * largos que lo que guarda el documento `resource-load`, como le permite el contrato.
+ * A connector that ignores the cancellation: opening the session or opening the read wait until the
+ * test releases them, whatever happens with the signal. And one of its fields admits texts longer
+ * than what the `resource-load` document keeps, as the contract lets it.
  */
 function deafResource() {
   const state = {
@@ -1469,12 +1472,12 @@ describe("el plazo no depende de que el conector haga caso de la cancelación", 
       const opens = state.opens;
       const closed = state.sessionsClosed;
       const outcome = outcomeOf(start({ after: clock.after }));
-      // El conector ya está abriendo, y no va a contestar hasta que se lo suelte.
+      // The connector is already opening, and will not answer until it is released.
       await until(() => state.opens === opens + 1);
       expect(state.opens).toBe(opens + 1);
       clock.expire();
       expect(await outcome).toBe("timeout");
-      // Nadie la esperaba ya: cuando por fin llega, se cierra.
+      // Nobody was waiting for it any more: when it finally arrives, it is closed.
       expect(state.sessionsClosed).toBe(closed);
       hold.release();
       await until(() => state.sessionsClosed === closed + 1);
@@ -1500,7 +1503,7 @@ describe("el plazo no depende de que el conector haga caso de la cancelación", 
     expect(state.reads).toBe(1);
     clock.expire();
     expect(await outcome).toBe("timeout");
-    // La sesión se cerró al salir; el resultado todavía no existe.
+    // The session was closed on exiting; the result does not exist yet.
     expect(state.sessionsClosed).toBe(1);
     expect(state.cursorsClosed).toBe(0);
     hold.release();
@@ -1519,7 +1522,7 @@ describe("el plazo no depende de que el conector haga caso de la cancelación", 
     });
     const before = await rowOf(loaded.id);
     const opens = state.opens;
-    // El campo admite 5000 caracteres; el documento `resource-load`, mil por valor.
+    // The field admits 5000 characters; the `resource-load` document, a thousand per value.
     const failure = await appFailure(
       loadResource(deps, ana, {
         ...mine,
@@ -1532,7 +1535,7 @@ describe("el plazo no depende de que el conector haga caso de la cancelación", 
     expect(failure.code).toBe("validation_failed");
     expect(failure.details).toMatchObject({ kind: "resource-load", reason: "schema_mismatch" });
     expect(state.opens).toBe(opens);
-    // La fila no quedó tomada ni cambió: se puede refrescar como estaba.
+    // The row was not left taken and did not change: it can be refreshed as it was.
     expect(await rowOf(loaded.id)).toEqual(before);
     expect(
       (await refreshResource(deps, ana, { ...mine, materializationId: loaded.id })).status,
@@ -1540,7 +1543,7 @@ describe("el plazo no depende de que el conector haga caso de la cancelación", 
   });
 });
 
-// ── Secretos ───────────────────────────────────────────────────────────────────────────
+// ── Secrets ────────────────────────────────────────────────────────────────────────────
 
 describe("los secretos de la conexión no salen", () => {
   it("la clave no aparece en ninguna respuesta, error, fila de cuenta, auditoría, historial ni registro", async () => {
@@ -1548,7 +1551,7 @@ describe("los secretos de la conexión no salen", () => {
     const everything: string[] = [];
     const keep = (value: unknown) => everything.push(JSON.stringify(value) ?? "");
 
-    // El servicio repite la credencial que le llegó en el cuerpo de sus errores.
+    // The service repeats the credential that reached it in the body of its errors.
     orders.echoCredential = true;
     const loaded = await load();
     keep(loaded);
@@ -1575,11 +1578,11 @@ describe("los secretos de la conexión no salen", () => {
     keep(await db.select().from(queryRun).where(eq(queryRun.workspaceId, workspaceId)));
     keep(logLines);
 
-    // La credencial sí viajó al servicio (si no, la prueba no prueba nada)...
+    // The credential did travel to the service (if not, the test proves nothing)...
     expect(
       service.log.some((request) => request.headers.authorization === `Bearer ${secret}`),
     ).toBe(true);
-    // ...y no está en nada de lo que sale de la app, ni su valor ni su forma en la cabecera.
+    // ...and it is in nothing that leaves the app, neither its value nor its form in the header.
     for (const text of everything) {
       expect(text).not.toContain(secret);
       expect(text).not.toContain(`Bearer ${secret}`);
@@ -1589,9 +1592,9 @@ describe("los secretos de la conexión no salen", () => {
 });
 
 /**
- * Un conector que escribe su clave en todo lo que falla: el mensaje, el mensaje de la fuente y la
- * causa. La primera lectura sale bien; las siguientes se cortan a mitad de camino con la clave a
- * la vista. Si la carga no pasara por la bóveda (que envuelve el conector), saldría.
+ * A connector that writes its key in everything that fails: the message, the source message and the
+ * cause. The first read comes out fine; the following ones are cut halfway with the key in view. If
+ * the load did not go through the vault (which wraps the connector), it would come out.
  */
 const LEAKED = "clave-de-prueba-9f3a7c21-no-debe-salir";
 
@@ -1646,8 +1649,8 @@ function leakyResource() {
 
 describe("un conector que repite su clave en lo que falla", () => {
   it("la carga pasa por la bóveda: la clave no sale de un error, de su causa ni de la fila de cuenta", async () => {
-    // Control: sin la bóveda, el conector sí repite la clave. Si no lo hiciera, la prueba no
-    // probaría nada.
+    // Control: without the vault, the connector does repeat the key. If it did not, the test would
+    // prove nothing.
     const bare = leakyResource();
     const context = createTestContext();
     const rawSession = await bare.open({ clave: LEAKED }, context);
@@ -1702,14 +1705,14 @@ describe("un conector que repite su clave en lo que falla", () => {
       JSON.stringify(await db.select().from(auditLog).where(eq(auditLog.workspaceId, workspaceId))),
       logLines.join("\n"),
     ];
-    // La fila quedó como fallida, con el error de la fuente (sin la clave).
+    // The row was left as failed, with the source error (without the key).
     expect((await rowOf(loaded.id)).status).toBe("failed");
     expect(seen[0]).toContain("unavailable");
     for (const text of seen) expect(text).not.toContain(LEAKED);
   });
 });
 
-// ── Quitar ─────────────────────────────────────────────────────────────────────────────
+// ── Remove ─────────────────────────────────────────────────────────────────────────────
 
 describe("quitar la tabla o la conexión", () => {
   it("quitar la tabla la saca del almacén y de la lista, y no deja nada que refrescar", async () => {

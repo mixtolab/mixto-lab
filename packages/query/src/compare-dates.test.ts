@@ -1,6 +1,5 @@
 /**
- * Las fechas difíciles de una comparación de período, una tabla por regla. Las cifras están
- * calculadas a mano.
+ * The hard dates of a period comparison, one table per rule. The figures are calculated by hand.
  */
 import { isAppError } from "@mixto/core";
 import { describe, expect, it } from "vitest";
@@ -156,7 +155,7 @@ describe("desplazamiento: el rango que se pide", () => {
 
   it("toda pareja cae dentro del rango que se pide, y no se repite", () => {
     const rules = [days(1), days(31), weeks(1), weeks(52), months(1), months(11), years(1)];
-    // Rangos que empiezan y terminan en cada borde de mes de dos años, uno bisiesto.
+    // Ranges that start and end at each month edge of two years, one a leap year.
     const edges = ["01", "02", "27", "28", "29", "30", "31"];
     const dates = datesOf(span("2031-12-01", "2033-03-31")).filter((date) =>
       edges.includes(date.slice(8)),
@@ -175,7 +174,7 @@ describe("desplazamiento: el rango que se pide", () => {
             (date) => fetched === null || date < fetched.from || date > fetched.to,
           );
           if (outside.length > 0) wrong.push({ rule, range, fetched, outside });
-          // Sin meses enteros, el rango no pide de más por sus extremos.
+          // Without whole months, the range does not ask for extra at its ends.
           if (fetched !== null && pairs.length > 0 && !isWholeMonths(range)) {
             if (dayNumber(fetched.from) > dayNumber(pairs[0] as string)) {
               wrong.push({ rule, range, what: "principio" });
@@ -214,7 +213,7 @@ describe("período anterior", () => {
 
 const columns = { date: "dia", compareTo: "contra" };
 const row = (date: unknown, compareTo: unknown): CalendarRow => ({ date, compareTo });
-/** Un calendario comercial inventado: la semana de ofertas se movió de lugar. */
+/** A made-up commercial calendar: the sale week moved place. */
 const movedWeek: CalendarRow[] = [
   row("2031-04-07", "2030-04-22"),
   row("2031-04-08", "2030-04-23"),

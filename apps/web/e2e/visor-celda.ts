@@ -1,7 +1,7 @@
 /**
- * Lo común de los recorridos que miden la celda de un widget en cada estado (ADR 0182): una
- * página con widgets de 2 filas, una fuente de datos de prueba que responde cuando el recorrido lo
- * dice (no por plazos) y la medida de cada celda. Todo es inventado.
+ * What is common to the walkthroughs that measure a widget's cell in each state (ADR 0182): a page
+ * with 2-row widgets, a test data source that responds when the walkthrough says so (not by
+ * deadlines) and the measure of each cell. Everything is made up.
  */
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -10,11 +10,11 @@ import { celda } from "./visor";
 
 type Caja = { x: number; y: number; w: number; h: number };
 
-/** Cuántas filas de la grilla mide cada widget: dos, la medida de un indicador. */
+/** How many grid rows each widget measures: two, the measure of a KPI. */
 const FILAS = 2;
 const caja = (x: number, y: number, w: number): Caja => ({ x, y, w, h: FILAS });
 
-/** Un widget de prueba con datos, de dos filas: en teléfono, a lo ancho y en el orden dado. */
+/** A test widget with data, of two rows: on a phone, full width and in the given order. */
 function widget(id: string, title: string, desktop: Caja, phoneRow: number) {
   return {
     id,
@@ -37,9 +37,9 @@ function widget(id: string, title: string, desktop: Caja, phoneRow: number) {
 }
 
 /**
- * La página: tres widgets en una fila y uno debajo. «Con cambio» pasa por cargando, error, otra vez
- * cargando y datos; «Sin datos» por cargando y vacío; «Cargando» no sale de ahí; «Lo de abajo» es
- * el que sube si la fila de arriba se achica.
+ * The page: three widgets in a row and one below. «Con cambio» goes through loading, error, loading
+ * again and data; «Sin datos» through loading and empty; «Cargando» does not leave that; «Lo de
+ * abajo» is the one that moves up if the row above shrinks.
  */
 export const WIDGETS_DE_LA_CELDA = [
   widget("cambia", "Con cambio", caja(0, 0, 4), 0),
@@ -54,9 +54,9 @@ export const ABAJO = "Lo de abajo";
 export type Parte = "ok" | "vacio" | "error";
 
 /**
- * Reemplaza `fetch` solo para la ruta de datos. Cada petición abre una respuesta que no se cierra;
- * el recorrido le entrega a un widget su parte cuando quiere con `responder`. Así cada estado dura
- * lo que el recorrido necesita para medirlo, sin esperas por tiempo.
+ * Replaces `fetch` only for the data route. Each request opens a response that does not close; the
+ * walkthrough delivers a widget its part when it wants with `responder`. That way each state lasts
+ * what the walkthrough needs to measure it, without waits by time.
  */
 export async function fuenteControlada(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -110,25 +110,25 @@ export async function fuenteControlada(page: Page): Promise<void> {
   });
 }
 
-/** Cuántas peticiones de datos tiene abiertas la página. */
+/** How many data requests the page has open. */
 export const abiertas = (page: Page): Promise<number> =>
   page.evaluate(() => Reflect.get(window, "__abiertas").length);
 
-/** Le entrega a un widget su parte en la petición abierta más reciente que lo incluye. */
+/** Delivers a widget its part in the most recent open request that includes it. */
 export async function responder(page: Page, id: string, parte: Parte): Promise<void> {
   await page.evaluate(([i, p]) => Reflect.get(window, "__responder")(i, p), [id, parte]);
 }
 
 export interface Medida {
-  /** Lo que mide la celda. */
+  /** What the cell measures. */
   readonly alto: number;
-  /** Lo que la grilla le da: el alto mínimo de su caja. */
+  /** What the grid gives it: the minimum height of its box. */
   readonly dado: number;
-  /** Dónde empieza la celda, desde lo alto de la página: si algo de arriba cambia de alto, esto se mueve. */
+  /** Where the cell starts, from the top of the page: if something above changes height, this moves. */
   readonly arriba: number;
 }
 
-/** Mide una celda y dónde empieza, desde lo alto de la página (no de la ventana). */
+/** Measures a cell and where it starts, from the top of the page (not of the window). */
 export function medir(page: Page, titulo: string): Promise<Medida> {
   return celda(page, titulo).evaluate((e) => {
     const caja = e.getBoundingClientRect();
@@ -137,7 +137,7 @@ export function medir(page: Page, titulo: string): Promise<Medida> {
   });
 }
 
-/** Cada paso que se midió: en qué estado quedó cada celda y cuánto medían. */
+/** Each step that was measured: in what state each cell was left and how much they measured. */
 export interface Paso {
   readonly estado: string;
   readonly celdas: Readonly<Record<string, Medida>>;
@@ -150,8 +150,8 @@ async function medirTodas(page: Page, estado: string): Promise<Paso> {
 }
 
 /**
- * Lleva la página por los cuatro estados (cargando, sin datos, error, con datos) y mide cada celda
- * en cada uno. `capturar` recibe el nombre de cada paso para guardar una imagen si se pide.
+ * Takes the page through the four states (loading, without data, error, with data) and measures
+ * each cell in each one. `capturar` receives the name of each step to save an image if asked.
  */
 export async function recorrerEstados(
   page: Page,
@@ -163,14 +163,14 @@ export async function recorrerEstados(
   const vacia = celda(page, "Sin datos");
   const abajo = celda(page, ABAJO);
 
-  // 1. Cargando: la petición está abierta y nadie respondió.
+  // 1. Loading: the request is open and nobody responded.
   await expect.poll(() => abiertas(page)).toBe(1);
   await expect(cambia.getByRole("status")).toContainText(textos.loading);
   await expect(celda(page, "Cargando").getByRole("status")).toContainText(textos.loading);
   pasos.push(await medirTodas(page, "cargando"));
   await capturar("1-cargando");
 
-  // 2. Sin datos y error.
+  // 2. Without data and error.
   await responder(page, "vacio", "vacio");
   await responder(page, "cambia", "error");
   await expect(vacia).toContainText(textos.empty);
@@ -178,13 +178,13 @@ export async function recorrerEstados(
   pasos.push(await medirTodas(page, "sin datos y error"));
   await capturar("2-sin-datos-y-error");
 
-  // 3. «Intentar de nuevo»: vuelve a cargando, con una petición nueva.
+  // 3. «Intentar de nuevo»: goes back to loading, with a new request.
   await cambia.getByRole("button").click();
   await expect.poll(() => abiertas(page)).toBe(2);
   await expect(cambia.getByRole("status")).toContainText(textos.loading);
   pasos.push(await medirTodas(page, "cargando otra vez"));
 
-  // 4. Con datos: el que cambia y el de abajo.
+  // 4. With data: the one that changes and the one below.
   await responder(page, "cambia", "ok");
   await abajo.scrollIntoViewIfNeeded();
   await responder(page, "abajo", "ok");
@@ -195,7 +195,7 @@ export async function recorrerEstados(
   return pasos;
 }
 
-/** Guarda una captura en la carpeta que diga `CAPTURAS_DEL_VISOR`, si la hay. */
+/** Saves a capture in the folder `CAPTURAS_DEL_VISOR` says, if there is one. */
 export function capturadorEn(page: Page, prefijo: string): (nombre: string) => Promise<void> {
   const carpeta = process.env.CAPTURAS_DEL_VISOR;
   return async (nombre) => {
@@ -206,8 +206,8 @@ export function capturadorEn(page: Page, prefijo: string): (nombre: string) => P
 }
 
 /**
- * Lo que el visor promete: en cada estado, cada celda mide lo que la grilla le da, y nada de lo
- * que está debajo se mueve cuando llegan los datos.
+ * What the viewer promises: in each state, each cell measures what the grid gives it, and nothing
+ * that is below moves when the data arrives.
  */
 export function comprobarQueLaCeldaNoCambia(pasos: readonly Paso[]): void {
   expect(pasos.map((p) => p.estado)).toEqual([
@@ -224,9 +224,9 @@ export function comprobarQueLaCeldaNoCambia(pasos: readonly Paso[]): void {
       const meta = final.celdas[titulo];
       if (!medida || !meta) throw new Error(`falta la medida de ${titulo} en ${paso.estado}`);
       expect(medida.dado, `lo que la grilla da a «${titulo}»`).toBeGreaterThan(0);
-      // Mide lo que la grilla le da, en cada estado...
+      // It measures what the grid gives it, in each state...
       expect(medida.alto, `alto de «${titulo}» (${paso.estado})`).toBeCloseTo(medida.dado, 1);
-      // ...y lo de abajo no se mueve respecto de cuando ya hay datos.
+      // ...and what is below does not move with respect to when there is already data.
       expect(medida.arriba, `dónde empieza «${titulo}» (${paso.estado})`).toBeCloseTo(
         meta.arriba,
         1,

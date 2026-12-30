@@ -1,7 +1,7 @@
 /**
- * El recorrido de contenido y estructura en teléfono (tarea 18 de F2, ADR 0208): el texto que no
- * corre lo que trae, la sección y las pestañas con el teclado y en la dirección. Lo que hace está
- * en `contenido.ts`.
+ * The content and structure walkthrough on a phone (task 18 of F2, ADR 0208): the text that does
+ * not run what it brings, the section and the tabs with the keyboard and in the address. What it
+ * does is in `contenido.ts`.
  */
 
 import { recorrerContenido } from "./contenido";

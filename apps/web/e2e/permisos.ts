@@ -1,16 +1,16 @@
 /**
- * Lo que el usuario de `FLOWS_ADMIN_DATABASE_URL` tiene que poder para que los recorridos corran
- * y prueben lo que dicen (ADR 0071). No hace falta superusuario, pero tampoco alcanza con crear
- * bases y roles: sin lo demás, unos recorridos fallan con errores que no nombran el permiso y
- * otros pasan sin haber mirado nada.
+ * What the user of `FLOWS_ADMIN_DATABASE_URL` has to be able to do for the walkthroughs to run and
+ * test what they say (ADR 0071). Superuser is not needed, but being able to create databases and
+ * roles is not enough either: without the rest, some walkthroughs fail with errors that do not name
+ * the permission and others pass without having looked at anything.
  *
- * Playwright corre `comprobarPermisos` una vez, antes del primer recorrido (`globalSetup`).
+ * Playwright runs `comprobarPermisos` once, before the first walkthrough (`globalSetup`).
  */
 import { closeDatabase, createDatabase, type Database } from "@mixto/db";
 import { sql } from "drizzle-orm";
 import { ADMIN_DATABASE_URL } from "./env";
 
-/** Cada permiso, con el porqué: es lo que se le dice a quien le falta. */
+/** Each permission, with the why: it is what whoever lacks it is told. */
 export const PERMISOS = {
   crearBases: "crear bases (CREATEDB): cada instalación de los recorridos crea la suya",
   crearRoles:
@@ -25,7 +25,7 @@ export const PERMISOS = {
 
 export type Permiso = keyof typeof PERMISOS;
 
-/** Los permisos que le faltan al usuario con que está abierta `db`, en la base donde está. */
+/** The permissions the user `db` is open with lacks, in the database it is on. */
 export async function permisosQueFaltan(db: Database): Promise<Permiso[]> {
   const result = await db.execute<Record<Permiso | "superusuario", boolean>>(sql`
     select r.rolsuper as "superusuario",
@@ -38,7 +38,7 @@ export async function permisosQueFaltan(db: Database): Promise<Permiso[]> {
     where r.rolname = current_user and d.datname = current_database()`);
   const [row] = result.rows;
   if (!row) throw new Error("No se pudo leer el usuario de los recorridos");
-  // Un superusuario puede todo aunque no tenga marcado cada atributo.
+  // A superuser can do everything even without each attribute marked.
   if (row.superusuario) return [];
   return (Object.keys(PERMISOS) as Permiso[]).filter((permiso) => !row[permiso]);
 }

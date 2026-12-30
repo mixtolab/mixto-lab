@@ -1,7 +1,7 @@
 /**
- * Las variables de los servicios de la propia instalación (ADR 0121):
- * `CONNECTOR_INSTALLATION_SERVICES`, `CONNECTOR_INSTALLATION_ALLOW` y `PORT`. Una mal escrita no
- * deja arrancar y el error nombra la variable.
+ * The variables of the installation's own services (ADR 0121): `CONNECTOR_INSTALLATION_SERVICES`,
+ * `CONNECTOR_INSTALLATION_ALLOW` and `PORT`. A badly written one does not let it start and the
+ * error names the variable.
  */
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "./config";
@@ -32,7 +32,7 @@ describe("los servicios de la instalación en la configuración", () => {
     expect(config.CONNECTOR_INSTALLATION_SERVICES).toEqual([]);
     expect(config.CONNECTOR_INSTALLATION_ALLOW).toEqual([]);
     expect(config.PORT).toBe(3000);
-    // `PORT=` vacío, como viene en el `.env.example`, es lo mismo que no ponerla.
+    // An empty `PORT=`, as it comes in `.env.example`, is the same as not setting it.
     expect(loadConfig({ ...valid, PORT: "" }).PORT).toBe(3000);
   });
 

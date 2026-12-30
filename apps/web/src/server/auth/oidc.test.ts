@@ -1,7 +1,7 @@
 /**
- * Pruebas de la entrada con proveedor de identidad, contra una base real y un proveedor
- * inventado que corre en la propia máquina. Demuestran la condición de la tarea: se entra con
- * el proveedor y la cuenta queda enlazada al mismo usuario por correo verificado.
+ * Tests of the sign-in with an identity provider, against a real database and a made-up provider
+ * that runs on the machine itself. They show the task's condition: one signs in with the provider
+ * and the account is left linked to the same user by verified email.
  */
 import { createHash } from "node:crypto";
 import { createLogger } from "@mixto/core";
@@ -43,8 +43,8 @@ import {
 import { sessionProofKey } from "./throttle";
 import { createUserWithPassword } from "./users";
 
-// Estas pruebas cuentan intentos y cruzan sesiones: corren el mismo scrypt con un costo chico
-// (ver `./testing/cheap-password-hash`). El costo de la app lo prueban otros archivos.
+// These tests count attempts and cross sessions: they run the same scrypt with a small cost (see
+// `./testing/cheap-password-hash`). Other files test the app's cost.
 vi.mock("./password-hash", async (importOriginal) =>
   (await import("./testing/cheap-password-hash")).withCheapCost(await importOriginal()),
 );
@@ -64,17 +64,17 @@ let db: Database;
 let service: AuthService;
 let provider: FakeProvider;
 let oidc: Oidc;
-/** Reloj de la entrada con proveedor. Las pruebas lo adelantan. */
+/** Clock of the sign-in with a provider. The tests move it forward. */
 let offset = 0;
 const logLines: string[] = [];
-/** Topes tan altos que ninguna de estas pruebas los toca; las del límite arman los suyos. */
+/** Caps so high none of these tests touches them; the limit ones build their own. */
 const ROOMY_LIMITS: OidcLimits = {
   perFlow: 1000,
   perAddress: 1000,
   global: 10_000,
   startPerAddress: 1000,
 };
-/** Cuánto se guarda un fallo de la descripción del proveedor en estas pruebas. */
+/** How long a failure of the provider description is kept in these tests. */
 const DISCOVERY_RETRY_MS = 30_000;
 const NO_REQUEST: RequestInfo = {};
 const logger = createLogger({ level: "debug", sink: (line) => logLines.push(line) });
@@ -122,7 +122,7 @@ beforeEach(async () => {
 });
 
 let counter = 0;
-/** Una persona de la app, con su contraseña. Su correo queda sin comprobar, como en F0. */
+/** A person of the app, with their password. Their email is left unchecked, as in F0. */
 async function newPerson(options: { emailVerified?: boolean } = {}) {
   counter += 1;
   return createUserWithPassword(db, {
@@ -133,7 +133,7 @@ async function newPerson(options: { emailVerified?: boolean } = {}) {
   });
 }
 
-/** La misma persona vista desde el proveedor, con el correo verificado salvo que se diga otra cosa. */
+/** The same person seen from the provider, with the email verified unless said otherwise. */
 function atProvider(email: string, overrides: Partial<FakePerson> = {}): FakePerson {
   counter += 1;
   return {
@@ -145,7 +145,10 @@ function atProvider(email: string, overrides: Partial<FakePerson> = {}): FakePer
   };
 }
 
-/** Todo el recorrido: la app manda al proveedor, la persona entra allá y vuelve a la app. */
+/**
+ * The whole walkthrough: the app sends to the provider, the person signs in there and returns to
+ * the app.
+ */
 async function arrive(
   person: FakePerson,
   options: { next?: string; with?: Oidc; from?: FakeProvider } = {},
@@ -167,7 +170,7 @@ const accountsOf = (userId: string) =>
 const sessionsOf = (userId: string) => db.select().from(session).where(eq(session.userId, userId));
 const userRow = async (userId: string) =>
   (await db.select().from(user).where(eq(user.id, userId)))[0];
-/** Lo que el navegador mandaría después de una respuesta de la librería. */
+/** What the browser would send after a response of the library. */
 function cookiesAfter(setCookies: string[]): Headers {
   const pairs = setCookies
     .map((line) => line.split(";")[0] ?? "")
@@ -175,7 +178,7 @@ function cookiesAfter(setCookies: string[]): Headers {
   return new Headers(pairs.length > 0 ? { cookie: pairs.join("; ") } : {});
 }
 
-/** La vuelta desde el proveedor, como la atiende la ruta de la app. */
+/** The return from the provider, as the app route serves it. */
 function callback(started: { flowCookie: string }, back: URL, secure = false) {
   return finishOidcCallback(
     { oidc, service, secure },
@@ -191,7 +194,7 @@ function callback(started: { flowCookie: string }, back: URL, secure = false) {
 const passCookie = (result: CallbackResult, name: string) =>
   result.cookies.find((cookie) => cookie.name === name);
 
-/** El token de sesión que lleva la cookie, sin la firma. */
+/** The session token the cookie carries, without the signature. */
 function tokenOfCookies(cookies: Headers): string {
   const name = sessionCookieName(false);
   const pair = (cookies.get("cookie") ?? "").split("; ").find((p) => p.startsWith(`${name}=`));
@@ -268,11 +271,11 @@ describe("lo que se le pide al proveedor", () => {
   });
 });
 
-/* Ayudas del límite de vueltas (ADR 0125). */
+/* Helpers of the return limit (ADR 0125). */
 const MINUTE = 60_000;
 let securityLines: Record<string, unknown>[] = [];
 
-/** Una entrada con topes chicos y su registro de seguridad a la vista. */
+/** A sign-in with small caps and its security log in view. */
 function limited(limits: OidcCallbackLimits): Oidc {
   securityLines = [];
   const securityLogger = createLogger({
@@ -299,7 +302,7 @@ function limited(limits: OidcCallbackLimits): Oidc {
   });
 }
 
-/** Una vuelta que llega al proveedor y termina rechazada: nadie tiene cuenta con ese correo. */
+/** A return that reaches the provider and ends rejected: nobody has an account with that email. */
 async function failedReturn(using: Oidc, address: string | null = null): Promise<OidcOutcome> {
   const started = await using.begin("/");
   const back = provider.authorize(started.redirectTo, atProvider("nadie@example.test"));
@@ -326,7 +329,7 @@ describe("entrar con el proveedor", () => {
     const person = await newPerson();
     const identity = atProvider(person.email);
 
-    // Primera vez. La app nunca comprobó el correo de esta cuenta: pide la contraseña una vez.
+    // First time. The app never checked the email of this account: it asks for the password once.
     const started = await oidc.begin("/w/demo/settings/members");
     const back = provider.authorize(started.redirectTo, identity);
     const first = await callback(started, back);
@@ -354,7 +357,7 @@ describe("entrar con el proveedor", () => {
     );
     expect(current?.user.id).toBe(person.id);
 
-    // Quedó enlazada al mismo usuario, y el correo ahora cuenta como comprobado.
+    // It was left linked to the same user, and the email now counts as checked.
     const linked = await accountsOf(person.id);
     expect(linked).toHaveLength(1);
     expect(linked[0]).toMatchObject({
@@ -365,7 +368,7 @@ describe("entrar con el proveedor", () => {
     expect((await userRow(person.id))?.emailVerified).toBe(true);
     expect(await db.select().from(user).where(eq(user.email, person.email))).toHaveLength(1);
 
-    // Desde la segunda vez entra directo con el proveedor, sin contraseña.
+    // From the second time on they sign in directly with the provider, without a password.
     const again = await oidc.begin("/w/demo");
     const backAgain = provider.authorize(again.redirectTo, identity);
     const second = await callback(again, backAgain);
@@ -527,8 +530,9 @@ describe("a quién no se deja entrar", () => {
   });
 
   it("un correo con una letra que en minúsculas se confunde con otra no sirve para enlazar", async () => {
-    // La letra K del signo kelvin no es la K corriente, pero en minúsculas quedan iguales:
-    // para el proveedor es otro correo, y sin este cuidado caería en la cuenta de otra persona.
+    // The K letter of the kelvin sign is not the ordinary K, but in lower case they are equal: for
+    // the provider it is another email, and without this care it would fall into another person's
+    // account.
     counter += 1;
     const n = counter;
     const person = await createUserWithPassword(db, {
@@ -541,7 +545,8 @@ describe("a quién no se deja entrar", () => {
     await expectRejected(lookalike, "email_ambiguous");
     expect(await accountsOf(person.id)).toHaveLength(0);
     expect(await sessionsOf(person.id)).toHaveLength(0);
-    // Con la letra corriente el correo sí sirve, y uno con acentos se busca como cualquiera.
+    // With the ordinary letter the email does serve, and one with accents is looked for like any
+    // other.
     expect(await arrive(atProvider(`KEVIN${n}@example.test`))).toMatchObject({
       kind: "signed_in",
       userId: person.id,
@@ -633,7 +638,8 @@ describe("la identidad es el emisor y el sub, no el correo", () => {
       const owner = await newPerson({ emailVerified: true });
       const identity = atProvider(owner.email);
       await arrive(identity);
-      // En el otro proveedor, alguien con el mismo sub y un correo sin cuenta: no entra.
+      // On the other provider, someone with the same sub and an email without an account: does not
+      // sign in.
       const stranger = { ...identity, email: "extraño@example.test" };
       const outcome = await arrive(stranger, { with: buildOidc(other), from: other });
       expect(outcome).toMatchObject({ kind: "rejected", reason: "no_account" });
@@ -681,9 +687,10 @@ describe("confirmar con la contraseña antes de enlazar", () => {
   });
 
   it("quien se quedó con la contraseña de una cuenta ajena no gana nada: la dueña del correo no la adopta", async () => {
-    // Alguien creó la cuenta con el correo de otra persona y una contraseña que solo él sabe.
+    // Someone created the account with another person's email and a password only they know.
     const planted = await newPerson();
-    // La dueña del correo llega con el proveedor. No sabe esa contraseña: la cuenta no se enlaza.
+    // The email's owner arrives with the provider. They do not know that password: the account is
+    // not linked.
     const { linkCookie } = await pendingFor(planted);
     const attempt = await oidc.confirmLink(
       { linkCookie, password: "la que ella usaría 123" },
@@ -779,7 +786,7 @@ describe("confirmar con la contraseña antes de enlazar", () => {
   it("si el correo pasó a ser de otra cuenta mientras tanto, no se enlaza ninguna", async () => {
     const person = await newPerson();
     const { linkCookie } = await pendingFor(person);
-    // La cuenta pendiente cambia de correo y otra persona queda con el correo anterior.
+    // The pending account changes email and another person is left with the previous email.
     await db
       .update(user)
       .set({ email: `movida-${person.email}` })
@@ -809,7 +816,7 @@ describe("confirmar con la contraseña antes de enlazar", () => {
     expect(linkCookie).toMatch(/^mxs1\.auth\./);
     expect(JSON.stringify(result)).not.toContain(person.email);
     expect(result.sessionCookies).toEqual([]);
-    // Una cookie armada con otro secreto no sirve.
+    // A cookie built with another secret does not serve.
     const forged = await buildOidc(provider, { authSecret: "x".repeat(40) }).begin("/");
     expect(await oidc.readPendingLink(forged.flowCookie)).toBeNull();
   });
@@ -1043,8 +1050,8 @@ describe("el token del proveedor se comprueba entero", () => {
   });
 
   it("si el proveedor no responde, empezar la entrada falla, también en el intento siguiente", async () => {
-    // Que el siguiente no vuelva a preguntar mientras dura el fallo guardado lo cuenta
-    // `oidc-start-limit.test.ts`, en lecturas a un proveedor que responde mal.
+    // That the next does not ask again while the kept failure lasts is counted by
+    // `oidc-start-limit.test.ts`, in reads to a provider that answers badly.
     const gone = await startFakeOidcProvider();
     const unreachable = buildOidc(gone);
     await gone.close();
@@ -1054,7 +1061,7 @@ describe("el token del proveedor se comprueba entero", () => {
 });
 
 describe("la sesión que traía la cookie deja de valer al entrar con el proveedor (SA-12, ADR 0112)", () => {
-  /** Entra con la contraseña y devuelve las cookies de ese navegador. */
+  /** Signs in with the password and returns that browser's cookies. */
   async function signedInBrowser(email: string): Promise<Headers> {
     const signedIn = await service.signIn({ email, password: PASSWORD }, new Headers());
     const cookies = cookiesAfter(signedIn.responseHeaders.getSetCookie());
@@ -1099,7 +1106,7 @@ describe("la sesión que traía la cookie deja de valer al entrar con el proveed
       },
     );
     expect(first.location).toBe(LINK_PATH);
-    // Todavía no entró: la sesión de antes sigue.
+    // They have not signed in yet: the previous session continues.
     expect(await service.getSession(previous)).not.toBeNull();
 
     const confirmed = await oidc.confirmLink(
@@ -1117,7 +1124,7 @@ describe("la sesión que traía la cookie deja de valer al entrar con el proveed
 });
 
 describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
-  /** Una persona de la app ya enlazada con su identidad del proveedor, que se devuelve. */
+  /** A person of the app already linked with their provider identity, which is returned. */
   async function linkedPerson() {
     const person = await newPerson({ emailVerified: true });
     const identity = atProvider(person.email);
@@ -1125,7 +1132,7 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
     return { ...person, identity };
   }
 
-  /** Entra con la contraseña y devuelve las cookies de ese navegador y el número de su sesión. */
+  /** Signs in with the password and returns that browser's cookies and its session number. */
   async function browserOf(email: string) {
     const signedIn = await service.signIn({ email, password: PASSWORD }, new Headers());
     const cookies = cookiesAfter(signedIn.responseHeaders.getSetCookie());
@@ -1139,19 +1146,22 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
     };
   }
 
-  /** Quién pide: la persona, su sesión y el token de la cookie con la que llega (`SessionRef`). */
+  /**
+   * Who asks: the person, their session and the token of the cookie they arrive with
+   * (`SessionRef`).
+   */
   type Who = { userId: string; sessionId: string; sessionToken: string };
 
-  /** El mismo navegador con las cookies que le dejó la vuelta: la misma sesión, con su token nuevo. */
+  /** The same browser with the cookies the return left it: the same session, with its new token. */
   function after<T extends Who>(who: T, result: CallbackResult): T & { cookies: Headers } {
     const cookies = cookiesAfter(result.sessionCookies);
     return { ...who, cookies, sessionToken: tokenOfCookies(cookies) };
   }
 
   /**
-   * Todo el recorrido de volver a identificarse: la sesión `from` lo pide, la persona entra en el
-   * proveedor como `as` y el navegador vuelve con las cookies `headers` (las de `from`, salvo que
-   * se diga otra cosa).
+   * The whole walkthrough of identifying again: session `from` asks for it, the person signs in at
+   * the provider as `as` and the browser returns with the cookies `headers` (those of `from`,
+   * unless said otherwise).
    */
   async function reauth(
     from: { userId: string; sessionId: string; cookies: Headers },
@@ -1187,7 +1197,7 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
       sessionToken: who.sessionToken,
     });
 
-  /** Hace cuántos segundos se identificó la sesión, según la hora de la base; nulo si nunca. */
+  /** How many seconds ago the session identified, according to the database time; null if never. */
   async function identifiedSecondsAgo(sessionId: string): Promise<number | null> {
     const [row] = await db
       .select({
@@ -1198,7 +1208,7 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
     return row?.ago ?? null;
   }
 
-  /** Lo que comprueba cada rechazo: a la cuenta con el aviso, y la sesión tal como estaba. */
+  /** What each rejection checks: to the account with the notice, and the session as it was. */
   async function expectUnchanged(result: CallbackResult, who: Who & { cookies: Headers }) {
     expect(result.location).toBe(REAUTH_FAILED_PATH);
     expect(result.sessionCookies).toEqual([]);
@@ -1225,19 +1235,19 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
     expect(await listOf(here)).toEqual({ ok: false, reason: "identify_first" });
 
     const result = await reauth(here, person.identity);
-    // Vuelve a la cuenta, no a la ruta que se pidió.
+    // It returns to the account, not to the route asked.
     expect(result.location).toBe(ACCOUNT_PATH);
     expect(passCookie(result, NAMES.flow)?.value).toBe("");
     const fresh = cookiesAfter(result.sessionCookies);
     expect((await service.getSession(fresh))?.session.id).toBe(here.sessionId);
-    // La cookie de antes, o una copia suya, ya no abre nada.
+    // The previous cookie, or a copy of it, no longer opens anything.
     expect(await service.getSession(copied)).toBeNull();
     expect(await sessionsOf(person.id)).toHaveLength(1);
-    // La base puso la marca recién, y ahora ve la lista.
+    // The database set the mark just now, and now it sees the list.
     const ago = await identifiedSecondsAgo(here.sessionId);
     expect(ago).toBeGreaterThanOrEqual(0);
     expect(ago).toBeLessThan(60);
-    // La lista la ve la cookie nueva. Una petición que llegue con el token de antes, no.
+    // The new cookie sees the list. A request that arrives with the previous token, does not.
     expect(await listOf(after(here, result))).toMatchObject({ ok: true });
     expect(await listOf(here)).toEqual({ ok: false, reason: "identify_first" });
     const line = logLines.find((l) => l.includes("auth.reidentified"));
@@ -1253,7 +1263,7 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
     const enteredCookies = cookiesAfter(result.sessionCookies);
     const entered = await service.getSession(enteredCookies);
     if (!entered) throw new Error("no session after the provider");
-    // Aunque el proveedor la acabe de identificar: es una entrada, no una prueba desde la sesión.
+    // Even if the provider has just identified them: it is a sign-in, not a proof from the session.
     expect(await identifiedSecondsAgo(entered.session.id)).toBeNull();
     expect(
       await listOf({
@@ -1267,12 +1277,13 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
   it("la marca descuenta lo que el proveedor dice que pasó desde que la persona se identificó", async () => {
     const person = await linkedPerson();
     const here = await browserOf(person.email);
-    // Un proveedor que no respeta el pedido entrega la sesión que la persona tenía hace 5 minutos.
+    // A provider that does not respect the request delivers the session the person had 5 minutes
+    // ago.
     provider.tamper.ignoreReauth = true;
     const result = await reauth(here, { ...person.identity, authenticatedAt: providerNow() - 300 });
     expect(result.location).toBe(ACCOUNT_PATH);
     const ago = await identifiedSecondsAgo(here.sessionId);
-    // La ventana se acorta en lo mismo: le quedan unos cinco minutos, no diez.
+    // The window shortens by the same: they have some five minutes left, not ten.
     expect(ago).toBeGreaterThanOrEqual(300);
     expect(ago).toBeLessThan(360);
   });
@@ -1290,13 +1301,14 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
     expect(REAUTH_WINDOW_MS).toBe(600_000);
     const person = await linkedPerson();
     const here = await browserOf(person.email);
-    // La edad es `iat − auth_time`, las dos del mismo token: se fija ahí, sin depender del reloj.
+    // The age is `iat − auth_time`, both from the same token: it is fixed there, without depending
+    // on the clock.
     provider.tamper.claims = (claims) => ({ ...claims, auth_time: Number(claims.iat) - 601 });
     await expectUnchanged(await reauth(here, person.identity), here);
     expect(logLines.join("\n")).toContain('"reason":"reauth_stale"');
     provider.tamper.claims = (claims) => ({ ...claims, auth_time: Number(claims.iat) - 600 });
     expect((await reauth(here, person.identity)).location).toBe(ACCOUNT_PATH);
-    // La marca descuenta esos diez minutos: nace ya en el borde del plazo.
+    // The mark discounts those ten minutes: it is born already at the edge of the deadline.
     expect(await identifiedSecondsAgo(here.sessionId)).toBeGreaterThanOrEqual(600);
   });
 
@@ -1305,14 +1317,14 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
     const here = await browserOf(person.email);
     type Claims = Record<string, unknown>;
     const cases: { change: (claims: Claims) => Claims; reason: string }[] = [
-      // Sin `auth_time`: lo mira la app.
+      // Without `auth_time`: the app looks at it.
       { change: ({ auth_time: _gone, ...rest }) => rest, reason: "reauth_unproven" },
-      // Con un `auth_time` posterior a la emisión del token: lo mira la app.
+      // With an `auth_time` later than the token issue: the app looks at it.
       {
         change: (claims) => ({ ...claims, auth_time: Number(claims.iat) + 60 }),
         reason: "reauth_unproven",
       },
-      // Con un `auth_time` que no es un número: lo rechaza antes la librería.
+      // With an `auth_time` that is not a number: the library rejects it first.
       {
         change: (claims) => ({ ...claims, auth_time: String(claims.iat) }),
         reason: "provider_error",
@@ -1333,7 +1345,7 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
     const other = await linkedPerson();
     const here = await browserOf(person.email);
     await expectUnchanged(await reauth(here, other.identity), here);
-    // Una identidad nueva del proveedor, con el correo de la persona verificado allá.
+    // A new provider identity, with the person's email verified there.
     const unlinked = atProvider(person.email);
     await expectUnchanged(await reauth(here, unlinked), here);
     expect((await accountsOf(person.id)).map((a) => a.accountId)).toEqual([person.identity.sub]);
@@ -1342,7 +1354,7 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
   });
 
   it("el mismo sub en otro emisor no es la identidad de la persona: no la identifica", async () => {
-    // La persona tiene enlazada una identidad de un proveedor anterior, con cierto sub...
+    // The person has linked an identity of an earlier provider, with a certain sub...
     const person = await newPerson({ emailVerified: true });
     const sub = `sub-compartido-${person.id}`;
     await db.insert(account).values({
@@ -1351,7 +1363,7 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
       accountId: sub,
     });
     const here = await browserOf(person.email);
-    // ...y en el proveedor de hoy ese mismo sub es de otra persona.
+    // ...and on today's provider that same sub belongs to another person.
     const sameSub = atProvider("otra.persona@example.test", { sub });
     await expectUnchanged(await reauth(here, sameSub), here);
     expect(logLines.join("\n")).toContain('"reason":"reauth_other_person"');
@@ -1370,8 +1382,9 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
       request: NO_REQUEST,
     });
     if (outcome.kind !== "reidentified") throw new Error(`unexpected ${outcome.kind}`);
-    // La vuelta ya leyó la sesión con la cookie de antes. Entre esa lectura y la marca, la sesión
-    // estrena token por otro lado (otra identificación, hace cinco minutos según su prueba).
+    // The return already read the session with the previous cookie. Between that read and the mark,
+    // the session debuts a token elsewhere (another identification, five minutes ago according to
+    // its proof).
     const winner = await markIdentified(db, { ...here, ageSeconds: 300 });
     if (winner === null) throw new Error("the session was not marked");
     logLines.length = 0;
@@ -1385,7 +1398,7 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
     expect(marked).toBe(false);
     expect(issuedCookies).toBe(0);
     expect(logLines.join("\n")).toContain('"reason":"reauth_session_changed"');
-    // La sesión quedó como la dejó quien ganó: su token y su marca, sin tocar.
+    // The session stayed as the winner left it: its token and its mark, untouched.
     const [row] = await db
       .select({ token: session.token })
       .from(session)
@@ -1409,7 +1422,7 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
     });
     if (outcome.kind !== "reidentified") throw new Error(`unexpected ${outcome.kind}`);
     logLines.length = 0;
-    // Una edad que no es un número hace fallar la marca antes de tocar la sesión.
+    // An age that is not a number makes the mark fail before touching the session.
     const marked = await oidc.reidentify(
       { ...outcome, ageSeconds: Number.NaN },
       {
@@ -1430,11 +1443,11 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
     const person = await linkedPerson();
     const here = await browserOf(person.email);
     const other = await browserOf(person.email);
-    // Vuelve con la cookie de otra sesión de la misma persona.
+    // Returns with the cookie of another session of the same person.
     expect((await reauth(here, person.identity, { headers: other.cookies })).location).toBe(
       REAUTH_FAILED_PATH,
     );
-    // Vuelve sin sesión.
+    // Returns without a session.
     expect((await reauth(here, person.identity, { headers: new Headers() })).location).toBe(
       REAUTH_FAILED_PATH,
     );
@@ -1442,7 +1455,7 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
       expect(await identifiedSecondsAgo(who.sessionId)).toBeNull();
       expect(await service.getSession(who.cookies)).not.toBeNull();
     }
-    // La sesión se cerró mientras la persona estaba en el proveedor.
+    // The session was closed while the person was at the provider.
     const started = await oidc.begin("/", {
       reauth: { userId: here.userId, sessionId: here.sessionId },
     });
@@ -1487,7 +1500,7 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
         address: null,
       },
     );
-    // Entra (y cierra la sesión que traía, SA-12), pero la nueva no queda identificada.
+    // It signs in (and closes the session it brought, SA-12), but the new one is not identified.
     const entered = await service.getSession(cookiesAfter(result.sessionCookies));
     if (!entered) throw new Error("no session after the provider");
     expect(entered.session.id).not.toBe(here.sessionId);
@@ -1496,9 +1509,10 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
 
   it("el veredicto no cambia con el reloj del proveedor ni con el de la app corridos", async () => {
     const person = await linkedPerson();
-    // El proveedor adelantado dos horas, o atrasado menos que lo que vive su token (atrasado más,
-    // la librería rechaza el token por vencido antes de mirar nada: falla cerrado). La app, corrida
-    // dos horas para el otro lado. La edad sale solo del reloj del proveedor y la marca, de la base.
+    // The provider two hours ahead, or behind by less than its token lives (behind more, the library
+    // rejects the token as expired before looking at anything: it fails closed). The app, run two
+    // hours the other way. The age comes only from the provider clock and the mark, from the
+    // database.
     const clocks = [
       { provider: 2 * 60 * 60, app: -2 * 60 * 60 },
       { provider: -4 * 60, app: 2 * 60 * 60 },
@@ -1512,7 +1526,8 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
       expect(ago).toBeGreaterThanOrEqual(0);
       expect(ago).toBeLessThan(60);
 
-      // Con los mismos relojes, una identificación de hace once minutos del proveedor no sirve.
+      // With the same clocks, an identification from eleven minutes ago by the provider does not
+      // serve.
       provider.tamper.ignoreReauth = true;
       const later = await browserOf(person.email);
       const stale = providerNow() + skew.provider - REAUTH_WINDOW_MS / 1000 - 60;
@@ -1550,8 +1565,8 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
       ),
     ).toEqual({ ok: true, closed: 1 });
     expect(await service.getSession(lost.cookies)).toBeNull();
-    // No se probó ninguna contraseña: no hay intentos de contraseña contados. (La tabla guarda
-    // también las ventanas del límite de vueltas, con el prefijo `w:`: ADR 0125.)
+    // No password was tried: there are no password attempts counted. (The table also keeps the
+    // windows of the return limit, with the `w:` prefix: ADR 0125.)
     expect(await db.select().from(authThrottle).where(notLike(authThrottle.key, "w:%"))).toEqual(
       [],
     );
@@ -1559,8 +1574,9 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
 
   it("vale la identidad enlazada con el emisor que publica el proveedor, aunque la instalación lo escriba distinto", async () => {
     const person = await linkedPerson();
-    // El proveedor publica su emisor sin la barra final; la instalación lo escribió con ella. La
-    // identidad quedó guardada con el que publica, y es con ese que se compara la vuelta.
+    // The provider publishes its issuer without the trailing slash; the installation wrote it with
+    // it. The identity was saved with the published one, and it is with that that the return is
+    // compared.
     expect(provider.issuer.endsWith("/")).toBe(false);
     expect((await accountsOf(person.id))[0]?.providerId).toBe(oidcProviderId(provider.issuer));
     const withSlash = buildOidc(provider, { issuer: `${provider.issuer}/` });
@@ -1572,7 +1588,7 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
     const person = await linkedPerson();
     const plain = await newPerson();
     const reads = provider.discoveryReads();
-    // Con el proveedor caído o colgado la pantalla se dibuja igual: no lo espera.
+    // With the provider down or hung the screen is drawn the same: it does not wait for it.
     expect(await identificationOptions(db, person.id, true)).toEqual({
       password: true,
       provider: true,
@@ -1581,7 +1597,7 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
       password: true,
       provider: false,
     });
-    // Sin proveedor en la instalación, la identidad guardada no ofrece ese camino.
+    // Without a provider in the installation, the saved identity does not offer that path.
     expect(await identificationOptions(db, person.id, false)).toEqual({
       password: true,
       provider: false,
@@ -1592,7 +1608,7 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
   it("con el contador de contraseñas de la sesión agotado, el proveedor igual la identifica", async () => {
     const person = await linkedPerson();
     const here = await browserOf(person.email);
-    // Alguien con una copia de la cookie gastó los diez intentos de esta sesión.
+    // Someone with a copy of the cookie spent this session's ten attempts.
     for (let i = 0; i < SESSION_PROOF_THROTTLE.maxFailures; i += 1) {
       await countAttempt(db, sessionProofKey(here.sessionId), SESSION_PROOF_THROTTLE, new Date());
     }
@@ -1600,7 +1616,7 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
       (await countAttempt(db, sessionProofKey(here.sessionId), SESSION_PROOF_THROTTLE, new Date()))
         .blocked,
     ).toBe(true);
-    // Volver del proveedor no prueba ninguna contraseña: no mira ese contador.
+    // Returning from the provider tries no password: it does not look at that counter.
     const result = await reauth(here, person.identity);
     expect(result.location).toBe(ACCOUNT_PATH);
     expect(await listOf(after(here, result))).toMatchObject({ ok: true });
@@ -1614,7 +1630,7 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
       const result = await reauth(here, person.identity, { with: using, address: "198.51.100.20" });
       expect(result.location).toBe(ACCOUNT_PATH);
     }
-    // Cinco vueltas buenas desde la misma dirección: su único fallo todavía cabe.
+    // Five good returns from the same address: its only failure still fits.
     expect(await failedReturn(using, "198.51.100.20")).toMatchObject({ reason: "no_account" });
     expect(await failedReturn(using, "198.51.100.20")).toMatchObject({
       kind: "rejected",
@@ -1680,7 +1696,7 @@ describe("el límite de vueltas del proveedor (ADR 0125)", () => {
     expect(await failedReturn(using, "198.51.100.7")).toMatchObject(rateLimited);
     expect(await failedReturn(using, "198.51.100.7")).toMatchObject(rateLimited);
     expect(provider.tokenRequests).toHaveLength(2);
-    // Otra dirección, y una vuelta sin dirección, no sufren por ella.
+    // Another address, and a return without an address, do not suffer for it.
     expect(await failedReturn(using, "198.51.100.8")).toMatchObject({ reason: "no_account" });
     expect(await failedReturn(using, null)).toMatchObject({ reason: "no_account" });
     expect(provider.tokenRequests).toHaveLength(4);
@@ -1712,14 +1728,15 @@ describe("el límite de vueltas del proveedor (ADR 0125)", () => {
     await failedReturn(using, "198.51.100.1");
     await failedReturn(using, "198.51.100.2");
     expect(provider.tokenRequests).toHaveLength(3);
-    // Una dirección nueva, sin gastar nada: la llave de todos ya está llena.
+    // A new address, without spending anything: the everyone key is already full.
     expect(await failedReturn(using, "198.51.100.3")).toMatchObject(rateLimited);
     expect(await failedReturn(using, null)).toMatchObject(rateLimited);
     expect(provider.tokenRequests).toHaveLength(3);
     expect(eventLines("request.rate_limited_shared")).toEqual([
       expect.objectContaining({ scope: "oidc_callback", by: "global" }),
     ]);
-    // La dirección rechazada por la global no gastó lo suyo: al cerrar la ventana entra entera.
+    // The address rejected by the global one did not spend its own: on closing the window it gets
+    // in whole.
     offset = 16 * MINUTE;
     expect(await failedReturn(using, "198.51.100.3")).toMatchObject({ reason: "no_account" });
     expect(await failedReturn(using, "198.51.100.3")).toMatchObject({ reason: "no_account" });
@@ -1730,7 +1747,7 @@ describe("el límite de vueltas del proveedor (ADR 0125)", () => {
     for (let i = 0; i < 8; i += 1) {
       expect(await successfulReturn(using, "198.51.100.4")).toMatchObject({ kind: "signed_in" });
     }
-    // Ocho entradas de la misma dirección: sus dos fallos siguen cabiendo.
+    // Eight sign-ins from the same address: its two failures still fit.
     expect(await failedReturn(using, "198.51.100.4")).toMatchObject({ reason: "no_account" });
     expect(await failedReturn(using, "198.51.100.4")).toMatchObject({ reason: "no_account" });
     expect(await failedReturn(using, "198.51.100.4")).toMatchObject(rateLimited);

@@ -1,22 +1,23 @@
-# 0001. Base técnica
+# 0001. Technical foundation
 
-Fecha: 2026-11-17. Estado: aceptada.
+Date: 2026-11-17. Status: accepted.
 
-## Decisión
+## Decision
 
-- TypeScript estricto sobre Node 24 LTS, un solo lenguaje para interfaz, servidor, conectores y agente.
-- Monorepo con pnpm y Turborepo: seis paquetes (`core`, `db`, `platform`, `connectors`,
-  `widgets`, `agent`) y una app (`apps/web`).
-- Los paquetes internos exportan su código TypeScript directo (`exports: ./src/index.ts`);
-  la app los transpila. No hay paso de build por paquete.
-- Next.js con App Router y React 19 para la app.
-- Biome para lint y formato: una sola herramienta, rápida, sin plugins.
-- Vitest para pruebas unitarias.
-- Regla de dependencias propia (`scripts/check-deps.mjs`): `core` no importa a nadie, nadie
-  importa la app, y cada import entre paquetes está declarado.
+- Strict TypeScript on Node 24 LTS, a single language for the interface, the server, the connectors and
+  the agent.
+- Monorepo with pnpm and Turborepo: six packages (`core`, `db`, `platform`, `connectors`,
+  `widgets`, `agent`) and one app (`apps/web`).
+- The internal packages export their TypeScript code directly (`exports: ./src/index.ts`);
+  the app transpiles them. There is no build step per package.
+- Next.js with App Router and React 19 for the app.
+- Biome for linting and formatting: a single, fast tool with no plugins.
+- Vitest for unit tests.
+- Our own dependency rule (`scripts/check-deps.mjs`): `core` imports nothing, nothing imports the app,
+  and every import between packages is declared.
 
-## Por qué
+## Why
 
-Un solo lenguaje y un contrato compartido (`core`) entre la app, los conectores y el agente.
-Los paquetes separados permiten probar cada pieza aislada. Exportar el código fuente evita
-builds intermedios que se desincronizan.
+A single language and a shared contract (`core`) between the app, the connectors and the agent. Separate
+packages let each piece be tested in isolation. Exporting the source code avoids intermediate builds
+that go out of sync.

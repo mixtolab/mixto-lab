@@ -1,7 +1,7 @@
 /**
- * Los datos de referencia leídos desde un archivo en la nube (ADR 0219): los CSV de la venta en
- * el exterior, puestos en el almacén de objetos y en la carpeta en la nube de mentira, tienen que
- * dar las mismas respuestas que anuncia el generador.
+ * The reference data read from a file in the cloud (ADR 0219): the CSVs of the sales abroad, put in
+ * the object store and in the fake cloud folder, have to give the same answers the generator
+ * announces.
  */
 import type { AnyConnector, Row } from "@mixto/connectors";
 import { createGuardedNetwork, DEFAULT_NETWORK_POLICY } from "@mixto/connectors/network";
@@ -30,7 +30,7 @@ beforeAll(async () => {
   run = await runInMemory(SHORT_CONFIG);
 });
 
-/** El mismo texto que escribe el destino de archivos del generador. */
+/** The same text the generator's file destination writes. */
 function csvOf(table: Name): string {
   const rows = run.rows(table);
   const names = Object.keys(run.records(table)[0] ?? {});

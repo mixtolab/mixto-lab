@@ -1,7 +1,7 @@
 /**
- * Un formateador de mentira para las pruebas del dibujo: todo lo que escribe va entre marcas y con
- * la forma pedida. Así, una cifra dibujada fuera de las marcas la escribió la librería por su
- * cuenta. Las pruebas del texto exacto usan el formateador de verdad.
+ * A fake formatter for the drawing tests: all it writes goes between marks and with the asked
+ * shape. That way, a figure drawn outside the marks was written by the library on its own. The
+ * exact text tests use the real formatter.
  */
 import type { Formatter } from "@mixto/core";
 import type { ChartValues } from "../value-format";
@@ -23,7 +23,7 @@ export const MARKED: ChartValues = {
   weekStart: 1,
 };
 
-/** Lo que queda de un texto dibujado al quitar lo que escribió el formateador. */
+/** What is left of a drawn text on removing what the formatter wrote. */
 export function withoutMarked(text: string): string {
   return text.replace(/‹[^‹›]*›/g, "");
 }

@@ -1,99 +1,86 @@
-# 0155. Una sola barra entre la dirección del servicio y la ruta
+# 0155. A single slash between the service address and the path
 
-Fecha: 2026-11-25. Estado: aceptada, revisada. Arreglo (N3). Toca una ruta sensible:
+Date: 2026-11-25. Status: accepted, reviewed. Fix (N3). Touches a sensitive path:
 `packages/connector-api/src/`.
 
-## Contexto
+## Context
 
-`serviceUrl` armaba la ruta pegando `base.pathname` y la ruta escrita, que siempre empieza con
-`/`. Confiaba en que `serviceAddress` ya le había quitado las barras del final a la base. En una
-dirección sin ruta eso no se puede: `URL` guarda `/` como ruta aunque se le asigne una vacía. Con
-`https://servicio.example.test` y la ruta `/items` se pedía `//items`, también en la prueba de
-conexión.
+`serviceUrl` built the path by concatenating `base.pathname` and the written path, which always starts
+with `/`, trusting `serviceAddress` had trimmed the base's trailing slashes. Impossible for a path-less
+address: `URL` keeps `/` even if assigned empty. With `https://servicio.example.test` and `/items`,
+`//items` was requested, also in the connection test.
 
-El issue daba además como ejemplo `https://servicio.example.test/api/` con `/items`. Por los datos
-de una conexión eso no pasaba: `serviceAddress` sí dejaba `/api`. Fallaba solo al llamar a
-`serviceUrl` con una dirección sin ese recorte, cosa que en `main` nadie hacía.
+The issue also cited `https://servicio.example.test/api/` with `/items`. Via connection data that did
+not happen: `serviceAddress` left `/api`. It failed only calling `serviceUrl` with an untrimmed address,
+which nothing in `main` did.
 
-## Decisión
+## Decision
 
-- **La unión se resuelve donde se une.** `serviceUrl` quita las barras finales de `base.pathname`
-  y le suma la ruta. Vale para cualquier `URL` que reciba.
-- **`serviceAddress` ya no recorta.** El recorte parecía garantizar una base sin barra final y no
-  podía. `ApiSettings.base` es la dirección como la lee `URL`: quien pida una ruta usa
-  `serviceUrl`.
-- **La ruta queda como se escribió.** `/` sobre `.../api` pide `.../api/`, y `/items/` conserva su
-  barra final. Lo que se rechaza no cambia: una ruta que no empieza con una sola barra, con
-  parámetros o fragmento, barra invertida, espacios o puntos que suben de carpeta. El origen se
-  sigue comprobando.
-- **Una `//` dentro de la ruta de la dirección se conserva** (`.../api//v2`, y también
-  `https://servicio.example.test//api`). Juntarla pediría otra ruta que la escrita, que es el
-  defecto de este arreglo; un segmento vacío es válido en una URL y hay servicios que lo
-  distinguen. Rechazarla dejaría sin funcionar conexiones ya guardadas, que se escribieron sin ese
-  aviso. No cambia el servidor: se asigna la ruta de una `URL` que ya tiene el suyo, y una prueba
-  mira que un segundo servidor nombrado tras la `//` no reciba nada. Las barras del **final** de
-  la dirección, sean una o varias, sí se quitan: son la unión.
+- **Joining is resolved where it happens.** `serviceUrl` strips `base.pathname`'s trailing slashes and
+  appends the path, for any `URL` received.
+- **`serviceAddress` no longer trims.** The trim appeared to guarantee a slash-free base but could not.
+  `ApiSettings.base` is the address as `URL` reads it: callers use `serviceUrl`.
+- **The path stays as written.** `/` over `.../api` requests `.../api/`, and `/items/` keeps its
+  trailing slash. Rejections are unchanged: not starting with a single slash, parameters or fragment,
+  backslash, spaces or dot segments going up. Origin still checked.
+- **A `//` inside the path of the address is kept** (`.../api//v2`, and also
+  `https://servicio.example.test//api`). Collapsing it would request a path other than written, this
+  fix's very defect; empty segments are valid and some services distinguish them. Rejecting would break
+  connections saved without that warning. The server is unaffected: the path of a `URL` with its own
+  host is assigned, and a test checks a second server named after the `//` receives nothing. Slashes at
+  the **end** of the address, one or more, are removed: that is the join.
 
-## Qué cambia en una instalación
+## What changes in an installation
 
-Nada que hacer: no cambia ningún documento guardado ni su versión. Una conexión con una dirección
-sin ruta empieza a pedir `/ruta` donde pedía `//ruta`. Se supone que ningún servicio responde solo
-a `//ruta`. Si alguno lo hiciera, esa conexión daría el error de lo que ese servicio responda a
-`/ruta`, y desde la conexión no habría cómo volver a pedir `//ruta` con una dirección sin ruta.
-No se pierde ni se escribe ningún dato en la fuente: el conector solo lee.
+Nothing to do: no saved document or version changes. A path-less connection now requests `/ruta` instead
+of `//ruta`. It assumes no service answers only `//ruta`. If one did, the connection would report that
+service's `/ruta` error, with no way to request `//ruta` from a path-less address. No data lost or
+written: the connector only reads.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Quien arme una dirección a partir de `ApiSettings.base` usa `serviceUrl`; pegar `base.pathname`
-  a mano trae de vuelta la doble barra.
-- El servicio simulado (`testing/simulated-service.ts`) lee la ruta pedida con
-  `new URL(request.url, base)`, así que una ruta que empieza con `//` la toma como otro servidor y
-  su registro (`log[].target`) no muestra lo que llegó. Una prueba que mire la ruta exacta con
-  `//` al principio no puede usarlo; cambiarlo para que guarde la ruta cruda sería una mejora.
+- Build addresses from `ApiSettings.base` with `serviceUrl`; concatenating `base.pathname` by hand
+  brings back the double slash.
+- The simulated service (`testing/simulated-service.ts`) reads the requested path with
+  `new URL(request.url, base)`, so a leading `//` is taken as another server and `log[].target` does not
+  show what arrived. Tests of an exact leading `//` path cannot use it; keeping the raw path would be an
+  improvement.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisó: Opus 5.5, esfuerzo alto (2026-11-25, sobre `claude/arreglo-586` en `49b0fca`). Sin
-graves; no cambia el código.
+Reviewed by: Opus 5.5, high effort (2026-11-25, on `claude/arreglo-586` at `49b0fca`). No serious
+findings; no code change.
 
-- **No se sale del servicio.** Se comparó la unión de este arreglo con la de `main` para 30
-  direcciones del servicio (sin ruta, con barra final, solo barras, `//` al principio o en medio,
-  `//otro-servidor`, `%2F`, `%2e%2e`, `..`, barras invertidas, puerto, IPv6, usuario y
-  contraseña, `https:` sin barras) y 11 rutas (`/`, `//x`, `%2F%2F`, `%2e%2e`, `..%2F`, `\`,
-  `%5C`). En ninguna el servidor de la dirección pedida es otro que el de la dirección del
-  servicio. Solo cambian las direcciones que no tienen ruta (o que son solo barras): piden `/ruta`
-  donde pedían `//ruta`. Con ruta, todo sale igual que en `main`; lo que la validación rechazaba
-  lo sigue rechazando.
-- **Las dos decisiones que el issue no pedía se sostienen.** Quitar el recorte de
-  `serviceAddress` no cambia nada más: fuera de `serviceUrl`, de `ApiSettings.base` solo se leen
-  el origen y el nombre del servidor. Conservar la `//` de adentro es lo que ya hacía `main` (solo
-  recortaba el final); lo nuevo es que una dirección que es solo barras queda en la raíz.
-- **Las cifras se reproducen.** Con `settings.ts` de `main`, 14 fallan y 102 pasan. La unión
-  hecha con `new URL(<ruta de la base sin barras finales> + ruta, base)` y sin la comprobación del
-  origen da 4 y 112, con las dos guardas del servidor en rojo. Escrito literal, `new URL(ruta,
-  base)` no es esa corrida: una ruta que empieza con `/` se resuelve contra el servidor de la base
-  y pierde la ruta de la base. Así fallan 89 y pasan 27, y la guarda de `connector.test.ts` sigue
-  en verde (la de `settings.test.ts` da rojo porque cambia la dirección). Juntar las `//` de
-  adentro deja 5 en rojo y quitar una sola barra final, 4: las pruebas atajan las dos.
-- **La compuerta con la declaración del PR da verde**, con las mismas cifras que el PR: 116 en
-  archivos nuevos o cambiados, 14 fallan con `main`, 16 pasan también; las 16 son las de las dos
-  declaraciones.
-- **Lo guardado.** Una conexión con una dirección sin ruta pide `/ruta` desde ahora, sin
-  migración ni aviso. No se guarda ninguna dirección armada: el cambio se ve en la próxima prueba,
-  vista previa o carga. Con un servicio que junta las barras, pide lo mismo que antes; con uno que
-  no, pide por primera vez lo que se escribió.
-- **La condición de terminada no se puede cumplir al pie de la letra** en un caso: «base con ruta
-  sin barra final» nunca dio rojo, porque `main` ya lo unía bien, y «base con barra final» solo da
-  rojo llamando a `serviceUrl` con la dirección sin recortar. Es un error del diagnóstico del
-  issue, no del arreglo; el PR lo dice y las dos pruebas quedan como guardas declaradas.
+- **It never leaves the service.** This fix's join was compared with `main`'s for 30 service addresses
+  (no path, trailing slash, only slashes, leading or middle `//`, `//otro-servidor`, `%2F`, `%2e%2e`,
+  `..`, backslashes, port, IPv6, user and password, `https:` without slashes) and 11 paths (`/`, `//x`,
+  `%2F%2F`, `%2e%2e`, `..%2F`, `\`, `%5C`). In none does the requested server differ from the service's.
+  Only path-less (or slash-only) addresses change: `/ruta` instead of `//ruta`. With a path, output
+  matches `main`; validation rejects the same.
+- **The two unrequested decisions hold.** Removing `serviceAddress`'s trim changes nothing else: outside
+  `serviceUrl`, only origin and host are read from `ApiSettings.base`. Keeping inner `//` is what `main`
+  did (it trimmed only the end); new is that a slash-only address ends at root.
+- **The figures reproduce.** With `main`'s `settings.ts`, 14 fail and 102 pass. Joining with
+  `new URL(<ruta de la base sin barras finales> + ruta, base)` without the origin check gives 4 and 112,
+  with both server guards red. Literal `new URL(ruta, base)` is not that run: a leading `/` resolves
+  against the base host and drops the base path. That gives 89 fail and 27 pass, and
+  `connector.test.ts`'s guard stays green (`settings.test.ts`'s goes red because it changes the
+  address). Collapsing inner `//` leaves 5 red, stripping only one trailing slash 4: tests catch both.
+- **The gate with the PR's declaration is green**, matching the PR's figures: 116 in new or changed
+  files, 14 fail on `main`, 16 pass there too, the 16 of the two declarations.
+- **What is saved.** A path-less connection now requests `/ruta`, without migration or notice. No built
+  address is stored: the change shows on the next test, preview or load. Slash-collapsing services see
+  no difference; others receive for the first time what was written.
+- **The done condition cannot be met literally** in one case: "base with path without trailing slash"
+  never went red, since `main` joined it correctly, and "base with trailing slash" goes red only calling
+  `serviceUrl` with the untrimmed address. A misdiagnosis in the issue, not the fix; the PR says so and
+  both tests stay as declared guards.
 
-Dos menores. La razón de la guarda (en la declaración, en la bitácora y en «Rojo sin el arreglo»
-de otro cambio) nombraba `new URL(ruta, base)` donde la corrida fue con la ruta ya unida; se corrigió en
-la revisión, con la mutación escrita para repetirla en la bitácora. El otro queda para issue: desde
-antes de este arreglo, una ruta como `/..%2Fadmin` o `/%5C..%5Cadmin` pasa la validación, y un servicio que
-decodifica `%2F` o `%5C` antes de resolver los puntos la lleva por encima de la ruta de la
-dirección (sin salir del servidor).
+Two minor findings. The guard's rationale (in the declaration, the log and another change's «Rojo sin el
+arreglo») named `new URL(ruta, base)` though the run used the pre-joined path; corrected in review, with
+the mutation logged for repetition. The other stays for an issue: since before this fix, paths like
+`/..%2Fadmin` or `/%5C..%5Cadmin` pass validation, and a service decoding `%2F` or `%5C` before
+resolving dots goes above the address path (without leaving the server).
 
-> **Nota (2026-11-25, [ADR 0156](0156-encoded-paths-in-the-api-connector.md)).** Ese menor
-> es otro cambio. Desde él, lo que se rechaza sí cambia: también una ruta que sube con barras o puntos
-> codificados.
+> **Note (2026-11-25, [ADR 0156](0156-encoded-paths-in-the-api-connector.md)).** That minor finding is
+> another change. Since then rejections do change: paths going up via encoded slashes or dots too.

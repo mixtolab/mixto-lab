@@ -1,6 +1,6 @@
 /**
- * Una base de prueba propia en un MySQL o MariaDB de verdad, con una cuenta que solo lee y otra
- * que además escribe. La usan las pruebas de este conector.
+ * A test database of its own in a real MySQL or MariaDB, with an account that only reads and
+ * another that also writes. The tests of this connector use it.
  */
 import { randomBytes } from "node:crypto";
 import type { ConnectorContext } from "@mixto/connectors";
@@ -8,7 +8,7 @@ import { createGuardedNetwork, DEFAULT_NETWORK_POLICY } from "@mixto/connectors/
 import type { Connection, RowDataPacket } from "mysql2/promise";
 import { adminServer, connectAdmin, ident } from "./harness";
 
-/** Los datos de conexión de una cuenta de la prueba, como los pide el manifiesto. */
+/** The connection data of a test account, as the manifest asks for it. */
 export type TestConfig = {
   readonly host: string;
   readonly port: number;
@@ -21,15 +21,15 @@ export type TestConfig = {
 export interface TestDatabase {
   readonly name: string;
   readonly mariadb: boolean;
-  /** La cuenta que administra, parada en la base de la prueba. */
+  /** The account that administers, standing in the test database. */
   readonly admin: Connection;
-  /** La cuenta que solo lee. */
+  /** The account that only reads. */
   readonly reader: TestConfig;
-  /** La cuenta que puede hacer de todo en la base: la sesión igual no debe escribir. */
+  /** The account that can do everything in the database: the session still must not write. */
   readonly owner: TestConfig;
-  /** Crea otra cuenta con los permisos dados (`SELECT ON {db}.tabla`). */
+  /** Creates another account with the given permissions (`SELECT ON {db}.tabla`). */
   account(...grants: readonly string[]): Promise<{ user: string; config: TestConfig }>;
-  /** La primera fila de una consulta hecha por quien administra. */
+  /** The first row of a query made by whoever administers. */
   one(sql: string): Promise<RowDataPacket>;
   drop(): Promise<void>;
 }

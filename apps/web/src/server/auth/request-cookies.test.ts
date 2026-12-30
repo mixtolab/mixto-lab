@@ -1,7 +1,7 @@
 /**
- * La cabecera `cookie` que `getSession` arma con lo que el marco tiene a mano (ADR 0112). Tiene que
- * llegarle a la librería igual que la mandaría el navegador: la firma de la cookie de sesión lleva
- * caracteres que se codifican (`+`, `/`, `=`).
+ * The `cookie` header `getSession` builds with what the framework has at hand (ADR 0112). It has to
+ * reach the library just as the browser would send it: the signature of the session cookie carries
+ * characters that get encoded (`+`, `/`, `=`).
  */
 import { describe, expect, it } from "vitest";
 import { cookieHeader } from "./request-cookies";

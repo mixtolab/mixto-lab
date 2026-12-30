@@ -1,12 +1,13 @@
 /**
- * La huella entre las descargas de una misma lectura (`content.ts`): lo que recibe quien lee es
- * siempre lo de la primera descarga, o un error. Nunca bytes de dos versiones del archivo.
+ * The fingerprint between the downloads of one same read (`content.ts`): what whoever reads
+ * receives is always what the first download gave, or an error. Never bytes of two versions of the
+ * file.
  */
 import { describe, expect, it } from "vitest";
 import { BLOCK_BYTES, remoteContent } from "./content";
 import type { Download } from "./provider";
 
-/** Un archivo que se puede cambiar entre descargas, entregado en trozos de `chunk` bytes. */
+/** A file that can be changed between downloads, delivered in chunks of `chunk` bytes. */
 function source(initial: Uint8Array, chunk = 1000) {
   let bytes = initial;
   return {
@@ -77,7 +78,7 @@ describe("el contenido de un archivo remoto", () => {
       for await (const part of content.stream()) received.push(part);
     });
     expect(error instanceof Error && error.message).toBe(CHANGED);
-    // Llegó solo el primer bloque, que era igual.
+    // Only the first block arrived, which was equal.
     expect(Buffer.concat(received)).toEqual(Buffer.from(file.subarray(0, BLOCK_BYTES)));
   });
 
@@ -89,7 +90,8 @@ describe("el contenido de un archivo remoto", () => {
     const next = file.slice();
     next[BLOCK_BYTES * 2 + 1] = 2;
     remote.set(next);
-    // Quien lee se queda con lo del primer bloque y deja de leer: lo que recibió era igual.
+    // Whoever reads keeps what the first block gave and stops reading: what they received was
+    // equal.
     const head = await readUpTo(content.stream(), 10);
     expect(head.byteLength).toBeGreaterThanOrEqual(10);
     expect(head).toEqual(Buffer.from(file.subarray(0, head.byteLength)));
@@ -125,8 +127,8 @@ describe("el contenido de un archivo remoto", () => {
   });
 
   it("de un archivo que creció no se entrega nada de lo que tiene de más", async () => {
-    // Revisión de la tarea 22. Con un tamaño que es justo un número de bloques, lo que creció
-    // empieza un bloque nuevo, que no tiene huella con qué compararse: se corta al empezarlo.
+    // Review of task 22. With a size that is exactly a number of blocks, what grew starts a new
+    // block, which has no fingerprint to compare with: it is cut on starting it.
     for (const extra of [1, 5000, BLOCK_BYTES + 3]) {
       const file = filled(BLOCK_BYTES * 2, 3);
       const remote = source(file);

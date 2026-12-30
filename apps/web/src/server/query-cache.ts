@@ -268,7 +268,7 @@ export type InvalidationScope =
  * is left without a key that finds it and goes away on its own, by its expiry. A query that had
  * already started when it was invalidated saves its result with the old generation: nobody sees it.
  *
- * **A missing generation is never worth what it was worth before.** It may be missing because it
+ * **A missing generation never has the value it had before.** It may be missing because it
  * was never created, because it expired or because the cache evicted it (Redis short of memory; ADR
  * 0097). If missing were a fixed value (before, "0"), the result saved with that value before
  * invalidating would have a key again and the invalidated would be delivered. That is why on
@@ -326,7 +326,7 @@ async function readEpoch(cache: Cache, name: string): Promise<string> {
 
 /**
  * The generations are read straight from the cache, before reaching `serve`: with a deadline per
- * operation (ADR 0083, "Cambios de la revisión"). If the cache does not respond, it fails when the
+ * operation (ADR 0083, "Changes from the review"). If the cache does not respond, it fails when the
  * deadline expires, and the caller goes on without cache, the same as with any other failure. A
  * missing one is created on reading it (see `epochName`).
  */

@@ -1,6 +1,6 @@
 /**
- * La puerta a la red de los conectores, armada desde la configuración de la instalación. Las
- * direcciones son de rangos reservados para ejemplos o de los que se quiere probar.
+ * The connectors' network gateway, built from the installation configuration. The addresses are
+ * from ranges reserved for examples or from those one wants to test.
  */
 import { isAppError, loadConfig } from "@mixto/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,9 +8,9 @@ import { connectorNetworkPolicy } from "./connector-network";
 
 const valid = {
   DATABASE_URL: "postgres://app:app@localhost:5432/app",
-  // La red arma la lista de los servicios de la instalación (ADR 0121), y con una red privada
-  // como destino resuelve sus nombres con el resolvedor del sistema: la app se nombra por uno que
-  // se resuelve sin salir a la red. Un nombre que no se resuelve rechaza el intento
+  // The network builds the list of the installation services (ADR 0121), and with a private network
+  // as destination resolves their names with the system resolver: the app is named by one that
+  // resolves without going out to the network. A name that does not resolve rejects the attempt
   // (`connector-installation.test.ts`).
   APP_URL: "https://localhost:8443",
   AUTH_SECRET: "a".repeat(32),
@@ -22,9 +22,9 @@ const valid = {
 const holder = globalThis as typeof globalThis & { __mixtoConnectorNetwork?: unknown };
 
 /**
- * Arma la red como la arma la app, desde las variables del proceso. Los módulos se cargan de
- * nuevo para que la configuración y la red no queden guardadas de una prueba a otra; por eso el
- * error se lee con el módulo recién cargado.
+ * Builds the network as the app builds it, from the process variables. The modules are loaded again
+ * so the configuration and the network are not kept from one test to another; that is why the error
+ * is read with the freshly loaded module.
  */
 async function networkWith(env: Record<string, string>) {
   vi.resetModules();
@@ -54,7 +54,7 @@ describe("la red de los conectores en la app", () => {
   it("por defecto llega a redes privadas y a esta máquina, nunca a los metadatos", async () => {
     const reach = await networkWith({});
     expect(await reach("10.20.30.40", 5432)).toBe("allowed");
-    // El 5432 de esta máquina es la base de la app (`DATABASE_URL`, ADR 0121): otro puerto sí.
+    // This machine's 5432 is the app database (`DATABASE_URL`, ADR 0121): another port is fine.
     expect(await reach("127.0.0.1", 5433)).toBe("allowed");
     expect(await reach("127.0.0.1", 5432)).toBe(
       "configuration: 127.0.0.1 leads to this installation's database, which connections cannot reach",

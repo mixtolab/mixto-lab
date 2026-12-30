@@ -1,11 +1,11 @@
 /**
- * Caché en Redis (tarea 29 de F1, ADR 0097). La suite de conformidad corre contra un Redis de
- * verdad: `TEST_REDIS_URL` (por ejemplo `redis://localhost:6558`). Si falta, esas pruebas se saltan,
- * salvo que la corrida exija Redis (`MIXTO_TEST_REQUIRE_SERVICES=redis`, que ponen el CI y el
- * control local): entonces fallan diciendo qué falta (ADR 0107).
+ * Redis cache (task 29 of F1, ADR 0097). The conformance suite runs against a real Redis:
+ * `TEST_REDIS_URL` (for example `redis://localhost:6558`). If it is missing, those tests are
+ * skipped, unless the run demands Redis (`MIXTO_TEST_REQUIRE_SERVICES=redis`, which CI and the local
+ * check set): then they fail saying what is missing (ADR 0107).
  *
- * Cada prueba usa su propio prefijo de claves y nunca vacía la base: otros archivos y otros hilos
- * pueden estar usando el mismo Redis a la vez.
+ * Each test uses its own key prefix and never empties the database: other files and other threads
+ * may be using the same Redis at once.
  */
 import { randomUUID } from "node:crypto";
 import { AppError, loadConfig, readRedisUrl } from "@mixto/core";
@@ -24,18 +24,18 @@ import {
   type RedisCacheOptions,
 } from "./redis";
 
-/** Plazos holgados: las pruebas que esperan un fallo pasan los suyos, cortos. */
+/** Generous deadlines: the tests that expect a failure pass their own, short ones. */
 const PLAZOS = { connectTimeoutMs: 10_000, commandTimeoutMs: 10_000, keepAliveMs: 30_000 };
 
 const freshPrefix = (): string => `mixto-prueba:${randomUUID()}:`;
 
-/** Borra solo las claves de un prefijo. */
+/** Deletes only the keys of a prefix. */
 async function wipe(raw: Redis, prefix: string): Promise<void> {
   const keys = await raw.keys(`${prefix.replace(/[\\*?[\]]/g, "\\$&")}*`);
   if (keys.length > 0) await raw.del(...keys);
 }
 
-/** Los fallos de una caché nunca repiten la dirección ni su clave, en ninguna parte del error. */
+/** A cache's failures never repeat the address or its password, anywhere in the error. */
 function everythingAbout(error: unknown): string {
   const parts: string[] = [];
   let current: unknown = error;
@@ -102,15 +102,15 @@ serviceSuite("redis", ["TEST_REDIS_URL"], "caché en Redis (servicio real)", () 
       const expires = Number(await raw.hget(`${prefix}k`, "e"));
       expect(expires).toBeGreaterThanOrEqual(before + 60_000);
       expect(expires).toBeLessThanOrEqual(after + 60_000);
-      // La clave misma vence en Redis a ese instante: no depende de que alguien la limpie.
+      // The key itself expires in Redis at that instant: it does not depend on someone cleaning it.
       const left = await raw.pttl(`${prefix}k`);
       expect(left).toBeGreaterThan(0);
       expect(left).toBeLessThanOrEqual(60_000);
-      // Sin plazo, ni vencimiento guardado ni plazo de la clave.
+      // Without a deadline, neither a saved expiry nor a key deadline.
       await cache.set("eterna", 1);
       expect(await raw.hget(`${prefix}eterna`, "e")).toBeNull();
       expect(await raw.pttl(`${prefix}eterna`)).toBe(-1);
-      // Renovar un reclamo sin plazo le pone los dos.
+      // Renewing a claim without a deadline gives it both.
       await cache.setIfAbsent("reclamo", "A");
       const renewedAfter = await serverNow();
       expect(await cache.renewIfOwner("reclamo", "A", { ttlMs: 30_000 })).toBe(true);
@@ -126,12 +126,12 @@ serviceSuite("redis", ["TEST_REDIS_URL"], "caché en Redis (servicio real)", () 
       await cache.setIfAbsent("reclamo", "A", { ttlMs: 60_000 });
       vi.useFakeTimers({ toFake: ["Date"] });
       try {
-        // Un año adelante: para este proceso el reclamo venció hace mucho; para Redis, no.
+        // A year ahead: for this process the claim expired long ago; for Redis, not.
         vi.setSystemTime(new Date(Date.now() + 365 * 24 * 3600_000));
         expect(await cache.get("reclamo")).toBe("A");
         expect(await cache.setIfAbsent("reclamo", "B", { ttlMs: 60_000 })).toBe(false);
         expect(await cache.renewIfOwner("reclamo", "A", { ttlMs: 60_000 })).toBe(true);
-        // Y un año atrás.
+        // And a year back.
         vi.setSystemTime(new Date(Date.now() - 2 * 365 * 24 * 3600_000));
         expect(await cache.get("reclamo")).toBe("A");
         expect(await cache.releaseIfOwner("reclamo", "A")).toBe(true);
@@ -144,7 +144,7 @@ serviceSuite("redis", ["TEST_REDIS_URL"], "caché en Redis (servicio real)", () 
     it("lo que vence lo borra Redis solo, y mientras tanto no se devuelve", async () => {
       const { prefix, cache, done } = withPrefix();
       await cache.set("corta", "v", { ttlMs: 30 });
-      // Se espera el hecho (que Redis la borre), no un tiempo: el límite es solo de la prueba.
+      // The fact is waited for (that Redis deletes it), not a time: the limit is only the test's.
       await vi.waitFor(async () => expect(await raw.exists(`${prefix}corta`)).toBe(0), {
         timeout: 10_000,
         interval: 10,
@@ -175,7 +175,7 @@ serviceSuite("redis", ["TEST_REDIS_URL"], "caché en Redis (servicio real)", () 
               : cache.renewIfOwner(key, `dueño-${i}`, { ttlMs: 60_000 });
           }),
         );
-        // Solo lo logra quien tiene el nombre del ganador; los demás, ni renuevan ni sueltan.
+        // Only whoever has the winner's name manages it; the others neither renew nor release.
         const index = Number(winner.slice("dueño-".length));
         expect(settled.map(Boolean)).toEqual(Array.from({ length: 10 }, (_, i) => i === index));
       }
@@ -201,7 +201,7 @@ serviceSuite("redis", ["TEST_REDIS_URL"], "caché en Redis (servicio real)", () 
       const neighbour = open({ keyPrefix: `${base}b:`, now: clock.now });
       await neighbour.set("vencida", 1, { ttlMs: 1000 });
       clock.advance(1000);
-      // Sin escapar, el patrón del primero alcanzaría al vecino y le borraría lo suyo.
+      // Without escaping, the first's pattern would reach the neighbor and delete theirs.
       expect(await patterned.prune()).toBe(0);
       expect(await raw.exists(`${base}b:vencida`)).toBe(1);
       expect(await neighbour.prune()).toBe(1);
@@ -251,7 +251,7 @@ serviceSuite("redis", ["TEST_REDIS_URL"], "caché en Redis (servicio real)", () 
         S3_BUCKET: "mixto",
         S3_ACCESS_KEY_ID: "id",
         S3_SECRET_ACCESS_KEY: "secret",
-        // Sin ella el modo serverless no arranca (ADR 0133).
+        // Without it serverless mode does not start (ADR 0133).
         CLIENT_IP_HEADER: "x-direccion-inventada",
       },
     };
@@ -259,7 +259,7 @@ serviceSuite("redis", ["TEST_REDIS_URL"], "caché en Redis (servicio real)", () 
     for (const [mode, env] of Object.entries(modes)) {
       it(`en modo ${mode}: la caché de la configuración guarda, reclama, renueva y suelta de verdad`, async () => {
         const config = loadConfig({ ...env, REDIS_COMMAND_TIMEOUT_SECONDS: "3" });
-        // La caché de Redis no toca la base: el cliente de la base nunca llega a conectar.
+        // The Redis cache does not touch the database: the database client never gets to connect.
         const db = createDatabase(config.DATABASE_URL, { poolMax: 1 });
         const cache = createCacheFromConfig(config, db);
         const key = `arranque-${mode}-${randomUUID()}`;
@@ -269,7 +269,7 @@ serviceSuite("redis", ["TEST_REDIS_URL"], "caché en Redis (servicio real)", () 
           expect(await cache.setIfAbsent(`${key}:reclamo`, "A", { ttlMs: 60_000 })).toBe(true);
           expect(await cache.renewIfOwner(`${key}:reclamo`, "A", { ttlMs: 60_000 })).toBe(true);
           expect(await cache.releaseIfOwner(`${key}:reclamo`, "A")).toBe(true);
-          // Vive en Redis, con el prefijo de fábrica.
+          // It lives in Redis, with the factory prefix.
           expect(await raw.exists(`${REDIS_CACHE_KEY_PREFIX}${key}`)).toBe(1);
         } finally {
           await cache.delete(key);
@@ -305,8 +305,8 @@ serviceSuite("redis", ["TEST_REDIS_URL"], "caché en Redis (servicio real)", () 
       const through = new URL(url);
       through.hostname = "127.0.0.1";
       through.port = String(proxy.port);
-      // Los plazos son de la prueba (cortos para no esperar): sin plazo en el cliente, ninguna
-      // de estas operaciones vuelve, y es la propia prueba la que se pasa de su límite.
+      // The deadlines are the test's (short so as not to wait): without a deadline in the client,
+      // none of these operations returns, and it is the test itself that passes its limit.
       const cache = open({
         url: through.toString(),
         connectTimeoutMs: 400,
@@ -314,7 +314,7 @@ serviceSuite("redis", ["TEST_REDIS_URL"], "caché en Redis (servicio real)", () 
         keyPrefix: prefix,
         ...extra,
       });
-      // Para mirar lo que pasó, directo y por otro camino.
+      // To look at what happened, directly and by another path.
       const direct = open({ keyPrefix: prefix });
       return { cache, direct, prefix, proxy };
     }
@@ -337,10 +337,10 @@ serviceSuite("redis", ["TEST_REDIS_URL"], "caché en Redis (servicio real)", () 
         code: "internal",
         details: { reason: "storage_operation_timeout", limitMs: 400 },
       });
-      // La conexión que no contestaba se cerró del lado del cliente: no queda tomada.
+      // The connection that did not answer was closed on the client side: it does not stay taken.
       await untilClosedByClient(at, 1);
       at.mode("pass");
-      // Lo guardado antes sigue, y la caché vuelve a andar por una conexión nueva.
+      // What was saved before is still there, and the cache works again through a new connection.
       expect(await cache.get("antes")).toBe(1);
       expect(await cache.setIfAbsent("despues", "A", { ttlMs: 60_000 })).toBe(true);
       expect(at.counts().accepted).toBeGreaterThanOrEqual(2);
@@ -351,7 +351,7 @@ serviceSuite("redis", ["TEST_REDIS_URL"], "caché en Redis (servicio real)", () 
       const { cache, direct, proxy: at, prefix } = await behindProxy();
       await cache.set("antes", 1);
       at.mode("hold-all");
-      // Estas dos no salen de la máquina: el intermediario las guarda y la conexión se cierra.
+      // These two do not leave the machine: the middleman keeps them and the connection closes.
       const results = await Promise.allSettled([
         cache.set("tarde", "no debe llegar"),
         cache.setIfAbsent("reclamo-tarde", "A", { ttlMs: 60_000 }),
@@ -359,7 +359,7 @@ serviceSuite("redis", ["TEST_REDIS_URL"], "caché en Redis (servicio real)", () 
       expect(results.map((r) => r.status)).toEqual(["rejected", "rejected"]);
       await untilClosedByClient(at, 1);
       at.mode("pass");
-      // Una operación nueva obliga a la conexión nueva; nada de lo anterior se reenvía.
+      // A new operation forces the new connection; nothing from before is resent.
       expect(await cache.get("antes")).toBe(1);
       expect(await direct.get("tarde")).toBeUndefined();
       expect(await direct.get("reclamo-tarde")).toBeUndefined();
@@ -369,8 +369,8 @@ serviceSuite("redis", ["TEST_REDIS_URL"], "caché en Redis (servicio real)", () 
 
     it("si la respuesta se perdió pero el servicio sí ejecutó, el reclamo queda puesto, es de su dueño y vence solo", async () => {
       const { cache, direct, proxy: at, prefix } = await behindProxy();
-      // Con los scripts ya cargados: la primera vez, Redis contesta que no los conoce y el
-      // cliente los envía en un segundo paso, que esta prueba no quiere mezclar.
+      // With the scripts already loaded: the first time, Redis answers that it does not know them
+      // and the client sends them in a second step, which this test does not want to mix in.
       await cache.setIfAbsent("calentar", "A", { ttlMs: 60_000 });
       at.mode("hold-replies");
       await expect(cache.setIfAbsent("reclamo", "A", { ttlMs: 60_000 })).rejects.toMatchObject({
@@ -378,8 +378,9 @@ serviceSuite("redis", ["TEST_REDIS_URL"], "caché en Redis (servicio real)", () 
       });
       await untilClosedByClient(at, 1);
       at.mode("pass");
-      // Redis lo ejecutó: nadie más lo toma mientras valga, y su dueño lo puede soltar. Es lo que
-      // dice el ADR 0075: una consulta que espera, o que su dueño retoma; nunca un dato perdido.
+      // Redis executed it: nobody else takes it while it holds, and its owner can release it. It is
+      // what ADR 0075 says: a query that waits, or that its owner takes up again; never a lost
+      // value.
       expect(await direct.setIfAbsent("reclamo", "B", { ttlMs: 60_000 })).toBe(false);
       expect(await raw.pttl(`${prefix}reclamo`)).toBeGreaterThan(0);
       expect(await cache.renewIfOwner("reclamo", "A", { ttlMs: 60_000 })).toBe(true);
@@ -423,7 +424,7 @@ serviceSuite("redis", ["TEST_REDIS_URL"], "caché en Redis (servicio real)", () 
       }
       await at.up();
       expect(await cache.get("guardada")).toEqual({ valor: 1 });
-      // El reclamo siguió siendo de su dueño: lo que falló no lo tocó.
+      // The claim kept belonging to its owner: what failed did not touch it.
       expect(await cache.renewIfOwner("reclamo", "A", { ttlMs: 60_000 })).toBe(true);
       expect(await cache.get("nueva")).toBeUndefined();
       await wipe(raw, prefix);

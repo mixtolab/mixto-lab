@@ -30,7 +30,7 @@ const defOf = (...parameters: DatasetParameter[]): DatasetDefinition => ({
 const problemsOf = (...parameters: DatasetParameter[]) =>
   checkDatasetDefinition(defOf(...parameters)).map((p) => `${p.path}:${p.problem}`);
 
-/** Una columna como la guardaban las versiones 2 y 3, sin moneda ni unidad. */
+/** A column as versions 2 and 3 saved it, without currency or unit. */
 const oldColumn = (...args: Parameters<typeof plainColumn>) => {
   const { currency: _currency, unit: _unit, ...column } = plainColumn(...args);
   return column;
@@ -69,7 +69,7 @@ describe("dataset-definition: de la versión 1 a la 2", () => {
         role: "measure",
       },
     ]);
-    // Pasa por la 2 y llega a la de hoy.
+    // It goes through 2 and reaches today's.
     expect(datasetDefinitionDocument.serialize(opened.value).schemaVersion).toBe(5);
   });
 
@@ -134,12 +134,12 @@ describe("dataset-definition: de la versión 2 a la 3", () => {
       { ...rangeV2, name: "alta", required: false, default: null, column: null },
       savedV2.parameters[2],
     ]);
-    // Lo demás no cambia: ni las columnas ni el resto de cada parámetro.
+    // The rest does not change: neither the columns nor the rest of each parameter.
     expect(opened.value.columns).toEqual([
       plainColumn("fecha_compra", "date"),
       plainColumn("venta", "decimal"),
     ]);
-    // Sin columna no hay nada que revisar: sigue pudiendo guardarse como versión.
+    // Without a column there is nothing to check: it can still be saved as a version.
     expect(checkDatasetDefinition(opened.value)).toEqual([]);
     const again = datasetDefinitionDocument.serialize(opened.value);
     expect(again.schemaVersion).toBe(5);
@@ -152,7 +152,7 @@ describe("dataset-definition: de la versión 2 a la 3", () => {
   it("la 3 exige la columna de cada rango: un rango sin ella no se guarda", () => {
     const { schemaVersion: _version, ...withoutColumn } = savedV2;
     expect(() => datasetDefinitionDocument.serialize(withoutColumn as never)).toThrow();
-    // Y la 2 no admite la columna: la conversión es de un solo sentido.
+    // And 2 does not admit the column: the conversion goes one way only.
     expect(() =>
       datasetDefinitionDocument.parse({
         ...savedV2,
@@ -183,7 +183,7 @@ describe("dataset-definition: de la versión 2 a la 3", () => {
     expect(problems("fecha_alta")).toEqual(["parameters[0].column:range_column_missing"]);
     expect(problems("tienda")).toEqual(["parameters[0].column:range_column_not_date"]);
     expect(problems("dia")).toEqual(["parameters[0].column:range_column_ambiguous"]);
-    // Sin un resultado medido no hay de dónde elegirla.
+    // Without a measured result there is nothing to choose it from.
     expect(problems("fecha_compra", [])).toEqual(["parameters[0].column:range_column_missing"]);
   });
 
@@ -241,7 +241,7 @@ describe("dataset-definition: de la versión 3 a la 4 (ADR 0223)", () => {
     expect(problems({ format: "number", unit: "k\ng" })).toEqual([
       "columns[0].unit:unit_without_number",
     ]);
-    // Un código ISO 4217 son tres letras mayúsculas.
+    // An ISO 4217 code is three upper case letters.
     expect(() =>
       datasetDefinitionDocument.serialize({
         ...emptyDatasetDefinition(),
@@ -276,7 +276,7 @@ describe("dataset-definition: de la versión 4 a la 5 (ADR 0275)", () => {
       ...emptyDatasetDefinition(),
       references: names.map((name) => ({ name, datasetId: detail })),
     });
-    // El documento rechaza lo que la base no toma como nombre.
+    // The document rejects what the database does not take as a name.
     for (const name of ["Ventas", "1a", "con espacio", "a-b", "", "x".repeat(64), 'a"b']) {
       expect(() => datasetDefinitionDocument.serialize(references(name))).toThrow();
     }
@@ -284,7 +284,7 @@ describe("dataset-definition: de la versión 4 a la 5 (ADR 0275)", () => {
       expect(() => datasetDefinitionDocument.serialize(references(name))).not.toThrow();
       expect(checkDatasetDefinition(references(name))).toEqual([]);
     }
-    // Al guardar: mayúsculas de cualquier idioma, signos que no son letras, y el tope de bytes.
+    // On saving: upper case of any language, signs that are not letters, and the byte cap.
     for (const name of ["Ñandú", "a×b", "ñ".repeat(32)]) {
       expect(checkDatasetDefinition(references(name))).toEqual([
         { path: "references[0].name", problem: "bad_name" },
@@ -527,7 +527,7 @@ describe("checkDatasetDefinition", () => {
         r({ default: { kind: "relative", preset: "last_days", days: 7, previous: true } }),
       ),
     ).toEqual([]);
-    // Un defecto de más días que el máximo no sirve: fallaría cada vez que se use.
+    // A default of more days than the maximum does not serve: it would fail every time it is used.
     const lastDays = (days: number) =>
       r({
         default: { kind: "relative", preset: "last_days", days, previous: false },
@@ -657,7 +657,7 @@ describe("compareDatasetContents", () => {
       reordered: true,
     });
     expect(diff.identical).toBe(false);
-    // Mismo orden, ninguno cambia.
+    // Same order, none changes.
     expect(
       compareDatasetContents(
         content("q", defOf(text("a"), text("b"))),
@@ -747,7 +747,7 @@ describe("compareDatasetContents", () => {
       adjusted: [],
       reordered: false,
     });
-    // La segunda cambia de tipo, la primera no.
+    // The second changes type, the first does not.
     const retyped: DatasetDefinition = {
       ...emptyDatasetDefinition(),
       columns: [plainColumn("x", "integer"), plainColumn("x", "date")],
@@ -758,7 +758,7 @@ describe("compareDatasetContents", () => {
   });
 
   it("idéntico es exacto, aunque el resumen por nombre no vea la diferencia", () => {
-    // Un borrador a medias puede traer dos parámetros con el mismo nombre.
+    // A half-done draft may bring two parameters with the same name.
     const from = defOf(text("a"));
     const to = defOf(text("a", { label: "otra" }), text("a"));
     const diff = compareDatasetContents(content("q", from), content("q", to));

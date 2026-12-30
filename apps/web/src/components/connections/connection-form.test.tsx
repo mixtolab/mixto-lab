@@ -1,6 +1,6 @@
 /**
- * El formulario de una conexión, visto como HTML del servidor: cómo se dibuja cada secreto. Lo
- * que pasa al escribir, cargar un archivo, probar, crear y editar lo cubre el recorrido
+ * The form of a connection, seen as server HTML: how each secret is drawn. What happens on writing,
+ * loading a file, testing, creating and editing is covered by the walkthrough
  * `e2e/secreto-multilinea.spec.ts`.
  */
 import { NextIntlClientProvider } from "next-intl";
@@ -24,7 +24,7 @@ const field = (over: Partial<FormField> & Pick<FormField, "key" | "kind">): Form
   ...over,
 });
 
-// Un conector inventado, con un secreto de cada clase y un texto de varias líneas que no es secreto.
+// A made-up connector, with a secret of each kind and a multi-line text that is not secret.
 const DEFINITION: FormDefinition = {
   connectorId: "inventado",
   name: "Fuente inventada",
@@ -42,7 +42,7 @@ const DEFINITION: FormDefinition = {
   ],
 };
 
-// Inventada: no abre nada.
+// Made up: it opens nothing.
 const KEY_LINES = [
   "-----BEGIN LLAVE INVENTADA-----",
   "bGxhdmUtaW52ZW50YWRhLXNvbG8tcGFyYS1wcnVlYmFzLTAx",
@@ -64,7 +64,7 @@ function render(saved?: SavedConnection, locale: "es" | "en" = "es") {
   );
 }
 
-/** La etiqueta (con sus atributos) del elemento que tiene ese `id`. */
+/** The tag (with its attributes) of the element with that `id`. */
 function tagWithId(html: string, id: string): string {
   const match = new RegExp(`<([a-z]+)\\b[^>]*\\bid="${id}"[^>]*>`).exec(html);
   return match?.[0] ?? "";
@@ -73,14 +73,14 @@ function tagWithId(html: string, id: string): string {
 describe("secretos en el formulario de una conexión", () => {
   it("un secreto de varias líneas no se dibuja como un cuadro de texto a la vista", () => {
     const html = render();
-    // El único cuadro de texto es el de las notas, que no son secretas.
+    // The only text box is that of the notes, which are not secret.
     expect(html.match(/<textarea\b/g)).toHaveLength(1);
     expect(tagWithId(html, "field-notes")).toMatch(/^<textarea\b/);
-    // El campo de la llave dice qué tiene, sin mostrarlo, y se abre solo a pedido.
+    // The key field says what it has, without showing it, and opens only on request.
     expect(tagWithId(html, "field-privateKey")).toMatch(/^<output\b/);
     expect(html).toContain("Nada escrito.");
     expect(html).toContain("Cargar desde un archivo");
-    // Cada botón dice de qué campo es, para un lector de pantalla.
+    // Each button says which field it belongs to, for a screen reader.
     expect(html).toMatch(
       /<button[^>]*aria-expanded="false"[^>]*>Mostrar y escribir<span class="sr-only"> \(Llave privada\)<\/span><\/button>/,
     );
@@ -91,8 +91,8 @@ describe("secretos en el formulario de una conexión", () => {
   });
 
   it("ningún control de un secreto lleva nombre: el navegador no lo manda por su cuenta", () => {
-    // Antes de que cargue el código de la página, el navegador enviaría el formulario él mismo,
-    // con cada campo que tenga nombre en la dirección.
+    // Before the page code loads, the browser would submit the form itself, with each named field
+    // in the address.
     const html = render();
     expect(tagWithId(html, "field-host")).toMatch(/\bname="host"/);
     expect(tagWithId(html, "field-password")).not.toMatch(/\bname=/);
@@ -103,7 +103,7 @@ describe("secretos en el formulario de una conexión", () => {
     const saved: SavedConnection = {
       id: "c1",
       name: "Ventas",
-      // Aunque el servidor mandara un secreto por error, el formulario no lo dibuja.
+      // Even if the server sent a secret by mistake, the form does not draw it.
       config: {
         host: "fuente.ejemplo.test",
         password: "clave-que-no-debe-volver",
@@ -117,7 +117,7 @@ describe("secretos en el formulario de una conexión", () => {
     expect(html).not.toContain("clave-que-no-debe-volver");
     expect(html.split("Hay un valor guardado. Déjalo vacío para conservarlo.")).toHaveLength(3);
     expect(tagWithId(html, "field-privateKey")).toMatch(/^<output\b/);
-    // La llave es optativa: se puede pedir quitar la guardada.
+    // The key is optional: removing the saved one can be asked.
     expect(html).toContain("Quitar el valor guardado");
   });
 

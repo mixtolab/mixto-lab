@@ -1,258 +1,254 @@
-# 0022. Contrato del conector
+# 0022. Connector contract
 
-Fecha: 2026-11-18. Estado: aprobada por el equipo el 2026-11-18, con todas las propuestas (contrato
-de una sola vez). Tarea 1 de F1. Lo marcado como propuesta no estaba pedido. Revisada en una
-sesión nueva el mismo día: lo que cambió está en "Cambios de la revisión", y el equipo aprobó esos
-cambios el 2026-11-18.
+Date: 2026-11-18. Status: approved by the team on 2026-11-18, with all the proposals (a one-time
+contract). Task 1 of F1. Anything marked as a proposal was not requested. Reviewed in a new session on
+the same day: what changed is in "Changes from the review", and the team approved those changes on
+2026-11-18.
 
-Lo pedido: el contrato que cumple cualquier fuente de datos para conectarse al producto, en
-`packages/connectors`: manifiesto, métodos, diez tipos comunes y siete clases de error. Queda
-terminado cuando un conector de mentira, en memoria, compila contra el contrato y se registra.
+The request: the contract every data source meets to connect to the product, in `packages/connectors`:
+manifest, methods, ten common types and seven error classes. It is done when a fake in-memory connector
+compiles against the contract and registers.
 
-## Decisión
+## Decision
 
-**Un conector son tres cosas.** Su manifiesto, `test` (prueba una conexión) y `open` (abre una
-sesión). Los demás métodos van sobre la sesión. El conector no guarda nada entre sesiones y no
-ve nada de la app: recibe sus datos de conexión ya validados y un contexto con la señal para
-cancelar, la puerta a la red y el registro.
+**A connector is three things.** Its manifest, `test` (tests a connection) and `open` (opens a session).
+The other methods go on the session. The connector stores nothing between sessions and sees nothing of
+the app: it receives its connection data already validated and a context with the cancellation signal,
+the network door and the log.
 
-**El manifiesto es un dato llano**, sin funciones: sale por la API tal cual. Declara:
+**The manifest is plain data**, without functions: it goes out through the API as is. It declares:
 
-| Parte                                          | Qué dice                                                                            |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `contract`                                     | Para qué versión del contrato fue escrito. Hoy, 1.                                  |
-| `id`, `version`, `name`, `description`, `icon` | Identidad. Los textos van en español e inglés.                                      |
-| `family`                                       | `sql` (la fuente ejecuta la consulta), `tabular` o `api` (la fuente entrega filas). |
-| `config.fields`                                | Los campos de la conexión, con cuáles son secretos.                                 |
-| `dialect` (solo `sql`)                         | Comillas de los nombres y su escape, estilo de parámetros y cómo limitar.           |
-| `resource` (solo `tabular` y `api`)            | Los campos que dicen qué se lee, y si el contenido lo sube una persona.             |
-| `capabilities`                                 | Lo que sabe hacer.                                                                  |
-| `requirements`                                 | Lo que exige de la instalación.                                                     |
-| `settingsVersion`                              | La versión de lo que se guarda de este conector.                                    |
+| Part                                           | What it says                                                                       |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `contract`                                     | For which version of the contract it was written. Today, 1.                        |
+| `id`, `version`, `name`, `description`, `icon` | Identity. Texts go in Spanish and English.                                         |
+| `family`                                       | `sql` (the source runs the query), `tabular` or `api` (the source delivers rows).  |
+| `config.fields`                                | The connection's fields, with which are secret.                                    |
+| `dialect` (only `sql`)                         | Quotes of names and their escape, parameter style and how to limit.                |
+| `resource` (only `tabular` and `api`)          | The fields that say what is read, and whether the content is uploaded by a person. |
+| `capabilities`                                 | What it knows how to do.                                                           |
+| `requirements`                                 | What it requires of the installation.                                              |
+| `settingsVersion`                              | The version of what is saved of this connector.                                    |
 
-**Seis capacidades**: `catalog` (listar recursos y columnas), `estimate` (costo sin ejecutar),
-`cancel` (cancelar detiene el trabajo en la fuente), `streaming` (entrega sin tener todo en
-memoria), `read_only_session` (abre la sesión en solo lectura) y `async_jobs` (lanza una
-consulta y la recoge después). Las tres que dependen de ejecutar una consulta (`estimate`,
-`read_only_session`, `async_jobs`) son solo de la familia `sql`.
+**Six capabilities**: `catalog` (listing resources and columns), `estimate` (cost without running),
+`cancel` (canceling stops the work at the source), `streaming` (delivers without holding everything in
+memory), `read_only_session` (opens the session read-only) and `async_jobs` (launches a query and
+collects it later). The three that depend on running a query (`estimate`, `read_only_session`,
+`async_jobs`) belong only to the `sql` family.
 
-**Tres requisitos**: `outbound_network`, `native_binaries` y `local_disk`.
+**Three requirements**: `outbound_network`, `native_binaries` and `local_disk`.
 
-**Los métodos de la sesión salen de lo declarado**, y el compilador lo exige: un conector que
-declara una capacidad y no trae su método no compila.
+**The session's methods come from what is declared**, and the compiler requires it: a connector that
+declares a capability and does not provide its method does not compile.
 
-| Declara                   | La sesión tiene                          |
+| Declares                  | The session has                          |
 | ------------------------- | ---------------------------------------- |
-| familia `sql`             | `execute(consulta, parámetros, límites)` |
-| familia `tabular` o `api` | `read(recurso, opciones, límites)`       |
+| `sql` family              | `execute(consulta, parámetros, límites)` |
+| `tabular` or `api` family | `read(recurso, opciones, límites)`       |
 | `catalog`                 | `introspect`                             |
 | `estimate`                | `estimate`                               |
-| `async_jobs`              | `start`, `check`, `collect` y `stop`     |
-| siempre                   | `close`                                  |
+| `async_jobs`              | `start`, `check`, `collect` and `stop`   |
+| always                    | `close`                                  |
 
-**Los valores nunca se pegan en el texto de la consulta.** Viajan aparte, con su tipo. El
-dialecto dice cómo los recibe la fuente: con número (`$1`), en orden (`?`), con nombre (`@p1`)
-o `inline`. Con `inline` la fuente no tiene parámetros y el conector está obligado a entregar
-`literal`, su función de escape. Una lista de valores la expande el motor: una marca por valor.
+**Values are never pasted into the query text.** They travel separately, with their type. The dialect
+says how the source receives them: numbered (`$1`), positional (`?`), named (`@p1`) or `inline`. With
+`inline` the source has no parameters and the connector must provide `literal`, its escape function. The
+engine expands a list of values: one placeholder per value.
 
-**Un resultado se lee por lotes**: `columns`, `next()` (un lote o `null`), `stats()` y
-`close()`. Quien lo pide siempre lo cierra. Los límites (`maxRows`, `maxBatchRows`,
-`timeoutMs`, `maxBytesRead`) los hace cumplir el motor contando; el conector los recibe para
-pedirle menos trabajo a la fuente cuando puede.
+**A result is read in batches**: `columns`, `next()` (a batch or `null`), `stats()` and `close()`.
+Whoever requests it always closes it. The engine enforces the limits (`maxRows`, `maxBatchRows`,
+`timeoutMs`, `maxBytesRead`) by counting; the connector receives them so it can ask the source for less
+work when possible.
 
-**Diez tipos comunes, cada uno con una sola forma de viajar**, que cabe en JSON sin perder nada:
+**Ten common types, each with a single way of traveling**, that fits in JSON without losing anything:
 
-| Tipo       | Cómo viaja                                                                  |
-| ---------- | --------------------------------------------------------------------------- |
-| `text`     | Texto.                                                                      |
-| `integer`  | Número si cabe exacto; si no, texto con sus dígitos.                        |
-| `decimal`  | Siempre texto, con sus decimales: `-1234.5600`.                             |
-| `float`    | Número.                                                                     |
-| `boolean`  | `true` o `false`.                                                           |
-| `date`     | `AAAA-MM-DD`.                                                               |
-| `datetime` | `AAAA-MM-DDTHH:mm:ss`, con `Z` al final si es un instante (siempre en UTC). |
-| `time`     | `HH:mm:ss`.                                                                 |
-| `json`     | Un valor JSON.                                                              |
-| `binary`   | Texto en base64.                                                            |
+| Type       | How it travels                                                               |
+| ---------- | ---------------------------------------------------------------------------- |
+| `text`     | Text.                                                                        |
+| `integer`  | Number if it fits exactly; if not, text with its digits.                     |
+| `decimal`  | Always text, with its decimals: `-1234.5600`.                                |
+| `float`    | Number.                                                                      |
+| `boolean`  | `true` or `false`.                                                           |
+| `date`     | `AAAA-MM-DD`.                                                                |
+| `datetime` | `AAAA-MM-DDTHH:mm:ss`, with `Z` at the end if it is an instant (always UTC). |
+| `time`     | `HH:mm:ss`.                                                                  |
+| `json`     | A JSON value.                                                                |
+| `binary`   | Text in base64.                                                              |
 
-Cualquiera puede ser nulo. Lo que el tipo no puede representar (NaN, infinitos, años fuera de
-0001 a 9999) llega como nulo. `toCommonValue` hace la conversión y `isCommonValue` la comprueba.
+Any of them can be null. Whatever the type cannot represent (NaN, infinities, years outside 0001
+to 9999) arrives as null. `toCommonValue` does the conversion and `isCommonValue` checks it.
 
-**Siete clases de error**, como `SourceError`: `configuration`, `authentication`, `permission`,
-`syntax`, `limit_exceeded`, `timeout` y `unavailable`. Cada una lleva un mensaje fijo, escrito
-por el conector, y aparte el mensaje original de la fuente. La clase y el mensaje fijo salen por
-la API a cualquiera que reciba el error. El mensaje original no: puede nombrar tablas o traer
-el valor de una fila, así que solo lo entrega la ruta a quien tiene permiso para verlo. Lo que
-un conector lance y no sea un `SourceError` se trata como falla del conector: sale como error
-interno, sin detalle.
+**Seven error classes**, as `SourceError`: `configuration`, `authentication`, `permission`, `syntax`,
+`limit_exceeded`, `timeout` and `unavailable`. Each carries a fixed message, written by the connector,
+and separately the source's original message. The class and the fixed message go out through the API to
+anyone who receives the error. The original message does not: it can name tables or include a row's
+value, so only the route gives it to someone with permission to see it. Anything a connector throws that
+is not a `SourceError` is treated as a connector failure: it goes out as an internal error, with no
+detail.
 
-**La prueba de conexión devuelve un diagnóstico por pasos**: `resolve`, `connect`,
-`authenticate`, `read` y `write_check`, cada uno pasó, falló o se saltó, con el error del que
-falló. Además dice si la credencial puede escribir: `detected`, `not_detected` o `unknown`.
+**The connection test returns a step-by-step diagnosis**: `resolve`, `connect`, `authenticate`, `read`
+and `write_check`, each of which passed, failed or was skipped, with the error of the one that failed.
+It also says whether the credential can write: `detected`, `not_detected` or `unknown`.
 
-**El registro** (`createConnectorRegistry`) revisa cada conector al anotarlo, rechaza un `id`
-repetido y entrega los manifiestos ordenados.
+**The registry** (`createConnectorRegistry`) checks each connector as it is registered, rejects a
+repeated `id` and returns the manifests in order.
 
-**Un conector de mentira de cada clase** vive en `@mixto/connectors/testing`, sobre una fuente
-en memoria con cuentas, tablas y trabajos: `memory-sql` declara las seis capacidades y
-`memory-rows` lee recursos y contenido subido. Los datos son inventados.
+**A fake connector of each class** lives in `@mixto/connectors/testing`, over an in-memory
+source with accounts, tables and jobs: `memory-sql` declares the six capabilities and
+`memory-rows` reads resources and uploaded content. The data are made up.
 
-## Propuestas (no estaban pedidas)
+## Proposals (they were not asked for)
 
-El equipo las aprobó todas el 2026-11-18, tal como estaban. La revisión cambió después dos puntos de
-lo aprobado: quién ve el mensaje original de la fuente y cómo se escapan los nombres citados.
-El equipo aprobó los dos cambios el mismo día (ver "Cambios de la revisión").
+The team approved them all on 2026-11-18, as they were. The review then changed two points of
+what was approved: who sees the source's original message and how quoted names are escaped.
+The team approved both changes on the same day (see "Changes from the review").
 
-- **Sesiones.** El plan listaba los métodos sueltos, cada uno con los datos de la conexión.
-  Aquí `open` devuelve una sesión y los métodos van sobre ella. Así el motor reutiliza
-  conexiones, decide cuántas abrir y siempre las cierra, y el modo de solo lectura y la
-  cancelación tienen dónde vivir. Una sesión atiende un llamado a la vez.
-- **Campos declarados en vez de un esquema Zod por conector.** El plan decía "esquema Zod".
-  Un esquema Zod es código: no viaja por la API ni dice cómo dibujar un formulario. El conector
-  declara una lista de campos de cinco clases (texto, secreto, entero, sí o no, lista cerrada)
-  y de esa sola lista salen el formulario, la validación, qué se cifra y los tipos al compilar.
-  Zod se sigue usando por dentro para revisar el manifiesto.
-- **Los textos del conector van en su manifiesto**, en español e inglés obligatorios. Sumar un
-  conector no toca los archivos de idioma de la app.
-- **`settingsVersion` y conversiones.** Lo guardado de un conector lleva versión, igual que todo
-  documento (ADR 0005). Cambiar sus campos exige subirla y entregar la conversión de cada
-  versión anterior; sin ella el conector no se registra. Lo guardado por una versión más nueva
-  se rechaza, no se adivina.
-- **La puerta a la red.** Un conector nunca abre una conexión por su cuenta: pide el destino a
-  `context.network.endpoint` o usa `context.network.fetch`. Ahí se revisan los destinos (tarea
-  4), y es el punto de "transporte" que pedía el plan: un túnel se suma ahí sin tocar ningún
-  conector.
-- **Código de error nuevo en `core`: `source_error`, estado 424.** Así la clase de la falla y
-  el mensaje fijo del conector salen por la API en vez de quedar como error interno. Se eligió
-  424 y no 502 porque los intermediarios suelen cambiar la respuesta de un 502 por una página
-  propia.
-- **La forma exacta de cada tipo**: el entero como número cuando cabe, la `Z` que distingue un
-  instante de una hora de reloj, la fracción de segundo sin ceros al final, y nulo para lo que
-  no se puede representar. El plan solo fijaba que enteros grandes y decimales viajan como texto.
-- **Trabajos que se recogen después** como cuatro métodos con un comprobante que se guarda y
-  sirve desde otra sesión. Es lo que necesita una consulta larga en modo serverless (tarea 11).
-- **Opciones de recurso, contenido subido y tipos corregidos.** `read` recibe las opciones
-  declaradas en `resource.fields`, el contenido que subió una persona (`upload`) y los tipos
-  que corrigió a mano (`typeOverrides`). La tarea 17 confirma o ajusta estas dos últimas.
-- **Los parámetros pueden ser de ocho tipos**: todos menos `json` y `binary`.
-- **El dialecto no declara tipos.** El plan los nombraba. La traducción de tipos la hace el
-  conector en código y cada parámetro viaja con su tipo común, así que el motor no los
-  necesita. Si el editor o el agente los piden, se agregan como dato opcional.
-- **Versión del contrato en el manifiesto** (`contract: 1`). Un conector escrito para otra
-  versión se rechaza al registrarlo con un mensaje claro.
-- **El ícono es un SVG opcional** que la interfaz muestra solo como imagen, nunca insertado en
-  la página.
-- **Topes**: 64 campos, textos de 500 caracteres, mensaje de la fuente de 4.000, números de
-  1.000 dígitos.
+- **Sessions.** The plan listed separate methods, each taking the connection data. Here `open` returns a
+  session and the methods go on it. That way the engine reuses connections, decides how many to open and
+  always closes them, and read-only mode and cancellation have somewhere to live. A session handles one
+  call at a time.
+- **Declared fields instead of a Zod schema per connector.** The plan said "Zod schema". A Zod schema is
+  code: it does not travel through the API or say how to draw a form. The connector declares a list of
+  fields of five classes (text, secret, integer, yes or no, closed list), and from that single list come
+  the form, the validation, what gets encrypted and the compile-time types. Zod is still used internally
+  to check the manifest.
+- **The connector's texts go in its manifest**, with Spanish and English required. Adding a connector
+  does not touch the app's language files.
+- **`settingsVersion` and conversions.** What is saved for a connector carries a version, like every
+  document (ADR 0005). Changing its fields requires raising it and supplying the conversion from each
+  previous version; without it the connector does not register. Anything saved by a newer version is
+  rejected, not guessed.
+- **The network door.** A connector never opens a connection on its own: it asks
+  `context.network.endpoint` for the destination or uses `context.network.fetch`. Destinations are
+  checked there (task 4), and it is the "transport" point the plan asked for: a tunnel is added there
+  without touching any connector.
+- **New error code in `core`: `source_error`, status 424.** That way the failure class and the
+  connector's fixed message go out through the API instead of remaining an internal error. 424 was
+  chosen over 502 because proxies tend to replace a 502 response with a page of their own.
+- **The exact form of each type**: an integer as a number when it fits, the `Z` that tells an instant
+  from a wall-clock time, fractions of a second without trailing zeros, and null for what cannot be
+  represented. The plan only fixed that large integers and decimals travel as text.
+- **Jobs collected later** as four methods with a receipt that is saved and works from another session.
+  It is what a long query needs in serverless mode (task 11).
+- **Resource options, uploaded content and corrected types.** `read` receives the options declared in
+  `resource.fields`, the content a person uploaded (`upload`) and the types they corrected by hand
+  (`typeOverrides`). Task 17 confirms or adjusts the last two.
+- **Parameters can be of eight types**: all except `json` and `binary`.
+- **The dialect does not declare types.** The plan named them. The connector translates types in code
+  and each parameter travels with its common type, so the engine does not need them. If the editor or
+  the agent ask for them, they can be added as an optional field.
+- **Contract version in the manifest** (`contract: 1`). A connector written for another version is
+  rejected at registration with a clear message.
+- **The icon is an optional SVG** that the interface only shows as an image, never inserting it into the
+  page.
+- **Caps**: 64 fields, texts of 500 characters, a source message of 4,000, numbers of 1,000 digits.
 
-## Cambios de la revisión (2026-11-18)
+## Changes from the review (2026-11-18)
 
-Otra sesión revisó el contrato desde cero. Los dos primeros cambian lo que el equipo había aprobado:
-los propuso la revisión y el equipo los aprobó el 2026-11-18. El resto son arreglos.
+Another session reviewed the contract from scratch. The first two points change what the team had
+approved: the review proposed them and the team approved them on 2026-11-18. The rest are fixes.
 
-- **El mensaje original de la fuente ya no sale solo por la API.** Antes iba en el detalle
-  público de todo `source_error`. Una fuente contesta cosas como "no es un número: (el valor)",
-  con el dato de una fila, o nombra tablas que la persona no puede ver: quien solo mira una
-  página lo habría recibido, y la tarea 25 promete que un dato sin permiso no sale por ningún
-  camino. Ahora el error público trae la clase y el mensaje fijo del conector. El original va
-  en el error (`sourceMessage`) y en `toSourceErrorData`, y lo agrega la ruta para quien edita
-  la consulta o administra la conexión. El diagnóstico de la prueba de conexión lo sigue
-  trayendo, porque es para quien administra la conexión.
-- **El dialecto declara cómo se escapa un nombre citado** (`identifierEscape`: `doubled` o
-  `backslash`), sin valor por defecto. Antes se repetía siempre la comilla. En las fuentes que
-  leen la barra invertida como escape dentro de un nombre citado, eso no encierra el nombre: uno
-  armado a propósito cerraba las comillas y seguía como consulta. Entre las referencias de F1
-  hay una fuente así (tarea 15).
-- El conector revisado (`checkConnector`, `defineConnector`, el registro) hace cumplir dos
-  promesas en cada llamado: `test` y `open` reciben los datos de la conexión validados contra
-  los campos del manifiesto, y la sesión que entrega `open` trae `close` y cada método
-  declarado. Antes eran reglas que quien llama debía recordar.
-- Los caracteres de control que se rechazan en un campo de una línea y en un nombre incluyen
-  ahora el segundo bloque de control y los separadores de línea y de párrafo.
-- Un JSON con más de 64 niveles llega como nulo, igual que lo demás que un tipo no puede
-  representar. Antes hacía fallar la consulta entera como error del conector.
-- `localize` con una variante regional que el conector no trae (`es-419`) entrega el idioma
-  (`es`) antes de caer al inglés.
-- Quedó escrito lo que estaba implícito: la señal del contexto cancela solo la prueba o la
-  apertura; mientras un resultado sigue abierto, la sesión está ocupada; y el mensaje fijo de un
-  error no trae nombres ni valores de la fuente.
+- **The source's original message no longer goes out through the API by itself.** Before, it was in the
+  public detail of every `source_error`. A source answers things like "it is not a number: (the value)",
+  with a row's data, or names tables the person cannot see: someone who only views a page would have
+  received it, and task 25 promises that data without permission does not get out by any path. Now the
+  public error carries the class and the connector's fixed message. The original goes in the error
+  (`sourceMessage`) and in `toSourceErrorData`, and the route adds it for people who edit the query or
+  administer the connection. The connection test's diagnosis still includes it, because it is for
+  whoever administers the connection.
+- **The dialect declares how a quoted name is escaped** (`identifierEscape`: `doubled` or `backslash`),
+  with no default. Before, the quote was always doubled. In sources that read a backslash as an escape
+  inside a quoted name, that does not contain the name: a name crafted on purpose closed the quotes and
+  carried on as a query. One of F1's reference sources is like this (task 15).
+- The checked connector (`checkConnector`, `defineConnector`, the registry) enforces two promises on
+  every call: `test` and `open` receive the connection data validated against the manifest's fields, and
+  the session `open` returns has `close` and every declared method. Before, these were rules the caller
+  had to remember.
+- The control characters rejected in a single-line field and in a name now include the second control
+  block and the line and paragraph separators.
+- JSON nested more than 64 levels deep arrives as null, like anything else a type cannot represent.
+  Before, it made the whole query fail as a connector error.
+- `localize` with a regional variant the connector does not provide (`es-419`) returns the language
+  (`es`) before falling back to English.
+- What was implicit is now written down: the context's signal cancels only the test or the opening;
+  while a result is still open, the session is busy; and an error's fixed message contains no names or
+  values from the source.
 
-Revisado y sin cambios: los campos declarados en vez de un esquema Zod por conector y el
-dialecto sin tipos se sostienen. Ningún problema de `fields.ts` nombra un valor, `placeholder`
-solo escribe nombres llanos, y los tipos que atan la sesión al manifiesto (`SessionOf`,
-`AnyConnector`) hacen lo que dicen.
+Reviewed and left unchanged: declared fields instead of a Zod schema per connector, and the dialect
+without types, both hold up. No problem reported by `fields.ts` names a value, `placeholder` only writes
+plain names, and the types that tie the session to the manifest (`SessionOf`, `AnyConnector`) do what
+they say.
 
-## Lo que cuesta
+## What it costs
 
-- Un formulario que no cabe en cinco clases de campo no se puede declarar. El caso conocido es
-  entrar a una fuente con una ventana de permiso (OAuth con redirección). No está en F1; cuando
-  llegue, se agrega una clase de campo.
-- Declarar los campos con sus textos en dos idiomas es más largo que un esquema.
-- Los tipos que atan la sesión al manifiesto son densos de leer. A cambio, el error aparece al
-  compilar y no en producción.
-- `introspect` devuelve el catálogo de una vez, hasta un tope, y avisa si quedó cortado. No hay
-  forma de pedir solo una parte (un esquema, lo que calza con una búsqueda). En una fuente con
-  más recursos que el tope, lo que queda fuera no se puede explorar. Si la tarea 7 lo necesita,
-  se agrega como dato opcional del pedido (anotado por la revisión).
+- A form that does not fit the five field classes cannot be declared. The known case is signing in to a
+  source through a permission window (OAuth with redirect). It is not in F1; when it arrives, a field
+  class is added.
+- Declaring the fields with their texts in two languages takes longer than writing a schema.
+- The types that tie the session to the manifest are dense to read. In return, errors show up at compile
+  time and not in production.
+- `introspect` returns the whole catalog at once, up to a cap, and warns if it was truncated. There is
+  no way to ask for just a part (one schema, what matches a search). In a source with more resources
+  than the cap, whatever is left out cannot be explored. If task 7 needs it, it is added as an optional
+  field of the request (noted by the review).
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Tarea 2 (suite de conformidad).** Parte de `@mixto/connectors/testing`. Debe comprobar con
-  `missingSessionMethods` que la sesión cumple lo declarado, con `isCommonValue` que cada valor
-  viene en su forma única, que el resultado respeta el protocolo de lotes, que `literal`
-  resiste la lista de entradas maliciosas, y exigir un ejemplo guardado por cada
-  `settingsVersion` anterior. La lista de entradas maliciosas debe atacar también los nombres:
-  crear en la fuente de prueba una tabla o columna con comillas y barras invertidas en el
-  nombre y leerla citada con `quoteIdentifier`, para comprobar que el `identifierEscape`
-  declarado es el de la fuente. Y comprobar que el mensaje fijo de un error no repite lo que se
-  le mandó a la fuente.
-- **Tarea 3 (conexiones y secretos).** `splitSecrets` separa lo que se cifra. Lo guardado se
-  lee con `readStoredConfig`. El contrato oculta contraseñas escritas dentro de una dirección;
-  falta quitar de errores y registros los secretos de la conexión por su valor, antes de que
-  salgan a cualquier parte. Eso cubre también una contraseña escrita como `clave=valor` en el
-  mensaje de la fuente, que el contrato no reconoce.
-- **Tarea 4 (destinos de red).** Implementa `ConnectorNetwork`. Conviene una regla que impida a
-  un conector importar la red directamente.
-- **Tarea 6 (formulario).** Se dibuja desde `config.fields`: `advanced` pliega, `visibleWhen`
-  muestra u oculta, `example` va en gris, y un secreto `multiline` acepta un archivo de llave.
-- **Tarea 9 (motor).** Hace cumplir los límites contando, aunque el conector no los respete, y
-  usa `quoteIdentifier`, `qualifiedName` y `placeholder` para armar la consulta. El tope de
-  tamaño del resultado es suyo: no viaja al conector. Anota cada falla de la fuente completa
-  (`toSourceErrorData`) en el historial y en el registro, porque el registro general no trae
-  el mensaje original.
-- **Rutas que devuelven una falla de la fuente (6, 9, 13).** El error público no trae el
-  mensaje original. La ruta lo agrega solo después de preguntar con `can` si quien pide puede
-  editar esa consulta o administrar esa conexión.
-- **Tarea 15 (bodega).** Declara el `identifierEscape` de su fuente mirando su documentación.
-- **Tareas 5, 15, 17 y 18.** Cada conector declara con `defineConnector` y se anota en el
-  registro al arrancar la app. Ninguno nombra su plataforma fuera de su propia carpeta.
+- **Task 2 (conformance suite).** It starts from `@mixto/connectors/testing`. It must check with
+  `missingSessionMethods` that the session provides what is declared, with `isCommonValue` that every
+  value comes in its single form, that the result follows the batch protocol, that `literal` withstands
+  the list of malicious inputs, and require a saved example for each previous `settingsVersion`. The
+  malicious inputs must also attack names: create in the test source a table or column with quotes and
+  backslashes in its name and read it quoted with `quoteIdentifier`, to check that the declared
+  `identifierEscape` is the source's. And check that an error's fixed message does not repeat what was
+  sent to the source.
+- **Task 3 (connections and secrets).** `splitSecrets` separates what gets encrypted. What is saved is
+  read with `readStoredConfig`. The contract hides passwords written inside a URL; it remains to strip
+  the connection's secrets from errors and logs by their value, before they go anywhere. That also
+  covers a password written as `clave=valor` in the source's message, which the contract does not
+  recognize.
+- **Task 4 (network destinations).** It implements `ConnectorNetwork`. A rule that stops a connector
+  from importing the network directly is advisable.
+- **Task 6 (form).** It is drawn from `config.fields`: `advanced` collapses, `visibleWhen` shows or
+  hides, `example` appears in gray, and a `multiline` secret accepts a key file.
+- **Task 9 (engine).** It enforces the limits by counting, even if the connector does not respect them,
+  and uses `quoteIdentifier`, `qualifiedName` and `placeholder` to build the query. The cap on result
+  size is its own: it does not travel to the connector. It records each source failure in full
+  (`toSourceErrorData`) in the history and in the log, because the general log does not include the
+  original message.
+- **Routes that return a source failure (6, 9, 13).** The public error does not include the original
+  message. The route adds it only after asking with `can` whether the requester can edit that query or
+  administer that connection.
+- **Task 15 (warehouse).** It declares its source's `identifierEscape` looking at its documentation.
+- **Tasks 5, 15, 17 and 18.** Each connector is declared with `defineConnector` and registered when the
+  app starts. None of them names its platform outside its own folder.
 
-## Cómo se prueba
+## How it is tested
 
-- 239 pruebas en `packages/connectors` y una nueva en `core`.
-- Los dos conectores de mentira se declaran, se registran y se usan de punta a punta: prueba
-  de conexión con cada falla, catálogo, consulta con los diez tipos, parámetros, lotes,
-  límites, cancelación, estimación, trabajos entre sesiones, lectura de recursos y de
-  contenido subido.
-- `contract.types.test.ts` comprueba lo que no debe compilar: una capacidad sin su método, una
-  sesión sin `close`, un dialecto `inline` sin `literal`, un campo que el manifiesto no declara.
-- La contraseña de prueba no aparece en ningún diagnóstico, error ni línea del registro.
-- El dato de una fila que la fuente repite en su mensaje no aparece en el error público.
-- Un nombre armado para cerrar las comillas con una barra invertida queda encerrado.
+- 239 tests in `packages/connectors` and a new one in `core`.
+- The two fake connectors are declared, registered and used end to end: connection
+  test with each failure, catalog, query with the ten types, parameters, batches,
+  limits, cancellation, estimate, jobs between sessions, reading of resources and of
+  uploaded content.
+- `contract.types.test.ts` checks what must not compile: a capability without its method, a
+  session without `close`, an `inline` dialect without `literal`, a field the manifest does not declare.
+- The test password does not appear in any diagnosis, error or log line.
+- The datum of a row the source repeats in its message does not appear in the public error.
+- A name built to close the quotes with a backslash stays enclosed.
 
-## Segunda ronda del contrato (ADR 0066, 2026-11-20)
+## Second round of the contract (ADR 0066, 2026-11-20)
 
-El equipo aprobó el 2026-11-20 la segunda ronda, que cambia este contrato. El detalle está en el
-[ADR 0066](0066-second-round-of-the-connector-contract.md). Lo que dejó de ser como dice arriba:
+The team approved on 2026-11-20 the second round, which changes this contract. The detail is in [ADR
+0066](0066-second-round-of-the-connector-contract.md). What no longer holds as described above:
 
-- La versión del contrato es la 2 (`contract: 2`).
-- El dialecto declara además cómo escapa los textos (`stringEscape`) y qué separa dos sentencias
-  (`statementSeparator`), y puede declarar el nombre de cada tipo de parámetro
-  (`parameterTypes`): con eso la marca va con su tipo.
-- Los requisitos son cuatro: se suma `local_files`.
-- `read_only_session` promete el efecto y dice que decide la fuente: abre la sesión en solo
-  lectura, o clasifica cada sentencia antes de ejecutarla.
-- `not_detected` es una revisión completa de los permisos de escritura; quien miró una parte
-  dice `unknown`.
-- Las opciones de `read` las valida y completa `checkConnector` antes de llamar al conector.
-- El tope de 1.000 dígitos vale también para un `bigint`.
+- The contract's version is 2 (`contract: 2`).
+- The dialect also declares how it escapes texts (`stringEscape`) and what separates two statements
+  (`statementSeparator`), and can declare the name of each parameter type (`parameterTypes`): with that,
+  the placeholder carries its type.
+- The requirements are four: `local_files` is added.
+- `read_only_session` promises the effect and says the source decides how: it either opens the session
+  read-only or classifies each statement before running it.
+- `not_detected` means the write permissions were checked completely; a connector that only looked at
+  part of them says `unknown`.
+- `read`'s options are validated and completed by `checkConnector` before the connector is called.
+- The cap of 1,000 digits also applies to a `bigint`.

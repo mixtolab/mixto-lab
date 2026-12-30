@@ -1,12 +1,13 @@
 /**
- * El corte por plazo llega al servidor (ADR 0134), contra Postgres de verdad.
+ * The deadline cut reaches the server (ADR 0134), against a real Postgres.
  *
- * Lo que se corta es siempre algo que no puede responder (una sentencia que espera una tabla que
- * otra sesión tomó, o una red trabada), así que solo el plazo lo termina. Los plazos del retiro (el
- * de entregar el pedido de corte y el del cierre) son de horas y los controla la prueba
- * (`controlDeadlines`, ADR 0115): lo sano nunca los alcanza, y donde la prueba quiere que venzan,
- * los suelta ella. La medición del issue usa su plazo de sentencia de 300 ms de verdad: en ese pool
- * nada sano corre contra él, porque la única sentencia que piden es la que espera la tabla.
+ * What is cut is always something that cannot respond (a statement waiting for a table another
+ * session took, or a stuck network), so only the deadline ends it. The retirement deadlines (that
+ * of delivering the cut request and that of closing) are hours long and the test controls them
+ * (`controlDeadlines`, ADR 0115): the healthy never reaches them, and where the test wants them to
+ * expire, it releases them. The issue's measurement uses its real 300 ms statement deadline: in
+ * that pool nothing healthy runs against it, because the only statement asked is the one that waits
+ * for the table.
  */
 import { connect, createServer, type Socket } from "node:net";
 import { sql } from "drizzle-orm";
@@ -23,14 +24,14 @@ import {
   type TestDatabase,
 } from "./test-database";
 
-/** Plazos de horas, distintos entre sí y de cualquier reloj de la prueba: ninguno corre solo. */
+/** Deadlines of hours, different from each other and from any test clock: none runs by itself. */
 const SHORT_MS = 3_100_001;
 const OTHER_MS = 3_200_002;
 const CANCEL_MS = 3_300_003;
 const CLOSE_MS = 3_400_004;
 const TEST_MS = 30_000;
 
-/** El código del pedido de corte en el protocolo de Postgres. */
+/** The code of the cut request in the Postgres protocol. */
 const CANCEL_REQUEST_CODE = 80_877_102;
 
 let t: TestDatabase;
@@ -49,8 +50,8 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  // Si una prueba falló antes de soltar los plazos del retiro, cerrar el pool no se queda
-  // esperándolos: se sueltan hasta que todos los pools cerraron.
+  // If a test failed before releasing the retirement deadlines, closing the pool does not stay
+  // waiting for them: they are released until all pools closed.
   let closed = false;
   const closing = Promise.all(pools.splice(0).map((db) => closeDatabase(db).catch(() => {})));
   void closing.then(() => {
@@ -70,7 +71,7 @@ afterAll(async () => {
   await t.drop();
 });
 
-/** La dirección de la base, entrando con un nombre de aplicación propio para contarla. */
+/** The database address, entering with an application name of its own to count it. */
 function withName(url: string, name: string): string {
   const named = new URL(url);
   named.searchParams.set("application_name", name);
@@ -78,7 +79,7 @@ function withName(url: string, name: string): string {
 }
 
 function open(url: string, options: Parameters<typeof createDatabase>[1]): Database {
-  // Los avisos del pool no van a la salida de las pruebas; la que los mira pasa su función.
+  // The pool warnings do not go to the test output; the one that looks at them passes its function.
   const db = createDatabase(url, { onPoolError: () => {}, onCancelFailed: () => {}, ...options });
   pools.push(db);
   return db;
@@ -93,7 +94,7 @@ function failure(work: PromiseLike<unknown>): Promise<unknown> {
   );
 }
 
-/** Cuántos procesos tiene el servidor con ese nombre de aplicación. */
+/** How many processes the server has with that application name. */
 async function onServer(name: string): Promise<number> {
   const result = await t.db.execute<{ n: number }>(
     sql`select count(*)::int as n from pg_stat_activity
@@ -102,7 +103,7 @@ async function onServer(name: string): Promise<number> {
   return result.rows[0]?.n ?? -1;
 }
 
-/** Cuántos de ellos esperan un candado. */
+/** How many of them wait for a lock. */
 async function waitingForLock(name: string): Promise<number> {
   const result = await t.db.execute<{ n: number }>(
     sql`select count(*)::int as n from pg_stat_activity
@@ -119,7 +120,7 @@ async function numbers(table: "plazo_tomada" | "plazo_clave"): Promise<number[]>
   return result.rows.map((row) => row.v);
 }
 
-/** Otra sesión toma la tabla hasta que se suelte: lo que la pida espera sin responder. */
+/** Another session takes the table until released: whoever asks for it waits without responding. */
 async function takeTable(): Promise<{ free: () => Promise<void> }> {
   const locker = await t.db.$client.connect();
   await locker.query("begin");
@@ -135,7 +136,7 @@ async function takeTable(): Promise<{ free: () => Promise<void> }> {
   return { free };
 }
 
-/** Espera a que el pool haya armado `count` plazos de `ms`, y los suelta. */
+/** Waits until the pool has set `count` deadlines of `ms`, and releases them. */
 async function fireWhenArmed(ms: number, count = 1): Promise<void> {
   await clock.until((armed) => armed.filter((each) => each === ms).length >= count);
   expect(clock.fire(ms)).toBe(count);
@@ -145,7 +146,7 @@ type CancelMode = "pass" | "hold" | "swallow" | "drop";
 
 interface CancelRelay {
   readonly url: string;
-  /** Pasa los pedidos de corte que retuvo (los de clientes que siguen conectados) y deja de retener. */
+  /** Passes the cut requests it held back (those of clients still connected) and stops holding. */
   releaseHeld(): void;
   passed(): number;
   refused(): number;
@@ -155,17 +156,18 @@ interface CancelRelay {
 }
 
 /**
- * Un intermediario delante de la base que trata el pedido de corte como lo trata un intermediario
- * de conexiones: lo reconoce por la clave que el cliente recibió al entrar, y lo pasa solo si ese
- * cliente sigue conectado; el de un cliente que ya cerró lo tira sin avisar (como
- * `asConnectionPooler` de las pruebas del almacén, ADR 0069). Con `"hold"`, retiene los pedidos
- * hasta `releaseHeld()`. Con `"swallow"`, los recibe y no contesta nunca: no se pueden entregar.
- * Con `"drop"`, cierra el socket del pedido sin pasarlo: desde afuera se ve igual que uno entregado.
+ * A middleman in front of the database that treats the cut request as a connection pooler does: it
+ * recognizes it by the key the client received on entering, and passes it only if that client is
+ * still connected; that of a client that already closed it drops without warning (like
+ * `asConnectionPooler` of the store tests, ADR 0069). With `"hold"`, it holds the requests until
+ * `releaseHeld()`. With `"swallow"`, it receives them and never answers: they cannot be delivered.
+ * With `"drop"`, it closes the request's socket without passing it: from outside it looks the same
+ * as a delivered one.
  */
 async function startCancelRelay(databaseUrl: string, initial: CancelMode): Promise<CancelRelay> {
   const target = new URL(databaseUrl);
   const sockets = new Set<Socket>();
-  /** El proceso y la clave de cada cliente que sigue conectado. */
+  /** The process and key of each client still connected. */
   const connected = new Set<string>();
   const holding: (() => void)[] = [];
   let mode = initial;
@@ -190,7 +192,7 @@ async function startCancelRelay(databaseUrl: string, initial: CancelMode): Promi
     }
     passed += 1;
     const outgoing = toBase();
-    // Cierra de este lado cuando la base ya lo atendió.
+    // Closes on this side once the database has served it.
     outgoing.on("close", () => incoming.destroy());
     incoming.on("close", () => outgoing.destroy());
     outgoing.write(head);
@@ -200,8 +202,8 @@ async function startCancelRelay(databaseUrl: string, initial: CancelMode): Promi
     let head = Buffer.alloc(0);
     const first = (chunk: Buffer) => {
       head = Buffer.concat([head, chunk]);
-      // El primer paquete dice su largo y su código en los primeros 8 bytes; el de corte trae
-      // además el proceso y la clave.
+      // The first packet says its length and code in the first 8 bytes; the cut one also brings the
+      // process and the key.
       if (head.length < 8) return;
       const cancel = head.readInt32BE(4) === CANCEL_REQUEST_CODE;
       if (cancel && head.length < 16) return;
@@ -229,8 +231,8 @@ async function startCancelRelay(databaseUrl: string, initial: CancelMode): Promi
       outgoing.on("data", (data: Buffer) => {
         incoming.write(data);
         if (key !== undefined) return;
-        // Entre lo que la base contesta al entrar viene la clave de corte (el mensaje `K`): cada
-        // mensaje trae un byte con su clase y cuatro con su largo.
+        // Among what the database answers on entering comes the cut key (the `K` message): each
+        // message brings one byte with its class and four with its length.
         answer = Buffer.concat([answer, data]);
         while (answer.length >= 5) {
           const size = 1 + answer.readInt32BE(1);
@@ -244,8 +246,8 @@ async function startCancelRelay(databaseUrl: string, initial: CancelMode): Promi
         }
       });
       outgoing.on("close", () => incoming.destroy());
-      // Un cliente que cerró, o que avisó que cierra, ya no es de nadie: su pedido de corte no se
-      // reconoce más.
+      // A client that closed, or announced it is closing, belongs to nobody: its cut request is no
+      // longer recognized.
       incoming.on("end", forget);
       incoming.on("close", () => {
         forget();
@@ -286,7 +288,7 @@ describe("el corte por plazo llega al servidor (ADR 0134)", () => {
     "la medición del issue: doce `insert` sueltos contra una tabla tomada no pasan del tope del pool en el servidor, y ninguno queda escrito",
     async () => {
       const name = "plazo_doce";
-      // Pool de 2 con plazo de 300 ms, como la medición. Lo único que se pide es lo que espera.
+      // Pool of 2 with a 300 ms deadline, like the measurement. The only thing asked is what waits.
       const db = open(withName(t.url, name), {
         poolMax: 2,
         queryTimeoutMs: 300,
@@ -297,12 +299,12 @@ describe("el corte por plazo llega al servidor (ADR 0134)", () => {
       for (let n = 1; n <= 12; n += 1) {
         const error = await failure(db.execute(sql`insert into plazo_tomada values (${n})`));
         expect(isStatementTimeout(error)).toBe(true);
-        // Cada sentencia cortada se corta también en el servidor, y su lugar vuelve recién
-        // cuando su proceso se fue: el servidor nunca tiene más que el tope.
+        // Each cut statement is also cut in the server, and its slot comes back only when its
+        // process has gone: the server never has more than the cap.
         expect(await onServer(name)).toBeLessThanOrEqual(2);
       }
-      // Cerrar el pool espera los retiros. Al terminar, el servidor ya no tiene ninguno: el
-      // servidor cierra la conexión recién cuando su proceso se fue (lo que mide esto).
+      // Closing the pool waits for the retirements. On finishing, the server no longer has any: the
+      // server closes the connection only when its process has gone (which is what this measures).
       await closeDatabase(db);
       expect(await onServer(name)).toBe(0);
       await table.free();
@@ -329,9 +331,9 @@ describe("el corte por plazo llega al servidor (ADR 0134)", () => {
       });
       await fireWhenArmed(SHORT_MS);
       expect(isStatementTimeout(await insert)).toBe(true);
-      // El intermediario reconoció el pedido (el cliente seguía conectado) y lo pasó; la base
-      // cortó la sentencia y el pool cerró la conexión cuando ya no estaba en el servidor. Ningún
-      // plazo del retiro venció: la prueba no soltó ninguno.
+      // The middleman recognized the request (the client was still connected) and passed it; the
+      // database cut the statement and the pool closed the connection when it was no longer in the
+      // server. No retirement deadline expired: the test released none.
       await vi.waitFor(() => expect(db.$client.totalCount).toBe(0), { timeout: TEST_MS });
       expect(relay.passed()).toBe(1);
       expect(relay.refused()).toBe(0);
@@ -362,16 +364,16 @@ describe("el corte por plazo llega al servidor (ADR 0134)", () => {
       await fireWhenArmed(SHORT_MS, 2);
       expect(isStatementTimeout(await first)).toBe(true);
       expect(isStatementTimeout(await second)).toBe(true);
-      // Los dos pedidos de corte están retenidos en el camino: las dos sentencias siguen en el
-      // servidor. Quien pide ahora espera su lugar, y el pool no abre una tercera.
+      // Both cut requests are held on the way: both statements are still in the server. Whoever
+      // asks now waits for their slot, and the pool does not open a third one.
       await vi.waitFor(() => expect(relay.held()).toBe(2), { timeout: TEST_MS });
       const third = failure(db.execute(sql`insert into plazo_tomada values (3)`));
       await vi.waitFor(() => expect(db.$client.waitingCount).toBe(1), { timeout: TEST_MS });
       expect(db.$client.totalCount).toBe(2);
       expect(await onServer(name)).toBe(2);
 
-      // Los pedidos llegan: las sentencias se cortan, las conexiones se van, y recién entonces la
-      // tercera entra. También se corta a su plazo.
+      // The requests arrive: the statements are cut, the connections go away, and only then the
+      // third enters. It is also cut at its deadline.
       relay.releaseHeld();
       await vi.waitFor(
         async () => {
@@ -416,7 +418,8 @@ describe("el corte por plazo llega al servidor (ADR 0134)", () => {
       expect(isStatementTimeout(firstError)).toBe(true);
       expect(await second).toBe(firstError);
       client.release();
-      // El retiro termina cuando la base soltó la conexión: la segunda no salió detrás del corte.
+      // The retirement ends when the database released the connection: the second did not go out
+      // behind the cut.
       await vi.waitFor(() => expect(db.$client.totalCount).toBe(0), { timeout: TEST_MS });
       expect(await onServer(name)).toBe(0);
       await table.free();
@@ -449,31 +452,35 @@ describe("el corte por plazo llega al servidor (ADR 0134)", () => {
           timeout: TEST_MS,
         });
         await fireWhenArmed(SHORT_MS);
-        // Al vencer, sin esperar el pedido de corte: el error de siempre, con su motivo y su plazo.
+        // On expiring, without waiting for the cut request: the usual error, with its reason and
+        // its deadline.
         expect(await read).toMatchObject({
           code: "internal",
           details: { reason: STATEMENT_TIMEOUT_REASON, limitMs: SHORT_MS },
         });
 
-        // Mientras el pedido no llega, la conexión guarda su lugar: quien pide espera.
-        // `Promise.resolve` la pide ya: drizzle no corre una consulta hasta que alguien la espera.
+        // While the request does not arrive, the connection keeps its slot: whoever asks waits.
+        // `Promise.resolve` asks for it right away: drizzle does not run a query until someone
+        // awaits it.
         const next = Promise.resolve(db.execute<{ n: number }>(sql`select 5 as n`));
         await vi.waitFor(() => expect(db.$client.waitingCount).toBe(1), { timeout: TEST_MS });
         expect(failed).toEqual([]);
-        // Vence el plazo de entregarlo: queda el aviso, y el retiro sigue con el cierre, que
-        // tampoco responde (la sentencia sigue esperando la tabla). A su plazo, se corta.
+        // The deadline for delivering it expires: the warning stays, and the retirement goes on
+        // with the close, which does not respond either (the statement is still waiting for the
+        // table). At its deadline, it is cut.
         await fireWhenArmed(CANCEL_MS);
         expect(failed).toEqual(["the cancel request was not delivered in time"]);
         await fireWhenArmed(CLOSE_MS);
         expect((await next).rows[0]?.n).toBe(5);
         expect(relay.passed()).toBe(0);
-        // El cierre a su plazo deja también su aviso: el servidor no soltó la conexión.
+        // The close, at its deadline, also leaves its warning: the server did not release the
+        // connection.
         expect(failed).toEqual([
           "the cancel request was not delivered in time",
           "the server did not release the connection in time",
         ]);
 
-        // Lo que corría sigue en el servidor hasta que termina, y entonces se va.
+        // What was running stays in the server until it finishes, and then it goes away.
         await table.free();
         await vi.waitFor(async () => expect(await onServer(name)).toBe(1), { timeout: TEST_MS });
       } finally {
@@ -488,21 +495,21 @@ describe("el corte por plazo llega al servidor (ADR 0134)", () => {
 
 interface ReadyRelay {
   readonly url: string;
-  /** Cuántas conexiones tienen retenido el aviso de lista que sigue a un error de la base. */
+  /** How many connections have held back the ready notice that follows a database error. */
   held(): number;
-  /** Entrega lo retenido y deja de retener. */
+  /** Delivers what was held and stops holding. */
   release(): void;
-  /** Corta de golpe las conexiones abiertas. */
+  /** Abruptly cuts the open connections. */
   cut(): void;
-  /** Cuántos pedidos de corte terminó de atender la base. */
+  /** How many cut requests the database finished serving. */
   cancelsDone(): number;
 }
 
 /**
- * Un intermediario delante de la base que retiene el aviso de lista (`ReadyForQuery`) que sigue a
- * un error de la base, y todo lo que venga detrás, hasta `release()`: como una red que se traba
- * justo entre los dos mensajes. La base los manda por separado (el error sale apenas ocurre). Los
- * pedidos de corte pasan siempre.
+ * A middleman in front of the database that holds back the ready notice (`ReadyForQuery`) that
+ * follows a database error, and everything that comes behind, until `release()`: like a network
+ * that gets stuck right between the two messages. The database sends them separately (the error
+ * goes out as soon as it happens). Cut requests always pass.
  */
 async function startReadyRelay(databaseUrl: string): Promise<ReadyRelay> {
   const target = new URL(databaseUrl);
@@ -549,7 +556,7 @@ async function startReadyRelay(databaseUrl: string): Promise<ReadyRelay> {
           kept.push(data);
           return;
         }
-        // Mensaje a mensaje: cada uno trae un byte con su clase y cuatro con su largo.
+        // Message by message: each brings one byte with its class and four with its length.
         answer = Buffer.concat([answer, data]);
         while (answer.length >= 5) {
           const size = 1 + answer.readInt32BE(1);
@@ -624,13 +631,14 @@ describe("un pedido de corte que se pierde sin que se note (ADR 0134, de la revi
       });
       await fireWhenArmed(SHORT_MS);
       expect(isStatementTimeout(await insert)).toBe(true);
-      // El pedido se ve entregado (el otro lado cerró su socket), así que el plazo de entregarlo
-      // no vence. La sentencia sigue esperando la tabla: el cierre no tiene respuesta.
+      // The request is seen as delivered (the other side closed its socket), so the deadline for
+      // delivering it does not expire. The statement is still waiting for the table: the close has
+      // no answer.
       await fireWhenArmed(CLOSE_MS);
       await vi.waitFor(() => expect(db.$client.totalCount).toBe(0), { timeout: TEST_MS });
       expect(relay.dropped()).toBe(1);
       expect(relay.passed()).toBe(0);
-      // Lo que corría sigue en el servidor, y queda dicho.
+      // What was running stays in the server, and it is said.
       expect(failed).toEqual(["the server did not release the connection in time"]);
       expect(await onServer(name)).toBe(1);
       await table.free();
@@ -655,15 +663,18 @@ describe("la fila de una conexión con plazo, cuando la base contesta con un err
       const client = await db.$client.connect();
       const first = failure(client.query("select 1/0"));
       const second = failure(client.query("insert into plazo_tomada values (2)"));
-      // El error de la primera llegó, y el aviso de que la base está lista sigue en el camino.
+      // The error of the first arrived, and the notice that the database is ready is still on the
+      // way.
       expect(await first).toMatchObject({ code: "22012" });
       await vi.waitFor(() => expect(relay.held()).toBe(1), { timeout: TEST_MS });
-      // Vence el plazo de la segunda: falla con el error del plazo, y el pool pide el corte.
+      // The deadline of the second expires: it fails with the deadline error, and the pool requests
+      // the cut.
       await fireWhenArmed(SHORT_MS);
       expect(isStatementTimeout(await second)).toBe(true);
       client.release();
       await vi.waitFor(() => expect(relay.cancelsDone()).toBe(1), { timeout: TEST_MS });
-      // El aviso llega ahora, después del corte: la segunda ya respondió con error y no sale.
+      // The notice arrives now, after the cut: the second already answered with an error and does
+      // not go out.
       relay.release();
       await vi.waitFor(() => expect(db.$client.totalCount).toBe(0), { timeout: TEST_MS });
       expect(await onServer(name)).toBe(0);
@@ -689,7 +700,8 @@ describe("la fila de una conexión con plazo, cuando la base contesta con un err
       expect(await first).toMatchObject({ code: "22012" });
       await vi.waitFor(() => expect(relay.held()).toBe(1), { timeout: TEST_MS });
       relay.cut();
-      // Ningún plazo se soltó: falla porque la conexión terminó, no por su plazo.
+      // No deadline was released: it fails because the connection ended, not because of its
+      // deadline.
       const error = await second;
       expect(error).toBeInstanceOf(Error);
       expect(isStatementTimeout(error)).toBe(false);
@@ -711,7 +723,7 @@ describe("la fila de una conexión con plazo, cuando la base contesta con un err
         cancelTimeoutMs: CANCEL_MS,
         closeTimeoutMs: CLOSE_MS,
       });
-      // Ningún plazo se suelta en esta prueba: si alguna quedara esperando su turno, se colgaría.
+      // No deadline is released in this test: if any stayed waiting for its turn, it would hang.
       const error = await failure(
         db.transaction(async (tx) => {
           await tx.execute(sql`insert into plazo_clave values (1)`);
@@ -723,7 +735,8 @@ describe("la fila de una conexión con plazo, cuando la base contesta con un err
         }),
       );
       expect(isStatementTimeout(error)).toBe(false);
-      // La conexión sigue sana: vuelve al pool y atiende lo que sigue, también varias a la vez.
+      // The connection is still healthy: it returns to the pool and serves what follows, also
+      // several at once.
       await db.transaction(async (tx) => {
         await Promise.all([
           tx.execute(sql`insert into plazo_clave values (4)`),
@@ -753,7 +766,8 @@ describe("la red muerta: el servidor suelta solo al cliente que se fue (ADR 0134
     await client.query("select 1");
     client.connection.stream.destroy();
     await vi.waitFor(() => expect(proxy.counts().closedByClient).toBe(1), { timeout: TEST_MS });
-    // La base no se enteró: la sesión sigue ahí. Al cerrar el intermediario, se va.
+    // The database did not find out: the session is still there. On closing the middleman, it goes
+    // away.
     expect(await onServer(name)).toBe(1);
     await proxy.close();
     await vi.waitFor(async () => expect(await onServer(name)).toBe(0), { timeout: TEST_MS });
@@ -770,8 +784,9 @@ describe("la red muerta: el servidor suelta solo al cliente que se fue (ADR 0134
         queryTimeoutMs: SHORT_MS,
         cancelTimeoutMs: CANCEL_MS,
         closeTimeoutMs: CLOSE_MS,
-        // En este pool ninguna transacción sana queda quieta: la que se corta va entera en una
-        // sola ida a la base, y espera la tabla tomada (activa, no quieta) hasta que se corta.
+        // In this pool no healthy transaction stays idle: the one that is cut goes whole in a
+        // single trip to the database, and waits for the taken table (active, not idle) until it is
+        // cut.
         idleInTransactionTimeoutMs: 1_000,
       });
       const direct = open(withName(t.url, other), {
@@ -782,7 +797,7 @@ describe("la red muerta: el servidor suelta solo al cliente que se fue (ADR 0134
       });
       const table = await takeTable();
 
-      // Una transacción escribe la llave 1 y espera la tabla tomada, con la llave tomada.
+      // A transaction writes key 1 and waits for the taken table, with the key taken.
       const held = await db.$client.connect();
       const cut = failure(
         held.query(
@@ -792,8 +807,8 @@ describe("la red muerta: el servidor suelta solo al cliente que se fue (ADR 0134
       await vi.waitFor(async () => expect(await waitingForLock(name)).toBe(1), {
         timeout: TEST_MS,
       });
-      // Otra parte de la app escribe la misma llave, suelta: espera a la primera, y se corta a su
-      // plazo. Su pedido de corte llega (va directo), y no queda escrita.
+      // Another part of the app writes the same key, on its own: it waits for the first, and is cut
+      // at its deadline. Its cut request arrives (it goes direct), and it is not left written.
       const loose = failure(direct.execute(sql`insert into plazo_clave values (1)`));
       await vi.waitFor(async () => expect(await waitingForLock(other)).toBe(1), {
         timeout: TEST_MS,
@@ -803,19 +818,21 @@ describe("la red muerta: el servidor suelta solo al cliente que se fue (ADR 0134
       await vi.waitFor(() => expect(direct.$client.totalCount).toBe(0), { timeout: TEST_MS });
       expect(await onServer(other)).toBe(0);
 
-      // La red de la primera muere: nada pasa por su conexión, y su cierre no le llega a la base.
+      // The network of the first dies: nothing passes through its connection, and its close does
+      // not reach the database.
       proxy.stall();
       await fireWhenArmed(SHORT_MS);
       expect(isStatementTimeout(await cut)).toBe(true);
       held.release();
-      // El cierre no tiene respuesta: a su plazo, el pool corta su lado y suelta el lugar. (Si la
-      // base ya cortó la sesión por su plazo ocioso, su cierre llegó y no hay plazo que soltar.)
+      // The close has no answer: at its deadline, the pool cuts its side and releases the slot. (If
+      // the database already cut the session for its idle deadline, its close arrived and there is
+      // no deadline to release.)
       await clock.until((armed) => armed.includes(CLOSE_MS) || db.$client.totalCount === 0);
       clock.fire(CLOSE_MS);
       await vi.waitFor(() => expect(db.$client.totalCount).toBe(0), { timeout: TEST_MS });
 
-      // La sesión quedó en la base, quieta en su transacción y con la llave tomada. La base la
-      // corta sola por el plazo ocioso de la sesión, y deshace su transacción.
+      // The session stayed in the database, idle in its transaction and with the key taken. The
+      // database cuts it by itself through the session's idle deadline, and undoes its transaction.
       await vi.waitFor(async () => expect(await onServer(name)).toBe(0), { timeout: TEST_MS });
       await table.free();
       expect(await numbers("plazo_clave")).toEqual([]);
@@ -836,8 +853,8 @@ describe("la sesión de cada conexión (ADR 0134)", () => {
   }
 
   it("le dice al servidor cuándo soltar a un cliente que se fue: por omisión y con otro plazo ocioso", async () => {
-    // La base de prueba entra por la red (TCP): por un archivo de conexión local, el servidor
-    // ignora las señales de vida y las muestra en 0.
+    // The test database is reached over the network (TCP): over a local connection file, the server
+    // ignores the keepalives and shows them as 0.
     expect(await settingsOf(open(t.url, { poolMax: 1 }))).toEqual({
       idle_in_transaction_session_timeout: "60000",
       tcp_keepalives_idle: "30",

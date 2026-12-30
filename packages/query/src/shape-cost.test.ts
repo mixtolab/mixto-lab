@@ -1,9 +1,9 @@
 /**
- * El costo por fila del motor de forma (ADR 0175): el filtro por día compara el instante
- * contra los bordes del día en lugar de formatearlo, y la división exacta de `share` y `ratio` no
- * usa enteros grandes cuando no hacen falta. Lo que se prueba es que el resultado no cambia, contra
- * lo que da preguntar el día de cada instante a la zona, y que lo caro no se hace donde no hace
- * falta.
+ * The per-row cost of the shape engine (ADR 0175): the day filter compares the instant against the
+ * day edges instead of formatting it, and the exact division of `share` and `ratio` does not use
+ * big integers when they are not needed. What is tested is that the result does not change, against
+ * what asking the zone for each instant's day gives, and that the expensive is not done where it is
+ * not needed.
  */
 import type { CommonType, Row } from "@mixto/connectors";
 import type { PageShape } from "@mixto/core";
@@ -19,7 +19,7 @@ const DAY = 86_400_000;
 
 const context = (timezone: string): ShapeContext => ({ timezone, locale: "es", variables: {} });
 
-/** Lo que dan los filtros de un día sobre un instante por fila, comparado con la zona misma. */
+/** What the one-day filters over one instant per row give, compared with the zone itself. */
 function kept(zone: string, instants: readonly string[], filter: PageFilter): string[] {
   const rows: Row[] = instants.map((instant) => [instant]);
   const result = shapeResult(
@@ -32,7 +32,7 @@ function kept(zone: string, instants: readonly string[], filter: PageFilter): st
 
 const dayOf = (zone: string, instant: string): string => calendarDateIn(zone, new Date(instant));
 
-/** Un instante cada `step` ms entre dos extremos, escrito como lo entrega una fuente. */
+/** One instant every `step` ms between two ends, written as a source delivers it. */
 function instantsBetween(from: number, to: number, step: number): string[] {
   const out: string[] = [];
   for (let at = from; at < to; at += step) out.push(new Date(at).toISOString().replace(".000", ""));
@@ -55,8 +55,8 @@ const ORACLE = {
 };
 
 /**
- * Zonas con los desfases más grandes, con horario de verano (también el que cambia a la medianoche)
- * y con un día que se saltó (Apia, 2011-12-30: ahí `eq` no trae nada).
+ * Zones with the largest offsets, with daylight saving (also the one that changes at midnight) and
+ * with a skipped day (Apia, 2011-12-30: there `eq` brings nothing).
  */
 const ZONES = [
   ["Etc/GMT+12", "2026-03-10"],
@@ -82,7 +82,7 @@ describe("el filtro por día compara contra los bordes del día en la zona", () 
         seen += expected.length;
         expect(kept(zone, instants, filterOf(op, day))).toEqual(expected);
       }
-      // Con el oráculo vacío en todas, la prueba no probaría nada.
+      // With the oracle empty in all of them, the test would prove nothing.
       expect(seen).toBeGreaterThan(0);
     });
   }
@@ -120,7 +120,7 @@ describe("el filtro por día compara contra los bordes del día en la zona", () 
   it("un instante lejos de los bordes no se formatea: solo los de al lado piden la zona", () => {
     const zone = "America/Santiago";
     const start = Date.parse("2026-01-01T00:00:00Z");
-    // Un instante cada 6 horas durante dos años: 2.920 filas, un segundo distinto cada una.
+    // One instant every 6 hours for two years: 2,920 rows, a different second each.
     const instants = instantsBetween(start, start + 730 * DAY, 6 * 3_600_000);
     const from = "2026-03-01";
     const to = "2026-06-30";
@@ -136,14 +136,14 @@ describe("el filtro por día compara contra los bordes del día en la zona", () 
     const nearCount = new Set([...near(from), ...near(to)]).size;
     const formatted = vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts");
     const result = kept(zone, instants, between);
-    // El resultado es el de preguntar el día de cada uno.
+    // The result is that of asking the day of each one.
     expect(result).toEqual(
       instants.filter((i) => {
         const day = dayOf(zone, i);
         return day >= from && day <= to;
       }),
     );
-    // La cuenta del oráculo también formatea: se mide solo la corrida del motor.
+    // The oracle's count also formats: only the engine run is measured.
     formatted.mockClear();
     kept(zone, instants, between);
     expect(nearCount).toBeGreaterThan(0);
@@ -152,7 +152,7 @@ describe("el filtro por día compara contra los bordes del día en la zona", () 
   });
 });
 
-/** El cociente como lo calculaba el motor antes: enteros grandes y una sola redondeada. */
+/** The quotient as the engine calculated it before: big integers and a single rounding. */
 function reference(a: Exact, b: Exact): number | null {
   if (b.coefficient === 0n) return null;
   const shift = 60;
@@ -180,7 +180,7 @@ describe("la división exacta de share y ratio", () => {
   });
 
   it("da lo mismo que el cociente con enteros grandes, con cifras y escalas de todo tamaño", () => {
-    // Una cuenta fija y repetible: ningún azar.
+    // A fixed and repeatable count: no randomness.
     let seed = 20_261_126n;
     const next = (): bigint => {
       seed = (seed * 6_364_136_223_846_793_005n + 1_442_695_040_888_963_407n) % 2n ** 64n;

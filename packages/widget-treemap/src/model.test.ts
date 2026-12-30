@@ -2,7 +2,7 @@ import type { WidgetResult } from "@mixto/widgets";
 import { describe, expect, it } from "vitest";
 import { readTreemap } from "./model";
 
-/** Lo que suman los grupos: el todo del árbol, que la capa calcula al dibujar. */
+/** What the groups add up: the whole of the tree, which the layer calculates on drawing. */
 const sumOf = (model: ReturnType<typeof readTreemap>) =>
   model.groups.reduce((sum, group) => sum + group.value, 0);
 
@@ -43,7 +43,7 @@ describe("lo que dibuja el árbol de rectángulos", () => {
     );
     expect(model.levels).toBe(1);
     expect(model.groups).toHaveLength(1);
-    // Su parte del total la calcula la capa al dibujar (ADR 0204), no el modelo.
+    // Its share of the total is calculated by the layer on drawing (ADR 0204), not the model.
     expect(model.groups[0]?.leaves.map((l) => [l.name, l.value])).toEqual([
       ["Sillas", 50],
       ["Mesas", 30],
@@ -92,7 +92,7 @@ describe("lo que dibuja el árbol de rectángulos", () => {
     const one = readTreemap(flat(rows), 4);
     const leaves = one.groups.flatMap((g) => g.leaves);
     expect(leaves).toHaveLength(4);
-    // «Otros» junta seis filas: no tiene una que declarar.
+    // «Otros» gathers six rows: it has none to declare.
     expect(leaves[3]).toMatchObject({ rest: true, value: 60, row: null });
     expect(sumOf(one)).toBe(90);
 

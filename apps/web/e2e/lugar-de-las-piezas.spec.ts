@@ -5,8 +5,8 @@ import { borrarFuente, conectarFuente, crearFuente } from "./fuente";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
 
 /**
- * El lugar que ocupan las piezas en las pantallas de detalle (ADR 0240): lo elegido se lee entero en
- * una columna angosta, y escribir en el editor de un dataset no mueve lo que hay debajo.
+ * The space the pieces take on the detail screens (ADR 0240): what is chosen is read whole in a
+ * narrow column, and typing in a dataset editor does not move what is below.
  */
 const FUENTE = { nombre: "recorrido_lugar", clave: "clave-inventada-de-lugar-4418" };
 
@@ -20,7 +20,7 @@ test.beforeEach(async () => {
   await resetInstallation();
 });
 
-/** Los píxeles que le faltan al selector para mostrar entera la opción elegida. */
+/** The pixels the selector lacks to show the chosen option whole. */
 function loQueFalta(selector: Locator): Promise<number> {
   return selector.evaluate((nodo) => {
     if (!(nodo instanceof HTMLSelectElement)) throw new Error("No es un selector");
@@ -36,9 +36,9 @@ function loQueFalta(selector: Locator): Promise<number> {
 }
 
 /**
- * Del teléfono al escritorio, cada ancho escrito, como pide `check-page-walks`. En 446, 862, 1046 y
- * 1054 la línea del título está justo por partirse con «Ventas de prueba»: ahí el editor saltaba al
- * escribir si el aviso del borrador no guardaba el lugar de su texto más largo.
+ * From phone to desktop, each width written, as `check-page-walks` asks. At 446, 862, 1046 and 1054
+ * the title line is just about to break with «Ventas de prueba»: there the editor jumped on typing
+ * if the draft notice did not keep the space of its longest text.
  */
 const ANCHOS: readonly ((page: Page) => Promise<void>)[] = [
   (page) => page.setViewportSize({ width: 390, height: 900 }),
@@ -54,7 +54,7 @@ const ANCHOS: readonly ((page: Page) => Promise<void>)[] = [
   (page) => page.setViewportSize({ width: 1920, height: 900 }),
 ];
 
-/** El ancho de la ventana y a qué altura empieza el editor, en cada uno de los anchos. */
+/** The window width and at what height the editor starts, at each of the widths. */
 async function alturasDelEditor(page: Page): Promise<string[]> {
   const alturas: string[] = [];
   const editor = page.locator(".cm-editor").first();

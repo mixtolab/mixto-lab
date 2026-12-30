@@ -1,24 +1,26 @@
 /**
- * La prueba de "terminada" de las tareas 20 y 27 de F1 (ADR 0044, ADR 0081): alguien crea un
- * conector nuevo a partir de la plantilla, le corre la suite de conformidad, y se mide qué
- * archivos quedaron cambiados fuera de la carpeta del conector y si la app lo ve.
+ * The "done" test of tasks 20 and 27 of F1 (ADR 0044, ADR 0081): someone creates a new connector
+ * from the template, runs the conformance suite on it, and it is measured which files ended up
+ * changed outside the connector folder and whether the app sees it.
  *
- * Todo pasa en una copia desechable del repo (los archivos que git conoce, sin `node_modules`),
- * con `pnpm install --offline`, así que ni el árbol vivo ni su lockfile se tocan. Lo que la copia
- * dice que cambió sale de comparar el contenido de cada archivo antes y después (sin lo que git
- * ignora, como el registro que la app genera en cada build), no de una lista escrita aquí.
+ * Everything happens in a disposable copy of the repo (the files git knows, without
+ * `node_modules`), with `pnpm install --offline`, so neither the live tree nor its lockfile are
+ * touched. What the copy says changed comes from comparing the content of each file before and
+ * after (without what git ignores, like the registry the app generates on each build), not from a
+ * list written here.
  *
- * Lo que se mide:
- * 1. Crear el conector, instalar y que pase la suite: solo cambia su carpeta y el lockfile, que
- *    `pnpm` genera solo. Sin tocar `apps/web/package.json` ni `connectors.ts`.
- * 2. Que la app lo ve: la regla de dependencias pasa sin declararlo a mano, el registro que se
- *    genera lo importa, los tipos de la app compilan y su registro lo lista. Un conector nuevo
- *    sin lockfile actualizado, o un cambio al `.pnpmfile.cjs` sin su huella, no pasan.
+ * What is measured:
+ * 1. Creating the connector, installing and passing the suite: only its folder and the lockfile
+ *    change, which
+ *    `pnpm` generates by itself. Without touching `apps/web/package.json` or `connectors.ts`.
+ * 2. That the app sees it: the dependency rule passes without declaring it by hand, the generated
+ *    registry imports it, the app types compile and its registry lists it. A new connector
+ *    without an updated lockfile, or a change to `.pnpmfile.cjs` without its fingerprint, do not pass.
  *
- * Lo que no corre aquí, por pesado (el `build` de la app y los recorridos de punta a punta con
- * el conector instalado), lo corren el CI y el control local; ver el ADR 0081.
+ * What does not run here, for being heavy (the app `build` and the end-to-end walkthroughs with the
+ * connector installed), is run by CI and the local control; see ADR 0081.
  *
- * Esta carpeta (`verificacion/`) no se copia a un conector nuevo.
+ * This folder (`verificacion/`) is not copied into a new connector.
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -45,10 +47,10 @@ const NEW_SPECIFIER = `@mixto/connector-${NEW_ID}`;
 const GENERATED_REGISTRY = "apps/web/src/server/connectors.generated.ts";
 const GUIDE = "docs/connectors/guide.md";
 
-/** Los comandos corren como si fueran de la copia, no de la prueba que los lanza. */
+/** The commands run as if they were of the copy, not of the test that launches them. */
 function run(cwd: string, command: string, args: readonly string[]): string {
   const env = { ...process.env };
-  // pnpm resuelve las rutas del comando de conformidad desde donde se escribió (`INIT_CWD`).
+  // pnpm resolves the paths of the conformance command from where it was typed (`INIT_CWD`).
   delete env.INIT_CWD;
   try {
     return execFileSync(command, [...args], {
@@ -65,7 +67,7 @@ function run(cwd: string, command: string, args: readonly string[]): string {
   }
 }
 
-/** Un comando que tiene que fallar: devuelve lo que escribió al fallar. */
+/** A command that has to fail: returns what it wrote on failing. */
 function runFailing(cwd: string, command: string, args: readonly string[]): string {
   try {
     run(cwd, command, args);
@@ -75,7 +77,7 @@ function runFailing(cwd: string, command: string, args: readonly string[]): stri
   throw new Error(`${command} ${args.join(" ")} tenía que fallar y pasó`);
 }
 
-/** Los archivos que git conoce (sin lo ignorado) más los nuevos que no están ignorados. */
+/** The files git knows (without the ignored) plus the new ones that are not ignored. */
 function trackedFiles(root: string): string[] {
   return run(root, "git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
     .split("\0")
@@ -83,8 +85,8 @@ function trackedFiles(root: string): string[] {
 }
 
 /**
- * El contenido de cada archivo que git conoce o no ignora, por su hash, para saber después
- * cuáles cambiaron.
+ * The content of each file git knows or does not ignore, by its hash, to know afterwards which
+ * changed.
  */
 function snapshot(root: string): Map<string, string> {
   const out = new Map<string, string>();
@@ -99,7 +101,7 @@ function snapshot(root: string): Map<string, string> {
   return out;
 }
 
-/** Lo que cambió entre dos fotos: archivos nuevos, cambiados y borrados. */
+/** What changed between two snapshots: new, changed and deleted files. */
 function changes(before: Map<string, string>, after: Map<string, string>): string[] {
   const names = new Set([...before.keys(), ...after.keys()]);
   return [...names].filter((name) => before.get(name) !== after.get(name)).sort();
@@ -127,43 +129,43 @@ describe("crear un conector nuevo a partir de la plantilla", () => {
       mkdirSync(dirname(join(copy, file)), { recursive: true });
       cpSync(join(REPO, file), join(copy, file));
     }
-    // `check-agnostic` lee la lista de archivos de git.
+    // `check-agnostic` reads the file list from git.
     run(copy, "git", ["init", "-q"]);
     run(copy, "git", ["add", "-A"]);
-    // La app instalada tal como está: la copia parte de un repo en el que la app ya lleva sus
-    // conectores. (`--offline`: el almacén de pnpm ya tiene todo.)
+    // The app installed as it is: the copy starts from a repo in which the app already carries its
+    // connectors. (`--offline`: the pnpm store already has everything.)
     run(copy, "pnpm", ["install", "--offline", "--frozen-lockfile"]);
     const before = snapshot(copy);
 
-    // 1. Lo que dice la guía: crear la carpeta, instalar y probar.
+    // 1. What the guide says: create the folder, install and test.
     run(copy, "node", ["scripts/new-connector.mjs", NEW_ID]);
 
-    // Antes de instalar, el lockfile no sabe del conector nuevo: la regla de dependencias lo dice
-    // (la app lo lleva por `.pnpmfile.cjs`, y el lockfile tiene que calzar con eso), y una
-    // instalación con el lockfile congelado no pasa.
+    // Before installing, the lockfile does not know of the new connector: the dependency rule says
+    // so (the app carries it by `.pnpmfile.cjs`, and the lockfile has to match that), and an
+    // install with a frozen lockfile does not pass.
     staleLockfile = runFailing(copy, "node", ["scripts/check-deps.mjs"]);
     staleFrozenInstall = runFailing(copy, "pnpm", ["install", "--offline", "--frozen-lockfile"]);
 
-    // Resolver de nuevo pide el índice de versiones de cada paquete, que una máquina recién
-    // instalada (CI, o un equipo nuevo) no tiene guardado: `--prefer-offline` usa el guardado y
-    // solo pide a la red lo que falte.
+    // Resolving again asks for the version index of each package, which a freshly installed machine
+    // (CI, or a new machine) does not have saved: `--prefer-offline` uses the saved one and only
+    // asks the network for what is missing.
     run(copy, "pnpm", ["install", "--prefer-offline", "--no-frozen-lockfile"]);
     run(copy, "pnpm", ["--filter", `@mixto/connector-${NEW_ID}`, "typecheck"]);
     run(copy, "pnpm", ["--filter", `@mixto/connector-${NEW_ID}`, "test"]);
-    // La suite por comando, como la corre el CI (descubre el arnés en el package.json).
+    // The suite by command, as CI runs it (it discovers the harness in package.json).
     discovered = run(copy, "node", ["scripts/conformance-connectors.mjs", `connector-${NEW_ID}`]);
     conformance = run(copy, "pnpm", [
       "conformance",
       `${NEW_DIR}/src/testing/harness.ts#hojasInventadasHarness`,
     ]);
-    // Las reglas del repo que mira `pnpm lint` y `pnpm check:agnostic`, sin declarar el conector
-    // en la app: nadie lo escribió en `apps/web/package.json`.
+    // The repo rules that `pnpm lint` and `pnpm check:agnostic` look at, without declaring the
+    // connector in the app: nobody wrote it in `apps/web/package.json`.
     run(copy, "pnpm", ["exec", "biome", "check", NEW_DIR]);
     run(copy, "node", ["scripts/check-deps.mjs"]);
     run(copy, "node", ["scripts/check-agnostic.mjs"]);
 
-    // El caso de la imagen del servidor viaja con el conector: la prueba de la imagen lo descubre
-    // igual que el registro, sin tocar `deploy/` (ADR 0087).
+    // The server image case travels with the connector: the image test discovers it like the
+    // registry, without touching `deploy/` (ADR 0087).
     imageCaseFile = readFileSync(join(copy, NEW_DIR, "imagen/caso.mjs"), "utf8");
     imageCases = run(copy, "node", [
       "--input-type=module",
@@ -171,10 +173,11 @@ describe("crear un conector nuevo a partir de la plantilla", () => {
       'import { loadCases } from "./scripts/image-cases.mjs"; const casos = await loadCases(process.cwd()); console.log(JSON.stringify(casos.map((c) => c.connectorId)));',
     ]);
 
-    // 2. La app lo ve, sin otro cambio: se arma su registro, compilan sus tipos y lo lista.
+    // 2. The app sees it, without another change: its registry is built, its types compile and it
+    //    lists it.
     generated = run(copy, "node", ["scripts/generate-connectors.mjs", "apps/web"]);
     generatedFile = readFileSync(join(copy, GENERATED_REGISTRY), "utf8");
-    // Lo que cambió hasta aquí (sin la prueba de apoyo que se escribe después).
+    // What changed up to here (without the support test written afterwards).
     changed = changes(before, snapshot(copy));
     appTypes = run(copy, "pnpm", ["--filter", "@mixto/web", "typecheck"]);
     writeFileSync(
@@ -200,25 +203,27 @@ it("el registro de la app lista el conector nuevo, con su manifiesto", () => {
 
     rmSync(join(copy, "apps/web/src/server/conector-nuevo.test.ts"));
 
-    // 3. Un cambio al `.pnpmfile.cjs` sin su huella en el lockfile no se instala congelado.
+    // 3. A change to `.pnpmfile.cjs` without its fingerprint in the lockfile is not installed
+    //    frozen.
     const pnpmfile = join(copy, ".pnpmfile.cjs");
     writeFileSync(pnpmfile, `${readFileSync(pnpmfile, "utf8")}\n// cambio sin lockfile\n`);
     pnpmfileEdited = runFailing(copy, "pnpm", ["install", "--offline", "--frozen-lockfile"]);
 
-    // 4. Un conector a medias detiene el armado con un error que lo nombra.
+    // 4. A half-done connector stops the build with an error that names it.
     writeFileSync(join(copy, NEW_DIR, "package.json"), "{}\n");
     halfMade = runFailing(copy, "node", ["scripts/generate-connectors.mjs", "apps/web"]);
   }, 400_000);
 
-  // Borrar una copia del repo con todo instalado es trabajo que la prueba necesita (ADR 0207): con
-  // la máquina cargada pasa los 10 s que un gancho trae de fábrica.
+  // Deleting a copy of the repo with everything installed is work the test needs (ADR 0207): with
+  // the machine loaded it passes the 10 s a hook brings by default.
   afterAll(() => {
     if (copy !== "") rmSync(copy, { recursive: true, force: true });
   }, 120_000);
 
   it("el conector nuevo pasa la suite de conformidad, por comando y descubierto por el CI", () => {
     expect(conformance).toMatch(/Passed: \d+ passed, 0 failed/);
-    // Pasar sin que casi nada corra no prueba nada: la plantilla pasa 16 y se le exigen 15.
+    // Passing without almost anything running proves nothing: the template passes 16 and 15 are
+    // demanded of it.
     const passed = Number(/Passed: (\d+) passed/.exec(conformance)?.[1]);
     expect(passed).toBeGreaterThanOrEqual(15);
     expect(discovered).toMatch(/Harnesses run: 1, with failures: 0/);
@@ -226,13 +231,14 @@ it("el registro de la app lista el conector nuevo, con su manifiesto", () => {
 
   it("sumar un conector no cambia ningún archivo fuera de su carpeta, salvo el lockfile", () => {
     const outside = changed.filter((file) => !file.startsWith(`${NEW_DIR}/`));
-    // `pnpm-lock.yaml` lo escribe `pnpm install` al sumar un paquete al workspace: nadie lo edita
-    // a mano, pero sí cambia. Ni `apps/web/package.json` ni `connectors.ts` cambian: la app lleva
-    // los conectores por `.pnpmfile.cjs` (ADR 0081). Si aquí aparece otro archivo, algo volvió a
-    // necesitar un cambio afuera: hay que automatizarlo o sumarlo a la guía y a este número.
+    // `pnpm-lock.yaml` is written by `pnpm install` on adding a package to the workspace: nobody
+    // edits it by hand, but it does change. Neither `apps/web/package.json` nor `connectors.ts`
+    // change: the app carries the connectors by `.pnpmfile.cjs` (ADR 0081). If another file shows
+    // up here, something needed a change outside again: it has to be automated or added to the
+    // guide and to this number.
     expect(outside).toEqual(["pnpm-lock.yaml"]);
     expect(changed.filter((file) => file.startsWith(`${NEW_DIR}/`)).length).toBeGreaterThan(5);
-    // El lockfile ahora lleva el conector, también como dependencia de la app.
+    // The lockfile now carries the connector, also as a dependency of the app.
     const lock = readFileSync(join(copy, "pnpm-lock.yaml"), "utf8");
     expect(lock).toMatch(new RegExp(`apps/web:[\\s\\S]*?'${NEW_SPECIFIER}':`));
   });
@@ -241,7 +247,7 @@ it("el registro de la app lista el conector nuevo, con su manifiesto", () => {
     expect(generated).toContain(NEW_SPECIFIER);
     expect(generatedFile).toContain(`from "${NEW_SPECIFIER}"`);
     expect(generatedFile).toContain(`factory: "${NEW_FACTORY}"`);
-    // Los cuatro de hoy siguen, en orden fijo, y la plantilla no entra.
+    // Today's four follow, in fixed order, and the template does not enter.
     expect(generatedFile).toContain('"@mixto/connector-postgres"');
     expect(generatedFile).not.toContain("connector-plantilla");
     expect(appTypes).toContain("tsc --noEmit");
@@ -251,18 +257,18 @@ it("el registro de la app lista el conector nuevo, con su manifiesto", () => {
   it("trae su caso de la imagen del servidor y la prueba de la imagen lo descubre", () => {
     expect(imageCaseFile).toContain(`connectorId = "${NEW_ID}"`);
     expect(imageCaseFile).not.toContain("plantilla");
-    // Los cuatro de hoy y el nuevo, cada uno con su caso: sin una lista que anotar en `deploy/`.
+    // Today's four and the new one, each with its case: without a list to note in `deploy/`.
     expect(JSON.parse(imageCases.trim())).toContain(NEW_ID);
     expect(JSON.parse(imageCases.trim()).length).toBeGreaterThan(4);
   });
 
   it("el lockfile y el .pnpmfile.cjs están custodiados", () => {
-    // Sin instalar, el lockfile no calza con lo que la app lleva.
+    // Without installing, the lockfile does not match what the app carries.
     expect(staleLockfile).toContain(
       `pnpm-lock.yaml does not install ${NEW_SPECIFIER} for apps/web`,
     );
     expect(staleFrozenInstall).toMatch(/frozen|lockfile/i);
-    // Cambiar el `.pnpmfile.cjs` sin su huella en el lockfile no se instala congelado.
+    // Changing `.pnpmfile.cjs` without its fingerprint in the lockfile is not installed frozen.
     expect(pnpmfileEdited).toContain("pnpmfileChecksum");
   });
 

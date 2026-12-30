@@ -1,11 +1,11 @@
 /**
- * Cada conexión de archivos tiene sus propias tablas en el almacén, con su esquema y su rol
- * (ADR 0064), y el acceso a datos (ADR 0032) se decide por conexión, como en una de SQL. Aquí se
- * comprueba que nadie lee la tabla de una conexión con política desde otra conexión de archivos:
- * ni con SQL libre, ni con un dataset que publica, ni mudando uno. Ya no lo impide medir juntas
- * las conexiones (así era antes del ADR 0064), sino la base misma: la sesión de una conexión no
- * encuentra las tablas de otra, y con el nombre del esquema no tiene permiso. Las personas, las
- * regiones y las ventas son inventadas.
+ * Each file connection has its own tables in the store, with its schema and its role (ADR 0064),
+ * and data access (ADR 0032) is decided per connection, as in a SQL one. Here it is checked that
+ * nobody reads the table of a connection with a policy from another file connection: neither with
+ * free SQL, nor with a dataset they publish, nor by moving one. It is no longer prevented by
+ * measuring the connections together (that was before ADR 0064), but by the database itself: the
+ * session of a connection does not find the tables of another, and with the schema name it has no
+ * permission. The people, regions and sales are made up.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -73,14 +73,14 @@ let folder: string;
 let deps: FileDeps;
 let queryDeps: QueryRunDeps;
 let workspaceId: string;
-/** Propietaria: tiene el comodín en la región. */
+/** Owner: has the wildcard on the region. */
 let ana: Actor;
-/** Editor de la región norte nada más. */
+/** Editor of the north region only. */
 let beto: Actor;
 let protectedConnection: string;
 let plainConnection: string;
 let protectedDataset: string;
-/** El archivo que alimenta la tabla protegida. */
+/** The file that feeds the protected table. */
 let protectedUpload: string;
 const roles = new Set<string>();
 
@@ -165,7 +165,7 @@ beforeEach(async () => {
     (await insertUser(db, `ana-${uuidv7()}@ejemplo.test`)).id,
     OWNER_ROLE,
   );
-  // Beto administra conexiones (puede subir archivos) y edita datasets, pero solo ve el norte.
+  // Beto administers connections (can upload files) and edits datasets, but only sees the north.
   beto = await addMember(
     db,
     workspaceId,
@@ -183,7 +183,7 @@ beforeEach(async () => {
     ).id;
   protectedConnection = await connect("Ventas protegidas");
   plainConnection = await connect("Archivos sueltos");
-  // El rol de lectura de cada conexión es del servidor entero: se borra al final.
+  // The read role of each connection belongs to the whole server: it is dropped at the end.
   for (const id of [protectedConnection, plainConnection])
     roles.add((await store.placeOf({ workspaceId, connectionId: id })).role);
 
@@ -263,8 +263,9 @@ describe("archivos de una conexión con política", () => {
   });
 
   it("Beto no lee la tabla protegida con SQL libre sobre la conexión de al lado", async () => {
-    // La conexión de al lado no tiene datasets con política: Beto la ve entera y corre SQL libre.
-    // Antes del ADR 0064 eso le habría dado la tabla protegida; ahora la base no se la deja ver.
+    // The connection next door has no datasets with a policy: Beto sees it whole and runs free SQL.
+    // Before ADR 0064 that would have given them the protected table; now the database does not let
+    // them see it.
     expect(
       await hasFullConnectionAccess(db, beto, { workspaceId, connectionId: plainConnection }),
     ).toBe(true);
@@ -277,7 +278,8 @@ describe("archivos de una conexión con política", () => {
       ),
     );
     expect(loose.details.reason).toBe("table_not_in_connection");
-    // Con el nombre del esquema de la otra conexión, la base la encuentra y le niega el permiso.
+    // With the schema name of the other connection, the database finds it and denies them
+    // permission.
     const { schema } = await store.placeOf({ workspaceId, connectionId: protectedConnection });
     const qualified = await failure(
       runQuery(
@@ -289,7 +291,7 @@ describe("archivos de una conexión con política", () => {
     );
     expect(qualified.code).toBe("source_error");
     expect(qualified.details.errorClass).toBe("permission");
-    // En la propia conexión protegida, como siempre, el SQL libre no corre para Beto.
+    // On the protected connection itself, as always, free SQL does not run for Beto.
     const own = await failure(
       runQuery(
         queryDeps,
@@ -309,7 +311,8 @@ describe("archivos de una conexión con política", () => {
       query: "select * from ventas_protegidas",
       definition: { parameters: [], columns: [], references: [], summaryOf: null },
     });
-    // La ve entera: publica. Lo que publica no lee la tabla de la otra conexión, para nadie.
+    // They see it whole: they publish. What they publish does not read the table of the other
+    // connection, for anyone.
     const saved = await saveVersion({ db }, beto, {
       workspaceId,
       datasetId: draft.id,
@@ -329,7 +332,7 @@ describe("archivos de una conexión con política", () => {
   });
 
   it("Beto no trae un dataset publicado a la conexión protegida, ni saca ni borra el protegido", async () => {
-    // En una conexión de SQL, que se mide sola y no tiene políticas, Beto sí publica.
+    // On a SQL connection, which is measured alone and has no policies, Beto does publish.
     const sqlConnection = (
       await createConnection(roomy(deps), ana, {
         workspaceId,
@@ -356,8 +359,8 @@ describe("archivos de una conexión con política", () => {
       publish: true,
     });
     expect(published.published).toBe(true);
-    // Ya publicada y sin política, mudarla a la conexión protegida la dejaría leyendo la tabla
-    // protegida para todos: mover pide ver las dos conexiones enteras.
+    // Already published and without a policy, moving it to the protected connection would leave it
+    // reading the protected table for everyone: moving asks to see both connections whole.
     const toProtected = await failure(
       updateDataset({ db }, beto, {
         workspaceId,
@@ -367,7 +370,8 @@ describe("archivos de una conexión con política", () => {
     );
     expect(toProtected.status).toBe(403);
     expect(toProtected.details.reason).toBe("data_access_restricted");
-    // A la de al lado sí la muda (la ve entera), y ahí no lee la tabla protegida.
+    // The one next door they can move (they see it whole), and there it does not read the protected
+    // table.
     const moved = await updateDataset({ db }, beto, {
       workspaceId,
       datasetId: moving.id,
@@ -382,8 +386,8 @@ describe("archivos de una conexión con política", () => {
       }),
     );
     expect(read.details.reason).toBe("table_not_in_connection");
-    // El dataset protegido no lo saca hacia la conexión de SQL ni lo borra: se llevaría su
-    // política.
+    // They neither take the protected dataset out to the SQL connection nor delete it: it would
+    // take its policy with it.
     const out = await failure(
       updateDataset({ db }, beto, {
         workspaceId,
@@ -396,7 +400,8 @@ describe("archivos de una conexión con política", () => {
       deleteDataset({ db }, beto, { workspaceId, datasetId: protectedDataset, confirm: true }),
     );
     expect(deleted.details.reason).toBe("data_access_restricted");
-    // Uno sin política de la conexión de al lado ya no se mide con la protegida: Beto lo borra.
+    // One without a policy of the connection next door is no longer measured with the protected
+    // one: Beto deletes it.
     const plain = await createDataset({ db }, ana, {
       workspaceId,
       connectionId: plainConnection,
@@ -418,12 +423,12 @@ describe("archivos de una conexión con política", () => {
     const error = await failure(preview(beto));
     expect(error.status).toBe(403);
     expect(error.details.reason).toBe("data_access_restricted");
-    // Ana ve todo: recibe las filas del archivo.
+    // Ana sees everything: receives the file rows.
     expect((await preview(ana)).rows).toHaveLength(3);
   });
 
   it("Beto no lleva el archivo protegido a una tabla que un dataset abierto deja leer", async () => {
-    // En la misma conexión hay una tabla sin nada que proteger, con su dataset abierto.
+    // On the same connection there is a table with nothing to protect, with its open dataset.
     await load(protectedConnection, "productos", csvText(["id", "nombre"], [[1, "pan"]]), ana);
     const open = await createDataset({ db }, ana, {
       workspaceId,
@@ -441,14 +446,14 @@ describe("archivos de una conexión con política", () => {
       });
     expect((await readOpen()).rows).toEqual([[1, "pan"]]);
 
-    // Beto administra conexiones: ve qué archivo alimenta la tabla protegida.
+    // Beto administers connections: sees which file feeds the protected table.
     const overview = await listFiles(deps, beto, {
       workspaceId,
       connectionId: protectedConnection,
     });
     const fed = overview.tables.find((table) => table.table === "ventas_protegidas")?.upload?.id;
     expect(fed).toBe(protectedUpload);
-    // Y pide cargar ese mismo archivo encima de la tabla abierta.
+    // And asks to load that same file on top of the open table.
     const error = await failure(
       loadUpload(deps, beto, {
         workspaceId,
@@ -461,9 +466,9 @@ describe("archivos de una conexión con política", () => {
     );
     expect(error.status).toBe(403);
     expect(error.details.reason).toBe("data_access_restricted");
-    // El dataset abierto sigue entregando lo suyo, no las ventas del sur.
+    // The open dataset keeps delivering its own, not the sales of the south.
     expect((await readOpen()).rows).toEqual([[1, "pan"]]);
-    // Y el archivo sigue alimentando la tabla protegida.
+    // And the file keeps feeding the protected table.
     const after = await listFiles(deps, ana, { workspaceId, connectionId: protectedConnection });
     expect(after.tables.find((table) => table.table === "ventas_protegidas")?.upload?.id).toBe(
       protectedUpload,
@@ -471,8 +476,8 @@ describe("archivos de una conexión con política", () => {
   });
 
   it("Beto no tantea los valores del archivo protegido cargándolo con tipos que no calzan", async () => {
-    // Con "norte" leído como vacío y la región como entero, la carga falla en la primera fila
-    // que no dice "norte": el número de esa fila es un dato de una fila que Beto no ve.
+    // With "norte" read as empty and the region as integer, the load fails on the first row that
+    // does not say "norte": that row's number is a datum of a row Beto does not see.
     const error = await failure(
       loadUpload(deps, beto, {
         workspaceId,
@@ -496,7 +501,7 @@ describe("archivos de una conexión con política", () => {
       adHoc(protectedConnection, "select count(*) from ventas_protegidas"),
     );
     expect(result.rows).toEqual([[3]]);
-    // Ver todo no cambia de qué conexión es la tabla.
+    // Seeing everything does not change which connection the table belongs to.
     const error = await failure(
       runQuery(
         queryDeps,
@@ -506,7 +511,7 @@ describe("archivos de una conexión con política", () => {
       ),
     );
     expect(error.details.reason).toBe("table_not_in_connection");
-    // La de al lado ya no carga con las políticas de su vecina.
+    // The one next door no longer carries its neighbor's policies.
     await expect(
       assertFullConnectionAccess(db, ana, { workspaceId, connectionId: plainConnection }),
     ).resolves.toMatchObject({ governed: false, full: true });

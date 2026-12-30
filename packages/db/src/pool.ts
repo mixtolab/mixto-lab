@@ -459,7 +459,7 @@ function leaveTurn(client: TimedClient, turn: Turn): void {
  * ready for another statement. What is asked of it in that while does not go out: `pg` keeps it in
  * its own queue and sends it when the notice arrives. If the connection expires meanwhile, that
  * statement would go out **behind** the cancellation, which is what the queue in this file exists to
- * prevent (ADR 0134, point 3, "Cambios de la revisión"). That is why the next one waits here, where
+ * prevent (ADR 0134, point 3, "Changes from the review"). That is why the next one waits here, where
  * expiring the connection makes it fail without reaching the database, until `pg` reports that it
  * has nothing in progress or in its queue (`drain`: the database's notice arrived) or that the
  * connection ended (`end`): nothing goes out through an ended connection any more, and the next one

@@ -23,9 +23,9 @@ describe("la suma corrida", () => {
     const one = number("1");
     let last = add(null);
     for (let n = 1; n <= 5_000; n += 1) last = add(divide(one, number(String(n * (n + 1)))));
-    // 1/2 + 1/6 + 1/12 + … hasta n es n / (n + 1).
+    // 1/2 + 1/6 + 1/12 + … up to n is n / (n + 1).
     expect(writeValue(last, "decimal")).toBe("0.999800039992");
-    // Y vuelve justo a donde estaba al restar lo mismo.
+    // And it goes back exactly to where it was on subtracting the same.
     for (let n = 1; n <= 5_000; n += 1)
       last = add(divide(number("-1"), number(String(n * (n + 1)))));
     expect(Number(writeValue(last, "decimal"))).toBe(0);

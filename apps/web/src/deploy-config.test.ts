@@ -1,6 +1,6 @@
 /**
- * Los archivos de despliegue (`deploy/`) le dan variables a la app. Si cambia la configuración
- * y no esos archivos, la app instalada no arrancaría: estas pruebas lo atrapan antes.
+ * The deployment files (`deploy/`) give variables to the app. If the configuration changes and
+ * those files do not, the installed app would not start: these tests catch it earlier.
  */
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 const ROOT = join(import.meta.dirname, "..", "..", "..");
 const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
 
-// Valores inventados para lo que el compose toma de .env.
+// Made-up values for what the compose takes from .env.
 const SAMPLE: Record<string, string> = {
   APP_URL: "https://bi.ejemplo.test",
   AUTH_SECRET: randomBytes(48).toString("base64"),
@@ -21,7 +21,7 @@ const SAMPLE: Record<string, string> = {
 };
 const SAMPLE_DATABASE_URL = "postgres://mixto:clave@db:5432/mixto";
 
-/** Variables que el compose le da a un servicio, con `${X:-d}` resuelto a `d` o al ejemplo. */
+/** Variables the compose gives to a service, with `${X:-d}` resolved to `d` or to the example. */
 function composeEnvironment(compose: string, service: string): Record<string, string> {
   const lines = compose.split("\n");
   const start = lines.indexOf(`  ${service}:`);
@@ -43,7 +43,7 @@ function composeEnvironment(compose: string, service: string): Record<string, st
       env[name] = SAMPLE_DATABASE_URL;
       continue;
     }
-    // Como el compose: cada `${...}` del valor se reemplaza, esté solo o dentro de una lista.
+    // Like the compose: each `${...}` of the value is replaced, whether alone or inside a list.
     env[name] = value.replace(
       /\$\{([A-Z0-9_]+)(?::-([^}]*)|:\?[^}]*)?\}/g,
       (_all, variable: string, fallback: string | undefined) => SAMPLE[variable] ?? fallback ?? "",
@@ -82,9 +82,9 @@ describe("modo servidor (deploy/server/compose.yaml)", () => {
   });
 
   it("lo que la app lee de la base se puede fijar desde .env: el compose pasa cada DATABASE_*", () => {
-    // El compose solo le da a la app las variables que nombra. Una `DATABASE_*` que falte aquí se
-    // puede escribir en `.env` y no llega nunca: la app sigue con su valor por defecto, sin aviso
-    // (revisión: los cuatro plazos del pool, ADR 0088).
+    // The compose only gives the app the variables it names. A `DATABASE_*` missing here can be
+    // written in `.env` and never arrives: the app keeps its default value, without notice (review:
+    // the four pool deadlines, ADR 0088).
     const env = composeEnvironment(compose, "app");
     const database = Object.keys(configSchema.shape).filter((name) => name.startsWith("DATABASE_"));
     expect(database).toContain("DATABASE_QUERY_TIMEOUT_SECONDS");
@@ -93,7 +93,7 @@ describe("modo servidor (deploy/server/compose.yaml)", () => {
         true,
       );
     }
-    // Sin nada en `.env`, valen los valores por defecto de la app.
+    // With nothing in `.env`, the app defaults hold.
     const config = loadConfig(env);
     expect([
       config.DATABASE_CONNECT_TIMEOUT_SECONDS,
@@ -104,7 +104,8 @@ describe("modo servidor (deploy/server/compose.yaml)", () => {
   });
 
   it("lo que la app lee de Redis se puede fijar desde .env: el compose pasa cada REDIS_*, y la caché de fábrica sigue en la base", () => {
-    // Lo mismo que con la base: una `REDIS_*` que falte aquí se escribe en `.env` y no llega nunca.
+    // The same as with the database: a `REDIS_*` missing here is written in `.env` and never
+    // arrives.
     const env = composeEnvironment(compose, "app");
     const redis = Object.keys(configSchema.shape).filter((name) => name.startsWith("REDIS_"));
     expect(redis).toContain("REDIS_COMMAND_TIMEOUT_SECONDS");
@@ -134,7 +135,7 @@ describe("modo servidor (deploy/server/compose.yaml)", () => {
 
   it("con CACHE_DRIVER=redis y su dirección en .env, la app arranca; sin la dirección, no", () => {
     const env = composeEnvironment(compose, "app");
-    // Lo que pide la guía junto a `REDIS_URL`: declarar `redis`, la red interna del compose.
+    // What the guide asks next to `REDIS_URL`: declare `redis`, the compose internal network.
     const withRedis = {
       ...env,
       CACHE_DRIVER: "redis",
@@ -152,14 +153,15 @@ describe("modo servidor (deploy/server/compose.yaml)", () => {
 
   it("el Redis del compose se declara, no se adivina: sin `redis` en PLAINTEXT_NETWORKS la app no arranca", () => {
     const env = composeEnvironment(compose, "app");
-    // De fábrica solo va la base del compose, y la guía pide sumar `redis` con `REDIS_URL`.
+    // From the factory only the compose database goes, and the guide asks to add `redis` with
+    // `REDIS_URL`.
     expect(env.PLAINTEXT_NETWORKS).toBe("db,");
     const guide = read("docs/deployment/server.md");
     expect(guide).toContain("PLAINTEXT_NETWORKS=redis");
     const withRedis = { ...env, CACHE_DRIVER: "redis", REDIS_URL: "redis://:clave@redis:6379" };
     expect(() => loadConfig(withRedis)).toThrow(/REDIS_URL[\s\S]*PLAINTEXT_NETWORKS/);
     expect(loadConfig({ ...withRedis, PLAINTEXT_NETWORKS: "redis" }).CACHE_DRIVER).toBe("redis");
-    // Con cifrado no hace falta declarar nada.
+    // With encryption there is no need to declare anything.
     expect(loadConfig({ ...withRedis, REDIS_URL: "rediss://:clave@redis:6379" }).CACHE_DRIVER).toBe(
       "redis",
     );
@@ -172,11 +174,11 @@ describe("modo servidor (deploy/server/compose.yaml)", () => {
     const end = lines.findIndex((line, i) => i > start && /^ {2}\S/.test(line));
     const block = lines.slice(start, end === -1 ? undefined : end).join("\n");
     expect(block).toMatch(/profiles: \["redis"\]/);
-    // Una versión exacta, no una etiqueta que se mueve.
+    // An exact version, not a tag that moves.
     expect(block).toMatch(/image: redis:\d+\.\d+\.\d+(-alpine)?$/m);
     expect(block).toContain("--requirepass");
     expect(block).not.toMatch(/^\s+ports:/m);
-    // Ningún otro servicio depende de él: sin el perfil, el compose es el de siempre.
+    // No other service depends on it: without the profile, the compose is the usual one.
     expect(compose.replace(block, "")).not.toMatch(
       /depends_on:[^\n]*\n(\s+[a-z]+:\n\s+condition[^\n]*\n)*\s+redis:/,
     );
@@ -186,7 +188,7 @@ describe("modo servidor (deploy/server/compose.yaml)", () => {
   it("la cabecera de la dirección que lee la app es la que pone el proxy", () => {
     const caddy = read("deploy/server/Caddyfile");
     expect(caddy).toMatch(/header_up X-Real-IP \{remote_host\}/);
-    // Y el punto de entrada de tareas no queda abierto hacia afuera.
+    // And the task entry point is not left open to the outside.
     expect(caddy).toMatch(/@internal path \/api\/internal\/\*\n\s*respond @internal 404/);
   });
 
@@ -197,8 +199,8 @@ describe("modo servidor (deploy/server/compose.yaml)", () => {
 
 describe("modo serverless (deploy/serverless/serverless.env.example)", () => {
   const example = envFile(read("deploy/serverless/serverless.env.example"));
-  // La cabecera de la dirección depende de la plataforma: el ejemplo la deja para llenar, como los
-  // secretos (ADR 0133). Un nombre inventado.
+  // The address header depends on the platform: the example leaves it to fill in, like the secrets
+  // (ADR 0133). A made-up name.
   const filled = {
     ...example,
     ...SAMPLE,
@@ -227,7 +229,7 @@ describe("modo serverless (deploy/serverless/serverless.env.example)", () => {
     };
     expect(loadConfig(withRedis).CACHE_DRIVER).toBe("redis");
     expect(() => loadConfig({ ...withRedis, REDIS_URL: "" })).toThrow(/REDIS_URL/);
-    // Los plazos del ejemplo (comentados) son los de la app.
+    // The deadlines of the example (commented out) are those of the app.
     expect(read("deploy/serverless/serverless.env.example")).toContain(
       "# REDIS_COMMAND_TIMEOUT_SECONDS=",
     );
@@ -239,20 +241,20 @@ describe("modo serverless (deploy/serverless/serverless.env.example)", () => {
     expect(databaseTransportProblems(config)).toEqual([]);
     const withoutTls = { ...config, DATABASE_URL: example.DATABASE_URL?.split("?")[0] ?? "" };
     expect(databaseTransportProblems(withoutTls).map((p) => p.variable)).toEqual(["DATABASE_URL"]);
-    // Las guías recomiendan verify-full, no require: en pg 9 require deja de verificar.
+    // The guides recommend verify-full, not require: in pg 9 require stops verifying.
     for (const guide of ["docs/installation.md", "docs/deployment/serverless.md"]) {
       expect(read(guide), guide).toContain("sslmode=verify-full");
     }
   });
 
   it("sin CLIENT_IP_HEADER no arranca, y el error la nombra y dice qué hacer (ADR 0133)", () => {
-    // El ejemplo la deja vacía para que la llene quien instala: tal cual, no arranca.
+    // The example leaves it empty for whoever installs to fill in: as is, it does not start.
     expect(example.CLIENT_IP_HEADER).toBe("");
     const attempt = () => loadConfig({ ...filled, CLIENT_IP_HEADER: "" });
     expect(attempt).toThrow(/CLIENT_IP_HEADER is required when RUN_MODE=serverless/);
     expect(attempt).toThrow(/header in which the platform puts the address/);
     expect(attempt).toThrow(/docs\/deployment\/serverless\.md/);
-    // La guía lo dice, con la nota para quien ya tiene una instalación y actualiza.
+    // The guide says so, with the note for whoever already has an installation and updates.
     const guide = read("docs/deployment/serverless.md");
     expect(guide).toContain("CLIENT_IP_HEADER");
     expect(guide).toMatch(/If you already have an installation/);
@@ -264,7 +266,7 @@ describe("modo serverless (deploy/serverless/serverless.env.example)", () => {
   });
 });
 
-/** Nombres de variables de entorno citados en la sección de configuración de `docs/installation.md`. */
+/** Names of environment variables cited in the configuration section of `docs/installation.md`. */
 function installationGuideVariables(markdown: string): string[] {
   const start = markdown.indexOf("## 2. Write the configuration");
   const end = markdown.indexOf("## 3. Create the tables");
@@ -273,7 +275,7 @@ function installationGuideVariables(markdown: string): string[] {
   const section = markdown.slice(start, end);
   const found = new Set<string>();
   for (const match of section.matchAll(/`([A-Z][A-Z0-9_]+)`/g)) {
-    // Las `NODE_*` son de Node, no de la configuración de la app: no van en su ejemplo.
+    // The `NODE_*` are Node's, not of the app configuration: they do not go in its example.
     if (match[1] && !match[1].startsWith("NODE_")) found.add(match[1]);
   }
   return [...found].sort();

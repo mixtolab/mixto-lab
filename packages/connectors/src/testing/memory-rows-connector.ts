@@ -1,9 +1,9 @@
 /**
- * Un conector de mentira de la familia `tabular`, sobre la fuente en memoria. No ejecuta
- * consultas: entrega las filas de un recurso. Lee de dos formas:
- * - Un recurso del catálogo, por su ruta.
- * - Un contenido que subió una persona: texto separado por comas o por punto y coma, con los
- *   nombres de las columnas en la primera línea.
+ * A fake connector of the `tabular` family, on the in-memory source. It runs no queries: it
+ * delivers the rows of a resource. It reads in two ways:
+ * - A catalog resource, by its path.
+ * - A content a person uploaded: comma or semicolon separated text, with the
+ *   column names on the first line.
  */
 import { AppError } from "@mixto/core";
 import { defineConnector, type ReadRequest, type UploadedContent } from "../connector";
@@ -59,7 +59,7 @@ export const MEMORY_ROWS_MANIFEST = {
         ],
       },
     ],
-    // Lee lo subido solo como UTF-8 (`textOf`).
+    // It reads what was uploaded only as UTF-8 (`textOf`).
     upload: { extensions: ["csv"], text: [{ extension: "csv", encodings: ["utf-8"] }] },
   },
   capabilities: ["catalog", "cancel", "streaming"],
@@ -80,7 +80,7 @@ async function textOf(upload: UploadedContent): Promise<string> {
   return text;
 }
 
-/** Lee una celda de texto como el tipo pedido. Una celda vacía es un valor nulo. */
+/** Reads a text cell as the asked type. An empty cell is a null value. */
 function cellAs(column: ColumnInfo, cell: string): CommonValue {
   if (cell === "") return null;
   try {
@@ -88,7 +88,7 @@ function cellAs(column: ColumnInfo, cell: string): CommonValue {
     if (column.type === "json") return toCommonValue("json", JSON.parse(cell));
     return toCommonValue(column.type, cell);
   } catch (cause) {
-    // El mensaje es fijo. El original nombra la columna, nunca el valor.
+    // The message is fixed. The original names the column, never the value.
     throw new SourceError("configuration", "A column cannot be read as the requested type", {
       sourceMessage: `column "${column.name}" cannot be read as ${column.type}`,
       cause,
@@ -96,7 +96,9 @@ function cellAs(column: ColumnInfo, cell: string): CommonValue {
   }
 }
 
-/** Arma una tabla con lo subido. Toda columna es texto salvo las que la persona corrigió. */
+/**
+ * Builds a table with what was uploaded. Every column is text except those the person corrected.
+ */
 async function uploadedTable(
   upload: UploadedContent,
   separator: string,
@@ -118,7 +120,7 @@ async function uploadedTable(
   return { columns, rows };
 }
 
-/** Una tabla de la fuente con los tipos corregidos. Solo sabe pasar una columna a texto. */
+/** A table of the source with the corrected types. It only knows how to turn a column into text. */
 function withOverrides(table: MemoryTable, overrides: Overrides): MemoryTable {
   const encode = createRowEncoder(table.columns);
   const columns = table.columns.map((column): ColumnInfo => {

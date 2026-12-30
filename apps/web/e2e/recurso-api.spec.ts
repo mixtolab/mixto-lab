@@ -6,11 +6,11 @@ import { expect, type Page, test } from "./fixtures";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
 
 /**
- * Cargar un recurso de una API, consultarlo con SQL y refrescarlo a mano, de punta a punta (tarea
- * 28 de F1, ADR 0091). La pantalla de recursos sale del manifiesto del conector, igual que la de
- * archivos: no hay una línea de la pantalla sobre este conector. El servicio es de mentira, con
- * pedidos inventados, y escucha en un puerto que pide el sistema. Aquí se cambian sus datos entre
- * la carga y el refresco, y se le rompe una página para ver que la tabla anterior queda entera.
+ * Loading a resource of an API, querying it with SQL and refreshing it by hand, end to end (task 28
+ * of F1, ADR 0091). The resources screen comes from the connector manifest, the same as the files
+ * one: there is not one line of the screen about this connector. The service is fake, with made-up
+ * orders, and listens on a port it asks of the system. Here its data is changed between the load
+ * and the refresh, and one of its pages is broken to see that the previous table stays whole.
  */
 const API = `/api/w/${ESPACIO.direccion}`;
 const LISTA = `/w/${ESPACIO.direccion}/connections`;
@@ -28,7 +28,7 @@ const pedido = (id: number, region: string, monto: number, cliente: string): Ped
   cliente: { nombre: cliente },
 });
 
-/** Cómo responde `/pedidos`: de a dos por página, y se le puede romper una página. */
+/** How `/pedidos` responds: two per page, and one page of it can be broken. */
 function servicioDePedidos() {
   const estado = {
     filas: [
@@ -60,7 +60,9 @@ function servicioDePedidos() {
   return { estado, manejar };
 }
 
-/** Crea la conexión al servicio por la API de la app: lo que se prueba aquí es el recurso. */
+/**
+ * Creates the connection to the service through the app's API: what is tested here is the resource.
+ */
 async function crearConexion(page: Page, direccion: string, clave: string): Promise<string> {
   const creada = await page.request.post(`${API}/connections`, {
     data: {
@@ -75,7 +77,7 @@ async function crearConexion(page: Page, direccion: string, clave: string): Prom
 
 const formulario = (page: Page) => page.getByTestId("resource-form");
 
-/** Llena el formulario del recurso con las opciones de `/pedidos` (paginado por número de página). */
+/** Fills the resource form with the options of `/pedidos` (paginated by page number). */
 async function llenarOpciones(page: Page, tabla: string): Promise<void> {
   const form = formulario(page);
   await form.getByTestId("table-name").fill(tabla);
@@ -90,7 +92,7 @@ async function llenarOpciones(page: Page, tabla: string): Promise<void> {
   await form.getByLabel("Parámetro del número de página", { exact: true }).fill("pagina");
 }
 
-/** Que la página no se desplace de lado: lo que sobra de ancho va dentro de su propio recuadro. */
+/** That the page does not scroll sideways: what is left over in width goes inside its own box. */
 async function sinDesplazamientoHorizontal(page: Page): Promise<void> {
   const sobra = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -114,13 +116,14 @@ test("cargar un recurso, consultarlo con SQL y refrescarlo a mano; un refresco q
     const conexion = await crearConexion(page, servicio.baseUrl, clave);
     await page.goto(`${LISTA}/${conexion}`);
 
-    // La pantalla de recursos sale del manifiesto: sin tablas, con su botón para cargar la primera.
+    // The resources screen comes from the manifest: without tables, with its button to load the
+    // first.
     const panel = page.getByTestId("resources-panel");
     await expect(panel).toBeVisible();
     await expect(page.getByTestId("files-panel")).toHaveCount(0);
     await expect(page.getByTestId("no-tables")).toBeVisible();
 
-    // Cargar pide ver antes cómo se leería: sin eso, el botón no se activa.
+    // Loading asks to see first how it would be read: without that, the button is not enabled.
     await panel.getByTestId("open-form").click();
     await llenarOpciones(page, "pedidos");
     await expect(page.getByTestId("load-button")).toBeDisabled();
@@ -136,11 +139,11 @@ test("cargar un recurso, consultarlo con SQL y refrescarlo a mano; un refresco q
       await expect(columnas.getByTestId(`type-${columna}`)).toHaveValue(tipo);
     }
     await expect(page.getByTestId("preview-rows")).toContainText("Ana Ruiz");
-    // Cambiar una opción deja de valer lo que se vio.
+    // Changing an option invalidates what was seen.
     await formulario(page).getByLabel("Ruta", { exact: true }).fill("/otros");
     await expect(page.getByTestId("preview-stale")).toBeVisible();
     await expect(page.getByTestId("load-button")).toBeDisabled();
-    // Esa ruta no existe en el servicio: lo dice, y no queda nada por cargar.
+    // That route does not exist in the service: it says so, and nothing is left to load.
     await page.getByTestId("preview-button").click();
     await expect(page.getByTestId("resource-problem")).toHaveAttribute(
       "data-problem",
@@ -151,14 +154,14 @@ test("cargar un recurso, consultarlo con SQL y refrescarlo a mano; un refresco q
     await page.getByTestId("preview-button").click();
     await expect(page.getByTestId("load-button")).toBeEnabled();
 
-    // El monto es decimal, no entero: la persona lo corrige antes de cargar.
+    // The amount is decimal, not integer: the person corrects it before loading.
     await columnas.getByTestId("type-monto").selectOption("decimal");
     await page.getByTestId("load-button").click();
     await expect(page.getByTestId("resource-done")).toContainText(
       "Listo: 5 filas en la tabla pedidos",
     );
 
-    // La tabla queda a la vista, con sus columnas y cómo consultarla.
+    // The table is left in view, with its columns and how to query it.
     const tabla = page.getByTestId("table-pedidos");
     await expect(tabla).toHaveAttribute("data-status", "ready");
     await expect(tabla).toContainText("5 filas");
@@ -169,7 +172,7 @@ test("cargar un recurso, consultarlo con SQL y refrescarlo a mano; un refresco q
     await expect(page.getByTestId("columns-pedidos")).toContainText("cliente.nombre");
     await expect(page.getByTestId("columns-pedidos")).toContainText("numeric");
 
-    // Se consulta con SQL desde el editor de datasets, igual que cualquier otra fuente.
+    // It is queried with SQL from the dataset editor, like any other source.
     await page.goto(`/w/${ESPACIO.direccion}/datasets/new`);
     await page.getByLabel("Nombre").fill("Pedidos por región");
     await expect(page.getByLabel("Conexión")).toContainText("Servicio de pedidos");
@@ -189,7 +192,7 @@ test("cargar un recurso, consultarlo con SQL y refrescarlo a mano; un refresco q
     await expect(resultados).toContainText("700");
     await page.keyboard.press("ControlOrMeta+s");
 
-    // Cambian los datos del servicio: un pedido nuevo y un monto distinto. Refrescar a mano los trae.
+    // The service data changes: a new order and a different amount. Refreshing by hand brings them.
     pedidos.estado.filas.push(pedido(6, "centro", 600, "Fede Lara"));
     pedidos.estado.filas[0] = pedido(1, "norte", 111, "Ana Ruiz");
     await page.goto(`${LISTA}/${conexion}`);
@@ -207,8 +210,8 @@ test("cargar un recurso, consultarlo con SQL y refrescarlo a mano; un refresco q
       "1000",
     );
 
-    // Un refresco que falla a mitad de camino (la segunda página da 500): lo dice, y lo que se
-    // consultaba antes sigue ahí, entero.
+    // A refresh that fails halfway (the second page gives 500): it says so, and what was queried
+    // before is still there, whole.
     pedidos.estado.filas.push(pedido(7, "sur", 700, "Gabi Ortiz"));
     pedidos.estado.fallaEnPagina = 2;
     await page.goto(`${LISTA}/${conexion}`);
@@ -230,7 +233,7 @@ test("cargar un recurso, consultarlo con SQL y refrescarlo a mano; un refresco q
       "1000",
     );
 
-    // Cuando el servicio vuelve, el refresco siguiente deja todo y limpia el error.
+    // When the service comes back, the next refresh leaves everything and clears the error.
     pedidos.estado.fallaEnPagina = null;
     await page.goto(`${LISTA}/${conexion}`);
     await page.getByTestId("refresh-pedidos").click();
@@ -239,15 +242,15 @@ test("cargar un recurso, consultarlo con SQL y refrescarlo a mano; un refresco q
     );
     await expect(page.getByTestId("table-pedidos")).toHaveAttribute("data-status", "ready");
 
-    // Cambiar cómo se carga parte de lo que se usó la vez anterior.
+    // Changing how it is loaded starts from what was used last time.
     await page.getByTestId("change-pedidos").click();
     await expect(page.getByTestId("table-name")).toHaveValue("pedidos");
     await expect(page.getByTestId("table-name")).toBeDisabled();
     await expect(formulario(page).getByLabel("Ruta", { exact: true })).toHaveValue("/pedidos");
     await page.getByRole("button", { name: "Cerrar", exact: true }).click();
 
-    // Una carga nueva con el nombre de una tabla que ya existe no la reemplaza: la pantalla
-    // muestra el choque y deja elegir otro nombre o reemplazarla.
+    // A new load with the name of a table that already exists does not replace it: the screen shows
+    // the clash and lets one choose another name or replace it.
     await page.getByTestId("open-form").click();
     await llenarOpciones(page, "pedidos");
     await page.getByTestId("preview-button").click();
@@ -259,11 +262,11 @@ test("cargar un recurso, consultarlo con SQL y refrescarlo a mano; un refresco q
     );
     await expect(page.getByTestId("table-clash")).toBeVisible();
     await expect(page.getByTestId("table-pedidos")).toHaveAttribute("data-status", "ready");
-    // Elegir otro nombre deja el choque atrás y lleva al campo del nombre.
+    // Choosing another name leaves the clash behind and leads to the name field.
     await page.getByTestId("rename-table").click();
     await expect(page.getByTestId("table-clash")).toHaveCount(0);
     await expect(page.getByTestId("table-name")).toBeFocused();
-    // Con el mismo nombre vuelve a chocar. Reemplazar lo dice con todas sus letras, y carga.
+    // With the same name it clashes again. Replacing says so in so many words, and loads.
     await page.getByTestId("load-button").click();
     await expect(page.getByTestId("table-clash")).toBeVisible();
     await page.getByTestId("replace-table").click();
@@ -272,7 +275,7 @@ test("cargar un recurso, consultarlo con SQL y refrescarlo a mano; un refresco q
     );
     await expect(page.getByTestId("table-pedidos")).toHaveAttribute("data-status", "ready");
 
-    // La clave del servicio no vuelve por ninguna ruta de recursos ni por la pantalla.
+    // The service key does not come back through any resource route or through the screen.
     for (const ruta of [
       `${API}/connections/${conexion}/resources`,
       `${API}/connections/${conexion}`,
@@ -283,7 +286,7 @@ test("cargar un recurso, consultarlo con SQL y refrescarlo a mano; un refresco q
     }
     expect(await page.content()).not.toContain(clave);
 
-    // En un teléfono, la pantalla no se desplaza de lado.
+    // On a phone, the screen does not scroll sideways.
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${LISTA}/${conexion}`);
     await page.getByTestId("open-form").click();
@@ -292,14 +295,14 @@ test("cargar un recurso, consultarlo con SQL y refrescarlo a mano; un refresco q
     await expect(page.getByTestId("preview-rows")).toBeVisible();
     await sinDesplazamientoHorizontal(page);
 
-    // Quitar la tabla pide confirmación y la deja de ofrecer.
+    // Removing the table asks for confirmation and stops offering it.
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`${LISTA}/${conexion}`);
     await page.getByTestId("remove-pedidos").click();
     await page.getByTestId("remove-yes-pedidos").click();
     await expect(page.getByTestId("no-tables")).toBeVisible();
 
-    // Nada de esto escribió en el servicio.
+    // None of this wrote to the service.
     expect(servicio.stats.writes).toBe(0);
   } finally {
     await servicio.close();

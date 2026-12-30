@@ -1,8 +1,8 @@
 /**
- * La migración "auditoria_por_hora_de_la_base" (ADR 0077) cambia el índice de `audit_log`
- * de (espacio, hora) a (espacio, hora, id). Se aplica sobre una base vacía y sobre una con filas
- * de auditoría, dos veces seguidas, sin tocar ninguna fila. Mientras construye el índice nuevo,
- * la lista de auditoría se puede seguir leyendo.
+ * The migration "auditoria_por_hora_de_la_base" (ADR 0077) changes the `audit_log` index from
+ * (workspace, time) to (workspace, time, id). It is applied on an empty database and on one with
+ * audit rows, twice in a row, without touching any row. While it builds the new index, the audit
+ * list can still be read.
  */
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,8 +27,8 @@ interface Journal {
 }
 
 /**
- * Las sentencias de esta migración, en el orden en que el migrador las aplica. Se leen con su
- * mismo lector (`readMigrationFiles`) y se buscan por la fecha que la migración tiene en el diario.
+ * The statements of this migration, in the order the migrator applies them. They are read with its
+ * same reader (`readMigrationFiles`) and searched by the date the migration has in the journal.
  */
 function statementsOfThisMigration(): string[] {
   const journal: Journal = JSON.parse(
@@ -43,7 +43,7 @@ function statementsOfThisMigration(): string[] {
   return migration.sql.filter((statement) => statement.trim() !== "");
 }
 
-/** Copia de la carpeta de migraciones con solo las anteriores a esta, buscada por su nombre. */
+/** A copy of the migrations folder with only those before this one, searched by its name. */
 function migrationsBefore(): string {
   const folder = mkdtempSync(join(tmpdir(), "mixto-migrations-"));
   mkdirSync(join(folder, "meta"));
@@ -125,7 +125,7 @@ describe("migración de la auditoría por hora de la base", { timeout: 30_000 },
     const names = await indexNames(db);
     expect(names).toContain(NEW_INDEX);
     expect(names).not.toContain(OLD_INDEX);
-    // Por la hora de la base: la última en llegar (la de más microsegundos) sale primera.
+    // By the database time: the last to arrive (the one with most microseconds) comes out first.
     const { rows } = await listAudit(db, { workspaceId });
     expect(rows.map((r) => (r.after as { n: number }).n)).toEqual([4, 3, 2, 1, 0]);
   });
@@ -147,22 +147,22 @@ describe("migración de la auditoría por hora de la base", { timeout: 30_000 },
     const creates = statements.findIndex(
       (statement) => statement.includes("CREATE INDEX") && statement.includes(NEW_INDEX),
     );
-    // Sin esto la prueba pasaría sin mirar nada.
+    // Without this the test would pass without looking at anything.
     expect(creates).toBeGreaterThanOrEqual(0);
 
-    // Como el migrador: las sentencias de la migración, en su orden, dentro de una transacción
-    // que sigue abierta. Lo que otra sesión puede hacer mientras se construye el índice depende
-    // de los candados que esa transacción tiene al construirlo, y son los mismos que tiene
-    // cuando la sentencia termina y la transacción todavía no confirma.
+    // Like the migrator: the migration statements, in their order, inside a transaction that stays
+    // open. What another session can do while the index is built depends on the locks that
+    // transaction has on building it, and they are the same it has when the statement finishes and
+    // the transaction has not yet committed.
     const migrating = await db.$client.connect();
     const reader = await db.$client.connect();
     try {
       await migrating.query("begin transaction isolation level read committed");
       for (const statement of statements.slice(0, creates + 1)) {
         await migrating.query(statement);
-        // Otra sesión lee la lista. El plazo solo acota la falla: sin un candado en contra no
-        // hay espera, así que pasar no depende de cuánto tarde nada. Con el índice viejo quitado
-        // antes de construir el nuevo, la lectura quedaba esperando (55P03).
+        // Another session reads the list. The deadline only bounds the failure: without a lock
+        // against it there is no wait, so passing does not depend on how long anything takes. With
+        // the old index removed before building the new one, the read stayed waiting (55P03).
         await reader.query("begin");
         try {
           await reader.query("set local lock_timeout = '1s'");
@@ -177,7 +177,8 @@ describe("migración de la auditoría por hora de la base", { timeout: 30_000 },
       migrating.release();
       reader.release();
     }
-    // Nada de lo anterior quedó: la base sigue antes de la migración, y aplicarla la deja bien.
+    // Nothing of the above remained: the database is still before the migration, and applying it
+    // leaves it fine.
     expect(await indexNames(db)).toContain(OLD_INDEX);
     await runMigrations(db);
     const names = await indexNames(db);

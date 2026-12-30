@@ -1,272 +1,272 @@
-# 0044. Guía y plantilla para escribir un conector
+# 0044. Guide and template for writing a connector
 
-Fecha: 2026-11-19. Estado: construida y revisada (ver "Cambios de la revisión"). Tarea 20 de F1. Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-19. Status: built and reviewed (see "Changes from the review"). Task 20 of F1. Anything
+marked as a proposal was not requested.
 
-Lo pedido: una guía "cómo escribir un conector" y una plantilla para partir. Queda terminada
-cuando alguien que no escribió el contrato crea un conector nuevo que pasa la suite sin tocar el
-núcleo. El criterio de F1 es más estricto: agregar un conector no modifica ningún archivo fuera
-de su carpeta (ADR 0036 y 0035 dijeron que no se cumplía). La tarea cierra esa distancia lo más
-que se puede **sin cambiar el contrato del conector** (ADR 0022), y deja escrito lo que no.
+The request: a "how to write a connector" guide and a template to start from. It is done when someone
+who did not write the contract creates a new connector that passes the suite without touching the core.
+F1's criterion is stricter: adding a connector does not modify any file outside its folder (ADR 0036 and
+0035 said it was not met). The task narrows that gap as much as possible **without changing the
+connector contract** (ADR 0022), and puts in writing what it does not.
 
-## Decisión
+## Decision
 
-**La guía** está en [`docs/connectors/guide.md`](../connectors/guide.md), en español llano y escrita
-para quien no conoce el contrato: la receta paso a paso, lo que cambia en cada familia, lo que la
-suite no comprueba y "lo que el contrato todavía no dice". Se enlaza desde el `README.md`.
+**The guide** is in [`docs/connectors/guide.md`](../connectors/guide.md), in plain Spanish and written
+for someone who does not know the contract: the step-by-step recipe, what changes in each family, what
+the suite does not check and "what the contract does not say yet". It is linked from `README.md`.
 
-**La plantilla** es un paquete real del workspace, `packages/connector-plantilla`, de la familia
-`tabular`. Pasa la suite sola (16 comprobaciones pasan, 6 se saltan con su razón) contra una fuente
-de mentira propia. Separa el contrato de la fuente con una costura de dos interfaces
-(`SourceDriver` y `SourceLink`, en `source.ts`): `connector.ts` cumple el contrato y casi no
-cambia; quien escribe un conector reemplaza `driver.ts` (hoy un `TODO`) y la fuente de mentira del
-arnés. Que sea un paquete real, y no archivos sueltos, es lo que impide que se pudra: tipos, lint y
-la suite la corren siempre.
+**The template** is a real workspace package, `packages/connector-plantilla`, of the `tabular` family.
+It passes the suite on its own (16 checks pass, 6 are skipped with their reason) against an invented
+source of its own. It separates the contract from the source with a seam of two interfaces
+(`SourceDriver` and `SourceLink`, in `source.ts`): `connector.ts` meets the contract and barely changes;
+whoever writes a connector replaces `driver.ts` (today a `TODO`) and the harness's invented source.
+Being a real package, not loose files, is what keeps it from rotting: types, lint and the suite always
+run on it.
 
-**`pnpm connector:new <id>`** (`scripts/new-connector.mjs`) copia la plantilla a
-`packages/connector-<id>` cambiando los nombres. Solo usa `node:fs`, y se prueba con
-`node --test` (`scripts/new-connector.test.mjs`). No copia `verificacion/`, que es la prueba de
-creación de la plantilla.
+**`pnpm connector:new <id>`** (`scripts/new-connector.mjs`) copies the template to
+`packages/connector-<id>`, changing the names. It only uses `node:fs`, and is tested with `node --test`
+(`scripts/new-connector.test.mjs`). It does not copy `verificacion/`, which is the template's creation
+test.
 
-## Qué dejó de tocarse al sumar un conector
+## What stopped being touched on adding a connector
 
-Antes, sumar un conector tocaba siete lugares fuera de su carpeta. Ahora:
+Before, adding a connector touched seven places outside its folder. Now:
 
-| Lugar                                                  | Antes                                             | Ahora                                                                                     |
-| ------------------------------------------------------ | ------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `apps/web/next.config.ts` (`transpilePackages`)        | una línea por conector                            | la lista sale de las dependencias `@mixto/*` del `package.json` de la app                 |
-| `.github/workflows/ci.yml`                             | un paso por conector                              | un solo paso, `pnpm conformance:connectors`, que descubre los arneses                     |
-| `scripts/agnostic.config.json` (`platformAllowedDirs`) | una carpeta por conector que nombra su plataforma | cada conector declara en su `package.json` las plataformas que nombra (`mixto.platforms`) |
-| `e2e/conexiones.spec.ts` y recorridos                  | suponían un número de conectores                  | ninguno depende del número (la tarea 18 ya lo dejó así)                                   |
-| `apps/web/package.json`                                | la dependencia del conector                       | **igual**                                                                                 |
-| `apps/web/src/server/connectors.ts` (`INSTALLED`)      | una línea                                         | **igual**                                                                                 |
-| `pnpm-lock.yaml`                                       | lo que escribe `pnpm install`                     | **igual**                                                                                 |
+| Place                                                  | Before                                           | Now                                                                                      |
+| ------------------------------------------------------ | ------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| `apps/web/next.config.ts` (`transpilePackages`)        | one line per connector                           | the list comes from the `@mixto/*` dependencies of the app's `package.json`              |
+| `.github/workflows/ci.yml`                             | one step per connector                           | a single step, `pnpm conformance:connectors`, which discovers the harnesses              |
+| `scripts/agnostic.config.json` (`platformAllowedDirs`) | one folder per connector that names its platform | each connector declares in its `package.json` the platforms it names (`mixto.platforms`) |
+| `e2e/conexiones.spec.ts` and walks                     | they assumed a number of connectors              | none depends on the number (task 18 already left it that way)                            |
+| `apps/web/package.json`                                | the connector's dependency                       | **the same**                                                                             |
+| `apps/web/src/server/connectors.ts` (`INSTALLED`)      | one line                                         | **the same**                                                                             |
+| `pnpm-lock.yaml`                                       | what `pnpm install` writes                       | **the same**                                                                             |
 
-**Lo que sigue cambiando, y por qué:**
+**What still changes, and why:**
 
-- `pnpm-lock.yaml` cambia cuando crear el conector: `pnpm install` escribe un importador por cada
-  paquete del workspace. Es un archivo generado que nadie edita, y no hay forma de evitarlo con
-  pnpm. Es el único cambio fuera de la carpeta al **crear** el conector y pasar la suite.
-- `apps/web/package.json` y `apps/web/src/server/connectors.ts` cambian al **instalar** el
-  conector en la app. La app declara qué paquetes lleva (la regla 3 de `check-deps` lo exige: un
-  paquete solo importa los que declara) y qué conectores registra. Cada instalación podría llevar
-  los suyos, así que escribirlo es una decisión, no una consecuencia. Evitarlo exige generar
-  código al construir o un registro por descubrimiento, y eso cambia la forma en que la app anota
-  los conectores (ADR 0027). **No se hizo**; queda como propuesta para el equipo (abajo).
+- `pnpm-lock.yaml` changes when the connector is created: `pnpm install` writes an importer for each
+  workspace package. It is a generated file that nobody edits, and with pnpm there is no way to avoid
+  it. It is the only change outside the folder when **creating** the connector and passing the suite.
+- `apps/web/package.json` and `apps/web/src/server/connectors.ts` change when the connector is
+  **installed** in the app. The app declares which packages it ships (rule 3 of `check-deps` requires
+  it: a package only imports what it declares) and which connectors it registers. Each installation
+  could ship its own, so writing it is a decision, not a consequence. Avoiding it requires generating
+  code at build time or a registry by discovery, and that changes how the app records connectors (ADR
+  0027). **It was not done**; it remains a proposal for the team (below).
 
-El criterio de F1 se cumple entonces para crear un conector y se cumple a medias para instalarlo:
-dos archivos a mano, nombrados, medidos y explicados en la guía.
+So F1's criterion is met for creating a connector and half met for installing it: two files by hand,
+named, measured and explained in the guide.
 
-## Cómo se comprueba
+## How it is checked
 
-`packages/connector-plantilla/verificacion/crear-conector.test.ts`, que corre en `pnpm test`
-(`turbo run test`, no el `node --test` previo, porque necesita `tsx` y los enlaces del workspace).
-Hace una copia desechable del repo (los archivos que git conoce, sin `node_modules`), ahí corre
-`pnpm connector:new hojas-inventadas` y `pnpm install --offline`, y después los tipos del paquete
-nuevo, sus pruebas, la suite de conformidad por comando y por el descubrimiento del CI, `biome`,
-`check-deps` y `check-agnostic`. Compara el hash de cada archivo antes y después y exige:
+`packages/connector-plantilla/verificacion/crear-conector.test.ts`, which runs in `pnpm test`
+(`turbo run test`, not the earlier `node --test`, because it needs `tsx` and the workspace links). It
+makes a throwaway copy of the repo (the files git knows, without `node_modules`), runs there
+`pnpm connector:new hojas-inventadas` and `pnpm install --offline`, and then the new package's types,
+its tests, the conformance suite by command and through CI's discovery, `biome`, `check-deps` and
+`check-agnostic`. It compares the hash of each file before and after and requires:
 
-1. La suite pasa con 0 fallas, por comando y descubierta como la descubre el CI.
-2. Fuera de la carpeta del conector solo cambió `pnpm-lock.yaml`. Si cambia otro archivo, la prueba
-   falla nombrándolo.
-3. Los archivos de la app que nombran a los conectores de referencia son exactamente
-   `apps/web/package.json` y `apps/web/src/server/connectors.ts` (se buscan en el repo; no es una
-   lista escrita a mano de lo que cambió). Si aparece un tercero, la prueba falla.
-4. La guía nombra cada uno de esos archivos y el lockfile, y explica los comandos de la receta.
+1. The suite passes with 0 failures, by command and discovered the way CI discovers it.
+2. Outside the connector's folder only `pnpm-lock.yaml` changed. If another file changes, the test fails
+   naming it.
+3. The app files that name the reference connectors are exactly `apps/web/package.json` and
+   `apps/web/src/server/connectors.ts` (they are searched for in the repo; it is not a hand-written list
+   of what changed). If a third one appears, the test fails.
+4. The guide names each of those files and the lockfile, and explains the recipe's commands.
 
-No se toca el árbol vivo ni su lockfile: todo pasa en la copia. Tarda unos 15 segundos.
+The live tree and its lockfile are not touched: everything happens in the copy. It takes some 15 seconds.
 
-**Instalar, medido aparte.** La segunda medida (dos archivos de la app) no sale de la prueba
-automática, que busca archivos que nombran a los conectores y excluye las pruebas. Se comprobó una
-vez a mano: se creó un conector inventado, se sumó su dependencia a `apps/web/package.json` y su
-línea a `INSTALLED`, y con eso pasaron `pnpm lint`, `pnpm typecheck`, las 925 pruebas de la app,
-`pnpm build`, `pnpm check:agnostic` y los 41 recorridos. Después se revirtió. Ningún tercer archivo
-tuvo que cambiar.
+**Installing, measured separately.** The second measurement (two app files) does not come out of the
+automated test, which looks for files that name the connectors and excludes tests. It was checked once
+by hand: an invented connector was created, its dependency added to `apps/web/package.json` and its line
+to `INSTALLED`, and with that `pnpm lint`, `pnpm typecheck`, the app's 925 tests, `pnpm build`,
+`pnpm check:agnostic` and the 41 walkthroughs passed. Then it was reverted. No third file had to change.
 
-## Propuestas (no estaban pedidas)
+## Proposals (not requested)
 
-Están marcadas como propuesta porque el plan no pedía ninguna.
+They are marked as proposals because the plan asked for none of them.
 
-- **`pnpm conformance:connectors` y `mixto.conformance`** (`scripts/conformance-connectors.mjs`):
-  cada conector dice su arnés en su `package.json` y el CI corre uno solo. Un conector sin esa línea
-  hace fallar el comando, no se salta. **Efecto en el control local:** `~/.mixto/ci-local.sh` saca
-  las corridas de conformidad con un `grep` de `pnpm conformance packages/...#Nombre` en `ci.yml`.
-  Con este cambio el `grep` no encuentra nada y esas cuatro corridas dejan de hacerse en el control
-  local hasta que el guion corra `pnpm conformance:connectors`. Las cuatro suites siguen cubiertas
-  por la `conformance.test.ts` de cada paquete dentro de `pnpm test` (la de Postgres necesita
-  `TEST_DATABASE_URL`, como el resto de las pruebas con base), pero la corrida por comando, que es
-  la que corre el CI, no se hará en el control local de **este mismo PR**: el orquestador debe
-  correr `pnpm conformance:connectors` a mano. **El guion está fuera del repo y no se editó.**
-- **Plataformas declaradas por el conector** (`mixto.platforms` en su `package.json`), en vez de
-  `platformAllowedDirs`. Es más estrecho que antes: el ADR 0035 liberaba **todas** las plataformas
-  de la lista dentro de toda la carpeta del conector; ahora solo las que declara. Quita
-  `packages/connector-bigquery` de la lista. Una declaración mal escrita falla en la regla.
-- **`transpilePackages` derivado** de las dependencias `@mixto/*` de la app.
-- **La plantilla es `tabular`**, y la guía lleva de la mano a `sql` y `api`. La familia más común
-  de un conector nuevo es `sql`, y puede que convenga una segunda plantilla; no se hizo porque cada
-  una pesa unas 500 líneas y habría que mantenerlas las dos al día.
-- **Registro automático de la app** (lo que cerraría el criterio de F1 al pie de la letra). Dos
-  caminos, para el equipo: (a) un módulo generado al construir a partir de las dependencias `@mixto/connector-*`
-  de la app, sin subir al repo; la dependencia sigue en `apps/web/package.json`, así que el cambio
-  fuera de la carpeta se reduce a ese archivo y el lockfile; (b) un hook de `pnpm` (`.pnpmfile.cjs`)
-  que sume solo esas dependencias, con lo que `package.json` no cambia, pero la regla 3 de
-  `check-deps` y quien lee el `package.json` ya no ven lo que la app usa. Recomendación: (a).
+- **`pnpm conformance:connectors` and `mixto.conformance`** (`scripts/conformance-connectors.mjs`): each
+  connector states its harness in its `package.json` and CI runs a single command. A connector without
+  that line makes the command fail; it is not skipped. **Effect on the local check:**
+  `~/.mixto/ci-local.sh` takes the conformance runs with a `grep` of
+  `pnpm conformance packages/...#Nombre` in `ci.yml`. With this change the `grep` finds nothing and
+  those four runs stop happening in the local check until the script runs `pnpm conformance:connectors`.
+  The four suites remain covered by each package's `conformance.test.ts` inside `pnpm test` (the
+  Postgres one needs `TEST_DATABASE_URL`, like the other database tests), but the run by command, which
+  is what CI runs, will not happen in the local check of **this same PR**: the orchestrator must run
+  `pnpm conformance:connectors` by hand. **The script is outside the repo and was not edited.**
+- **Platforms declared by the connector** (`mixto.platforms` in its `package.json`), instead of
+  `platformAllowedDirs`. It is narrower than before: ADR 0035 allowed **all** the platforms on the list
+  inside the connector's whole folder; now only the ones it declares. It removes
+  `packages/connector-bigquery` from the list. A malformed declaration fails the rule.
+- **`transpilePackages` derived** from the app's `@mixto/*` dependencies.
+- **The template is `tabular`**, and the guide leads you by the hand to `sql` and `api`. The most common
+  family for a new connector is `sql`, and a second template may be worthwhile; it was not done because
+  each one weighs some 500 lines and both would have to be kept up to date.
+- **Automatic registration in the app** (which would close F1's criterion to the letter). Two ways, for
+  the team: (a) a module generated at build time from the app's `@mixto/connector-*` dependencies, not
+  committed to the repo; the dependency stays in `apps/web/package.json`, so the change outside the
+  folder is reduced to that file and the lockfile; (b) a `pnpm` hook (`.pnpmfile.cjs`) that adds those
+  dependencies on its own, so `package.json` does not change, but rule 3 of `check-deps` and whoever
+  reads `package.json` no longer see what the app uses. Recommendation: (a).
 
-## Huecos del contrato (propuestas para el equipo, sin cambiar el contrato)
+## Gaps in the contract (proposals for the team, without changing the contract)
 
-Están descritos con lo que hace mientras tanto quien escribe un conector en la sección "Lo que el
-contrato todavía no dice" de la guía. Resumen, con la propuesta de cada uno:
+They are described, with what a connector author does meanwhile, in the guide's section "What the
+contract does not say yet". Summary, with the proposal for each:
 
-1. **Un recurso que no existe, sin catálogo** (ADR 0036): la suite no puede provocarlo, y
-   `error_classes` y `error_messages` se saltan. Propuesta: que el arnés pueda entregar una
-   lectura que debe fallar.
-2. **`checkConnector` no valida las opciones de `read`** (ADR 0036): la sesión las recibe sin
-   revisar aunque el tipo dice lo contrario. Propuesta: que valide las opciones como ya valida los
-   datos de la conexión.
-3. **El dialecto no declara el escape de los textos** (ADR 0030): el analizador lo deduce de
-   `identifierEscape`. Propuesta: que el dialecto lo declare.
-4. **El dialecto no declara cómo marcar un parámetro con su tipo** (ADR 0031). Propuesta: que lo
-   declare y el motor lo use siempre.
-5. **Sentencias sin punto y coma** (ADR 0031). Propuesta: que el dialecto lo declare y el filtro
-   sume las órdenes que abren una sentencia.
-6. **Qué promete `read_only_session`** (ADR 0035): la fuente abre la sesión en solo lectura, o
-   basta una barrera propia. Propuesta: la que ya hizo el ADR 0035 (decir "no ejecuta nada que no
-   sea lectura", con las dos formas, o una capacidad aparte).
-7. **`fetch` no separa `resolve` de `connect`** y **`estimate` no devuelve el tipo de sentencia**
-   (ADR 0035).
-8. **`introspect` sin forma de pedir una parte** (ADR 0022, 0037).
+1. **A resource that does not exist, without a catalog** (ADR 0036): the suite cannot provoke it, and
+   `error_classes` and `error_messages` are skipped. Proposal: let the harness provide a read that must
+   fail.
+2. **`checkConnector` does not validate the options of `read`** (ADR 0036): the session receives them
+   unchecked even though the type says otherwise. Proposal: validate the options as it already validates
+   the connection data.
+3. **The dialect does not declare text escaping** (ADR 0030): the parser deduces it from
+   `identifierEscape`. Proposal: let the dialect declare it.
+4. **The dialect does not declare how to mark a parameter with its type** (ADR 0031). Proposal: let it
+   declare it and the engine always use it.
+5. **Statements without a semicolon** (ADR 0031). Proposal: let the dialect declare it and the filter
+   add the commands that open a statement.
+6. **What `read_only_session` promises** (ADR 0035): that the source opens the session read-only, or
+   that a barrier of its own is enough. Proposal: the one ADR 0035 already made (say "it executes
+   nothing that is not a read", with both forms, or a separate capability).
+7. **`fetch` does not separate `resolve` from `connect`** and **`estimate` does not return the statement
+   type** (ADR 0035).
+8. **`introspect` with no way to ask for a part** (ADR 0022, 0037).
 
-Ninguno se cambió. Para cumplir la condición de la tarea no hizo falta cambiar el contrato.
+None was changed. Meeting the task's condition required no change to the contract.
 
-## Lo que cuesta
+## What it costs
 
-- La prueba de creación depende de `pnpm install --offline` con el almacén lleno: en una máquina
-  sin él, falla con un mensaje que lo dice. En el CI y en el control local el almacén ya está.
-- `git` tiene que estar disponible (la prueba copia los archivos que git conoce).
-- Cada conector sigue necesitando dos archivos a mano para instalarse en la app.
-- La plantilla es de una familia; quien escribe un `sql` parte de ella y de `memory-sql-connector`.
-- La suite salta 6 comprobaciones en la plantilla (las de consultas). El camino a `sql` se probó
-  convirtiendo una copia de la plantilla con cinco cambios (19 pasan, 3 se saltan, sección 5 de la
-  guía); no se probó con `estimate`, `async_jobs` ni `read_only_session`, ni con un dialecto `inline`.
+- The creation test depends on `pnpm install --offline` with a full store: on a machine without it, it
+  fails with a message that says so. In CI and the local check the store is already there.
+- `git` has to be available (the test copies the files git knows).
+- Each connector still needs two files edited by hand to be installed in the app.
+- The template covers one family; whoever writes a `sql` connector starts from it and from
+  `memory-sql-connector`.
+- The suite skips 6 checks in the template (the query ones). The path to `sql` was tested by converting
+  a copy of the template with five changes (19 pass, 3 are skipped, section 5 of the guide); it was not
+  tested with `estimate`, `async_jobs` or `read_only_session`, nor with an `inline` dialect.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **La revisión** debe crear un conector siguiendo solo la guía, en una sesión que no la conoce, y
-  anotar dónde se trabó. Lo que se trabe se corrige en la guía, no en este ADR.
-- **21 (medición y cierre):** el criterio 1 de F1 queda cumplido para crear y a medias para
-  instalar; la decisión del equipo sobre el registro automático define si se cierra del todo.
-- **`~/.mixto/ci-local.sh`:** debe correr `pnpm conformance:connectors` en lugar del `grep`.
+- **The review** must create a connector following only the guide, in a session that does not know it,
+  and note where it got stuck. Whatever it got stuck on is fixed in the guide, not in this ADR.
+- **21 (measurement and closing):** F1's criterion 1 is met for creating and half met for installing;
+  the team's decision on automatic registration determines whether it closes fully.
+- **`~/.mixto/ci-local.sh`:** it must run `pnpm conformance:connectors` instead of the `grep`.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión en frío (2026-11-19, otra sesión, sin haber escrito la guía). **Nada grave**: la condición
-de terminada se cumple, el contrato del conector no se tocó (`packages/connectors` y el ADR 0022
-quedan idénticos), ninguna comprobación se aflojó y lo que el PR dice haber corrido, corrió. Lo
-marcado como propuesta no estaba pedido.
+Cold review (2026-11-19, another session, which had not written the guide). **Nothing serious**: the
+done criterion is met, the connector contract was not touched (`packages/connectors` and ADR 0022 remain
+identical), no check was loosened and what the PR says it ran did run. Anything marked as a proposal was
+not requested.
 
-**La prueba de fuego.** Una sesión que solo leyó la guía creó, en una copia aparte, `libreta-local`:
-un conector inventado de la familia `sql` sobre un archivo SQLite local, sin credencial ni red
-(es una fuente de otra forma que la plantilla, que es `tabular` con credencial y red).
+**The acid test.** A session that only read the guide created `libreta-local` in a separate copy: an
+invented connector of the `sql` family over a local SQLite file, with no credential or network (a source
+of a different shape from the template, which is `tabular` with a credential and network).
 
-- La suite pasa 16 comprobaciones y salta 6, cada una con su razón: por `pnpm conformance`, por
-  `pnpm conformance:connectors libreta-local` y por `pnpm test` del paquete (esta, después de
-  editar `conformance.test.ts`: ver el primer hueco de abajo).
-- Instalado como dice el paso 8 de la guía, fuera de su carpeta cambiaron solo
-  `apps/web/package.json`, `apps/web/src/server/connectors.ts` y `pnpm-lock.yaml`. Ni
-  `next.config.ts`, ni el CI, ni la regla de agnosticismo. Con eso, `pnpm build` pasa, el conector
-  aparece en la galería, su formulario sale del manifiesto, la prueba de conexión pasa por pasos,
-  el catálogo lo explora y un dataset publicado con una consulta suya devuelve las filas. Los
-  recorridos de la app pasan todos con ese quinto conector instalado (ninguno supone un número de
-  conectores).
-- La conversión a `sql` de la guía, repetida al pie de la letra sobre la plantilla, pasa 19 y
-  salta 3, como dice; pero son seis cambios y no cinco (ver abajo).
+- The suite passes 16 checks and skips 6, each with its reason: via `pnpm conformance`, via
+  `pnpm conformance:connectors libreta-local` and via the package's `pnpm test` (the last one after
+  editing `conformance.test.ts`: see the first gap below).
+- Installed as step 8 of the guide says, outside its folder only `apps/web/package.json`,
+  `apps/web/src/server/connectors.ts` and `pnpm-lock.yaml` changed. Not `next.config.ts`, not CI, not
+  the agnosticism rule. With that, `pnpm build` passes, the connector appears in the gallery, its form
+  comes from the manifest, the connection test goes step by step, the catalog explores it and a
+  published dataset with a query against it returns the rows. All the app's walkthroughs pass with that
+  fifth connector installed (none assumes a number of connectors).
+- The guide's conversion to `sql`, repeated to the letter on the template, passes 19 and skips 3, as it
+  says; but it is six changes, not five (see below).
 
-**Lo que la guía no decía o decía mal** (todo arreglado en la guía):
+**What the guide did not say or got wrong** (all fixed in the guide):
 
-1. `conformance.test.ts` traía un mínimo de comprobaciones escrito para una fuente `tabular` con
-   credencial y red, y la guía decía "no lo cambies". Para cualquier otra fuente, `pnpm test`
-   fallaba hasta editarlo (aquí, quitar cuatro y agregar seis). Ahora el mínimo sale del manifiesto
-   y no se toca (propuesta, abajo).
-2. La receta de `sql` no mencionaba el nombre del dialecto (`dialect.name`, obligatorio y con un
-   patrón; el error salía al correr la suite) ni que `parameters` es un objeto con `prefix` para
-   `numbered` y `named`; son seis cambios, no cinco (`index.ts` exportaba los campos del recurso);
-   y la fuente de mentira debía saber que comparar con un parámetro nulo no devuelve filas.
-3. No decía qué hacer sin red ni credencial: el paso `resolve` pide un destino de red, los tres
-   requisitos no estaban escritos (solo `outbound_network` lo comprueba la suite) y `local_disk`
-   significa "disco para archivos temporales", no "leer un archivo del servidor". Hay una sección
-   nueva y un hueco nuevo del contrato (12).
-4. No decía qué acepta cada tipo común (`boolean` solo `true` o `false`, `date` solo texto), que
-   `description` es opcional en el manifiesto, ni que cambiar los campos de la plantilla no pide
-   subir `settingsVersion`; y dejaba pasar los `TODO` que el generador escribe en la descripción.
-5. Decía que los tres cambios de instalar "están medidos por la prueba de verificación". No lo
-   estaban: la prueba solo buscaba qué archivos nombran a los conectores, y el ADR admitía que la
-   instalación se había medido a mano (ver el cambio 3, abajo).
+1. `conformance.test.ts` carried a minimum of checks written for a `tabular` source with a credential
+   and network, and the guide said "don't change it". With any other source, `pnpm test` failed until it
+   was edited (here, removing four and adding six). Now the minimum comes from the manifest and is not
+   touched (proposal, below).
+2. The `sql` recipe did not mention the dialect name (`dialect.name`, mandatory and with a pattern; the
+   error showed up when running the suite) or that `parameters` is an object with `prefix` for
+   `numbered` and `named`; it is six changes, not five (`index.ts` exported the resource fields); and
+   the invented source needed to know that comparing against a null parameter returns no rows.
+3. It did not say what to do without a network or credential: the `resolve` step requires a network
+   destination, the three requirements were not written down (only `outbound_network` is checked by the
+   suite) and `local_disk` means "disk for temporary files", not "reading a file on the server". There
+   is a new section and a new gap in the contract (12).
+4. It did not say what each common type accepts (`boolean` only `true` or `false`, `date` only text),
+   that `description` is optional in the manifest, or that changing the template's fields does not
+   require raising `settingsVersion`; and it let through the `TODO`s the generator writes in the
+   description.
+5. It said the three installation changes "are measured by the verification test". They were not: the
+   test only searched which files name the connectors, and the ADR admitted that installation had been
+   measured by hand (see change 3, below).
 
-**Cambios al código** (propuestas, cada uno con su prueba, que falla sin él):
+**Code changes** (proposals, each with its test, which fails without it):
 
-1. **El mínimo de `conformance.test.ts` sale del manifiesto** (`src/testing/required-checks.ts`):
-   secretos piden `wrong_credential` y `secrets`; `outbound_network`, `unreachable`; `sql`, las de
-   consultas; `cancel`, `abort`; y así cada capacidad. Pide más que antes (16 de 22 en la
-   plantilla, contra 13). Solo acepta que se salten `no_read_permission` e `identifier_names`, y
-   solo con la razón que la suite escribe (la fuente sin permisos; la que no admite nombres con
-   comillas y lo declara con `hostileNamesUnsupported`): sin esa segunda excepción, una fuente
-   `sql` que la guía permite saltarla habría fallado la prueba, el mismo defecto de antes con otra
-   comprobación. La misma prueba, sin cambios, pasa sobre el conector `sql` de la prueba de fuego,
-   con y sin `hostileNamesUnsupported`. `verificacion/minimo-de-comprobaciones.test.ts` prueba que
-   el mínimo muerde: una comprobación exigida que se salta con otra razón aparece como faltante, y
-   falla si el mínimo deja de exigir o si la excusa acepta cualquier razón. (Un arnés que deja de
-   dar `unreachable` o `wrongCredential` hace fallar la suite misma, no este mínimo.)
-2. **`detectWrite` ya no puede hacer que `test` lance.** El contrato dice que un problema de la
-   fuente va en el paso que falló; la plantilla atrapaba `authenticate` y `read`, pero un error de
-   la fuente en `detectWrite` salía de `test`. Ahora queda como paso `write_check` omitido y acceso
-   "desconocido", igual que el conector de Postgres; una falla del conector o una prueba cancelada
-   sí se lanzan. La suite no lo ve (no provoca ese error): lo prueba
-   `verificacion/prueba-de-conexion.test.ts`.
-3. **La prueba de creación instala de verdad.** Después de crear y probar el conector, hace en la
-   copia lo del paso 8 (la dependencia en `apps/web/package.json`, el `import` y la línea de
-   `INSTALLED`), comprueba que sin la dependencia `check-deps` falla ("importa ... sin declararlo")
-   y con ella pasa, actualiza el lockfile y exige que fuera de la carpeta hayan cambiado
-   exactamente esos dos archivos y el lockfile. Además exige que pasen al menos 15 comprobaciones
-   (antes bastaba el texto "0 failed", que también lo cumple un informe que no pasó nada). Sigue
-   sin medir el `build` ni los recorridos con el conector instalado; la guía lo dice.
-4. **Los tipos de la plantilla revisan `verificacion/`**, que `tsc` no miraba (`pnpm typecheck` no
-   cubría la prueba de terminada). Un conector nuevo no la copia, ni tampoco su entrada en
-   `tsconfig.json`.
+1. **The minimum of `conformance.test.ts` comes from the manifest** (`src/testing/required-checks.ts`):
+   secrets require `wrong_credential` and `secrets`; `outbound_network`, `unreachable`; `sql`, the query
+   ones; `cancel`, `abort`; and so on for each capability. It requires more than before (16 of 22 in the
+   template, against 13). It only accepts skipping `no_read_permission` and `identifier_names`, and only
+   for the reason the suite writes (a source without permissions; one that does not accept quoted names
+   and declares it with `hostileNamesUnsupported`): without that second exception, a `sql` source that
+   the guide allows to skip it would have failed the test, the same defect as before with a different
+   check. The same test, unchanged, passes against the acid test's `sql` connector, with and without
+   `hostileNamesUnsupported`. `verificacion/minimo-de-comprobaciones.test.ts` tests that the minimum
+   bites: a required check skipped for another reason shows up as missing, and it fails if the minimum
+   stops requiring or if the excuse accepts any reason. (A harness that stops providing `unreachable` or
+   `wrongCredential` makes the suite itself fail, not this minimum.)
+2. **`detectWrite` can no longer make `test` throw.** The contract says that a source problem goes in
+   the step that failed; the template caught `authenticate` and `read`, but a source error in
+   `detectWrite` escaped from `test`. Now it is left as a skipped `write_check` step with "unknown"
+   access, the same as the Postgres connector; a connector failure or a cancelled test is thrown. The
+   suite does not see it (it does not provoke that error): `verificacion/prueba-de-conexion.test.ts`
+   tests it.
+3. **The creation test installs for real.** After creating and testing the connector, it does in the
+   copy what step 8 does (the dependency in `apps/web/package.json`, the `import` and the `INSTALLED`
+   line), checks that without the dependency `check-deps` fails ("imports ... without declaring it") and
+   with it passes, updates the lockfile and requires that outside the folder exactly those two files and
+   the lockfile changed. It also requires at least 15 checks to pass (before, the text "0 failed" was
+   enough, which a report that passed nothing also satisfies). It still does not measure the `build` or
+   the walkthroughs with the connector installed; the guide says so.
+4. **The template's types check `verificacion/`**, which `tsc` did not look at (`pnpm typecheck` did not
+   cover the done-criterion test). A new connector does not copy it, nor its entry in `tsconfig.json`.
 
-**Comprobado rompiendo a propósito** (sin dejar nada en el repo): un arnés que falla hace fallar
-`pnpm conformance:connectors` (y un conector sin `mixto.conformance`, también); un generador que
-toca `next.config.ts`, `README.md` o `config.ts` hace fallar la prueba de creación y nombra el
-archivo; un tercer archivo que nombra a un conector, una guía que no nombra el registro, una regla
-de dependencias que deja de exigir la declaración y un arnés que deja de dar `unreachable` o
-`wrongCredential`, también. Un nombre de plataforma fuera de la carpeta que lo declara sigue
-fallando en `check:agnostic` (en la app, en un conector que no lo declara, en el motor, en otro
-conector), y declarar una plataforma no libera las demás; un paquete que no es conector no puede
-declarar. La lista de `transpilePackages` derivada es idéntica a la anterior (nueve paquetes).
+**Checked by deliberately breaking things** (leaving nothing in the repo): a failing harness makes
+`pnpm conformance:connectors` fail (as does a connector without `mixto.conformance`); a generator that
+touches `next.config.ts`, `README.md` or `config.ts` makes the creation test fail and name the file; so
+do a third file naming a connector, a guide that does not name the registry, a dependency rule that
+stops requiring the declaration and a harness that stops providing `unreachable` or `wrongCredential`. A
+platform name outside the folder that declares it still fails in `check:agnostic` (in the app, in a
+connector that does not declare it, in the engine, in another connector), and declaring one platform
+does not free the others; a package that is not a connector cannot declare. The derived
+`transpilePackages` list is identical to the previous one (nine packages).
 
-**Anotado, sin cambio** (para el equipo y la tarea 21):
+**Noted, not changed** (for the team and task 21):
 
-- **`deploy/server/Dockerfile` no copia los `package.json` de ningún conector ni de `query`
-  antes de `pnpm install --frozen-lockfile`.** La instalación pasa, pero esa capa deja sin instalar
-  las dependencias propias de los conectores (`pg`, el cliente de la bodega): comprobado simulando
-  la capa. Es anterior a este PR y no se probó construir la imagen. Si se arregla copiando cada
-  paquete a mano, sumar un conector tocaría el `Dockerfile`, un cuarto archivo que la prueba de
-  creación no vería: conviene un arreglo que no liste conectores. Dejaría el criterio 1 más lejos.
-- **La regla de agnosticismo ahora se fía de lo que cada conector declare** (`mixto.platforms`). Más
-  estrecho que antes para la bodega, pero un conector nuevo puede declarar cualquier plataforma
-  de la lista sin que cambie un archivo central; lo ve quien revisa su `package.json`. Un nombre
-  que no está en la lista de plataformas se acepta sin avisar.
-- **`~/.mixto/ci-local.sh` ya corre `pnpm conformance:connectors`** si el árbol lo trae: lo de
-  arriba ("el guion está fuera del repo y no se editó") quedó viejo.
-- `next.config.ts` lee el `package.json` de la app desde `process.cwd()`: sirve porque la app se
-  construye con `pnpm --filter @mixto/web build` (así lo hace el `Dockerfile`).
-- El criterio 1 de F1 sigue cumplido para crear y a medias para instalar; ahora la instalación está
-  medida (tres archivos), no solo dicha. Cerrarlo depende del equipo (arriba, "Propuestas").
+- **`deploy/server/Dockerfile` does not copy the `package.json` of any connector or of `query` before
+  `pnpm install --frozen-lockfile`.** The install passes, but that layer leaves the connectors' own
+  dependencies uninstalled (`pg`, the warehouse client): checked by simulating the layer. This predates
+  this PR and building the image was not tried. If it is fixed by copying each package by hand, adding a
+  connector would touch the `Dockerfile`, a fourth file the creation test would not see: a fix that does
+  not list connectors is preferable. Otherwise criterion 1 would end up further away.
+- **The agnosticism rule now trusts what each connector declares** (`mixto.platforms`). Narrower than
+  before for the warehouse, but a new connector can declare any platform on the list without any central
+  file changing; whoever reviews its `package.json` sees it. A name that is not on the platform list is
+  accepted without warning.
+- **`~/.mixto/ci-local.sh` already runs `pnpm conformance:connectors`** if the tree includes it: what is
+  said above ("the script is outside the repo and was not edited") is out of date.
+- `next.config.ts` reads the app's `package.json` from `process.cwd()`: it works because the app is
+  built with `pnpm --filter @mixto/web build` (that is how the `Dockerfile` does it).
+- F1's criterion 1 is still met for creating and half met for installing; now installation is measured
+  (three files), not just stated. Closing it depends on the team (above, "Proposals").
 
-## Cambio de la tarea 26 (ADR 0066, 2026-11-20)
+## Change of task 26 (ADR 0066, 2026-11-20)
 
-De los huecos de "Huecos del contrato", la segunda ronda cerró del 1 al 6 y el 12 que sumó la
-revisión (la fuente local). Siguen abiertos el 7 (`fetch` no separa `resolve` de `connect`, y
-`estimate` no devuelve el tipo de sentencia) y el 8 (`introspect` sin forma de pedir una parte).
-La guía quedó al día, y la receta para pasar la plantilla a `sql`, que se había medido a mano, es
-ahora una prueba (`verificacion/conversion-a-sql.test.ts`: 22 pasan y 4 se saltan). La plantilla
-admite un driver local. El detalle, en el
-[ADR 0066](0066-second-round-of-the-connector-contract.md).
+Of the gaps in "Gaps in the contract", the second round closed 1 to 6 and number 12, which the review
+added (the local source). Still open are 7 (`fetch` does not separate `resolve` from `connect`, and
+`estimate` does not return the statement type) and 8 (`introspect` with no way to ask for a part). The
+guide was brought up to date, and the recipe for turning the template into `sql`, which had been
+measured by hand, is now a test (`verificacion/conversion-a-sql.test.ts`: 22 pass and 4 are skipped).
+The template accepts a local driver. Details in [ADR
+0066](0066-second-round-of-the-connector-contract.md).

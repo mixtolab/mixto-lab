@@ -1,425 +1,407 @@
-# 0031. Motor de consultas: los nueve pasos, límites, normalización e historial
+# 0031. Query engine: the nine steps, limits, normalization and history
 
-Fecha: 2026-11-18. Estado: aceptada, revisada. La revisó el mismo día otra sesión con el modelo
-revisor del plan ("Cambios de la revisión"), y el arreglo pasó su revisión propia el
-2026-11-19 ("Cambios de la revisión del arreglo"). Tarea 9 de F1. Lo marcado como
-propuesta no estaba pedido.
+Date: 2026-11-18. Status: accepted, reviewed. It was reviewed on the same day by another session with
+the plan's reviewer model ("Changes from the review"), and the fix passed its own review on 2026-11-19
+("Changes from the review of the fix"). Task 9 of F1. Anything marked as a proposal was not requested.
 
-Lo pedido: el motor que ejecuta una consulta en nueve pasos (resolver, validar parámetros,
-autorizar, llave de caché, buscar en caché, estimar, ejecutar con límites, normalizar, guardar y
-registrar), con los límites de la instalación (filas, bytes leídos, tiempo y tamaño del
-resultado) que se pueden bajar y nunca subir, y el historial de ejecuciones. Queda terminada
-cuando una consulta suelta corre de punta a punta por la API, con límites. Además, de las
-revisiones anteriores: `isCommonValue` antes de `literal` y de mandar un valor (ADR 0023), la
-falla de la fuente completa con `toSourceErrorData` en el historial y en el registro (ADR
-0022), `OpenedConfig.secrets` a `guardConnector` y cada servidor por `endpoint` (ADR 0024 y
-0025, que ya cumple `openConnectionSession`).
+The request: the engine that runs a query in nine steps (resolve, validate parameters, authorize, cache
+key, look in the cache, estimate, run with limits, normalize, save and log), with the installation's
+limits (rows, bytes read, time and result size), which can be lowered and never raised, and the
+execution history. It is done when an ad hoc query runs end to end through the API, with limits. Also,
+from earlier reviews: `isCommonValue` before `literal` and before sending a value (ADR 0023), the
+source's full failure with `toSourceErrorData` in the history and the log (ADR 0022),
+`OpenedConfig.secrets` to `guardConnector` and every server through `endpoint` (ADR 0024 and 0025, which
+`openConnectionSession` already meets).
 
-## Decisión
+## Decision
 
-El motor queda partido en dos, como el analizador:
+The engine is split in two, like the parser:
 
-- **`@mixto/query`** (sin base ni red): el filtro de solo lectura (`read-only.ts`) y la
-  ejecución con límites y la normalización (`execute.ts`). Recibe una sesión ya abierta y una
-  consulta ya armada.
-- **`apps/web/src/server/query-run.ts`**: los pasos que leen la base. Resolver, el contexto de
-  quien pide, autorizar, abrir la sesión con la bóveda, el historial y el registro. Lo usa la
-  ruta `POST /api/w/[slug]/queries/run`.
+- **`@mixto/query`** (no database or network): the read-only filter (`read-only.ts`) and execution with
+  limits plus normalization (`execute.ts`). It receives an already open session and an already built
+  query.
+- **`apps/web/src/server/query-run.ts`**: the steps that read the database. Resolving, the requester's
+  context, authorizing, opening the session with the vault, the history and the log. It is used by the
+  route `POST /api/w/[slug]/queries/run`.
 
-### Los nueve pasos
+### The nine steps
 
-1. **Resolver.** Una consulta suelta trae en la petición la conexión, el texto y las
-   declaraciones de sus parámetros (revisadas con `datasetParameterSchema` y
-   `checkDatasetDefinition` de la tarea 12). Un dataset trae su versión publicada o el
-   borrador de quien pide (`resolveDataset`, de la tarea 12). La conexión tiene que ser del
-   espacio y su conector de la familia `sql`.
-2. **Validar parámetros.** `prepareQuery` (tarea 8), con el contexto que arma el servidor: el
-   correo de quien pide, los nombres de sus grupos en el espacio, la zona horaria y el inicio de
-   semana del espacio, y la hora. Nada de eso viene en la petición. Después, el filtro de solo
-   lectura (abajo).
-3. **Autorizar.** Va primero de todo, antes de leer nada: `query.edit` sobre la consulta (o el
-   dataset). Hoy es la única forma de ejecutar; las páginas (F2) suman la suya con
-   `page.view`. Lo que no pasa este paso no deja rastro.
-4. **Llave.** La huella de los valores (`normalizedParameters`) y de las variables de contexto
-   que la consulta usa (`usedContext`): HMAC-SHA256 con una llave que sale de `AUTH_SECRET`.
-   Firmada para que nadie con la base pueda adivinar un valor de pocos casos ("norte") desde
-   el historial (propuesta). Cambiar `AUTH_SECRET` cambia las huellas nuevas: solo afecta el
-   agrupar ejecuciones viejas con nuevas.
-5. **Caché.** Es la tarea 10. Hasta entonces todo sale de la fuente: `origin: "source"`,
+1. **Resolve.** An ad hoc query carries in the request the connection, the text and the declarations of
+   its parameters (checked with `datasetParameterSchema` and `checkDatasetDefinition` from task 12). A
+   dataset provides its published version or the requester's draft (`resolveDataset`, from task 12). The
+   connection has to belong to the space and its connector to the `sql` family.
+2. **Validate parameters.** `prepareQuery` (task 8), with the context the server builds: the requester's
+   email, the names of their groups in the space, the space's time zone and week start, and the time.
+   None of that comes in the request. Then, the read-only filter (below).
+3. **Authorize.** It goes before everything, before reading anything: `query.edit` on the query (or the
+   dataset). Today it is the only way to run; pages (F2) add their own with `page.view`. Whatever does
+   not pass this step leaves no trace.
+4. **Key.** The fingerprint of the values (`normalizedParameters`) and of the context variables the
+   query uses (`usedContext`): HMAC-SHA256 with a key derived from `AUTH_SECRET`. Signed so that nobody
+   with the database can guess a value with few possible cases ("norte") from the history (proposal).
+   Changing `AUTH_SECRET` changes new fingerprints: it only affects grouping old executions with new
+   ones.
+5. **Cache.** That is task 10. Until then everything comes from the source: `origin: "source"`,
    `ageSeconds: null`.
-6. **Estimar.** Solo si el conector declara `estimate`. Lo que se pasa del límite de bytes
-   leídos no se ejecuta.
-7. **Ejecutar con límites.** Ver abajo.
-8. **Normalizar.** El conector ya convierte a los diez tipos comunes. El motor comprueba cada
-   columna y cada valor con `isCommonValue`: un valor sin su forma única es una falla del
-   conector (`internal`, motivo `invalid_result`, sin el valor en el mensaje).
-9. **Guardar y registrar.** Una fila en `query_run` por cada ejecución que pasó la
-   autorización, salga bien, falle o se cancele, y una línea en el registro (`query.run` o
-   `query.run.failed`). Si escribir el historial falla, quien pidió igual recibe su resultado
-   y la falla queda en el registro (propuesta).
+6. **Estimate.** Only if the connector declares `estimate`. Anything over the bytes-read limit is not
+   run.
+7. **Run with limits.** See below.
+8. **Normalize.** The connector already converts to the ten common types. The engine checks each column
+   and value with `isCommonValue`: a value not in its single form is a connector fault (`internal`,
+   reason `invalid_result`, without the value in the message).
+9. **Save and log.** One row in `query_run` for every execution that passed authorization, whether it
+   succeeds, fails or is canceled, and a line in the log (`query.run` or `query.run.failed`). If writing
+   the history fails, the requester still gets their result and the failure is logged (proposal).
 
-### Los límites
+### The limits
 
-Cuatro, con su variable de entorno y su valor de instalación, que es el techo:
-`QUERY_MAX_ROWS` (100000 filas), `QUERY_TIMEOUT_SECONDS` (60), `QUERY_MAX_RESULT_MB` (50) y
-`QUERY_MAX_READ_GB` (10). `narrowLimits(techo, ...)` toma el menor de cada uno: lo que pide
-subir queda en el techo. Bajarlos por conexión y por dataset ya entra por ahí; dónde se guarda
-ese ajuste lo decide la tarea que lo muestre en pantalla (propuesta: la 11, que suma también el
-máximo de consultas simultáneas por conexión). Hoy los baja la petición, con `limits`
-(propuesta: el editor puede pedir menos filas para una vista previa).
+Four, each with its environment variable and its installation value, which is the ceiling:
+`QUERY_MAX_ROWS` (100000 rows), `QUERY_TIMEOUT_SECONDS` (60), `QUERY_MAX_RESULT_MB` (50) and
+`QUERY_MAX_READ_GB` (10). `narrowLimits(techo, ...)` takes the lower of each: a request to raise one
+stays at the ceiling. Lowering them per connection and per dataset already goes through there; where
+that setting is saved is decided by the task that shows it on screen (proposal: 11, which also adds the
+maximum of simultaneous queries per connection). Today the request lowers them, with `limits` (proposal:
+the editor can ask for fewer rows for a preview).
 
-El motor los cuenta aunque el conector no los respete:
+The engine counts them even if the connector does not respect them:
 
-- **Filas:** pide las del límite más una. Si llega la de más, corta ahí: `truncated: true`,
+- **Rows:** it asks for the limit plus one. If the extra one arrives, it cuts there: `truncated: true`,
   `truncatedBy: "rows"`.
-- **Tamaño del resultado:** cuenta los bytes en UTF-8 de cada fila como irá en la respuesta. La
-  que no cabe corta el resultado: `truncatedBy: "result_size"`. No viaja al conector.
-- **Bytes leídos:** se estima antes (paso 6) y se mira lo que informa la fuente después de cada
-  lote. Pasarse es un error de la fuente `limit_exceeded`.
-- **Tiempo:** uno solo para abrir la sesión, estimar, ejecutar y leer. Al cumplirse se activa
-  la señal del llamado y se deja de esperar al conector, responda o no. Es un error de la
-  fuente `timeout`. El conector recibe el tiempo que queda en `timeoutMs`. Una sesión que abre
-  cuando ya se respondió se cierra sola (`withinTime`).
+- **Result size:** it counts the UTF-8 bytes of each row as it will go in the response. The first one
+  that does not fit truncates the result: `truncatedBy: "result_size"`. It does not travel to the
+  connector.
+- **Bytes read:** estimated beforehand (step 6), and what the source reports after each batch is
+  checked. Going over is a source error `limit_exceeded`.
+- **Time:** a single budget to open the session, estimate, run and read. When it expires, the call's
+  signal fires and the connector is no longer waited for, whether it answers or not. It is a source
+  error `timeout`. The connector receives the time left in `timeoutMs`. A session that opens after the
+  response has been given is closed automatically (`withinTime`).
 
-Truncar no es un error: el resultado lo informa (propuesta: `truncatedBy` además del
-`truncated` acordado con el hilo del editor). Pasarse de tiempo o de bytes sí, y el error dice
-cuál fue y cuánto era: `details: { errorClass, limit: "time" | "bytes_read", max }`.
+Truncating is not an error: the result reports it (proposal: `truncatedBy` in addition to the
+`truncated` agreed with the editor's thread). Going over time or bytes is, and the error says which it
+was and how much it was: `details: { errorClass, limit: "time" | "bytes_read", max }`.
 
-Cerrar el resultado y la sesión espera a lo más dos segundos (`CLOSE_GRACE_MS`): un conector
-que no responde al cerrar no detiene la respuesta (propuesta).
+Closing the result and the session waits at most two seconds (`CLOSE_GRACE_MS`): a connector that does
+not answer the close does not hold up the response (proposal).
 
-Cancelar va antes de cerrar (lo pidió la revisión de la tarea 5, ADR 0026): el motor deja de
-esperar un llamado solo cuando se activó su señal, por tiempo o porque quien pidió se fue, y
-con eso el conector le pide a la fuente que lo corte. Recién después cierra el resultado y la
-sesión. Cerrar sin cancelar terminaría el llamado, pero la fuente seguiría con la consulta.
+Canceling comes before closing (the review of task 5 asked for this, ADR 0026): the engine stops waiting
+for a call only when its signal fired, because of time or because the requester left, and the connector
+then asks the source to stop it. Only then does it close the result and the session. Closing without
+canceling would end the call, but the source would carry on with the query.
 
-### Solo lectura, tercera capa
+### Read-only, third layer
 
-`assertReadOnly(esqueleto, dialecto)`: una sola sentencia, que empieza con `select`, `with` o
-`values` (con paréntesis antes, si quiere) y sin ninguna de las palabras que hacen escribir a
-una lectura: `insert`, `update`, `delete`, `merge`, `upsert`, `into` y `lock` (propuesta: la
-lista). Las demás órdenes que escriben (`drop`, `grant`) solo pueden venir en otra sentencia, y
-eso ya se rechaza. Una palabra pegada a `.`, `@`, `:` o `$` es un nombre, no una orden
-(`p.update`). Un número no hace nombre a lo que lleva pegado: `1into` y `1.into` se rechazan.
+`assertReadOnly(esqueleto, dialecto)`: a single statement, starting with `select`, `with` or `values`
+(optionally preceded by parentheses) and containing none of the words that turn a read into a write:
+`insert`, `update`, `delete`, `merge`, `upsert`, `into` and `lock` (proposal: the list). The other
+writing commands (`drop`, `grant`) can only appear in another statement, and that is already rejected. A
+word attached to `.`, `@`, `:` or `$` is a name, not a command (`p.update`). A number does not turn what
+is attached to it into a name: `1into` and `1.into` are rejected.
 
-Tampoco pasa una cláusula que toma candados de filas: `for update`,
-`for no key update`, `for share` y `for key share`, con o sin `of <tabla>`, `nowait` o
-`skip locked`. Las dos primeras caen por `update`. Las otras dos, porque `share` se rechaza
-detrás de `for` o de `for key`, con nada más que espacios, comentarios o caracteres de control al
-medio (hay fuentes que leen un carácter de control como un espacio); sola, `share` pasa, porque
-es un nombre de columna frecuente ("participación"). `for` pegado a un número cuenta igual
-(`1for share`, `1.for share`). Un espacio fuera de ASCII (`\u00a0`) no separa: es parte de un
-nombre, como para las demás palabras del filtro y para Postgres (comprobado: `for\u00a0share`
-corre como el nombre de una columna). Se buscan en toda la sentencia, también dentro de una
-subconsulta o de un `with`, y nunca dentro de un texto, un nombre citado o un comentario. El
-problema sale como `write_word` con la palabra (`update` o `share`): una fuente que guarda los
-candados en la fila misma, como Postgres, escribe al tomarlos (propuesta: no hay un código
-aparte, que pediría su texto en es y en en el editor).
+A row-locking clause does not pass either: `for update`, `for no key update`, `for share` and
+`for key share`, with or without `of <tabla>`, `nowait` or `skip locked`. The first two fail because of
+`update`. For the other two, `share` is rejected after `for` or `for key`, with nothing but spaces,
+comments or control characters in between (some sources read a control character as a space); on its
+own, `share` passes, because it is a common column name ("participación"). `for` attached to a number
+counts the same (`1for share`, `1.for share`). A non-ASCII space (`\u00a0`) does not separate: it is
+part of a name, for the filter's other words and for Postgres (checked: `for\u00a0share` runs as a
+column name). They are searched for in the whole statement, including inside a subquery or a `with`, and
+never inside a string, a quoted name or a comment. The problem comes out as `write_word` with the word
+(`update` or `share`): a source that keeps locks in the row itself, like Postgres, writes when taking
+them (proposal: there is no separate code, which would need its own text in es and en in the editor).
 
-Mira el **esqueleto** de la consulta (`PreparedQuery.skeleton`, propuesta): el texto final con
-cada valor cambiado por `0` en una fuente sin parámetros, o con sus marcas en las demás. Así un
-valor no cambia lo que ve el filtro ni sale en su mensaje. Lo lee con todas las variantes de
-comillas y comentarios que el texto activa, como el analizador, y rechaza si alguna encuentra un
-problema: lo que una fuente lee como comentario otra lo lee como consulta (`/*! ... */`).
+It looks at the query's **skeleton** (`PreparedQuery.skeleton`, proposal): the final text with each
+value replaced by `0` in a source without parameters, or with its placeholders otherwise. That way a
+value does not change what the filter sees or appear in its message. It reads it with every variant of
+quotes and comments the text triggers, like the parser, and rejects it if any of them finds a problem:
+what one source reads as a comment another reads as query (`/*! ... */`).
 
-Es una red contra errores, no la garantía: una función que escribe (`nextval`, una propia)
-pasa. La garantía es la credencial, y la sesión de solo lectura donde la fuente la tiene.
+It is a safety net against mistakes, not the guarantee: a function that writes (`nextval`, a custom one)
+passes. The guarantee is the credential, and the read-only session where the source has one.
 
-Con los candados de filas es al revés: el filtro es la defensa que vale para todas las fuentes, y
-la sesión es la segunda donde existe. El conector de Postgres corre cada consulta en una
-transacción de solo lectura (`begin read only`), y ahí Postgres rechaza las cuatro cláusulas: la
-prueba "solo lectura" de `connector-postgres/src/postgres.test.ts` lo comprueba con una
-credencial que sí puede escribir, también dentro de una subconsulta y de un `with`, y la fuente
-responde `permission`. El almacén de materialización, donde se consultan los archivos (ADR 0040),
-abre también cada consulta con `begin read only`, y su prueba ya comprueba `for update`. La
-bodega no tiene sesión de solo lectura (ADR 0035): ahí no hay segunda defensa en la sesión.
+For row locks it is the other way around: the filter is the defense that holds for every source, and the
+session is the second one where it exists. The Postgres connector runs each query in a read-only
+transaction (`begin read only`), and there Postgres rejects all four clauses: the "solo lectura" test in
+`connector-postgres/src/postgres.test.ts` checks it with a credential that can write, also inside a
+subquery and a `with`, and the source answers `permission`. The materialization store, where files are
+queried (ADR 0040), also opens each query with `begin read only`, and its test already checks
+`for update`. The warehouse has no read-only session (ADR 0035): there is no second defense in the
+session there.
 
-### Errores y quién ve qué
+### Errors and who sees what
 
-- Validación: 400 `validation_failed` con `reason` (`invalid_template`, `invalid_parameters`,
-  `invalid_declarations`, `not_read_only`, `invalid_limits`, `not_a_query_source`,
-  `unknown_connector`).
-- Fuente: 424 `source_error` con `errorClass`, y `limit` y `max` si fue un límite del motor.
-- Todo error de una ejecución autorizada lleva su `runId`.
-- El mensaje original de la fuente va en `details.sourceError` (`toSourceErrorData`) solo si
-  quien pide puede editar la consulta (`can`). Hoy siempre es así; con las páginas no lo será.
-- Cancelar (quien pidió cortó la conexión): 409 `conflict` con `reason: "cancelled"`, que nadie
-  lee; en el historial queda como `cancelled`.
+- Validation: 400 `validation_failed` with `reason` (`invalid_template`, `invalid_parameters`,
+  `invalid_declarations`, `not_read_only`, `invalid_limits`, `not_a_query_source`, `unknown_connector`).
+- Source: 424 `source_error` with `errorClass`, and `limit` and `max` if it was an engine limit.
+- Every error from an authorized execution carries its `runId`.
+- The source's original message goes in `details.sourceError` (`toSourceErrorData`) only if the
+  requester can edit the query (`can`). Today that is always the case; with pages it will not be.
+- Canceling (the requester cut the connection): 409 `conflict` with `reason: "cancelled"`, which nobody
+  reads; in the history it is recorded as `cancelled`.
 
-### El historial: `query_run` (migración 0011)
+### The history: `query_run` (migration 0011)
 
-Quién (`user_id`), desde dónde (`origin`: `editor`, `page`, `agent`, `prewarm`), qué
-(`connection_id`, y `dataset_id` con `dataset_version`, vacía si corrió un borrador), la huella
-(`params_hash`), estado (`succeeded`, `failed`, `cancelled`), `from_cache`, `duration_ms`,
-`row_count`, `truncated_by`, `result_bytes`, `bytes_read`, y del error su código, su clase y el
-error completo (`error`, jsonb). Nunca los valores ni las filas. La conexión y el dataset quedan
-vacíos si se borran (el historial no se pierde, y conserva el número de la versión que corrió)
-y solo se anotan cuando se sabe que son del espacio. Se borra con el espacio. La retención de 90 días es la tarea 19.
+Who (`user_id`), from where (`origin`: `editor`, `page`, `agent`, `prewarm`), what (`connection_id`, and
+`dataset_id` with `dataset_version`, empty if a draft ran), the fingerprint (`params_hash`), status
+(`succeeded`, `failed`, `cancelled`), `from_cache`, `duration_ms`, `row_count`, `truncated_by`,
+`result_bytes`, `bytes_read`, and for an error its code, class and full error (`error`, jsonb). Never
+the values or the rows. The connection and the dataset are left empty if they are deleted (the history
+is not lost, and keeps the version number that ran) and are only recorded once known to belong to the
+space. It is deleted with the space. The 90-day retention is task 19.
 
-### La ruta
+### The route
 
-`POST /api/w/[slug]/queries/run`, acordada con el hilo del editor (tarea 13). Dos cuerpos:
-`{ connectionId, text, parameters, params, limits? }` (suelta) o
-`{ datasetId, source: "draft" | "published", params, limits? }`. Respuesta
-`{ runId, columns: [{ name, type }], rows, truncated, truncatedBy, origin, ageSeconds,
-durationMs }`, con las filas por posición y cada valor en su forma común. `durationMs` cuenta
-todo el pedido, no solo la fuente. Usa lo común de las rutas (`handleApi`, `readBody` con su
-tope de 1 MB, y `respond` con un esquema de salida estricto: la respuesta no lleva nada más).
+`POST /api/w/[slug]/queries/run`, agreed with the editor's thread (task 13). Two bodies:
+`{ connectionId, text, parameters, params, limits? }` (ad hoc) or
+`{ datasetId, source: "draft" | "published", params, limits? }`. Response
+`{ runId, columns: [{ name, type }], rows, truncated, truncatedBy, origin, ageSeconds, durationMs }`,
+with rows by position and each value in its common form. `durationMs` counts the whole request, not just
+the source. It uses the shared route code (`handleApi`, `readBody` with its 1 MB cap, and `respond` with
+a strict output schema: the response carries nothing else).
 
-### El editor de datasets
+### The dataset editor
 
-Lo pidió la revisión de la tarea 13, para cuando la ruta existiera:
+The review of task 13 asked for this, for once the route existed:
 
-- Cada motivo del motor tiene su texto en es y en (`ERROR_KEYS` de `lib/dataset-client.ts`).
-  Un error de la fuente se dice por su clase (`source_syntax`, `source_timeout`...) o por el
-  límite del motor que cortó (`limit_time`, `limit_bytes_read`).
-- Debajo del aviso van los detalles que manda el motor (`RunFailureList`): la línea y la
-  columna de cada problema del texto, el parámetro que falla y por qué, lo que encontró el
-  filtro de solo lectura, el tope que se pasó y el mensaje original de la fuente (que solo
-  llega a quien edita). Nunca un valor: el motor no los manda. Un código que la pantalla no
-  conoce sale como "hay un problema", con su lugar.
-- Ejecutar "la versión publicada" pide y usa los parámetros de esa versión (se leen una vez por
-  versión), no los del borrador.
+- Each of the engine's reasons has its text in es and en (`ERROR_KEYS` in `lib/dataset-client.ts`). A
+  source error is described by its class (`source_syntax`, `source_timeout`...) or by the engine limit
+  that cut it off (`limit_time`, `limit_bytes_read`).
+- Below the notice go the details the engine sends (`RunFailureList`): the line and column of each
+  problem in the text, the parameter that fails and why, what the read-only filter found, the cap that
+  was exceeded and the source's original message (which only reaches editors). Never a value: the engine
+  does not send them. A code the screen does not know comes out as "there is a problem", with its
+  location.
+- Running "the published version" requests and uses that version's parameters (they are read once per
+  version), not the draft's.
 
-### Un parámetro sin lugar que le dé tipo (abierto, para el equipo)
+### A parameter with no context that gives it a type (open, for the team)
 
-Lo dejó la revisión de la tarea 5: en Postgres, un valor que no se compara con una columna ni
-con un literal (`{{a}} < {{b}}`, `select {{n}}`) llega como texto, y 10 y 9 se comparan como
-textos. Sin leer el SQL el motor no sabe cuándo un parámetro está en ese lugar. Hoy quien
-escribe la consulta pone la conversión (`{{n}}::int`), que el analizador y el filtro aceptan
-(hay prueba).
+The review of task 5 left this: in Postgres, a value that is not compared with a column or a literal
+(`{{a}} < {{b}}`, `select {{n}}`) arrives as text, and 10 and 9 are compared as strings. Without parsing
+the SQL, the engine does not know when a parameter is in such a position. Today the query's author
+writes the conversion (`{{n}}::int`), which the parser and the filter accept (there is a test).
 
-Propuesta, que toca el contrato del conector (ADR 0022) y por eso la decide el equipo: que el
-dialecto declare cómo se escribe una marca con su tipo para cada tipo común que no es texto
-(en Postgres, `$1::bigint`, `$1::numeric`, `$1::date`, `$1::boolean`, `$1::timestamptz`), y
-que el motor la escriba siempre para esos tipos. El texto queda sin tipo, para no romper la
-comparación con columnas como `uuid`. Lo que cuesta: un número declarado decimal contra una
-columna entera hace que la fuente convierta la columna, y ahí no usa su índice.
+Proposal, which touches the connector contract (ADR 0022) and so is the team's decision: have the
+dialect declare how a typed placeholder is written for each common type that is not text (in Postgres,
+`$1::bigint`, `$1::numeric`, `$1::date`, `$1::boolean`, `$1::timestamptz`), and have the engine always
+write it for those types. Text stays untyped, so as not to break comparisons with columns such as
+`uuid`. The cost: a number declared decimal compared with an integer column makes the source convert the
+column, and it then does not use its index.
 
-## Propuestas (no estaban pedidas)
+## Proposals (they were not asked for)
 
-- La huella firmada con una llave del servidor, y no un hash llano.
-- `truncatedBy`, y `limit` y `max` en el error de un límite.
-- `limits` en la petición, solo para bajar.
-- El esqueleto y la lista de palabras del filtro; rechazar si alguna lectura encuentra algo.
-- Autorizar antes de resolver, y no anotar lo que no pasa la autorización.
-- No perder el resultado si falla escribir el historial.
-- Esperar a lo más dos segundos al cerrar.
-- 409 para la cancelación.
-- Guardar el ajuste de límites por conexión en la tarea 11.
-- En el editor, a lo más ocho líneas de detalle bajo el aviso, y el resto contado.
+- The fingerprint signed with a server key, not a plain hash.
+- `truncatedBy`, and `limit` and `max` in a limit error.
+- `limits` in the request, only for lowering.
+- The skeleton and the filter's word list; rejecting if any reading finds something.
+- Authorizing before resolving, and not recording what fails authorization.
+- Not losing the result if writing the history fails.
+- Waiting at most two seconds on close.
+- 409 for cancellation.
+- Saving the per-connection limit settings in task 11.
+- In the editor, at most eight lines of detail under the notice, and the rest counted.
 
-## Lo que cuesta
+## What it costs
 
-- El filtro rechaza de más: `--delete` sin espacio es comentario en unas fuentes y no en otras;
-  con espacio pasa. Una columna llamada `lock` o `into` hay que citarla o calificarla. Una
-  columna llamada `share` justo después de `for` (`substring(x from 1 for share)`), también
-  (`t.share` o `"share"`).
-- Un texto muy largo con muchos signos que cambian la lectura se rechaza por `too_complex`.
-- El resultado entero queda en memoria hasta responder; el tope de tamaño lo acota.
+- The filter rejects more than it should: `--delete` without a space is a comment in some sources and
+  not in others; with a space it passes. A column named `lock` or `into` has to be quoted or qualified.
+  So does a column named `share` right after `for` (`substring(x from 1 for share)`), as `t.share` or
+  `"share"`.
+- A very long text with many marks that change the reading is rejected as `too_complex`.
+- The whole result stays in memory until the response; the size cap bounds it.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **10 (caché):** la llave parte de la huella (`paramsHash` usa la misma forma estable) más el
-  dataset y su versión. `origin` y `ageSeconds` ya están en la respuesta; `from_cache` en el
-  historial.
-- **11 (cola y concurrencia):** `executeQuery` ya recibe la señal de quien pide. El ajuste de
-  límites por conexión entra en `narrowLimits`.
-- **13 (editor):** hecho aquí (arriba). Queda abierto: llevar el cursor del editor a la línea
-  y la columna del problema.
-- **19 (retención):** borrar de `query_run` lo de más de 90 días por `created_at` (tiene
-  índice con el espacio).
-- **F2 (páginas):** sumar la autorización con `page.view` y no mandar `sourceError` a quien
-  solo mira.
+- **10 (cache):** the key starts from the fingerprint (`paramsHash` uses the same stable form) plus the
+  dataset and its version. `origin` and `ageSeconds` are already in the response; `from_cache` in the
+  history.
+- **11 (queue and concurrency):** `executeQuery` already receives the requester's signal. The
+  per-connection limit setting goes into `narrowLimits`.
+- **13 (editor):** done here (above). Still open: moving the editor's cursor to the problem's line and
+  column.
+- **19 (retention):** delete from `query_run` anything older than 90 days by `created_at` (it has an
+  index with the space).
+- **F2 (pages):** add authorization with `page.view` and do not send `sourceError` to people who only
+  view.
 
-## Cómo se prueba
+## How it is tested
 
-- `packages/query`: `read-only.test.ts` (42 desde otro cambio, con cada cláusula de candados de
-  filas) y `execute.test.ts` (35), con la fuente SQL de
-  mentira y con sesiones hechas a mano que entregan de más, no responden, informan bytes,
-  devuelven valores sin su forma o anotan que el corte llega antes del cierre.
-- `apps/web/src/server/query-run.test.ts` (20), con la base de verdad: la consulta de punta a
-  punta, la huella, el contexto del servidor, una fuente sin parámetros, cada límite, lo que
-  se rechaza, un dataset publicado y un borrador, cancelar, una sesión que tarda en abrir, y la
-  prueba del secreto filtrado con `createLeakyConnector` (el motor está en la lista de
-  `connection-boundary.test.ts`).
-- `apps/web/e2e/consultas.spec.ts`: por la API de la app construida, contra Postgres con el
-  conector de verdad y una cuenta que solo lee: filas truncadas por la petición y por el techo
-  de la instalación, tiempo, tamaño, una escritura rechazada, un error de la fuente con su
-  mensaje, y el historial.
-- `apps/web/e2e/datasets.spec.ts` ahora ejecuta de verdad desde el editor, contra la misma
-  clase de fuente (`e2e/fuente.ts`): el borrador con el valor por defecto, un bloque sin cerrar
-  con su línea y columna, una columna que no existe con el mensaje de la fuente, y la versión
-  publicada con su propio parámetro.
-- `lib/dataset-client.test.ts` y `components/datasets/datasets-ui.test.tsx`: leer los detalles
-  de cada rechazo y mostrarlos en los dos idiomas.
+- `packages/query`: `read-only.test.ts` (42 since a later change, with each row-lock clause) and
+  `execute.test.ts` (35), with the fake SQL source and with hand-made sessions that deliver too much, do
+  not answer, report bytes, return values not in their form or record that the cancellation arrives
+  before the close.
+- `apps/web/src/server/query-run.test.ts` (20), with the real database: the query end to end, the
+  fingerprint, the server context, a source without parameters, each limit, what is rejected, a
+  published dataset and a draft, canceling, a session that is slow to open, and the leaked-secret test
+  with `createLeakyConnector` (the engine is on the list in `connection-boundary.test.ts`).
+- `apps/web/e2e/consultas.spec.ts`: through the API of the built app, against Postgres with the real
+  connector and a read-only account: rows truncated by the request and by the installation ceiling,
+  time, size, a rejected write, a source error with its message, and the history.
+- `apps/web/e2e/datasets.spec.ts` now really runs from the editor, against the same kind of source
+  (`e2e/fuente.ts`): the draft with the default value, an unclosed block with its line and column, a
+  nonexistent column with the source's message, and the published version with its own parameter.
+- `lib/dataset-client.test.ts` and `components/datasets/datasets-ui.test.tsx`: reading the details of
+  each rejection and showing them in both languages.
 
-## Cambios de la revisión (2026-11-18)
+## Changes from the review (2026-11-18)
 
-Otra sesión revisó el motor desde cero, contra la condición de terminada y los ADR 0022, 0026,
-0029 y 0030. Las pruebas y los siete controles del repositorio pasaban. El recorrido de la
-condición de terminada (`e2e/consultas.spec.ts`) se corrió de nuevo y pasa: la consulta suelta
-corre de punta a punta por la API, con los cuatro límites. Además se le mandaron por la API 25
-pedidos armados para romperla (sin sesión, identificadores que no lo son, cuerpos con claves de
-más, resultados con valores sin forma común, una fila más grande que el tope); todos
-respondieron lo que debían. Lo que sigue se encontró atacando; cada arreglo quedó con su prueba.
+Another session reviewed the engine from scratch, against the done condition and ADRs 0022, 0026, 0029
+and 0030. The tests and the repository's seven checks passed. The done-condition walkthrough
+(`e2e/consultas.spec.ts`) was run again and passes: the ad hoc query runs end to end through the API,
+with all four limits. Also, 25 requests built to break it were sent through the API (no session,
+malformed identifiers, bodies with extra keys, results with values in no common form, a row larger than
+the cap); all answered as they should. What follows was found by attacking; each fix got a test.
 
-- **Un dataset que ya se había ejecutado no se podía borrar.** `query_run` exigía que una fila
-  con número de versión tuviera su dataset. Al borrar el dataset la base deja esa columna vacía,
-  la regla fallaba y el borrado entero se devolvía con un error interno. Le pasaba a cualquier
-  dataset publicado que alguien hubiera corrido una vez. Ahora la regla solo pide que el número
-  sea desde 1: la fila queda sin dataset y conserva la versión que corrió. Se corrigió la
-  migración 0011 en su lugar, porque todavía no está en `main`.
-- **El filtro de solo lectura dejaba pasar una palabra que escribe pegada a un número.**
-  `select 1into copia` y `select 1.into copia` pasaban: el filtro leía `1into` como un nombre y
-  tomaba el punto de `1.` como el de `tabla.columna`. Hay fuentes que leen ahí el número y
-  después la palabra, y crean la tabla. En Postgres lo acepta hasta la versión 14; la sesión de
-  solo lectura del conector lo habría detenido igual, pero el filtro es la capa que no depende
-  de la fuente. Ahora una palabra que empieza con un dígito o con `$` y termina en una palabra
-  que escribe se rechaza, y el punto después de un número no hace nombre a lo que sigue.
-- **Un resultado que el conector entregaba tarde quedaba sin cerrar.** Si el tiempo se cumplía
-  mientras el conector abría el resultado, el motor dejaba de esperarlo y nadie llamaba a su
-  `close`, que el contrato pide siempre (ADR 0022). Ahora se cierra cuando llega, sin esperarlo,
-  igual que la sesión que abre tarde.
+- **A dataset that had already been run could not be deleted.** `query_run` required that a row with a
+  version number have its dataset. When the dataset is deleted the database empties that column, the
+  rule failed and the whole delete was rolled back with an internal error. This happened to any
+  published dataset someone had run once. Now the rule only requires the number to be at least 1: the
+  row is left without a dataset and keeps the version that ran. Migration 0011 was fixed in place,
+  because it was not in `main` yet.
+- **The read-only filter let through a writing word attached to a number.** `select 1into copia` and
+  `select 1.into copia` passed: the filter read `1into` as a name and took the dot of `1.` for the one
+  in `tabla.columna`. Some sources read the number there and then the word, and create the table.
+  Postgres accepts it up to version 14; the connector's read-only session would have stopped it anyway,
+  but the filter is the layer that does not depend on the source. Now a word starting with a digit or
+  `$` and ending in a writing word is rejected, and a dot after a number does not turn what follows into
+  a name.
+- **A result the connector delivered late was never closed.** If time ran out while the connector was
+  opening the result, the engine stopped waiting for it and nobody called its `close`, which the
+  contract always requires (ADR 0022). Now it is closed when it arrives, without waiting for it, like a
+  session that opens late.
 
-Anotado, sin cambio:
+Noted, without change:
 
-- **Fuentes que separan sentencias sin punto y coma.** El filtro supone que una segunda
-  sentencia necesita `;`. En las fuentes donde basta un espacio, `select 1 drop table t` pasa.
-  Ningún conector de hoy es así. Propuesta de la revisión: el conector de una fuente así lo
-  declara en su dialecto, y el filtro suma para ella las órdenes que abren una sentencia
-  (`drop`, `create`, `alter`, `exec`...). Toca el contrato del conector (ADR 0022) y va en la
-  guía de la tarea 20.
-- **`for share` pasa el filtro**, a diferencia de `for update`. Toma candados de lectura. No se
-  suma `share` a la lista porque es un nombre de columna frecuente ("participación"); lo
-  detienen la sesión de solo lectura y la credencial (comprobado contra Postgres: responde
-  `permission`). Ya no pasa: el arreglo (2026-11-19) rechaza `share` detrás de `for` o
-  de `for key`, sin sumarla sola a la lista. Ver "Solo lectura, tercera capa".
-- **El mensaje original de la fuente puede repetir un valor** ("no es un número: norte"). Va
-  completo al historial y al registro porque lo pide el ADR 0022, y a la respuesta solo para
-  quien edita. Es la única vía por la que un valor puede quedar guardado; quien dé permiso
-  para ver el historial (tarea 19) tiene que saberlo.
-- **Las funciones de la fuente que cambian algo pasan**, como dice la decisión. Se comprobó
-  con `set_config`: corre, y no deja nada porque cada consulta abre y cierra su sesión.
+- **Sources that separate statements without a semicolon.** The filter assumes a second statement needs
+  `;`. In sources where a space is enough, `select 1 drop table t` passes. No connector today is like
+  that. Proposal of the review: the connector for such a source declares it in its dialect, and the
+  filter adds, for it, the commands that open a statement (`drop`, `create`, `alter`, `exec`...). It
+  touches the connector contract (ADR 0022) and goes in the guide of task 20.
+- **`for share` passes the filter**, unlike `for update`. It takes read locks. `share` is not added to
+  the list because it is a common column name ("participación"); the read-only session and the
+  credential stop it (checked against Postgres: it answers `permission`). It no longer passes: the fix
+  (2026-11-19) rejects `share` after `for` or `for key`, without adding it on its own to the list. See
+  "Read-only, third layer".
+- **The source's original message can repeat a value** ("no es un número: norte"). It goes in full to
+  the history and the log because ADR 0022 asks for it, and to the response only for editors. It is the
+  only way a value can end up saved; whoever grants permission to see the history (task 19) has to know
+  this.
+- **Source functions that change something pass**, as the decision says. It was checked with
+  `set_config`: it runs, and leaves nothing behind because each query opens and closes its own session.
 
-## Arreglo (2026-11-19)
+## Fix (2026-11-19)
 
-Lo que cambió en este ADR: los candados de filas en "Solo lectura, tercera capa" (el filtro, y la
-sesión de Postgres como segunda defensa, comprobada con su prueba), su costo en "Lo que cuesta"
-y la viñeta de "Anotado, sin cambio" que decía que `for share` pasaba.
+What changed in this ADR: row locks in "Read-only, third layer" (the filter, and the Postgres session as
+second defense, checked by its test), its cost in "What it costs" and the "Noted, without change" bullet
+that said `for share` passed.
 
-Propuestas (no estaban pedidas):
+Proposals (not requested):
 
-- Rechazar `share` solo detrás de `for` o de `for key`, y no sola.
-- Que el problema salga como `write_word` y no con un código propio.
+- Rejecting `share` only after `for` or `for key`, not on its own.
+- Having the problem come out as `write_word` rather than with a code of its own.
 
-Para las tareas que siguen:
+For the tasks that follow:
 
-- **Un conector nuevo** cuya fuente tome candados con otra forma de escribir (una sugerencia de
-  tabla junto al nombre, por ejemplo) suma esas palabras al filtro con su prueba, y dice en su
-  ADR si su sesión es de solo lectura y si esa sesión rechaza los candados.
-- **El almacén de materialización:** su prueba de lo que se rechaza comprueba hoy solo
-  `for update`. Sumar las otras tres cláusulas queda para cuando entre otro cambio, que cambia esa
-  misma prueba.
+- **A new connector** whose source takes locks with another syntax (a table hint next to the name, for
+  example) adds those words to the filter with its test, and says in its ADR whether its session is
+  read-only and whether that session rejects the locks.
+- **The materialization store:** its test of what is rejected today only checks `for update`. Adding the
+  other three clauses is left for when another change touches that same test.
 
-## Cambios de la revisión del arreglo (2026-11-19)
+## Changes from the review of the fix (2026-11-19)
 
-Revisó otra sesión, desde cero (Fable 5.2, esfuerzo alto). No encontró hallazgos graves, así que
-el código no cambió: esta sección anota qué se comprobó y qué queda como menor.
+Another session reviewed it from scratch (Fable 5.2, high effort). It found nothing serious, so the code
+did not change: this section records what was checked and what remains as minor.
 
-Lo que se comprobó, con corridas propias:
+What was checked, with its own runs:
 
-- **El filtro contra un Postgres de verdad (16.16).** Se tomaron doce lecturas con candado y se
-  deformaron al azar (comentarios, comentarios anidados, textos con `$$`, `E'...'`, barras
-  invertidas, nombres citados, números pegados, espacios fuera de ASCII, caracteres de control,
-  marcas de parámetro): 480 000 consultas, 120 000 de ellas con las barras invertidas como
-  escape (`standard_conforming_strings = off`). La base leyó un candado en 19 570 (responde
-  "no se puede en una transacción de solo lectura") y el filtro rechazó todas.
-- **Qué separa dos palabras para Postgres.** Cada carácter del plano básico de Unicode se puso
-  como separador en seis lugares de la cláusula (`for▯share`, `for▯update`, `for key▯share`,
-  antes de `for`, después de un número y antes de `nowait`). Postgres 16.16 solo separa con
-  tabulación, salto de línea, salto de página, retorno de carro y espacio; el filtro los cuenta
-  todos. Un espacio fuera de ASCII es para Postgres parte de un nombre, como dice la decisión.
-- **Los casos sueltos:** después de `limit` y de `offset`, entre paréntesis, en una unión, con
-  una función de tabla, con `values`, con `table`, con comentarios anidados y con textos de `$$`
-  o de `E'...'` antes de la cláusula. En todos los que Postgres lee un candado, el filtro
-  rechaza.
-- **La segunda defensa.** La sesión del conector de Postgres es de solo lectura por dos capas: la
-  conexión se abre con `default_transaction_read_only=on` y cada consulta va en `begin read only`.
-  La prueba "solo lectura" sigue pasando si se quita una sola de las dos (se probó quitando cada
-  una) y falla si se quitan las dos: lo que rechaza los candados es la sesión, no la falta de
-  permisos de la credencial. En la bodega, el ensayo que va antes de cada consulta solo deja
-  pasar un `SELECT`; ahí no se pudo probar nada contra un servidor.
-- **La hora que no existe (ADR 0041).** El vencimiento se comparó con un cálculo hecho aparte,
-  que lee el adelanto de cada zona por otra vía: las 418 zonas horarias que conoce la máquina,
-  cada cambio de hora de 2023 a 2034, los días de alrededor y las horas de los bordes. Son
-  315 242 casos, 13 932 de ellos dentro de un salto (de 30, 60 y 120 minutos) y 18 123 de una
-  hora que se repite: ninguno distinto. Otra corrida, de once zonas entre 2005 y 2036, cubrió
-  además el día entero que una zona se saltó. Casos mirados de a uno: un salto a medianoche (el
-  reloj pasa de las 24:00 a la 01:00, y las 00:30 y las 00:00 vencen a la 01:00), el hemisferio
-  sur (las 02:30 vencen a las 03:00 en septiembre y en octubre), un salto de 02:45 a 03:45 y uno
-  de dos horas. Las pruebas del paquete pasan igual con la máquina puesta en cinco zonas
-  horarias distintas.
-- **Dos cambios de hora en dos días**, lo que el cálculo supone que no pasa. No se pudo provocar
-  con zonas de verdad: entre 1900 y 2038 ninguna de las 418 tiene dos cambios a menos de 62
-  horas. Con un reloj de mentira (seis formas de poner dos cambios entre veinte minutos y un día
-  aparte), toda hora que no existe dio el primer instante en que el reloj la salta, sin colgarse.
-  Con tres cambios en dos horas, una hora que sí existe puede vencer en un salto anterior: es la
-  falla que el PR declara, y no pierde nada.
-- **Lo que afirma el PR.** Las once pruebas nuevas (cinco del filtro, seis del salto de hora)
-  fallan con el código de main y pasan con el arreglo. `pnpm typecheck` pasa sin el tipo copiado.
+- **The filter against a real Postgres (16.16).** Twelve locking reads were deformed at random
+  (comments, nested comments, `$$` strings, `E'...'`, backslashes, quoted names, attached numbers,
+  non-ASCII spaces, control characters, parameter placeholders): 480,000 queries, 120,000 of them with
+  backslash as an escape (`standard_conforming_strings = off`). The database read a lock in 19,570 (it
+  answers "cannot be done in a read-only transaction") and the filter rejected all of them.
+- **What separates two words for Postgres.** Each character of the Unicode Basic Multilingual Plane was
+  put as a separator in six places of the clause (`for▯share`, `for▯update`, `for key▯share`, before
+  `for`, after a number and before `nowait`). Postgres 16.16 only separates on tab, line feed, form
+  feed, carriage return and space; the filter counts them all. A non-ASCII space is, for Postgres, part
+  of a name, as the decision says.
+- **Edge cases:** after `limit` and `offset`, between parentheses, in a union, with a table function,
+  with `values`, with `table`, with nested comments and with `$$` or `E'...'` strings before the clause.
+  In all those where Postgres reads a lock, the filter rejects.
+- **The second defense.** The Postgres connector's session is read-only through two layers: the
+  connection is opened with `default_transaction_read_only=on` and each query goes in `begin read only`.
+  The "solo lectura" test still passes if only one of the two is removed (tried removing each one) and
+  fails if both are: what rejects the locks is the session, not a lack of permissions on the credential.
+  In the warehouse, the dry run before each query only lets a `SELECT` through; nothing could be tested
+  there against a server.
+- **The nonexistent hour (ADR 0041).** Expiry was compared with a separate calculation that reads each
+  zone's offset another way: the 418 time zones the machine knows, every clock change from 2023 to 2034,
+  the surrounding days and the edge hours. That is 315,242 cases, 13,932 of them inside a jump (of 30,
+  60 and 120 minutes) and 18,123 in a repeated hour: none differed. Another run, over eleven zones
+  between 2005 and 2036, also covered the whole day one zone skipped. Cases looked at one by one: a jump
+  at midnight (the clock goes from 24:00 to 01:00, and 00:30 and 00:00 expire at 01:00), the southern
+  hemisphere (02:30 expires at 03:00 in September and in October), a jump from 02:45 to 03:45 and a
+  two-hour one. The package's tests pass alike with the machine set to five different time zones.
+- **Two clock changes within two days**, which the calculation assumes never happens. It could not be
+  provoked with real zones: between 1900 and 2038 none of the 418 has two changes less than 62 hours
+  apart. With a fake clock (six ways of placing two changes between twenty minutes and a day apart),
+  every nonexistent hour gave the first instant at which the clock skips it, without hanging. With three
+  changes in two hours, an hour that does exist can expire at an earlier jump: it is the flaw the PR
+  declares, and nothing is lost.
+- **What the PR claims.** The eleven new tests (five for the filter, six for the hour jump) fail with
+  main's code and pass with the fix. `pnpm typecheck` passes without the copied type.
 
-Menores, sin arreglar aquí (van a un issue):
+Minor ones, not fixed here (they go to an issue):
 
-- **Rechazos de más que no estaban anotados.** En un dialecto con `pivot` o `unpivot`, una columna
-  llamada `share` (`pivot(sum(v) for share in (...))`) se rechaza aunque esa fuente no tenga
-  candados: hay que citarla. Y `for share` dentro de un texto o de un comentario se rechaza cuando
-  no todas las lecturas lo ven como texto o comentario: `$$ for share $$`, un comentario con `#`,
-  un comentario anidado (`/* /* */ for share */`) o un texto que sigue a otro terminado en barra
-  invertida. Es el mismo costo que ya tenía `delete` (comprobado: se rechaza en esas mismas
-  cuatro formas), pero "Lo que cuesta" no lo dice. Roza la letra de la condición de terminada
-  ("acepta esas palabras en textos y comentarios"); queda en menor porque no lo trajo este
-  arreglo: es cómo lee el filtro desde la tarea 9, con todas las variantes a la vez.
-- **La prueba de la segunda defensa no distingue sus dos capas** (ver arriba).
-- **El almacén de materialización.** "Arreglo" dice que sumar las otras tres
-  cláusulas a su prueba espera a otro cambio. Otro cambio ya está en main: se puede hacer.
-- **Otras versiones de Postgres.** La comparación corrió solo contra la 16, que rechaza
-  `1for share` por su cuenta. El filtro lo rechaza igual, para las fuentes que leen el número y
-  después la palabra, y tiene su prueba; no se comprobó contra un servidor que lo lea así.
-- **El texto del problema.** Sale "tiene una palabra que escribe: share", que no dice que el
-  problema es el candado.
-- **Un espacio fuera de ASCII** sigue siendo parte de un nombre para todo el filtro (ya estaba en
-  "Queda abierto" del PR). Hay que mirarlo con cada conector SQL nuevo.
-- **Los caracteres de control de U+0080 a U+009F** no separan, aunque la decisión diga
-  "caracteres de control": el filtro los lee como parte de una palabra, y para Postgres tampoco
-  separan (comprobado).
-- **La hora que se repite, con dos cambios de hora en dos días** (solo con el reloj de mentira):
-  el cálculo da una sola de las dos veces. Es de antes de este arreglo.
+- **Extra rejections that had not been noted.** In a dialect with `pivot` or `unpivot`, a column named
+  `share` (`pivot(sum(v) for share in (...))`) is rejected even if that source has no locks: it has to
+  be quoted. And `for share` inside a string or a comment is rejected when not all readings see it as
+  string or comment: `$$ for share $$`, a comment with `#`, a nested comment (`/* /* */ for share */`)
+  or a string that follows another ending in a backslash. It is the same cost `delete` already had
+  (checked: it is rejected in those same four forms), but "What it costs" does not say so. It touches
+  the letter of the done condition ("it accepts those words in strings and comments"); it stays minor
+  because this fix did not introduce it: it is how the filter has read since task 9, with all variants
+  at once.
+- **The second defense's test does not distinguish its two layers** (see above).
+- **The materialization store.** "Fix" says that adding the other three clauses to its test waits for
+  another change. That other change is already in main: it can be done.
+- **Other Postgres versions.** The comparison ran only against 16, which rejects `1for share` by itself.
+  The filter rejects it anyway, for sources that read the number and then the word, and has its test; it
+  was not checked against a server that reads it that way.
+- **The problem's text.** It says "it has a word that writes: share", which does not tell that the
+  problem is the lock.
+- **A non-ASCII space** is still part of a name for the whole filter (it was already in "What remains
+  open" of the PR). It has to be looked at with each new SQL connector.
+- **Control characters from U+0080 to U+009F** do not separate, although the decision says "control
+  characters": the filter reads them as part of a word, and for Postgres they do not separate either
+  (checked).
+- **The repeated hour, with two clock changes within two days** (only with the fake clock): the
+  calculation gives only one of the two times. This predates the fix.
 
-## Cambio de la tarea 26 (ADR 0066, 2026-11-20)
+## Change of task 26 (ADR 0066, 2026-11-20)
 
-Dos cosas que este ADR dejó para el equipo quedaron cerradas en el
-[ADR 0066](0066-second-round-of-the-connector-contract.md):
+Two things this ADR left for the team were closed in [ADR
+0066](0066-second-round-of-the-connector-contract.md):
 
-- **"Un parámetro sin lugar que le dé tipo".** El dialecto declara cómo se llama cada tipo en su
-  fuente (`parameterTypes`) y el motor escribe la marca con él: `CAST($1 AS bigint)`. En Postgres
-  y en el almacén ya no hace falta escribir `{{n}}::int`. Lo que cuesta está en el 0066.
-- **"Fuentes que separan sentencias sin punto y coma".** El dialecto lo declara
-  (`statementSeparator`) y, para esas fuentes, el filtro rechaza además las palabras que abren
-  una sentencia.
+- **"A parameter with no context that gives it a type".** The dialect declares what each type is called
+  in its source (`parameterTypes`) and the engine writes the placeholder with it: `CAST($1 AS bigint)`.
+  In Postgres and in the store it is no longer necessary to write `{{n}}::int`. Its cost is in 0066.
+- **"Sources that separate statements without a semicolon".** The dialect declares it
+  (`statementSeparator`) and, for those sources, the filter also rejects the words that open a
+  statement.
 
-Y una que cambió: la bodega declara ahora `read_only_session`, porque la capacidad admite que la
-fuente clasifique cada sentencia. Ahí sí hay una segunda defensa en la sesión.
+And one thing that changed: the warehouse now declares `read_only_session`, because the capability
+allows the source to classify each statement. There is now a second defense in the session there.
 
-## Nota del 26-nov-2026 (ADR 0176)
+## Note of 26-Nov-2026 (ADR 0176)
 
-Las declaraciones de una consulta suelta se revisan ahora con `queryParameterSchema` y
-`checkQueryParameters`: el parámetro como lo lee el motor, sin la columna del rango que suma la
-versión 3 de `dataset-definition`. Lo que se revisa es lo mismo que antes.
+An ad hoc query's declarations are now checked with `queryParameterSchema` and `checkQueryParameters`:
+the parameter as the engine reads it, without the range column that version 3 of `dataset-definition`
+adds. What is checked is the same as before.
 
-## Nota del 27-nov-2026 (ADR 0183)
+## Note of 27-Nov-2026 (ADR 0183)
 
-El paso 3 suma la autorización de las páginas: con `QueryRunRequest.page`, a quien no tiene
-`query.edit` le alcanza `page.view` sobre la página, si su versión publicada declara el dataset y
-lo que corre es la versión publicada de ese dataset. El mensaje de la fuente sigue yendo solo a
-quien tiene `query.edit`. Así se cierra lo anotado para F2 en «Para las tareas que siguen».
+Step 3 adds page authorization: with `QueryRunRequest.page`, for someone without `query.edit`,
+`page.view` on the page is enough, if its published version declares the dataset and what runs is that
+dataset's published version. The source's message still goes only to people with `query.edit`. This
+closes what was noted for F2 in "For the tasks that follow".

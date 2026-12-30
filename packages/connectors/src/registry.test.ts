@@ -77,7 +77,7 @@ describe("registro de conectores", () => {
       open: async () => ({ close: async () => {} }),
       upgrades: {},
     };
-    // Así llega un conector que no pasó por el compilador.
+    // This is how a connector that did not go through the compiler arrives.
     expect(() => registry.register(broken as never)).toThrow(
       expect.objectContaining({
         code: "validation_failed",

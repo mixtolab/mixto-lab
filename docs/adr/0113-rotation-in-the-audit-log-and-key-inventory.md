@@ -1,313 +1,289 @@
-# 0113. La rotación queda en la auditoría, y un inventario de llaves
+# 0113. Key rotation in the audit log, and a key inventory
 
-Fecha: 2026-11-22. Estado: aceptada, revisada. Arreglo (N3, F1-5), requisito SC-05
-de la lista de control y línea S14 del plan. Toca una ruta sensible
-(`packages/platform/src/secrets/`) y lleva su revisión propia. Sin migración y sin dependencias
-nuevas. Cambia `packages/core/src/config.ts`: la marca de los secretos, sin cambiar cómo se lee
-nada. Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-22. Status: accepted, reviewed. Fix (N3, F1-5), requirement SC-05 of the control list and
+line S14 of the plan. It touches a sensitive path (`packages/platform/src/secrets/`) and has its own
+review. No migration or new dependencies. It changes `packages/core/src/config.ts`: marking secrets,
+without changing how anything is read. Anything marked as a proposal was not requested.
 
-## Qué pasaba
+## What was happening
 
-La rotación de `MASTER_KEY` y el recifrado por lotes (ADR 0014 y 0024) funcionaban, pero:
+The rotation of `MASTER_KEY` and the batch re-encryption (ADR 0014 and 0024) worked, but:
 
-1. El recifrado dejaba `secrets.resealed` en el registro técnico y nada en `audit_log`: quien audita
-   no veía cuándo se rotó la llave ni si terminó.
-2. No había un documento con cada llave y secreto de la instalación, su algoritmo, dónde vive y cómo
-   se rota.
+1. Re-encryption logged `secrets.resealed` in the technical log and nothing in `audit_log`: an auditor
+   could not see when the key was rotated or whether it finished.
+2. There was no document listing each installation key and secret, its algorithm, where it lives and how
+   to rotate it.
 
-Además, el lote de `resealConnectionSecrets` no era una unidad: leía los secretos, volvía a sellar
-cada uno con su propia sentencia y contaba al final. Un corte a la mitad dejaba la mitad cambiada y
-ninguna constancia de ella.
+Also, `resealConnectionSecrets`'s batch was not atomic: it read the secrets, re-sealed each with its own
+statement and counted at the end. An interruption halfway left half changed with no record.
 
-## Decisión
+## Decision
 
-### La fila de auditoría
+### The audit row
 
-1. **Una fila `secrets.resealed` por espacio y por lote** en que a ese espacio se le volvió a sellar
-   algo. Sin autor (`actor_id` vacío: lo hizo la tarea), con su hora puesta por la base como toda fila de
-   auditoría. El detalle (`after`) lleva:
-   `origin` (`tick`: la llamada al punto de entrada de tareas que autoriza `TICK_SECRET`, o `direct`),
-   `resealed` (cuántos secretos de ese espacio quedaron con la llave de hoy en este lote), `failed`
-   (cuántos no abrieron), `remaining` (cuántos de ese espacio siguen con otra llave después del lote),
-   `complete` (`remaining` es cero), `fromKeyIds` (de qué llaves) y `toKeyId` (hacia cuál).
-2. **Es por espacio porque `audit_log.workspace_id` es obligatorio** y cada secreto es de un espacio.
-   Un espacio ve en su propia pantalla de auditoría cuándo y cuántos de sus secretos se rotaron.
-   Hacerlo por instalación pedía hacer nula esa columna, una migración que cambia la tabla de la que
-   depende toda la auditoría: no cabía en este arreglo (ver "Queda abierto").
-3. **Lo que la fila nunca lleva:** el valor de ninguna llave, ni un trozo; ningún secreto en claro; ningún
-   texto sellado. Lleva el **identificador** de las llaves (`k1`, `k2`), que no es parte de la llave:
-   es la etiqueta que el operador eligió, y ya viaja en cada texto sellado y en las tablas
-   (`connection_secret.key_id`). Sin ese identificador la fila no diría de qué llave a cuál se rotó.
-   _(Es una suposición: que el identificador no es secreto. Si alguien lo eligiera derivado de la
-   llave, estaría rompiendo la regla de `docs/security/key-inventory.md`, que lo pide
-   arbitrario (pasos de [Rotating the master key](../security/key-inventory.md#rotating-the-master-key)). La prueba busca todo trozo de 12 caracteres de las llaves, en base64, base64url y hex.)_
-4. **Una pasada que no cambió nada no deja fila.** Quien no pudo abrir un secreto lo reintenta en
-   cada llamada; una fila por intento llenaría la auditoría de lo mismo. El fallo se ve en la fila
-   del lote que sí avanzó (`failed`, `remaining`, `complete: false`) y sigue en el registro técnico
+1. **One `secrets.resealed` row per space per batch** in which that space had something re-sealed. No
+   author (`actor_id` empty: the task did it), timestamped by the database like every audit row. The
+   detail (`after`) carries: `origin` (`tick`: the call to the task entry point authorized by
+   `TICK_SECRET`, or `direct`), `resealed` (how many of that space's secrets moved to the current key in
+   this batch), `failed` (how many did not open), `remaining` (how many of that space still use another
+   key after the batch), `complete` (`remaining` is zero), `fromKeyIds` (from which keys) and `toKeyId`
+   (to which).
+2. **It is per space because `audit_log.workspace_id` is mandatory** and every secret belongs to a
+   space. A space sees on its own audit screen when and how many of its secrets were rotated. A
+   per-installation row would require making that column nullable, a migration on the table the whole
+   audit depends on: out of scope for this fix (see "What remains open").
+3. **What the row never carries:** any key value or fragment; any plaintext secret; any sealed text. It
+   carries the key **identifiers** (`k1`, `k2`), which are not part of the key: they are labels chosen
+   by the operator, already present in each sealed text and in the tables (`connection_secret.key_id`).
+   Without them the row would not say which key was rotated to which. _(Assumption: the identifier is
+   not secret. Someone deriving it from the key would break the rule in
+   `docs/security/key-inventory.md`, which requires it to be arbitrary (steps of [Rotating the master
+key](../security/key-inventory.md#rotating-the-master-key)). The test searches for every 12-character
+   fragment of the keys, in base64, base64url and hex.)_
+4. **A pass that changed nothing leaves no row.** A secret that cannot be opened is retried on every
+   call; one row per attempt would flood the audit with repeats. The failure shows in the row of the
+   batch that did make progress (`failed`, `remaining`, `complete: false`) and in the technical log
    (`secrets.reseal_failed`).
 
-### Que la fila no mienta
+### So the row never lies
 
-5. **La fila va en la misma transacción que el lote que la justifica.** `resealConnectionSecrets`
-   abre una transacción, vuelve a sellar y cambia los secretos del lote, cuenta lo que queda por
-   espacio y escribe las filas, todo antes de confirmar. Si el lote se corta (un error que no es de la
-   caja, una conexión que se cae, un reinicio), la transacción se deshace: no queda ni un secreto
-   cambiado ni una fila. Si la fila no se puede escribir, tampoco se cambia nada, y la siguiente
-   llamada lo reintenta. **Lo que pasa si algo falla nunca es perder un secreto:** un secreto que no
-   se rotó sigue con su llave anterior, que sigue abriéndolo, y la auditoría no afirma que terminó.
-6. **`complete` se mide dentro de la transacción, con el turno tomado.** `remaining` se cuenta por
-   espacio después de los cambios del lote. Con un solo lote a la vez, lo que dice la última fila de
-   un espacio es lo que había al confirmarse el último cambio en él.
-7. **Un lote a la vez, con un turno que no espera.** El lote toma la fila `secrets.reseal_turn` de
-   `app_setting` con `select … for update skip locked`. Si otra instancia la tiene, esta no espera ni
-   cuelga: dice `busy` y lo hace la siguiente llamada del programador. Sin el turno, dos instancias a la vez podían dejar en sus filas un `remaining` mayor que
-   cero que ya no era cierto: cada una veía sin confirmar lo que la otra cambió. **No se usa un
-   candado suelto de la base** (`pg_advisory_*`, ADR 0067: cualquier sesión de la misma base puede
-   tomarlo y lo vigila `pnpm check:locks`). Un candado de fila no lo puede tomar quien no puede
-   escribir esa tabla, y `skip locked` hace que, aun si alguien lo tomara, lo único que pase es que se
-   salte una pasada. La fila del turno se crea fuera de la transacción del lote
-   (`insert … on conflict do nothing`), así dos instancias que la crean a la vez no se esperan más
-   que una sentencia. La transacción del lote lleva su propio plazo de sesión ociosa, para que una
-   instancia detenida a la mitad no deje tomados el turno y los secretos (revisión, punto 2).
+5. **The row goes in the same transaction as the batch justifying it.** `resealConnectionSecrets` opens
+   a transaction, re-seals and updates the batch's secrets, counts what remains per space and writes the
+   rows, all before committing. If the batch is interrupted (a non-crypto error, a dropped connection, a
+   restart), the transaction rolls back: no secret changes and no row. If the row cannot be written,
+   nothing changes either, and the next call retries. **Failure never loses a secret:** an unrotated
+   secret keeps its old key, which still opens it, and the audit does not claim completion.
+6. **`complete` is measured inside the transaction, while holding the turn.** `remaining` is counted per
+   space after the batch's changes. With one batch at a time, a space's last row reflects the state when
+   its last change committed.
+7. **One batch at a time, with a non-blocking turn.** The batch takes the `secrets.reseal_turn` row of
+   `app_setting` with `select … for update skip locked`. If another instance holds it, this one neither
+   waits nor hangs: it reports `busy` and the next scheduler call does it. Without the turn, two
+   concurrent instances could record a `remaining` above zero that was already false: each saw the
+   other's changes as uncommitted. **No bare database lock is used** (`pg_advisory_*`, ADR 0067: any
+   session on the same database can take it and `pnpm check:locks` watches for it). A row lock cannot be
+   taken by anyone without write access to the table, and `skip locked` means that even if someone did,
+   only a pass is skipped. The turn row is created outside the batch transaction
+   (`insert … on conflict do nothing`), so two instances creating it at once wait at most one statement.
+   The batch transaction sets its own idle session timeout, so a stalled instance does not keep the turn
+   and secrets locked (review, point 2).
 
-8. **La hora de la fila y el turno.** La lista de auditoría ordena por la hora de la fila, que es la del
-   inicio de su transacción (ADR 0077), y no la de cuando se confirmó. Una instancia que empezó su
-   transacción antes pero tomó el turno después de que otra confirmara dejaría una fila con hora más
-   vieja y datos más nuevos: "la fila más reciente" de un espacio podría decir que quedó a medias
-   cuando ya terminó. Por eso la fila del turno guarda la hora de base del último lote que dejó
-   filas (`lastBatchAt`, escrita con `now()` en la misma transacción), y un lote cuya transacción
-   empezó antes o a la misma hora sale como `busy` sin escribir. _(Suposición: el reloj de la base
-   no retrocede. Si lo hiciera, los lotes se saltan hasta que lo pase; nunca se pierde ni se pisa un
-   secreto, y la siguiente llamada lo reintenta.)_
+8. **Row time and the turn.** The audit list orders by row time, which is the transaction's start (ADR
+   0077), not its commit. An instance that started earlier but took the turn after another committed
+   would write a row with an older time and newer data: a space's "latest row" could say half done when
+   it had already finished. So the turn row keeps the database time of the last batch that wrote rows
+   (`lastBatchAt`, written with `now()` in the same transaction), and a batch whose transaction started
+   before or at that time returns `busy` without writing. _(Assumption: the database clock does not go
+   backwards. If it did, batches are skipped until it catches up; no secret is ever lost or overwritten,
+   and the next call retries.)_
 
-### El inventario
+### The inventory
 
-9. **`docs/security/key-inventory.md`**, con dos secciones sobre la configuración y una de
-   lo derivado:
-   - [Configuration secrets](../security/key-inventory.md#configuration-secrets): cada variable secreta con su algoritmo, dónde vive y cómo se
-     rota (`MASTER_KEY`, `MASTER_KEY_READ_ONLY`, `AUTH_SECRET`, `TICK_SECRET`, `OIDC_CLIENT_SECRET`,
-     `SMTP_PASSWORD`, `S3_SECRET_ACCESS_KEY`, y `DATABASE_URL` y `REDIS_URL`, que llevan la contraseña
-     de la base y de Redis dentro).
-   - [Configuration variables that are not secret](../security/key-inventory.md#configuration-variables-that-are-not-secret): todas las demás, por nombre.
-   - [Derived keys and stored secrets](../security/key-inventory.md#derived-keys-and-stored-secrets): lo que no es una variable pero es una llave o un secreto
-     (la llave de uso de `MASTER_KEY`, los secretos de las conexiones, la comprobación de la llave, la
-     del flujo de entrada, las claves de los roles del almacén, las contraseñas de las personas).
-   - El paso a paso de la rotación de `MASTER_KEY`, con cuándo retirar la llave vieja leyendo la
-     auditoría.
-10. **`config.ts` declara qué es secreto, en un solo lugar.** Toda variable secreta se marca en el
-    esquema con `markSecret` (o con `secret(…)` y `optionalSecret`, que la llevan puesta): es una
-    marca de zod (`.meta({ secret: true })`) y `SECRET_VARIABLES`, que se exporta, sale de leerla en
-    cada variable del esquema. Se marcan las siete llaves y contraseñas (`MASTER_KEY`,
-    `MASTER_KEY_READ_ONLY`, `AUTH_SECRET`, `TICK_SECRET`, `OIDC_CLIENT_SECRET`, `SMTP_PASSWORD` y
-    `S3_SECRET_ACCESS_KEY`) y las dos direcciones que llevan una clave dentro (`DATABASE_URL` y
-    `REDIS_URL`), que el nombre no delata.
-    **Qué más cambia en ejecución: nada.** La marca no cambia cómo se lee ni cómo se valida la
-    variable (los 47 casos de `config.test.ts` pasan sin tocarlos). `loadConfig` sigue diciendo solo el
-    nombre de la variable y el mensaje del problema, nunca su valor, así que la marca no cambia lo que
-    sale en errores ni registros. La marca sobrevive a `.refine` y a `configSchema.pick` (lo usa
-    `apps/web/src/ops/reset-link.ts`). Zod no la conserva al encadenar `.transform`, `.optional`,
-    `.default` ni `.partial()`; `SECRET_VARIABLES` la busca también dentro de lo que el esquema
-    envuelve, así que da lo mismo dónde se ponga (corregido en la revisión, punto 4: decía que
-    sobrevivía a `.transform`). Nada más lee `configSchema.shape` fuera de pruebas.
-11. **La prueba** (`packages/core/src/config-secrets.test.ts`) **no usa una lista copiada a mano.** Las
-    variables salen del esquema de `config.ts` (`configSchema.shape`) y de su texto (cualquier
-    `env.NOMBRE` y cualquier nombre en mayúsculas entre comillas, para no perder una que se lea fuera
-    del esquema). Cuáles son secretas lo dice `SECRET_VARIABLES`, y solo eso. El nombre (`SECRET`,
-    `PASSWORD`, `PASSPHRASE`, `TOKEN`, `CREDENTIAL`, o `KEY` como última palabra) es una segunda red.
-    Falla si:
-    - una variable declarada secreta, o que se llama como una, no está en la sección de secretos, o
-      está en las dos;
-    - una variable que se llama como un secreto no está declarada en `config.ts`;
-    - el inventario trata como secreto una variable que `config.ts` no declara (el caso de una
-      dirección con clave a la que se le quita la marca);
-    - una variable que la configuración lee no está en ninguna de las dos secciones (también una no
-      secreta: obliga a decidir);
-    - un secreto no tiene su algoritmo, su lugar y su rotación;
-    - el inventario nombra una variable que la configuración ya no lee.
-12. **Cada falla del inventario está armada a propósito en la misma prueba**, con entradas
-    inventadas (una variable secreta nueva, una declarada secreta aunque su nombre no lo diga, una
-    dirección con clave sin marca, un secreto en la sección equivocada, una fila incompleta, un
-    nombre que ya no existe), para que la regla misma tenga su prueba y no solo su resultado de hoy.
-    Y se probó sobre la configuración real quitando la marca de `REDIS_URL` y de `DATABASE_URL`, y
-    agregando una variable nueva con nombre de secreto, otra marcada y otra no secreta, sin nombrarlas:
-    cada una dio rojo.
+9. **`docs/security/key-inventory.md`**, with two sections on configuration and one on derived material:
+   - [Configuration secrets](../security/key-inventory.md#configuration-secrets): each secret variable
+     with its algorithm, where it lives and how to rotate it (`MASTER_KEY`, `MASTER_KEY_READ_ONLY`,
+     `AUTH_SECRET`, `TICK_SECRET`, `OIDC_CLIENT_SECRET`, `SMTP_PASSWORD`, `S3_SECRET_ACCESS_KEY`, and
+     `DATABASE_URL` and `REDIS_URL`, which embed the database and Redis passwords).
+   - [Configuration variables that are not secret](../security/key-inventory.md#configuration-variables-that-are-not-secret): all the others, by name.
+   - [Derived keys and stored secrets](../security/key-inventory.md#derived-keys-and-stored-secrets):
+     keys or secrets that are not variables (`MASTER_KEY`'s usage key, connection secrets, the key
+     check, the sign-in flow's, the store roles' passwords, people's passwords).
+   - Step-by-step `MASTER_KEY` rotation, with when to retire the old key based on the audit.
+10. **`config.ts` declares what is secret, in a single place.** Every secret variable is marked in the
+    schema with `markSecret` (or `secret(…)` and `optionalSecret`, which apply it): a zod mark
+    (`.meta({ secret: true })`), and the exported `SECRET_VARIABLES` is built by reading it on each
+    schema variable. The seven keys and passwords are marked (`MASTER_KEY`, `MASTER_KEY_READ_ONLY`,
+    `AUTH_SECRET`, `TICK_SECRET`, `OIDC_CLIENT_SECRET`, `SMTP_PASSWORD` and `S3_SECRET_ACCESS_KEY`) and
+    the two URLs embedding a password (`DATABASE_URL` and `REDIS_URL`), which their names do not reveal.
+    **Nothing else changes at runtime.** The mark does not affect how a variable is read or validated
+    (the 47 cases in `config.test.ts` pass untouched). `loadConfig` still reports only the variable name
+    and problem message, never its value, so the mark changes nothing in errors or logs. The mark
+    survives `.refine` and `configSchema.pick` (used by `apps/web/src/ops/reset-link.ts`). Zod drops it
+    when chaining `.transform`, `.optional`, `.default` or `.partial()`; `SECRET_VARIABLES` also looks
+    inside wrapped schemas, so placement does not matter (corrected in review, point 4: it said the mark
+    survived `.transform`). Nothing outside tests reads `configSchema.shape`.
+11. **The test** (`packages/core/src/config-secrets.test.ts`) **does not use a hand-copied list.**
+    Variables come from `config.ts`'s schema (`configSchema.shape`) and its source text (any
+    `env.NOMBRE` and any quoted uppercase name, so none read outside the schema is missed).
+    `SECRET_VARIABLES`, and only it, says which are secret. The name (`SECRET`, `PASSWORD`,
+    `PASSPHRASE`, `TOKEN`, `CREDENTIAL`, or `KEY` as the last word) is a second net. It fails if:
+    - a variable declared or named as secret is missing from the secrets section, or is in both;
+    - a secret-named variable is not declared in `config.ts`;
+    - the inventory treats as secret a variable `config.ts` does not declare (e.g. a URL with a password
+      whose mark was removed);
+    - a variable the configuration reads is in neither section (non-secret ones too: it forces a
+      decision);
+    - a secret lacks its algorithm, location or rotation;
+    - the inventory names a variable the configuration no longer reads.
+12. **Each inventory failure is deliberately reproduced in the same test**, with invented entries (a new
+    secret variable, one declared secret despite its name, an unmarked URL with a password, a secret in
+    the wrong section, an incomplete row, a name that no longer exists), so the rule itself is tested,
+    not just today's result. It was also tried on the real configuration by removing the `REDIS_URL` and
+    `DATABASE_URL` marks and adding an unlisted secret-named variable, a marked one and a non-secret
+    one: each went red.
 
-## Cómo se sabe hoy que el recifrado de la instalación terminó
+## How to tell today that the installation's re-encryption finished
 
-Ninguna fila de auditoría lo dice por toda la instalación: cada una describe solo el lote que la
-escribió, en la misma transacción, y solo habla de un espacio. Lo que hoy se puede comprobar:
+No audit row states it for the whole installation: each describes only the batch that wrote it, in the
+same transaction, and one space. What can be checked today:
 
-1. **En la base:** `select key_id, count(*) from connection_secret group by key_id`. Terminó cuando
-   la única llave que aparece es la de hoy (`MASTER_KEY`). Es la comprobación que no depende de la
-   auditoría ni del registro, y **la única que sirve para decidir que la llave vieja se puede
-   retirar**, junto con que no queden consultas en cola selladas con ella
-   (`select count(*) from query_job where split_part(request, '.', 2) = '<llave vieja>'`). El
-   inventario la da en el paso 5 (revisión, punto 3).
-2. **En la auditoría de cada espacio con secretos:** la fila `secrets.resealed` más reciente dice
-   `complete: true`. Es la constancia, no la señal: un espacio sin fila puede no haber tenido nada
-   que rotar, pero también puede ser que el lote todavía no le llegó o que sus pendientes solo
-   fallan (corregido en la revisión: decía que sin fila no había nada con otra llave).
-3. **La comprobación de la llave** (`secrets.key_check`, que lee `/api/health`) se vuelve a sellar sola
-   con la llave de hoy en la primera llamada de tareas tras rotar. Dice que la llave de hoy abre la
-   instalación, no que terminó el recifrado de las conexiones: no sirve como señal de término.
+1. **In the database:** `select key_id, count(*) from connection_secret group by key_id`. It is done
+   when the only key listed is the current one (`MASTER_KEY`). This check depends on neither the audit
+   nor the log and is **the only valid basis for retiring the old key**, together with no queued queries
+   being sealed with it
+   (`select count(*) from query_job where split_part(request, '.', 2) = '<llave vieja>'`). The inventory
+   gives it in step 5 (review, point 3).
+2. **In the audit of each space with secrets:** the most recent `secrets.resealed` row says
+   `complete: true`. It is a record, not a signal: a space with no row may have had nothing to rotate,
+   or the batch may not have reached it yet, or its pending ones only fail (corrected in review: it said
+   no row meant nothing used another key).
+3. **The key check** (`secrets.key_check`, which `/api/health` reads) is re-sealed with the current key
+   on the first task call after rotating. It shows the current key opens the installation, not that
+   connection re-encryption finished: it is not a completion signal.
 
-## Cómo se prueba
+## How it is tested
 
-- `reseal.test.ts` (platform, contra una base real): la fila por espacio con sus campos, que ninguna
-  fila lleva un trozo de una llave ni un secreto ni un sellado, el lote a medias y el que termina
-  (`complete` falso y verdadero), la llave que ya no está, un fallo con avance, la pasada sin
-  avance (sin fila), el lote cortado a la mitad (sin cambios y sin fila), la fila que no se puede
-  escribir (sin cambios), dos instancias a la vez, el turno tomado por otra (no espera, no cambia),
-  la hora del último lote en el turno (y que un lote que empezó antes no escribe: se prueba con una
-  hora futura, sin plazos), y la llamada del punto de entrada de tareas (`origin: tick`).
-- `config-secrets.test.ts` (core): el inventario contra la configuración real y cada falla armada.
-- Ninguna depende de cuánto tarda la máquina (ADR 0042): el turno ocupado se arma con una
-  transacción que lo toma y espera una señal, no un plazo.
+- `reseal.test.ts` (platform, against a real database): the per-space row and its fields, no row
+  containing a key or secret fragment or sealed text, a partial batch and a final one (`complete` false
+  and true), a missing key, a failure with progress, a pass without progress (no row), a batch
+  interrupted halfway (no changes, no row), an unwritable row (no changes), two instances at once, the
+  turn held by another (no wait, no change), the last batch time in the turn (and an earlier-started
+  batch not writing: tested with a future time, no timeouts), and the task entry point call
+  (`origin: tick`).
+- `config-secrets.test.ts` (core): the inventory against the real configuration and each reproduced
+  failure.
+- None depends on how long the machine takes (ADR 0042): the busy turn is set up with a transaction that
+  takes it and waits for a signal, not a timeout.
 
-## Lo que cuesta
+## Costs
 
-- Si el lote es de 200 secretos, la transacción dura lo que tarden 200 sellados (milisegundos) y
-  mantiene bloqueadas las filas que cambia. Un cambio del mismo secreto que llegue en ese rato espera
-  a que termine y, al reevaluar, no se pisa.
-- Un espacio cuyos secretos ya estaban con la llave de hoy no tiene fila. Tampoco la tiene uno al
-  que el lote todavía no le llegó, ni uno cuyos pendientes solo fallan: "sin fila" no dice si quedó
-  algo por rotar (corregido en la revisión: decía que quería decir "nada que rotar"). Eso se mira en
-  la base.
-- La auditoría registra el recifrado, no el momento en que alguien cambió `MASTER_KEY` en el
-  entorno: la app no ve ese cambio. Lo más cercano es la primera fila, con su `fromKeyIds` y
-  `toKeyId`.
-- Una variable secreta que se agrega sin marcar y cuyo nombre no lo dice (una dirección con clave
-  dentro, por ejemplo) pasa la prueba si quien la agrega la pone en la sección de las que no son
-  secretas. Lo que sí hace la prueba es obligar a decidir, nombrarla, y a que lo que el inventario
-  llama secreto esté marcado en `config.ts`. La revisión del PR mira esa decisión.
+- With a batch of 200 secrets, the transaction lasts as long as 200 seals (milliseconds) and holds locks
+  on the rows it changes. A concurrent change to one of those secrets waits for it and, on
+  re-evaluation, is not overwritten.
+- A space already on the current key has no row. Neither does one the batch has not reached, or one
+  whose pending secrets only fail: "no row" does not say whether anything remains to rotate (corrected
+  in review: it said "nothing to rotate"). Check the database.
+- The audit records the re-encryption, not when someone changed `MASTER_KEY` in the environment: the app
+  does not see that change. The closest thing is the first row, with its `fromKeyIds` and `toKeyId`.
+- An unmarked secret variable whose name does not reveal it (a URL with a password, say) passes the test
+  if its author lists it as non-secret. What the test does force is a decision, naming it, and marking
+  in `config.ts` whatever the inventory calls secret. PR review checks that decision.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Agregar una variable a `config.ts`** exige nombrarla en el inventario, en la sección que
-  corresponda. Si es un secreto (también una dirección con una clave dentro), se marca con
-  `markSecret` y va en la sección de secretos con su algoritmo, dónde vive y cómo se rota: la prueba
-  da rojo si no.
-- **Agregar otro lugar donde se guarde algo sellado con `MASTER_KEY`** exige decidir si entra a la
-  pasada de recifrado y a la fila de auditoría, y sumarlo a la sección [Derived keys and stored secrets](../security/key-inventory.md#derived-keys-and-stored-secrets)
-  del inventario y al paso 5 de la rotación. Hoy son tres (corregido en la revisión: decía
-  que solo `connection_secret`): `connection_secret`, que la pasada vuelve a sellar; la comprobación
-  de la llave en `app_setting`, que se vuelve a sellar sola; y la petición de una consulta en cola
-  (`query_job.request`, `apps/web/src/server/query-jobs.ts`), que no se vuelve a sellar y se borra al
-  terminar la consulta.
-- **El plazo de sesión ociosa del lote** (`RESEAL_IDLE_TIMEOUT_MS`, 30 segundos) es de la transacción
-  del lote y de nadie más. Cuando el pool de la app tenga el suyo para toda transacción, este
-  se puede quitar.
-- **Una acción de auditoría nueva** va en `AUDIT_ACTIONS` y en los dos idiomas (`secrets.resealed`
-  ya está). Los campos del detalle no pueden llamarse como un secreto: el ocultador de `redact`
-  tapa los que sí (`key`, `secret`, `token`…, por eso `fromKeyIds` y `toKeyId` y no `keys`).
-- **La pantalla de salud** que `reseal.ts` ya anuncia puede leer `remaining` y la última fila
-  `secrets.resealed` de cada espacio.
+- **Adding a variable to `config.ts`** requires listing it in the appropriate inventory section. A
+  secret (including a URL with a password) is marked with `markSecret` and goes in the secrets section
+  with its algorithm, location and rotation: otherwise the test goes red.
+- **Adding another place storing data sealed with `MASTER_KEY`** requires deciding whether it joins the
+  re-encryption pass and audit row, and adding it to the section [Derived keys and stored
+secrets](../security/key-inventory.md#derived-keys-and-stored-secrets) of the inventory and to step 5
+  of rotation. Today there are three (corrected in review: it said only `connection_secret`):
+  `connection_secret`, re-sealed by the pass; the key check in `app_setting`, re-sealed on its own; and
+  a queued query's request (`query_job.request`, `apps/web/src/server/query-jobs.ts`), which is not
+  re-sealed and is deleted when the query finishes.
+- **The batch's idle session timeout** (`RESEAL_IDLE_TIMEOUT_MS`, 30 seconds) applies only to the batch
+  transaction. Once the app pool sets one for every transaction, this can be removed.
+- **A new audit action** goes in `AUDIT_ACTIONS` and in both languages (`secrets.resealed` is already
+  there). Detail fields must not be named like secrets: `redact` masks such names (`key`, `secret`,
+  `token`…, that is why `fromKeyIds` and `toKeyId` and not `keys`).
+- **The health screen** that `reseal.ts` already anticipates can read `remaining` and each space's
+  latest `secrets.resealed` row.
 
-## Queda abierto
+## What remains open
 
-- **Una fila de la auditoría por instalación**, para ver "terminó" de un vistazo sin recorrer los
-  espacios. Pide una migración que haga opcional `audit_log.workspace_id` o una tabla aparte.
+- **A per-installation audit row**, to see "done" at a glance without walking the spaces. It requires a
+  migration making `audit_log.workspace_id` optional, or a separate table.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisó: Fable 5.2, esfuerzo alto, el 22-nov-2026 (PR de revisión sobre `claude/arreglo-159`). Cuatro
-graves, cada uno arreglado con una prueba que falla sin el arreglo. Los menores van en el informe de
-la revisión, para un issue.
+Reviewed by: Fable 5.2, high effort, on 22-Nov-2026 (review PR on `claude/arreglo-159`). Four serious
+findings, each fixed with a test that fails without the fix. Minor findings are in the review report,
+for an issue.
 
-1. **El turno valía para cualquier fila de `app_setting` que guardara una hora (de mantenimiento).**
-   La condición del turno se armaba con `and(clave = turno, hora is null or hora < now())`, y
-   `and` no pone paréntesis: quedaba `(clave = turno and hora is null) or hora < now()`. El `or`
-   valía para toda la tabla. Hoy ninguna otra fila guarda `lastBatchAt`, así que no fallaba; con una
-   que lo guardara, una instancia tomaba esa fila como turno mientras otra tenía el de verdad, y
-   corrían dos lotes a la vez (reproducido: con el turno tomado, la pasada volvía a sellar en vez de
-   salir `busy`). Era un turno que solo se sostenía si un dato no se repetía.
-   - Arreglo: la condición de la hora va entre paréntesis (`reseal.ts`).
-   - Prueba: "el turno es solo su fila: otra fila de app_setting con una hora de lote no lo da".
-2. **Un lote detenido a la mitad dejaba tomados el turno y los secretos, sin plazo (de
-   mantenimiento).** Antes de este arreglo cada secreto se cambiaba con su propia sentencia y un
-   proceso detenido no retenía nada. Con el lote en una transacción, una instancia que se queda
-   detenida sin morir (un proceso pausado, o una máquina que se cae sin que la base reciba el
-   cierre) deja la sesión `idle in transaction` con el turno y las filas ya cambiadas, y la sesión de
-   la app no tiene plazo de sesión ociosa. Medido con procesos y la base de verdad: con `kill -9` a
-   mitad de lote todo se deshace y la siguiente instancia lo termina; con `SIGSTOP`, las demás
-   instancias salen `busy` sin fin y guardar una conexión cuyo secreto ya cambió espera (cortado a
-   los 2 y a los 8 segundos por el plazo de quien preguntaba, y seguía tomado).
-   - Arreglo: la transacción del lote fija `idle_in_transaction_session_timeout`
-     (`RESEAL_IDLE_TIMEOUT_MS`, 30 segundos, solo en esa transacción), como ya hace el almacén
-     (`postgres-session.ts`). Para la transacción que migra el equipo decidió lo mismo, que está
-     sin construir. La base cierra la sesión detenida, deshace el lote entero y suelta el turno y
-     las filas.
-   - _Suposición:_ que entre dos sentencias de un lote una instancia sana no tarda más de 30
-     segundos (solo vuelve a sellar un secreto, que toma milisegundos). Si tardara más, pierde ese
-     lote: se deshace entero, queda `secrets.reseal_error` en el registro y lo reintenta la
-     siguiente llamada. Nunca se pierde ni se pisa un secreto.
-   - _Lo que este plazo no cubre:_ un lote que espera un candado que tiene otra transacción (alguien
-     guardando esa misma conexión). Esa sesión no está ociosa, está esperando; la corta el plazo de
-     sentencia del pool de la app, como a cualquier otra. Va entre los menores, con el bloqueo mutuo
-     entre el lote y guardar una conexión.
-   - Pruebas: "la transacción del lote lleva su plazo de sesión ociosa, y no lo deja puesto en la
-     conexión" (la propia base anota el plazo de la sesión que cambia el secreto) y "un lote que se
-     queda detenido a la mitad lo corta la base". La segunda no usa plazos propios: espera a que se
-     suelte el secreto, y vale igual si la base cortó el lote antes de que llegara a detenerse.
-   - El caso general, toda transacción de la app, sigue en otro cambio.
-3. **El inventario mandaba retirar la llave vieja mirando algo que no lo dice (de la fase: siguiendo
-   el paso se pueden dejar secretos sin abrir).** El paso 5 decía que la llave vieja se retira
-   cuando la fila más reciente de cada espacio dice `complete: true`, y que "un espacio al que no
-   había nada que cambiar no tiene fila". Pero tampoco tiene fila un espacio al que el lote todavía
-   no le llegó (van de a 200, en el orden de las conexiones) ni uno cuyos pendientes solo fallan.
-   Reproducido con dos espacios y un lote que alcanza solo para el primero: el primero queda con su
-   fila y el segundo sin fila y con todos sus secretos en la llave vieja. Quien retirara la llave
-   ahí los dejaba sin abrir. Además el inventario y este ADR decían que lo sellado con `MASTER_KEY`
-   vive solo en `connection_secret` y `app_setting`: también lo está la petición de cada consulta en
-   cola (`query_job.request`), que la pasada no toca; con la llave vieja retirada, esas consultas
-   fallan ("The stored request cannot be read").
-   - Arreglo: el paso 5 del inventario manda mirar la base (las dos consultas) y dice qué quiere
-     decir y qué no la falta de una fila; el inventario nombra `query_job` entre lo guardado; y este
-     ADR se corrigió en "Cómo se sabe hoy…", "Lo que cuesta" y "Para las tareas que siguen".
-   - Pruebas: "la fila de un espacio solo cuenta lo suyo, y un espacio al que el lote no llegó no
-     tiene fila aunque le falte" (`reseal.test.ts`), y en `config-secrets.test.ts` "se decide mirando
-     la base, no la falta de una fila de auditoría" y "el inventario nombra cada lugar donde vive
+1. **The turn matched any `app_setting` row holding a time (maintenance-level).** The turn condition was
+   built as `and(clave = turno, hora is null or hora < now())`, and `and` adds no parentheses: it became
+   `(clave = turno and hora is null) or hora < now()`. The `or` applied to the whole table. No other row
+   holds `lastBatchAt` today, so it did not fail; with one, an instance took that row as the turn while
+   another held the real one, and two batches ran at once (reproduced: with the turn taken, the pass
+   re-sealed instead of returning `busy`). The turn only worked as long as no data repeated.
+   - Fix: parenthesize the time condition (`reseal.ts`).
+   - Test: "el turno es solo su fila: otra fila de app_setting con una hora de lote no lo da".
+2. **A stalled batch held the turn and secrets indefinitely (maintenance-level).** Before this fix each
+   secret changed with its own statement and a stalled process held nothing. With the batch in a
+   transaction, an instance stalled without dying (a paused process, or a machine going down without the
+   database seeing the close) leaves the session `idle in transaction` holding the turn and changed
+   rows, and app sessions have no idle timeout. Measured with processes and the real database: with
+   `kill -9` mid-batch everything rolls back and the next instance finishes; with `SIGSTOP`, other
+   instances return `busy` endlessly and saving a connection whose secret already changed waits (cut at
+   2 and 8 seconds by the caller's deadline, and the lock remained).
+   - Fix: the batch transaction sets `idle_in_transaction_session_timeout` (`RESEAL_IDLE_TIMEOUT_MS`, 30
+     seconds, only in that transaction), as the store already does (`postgres-session.ts`). The team
+     decided the same for the migration transaction, not yet built. The database closes the stalled
+     session, rolls back the batch and releases the turn and rows.
+   - _Assumption:_ a healthy instance takes at most 30 seconds between two statements of a batch (it
+     just re-seals a secret, in milliseconds). If longer, it loses that batch: full rollback,
+     `secrets.reseal_error` in the log and the next call retries. No secret is ever lost or overwritten.
+   - _Not covered by this timeout:_ a batch waiting on another transaction's lock (someone saving that
+     connection). That session is waiting, not idle; the app pool's statement timeout cuts it, like any
+     other. Listed among the minor findings, with the batch/save-connection deadlock.
+   - Tests: "la transacción del lote lleva su plazo de sesión ociosa, y no lo deja puesto en la
+     conexión" (the database itself records the timeout of the session changing the secret) and "un lote
+     que se queda detenido a la mitad lo corta la base". The second uses no timeouts of its own: it
+     waits for the secret to be released, and passes even if the database cut the batch before it could
+     stall.
+   - The general case, every app transaction, is in another change.
+3. **The inventory told operators to retire the old key based on something that does not prove it
+   (phase-level: following the step could leave secrets unopenable).** Step 5 said to retire the old key
+   when each space's latest row says `complete: true`, and that "a space with nothing to change has no
+   row". But a space the batch has not reached yet also has no row (they go in groups of 200, in
+   connection order), nor does one whose pending ones only fail. Reproduced with two spaces and a batch
+   reaching only the first: the first has its row, the second none and all its secrets under the old
+   key. Retiring the key then left them unopenable. Also, the inventory and this ADR said data sealed
+   with `MASTER_KEY` lived only in `connection_secret` and `app_setting`: each queued query's request
+   (`query_job.request`) is too, and the pass does not touch it; with the old key retired, those queries
+   fail ("The stored request cannot be read").
+   - Fix: inventory step 5 says to check the database (the two queries) and what a missing row does and
+     does not mean; the inventory lists `query_job` among stored data; and this ADR was corrected in
+     "How one knows today…", "What it costs" and "For the tasks that follow".
+   - Tests: "la fila de un espacio solo cuenta lo suyo, y un espacio al que el lote no llegó no
+     tiene fila aunque le falte" (`reseal.test.ts`), and in `config-secrets.test.ts` "se decide mirando
+     la base, no la falta de una fila de auditoría" and "el inventario nombra cada lugar donde vive
      algo sellado con la llave maestra".
-   - La primera prueba cierra además un hueco: nada comprobaba que la fila de un espacio no llevara
-     las cuentas de otro. Poniendo en la fila el `remaining` o el `failed` de toda la instalación, o
-     todas las llaves anteriores en `fromKeyIds`, las 19 pruebas del PR pasaban. Ahora dan rojo.
-4. **La marca de secreto se perdía al encadenar, y el ADR decía que no (de mantenimiento).** El punto
-   10 afirmaba que la marca sobrevive a `.transform`, "comprobado con una prueba". La prueba solo
-   cubría `.pick`, y medido es al revés: `markSecret(x).transform(…)`, `.optional()`, `.default(…)`
-   y `configSchema.partial()` devuelven un esquema sin la marca. Hoy todas las marcas van por fuera
-   y `SECRET_VARIABLES` salía bien; pero `optionalSecret.transform(…)`, que es la forma en que este
-   archivo ya escribe `OIDC_NAME` o `MAIL_FROM`, habría sacado la variable de la lista sin aviso.
-   - Arreglo: `secretVariablesOf` busca la marca también dentro de lo que el esquema envuelve.
-     `markSecret` y `secretVariablesOf` se exportan para su prueba.
-   - Prueba: "se lee aunque después de marcar se encadene transform, optional, default o partial".
+   - The first test also closes a gap: nothing checked that a space's row did not carry another's
+     counts. With the whole installation's `remaining` or `failed`, or all previous keys in
+     `fromKeyIds`, the PR's 19 tests still passed. Now they go red.
+4. **The secret mark was lost when chaining, and the ADR said otherwise (maintenance-level).** Point 10
+   claimed the mark survives `.transform`, "checked with a test". The test only covered `.pick`, and
+   measurement shows the opposite: `markSecret(x).transform(…)`, `.optional()`, `.default(…)` and
+   `configSchema.partial()` return a schema without the mark. Today all marks are outermost and
+   `SECRET_VARIABLES` was correct; but `optionalSecret.transform(…)`, the way this file already writes
+   `OIDC_NAME` or `MAIL_FROM`, would have silently dropped the variable from the list.
+   - Fix: `secretVariablesOf` also looks inside wrapped schemas. `markSecret` and `secretVariablesOf`
+     are exported for their test.
+   - Test: "se lee aunque después de marcar se encadene transform, optional, default o partial".
 
-### Lo que la revisión comprobó y quedó como estaba
+### What the review checked and left unchanged
 
-- **Las pruebas de main contra el código del PR.** Archivos de prueba que el PR cambió:
-  `reseal.test.ts` (existía) y `config-secrets.test.ts` (nuevo, sin versión en main). La versión de
-  main de `reseal.test.ts` sobre el código del PR: 5 de 5.
-- **El corte y la fila.** Con procesos: `kill -9` a mitad de lote no deja ni un cambio, ni una fila,
-  ni el turno tomado. La fila escrita fuera de la transacción, y el cambio escrito fuera de ella,
-  dan rojo.
-- **Dos instancias.** Con dos procesos, la segunda sale `busy` sin escribir nada. Tomar la fila del
-  turno no frena a nadie más: en `app_setting` solo escriben esta pasada y la comprobación de la
-  llave, cada una en su fila.
-- **Un secreto que sale.** Corrido: `loadConfig` con 17 valores que no validan, entre ellos un
-  `DATABASE_URL` y un `REDIS_URL` con la clave dentro (ni el mensaje ni los detalles ni la línea del
-  registro la repiten); el ocultador con la clave de una dirección en sus formas con usuario y
-  clave, solo clave, y como parámetro; el comando de migrar y `reset-link`, como procesos, con diez
-  direcciones con clave que fallan (servidor que no contesta, que no existe, clave equivocada contra
-  un Postgres de verdad, puerto que no es número, texto que no es dirección, dirección que no
-  valida); y el cliente de Redis con cuatro direcciones con clave contra un servidor que no
-  contesta. En ninguno salió la clave. Leído y no corrido: el arranque de la app
-  (`instrumentation-node.ts`, que escribe lo mismo que `loadConfig`), y las páginas y rutas, que
-  de la configuración solo leen `APP_URL`, `LOG_LEVEL`, `QUERY_RUN_RETENTION_DAYS` y `TICK_SECRET`
-  (este, para comparar); `/setup` no lee ninguna. No se corrió un Redis de verdad con la clave
-  equivocada: este hilo no tiene uno. Nada vuelca la configuración entera. La marca, en la
-  práctica, no cambia nada en ejecución: solo alimenta `SECRET_VARIABLES` y la prueba del
-  inventario.
-- **El reloj.** Si el reloj de la base retrocede, o un lote corrió con el reloj adelantado, los lotes
-  salen `busy` hasta que la hora de la base pasa la guardada. No se pierde ni se repite nada: lo
-  nuevo ya se sella con la llave de hoy y lo viejo sigue abriendo. Lo que falta es que se note (va
-  entre los menores).
-- **Codex** no revisó la punta del PR (falló, sin hilos).
+- **Main's tests against the PR's code.** Test files the PR changed: `reseal.test.ts` (existing) and
+  `config-secrets.test.ts` (new, no main version). Main's `reseal.test.ts` on the PR's code: 5 of 5.
+- **Interruption and the row.** With processes: `kill -9` mid-batch leaves no change, no row and the
+  turn free. Writing the row, or the change, outside the transaction goes red.
+- **Two instances.** With two processes, the second returns `busy` without writing. Locking the turn row
+  slows nobody else: only this pass and the key check write to `app_setting`, each its own row.
+- **Secret leakage.** Run: `loadConfig` with 17 invalid values, including a `DATABASE_URL` and a
+  `REDIS_URL` with embedded passwords (neither the message, details nor log line repeats them); the
+  redactor with URL passwords in user-and-password, password-only and query-parameter forms; the migrate
+  command and `reset-link`, as processes, with ten failing URLs with passwords (unresponsive server,
+  nonexistent one, wrong password against real Postgres, non-numeric port, non-URL text, invalid
+  address); and the Redis client with four password URLs against an unresponsive server. None leaked the
+  password. Read but not run: app startup (`instrumentation-node.ts`, which logs the same as
+  `loadConfig`), and pages and routes, which read only `APP_URL`, `LOG_LEVEL`,
+  `QUERY_RUN_RETENTION_DAYS` and `TICK_SECRET` (the latter for comparison); `/setup` reads none. A real
+  Redis with a wrong password was not run: this thread has none. Nothing dumps the whole configuration.
+  In practice the mark changes nothing at runtime: it only feeds `SECRET_VARIABLES` and the inventory
+  test.
+- **Clock.** If the database clock goes backwards, or a batch ran with it ahead, batches return `busy`
+  until database time passes the stored one. Nothing is lost or repeated: new data is already sealed
+  with the current key and old data still opens. Only visibility is missing (listed among the minor
+  findings).
+- **Codex** did not review the PR's head (it failed, no threads).

@@ -1,11 +1,12 @@
 /**
- * Suite de la fecha de lo guardado en la caché de resultados (ADR 0041). Cada adaptador de la
- * caché la corre con `describeResultCacheDating`: la caché de resultados se arma sobre él, con el
- * mismo reloj de la prueba, y todo el tiempo lo mueve la prueba, nunca una espera real (ADR 0042).
+ * Suite of the date of what is saved in the result cache (ADR 0041). Each cache adapter runs it
+ * with `describeResultCacheDating`: the result cache is built on it, with the same test clock, and
+ * all the time is moved by the test, never a real wait (ADR 0042).
  *
- * Lo que afirma: lo guardado vale desde que se empezó a calcular, no desde que se terminó; y lo que
- * ya pasó su política (o el tope de vida) mientras se calculaba se entrega a quien lo pidió pero no
- * queda guardado. Un cálculo que termina dentro de su política se guarda y se sirve como siempre.
+ * What it asserts: what was saved is valid from when computing started, not from when it finished;
+ * and what already passed its policy (or the lifetime cap) while being computed is delivered to
+ * whoever asked but is not saved. A computation that finishes within its policy is saved and served
+ * as always.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -25,7 +26,7 @@ import {
 import type { ManualClock } from "./clock";
 
 export interface ResultCacheDatingTarget {
-  /** El adaptador de la caché, armado con `clock` como reloj. */
+  /** The cache adapter, built with `clock` as its clock. */
   cache: Cache;
   clock: ManualClock;
   cleanup?: () => Promise<void>;
@@ -85,9 +86,9 @@ export function describeResultCacheDating(
     };
 
     /**
-     * Un cálculo que lee la fuente al empezar (`started`) y termina cuando la prueba lo suelta
-     * (`finish`). La prueba espera `started` antes de mover el reloj: así "t0" es el instante
-     * en que de verdad se leyó.
+     * A computation that reads the source on starting (`started`) and finishes when the test
+     * releases it (`finish`). The test waits for `started` before moving the clock: that way "t0"
+     * is the instant at which it really read.
      */
     function stalled<T extends JsonValue>(read: T) {
       let finish: () => void = () => {};
@@ -111,8 +112,8 @@ export function describeResultCacheDating(
     }
 
     it("el camino directo fecha al empezar: lo leído en t0 no se entrega después de su política, tras los cuatro pasos", async () => {
-      // Política de 60 s. Un proceso detenido no renueva su reclamo, así que sus renovaciones
-      // quedan sin responder (como las de un proceso congelado) hasta que la prueba termina.
+      // A 60 s policy. A stopped process does not renew its claim, so its renewals are left
+      // unanswered (like those of a frozen process) until the test ends.
       const { cache, clock, build } = await open();
       const policy = after(60 * SECOND);
       const key = keyOf("cuatro-pasos");
@@ -127,20 +128,21 @@ export function describeResultCacheDating(
       });
       const t0 = clock.now();
 
-      // 1. A lee la fuente en t0 y se detiene.
+      // 1. A reads the source at t0 and stops.
       const reading = stalled("lo que leyó A en t0");
       const servedA = stuck.serve(requestOf(key, reading.compute, policy));
       await reading.started;
       expect(await cache.get(resultNames(key).flight)).not.toBeUndefined();
 
-      // 2. 100 s después, su reclamo venció: B lo toma, calcula y guarda lo nuevo.
+      // 2. 100 s later, its claim expired: B takes it, computes and saves the new.
       clock.advance(100 * SECOND);
       const b = await build({ leaseMs: 90 * SECOND }).serve(
         requestOf(key, async () => "lo que leyó B", policy),
       );
       expect([b.origin, b.value]).toEqual(["computed", "lo que leyó B"]);
 
-      // 3. A vuelve, un segundo después. Se le entrega lo suyo, pero no se guarda: ya venció.
+      // 3. A comes back, a second later. It is delivered its own, but it is not saved: it already
+      //    expired.
       clock.advance(1 * SECOND);
       reading.finish();
       const outcome = await servedA;
@@ -148,12 +150,13 @@ export function describeResultCacheDating(
       expect(outcome.storedAt).toEqual(t0);
       expect((await build().read(key))?.value).toBe("lo que leyó B");
 
-      // 4. A los 156 s de t0 se entrega lo de B, no lo que A leyó en t0.
+      // 4. At 156 s from t0 B's is delivered, not what A read at t0.
       clock.advance(55 * SECOND);
       const later = await build().serve(requestOf(key, neverComputed, policy));
       expect([later.origin, later.value]).toEqual(["cache", "lo que leyó B"]);
 
-      // Y lo de B vence en su hora (160 s): después se calcula de nuevo, no queda nada más viejo.
+      // And B's expires at its time (160 s): afterwards it is computed again, nothing older
+      // remains.
       clock.advance(4 * SECOND);
       const fresh = await build().serve(requestOf(key, async () => "lo nuevo", policy));
       expect([fresh.origin, fresh.value]).toEqual(["computed", "lo nuevo"]);
@@ -171,7 +174,7 @@ export function describeResultCacheDating(
       reading.finish();
       expect((await served).value).toBe("lo que leyó A en t0");
       expect(await results.read(key)).toBeUndefined();
-      // Quien llega después calcula: la caché no entrega lo leído hace 100 s.
+      // Whoever arrives afterwards computes: the cache does not deliver what was read 100 s ago.
       clock.advance(10 * SECOND);
       const next = await results.serve(requestOf(key, async () => "lo nuevo", policy));
       expect([next.origin, next.value]).toEqual(["computed", "lo nuevo"]);
@@ -193,8 +196,8 @@ export function describeResultCacheDating(
     });
 
     it("lo que empezó antes de la hora de vencimiento y terminó después no se guarda", async () => {
-      // Como "hasta una hora del día": lo que empezó a las 05:55 vale hasta las 06:00, aunque
-      // termine a las 06:05. Fechado al terminar, valdría hasta las 07:00.
+      // Like "up to one time of day": what started at 05:55 is valid until 06:00, even if it
+      // finishes at 06:05. Dated on finishing, it would be valid until 07:00.
       const { clock, results } = await open();
       clock.set(new Date("2031-01-01T05:55:00.000Z"));
       const nextHour = (at: Date) => new Date((Math.floor(at.getTime() / 3600_000) + 1) * 3600_000);
@@ -226,14 +229,14 @@ export function describeResultCacheDating(
       expect(first.expiresAt).toEqual(new Date(t0.getTime() + 60 * SECOND));
       expect((await results.read(key))?.storedAt).toEqual(t0);
 
-      // Vale hasta t0 + 60 s (no hasta t0 + 90 s, que sería fechado al terminar).
+      // Valid until t0 + 60 s (not until t0 + 90 s, which would be dated on finishing).
       clock.advance(29_999);
       const inside = await results.serve(requestOf(key, neverComputed, policy));
       expect([inside.origin, inside.value, inside.storedAt]).toEqual(["cache", { filas: 3 }, t0]);
       clock.advance(1);
       const edge = await results.serve(requestOf(key, async () => ({ filas: 4 }), policy));
       expect([edge.origin, edge.value]).toEqual(["computed", { filas: 4 }]);
-      // También la entrada del adaptador vive hasta ahí: no queda nada que ya venció.
+      // Also the adapter entry lives until there: nothing that already expired is left.
       const other = keyOf("entrada-del-adaptador");
       const slow = stalled("x");
       const servedOther = results.serve(requestOf(other, slow.compute, policy));
@@ -258,7 +261,8 @@ export function describeResultCacheDating(
       reading.finish();
       await served;
       expect((await results.read(key))?.storedAt).toEqual(t0);
-      // El tope se cuenta desde t0: a 3600 s ya no se entrega (fechado al terminar, duraría 1000 s más).
+      // The cap is counted from t0: at 3600 s it is no longer delivered (dated on finishing, it would
+      // last 1000 s more).
       clock.advance(2599 * SECOND);
       expect((await results.serve(requestOf(key, neverComputed, () => null))).origin).toBe("cache");
       clock.advance(1 * SECOND);
@@ -289,7 +293,7 @@ export function describeResultCacheDating(
     });
 
     it("sin poder reclamar, quien calcula por su cuenta también fecha al empezar", async () => {
-      // El camino directo se usa también cuando coordinar falla: la regla es la misma.
+      // The direct path is also used when coordinating fails: the rule is the same.
       const { cache, clock, build } = await open();
       const results = build({
         cache: {

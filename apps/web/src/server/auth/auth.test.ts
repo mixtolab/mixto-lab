@@ -1,6 +1,6 @@
 /**
- * Pruebas de la autenticación contra una base real. Demuestran la condición de la tarea: se
- * entra y se sale, y diez intentos fallidos seguidos bloquean el siguiente.
+ * Authentication tests against a real database. They show the task's condition: one signs in and
+ * out, and ten failed attempts in a row block the next.
  */
 import { createLogger } from "@mixto/core";
 import { account, authThrottle, type Database, session, user } from "@mixto/db";
@@ -13,8 +13,8 @@ import { type AuthService, createAuthService, type WithHeaders } from "./service
 import type { AddressResolver } from "./throttle";
 import { createUserWithPassword, revokeUserSessions } from "./users";
 
-// Estas pruebas cuentan intentos y cruzan sesiones: corren el mismo scrypt con un costo chico
-// (ver `./testing/cheap-password-hash`). El costo de la app lo prueban otros archivos.
+// These tests count attempts and cross sessions: they run the same scrypt with a small cost (see
+// `./testing/cheap-password-hash`). Other files test the app's cost.
 vi.mock("./password-hash", async (importOriginal) =>
   (await import("./testing/cheap-password-hash")).withCheapCost(await importOriginal()),
 );
@@ -32,7 +32,7 @@ const BASE_CONFIG: AuthConfig = {
 const PASSWORD = "una clave bien larga 1";
 const START = new Date("2031-03-04T10:00:00Z").getTime();
 
-/** Reloj del límite de intentos. Cada prueba parte de la misma hora y lo adelanta a mano. */
+/** Clock of the attempt limit. Each test starts from the same time and moves it forward by hand. */
 let clock = START;
 const logLines: string[] = [];
 
@@ -75,7 +75,7 @@ async function newPerson(password = PASSWORD) {
   });
 }
 
-/** Las cookies que deja una respuesta, como las mandaría el navegador en la petición siguiente. */
+/** The cookies a response leaves, as the browser would send them on the next request. */
 function cookiesFrom(response: WithHeaders<unknown>): Headers {
   const pairs = response.responseHeaders
     .getSetCookie()
@@ -199,11 +199,11 @@ describe("entrar y salir", () => {
     expectHostCookie(cookie);
     expect(sessionCookieName(true)).toBe("__Host-mixto.session_token");
     expect(sessionCookieName(false)).toBe("mixto.session_token");
-    // El paso que renueva la sesión reconoce la cookie también con ese prefijo.
+    // The step that renews the session recognizes the cookie also with that prefix.
     expect(cookiesFrom(signedIn).get("cookie")).toContain(SESSION_COOKIE);
     expect(await secure.getSession(cookiesFrom(signedIn))).not.toBeNull();
-    // Una cookie con el nombre de antes (`__Secure-`) ya no abre la sesión: cambiar el nombre
-    // cerró una vez las sesiones abiertas.
+    // A cookie with the previous name (`__Secure-`) no longer opens the session: changing the name
+    // closed once the open sessions.
     const before = (cookiesFrom(signedIn).get("cookie") ?? "").replace("__Host-", "__Secure-");
     expect(await secure.getSession(new Headers({ cookie: before }))).toBeNull();
   });
@@ -214,7 +214,7 @@ describe("entrar y salir", () => {
     const cookies = cookiesFrom(
       await secure.signIn({ email: person.email, password: PASSWORD }, none()),
     );
-    // Como si la sesión se hubiera abierto hace dos días: toca renovarla.
+    // As if the session had been opened two days ago: it is time to renew it.
     const [row] = await sessionsOf(person.id);
     await db
       .update(session)
@@ -225,7 +225,7 @@ describe("entrar y salir", () => {
     expect(renewed[0]).toMatch(/^__Host-mixto\.session_token=/);
     expectHostCookie(renewed[0]);
 
-    // Al salir, el navegador solo borra una cookie `__Host-` si el borrado cumple sus reglas.
+    // On signing out, the browser only deletes a `__Host-` cookie if the deletion meets its rules.
     const cleared = (await secure.signOut(cookies)).responseHeaders.getSetCookie();
     expect(cleared.some((line) => /^__Host-mixto\.session_token=;/.test(line))).toBe(true);
     for (const line of cleared) {
@@ -247,7 +247,7 @@ describe("entrar y salir", () => {
   });
 });
 
-/** Lo que el navegador exige a una cookie `__Host-`, y lo que la app pide a la de sesión. */
+/** What the browser demands of a `__Host-` cookie, and what the app asks of the session one. */
 function expectHostCookie(line: string | undefined) {
   const attributes = (line ?? "").split(";").map((part) => part.trim().toLowerCase());
   expect(attributes).toContain("secure");
@@ -292,11 +292,11 @@ describe("la sesión vive en la base", () => {
     const expiry = async () => (await sessionsOf(person.id))[0]?.expiresAt.getTime() ?? 0;
     const fresh = await expiry();
 
-    // Recién abierta no toca renovar: ni cambia el vencimiento ni vuelve una cookie.
+    // Just opened it is not time to renew: the expiry does not change and no cookie comes back.
     expect((await service.refreshSession(cookies)).responseHeaders.getSetCookie()).toEqual([]);
     expect(await expiry()).toBe(fresh);
 
-    // Como si hubieran pasado dos días desde que se abrió.
+    // As if two days had passed since it was opened.
     const twoDays = 2 * 24 * 60 * 60 * 1000;
     await db
       .update(session)
@@ -347,15 +347,15 @@ describe("la sesión vive en la base", () => {
     for (const cookie of forged) {
       expect(await service.getSession(new Headers({ cookie }))).toBeNull();
     }
-    // La misma cookie, con otro secreto en el servidor, tampoco sirve.
+    // The same cookie, with another secret on the server, does not work either.
     const other = build({ AUTH_SECRET: "o".repeat(40) }).service;
     expect(await other.getSession(new Headers({ cookie: good }))).toBeNull();
     expect(await service.getSession(new Headers({ cookie: good }))).not.toBeNull();
   });
 });
 
-// Cada entrada con clave paga un hash lento a propósito, y estas pruebas repiten decenas: solas
-// tardan 1 a 3 s, y con el equipo cargado llegan a 4 s o más, cerca de los 5 s de las demás.
+// Each password sign-in pays a slow hash on purpose, and these tests repeat dozens: alone they take
+// 1 to 3 s, and with the machine loaded they reach 4 s or more, close to the 5 s of the others.
 describe("límite de intentos", { timeout: 30_000 }, () => {
   it("diez intentos fallidos seguidos bloquean el siguiente, aunque traiga la contraseña buena", async () => {
     const person = await newPerson();
@@ -467,7 +467,7 @@ describe("límite de intentos", { timeout: 30_000 }, () => {
   });
 });
 
-// Mismo motivo que "límite de intentos": muchas entradas con clave seguidas.
+// Same reason as "attempt limit": many password sign-ins in a row.
 describe("límite por dirección de origen", { timeout: 30_000 }, () => {
   const from = (address: string) => () => new Headers({ "x-client-address": address });
 
@@ -486,7 +486,7 @@ describe("límite por dirección de origen", { timeout: 30_000 }, () => {
       from("203.0.113.9")(),
     );
     expect(blocked.result).toMatchObject({ ok: false, reason: "too_many_attempts" });
-    // Desde otra dirección la misma persona entra: su correo no quedó bloqueado.
+    // From another address the same person signs in: their email was not blocked.
     const elsewhere = await tracked.signIn(
       { email: person.email, password: PASSWORD },
       from("203.0.113.10")(),
@@ -505,7 +505,7 @@ describe("límite por dirección de origen", { timeout: 30_000 }, () => {
       ),
     );
     const reasons = burst.map((attempt) => (attempt.result.ok ? "ok" : attempt.result.reason));
-    // Solo a los primeros treinta se les llegó a comprobar la contraseña.
+    // Only the first thirty got their password checked.
     expect(reasons.filter((r) => r === "invalid_credentials")).toHaveLength(
       ADDRESS_THROTTLE.maxFailures,
     );
@@ -519,7 +519,7 @@ describe("límite por dirección de origen", { timeout: 30_000 }, () => {
     const failOnce = (i: number) =>
       tracked.signIn({ email: `vecino${i}@example.test`, password: "no es la clave" }, here());
     for (let i = 0; i < ADDRESS_THROTTLE.maxFailures - 1; i += 1) await failOnce(i);
-    // Con 29 fallos de otros, la misma oficina sigue entrando las veces que haga falta.
+    // With 29 failures of others, the same office keeps signing in as many times as needed.
     for (let i = 0; i < 5; i += 1) {
       const signedIn = await tracked.signIn({ email: person.email, password: PASSWORD }, here());
       expect(signedIn.result.ok).toBe(true);
@@ -529,7 +529,7 @@ describe("límite por dirección de origen", { timeout: 30_000 }, () => {
       .from(authThrottle)
       .where(eq(authThrottle.key, "a:203.0.113.31"));
     expect(row).toMatchObject({ failures: ADDRESS_THROTTLE.maxFailures - 1, blockedUntil: null });
-    // El fallo número treinta sí bloquea al siguiente, aunque traiga la contraseña buena.
+    // Failure number thirty does block the next, even if it brings the right password.
     expect((await failOnce(99)).result).toEqual({ ok: false, reason: "invalid_credentials" });
     const blocked = await tracked.signIn({ email: person.email, password: PASSWORD }, here());
     expect(blocked.result).toMatchObject({ ok: false, reason: "too_many_attempts" });
@@ -591,7 +591,7 @@ describe("límite por dirección de origen", { timeout: 30_000 }, () => {
       CLIENT_IP_HEADER: "x-forwarded-for",
       TRUSTED_PROXIES: ["10.0.0.0/8"],
     }).service;
-    // Quien pide escribe una dirección falsa distinta cada vez; el intermediario agrega la real.
+    // Whoever asks writes a different false address each time; the intermediary adds the real one.
     for (let i = 0; i < ADDRESS_THROTTLE.maxFailures; i += 1) {
       await tracked.signIn(
         { email: `falso${i}@example.test`, password: "no es la clave" },

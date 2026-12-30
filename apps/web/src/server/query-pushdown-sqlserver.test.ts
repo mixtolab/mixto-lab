@@ -1,12 +1,13 @@
 /**
- * Una forma sobre un resultado que no cabe en el tope (ADR 0226, 0288), contra un SQL Server de verdad.
- * Cada forma se calcula dos veces sobre el mismo dataset: con un tope que lo corta, y entonces la fuente
- * filtra, agrupa, ordena y corta; y con uno que lo deja entero, y entonces todo lo hace el motor de forma.
- * Las dos tienen que dar lo mismo, o la primera decir que no puede.
+ * A shape over a result that does not fit in the cap (ADR 0226, 0288), against a real SQL Server. Each
+ * shape is calculated twice over the same dataset: with a cap that cuts it, and then the source filters,
+ * groups, orders and cuts; and with one that leaves it whole, and then the shape engine does everything.
+ * Both have to give the same, or the first say it cannot.
  *
- * Los datos son inventados, con lo que esta fuente compara a su manera: espacios al final de un texto,
- * ceros al final de unos bytes, mayúsculas y tildes en una columna que no las distingue, letras de otra
- * página de códigos, enteros cuya suma no cabe en su tipo y horas guardadas en tercios de centésima.
+ * The data is made up, with what this source compares its own way: trailing spaces of a text, trailing
+ * zeros of some bytes, upper and lower case and accents in a column that does not tell them apart, letters
+ * of another code page, integers whose sum does not fit in their type and times stored in thirds of a
+ * hundredth.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -46,11 +47,11 @@ import { ShapeRunner, shapePoolOf } from "./shape-runner";
 import { addMember, insertUser, insertWorkspace, roomy } from "./test-helpers";
 import { compiledWorker, SHAPE_WORKER } from "./testing/compiled-worker";
 
-// Las formas corren en un hilo: aquí arranca ya compilado (ADR 0263).
+// The shapes run in a thread: here it starts already compiled (ADR 0263).
 const COMPILED = await compiledWorker(SHAPE_WORKER);
 
 const ROWS = 2000;
-/** El tope que corta: ni las filas ni los grupos más finos caben. */
+/** The cap that cuts: neither the rows nor the finest groups fit. */
 const SMALL = 40;
 const BATCHES = 6;
 const SHAPES_PER_BATCH = 50;
@@ -89,7 +90,7 @@ const COLUMNS = [
 const NUMERIC = ["id", "i", "big", "n", "m", "r", "d8"];
 const ORDERABLE = ["id", "i", "big", "n", "m", "r", "d8", "d", "tm", "ts", "dt", "tz"];
 
-/** Los datos de una fila, como texto de SQL. Cada columna repite con su propio período. */
+/** The data of a row, as SQL text. Each column repeats with its own period. */
 function rowValues(g: number): string {
   const pick = <T>(values: readonly T[], step: number) => values[(g * step) % values.length] as T;
   const or = (period: number, value: string) => (g % period === 0 ? "NULL" : value);
@@ -103,7 +104,7 @@ function rowValues(g: number): string {
     ),
     pick(["'ab'", "'AB'", "''", "NULL", "'ñ'"], 3),
     pick(["N'東京'", "N'東京 '", "N'azul'", "NULL"], 1),
-    // La suma de estos no cabe en un `int`.
+    // The sum of these does not fit in an `int`.
     or(17, String(((g * 11) % 97) * 21_000_000 - 40)),
     or(23, g % 5 === 0 ? `922337203685477580${g % 3}` : String(9007199254740993n + BigInt(g % 7))),
     or(13, (((g * 37) % 1000) / 8).toFixed(4)),
@@ -121,7 +122,7 @@ function rowValues(g: number): string {
   ].join(",");
 }
 
-/** Igualdad con el margen de la suma de decimales en otro orden. */
+/** Equality with the margin of adding decimals in another order. */
 function close(a: unknown, b: unknown): boolean {
   if (typeof a === "number" && typeof b === "number") {
     return Object.is(a, b) || Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
@@ -145,11 +146,11 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "resumir en la fuente sobre SQ
   let dir: string;
   let workspaceId: string;
   let ana: Actor;
-  /** Quien pide en `run`: Ana, que lo ve todo, salvo donde una prueba pide a otra persona. */
+  /** Who asks in `run`: Ana, who sees everything, except where a test asks for another person. */
   let actor: Actor;
   let datasetId: string;
   let create: (name: string, query: string) => Promise<string>;
-  /** El dataset sobre el que corre `run`; el sencillo, salvo donde una prueba pide otro. */
+  /** The dataset `run` runs over; the simple one, except where a test asks for another. */
   let target: string;
   const others = {} as Record<"desordenado" | "unido" | "tasas", string>;
 
@@ -192,7 +193,8 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "resumir en la fuente sobre SQ
     app = await createTestDatabase();
     db = app.db;
     dir = await mkdtemp(join(tmpdir(), "mixto-fuente-sqlserver-"));
-    // Sin distinguir mayúsculas ni tildes: lo que las separa lo tiene que poner el motor.
+    // Without telling apart upper and lower case or accents: what separates them the engine has to
+    // put.
     source = await createSqlServerDatabase("Latin1_General_100_CI_AI");
     await source.sql(`CREATE TABLE v (
         id int primary key, t varchar(20), c char(5), e nvarchar(10), i int, big bigint,
@@ -216,8 +218,8 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "resumir en la fuente sobre SQ
       connectorId: "sqlserver",
       config: reader,
     });
-    // 45 grupos con un solo 1 y cada uno con una fila menos que el anterior: promedios distintos que
-    // con los seis decimales de la fuente empatan.
+    // 45 groups with a single 1 and each with one row fewer than the previous: different averages
+    // that with the source's six decimals tie.
     await source.sql(`SELECT a.k, CASE WHEN b.i = 1 THEN 1 ELSE 0 END AS v INTO tasas
         FROM (SELECT TOP 45 id - 1 AS k FROM v ORDER BY id) AS a
         JOIN (SELECT id AS i FROM v) AS b ON b.i <= 1800 - a.k`);
@@ -270,13 +272,16 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "resumir en la fuente sobre SQ
     return { outcome, run: response.run };
   }
 
-  /** Sin orden pedido, SQL Server numera las filas como quiere: cualquiera de esos órdenes vale. */
+  /**
+   * Without a requested order, SQL Server numbers the rows as it wants: any of those orders is
+   * valid.
+   */
   const freeOrder = () => target === datasetId;
 
   /**
-   * Los mismos grupos en otro orden. Con un límite pueden ser otros, siempre que existan tal cual y
-   * vengan en el orden que pide la forma. La fila del resto tiene que sumar lo que quedó fuera; su
-   * menor, su mayor y su promedio los comparan las consultas con orden.
+   * The same groups in another order. With a limit they may be others, as long as they exist as is
+   * and come in the order the shape asks. The rest row has to add up what was left out; its
+   * minimum, its maximum and its average are compared by the queries with order.
    */
   async function sameInAnotherOrder(
     request: ShapeRequest,
@@ -305,7 +310,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "resumir en la fuente sobre SQ
     const adds = (unlimited.measures ?? []).every(({ name, agg }) => {
       if (rest === undefined || !["count_rows", "count", "sum"].includes(agg)) return true;
       const index = got.columns.findIndex((column) => column.name === name);
-      // Con un mínimo, el resto no trae la cifra que le falta a algún grupo.
+      // With a minimum, the rest does not bring the figure some group lacks.
       if (request.minimum !== undefined && rest[index] === null) return true;
       const total = left.reduce((sum, row) => sum + Number(row[index]), 0);
       return close(Number(rest[index]), total);
@@ -317,7 +322,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "resumir en la fuente sobre SQ
     );
   }
 
-  /** Cómo le fue a la fuente frente al motor con todas las filas. */
+  /** How the source did against the engine with all the rows. */
   async function compare(shape: ShapeRequest, few = SMALL): Promise<string> {
     const whole = await run(shape);
     const inSource = await run(shape, few);
@@ -330,7 +335,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "resumir en la fuente sobre SQ
       return want.ok ? `failed ${got.error.message} ${JSON.stringify(got.error.details)}` : "ok";
     }
     if (!want.ok) return `answered where the engine fails: ${want.error.message}`;
-    // Los dos sin aplicarlo también darían lo mismo.
+    // Both without applying it would also give the same.
     if (shape.minimum !== undefined && want.result.withheld === undefined) return "no minimum";
     const rows = got.result.truncated
       ? want.result.rows.slice(0, got.result.rows.length)
@@ -354,7 +359,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "resumir en la fuente sobre SQ
     };
   };
 
-  /** La misma forma, sin entregar lo que sale de menos de `rows` filas. */
+  /** The same shape, without delivering what comes from fewer than `rows` rows. */
   const withMinimum = (request: ShapeRequest, rows: number, whole: boolean): ShapeRequest => {
     const measures = request.shape?.measures;
     if (measures === undefined) return request;
@@ -377,7 +382,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "resumir en la fuente sobre SQ
     };
   };
 
-  // Como en la suite del conector: contra este servidor, con la máquina cargada, cada consulta puede tardar.
+  // As in the connector suite: against this server, with the machine loaded, each query may take long.
   describe("el permiso por fila puesto en la fuente", { timeout: 60_000 }, () => {
     const names = ["Norte", "Ñu"];
     const numbers = [1, 2, 3, 5, 8, 13, 21, 34].map((k) => k * 21_000_000 - 40);
@@ -420,11 +425,11 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "resumir en la fuente sobre SQ
         config: reader,
       });
       const queries = {
-        // Un orden que no es el de la clave: se nota si se pierde al filtrar.
+        // An order that is not that of the key: it shows if it is lost on filtering.
         plano: "select * from v order by big desc, id desc",
-        // Dos columnas con el mismo nombre: la fuente no admite envolver esta consulta.
+        // Two columns with the same name: the source does not admit wrapping this query.
         repetido: "select id, t, c, c, i from v order by id",
-        // Sin orden pedido, filtra en la fuente.
+        // Without a requested order, it filters at the source.
         suelto: "select * from v",
       };
       for (const name of ["plano", "repetido", "suelto"] as const) {
@@ -481,7 +486,8 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "resumir en la fuente sobre SQ
         ],
       });
       actor = beto;
-      // Las filas que ve son pocas: con el tope de las demás pruebas llegarían todas y no se resumiría.
+      // The rows they see are few: with the cap of the other tests all would arrive and it would not be
+      // summarized.
       const few = names.length;
       expect(await compare(shape, few)).toBe("ok");
       const { outcome } = await run(shape, few);
@@ -559,7 +565,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "resumir en la fuente sobre SQ
       });
     });
 
-    // Una prueba por cada cifra que ordena: juntas llegaban a su plazo en GitHub.
+    // One test per figure that orders: together they reached their deadline on GitHub.
     describe.each([
       ["el grupo que no llega al mínimo", 7, false, "id = 0"],
       ["el grupo al que le falta una cifra", 2, true, "id % 4 = 0 or id % 5 < 3"],
@@ -640,14 +646,14 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "resumir en la fuente sobre SQ
         const shape = groups(["k"], {
           measures: [{ name: "p", agg: "avg", field: "v" }],
           sort: [{ field: "p", direction: "desc" }],
-          // Los tres promedios más altos empatan redondeados: pedir dos obliga a saber cuáles.
+          // The three highest averages tie rounded: asking for two forces knowing which.
           limit: { count: 2, rest },
         });
         expect(await compare(shape)).toBe("ok");
       },
     );
 
-    // Ordenando, el servidor da por ordenado lo que solo agrega algo detrás de unos bytes, y parte los grupos.
+    // Ordering, the server takes as ordered what only adds something after some bytes, and splits the groups.
     it.each(["order group", "hash group"])(
       "no parte ni junta los grupos, agrupe el servidor como agrupe (%s)",
       async (hint) => {
@@ -683,15 +689,15 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "resumir en la fuente sobre SQ
           ),
         );
       }
-      // Hasta una hondura, bien; desde ahí, el rechazo. Nunca un error de la base.
+      // Up to a depth, fine; from there on, the rejection. Never a database error.
       const refused = outcomes.indexOf("rejected too_nested");
       expect(refused).toBeGreaterThan(0);
       expect(outcomes.slice(0, refused)).toEqual(Array(refused).fill("ok"));
       expect(new Set(outcomes.slice(refused))).toEqual(new Set(["rejected too_nested"]));
     }, 60_000);
 
-    // Van por tandas, cada una con su semilla y su plazo: juntas pasaban el plazo con la máquina
-    // cargada.
+    // They go in batches, each with its seed and its deadline: together they passed the deadline
+    // with the machine loaded.
     it.each(
       Array.from({ length: BATCHES }, (_, batch) => ({
         batch: batch + 1,
@@ -778,7 +784,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "resumir en la fuente sobre SQ
         let answered = 0;
         for (let n = 0; n < SHAPES_PER_BATCH; n += 1) {
           const random = randomShape();
-          // Una de cada dos, con el mínimo de filas que se le pone a un agente (ADR 0271).
+          // One of every two, with the minimum of rows set for an agent (ADR 0271).
           const shape = n % 2 === 0 ? random : withMinimum(random, 2 + (n % 5), n % 3 === 0);
           const outcome = await compare(shape);
           if (outcome === "ok") answered += 1;
@@ -787,7 +793,8 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "resumir en la fuente sobre SQ
           }
         }
         expect(wrong).toEqual([]);
-        // Que de verdad se haya comparado. Con orden pedido, una parte se rechaza por el orden.
+        // That it really was compared. With a requested order, a part is rejected because of the
+        // order.
         expect(answered).toBeGreaterThan(SHAPES_PER_BATCH / (over === "sencillo" ? 3 : 5));
       },
       120_000,

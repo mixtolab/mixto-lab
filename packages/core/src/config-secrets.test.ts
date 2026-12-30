@@ -1,12 +1,12 @@
 /**
- * El inventario de llaves (`docs/security/key-inventory.md`) nombra cada variable que lee
- * la configuración, y cada secreto con su algoritmo, su lugar y su rotación (ADR 0113).
+ * The key inventory (`docs/security/key-inventory.md`) names each variable the configuration reads,
+ * and each secret with its algorithm, its place and its rotation (ADR 0113).
  *
- * Nada de esto es una lista copiada a mano: las variables salen del propio esquema de
- * `config.ts` y de su texto, y cuáles son secretas, de cómo ese archivo las declara
- * (`SECRET_VARIABLES`, que sale de `markSecret`, `secret` y `optionalSecret`). El nombre de la
- * variable solo es una segunda red: una que se llama como un secreto y no está declarada da rojo.
- * Agregar una variable secreta a la configuración sin nombrarla en el inventario también.
+ * None of this is a hand-copied list: the variables come from the `config.ts` schema itself and
+ * from its text, and which are secret, from how that file declares them (`SECRET_VARIABLES`, which
+ * comes from `markSecret`, `secret` and `optionalSecret`). The variable name is only a second net:
+ * one that is named like a secret and is not declared gives red. So does adding a secret variable
+ * to the configuration without naming it in the inventory.
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -21,19 +21,19 @@ const INVENTORY = readFileSync(
 
 const SECRETS_HEADING = "## Configuration secrets";
 const PLAIN_HEADING = "## Configuration variables that are not secret";
-/** Las columnas de la tabla de secretos, después del nombre: algoritmo, lugar y rotación. */
+/** The columns of the secrets table, after the name: algorithm, place and rotation. */
 const SECRET_COLUMNS = 3;
 
-/** Un nombre de variable de entorno: mayúsculas con al menos un guion bajo, como `S3_REGION`. */
+/** An environment variable name: upper case with at least one underscore, like `S3_REGION`. */
 const VARIABLE = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/;
 
 /**
- * Nombres que dicen que la variable guarda un secreto: una de estas palabras, o `KEY` como última
- * palabra (`MASTER_KEY`, `MASTER_KEY_READ_ONLY`; no `S3_ACCESS_KEY_ID`, que solo identifica).
+ * Names that say the variable holds a secret: one of these words, or `KEY` as the last word
+ * (`MASTER_KEY`, `MASTER_KEY_READ_ONLY`; not `S3_ACCESS_KEY_ID`, which only identifies).
  */
 const SECRET_NAME = /(SECRET|PASSWORD|PASSPHRASE|TOKEN|CREDENTIAL)|(^|_)KEY(_READ_ONLY)?$/;
 
-/** Las variables que la configuración lee: las de su esquema y cualquiera que su texto nombre. */
+/** The variables the configuration reads: those of its schema and any its text names. */
 function variablesRead(source: string, schemaKeys: readonly string[]): string[] {
   const found = new Set<string>(schemaKeys);
   for (const match of source.matchAll(/\benv\.([A-Z][A-Z0-9_]*)/g)) found.add(match[1] ?? "");
@@ -71,22 +71,22 @@ function secretRows(section: string): SecretRow[] {
 }
 
 function plainNames(section: string): string[] {
-  // Solo los nombres de variable: el texto de la sección también nombra archivos entre comillas.
+  // Only the variable names: the section text also names files between quotes.
   return [...section.matchAll(/`([^`]+)`/g)]
     .map((match) => match[1] ?? "")
     .filter((name) => VARIABLE.test(name));
 }
 
 export interface InventoryInput {
-  /** Las variables que lee la configuración. */
+  /** The variables the configuration reads. */
   read: readonly string[];
-  /** Las que la configuración declara como secreto (`SECRET_VARIABLES`). */
+  /** Those the configuration declares as secret (`SECRET_VARIABLES`). */
   declaredSecret: readonly string[];
-  /** El texto del inventario. */
+  /** The inventory text. */
   inventory: string;
 }
 
-/** Lo que está mal entre la configuración y el inventario. Vacío si todo calza. */
+/** What is wrong between the configuration and the inventory. Empty if everything matches. */
 export function inventoryProblems({ read, declaredSecret, inventory }: InventoryInput): string[] {
   const problems: string[] = [];
   const secretSection = sectionOf(inventory, SECRETS_HEADING);
@@ -152,7 +152,7 @@ describe("el inventario de llaves", () => {
   });
 
   it("lee lo que la configuración declara secreto, no una lista propia", () => {
-    // Incluidas las direcciones que llevan una clave dentro, que el nombre no delata.
+    // Including the addresses that carry a password inside, which the name does not give away.
     expect(SECRET_VARIABLES).toEqual(
       expect.arrayContaining([
         "AUTH_SECRET",
@@ -166,18 +166,18 @@ describe("el inventario de llaves", () => {
         "REDIS_URL",
       ]),
     );
-    // La marca sigue en el esquema que arma `reset-link` con `pick`.
+    // The mark is still in the schema `reset-link` builds with `pick`.
     const picked = configSchema.pick({ DATABASE_URL: true, APP_URL: true });
     expect(picked.shape.DATABASE_URL.meta()?.secret).toBe(true);
     expect(picked.shape.APP_URL.meta()?.secret).toBeUndefined();
     expect(SECRET_VARIABLES).not.toContain("APP_URL");
     expect(SECRET_VARIABLES).not.toContain("S3_ACCESS_KEY_ID");
-    // El nombre es una segunda red: todo lo que dice ser secreto está declarado.
+    // The name is a second net: everything that claims to be secret is declared.
     const read = variablesRead(CONFIG_SOURCE, SCHEMA_KEYS);
     for (const name of read.filter((variable) => SECRET_NAME.test(variable))) {
       expect(SECRET_VARIABLES).toContain(name);
     }
-    // El inventario nombra, por lo menos, lo que pidió el requisito SC-05.
+    // The inventory names, at least, what requirement SC-05 asked for.
     const section = secretRows(sectionOf(INVENTORY, SECRETS_HEADING) ?? "").map((row) => row.name);
     expect(section).toEqual(
       expect.arrayContaining([
@@ -300,7 +300,7 @@ describe("la regla del inventario, con cada falla armada a propósito", () => {
   });
 });
 
-// ── Lo que encontró la revisión (ADR 0113, "Cambios de la revisión") ────────────────
+// ── What the review found (ADR 0113, "Changes from the review") ─────────────────────
 
 describe("la marca de secreto", () => {
   it("se lee aunque después de marcar se encadene transform, optional, default o partial", () => {
@@ -326,13 +326,13 @@ describe("la marca de secreto", () => {
       "CON_TODO_URL",
       "MARCADA_AL_FINAL_URL",
     ]);
-    // Un esquema derivado del de la configuración conserva los mismos secretos.
+    // A schema derived from the configuration's keeps the same secrets.
     expect(secretVariablesOf(configSchema.partial())).toEqual(SECRET_VARIABLES);
     expect(secretVariablesOf(configSchema)).toEqual(SECRET_VARIABLES);
   });
 
   it("no alcanza a las variables de la configuración que no la llevan", () => {
-    // Las que comparten el molde `optionalString` con un secreto no heredan su marca.
+    // Those that share the `optionalString` mold with a secret do not inherit its mark.
     for (const name of ["OIDC_CLIENT_ID", "OIDC_NAME", "SMTP_USER", "MAIL_FROM", "S3_ENDPOINT"]) {
       expect(SECRET_VARIABLES).not.toContain(name);
     }
@@ -343,11 +343,11 @@ describe("retirar la llave vieja", () => {
   const rotation = INVENTORY.slice(INVENTORY.indexOf("## Rotating the master key"));
 
   it("se decide mirando la base, no la falta de una fila de auditoría", () => {
-    // La consulta que dice qué queda con cada llave, y la de las consultas en cola.
+    // The query that says what is left with each key, and that of the queued queries.
     expect(rotation).toContain("from connection_secret");
     expect(rotation).toContain("from query_job");
-    // Un espacio sin fila puede tener secretos con la llave vieja (el lote no le llegó, o los
-    // suyos solo fallan): el inventario no puede decir que no tenía nada que cambiar.
+    // A workspace without a row may have secrets with the old key (the batch did not reach it, or
+    // its own only fail): the inventory cannot say it had nothing to change.
     expect(rotation).not.toMatch(/nothing to (change|reseal|rotate)/);
   });
 

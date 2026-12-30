@@ -1,6 +1,6 @@
 /**
- * Cargar y quitar materializaciones: la cuenta (`materialization`) y el almacén dicen lo mismo, y
- * el registro de auditoría anota cada cambio sin valores. Los datos son inventados.
+ * Loading and removing materializations: the account (`materialization`) and the store say the
+ * same, and the audit log notes each change without values. The data is made up.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { sourceErrorClass } from "@mixto/connectors";
@@ -35,10 +35,10 @@ import type { MaterializationStore, StoreOwner, StoreRows } from "./types";
 let test: TestDatabase;
 let store: PostgresMaterializationStore;
 const roles = new Set<string>();
-/** Los almacenes y los pools que abren las pruebas, para cerrarlos al final. */
+/** The stores and pools the tests open, to close them at the end. */
 const extraStores: PostgresMaterializationStore[] = [];
 const extraPools: Pool[] = [];
-/** Todos los almacenes de este archivo derivan las claves de lectura del mismo secreto. */
+/** All the stores of this file derive the read passwords from the same secret. */
 const roleSecret = new Uint8Array(randomBytes(32));
 
 beforeAll(async () => {
@@ -63,7 +63,7 @@ afterAll(async () => {
   await admin.end();
 });
 
-/** Un espacio con una persona y dos conexiones. */
+/** A workspace with a person and two connections. */
 async function setting() {
   const ws = uuidv7();
   await test.db.insert(workspace).values({
@@ -106,7 +106,7 @@ const COLUMNS = [
 const auditOf = (ws: string) =>
   test.db.select().from(auditLog).where(eq(auditLog.workspaceId, ws)).orderBy(auditLog.id);
 
-/** Las filas de una carga, que no salen hasta que se sueltan. */
+/** The rows of a load, which do not come out until released. */
 function heldRows(rows: [string, number][]) {
   let release: () => void = () => {};
   const gate = new Promise<void>((resolve) => {
@@ -119,7 +119,7 @@ function heldRows(rows: [string, number][]) {
   return { source, release };
 }
 
-/** Espera a que la fila del espacio quede tomada por una carga. */
+/** Waits for the workspace's row to be taken by a load. */
 async function untilLoading(ws: string): Promise<void> {
   for (let tries = 0; tries < 100; tries += 1) {
     const [found] = await test.db
@@ -215,7 +215,7 @@ describe("cargar una materialización", () => {
     ).toEqual([["Mate"]]);
   });
 
-  /** Una fuente que no entrega nada hasta que se la suelta. */
+  /** A source that delivers nothing until released. */
   it("no empieza una carga mientras otra corre", async () => {
     const { ws, person, first } = await setting();
     const held = heldRows([["Mate", 3]]);
@@ -273,13 +273,13 @@ describe("cargar una materialización", () => {
       actorId: person,
     });
     await untilLoading(ws);
-    // Otra carga toma el nombre mientras esta sigue viva: la fila pasa a nombrar a la otra.
+    // Another load takes the name while this one is still alive: the row now names the other.
     await test.db
       .update(materialization)
       .set({ loadId: randomUUID(), loadStartedAt: new Date() })
       .where(eq(materialization.workspaceId, ws));
     held.release();
-    // La que quedó atrás no pone su tabla: lo que se lee sigue siendo lo que había.
+    // The one left behind does not put its table: what is read is still what there was.
     expect(await appFailure(late)).toEqual({ code: "conflict", reason: "loading" });
     expect(
       (
@@ -341,7 +341,7 @@ describe("cargar una materialización", () => {
       rows: [[["Mate", 3]]],
       actorId: person,
     });
-    // Lo que deja un proceso que se cayó cargando: la fila tomada hace dos horas.
+    // What a process that crashed while loading leaves: the row taken two hours ago.
     await test.db
       .update(materialization)
       .set({
@@ -434,7 +434,10 @@ describe("cargar una materialización", () => {
     });
   });
 
-  /** Cómo se leyó la tabla (ADR 0091): va con los datos que describe, ni antes ni después. */
+  /**
+   * How the table was read (ADR 0091): it goes with the data it describes, neither before nor
+   * after.
+   */
   describe("el origen de una tabla que se refresca", () => {
     const FIRST = {
       settingsVersion: 1,
@@ -489,7 +492,7 @@ describe("cargar una materialización", () => {
         resourceLoad: FIRST,
         actorId: person,
       });
-      // Una carga con otro origen que falla en la segunda tanda: nada de lo suyo queda.
+      // A load with another origin that fails on the second batch: nothing of its own remains.
       async function* breaking() {
         yield [["Yerba", 9]];
         throw new Error("la fuente cortó a mitad de camino");
@@ -574,8 +577,9 @@ describe("cargar una materialización", () => {
         resourceLoad: FIRST,
         actorId: person,
       });
-      // Un conector puede declarar un campo de texto de más de mil caracteres (`maxLength`), y el
-      // documento `resource-load` no lo admite. Tiene que saberse antes de cambiar la tabla.
+      // A connector may declare a text field of more than a thousand characters (`maxLength`), and
+      // the `resource-load` document does not admit it. It has to be known before changing the
+      // table.
       let asked = false;
       async function* rows() {
         asked = true;
@@ -601,13 +605,13 @@ describe("cargar una materialización", () => {
         kind: "resource-load",
         reason: "schema_mismatch",
       });
-      // No se le pidió ni una fila a la fuente.
+      // Not a single row was asked of the source.
       expect(asked).toBe(false);
       const [row] = await test.db
         .select()
         .from(materialization)
         .where(eq(materialization.id, ready.id));
-      // La fila no quedó tomada (`loading`) ni cambió de carga: describe la tabla que hay.
+      // The row was not left taken (`loading`) or changed load: it describes the table there is.
       expect(row).toMatchObject({ status: "ready", loadId: ready.loadId, rowCount: 1 });
       expect(row?.refreshedAt).toEqual(ready.refreshedAt);
       expect(await originOf(ready.id)).toEqual(FIRST);
@@ -633,7 +637,7 @@ describe("cargar una materialización", () => {
         resourceLoad: FIRST,
         actorId: person,
       });
-      // Otra carga cambia el origen y termina, después de que alguien leyó la fila para refrescar.
+      // Another load changes the origin and finishes, after someone read the row to refresh.
       const changed = await materialize(test.db, store, {
         workspaceId: ws,
         connectionId: first,
@@ -648,7 +652,7 @@ describe("cargar una materialización", () => {
         asked = true;
         yield [["Mate", 4]] as [string, number][];
       }
-      // El refresco llega con lo que leyó (el origen de antes): no toma el nombre.
+      // The refresh arrives with what it read (the origin from before): it does not take the name.
       expect(
         await appFailure(
           materialize(test.db, store, {
@@ -679,7 +683,7 @@ describe("cargar una materialización", () => {
           )
         ).rows,
       ).toEqual([["Termo"]]);
-      // Con la fila como está ahora, sí carga.
+      // With the row as it is now, it does load.
       const again = await materialize(test.db, store, {
         workspaceId: ws,
         connectionId: first,
@@ -691,7 +695,7 @@ describe("cargar una materialización", () => {
         actorId: person,
       });
       expect(again).toMatchObject({ id: read.id, status: "ready" });
-      // También cuenta una carga que falló entre medio: tomó la fila y le cambió el número.
+      // A load that failed in between also counts: it took the row and changed its number.
       async function* breaking() {
         yield [["Yerba", 9]] as [string, number][];
         throw new Error("la fuente cortó a mitad de camino");
@@ -755,7 +759,8 @@ describe("cargar una materialización", () => {
       expect(
         await test.db.select().from(materialization).where(eq(materialization.workspaceId, ws)),
       ).toEqual([]);
-      // Y si entre medio se cargó otra con el mismo nombre, tampoco es la que se leyó.
+      // And if another with the same name was loaded in between, it is not the one that was read
+      // either.
       const other = await materialize(test.db, store, {
         workspaceId: ws,
         connectionId: first,
@@ -770,7 +775,7 @@ describe("cargar una materialización", () => {
         code: "not_found",
       });
       expect(await originOf(other.id)).toEqual(SECOND);
-      // Una referencia que no es un identificador se rechaza sin tocar nada.
+      // A reference that is not an identifier is rejected without touching anything.
       expect(
         await appFailure(
           materialize(test.db, store, { ...refreshing, replaces: { id: "x", loadId: null } }),
@@ -821,11 +826,11 @@ describe("cargar una materialización", () => {
         .select()
         .from(materialization)
         .where(eq(materialization.id, ready.id));
-      // Ni la tomó: la fila es la misma, con su carga, su hora y su origen.
+      // It did not even take it: the row is the same, with its load, its time and its origin.
       expect(row).toEqual(ready);
       expect(await rowsOf(ws, first, "pedidos")).toEqual([["Mate"]]);
 
-      // Diciendo cuál reemplaza, sí. No hace falta decir en qué estado se la vio.
+      // Saying which one it replaces, yes. It is not necessary to say in which state it was seen.
       const replaced = await materialize(test.db, store, {
         workspaceId: ws,
         connectionId: first,
@@ -838,7 +843,8 @@ describe("cargar una materialización", () => {
       });
       expect(replaced).toMatchObject({ id: ready.id, status: "ready" });
       expect(await rowsOf(ws, first, "pedidos")).toEqual([["Termo"]]);
-      // También si la última carga falló: la tabla de antes sigue ahí y hay algo que perder.
+      // Also if the last load failed: the table from before is still there and there is something
+      // to lose.
       async function* breaking() {
         yield [["Yerba", 9]] as [string, number][];
         throw new Error("la fuente cortó a mitad de camino");
@@ -926,7 +932,7 @@ describe("cargar una materialización", () => {
         code: "conflict",
         reason: "table_taken",
       });
-      // Ni diciendo que la reemplaza: la tabla es de la otra conexión.
+      // Not even saying it replaces it: the table belongs to the other connection.
       expect(
         await appFailure(materialize(test.db, store, { ...other, replaces: { id: mine.id } })),
       ).toEqual({ code: "conflict", reason: "table_taken" });
@@ -945,14 +951,14 @@ describe("cargar una materialización", () => {
   });
 
   /**
-   * La ventana entre que el almacén cambia la tabla y la fila pasa a `ready` (de antes, con
-   * las tablas de archivos, y la tarea 28 la extendió a las de API: ADR 0091). Eran dos
-   * transacciones: si la segunda no corría (el proceso muere), la tabla era la nueva y la fila
-   * describía la anterior. Desde el ADR 0069 ("El paso de la cuenta al cargar") la fila se marca
-   * dentro de la transacción en que `replaceTable` cambia la tabla. Esta es la reproducción del
-   * issue, tal cual: quita toda transacción de la cuenta después de tomar el nombre. Las que matan
-   * al proceso dentro de la transacción del almacén están en "la fila de una carga y su tabla se
-   * confirman juntas", más abajo.
+   * The window between the store changing the table and the row becoming `ready` (from before, with
+   * file tables, and task 28 extended it to API ones: ADR 0091). They were two transactions: if the
+   * second did not run (the process dies), the table was the new one and the row described the
+   * previous one. Since ADR 0069 ("The account's step on loading") the row is marked inside the
+   * transaction in which `replaceTable` changes the table. This is the issue's reproduction, as is:
+   * it removes every transaction of the account after taking the name. Those that kill the process
+   * inside the store transaction are in "la fila de una carga y su tabla se confirman juntas",
+   * further down.
    */
   it(" si lo que sigue al cambio de tabla no corre, la fila y la tabla dicen lo mismo", async () => {
     const { ws, person, first } = await setting();
@@ -965,8 +971,8 @@ describe("cargar una materialización", () => {
       rows: [[["Mate"]]],
       resourceLoad: FIRST,
     });
-    // El proceso "muere" después de tomar el nombre: de la cuenta no corre ninguna transacción
-    // más. La primera (tomar el nombre) sí corre.
+    // The process "dies" after taking the name: no more account transactions run. The first (taking
+    // the name) does run.
     let transactions = 0;
     const dying = new Proxy(test.db, {
       get(target, property, receiver) {
@@ -978,7 +984,7 @@ describe("cargar una materialización", () => {
         };
       },
     });
-    // Un "Cambiar y cargar de nuevo": otro recurso, otras columnas. Termine bien o no.
+    // A "Change and load again": another resource, other columns. Whether it ends well or not.
     await materialize(dying, store, {
       ...base,
       columns: [
@@ -1009,7 +1015,8 @@ describe("cargar una materialización", () => {
     const described = materializationColumnsDocument
       .parse(row?.columns)
       .value.columns.map((column) => column.name);
-    // O quedó todo lo nuevo, o todo lo de antes: nunca la tabla de una carga con la fila de otra.
+    // Either all the new remained, or all of before: never the table of one load with the row of
+    // another.
     if (stored.rows.length === 2) {
       expect(stored.rows).toEqual([
         ["Termo", 1],
@@ -1023,7 +1030,7 @@ describe("cargar una materialización", () => {
       expect(row?.rowCount).toBe(1);
       expect(described).toEqual(["producto"]);
       expect(origin).toEqual(FIRST);
-      // Y no queda tomada: se puede refrescar o quitar sin esperar una hora.
+      // And it is not left taken: it can be refreshed or removed without waiting an hour.
       expect(row?.status).not.toBe("loading");
     }
   });
@@ -1132,8 +1139,8 @@ describe("quitar una materialización", () => {
   });
 
   /**
-   * El paso de quien llama en la baja (`onRemoved`, revisión, ADR 0105): el espejo de
-   * `onReady`. Se anota con una persona nueva, que se ve desde afuera solo si la baja se confirmó.
+   * The caller's step on removal (`onRemoved`, review, ADR 0105): the mirror of `onReady`. It is
+   * noted with a new person, seen from outside only if the removal committed.
    */
   describe("el paso de quien llama, en la transacción de la baja", () => {
     const stopped = new Error("el paso falló");
@@ -1170,7 +1177,8 @@ describe("quitar una materialización", () => {
         onRemoved: async (tx, record) => {
           seen = record;
           await tx.insert(user).values(noted);
-          // Desde adentro la fila ya no está; desde afuera sigue, y lo anotado todavía no se ve.
+          // From inside the row is no longer there; from outside it is still there, and what was
+          // noted is not seen yet.
           inside = await tx.select().from(materialization).where(eq(materialization.id, row.id));
           outside = [...(await rowOf(row.id)), ...(await personOf(noted.id))];
         },
@@ -1202,7 +1210,7 @@ describe("quitar una materialización", () => {
       expect((await queryStore(store, owner, "select producto from ventas")).rows).toEqual([
         ["Mate"],
       ]);
-      // Nada se anotó como quitado, y se puede quitar en seguida.
+      // Nothing was noted as removed, and it can be removed right away.
       expect((await auditOf(ws)).map((entry) => entry.action)).toEqual([
         "materialization.refreshed",
       ]);
@@ -1217,7 +1225,8 @@ describe("quitar una materialización", () => {
     it("una baja que no quita nada, porque otra carga tomó el nombre, no corre el paso", async () => {
       const { ws, person, owner, row } = await loaded();
       let calls = 0;
-      // La baja ya leyó la fila. Antes de que llegue al almacén, una recarga entera pone su tabla.
+      // The removal already read the row. Before it reaches the store, a whole reload puts its
+      // table.
       const hooked: MaterializationStore = {
         ...store,
         dropTable: async (...args) => {
@@ -1257,9 +1266,9 @@ describe("la fila de una carga y su tabla se confirman juntas", () => {
   const died = new Error("el proceso murió");
 
   /**
-   * Un almacén igual a otro cuyo `replaceTable` corre lo que se le dice justo después del paso de
-   * la cuenta, dentro de la transacción del cambio de tabla: lo que muere ahí, muere antes de
-   * confirmar. Le pasa la transacción del paso, para mirar lo que se ve desde adentro.
+   * A store like another whose `replaceTable` runs what it is told right after the account step,
+   * inside the table change transaction: what dies there, dies before committing. It passes the
+   * step's transaction, to look at what is seen from inside.
    */
   function afterAccount(
     base: MaterializationStore,
@@ -1326,7 +1335,8 @@ describe("la fila de una carga y su tabla se confirman juntas", () => {
         resourceLoad: SECOND,
       }),
     ).rejects.toBe(died);
-    // La tabla es la de antes, y la fila dice lo de antes: columnas, cuenta, hora y origen.
+    // The table is the one from before, and the row says what it did before: columns, count, time
+    // and origin.
     expect((await queryStore(store, owner, "select * from pedidos")).rows).toEqual([["Mate"]]);
     const row = await rowOf(ready.id);
     expect(row).toMatchObject({ rowCount: 1, status: "failed", loadId: expect.any(String) });
@@ -1334,7 +1344,7 @@ describe("la fila de una carga y su tabla se confirman juntas", () => {
     expect(row?.columns).toEqual(ready.columns);
     expect(row?.resourceLoad).toEqual(ready.resourceLoad);
     expect(resourceLoadDocument.parse(row?.resourceLoad).value).toEqual(FIRST);
-    // No queda tomada: se puede refrescar de nuevo en seguida, sin esperar una hora.
+    // It is not left taken: it can be refreshed again right away, without waiting an hour.
     const again = await materialize(test.db, store, {
       ...base,
       columns: NEW_COLUMNS,
@@ -1363,7 +1373,7 @@ describe("la fila de una carga y su tabla se confirman juntas", () => {
         onlyNew: true,
       }),
     ).rejects.toBe(died);
-    // Sin tabla que consultar, y la fila no dice que haya una carga terminada.
+    // Without a table to query, and the row does not say there is a finished load.
     expect(await sourceFailure(queryStore(store, owner, "select * from pedidos"))).toBe("syntax");
     const [row] = await test.db
       .select()
@@ -1375,7 +1385,7 @@ describe("la fila de una carga y su tabla se confirman juntas", () => {
         ),
       );
     expect(row).toMatchObject({ status: "failed", refreshedAt: null, resourceLoad: null });
-    // Una carga nueva con ese nombre la toma: no había nada que perder.
+    // A new load with that name takes it: there was nothing to lose.
     const taken = await materialize(test.db, store, {
       ...base,
       columns: NEW_COLUMNS,
@@ -1383,7 +1393,7 @@ describe("la fila de una carga y su tabla se confirman juntas", () => {
       onlyNew: true,
     });
     expect(taken).toMatchObject({ status: "ready", rowCount: 2 });
-    // Y desde que terminó una carga, una tabla nueva con ese nombre ya no la toma sin aviso.
+    // And since a load finished, a new table with that name no longer takes it without warning.
     expect(
       await appFailure(
         materialize(test.db, store, {
@@ -1404,7 +1414,7 @@ describe("la fila de una carga y su tabla se confirman juntas", () => {
       rows: [[["Mate"]]],
       resourceLoad: FIRST,
     });
-    // El almacén confirma la transacción y la conexión cae antes de que llegue la respuesta.
+    // The store commits the transaction and the connection drops before the response arrives.
     const lost: MaterializationStore = {
       ...store,
       replaceTable: async (request) => {
@@ -1451,7 +1461,8 @@ describe("la fila de una carga y su tabla se confirman juntas", () => {
       resourceLoad: FIRST,
     });
     const held = heldRows([["Termo", 1]]);
-    // Una carga abandonada (hace 61 minutos) que sigue viva, y otra que toma su lugar y termina.
+    // A load abandoned (61 minutes ago) that is still alive, and another that takes its place and
+    // finishes.
     const late = materialize(test.db, store, {
       ...base,
       columns: COLUMNS,
@@ -1480,12 +1491,13 @@ describe("la fila de una carga y su tabla se confirman juntas", () => {
   });
 
   /**
-   * De la revisión. Las de arriba matan a la carga con el paso ya corrido, y pasan igual
-   * si el paso corre en una transacción propia antes de cambiar la tabla (o después): ahí el
-   * proceso puede morir entre las dos. Esta mira, con el paso ya corrido y la transacción sin
-   * confirmar, lo que se ve por la transacción del paso y lo que se ve desde afuera. Por la del
-   * paso, la fila ya está lista y la tabla ya es la de esta carga: el cambio de tabla se hizo en
-   * esa misma transacción. Desde afuera, las dos son todavía las de antes: nada se confirmó.
+   * From the review. The ones above kill the load with the step already run, and pass the same if
+   * the step runs in a transaction of its own before changing the table (or after): there the
+   * process can die between the two. This one looks, with the step already run and the transaction
+   * uncommitted, at what is seen through the step's transaction and what is seen from outside.
+   * Through the step's, the row is already ready and the table is already this load's: the table
+   * change was made in that same transaction. From outside, both are still the previous ones:
+   * nothing was committed.
    */
   it("el paso corre en la transacción que cambia la tabla: adentro ya se ve la carga nueva entera, y afuera todavía la anterior entera", async () => {
     const { owner, base } = await setUp();
@@ -1496,7 +1508,7 @@ describe("la fila de una carga y su tabla se confirman juntas", () => {
       resourceLoad: FIRST,
     });
     const { schema } = await store.placeOf(owner);
-    /** La fila y el número de carga anotado en la tabla, vistos por quien se le diga. */
+    /** The row and the load number noted on the table, seen by whoever is told. */
     const seenThrough = async (through: DatabaseExecutor) => {
       const [row] = await through
         .select()
@@ -1524,13 +1536,13 @@ describe("la fila de una carga y su tabla se confirman juntas", () => {
     expect(row.loadId).not.toBe(ready.loadId);
     expect(inside).toEqual({ status: "ready", rowCount: 2, table: row.loadId });
     expect(outside).toEqual({ status: "loading", rowCount: 1, table: ready.loadId });
-    // Confirmada, afuera se ve lo mismo que se veía adentro.
+    // Committed, outside one sees the same that was seen inside.
     expect(await seenThrough(test.db)).toEqual(inside);
   });
 
   /**
-   * El paso de quien llama (`onReady`, otro cambio, ADR 0105): una escritura suya en la misma transacción.
-   * Se anota con una persona nueva, que se ve desde afuera solo si la carga se confirmó.
+   * The caller's step (`onReady`, another change, ADR 0105): a write of theirs in the same transaction. It
+   * is noted with a new person, seen from outside only if the load committed.
    */
   describe("el paso de quien llama, en la misma transacción", () => {
     const personOf = (id: string) => test.db.select().from(user).where(eq(user.id, id));
@@ -1552,7 +1564,7 @@ describe("la fila de una carga y su tabla se confirman juntas", () => {
         onReady: async (tx, record) => {
           seen = record;
           await tx.insert(user).values(noted);
-          // Desde adentro se ve lo anotado y la fila lista; desde afuera todavía nada.
+          // From inside one sees what was noted and the row ready; from outside nothing yet.
           const [inside] = await tx.select().from(user).where(eq(user.id, noted.id));
           expect(inside?.id).toBe(noted.id);
           outside = await personOf(noted.id);
@@ -1597,7 +1609,7 @@ describe("la fila de una carga y su tabla se confirman juntas", () => {
       expect(row?.refreshedAt).toEqual(ready.refreshedAt);
       expect(row?.columns).toEqual(ready.columns);
       expect(row?.resourceLoad).toEqual(ready.resourceLoad);
-      // No queda tomada: se puede cargar de nuevo en seguida.
+      // It is not left taken: it can be loaded again right away.
       const again = await materialize(test.db, store, {
         ...base,
         columns: NEW_COLUMNS,
@@ -1667,7 +1679,7 @@ describe("la fila de una carga y su tabla se confirman juntas", () => {
         },
       });
       await untilLoading(ws);
-      // Otra carga la releva (la de arriba pasó de la hora): la fila ya nombra a la otra.
+      // Another load takes over (the one above passed the hour): the row already names the other.
       await test.db
         .update(materialization)
         .set({ loadId: randomUUID() })
@@ -1679,11 +1691,11 @@ describe("la fila de una carga y su tabla se confirman juntas", () => {
   });
 
   /**
-   * De la revisión. El almacén mira que la fila nombre esta carga antes de cambiar la
-   * tabla, sin tomarla. Entre esa mirada y el paso de la cuenta otra carga puede tomar el nombre
-   * (tomarlo no pide el candado de la conexión): lo único que impide marcar lista la fila de la
-   * otra es que el paso exija el número de esta carga. La prueba de arriba no llega aquí: a esa la
-   * para la mirada del almacén.
+   * From the review. The store checks that the row names this load before changing the table,
+   * without taking it. Between that look and the account step another load may take the name
+   * (taking it does not ask for the connection lock): the only thing that prevents marking the
+   * other's row ready is that the step demands this load's number. The test above does not get
+   * here: that one is stopped by the store's look.
    */
   it("si otra carga toma el nombre entre la mirada del almacén y el paso de la cuenta, el paso no marca la fila de la otra y la tabla no cambia", async () => {
     const { owner, base } = await setUp();
@@ -1693,8 +1705,8 @@ describe("la fila de una carga y su tabla se confirman juntas", () => {
       rows: [[["Mate"]]],
       resourceLoad: FIRST,
     });
-    // La otra carga avisa cuando ya tomó el nombre (pide sus filas después de tomarlo) y no
-    // sigue hasta que se la suelta.
+    // The other load warns when it has already taken the name (it asks for its rows after taking
+    // it) and does not go on until released.
     let claimed: () => void = () => {};
     const taken = new Promise<void>((resolve) => {
       claimed = resolve;
@@ -1717,7 +1729,8 @@ describe("la fila de una carga y su tabla se confirman juntas", () => {
         return store.replaceTable({
           ...request,
           account: async (tx, loaded) => {
-            // Aquí el almacén ya vio que la fila nombraba esta carga y ya cambió la tabla.
+            // Here the store already saw that the row named this load and already changed the
+            // table.
             other = materialize(test.db, store, {
               ...base,
               columns: [{ name: "otro", type: "text" }],
@@ -1725,14 +1738,15 @@ describe("la fila de una carga y su tabla se confirman juntas", () => {
               resourceLoad: FIRST,
               replaces: { id: ready.id },
             });
-            // Si la otra fallara antes de tomar el nombre, no se la espera para siempre.
+            // If the other failed before taking the name, it is not waited for forever.
             await Promise.race([taken, other]);
             await account(tx, loaded);
           },
         });
       },
     };
-    // Esta carga se dio por abandonada (hace 61 minutos) y sigue viva: por eso la otra la releva.
+    // This load was given up as abandoned (61 minutes ago) and is still alive: that is why the
+    // other takes over.
     const late = materialize(test.db, raced, {
       ...base,
       columns: NEW_COLUMNS,
@@ -1742,7 +1756,8 @@ describe("la fila de una carga y su tabla se confirman juntas", () => {
       now: () => new Date(Date.now() - 61 * 60_000),
     });
     expect(await appFailure(late)).toMatchObject({ code: "conflict", reason: "loading" });
-    // La tabla es la de antes, y la fila es de la otra carga, en curso, con todo lo de antes.
+    // The table is the one from before, and the row belongs to the other load, in progress, with
+    // all from before.
     expect((await queryStore(store, owner, "select * from pedidos")).rows).toEqual([["Mate"]]);
     const between = await rowOf(ready.id);
     expect(between).toMatchObject({ status: "loading", rowCount: 1, error: null });
@@ -1750,7 +1765,7 @@ describe("la fila de una carga y su tabla se confirman juntas", () => {
     expect(between?.refreshedAt).toEqual(ready.refreshedAt);
     expect(between?.columns).toEqual(ready.columns);
     expect(resourceLoadDocument.parse(between?.resourceLoad).value).toEqual(FIRST);
-    // La otra termina y manda ella.
+    // The other finishes and rules.
     release();
     if (other === undefined) throw new Error("The other load never started");
     const winner = await other;
@@ -1764,9 +1779,9 @@ describe("la fila de una carga y su tabla se confirman juntas", () => {
   });
 
   /**
-   * De la revisión. Desde que el paso de la cuenta también exige el número de carga, las
-   * pruebas de una carga relevada pasan igual sin la mirada del almacén. La mirada sigue siendo lo
-   * único que cuida a quien carga con número y sin paso (`ReplaceTableRequest.loadId`).
+   * From the review. Since the account step also demands the load number, the tests of a superseded
+   * load pass the same without the store's look. The look is still the only thing that protects
+   * whoever loads with a number and without a step (`ReplaceTableRequest.loadId`).
    */
   it("el almacén no pone la tabla de una carga que la fila ya no nombra, tampoco sin paso de la cuenta", async () => {
     const { owner, base } = await setUp();
@@ -1800,9 +1815,9 @@ describe("la baja y una carga a la vez", () => {
   const silent = createLogger({ sink: () => {} });
 
   /**
-   * Un almacén igual a otro que corre algo justo antes y justo después de su `dropTable`, la
-   * primera vez que se llama. Le pasa todo lo que recibe, también lo que la cuenta hace con la
-   * baja.
+   * A store like another that runs something right before and right after its `dropTable`, the
+   * first time it is called. It passes everything it receives, also what the account does with the
+   * removal.
    */
   function aroundDrop(
     base: MaterializationStore,
@@ -1821,7 +1836,7 @@ describe("la baja y una carga a la vez", () => {
     };
   }
 
-  /** Lo que hay bajo un nombre: la fila de la cuenta, y la tabla con el número de carga anotado. */
+  /** What there is under a name: the account row, and the table with the load number noted. */
   async function stateOf(owner: StoreOwner, table: string) {
     const [row] = await test.db
       .select()
@@ -1843,8 +1858,8 @@ describe("la baja y una carga a la vez", () => {
   }
 
   /**
-   * La fila y la tabla dicen lo mismo: sin fila no hay tabla; una fila lista nombra la carga que
-   * escribió su tabla; una fila que alguna vez terminó una carga tiene una tabla que leer.
+   * The row and the table say the same: without a row there is no table; a ready row names the load
+   * that wrote its table; a row that ever finished a load has a table to read.
    */
   async function expectAgreement(owner: StoreOwner, table: string): Promise<void> {
     const { row, stored } = await stateOf(owner, table);
@@ -1873,8 +1888,8 @@ describe("la baja y una carga a la vez", () => {
     const { ws, person, first } = await setting();
     const owner = { workspaceId: ws, connectionId: first };
     const before = await loadOf(owner, [[["Mate", 3]]]);
-    // La baja ya leyó la fila. Antes de que llegue al almacén, una recarga entera pone su tabla
-    // y deja la fila lista con su número.
+    // The removal already read the row. Before it reaches the store, a whole reload puts its table
+    // and leaves the row ready with its number.
     const hooked = aroundDrop(store, {
       before: async () => {
         await loadOf(owner, [[["Termo", 1]]]);
@@ -1895,7 +1910,7 @@ describe("la baja y una carga a la vez", () => {
     expect((await queryStore(store, owner, "select producto from ventas")).rows).toEqual([
       ["Termo"],
     ]);
-    // Nada se anotó como quitado.
+    // Nothing was noted as removed.
     expect((await auditOf(ws)).map((entry) => entry.action)).toEqual([
       "materialization.refreshed",
       "materialization.refreshed",
@@ -1908,7 +1923,7 @@ describe("la baja y una carga a la vez", () => {
     const before = await loadOf(owner, [[["Mate", 3]]]);
     const held = heldRows([["Termo", 1]]);
     let reload: Promise<unknown> = Promise.resolve();
-    // La baja ya leyó la fila. Antes de que llegue al almacén, una recarga toma el nombre.
+    // The removal already read the row. Before it reaches the store, a reload takes the name.
     const hooked = aroundDrop(store, {
       before: async () => {
         reload = loadOf(owner, held.source);
@@ -1925,7 +1940,7 @@ describe("la baja y una carga a la vez", () => {
         }),
       ),
     ).toEqual({ code: "conflict", reason: "loading" });
-    // La fila dice "cargando" sobre lo que terminó antes: eso se sigue leyendo.
+    // The row says "loading" over what finished before: that is still read.
     await expectAgreement(owner, "ventas");
     expect((await queryStore(store, owner, "select producto from ventas")).rows).toEqual([
       ["Mate"],
@@ -1943,13 +1958,14 @@ describe("la baja y una carga a la vez", () => {
     const owner = { workspaceId: ws, connectionId: first };
     await loadOf(owner, [[["Mate", 3]]]);
     const held = heldRows([["Termo", 1]]);
-    // La recarga empezó hace 61 minutos: para la cuenta ya está abandonada, pero sigue viva.
+    // The reload started 61 minutes ago: for the account it is already abandoned, but it is still
+    // alive.
     const late = loadOf(owner, held.source, { now: () => new Date(Date.now() - 61 * 60_000) });
     late.catch(() => {});
     await untilLoading(ws);
     const { row } = await stateOf(owner, "ventas");
     if (row === undefined) throw new Error("The materialization row is missing");
-    // La carga vieja termina justo cuando la baja ya quitó la tabla.
+    // The old load finishes right when the removal already dropped the table.
     const hooked = aroundDrop(store, {
       after: async () => {
         held.release();
@@ -1969,7 +1985,7 @@ describe("la baja y una carga a la vez", () => {
     expect(await appFailure(late)).toEqual({ code: "conflict", reason: "loading" });
   });
 
-  /** Espera a que alguien de esta base esté esperando uno de los candados de la app. */
+  /** Waits for someone of this database to be waiting for one of the app's locks. */
   async function untilWaitingForStoreLock(): Promise<void> {
     for (let tries = 0; tries < 250; tries += 1) {
       const found = await test.db.$client.query<{ n: number }>(
@@ -1984,8 +2000,8 @@ describe("la baja y una carga a la vez", () => {
   }
 
   it("con la base en repeatable read, la carga vieja igual ve que la baja se llevó su fila", async () => {
-    // Un almacén cuya base abre cada transacción en `repeatable read`, como lo puede dejar quien
-    // la opera para la base o para el rol.
+    // A store whose database opens each transaction in `repeatable read`, as whoever operates it
+    // may leave it for the database or for the role.
     const pool = new Pool({
       connectionString: test.url,
       options: "-c default_transaction_isolation=repeatable\\ read",
@@ -2016,15 +2032,16 @@ describe("la baja y una carga a la vez", () => {
       });
     await load([[["Mate", 3]]]);
     const held = heldRows([["Termo", 1]]);
-    // La recarga empezó hace 61 minutos: para la cuenta ya está abandonada, pero sigue viva.
+    // The reload started 61 minutes ago: for the account it is already abandoned, but it is still
+    // alive.
     const late = load(held.source, { now: () => new Date(Date.now() - 61 * 60_000) });
     late.catch(() => {});
     await untilLoading(ws);
     const { row } = await stateOf(owner, "ventas");
     if (row === undefined) throw new Error("The materialization row is missing");
-    // Con la baja adentro (la tabla quitada y el candado de la conexión tomado), la carga vieja
-    // termina de leer y queda esperando ese candado: su transacción ya empezó, antes de que la
-    // baja se lleve la fila.
+    // With the removal inside (the table dropped and the connection lock taken), the old load
+    // finishes reading and stays waiting for that lock: its transaction already started, before the
+    // removal takes the row.
     const hooked: MaterializationStore = {
       ...strict,
       async dropTable(dropOwner, table, options) {

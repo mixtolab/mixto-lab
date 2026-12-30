@@ -135,7 +135,12 @@ export function openChart(
     if (tips.length > 0) clearTips = leadLines(drawingOf(chart), tips, settings.motion, arrived);
     else arrived();
   }
-  if (settings.onPick) listenPicks(chart, () => drawn, settings.onPick);
+  // Whoever touches the chart wants what they see there: it ends up first, and only then does the
+  // library look for the point. Half open, a part is not yet under the finger that goes for it.
+  if (settings.onPick) {
+    element?.addEventListener("pointerdown", settle, { capture: true });
+    listenPicks(chart, () => drawn, settings.onPick);
+  }
   let current = snapshot(settings.option);
   const handle: ChartHandle = {
     setOption(next) {
@@ -166,6 +171,7 @@ export function openChart(
       fitLabels();
     },
     dispose() {
+      element?.removeEventListener("pointerdown", settle, { capture: true });
       settle();
       chart.dispose();
     },

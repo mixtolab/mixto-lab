@@ -1,8 +1,8 @@
 /**
- * Una hoja de un libro de Excel se lee como el mismo contenido en CSV: los mismos tipos y los
- * mismos valores. Se prueba con libros armados aquí (`testing/workbook.ts`) y con uno escrito por
- * una planilla de verdad: `testing/fixtures/libro-de-ventas.xlsx` es `libro-de-ventas.fods`
- * convertido con `soffice --headless --convert-to xlsx`. Todos los datos son inventados.
+ * A sheet of an Excel workbook is read like the same content in CSV: the same types and the same
+ * values. It is tested with workbooks built here (`testing/workbook.ts`) and with one written by a
+ * real spreadsheet: `testing/fixtures/libro-de-ventas.xlsx` is `libro-de-ventas.fods` converted
+ * with `soffice --headless --convert-to xlsx`. All data is made up.
  */
 import { readFileSync } from "node:fs";
 import {
@@ -108,12 +108,12 @@ const book = (sheets: readonly WorkbookSheet[], options?: Parameters<typeof work
 const oneSheet = (rows: readonly (readonly WorkbookCell[])[], rowNumbers?: readonly number[]) =>
   book([{ name: "Hoja1", rows, ...(rowNumbers ? { rowNumbers } : {}) }]);
 
-/** El número de serie de una fecha en un libro que cuenta desde 1900 (pasado marzo de 1900). */
+/** The serial number of a date in a workbook that counts from 1900 (past March 1900). */
 const serialOf = (iso: string) =>
   (Date.parse(`${iso.length === 10 ? `${iso}T00:00:00` : iso}Z`) - Date.UTC(1899, 11, 30)) /
   86_400_000;
 
-// ── La misma tabla que el CSV ──────────────────────────────────────────────────────────
+// ── The same table as the CSV ──────────────────────────────────────────────────────────
 
 describe("una hoja da la misma tabla que el mismo contenido en CSV", () => {
   const HEADER = ["id", "cliente", "monto", "pagado", "fecha", "registrada", "codigo", "nota"];
@@ -216,13 +216,13 @@ describe("un libro escrito por una planilla de verdad", () => {
       { name: "hora", type: "time" },
       { name: "cliente", type: "text" },
       { name: "monto", type: "decimal" },
-      // La planilla guardó los booleanos como 1 y 0, sin formato de booleano: son números.
+      // The spreadsheet saved the booleans as 1 and 0, without boolean format: they are numbers.
       { name: "pagado", type: "integer" },
       { name: "doble", type: "decimal" },
       { name: "registrada", type: "datetime" },
       { name: "nota", type: "text" },
     ]);
-    // La fila en blanco entre la segunda y la tercera no es una fila.
+    // The blank row between the second and the third is not a row.
     expect(rows).toEqual([
       [
         1,
@@ -265,7 +265,7 @@ describe("un libro escrito por una planilla de verdad", () => {
   });
 });
 
-// ── Fechas ─────────────────────────────────────────────────────────────────────────────
+// ── Dates ──────────────────────────────────────────────────────────────────────────────
 
 describe("las fechas de un libro", () => {
   it("se reconocen por el formato de la celda", () => {
@@ -315,7 +315,7 @@ describe("las fechas de un libro", () => {
     expect(serialText(serialOf("2031-03-15T09:30:00.250"), "datetime", false)).toBe(
       "2031-03-15 09:30:00.250",
     );
-    // Lo que guarda la planilla con 15 cifras da la hora exacta.
+    // What the spreadsheet saves with 15 digits gives the exact time.
     expect(serialText(47922.3958333333, "datetime", false)).toBe("2031-03-15 09:30:00");
   });
 
@@ -355,7 +355,7 @@ describe("las fechas de un libro", () => {
   });
 });
 
-// ── Textos, fórmulas y celdas raras ────────────────────────────────────────────────────
+// ── Texts, formulas and odd cells ──────────────────────────────────────────────────────
 
 describe("lo que trae cada celda", () => {
   it("textos en línea, fórmulas con su resultado guardado, errores y celdas sin valor", async () => {
@@ -442,7 +442,7 @@ describe("lo que trae cada celda", () => {
   });
 });
 
-// ── Qué hoja ───────────────────────────────────────────────────────────────────────────
+// ── Which sheet ────────────────────────────────────────────────────────────────────────
 
 describe("la hoja que se lee", () => {
   const sheets: WorkbookSheet[] = [
@@ -469,7 +469,7 @@ describe("la hoja que se lee", () => {
   });
 });
 
-// ── Lo que no se lee, y los topes ──────────────────────────────────────────────────────
+// ── What is not read, and the caps ─────────────────────────────────────────────────────
 
 describe("lo que no es un libro que se lea", () => {
   it("un texto, un zip que no es un libro o uno al que le falta su documento", async () => {
@@ -498,7 +498,8 @@ describe("lo que no es un libro que se lea", () => {
     const bytes = oneSheet([["id"], [1]]);
     const error = await failure(readBook(bytes, {}, { limits: { maxBytesRead: 100 } }));
     expect(error.message).toBe("The workbook is larger than this reader holds");
-    // Aunque no diga su tamaño (un archivo remoto dice 0 mientras no lo sabe): se corta al pasarlo.
+    // Even if it does not say its size (a remote file says 0 while it does not know): it is cut on
+    // passing it.
     const unsized: UploadedContent = {
       name: "libro.xlsx",
       size: 0,
@@ -542,18 +543,18 @@ describe("lo que no es un libro que se lea", () => {
   }, 60_000);
 });
 
-// ── Revisión de la tarea 22 ────────────────────────────────────────────────────────────
+// ── Review of task 22 ──────────────────────────────────────────────────────────────────
 
 const MAIN_NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
 
-/** Un libro cuya única hoja es este XML. */
+/** A workbook whose only sheet is this XML. */
 const bookWithSheet = (sheetXml: string, options: { stored?: boolean } = {}) =>
   book([{ name: "Hoja1", rows: [] }], {
     ...options,
     extraParts: { "xl/worksheets/sheet1.xml": sheetXml },
   });
 
-/** Cambia en el libro la primera aparición de un texto por otro del mismo largo. */
+/** Changes in the workbook the first appearance of a text for another of the same length. */
 function withBytesChanged(bytes: Uint8Array, from: string, to: string): Uint8Array {
   const at = Buffer.from(bytes).indexOf(Buffer.from(from));
   if (at < 0 || from.length !== to.length) throw new Error("the text to change is not there");
@@ -562,7 +563,7 @@ function withBytesChanged(bytes: Uint8Array, from: string, to: string): Uint8Arr
   return out;
 }
 
-/** Cambia, en el índice del zip, lo que dice de una parte: suma `add` al campo que está en `field`. */
+/** Changes, in the zip index, what it says of a part: adds `add` to the field that is at `field`. */
 function withIndexChanged(
   bytes: Uint8Array,
   part: string,
@@ -619,8 +620,8 @@ describe("una hoja dañada no da una tabla", () => {
   });
 
   it("lo que sigue a las celdas no se lee como XML, pero cuenta para el CRC-32", async () => {
-    // Una cola larga, de varios pedazos de la parte, y el cambio en su último tramo: la parte se
-    // recorre hasta el final, no solo hasta el pedazo que sigue a las celdas.
+    // A long tail, of several pieces of the part, and the change in its last stretch: the part is
+    // walked to the end, not only up to the piece following the cells.
     const filler = '<mergeCell ref="A1:B1"/>'.repeat(20_000);
     const tail = `<mergeCells>${filler}</mergeCells><no cierra`;
     const sheet = `<?xml version="1.0"?><worksheet ${MAIN_NS}><sheetData><row r="1"><c r="A1"><v>1</v></c></row><row r="2"><c r="A2"><v>2</v></c></row></sheetData>${tail}`;
@@ -639,17 +640,17 @@ describe("una hoja dañada no da una tabla", () => {
 });
 
 describe("el XML se le da al lector de a pedazos sin dañar lo que cae en un borde", () => {
-  // Revisión de la tarea 22. El corte en pedazos de `XML_PUSH_CHARS` cae en cualquier parte: puede
-  // separar las dos mitades de un carácter que ocupa dos lugares (uno de fuera del plano básico),
-  // o un retorno de carro de su salto de línea. Antes de cortar así, el lector de XML recibía lo
-  // que entregaba el decodificador, que nunca separa esas mitades.
+  // Review of task 22. The cut into pieces of `XML_PUSH_CHARS` falls anywhere: it may separate the
+  // two halves of a character that takes two places (one outside the basic plane), or a carriage
+  // return from its line break. Before cutting that way, the XML reader received what the decoder
+  // delivered, which never separates those halves.
   const SMILE = "\u{1F600}";
   const HIGH = SMILE.charCodeAt(0);
   const LOW = SMILE.charCodeAt(1);
 
   /**
-   * Lo que recibe el corte en pedazos: el texto del primer empuje del descompresor de una parte.
-   * Se arma con las mismas funciones que usa el lector (`zipEntries`, `entryContent`).
+   * What the cut into pieces receives: the text of the first push of a part's decompressor. It is
+   * built with the same functions the reader uses (`zipEntries`, `entryContent`).
    */
   function firstPush(bytes: Uint8Array, part: string): string {
     const entry = zipEntries(bytes).get(part);
@@ -659,7 +660,7 @@ describe("el XML se le da al lector de a pedazos sin dañar lo que cae en un bor
     return new TextDecoder("utf-8").decode(first.value, { stream: true });
   }
 
-  /** Un XML cuyo `mark` empieza `shift` lugares antes del primer borde entre pedazos. */
+  /** An XML whose `mark` starts `shift` places before the first edge between pieces. */
   function around(before: string, mark: string, after: string, shift: number) {
     const fill = "a".repeat(XML_PUSH_CHARS - shift - before.length);
     const value = `${fill}${mark}${"b".repeat(50)}`;
@@ -674,8 +675,9 @@ describe("el XML se le da al lector de a pedazos sin dañar lo que cae en un bor
   const STRINGS_PART = "xl/sharedstrings.xml";
 
   it("un carácter de dos lugares partido justo en el borde se lee entero, en la hoja y en los textos", async () => {
-    // Con `shift` 1, la primera mitad es el último lugar de un pedazo y la segunda el primero del
-    // siguiente. Con 0 y 2 el carácter queda entero a un lado o al otro; con 3 y -1, lejos.
+    // With `shift` 1, the first half is the last place of a piece and the second the first of the
+    // next. With 0 and 2 the character stays whole on one side or the other; with 3 and -1, far
+    // away.
     for (const shift of [-1, 0, 1, 2, 3]) {
       const inSheet = around(SHEET_HEAD, SMILE, SHEET_TAIL, shift);
       const sheetBook = bookWithSheet(inSheet.xml);
@@ -686,7 +688,8 @@ describe("el XML se le da al lector de a pedazos sin dañar lo que cae en un bor
           "xl/worksheets/sheet1.xml": `<?xml version="1.0"?><worksheet ${MAIN_NS}><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c></row></sheetData></worksheet>`,
         },
       });
-      // La prueba vale solo si el corte cae donde dice: se mira lo que de verdad le llega.
+      // The test is only worth something if the cut falls where it says: what really arrives is
+      // looked at.
       for (const [bytes, part] of [
         [sheetBook, SHEET_PART],
         [stringsBook, STRINGS_PART],
@@ -711,7 +714,7 @@ describe("el XML se le da al lector de a pedazos sin dañar lo que cae en un bor
       expect(pushed.charCodeAt(XML_PUSH_CHARS - shift), `${shift}`).toBe(13);
       expect(pushed.charCodeAt(XML_PUSH_CHARS - shift + 1), `${shift}`).toBe(10);
       const read = await readBook(bytes, { header: false });
-      // El XML lee un retorno de carro con su salto como un solo salto de línea.
+      // XML reads a carriage return with its line feed as a single line break.
       expect(read.rows[0]?.[0] === inSheet.value.replace("\r\n", "\n"), `${shift}`).toBe(true);
     }
   });
@@ -781,7 +784,7 @@ describe("los demás topes y reglas del lector", () => {
       expect(error.message, reference).toBe("The workbook is damaged");
       expect(error.sourceMessage, reference).toContain("reference that is not valid");
     }
-    // La última celda de una hoja existe, pero pasa del ancho que se carga.
+    // The last cell of a sheet exists, but passes the width loaded.
     const last = await failure(
       readBook(bookWithSheet(sheetOf('<c r="XFD1048576"><v>1</v></c>')), { header: false }),
     );
@@ -796,7 +799,7 @@ describe("los demás topes y reglas del lector", () => {
 });
 
 describe("lo que el lector de XML guarda tiene tope", () => {
-  // Un `<` cada dos caracteres: contando por los `<`, ningún trecho pasa de dos.
+  // One `<` every two characters: counting by the `<`, no stretch passes two.
   const junk = "x<".repeat(MAX_MARKUP_RUN_CHARS / 2 + XML_PUSH_CHARS);
 
   for (const [what, xml] of [
@@ -819,7 +822,7 @@ describe("lo que el lector de XML guarda tiene tope", () => {
   it("elementos anidados más hondo que el tope no se leen", async () => {
     const nested = (depth: number) =>
       `<?xml version="1.0"?><worksheet ${MAIN_NS}><sheetPr>${"<a>".repeat(depth)}${"</a>".repeat(depth)}</sheetPr><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>`;
-    // `worksheet` y `sheetPr` son dos niveles.
+    // `worksheet` and `sheetPr` are two levels.
     const fits = await readBook(bookWithSheet(nested(MAX_XML_DEPTH - 2)), { header: false });
     expect(fits.rows).toEqual([[1]]);
     for (const depth of [MAX_XML_DEPTH - 1, 200_000]) {
@@ -827,7 +830,7 @@ describe("lo que el lector de XML guarda tiene tope", () => {
       expect(error.message).toBe("The workbook uses a form this reader does not read");
       expect(error.sourceMessage).toContain(`deeper than ${MAX_XML_DEPTH} levels`);
     }
-    // También en una parte que describe el libro.
+    // Also in a part that describes the workbook.
     const styles = `<?xml version="1.0"?><styleSheet ${MAIN_NS}>${"<a>".repeat(200_000)}</styleSheet>`;
     const inStyles = book([{ name: "Hoja1", rows: [["id"], [1]] }], {
       extraParts: { "xl/styles.xml": styles },
@@ -836,19 +839,20 @@ describe("lo que el lector de XML guarda tiene tope", () => {
   });
 
   it("los atributos de los elementos abiertos a la vez suman contra el tope", async () => {
-    // Cada elemento queda bajo el tope de un trecho, pero abiertos a la vez lo pasan entre todos.
+    // Each element stays under the cap of a stretch, but open at once they pass it together.
     const each = MAX_MARKUP_RUN_CHARS / 8;
     const element = `<a x="${"y".repeat(each)}">`;
     const sheet = `<?xml version="1.0"?><worksheet ${MAIN_NS}><sheetPr>${element.repeat(10)}${"</a>".repeat(10)}</sheetPr><sheetData/></worksheet>`;
     const error = await failure(readBook(bookWithSheet(sheet)));
     expect(error.message).toBe("A value is longer than allowed");
-    // Los mismos, uno después de otro, no se guardan a la vez.
+    // The same ones, one after another, are not kept at once.
     const flat = `<?xml version="1.0"?><worksheet ${MAIN_NS}><sheetPr>${`${element}</a>`.repeat(10)}</sheetPr><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>`;
     expect((await readBook(bookWithSheet(flat), { header: false })).rows).toEqual([[1]]);
   });
 
   it("los lotes de filas no dependen del tamaño en que sale lo descomprimido", async () => {
-    // Filas con un solo valor en la columna mil: muy poco XML por fila, y mil lugares cada una.
+    // Rows with a single value in column one thousand: very little XML per row, and a thousand
+    // places each.
     const row = `<row><c r="${columnLetters(MAX_ROW_CELLS - 1)}1"><v>1</v></c></row>`;
     const count = 60_000;
     const sheet = `<?xml version="1.0"?><worksheet ${MAIN_NS}><sheetData>${row.repeat(count)}</sheetData></worksheet>`;
@@ -865,12 +869,12 @@ describe("lo que el lector de XML guarda tiene tope", () => {
       largest = Math.max(largest, batch.length);
       for (const { cells, chars } of batch) {
         expect(cells).toHaveLength(MAX_ROW_CELLS);
-        // Como la línea de un CSV: el valor y un separador por lugar.
+        // Like a CSV line: the value and one separator per place.
         if (chars !== MAX_ROW_CELLS + 1) throw new Error(`a row weighs ${chars}`);
       }
     }
     expect(total).toBe(count);
-    // Un lote y, a lo más, las filas que entran en un pedazo más.
+    // A batch and, at most, the rows that fit in one more piece.
     expect(largest).toBeLessThanOrEqual(PARSED_BATCH_ROWS + Math.ceil(XML_PUSH_CHARS / row.length));
   }, 60_000);
 });
@@ -884,10 +888,10 @@ describe("una hoja grande", () => {
     const bytes = oneSheet(rows);
     const controller = new AbortController();
     const reason = new Error("cancelada a propósito");
-    // Sin reloj (revisión de la tarea 22, ADR 0042): la cancelación queda para el primer turno
-    // que la lectura ceda. Todo lo que hace la lectura es trabajo de memoria: si no cediera
-    // ninguno, terminaría entera antes de que la cancelación corriera, y no fallaría. Así la
-    // prueba no depende de cuánto tarde la máquina en leer la hoja.
+    // Without a clock (review of task 22, ADR 0042): the cancellation is left for the first turn
+    // the read yields. All the read does is memory work: if it yielded none, it would finish whole
+    // before the cancellation ran, and would not fail. That way the test does not depend on how
+    // long the machine takes to read the sheet.
     let delivered = 0;
     const reading = readBook(bytes, {}, { signal: controller.signal }).then(
       (read) => {
@@ -899,7 +903,7 @@ describe("una hoja grande", () => {
     setImmediate(() => controller.abort(reason));
     expect(await reading).toBe(reason);
     expect(delivered).toBe(0);
-    // Sin cancelar, la misma hoja se lee entera.
+    // Without canceling, the same sheet is read whole.
     const whole = await readBook(bytes);
     expect(whole.rows).toHaveLength(200_000);
   }, 120_000);

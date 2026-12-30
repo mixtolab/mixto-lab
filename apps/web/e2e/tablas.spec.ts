@@ -1,7 +1,7 @@
 /**
- * Los widgets de tablas en el visor, en escritorio (tarea 13 de F2, ADR 0191): la tabla y la lista
- * de ranking se dibujan con sus números, y la tabla de 100.000 filas dibuja solo lo que se ve, con
- * cada fila del alto exacto del tema: sin eso la ventana de filas se corre.
+ * The table widgets in the viewer, on desktop (task 13 of F2, ADR 0191): the table and the ranking
+ * list are drawn with their numbers, and the 100,000-row table draws only what is seen, with each
+ * row of the exact theme height: without that the row window drifts.
  */
 import { resetInstallation } from "./db";
 import { expect, test } from "./fixtures";
@@ -42,7 +42,7 @@ test("la tabla y la lista de ranking se dibujan con sus números y sus totales",
 
   const ranking = celda(page, "Los mejores días");
   await expect(ranking.getByRole("listitem")).toHaveCount(5);
-  // El mayor de los treinta días inventados: 1000 + 29 × 100.
+  // The largest of the thirty made-up days: 1000 + 29 × 100.
   await expect(ranking.getByRole("listitem").first()).toContainText("3900");
 });
 
@@ -57,14 +57,14 @@ test("100.000 filas: cada fila mide el alto de fila del tema y la ventana no se 
   await grande.scrollIntoViewIfNeeded();
   await expect(grande.locator("tbody tr[data-row]").first()).toBeVisible();
 
-  // Arriba: solo se dibuja lo visible, y cada fila mide exactamente el alto del tema.
+  // At the top: only the visible is drawn, and each row measures exactly the theme height.
   const arriba = await medirZona(page, "Cien mil filas", 1);
   expect(arriba.altos).toEqual([arriba.tema]);
   expect(arriba.dibujadas).toBeLessThan(100);
   expect(arriba.corrimiento).toBe(0);
-  // El hueco de lo que no se dibuja mide sus filas por el alto del tema. Le sobra, una sola vez y
-  // no por fila, la mitad de la línea que lo separa de la última fila dibujada (bordes unidos):
-  // menos de un píxel, que no crece con las filas.
+  // The gap of what is not drawn measures its rows times the theme height. It has left over, once
+  // only and not per row, half of the line that separates it from the last drawn row (collapsed
+  // borders): less than a pixel, which does not grow with the rows.
   expect(arriba.huecos.map((hueco) => hueco.filas)).toEqual([FILAS_GRANDE - arriba.dibujadas]);
   const sobra = (arriba.huecos[0]?.alto ?? -1) - (FILAS_GRANDE - arriba.dibujadas) * arriba.tema;
   expect(sobra).toBeGreaterThanOrEqual(0);
@@ -73,21 +73,21 @@ test("100.000 filas: cada fila mide el alto de fila del tema y la ventana no se 
     `MEDIDA alto de fila del tema=${arriba.tema}px; filas dibujadas=${arriba.dibujadas}; sobra del hueco=${sobra}px; alto total=${arriba.total}px`,
   );
 
-  // A la mitad: la fila que toca queda justo bajo el encabezado.
+  // Halfway: the row that is due is left right under the header.
   const mitad = FILAS_GRANDE / 2;
   const salto = await tiempoHasta(grande, { desplazar: mitad * arriba.tema }, { fila: mitad + 1 });
   expect(salto, "la fila 50.001 llega justo bajo el encabezado").not.toBeNull();
   const medio = await medirZona(page, "Cien mil filas", mitad + 1);
   expect(medio.altos).toEqual([arriba.tema]);
-  // La fila queda bajo el encabezado, corrida solo por la media línea del borde del espaciador de
-  // arriba: lo mismo que sobra en el hueco, menos de un píxel y una sola vez.
+  // The row is left under the header, shifted only by the half line of the upper spacer's border:
+  // the same that is left over in the gap, less than a pixel and only once.
   expect(medio.corrimiento).toBe(medio.sobraArriba);
   expect(medio.sobraArriba).toBeGreaterThanOrEqual(0);
   expect(medio.sobraArriba).toBeLessThan(1);
   expect(medio.dibujadas).toBeLessThan(100);
 
-  // Como una rueda que no para: seis filas por cuadro durante dos segundos. En cada cuadro la fila
-  // que toca está en su lugar.
+  // Like a wheel that does not stop: six rows per frame for two seconds. In each frame the row that
+  // is due is in its place.
   const rueda = await recorrerZona(page, "Cien mil filas", {
     cuadros: 120,
     paso: 6 * arriba.tema,
@@ -95,7 +95,7 @@ test("100.000 filas: cada fila mide el alto de fila del tema y la ventana no se 
   });
   expect(rueda.corridas).toBe(0);
 
-  // Al final: la última fila existe y es la 100.000.
+  // At the end: the last row exists and is number 100,000.
   await grande.evaluate((e) => e.scrollTo(0, e.scrollHeight));
   const ultima = grande.locator(`tbody tr[aria-rowindex="${FILAS_GRANDE + 1}"]`);
   await expect(ultima).toBeVisible();
@@ -103,7 +103,7 @@ test("100.000 filas: cada fila mide el alto de fila del tema y la ventana no se 
   const fin = await medirZona(page, "Cien mil filas", FILAS_GRANDE);
   expect(fin.altos).toEqual([arriba.tema]);
 
-  // Ordenar por venta: la zona vuelve arriba y la primera fila es la de menor venta.
+  // Sort by sales: the zone goes back to the top and the first row is the one with the lowest sale.
   const orden = await tiempoHasta(
     grande.getByRole("button", { name: "Venta" }),
     { clic: true },
@@ -137,36 +137,36 @@ test("el menú de columnas esconde y muestra columnas, se recorre con el teclado
   const menu = page.getByRole("menu");
   const casilla = (nombre: string) => menu.getByRole("menuitemcheckbox", { name: nombre });
 
-  // Marcar no cierra el menú: se esconden dos columnas seguidas.
+  // Marking does not close the menu: two columns are hidden in a row.
   await boton.click();
   await expect(casilla("Venta")).toHaveAttribute("aria-checked", "true");
   await casilla("Venta").click();
   await casilla("Tickets").click();
   await expect(menu).toBeVisible();
   await expect(tabla.getByRole("columnheader")).toHaveText(["Día"]);
-  // La última columna a la vista no se puede esconder: la tabla no queda vacía.
+  // The last column in view cannot be hidden: the table is not left empty.
   await expect(casilla("Día")).toHaveAttribute("aria-disabled", "true");
 
-  // Escape lo cierra y el foco vuelve al botón.
+  // Escape closes it and the focus goes back to the button.
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
   await expect(boton).toBeFocused();
 
-  // Con el teclado: se abre en la primera casilla que se puede cambiar (Día no), se baja con las
-  // flechas y se marca con Espacio.
+  // With the keyboard: it opens on the first checkbox that can be changed (Día cannot), one goes
+  // down with the arrows and marks with Space.
   await page.keyboard.press("Enter");
   await expect(casilla("Venta")).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(casilla("Tickets")).toBeFocused();
   await page.keyboard.press("ArrowUp");
-  // El menú mueve el foco de la flecha en la vuelta siguiente: se espera a que llegue antes de
-  // marcar, o Espacio cae en la casilla de antes.
+  // The menu moves the focus of the arrow on the next turn: it is waited for before marking, or
+  // Space lands on the earlier checkbox.
   await expect(casilla("Venta")).toBeFocused();
   await page.keyboard.press("Space");
   await expect(tabla.getByRole("columnheader")).toHaveText(["Día", "Venta"]);
   await expect(casilla("Día")).not.toHaveAttribute("aria-disabled", "true");
 
-  // Un clic afuera lo cierra.
+  // A click outside closes it.
   await page.mouse.click(5, 5);
   await expect(menu).toHaveCount(0);
 });
@@ -184,7 +184,7 @@ test("quien mira busca, filtra por columna y elige filas, y la zona muestra fila
   await expect(filas.first()).toBeVisible();
   await lupaDentroDelCampo(buscador);
 
-  // Sin nada filtrado: la zona es un número entero de filas y ninguna queda cortada.
+  // With nothing filtered: the zone is a whole number of rows and none is cut.
   const sobra = await tabla.locator("section[data-virtual]").evaluate((zona) => {
     const fila = zona.querySelector("tbody tr[data-row]")?.getBoundingClientRect().height ?? 0;
     const resto = zona.clientHeight % fila;
@@ -192,13 +192,13 @@ test("quien mira busca, filtra por columna y elige filas, y la zona muestra fila
   });
   expect(sobra).toBeLessThanOrEqual(1);
 
-  // Buscar deja las filas que calzan, con el total de lo filtrado y el de todas.
+  // Searching leaves the rows that match, with the total of what is filtered and that of all.
   const general = (await tabla.locator('tfoot tr[data-total="all"] td').nth(1).textContent()) ?? "";
   await buscador.fill("3900");
   await expect(filas).toHaveCount(1);
   const filtrado = tabla.locator('tfoot tr[data-total="filtered"]');
   await expect(filtrado).toContainText("Total filtrado");
-  // Con una sola fila, el total filtrado dice lo mismo que ella.
+  // With a single row, the filtered total says the same as it.
   await expect(filtrado.locator("td").nth(1)).toHaveText(
     (await filas.first().locator("td").nth(1).textContent()) ?? "",
   );
@@ -207,17 +207,18 @@ test("quien mira busca, filtra por columna y elige filas, y la zona muestra fila
   await buscador.fill("nada que exista");
   await expect(tabla.getByText("Ninguna fila coincide con lo que se busca.")).toBeVisible();
   await tabla.getByRole("button", { name: "Quitar filtros" }).click();
-  // El botón se va: el foco queda en el buscador y no al principio del documento.
+  // The button goes: the focus stays on the search box and not at the start of the document.
   await expect(buscador).toBeFocused();
   await expect(buscador).toHaveValue("");
 
-  // Filtrar por un rango y elegir lo filtrado: cada filtro es una ficha que se abre al tocarla.
+  // Filtering by a range and choosing what was filtered: each filter is a tab that opens on
+  // touching it.
   await tabla.getByRole("button", { name: "Filtros", exact: true }).click();
   const fichas = tabla.getByRole("group", { name: "Filtros" });
   await fichas.getByRole("button", { name: "Venta", exact: true }).click();
   await page.getByRole("spinbutton", { name: "Venta desde" }).fill("3800");
   await expect(filas).toHaveCount(2);
-  // Escape cierra el cuadro y el foco vuelve a la ficha, que dice lo elegido.
+  // Escape closes the box and the focus goes back to the tab, which says what was chosen.
   await page.keyboard.press("Escape");
   await expect(fichas.getByRole("button", { name: "Venta: desde 3800" })).toBeFocused();
   await expect(tabla.getByRole("button", { name: "Filtros (1)" })).toBeVisible();
@@ -226,7 +227,7 @@ test("quien mira busca, filtra por columna y elige filas, y la zona muestra fila
     "2 filas elegidas",
   );
 
-  // La elección sigue al quitar el filtro, y se pueden ver solo las elegidas.
+  // The selection continues on removing the filter, and one can see only the chosen ones.
   await tabla.getByRole("button", { name: "Quitar filtros" }).click();
   await expect(filas.nth(2)).toBeVisible();
   await tabla.getByRole("button", { name: "Ver solo las elegidas" }).click();
@@ -235,7 +236,8 @@ test("quien mira busca, filtra por columna y elige filas, y la zona muestra fila
   await expect(filas.nth(2)).toBeVisible();
   await expect(buscador).toBeFocused();
 
-  // Desmarcar la última elegida también saca el «solo las elegidas»: la siguiente no filtra sola.
+  // Unchecking the last chosen one also removes the «only the chosen ones»: the next does not
+  // filter on its own.
   const primera = filas.first().getByRole("checkbox");
   await primera.check();
   await tabla.getByRole("button", { name: "Ver solo las elegidas" }).click();

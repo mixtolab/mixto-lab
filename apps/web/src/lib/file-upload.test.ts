@@ -74,7 +74,8 @@ describe("los problemas de archivos", () => {
         error("validation_failed", { problems: [{ field: "table", problem: "reserved_name" }] }),
       ).key,
     ).toBe("reserved_table_name");
-    // Administra la conexión, pero no ve todas las filas: no es que le falte ese permiso.
+    // It administers the connection, but does not see all rows: it is not that it lacks that
+    // permission.
     expect(fileProblemOf(error("forbidden", { reason: "data_access_restricted" })).key).toBe(
       "data_access_restricted",
     );
@@ -82,7 +83,7 @@ describe("los problemas de archivos", () => {
     for (const reason of ["table_taken", "loading", "upload_incomplete"]) {
       expect(fileProblemOf(error("conflict", { reason })).key).toBe(reason);
     }
-    // El nombre ya es de una tabla cargada: el problema dice cuál, para ofrecer reemplazarla.
+    // The name already belongs to a loaded table: the problem says which, to offer replacing it.
     expect(
       fileProblemOf(error("conflict", { reason: "table_exists", tableId: "tabla-1" })),
     ).toEqual({ key: "table_exists", values: {}, tableId: "tabla-1" });

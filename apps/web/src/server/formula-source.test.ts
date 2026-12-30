@@ -1,10 +1,10 @@
 /**
- * Las fórmulas de una pregunta de punta a punta contra un Postgres de verdad (ADR 0228): se separan en
- * resúmenes, la fuente los agrupa y el servidor hace la cuenta final. Se comparan con SQL escrito aquí
- * a mano y, con fórmulas al azar, con la misma cuenta hecha fila por fila en el servidor. Lo segundo
- * también en MySQL y MariaDB.
+ * The formulas of a question end to end against a real Postgres (ADR 0228): they are split into summaries,
+ * the source groups them and the server does the final count. They are compared with SQL written here by
+ * hand and, with random formulas, with the same count done row by row in the server. The latter also in
+ * MySQL and MariaDB.
  *
- * Los datos son inventados. Necesita TEST_DATABASE_URL, y TEST_MYSQL_URL y TEST_MARIADB_URL para esas dos.
+ * The data is made up. It needs TEST_DATABASE_URL, and TEST_MYSQL_URL and TEST_MARIADB_URL for those two.
  */
 import { createMariadbConnector, createMysqlConnector } from "@mixto/connector-mysql";
 import {
@@ -71,15 +71,15 @@ const CUTS: readonly FormulaColumnNode[] = [
   { kind: "column", name: "canal" },
 ];
 
-/** Cuatro zonas (una vacía) por dos canales. */
+/** Four zones (one empty) by two channels. */
 const GROUPS = 8;
 
 type Text = string | null;
-/** Dónde se pregunta. */
+/** Where it is asked. */
 interface Base {
   readonly source: { readonly sql: string; readonly params: readonly QueryParam[] };
   readonly dialect: SqlDialect;
-  /** Las filas como las entregaría su conector. */
+  /** The rows as their connector would deliver them. */
   readonly rows: (sql: string, params?: readonly QueryParam[]) => Promise<CommonValue[][]>;
 }
 let t: TestDatabase;
@@ -114,7 +114,7 @@ afterAll(async () => {
   await t?.drop();
 });
 
-/** Las filas como texto, para leerlas como lo haría el conector. */
+/** The rows as text, to read them as the connector would. */
 async function rowsOf(text: string, params: readonly unknown[] = []): Promise<Text[][]> {
   const types = { getTypeParser: () => (value: string) => value };
   const query = { text, values: [...params], rowMode: "array" as const, types };
@@ -124,7 +124,7 @@ async function rowsOf(text: string, params: readonly unknown[] = []): Promise<Te
 const cellOf = (text: CommonValue | undefined, type: FormulaType): FormulaValue => {
   if (text === null || text === undefined) return null;
   if (type === "float") return Number(text);
-  // Un conteo puede llegar como número.
+  // A count may arrive as a number.
   if (typeof text === "number") return readValue(String(text), type);
   if (type === "boolean") return text === "t";
   if (type === "datetime") return new Date(`${text}:00`).toISOString();
@@ -158,7 +158,7 @@ const EVERYTHING: AccessDecision = {
   compared: [],
 };
 
-/** La respuesta de una pregunta por zona y canal: por cada grupo, el valor de cada fórmula. */
+/** The answer of a question by zone and channel: for each group, the value of each formula. */
 async function ask(
   formulas: readonly FormulaNode[],
   access: AccessDecision | null = null,
@@ -224,7 +224,8 @@ async function ask(
     }),
   );
   const finals = formulas.map((formula) => compileFinal(formula, { plan, cuts, kinds, settings }));
-  // Los grupos, letra por letra: hay bases que en un `distinct` juntan mayúsculas y minúsculas.
+  // The groups, letter by letter: there are databases that in a `distinct` merge upper and lower
+  // case.
   const pairs = await rowsIn(`select zona, canal from (${source.sql}) as v`);
   const groups = [...new Set(pairs.map((row) => JSON.stringify(row.slice(0, cuts.length))))].map(
     (group): CommonValue[] => JSON.parse(group),
@@ -238,7 +239,7 @@ async function ask(
             const kept = plan.groupings[grouping]?.cuts ?? [];
             const key = JSON.stringify(kept.map((at) => group[at]));
             const node = plan.groupings[grouping]?.summaries[summary];
-            // Un grupo sin filas no viene: sus sumas son vacías y sus conteos, cero.
+            // A group without rows does not come: its sums are empty and its counts, zero.
             const none = node?.fn.startsWith("count") ? exactOf(0) : null;
             const found = answers[grouping]?.get(key);
             return found ? (found[summary] ?? null) : none;
@@ -257,7 +258,7 @@ const average = (sum: FormulaValue, count: FormulaValue): FormulaValue => {
 const readBack = (value: FormulaValue, type: FormulaType) =>
   readValue(writeValue(value, type), type);
 
-/** Lo mismo, de memoria: cada resumen, sumando fila por fila en el servidor. */
+/** The same, from memory: each summary, adding row by row in the server. */
 function summarize(node: FormulaCallNode, rows: readonly FormulaValue[][]): FormulaValue {
   const [what, when] = node.fn === "countrows" ? [undefined, node.args[0]] : node.args;
   const reader = (formula: FormulaNode) =>
@@ -277,7 +278,7 @@ function summarize(node: FormulaCallNode, rows: readonly FormulaValue[][]): Form
   const values = kept.map(reader(what)).filter((value) => value !== null);
   if (node.fn === "count") return exactOf(values.length);
   if (node.fn === "countunique") {
-    // `5` y `5.00` son el mismo número.
+    // `5` and `5.00` are the same number.
     const same = (value: FormulaValue) =>
       typeof value === "object" && value !== null && isExact(value)
         ? String((value.n * 10n ** 60n) / value.d)
@@ -348,16 +349,17 @@ describe.each([
   });
 });
 
-/** Fórmulas al azar en esa base, contra sus filas sumadas una por una en el servidor. */
+/** Random formulas on that database, against its rows added one by one in the server. */
 async function compareAtRandom(base: Base): Promise<void> {
-  // Donde la fuente redondea un aproximado al escribirlo, no se resumen (`textRoundsFloats`).
+  // Where the source rounds an approximate one on writing it, they are not summarized
+  // (`textRoundsFloats`).
   const floats = base.dialect.grouping?.textRoundsFloats !== true;
   const numbers: readonly FormulaType[] = floats
     ? ["integer", "decimal", "float"]
     : ["integer", "decimal"];
   const columns = COLUMNS.filter(({ name }) => name !== "momento");
   const { upper, lower } = base.dialect.formulas ?? {};
-  /** Hay fuentes que no cambian bien las mayúsculas, y no lo declaran. */
+  /** There are sources that do not change case well, and do not declare it. */
   const isWritten = (formula: FormulaNode) =>
     (upper !== undefined && lower !== undefined) || !/UPPER|LOWER/.test(printFormula(formula));
   const random = seededRandom(228);
@@ -365,7 +367,7 @@ async function compareAtRandom(base: Base): Promise<void> {
   const summary = (): FormulaNode => {
     const fn = pick(["sum", "average", "count", "countunique", "min", "max", "countrows"]);
     const row = (types: readonly FormulaType[]) => {
-      // Sin una columna, un resumen no dice de qué filas es.
+      // Without a column, a summary does not say which rows it is of.
       for (;;) {
         const formula = randomRowFormula(types, { random, columns, depth: 4 });
         if (check(formula).level === "row" && isWritten(formula)) return formula;
@@ -431,7 +433,7 @@ async function compareAtRandom(base: Base): Promise<void> {
     }
   }
   expect(different).toEqual([]);
-  // Cada fórmula, en cada par de zona y canal.
+  // Each formula, on each pair of zone and channel.
   expect(compared).toBe(formulas.length * GROUPS);
 }
 
@@ -453,7 +455,7 @@ describe("la política de fila", () => {
   });
 
   it("una fila escondida que haría fallar la cuenta no la hace fallar", async () => {
-    // Pasa el tope de un texto solo donde la zona es "sur".
+    // It passes the cap of a text only where the zone is "sur".
     const many = `"${"s".repeat(400)}"`;
     const fails = `COUNTUNIQUE(REPLACE(REPLACE(MID([zona], 1, 1) & "", "s", ${many}), "s", ${many}))`;
     await expect(ask([read(fails)])).rejects.toThrow();
@@ -488,7 +490,7 @@ for (const [service, variable, connector] of [
     let turn: Promise<unknown> = Promise.resolve();
     beforeAll(async () => {
       db = await createMysqlDatabase(variable);
-      // Los textos se comparan sin mirar mayúsculas: las fórmulas y los grupos sí las miran.
+      // Texts are compared without looking at case: formulas and groups do look at it.
       await db.admin.query(
         `CREATE TABLE ventas (zona VARCHAR(20) COLLATE utf8mb4_general_ci, canal VARCHAR(20) COLLATE utf8mb4_general_ci,
            unidades INT, monto DECIMAL(12,2), costo DECIMAL(12,2), tasa DOUBLE, dia DATE, momento TIMESTAMP(3))`,
@@ -516,7 +518,7 @@ for (const [service, variable, connector] of [
       base = {
         source: { sql: "SELECT * FROM ventas", params: [] },
         dialect: manifest.dialect,
-        // Una sesión hace una cosa a la vez.
+        // A session does one thing at a time.
         rows: (sql, params = []) => {
           const answer = turn.then(() => readAll(sql, params));
           turn = answer.catch(() => {});

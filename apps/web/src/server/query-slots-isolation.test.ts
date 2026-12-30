@@ -1,8 +1,9 @@
 /**
- * El reparto de lugares no depende del aislamiento que la base traiga por defecto (ADR 0114). Con
- * `repeatable read`, el paso vería los lugares de antes de esperar el candado y el tope no se
- * sostendría; el reparto pide `read committed` a propósito. Esta prueba pone la base en `repeatable
- * read` y deja que varias peticiones de varias instancias compitan por un tope de 2.
+ * The slot distribution does not depend on the isolation the database brings by default (ADR 0114).
+ * With `repeatable read`, the step would see the slots from before waiting for the lock and the cap
+ * would not hold; the distribution asks for `read committed` on purpose. This test puts the
+ * database in `repeatable read` and lets several requests of several instances compete for a cap of
+ * 2.
  */
 import { uuidv7 } from "@mixto/core";
 import { closeDatabase, connection, createDatabase, type Database, querySlot } from "@mixto/db";
@@ -21,7 +22,7 @@ beforeAll(async () => {
   await t.db.execute(
     sql.raw(`alter database "${name}" set default_transaction_isolation = 'repeatable read'`),
   );
-  // Las conexiones que se abran desde ahora nacen en `repeatable read`.
+  // The connections opened from now on are born in `repeatable read`.
   for (let i = 0; i < 3; i++) instances.push(createDatabase(t.url, { poolMax: 2 }));
 });
 afterAll(async () => {

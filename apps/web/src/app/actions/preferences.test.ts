@@ -1,7 +1,7 @@
 /**
- * Las acciones que guardan el modo de color y el idioma escriben su cookie con `__Host-` y
- * `Secure` cuando la app va por https, y sin prefijo por http (CN-02, ADR 0058). Lo que el
- * navegador recibe de verdad lo revisa `e2e/cabeceras.spec.ts`.
+ * The actions that save the color mode and the language write their cookie with `__Host-` and
+ * `Secure` when the app goes over https, and without a prefix over http (CN-02, ADR 0058). What the
+ * browser really receives is checked by `e2e/cabeceras.spec.ts`.
  */
 import { ResponseCookies } from "next/dist/compiled/@edge-runtime/cookies";
 import { beforeEach, describe, expect, it, vi } from "vitest";

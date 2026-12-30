@@ -1,6 +1,6 @@
 /**
- * Lo común de las rutas de la API: el cuerpo con su tope y el error con su forma pública. Los
- * datos son inventados.
+ * What is common to the API routes: the body with its cap and the error with its public shape. The
+ * data is made up.
  */
 import { SourceError } from "@mixto/connectors";
 import { reusedChunkBody } from "@mixto/connectors/testing";
@@ -8,7 +8,7 @@ import { AppError, isAppError } from "@mixto/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-// Estas pruebas no tocan la sesión ni la base: solo el cuerpo y los errores.
+// These tests do not touch the session or the database: only the body and the errors.
 vi.mock("./config", () => ({ getConfig: () => ({ LOG_LEVEL: "info" }) }));
 vi.mock("./auth", () => ({ getSession: async () => ({ user: { id: "persona-inventada" } }) }));
 vi.mock("./access", () => ({
@@ -23,7 +23,7 @@ const schema = z.strictObject({ name: z.string() });
 const post = (body: BodyInit, headers: Record<string, string> = {}) =>
   new Request("http://mixto.test/api", { method: "POST", body, headers });
 
-/** Un cuerpo que llega por partes, sin decir su tamaño. Cuenta cuántas partes se pidieron. */
+/** A body that arrives in parts, without saying its size. It counts how many parts were asked. */
 function chunked(chunks: Uint8Array[]): { request: Request; pulled: () => number } {
   let pulled = 0;
   const stream = new ReadableStream<Uint8Array>({
@@ -37,7 +37,7 @@ function chunked(chunks: Uint8Array[]): { request: Request; pulled: () => number
   const request = new Request("http://mixto.test/api", {
     method: "POST",
     body: stream,
-    // Node pide esto para un cuerpo que es un flujo.
+    // Node asks this for a body that is a stream.
     duplex: "half",
   } as RequestInit);
   return { request, pulled: () => pulled };
@@ -72,16 +72,16 @@ describe("leer el cuerpo de una petición", () => {
     const { request, pulled } = chunked([new TextEncoder().encode('{"name":"x"}')]);
     request.headers.set("content-length", String(MAX_BODY_BYTES + 1));
     await expect(readBody(request, schema)).rejects.toSatisfy(rejectsWith("body_too_large"));
-    // El flujo adelanta una parte por su cuenta al crearse; nadie pide más.
+    // The stream pulls one part ahead on its own on being created; nobody asks for more.
     expect(pulled()).toBeLessThanOrEqual(1);
   });
 
   it("un cuerpo por partes se deja de leer apenas pasa el tope", async () => {
     const part = new Uint8Array(64 * 1024).fill(0x61);
-    // 64 partes de 64 KB: cuatro megas que nadie debe llegar a juntar.
+    // 64 parts of 64 KB: four megabytes nobody should get to gather.
     const { request, pulled } = chunked(Array.from({ length: 64 }, () => part));
     await expect(readBody(request, schema)).rejects.toSatisfy(rejectsWith("body_too_large"));
-    // El tope son unas dieciséis partes: se piden unas pocas más y se corta.
+    // The cap is some sixteen parts: a few more are asked and it is cut.
     expect(pulled()).toBeLessThan(25);
   });
 
@@ -101,18 +101,18 @@ describe("leer el cuerpo de una petición", () => {
   it("los bytes de un trozo de archivo tienen su tope: declarado de más no se lee, y por partes se corta", async () => {
     const cap = 256 * 1024;
     const part = new Uint8Array(64 * 1024).fill(0x61);
-    // Justo el tope pasa entero, en el orden en que llegó.
+    // Exactly the cap passes whole, in the order it arrived.
     const exact = chunked([part, part, new Uint8Array(64 * 1024).fill(0x62), part]);
     const bytes = await readBytes(exact.request, cap);
     expect(bytes.byteLength).toBe(cap);
     expect([bytes[0], bytes[128 * 1024], bytes[cap - 1]]).toEqual([0x61, 0x62, 0x61]);
     expect((await readBytes(post(""), cap)).byteLength).toBe(0);
-    // Declara más que el tope: no se lee.
+    // Declares more than the cap: it is not read.
     const declared = chunked([part]);
     declared.request.headers.set("content-length", String(cap + 1));
     await expect(readBytes(declared.request, cap)).rejects.toSatisfy(rejectsWith("body_too_large"));
     expect(declared.pulled()).toBeLessThanOrEqual(1);
-    // No declara nada (o miente) y manda cuatro megas: se corta apenas pasa el tope.
+    // Declares nothing (or lies) and sends four megabytes: it is cut as soon as it passes the cap.
     const endless = chunked(Array.from({ length: 64 }, () => part));
     endless.request.headers.set("content-length", "10");
     await expect(readBytes(endless.request, cap)).rejects.toSatisfy(rejectsWith("body_too_large"));
@@ -120,11 +120,11 @@ describe("leer el cuerpo de una petición", () => {
   });
 
   it("el tope cuenta bytes, no letras", async () => {
-    // Cada eñe son dos bytes: esto pasa el tope aunque las letras no lleguen.
+    // Each eñe is two bytes: this passes the cap even if the letters do not reach it.
     const text = JSON.stringify({ name: "ñ".repeat(MAX_BODY_BYTES / 2) });
     expect(text.length).toBeLessThan(MAX_BODY_BYTES);
     await expect(readBody(post(text), schema)).rejects.toSatisfy(rejectsWith("body_too_large"));
-    // Justo debajo del tope pasa, con las letras enteras aunque una parte corte una por la mitad.
+    // Just below the cap passes, with the letters whole even if a part cuts one in half.
     const fits = JSON.stringify({ name: "ñ".repeat(1000) });
     const bytes = new TextEncoder().encode(fits);
     const { request } = chunked([bytes.slice(0, 12), bytes.slice(12)]);
@@ -168,7 +168,8 @@ describe("responder los errores de una ruta", () => {
     });
     expect(limited.status).toBe(429);
     expect(limited.headers.get("retry-after")).toBe("91");
-    // Otro error con ese dato en sus detalles, o un límite sin él, no inventa la cabecera.
+    // Another error with that value in its details, or a limit without it, does not invent the
+    // header.
     const other = await call(async () => {
       throw new AppError("conflict", "Busy", { details: { retryAfterSeconds: 30 } });
     });
@@ -181,8 +182,8 @@ describe("responder los errores de una ruta", () => {
   });
 
   it("un error de la app creado por otra copia del módulo conserva su estado", async () => {
-    // Las pantallas y las rutas traen cada una su copia de `@mixto/core`, y comparten objetos
-    // del proceso (el registro de conectores): un error de uno llega a manos de la otra.
+    // The screens and the routes each bring their copy of `@mixto/core`, and share objects of the
+    // process (the connector registry): an error of one reaches the hands of the other.
     vi.resetModules();
     const other = await import("@mixto/core");
     expect(other.AppError).not.toBe(AppError);
@@ -220,7 +221,7 @@ describe("responder los errores de una ruta", () => {
     }, request);
     expect(response.status).toBe(499);
     expect(lines.map((line) => [line.level, line.msg])).toEqual([["info", "api.cancelled"]]);
-    // Un error de la app sigue saliendo como tal aunque la petición se haya cortado.
+    // An app error still comes out as such even if the request was cut.
     const known = await call(async () => {
       controller.abort();
       throw new AppError("forbidden", "No");

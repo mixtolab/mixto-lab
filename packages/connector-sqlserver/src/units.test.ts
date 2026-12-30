@@ -1,4 +1,4 @@
-/** Las partes del conector que no necesitan un servidor. */
+/** The parts of the connector that do not need a server. */
 import { isSourceError, shortestFloat32 } from "@mixto/connectors";
 import { describe, expect, it } from "vitest";
 import {
@@ -128,7 +128,7 @@ describe("los permisos de la cuenta", () => {
     }
   });
 
-  /** Un servidor de mentira: qué contesta a cada consulta. */
+  /** A fake server: what it answers to each query. */
   const server = (answers: Record<string, readonly string[]>) => {
     const asked: string[] = [];
     const ask = async (sql: string) => {
@@ -162,7 +162,7 @@ describe("los permisos de la cuenta", () => {
     await expect(findWriting(server(answers).ask, 3, "datos")).resolves.not.toBeNull();
   });
 
-  /** Como un servidor de mentira, con filas de varias columnas. */
+  /** Like a fake server, with rows of several columns. */
   const answering = (answers: Record<string, readonly (readonly unknown[])[]>) => (sql: string) =>
     Promise.resolve(answers[sql] ?? []);
 
@@ -282,7 +282,8 @@ describe("la conexión y los errores", () => {
     expect(converted.errorClass).toBe("syntax");
     expect(converted.sourceMessage).toBe("Invalid column name 'a'.\nInvalid column name 'b'.");
     expect(answeredByServer(converted)).toBe(true);
-    // Con número, la sesión sabe que contestó el servidor y no da la conexión por perdida.
+    // With a number, the session knows the server answered and does not take the connection for
+    // lost.
     expect(serverNumberOf(both)).toBe(207);
   });
 });
@@ -384,7 +385,7 @@ describe("el aviso de que no se sabe si la cuenta escribe", () => {
 });
 
 describe("el examen de la cuenta", () => {
-  /** Contesta cada consulta propia y anota cuáles se hicieron. */
+  /** Answers each query of its own and notes which were made. */
   const answering = (database: readonly string[]) => {
     const asked: string[] = [];
     const ask = async (sql: string) => {

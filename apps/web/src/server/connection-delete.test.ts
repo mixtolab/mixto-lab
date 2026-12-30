@@ -1,9 +1,9 @@
 /**
- * Quitar una conexión sin perder sus datos (ADR 0056), con la base y el almacén de
- * verdad. Las cifras y los nombres son inventados.
+ * Removing a connection without losing its data (ADR 0056), with the real database and store. The
+ * figures and names are made up.
  *
- * Lo que se promete: nunca queda una conexión o un dataset sin sus tablas ni sus trozos. O el
- * borrado se rechaza y todo sigue intacto, o la conexión se borra entera.
+ * What is promised: a connection or a dataset is never left without its tables or its chunks.
+ * Either the deletion is rejected and everything stays intact, or the connection is deleted whole.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -130,14 +130,14 @@ beforeEach(async () => {
     config: {},
   });
   target = { workspaceId, connectionId: created.id };
-  // El rol de lectura de cada conexión es del servidor entero: se borra al final.
+  // The read role of each connection belongs to the whole server: it is dropped at the end.
   for (const id of [target.connectionId])
     roles.add((await store.placeOf({ workspaceId, connectionId: id })).role);
 });
 
-// ── Ayudas ─────────────────────────────────────────────────────────────────────────────
+// ── Helpers ────────────────────────────────────────────────────────────────────────────
 
-/** Sube un archivo entero (cabe en un trozo). */
+/** Uploads a whole file (it fits in one chunk). */
 async function upload(text: string, connectionId = target.connectionId) {
   const bytes = new TextEncoder().encode(text);
   const where = { workspaceId, connectionId };
@@ -157,7 +157,7 @@ async function upload(text: string, connectionId = target.connectionId) {
   return (await completeUpload(deps, owner, { ...where, uploadId: announced.id })).upload;
 }
 
-/** Una conexión con dos tablas cargadas y una subida sin cargar. */
+/** A connection with two loaded tables and one unloaded upload. */
 async function populate(prefix = "") {
   for (const name of [`${prefix}cifras_a`, `${prefix}cifras_b`]) {
     const stored = await upload("n\n1\n2\n");
@@ -198,7 +198,7 @@ const uploadRows = () =>
   db.select().from(fileUpload).where(eq(fileUpload.connectionId, target.connectionId));
 const objectKeys = async () => (await files.list(`uploads/${workspaceId}/`)).map((f) => f.key);
 
-/** Las tablas que de verdad existen en el almacén, en el lugar de la conexión. */
+/** The tables that really exist in the store, in the connection's place. */
 async function storeTables(connectionId = target.connectionId): Promise<string[]> {
   const place = await store.placeOf({ workspaceId, connectionId });
   const result = await db.execute(
@@ -207,7 +207,7 @@ async function storeTables(connectionId = target.connectionId): Promise<string[]
   return (result.rows as { table_name: string }[]).map((r) => r.table_name);
 }
 
-/** Un almacén cuyo `dropTable` corre primero un gancho (una sola vez). */
+/** A store whose `dropTable` first runs a hook (only once). */
 function withHook(hook: () => Promise<void>): MaterializationStore {
   let spent = false;
   return {
@@ -232,9 +232,9 @@ function newDataset() {
   });
 }
 
-// Lo que viene aquí no corre sobre main: usa la marca y las funciones nuevas del ADR 0056.
+// What comes here does not run on main: it uses the placeholder and the new functions of ADR 0056.
 
-/** Un almacén de archivos cuyo `delete` corre antes un gancho (cada vez, con su número de llamada). */
+/** A file store whose `delete` first runs a hook (each time, with its call number). */
 function withFileHook(hook: (call: number) => Promise<void>): FileStore {
   let calls = 0;
   return {
@@ -247,7 +247,7 @@ function withFileHook(hook: (call: number) => Promise<void>): FileStore {
   };
 }
 
-/** Un almacén de archivos cuyo `get` corre antes un gancho. */
+/** A file store whose `get` first runs a hook. */
 function withFileGetHook(hook: () => Promise<void>): FileStore {
   return {
     ...files,
@@ -261,7 +261,9 @@ function withFileGetHook(hook: () => Promise<void>): FileStore {
 const marked = async () =>
   (await connectionRows()).filter((row) => row.deletingAt !== null).length === 1;
 
-/** Todo lo que se espera de una conexión "en borrado": no se ve, no se usa, no admite nada. */
+/**
+ * Everything expected of a connection "being deleted": it is not seen, not used, admits nothing.
+ */
 async function expectUnusable() {
   const code = async (run: Promise<unknown>) => (await appFailure(run)).code;
   expect(await code(getConnection(deps, owner, target))).toBe("not_found");
@@ -301,7 +303,8 @@ describe("lo que ya existía sobre una conexión en borrado tampoco se usa", () 
     const [table] = await tableRows();
     const [pending] = (await uploadRows()).filter((row) => row.tableName === null);
     if (!table || !pending) throw new Error("the connection was not populated");
-    // El almacén falla en la primera tabla: la conexión queda marcada con todo lo suyo todavía ahí.
+    // The store fails on the first table: the connection is left marked with all its things still
+    // there.
     const stuck: MaterializationStore = {
       ...store,
       async dropTable() {
@@ -327,7 +330,7 @@ describe("lo que ya existía sobre una conexión en borrado tampoco se usa", () 
       await code(putPart(deps, owner, { ...upload, index: 0, body: new Uint8Array([1]) })),
     ).toBe("not_found");
     expect(await code(completeUpload(deps, owner, upload))).toBe("not_found");
-    // Nada de eso cambió lo que había: lo termina el borrado.
+    // None of that changed what there was: the deletion finishes it.
     expect(await tableRows()).toHaveLength(2);
     await sweepDeletingConnections(deps, {});
     expect(await connectionRows()).toEqual([]);
@@ -340,7 +343,7 @@ describe("lo que ya existía sobre una conexión en borrado tampoco se usa", () 
     const racing = withFileGetHook(async () => {
       if (marks > 0) return;
       marks += 1;
-      // La marca de un borrado que llega justo ahora, entre la vista previa y la carga.
+      // The mark of a deletion that arrives just now, between the preview and the load.
       await db
         .update(connection)
         .set({ deletingAt: new Date(), deletingBy: owner.userId })
@@ -358,7 +361,7 @@ describe("lo que ya existía sobre una conexión en borrado tampoco se usa", () 
     );
     expect(marks).toBe(1);
     expect(error.code).toBe("not_found");
-    // Ninguna tabla se creó, ni fila ni en el almacén, y el borrado termina.
+    // No table was created, neither row nor in the store, and the deletion finishes.
     expect(await tableRows()).toEqual([]);
     expect(await storeTables()).toEqual([]);
     await deleteConnection(deps, owner, target);
@@ -382,12 +385,12 @@ describe("el borrado que se corta a la mitad", () => {
     await expect(deleteConnection({ ...deps, store: flaky }, owner, target)).rejects.toThrow(
       "el almacén se cayó",
     );
-    // Quedó marcada, con una tabla ya quitada y la otra todavía ahí.
+    // It was left marked, with one table already removed and the other still there.
     expect(await marked()).toBe(true);
     expect((await tableRows()).map((row) => row.tableName)).toEqual(["cifras_b"]);
     await expectUnusable();
 
-    // La cola termina el trabajo.
+    // The queue finishes the work.
     const swept = await sweepDeletingConnections(deps, {});
     expect(swept).toEqual({ finished: 1, busy: 0, failed: 0 });
     expect(await connectionRows()).toEqual([]);
@@ -395,7 +398,7 @@ describe("el borrado que se corta a la mitad", () => {
     expect(await uploadRows()).toEqual([]);
     expect(await storeTables()).toEqual([]);
     expect(await objectKeys()).toEqual([]);
-    // Y repetirlo no es un error: ya no hay nada.
+    // And repeating it is not an error: there is nothing left.
     expect(await sweepDeletingConnections(deps, {})).toEqual({ finished: 0, busy: 0, failed: 0 });
     const error = await appFailure(deleteConnection(deps, owner, target));
     expect(error.code).toBe("not_found");
@@ -410,11 +413,11 @@ describe("el borrado que se corta a la mitad", () => {
       "el disco se llenó",
     );
     expect(await marked()).toBe(true);
-    // Las tablas ya se habían quitado; una subida se fue y las otras no.
+    // The tables had already been removed; one upload left and the others did not.
     expect(await tableRows()).toEqual([]);
     expect((await uploadRows()).length).toBeGreaterThan(0);
     await expectUnusable();
-    // Las subidas que quedan ya no aceptan nada: están en descarte.
+    // The remaining uploads no longer accept anything: they are being discarded.
     for (const row of await uploadRows()) expect(row.discardingAt).not.toBeNull();
 
     await deleteConnection(deps, owner, target);
@@ -454,7 +457,7 @@ describe("el borrado que se corta a la mitad", () => {
     expect(again.id).not.toBe(target.connectionId);
     await sweepDeletingConnections(deps, {});
     expect(await connectionRows()).toEqual([]);
-    // La conexión nueva no se tocó.
+    // The new connection was not touched.
     expect((await getConnection(deps, owner, { workspaceId, connectionId: again.id })).name).toBe(
       "Archivos de ventas",
     );
@@ -462,10 +465,10 @@ describe("el borrado que se corta a la mitad", () => {
 });
 
 describe("el borrado con el almacén detenido", () => {
-  /** Lo que mira otra conexión a Postgres mientras el borrado espera al almacén. */
+  /** What another Postgres connection looks at while the deletion waits for the store. */
   async function probeFromOutside() {
-    // Otra conexión toma la fila de la conexión sin esperar: si el borrado la tuviera tomada,
-    // `nowait` fallaría con "lock not available".
+    // Another connection takes the connection row without waiting: if the deletion held it,
+    // `nowait` would fail with "lock not available".
     await db.transaction(async (tx) => {
       const rows = await tx
         .select({ id: connection.id })
@@ -571,7 +574,7 @@ describe("la base rechaza lo nuevo sobre una conexión en borrado", () => {
         .set({ connectionId: target.connectionId })
         .where(eq(dataset.id, moving.id)),
     );
-    // El dataset no se movió.
+    // The dataset did not move.
     const [still] = await db.select().from(dataset).where(eq(dataset.id, moving.id));
     expect(still?.connectionId).toBe(other.id);
     expect(await datasetRows()).toEqual([]);
@@ -597,8 +600,8 @@ describe("la base rechaza lo nuevo sobre una conexión en borrado", () => {
         .where(eq(materialization.connectionId, target.connectionId)),
     );
     expect(isConnectionDeleting(error)).toBe(true);
-    // Terminar o fallar la carga que ya venía no se rechaza: la marca no deja a nadie sin poder
-    // cerrar lo que abrió.
+    // Finishing or failing the load already coming is not rejected: the mark leaves nobody unable
+    // to close what they opened.
     await db
       .update(materialization)
       .set({ status: "ready" })
@@ -606,9 +609,9 @@ describe("la base rechaza lo nuevo sobre una conexión en borrado", () => {
   });
 });
 
-// ── Las carreras, con concurrencia de verdad ───────────────────────────────────────────
+// ── The races, with real concurrency ───────────────────────────────────────────────────
 
-/** Espera (sin suponer cuánto tarda) a que alguna consulta de la base esté esperando un candado. */
+/** Waits (without assuming how long it takes) for some database query to be waiting for a lock. */
 async function untilSomeoneWaitsForALock(): Promise<void> {
   for (let attempt = 0; attempt < 500; attempt += 1) {
     const rows = await db.execute(
@@ -649,7 +652,7 @@ describe("el dataset y el borrado a la vez", () => {
         name: "Entra primero",
         createdBy: owner.userId,
       });
-      // Con el dataset sin confirmar, el borrado queda esperando la fila de la conexión.
+      // With the dataset uncommitted, the deletion is left waiting for the connection row.
       deleting = failure(deleteConnection(deps, owner, target));
       await untilSomeoneWaitsForALock();
     });
@@ -676,8 +679,8 @@ describe("el dataset y el borrado a la vez", () => {
         .update(connection)
         .set({ deletingAt: new Date(), deletingBy: owner.userId })
         .where(eq(connection.id, target.connectionId));
-      // El dataset entra por la base directo, sin pasar por la revisión de la app: es el
-      // disparador el que tiene que verlo.
+      // The dataset comes in through the database directly, without going through the app check: it
+      // is the trigger that has to see it.
       inserting = failure(
         db.insert(dataset).values({
           workspaceId,
@@ -694,8 +697,8 @@ describe("el dataset y el borrado a la vez", () => {
 });
 
 /**
- * Otra entrada a la misma base cuyas sesiones parten en otro aislamiento, como quedaría una
- * instalación que lo fija por defecto en su base o en su rol (`default_transaction_isolation`).
+ * Another entry to the same database whose sessions start at another isolation, as an installation
+ * that sets it by default in its database or role would be (`default_transaction_isolation`).
  */
 function withIsolation(level: "repeatable read" | "serializable"): Database {
   const url = new URL(t.url);
@@ -727,15 +730,15 @@ describe.each(["repeatable read", "serializable"] as const)(
           name: "Entra primero",
           createdBy: owner.userId,
         });
-        // El borrado corre por la otra entrada: su sesión no parte en READ COMMITTED. Queda
-        // esperando la fila de la conexión, y el dataset se confirma mientras espera.
+        // The deletion runs through the other entry: its session does not start in READ COMMITTED.
+        // It is left waiting for the connection row, and the dataset commits while it waits.
         deleting = failure(deleteConnection({ ...deps, db: other }, owner, target));
         await untilSomeoneWaitsForALock();
       });
       const error = await deleting;
-      // Sin fijar el aislamiento de la marca, el borrado contaba con la foto de antes de esperar:
-      // no veía el dataset, marcaba, quitaba las tablas y dejaba la conexión en borrado para
-      // siempre, con su dataset sin datos. El escenario, entero.
+      // Without setting the isolation of the mark, the deletion counted with the snapshot from
+      // before waiting: it did not see the dataset, marked, removed the tables and left the
+      // connection being deleted forever, with its dataset without data. The scenario, whole.
       expect(isAppError(error) && error.details.reason).toBe("in_use");
       expect(await marked()).toBe(false);
       expect(await datasetRows()).toHaveLength(1);
@@ -748,9 +751,9 @@ describe.each(["repeatable read", "serializable"] as const)(
       await populate();
       const outcome = await failure(
         other.transaction(async (tx) => {
-          // La transacción del dataset ya tiene su foto...
+          // The dataset transaction already has its snapshot...
           await tx.execute(sql`select 1`);
-          // ...cuando el borrado marca la conexión y confirma.
+          // ...when the deletion marks the connection and commits.
           await db.transaction(async (mark) => {
             await mark
               .select()
@@ -770,8 +773,8 @@ describe.each(["repeatable read", "serializable"] as const)(
           });
         }),
       );
-      // El disparador toma la fila con candado: con una foto vieja, Postgres corta con un error de
-      // serialización en vez de dejar pasar el dataset.
+      // The trigger takes the row with a lock: with an old snapshot, Postgres cuts with a
+      // serialization error instead of letting the dataset through.
       const cause = (outcome as { cause?: { code?: string } } | undefined)?.cause;
       expect(cause?.code).toBe("40001");
       expect(await datasetRows()).toEqual([]);
@@ -780,16 +783,16 @@ describe.each(["repeatable read", "serializable"] as const)(
 );
 
 describe("dos pasadas a la vez", () => {
-  // Tres rondas, cada una en su prueba (antes eran tres vueltas de un mismo `it`): son lo mismo
-  // repetido para que la carrera caiga en órdenes distintos, y juntas pasaban de los 5 s con la
-  // máquina cargada (medido: 0,3 s solas, más de 5 s con `pnpm test` entero y la CPU ocupada).
-  // Cada ronda lleva su conexión (`beforeEach`), así que no se ven entre sí, y comprueba lo mismo
-  // que antes, ahora también la auditoría por ronda.
+  // Three rounds, each in its test (before they were three turns of a single `it`): they are the
+  // same repeated so the race falls in different orders, and together they passed the 5 s with the
+  // machine loaded (measured: 0.3 s alone, more than 5 s with the whole `pnpm test` and the CPU
+  // busy). Each round has its connection (`beforeEach`), so they do not see each other, and checks
+  // the same as before, now also the audit per round.
   //
-  // Armar la conexión (crearla y cargarle dos tablas y tres subidas) era más de la mitad del
-  // trabajo de cada ronda (medido solo: 60 a 100 ms de unos 160) y no es lo que se cuida: pasa al
-  // gancho, que tiene su propio plazo (ADR 0042, `hookTimeout`). El plazo de la prueba queda para
-  // la carrera.
+  // Building the connection (creating it and loading it two tables and three uploads) was more than
+  // half the work of each round (measured alone: 60 to 100 ms of some 160) and is not what is being
+  // looked after: it moves to the hook, which has its own deadline (ADR 0042, `hookTimeout`). The
+  // test deadline is left for the race.
   beforeEach(async () => {
     const created = await createConnection(roomy(deps), owner, {
       workspaceId,
@@ -815,8 +818,8 @@ describe("dos pasadas a la vez", () => {
         deleteConnection(deps, owner, target),
       ]);
       for (const run of runs) {
-        // Una pasada que llega tarde encuentra la conexión ya borrada, o a otra pasada todavía
-        // quitando datos: lo único que se admite, y ninguna de las dos pierde nada.
+        // A pass that arrives late finds the connection already deleted, or another pass still
+        // removing data: the only thing admitted, and neither loses anything.
         if (run.status === "rejected") {
           const reason = run.reason;
           expect(isAppError(reason)).toBe(true);
@@ -828,7 +831,7 @@ describe("dos pasadas a la vez", () => {
           expect(run.value === undefined || run.value.failed === 0).toBe(true);
         }
       }
-      // Una vuelta más por si una pasada se topó con la otra a medias.
+      // One more turn in case one pass ran into the other halfway.
       await sweepDeletingConnections(deps, {});
       expect(await connectionRows()).toEqual([]);
       expect(await tableRows()).toEqual([]);
@@ -844,17 +847,17 @@ describe("dos pasadas a la vez", () => {
 });
 
 describe("dos pasadas a la vez y otra conexión que carga la misma tabla (hallazgo de la revisión)", () => {
-  // La baja de una tabla lee su fila y después quita la tabla por su nombre
-  // (`removeMaterialization`, en `@mixto/platform`). Cuando las tablas eran del espacio, una
-  // pasada del borrado detenida entre la lectura y el `dropTable` quitaba después la tabla que
-  // otra conexión había cargado con el mismo nombre: esta prueba lo reproducía con `it.fails`.
-  // Con cada conexión en su lugar (ADR 0064) el caso ya no puede darse: la pasada detenida quita
-  // por nombre en el lugar de la conexión que se borra, y la tabla de la otra vive en el suyo. Lo
-  // que otro cambio pedía para una misma conexión (una baja y una recarga a la vez) lo cierra el
-  // ADR 0069: la tabla y la fila se quitan juntas, en una transacción del almacén.
+  // Dropping a table reads its row and then removes the table by its name (`removeMaterialization`,
+  // in `@mixto/platform`). When the tables belonged to the workspace, a deletion pass stopped
+  // between the read and the `dropTable` then removed the table another connection had loaded with
+  // the same name: this test reproduced it with `it.fails`. With each connection in its place (ADR
+  // 0064) the case can no longer happen: the stopped pass removes by name in the place of the
+  // connection being deleted, and the other one's table lives in its own. What another change asked
+  // for the same connection (a drop and a reload at once) is closed by ADR 0069: the table and the
+  // row are removed together, in one store transaction.
   it("la pasada que quedó detenida no quita la tabla que otra conexión cargó después", async () => {
     await populate();
-    // La marca queda puesta con las tablas todavía ahí.
+    // The mark is set with the tables still there.
     const broken: MaterializationStore = {
       ...store,
       async dropTable() {
@@ -864,7 +867,8 @@ describe("dos pasadas a la vez y otra conexión que carga la misma tabla (hallaz
     await expect(deleteConnection({ ...deps, store: broken }, owner, target)).rejects.toThrow();
     expect(await marked()).toBe(true);
 
-    // Pasada 2 (la cola): ya leyó la fila de `cifras_a` y se detiene justo antes de su `dropTable`.
+    // Pass 2 (the queue): it already read the row of `cifras_a` and stops just before its
+    // `dropTable`.
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -885,12 +889,12 @@ describe("dos pasadas a la vez y otra conexión que carga la misma tabla (hallaz
     );
     await atGate;
 
-    // Pasada 1 (la persona reintenta): termina entera.
+    // Pass 1 (the person retries): it finishes whole.
     await deleteConnection(deps, owner, target);
     expect(await connectionRows()).toEqual([]);
     expect(await storeTables()).toEqual([]);
 
-    // Otra conexión de archivos carga una tabla con el mismo nombre, en su propio lugar.
+    // Another file connection loads a table with the same name, in its own place.
     const other = await createConnection(roomy(deps), owner, {
       workspaceId,
       name: "Archivos de ventas",
@@ -910,13 +914,14 @@ describe("dos pasadas a la vez y otra conexión que carga la misma tabla (hallaz
 
     release();
     await second;
-    // La pasada detenida quitó por nombre en el lugar de la conexión borrada, que ya no existe.
+    // The stopped pass removed by name in the place of the deleted connection, which no longer
+    // exists.
     const gone = await store.placeOf(target);
     const schemas = await db.execute(
       sql`select count(*)::int as n from pg_namespace where nspname = ${gone.schema}`,
     );
     expect(schemas.rows).toEqual([{ n: 0 }]);
-    // La fila de la otra conexión dice "lista, 3 filas": su tabla tiene que seguir en el almacén.
+    // The row of the other connection says "ready, 3 rows": its table has to still be in the store.
     const rows = await db
       .select()
       .from(materialization)
@@ -930,7 +935,7 @@ describe("dos pasadas a la vez y otra conexión que carga la misma tabla (hallaz
 
 describe("la reproducción: quitar una conexión de archivos no cambia lo que ve otra", () => {
   it("el dataset de B sobre la tabla de A no lee nada de A en ningún momento, y quitar A no lo cambia", async () => {
-    // 1. A tiene `cifras_a` y ningún dataset; B tiene su tabla y un dataset `select n from cifras_a`.
+    // 1. A has `cifras_a` and no dataset; B has its table and a dataset `select n from cifras_a`.
     await populate();
     const b = await createConnection(roomy(deps), owner, {
       workspaceId,
@@ -977,13 +982,14 @@ describe("la reproducción: quitar una conexión de archivos no cambia lo que ve
       return isAppError(error) ? error.details.reason : error;
     };
 
-    // 2. La consulta por B ya no devuelve las filas de A: la base no le deja ver esa tabla.
+    // 2. The query through B no longer returns A's rows: the database does not let it see that
+    //    table.
     expect(await reasonOf(viaB("select n from cifras_a"))).toBe("table_not_in_connection");
     expect((await viaB("select n from cifras_de_b")).rows).toEqual([[5]]);
-    // 3. Quitar A se acepta.
+    // 3. Removing A is accepted.
     await deleteConnection(deps, owner, target);
     expect(await connectionRows()).toEqual([]);
-    // 4. B ve exactamente lo mismo que antes, y su dataset sigue ahí.
+    // 4. B sees exactly the same as before, and its dataset is still there.
     expect(await reasonOf(viaB("select n from cifras_a"))).toBe("table_not_in_connection");
     expect((await viaB("select n from cifras_de_b")).rows).toEqual([[5]]);
     expect(await db.select().from(dataset).where(eq(dataset.id, onB.id))).toHaveLength(1);
@@ -991,7 +997,7 @@ describe("la reproducción: quitar una conexión de archivos no cambia lo que ve
 });
 
 describe("el lugar de la conexión en el almacén (ADR 0064)", () => {
-  /** Si siguen el esquema y el rol de lectura de la conexión. */
+  /** Whether the schema and the read role of the connection remain. */
   async function placeLeft(): Promise<{ schemas: number; roles: number }> {
     const { schema, role } = await store.placeOf(target);
     const result = await db.execute(
@@ -1008,7 +1014,8 @@ describe("el lugar de la conexión en el almacén (ADR 0064)", () => {
     await deleteConnection(deps, owner, target);
     expect(await connectionRows()).toEqual([]);
     expect(await placeLeft()).toEqual({ schemas: 0, roles: 0 });
-    // Una sesión que se pida después (otra instancia, una consulta que llega tarde) no lo crea.
+    // A session requested afterwards (another instance, a query that arrives late) does not create
+    // it.
     const late = await appFailure(store.openSession(target));
     expect(late.code).toBe("not_found");
     expect(late.details.reason).toBe("connection_removed");
@@ -1016,7 +1023,7 @@ describe("el lugar de la conexión en el almacén (ADR 0064)", () => {
   });
 
   it("también se borra el lugar de una conexión que nunca tuvo tablas", async () => {
-    // Abrir una sesión lo prepara sin cargar nada: no queda ninguna fila que lo recuerde.
+    // Opening a session prepares it without loading anything: no row is left to remember it.
     await (await store.openSession(target)).close();
     expect(await placeLeft()).toEqual({ schemas: 1, roles: 1 });
     expect(await tableRows()).toEqual([]);
@@ -1035,7 +1042,7 @@ describe("el lugar de la conexión en el almacén (ADR 0064)", () => {
     await expect(deleteConnection({ ...deps, store: cut }, owner, target)).rejects.toThrow(
       "el almacén se cayó",
     );
-    // Quedó marcada, sin tablas, y con su esquema y su rol todavía en la base.
+    // It was left marked, without tables, and with its schema and role still in the database.
     expect(await marked()).toBe(true);
     expect(await tableRows()).toEqual([]);
     expect(await placeLeft()).toEqual({ schemas: 1, roles: 1 });
@@ -1043,7 +1050,7 @@ describe("el lugar de la conexión en el almacén (ADR 0064)", () => {
     expect(await sweepDeletingConnections(deps, {})).toEqual({ finished: 1, busy: 0, failed: 0 });
     expect(await connectionRows()).toEqual([]);
     expect(await placeLeft()).toEqual({ schemas: 0, roles: 0 });
-    // Repetir no falla ni crea nada.
+    // Repeating does not fail or create anything.
     await store.dropConnection(target);
     expect(await placeLeft()).toEqual({ schemas: 0, roles: 0 });
   });
@@ -1054,7 +1061,7 @@ describe("el lugar de la conexión en el almacén (ADR 0064)", () => {
     );
     expect(error.code).toBe("internal");
     expect(await marked()).toBe(false);
-    // Una conexión de SQL nunca tuvo lugar en el almacén: se borra sin él.
+    // A SQL connection never had a place in the store: it is deleted without it.
     const sqlConnection = await createConnection(roomy(deps), owner, {
       workspaceId,
       name: "Tienda",
@@ -1078,7 +1085,7 @@ describe("el lugar de la conexión en el almacén (ADR 0064)", () => {
 
 describe("la cola de borrados", () => {
   it("una conexión que siempre falla no tapa a las demás", async () => {
-    // A (la más vieja) tiene tablas que el almacén no puede quitar; B no.
+    // A (the oldest) has tables the store cannot remove; B does not.
     await populate();
     const poison = withHook(async () => {});
     const stuck: MaterializationStore = {
@@ -1119,17 +1126,17 @@ describe("la cola de borrados", () => {
     ).catch(() => {});
     expect(await marked()).toBe(true);
 
-    // Un solo turno por vuelta: primero A (la más vieja, nunca intentada), que falla...
+    // A single turn per round: first A (the oldest, never tried), which fails...
     const first = await sweepDeletingConnections({ ...deps, store: stuck }, { limit: 1 });
     expect(first).toEqual({ finished: 0, busy: 0, failed: 1 });
-    // ...y la vuelta siguiente le toca a B, aunque A siga ahí.
+    // ...and on the next round it is B's turn, even though A is still there.
     const second = await sweepDeletingConnections({ ...deps, store: stuck }, { limit: 1 });
     expect(second).toEqual({ finished: 1, busy: 0, failed: 0 });
     expect(await connectionRows()).toEqual([]);
     const left = await db.select().from(connection).where(eq(connection.id, a.connectionId));
     expect(left).toHaveLength(1);
     expect(left[0]?.deletionTriedAt).not.toBeNull();
-    // Cuando el almacén vuelve, A termina.
+    // When the store comes back, A finishes.
     expect(await sweepDeletingConnections(deps, {})).toEqual({ finished: 1, busy: 0, failed: 0 });
   });
 

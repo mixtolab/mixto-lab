@@ -1,8 +1,8 @@
 /**
- * Los widgets de tablas en el visor, en teléfono (390 px; tarea 13 de F2, ADR 0191): la tabla va
- * en tarjetas por páginas (D4: ninguna columna se pierde), la lista de ranking a lo ancho, y nada
- * obliga a desplazarse de lado. Con 100.000 filas se ordena y se pasa de página en tarjetas, y la
- * tabla de primera columna fija se desplaza dentro de su zona sin que la ventana de filas se corra.
+ * The table widgets in the viewer, on a phone (390 px; task 13 of F2, ADR 0191): the table goes in
+ * cards by pages (D4: no column is lost), the ranking list full width, and nothing forces one to
+ * scroll sideways. With 100,000 rows one sorts and pages through cards, and the table with a fixed
+ * first column scrolls inside its zone without the row window drifting.
  */
 import { LOCALE_COOKIE } from "../src/i18n/locales";
 import { cookieName } from "../src/lib/cookie-names";
@@ -33,7 +33,7 @@ test.beforeEach(async () => {
   await resetInstallation();
 });
 
-/** La fila de la tabla grande que tiene esa venta: la venta es una permutación de 1 a 100.000. */
+/** The row of the big table that has that sale: the sale is a permutation of 1 to 100,000. */
 const filaConVenta = (venta: number) =>
   Array.from({ length: FILAS_GRANDE }, (_, i) => i + 1).find((n) => ventaDe(n) === venta) ?? 0;
 const numero = (n: number) => new Intl.NumberFormat("es").format(n);
@@ -52,7 +52,7 @@ test("teléfono (390 px): la tabla va en tarjetas y la lista de ranking a lo anc
   await expect(tarjetas.locator("li[data-row]")).toHaveCount(25);
   await expect(tabla.locator("table")).toHaveCount(0);
   await lupaDentroDelCampo(tabla.getByRole("searchbox", { name: "Buscar en la tabla" }));
-  // Cada tarjeta trae todas las columnas: el día de título y las demás como nombre y valor.
+  // Each card brings all the columns: the day as title and the others as name and value.
   const primera = tarjetas.locator("li[data-row]").first();
   await expect(primera.locator("p").first()).toHaveText("1 mar 2026");
   await expect(primera.locator("dt")).toHaveText(["Venta", "Tickets"]);
@@ -61,14 +61,14 @@ test("teléfono (390 px): la tabla va en tarjetas y la lista de ranking a lo anc
   const ranking = celda(page, "Los mejores días");
   await expect(ranking.getByRole("listitem")).toHaveCount(5);
   await expect(ranking.getByRole("listitem").first()).toContainText("3900");
-  // A lo ancho: la lista ocupa el renglón entero, debajo de la tabla.
+  // Full width: the list takes the whole line, below the table.
   const anchos = await Promise.all(
     [tabla, ranking].map((c) => c.evaluate((e) => e.getBoundingClientRect().width)),
   );
   expect(anchos[1]).toBe(anchos[0]);
   await sinDesbordeHorizontal(page, "tablas");
 
-  // En oscuro la tarjeta toma el fondo del tema oscuro: otro color que en claro.
+  // In dark the card takes the background of the dark theme: a different color from light.
   const fondo = () => primera.evaluate((e) => getComputedStyle(e).backgroundColor);
   await page.emulateMedia({ colorScheme: "light" });
   const claro = await fondo();
@@ -98,7 +98,7 @@ test("teléfono (390 px): 100.000 filas se ordenan y pasan de página en tarjeta
   await fuenteDeTablas(page);
   await page.goto(`/w/${ESPACIO.direccion}/p/grandes`);
 
-  // En tarjetas: 25 por página, ordenar por venta y pasar a la página siguiente.
+  // In cards: 25 per page, sort by sales and go to the next page.
   const grande = celda(page, "Cien mil filas");
   const tarjetas = grande.getByRole("list", { name: "Tabla de datos" });
   await expect(tarjetas.locator("li[data-row]")).toHaveCount(25);
@@ -119,7 +119,7 @@ test("teléfono (390 px): 100.000 filas se ordenan y pasan de página en tarjeta
   await expect(grande).toContainText(`Filas 26 a 50 de ${numero(FILAS_GRANDE)}`);
   await sinDesbordeHorizontal(page, "tarjetas de 100.000 filas");
 
-  // Con la primera columna fija: la tabla se desplaza dentro de su zona.
+  // With the first column fixed: the table scrolls inside its zone.
   const fija = zona(page, "Cien mil filas, primera fija");
   await fija.scrollIntoViewIfNeeded();
   await expect(fija.locator("tbody tr[data-row]").first()).toBeVisible();
@@ -134,8 +134,8 @@ test("teléfono (390 px): 100.000 filas se ordenan y pasan de página en tarjeta
   expect(salto, "la fila 50.001 llega justo bajo el encabezado").not.toBeNull();
   const medio = await medirZona(page, "Cien mil filas, primera fija", mitad + 1);
   expect(medio.altos).toEqual([arriba.tema]);
-  // La fila queda bajo el encabezado, corrida solo por la media línea del borde del espaciador de
-  // arriba: lo mismo que sobra en el hueco, menos de un píxel y una sola vez.
+  // The row is left under the header, shifted only by the half line of the upper spacer's border:
+  // the same that is left over in the gap, less than a pixel and only once.
   expect(medio.corrimiento).toBe(medio.sobraArriba);
   expect(medio.sobraArriba).toBeGreaterThanOrEqual(0);
   expect(medio.sobraArriba).toBeLessThan(1);

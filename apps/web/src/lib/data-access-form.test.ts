@@ -21,7 +21,7 @@ const col = (name: string, label: string | null = null): KnownColumn => ({
   label,
 });
 
-/** La ficha de un dataset inventado, con lo que cada prueba le cambie. */
+/** The record of a made-up dataset, with whatever each test changes in it. */
 function sheetOf(change: {
   columns?: DatasetAccessDto["columns"];
   published?: DatasetAccessDto["published"];
@@ -91,7 +91,7 @@ describe("las filas de la lista", () => {
     const rows = accessRows(
       stateOf(
         sheetOf({ published: { number: 1, columns: [col("id"), col("total"), col("total")] } }),
-        // Que el borrador también la traiga no la cuenta de nuevo.
+        // That the draft also brings it does not count it again.
         { draftColumns: [col("total"), col("total"), col("total")] },
       ),
     );
@@ -110,9 +110,9 @@ describe("las filas de la lista", () => {
             number: 1,
             columns: [
               col("id"),
-              // El nombre que el dataset le pone a la segunda columna si la fuente no le da uno.
+              // The name the dataset gives the second column if the source gives it none.
               col(`${UNNAMED_COLUMN_PREFIX}2`),
-              // El mismo patrón en otro lugar es un nombre de la fuente.
+              // The same pattern in another place is a name of the source.
               col(`${UNNAMED_COLUMN_PREFIX}9`),
               col(long),
             ],
@@ -142,7 +142,7 @@ describe("las filas de la lista", () => {
     ]);
     const before = accessRows(stateOf(sheetOf({}), { choices }));
     expect(changedRows(before).map((row) => row.name)).toEqual(["monto", "documento"]);
-    // Otra persona marcó `documento` como oculta: ya no es un cambio de quien mira.
+    // Another person marked `documento` as hidden: it is no longer a change of whoever looks.
     const after = accessRows(
       stateOf(sheetOf({ columns: [{ column: "documento", class: "hidden" }] }), { choices }),
     );
@@ -303,11 +303,11 @@ describe("lo elegido sin guardar, como lo cuenta el editor", () => {
         ["monto", "hidden"],
         ["documento", "normal"],
         ["sueldo", "sensitive"],
-        // Igual a lo guardado: no es un cambio.
+        // Equal to what is saved: it is not a change.
         ["id", "normal"],
       ]),
     });
-    // «bono» se agregó a la lista y sigue normal: no hay nada suyo que guardar.
+    // «bono» was added to the list and stays normal: there is nothing of it to save.
     expect(unsavedClasses(draft, [])).toBe(3);
   });
 
@@ -321,7 +321,7 @@ describe("lo elegido sin guardar, como lo cuenta el editor", () => {
   it("una columna del borrador cuenta mientras el borrador la tenga", () => {
     const draft = draftOf(sheetOf({}), { choices: new Map([["canal", "hidden"]]) });
     expect(unsavedClasses(draft, [col("canal")])).toBe(1);
-    // El editor volvió a medir y la columna ya no está: no hay fila que guardar.
+    // The editor measured again and the column is no longer there: there is no row to save.
     expect(unsavedClasses(draft, [])).toBe(0);
   });
 });

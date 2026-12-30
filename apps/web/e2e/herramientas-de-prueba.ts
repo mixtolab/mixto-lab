@@ -1,10 +1,10 @@
 /**
- * Se carga antes que la app en la instalación de los recorridos con conectores de mentira
- * (`serve.ts conectores`). Deja armado el registro de herramientas de agente del proceso con las dos
- * de prueba. La app usa el registro que encuentra (`server/agent-door/registry.ts`) en lugar de
- * armar el suyo: el producto no cambia ni lleva código de prueba.
+ * Loaded before the app in the walkthroughs installation with fake connectors
+ * (`serve.ts conectores`). It leaves the process's agent tool registry built with the two test ones.
+ * The app uses the registry it finds (`server/agent-door/registry.ts`) instead of building its own:
+ * the product does not change or carry test code.
  *
- * `serve.ts` lo arma con esbuild en un archivo suelto y lo pasa a Node con `--import`.
+ * `serve.ts` builds it with esbuild into a loose file and passes it to Node with `--import`.
  */
 import { buildToolRegistry } from "../src/server/agent-door/registry";
 import { fakeTools } from "../src/server/agent-door/testing/tools";

@@ -13,12 +13,12 @@ test("invitar y aceptar: la invitada crea su cuenta con el enlace, entra con su 
   await completarPrimerArranque(page);
   const enlace = await invitar(page, INVITADO.correo, "Editor");
 
-  // Queda pendiente, con su rol y su vencimiento.
+  // It stays pending, with its role and its expiry.
   await page.reload();
   await expect(page.getByRole("heading", { name: "Invitaciones pendientes" })).toBeVisible();
   await expect(page.getByText(INVITADO.correo)).toBeVisible();
 
-  // La persona invitada abre el enlace desde su propio navegador.
+  // The invited person opens the link from their own browser.
   const invitada = await browser.newContext({ locale: "es-ES" });
   const paginaInvitada = await invitada.newPage();
   await paginaInvitada.goto(enlace);
@@ -33,13 +33,13 @@ test("invitar y aceptar: la invitada crea su cuenta con el enlace, entra con su 
     paginaInvitada.getByRole("heading", { name: `Te damos la bienvenida a ${ESPACIO.nombre}` }),
   ).toBeVisible();
 
-  // Aparece entre los miembros con el rol invitado y ya no queda pendiente.
+  // Appears among the members with the invited role and is no longer pending.
   await page.goto(`/w/${ESPACIO.direccion}/settings/members`);
   const fila = page.getByRole("listitem").filter({ hasText: INVITADO.correo });
   await expect(fila.filter({ hasText: "Editor" })).toBeVisible();
   await expect(page.getByText("No hay invitaciones pendientes.")).toBeVisible();
 
-  // El enlace sirvió una vez: otra persona que lo abra no entra.
+  // The link served once: another person who opens it does not get in.
   const otra = await browser.newContext({ locale: "es-ES" });
   const paginaOtra = await otra.newPage();
   await paginaOtra.goto(enlace);

@@ -3,7 +3,7 @@ import { sinDesbordeHorizontal } from "./cuenta";
 import { resetInstallation } from "./db";
 import { test } from "./fixtures";
 
-/** Los mismos recorridos en teléfono (390×844): además, nada ensancha la pantalla. */
+/** The same walkthroughs on a phone (390×844): besides, nothing widens the screen. */
 test.use({ viewport: { width: 390, height: 844 } });
 
 test.beforeEach(async () => {
@@ -14,7 +14,7 @@ recorridosDeComponentes(
   " en teléfono",
   {
     normal: (page) => page.setViewportSize({ width: 390, height: 844 }),
-    // Alta: ninguna sección llega a llenarla, y las barras fijas no caen encima.
+    // Height: no section gets to fill it, and the fixed bars do not fall on top.
     alta: (page) => page.setViewportSize({ width: 390, height: ALTO_DE_CAPTURA }),
   },
   (page) => sinDesbordeHorizontal(page, "componentes"),

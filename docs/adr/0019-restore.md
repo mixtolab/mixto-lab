@@ -1,58 +1,57 @@
-# 0019. Restauración y vuelta a la versión anterior
+# 0019. Restore and rollback to the previous version
 
-Fecha: 2026-11-17. Estado: aceptada. Tarea 19 de F0. (El 0018 lo usa la tarea 16.)
+Date: 2026-11-17. Status: accepted. Task 19 of F0. (0018 is used by task 16.)
 
-## Decisión
+## Decision
 
-- **`deploy/server/restore.sh <respaldo>`** restaura un respaldo de la tarea 14 en la
-  instalación de esa carpeta. Comprueba `SHA256SUMS`; se niega si el respaldo viene de una
-  versión más nueva que el código (compara la última migración aplicada del respaldo con la
-  última que trae la imagen, y si no puede leer alguna de las dos no sigue); sin `--replace` se
-  niega si la base ya tiene personas; detiene app, programador, respaldo diario y proxy.
-- **Una restauración que falla no cambia nada.** El respaldo se carga con `pg_restore` en una
-  base aparte y sus archivos se desempacan en una carpeta aparte (dentro de la de temporales del
-  almacén, que la app no ve y el respaldo no copia). Recién cuando las dos cosas salieron bien se
-  cambia la base (se borra la vieja y se renombra la nueva) y se cambian los archivos. Las
-  huellas solo dicen que la copia es igual a la que se hizo, no que cargue: por eso se prueba
-  cargándola antes de tocar lo que hay. Pide espacio para una segunda copia mientras dura.
-- **La llave se comprueba antes de abrir la app.** Tras el cambio arranca solo la app (la
-  migración lleva un respaldo viejo a la versión actual), sin proxy ni programador: nadie entra
-  de afuera y nadie sella nada. Si la llave abre lo guardado, levanta todo. Si no, deja todo
-  detenido y lo dice.
-- **Comprobación de la llave maestra.** La instalación guarda en `app_setting`
-  (`secrets.key_check`) un texto conocido sellado con su llave. La primera llamada al punto de
-  entrada de tareas lo crea; si lo selló una llave que ahora solo abre, se vuelve a sellar con
-  la de hoy, para que rotar no lo deje sin abrir. `/api/health` dice si abre. Después de
-  restaurar, `restore.sh` lo mira como se dice arriba: si la llave de `.env` no es la del
-  respaldo, la app no llega a atender a nadie ni a sellar secretos nuevos con una llave que no
-  corresponde a lo guardado. Se guarda el texto sellado tal cual: su formato ya lleva versión
-  (`mxs1`).
-- **La llave se guarda aparte y se trae al instalar** (`MASTER_KEY=… ./install.sh`). Los demás
-  secretos se generan de nuevo: no hacen falta para recuperar los datos.
-- **Volver a la versión anterior es restaurar el respaldo de antes de actualizar** con el código
-  de esa versión. Las migraciones van solo hacia adelante y lo guardado por la versión nueva
-  queda en su formato (ADR 0005), así que cambiar solo el código no basta.
+- **`deploy/server/restore.sh <respaldo>`** restores a task 14 backup into the installation in that
+  folder. It checks `SHA256SUMS`; it refuses if the backup comes from a version newer than the code (it
+  compares the last migration applied in the backup with the last one the image ships, and if it cannot
+  read either of the two it does not proceed); without `--replace` it refuses if the database already
+  has people; it stops the app, the scheduler, the daily backup and the proxy.
+- **A failed restore changes nothing.** The backup is loaded with `pg_restore` into a separate database
+  and its files are unpacked into a separate folder (inside the store's temporary one, which the app
+  does not see and the backup does not copy). Only when both succeed is the database swapped (the old
+  one is dropped and the new one renamed) and the files swapped. The checksums only say the copy matches
+  the one that was made, not that it loads: that is why it is tested by loading it before touching what
+  is there. It needs space for a second copy while it runs.
+- **The key is checked before the app is opened.** After the swap only the app starts (migration brings
+  an old backup up to the current version), without the proxy or the scheduler: nobody gets in from
+  outside and nobody seals anything. If the key opens what is saved, everything is brought up. If not,
+  everything is left stopped and it says so.
+- **Master key check.** The installation saves a known text in `app_setting` (`secrets.key_check`),
+  sealed with its key. The first call to the task entry point creates it; if it was sealed with a key
+  that can now only open, it is resealed with the current one, so that rotating does not leave it
+  impossible to open. `/api/health` says whether it opens. After restoring, `restore.sh` checks it as
+  described above: if the key in `.env` is not the backup's, the app never gets to serve anyone or to
+  seal new secrets with a key that does not match what is saved. The sealed text is saved as is: its
+  format already carries a version (`mxs1`).
+- **The key is kept separately and supplied at install time** (`MASTER_KEY=… ./install.sh`). The other
+  secrets are generated again: they are not needed to recover the data.
+- **Going back to the previous version means restoring the backup taken before updating**, with that
+  version's code. Migrations only go forward and what the new version saved stays in its format (ADR
+  0005), so changing only the code is not enough.
 
-## Propuestas que no estaban pedidas
+## Proposals that were not asked for
 
-La comprobación de la llave (fila nueva en `app_setting`, sin migración); que `restore.sh` se
-niegue sin `--replace` si hay personas; que una instancia con la llave equivocada responda 503 en
-`/api/health`.
+The key check (a new row in `app_setting`, with no migration); having `restore.sh` refuse without
+`--replace` if there are people; having an instance with the wrong key return 503 from `/api/health`.
 
-De la revisión: cargar el respaldo aparte y cambiar al final, para que una restauración que
-falla no deje la instalación sin datos; y comprobar la llave con el proxy y el programador
-detenidos (antes la app con la llave equivocada quedaba abierta uno o dos minutos).
+From the review: loading the backup separately and swapping at the end, so that a failed restore does
+not leave the installation without data; and checking the key with the proxy and the scheduler stopped
+(before, the app with the wrong key stayed open for one or two minutes).
 
-## Cómo se prueba
+## How it is tested
 
-- `packages/platform/src/secrets/key-check.test.ts`: se crea en la primera llamada, no abre con
-  otra llave y no se pisa, se vuelve a sellar al rotar, una sola fila con cinco llamadas a la vez.
-- Recorrido anotado en la bitácora de F0: respaldo de una instalación con datos hechos desde la
-  interfaz; instalación borrada entera; instalación nueva con solo la llave guardada; restaurar;
-  los datos quedan iguales tabla por tabla, se entra con la misma contraseña; con otra llave la
-  app queda detenida; un respaldo de una versión más nueva se rechaza; y una actualización a una
-  versión con una migración nueva se deshace con el respaldo de antes de actualizar.
-- La revisión repitió ese recorrido con el guion nuevo (bitácora de F0, "Revisión de las tareas
-  14, 15 y 19") y sumó: un respaldo que no carga o cuyos archivos no desempacan, con huellas que
-  calzan, deja la base y los archivos como estaban; y durante la comprobación con la llave
-  equivocada solo corren la base y la app.
+- `packages/platform/src/secrets/key-check.test.ts`: it is created on the first call, does not open with
+  another key and is not overwritten, is resealed on rotation, and there is a single row with five calls
+  at once.
+- A walkthrough recorded in the F0 log: backup of an installation with data entered through the
+  interface; the installation deleted entirely; a new installation with only the saved key; restoring;
+  the data are identical table by table and one signs in with the same password; with a different key
+  the app stays stopped; a backup from a newer version is rejected; and an update to a version with a
+  new migration is undone with the backup taken before updating.
+- The review repeated that walkthrough with the new script (F0 log, "Review of tasks 14, 15 and 19") and
+  added: a backup that does not load or whose files do not unpack, with checksums that match, leaves the
+  database and the files as they were; and during the check with the wrong key only the database and the
+  app run.

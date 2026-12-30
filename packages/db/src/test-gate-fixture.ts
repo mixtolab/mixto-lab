@@ -1,12 +1,12 @@
 /**
- * Proceso hijo de las pruebas de la compuerta (`test-gate.test.ts`): pide una reserva con el
- * semáforo de verdad (otro espacio de llaves, con un tope chico), cuenta por la salida cada vez que
- * no entra, avisa cuando entra y se queda vivo con ella hasta que el padre lo mate. Sirve para ver
- * que, si el dueño muere o se detiene sin soltar nada, los lugares y la admisión vuelven solos.
+ * Child process of the gate tests (`test-gate.test.ts`): it asks for a reservation with the real
+ * semaphore (another key space, with a small cap), reports through the output each time it does not get
+ * in, warns when it gets in and stays alive with it until the parent kills it. It serves to see that, if
+ * the owner dies or stops without releasing anything, the slots and admission come back by themselves.
  *
- * Uso: test-gate-fixture <espacio> <tope> <lugares> [opciones en JSON: starveAfterMs, stallMs, noticeMs]
- * Salida, una línea por cosa: `espera|<motivo>`, `aviso|<aviso periódico>` (con `noticeMs`, el mismo
- * aviso que da cada archivo de pruebas, ver `test-gate-notice.ts`) y `listo`.
+ * Usage: test-gate-fixture <space> <cap> <slots> [JSON options: starveAfterMs, stallMs, noticeMs]
+ * Output, one line per thing: `espera|<reason>`, `aviso|<periodic notice>` (with `noticeMs`, the same
+ * notice each test file gives, see `test-gate-notice.ts`) and `listo`.
  */
 import { type GateOptions, testGateAdminUrl } from "./test-gate";
 import { acquireLeaseWithNotices } from "./test-gate-notice";

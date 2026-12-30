@@ -1,10 +1,10 @@
 /**
- * El límite de peticiones no depende del reloj del proceso (revisión, ADR 0125). Las
- * ventanas se miden con la hora de la base, y su limpieza también: un proceso con el reloj corrido
- * no puede borrar una ventana vigente, ni la suya ni la de otra instancia.
+ * The request limit does not depend on the process clock (review, ADR 0125). Windows are measured
+ * with the database time, and their cleanup too: a process with a skewed clock cannot delete a
+ * current window, neither its own nor another instance's.
  *
- * Aquí no se inyecta `now`: se corre como en la app, con la hora de la base, y se adelanta o se
- * atrasa solo el reloj del proceso.
+ * Here `now` is not injected: it runs as in the app, with the database time, and only the process
+ * clock is moved forward or back.
  */
 import { createLogger, uuidv7 } from "@mixto/core";
 import { authThrottle, type Database, pruneThrottle } from "@mixto/db";
@@ -49,7 +49,7 @@ const failuresOf = async (key: string) =>
       .where(eq(authThrottle.key, `w:${key}`))
   )[0]?.failures;
 
-/** Corre el reloj de este proceso; el de la base sigue en su hora. */
+/** Skews this process's clock; the database's stays on time. */
 const shiftProcessClock = (ms: number) =>
   vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + ms });
 
@@ -74,14 +74,14 @@ describe.each([
     expect((await admit({ db, logger }, [only])).ok).toBe(true);
     const rejected = await admit({ db, logger }, [only]);
     if (rejected.ok) throw new Error("la segunda no cabe");
-    // La ventana es de una hora y se acaba de abrir: falta casi toda.
+    // The window is one hour and has just opened: almost all of it is left.
     expect(rejected.retryAfterSeconds).toBeGreaterThan(59 * 60);
     expect(rejected.retryAfterSeconds).toBeLessThanOrEqual(60 * 60);
   });
 
   it("dejar pasar una petición no borra la ventana vigente de otra llave", async () => {
     const other = rule({ max: 1 });
-    // La cuenta otra instancia, con su reloj en hora.
+    // Another instance counts it, with its clock on time.
     expect((await admit({ db, logger }, [other])).ok).toBe(true);
     shiftProcessClock(shift);
     expect((await admit({ db, logger }, [rule()])).ok).toBe(true);
@@ -93,7 +93,7 @@ describe.each([
     const live = rule({ max: 1 });
     expect((await admit({ db, logger }, [live])).ok).toBe(true);
     shiftProcessClock(shift);
-    // Como la corre `throttle.ts` después de una entrada buena, con la hora del proceso.
+    // As `throttle.ts` runs it after a good sign-in, with the process time.
     const at = new Date();
     await pruneThrottle(db, new Date(at.getTime() - LONGEST_THROTTLE_WINDOW_MS), at);
     expect(await failuresOf(live.key)).toBe(1);
@@ -104,7 +104,7 @@ describe("la limpieza de las ventanas, con la hora de la base", () => {
   it("una ventana que cerró hace más que la más larga se borra al dejar pasar una petición", async () => {
     const closed = rule();
     expect((await admit({ db, logger }, [closed])).ok).toBe(true);
-    // Se la envejece en la base: empezó hace dos horas.
+    // It is aged in the database: it started two hours ago.
     await db
       .update(authThrottle)
       .set({ lastAttemptAt: new Date(Date.now() - 2 * HOUR) })

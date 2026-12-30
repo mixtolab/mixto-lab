@@ -1,62 +1,59 @@
-# 0135. El día de una suma de la limpieza no puede ser uno ya cerrado
+# 0135. The day of a cleanup sum cannot be one already closed
 
-Fecha: 2026-11-24. Estado: en main, sin revisar. Arreglo (N3), grave 2 de la
-frontera F1-3. Sigue al [ADR 0116](0116-one-row-per-day-and-no-prewarming-without-a-value.md). No toca rutas sensibles.
+Date: 2026-11-24. Status: in main, not reviewed. Fix (N3), serious finding 2 of boundary F1-3. It
+follows [ADR 0116](0116-one-row-per-day-and-no-prewarming-without-a-value.md). It does not touch
+sensitive paths.
 
-## El problema
+## The problem
 
-Cada lote de la limpieza sumaba lo borrado al día que sale de `now`, la hora con que arrancó la
-corrida. Una corrida larga, o un proceso detenido que despierta, trae la hora de ayer: si otra
-corrida ya cerró ese día, la suma lo recreaba y el cierre siguiente escribía una segunda
-`query_run.pruned` para el mismo día y espacio. Además la tarea no miraba la señal de corte: dada por
-fallida, seguía borrando.
+Each cleanup batch added its deletions to the day derived from `now`, the run's start time. A long run,
+or a paused process waking up, carries yesterday's time: if another run had closed that day, the sum
+recreated it, and the next close wrote a second `query_run.pruned` for the same day and workspace. Also,
+the task ignored the abort signal: marked failed, it kept deleting.
 
-## Qué se decidió
+## What was decided
 
-1. **El día de una suma sale de la hora de la base, leída dentro del lote y después de tomar un
-   candado.** El día es `localDay(zona, max(now, clock_timestamp()))`: nunca anterior al de la base.
-   No se usa `now()` (es la hora de inicio de la transacción, anterior al candado).
-2. **Un turno por espacio que toman las dos cosas**: la fila del espacio en `workspace`, con
-   `select ... for no key update` (`lockPruneDays`), tomado por la suma (en orden de espacio, tras
-   borrar) y por el cierre (antes de tomar cada día). Se suelta al terminar la transacción. No es
-   un `pg_advisory_*`: el [ADR 0067](0067-first-start-takes-turns.md) los prohíbe, porque un
-   número suelto no es de nadie. La fila es algo que la base nombra. Elegí `no key update` y no
-   `update`: solo choca con otra suma, otro cierre o un cambio de los ajustes del mismo espacio;
-   insertar historial o auditoría del espacio (que toma `for key share` sobre la fila) no espera, y
-   dos espacios distintos tampoco. Los dos toman las filas en orden de espacio, así que no se
-   traban entre sí. Así una
-   suma o ya terminó antes del cierre (y su total entra al día) o llega después y ve la hora de la
-   base, que ya no es la de un día cerrado. Nada depende de que la corrida termine antes de
-   medianoche.
-3. **La señal de corte llega a los lotes.** `housekeeping` recibe la señal del programador y
-   `pruneQueryRuns` y `closePruneDays` la miran antes de cada lote y al abrir su transacción: dada
-   por fallida, la tarea no borra otro lote.
-4. Una suma que llega con la base ya en otro día **va al día abierto** (el de la base), sin perderse.
+1. **A sum's day comes from database time, read inside the batch after taking a lock.** The day is
+   `localDay(zona, max(now, clock_timestamp()))`: never earlier than the database's. `now()` is not used
+   (it is the transaction's start time, before the lock).
+2. **One per-workspace turn taken by both**: the workspace's row in `workspace`, via
+   `select ... for no key update` (`lockPruneDays`), taken by the sum (in workspace order, after
+   deleting) and by the close (before taking each day). Released at transaction end. Not a
+   `pg_advisory_*`: [ADR 0067](0067-first-start-takes-turns.md) forbids them, since a bare number
+   belongs to nobody. A row is something the database names. I chose `no key update` over `update`: it
+   conflicts only with another sum, close or settings change of the same workspace; inserting history or
+   audit (which takes `for key share` on the row) does not wait, nor do different workspaces. Both lock
+   rows in workspace order, so no deadlock. So a sum either finished before the close (its total counted
+   in the day) or arrives after and sees database time, no longer a closed day. Nothing depends on the
+   run finishing before midnight.
+3. **The abort signal reaches batches.** `housekeeping` receives the scheduler's signal and
+   `pruneQueryRuns` and `closePruneDays` check it before each batch and on opening its transaction:
+   marked failed, the task deletes no further batch.
+4. A sum arriving when the database is already on another day **goes to the open day** (the database's),
+   not lost.
 
-Sin migración: no hace falta una marca de días cerrados, porque el día de una suma sale de la base y
-el cierre solo cierra días anteriores a su `now`.
+No migration: no closed-day marker is needed, since a sum's day comes from the database and the close
+only closes days before its `now`.
 
-## Lo que se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **`now` del cierre no va por delante de la base** (`tick` lo saca de la base). Si fallara, un día
-  se cierra antes de tiempo y una suma de ese día abre otra fila que se cierra aparte: dos filas de
-  auditoría, ninguna suma perdida.
-- **El reloj de la base avanza** (`clock_timestamp()`). Si retrocediera, ocurre lo mismo que arriba.
-- **Quien tenga la fila del espacio tomada por fuera** (un cambio de ajustes, quien opera la base)
-  hace esperar a la suma o al cierre de ese espacio hasta que termine su transacción. Quien puede
-  tomar esa fila ya puede escribir en el espacio. Un espacio borrado a mitad de lote no tiene fila:
-  la suma falla por la llave foránea, el lote se deshace entero (borrado y suma) y lo toma la hora
-  siguiente; no se pierde nada.
-- **Parada tras el lote**: un lote en curso termina (borrado y suma son una transacción); lo que
-  quede lo toma la hora siguiente.
+- **The close's `now` is not ahead of the database** (`tick` takes it from the database). Otherwise a
+  day closes early and a sum for it opens another row closed separately: two audit rows, no sum lost.
+- **The database clock moves forward** (`clock_timestamp()`). If it went backwards, the same happens.
+- **Anyone holding the workspace row externally** (a settings change, a database operator) makes that
+  workspace's sum or close wait until their transaction ends. Whoever can take that row can already
+  write in the workspace. A workspace deleted mid-batch has no row: the sum fails on the foreign key,
+  the whole batch (deletion and sum) rolls back and the next hour retries; nothing is lost.
+- **Stopping after a batch**: the one in progress finishes (deletion and sum are one transaction); the
+  next hour takes the rest.
 
-## Propuestas (no estaban pedidas)
+## Proposals (they were not asked for)
 
-- El parámetro `clock` de `pruneQueryRuns`, solo para que las pruebas muevan la hora de la base.
+- The `clock` parameter of `pruneQueryRuns`, only so tests can move database time.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Si se agrega otra suma o cierre sobre `query_run_prune_day`, debe tomar `lockPruneDays`.
-- Ningún turno nuevo va sobre un `pg_advisory_*` (ADR 0067, `pnpm check:locks`).
-- Una tabla o columna de "último día cerrado" por espacio permitiría eliminar la suposición del
-  `now` del cierre; requiere migración y no se hizo aquí.
+- If another sum or close over `query_run_prune_day` is added, it must take `lockPruneDays`.
+- New turns never use `pg_advisory_*` (ADR 0067, `pnpm check:locks`).
+- A table or column of "last closed day" per workspace would remove the close's `now` assumption; it
+  needs a migration, not done here.

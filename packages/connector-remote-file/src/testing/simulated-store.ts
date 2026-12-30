@@ -1,34 +1,33 @@
 /**
- * Un almacén de objetos de mentira, escrito de cero según la interfaz pública S3 en lo que el
- * conector usa, con datos inventados: un servidor HTTP en un puerto que pide el sistema (nunca uno
- * fijo).
+ * A fake object store, written from scratch following the public S3 interface in what the connector
+ * uses, with made-up data: an HTTP server on a port asked from the system (never a fixed one).
  *
- * - `GET /{contenedor}/{clave}` (el contenedor en la ruta) o `GET /{clave}` con el contenedor como
- *   nombre (`Host: {contenedor}.{servidor}`): el archivo. Entiende `Range: bytes=a-b` (responde
- *   206 con `content-range`, y 416 `InvalidRange` si el archivo está vacío).
- * - Cada petición tiene que venir firmada con la versión 4 de la firma en la cabecera
- *   `authorization`. La firma se revisa aquí con una implementación propia, armada desde lo que
- *   llega por la red (la ruta tal como viajó, las cabeceras que dice que firmó), no con la del
- *   conector: si las dos se equivocaran igual, `sigv4.test.ts` lo ve contra los ejemplos
- *   publicados, y esta revisión ve que lo firmado sea lo que se mandó.
- * - Los permisos van por llave, como una política de solo lectura: en qué carpetas puede leer
- *   archivos (`s3:GetObject`) y cuáles puede listar (`s3:ListBucket`). Como en la interfaz de
- *   verdad, un archivo que no existe responde 404 `NoSuchKey` solo a quien puede listar esa
- *   carpeta; a quien no, 403 `AccessDenied`, igual que uno que no puede leer.
+ * - `GET /{container}/{key}` (the container in the path) or `GET /{key}` with the container as
+ *   name (`Host: {container}.{server}`): the file. It understands `Range: bytes=a-b` (answers
+ *   206 with `content-range`, and 416 `InvalidRange` if the file is empty).
+ * - Each request has to come signed with version 4 of the signature in the
+ *   `authorization` header. The signature is checked here with its own implementation, built from what
+ *   arrives over the network (the path as it travelled, the headers it says it signed), not with the
+ *   connector's: if both were wrong the same way, `sigv4.test.ts` sees it against the published
+ *   examples, and this check sees that what was signed is what was sent.
+ * - Permissions go per key, like a read-only policy: in which folders it can read
+ *   files (`s3:GetObject`) and which it can list (`s3:ListBucket`). As in the real
+ *   interface, a file that does not exist answers 404 `NoSuchKey` only to whoever can list that
+ *   folder; to whoever cannot, 403 `AccessDenied`, the same as one they cannot read.
  *
- * Los errores llevan la forma de los de la interfaz de verdad (`<Error><Code>…</Code>…</Error>`):
- * 403 `InvalidAccessKeyId`, `SignatureDoesNotMatch`, `AccessDenied` y `RequestTimeTooSkewed`, 400
- * `AuthorizationHeaderMalformed` (otra región), 404 `NoSuchKey` y `NoSuchBucket`.
+ * Errors have the shape of those of the real interface (`<Error><Code>…</Code>…</Error>`): 403
+ * `InvalidAccessKeyId`, `SignatureDoesNotMatch`, `AccessDenied` and `RequestTimeTooSkewed`, 400
+ * `AuthorizationHeaderMalformed` (another region), 404 `NoSuchKey` and `NoSuchBucket`.
  *
- * Cualquier método que no sea `GET` responde 403 `AccessDenied` y se cuenta como una escritura: el
- * conector nunca debería provocar ninguna.
+ * Any method that is not `GET` answers 403 `AccessDenied` and is counted as a write: the connector
+ * should never cause any.
  */
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
 export interface SimObject {
   readonly bytes: Uint8Array;
-  /** Entregar en trozos de este tamaño, esperando `delayMs` entre uno y otro. */
+  /** Deliver in chunks of this size, waiting `delayMs` between one and the other. */
   readonly chunkBytes?: number;
   readonly delayMs?: number;
 }
@@ -36,11 +35,14 @@ export interface SimObject {
 export interface SimStoreKey {
   readonly accessKeyId: string;
   readonly secretAccessKey: string;
-  /** Las carpetas (prefijos) donde la llave puede leer archivos. */
+  /** The folders (prefixes) where the key can read files. */
   readonly read: readonly string[];
-  /** Las carpetas que la llave puede listar. */
+  /** The folders the key can list. */
   readonly list: readonly string[];
-  /** Las carpetas donde podría escribir. Nada se escribe: solo hace de llave con más permisos. */
+  /**
+   * The folders where it could write. Nothing is written: it only acts as a key with more
+   * permissions.
+   */
   readonly write?: readonly string[];
 }
 
@@ -51,37 +53,37 @@ export interface LoggedStoreRequest {
   readonly range: string | null;
   readonly accessKeyId: string | null;
   readonly status: number;
-  /** El código de error, si fue un error. */
+  /** The error code, if it was an error. */
   readonly code: string | null;
 }
 
 export interface StoreStats {
   readonly requests: LoggedStoreRequest[];
   inFlight: number;
-  /** Peticiones que no fueron `GET`. */
+  /** Requests that were not `GET`. */
   writes: number;
 }
 
 export interface SimulatedStoreOptions {
   readonly bucket: string;
   readonly region: string;
-  /** El nombre del servidor, para el contenedor como nombre (`{contenedor}.{host}`). */
+  /** The server name, for the container as name (`{container}.{host}`). */
   readonly host?: string;
-  /** El reloj del almacén. Por defecto, el de la máquina. */
+  /** The store's clock. By default, the machine's. */
   readonly now?: () => Date;
 }
 
 export interface SimulatedStore {
-  /** `http://127.0.0.1:{puerto}`. */
+  /** `http://127.0.0.1:{port}`. */
   readonly endpoint: string;
   readonly port: number;
   readonly bucket: string;
   readonly region: string;
-  /** Pone o reemplaza un archivo. */
+  /** Puts or replaces a file. */
   put(key: string, object: SimObject | string): void;
-  /** Suma una llave con sus permisos. */
+  /** Adds a key with its permissions. */
   addKey(key: SimStoreKey): SimStoreKey;
-  /** Se llama antes de entregar cada archivo, con cuántas veces se entregó ya. */
+  /** Called before delivering each file, with how many times it was already delivered. */
   onDownload: ((key: string, delivered: number) => void) | null;
   readonly stats: StoreStats;
   close(): Promise<void>;
@@ -89,14 +91,16 @@ export interface SimulatedStore {
 
 const encoder = new TextEncoder();
 const EMPTY_HASH = createHash("sha256").digest("hex");
-/** Lo que puede diferir el reloj de quien firma del del almacén. */
+/** How much the signer's clock can differ from the store's. */
 const MAX_SKEW_MS = 15 * 60 * 1000;
 
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** Codifica como pide la firma: todo salvo `A-Z a-z 0-9 - _ . ~`, en `%XX` con mayúscula. */
+/**
+ * Encodes as the signature asks: everything except `A-Z a-z 0-9 - _ . ~`, as `%XX` in upper case.
+ */
 function strictEncode(text: string): string {
   let out = "";
   for (const byte of encoder.encode(text)) {
@@ -108,7 +112,7 @@ function strictEncode(text: string): string {
   return out;
 }
 
-/** Los parámetros como los firma la versión 4, leídos desde la consulta tal como llegó. */
+/** The parameters as version 4 signs them, read from the query as it arrived. */
 function canonicalQueryOf(raw: string): string {
   if (raw === "") return "";
   return raw
@@ -163,7 +167,7 @@ function headerText(request: IncomingMessage, name: string): string | null {
   return (Array.isArray(value) ? value.join(",") : value).trim().replace(/\s+/g, " ");
 }
 
-/** La firma que corresponde a la petición tal como llegó, con el secreto de la llave. */
+/** The signature that corresponds to the request as it arrived, with the key's secret. */
 function expectedSignature(
   request: IncomingMessage,
   auth: Authorization,
@@ -249,7 +253,7 @@ export async function startSimulatedStore(options: SimulatedStoreOptions): Promi
     return `<?xml version="1.0" encoding="UTF-8"?>\n<Error><Code>${code}</Code><Message>${code}</Message><RequestId>SIM0000000000000</RequestId></Error>`;
   }
 
-  /** El contenedor y la clave de la petición, por la ruta o por el nombre del servidor. */
+  /** The container and key of the request, by the path or by the server name. */
   function locate(request: IncomingMessage): { bucket: string; key: string } | null {
     const raw = (request.url ?? "/").split("?")[0] ?? "/";
     const hostName = (request.headers.host ?? "").replace(/:\d+$/, "");
@@ -321,7 +325,7 @@ export async function startSimulatedStore(options: SimulatedStoreOptions): Promi
     log({ bucket: place?.bucket ?? null, key: place?.key ?? null });
     if (place === null) return fail(400, "InvalidURI");
     if (place.bucket !== bucket) return fail(404, "NoSuchBucket");
-    // Sin clave es listar el contenedor: el conector no lo hace nunca.
+    // Without a key it is listing the container: the connector never does it.
     if (place.key === "") return fail(403, "AccessDenied");
     const object = objects.get(place.key);
     if (!within(place.key, account.read)) return fail(403, "AccessDenied");

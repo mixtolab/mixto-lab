@@ -1,6 +1,6 @@
 /**
- * Con quién se acepta hablar sin cifrar (ADR 0120): la propia máquina, y lo que la
- * instalación declara. Se decide por el texto: ninguna de estas pruebas resuelve un nombre.
+ * With whom talking unencrypted is accepted (ADR 0120): the machine itself, and what the
+ * installation declares. It is decided by the text: none of these tests resolves a name.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -86,7 +86,7 @@ describe("allowsPlaintext", () => {
     expect(allowsPlaintext("MINIO.interno", declared)).toBe(true);
     expect(allowsPlaintext("bucket.minio.interno", declared)).toBe(true);
     expect(allowsPlaintext("a.b.minio.interno", declared)).toBe(true);
-    // El borde de una etiqueta: ni un sufijo de texto ni un nombre más corto ni más largo.
+    // The edge of a label: neither a text suffix nor a shorter or longer name.
     expect(allowsPlaintext("malminio.interno", declared)).toBe(false);
     expect(allowsPlaintext("minio.interno.example.test", declared)).toBe(false);
     expect(allowsPlaintext("interno", declared)).toBe(false);
@@ -94,11 +94,11 @@ describe("allowsPlaintext", () => {
   });
 
   it("un nombre no calza con un rango, y una IP no calza con un nombre: nada se resuelve", () => {
-    // Que `minio` resuelva a 10.0.0.5 no cambia nada: se mira el texto.
+    // That `minio` resolves to 10.0.0.5 changes nothing: the text is looked at.
     expect(allowsPlaintext("minio", ["10.0.0.0/8"])).toBe(false);
     expect(allowsPlaintext("10.0.0.5", ["minio"])).toBe(false);
     expect(allowsPlaintext("10.0.0.5", ["10"])).toBe(false);
-    // Una IP declarada no se vuelve un dominio: `x.10.0.0.5` es un nombre, no esa IP.
+    // A declared IP does not become a domain: `x.10.0.0.5` is a name, not that IP.
     expect(allowsPlaintext("bucket.10.0.0.5", ["10.0.0.5"])).toBe(false);
     expect(allowsPlaintext("10.0.0.5.ejemplo.test", ["10.0.0.5"])).toBe(false);
   });
@@ -110,7 +110,7 @@ describe("allowsPlaintext", () => {
     expect(allowsPlaintext("10.0.0.6", ["10.0.0.5"])).toBe(false);
     expect(allowsPlaintext("172.16.0.1", ["172.16.0.0/12"])).toBe(true);
     expect(allowsPlaintext("172.32.0.1", ["172.16.0.0/12"])).toBe(false);
-    // /30 son cuatro direcciones, de .8 a .11.
+    // /30 is four addresses, from .8 to .11.
     expect(allowsPlaintext("192.168.1.11", ["192.168.1.8/30"])).toBe(true);
     expect(allowsPlaintext("192.168.1.12", ["192.168.1.8/30"])).toBe(false);
     expect(allowsPlaintext("192.168.1.7", ["192.168.1.8/30"])).toBe(false);
@@ -122,7 +122,7 @@ describe("allowsPlaintext", () => {
     expect(allowsPlaintext("fe80::5", ["fd00::/8"])).toBe(false);
     expect(allowsPlaintext("fd00::5", ["fd00::5"])).toBe(true);
     expect(allowsPlaintext("fd00::6", ["fd00::5"])).toBe(false);
-    // Una familia no calza con la otra.
+    // One family does not match the other.
     expect(allowsPlaintext("fd00::5", ["10.0.0.0/8"])).toBe(false);
     expect(allowsPlaintext("10.0.0.5", ["fd00::/8"])).toBe(false);
   });

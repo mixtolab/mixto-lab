@@ -1,24 +1,27 @@
 /**
- * El conteo de conexiones de cada proceso de pruebas (ADR 0086). Un solo punto de paso: el
- * `connect` de `pg.Client`, por donde pasan todas las conexiones de la corrida (los pools de
- * `pg.Pool`, `createDatabase`, el pool de lectura del almacén, los clientes sueltos de una prueba).
- * Hay una sola versión de `pg` en el repo, así que es el mismo módulo para todos.
+ * The connection count of each test process (ADR 0086). A single choke point: the `connect` of
+ * `pg.Client`, through which all the connections of the run go (the `pg.Pool` pools,
+ * `createDatabase`, the store's read pool, the loose clients of a test). There is a single version
+ * of `pg` in the repo, so it is the same module for everyone.
  *
- * Cada archivo de pruebas tiene una reserva de lugares (`test-gate.ts`) y un presupuesto de
- * conexiones igual a ella, menos el lugar de la conexión de la reserva. Si el archivo pide una más
- * de las que tiene, **el error se ve y nombra el archivo**: no espera lugares nuevos a mitad de
- * camino, porque esperar con lugares ya tomados es lo que puede trabar a todos (ADR 0086).
+ * Each test file has a reservation of slots (`test-gate.ts`) and a connection budget equal to it,
+ * minus the slot of the reservation connection. If the file asks for one more than it has, **the
+ * error shows and names the file**: it does not wait for new slots halfway, because waiting with
+ * slots already taken is what can deadlock everyone (ADR 0086).
  *
- * Lo único que espera es lo propio: una conexión que ya se cerró (su `end` todavía no llegó) deja
- * su lugar a la siguiente en milisegundos, y un pool que cierra una conexión y abre otra pasa por
- * ahí. Esa espera es corta y no depende de nadie más.
+ * The only thing it waits for is its own: a connection that already closed (its `end` has not
+ * arrived yet) leaves its slot to the next in milliseconds, and a pool that closes one connection
+ * and opens another goes through there. That wait is short and depends on nobody else.
  *
- * Este archivo solo lo usa el código de pruebas.
+ * This file is only used by test code.
  */
 import { Client } from "pg";
 import { ConnectionGateError, isGateClient } from "./test-gate";
 
-/** Cuánto espera una conexión nueva a que una propia ya cerrada deje su lugar, antes de fallar. */
+/**
+ * How long a new connection waits for one of its own, already closed, to leave its slot, before
+ * failing.
+ */
 export const DEFAULT_GRACE_MS = 1500;
 
 export class ConnectionBudgetError extends ConnectionGateError {
@@ -32,7 +35,7 @@ interface Waiter {
   wake(): void;
 }
 
-/** Lo que un archivo de pruebas puede tener abierto a la vez. */
+/** What a test file may have open at once. */
 export class ConnectionBudget {
   private inUse = 0;
   private peakInUse = 0;
@@ -41,9 +44,9 @@ export class ConnectionBudget {
   private readonly overruns: string[] = [];
 
   constructor(
-    /** Quién es: el archivo de pruebas, para los mensajes. */
+    /** Who it is: the test file, for the messages. */
     readonly label: string,
-    /** Cuántas conexiones puede tener abiertas a la vez. */
+    /** How many connections it may have open at once. */
     readonly limit: number,
     private readonly graceMs: number = DEFAULT_GRACE_MS,
   ) {}
@@ -57,15 +60,15 @@ export class ConnectionBudget {
   }
 
   /**
-   * Cada vez que el archivo pidió más de lo que reservó. Queda anotado aunque quien llamó se trague
-   * el error (un `catch` vacío, un pool que lo convierte en otro error): el arranque falla el
-   * archivo con esto al terminar.
+   * Each time the file asked for more than it reserved. It is noted even if the caller swallows the
+   * error (an empty `catch`, a pool that turns it into another error): the setup fails the file
+   * with this on finishing.
    */
   get violations(): readonly string[] {
     return this.overruns;
   }
 
-  /** Los procesos del servidor que abrió este archivo, para esperar a que se vayan al soltar. */
+  /** The server processes this file opened, to wait for them to leave on releasing. */
   backendPids(): number[] {
     return [...this.pids];
   }
@@ -74,7 +77,7 @@ export class ConnectionBudget {
     if (typeof pid === "number" && pid > 0) this.pids.add(pid);
   }
 
-  /** Toma un lugar y devuelve cómo soltarlo (una sola vez). */
+  /** Takes a slot and returns how to release it (only once). */
   async reserve(): Promise<() => void> {
     const deadline = Date.now() + this.graceMs;
     while (this.inUse >= this.limit) {
@@ -101,7 +104,7 @@ export class ConnectionBudget {
     };
   }
 
-  /** Espera a que alguien suelte un lugar; `false` si pasó el tiempo sin que pasara. */
+  /** Waits for someone to release a slot; `false` if the time passed without it happening. */
   private waitForRelease(ms: number): Promise<boolean> {
     return new Promise((resolve) => {
       const waiter: Waiter = {
@@ -121,15 +124,21 @@ export class ConnectionBudget {
 }
 
 /**
- * El presupuesto del archivo que corre ahora en este proceso (`null`: no hay reserva). Vive en
- * `globalThis`: si el módulo se cargara dos veces, las dos copias hablan del mismo `connect`.
+ * The budget of the file running now in this process (`null`: there is no reservation). It lives in
+ * `globalThis`: if the module were loaded twice, both copies talk about the same `connect`.
  */
 interface CounterState {
   active: ConnectionBudget | null;
   installed: boolean;
-  /** Por qué no hay presupuesto: la reserva se perdió, o ya se soltó. `null`: nunca hubo. */
+  /**
+   * Why there is no budget: the reservation was lost, or was already released. `null`: there never
+   * was one.
+   */
   inactiveReason: string | null;
-  /** Conexiones que se pidieron sin reserva (quedan anotadas aunque quien pidió se trague el error). */
+  /**
+   * Connections requested without a reservation (they are noted even if whoever asked swallows the
+   * error).
+   */
   unreserved: string[];
 }
 const STATE_KEY = Symbol.for("mixto.testGate.counter");
@@ -149,12 +158,12 @@ export function setActiveBudget(budget: ConnectionBudget | null, inactiveReason?
   state.inactiveReason = budget === null ? (inactiveReason ?? null) : null;
 }
 
-/** Borra lo anotado: solo para las pruebas de la compuerta, que piden sin reserva a propósito. */
+/** Erases what was noted: only for the gate tests, which ask without a reservation on purpose. */
 export function forgetUnreservedConnections(): void {
   counterState().unreserved.length = 0;
 }
 
-/** Las conexiones que se pidieron sin reserva en este proceso. */
+/** The connections requested without a reservation in this process. */
 export function unreservedConnections(): readonly string[] {
   return counterState().unreserved;
 }
@@ -213,7 +222,7 @@ function gatedConnect(this: Client, callback?: ConnectCallback): Promise<Client>
   return undefined;
 }
 
-/** Pone el conteo en el `connect` de `pg.Client`. Se puede llamar más de una vez. */
+/** Puts the count on the `connect` of `pg.Client`. It can be called more than once. */
 export function installConnectionCounter(): void {
   const state = counterState();
   if (state.installed) return;

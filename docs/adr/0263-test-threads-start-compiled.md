@@ -1,56 +1,56 @@
-# 0263. Los hilos de las pruebas parten ya compilados
+# 0263. The test threads start already compiled
 
-Fecha: 2026-12-27. Estado: aceptada. Toca solo pruebas: ni el producto, ni
-`pnpm-lock.yaml`, ni migraciones.
+Date: 2026-12-27. Status: accepted. Touches only tests: not the product, nor
+`pnpm-lock.yaml`, nor migrations.
 
-## Contexto
+## Context
 
-En el control, `query-shape` :: «varias formas salen de un resultado…» se cortó a los
-5 s con sus vecinas en 150 ms o menos. Es la primera del archivo que pide una forma, y las formas
-corren en un hilo (ADR 0175).
+In the check, `query-shape` :: «varias formas salen de un resultado…» was cut at
+5 s with its neighbors at 150 ms or less. It is the first of the file that asks for a shape, and the shapes
+run in a thread (ADR 0175).
 
-En las pruebas ese hilo cargaba TypeScript con `tsx`, así que al partir resolvía y compilaba todo
-lo que importa antes de atender. Medido en la nube (4 núcleos):
+In the tests that thread loaded TypeScript with `tsx`, so on starting it resolved and compiled all
+that it imports before serving. Measured in the cloud (4 cores):
 
-| Cómo parte el hilo de las formas      | Sin carga    |
-| ------------------------------------- | ------------ |
-| Hilo vacío                            | 40 a 60 ms   |
-| Con `tsx`, cargando `shape-worker.ts` | 670 a 880 ms |
-| Ya compilado en un archivo            | 90 a 130 ms  |
+| How the shape thread starts           | Without load  |
+| ------------------------------------- | ------------- |
+| Empty thread                          | 40 to 60 ms   |
+| With `tsx`, loading `shape-worker.ts` | 670 to 880 ms |
+| Already compiled into one file        | 90 to 130 ms  |
 
-Con 32 quemadores de CPU, la primera forma del archivo tardó 3,9 a 4,2 s y las siguientes 2 a
-28 ms. Con 40, la prueba se cortó con el mismo error del control, `Test timed out in 5000ms`. El
-costo se paga de nuevo cada vez que un hilo se termina y parte otro: en una de esas corridas cayó
-así también «la misma consulta en tres conexiones…».
+With 32 CPU burners, the first shape of the file took 3.9 to 4.2 s and the following ones 2 to
+28 ms. With 40, the test was cut with the same error as in the check, `Test timed out in 5000ms`. The
+cost is paid again each time a thread ends and another starts: in one of those runs
+«la misma consulta en tres conexiones…» failed that way too.
 
-No es una espera sin fin ni una falla del producto: con más plazo terminaba siempre, y la app no
-usa `tsx` (Next entrega el hilo compilado).
+It is not an endless wait nor a failure of the product: with more time it always finished, and the app does not
+use `tsx` (Next delivers the thread compiled).
 
-## Decisión
+## Decision
 
-`server/testing/compiled-worker.ts` compila el hilo con `esbuild` al cargar cada archivo de
-pruebas, fuera del plazo de cualquier prueba, y devuelve un `--import` que le entrega a Node lo
-compilado cuando el hilo pide su fuente. Todas las pruebas de la app que arrancan un hilo lo usan.
+`server/testing/compiled-worker.ts` compiles the thread with `esbuild` on loading each test
+file, outside the deadline of any test, and returns an `--import` that hands Node what was
+compiled when the thread asks for its source. All the app tests that start a thread use it.
 
-- El producto no cambia: sigue pidiendo `new URL("./shape-worker.ts", import.meta.url)`.
-- Lo compilado viaja en los argumentos del hilo y no se escribe en disco.
-- Una guarda (`compiled-worker.test.ts`) falla si un archivo de pruebas que arranca hilos nombra
-  el cargador de `tsx` entre comillas. Mira el texto: un nombre armado por partes se le escapa.
+- The product does not change: it still asks for `new URL("./shape-worker.ts", import.meta.url)`.
+- What is compiled travels in the arguments of the thread and is not written to disk.
+- A guard (`compiled-worker.test.ts`) fails if a test file that starts threads names
+  the `tsx` loader between quotes. It looks at the text: a name assembled from parts escapes it.
 
-No se subió ningún plazo.
+No deadline was raised.
 
-## Lo que se supone
+## What is assumed
 
-- **Que `esbuild` compila el hilo como lo hace la app.** Los recorridos siguen probando el hilo que
-  arma Next.
-- **Que lo que queda cabe en 5 s.** Con 40 quemadores, la primera prueba de `query-shape` pasó de
-  4,5 a 6,5 s (dos cortes en cinco corridas) a 2,9 a 3,6 s (ninguno). El resto es trabajo de la
-  prueba: con una máquina bastante más cargada igual se cortaría, como cualquiera.
+- **That `esbuild` compiles the thread as the app does.** The walks still test the thread that
+  Next builds.
+- **That what remains fits in 5 s.** With 40 burners, the first test of `query-shape` went from
+  4.5 to 6.5 s (two cuts in five runs) to 2.9 to 3.6 s (none). The rest is the work of the
+  test: with a considerably more loaded machine it would be cut anyway, like any other.
 
-## Lo que sigue sin causa
+## What is still without a cause
 
-`query-run` :: «con tope 1, la segunda consulta espera a la primera…» (control) no usa
-hilos. No se reprodujo: 1,4 a 2,2 s en 48 corridas con quemadores y bases creándose y borrándose,
-y 1,5 s con la suite entera de la app cargada. Leyendo el reparto de lugares no se encontró una
-espera sin salida. Ahora, si cae, anota qué consultas terminaron, qué lugares quedaron tomados y en qué estaba cada
-sesión de la base, leída por una conexión aparte.
+`query-run` :: «con tope 1, la segunda consulta espera a la primera…» (check) does not use
+threads. It was not reproduced: 1.4 to 2.2 s in 48 runs with burners and databases being created and deleted,
+and 1.5 s with the whole app suite loaded. Reading the slot distribution, no wait
+without a way out was found. Now, if it fails, it notes which queries finished, which slots were left taken and what each
+database session was doing, read through a separate connection.

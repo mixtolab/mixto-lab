@@ -1,6 +1,6 @@
 /**
- * Lo que la portada sabe del espacio: si ya hay una conexión, un dataset o una página,
- * y a quién se le dice. Los nombres y las personas son inventados.
+ * What the home page knows of the workspace: whether there is already a connection, a dataset or a
+ * page, and who is told. The names and people are made up.
  */
 
 import { type Actor, OWNER_ROLE, uuidv7 } from "@mixto/core";
@@ -127,7 +127,7 @@ describe("el avance de la portada", () => {
   it("quien no tiene el permiso de un paso no sabe si está hecho", async () => {
     const c = await newConnection(workspaceId);
     await newDataset(workspaceId, c);
-    // Quien edita consultas ve los datasets, no las conexiones.
+    // Whoever edits queries sees the datasets, not the connections.
     expect(await getHomeProgress(db, editor, workspaceId)).toEqual({
       hasConnections: null,
       hasDatasets: true,

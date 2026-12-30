@@ -2,7 +2,7 @@
  * The names the properties panel shows for the values of the closed lists of `choices.ts`
  * (`valueLabels` of a widget's definition, ADR 0157). They are plain data, without Zod: the
  * definition (`index.ts`) takes them, never the component. They live here because two widgets or more
- * use them (ADR 0184, «Qué toma un widget nuevo de la pieza común»): a widget does not write them
+ * use them (ADR 0184, «What a new widget takes from the common piece»): a widget does not write them
  * again.
  */
 import type { LocalizedText } from "@mixto/widgets";

@@ -22,7 +22,7 @@ const sources: CompletionSources = {
   ],
 };
 
-/** El texto con `|` donde está el cursor. */
+/** The text with `|` where the cursor is. */
 function at(marked: string, s: CompletionSources = sources) {
   const cursor = marked.indexOf("|");
   const text = marked.replace("|", "");
@@ -163,7 +163,7 @@ describe("en el resto del código", () => {
 
   it("reemplaza solo la palabra bajo el cursor", () => {
     const { result, text, cursor } = at("select tie|nda");
-    // El cursor está a mitad de palabra: se completa lo de antes del cursor.
+    // The cursor is halfway through a word: what is before the cursor is completed.
     expect(text.slice(result?.from, cursor)).toBe("tie");
     expect(result?.options[0]?.label).toBe("tienda");
   });

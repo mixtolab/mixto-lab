@@ -1,11 +1,11 @@
 /**
- * Una fuente de mentira que vive en memoria, con lo mínimo de una fuente real: una dirección,
- * cuentas con permisos distintos y tablas con filas. Sirve para probar el conector sin una fuente
- * de verdad, y es lo que la suite de conformidad usa mientras no escribas la tuya (en un conector
- * de verdad, aquí va una fuente que levantas tú: un contenedor, un servidor local, una función
- * que simula el servicio).
+ * A fake source that lives in memory, with the minimum of a real source: an address, accounts with
+ * different permissions and tables with rows. It serves to test the connector without a real
+ * source, and it is what the conformance suite uses while you do not write yours (in a real
+ * connector, here goes a source you raise: a container, a local server, a function that simulates
+ * the service).
  *
- * Los datos de ejemplo los pone la suite y son inventados.
+ * The sample data is put by the suite and is made up.
  */
 import {
   type CallOptions,
@@ -22,18 +22,18 @@ export interface FakeAccount {
   readonly user: string;
   readonly password: string;
   readonly canRead: boolean;
-  /** Puede escribir en todo. */
+  /** It can write everything. */
   readonly canWrite: boolean;
-  /** Las tablas en que puede escribir aunque no pueda escribir en todo, por su ruta. */
+  /** The tables it can write on even if it cannot write everything, by their path. */
   readonly writableTables?: readonly (readonly string[])[];
 }
 
 export interface FakeTable {
   readonly path: readonly string[];
   readonly columns: readonly ColumnInfo[];
-  /** Las filas como las entregaría la librería de una fuente: todavía sin convertir. */
+  /** The rows as the library of a source would deliver them: not yet converted. */
   readonly rows: readonly (readonly unknown[])[];
-  /** Pausa antes de cada fila, para tener algo que tarda y se puede cancelar. */
+  /** Pause before each row, to have something that takes long and can be cancelled. */
   readonly rowDelayMs?: number;
 }
 
@@ -42,11 +42,11 @@ export interface FakeSource {
   readonly port: number;
   readonly accounts: readonly FakeAccount[];
   readonly tables: readonly FakeTable[];
-  /** Cuántas lecturas está entregando la fuente en este momento. */
+  /** How many reads the source is delivering right now. */
   running: number;
 }
 
-/** Espera, y deja de esperar apenas se cancela el llamado. */
+/** Waits, and stops waiting as soon as the call is cancelled. */
 function pause(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
@@ -71,7 +71,7 @@ function permissionDenied(user: string): SourceError {
   });
 }
 
-/** El driver de mentira: llega a las fuentes en memoria por la red del contexto. */
+/** The fake driver: it reaches the sources in memory through the context's network. */
 export function createFakeDriver(sources: readonly FakeSource[]): NetworkDriver {
   return {
     resolve: (config, context) =>
@@ -105,8 +105,8 @@ export function createFakeDriver(sources: readonly FakeSource[]): NetworkDriver 
           if (!current.canRead) throw permissionDenied(current.user);
         },
         async detectWrite() {
-          // Mira todo lo que la cuenta puede escribir, no solo la primera tabla: `not_detected`
-          // es una revisión completa. Si tu fuente deja mirar solo una parte, devuelve `unknown`.
+          // Look at everything the account can write, not only the first table: `not_detected` is a
+          // complete check. If your source lets you look at only a part, return `unknown`.
           const current = signedIn();
           const somewhere = current.canWrite || (current.writableTables?.length ?? 0) > 0;
           return somewhere ? "detected" : "not_detected";

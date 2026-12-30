@@ -1,168 +1,163 @@
-# 0038. Esquema del resultado, ajustes por columna y aviso de cambio
+# 0038. Result schema, per-column adjustments and change warning
 
-Fecha: 2026-11-18. Estado: propuesta del constructor. Tarea 14 de F1. Lo marcado como propuesta
-no estaba pedido.
+Date: 2026-11-18. Status: the builder's proposal. Task 14 of F1. Anything marked as a proposal was not
+requested.
 
-Lo pedido: guardar el esquema del resultado, dejar ajustar cada columna y avisar cuando el
-esquema cambia. Queda terminada cuando cambiar una columna en la fuente marca el dataset y
-nombra la columna. Además, el ADR 0028 pidió decidir qué pasa con nombres de columna vacíos o de
-más de 300 caracteres, y que los ajustes (etiqueta, formato, dimensión o medida) entren como una
-versión 2 de `dataset-definition` con su conversión.
+The request: saving the result's schema, letting each column be adjusted and warning when the schema
+changes. It is done when changing a column in the source flags the dataset and names the column. Also,
+ADR 0028 asked to decide what happens with column names that are empty or longer than 300 characters,
+and for the adjustments (label, format, dimension or measure) to come in as version 2 of
+`dataset-definition` with its conversion.
 
-## Decisión
+## Decision
 
-- **`dataset-definition` pasa a la versión 2** (ADR 0005). Cada columna sigue con su `name` y su
-  `type` (los de la fuente) y suma: `label` (etiqueta, vacía = se muestra el nombre), `format`
-  (`number`, `percent`, `currency`, `date`, `datetime` o vacío = según el tipo), `decimals` (de 0
-  a 10, o vacío) y `role` (`dimension` o `measure`). La conversión de la 1 a la 2 deja las
-  columnas sin ajustes, con el rol que da el tipo: los números son medidas y todo lo demás,
-  dimensiones. Los parámetros no cambian. La copia congelada de la versión 1 sigue intacta, y
-  hay ejemplos de las dos versiones y el par convertido (`v1-with-columns` y su par en la 2).
-- **El formato solo dice la forma.** La moneda, el idioma y la zona horaria salen de la
-  configuración del espacio cuando F2 muestra el valor; nada va fijo aquí. Un formato que no
-  calza con el tipo (moneda en un texto) no se ofrece, y si el tipo cambia de modo que ya no
-  calza, el formato se quita al volver a medir.
-  _Nota (2026-11-26):_ quien escribe el valor es la función de formato del ADR 0164.
-- **Medir conserva los ajustes.** Al ejecutar el borrador, las columnas medidas reemplazan a las
-  de la definición, pero cada columna que sigue (mismo nombre, y el mismo lugar entre las que se
-  llaman igual) conserva su etiqueta, decimales, formato y rol (`mergeMeasuredColumns`).
-- **Nombres vacíos o demasiado largos** (lo que dejó abierto el ADR 0028): una fuente puede dar
-  una columna sin nombre, o con uno de más de 300 caracteres, y el esquema guardado exige entre
-  1 y 300. Antes, el editor no guardaba nada de ese resultado. Ahora se corrige al medir
-  (`normalizeResultColumns`):
-  - un nombre vacío, o solo de espacios, pasa a `column_<posición>`, con la posición desde 1. Las
-    filas van por posición, así que es la misma columna mientras no cambie de lugar;
-  - un nombre de más de 300 caracteres se corta en 300, sin partir un carácter de dos unidades;
-  - los demás nombres no se tocan (ni espacios ni mayúsculas): el nombre es la identidad de la
-    columna al avisar un cambio;
-  - dos columnas con el mismo nombre se guardan las dos, y se distinguen por su aparición;
-  - más de 1.000 columnas no se guardan (como antes): la definición conserva las que tenía;
-  - el editor avisa cuántas se renombraron. El resultado que se muestra en la grilla no se
-    cambia.
-    Que el nombre guardado sea el corregido es lo que evita una falsa alarma: la versión publicada
-    y la fuente se comparan con la misma regla.
-- **Aviso de cambio de esquema.** Cada vez que se ejecuta la versión **publicada** de un
-  dataset, las columnas que entregó la fuente (corregidas con la regla de arriba) se comparan con
-  las que esa versión guardó (`compareResultSchemas`, pura, en `core`). Cuenta lo que rompe a
-  quien consume las columnas, y cada cambio nombra su columna:
-  - `removed`: falta una columna que la versión tenía;
-  - `added`: hay una columna nueva;
-  - `retyped`: sigue, con otro tipo (con el tipo de antes y el de ahora);
-  - `moved`: sigue, en otro lugar entre las que no cambiaron (las filas van por posición).
-    Un renombre en la fuente sale como `removed` y `added`: no se adivina. Los ajustes de quien
-    edita (etiqueta, formato, rol) no cuentan.
-- **Dónde se guarda.** Columna nueva `dataset.schema_change` (migración 0018), un documento
-  `dataset-schema-change` con su `schemaVersion` (ADR 0005, con copia congelada y ejemplo): la
-  versión con que se comparó, cuándo se vio por primera vez y la lista de cambios. Repetir la
-  misma ejecución no cambia nada ni repite la auditoría. Cuando la fuente vuelve a calzar, la
-  marca se quita. El aviso vale solo mientras la versión con que se comparó sea la publicada:
-  al publicar otra, se ignora hasta que esa se ejecute. La acción `dataset.schema_changed` queda
-  en la auditoría cuando el aviso aparece o cambia.
-- **Solo la publicada marca.** Un borrador cambia sus columnas cuando quien edita cambia la
-  consulta, y eso no es un cambio de la fuente. Ejecutar el borrador no marca nada.
-- **Sin versión de referencia no hay aviso.** Si la versión publicada no guardó columnas
-  (nunca se midió), no hay con qué comparar.
-- **Quién lo ve.** Hoy, quien edita el dataset: el resumen del dataset trae `schemaChange`, y el
-  editor muestra un aviso con cada columna y, si algo consume el dataset, qué es (la lista de
-  usos que ya existía; hoy está vacía y las páginas de F2 la llenan). No hace falta ejecutar nada
-  más: el aviso queda guardado y se ve al abrir el dataset.
-- **Comparar versiones** suma `columns.adjusted`: las columnas con otra etiqueta, formato,
-  decimales o rol, con el nombre de cada campo.
+- **`dataset-definition` moves to version 2** (ADR 0005). Each column keeps its `name` and `type` (the
+  source's) and adds: `label` (empty = the name is shown), `format` (`number`, `percent`, `currency`,
+  `date`, `datetime` or empty = according to the type), `decimals` (0 to 10, or empty) and `role`
+  (`dimension` or `measure`). The conversion from 1 to 2 leaves columns without adjustments, with the
+  role given by the type: numbers are measures and everything else dimensions. Parameters do not change.
+  The frozen copy of version 1 stays intact, and there are examples of both versions and the converted
+  pair (`v1-with-columns` and its counterpart in 2).
+- **Format only says the shape.** Currency, language and time zone come from the space's configuration
+  when F2 displays the value; nothing is fixed here. A format that does not match the type (currency on
+  a text) is not offered, and if the type changes so that it no longer matches, the format is removed
+  when measuring again. _Note (2026-11-26):_ the value is written by ADR 0164's format function.
+- **Measuring keeps the adjustments.** When the draft is run, the measured columns replace those of the
+  definition, but each column that remains (same name, and same position among those with that name)
+  keeps its label, decimals, format and role (`mergeMeasuredColumns`).
+- **Empty or too long names** (what ADR 0028 left open): a source can return a column with no name, or
+  with one longer than 300 characters, while the saved schema requires between 1 and 300. Before, the
+  editor saved nothing from such a result. Now it is fixed at measuring time (`normalizeResultColumns`):
+  - an empty name, or one of only spaces, becomes `column_<posición>`, with positions from 1. Rows go by
+    position, so it is the same column as long as it does not move;
+  - a name longer than 300 characters is cut at 300, without splitting a two-unit character;
+  - other names are not touched (neither spaces nor case): the name is the column's identity when
+    warning of a change;
+  - two columns with the same name are both saved, and told apart by order of appearance;
+  - more than 1,000 columns are not saved (as before): the definition keeps the ones it had;
+  - the editor says how many were renamed. The result shown in the grid is not changed. Saving the fixed
+    name is what avoids false alarms: the published version and the source are compared under the same
+    rule.
+- **Schema change warning.** Every time a dataset's **published** version is run, the columns the source
+  returned (fixed with the rule above) are compared with those that version saved
+  (`compareResultSchemas`, pure, in `core`). What counts is what breaks consumers of the columns, and
+  each change names its column:
+  - `removed`: a column the version had is missing;
+  - `added`: there is a new column;
+  - `retyped`: still there, with another type (with the old and new types);
+  - `moved`: still there, in a different position relative to the unchanged ones (rows go by position).
+    A rename in the source comes out as `removed` plus `added`: it is not guessed. The editor's
+    adjustments (label, format, role) do not count.
+- **Where it is saved.** A new column `dataset.schema_change` (migration 0018), a
+  `dataset-schema-change` document with its `schemaVersion` (ADR 0005, with frozen copy and example):
+  the version compared against, when it was first seen and the list of changes. Repeating the same run
+  changes nothing and does not repeat the audit. When the source matches again, the mark is removed. The
+  warning is valid only while the compared version is the published one: once another is published, it
+  is ignored until that one is run. The `dataset.schema_changed` action is recorded in the audit log
+  when the warning appears or changes.
+- **Only the published version marks.** A draft changes its columns when the editor changes the query,
+  and that is not a change in the source. Running the draft marks nothing.
+- **Without a reference version there is no warning.** If the published version saved no columns (it was
+  never measured), there is nothing to compare with.
+- **Who sees it.** Today, whoever edits the dataset: the dataset summary includes `schemaChange`, and
+  the editor shows a warning with each column and, if something consumes the dataset, what it is (the
+  list of uses that already existed; today it is empty and F2's pages fill it). Nothing else needs to be
+  run: the warning stays saved and is seen when the dataset is opened.
+- **Comparing versions** adds `columns.adjusted`: the columns with a different label, format, decimals
+  or role, with the name of each field.
 
-## Propuestas (no estaban pedidas)
+## Proposals (not requested)
 
-- **El campo `decimals`** y el formato `percent`. El plan dice "etiqueta, tipo común, formato
-  (número, moneda, porcentaje, fecha) y dimensión o medida"; los decimales son lo mínimo para que
-  "número" y "moneda" digan algo.
-- **No hay "tipo común" ajustable.** El tipo es el que mide el motor; cambiarlo a mano
-  dejaría un esquema que no calza con las filas. Si F2 lo necesita, es una conversión al
-  mostrar, no un cambio del tipo guardado.
-- **La auditoría** `dataset.schema_changed`.
-- **La regla de nombres** de arriba (el plan pedía decidirla).
-- **El aviso en el resumen del dataset** y no en una tabla aparte: es un documento por dataset,
-  se reemplaza entero y no tiene historia.
+- **The `decimals` field** and the `percent` format. The plan says "label, common type, format (number,
+  currency, percentage, date) and dimension or measure"; decimals are the minimum for "number" and
+  "currency" to mean something.
+- **There is no adjustable "common type".** The type is the one the engine measures; changing it by hand
+  would leave a schema that does not match the rows. If F2 needs it, it is a conversion at display time,
+  not a change to the saved type.
+- **The audit entry** `dataset.schema_changed`.
+- **The naming rule** above (the plan asked for it to be decided).
+- **The warning in the dataset summary** rather than in a separate table: it is one document per
+  dataset, replaced whole, with no history.
 
-## Lo que cuesta
+## What it costs
 
-- El aviso aparece cuando alguien ejecuta la versión publicada. Mientras nadie la ejecute, la
-  fuente puede haber cambiado sin que se sepa. La caché (tarea 10) debe conservar las columnas
-  que entregó la fuente para que una respuesta guardada no esconda el cambio; y el precalentado
-  (tarea 19) es el que puede ejecutarla sin que nadie la pida.
-- Un renombre se ve como una columna que falta y otra nueva.
-- Las columnas de una versión anterior a la 14 parten sin ajustes; el borrador de quien edita
-  las completa al medir de nuevo, y la versión vieja no se reescribe (una versión no cambia
-  nunca).
-- Cambiar el formato de una columna con la versión ya publicada exige guardar y publicar una
-  versión nueva, como cualquier otro cambio.
+- The warning appears when someone runs the published version. While nobody runs it, the source may have
+  changed without anyone knowing. The cache (task 10) must keep the columns the source returned so that
+  a saved response does not hide the change; and prewarming (task 19) is what can run it without anyone
+  asking.
+- A rename shows up as one missing column and one new one.
+- The columns of a pre-task-14 version start without adjustments; the editor's draft fills them in when
+  measuring again, and the old version is not rewritten (a version never changes).
+- Changing a column's format once the version is published requires saving and publishing a new version,
+  like any other change.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Tarea 10 (caché).** Lo que se guarda en la caché lleva sus columnas. Una respuesta de la
-  caché debe pasar por `observeResultSchema` con las columnas que guardó, o el aviso no se
-  actualizaría con respuestas guardadas.
-- **Tarea 19 (precalentado).** Ejecutar la versión publicada por su cuenta, sin que alguien la
-  pida, es lo que detecta el cambio antes de que lo vea un lector.
-- **F2 (páginas).** Lee `label`, `format`, `decimals` y `role` de las columnas de la versión
-  publicada para ofrecer columnas válidas a cada widget y mostrar sus valores. Aporta su
-  `DatasetUsageProvider`: con él, el aviso ya lista las páginas afectadas. Mostrar el aviso a
-  quien solo mira una página es decisión de F2 (hoy el aviso es de quien edita).
-- **F5 (capa semántica).** `role` es el punto de partida de métricas y dimensiones.
-- **Cualquier cambio al esquema de una columna** exige una versión 3 de `dataset-definition`, su
-  conversión y su prueba, como esta.
+- **Task 10 (cache).** What is saved in the cache carries its columns. A response from the cache must go
+  through `observeResultSchema` with the columns it saved, or the warning would not be updated on cached
+  responses.
+- **Task 19 (prewarming).** Running the published version on its own, without anyone asking, is what
+  detects the change before a reader sees it.
+- **F2 (pages).** It reads `label`, `format`, `decimals` and `role` from the published version's columns
+  to offer each widget valid columns and display their values. It contributes its
+  `DatasetUsageProvider`: with it, the warning already lists the affected pages. Whether to show the
+  warning to someone who only views a page is F2's decision (today the warning is the editor's).
+- **F5 (semantic layer).** `role` is the starting point for metrics and dimensions.
+- **Any change to a column's schema** requires a version 3 of `dataset-definition`, its conversion and
+  its test, like this one.
 
-## Cómo se prueba
+## How it is tested
 
-- `dataset-schema.test.ts` en `core`: normalizar nombres (vacío, solo espacios, 300 y 450
-  caracteres, un emoji en el corte, repetidos, más de 1.000 columnas), conservar ajustes al
-  medir, y comparar esquemas (quitada, nueva, renombrada, tipo, lugar, repetidas, ajustes).
-- `datasets.test.ts` en `core`: la conversión de la 1 a la 2, y comparar ajustes. Las pruebas de
-  contrato de documentos con las copias congeladas de las versiones 1 y 2 de
-  `dataset-definition` y la 1 de `dataset-schema-change`, y sus ejemplos.
-- `dataset-schema.test.ts` en `apps/web`, con la base de verdad y una fuente cuyas tablas
-  cambian a mitad de la prueba: cambiar una columna marca el dataset y la nombra, tipo y lugar,
-  repetir no duplica, volver a calzar lo quita, el borrador no marca, publicar otra versión
-  oculta el aviso, y nombres vacíos o largos no dan falsa alarma.
-- `e2e/esquema.spec.ts`: ajustar columnas, medir de nuevo sin perderlos, publicar, cambiar la
-  columna en una fuente Postgres de verdad y ver el aviso con el nombre de la columna.
+- `dataset-schema.test.ts` in `core`: normalizing names (empty, only spaces, 300 and 450 characters, an
+  emoji at the cut, repeated, more than 1,000 columns), keeping adjustments when measuring, and
+  comparing schemas (removed, new, renamed, type, position, repeated, adjustments).
+- `datasets.test.ts` in `core`: the conversion from 1 to 2, and comparing adjustments. The document
+  contract tests with the frozen copies of versions 1 and 2 of `dataset-definition` and 1 of
+  `dataset-schema-change`, and their examples.
+- `dataset-schema.test.ts` in `apps/web`, with the real database and a source whose tables change midway
+  through the test: changing a column marks the dataset and names it, type and position, repeating does
+  not duplicate, matching again removes it, the draft does not mark, publishing another version hides
+  the warning, and empty or long names raise no false alarm.
+- `e2e/esquema.spec.ts`: adjust columns, measure again without losing the adjustments, publish, change
+  the column in a real Postgres source and see the warning with the column's name.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión a ciegas en otra sesión (2026-11-18), con el modelo revisor del plan. Había dos
-variantes de la tarea; esta es la elegida. La condición se cumple y no tenía fallas graves.
+Blind review in another session (2026-11-18), with the plan's reviewer model. There were two variants of
+the task; this is the chosen one. The condition is met and there were no serious failures.
 
-Arreglado, cada uno con una prueba que falla con el código de antes:
+Fixed, each with a test that fails with the previous code:
 
-- **Un aviso escrito por una versión más nueva de la app se pisaba.** Leerlo fallaba, se tomaba
-  como vacío y la ejecución siguiente lo reemplazaba o lo borraba. Ahora no se toca (ADR 0005),
-  igual que un borrador.
-- **Marcar el dataset cambiaba su fecha de modificación**, como si alguien lo hubiera editado.
-  Ahora la marca no la mueve.
-- **Mover una columna nombraba a todas las que quedaron corridas.** Con mil columnas, mover la
-  última al principio daba mil avisos, y todos iban a la auditoría y al resumen. Ahora se
-  quedan quietas las de la secuencia más larga que conserva el orden, y se nombran solo las
-  demás (dos columnas que cambian de lugar entre sí dan un aviso, no dos).
-- **Los decimales quedaban guardados sin formato de número** cuando, al volver a medir, el tipo
-  cambiaba y el formato se quitaba. Ahora se van con él.
-- **La ruta aceptaba ajustes que la pantalla no ofrece**: moneda en un texto, o decimales sin
-  formato de número. `checkDatasetDefinition` los rechaza al guardar una versión
-  (`format_mismatch`, `decimals_without_number`).
-- **La base no exigía la versión de esquema del aviso.** La migración 0018 suma
-  `dataset_schema_change_check`, como la que ya tienen las definiciones. Se editó en su lugar
-  porque no llegó a `main`.
-- Cada ejecución de la publicada tomaba el candado del dataset aunque no hubiera nada que
-  escribir. Ahora mira primero sin candado y solo lo toma para escribir.
+- **A warning written by a newer version of the app was overwritten.** Reading it failed, it was treated
+  as empty and the next run replaced or deleted it. Now it is not touched (ADR 0005), the same as a
+  draft.
+- **Marking the dataset changed its modification date**, as if someone had edited it. Now the mark does
+  not move it.
+- **Moving a column named every column that shifted.** With a thousand columns, moving the last one to
+  the start produced a thousand warnings, all of which went to the audit log and the summary. Now the
+  columns in the longest sequence that keeps its order stay as they are, and only the others are named
+  (two columns that swap places give one warning, not two).
+- **Decimals were saved without a number format** when, on measuring again, the type changed and the
+  format was removed. Now they are removed with it.
+- **The route accepted adjustments the screen does not offer**: currency on a text, or decimals without
+  a number format. `checkDatasetDefinition` rejects them when saving a version (`format_mismatch`,
+  `decimals_without_number`).
+- **The database did not require the warning's schema version.** Migration 0018 adds
+  `dataset_schema_change_check`, like the one definitions already have. It was edited in place because
+  it had not reached `main`.
+- Every run of the published version took the dataset lock even when there was nothing to write. Now it
+  looks first without a lock and only takes it to write.
 
-Comprobado sin cambios: un dataset guardado antes de esta tarea (versión publicada y borrador
-en la versión 1 del documento) se abre sin cambios, compara idéntico y no da falsa alarma; el
-aviso, la auditoría y el registro llevan solo nombres y tipos de columnas, nunca valores; ver
-el aviso pide `query.edit`, como todo el dataset.
+Checked with no changes needed: a dataset saved before this task (published version and draft in version
+1 of the document) opens unchanged, compares identical and raises no false alarm; the warning, the audit
+and the log carry only column names and types, never values; seeing the warning requires `query.edit`,
+like the whole dataset.
 
-Decidido: el plan nombra "tipo común" entre los ajustes por columna. Se deja fuera, como
-propone este ADR: el tipo lo mide el motor, y si quien edita lo cambiara, el aviso lo tomaría
-por un cambio de la fuente en cada ejecución. Si F2 necesita mostrar un número como texto, es
-una conversión al mostrar.
+Decided: the plan lists "common type" among the per-column adjustments. It is left out, as this ADR
+proposes: the engine measures the type, and if the editor changed it, the warning would treat it as a
+source change on every run. If F2 needs to show a number as text, that is a conversion at display time.
 
-## Nota del 26-nov-2026 (ADR 0176)
+## Note of 26-Nov-2026 (ADR 0176)
 
-La versión 3 de `dataset-definition` ya existe: suma la columna de cada rango de fechas. Un cambio
-al esquema de una columna va ahora en la versión 4, con su conversión desde la 3.
+Version 3 of `dataset-definition` already exists: it adds the column of each date range. A change to a
+column's schema now goes in version 4, with its conversion from 3.

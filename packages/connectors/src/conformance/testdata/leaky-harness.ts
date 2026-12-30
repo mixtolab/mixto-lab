@@ -1,6 +1,6 @@
 /**
- * Un arnés para probar el comando: su conector pasa, pero deja un temporizador vivo en cada
- * sesión, como una conexión que nadie cerró. El comando tiene que terminar igual.
+ * A harness to test the command: its connector passes, but leaves a live timer in each session,
+ * like a connection nobody closed. The command has to finish just the same.
  */
 import type { AnyConnector } from "../../connector";
 import { createMemorySqlConnector, MEMORY_SQL_STORED_V1, memoryHarness } from "../../testing";

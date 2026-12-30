@@ -1,7 +1,7 @@
 /**
- * El comportamiento propio de MySQL y MariaDB que la suite de conformidad no mira: qué escrituras
- * se rechazan, los plazos, el tope de filas, los tipos, el catálogo con permisos a medias y la
- * prueba de conexión. Contra servidores de verdad (`TEST_MYSQL_URL`, `TEST_MARIADB_URL`).
+ * The behavior particular to MySQL and MariaDB that the conformance suite does not look at: which
+ * writes are rejected, the deadlines, the row cap, the types, the catalog with partial permissions
+ * and the connection test. Against real servers (`TEST_MYSQL_URL`, `TEST_MARIADB_URL`).
  */
 import {
   type ConnectorSession,
@@ -103,7 +103,7 @@ for (const [service, variable] of SERVERS) {
     const query = async (on: ConnectorSession, sql: string, limits = LIMITS): Promise<Row[]> =>
       rowsOf(await execute(on, sql, [], limits));
 
-    /** La clase del error con que falla la consulta, al pedirla o al leerla. */
+    /** The class of the error with which the query fails, on asking for it or on reading it. */
     const failureOf = async (on: ConnectorSession, sql: string): Promise<string | null> => {
       try {
         await query(on, sql);
@@ -152,10 +152,11 @@ for (const [service, variable] of SERVERS) {
 
       it.each(writes)("rechaza %s", async (sql) => {
         const on = await session();
-        // Cada servidor nombra distinto lo que no entiende; lo que importa es que no corre.
+        // Each server names what it does not understand differently; what matters is that it does
+        // not run.
         expect(["permission", "syntax"]).toContain(await failureOf(on, sql));
         expect(await untouched()).toEqual([2, 1, 20000]);
-        // La sesión sigue sirviendo.
+        // The session keeps working.
         expect(await query(on, "SELECT COUNT(*) FROM ventas")).toEqual([[2]]);
       });
 
@@ -167,7 +168,7 @@ for (const [service, variable] of SERVERS) {
 
       it("rechaza lo que MariaDB sí ejecutaría", async () => {
         const on = await session();
-        // MySQL no conoce la mayoría y lo dice como error de sintaxis; ninguno llega a correr.
+        // MySQL does not know most of them and says so as a syntax error; none gets to run.
         const rejections = db.mariadb ? ["permission"] : ["permission", "syntax"];
         for (const sql of [
           "ANALYZE DELETE FROM ventas",
@@ -225,7 +226,7 @@ for (const [service, variable] of SERVERS) {
         expect(await failureOf(on, "SELECT cambia_zona(), t FROM numeros WHERE n < 3")).toBe(
           "syntax",
         );
-        // La consulta siguiente vuelve a UTC.
+        // The next query goes back to UTC.
         expect(await query(on, "SELECT t FROM numeros WHERE n = 1")).toEqual([
           ["2031-03-04T08:00:00Z"],
         ]);
@@ -261,7 +262,7 @@ for (const [service, variable] of SERVERS) {
           maxRows: 5,
         });
         expect(rows.length).toBe(5);
-        // La misma conexión, que sigue sirviendo.
+        // The same connection, which keeps working.
         expect(await query(on, "SELECT CONNECTION_ID()")).toEqual([[id]]);
       });
 
@@ -274,7 +275,7 @@ for (const [service, variable] of SERVERS) {
         let seen = 0;
         for (let batch = await cursor.next(); batch !== null; batch = await cursor.next()) {
           for (const row of batch) expect(row[0]).toBe(++seen);
-          // Quien lee se atrasa una vuelta por lote: la fuente sigue mandando entretanto.
+          // Whoever reads falls one turn behind per batch: the source keeps sending meanwhile.
           await new Promise((resolve) => setImmediate(resolve));
         }
         await cursor.close();
@@ -300,8 +301,8 @@ for (const [service, variable] of SERVERS) {
       };
 
       /**
-       * Pregunta hasta que el servidor muestre lo pedido. Sin plazo propio: lo corta el tope de
-       * la prueba, que es menor que lo que duran las consultas lentas de abajo.
+       * It asks until the server shows what is asked. Without a deadline of its own: the test cap
+       * cuts it, which is less than what the slow queries below last.
        */
       const untilRunning = async (count: number): Promise<void> => {
         while ((await running()) !== count);
@@ -310,7 +311,7 @@ for (const [service, variable] of SERVERS) {
       it.each([
         ["una sola fila", "SELECT SLEEP(20) AS s"],
         ["varias filas", "SELECT n, SLEEP(0.05) AS s FROM numeros"],
-        // La indicación alarga el plazo del servidor; el de la sesión corta igual.
+        // The hint lengthens the server's deadline; the session's cuts just the same.
         [
           "una indicación que alarga el plazo",
           "SELECT /*+ MAX_EXECUTION_TIME(100000000) */ n, SLEEP(0.05) AS s FROM numeros",
@@ -330,7 +331,7 @@ for (const [service, variable] of SERVERS) {
         const cancelled = expect(
           execute(on, "SELECT SLEEP(20) AS s", [], LIMITS, controller.signal).then(rowsOf),
         ).rejects.toThrow("basta");
-        // Se cancela cuando el servidor ya la está corriendo.
+        // It is cancelled when the server is already running it.
         await untilRunning(1);
         controller.abort(new Error("basta"));
         await cancelled;
@@ -349,7 +350,7 @@ for (const [service, variable] of SERVERS) {
 
       it("cerrar con un resultado a medio leer corta lo que se está leyendo", async () => {
         const on = await session();
-        // Las primeras filas salen de una vez y las demás de a poco: el resultado queda abierto.
+        // The first rows come out at once and the rest little by little: the result stays open.
         const cursor = await execute(
           on,
           "SELECT n, IF(n > 3000, SLEEP(0.05), 0) AS s FROM numeros ORDER BY n",
@@ -363,8 +364,8 @@ for (const [service, variable] of SERVERS) {
         await untilRunning(0);
       });
 
-      // Las vueltas de la cola de tareas recorren todos los huecos entre que llegan las columnas y
-      // se entrega el resultado.
+      // The turns of the task queue go through all the gaps between the columns arriving and the
+      // result being delivered.
       it.each([0, 1, 2, 3, 4, 5, 6, 7, 8])(
         "cerrar justo cuando llegan las columnas termina de cerrar (%i vueltas después)",
         async (turns) => {
@@ -382,7 +383,7 @@ for (const [service, variable] of SERVERS) {
             later();
             return fields;
           });
-          // También si la prueba se corta por el tope: el espía no puede pasar a la siguiente.
+          // Also if the test is cut by the cap: the spy cannot move on to the next one.
           onTestFinished(() => spy.mockRestore());
           const cursor = await execute(on, "SELECT 1 AS n UNION ALL SELECT 2").catch(
             () => undefined,
@@ -403,14 +404,16 @@ for (const [service, variable] of SERVERS) {
           return Number(row.n);
         };
         const on = await session(config);
-        // El plazo vencido deja la sesión sin conexión: el llamado siguiente abre otra.
+        // The expired deadline leaves the session without a connection: the next call opens
+        // another.
         await expect(
           query(on, "SELECT SLEEP(20) AS s", { ...LIMITS, timeoutMs: 200 }),
         ).rejects.toSatisfy((error) => sourceErrorClass(error) === "timeout");
         const cut = expect(query(on, "SELECT 1")).rejects.toThrow("session is closed");
         await on.close();
         await cut;
-        // El servidor tarda en borrar de la lista una conexión cerrada: la prueba tiene su tope.
+        // The server takes a while to remove a closed connection from the list: the test has its
+        // cap.
         while ((await connections()) !== 0);
       });
 
@@ -418,8 +421,8 @@ for (const [service, variable] of SERVERS) {
         const on = await session();
         const [[id] = []] = await query(on, "SELECT CONNECTION_ID()");
         await db.admin.query(`KILL ${Number(id)}`);
-        // El pedido siguiente puede salir antes de que el corte llegue hasta aquí: entonces falla
-        // como no disponible, y el que le sigue ya usa una conexión nueva.
+        // The next request can go out before the cut reaches here: then it fails as unavailable,
+        // and the one after already uses a new connection.
         const first = await query(on, "SELECT 1").then(() => "answered", sourceErrorClass);
         expect(["answered", "unavailable"]).toContain(first);
         const [[next] = []] = await query(on, "SELECT CONNECTION_ID()");
@@ -433,7 +436,7 @@ for (const [service, variable] of SERVERS) {
         const endpoint = await resolveEndpoint(settings, testContext());
         const connection = await connectDriver(settings, endpoint, new AbortController().signal);
         try {
-          // La conexión nace con el tope global; aquí se le pone a ella sola.
+          // The connection is born with the global cap; here it is set on it alone.
           await ownQuery(connection, "SET SESSION sql_select_limit = 0");
           const info = await serverInfo(connection);
           const catalog = await readCatalog(connection, 100, info.mariadb);
@@ -494,7 +497,7 @@ for (const [service, variable] of SERVERS) {
           "x,y",
         ]);
         expect(typeof row[9]).toBe("string");
-        // Las fechas en cero no son fechas: llegan nulas.
+        // Zero dates are not dates: they arrive null.
         expect(row.slice(10)).toEqual(["AP8=", "ñandú", { a: [1, null] }, null, null]);
       });
 

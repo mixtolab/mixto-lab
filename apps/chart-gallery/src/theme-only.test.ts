@@ -1,4 +1,4 @@
-/** Ningún color de la galería va escrito a mano: todo sale del tema. */
+/** No color of the gallery is written by hand: everything comes from the theme. */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,7 +35,7 @@ function sources(dir: string): string[] {
 const withoutComments = (text: string) =>
   text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
 
-/** Todos los textos de un valor, con su ruta. */
+/** All the texts of a value, with their path. */
 function strings(value: unknown, path = ""): Array<[string, string]> {
   if (typeof value === "string") return [[path, value]];
   if (!value || typeof value !== "object") return [];
@@ -55,7 +55,8 @@ describe("código de la galería", () => {
     const offenders = files.flatMap((file) =>
       withoutComments(readFileSync(file, "utf8"))
         .split("\n")
-        // Las muestras con que las medidas prueban la mezcla: son una entrada, no algo que se pinte.
+        // The samples the measures test the mix with: they are an input, not something that is
+        // painted.
         .filter((line) => !(file.endsWith("measure.ts") && line.includes("const ends = [")))
         .filter((line) => LITERAL_COLOR.test(line) || NAMED_COLOR.test(line))
         .map((line) => `${file}: ${line.trim()}`),
@@ -82,7 +83,7 @@ describe.each(themes)("con el tema %s", (_, theme) => {
       const colors = strings(style).filter(
         ([path, value]) => LITERAL_COLOR.test(value) || /color|fill|stroke|range/i.test(path),
       );
-      // Los nombres de letra comparten ruta con algunas claves, pero no son colores.
+      // The font names share a path with some keys, but they are not colors.
       const outside = colors.filter(([, value]) => value !== theme.fontSans && !allowed.has(value));
       expect(outside, name).toEqual([]);
       expect(colors.length, name).toBeGreaterThan(20);
@@ -100,18 +101,18 @@ describe("las especificaciones", () => {
   };
 
   it.each(CHART_IDS)("%s no lleva colores en ninguna candidata", (id) => {
-    // Las filas de datos no son estilo y son muchas: se quitan antes de recorrer.
+    // Data rows are not style and are many: they are removed before walking.
     const withoutData = (spec: object) =>
       JSON.parse(
         JSON.stringify(spec, (key, value) => (key === "data" || key === "values" ? null : value)),
       ) as unknown;
     for (const spec of [echartsOption(id, context), vegaSpec(id, context)]) {
       const found = strings(withoutData(spec)).filter(
-        // `inherit` toma el color que el tema le puso a la marca.
+        // `inherit` takes the color the theme gave the mark.
         ([path, value]) =>
           LITERAL_COLOR.test(value) || (/\.color$/i.test(path) && value !== "inherit"),
       );
-      // En Vega-Lite `color.field` y `color.datum` nombran el dato que se colorea, no un color.
+      // In Vega-Lite `color.field` and `color.datum` name the data that is colored, not a color.
       expect(found).toEqual([]);
     }
   });
@@ -119,7 +120,7 @@ describe("las especificaciones", () => {
 
 describe("cambiar un valor del tema", () => {
   it("cambia el estilo de las dos candidatas sin tocar su código", () => {
-    // Un color que no está en ningún otro lado: el rojo de otro token del mismo tema.
+    // A color that is nowhere else: the red of another token of the same theme.
     const replacement = factoryTheme.light.danger;
     const changed: ThemeTokens = {
       ...factoryTheme,

@@ -1,26 +1,27 @@
 /**
- * Lo que los recorridos crean fuera de las tablas de la app, y cómo se borra.
+ * What the walkthroughs create outside the app tables, and how it is deleted.
  *
- * El almacén de materialización crea, por cada conexión que guarda datos, un esquema y un rol de
- * lectura `mixto_reader_*`. Los roles son del servidor entero: vaciar las tablas de la instalación
- * (`resetInstallation`) o borrar su base no se los lleva, y la limpieza de las bases de prueba
- * (ADR 0053) no los toma por huérfanos mientras la base de los recorridos viva. Este archivo es el
- * borrado del arnés: lo corre cada recorrido al empezar, `serve.ts` antes de recrear la base y el
- * cierre de toda la corrida, así que lo que deja un recorrido que falló a la mitad se borra en el
- * siguiente paso y no se acumula.
+ * The materialization store creates, for each connection that saves data, a schema and a read role
+ * `mixto_reader_*`. The roles belong to the whole server: emptying the installation tables
+ * (`resetInstallation`) or dropping its database does not take them away, and the cleanup of the
+ * test databases (ADR 0053) does not take them for orphans while the walkthroughs database lives.
+ * This file is the harness's deletion: each walkthrough runs it on starting, `serve.ts` before
+ * recreating the database and the closing of the whole run, so what a walkthrough that failed
+ * halfway left is deleted at the next step and does not pile up.
  *
- * Se borra por la vía de la app: `dropConnection` del almacén, la misma que usa la app al borrar
- * una conexión (esquema, permisos, rol y la marca de «ya no existe»). Solo lo que el almacén no
- * sabe nombrar (un rol cuya conexión ya no tiene fila) se quita directo, y solo si tiene algo suyo
- * en la base de los recorridos que se limpia: los nombres de los roles llevan la base, así que
- * limpiar una instalación nunca toca el rol de otra ni el de otra corrida del servidor.
+ * It is deleted through the app's way: the store's `dropConnection`, the same one the app uses on
+ * deleting a connection (schema, permissions, role and the «no longer exists» mark). Only what the
+ * store cannot name (a role whose connection no longer has a row) is removed directly, and only if
+ * it has something of its own in the walkthroughs database being cleaned: the role names carry the
+ * database, so cleaning one installation never touches another's role or that of another run of the
+ * server.
  *
- * Las limpiezas no se hacen a la vez (ADR 0115). Postgres no serializa dos cambios de
- * la misma fila de un catálogo: `drop owned by` quita los permisos del rol sobre la base, que son
- * parte de la fila de esa base, y `revoke … on database` del almacén toca la misma. Dos limpiezas
- * a la vez, también de roles distintos, fallan con "tuple concurrently updated" (XX000), o con
- * "role does not exist" si una borró el rol que la otra leyó. Cada limpieza toma un candado del
- * servidor entero antes de leer nada, y lo suelta al terminar (`LOCK`, más abajo).
+ * Cleanups are not done at the same time (ADR 0115). Postgres does not serialize two changes of the
+ * same row of a catalog: `drop owned by` removes the role's permissions on the database, which are
+ * part of that database's row, and the store's `revoke … on database` touches the same one. Two
+ * cleanups at once, even of different roles, fail with "tuple concurrently updated" (XX000), or
+ * with "role does not exist" if one dropped the role the other read. Each cleanup takes a lock of
+ * the whole server before reading anything, and releases it on finishing (`LOCK`, further below).
  */
 import { closeDatabase, connection, createDatabase, type Database } from "@mixto/db";
 import { dropRoleIfExists, withServerLock } from "@mixto/db/testing";
@@ -46,7 +47,7 @@ import {
   flowsDatabaseUrl,
 } from "./env";
 
-/** Todas las instalaciones de los recorridos, existan o no en este momento. */
+/** All the walkthroughs installations, whether or not they exist at this moment. */
 export const ALL_INSTALLATIONS: readonly FlowsInstance[] = [
   FLOWS,
   FLOWS_WITH_MAIL,
@@ -61,22 +62,24 @@ export const ALL_INSTALLATIONS: readonly FlowsInstance[] = [
 const READER_PREFIX = "mixto_reader_";
 
 /**
- * El candado de las limpiezas. Es del servidor y no de la base: los roles son de todo el servidor,
- * y los permisos sobre una base están en una fila de un catálogo compartido que toda limpieza de
- * esa base toca. Con un candado por base bastaría hoy, porque el nombre de cada rol lleva su base
- * (`roleOf`, del almacén), pero eso es una suposición sobre nombres que el candado no tiene por
- * qué hacer: el del servidor sirve aunque dos bases compartieran un rol. Cuesta nada: una limpieza
- * dura pocos segundos y los recorridos las hacen de a una.
+ * The cleanup lock. It belongs to the server and not to the database: the roles belong to the whole
+ * server, and the permissions on a database are in a row of a shared catalog that every cleanup of
+ * that database touches. A lock per database would be enough today, because the name of each role
+ * carries its database (`roleOf`, of the store), but that is an assumption about names the lock has
+ * no reason to make: the server one works even if two databases shared a role. It costs nothing: a
+ * cleanup lasts a few seconds and the walkthroughs do them one at a time.
  */
 export const CLEANUP_LOCK = "limpieza-de-los-recorridos";
 
 export interface ReaderRole {
   name: string;
-  /** Las bases en que el rol tiene algo suyo (permisos o la conexión a ella). */
+  /**
+   * The databases in which the role has something of its own (permissions or the connection to it).
+   */
   databases: string[];
 }
 
-/** Con una conexión de administración abierta durante `use`. */
+/** With an administration connection open during `use`. */
 async function withAdmin<T>(use: (admin: Database) => Promise<T>): Promise<T> {
   const admin = createDatabase(ADMIN_DATABASE_URL, { poolMax: 1 });
   try {
@@ -86,7 +89,9 @@ async function withAdmin<T>(use: (admin: Database) => Promise<T>): Promise<T> {
   }
 }
 
-/** Todos los roles de lectura del servidor, con las bases en que tienen algo suyo. */
+/**
+ * All the read roles of the server, with the databases in which they have something of their own.
+ */
 export async function readerRoles(): Promise<ReaderRole[]> {
   return withAdmin(async (admin) => {
     const result = await admin.execute<{ name: string; databases: string[] }>(sql`
@@ -110,10 +115,10 @@ async function databaseExists(name: string): Promise<boolean> {
 }
 
 /**
- * Borra los esquemas y los roles de lectura que la instalación `which` tiene en su base. Si la
- * base no existe (todavía no se creó, o una corrida anterior ya la borró) no hay nada que hacer.
- * Se puede repetir, y dos corridas a la vez sobre la misma instalación (o sobre dos) no se
- * estorban: `dropReaderStoresIn` toma el candado de las limpiezas.
+ * Deletes the schemas and read roles the `which` installation has in its database. If the database
+ * does not exist (it was not created yet, or an earlier run already dropped it) there is nothing to
+ * do. It can be repeated, and two runs at once over the same installation (or over two) do not get
+ * in each other's way: `dropReaderStoresIn` takes the cleanup lock.
  */
 export async function dropReaderStores(which: FlowsInstance): Promise<void> {
   if (!(await databaseExists(which.databaseName))) return;
@@ -121,15 +126,15 @@ export async function dropReaderStores(which: FlowsInstance): Promise<void> {
 }
 
 /**
- * Lo mismo sobre una base cualquiera, con el `AUTH_SECRET` de la instalación que la usa. Espera su
- * turno: de dos limpiezas a la vez, la segunda empieza cuando la primera terminó, y la primera
- * deja hecho lo que la segunda iba a borrar (la segunda lo encuentra borrado y no hace nada).
+ * The same over any database, with the `AUTH_SECRET` of the installation that uses it. Waits its
+ * turn: of two cleanups at once, the second starts when the first finished, and the first leaves
+ * done what the second was going to delete (the second finds it deleted and does nothing).
  */
 export async function dropReaderStoresIn(url: string, authSecret: string): Promise<void> {
   await withServerLock(url, CLEANUP_LOCK, () => dropReaderStoresLocked(url, authSecret));
 }
 
-/** El borrado, con el candado de las limpiezas ya tomado. Todo lo que lee lo lee con él. */
+/** The deletion, with the cleanup lock already taken. Everything it reads it reads with it. */
 async function dropReaderStoresLocked(url: string, authSecret: string): Promise<void> {
   const db = createDatabase(url, { poolMax: 2 });
   const store = createPostgresMaterializationStore({
@@ -139,7 +144,7 @@ async function dropReaderStoresLocked(url: string, authSecret: string): Promise<
     readerPoolMax: 1,
   });
   try {
-    // La tabla de conexiones puede no existir si la base quedó a medio migrar.
+    // The connections table may not exist if the database was left half migrated.
     const table = await db.execute<{ found: string | null }>(
       sql`select to_regclass('public.connection')::text as found`,
     );
@@ -153,12 +158,13 @@ async function dropReaderStoresLocked(url: string, authSecret: string): Promise<
         const present = await db.execute(sql`
           select 1 from pg_roles where rolname = ${place.role}
           union all select 1 from pg_namespace where nspname = ${place.schema}`);
-        // Sin esquema ni rol, la conexión nunca guardó datos aquí: no hay nada que borrar, y
-        // `dropConnection` crearía el lugar de la marca de borrado.
+        // Without a schema or a role, the connection never saved data here: there is nothing to
+        // delete, and `dropConnection` would create the place of the deletion mark.
         if (present.rows.length > 0) await store.dropConnection(owner);
       }
     }
-    // Lo que sigue en pie y el almacén no sabe nombrar: roles de una conexión que ya no tiene fila.
+    // What is still standing and the store cannot name: roles of a connection that no longer has a
+    // row.
     const left = await db.execute<{ name: string }>(sql`
       select distinct r.rolname as name
       from pg_roles r
@@ -170,9 +176,9 @@ async function dropReaderStoresLocked(url: string, authSecret: string): Promise<
       await db.execute(sql`drop owned by ${sql.identifier(name)}`);
       await dropRoleIfExists(db.$client, name);
     }
-    // Y sus esquemas, que el almacén tampoco sabe nombrar sin la conexión, con los de los datasets
-    // guardados de cada espacio (ADR 0269). Los prefijos son los del almacén: nada más de la base de
-    // los recorridos los usa.
+    // And their schemas, which the store cannot name either without the connection, with those of
+    // the saved datasets of each workspace (ADR 0269). The prefixes are the store's: nothing else of
+    // the walkthroughs database uses them.
     const schemas = await db.execute<{ name: string }>(
       sql`select nspname as name from pg_namespace where starts_with(nspname, ${CONNECTION_SCHEMA_PREFIX}) or starts_with(nspname, ${SAVED_SCHEMA_PREFIX})`,
     );
@@ -185,17 +191,17 @@ async function dropReaderStoresLocked(url: string, authSecret: string): Promise<
   }
 }
 
-/** Lo mismo para todas las instalaciones que existan. */
+/** The same for all the installations that exist. */
 export async function dropAllReaderStores(): Promise<void> {
   for (const which of ALL_INSTALLATIONS) await dropReaderStores(which);
 }
 
 /**
- * Los roles de lectura que crecieron en esta corrida por culpa de los recorridos: nuevos respecto
- * de `before` y con algo suyo solo en bases de los recorridos. Un rol nuevo de otra corrida del
- * mismo servidor (un rol de un archivo de pruebas, con su base `mixto_test_*`) no cuenta: de ese
- * rol no es responsable este arnés, y un rol nuevo sin nada en ninguna base tampoco se le
- * atribuye. Vacío cuando el arnés dejó el servidor como lo encontró.
+ * The read roles that grew in this run because of the walkthroughs: new with respect to `before`
+ * and with something of their own only in walkthrough databases. A new role of another run of the
+ * same server (a role of a test file, with its `mixto_test_*` database) does not count: this
+ * harness is not responsible for that role, and a new role with nothing in any database is not
+ * attributed to it either. Empty when the harness left the server as it found it.
  */
 export function grownBy(before: readonly ReaderRole[], after: readonly ReaderRole[]): ReaderRole[] {
   const known = new Set(before.map((role) => role.name));

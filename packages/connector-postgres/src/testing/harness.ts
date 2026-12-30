@@ -1,15 +1,15 @@
 /**
- * Cómo se prueba el conector de Postgres con la suite de conformidad: contra un Postgres de
- * verdad (un contenedor en la integración continua), por la puerta a la red real y con una
- * base nueva por corrida.
+ * How the Postgres connector is tested with the conformance suite: against a real Postgres (a
+ * container in continuous integration), through the real network gateway and with a new database
+ * per run.
  *
  *   TEST_DATABASE_URL=postgres://usuario:clave@localhost:5432/postgres \
  *     pnpm conformance packages/connector-postgres/src/testing/harness.ts#postgresHarness
  *
- * La URL debe ser de una cuenta que pueda crear bases y cuentas de usuario. La corrida crea una
- * base con un nombre al azar, la carga con los datos de la suite, crea cuatro cuentas con una
- * contraseña también al azar (una que lee, una que además escribe, una que escribe solo en la
- * última tabla y una sin permisos) y al terminar lo borra todo.
+ * The URL must be of an account that can create databases and user accounts. The run creates a
+ * database with a random name, loads it with the suite data, creates four accounts with a random
+ * password too (one that reads, one that also writes, one that writes only on the last table and
+ * one without permissions) and on finishing deletes everything.
  */
 import { randomBytes } from "node:crypto";
 import type {
@@ -25,18 +25,18 @@ import { createPostgresConnector } from "../connector";
 
 export const CONFORMANCE_SCHEMA = "conformidad";
 /**
- * Qué fila de `pg_stat_activity` es trabajo del conector, para `activeWork()`: una consulta que corre
- * en la base de la fuente (`$1`), en un proceso de cliente y con una de las cuentas de la fuente
- * (`$2`), que son las únicas con que se conecta el conector. Quedan fuera los procesos `active` que
- * no son del conector: los trabajadores del autovacuum (sin cuenta), los de una consulta en paralelo
- * (con la cuenta de quien la pidió, pero son la misma consulta) y lo que la prueba corra con la
- * cuenta que administra, como la consulta que cuenta (ADR 0202).
+ * Which row of `pg_stat_activity` is connector work, for `activeWork()`: a query running on the
+ * source database (`$1`), in a client process and with one of the source accounts (`$2`), which are
+ * the only ones the connector connects with. The `active` processes that are not the connector's are
+ * left out: autovacuum workers (without account), those of a parallel query (with the account of
+ * whoever asked it, but they are the same query) and what the test runs with the administrator
+ * account, like the query that counts (ADR 0202).
  */
 export const CONNECTOR_WORK =
   "datname = $1 and state = 'active' and backend_type = 'client backend' and usename = any($2::text[])";
-/** Una contraseña que la fuente rechaza, larga y reconocible. */
+/** A password the source rejects, long and recognizable. */
 const WRONG_PASSWORD = "otra-clave-equivocada-91";
-/** Un puerto donde no atiende nadie. */
+/** A port where nobody answers. */
 const NOBODY_PORT = 1;
 
 const COLUMN_TYPES = {
@@ -52,7 +52,7 @@ const COLUMN_TYPES = {
   binary: "bytea",
 } as const;
 
-/** El tipo de Postgres de una columna. Un instante (con `Z`) lleva zona; una hora de reloj, no. */
+/** The Postgres type of a column. An instant (with `Z`) carries a zone; a clock time, no. */
 function pgTypeOf(table: Pick<FixtureTable, "columns" | "rows">, index: number): string {
   const column = table.columns[index];
   if (!column) return "text";
@@ -148,7 +148,7 @@ async function startSource(
     await admin.query(
       `grant insert, update, delete on all tables in schema ${schema} to ${ident(roles.writer)}`,
     );
-    // Escribe solo en la última tabla: quien mire solo la primera no lo ve.
+    // It writes only on the last table: whoever looks only at the first does not see it.
     const last = fixture.tables.at(-1);
     if (last) {
       const table = `${schema}.${ident(last.name)}`;
@@ -182,7 +182,7 @@ async function startSource(
     partialWriter: { ...config, user: roles.partial },
     path: pathOf,
     formulasPath: () => [CONFORMANCE_SCHEMA, fixture.formulas?.name ?? ""],
-    // Una fila cada décima de segundo: tarda diez segundos en entregarlo todo.
+    // A row every tenth of a second: it takes ten seconds to deliver everything.
     slow: { sql: "select i, pg_sleep(0.1) as pausa from generate_series(1, 100) as i" },
     async activeWork() {
       const { rows } = await watcher.query<{ n: number }>(
@@ -196,14 +196,14 @@ async function startSource(
 }
 
 /**
- * El arnés contra un Postgres de verdad. Por defecto el de `TEST_DATABASE_URL`; las pruebas que
- * piden otra versión del servidor (el 17, con `transaction_timeout`) dicen la variable de su URL.
+ * The harness against a real Postgres. By default that of `TEST_DATABASE_URL`; the tests that ask
+ * for another server version (17, with `transaction_timeout`) say the variable of its URL.
  */
 export function postgresHarness(urlVariable = "TEST_DATABASE_URL"): ConformanceHarness {
   return {
     connector: createPostgresConnector(),
     start: (fixture) => startSource(fixture, urlVariable),
-    // Una fila por décima de segundo: cancelar a los 300 ms corta casi al principio.
+    // A row per tenth of a second: cancelling at 300 ms cuts almost at the start.
     abortWithinMs: 2000,
     checkTimeoutMs: 30_000,
   };

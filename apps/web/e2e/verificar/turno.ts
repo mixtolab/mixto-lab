@@ -1,11 +1,12 @@
 /**
- * De dos órdenes de verificación a la vez sobre la misma copia, la segunda no entra (ADR 0148).
- * Las órdenes que leen el estado y después escriben (`arrancar`, `manejar`, `fuente`, `limpiar`)
- * corren con este turno.
+ * Of two verification commands at once over the same copy, the second does not get in (ADR 0148).
+ * The commands that read the state and then write (`arrancar`, `manejar`, `fuente`, `limpiar`) run
+ * with this turn.
  *
- * El candado es el de servidor de los recorridos (`withServerLock`): de una sesión de Postgres, así
- * que si el proceso muere se suelta solo. Ese candado espera sin plazo; aquí lo corta `plazo`. Si
- * vence, la orden falla y, aunque el candado le llegue después, su trabajo ya no corre.
+ * The lock is the server one of the walkthroughs (`withServerLock`): that of a Postgres session, so
+ * if the process dies it releases itself. That lock waits without a deadline; here `plazo` cuts it.
+ * If it expires, the command fails and, even if the lock arrives afterwards, its work no longer
+ * runs.
  */
 import { setTimeout as esperar } from "node:timers/promises";
 import { withServerLock } from "@mixto/db/testing";
@@ -43,8 +44,9 @@ export function conTurno<T>(
 }
 
 /**
- * Falla si `trabajo` no termina en `plazo`. No lo cancela: es para una orden que, al fallar,
- * termina el proceso, y con él se cierran sus conexiones. Lo que quede a medias se repite.
+ * Fails if `trabajo` does not finish within `plazo`. It does not cancel it: it is for a command
+ * that, on failing, ends the process, and with it its connections are closed. What is left halfway
+ * is repeated.
  */
 export async function conPlazo<T>(trabajo: Promise<T>, plazo: number, motivo: string): Promise<T> {
   const fin = new AbortController();

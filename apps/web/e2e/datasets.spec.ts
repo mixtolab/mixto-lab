@@ -5,8 +5,8 @@ import { aceptarInvitacion, completarPrimerArranque, ESPACIO, INVITADO, invitar 
 import { lupaDentroDelCampo } from "./lupa";
 
 /**
- * La fuente de verdad del recorrido: tres ventas inventadas, una de hace un mes y dos que vienen.
- * La cuenta lee su esquema sin nombrarlo, así que la consulta dice solo `ventas`.
+ * The walkthrough's real source: three made-up sales, one from a month ago and two to come. The
+ * account reads its schema without naming it, so the query says only `ventas`.
  */
 const FUENTE = { nombre: "recorrido_datasets", clave: "clave-inventada-de-datasets-7731" };
 
@@ -28,7 +28,7 @@ const CONEXION = "Fuente de ventas";
 const CONSULTA = "select total from ventas where dia >= {{desde}}";
 const AGREGADO = " order by dia";
 
-/** Una fecha como la escribe un campo de fecha, contando días desde hoy. */
+/** A date as a date field writes it, counting days from today. */
 function diasDesdeHoy(dias: number): string {
   const fecha = new Date();
   fecha.setUTCDate(fecha.getUTCDate() + dias);
@@ -57,13 +57,13 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   await completarPrimerArranque(page);
   await conectarFuente(page.request, FUENTE, CONEXION);
 
-  // La sección está en la navegación y empieza vacía.
+  // The section is in the navigation and starts empty.
   await page.getByRole("link", { name: "Datasets" }).first().click();
-  // La portada también dice que todavía no hay datasets.
+  // The home page also says there are no datasets yet.
   await page.waitForURL(`**/w/${ESPACIO.direccion}/datasets`);
   await expect(page.getByText("Todavía no hay datasets")).toBeVisible();
 
-  // Nuevo dataset sobre la conexión de ejemplo.
+  // New dataset over the example connection.
   await page.getByRole("link", { name: "Nuevo dataset" }).click();
   await page.waitForURL("**/datasets/new");
   await page.getByLabel("Nombre").fill("Ventas del mes");
@@ -74,12 +74,12 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   await expect(page.getByRole("heading", { name: "Ventas del mes" })).toBeVisible();
   await expect(page.getByText("Sin versión publicada")).toBeVisible();
 
-  // Se escribe la consulta: hay cambios sin guardar y la consulta nombra un parámetro sin declarar.
+  // The query is written: there are unsaved changes and the query names an undeclared parameter.
   await consulta(page).click();
   await page.keyboard.insertText(CONSULTA);
   await expect(page.getByTestId("draft-state")).toHaveText("Cambios sin guardar");
 
-  // Con cambios sin guardar, un enlace de la app pregunta antes de salir; si se dice que no, todo sigue.
+  // With unsaved changes, a link of the app asks before leaving; if one says no, everything goes on.
   let pregunta = "";
   page.once("dialog", (dialog) => {
     pregunta = dialog.message();
@@ -90,7 +90,8 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   await expect(page).toHaveURL(/\/datasets\/[0-9a-f-]+$/);
   await expect(consulta(page)).toContainText("{{desde}}");
 
-  // Dentro del editor Tab sangra; con Esc y luego Tab se sale con el teclado, como dice la ayuda.
+  // Inside the editor Tab indents; with Esc and then Tab one leaves with the keyboard, as the help
+  // says.
   await expect(page.getByText("Para salir con el teclado: Esc y luego Tab.")).toBeVisible();
   await consulta(page).click();
   await page.keyboard.press("Tab");
@@ -110,7 +111,7 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   await page.locator("#param-0-default").selectOption("yesterday");
   await expect(page.getByRole("button", { name: "Declarar desde" })).toHaveCount(0);
 
-  // Un parámetro con error no deja guardar, y lo dice.
+  // A parameter with an error does not let it be saved, and says so.
   await page.getByRole("button", { name: "Agregar parámetro" }).click();
   await page.locator("#param-1-name").fill("Desde");
   await expect(
@@ -124,8 +125,8 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   await expect(page.getByText("El nombre desde está repetido.")).toBeVisible();
   await page.getByRole("button", { name: "Quitar el parámetro desde" }).last().click();
 
-  // Guardar el borrador con el atajo, apretado dos veces seguidas: se guarda una sola vez y no
-  // aparece el aviso de que el borrador cambió en otra pestaña.
+  // Saving the draft with the shortcut, pressed twice in a row: it is saved only once and the
+  // notice that the draft changed in another tab does not appear.
   await consulta(page).click();
   await page.keyboard.press("ControlOrMeta+s");
   await page.keyboard.press("ControlOrMeta+s");
@@ -134,7 +135,7 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   await expect(page.getByText("cambió en otra pestaña")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Cargar de nuevo" })).toHaveCount(0);
 
-  // Primera versión, publicada al guardar.
+  // First version, published on saving.
   await page.getByRole("button", { name: "Guardar versión" }).click();
   const formulario = page.getByRole("form", { name: "Guardar una versión" });
   await formulario.getByLabel("Nota (opcional)").fill("Primera versión");
@@ -143,7 +144,7 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   await expect(aviso(page, "Ahora los lectores ven la versión 1.")).toBeVisible();
   await expect(page.getByText("Publicada la versión 1")).toBeVisible();
 
-  // Segunda versión, sin publicar: la consulta cambia pero lo publicado sigue igual.
+  // Second version, not published: the query changes but what is published stays the same.
   await escribirAlFinal(page, AGREGADO);
   await page.getByRole("button", { name: "Guardar versión" }).click();
   await formulario.getByLabel("Nota (opcional)").fill("Con orden");
@@ -151,8 +152,8 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   await expect(aviso(page, "Quedó guardada la versión 2.")).toBeVisible();
   await expect(page.getByText("Publicada la versión 1")).toBeVisible();
 
-  // Lo publicado (la 1) ya no es la versión de la que parte el borrador (la 2): antes de
-  // publicar encima se avisa, y solo si se va a publicar.
+  // What is published (1) is no longer the version the draft starts from (2): before publishing
+  // over it there is a warning, and only if it is going to be published.
   await page.getByRole("button", { name: "Guardar versión" }).click();
   const avisoDePublicar = formulario.getByText(/no es la versión de la que partió tu borrador/);
   await expect(avisoDePublicar).toHaveCount(0);
@@ -162,7 +163,8 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
 
   const direccionDelDataset = page.url();
 
-  // Otra persona con rol de editor abre el dataset: ve lo publicado, no el borrador de la primera.
+  // Another person with the editor role opens the dataset: sees what is published, not the first
+  // one's draft.
   const enlace = await invitar(page, INVITADO.correo, "Editor");
   const invitada = await browser.newContext({ locale: "es-ES" });
   const paginaInvitada = await invitada.newPage();
@@ -173,7 +175,7 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   await expect(consulta(paginaInvitada)).not.toContainText("order by dia");
   await invitada.close();
 
-  // Versiones: la 2 es la más nueva y la 1 la publicada; comparar la 1 con el borrador.
+  // Versions: 2 is the newest and 1 the published one; compare 1 with the draft.
   await page.goto(direccionDelDataset);
   await page.getByRole("tab", { name: "Versiones" }).click();
   const versiones = page.getByRole("list", { name: "Versiones del dataset" });
@@ -186,7 +188,7 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   await expect(page.locator('[data-kind="added"]')).toContainText("order by dia");
   await expect(page.locator('[data-kind="removed"]')).toContainText("{{desde}}");
 
-  // Publicar la 2, y luego volver a la 1.
+  // Publish 2, and then go back to 1.
   await segunda.getByRole("button", { name: "Publicar" }).click();
   await expect(aviso(page, "Ahora los lectores ven la versión 2.")).toBeVisible();
   await expect(segunda.getByText("Publicada", { exact: true })).toBeVisible();
@@ -194,14 +196,14 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   await expect(aviso(page, "Ahora los lectores ven la versión 1.")).toBeVisible();
   await expect(primera.getByText("Publicada", { exact: true })).toBeVisible();
 
-  // Llevar la 1 al borrador: el editor vuelve a su texto.
+  // Take 1 to the draft: the editor goes back to its text.
   await expect(consulta(page)).toContainText("order by dia");
   await primera.getByRole("button", { name: "Llevar al borrador" }).click();
   await expect(aviso(page, "La versión 1 está en tu borrador.")).toBeVisible();
   await expect(consulta(page)).not.toContainText("order by dia");
 
-  // Ejecutar el borrador contra la fuente: desde ayer (el valor por defecto) llegan las dos
-  // ventas que vienen, y no la de hace un mes.
+  // Run the draft against the source: from yesterday (the default value) the two sales to come
+  // arrive, and not the one from a month ago.
   const ejecutar = page.getByRole("button", { name: "Ejecutar", exact: true });
   const resultados = page.getByRole("region", { name: "Resultados de la consulta" });
   await ejecutar.click();
@@ -210,7 +212,7 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   await expect(resultados).toContainText("300");
   await expect(resultados).not.toContainText("100");
 
-  // Un bloque opcional sin cerrar: el motor dice en qué línea y columna está.
+  // An unclosed optional block: the engine says which line and column it is on.
   await escribirAlFinal(page, " [[ and total > {{desde}}");
   await ejecutar.click();
   await expect(
@@ -219,10 +221,10 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
     }),
   ).toBeVisible();
 
-  // Una columna que no existe: la fuente lo dice, y quien edita ve su mensaje original.
+  // A column that does not exist: the source says so, and whoever edits sees its original message.
   await reemplazarConsulta(page, "select costo from ventas where dia >= {{desde}}");
-  // Estimar el borrador, con cambios sin guardar, dice lo mismo que ejecutarlo: la fuente no lo
-  // entendió, y no queda como ejecución.
+  // Estimating the draft, with unsaved changes, says the same as running it: the source did not
+  // understand it, and it is not left as a run.
   const estimar = page.getByRole("button", { name: "Estimar costo" });
   await estimar.click();
   await expect(page.getByText("No se pudo estimar.", { exact: true })).toBeVisible();
@@ -232,10 +234,10 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   await expect(page.getByText("La fuente no entendió la consulta.", { exact: true })).toBeVisible();
   await expect(page.getByText(/^Mensaje de la fuente: .*costo/)).toBeVisible();
 
-  // El borrador deja de usar el parámetro; la versión publicada (la 1) lo sigue usando. Al
-  // ejecutar la publicada se piden sus parámetros, no los del borrador, y el valor llega.
+  // The draft stops using the parameter; the published version (1) keeps using it. Running the
+  // published one asks for its parameters, not the draft's, and the value arrives.
   await reemplazarConsulta(page, "select total from ventas");
-  // El borrador con cambios sin guardar se guarda y se estima: la fuente dice lo que leería.
+  // The draft with unsaved changes is saved and estimated: the source says what it would read.
   await estimar.click();
   await expect(page.getByText(/^Leería unos .*lo estima la fuente/)).toBeVisible();
   await page.getByRole("button", { name: "Cerrar", exact: true }).click();
@@ -248,35 +250,36 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   await expect(page.getByText("3 filas", { exact: true })).toBeVisible();
   await expect(resultados).toContainText("100");
 
-  // Estimar no ejecuta: la fuente dice lo que leería, y no queda otra ejecución en el historial.
+  // Estimating does not run: the source says what it would read, and no other run is left in the
+  // history.
   await page.getByRole("button", { name: "Estimar costo" }).click();
   await expect(page.getByText("Costo estimado antes de ejecutar", { exact: true })).toBeVisible();
   await expect(page.getByText(/^Leería unos .*lo estima la fuente/)).toBeVisible();
   await page.getByRole("button", { name: "Cerrar", exact: true }).click();
 
-  // La pestaña lee el historial del servidor, la ejecución más nueva primero.
+  // The tab reads the history from the server, the newest run first.
   await page.getByRole("tab", { name: "Ejecuciones" }).click();
   const ejecuciones = page.getByRole("list", { name: "Historial de ejecuciones de este dataset" });
   await expect(ejecuciones.getByRole("listitem")).toHaveCount(4);
   await expect(ejecuciones.getByRole("listitem").first()).toContainText("3 filas");
   await expect(ejecuciones.getByRole("listitem").first()).toContainText("Versión 1");
-  // Se filtra por estado: las que fallaron muestran su motivo.
+  // It is filtered by status: the failed ones show their reason.
   await page.getByLabel("Estado").selectOption("failed");
   await expect(ejecuciones.getByRole("listitem")).toHaveCount(2);
   await expect(ejecuciones.getByRole("listitem").first()).toContainText("Falló");
 
-  // Se guarda el borrador antes de salir, para que la pantalla no pregunte.
+  // The draft is saved before leaving, so the screen does not ask.
   await consulta(page).click();
   await page.keyboard.press("ControlOrMeta+s");
   await expect(aviso(page, "Borrador guardado.")).toBeVisible();
 
-  // La lista muestra el dataset con su carpeta y su versión publicada, y la búsqueda lo encuentra.
+  // The list shows the dataset with its folder and its published version, and the search finds it.
   await page.goto(`/w/${ESPACIO.direccion}/datasets`);
   const fila = page.getByRole("row").filter({ hasText: "Ventas del mes" });
   await expect(fila).toContainText(CONEXION);
   await expect(fila).toContainText("mensual/ventas");
   await expect(fila).toContainText("Versión 1");
-  // Filtra mientras se escribe, y lo buscado queda en la dirección.
+  // Filters while typing, and what is searched stays in the address.
   const buscador = page.getByRole("searchbox", {
     name: "Buscar por nombre, descripción o texto de la consulta",
   });
@@ -288,7 +291,7 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   await expect(page.getByText("Ningún dataset calza con la búsqueda.")).toBeVisible();
   await buscador.fill("");
   await expect(page.getByRole("link", { name: "Ventas del mes" })).toBeVisible();
-  // El enlace de la barra lateral lleva a la lista entera: el buscador no se queda con lo de antes.
+  // The sidebar link leads to the whole list: the search box does not keep what was there before.
   await buscador.fill("no existe");
   await expect(page).toHaveURL(/\?search=no\+existe$/);
   await page
@@ -302,9 +305,9 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
 test("en el editor, teclear sobre una selección la reemplaza y un paréntesis la envuelve", async ({
   page,
 }) => {
-  // Chrome, al reemplazar una palabra coloreada, intentaría ponerle un estilo en línea a lo
-  // escrito; el editor hace ese reemplazo él mismo (ADR 0058). El vigilante de `fixtures.ts`
-  // falla el recorrido si el navegador llega a intentarlo.
+  // Chrome, on replacing a colored word, would try to put an inline style on what is typed; the
+  // editor does that replacement itself (ADR 0058). The watcher of `fixtures.ts` fails the
+  // walkthrough if the browser gets to try it.
   await completarPrimerArranque(page);
   await conectarFuente(page.request, FUENTE, CONEXION);
   await page.goto(`/w/${ESPACIO.direccion}/datasets/new`);
@@ -321,17 +324,17 @@ test("en el editor, teclear sobre una selección la reemplaza y un paréntesis l
     for (let i = 0; i < largo; i += 1) await page.keyboard.press("Shift+ArrowRight");
   };
 
-  // La palabra clave, coloreada, se reemplaza tecla por tecla.
+  // The keyword, colored, is replaced key by key.
   await seleccionar(0, 6);
   await page.keyboard.type("SELECT");
   await expect(editor).toHaveText("SELECT total from ventas");
 
-  // Un paréntesis sobre una selección la envuelve, como antes.
+  // A parenthesis over a selection wraps it, as before.
   await seleccionar(7, 5);
   await page.keyboard.type("(");
   await expect(editor).toHaveText("SELECT (total) from ventas");
 
-  // Y deshacer vuelve atrás de a un paso.
+  // And undo goes back one step at a time.
   await page.keyboard.press("ControlOrMeta+z");
   await expect(editor).toHaveText("SELECT total from ventas");
 });

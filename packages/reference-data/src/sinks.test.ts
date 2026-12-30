@@ -1,4 +1,4 @@
-/** La carpeta de archivos, el servicio por páginas y la configuración: lo que no pide una base. */
+/** The files folder, the paged service and the configuration: what does not ask for a database. */
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -39,7 +39,7 @@ describe("archivos", () => {
 
   it("de dos corridas a la misma carpeta, una la toma entera y la otra falla sin dejar restos", async () => {
     const target = join(work, "disputada");
-    // Las dos pasan la primera mirada: ninguna sigue hasta que la otra también esté generando.
+    // Both pass the first look: neither goes on until the other is also generating.
     let waiting = 0;
     let release: () => void = () => {};
     const both = new Promise<void>((resolve) => {
@@ -118,7 +118,7 @@ describe("servicio por páginas", () => {
 
   it("sirve por HTTP solo en este equipo", async () => {
     const service = await createApiService(SHORT_CONFIG, { token: TOKEN });
-    // El puerto 0 lo elige el sistema.
+    // Port 0 is chosen by the system.
     const server = await listen(service, 0);
     try {
       const address = server.address();
@@ -228,7 +228,8 @@ describe("JSON y Excel", () => {
   it("dos corridas escriben los mismos libros, byte a byte", async () => {
     const tables = ["sucursales_exterior"] as const;
     const [one, two] = [join(work, "libro-uno"), join(work, "libro-dos")];
-    // El zip guarda la hora de cada parte: con la del reloj, los bytes cambiarían de un día a otro.
+    // The zip keeps the time of each part: with the clock time, the bytes would change from one day
+    // to another.
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 0, 1) });
     try {
       await writeXlsx(SHORT_CONFIG, one, { tables });

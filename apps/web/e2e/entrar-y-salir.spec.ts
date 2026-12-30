@@ -12,25 +12,25 @@ test("entrar y salir: sin sesión no se ve el espacio, con la clave correcta se 
   await completarPrimerArranque(page);
   await salir(page);
 
-  // Sin sesión, el espacio no se abre: lleva a la pantalla de entrada.
+  // Without a session, the workspace does not open: it leads to the sign-in screen.
   await page.goto(`/w/${ESPACIO.direccion}`);
   await expect(page).toHaveURL(/\/login/);
 
-  // Una clave equivocada no entra y no revela si el correo existe.
+  // A wrong password does not get in and does not reveal whether the email exists.
   await entrar(page, { ...PROPIETARIO, clave: "una-clave-equivocada-99" });
   await expect(page.locator("#login-error")).toHaveText(
     "El correo o la contraseña no son correctos.",
   );
   await expect(page).toHaveURL(/\/login/);
 
-  // La clave correcta entra al espacio.
+  // The correct password gets into the workspace.
   await entrar(page, PROPIETARIO);
   await page.waitForURL(`**/w/${ESPACIO.direccion}`);
   await expect(
     page.getByRole("heading", { name: `Te damos la bienvenida a ${ESPACIO.nombre}` }),
   ).toBeVisible();
 
-  // Salir cierra la sesión de verdad: volver atrás no abre el espacio.
+  // Signing out really closes the session: going back does not open the workspace.
   await salir(page);
   await page.goto(`/w/${ESPACIO.direccion}/settings/members`);
   await expect(page).toHaveURL(/\/login/);

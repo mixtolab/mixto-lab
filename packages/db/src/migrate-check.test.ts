@@ -1,9 +1,9 @@
 /**
- * La comprobación de arranque de la app que no migra (ADR 0065), contra una base de verdad: qué
- * bases deja pasar, cuáles frena, que no toma ningún candado ni escribe, y que lo que dice no
- * trae secretos ni la dirección de la base.
+ * The startup check of the app that does not migrate (ADR 0065), against a real database: which
+ * databases it lets through, which it stops, that it takes no lock and writes nothing, and that
+ * what it says brings no secrets or the database address.
  *
- * Cada prueba crea sus propias bases dentro del cuerpo, así que lleva su propio plazo (ADR 0042).
+ * Each test creates its own databases inside the body, so it carries its own deadline (ADR 0042).
  */
 import { randomBytes } from "node:crypto";
 import { appendFileSync, cpSync, mkdtempSync, rmSync } from "node:fs";
@@ -39,7 +39,7 @@ async function journalRows(t: TestDatabase) {
     .rows;
 }
 
-/** Falla con `MigrationJournalError` y devuelve el error para mirar qué dice. */
+/** Fails with `MigrationJournalError` and returns the error to look at what it says. */
 async function journalFailure(pool: Pick<Pool, "query">, folder?: string) {
   const error = await checkMigrations(pool, folder).then(
     () => undefined,
@@ -97,7 +97,7 @@ describe("la comprobación de arranque", () => {
         ]);
         expect(error.message).toContain("9000_de_una_version_mas_nueva");
         expect(error.message).toContain("Run the migration with the direct database address");
-        // Comprobar no aplicó nada.
+        // Checking applied nothing.
         const tables = await t.db.$client.query(
           "select 1 from pg_tables where tablename = 'mixto_prueba_nueva'",
         );
@@ -159,13 +159,14 @@ describe("la comprobación de arranque", () => {
       const holder = await t.db.$client.connect();
       const probe = await t.db.$client.connect();
       try {
-        // El turno de quien migra (ADR 0054). Si la comprobación lo pidiera, esperaría sin plazo.
+        // The turn of whoever migrates (ADR 0054). If the check asked for it, it would wait without
+        // a deadline.
         await holder.query("begin");
         await holder.query(`lock table ${JOURNAL} in exclusive mode`);
         await expect(checkMigrations(t.db.$client)).resolves.toBeUndefined();
 
-        // Y lo que su sentencia toma: dentro de una transacción de prueba los candados siguen ahí
-        // después de leer, y se ven en `pg_locks`. Solo el más débil, sobre el diario y su índice.
+        // And what its statement takes: inside a test transaction the locks are still there after
+        // reading, and they are seen in `pg_locks`. Only the weakest, on the journal and its index.
         const pid = (await probe.query<{ pid: number }>("select pg_backend_pid() as pid")).rows[0]
           ?.pid;
         await probe.query("begin");
@@ -219,7 +220,7 @@ describe("la comprobación de arranque", () => {
         await expect(checkMigrations(recording)).resolves.toBeUndefined();
         expect(sent).toHaveLength(1);
         expect(sent[0]?.trimStart().toLowerCase()).toMatch(/^select /);
-        // La credencial no puede escribir: si la comprobación escribiera, esto la habría frenado.
+        // The credential cannot write: if the check wrote, this would have stopped it.
         await expect(reader.$client.query(`delete from ${JOURNAL}`)).rejects.toMatchObject({
           code: "42501",
         });
@@ -315,7 +316,7 @@ describe("lo que dice la comprobación no trae secretos ni la dirección de la b
 });
 
 describe("la comprobación no espera a la base sin plazo (ADR 0065, cambios de la revisión)", () => {
-  /** Falla con `MigrationCheckError` y devuelve el error para mirar qué dice. */
+  /** Fails with `MigrationCheckError` and returns the error to look at what it says. */
   async function checkFailure(pool: Pick<Pool, "query">, timeoutMs: number) {
     const error = await checkMigrations(pool, MIGRATIONS_DIR, timeoutMs).then(
       () => undefined,
@@ -354,7 +355,8 @@ describe("la comprobación no espera a la base sin plazo (ADR 0065, cambios de l
       const error = await checkFailure(late, 20);
       expect(error.details).toEqual({ code: "TIMEOUT" });
       fail(new Error("connect ECONNREFUSED 10.1.2.3:5432"));
-      // Un rechazo sin recibir se avisa al vaciar la cola de promesas: dos vueltas alcanzan.
+      // A rejection without being received is reported on emptying the promise queue: two turns are
+      // enough.
       await new Promise((resolve) => setImmediate(resolve));
       await new Promise((resolve) => setImmediate(resolve));
       expect(unhandled).toEqual([]);
@@ -379,8 +381,8 @@ describe("la comprobación no espera a la base sin plazo (ADR 0065, cambios de l
   it(
     "una base que acepta la conexión y no contesta: falla con `TIMEOUT`, sin host, puerto ni clave",
     async () => {
-      // Un servidor de verdad que recibe la conexión y se queda callado, en un puerto que da el
-      // sistema: es lo que ve la app con un intermediario de conexiones trabado.
+      // A real server that receives the connection and stays silent, on a port the system gives: it
+      // is what the app sees with a stuck connection pooler.
       const sockets: Socket[] = [];
       let arrived: () => void = () => {};
       const connected = new Promise<void>((resolve) => {
@@ -400,8 +402,8 @@ describe("la comprobación no espera a la base sin plazo (ADR 0065, cambios de l
       );
       try {
         const error = await checkFailure(db.$client, 300);
-        // La conexión llegó de verdad al servidor mudo. Se espera y no se cuenta: con el equipo
-        // cargado el plazo puede vencer antes de que el servidor la anote.
+        // The connection really reached the mute server. It is waited for and not counted: with the
+        // machine loaded the deadline may expire before the server notes it.
         await connected;
         const shown = JSON.stringify({
           message: error.message,
@@ -419,7 +421,8 @@ describe("la comprobación no espera a la base sin plazo (ADR 0065, cambios de l
           expect(shown).not.toContain(secret);
         }
       } finally {
-        // Primero se corta la conexión a medias: así el pool ya no tiene nada abierto que cerrar.
+        // First the half-done connection is cut: that way the pool no longer has anything open to
+        // close.
         for (const socket of sockets) socket.destroy();
         await new Promise<void>((resolve) => mute.close(() => resolve()));
         await closeDatabase(db);

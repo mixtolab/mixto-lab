@@ -1,18 +1,17 @@
 /**
- * Ninguna ruta devuelve un secreto, porque ninguna llega a tenerlo. Se comprueba leyendo el
- * código:
- * - solo `connection-vault.ts` toca la tabla de secretos;
- * - a `connection-vault.ts` lo importan solo módulos del servidor que están en la lista de
- *   abajo, nunca una ruta, una pantalla ni una acción;
- * - el servicio de conexiones no vuelve a exportar lo que abre los secretos.
+ * No route returns a secret, because none ever gets to have it. It is checked by reading the code:
+ * - only `connection-vault.ts` touches the secrets table;
+ * - `connection-vault.ts` is imported only by server modules in the list
+ *   below, never a route, a screen or an action;
+ * - the connections service does not re-export what opens the secrets.
  *
- * Lo que el servicio devuelve lo cubre la prueba del secreto filtrado (`connections.test.ts`).
- * Una tarea que necesite abrir una conexión (el catálogo, el motor) se suma a la lista con su
- * propia prueba de que no devuelve secretos.
+ * What the service returns is covered by the leaked secret test (`connections.test.ts`). A task
+ * that needs to open a connection (the catalog, the engine) is added to the list with its own test
+ * that it does not return secrets.
  *
- * Con la misma lectura se comprueba que el acceso a datos por fila y columna tiene una sola
- * puerta (ADR 0032): un solo módulo ejecuta consultas contra una fuente, y lo hace siempre con
- * la decisión de acceso de quien pide. Abajo, en "una sola puerta".
+ * With the same reading it is checked that row and column data access has a single door (ADR 0032):
+ * a single module runs queries against a source, and always does so with the access decision of
+ * whoever asks. Below, in "una sola puerta".
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -21,7 +20,7 @@ import { describe, expect, it } from "vitest";
 
 const SRC = fileURLToPath(new URL("..", import.meta.url));
 
-/** Quienes pueden importar lo que abre los secretos. */
+/** Those who can import what opens the secrets. */
 const VAULT_IMPORTERS = [
   "server/catalog.ts",
   "server/connections.ts",
@@ -40,7 +39,7 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/** Quita comentarios para no confundir la documentación con código. */
+/** Removes comments so as not to confuse documentation with code. */
 function withoutComments(text: string): string {
   return text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
 }
@@ -85,7 +84,7 @@ describe("los secretos de una conexión no llegan a una ruta", () => {
     ];
     for (const match of reexports) {
       if (!/connection-vault$/.test(match[3] ?? "")) continue;
-      // Solo tipos: un tipo no abre nada.
+      // Types only: a type opens nothing.
       expect(match[1], match[0]).toBe("type ");
     }
     expect(service).not.toMatch(/export\s+\*\s+from\s+["'][^"']*connection-vault["']/);
@@ -93,86 +92,86 @@ describe("los secretos de una conexión no llegan a una ruta", () => {
 });
 
 /**
- * Quienes llaman al motor. Cada superficie nueva que lee datos (páginas, exploración, agente,
- * exportación, envíos, precalentado) se suma aquí cuando llama a `runQuery` con el actor de la
- * persona, y trae su prueba de que una persona sin acceso no recibe la fila ni la columna.
+ * Those who call the engine. Each new surface that reads data (pages, exploration, agent, export,
+ * sends, prewarming) is added here when it calls `runQuery` with the person's actor, and brings its
+ * test that a person without access receives neither the row nor the column.
  */
 const ENGINE_CALLERS = [
   "app/api/w/[slug]/queries/run/route.ts",
-  // Las filas de un dataset para un agente (ADR 0271), con el actor de quien lo autorizó. Su prueba de
-  // filas y columnas es `agent-door/leaks.test.ts`.
+  // The rows of a dataset for an agent (ADR 0271), with the actor of whoever authorized it. Its row
+  // and column test is `agent-door/leaks.test.ts`.
   "server/agent-tools/query_dataset/index.ts",
-  // La pregunta a un modelo de datos (ADR 0246): corre cada sentencia del motor del modelo con el
-  // actor de quien pregunta, con la política de cada dataset escrita dentro. Su prueba de filas y
-  // columnas es `model-query.test.ts`.
+  // The question to a data model (ADR 0246): it runs each statement of the model engine with the
+  // actor of whoever asks, with each dataset's policy written inside. Its row and column test is
+  // `model-query.test.ts`.
   "server/model-query.ts",
-  // El precalentado (tarea 19): corre `runQuery` con el actor de quien lo encendió, vuelto a leer
-  // en cada corrida. Su prueba, la del dataset con política, es `cache-operations.test.ts`.
+  // Prewarming (task 19): it runs `runQuery` with the actor of whoever turned it on, read again on
+  // each run. Its test, that of the dataset with a policy, is `cache-operations.test.ts`.
   "server/prewarm.ts",
-  // La comparación de período (tarea 7 de F2, ADR 0162): pide con `runQuery` y el actor de quien
-  // pide lo actual, el otro período y el calendario propio. Su prueba de filas y columnas, la
-  // caché llena incluida, es `query-compare.test.ts`.
+  // The period comparison (task 7 of F2, ADR 0162): it asks with `runQuery` and the actor of
+  // whoever asks for the current, the other period and the own calendar. Its row and column test,
+  // the full cache included, is `query-compare.test.ts`.
   "server/query-compare.ts",
-  // La cola de consultas largas (tarea 11): corre `runQuery` con el actor de quien pidió, vuelto
-  // a leer al ejecutar. Su prueba es `query-jobs-access.test.ts`.
+  // The long query queue (task 11): it runs `runQuery` with the actor of whoever asked, read again
+  // on running. Its test is `query-jobs-access.test.ts`.
   "server/query-jobs.ts",
-  // El motor de forma (tarea 6 de F2, ADR 0160): corre `runQuery` con el actor de quien pide y
-  // aplica las formas sobre lo que le entregó. Su prueba de filas y columnas, la caché llena
-  // incluida, es `query-shape.test.ts`.
+  // The shape engine (task 6 of F2, ADR 0160): it runs `runQuery` with the actor of whoever asks
+  // and applies the shapes over what it delivered to them. Its row and column test, the full cache
+  // included, is `query-shape.test.ts`.
   "server/query-shape.ts",
 ];
 
 /**
- * Quienes llaman a la entrada del motor de forma, `runShapedQuery` (ADR 0160). Corre `runQuery`
- * con el actor que recibe, así que llamarla es leer datos igual que llamar al motor: sin esta
- * lista, una superficie que pase por ella (la ruta de datos de la página, tarea 8) quedaría fuera
- * de `ENGINE_CALLERS` y de su prueba. Se suma aquí con su prueba de que una persona sin acceso no
- * recibe la fila ni la columna (revisión de la tarea 6).
+ * Those who call the shape engine's entry, `runShapedQuery` (ADR 0160). It runs `runQuery` with the
+ * actor it receives, so calling it is reading data just as calling the engine: without this list, a
+ * surface that goes through it (the page data route, task 8) would stay outside `ENGINE_CALLERS`
+ * and its test. It is added here with its test that a person without access receives neither the
+ * row nor the column (review of task 6).
  */
 const SHAPED_CALLERS: string[] = [
-  // Lo que un agente recibe de un dataset (ADR 0271): las herramientas piden aquí. Su prueba de filas
-  // y columnas es `agent-door/leaks.test.ts`.
+  // What an agent receives from a dataset (ADR 0271): the tools ask here. Its row and column test is
+  // `agent-door/leaks.test.ts`.
   "server/agent-data.ts",
-  // La ruta de datos en lote (tarea 8 de F2, ADR 0183): junta los widgets por dataset y pide cada
-  // junta con el actor de quien mira. Su prueba de filas y columnas es `page-data.test.ts`.
+  // The batch data route (task 8 of F2, ADR 0183): it joins the widgets by dataset and asks each
+  // join with the actor of whoever looks. Its row and column test is `page-data.test.ts`.
   "server/page-data.ts",
 ];
 
 /**
- * Quienes llaman a la pregunta de un modelo, `askDataModel` (ADR 0246). Llamarla es leer datos igual
- * que llamar al motor. Se suma aquí con su prueba de que una persona sin acceso no recibe la fila ni
- * la columna.
+ * Those who call the question to a model, `askDataModel` (ADR 0246). Calling it is reading data just
+ * as calling the engine. It is added here with its test that a person without access receives
+ * neither the row nor the column.
  */
 const MODEL_CALLERS = [
-  // La ruta de preguntas del modelo, y los widgets de una página que preguntan. Su prueba de filas y
-  // columnas es `model-query.test.ts`.
+  // The model questions route, and the widgets of a page that ask. Its row and column test is
+  // `model-query.test.ts`.
   "app/api/w/[slug]/models/[modelId]/query/route.ts",
   "server/page-data.ts",
 ];
 
 /**
- * Quienes llaman a la entrada de la comparación, `runComparedQuery` (ADR 0162). Llamarla es leer
- * datos igual que llamar al motor. La ruta de datos de la página (tarea 8) se suma aquí con su
- * prueba de que una persona sin acceso no recibe la fila ni la columna.
+ * Those who call the comparison's entry, `runComparedQuery` (ADR 0162). Calling it is reading data
+ * just as calling the engine. The page data route (task 8) is added here with its test that a
+ * person without access receives neither the row nor the column.
  */
 const COMPARED_CALLERS: string[] = [
-  // La ruta de datos de una página (ADR 0264). Su prueba de filas y columnas es la última de
-  // `query-compare.test.ts`: quien solo ve la página.
+  // The data route of a page (ADR 0264). Its row and column test is the last of
+  // `query-compare.test.ts`: whoever only sees the page.
   "server/page-data.ts",
 ];
 
 /**
- * Quienes leen un cursor en la app. Las filas de una consulta las lee el motor (`executeQuery`,
- * de `@mixto/query`), que es donde está la puerta. Un módulo que tenga que leer un cursor por su
- * cuenta se suma aquí, con su prueba de que no le entrega a nadie una fila sin la decisión de
- * acceso. `server/files.ts` lee el archivo subido (`session.read`) para mostrar su vista previa y
- * para copiarlo al almacén de materialización; los dos pasos piden antes acceso completo (ADR 0040).
- * `server/resource-load.ts` hace lo mismo con un recurso de un conector que no es de SQL (la API,
- * ADR 0091): vista previa y copia (cargar y refrescar), con el mismo acceso completo antes.
+ * Those who read a cursor in the app. A query's rows are read by the engine (`executeQuery`, of
+ * `@mixto/query`), which is where the door is. A module that has to read a cursor on its own is
+ * added here, with its test that it delivers nobody a row without the access decision.
+ * `server/files.ts` reads the uploaded file (`session.read`) to show its preview and to copy it to
+ * the materialization store; both steps first ask for full access (ADR 0040).
+ * `server/resource-load.ts` does the same with a resource of a connector that is not SQL (the API,
+ * ADR 0091): preview and copy (load and refresh), with the same full access first.
  */
 const CURSOR_READERS: string[] = ["server/files.ts", "server/resource-load.ts"];
 
-/** Las tablas del acceso a datos, como se nombran en el código y en SQL. */
+/** The data access tables, as they are named in the code and in SQL. */
 const ACCESS_TABLES =
   /\b(userAttribute|userAttributeValue|datasetRowPolicy|datasetColumnClass)\b|\b(user_attribute|user_attribute_value|dataset_row_policy|dataset_column_class)\b/;
 
@@ -185,9 +184,9 @@ describe("el acceso a datos tiene una sola puerta", () => {
 
   it("solo el motor ejecuta consultas contra una fuente", () => {
     expect(using(/\bexecuteQuery\s*\(/)).toEqual(["server/query-run.ts"]);
-    // Abrir una sesión es de la bóveda; fuera de ella la piden solo los de su lista.
-    // `server/catalog.ts` solo usa `session.introspect` (la estructura de la fuente) y no lee
-    // filas; la comprobación de abajo lo mantiene así.
+    // Opening a session belongs to the vault; outside it only those on its list ask.
+    // `server/catalog.ts` only uses `session.introspect` (the source structure) and reads no rows;
+    // the check below keeps it that way.
     const openers = using(/\bopenConnectionSession\s*\(/);
     expect(openers).toEqual([
       "server/catalog.ts",
@@ -196,13 +195,13 @@ describe("el acceso a datos tiene una sola puerta", () => {
       "server/query-run.ts",
       "server/resource-load.ts",
     ]);
-    // Nadie en la app llama directo a los métodos de una sesión que entregan filas...
+    // Nobody in the app calls directly the methods of a session that deliver rows...
     expect(using(/\bsession\s*\.\s*(execute|start|collect)\s*\(/)).toEqual([]);
-    // ...salvo `server/files.ts`, que lee el archivo subido para copiarlo al almacén de
-    // materialización (tarea 17, ADR 0040). Abre el archivo en dos lugares, la vista previa
-    // (devuelve filas) y la carga (las copia a una tabla y dice en qué fila falla), y los dos
-    // exigen antes ver todo lo que hay en el almacén (`assertFullConnectionAccess`); lo que se
-    // consulta después pasa por el motor, con su decisión de acceso.
+    // ...except `server/files.ts`, which reads the uploaded file to copy it to the materialization
+    // store (task 17, ADR 0040). It opens the file in two places, the preview (returns rows) and
+    // the load (copies them to a table and says on which row it fails), and both demand first
+    // seeing everything in the store (`assertFullConnectionAccess`); what is queried afterwards
+    // goes through the engine, with its access decision.
     expect(using(/\bsession\s*\.\s*read\s*\(/)).toEqual([
       "server/files.ts",
       "server/resource-load.ts",
@@ -211,14 +210,14 @@ describe("el acceso a datos tiene una sola puerta", () => {
     const opens = [...loader.matchAll(/(?<!function )\bopenSource\(/g)].map((m) => m.index);
     expect(opens).toHaveLength(2);
     for (const at of opens) {
-      // Desde donde empieza la función que abre el archivo hasta donde lo abre.
+      // From where the function that opens the file starts to where it opens it.
       const before = loader.slice(loader.lastIndexOf("\nexport async function ", at), at);
       expect(before).toMatch(/^\nexport async function (previewUpload|loadUpload)\b/);
       expect(before).toMatch(/await assertFullConnectionAccess\(/);
     }
-    // `server/resource-load.ts` lee un recurso en los mismos tres pasos (ADR 0091): la vista previa
-    // abre la fuente, y cargar y refrescar la abren por `copyResource`, que no se exporta. Cada
-    // quien pide antes ver todo lo que hay en el almacén.
+    // `server/resource-load.ts` reads a resource in the same three steps (ADR 0091): the preview
+    // opens the source, and load and refresh open it through `copyResource`, which is not exported.
+    // Each one first asks to see everything in the store.
     const resources = files.find((f) => f.file === "server/resource-load.ts")?.text ?? "";
     expect(resources).not.toMatch(/export\s+(async\s+)?function\s+copyResource\b/);
     const enclosing = (text: string, at: number) => {
@@ -232,7 +231,7 @@ describe("el acceso a datos tiene una sola puerta", () => {
       for (const at of calls) {
         const { name, from } = enclosing(resources, at);
         expect(allowed).toContain(name);
-        // `copyResource` no pregunta: quienes la llaman, que comprueba el segundo `guarded`.
+        // `copyResource` does not ask: those who call it do, which the second `guarded` checks.
         if (name !== "copyResource") {
           expect(resources.slice(from, at)).toMatch(/await assertFullConnectionAccess\(/);
         }
@@ -243,17 +242,19 @@ describe("el acceso a datos tiene una sola puerta", () => {
     expect(callsOf("openSource").map((at) => enclosing(resources, at).name)).toContain(
       "previewResource",
     );
-    // Tampoco con el método suelto. `execute` y `read` no los saca nadie de una sesión, ni los
-    // llama por `.call`, `.apply` o `.bind`: la excepción de abajo no los cubre (revisión).
+    // Not with the loose method either. Nobody pulls `execute` and `read` out of a session, or
+    // calls them through `.call`, `.apply` or `.bind`: the exception below does not cover them
+    // (review).
     expect(using(/\b(execute|read)\s*\.\s*(call|apply|bind)\s*\(/)).toEqual([]);
     expect(using(/\{[^{}]*\b(execute|read)\b[^{}]*\}\s*=\s*(await\s+)?session\b/)).toEqual([]);
-    // Salvo quien conduce una fuente que lanza trabajos (la cola, tarea 11): lanza con `start` y
-    // arma con `collect` la sesión que después lee el motor. No ejecuta: `QueryDriver` devuelve
-    // una sesión, no filas, y `executeQuery` no aparece en ese archivo (arriba).
+    // Except whoever drives a source that launches jobs (the queue, task 11): it launches with
+    // `start` and builds with `collect` the session the engine reads later. It does not execute:
+    // `QueryDriver` returns a session, not rows, and `executeQuery` does not appear in that file
+    // (above).
     expect(using(/\b(start|collect)\s*\.\s*(call|apply|bind)\s*\(/)).toEqual([
       "server/query-jobs.ts",
     ]);
-    // Y un cursor lo leen solo los de su lista. `NextResponse.next()` es otra cosa.
+    // And only those on its list read a cursor. `NextResponse.next()` is another thing.
     const readingCursors = files
       .filter((f) => /\.\s*next\s*\(/.test(f.text.replace(/\bNextResponse\s*\.\s*next\s*\(/g, "")))
       .map((f) => f.file)
@@ -263,14 +264,14 @@ describe("el acceso a datos tiene una sola puerta", () => {
 
   it("la cola no ejecuta: lo que recoge de la fuente se lo entrega al motor", () => {
     const queue = files.find((f) => f.file === "server/query-jobs.ts")?.text ?? "";
-    // `collect` aparece tres veces y ninguna más: al sacarlo de la sesión, al comprobar que la
-    // fuente lo tiene, y como el `execute` de la sesión que recibe el motor. Así el cursor que
-    // devuelve solo lo lee `executeQuery`, con la decisión de acceso de quien pidió.
+    // `collect` appears three times and no more: on pulling it from the session, on checking that
+    // the source has it, and as the `execute` of the session the engine receives. That way the
+    // cursor it returns is only read by `executeQuery`, with the access decision of whoever asked.
     expect(queue.match(/\bcollect\b/g)).toHaveLength(3);
     expect(queue).toMatch(
       /execute:\s*\(request,\s*callOptions\)\s*=>\s*collect\.call\(session,\s*current,\s*\{\s*limits:\s*request\.limits\s*\},\s*callOptions\)/,
     );
-    // `start` lanza el trabajo y devuelve un comprobante, no filas: una sola llamada.
+    // `start` launches the job and returns a receipt, not rows: a single call.
     expect(queue.match(/\bstart\s*\.\s*call\s*\(/g)).toHaveLength(1);
   });
 
@@ -279,7 +280,7 @@ describe("el acceso a datos tiene una sola puerta", () => {
     const calls = [...engine.matchAll(/\bexecuteQuery\s*\(\s*\{([^}]*)\}/g)];
     expect(calls).toHaveLength(1);
     expect(calls[0]?.[1]).toMatch(/\baccess\b/);
-    // La decisión sale de la política del dataset; si no, se exige ver toda la conexión.
+    // The decision comes from the dataset policy; if not, seeing the whole connection is demanded.
     expect(engine).toMatch(/\bdatasetAccessDecision\s*\(/);
     expect(engine).toMatch(/\bassertFullConnectionAccess\s*\(/);
   });
@@ -290,8 +291,8 @@ describe("el acceso a datos tiene una sola puerta", () => {
   });
 
   it("lo que se lee para un agente se pide como agente (ADR 0271)", () => {
-    // Sin decirlo, el motor lo toma por la persona: no mira el nivel de la conexión y le entrega
-    // las columnas sensibles que ella ve.
+    // Without saying so, the engine takes it for the person: it does not look at the connection
+    // level and delivers the sensitive columns they see.
     const forAgents = files.filter((f) => /^server\/agent-(tools|door|data)\b/.test(f.file));
     const asked = forAgents.flatMap(({ file, text }) =>
       [...text.matchAll(/\brun(?:Query|ShapedQuery)\s*\(/g)].map((match) => ({
@@ -317,16 +318,17 @@ describe("el acceso a datos tiene una sola puerta", () => {
       (file) => file !== "server/query-shape.ts",
     );
     expect(callers).toEqual(SHAPED_CALLERS);
-    // El motor de forma trabaja sobre las filas que recibe. En la app lo llama solo el hilo de las
-    // formas (ADR 0175), que recibe de `runShapedQuery` y de la entrada de la comparación lo que
-    // estas le pidieron a `runQuery` con el actor de quien pide.
-    // `page-shape-check.ts` (ADR 0177) lo corre al publicar sobre las columnas de un dataset, sin
-    // filas leídas: abajo se comprueba que no pueda pedirlas.
+    // The shape engine works over the rows it receives. In the app only the shapes thread calls it
+    // (ADR 0175), which receives from `runShapedQuery` and from the comparison entry what these
+    // asked of `runQuery` with the actor of whoever asks. `page-shape-check.ts` (ADR 0177) runs it
+    // on publishing over the columns of a dataset, without read rows: below it is checked that it
+    // cannot ask for them.
     expect(using(/\bshapeResult\s*\(/)).toEqual([
       "server/page-shape-check.ts",
       "server/shape-worker.ts",
     ]);
-    // Lo de `formula-context.ts` dice de qué tipo es cada columna (ADR 0274): se revisa igual.
+    // That of `formula-context.ts` says what type each column is (ADR 0274): it is checked the
+    // same.
     const allowed = {
       "server/page-shape-check.ts": [
         "./formula-context",
@@ -344,13 +346,14 @@ describe("el acceso a datos tiene una sola puerta", () => {
   });
 
   it("al grupo de hilos de las formas lo usa solo la entrada de formas", () => {
-    // El grupo aplica formas sobre las filas que recibe, sea de quien sea: si otra superficie lo
-    // llamara con filas suyas, saltaría la puerta de `runQuery` (ADR 0175).
-    // Las páginas lo reciben (`page-api.ts`) solo para la revisión al publicar, que no lleva filas
-    // (ADR 0177): en `PageDeps` el tipo les deja ver `review` y nada más.
-    // La entrada de la comparación le entrega lo que ella le pidió a `runQuery` (ADR 0264).
+    // The group applies shapes over the rows it receives, whoever's they are: if another surface
+    // called it with rows of its own, it would skip the door of `runQuery` (ADR 0175). The pages
+    // receive it (`page-api.ts`) only for the check on publishing, which carries no rows (ADR
+    // 0177): in `PageDeps` the type lets them see `review` and nothing else. The comparison entry
+    // delivers to it what it asked of `runQuery` (ADR 0264).
     expect(using(/\bshapeRunner\s*\(|\bnew ShapeRunner\s*\(/)).toEqual([
-      // Solo pruebas: arranca el grupo ya compilado (ADR 0263) y se lo pasa a `runShapedQuery`.
+      // Only tests: it starts the already compiled group (ADR 0263) and passes it to
+      // `runShapedQuery`.
       "server/agent-door/testing/data-world.ts",
       "server/page-api.ts",
       "server/query-compare.ts",
@@ -366,10 +369,10 @@ describe("el acceso a datos tiene una sola puerta", () => {
       (file) => file !== "server/query-compare.ts",
     );
     expect(callers).toEqual(COMPARED_CALLERS);
-    // Alinear dos resultados es trabajar sobre filas ya leídas: en la app, solo en el hilo de formas,
-    // con lo que le entregó la entrada de la comparación. La
-    // revisión al publicar corre `compareMeasure` y `comparePeriod` sin filas (ADR 0177): la prueba
-    // de la entrada del motor de forma, arriba, comprueba que ese archivo no puede pedirlas.
+    // Aligning two results is working over already read rows: in the app, only in the shapes thread,
+    // with what the comparison entry delivered to it. The check on publishing runs `compareMeasure`
+    // and `comparePeriod` without rows (ADR 0177): the test of the shape engine entry, above, checks
+    // that that file cannot ask for them.
     expect(using(/\bcompareMeasure\s*\(/)).toEqual([
       "server/page-shape-check.ts",
       "server/shape-compare.ts",
@@ -390,11 +393,11 @@ describe("el acceso a datos tiene una sola puerta", () => {
 });
 
 /**
- * Quienes cargan una tabla al almacén. Una carga dice qué espera de la fila de ese nombre: que
- * sea nueva (`onlyNew`) o cuál reemplaza (`replaces`). Sin decirlo, `materialize` toma la que
- * haya: cargar con el nombre de una tabla que ya existe se la llevaría sin aviso, con su origen
- * (revisión de la tarea 28, ADR 0091). Quien sume otra carga se agrega aquí, pasando lo que
- * resuelve `loadTargetOf` o la fila que leyó.
+ * Those who load a table to the store. A load says what it expects of the row of that name: that it
+ * is new (`onlyNew`) or which one it replaces (`replaces`). Without saying so, `materialize` takes
+ * whatever is there: loading with the name of a table that already exists would take it without
+ * warning, with its origin (review of task 28, ADR 0091). Whoever adds another load is added here,
+ * passing what `loadTargetOf` resolves or the row it read.
  */
 const LOADERS = ["server/files.ts", "server/resource-load.ts"];
 
@@ -409,14 +412,15 @@ describe("una carga no reemplaza una tabla por coincidir en el nombre", () => {
       const calls = [...text.matchAll(/(?<![\w.])materialize\s*\(/g)].map((m) => m.index);
       expect(calls.length, file).toBeGreaterThan(0);
       for (const at of calls) {
-        // Los argumentos de la llamada: hasta el cierre del objeto que recibe.
+        // The call arguments: up to the close of the object it receives.
         const args = text.slice(at, text.indexOf("\n    });", at));
         expect(args, file).toMatch(/\.\.\.(input\.)?claim\b/);
       }
-      // Y lo que se pasa sale de la petición revisada o de la fila que se leyó, no de un valor fijo.
+      // And what is passed comes from the checked request or from the row read, not from a fixed
+      // value.
       expect(text, file).toMatch(/\bloadTargetOf\s*\(/);
     }
-    // El refresco dice además qué carga leyó: sus opciones salieron de la fila.
+    // The refresh also says which load it read: its options came from the row.
     const resources = files.find((f) => f.file === "server/resource-load.ts")?.text ?? "";
     expect(resources).toMatch(
       /claim:\s*\{\s*replaces:\s*\{\s*id:\s*row\.id,\s*loadId:\s*row\.loadId\s*\}\s*\}/,

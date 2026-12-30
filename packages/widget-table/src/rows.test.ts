@@ -42,7 +42,7 @@ describe("el orden de las filas", () => {
   });
 
   it("distingue dos cifras que Number deja iguales", () => {
-    // 2^53 + 1 y 2^53: como `Number` son el mismo valor.
+    // 2^53 + 1 and 2^53: as `Number` they are the same value.
     expect(Number("9007199254740993")).toBe(Number("9007199254740992"));
     expect(sorted(["9007199254740993", "9007199254740992", "9007199254740994"], "integer")).toEqual(
       ["9007199254740992", "9007199254740993", "9007199254740994"],
@@ -254,7 +254,7 @@ describe("las páginas y la ventana", () => {
 });
 
 describe("el idioma en que se ordena el texto", () => {
-  // En sueco la «ä» va después de la «z»; en alemán, junto a la «a».
+  // In Swedish «ä» goes after «z»; in German, next to «a».
   const rows = [["ä"], ["z"]];
   const sorted = (environment: { locale: string; language?: string }) =>
     [
@@ -284,7 +284,7 @@ describe("el total de unas filas (ADR 0243)", () => {
     expect(combineOf("count", "count_rows")).toBe("sum");
     expect(combineOf("min", "value")).toBe("min");
     expect(combineOf("max", "max")).toBe("max");
-    // Un promedio de promedios o una suma de distintos darían otro número.
+    // An average of averages or a sum of distincts would give another number.
     expect(combineOf("avg", "avg")).toBeNull();
     expect(combineOf("count_distinct", "count_distinct")).toBeNull();
     expect(combineOf("sum", "avg")).toBeNull();

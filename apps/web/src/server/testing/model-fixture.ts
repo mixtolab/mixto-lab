@@ -1,6 +1,6 @@
 /**
- * El modelo de las pruebas, sobre los datos de referencia (inventados): lo usan las del motor contra
- * una fuente y las que comparan la fuente con sus copias guardadas.
+ * The model of the tests, over the reference data (made up): used by those of the engine against a
+ * source and those that compare the source with its saved copies.
  */
 import type { DatasetColumn } from "@mixto/core";
 import { type DataModel, serializeDataModel, validateDataModel } from "@mixto/core/data-model";
@@ -29,7 +29,7 @@ export const SOURCES = [
   "tipos_cambio",
 ] as const satisfies readonly TableName[];
 export type Source = (typeof SOURCES)[number];
-/** El número de un dataset en las pruebas del motor, que no lo leen de ninguna parte. */
+/** The number of a dataset in the engine tests, which do not read it from anywhere. */
 export const idOf = (source: Source) => uuidOf(SOURCES.indexOf(source) + 1);
 
 export function columnsOf(source: Source): DatasetColumn[] {
@@ -66,7 +66,7 @@ export const relation = (
   default: byDefault,
 });
 
-/** `datasetOf`: qué dataset lee cada tabla. */
+/** `datasetOf`: which dataset each table reads. */
 export function buildModel(
   config: Config,
   change: (model: DataModel) => void = () => {},
@@ -226,9 +226,9 @@ export function buildModel(
   return read.model;
 }
 
-// ── Azar ───────────────────────────────────────────────────────────────────────────────
+// ── Randomness ─────────────────────────────────────────────────────────────────────────
 
-/** Azar con semilla: la misma corrida cada vez. */
+/** Seeded randomness: the same run every time. */
 export function random(seed: number) {
   let state = seed;
   const next = () => {

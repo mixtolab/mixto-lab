@@ -1,6 +1,6 @@
 /**
- * El envío de correo contra un servidor de prueba que habla SMTP de verdad por la red local.
- * Los datos son inventados.
+ * Sending mail against a test server that speaks real SMTP over the local network. The data is made
+ * up.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createMailerFromConfig } from "../factory";

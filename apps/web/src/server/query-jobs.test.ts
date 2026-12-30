@@ -1,8 +1,8 @@
 /**
- * Consultas largas por la cola (tarea 11 de F1), con la base de verdad y las fuentes de mentira.
- * Cada llamada de tareas arma sus dependencias desde cero, como una función de serverless que
- * nace y muere: lo único que pasa de una llamada a otra es lo que quedó en la base y en la
- * fuente. Las personas, fuentes y valores son inventados.
+ * Long queries through the queue (task 11 of F1), with the real database and the fake sources. Each
+ * task call builds its dependencies from scratch, like a serverless function that is born and dies:
+ * the only thing that passes from one call to another is what was left in the database and in the
+ * source. The people, sources and values are made up.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -97,21 +97,22 @@ const CEILING = {
   maxBytesRead: 10 ** 9,
 };
 /**
- * El tope de un cuelgue (ADR 0158): lo corta si algo no termina nunca, y no mide velocidad. Lo llevan
- * el grupo de la cola con una conexión llena, `until` y quien espera en la cola directa de ese grupo,
- * para que ninguno de los tres venza antes que los otros solo porque la máquina va lenta.
+ * The cap of a hang (ADR 0158): it cuts it if something never finishes, and does not measure speed.
+ * It is carried by the queue group with a full connection, `until` and whoever waits in the direct
+ * queue of that group, so that none of the three expires before the others only because the machine
+ * is slow.
  */
 const HANG_LIMIT_MS = 120_000;
 
 const PORT_ASYNC = 7010;
 const PORT_SLOW = 7011;
 
-// ── Una fuente que falla a propósito ────────────────────────────────────────────
+// ── A source that fails on purpose ──────────────────────────────────────────────
 
 /**
- * Cómo se porta una llamada a la fuente de trabajos: `"never"` no contesta jamás y no mira la
- * señal, como un conector sin plazos propios; `{ release }` hace el trabajo, pero no contesta
- * hasta que la prueba lo suelta.
+ * How a call to the job source behaves: `"never"` never answers and does not look at the signal,
+ * like a connector without deadlines of its own; `{ release }` does the work, but does not answer
+ * until the test releases it.
  */
 type Fault = "never" | { release: Promise<void> };
 type FaultyCall = "estimate" | "start" | "check" | "stop";
@@ -119,11 +120,11 @@ type FaultyCall = "estimate" | "start" | "check" | "stop";
 const faults: {
   plan: Partial<Record<FaultyCall, Fault>>;
   calls: Record<FaultyCall, number>;
-  /** Las señales que recibió `check`, para ver que el plazo las activó. */
+  /** The signals `check` received, to see that the deadline activated them. */
   checkSignals: AbortSignal[];
   /**
-   * Cuándo se activó por primera vez la señal de `estimate`, `start` o `check`, según
-   * `performance.now()`: es cuando el conductor dejó de esperar a esa llamada.
+   * When the signal of `estimate`, `start` or `check` was first activated, according to
+   * `performance.now()`: it is when the driver stopped waiting for that call.
    */
   cutAt: number | undefined;
 } = {
@@ -134,8 +135,8 @@ const faults: {
 };
 
 /**
- * Lo que la fuente estima, si la prueba lo fija: la fuente en memoria estima el tamaño de su
- * tabla, que no llega a un megabyte (el umbral de aviso más chico).
+ * What the source estimates, if the test sets it: the in-memory source estimates the size of its
+ * table, which does not reach a megabyte (the smallest warning threshold).
  */
 let estimated: Estimate | null = null;
 
@@ -147,7 +148,10 @@ function resetFaults(): void {
   faults.cutAt = undefined;
 }
 
-/** Anota en `faults.cutAt` cuándo se activa la señal de una llamada. Una que contesta no la activa. */
+/**
+ * Notes in `faults.cutAt` when the signal of a call is activated. One that answers does not activate
+ * it.
+ */
 function markCut(signal: AbortSignal): void {
   signal.addEventListener(
     "abort",
@@ -168,7 +172,7 @@ async function behave<T>(name: FaultyCall, run: () => Promise<T>): Promise<T> {
   return value;
 }
 
-/** El mismo conector, con las llamadas de la fuente de trabajos que `faults.plan` estropea. */
+/** The same connector, with the job source calls that `faults.plan` breaks. */
 function withFaults(inner: AnyConnector): AnyConnector {
   return {
     ...inner,
@@ -213,12 +217,12 @@ function withFaults(inner: AnyConnector): AnyConnector {
   };
 }
 
-// ── Una compuerta en la fuente sin trabajos ─────────────────────────────────────
+// ── A gate on the source without jobs ───────────────────────────────────────────
 
 /**
- * Retiene en la fuente las consultas de las conexiones sin trabajos hasta que la prueba las
- * suelta, y cuenta cuántas tiene retenidas. Una consulta retenida conserva su lugar: lo que les
- * pasa a las demás deja de depender de cuánto tarde cada una (ADR 0085, revisión).
+ * Holds in the source the queries of connections without jobs until the test releases them, and
+ * counts how many it holds. A held query keeps its slot: what happens to the others stops depending
+ * on how long each takes (ADR 0085, review).
  */
 const gate: { closed: Promise<void> | null; held: number; each: (() => void)[] } = {
   closed: null,
@@ -226,7 +230,7 @@ const gate: { closed: Promise<void> | null; held: number; each: (() => void)[] }
   each: [],
 };
 
-/** Cierra la compuerta. Devuelve cómo abrirla; abrirla dos veces no es un error. */
+/** Closes the gate. Returns how to open it; opening it twice is not an error. */
 function closeGate(): () => void {
   let open: () => void = () => {};
   gate.each = [];
@@ -239,12 +243,12 @@ function closeGate(): () => void {
   };
 }
 
-/** Deja pasar a la consulta retenida que llegó primero; las demás siguen en la compuerta. */
+/** Lets through the held query that arrived first; the others stay at the gate. */
 function letOneThrough(): void {
   gate.each.shift()?.();
 }
 
-/** El mismo conector, con `execute` detrás de la compuerta. */
+/** The same connector, with `execute` behind the gate. */
 function withGate(inner: AnyConnector): AnyConnector {
   return {
     ...inner,
@@ -259,7 +263,7 @@ function withGate(inner: AnyConnector): AnyConnector {
           if (closed !== null) {
             gate.held += 1;
             try {
-              // Pasa cuando se abre la compuerta, o sola si la prueba la deja pasar (`letOneThrough`).
+              // Passes when the gate opens, or alone if the test lets it through (`letOneThrough`).
               await Promise.race([closed, new Promise<void>((resolve) => gate.each.push(resolve))]);
             } finally {
               gate.held -= 1;
@@ -299,12 +303,12 @@ afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-/** Las dependencias de una llamada: todo nuevo, menos la base, el almacén y las fuentes. */
+/** The dependencies of a call: all new, except the database, the store and the sources. */
 function makeDeps(overrides: Partial<QueryJobDeps> = {}): QueryJobDeps {
   const registry = createConnectorRegistry();
   const memory = createMemorySqlConnector([sample, asyncSource]);
   registry.register(withFaults(memory));
-  // La misma fuente sin trabajos: estima, y la consulta entera corre dentro de una llamada.
+  // The same source without jobs: it estimates, and the whole query runs within a call.
   registry.register(
     withFaults({
       ...memory,
@@ -338,10 +342,10 @@ beforeEach(async () => {
   resetFaults();
   gate.closed = null;
   gate.held = 0;
-  // Las llamadas que una prueba anterior dejó corriendo en el proceso (modo servidor) terminan antes
-  // de vaciar la cola: si no, trabajan sobre las tablas mientras se vacían.
+  // The calls an earlier test left running in the process (server mode) finish before emptying the
+  // queue: if not, they work over the tables while they are emptied.
   await localRunsIdle();
-  // Lo que dejó una prueba anterior no se toma en esta: la cola es de toda la base.
+  // What an earlier test left is not taken in this one: the queue belongs to the whole database.
   await db.execute(sql`truncate query_job, query_slot, query_job_signal, slot_peak`);
   await db.execute(sql`drop trigger if exists slot_release_slow on query_slot`);
   await db.execute(sql`drop trigger if exists slot_release_fails on query_slot`);
@@ -375,7 +379,7 @@ afterEach(async () => {
 });
 
 const CUSTOMERS = 'select * from "tienda"."clientes"';
-/** La misma tabla en la fuente sin parámetros, que cita con comillas invertidas. */
+/** The same table in the source without parameters, which quotes with backticks. */
 const INLINE_CUSTOMERS = "select * from `tienda`.`clientes`";
 const INLINE_ORDERS = "select * from `tienda`.`pedidos`";
 const BY_REGION = `${CUSTOMERS} where "region" = {{region}}`;
@@ -420,16 +424,15 @@ const rowOf = async (jobId: string) => {
 const slots = () => db.select().from(querySlot);
 
 /**
- * Un vigilante en la base: cada vez que un lugar se toma o cambia, anota cuántos corren a la
- * vez en esa conexión y se queda con el máximo. Así el tope se comprueba sobre lo que de verdad
- * pasó, no sobre lo que alcanzó a verse en una llamada (que depende de lo rápida que sea la
- * máquina, ADR 0042).
+ * A watcher in the database: each time a slot is taken or changes, it notes how many run at once on
+ * that connection and keeps the maximum. That way the cap is checked over what really happened, not
+ * over what was seen in a call (which depends on how fast the machine is, ADR 0042).
  *
- * Los que anotan van en fila, con un candado propio por conexión que dura hasta que su
- * transacción confirma. Sin esa fila, dos lugares tomados a la vez no se ven entre sí (cada
- * transacción ve solo lo ya confirmado y lo suyo) y el vigilante anotaría de menos justo cuando
- * el reparto falla: no puede fiarse del candado que el código debe tomar, porque eso es lo que
- * vigila (ADR 0085, revisión).
+ * Those that note go in a queue, with their own lock per connection that lasts until their
+ * transaction commits. Without that queue, two slots taken at once do not see each other (each
+ * transaction sees only what is already committed and its own) and the watcher would undercount
+ * exactly when the distribution fails: it cannot trust the lock the code must take, because that is
+ * what it watches (ADR 0085, review).
  */
 async function installSlotWatcher() {
   await db.execute(sql`create table if not exists slot_peak (
@@ -462,29 +465,29 @@ async function slotPeak(connectionId: string): Promise<number> {
 }
 
 /**
- * Hace que soltar un lugar tarde, solo en la prueba que lo pide. Desde otro cambio, cerrar una
- * consulta y soltar su lugar son una sola transacción, y con el borrado lento el cierre tampoco se
- * ve hasta que termina de soltar. Antes eran dos escrituras, y una prueba que esperaba el cierre
- * y enseguida miraba los lugares fallaba siempre, en vez de fallar a veces (ADR 0085, revisión).
- * Se deja para las pruebas del tope, que miran la carrera de quien pide su lugar mientras otro lo
- * suelta; las que esperan el hecho correcto pasan igual.
+ * Makes releasing a slot take long, only in the test that asks. Since another change, closing a
+ * query and releasing its slot are a single transaction, and with the slow delete the closing is
+ * not seen either until it finishes releasing. Before they were two writes, and a test that waited
+ * for the closing and right away looked at the slots always failed, instead of failing sometimes
+ * (ADR 0085, review). It is left for the cap tests, which look at the race of whoever asks for
+ * their slot while another releases it; those that wait for the right fact pass all the same.
  */
 const slowRelease = () =>
   db.execute(sql`create trigger slot_release_slow before delete on query_slot
     for each row execute function slot_release_wait()`);
 
-/** Cuántos lugares tomados tiene la conexión, visto desde afuera: solo lo ya confirmado. */
+/** How many taken slots the connection has, seen from outside: only what is already committed. */
 async function runningSlots(connectionId: string): Promise<number> {
   const rows = await db.select().from(querySlot).where(eq(querySlot.connectionId, connectionId));
   return rows.filter((row) => row.state === "running").length;
 }
 
 /**
- * Otro vigilante: cada vez que la cola deja de vuelta una consulta que no encontró lugar, anota
- * para cuándo la apartó, contado por la base. `now()` es la hora de esa transacción, la misma con
- * que la cola arma `run_after`, así que la cuenta es exacta tarde lo que tarde la prueba. Antes se
- * comparaba `run_after` (reloj de la base) con `Date.now()` (reloj del proceso) después de leer la
- * fila: con la máquina cargada, o con los dos relojes separados, fallaba sola (ADR 0168).
+ * Another watcher: each time the queue puts back a query that found no slot, it notes until when it
+ * set it aside, counted by the database. `now()` is the time of that transaction, the same with
+ * which the queue builds `run_after`, so the count is exact however long the test takes. Before,
+ * `run_after` (database clock) was compared with `Date.now()` (process clock) after reading the
+ * row: with the machine loaded, or with the two clocks apart, it failed by itself (ADR 0168).
  */
 async function installRetryWatcher() {
   await db.execute(sql`create table queue_retry (wait_ms float8 not null)`);
@@ -507,11 +510,11 @@ const retryWaits = async () =>
     (row) => row.wait_ms,
   );
 
-/** Pasa el tiempo de espera entre llamadas, sin esperarlo. */
+/** Passes the waiting time between calls, without waiting it. */
 const expedite = () =>
   db.execute(sql`update query_job set run_after = now() - interval '1 second'`);
 
-/** Una llamada de tareas, con dependencias nuevas. */
+/** A task call, with new dependencies. */
 const tick = (overrides: Partial<QueryJobDeps> = {}, options = {}) =>
   runQueryJobs(makeDeps(overrides), options);
 
@@ -602,10 +605,10 @@ describe("una fuente que lanza trabajos, sin proceso residente (serverless)", ()
       workspaceId,
       request(asyncConnection, BY_REGION, { parameters: [REGION], params: { region: "norte" } }),
     );
-    // Nadie la toma hasta que llame la cola: en serverless no se corre después de responder.
+    // Nobody takes it until the queue calls: in serverless one does not run after responding.
     expect((await rowOf(view.jobId)).status).toBe("queued");
 
-    // Llamada 1: lanza el trabajo y guarda su comprobante. La fuente sigue trabajando.
+    // Call 1: launches the job and saves its receipt. The source keeps working.
     expect(await tick()).toMatchObject({ claimed: 1, waiting: 1 });
     let row = await rowOf(view.jobId);
     expect(row.status).toBe("running");
@@ -614,14 +617,14 @@ describe("una fuente que lanza trabajos, sin proceso residente (serverless)", ()
     expect(await slots()).toHaveLength(1);
     expect(asyncSource.activity.queries).toBe(1);
 
-    // Mientras la fuente trabaja, cada llamada solo pregunta: no vuelve a lanzar nada.
+    // While the source works, each call only asks: it does not launch anything again.
     await expedite();
     expect(await tick()).toMatchObject({ claimed: 1, waiting: 1 });
     await expedite();
     expect(await tick()).toMatchObject({ claimed: 1, waiting: 1 });
     expect((await getQueryJob(makeDeps(), editor, workspaceId, view.jobId)).status).toBe("running");
 
-    // Cuando la fuente termina, la llamada que lo ve recoge el resultado.
+    // When the source finishes, the call that sees it collects the result.
     await expedite();
     expect(await tick()).toMatchObject({ claimed: 1, succeeded: 1 });
     expect(asyncSource.activity.queries).toBe(1);
@@ -639,7 +642,7 @@ describe("una fuente que lanza trabajos, sin proceso residente (serverless)", ()
       ],
       truncated: false,
     });
-    // Un solo número para toda la ejecución, y una sola fila en el historial, sin valores.
+    // A single number for the whole run, and a single history row, without values.
     const runs = await db.select().from(queryRun).where(eq(queryRun.workspaceId, workspaceId));
     expect(runs).toHaveLength(1);
     expect(runs[0]).toMatchObject({ id: view.jobId, status: "succeeded", origin: "editor" });
@@ -662,7 +665,7 @@ describe("una fuente que lanza trabajos, sin proceso residente (serverless)", ()
     expect(cancelling).toMatchObject({ status: "running", cancelRequested: true });
     expect(asyncSource.activity.cancelled).toBe(0);
 
-    // La llamada siguiente ve la marca, detiene el trabajo en la fuente y cierra.
+    // The next call sees the mark, stops the job at the source and closes.
     expect(await tick()).toMatchObject({ claimed: 1, cancelled: 1 });
     expect(asyncSource.activity.cancelled).toBe(1);
     expect(await rowOf(view.jobId)).toMatchObject({ status: "cancelled", slotId: null });
@@ -697,7 +700,7 @@ describe("una fuente que lanza trabajos, sin proceso residente (serverless)", ()
       request(asyncConnection, CUSTOMERS),
     );
     await tick();
-    // Se cumple el tiempo máximo de la consulta.
+    // The query's maximum time is reached.
     await db.execute(sql`update query_job set deadline_at = now() - interval '1 second'`);
     await expedite();
     expect(await tick()).toMatchObject({ claimed: 1, failed: 1 });
@@ -719,7 +722,7 @@ describe("una fuente que lanza trabajos, sin proceso residente (serverless)", ()
       workspaceId,
       request(asyncConnection, CUSTOMERS),
     );
-    // El mismo proceso la toma apenas se pide, sin llamada de tareas.
+    // The same process takes it as soon as it is asked, without a task call.
     await until(async () => (await rowOf(view.jobId)).status === "succeeded");
     expect(asyncSource.activity.queries).toBe(1);
     const done = await getQueryJob(deps, editor, workspaceId, view.jobId);
@@ -784,7 +787,7 @@ describe("una fuente que no lanza trabajos: la llamada la corre entera", () => {
       async () => (await rowOf(view.jobId)).status === "running" && (await slots()).length === 1,
     );
     await until(async () => slow.activity.running === 1);
-    // Otra instancia pide cancelar: solo deja la marca.
+    // Another instance asks to cancel: it only leaves the mark.
     const cancelling = await cancelQueryJob(makeDeps(), editor, workspaceId, view.jobId);
     expect(cancelling.cancelRequested).toBe(true);
     expect(await running).toMatchObject({ claimed: 1, cancelled: 1 });
@@ -817,7 +820,7 @@ describe("una fuente que no lanza trabajos: la llamada la corre entera", () => {
       workspaceId,
       request(inlineConnection, INLINE_CUSTOMERS),
     );
-    // Se la tomó una llamada que murió: corriendo, sin comprobante, con la toma vencida.
+    // A call that died took it: running, without receipt, with the take expired.
     const slot = await acquireSlot(
       db,
       (await rowOf(view.jobId)).connectionId,
@@ -843,7 +846,7 @@ describe("una fuente que no lanza trabajos: la llamada la corre entera", () => {
     });
     expect(await slots()).toHaveLength(0);
     expect(await tick()).toMatchObject({ claimed: 0 });
-    // Pasó la autorización: el historial lo cuenta, con el mismo número.
+    // It passed authorization: the history tells, with the same number.
     const [run] = await db.select().from(queryRun).where(eq(queryRun.id, view.jobId));
     expect(run).toMatchObject({
       status: "failed",
@@ -864,21 +867,22 @@ describe("una fuente que no lanza trabajos: la llamada la corre entera", () => {
     );
     const running = tick();
     await until(async () => slow.activity.running === 1);
-    // La toma venció aunque la llamada sigue: otra la da por interrumpida. (Se repite por si la
-    // llamada viva alcanzó a renovar su toma entre medio.)
+    // The take expired even though the call goes on: another takes it as interrupted. (It repeats
+    // in case the living call managed to renew its take in between.)
     await until(async () => {
       await db.execute(sql`update query_job set lease_until = now() - interval '1 second'`);
       return (await getQueryJob(makeDeps(), editor, workspaceId, view.jobId)).status === "failed";
     });
-    // La llamada original ya no reescribe lo cerrado y, al ver que otra la cerró, la corta en la
-    // fuente en vez de seguir leyendo para nadie (revisión).
+    // The original call no longer rewrites what is closed and, on seeing another closed it, cuts it
+    // at the source instead of reading on for nobody (review).
     await running;
     expect(await rowOf(view.jobId)).toMatchObject({ status: "failed", resultKey: null });
     expect(await files.get(`query-jobs/${workspaceId}/${view.jobId}.json`)).toBeUndefined();
     expect(slow.activity.cancelled).toBe(1);
   });
 
-  // Revisión: borrar la conexión se lleva sus consultas largas; la que corría no sigue para nadie.
+  // Review: deleting the connection takes its long queries; the one running does not go on for
+  // anybody.
   it("una consulta cuya fila se borró mientras corría se corta en la fuente y suelta su lugar", async () => {
     const view = await submitQueryJob(
       makeDeps(),
@@ -938,7 +942,7 @@ describe("una fuente que no lanza trabajos: la llamada la corre entera", () => {
       request(inlineConnection, INLINE_CUSTOMERS),
     );
     await installRetryWatcher();
-    // No en un `finally`: a una prueba cortada por plazo no le corre.
+    // Not in a `finally`: it does not run for a test cut by deadline.
     onTestFinished(removeRetryWatcher);
     expect(await tick()).toMatchObject({ claimed: 1, waiting: 1, succeeded: 0 });
     expect(await rowOf(view.jobId)).toMatchObject({
@@ -946,13 +950,13 @@ describe("una fuente que no lanza trabajos: la llamada la corre entera", () => {
       leaseUntil: null,
       deadlineAt: null,
     });
-    // La apartó para más adelante, y justo lo que dice la regla.
+    // It set it aside for later, and exactly what the rule says.
     expect(await retryWaits()).toEqual([NO_SLOT_RETRY_MS]);
-    // Sigue esperando, no falla.
+    // It keeps waiting, it does not fail.
     await expedite();
     expect(await tick()).toMatchObject({ claimed: 1, waiting: 1 });
     expect(await retryWaits()).toEqual([NO_SLOT_RETRY_MS, NO_SLOT_RETRY_MS]);
-    // Se libera el lugar y la próxima llamada la corre.
+    // The slot is freed and the next call runs it.
     await held?.release();
     await expedite();
     expect(await tick()).toMatchObject({ claimed: 1, succeeded: 1 });
@@ -973,7 +977,7 @@ describe("una fuente que no lanza trabajos: la llamada la corre entera", () => {
     expect((await rowOf(view.jobId)).status).toBe("succeeded");
   });
 
-  /** Cinco consultas pedidas sobre la conexión en línea, con tope 2. */
+  /** Five queries asked over the connection inline, with cap 2. */
   async function fiveOnTwo(): Promise<string[]> {
     await db
       .update(connection)
@@ -995,17 +999,19 @@ describe("una fuente que no lanza trabajos: la llamada la corre entera", () => {
     return ids;
   }
 
-  /** Los pedidos de las consultas largas; lo demás que abre la caja pasa sin tocar. */
+  /** The requests of the long queries; the rest of what opens the box passes without touching. */
   const isJobRequest = (args: Parameters<typeof box.open>) =>
     String(args[1]).startsWith("query-job/");
 
-  /** Las que ya pasaron por una llamada y volvieron a la cola porque no había lugar. */
+  /**
+   * Those that already went through a call and came back to the queue because there was no slot.
+   */
   const backInQueue = async () => {
     const rows = await db.select().from(queryJob).where(eq(queryJob.status, "queued"));
     return rows.filter((row) => row.startedAt !== null).length;
   };
 
-  /** Las que faltan terminan en las llamadas siguientes, y el máximo a la vez nunca pasó de 2. */
+  /** The missing ones finish in the following calls, and the maximum at once never passed 2. */
   async function expectAllDoneWithinCap(ids: string[]) {
     for (let round = 0; round < 3; round += 1) {
       await expedite();
@@ -1019,11 +1025,11 @@ describe("una fuente que no lanza trabajos: la llamada la corre entera", () => {
   }
 
   /**
-   * El tope: nunca más de 2 lugares tomados a la vez en la conexión. Las dos que toman lugar
-   * quedan retenidas en la fuente, así las otras tres no encuentran lugar por más que tarden, y
-   * lo que se afirma es exacto y no depende de la máquina: 2 corriendo y 3 de vuelta en la cola
-   * (ADR 0085). Las cinco piden su lugar juntas, para que un reparto que no las pone en
-   * fila se note.
+   * The cap: never more than 2 slots taken at once on the connection. The two that take a slot are
+   * held in the source, so the other three find no slot however long they take, and what is
+   * asserted is exact and does not depend on the machine: 2 running and 3 back in the queue (ADR
+   * 0085). The five ask for their slot together, so that a distribution that does not put them in a
+   * queue shows.
    */
   it("varias a la vez sobre una conexión con tope 2 nunca pasan del tope", async () => {
     const ids = await fiveOnTwo();
@@ -1047,16 +1053,16 @@ describe("una fuente que no lanza trabajos: la llamada la corre entera", () => {
     const running = tick({ box: sameTimeBox }, { maxWhole: 5, maxTotal: 5 });
     let first: Awaited<typeof running>;
     try {
-      // Un hecho, no un plazo: cada una de las cinco ya tomó lugar y está retenida en la fuente,
-      // o ya volvió a la cola sin lugar.
+      // A fact, not a deadline: each of the five already took a slot and is held in the source, or
+      // already came back to the queue without a slot.
       await until(async () => gate.held + (await backInQueue()) === 5, 4000);
       expect(gate.held).toBe(2);
       expect(await backInQueue()).toBe(3);
       expect(await runningSlots(inlineConnection)).toBe(2);
       expect(await slotPeak(inlineConnection)).toBe(2);
     } finally {
-      // Pase lo que pase se suelta todo y se espera la llamada: nada queda colgado para la
-      // prueba que sigue.
+      // Whatever happens everything is released and the call is waited for: nothing stays hanging
+      // for the next test.
       go();
       openGate();
       first = await running;
@@ -1066,14 +1072,15 @@ describe("una fuente que no lanza trabajos: la llamada la corre entera", () => {
   });
 
   /**
-   * El "3 de 2" de otro cambio, hecho a propósito: tres de las cinco llegan a pedir su lugar cuando las
-   * dos primeras ya cerraron y lo soltaron, que es lo que pasa solo en una máquina lenta. Más de
-   * dos terminan en la misma llamada y el máximo a la vez sigue en 2: cuántas terminan en una
-   * llamada no es lo que promete el tope.
+   * The "3 of 2" of another change, done on purpose: three of the five get to ask for their slot when
+   * the first two already closed and released it, which is what happens only on a slow machine. More
+   * than two finish in the same call and the maximum at once stays at 2: how many finish in one call is
+   * not what the cap promises.
    */
   it("el tope vale aunque unas lleguen tarde a pedir su lugar y otras ya lo hayan soltado", async () => {
     const ids = await fiveOnTwo();
-    // Soltar tarda: si las tardías esperaran solo el cierre, encontrarían los lugares tomados.
+    // Releasing takes long: if the late ones waited only for the closing, they would find the slots
+    // taken.
     await slowRelease();
     let opened = 0;
     const lateBox: typeof box = {
@@ -1081,8 +1088,8 @@ describe("una fuente que no lanza trabajos: la llamada la corre entera", () => {
       open: async (...args: Parameters<typeof box.open>) => {
         if (isJobRequest(args)) {
           opened += 1;
-          // Las tardías esperan dos hechos, no un plazo: las dos primeras cerraron y, además,
-          // soltaron su lugar. Son dos escrituras, y el cierre va primero.
+          // The late ones wait for two facts, not a deadline: the first two closed and, also,
+          // released their slot. They are two writes, and the closing goes first.
           if (opened > 2) {
             await until(async () => {
               const done = await db.select().from(queryJob).where(eq(queryJob.status, "succeeded"));
@@ -1101,9 +1108,9 @@ describe("una fuente que no lanza trabajos: la llamada la corre entera", () => {
   });
 
   /**
-   * El vigilante mismo: dos lugares tomados a la vez por transacciones que no se ven entre sí, que
-   * es lo que haría un reparto sin el candado de la conexión. Tiene que anotar 2. Si anotara 1,
-   * las pruebas de arriba no verían la falla que cuidan.
+   * The watcher itself: two slots taken at once by transactions that do not see each other, which
+   * is what a distribution without the connection lock would do. It has to note 2. If it noted 1,
+   * the tests above would not see the failure they look after.
    */
   it("el vigilante cuenta dos lugares tomados a la vez, aunque nadie tome el candado", async () => {
     await db.insert(queryPersonLock).values({ userId: editor.userId }).onConflictDoNothing();
@@ -1133,7 +1140,7 @@ describe("una fuente que no lanza trabajos: la llamada la corre entera", () => {
     let twoDone = false;
     try {
       await firstTaken;
-      // La segunda toma su lugar mientras la primera sigue sin confirmar.
+      // The second takes its slot while the first is still uncommitted.
       two = db
         .transaction(async (tx) => {
           await take(tx);
@@ -1141,7 +1148,7 @@ describe("una fuente que no lanza trabajos: la llamada la corre entera", () => {
         .finally(() => {
           twoDone = true;
         });
-      // Un hecho: la segunda ya anotó, o espera a la primera (en la fila del vigilante).
+      // A fact: the second already noted, or waits for the first (in the watcher's queue).
       await until(async () => {
         if (twoDone) return true;
         const waiting = await db.execute(sql`select 1 from pg_stat_activity
@@ -1149,7 +1156,7 @@ describe("una fuente que no lanza trabajos: la llamada la corre entera", () => {
         return waiting.rows.length > 0;
       }, 4000);
     } finally {
-      // Pase lo que pase las dos confirman: ninguna transacción queda abierta.
+      // Whatever happens the two commit: no transaction stays open.
       confirm();
       await Promise.all([one, two]);
     }
@@ -1183,7 +1190,7 @@ describe("quién ve qué", () => {
     );
   });
 
-  // Revisión: el resultado guardado se vuelve a autorizar al pedirlo, no solo al correr.
+  // Review: the saved result is authorized again on asking for it, not only on running.
   it("quien ya no puede editar consultas no vuelve a ver un resultado que pidió", async () => {
     const view = await submitQueryJob(
       makeDeps(),
@@ -1257,7 +1264,7 @@ describe("el resultado y lo que queda", () => {
     const key = `query-jobs/${workspaceId}/${view.jobId}.json`;
     expect(await files.get(key)).toBeDefined();
     await db.update(queryJob).set({ expiresAt: sql`now() - interval '1 second'` });
-    // Vencido, ya nadie lo ve aunque la limpieza todavía no haya pasado.
+    // Expired, nobody sees it any more even though the cleanup has not passed yet.
     expect((await failure(getQueryJob(makeDeps(), editor, workspaceId, view.jobId))).code).toBe(
       "not_found",
     );
@@ -1285,7 +1292,7 @@ describe("el resultado y lo que queda", () => {
 describe("revisión: lo que la cola tiene que aguantar", () => {
   it("una consulta larga dura más que el tiempo de una petición: la directa se corta y la de la cola termina", async () => {
     Object.assign(slow.options, { batchDelayMs: 800 });
-    // El techo de las consultas que esperan respuesta, muy por debajo de lo que tarda la fuente.
+    // The ceiling of the queries that wait for a response, far below what the source takes.
     const deps = { limits: { ...CEILING, timeoutMs: 300 } };
     const direct = await failure(
       runQuery(makeDeps(deps), editor, workspaceId, {
@@ -1337,14 +1344,14 @@ describe("revisión: lo que la cola tiene que aguantar", () => {
       return row;
     };
     const first = await seconds();
-    // Si la llamada muere, se sabe en un minuto, no al final de sus diez minutos.
+    // If the call dies, it is known in a minute, not at the end of its ten minutes.
     expect(first.deadline).toBeGreaterThan(500);
     expect(first.lease).toBeLessThanOrEqual(61);
-    // El lugar se queda lo que la fuente pudo seguir corriéndola, y no mucho más.
+    // The slot stays as long as the source could keep running it, and not much more.
     expect(first.slot).toBeGreaterThanOrEqual(first.deadline);
     expect(first.slot).toBeLessThan(first.deadline + 120);
 
-    // Viva, la llamada renueva su toma antes de que venza.
+    // Alive, the call renews its take before it expires.
     await db.execute(
       sql`update query_job set lease_until = now() + interval '2 seconds' where id = ${view.jobId}`,
     );
@@ -1377,7 +1384,7 @@ describe("revisión: lo que la cola tiene que aguantar", () => {
       .where(eq(queryJob.id, view.jobId));
     const seen = await getQueryJob(makeDeps(), editor, workspaceId, view.jobId);
     expect(seen).toMatchObject({ status: "failed", error: { details: { reason: "abandoned" } } });
-    // La fuente puede seguir con ella hasta su tiempo máximo: el lugar sigue ocupado hasta ahí.
+    // The source may go on with it until its maximum time: the slot stays occupied until then.
     const left = await db.execute<{ seconds: number }>(
       sql`select extract(epoch from expires_at - now())::float8 as seconds from query_slot`,
     );
@@ -1415,8 +1422,9 @@ describe("revisión: lo que la cola tiene que aguantar", () => {
   });
 
   /**
-   * La base de una llamada de tareas que, apenas toma una consulta, ve cómo otra la da por
-   * interrumpida (su toma venció): lo que hace después no debe reabrirla ni dejar nada corriendo.
+   * The database of a task call that, as soon as it takes a query, sees another take it as
+   * interrupted (its take expired): what it does afterwards must not reopen it or leave anything
+   * running.
    */
   function closedRightAfterClaim(jobId: string) {
     let armed = true;
@@ -1484,11 +1492,10 @@ describe("revisión: lo que la cola tiene que aguantar", () => {
   });
 
   it("muchas consultas enteras en espera no dejan sin turno a las de una fuente que lanza trabajos", async () => {
-    // Más enteras en espera que los trabajos de una llamada, todas antes que la de la fuente con
-    // trabajos. Se pide una por la app y se copia en la base, en una sola inserción, cada copia
-    // sellada para sí: pedir las veinticinco por la app era casi todo lo que tardaba la prueba, y
-    // con la máquina cargada pasaba de sus 5 s (ADR 0168). Lo que se prueba es la toma, no
-    // el pedido.
+    // More whole ones waiting than the jobs of one call, all before that of the source with jobs.
+    // One is asked through the app and copied in the database, in a single insert, each copy sealed
+    // for itself: asking the twenty-five through the app was almost all the test took, and with the
+    // machine loaded it passed its 5 s (ADR 0168). What is tested is the take, not the request.
     const waiting = 25;
     expect(waiting).toBeGreaterThan(JOBS_PER_TICK);
     const first = await submitQueryJob(
@@ -1532,7 +1539,7 @@ describe("revisión: lo que la cola tiene que aguantar", () => {
     );
     const first = tick();
     await until(async () => asyncSource.activity.running === 1);
-    // La toma de la primera vence mientras recoge (una pausa larga): otra llamada la retoma.
+    // The take of the first expires while it collects (a long pause): another call takes it again.
     await db.execute(sql`update query_job set lease_until = now() - interval '1 second'`);
     const second = tick();
     await Promise.all([first, second]);
@@ -1542,27 +1549,27 @@ describe("revisión: lo que la cola tiene que aguantar", () => {
   });
 });
 
-// Sin plazo propio: el plazo de 1 s es del producto, y el tope de cuánto puede tardar una de
-// estas pruebas en cerrar es el de Vitest (5 s). Solas tardan 1,1 s y con 60 procesos ocupando
-// la máquina, 1,3 s (ADR 0085, revisión).
+// Without a deadline of its own: the 1 s deadline belongs to the product, and the cap of how long
+// one of these tests may take to close is Vitest's (5 s). Alone they take 1.1 s and with 60
+// processes occupying the machine, 1.3 s (ADR 0085, review).
 describe("el plazo del conductor asíncrono", () => {
-  /** El plazo del trabajo en estas pruebas: corto, pero lo que se mide es la causa, no el reloj. */
+  /** The job deadline in these tests: short, but what is measured is the cause, not the clock. */
   const SHORT = { jobTimeoutMs: 1000 };
   const timedOut = { code: "source_error", details: { errorClass: "timeout", limit: "time" } };
 
   /**
-   * El plazo se mide con un solo reloj: el monótono de Node, el mismo con que el conductor lo cuenta
-   * (ADR 0153). No se resta `finished_at` menos `deadline_at`: las dos horas son del reloj de
-   * pared de la base, y ese reloj puede corregirse mientras la consulta corre.
+   * The deadline is measured with a single clock: Node's monotonic one, the same with which the
+   * driver counts it (ADR 0153). `finished_at` minus `deadline_at` is not subtracted: both times are
+   * of the database wall clock, and that clock may be corrected while the query runs.
    *
-   * Lo que se mide queda por dentro de lo que medían esas dos horas, así que no es más flojo:
-   * - `grantedAt` (inicio): cuando la cola ya tiene la respuesta del `update` que fija
-   *   `deadlineAt`. Es después de que la base fijó el plazo y antes de que el conductor arme el suyo.
-   * - el final es lo que pase primero de estos dos: `faults.cutAt`, cuando se activa la señal de la
-   *   llamada colgada (vence el temporizador del conductor, antes de detener la fuente y de cerrar),
-   *   o `closingAt`, cuando se pide la transacción que cierra la consulta, antes de que la base ponga
-   *   `finished_at`. En el producto de hoy es el primero; el segundo está para que un cierre por
-   *   otro camino no se escape.
+   * What is measured stays inside what those two times measured, so it is no looser:
+   * - `grantedAt` (start): when the queue already has the response of the `update` that sets
+   *   `deadlineAt`. It is after the database set the deadline and before the driver builds its own.
+   * - the end is whichever happens first of these two: `faults.cutAt`, when the signal of the
+   *   hung call is activated (the driver timer expires, before stopping the source and closing),
+   *   or `closingAt`, when the transaction that closes the query is asked, before the database sets
+   *   `finished_at`. In today's product it is the first; the second is there so that a closing by
+   *   another path does not slip by.
    */
   let grantedAt: number | undefined;
   let closingAt: number | undefined;
@@ -1570,7 +1577,10 @@ describe("el plazo del conductor asíncrono", () => {
     grantedAt = undefined;
     closingAt = undefined;
   });
-  /** `tx`, anotando en `closingAt` cuándo se pidió su transacción si es la que cierra la consulta. */
+  /**
+   * `tx`, noting in `closingAt` when its transaction was asked if it is the one that closes the
+   * query.
+   */
   const closing = <T extends Pick<Database, "update">>(tx: T, openedAt: number): T =>
     new Proxy(tx, {
       get(target, property, receiver) {
@@ -1586,7 +1596,7 @@ describe("el plazo del conductor asíncrono", () => {
         };
       },
     });
-  /** La base de siempre, anotando esos momentos. La llamada que corre la consulta la usa. */
+  /** The usual database, noting those moments. The call that runs the query uses it. */
   const timed = (base: Database = db) => ({
     db: new Proxy(base, {
       get(target, property, receiver) {
@@ -1604,7 +1614,7 @@ describe("el plazo del conductor asíncrono", () => {
           builder.set = (values) => {
             const query = set(values);
             if ("deadlineAt" in values) {
-              // Esperar la consulta llama a `execute`; `where` y `returning` devuelven este objeto.
+              // Awaiting the query calls `execute`; `where` and `returning` return this object.
               const execute = query.execute;
               query.execute = async (placeholders) => {
                 const rows = await execute(placeholders);
@@ -1620,7 +1630,9 @@ describe("el plazo del conductor asíncrono", () => {
     }),
   });
 
-  /** La consulta terminó por su plazo: falló por tiempo, sin lugar ni toma, y no antes de tiempo. */
+  /**
+   * The query ended by its deadline: it failed by time, without slot or take, and not before time.
+   */
   async function expectEndedByDeadline(jobId: string, max: number) {
     const row = await rowOf(jobId);
     expect(row.status).toBe("failed");
@@ -1629,9 +1641,9 @@ describe("el plazo del conductor asíncrono", () => {
     expect(row.leaseUntil).toBeNull();
     expect(row.ticket).toBeNull();
     expect(await slots()).toHaveLength(0);
-    // No se dejó de esperar ni se cerró antes de que se cumpliera el plazo (unos milisegundos de margen: el
-    // temporizador de Node cuenta en milisegundos enteros). El tope de arriba es el de Vitest. Sin
-    // alguna de las dos marcas la resta no es un número y la aserción falla.
+    // It did not stop waiting or close before the deadline was reached (a few milliseconds of margin:
+    // Node's timer counts in whole milliseconds). The cap above is Vitest's. Without one of the two marks
+    // the subtraction is not a number and the assertion fails.
     expect(row.deadlineAt).not.toBeNull();
     const endedAt = Math.min(faults.cutAt ?? Number.NaN, closingAt ?? Number.NaN);
     const waitedMs = endedAt - (grantedAt ?? Number.NaN);
@@ -1651,18 +1663,19 @@ describe("el plazo del conductor asíncrono", () => {
     expect(await tick({ ...SHORT, ...timed() })).toMatchObject({ claimed: 1, failed: 1 });
     await expectEndedByDeadline(view.jobId, 1000);
     expect(faults.calls.check).toBe(1);
-    // El plazo activó la señal que recibió la llamada colgada: un conector que la mira la corta.
+    // The deadline activated the signal the hung call received: a connector that looks at it cuts
+    // it.
     expect(faults.checkSignals[0]?.aborted).toBe(true);
-    // Y se le pidió a la fuente que dejara de gastar.
+    // And the source was asked to stop spending.
     expect(asyncSource.activity.cancelled).toBe(1);
   });
 
   it("con proceso residente también: no se queda esperando para siempre", async () => {
     faults.plan.check = "never";
     const deps = { ...SHORT, resident: true, ...timed() };
-    // Nadie espera la llamada que corre en el proceso, así que se esperan sus hechos, y son dos:
-    // la consulta se cerró y, después, soltó su lugar. Con soltar lento a propósito, esperar solo
-    // el cierre falla siempre (ADR 0085, revisión).
+    // Nobody awaits the call that runs in the process, so its facts are waited for, and there are
+    // two: the query closed and, afterwards, released its slot. With releasing slow on purpose,
+    // waiting only for the closing always fails (ADR 0085, review).
     await slowRelease();
     const view = await submitQueryJob(
       makeDeps(deps),
@@ -1677,13 +1690,13 @@ describe("el plazo del conductor asíncrono", () => {
     expect(asyncSource.activity.cancelled).toBe(1);
   });
 
-  /** Lo que dicen las horas de la fila, en milisegundos de `finished_at` menos `deadline_at`. */
+  /** What the row times say, in milliseconds of `finished_at` minus `deadline_at`. */
   type ByDatabase = (byDatabase: number) => void;
   it.each<{ moved: string; move: string; hours: ByDatabase }>([
     {
       moved: "atrasa",
       move: "ms = -20000",
-      // El corrimiento sí le llegó a la cola: según las horas de la base, cerró segundos antes.
+      // The shift did reach the queue: according to the database times, it closed seconds earlier.
       hours: (byDatabase) => expect(byDatabase).toBeLessThan(-10_000),
     },
     {
@@ -1692,10 +1705,11 @@ describe("el plazo del conductor asíncrono", () => {
       hours: (byDatabase) => expect(byDatabase).toBeGreaterThan(10_000),
     },
     {
-      // Con el reloj de la base quieto en el plazo, la hora que guarda el cierre se compara sin que
-      // ningún reloj se corrija en medio: tiene que ser la de la base al cerrar, que es el plazo
-      // mismo. Las otras pruebas del grupo miden la espera con el reloj de Node y no leen esa hora
-      // (revisión: un cierre que guardara una hora 100 ms antes pasaba en todas).
+      // With the database clock still at the deadline, the time the closing saves is compared
+      // without any clock correcting itself in between: it has to be the database's on closing,
+      // which is the deadline itself. The other tests of the group measure the wait with Node's
+      // clock and do not read that time (review: a closing that saved a time 100 ms earlier passed
+      // in all of them).
       moved: "detiene en el plazo",
       move: "fijo = new.deadline_at",
       hours: (byDatabase) => expect(byDatabase).toBe(0),
@@ -1703,10 +1717,9 @@ describe("el plazo del conductor asíncrono", () => {
   ])(
     "el reloj de la base se $moved mientras la consulta corre: la espera es la del plazo (#583)",
     async ({ move, hours }) => {
-      // Un `now()` propio delante del de la base, solo para las conexiones que lo ponen primero en su
-      // `search_path`: la hora de la base más un corrimiento, o una hora fija. El corrimiento es
-      // mayor que todo lo que la prueba puede tardar (Vitest corta a los 5 s) y menor que lo que vive
-      // el lugar de la conexión.
+      // A `now()` of its own ahead of the database's, only for the connections that put it first in
+      // their `search_path`: the database time plus a shift, or a fixed time. The shift is greater
+      // than all the test can take (Vitest cuts at 5 s) and less than what the connection slot lives.
       await db.execute(sql`create schema reloj_corrido`);
       await db.execute(
         sql`create table reloj_corrido.corrimiento (ms integer not null, fijo timestamptz)`,
@@ -1716,9 +1729,9 @@ describe("el plazo del conductor asíncrono", () => {
       create function reloj_corrido.now() returns timestamptz language sql stable as
       'select coalesce(fijo, pg_catalog.now() + ms * interval ''1 millisecond'') from reloj_corrido.corrimiento'
     `);
-      // El reloj lo mueve la propia base, en la sentencia que fija el plazo: esa sentencia todavía
-      // lee el reloj sin correr, y todo lo que viene después, el corrido. No depende de que la
-      // prueba alcance a moverlo antes de que el plazo venza.
+      // The database itself moves the clock, in the statement that sets the deadline: that
+      // statement still reads the clock without the shift, and all that comes after, the shifted
+      // one. It does not depend on the test managing to move it before the deadline expires.
       await db.execute(
         sql.raw(`create function reloj_corrido.correr() returns trigger language plpgsql as $$
           begin
@@ -1801,7 +1814,7 @@ describe("el plazo del conductor asíncrono", () => {
     );
     expect(await tick(deps)).toMatchObject({ claimed: 1, failed: 1 });
     await expectEndedByDeadline(view.jobId, 1000);
-    // Se le pidió; la fuente no contestó. Lo único que queda es su propio plazo allá.
+    // It was asked; the source did not answer. The only thing left is its own deadline over there.
     expect(faults.calls.stop).toBe(1);
     expect(asyncSource.activity.cancelled).toBe(0);
   });
@@ -1820,7 +1833,7 @@ describe("el plazo del conductor asíncrono", () => {
   });
 
   it("un `start` que contesta tarde: el trabajo que lanzó se detiene en la fuente igual", async () => {
-    // La fuente lanza el trabajo, pero su respuesta no llega hasta que la prueba la suelta.
+    // The source launches the job, but its response does not arrive until the test releases it.
     let answer: () => void = () => {};
     faults.plan.start = { release: new Promise<void>((resolve) => (answer = resolve)) };
     const view = await submitQueryJob(
@@ -1829,12 +1842,12 @@ describe("el plazo del conductor asíncrono", () => {
       workspaceId,
       request(asyncConnection, CUSTOMERS),
     );
-    // La consulta termina por su plazo sin esperar la respuesta de `start`.
+    // The query ends by its deadline without waiting for the `start` response.
     expect(await tick({ ...SHORT, ...timed() })).toMatchObject({ claimed: 1, failed: 1 });
     await expectEndedByDeadline(view.jobId, 1000);
     expect(asyncSource.activity.cancelled).toBe(0);
-    // El comprobante llega tarde: nadie lo guardó, así que lo detiene quien lo recibe, con una
-    // sesión nueva (la de la consulta ya se cerró).
+    // The receipt arrives late: nobody saved it, so whoever receives it stops it, with a new
+    // session (the query's already closed).
     answer();
     await until(async () => asyncSource.activity.cancelled === 1);
   });
@@ -1856,7 +1869,7 @@ describe("el plazo del conductor asíncrono", () => {
 
 describe("el umbral de aviso de la conexión, por la cola (ADR 0090)", () => {
   const MB = 1024 * 1024;
-  /** Una conexión de la fuente que estima y corre entera dentro de una llamada. */
+  /** A connection of the source that estimates and runs whole within a call. */
   let wholeConnection: string;
 
   beforeEach(async () => {
@@ -1881,7 +1894,7 @@ describe("el umbral de aviso de la conexión, por la cola (ADR 0090)", () => {
 
   const history = () => db.select().from(queryRun).where(eq(queryRun.workspaceId, workspaceId));
 
-  /** Llama a la cola hasta que la consulta termina. */
+  /** Calls the queue until the query ends. */
   async function drain(jobId: string) {
     for (let call = 0; call < 12; call += 1) {
       await expedite();
@@ -1918,8 +1931,8 @@ describe("el umbral de aviso de la conexión, por la cola (ADR 0090)", () => {
           },
         },
       });
-      // La fuente solo estimó: ni una consulta, ni un trabajo lanzado, ni una fila en el
-      // historial, y el lugar de la conexión quedó libre.
+      // The source only estimated: not one query, not one job launched, not one history row, and
+      // the connection slot was left free.
       expect(faults.calls.estimate).toBe(1);
       expect(faults.calls.start).toBe(0);
       expect(source().activity.queries).toBe(0);
@@ -1964,8 +1977,8 @@ describe("el umbral de aviso de la conexión, por la cola (ADR 0090)", () => {
       parameters: [],
       dataset: null,
     };
-    // Subió de 3 a 4 con el refresco de lo vencido (tarea 31, ADR 0111), y de 4 a 5 con la página
-    // por la que se pide (ADR 0183).
+    // It went up from 3 to 4 with the refresh of the expired (task 31, ADR 0111), and from 4 to 5
+    // with the page it is asked through (ADR 0183).
     expect(QUERY_JOB_REQUEST_VERSION).toBe(5);
     const now = readStoredRequest({
       schemaVersion: 3,
@@ -1974,10 +1987,10 @@ describe("el umbral de aviso de la conexión, por la cola (ADR 0090)", () => {
       confirmRead: { bytesRead: null },
     });
     expect(now.confirmRead).toEqual({ bytesRead: null });
-    // Una forma 3 se lee en la de hoy y no es un refresco.
+    // A form 3 is read in today's and is not a refresh.
     expect(now.schemaVersion).toBe(5);
     expect(now).not.toHaveProperty("refresh");
-    // La forma 3 no admitía `refresh`: no se cuela con el número viejo.
+    // Form 3 did not admit `refresh`: it does not slip in with the old number.
     expect(() =>
       readStoredRequest({
         schemaVersion: 3,
@@ -1999,7 +2012,7 @@ describe("el umbral de aviso de la conexión, por la cola (ADR 0090)", () => {
       },
     });
     expect(refreshing.refresh?.keyLimits.maxRows).toBe(10);
-    // Una llave que no es un resumen de la caché se rechaza.
+    // A key that is not a cache digest is rejected.
     expect(() =>
       readStoredRequest({
         schemaVersion: 4,
@@ -2019,7 +2032,7 @@ describe("el umbral de aviso de la conexión, por la cola (ADR 0090)", () => {
     });
     expect(before).toEqual({ schemaVersion: 5, target, params: {}, limits: { maxRows: 5 } });
     expect(before).not.toHaveProperty("confirmRead");
-    // La forma 2 no admitía el campo: no se cuela con el número viejo.
+    // Form 2 did not admit the field: it does not slip in with the old number.
     expect(() =>
       readStoredRequest({ schemaVersion: 2, target, confirmRead: { bytesRead: 1 } }),
     ).toThrow();
@@ -2045,15 +2058,16 @@ describe("el umbral de aviso de la conexión, por la cola (ADR 0090)", () => {
       page: { pageId },
     });
     expect(withPage).toEqual({ schemaVersion: 5, target, params: {}, refresh, page: { pageId } });
-    // Una forma 4 se lee en la de hoy, sin página: lo más cerrado, el refresco pide `query.edit`.
+    // A form 4 is read in today's, without a page: the most closed, the refresh asks for
+    // `query.edit`.
     const four = readStoredRequest({ schemaVersion: 4, target, params: {}, refresh });
     expect(four).toEqual({ schemaVersion: 5, target, params: {}, refresh });
     expect(four).not.toHaveProperty("page");
-    // La forma 4 no admitía la página: no se cuela con el número viejo.
+    // Form 4 did not admit the page: it does not slip in with the old number.
     expect(() =>
       readStoredRequest({ schemaVersion: 4, target, params: {}, page: { pageId } }),
     ).toThrow();
-    // La página es un objeto con su id y nada más.
+    // The page is an object with its id and nothing else.
     expect(() =>
       readStoredRequest({ schemaVersion: 5, target, params: {}, page: { pageId, extra: 1 } }),
     ).toThrow();
@@ -2081,7 +2095,7 @@ describe("el umbral de aviso de la conexión, por la cola (ADR 0090)", () => {
       details: { reason: "read_confirmation_required" },
     });
     expect(sample.activity.queries).toBe(0);
-    // Bajo el umbral, la misma consulta guardada corre como siempre.
+    // Under the threshold, the same saved query runs as always.
     estimated = { bytesRead: 5 * MB };
     const small = uuidv7();
     await db.insert(queryJob).values({
@@ -2098,8 +2112,8 @@ describe("el umbral de aviso de la conexión, por la cola (ADR 0090)", () => {
   });
 
   it("una consulta guardada con la forma 3, tal como la escribía main, corre igual con la forma 4: con lo aceptado, deja su resultado y no es un refresco", async () => {
-    // El cuerpo y la fila, como los dejaba `submitQueryJob` antes de la tarea 31 (revisión): la
-    // forma 3, con lo que quien pidió aceptó leer, y sin llave de refresco.
+    // The body and the row, as `submitQueryJob` left them before task 31 (review): form 3, with
+    // what whoever asked accepted to read, and without a refresh key.
     const id = uuidv7();
     const body = {
       schemaVersion: 3,
@@ -2119,7 +2133,8 @@ describe("el umbral de aviso de la conexión, por la cola (ADR 0090)", () => {
     });
     await drain(id);
     const row = await rowOf(id);
-    // Corrió sobre el umbral porque trae lo aceptado, y quedó como una consulta larga común.
+    // It ran over the threshold because it brings what was accepted, and was left as a common long
+    // query.
     expect(row).toMatchObject({ status: "succeeded", error: null, refreshKey: null });
     expect(row.resultKey).not.toBeNull();
     expect(sample.activity.queries).toBe(1);
@@ -2130,7 +2145,7 @@ describe("el umbral de aviso de la conexión, por la cola (ADR 0090)", () => {
 });
 
 describe("cerrar la consulta y soltar su lugar van juntos", () => {
-  /** Soltar un lugar falla, como si el proceso muriera entre cerrar la consulta y soltarlo. */
+  /** Releasing a slot fails, as if the process died between closing the query and releasing it. */
   async function failReleases(event: "delete" | "update" = "delete") {
     await db.execute(sql`create or replace function slot_release_fail() returns trigger as $$
       begin
@@ -2144,7 +2159,7 @@ describe("cerrar la consulta y soltar su lugar van juntos", () => {
   const restoreReleases = () =>
     db.execute(sql`drop trigger if exists slot_release_fails on query_slot`);
 
-  /** Lugares que ninguna consulta tiene anotados: nadie los va a soltar, solo vencen. */
+  /** Slots no query has noted: nobody is going to release them, they only expire. */
   async function ownerlessSlots(): Promise<number> {
     const found = await db.execute<{ n: number }>(
       sql`select count(*)::int as n from query_slot s
@@ -2167,7 +2182,7 @@ describe("cerrar la consulta y soltar su lugar van juntos", () => {
       await restoreReleases();
     }
     expect(await ownerlessSlots()).toBe(0);
-    // Sigue abierta, con su lugar anotado: la recoge la limpieza de las interrumpidas.
+    // It is still open, with its slot noted: the cleanup of the interrupted collects it.
     expect((await rowOf(view.jobId)).status).toBe("running");
     expect(await slots()).toHaveLength(1);
   });
@@ -2200,7 +2215,7 @@ describe("cerrar la consulta y soltar su lugar van juntos", () => {
     }
     expect(await ownerlessSlots()).toBe(0);
     expect((await rowOf(view.jobId)).status).toBe("running");
-    // Con la base de vuelta, la siguiente llamada la cierra y suelta el lugar, las dos cosas.
+    // With the database back, the next call closes it and releases the slot, both things.
     const seen = await getQueryJob(makeDeps(), editor, workspaceId, view.jobId);
     expect(seen).toMatchObject({ status: "failed", error: { details: { reason: "abandoned" } } });
     expect(await slots()).toHaveLength(0);
@@ -2235,7 +2250,7 @@ describe("cerrar la consulta y soltar su lugar van juntos", () => {
     }
     expect(await ownerlessSlots()).toBe(0);
     expect((await rowOf(view.jobId)).status).toBe("running");
-    // Con la base de vuelta, la siguiente llamada la cierra y acorta el lugar, las dos cosas.
+    // With the database back, the next call closes it and shortens the slot, both things.
     const seen = await getQueryJob(makeDeps(), editor, workspaceId, view.jobId);
     expect(seen).toMatchObject({ status: "failed", error: { details: { reason: "abandoned" } } });
     const left = await db.execute<{ seconds: number }>(
@@ -2257,23 +2272,23 @@ describe("los topes por persona en la cola de consultas largas (tarea 24, ADR 01
     const error = await failure(submit(editor, deps));
     expect(error.code).toBe("rate_limited");
     expect(error.details).toMatchObject({ reason: "person_jobs_limit", maxJobsPerPerson: 2 });
-    // Otra persona no se ve afectada.
+    // Another person is not affected.
     await submit(owner, deps);
-    // Al terminar las suyas, vuelve a poder.
+    // On finishing their own, they can again.
     await tick(deps, { maxWhole: 5, maxTotal: 5 });
     await submit(editor, deps);
   });
 
   it("los refrescos y el precalentado no cuentan para el tope de la consulta larga", async () => {
     const deps = makeDeps({ maxJobsPerPerson: 1 });
-    // El precalentado pedido por la cola (origen `prewarm`) y un refresco (con su llave).
+    // The prewarming asked through the queue (origin `prewarm`) and a refresh (with its key).
     await submit(editor, deps, "prewarm");
     await submit(editor, deps, "prewarm");
     await db.execute(sql`
       insert into query_job (id, workspace_id, user_id, origin, connection_id, status, request, request_version, refresh_key)
       select ${uuidv7()}, workspace_id, user_id, 'editor', connection_id, 'queued', 'sellado', 3, 'llave-1'
       from query_job limit 1`);
-    // La suya sigue cabiendo, una vez.
+    // Theirs still fits, once.
     await submit(editor, deps);
     const error = await failure(submit(editor, deps));
     expect(error.details).toMatchObject({ reason: "person_jobs_limit" });
@@ -2303,8 +2318,7 @@ describe("los topes por persona en la cola de consultas largas (tarea 24, ADR 01
     const mine = [];
     for (let i = 0; i < 4; i++) mine.push((await submit(editor, deps)).jobId);
     const theirs = (await submit(owner, deps)).jobId;
-    // Dos lugares en la llamada: el primero de cada persona, aunque el de Ana llegó después de los
-    // cuatro de Beto.
+    // Two slots in the call: the first of each person, although Ana's arrived after Beto's four.
     expect(await tick(deps, { maxWhole: 2, maxTotal: 2 })).toMatchObject({ claimed: 2 });
     expect((await rowOf(theirs)).status).toBe("succeeded");
     expect((await rowOf(mine[0] as string)).status).toBe("succeeded");
@@ -2324,7 +2338,7 @@ describe("los topes por persona en la cola de consultas largas (tarea 24, ADR 01
     });
     expect(held).not.toBeNull();
     const view = await submit(editor, deps);
-    // Quedó apuntando a un lugar que ya no está (la migración 0034 vacía los lugares).
+    // It was left pointing to a slot that is no longer there (migration 0034 empties the slots).
     await db.update(queryJob).set({ slotId: uuidv7() }).where(eq(queryJob.id, view.jobId));
     expect(await tick(deps)).toMatchObject({ claimed: 1, waiting: 1, succeeded: 0 });
     expect(await runningSlots(inlineConnection)).toBe(1);
@@ -2341,7 +2355,8 @@ describe("los topes por persona en la cola de consultas largas (tarea 24, ADR 01
     const open = closeGate();
     const running = tick(deps, { maxWhole: 2, maxTotal: 2 });
     try {
-      // Uno corre (retenido en la fuente) y el otro vuelve a la cola: su persona está en su tope.
+      // One runs (held in the source) and the other goes back to the queue: its person is at their
+      // cap.
       await until(async () => {
         const rows = await Promise.all([rowOf(a), rowOf(b)]);
         return gate.held === 1 && rows.filter((row) => row.status === "queued").length === 1;
@@ -2355,7 +2370,7 @@ describe("los topes por persona en la cola de consultas largas (tarea 24, ADR 01
 
   it("una consulta larga de segundo plano no se pone delante de una persona en la cola de lugares", async () => {
     const deps = makeDeps({ concurrency: { ...makeDeps().concurrency, maxConcurrent: 2 } });
-    // Con tope 2, el segundo plano tiene 1 lugar.
+    // With cap 2, the background has 1 slot.
     const first = (await submit(editor, deps, "prewarm")).jobId;
     const second = (await submit(owner, deps, "prewarm")).jobId;
     const open = closeGate();
@@ -2375,7 +2390,7 @@ describe("los topes por persona en la cola de consultas largas (tarea 24, ADR 01
 
 describe("revisión de la tarea 24: una consulta larga sin lugar no frena a las de otras conexiones", () => {
   it("con una conexión llena, la consulta larga de otra persona en otra conexión se toma igual", async () => {
-    // La conexión lenta tiene un solo lugar, y alguien lo ocupa por mucho rato.
+    // The slow connection has a single slot, and someone occupies it for a long while.
     await db
       .update(connection)
       .set({ queryMaxConcurrent: 1 })
@@ -2387,22 +2402,22 @@ describe("revisión de la tarea 24: una consulta larga sin lugar no frena a las 
       wait: false,
     });
     expect(held).not.toBeNull();
-    // Beto pide una consulta larga ahí: se toma, no encuentra lugar y vuelve a la cola.
+    // Beto asks for a long query there: it is taken, finds no slot and goes back to the queue.
     const blocked = (
       await submitQueryJob(deps, editor, workspaceId, request(slowConnection, INLINE_CUSTOMERS))
     ).jobId;
     expect(await tick()).toMatchObject({ claimed: 1, waiting: 1 });
-    // Ana pide una en otra conexión, libre: corre.
+    // Ana asks for one on another connection, free: it runs.
     const first = (
       await submitQueryJob(deps, owner, workspaceId, request(inlineConnection, INLINE_CUSTOMERS))
     ).jobId;
     expect(await tick()).toMatchObject({ claimed: 1, succeeded: 1 });
     expect((await rowOf(first)).status).toBe("succeeded");
-    // Ana pide otra en la conexión libre. La de Beto sigue sin lugar. Cada llamada de tareas toma
-    // una consulta entera (`WHOLE_RUNS_PER_TICK`), y entre una llamada y la siguiente pasa un
-    // minuto: más que la espera de la que no encontró lugar (`NO_SLOT_RETRY_MS`), así que en cada
-    // llamada las dos se pueden tomar. El minuto se adelanta con SQL, igual para todas: el orden en
-    // que llegaron no cambia. La de Ana tiene que tomarse igual.
+    // Ana asks for another on the free connection. Beto's still has no slot. Each task call takes
+    // one whole query (`WHOLE_RUNS_PER_TICK`), and between one call and the next a minute passes:
+    // more than the wait of the one that found no slot (`NO_SLOT_RETRY_MS`), so on each call both
+    // can be taken. The minute is moved forward with SQL, the same for all: the order they arrived
+    // in does not change. Ana's has to be taken all the same.
     const second = (
       await submitQueryJob(deps, owner, workspaceId, request(inlineConnection, INLINE_CUSTOMERS))
     ).jobId;
@@ -2421,21 +2436,21 @@ describe("revisión de la tarea 24: una consulta larga sin lugar no frena a las 
 
   it("los turnos de las consultas enteras no cuentan las tomas de una fuente que lanza trabajos", async () => {
     const deps = makeDeps();
-    // A Ana ya se le tomó una consulta entera.
+    // Ana has already had a whole query taken.
     const before = (
       await submitQueryJob(deps, owner, workspaceId, request(inlineConnection, INLINE_CUSTOMERS))
     ).jobId;
     expect(await tick({}, { maxWhole: 1, maxTotal: 1 })).toMatchObject({ succeeded: 1 });
     expect((await rowOf(before)).claimedAt).not.toBeNull();
-    // A Beto, después, un trabajo en la fuente que los lanza: sigue corriendo y se toma en cada
-    // llamada, pero nunca se le tomó una consulta entera.
+    // Beto, afterwards, a job on the source that launches them: it keeps running and is taken on
+    // each call, but a whole query was never taken from them.
     const launched = (
       await submitQueryJob(deps, editor, workspaceId, request(asyncConnection, CUSTOMERS))
     ).jobId;
     expect(await tick()).toMatchObject({ claimed: 1, waiting: 1 });
     expect((await rowOf(launched)).status).toBe("running");
-    // Los dos piden una entera, Ana primero. Le toca a Beto: de las enteras, es a quien hace más
-    // que no se le toma una (nunca).
+    // Both ask for a whole one, Ana first. It is Beto's turn: of the whole ones, it is who has gone
+    // longest without one taken (never).
     const hers = (
       await submitQueryJob(deps, owner, workspaceId, request(inlineConnection, INLINE_CUSTOMERS))
     ).jobId;
@@ -2457,9 +2472,9 @@ describe("revisión de la tarea 24: una consulta larga sin lugar no frena a las 
     const second = (
       await submitQueryJob(deps, owner, workspaceId, request(inlineConnection, INLINE_CUSTOMERS))
     ).jobId;
-    // La primera llamada se queda detenida justo al tomar la primera consulta, con su transacción
-    // abierta: un disparador la hace esperar una fila que la prueba tiene tomada. No se mide
-    // tiempo: se espera el hecho (la base dice que esa escritura espera un candado).
+    // The first call is left stopped just on taking the first query, with its transaction open: a
+    // trigger makes it wait for a row the test has taken. No time is measured: the fact is waited
+    // for (the database says that write waits for a lock).
     await db.execute(sql`create table if not exists claim_gate (job_id uuid primary key)`);
     await db.execute(sql`truncate claim_gate`);
     await db.execute(sql`insert into claim_gate (job_id) values (${first})`);
@@ -2498,8 +2513,8 @@ describe("revisión de la tarea 24: una consulta larga sin lugar no frena a las 
         if ((waiting.rows[0]?.n ?? 0) > 0) break;
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
-      // Otra llamada, a la vez (otra instancia, o la que parte al pedirse una consulta): toma la
-      // que sigue. Antes no tomaba nada: la primera llamada tenía con candado a todos los candidatos.
+      // Another call, at once (another instance, or the one that starts on asking a query): it takes
+      // the next one. Before it took nothing: the first call had all the candidates locked.
       expect(await tick({}, { maxWhole: 1, maxTotal: 1 })).toMatchObject({
         claimed: 1,
         succeeded: 1,
@@ -2517,16 +2532,17 @@ describe("revisión de la tarea 24: una consulta larga sin lugar no frena a las 
   });
 });
 
-// Cada prueba del grupo encadena cientos o miles de sentencias, una detrás de otra, y ninguna mide
-// cuánto tarda: cuentan llamadas de tareas, no tiempo. Con los 5 s de Vitest, que pasaran dependía de
-// lo rápida que fuera la máquina. El plazo del grupo solo ataja un cuelgue (ADR 0158).
+// Each test of the group chains hundreds or thousands of statements, one after another, and none
+// measures how long it takes: they count task calls, not time. With Vitest's 5 s, whether they passed
+// depended on how fast the machine was. The group deadline only catches a hang (ADR 0158).
 describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
   timeout: HANG_LIMIT_MS,
 }, () => {
   /**
-   * Las dependencias del bloque: las de siempre, con caché. Un refresco de lo vencido es de un dataset,
-   * y sin caché no va a la fuente (`no_cache`, ADR 0111): aquí tiene que ocupar su lugar y correr como
-   * cualquier consulta. Las consultas en línea no miran la caché, así que para ellas nada cambia.
+   * The block's dependencies: the usual ones, with cache. A refresh of the expired belongs to a
+   * dataset, and without cache it does not go to the source (`no_cache`, ADR 0111): here it has to
+   * occupy its slot and run like any query. Inline queries do not look at the cache, so nothing changes
+   * for them.
    */
   const cachedDeps = (overrides: Partial<QueryJobDeps> = {}): QueryJobDeps => {
     const cache = createPostgresCache(db);
@@ -2552,14 +2568,14 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
   const cachedTick = (overrides: Partial<QueryJobDeps> = {}, options = {}) =>
     runQueryJobs(cachedDeps(overrides), options);
 
-  // Cuentan llamadas de tareas, no tiempo. La regla: los lugares que retienen las consultas largas
-  // nunca son más que las que van a correr antes de la próxima oportunidad.
+  // They count task calls, not time. The rule: the slots long queries hold are never more than
+  // those that are going to run before the next chance.
   const newEditor = async (): Promise<Actor> => {
     const created = await insertUser(db, `e-${uuidv7()}@ejemplo.test`);
     return addMember(db, workspaceId, created.id, "editor");
   };
 
-  /** Una conexión en línea nueva, con su tope si se pide. */
+  /** A new inline connection, with its cap if asked. */
   async function conn(name: string, cap: number | null): Promise<string> {
     const created = await createConnection(roomy(makeDeps()), owner, {
       workspaceId,
@@ -2576,13 +2592,13 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
     return created.id;
   }
 
-  /** Ocupa un lugar de la conexión, como quien tiene una consulta pesada corriendo. */
+  /** Occupies a slot of the connection, like someone with a heavy query running. */
   async function holdOne(
     connectionId: string,
     cap: number,
     concurrency = cachedDeps().concurrency,
   ): Promise<Slot> {
-    // Cada vez, una persona distinta: lo que se ocupa es el lugar de la conexión, no el tope de nadie.
+    // Each time, a different person: what is occupied is the connection slot, not anyone's cap.
     const held = await acquireSlot(db, connectionId, slotPolicyFor(concurrency, cap), {
       userId: (await newEditor()).userId,
       holdMs: 60 * 60_000,
@@ -2592,10 +2608,10 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
     return held;
   }
 
-  /** La llave de la caché de un refresco: un resumen de 64 dígitos hexadecimales. */
+  /** The cache key of a refresh: a digest of 64 hexadecimal digits. */
   const digestOf = (name: string) => createHash("sha256").update(name).digest("hex");
 
-  /** El dataset publicado de cada conexión, del que se piden sus refrescos. */
+  /** The published dataset of each connection, whose refreshes are asked. */
   const datasets = new Map<string, string>();
   async function datasetOn(connectionId: string): Promise<string> {
     const known = datasets.get(connectionId);
@@ -2613,9 +2629,9 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
   }
 
   /**
-   * Un refresco de lo vencido, pedido como lo pide quien recibe lo vencido (`submitRefreshJob`, el
-   * mismo camino en main, en la primera ronda y aquí: el rojo con cualquiera de ellos viene de cómo
-   * se comporta la cola, no de que falte una función). Devuelve su número.
+   * A refresh of the expired, asked as whoever receives the expired asks it (`submitRefreshJob`,
+   * the same path in main, in the first round and here: red with any of them comes from how the
+   * queue behaves, not from a missing function). Returns its number.
    */
   const refreshOf = async (
     who: Actor,
@@ -2642,7 +2658,10 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
     return row.id;
   };
 
-  /** Alguien pide por la cola directa, sin esperar: ¿entra? Si entra, suelta enseguida. */
+  /**
+   * Someone asks through the direct queue, without waiting: do they get in? If they do, they
+   * release right away.
+   */
   const directEnters = async (
     c: string,
     cap: number,
@@ -2668,7 +2687,7 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
       )
     ).jobId;
 
-  /** Una espera que solo vuelve cuando la prueba la despierta; recuerda los avisos. */
+  /** A wait that only returns when the test wakes it; it remembers the notices. */
   function waker() {
     let generation = 0;
     let seen = 0;
@@ -2698,10 +2717,10 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
   }
 
   /**
-   * Quien llega a la cola directa y espera, despertando solo cuando la prueba lo dice. Su espera
-   * máxima es el tope de un cuelgue y no los 2 s de las dependencias: el producto la cuenta con su
-   * reloj desde que llega, y entre un despertar y otro corren llamadas de tareas enteras. Con 2 s, una
-   * máquina lenta lo rechazaba con `connection_busy` (ADR 0158).
+   * Whoever arrives at the direct queue and waits, waking only when the test says so. Their maximum
+   * wait is the cap of a hang and not the 2 s of the dependencies: the product counts it with its
+   * clock since they arrive, and between one wake-up and another whole task calls run. With 2 s, a
+   * slow machine rejected them with `connection_busy` (ADR 0158).
    */
   async function directWaiter(c: string, cap: number, signal: AbortSignal) {
     const w = waker();
@@ -2736,7 +2755,7 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
     for (let n = 1; n <= 6; n++) {
       await expedite();
       const res = await cachedTick();
-      // Una consulta entera por llamada, y la cola directa de la conexión sigue abierta.
+      // One whole query per call, and the connection's direct queue stays open.
       expect(res.succeeded).toBe(1);
       expect(await runningSlots(x)).toBe(0);
       expect(await directEnters(x, 4, d)).toBe(true);
@@ -2760,23 +2779,23 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
     const xs: string[] = [];
     const busy: string[] = [];
     try {
-      // Las ocho corredoras del proceso quedan ocupadas con consultas retenidas en la fuente.
+      // The eight runners of the process are left occupied with queries held in the source.
       const [y1, y2] = [await conn("ocupada-1", 4), await conn("ocupada-2", 4)];
       for (let i = 0; i < 8; i++) {
         busy.push(await submitTo(i < 4 ? y1 : y2, cachedDeps({ resident: true })));
       }
       await until(async () => gate.held === 8);
-      // Las ocho de X se piden con todas las corredoras ocupadas: el despertar queda pendiente.
+      // The eight of X are asked with all runners occupied: the wake-up stays pending.
       for (let i = 0; i < 8; i++) xs.push(await submitTo(x, cachedDeps({ resident: true })));
       for (const id of xs) expect((await rowOf(id)).status).toBe("queued");
-      // Nadie corre en X, y a lo más una de las ocho retiene un lugar: la cola directa entra.
+      // Nobody runs in X, and at most one of the eight holds a slot: the direct queue gets in.
       expect(await runningSlots(x)).toBe(0);
       expect(await directEnters(x, 4, await newEditor())).toBe(true);
     } finally {
       open();
     }
-    // Se sueltan las corredoras: la primera que termina atiende el despertar pendiente, y las ocho de
-    // X corren sin que nadie llame a las tareas.
+    // The runners are released: the first one that finishes attends the pending wake-up, and the
+    // eight of X run without anyone calling the tasks.
     await until(async () => {
       const rows = await Promise.all([...xs, ...busy].map(rowOf));
       return rows.every((row) => row.status === "succeeded");
@@ -2785,9 +2804,9 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
   });
 
   it("con las ocho corredoras ocupadas, la primera que termina atiende el despertar pendiente aunque las otras siete sigan ocupadas", async () => {
-    // Sin el despertar pendiente, lo que se pide con las ocho ocupadas solo corría si otra corredora
-    // terminaba después y despertaba por su cuenta: aquí termina una sola, y las otras siete siguen
-    // retenidas en la fuente hasta el final.
+    // Without the pending wake-up, what was asked with the eight occupied only ran if another runner
+    // finished later and woke on its own: here only one finishes, and the other seven stay held in
+    // the source until the end.
     const open = closeGate();
     const busy: string[] = [];
     let waiting = "";
@@ -2797,12 +2816,13 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
         busy.push(await submitTo(i < 4 ? y1 : y2, cachedDeps({ resident: true })));
       }
       await until(async () => gate.held === 8);
-      // Se pide con las ocho ocupadas: el despertar queda pendiente.
+      // It is asked with the eight occupied: the wake-up stays pending.
       waiting = await submitTo(await conn("x", 4), cachedDeps({ resident: true }));
       expect((await rowOf(waiting)).status).toBe("queued");
-      // Termina una sola de las ocho.
+      // Only one of the eight finishes.
       letOneThrough();
-      // La que terminó atiende el despertar: la de X llega a la fuente, junto a las siete que siguen.
+      // The one that finished attends the wake-up: X's reaches the source, next to the seven still
+      // there.
       await until(async () => (await rowOf(waiting)).status === "running" && gate.held === 8);
       expect(
         (await Promise.all(busy.map(rowOf))).filter((row) => row.status === "succeeded"),
@@ -2827,12 +2847,12 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
       await expedite();
       const res = await cachedTick();
       expect(res.succeeded).toBe(1);
-      // Lo de primer plano va antes (ADR 0111): el refresco no corre, y tampoco retiene X.
+      // The foreground goes first (ADR 0111): the refresh does not run, and does not hold X either.
       expect((await rowOf(refresh)).status).toBe("queued");
       expect(await runningSlots(x)).toBe(0);
       expect(await directEnters(x, 1, d)).toBe(true);
     }
-    // Paran las llegadas: el refresco corre en la llamada siguiente.
+    // Arrivals stop: the refresh runs in the next call.
     await expedite();
     expect(await cachedTick()).toMatchObject({ succeeded: 1 });
     expect((await rowOf(refresh)).status).toBe("succeeded");
@@ -2846,7 +2866,8 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
     for (let i = 0; i < 25; i++) {
       const c = await conn(`vieja-${i}`, 2);
       flow.push(c);
-      // Su persona ya ocupa su único lugar en otra conexión: su consulta no puede tomar lugar.
+      // Its person already occupies their only slot on another connection: their query cannot take
+      // a slot.
       const p = await newEditor();
       const held = await acquireSlot(db, await conn(`de-${i}`, 4), slotPolicyFor(concurrency, 4), {
         userId: p.userId,
@@ -2894,11 +2915,11 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
     const holder = await holdOne(x1, 1);
     const older = await submitTo(x1);
     const newer = await submitTo(x2);
-    // La de X2 corre primero: la de X1 no tiene lugar y no la frena.
+    // X2's runs first: X1's has no slot and does not stop it.
     await expedite();
     expect(await cachedTick()).toMatchObject({ succeeded: 1 });
     expect((await rowOf(newer)).status).toBe("succeeded");
-    // Alguien espera en X1 y se suelta el lugar: es de la más vieja.
+    // Someone waits in X1 and the slot is released: it belongs to the oldest.
     const waiting = await directWaiter(x1, 1, signal);
     await holder.release();
     waiting.wake();
@@ -2924,7 +2945,7 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
     const blocked = await submitTo(slowConnection, cachedDeps(), editor);
     const refresh = await refreshOf(owner, inlineConnection, "llave-libre");
     const out = await cachedTick();
-    // El refresco es la activa (la consulta sin lugar no la frena) y se intenta primero.
+    // The refresh is the active one (the query without a slot does not stop it) and is tried first.
     expect(out).toMatchObject({ claimed: 1, succeeded: 1 });
     expect((await rowOf(refresh)).status).toBe("succeeded");
     expect((await rowOf(blocked)).status).toBe("queued");
@@ -2935,24 +2956,25 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
   }) => {
     const c = await conn("de la cola", 1);
     let current: Slot | null = await holdOne(c, 1);
-    // La llamada de tareas corre seguido: la señal está vigente (solo la renueva quien corre).
+    // The task call runs often: the signal is current (only whoever runs renews it).
     await cachedTick();
     for (let round = 0; round < 6; round++) {
-      // La consulta larga se pide con la conexión llena; ninguna llamada corre todavía.
+      // The long query is asked with the connection full; no call runs yet.
       const jobId = await submitTo(c);
-      // Alguien llega después a la cola directa, se suelta el lugar y mira (dos veces).
+      // Someone arrives later at the direct queue, the slot is released and they look (twice).
       const waiting = await directWaiter(c, 1, signal);
       await current?.release();
       waiting.wake();
       waiting.wake();
-      // El lugar quedó libre y quien llegó después no lo tomó: es de la consulta larga.
+      // The slot was left free and whoever arrived later did not take it: it belongs to the long
+      // query.
       expect(await directEnters(c, 1, await newEditor())).toBe(false);
       expect(await runningSlots(c)).toBe(0);
-      // La llamada la toma y corre.
+      // The call takes it and runs.
       await expedite();
       expect(await cachedTick()).toMatchObject({ succeeded: 1 });
       expect((await rowOf(jobId)).status).toBe("succeeded");
-      // Y al terminar, quien esperaba entra.
+      // And on finishing, whoever was waiting gets in.
       waiting.wake();
       current = await waiting.slot;
       waiting.stop.abort();
@@ -2966,10 +2988,11 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
     let holder = await holdOne(c, 1);
     const jobId = await submitTo(c);
     await holder.release();
-    // El pedido escribe la lista y no la renueva (ADR 0118, segunda ronda): sin nadie que corra la
-    // consulta larga antes de la próxima oportunidad, retenerle el lugar no sirve a nadie.
+    // The request writes the list and does not renew it (ADR 0118, second round): without anyone to
+    // run the long query before the next chance, holding the slot for it serves nobody.
     expect(await directEnters(c, 1, await newEditor())).toBe(true);
-    // Una llamada la intenta sin lugar y renueva la señal: desde ahí, el lugar que se suelta es suyo.
+    // A call tries it without a slot and renews the signal: from there on, the slot that is released
+    // is its own.
     holder = await holdOne(c, 1);
     await expedite();
     expect(await cachedTick()).toMatchObject({ claimed: 1, waiting: 1 });
@@ -2982,7 +3005,7 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
   it("lo de primer plano se honra: la activa corre en la llamada siguiente aunque lleguen personas nuevas, que esperan a lo más una llamada (ADR 0118, excepción a P4)", async () => {
     const x = await conn("x", 1);
     const y = await conn("y", 4);
-    // Una persona ya atendida: las nuevas van antes que ella en el orden de la toma (ADR 0114).
+    // A person already served: the new ones go before them in the order of the take (ADR 0114).
     const served = await newEditor();
     await submitTo(y, cachedDeps(), served);
     expect(await cachedTick()).toMatchObject({ succeeded: 1 });
@@ -2997,13 +3020,13 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
       expect(await cachedTick()).toMatchObject({ succeeded: 1 });
       if (ranAt === null && (await rowOf(l)).status === "succeeded") ranAt = n;
       if (!(await directEnters(x, 1, d))) closed.push(n);
-      // Cada persona que llegó espera a lo más una llamada.
+      // Each person that arrived waits at most one call.
       for (const [k, id] of arrivals.entries()) {
         if (k + 1 < n) expect((await rowOf(id)).status).toBe("succeeded");
       }
     }
-    // La activa corrió en la llamada siguiente a la que la dejó a la cabeza, y X estuvo cerrada a lo
-    // más una llamada: lo que retuvo, corrió.
+    // The active one ran in the call after the one that left it at the head, and X was closed at
+    // most one call: what it held, ran.
     expect(ranAt).toBe(2);
     expect(closed.length).toBeLessThanOrEqual(1);
   });
@@ -3015,18 +3038,18 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
     let holder: Slot | null = await holdOne(x, 1);
     for (let round = 1; round <= 3; round++) {
       const refresh = await refreshOf(await newEditor(), x, `llave-llena-${round}`);
-      // La llamada lo intenta y no tiene lugar: queda concedido.
+      // The call tries it and has no slot: it is granted.
       await expedite();
       expect(await cachedTick()).toMatchObject({ claimed: 1, waiting: 1 });
       expect((await rowOf(refresh)).status).toBe("queued");
-      // Llega alguien a la cola directa y se suelta el lugar: es del refresco.
+      // Someone arrives at the direct queue and the slot is released: it belongs to the refresh.
       const waiting = await directWaiter(x, 1, signal);
       await holder?.release();
       waiting.wake();
       waiting.wake();
       expect(await directEnters(x, 1, await newEditor())).toBe(false);
       expect(await runningSlots(x)).toBe(0);
-      // La llamada siguiente lo corre.
+      // The next call runs it.
       await expedite();
       expect(await cachedTick()).toMatchObject({ succeeded: 1 });
       expect((await rowOf(refresh)).status).toBe("succeeded");
@@ -3041,9 +3064,10 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
   it("un refresco sin lugar por la mitad del segundo plano de su conexión, que tiene lugares libres, no le quita la retención al refresco de otra conexión llena (revisión de la segunda ronda)", async ({
     signal,
   }) => {
-    // X, de tope 2: su mitad del segundo plano (1) está tomada y le queda un lugar libre. Su refresco
-    // no puede tomarlo: no es por la conexión llena, es por la mitad. Y, de tope 1, está llena y con
-    // gente en la cola directa. El refresco de X va antes en el orden de la toma.
+    // X, with cap 2: its background half (1) is taken and it has one free slot left. Its refresh
+    // cannot take it: it is not because of the full connection, it is because of the half. Y, with
+    // cap 1, is full and with people in the direct queue. X's refresh goes first in the order of the
+    // take.
     const x = await conn("x con la mitad tomada", 2);
     const y = await conn("y llena", 1);
     const half = await acquireSlot(db, x, slotPolicyFor(cachedDeps().concurrency, 2), {
@@ -3057,18 +3081,18 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
     const ahead = await refreshOf(await newEditor(), x, "llave-mitad-tomada");
     for (let round = 1; round <= 3; round++) {
       const refresh = await refreshOf(await newEditor(), y, `llave-detras-${round}`);
-      // La llamada intenta a los dos y ninguno tiene lugar.
+      // The call tries both and neither has a slot.
       await expedite();
       expect(await cachedTick()).toMatchObject({ claimed: 2, waiting: 2 });
-      // Llega alguien a la cola directa de Y y se suelta el lugar: es del refresco de Y. El de X sigue
-      // sin poder tomar el suyo y no cuenta como la activa.
+      // Someone arrives at Y's direct queue and the slot is released: it belongs to Y's refresh. X's
+      // still cannot take its own and does not count as the active one.
       const waiting = await directWaiter(y, 1, signal);
       await holder?.release();
       waiting.wake();
       waiting.wake();
       expect(await runningSlots(y)).toBe(0);
       expect(await directEnters(y, 1, await newEditor())).toBe(false);
-      // La llamada siguiente lo corre, y el de X sigue en la cola.
+      // The next call runs it, and X's stays in the queue.
       await expedite();
       expect(await cachedTick()).toMatchObject({ succeeded: 1 });
       expect((await rowOf(refresh)).status).toBe("succeeded");
@@ -3078,7 +3102,7 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
       waiting.stop.abort();
       expect(holder).not.toBeNull();
     }
-    // Se suelta la mitad de X: su refresco corre en la llamada siguiente.
+    // X's half is released: its refresh runs in the next call.
     await half?.release();
     await expedite();
     expect(await cachedTick()).toMatchObject({ succeeded: 1 });
@@ -3099,10 +3123,11 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
   });
 
   it("una activa que no encuentra lugar no vuelve a ir primero en la misma llamada: las tandas siguientes siguen con las demás, en su turno", async () => {
-    // X está libre cuando la llamada escribe la señal: su consulta es la activa. En la misma
-    // transacción en que la llamada escribe la señal, un disparador de la prueba llena X, como quien
-    // entra a la vez por la cola directa. Al intentarla, la activa no tiene lugar y vuelve a la cola.
-    // Sin reloj ni esperas: el lugar se ocupa entre la escritura y el intento, siempre.
+    // X is free when the call writes the signal: its query is the active one. In the same transaction
+    // in which the call writes the signal, a trigger of the test fills X, like someone who gets in at
+    // once through the direct queue. On trying it, the active one has no slot and goes back to the
+    // queue. Without a clock or waits: the slot is occupied between the write and the attempt,
+    // always.
     const x = await conn("la activa sin lugar", 1);
     const y = await conn("la otra", 1);
     const active = await submitTo(x);
@@ -3128,17 +3153,17 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
     ];
     for (const statement of statements) await db.execute(sql.raw(statement));
     try {
-      // Después de los pedidos, que también escriben la señal: el disparador llena X una sola vez.
+      // After the requests, which also write the signal: the trigger fills X only once.
       await db.execute(
         sql`insert into zz_fill_once values (${x}, ${filler.userId}, ${maxPerPerson})`,
       );
-      // Cuatro intentos, uno a la vez. Sin el arreglo, la activa saltaba su `run_after` en cada tanda
-      // y se llevaba los tres intentos de primer plano: la otra no se intentaba.
+      // Four attempts, one at a time. Without the fix, the active one skipped its `run_after` in each
+      // batch and took the three foreground attempts: the other was not tried.
       const out = await cachedTick({}, { maxWhole: 1, maxTotal: 4 });
       expect(out).toMatchObject({ claimed: 2, succeeded: 1, waiting: 1 });
       expect((await rowOf(other)).status).toBe("succeeded");
       expect((await rowOf(active)).status).toBe("queued");
-      // El disparador llenó X: el lugar que encontró ocupado la activa es el suyo.
+      // The trigger filled X: the slot the active one found occupied is its own.
       const onX = await db.select().from(querySlot).where(eq(querySlot.connectionId, x));
       expect(onX.map((slot) => [slot.userId, slot.state])).toEqual([[filler.userId, "running"]]);
     } finally {
@@ -3153,13 +3178,15 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
     const y = await conn("la de un pedido nuevo", 1);
     const held = await holdOne(c, 1);
     const active = await submitTo(c);
-    // Una llamada con la conexión llena: la deja en la lista y renueva la señal.
+    // A call with the connection full: leaves it in the list and renews the signal.
     expect(await cachedTick()).toMatchObject({ claimed: 1, waiting: 1 });
     await held.release();
-    // Con la conexión libre, es la activa y retiene: quien llega por la cola directa no entra.
+    // With the connection free, it is the active one and holds: whoever arrives through the direct
+    // queue does not get in.
     expect(await directEnters(c, 1, await newEditor())).toBe(false);
-    // La llamada siguiente la toma: lo mismo que escribe `claim`. Entre la toma y el paso con que pide
-    // su lugar no hay ningún candado que la proteja; aquí ese rato queda abierto, sin plazos.
+    // The next call takes it: the same that `claim` writes. Between the take and the step with which
+    // it asks for its slot there is no lock protecting it; here that while is left open, without
+    // deadlines.
     await db
       .update(queryJob)
       .set({
@@ -3169,13 +3196,14 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
         claimedAt: sql`greatest(now(), ${queryJob.claimedAt} + interval '1 microsecond')`,
       })
       .where(eq(queryJob.id, active));
-    // En ese rato sigue reteniendo: antes del arreglo, quien llegaba entraba y la activa, al pedir su
-    // lugar, ya no lo tenía.
+    // In that while it keeps holding: before the fix, whoever arrived got in and the active one, on
+    // asking for its slot, no longer had it.
     expect(await directEnters(c, 1, await newEditor())).toBe(false);
-    // Un pedido nuevo de otra persona reescribe la señal: la activa en curso sigue a la cabeza.
+    // A new request of another person rewrites the signal: the active one in progress stays at the
+    // head.
     await submitTo(y);
     expect(await directEnters(c, 1, await newEditor())).toBe(false);
-    // Termina el rato: toma su lugar, que la esperaba.
+    // The while ends: it takes its slot, which was waiting for it.
     const slot = await acquireSlot(db, c, slotPolicyFor(cachedDeps().concurrency, 1), {
       userId: (await rowOf(active)).userId,
       holdMs: 60_000,
@@ -3187,10 +3215,10 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
   });
 
   it("cada toma deja la hora de la toma mayor que la anterior, aunque el reloj diga otra cosa: la elegida que se vuelve a tomar nunca se confunde con la que se eligió", async () => {
-    // La condición de la elegida compara la hora de la toma que se vio al elegirla. Si una toma nueva
-    // pudiera dejar la misma, la elegida volvería a ir primero. Sin reloj: la anterior queda una hora
-    // por delante del de la base, como si dos tomas hubieran empezado en el mismo microsegundo o el
-    // reloj hubiera retrocedido; con `now()` a secas, la toma nueva la dejaba menor.
+    // The condition of the chosen one compares the take time seen on choosing it. If a new take could
+    // leave the same, the chosen one would go first again. Without a clock: the previous one is left
+    // an hour ahead of the database's, as if two takes had started in the same microsecond or the
+    // clock had gone back; with plain `now()`, the new take left it lower.
     const c = await conn("la toma creciente", 1);
     const jobId = await submitTo(c);
     const [ahead] = await db
@@ -3211,10 +3239,10 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
   });
 
   /**
-   * La espera más larga de un candado que se vio mientras corría `call`, mirada desde otra sesión con
-   * las horas de la base: `clock_timestamp() - query_start` de la sentencia que espera un candado.
-   * Cuenta solo esa espera y no lo que tardan las demás sentencias, así que no crece porque la máquina
-   * vaya lenta. Es una cota de abajo: entre dos miradas la espera pudo durar un poco más.
+   * The longest wait for a lock seen while `call` ran, looked at from another session with the
+   * database times: `clock_timestamp() - query_start` of the statement waiting for a lock. It counts
+   * only that wait and not what the other statements take, so it does not grow because the machine is
+   * slow. It is a lower bound: between two looks the wait could have lasted a bit more.
    */
   async function longestLockWait<T>(
     call: Promise<T>,
@@ -3224,7 +3252,8 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
     const tracked = call.finally(() => {
       settled = true;
     });
-    // Si `call` falla, el error sale abajo, en el `await`: mientras se mira no queda como suelto.
+    // If `call` fails, the error comes out below, in the `await`: meanwhile it is looked at it is
+    // not left loose.
     tracked.catch(() => {});
     let longestMs = 0;
     await until(async () => {
@@ -3239,12 +3268,13 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
   }
 
   /**
-   * Cuánto puede esperar de más un candado ajeno quien promete un tramo corto: ocho veces el tramo.
-   * La llamada de tareas promete `LOCK_WAIT_MS` y el refresco `REFRESH_LOCK_WAIT_MS` (250 ms los dos).
-   * Lo miden las dos pruebas que dejan un candado tomado de punta a punta, con su propio reloj: el
-   * plazo del grupo solo ataja un cuelgue y no ve una espera de segundos (ADR 0158, revisión). Ocho
-   * veces deja holgura a una base lenta y queda bajo la mitad de la espera de la señal
-   * (`SIGNAL_LOCK_WAIT_MS`, 5 s): ataja un tramo que creció o uno que espera como el primer plano.
+   * How much longer whoever promises a short stretch may wait for another's lock: eight times the
+   * stretch. The task call promises `LOCK_WAIT_MS` and the refresh `REFRESH_LOCK_WAIT_MS` (250 ms
+   * both). The two tests that leave a lock taken from end to end measure it, with their own clock: the
+   * group deadline only catches a hang and does not see a wait of seconds (ADR 0158, review). Eight
+   * times leaves slack for a slow database and stays under half the signal wait
+   * (`SIGNAL_LOCK_WAIT_MS`, 5 s): it catches a stretch that grew or one that waits like the
+   * foreground.
    */
   const lockWaitBound = (stretchMs: number) => {
     const bound = stretchMs * 8;
@@ -3255,10 +3285,10 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
   };
 
   it("una activa sin `last_granted` no va primero: nadie le retiene lugar, así que la llamada sigue los turnos", async () => {
-    // B (en Y, llena) va antes que A (en X, libre) por turnos: la lista es [B, A] y A, la última, es la
-    // activa solo si quien escribe tiene el candado de X. El pedido de A no lo toma, y la llamada no
-    // lo consigue porque otra transacción lo tiene durante toda la llamada: quien lee no ve activa,
-    // y X queda abierta para la cola directa. Sin reloj: el candado está tomado de punta a punta.
+    // B (in Y, full) goes before A (in X, free) by turns: the list is [B, A] and A, the last, is the
+    // active one only if whoever writes has X's lock. A's request does not take it, and the call does
+    // not get it because another transaction has it during the whole call: whoever reads sees no active
+    // one, and X is left open for the direct queue. Without a clock: the lock is taken from end to end.
     const x = await conn("la activa sin candado", 1);
     const y = await conn("la llena de delante", 1);
     const held = await holdOne(y, 1);
@@ -3274,7 +3304,7 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
         holderPid,
       );
       expect(out).toMatchObject({ claimed: 1, waiting: 1 });
-      // La llamada no esperó el candado de X más que su tramo (con holgura).
+      // The call did not wait for X's lock longer than its stretch (with slack).
       expect(longestMs, "lo que la llamada esperó el candado de X, en ms").toBeLessThan(
         lockWaitBound(LOCK_WAIT_MS),
       );
@@ -3282,10 +3312,11 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
         .select({ members: queryJobSignal.members, lastGranted: queryJobSignal.lastGranted })
         .from(queryJobSignal)
         .where(eq(queryJobSignal.family, "whole"));
-      // Después del intento de B, A va primero por turnos (a la persona de B ya se le tomó una), y
-      // sigue sin `last_granted`: el candado de X sigue tomado, así que quien lee no ve activa.
+      // After B's attempt, A goes first by turns (B's person already had one taken), and is still
+      // without `last_granted`: X's lock is still taken, so whoever reads sees no active one.
       expect(signalRow).toEqual({ members: [last], lastGranted: false });
-      // Se intentó B, por su turno; A no se tomó. Antes del arreglo, la llamada la prefería igual.
+      // B was tried, by its turn; A was not taken. Before the fix, the call preferred it all the
+      // same.
       expect((await rowOf(first)).claimedAt).not.toBeNull();
       expect((await rowOf(last)).claimedAt).toBeNull();
     } finally {
@@ -3360,7 +3391,7 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
     const held = await holdOne(c, 1);
     const deps = cachedDeps();
     const policy = slotPolicyFor(deps.concurrency, 1);
-    // La llamada de tareas corre seguido: la señal está vigente (solo la renueva quien corre).
+    // The task call runs often: the signal is current (only whoever runs renews it).
     await runQueryJobs(deps, { maxWhole: 1, maxTotal: 1 });
     const pending: string[] = [];
     for (let i = 0; i < 3; i++) pending.push(await submitTo(c, deps));
@@ -3369,7 +3400,8 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
       await refreshOf(await newEditor(), c, "llave-b"),
     ];
     pending.push(...refreshes);
-    // Alguien espera en la cola directa desde antes, y mira cada vez que se suelta el lugar.
+    // Someone has been waiting in the direct queue from before, and looks each time the slot is
+    // released.
     const waiting = await directWaiter(c, 1, signal);
     await held.release();
     const signalRow = async () => {
@@ -3384,18 +3416,18 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
     while (finished.length < pending.length && calls < 3 * pending.length) {
       calls += 1;
       waiting.wake();
-      // Y alguien más llega justo antes de cada llamada: entra si el lugar no retiene a nadie. Lo
-      // suyo corre durante la llamada y termina después.
+      // And someone else arrives just before each call: gets in if the slot is not held for anyone.
+      // Theirs runs during the call and finishes afterwards.
       const direct = await acquireSlot(db, c, policy, {
         userId: (await newEditor()).userId,
         holdMs: 60_000,
         wait: false,
       });
       if (direct !== null) entered.push(calls);
-      // La consulta que corre queda retenida en la fuente hasta que la llamada escribió la señal
-      // de la próxima oportunidad: la que sigue la ve con la conexión llena. Sin la compuerta, que
-      // la consulta termine antes o después de esa escritura es una carrera (las dos salidas las
-      // cubren esta prueba y la del refresco lleno en tres rondas).
+      // The query that runs is held in the source until the call wrote the signal of the next
+      // chance: the next one sees it with the connection full. Without the gate, whether the query
+      // finishes before or after that write is a race (both outcomes are covered by this test and
+      // that of the full refresh in three rounds).
       const open = closeGate();
       let settled = false;
       const running = runQueryJobs(deps, { maxWhole: 1, maxTotal: 1 }).finally(() => {
@@ -3422,7 +3454,7 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
         if (!finished.includes(id) && (await rowOf(id)).status === "succeeded") finished.push(id);
       }
     }
-    // Todas corrieron, en el orden de su llegada, una por llamada.
+    // All ran, in the order of their arrival, one per call.
     const states = await Promise.all(pending.map(async (id) => (await rowOf(id)).status));
     const onC = (await db.select().from(querySlot).where(eq(querySlot.connectionId, c))).map(
       (slot) => `${slot.userId === waiting.who.userId ? "quien esperaba" : "otro"}:${slot.state}`,
@@ -3432,11 +3464,11 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
       `estados: ${states.join(", ")}; llamadas: ${calls}; lugares de la conexión: ${onC.join(", ")}`,
     ).toEqual(pending);
     expect(calls).toBe(pending.length);
-    // Ninguna llegada entró: cada una de la cola retuvo el lugar y corrió en la llamada siguiente.
-    // Un refresco detrás de otra de su conexión queda concedido por la llamada que arrancó a esa
-    // (la escribe con la conexión llena: ADR 0118, segunda ronda).
+    // No arrival got in: each one of the queue held the slot and ran in the next call. A refresh
+    // behind another of its connection is granted by the call that started that one (it writes it
+    // with the connection full: ADR 0118, second round).
     expect(entered).toEqual([]);
-    // Terminada la cola, quien esperaba entra.
+    // The queue finished, whoever was waiting gets in.
     waiting.wake();
     const slot = await waiting.slot;
     waiting.stop.abort();
@@ -3445,8 +3477,9 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
   });
 
   it("después de soltarse un lugar, una sola toma corre a la activa y no a otra que no tiene lugar", async () => {
-    // Más de nueve consultas sin lugar en otra conexión, más viejas: sin la activa primero, la toma
-    // (una sola) sería una de ellas, saldría sin lugar y el lugar quedaría retenido para nadie.
+    // More than nine queries without a slot on another connection, older: without the active one
+    // first, the take (only one) would be one of them, would come out without a slot and the slot
+    // would be held for nobody.
     const other = await conn("otra llena", 1);
     const target = await conn("con lugar", 1);
     await holdOne(other, 1);
@@ -3497,7 +3530,7 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
   }) => {
     const c = await conn("del orden", 1);
     const fresh = await newEditor();
-    // Otra transacción está creando la fila de la persona, como el primer paso de su reparto.
+    // Another transaction is creating the person's row, like the first step of its distribution.
     const client = await db.$client.connect();
     try {
       await client.query("begin");
@@ -3505,9 +3538,9 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
       signal.addEventListener("abort", () => void client.query("rollback").catch(() => {}), {
         once: true,
       });
-      // El dataset existe antes: lo que se mira es el pedido del refresco.
+      // The dataset exists before: what is looked at is the refresh request.
       await datasetOn(c);
-      // El pedido del refresco espera la fila de la persona: no tiene ningún candado de la conexión.
+      // The refresh request waits for the person's row: it has no lock of the connection.
       const queued = refreshOf(fresh, c, "llave-orden");
       await until(async () => {
         const waiting = await db.execute<{ n: number }>(sql`
@@ -3516,7 +3549,8 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
             and query ilike '%query_person_lock%'`);
         return (waiting.rows[0]?.n ?? 0) > 0;
       });
-      // El otro paso sigue con la conexión, que está libre: no se espera con el pedido.
+      // The other step goes on with the connection, which is free: one does not wait with the
+      // request.
       await client.query("select id from connection where id = $1 for no key update", [c]);
       await client.query("commit");
       const done = await queued;
@@ -3536,7 +3570,7 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
     for (const lock of ["persona", "conexión", "señal"] as const) {
       const who = await newEditor();
       await db.insert(queryPersonLock).values({ userId: who.userId }).onConflictDoNothing();
-      // Otra transacción tiene el candado durante todo el pedido: sin reloj ni suerte.
+      // Another transaction has the lock during the whole request: without clock or luck.
       const client = await db.$client.connect();
       try {
         await client.query("begin");
@@ -3562,11 +3596,12 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
           holderPid,
         );
         expect(asked.result, lock).toEqual({ kind: "busy" });
-        // No esperó el candado más que su tramo (con holgura): lo promete `REFRESH_LOCK_WAIT_MS`.
+        // It did not wait for the lock longer than its stretch (with slack): `REFRESH_LOCK_WAIT_MS`
+        // promises it.
         expect(asked.longestMs, `${lock}: lo que esperó el candado, en ms`).toBeLessThan(
           lockWaitBound(REFRESH_LOCK_WAIT_MS),
         );
-        // Por el camino de la caché: `unavailable`, y lo vencido se sigue entregando.
+        // Through the cache path: `unavailable`, and the expired keeps being delivered.
         const cached = digestOf(`sin candado, por la caché, ${lock}`);
         const refreshed = await longestLockWait(
           submitRefreshJob(cachedDeps(), {
@@ -3584,7 +3619,7 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
         expect(refreshed.longestMs, `${lock}: lo que esperó el candado, en ms`).toBeLessThan(
           lockWaitBound(REFRESH_LOCK_WAIT_MS),
         );
-        // La transacción entera se deshizo: nada quedó en la cola.
+        // The whole transaction was undone: nothing was left in the queue.
         const left = await db
           .select({ id: queryJob.id })
           .from(queryJob)
@@ -3598,7 +3633,9 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
   });
 
   describe("el pedido y la señal (ADR 0118, segunda ronda): la señal se escribe después de guardar la consulta, fuera del candado de la persona", () => {
-    /** Toma la fila de la señal de las dos familias en otra transacción, sin soltarla hasta `release`. */
+    /**
+     * Takes the signal row of both families in another transaction, without releasing it until `release`.
+     */
     async function holdSignal() {
       await db
         .insert(queryJobSignal)
@@ -3616,8 +3653,8 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
     }
 
     /**
-     * Mira la base hasta que se cumple `ready`, o hasta que el pedido termina: con el pedido de antes,
-     * la consulta no se confirma mientras la señal está tomada, y el pedido termina en `person_busy`.
+     * Looks at the database until `ready` is met, or until the request ends: with the earlier request,
+     * the query is not committed while the signal is taken, and the request ends in `person_busy`.
      */
     async function untilOrSettled<T>(
       ready: () => Promise<T | null>,
@@ -3639,7 +3676,7 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
       return Promise.race([look(), ended]);
     }
 
-    /** Con qué terminó un pedido que no debía terminar todavía: para el mensaje del rojo. */
+    /** What a request that should not have ended yet ended with: for the red message. */
     const endedWith = async (asked: Promise<unknown>): Promise<string> => {
       const outcome = await asked;
       const what = isAppError(outcome)
@@ -3648,7 +3685,7 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
       return `el pedido terminó antes de guardar la consulta, con ${what}`;
     };
 
-    /** Las anotaciones de una señal que el pedido no escribió, con su nivel y la clase del error. */
+    /** The notes of a signal the request did not write, with its level and the error class. */
     const notWritten = (lines: readonly string[]) =>
       lines
         .map((line) => JSON.parse(line) as { msg?: string; level?: string; errorClass?: string })
@@ -3671,8 +3708,8 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
       return row?.members ?? [];
     };
 
-    // El rojo de antes del arreglo tarda lo que el presupuesto del candado de la persona (5 s), y la
-    // prueba lo muestra como `person_busy` y no como un plazo de la prueba vencido.
+    // The red from before the fix takes what the budget of the person's lock does (5 s), and the
+    // test shows it as `person_busy` and not as an expired deadline of the test.
     it("con la fila de la señal tomada por otra transacción, una persona con cupo libre recibe su consulta guardada, no `person_busy`", async () => {
       const c = await conn("la señal tomada", 1);
       const who = await newEditor();
@@ -3684,7 +3721,7 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
           (queued) => queued,
           (error: unknown) => error,
         );
-        // Sin carga ni suerte: la consulta se ve confirmada con la fila de la señal todavía tomada.
+        // Without load or luck: the query is seen committed with the signal row still taken.
         const saved = await untilOrSettled(() => savedOf(who), asked);
         expect(saved, saved === "el pedido terminó antes" ? await endedWith(asked) : "").not.toBe(
           "el pedido terminó antes",
@@ -3692,7 +3729,7 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
       } finally {
         await held.release();
       }
-      // Con la fila suelta, el pedido escribe la señal y termina con su consulta.
+      // With the row released, the request writes the signal and finishes with its query.
       const queued = await asked;
       expect(queued).toMatchObject({ kind: "queued" });
       expect(await membersOf()).toContain(await savedOf(who));
@@ -3713,8 +3750,8 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
           (queued) => queued,
           (error: unknown) => error,
         );
-        // El pedido ya guardó la consulta y espera la fila de la señal: se le corta esa espera, y la
-        // escritura de la señal falla sin reloj (un plazo vencido es lo mismo).
+        // The request already saved the query and waits for the signal row: that wait is cut, and
+        // writing the signal fails without a clock (an expired deadline is the same).
         const waiting = await untilOrSettled(async () => {
           if ((await savedOf(who)) === null) return null;
           const found = await db.execute<{ pid: number }>(sql`
@@ -3734,18 +3771,19 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
       }
       const first = await savedOf(who);
       expect(first).not.toBeNull();
-      // Cortada así no es un plazo vencido: va como error, con su clase.
+      // Cut like that it is not an expired deadline: it goes as error, with its class.
       expect(notWritten(lines)).toEqual([{ level: "error", errorClass: "unexpected" }]);
-      // Y con el código del error en su cadena (57014, la sentencia cancelada): un error sin clase
-      // dice qué fue sin su mensaje (el registro esconde el de las clases que repiten valores).
+      // And with the error code in its chain (57014, the statement cancelled): an error without a
+      // class says what it was without its message (the log hides that of classes that repeat
+      // values).
       const annotated = lines
         .map((line) => JSON.parse(line) as { msg?: string; error?: unknown })
         .find((entry) => entry.msg === "query.job.signal_not_written");
       expect(JSON.stringify(annotated?.error)).toContain('"code":"57014"');
-      // La señal no la ve: el pedido no la escribió.
+      // The signal does not see it: the request did not write it.
       expect(await membersOf()).not.toContain(first);
-      // La escritura siguiente arma la lista entera desde la cola: el pedido de otra persona, en la
-      // misma conexión, la incluye a ella (va antes en el orden de la toma) y no a la suya.
+      // The next write builds the whole list from the queue: another person's request, on the same
+      // connection, includes her (she goes first in the order of the take) and not their own.
       const other = await newEditor();
       expect(await enqueue(deps, other, workspaceId, request(c, INLINE_CUSTOMERS))).toMatchObject({
         kind: "queued",
@@ -3753,8 +3791,8 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
       expect(await membersOf()).toEqual([first]);
     }, 15_000);
 
-    // Tarda lo que la espera de la señal (`SIGNAL_LOCK_WAIT_MS`, 5 s): la fila queda tomada todo el
-    // pedido, así que el plazo vence siempre, sin suerte.
+    // It takes as long as the signal wait (`SIGNAL_LOCK_WAIT_MS`, 5 s): the row stays taken during
+    // the whole request, so the deadline always expires, without luck.
     it("si la espera de la señal vence, la consulta queda guardada y se anota como aviso con la clase `lock_timeout`", async () => {
       const c = await conn("la señal que no se suelta", 1);
       const who = await newEditor();
@@ -3777,14 +3815,16 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
   });
 
   describe('el orden de los candados y el nivel de las transacciones de la cola (ADR 0118, "El orden de los candados")', () => {
-    /** La misma base con opciones de sesión (`-c nombre=valor`), como las pondría una instalación. */
+    /**
+     * The same database with session options (`-c name=value`), as an installation would set them.
+     */
     const withSessionOptions = (url: string, options: string): string => {
       const parsed = new URL(url);
       parsed.searchParams.set("options", options);
       return parsed.toString();
     };
-    // Sesiones que revisan interbloqueos a los 20 ms (menos que la espera de un candado del pedido), y
-    // sesiones con `serializable` por omisión: dos configuraciones legales de una instalación.
+    // Sessions that check deadlocks at 20 ms (less than the request's lock wait), and sessions with
+    // `serializable` by default: two legal configurations of an installation.
     let quick: Database;
     let serial: Database;
     beforeAll(async () => {
@@ -3799,7 +3839,10 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
       await closeDatabase(serial);
     });
 
-    /** Espera, sin plazo propio, a que algún proceso de esta base espere un candado en esa sentencia. */
+    /**
+     * Waits, without a deadline of its own, for some process of this database to wait for a lock in that
+     * statement.
+     */
     async function untilWaiting(signal: AbortSignal, statement: string, except = 0): Promise<void> {
       for (;;) {
         signal.throwIfAborted();
@@ -3812,7 +3855,7 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
       }
     }
 
-    /** Otra transacción, abierta hasta que la prueba la cierre. */
+    /** Another transaction, open until the test closes it. */
     async function openTransaction(signal: AbortSignal) {
       const client = await db.$client.connect();
       let closed = false;
@@ -3831,7 +3874,7 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
       return { client, pid, close };
     }
 
-    /** Una consulta larga perdida: corriendo, sin comprobante y con la toma vencida. */
+    /** A lost long query: running, without receipt and with the take expired. */
     async function lostJob(c: string, who: Actor): Promise<string> {
       const view = await submitQueryJob(
         cachedDeps(),
@@ -3852,9 +3895,9 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
       const who = await newEditor();
       await db.insert(queryPersonLock).values({ userId: who.userId }).onConflictDoNothing();
       await db.insert(queryJobSignal).values({ family: "whole" }).onConflictDoNothing();
-      // Una pausa de la prueba, sin plazo: el pedido se detiene al insertar su consulta, con la persona
-      // y la conexión tomadas. Deja la transacción sin plazo de candado: la espera que sigue la corta
-      // la revisión de interbloqueos (20 ms en esas sesiones), no `lock_timeout`.
+      // A pause of the test, without a deadline: the request stops on inserting its query, with the
+      // person and the connection taken. It leaves the transaction without a lock deadline: the wait
+      // that follows is cut by the deadlock check (20 ms in those sessions), not by `lock_timeout`.
       await db.execute(sql`create table if not exists zz_pause (id int primary key)`);
       await db.execute(sql`insert into zz_pause values (1) on conflict do nothing`);
       await db.execute(sql`create or replace function zz_pause_job() returns trigger as $$
@@ -3869,7 +3912,8 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
       const rival = await openTransaction(signal);
       try {
         await pause.client.query("select 1 from zz_pause where id = 1 for update");
-        // La rival no revisa interbloqueos mientras dure la prueba: el que revisa es el pedido.
+        // The rival does not check deadlocks while the test lasts: the one that checks is the
+        // request.
         await rival.client.query("set local deadlock_timeout = '1h'");
         await rival.client.query(
           "select 1 from query_job_signal where family = 'whole' for update",
@@ -3883,13 +3927,15 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
           { key, keyLimits: CEILING },
         );
         await untilWaiting(signal, 'insert into "query_job"');
-        // El pedido tiene la persona y la conexión: la rival pide la conexión y lo espera.
+        // The request has the person and the connection: the rival asks for the connection and
+        // waits for it.
         const rivalWaits = rival.client.query(
           "select 1 from connection where id = $1 for no key update",
           [c],
         );
         await untilWaiting(signal, "select 1 from connection");
-        // Se suelta la pausa: el pedido sigue hasta la señal, que tiene la rival. El cruce está armado.
+        // The pause is released: the request goes on up to the signal, which the rival has. The
+        // crossing is set.
         await pause.close(false);
         expect(await asking).toEqual({ kind: "busy" });
         await rivalWaits;
@@ -3946,8 +3992,8 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
     it("con `serializable` por omisión en la base, la toma, el cierre, la cancelación y las perdidas corren en `read committed`", async () => {
       const c = await conn("el nivel de la cola", null);
       const who = await newEditor();
-      // Lo que mira la prueba: el nivel de la transacción de cada toma (cambia `claimed_at`) y de cada
-      // cierre (pone `finished_at`), anotado por la base misma.
+      // What the test looks at: the transaction level of each take (changes `claimed_at`) and of each
+      // closing (sets `finished_at`), noted by the database itself.
       await db.execute(
         sql`create table if not exists zz_isolation (kind text not null, level text not null)`,
       );
@@ -4002,15 +4048,16 @@ describe("la cola con una conexión llena (ADR 0118, segunda ronda)", {
       const view = await submitQueryJob(deps, who, workspaceId, request(c, INLINE_CUSTOMERS));
       const holder = await openTransaction(signal);
       try {
-        // Otra transacción cambia la consulta y no confirma todavía (como quien adelanta su turno).
+        // Another transaction changes the query and does not commit yet (like someone who moves
+        // their turn forward).
         await holder.client.query("update query_job set run_after = now() where id = $1", [
           view.jobId,
         ]);
         const cancelling = cancelQueryJob(deps, who, workspaceId, view.jobId);
         await untilWaiting(signal, 'update "query_job"', holder.pid);
         await holder.close(true);
-        // En `serializable`, la fila cambió después de su foto: 40001. En `read committed`, se vuelve
-        // a mirar la fila y sigue en cola: se cancela.
+        // In `serializable`, the row changed after its snapshot: 40001. In `read committed`, the row
+        // is looked at again and is still in the queue: it is cancelled.
         expect((await cancelling).status).toBe("cancelled");
       } finally {
         await holder.close(false);

@@ -1,12 +1,13 @@
 /**
- * La regla del HTML crudo y del texto que corre como código (ADR 0208), leída sobre el árbol de
- * sintaxis que arma el compilador de TypeScript, no sobre el texto del archivo. Así un comentario,
- * un `"/*"` dentro de un texto o un comentario que calla al lint no esconden nada, y cada forma se reconoce por
- * lo que es (una llamada, una asignación, un atributo), no por cómo se escribió.
+ * The rule of raw HTML and of text that runs as code (ADR 0208), read over the syntax tree the TypeScript
+ * compiler builds, not over the file text. That way a comment, a `"/*"` inside a text or a comment that
+ * silences the lint hide nothing, and each form is recognized for what it is (a call, an assignment, an
+ * attribute), not for how it was written.
  *
- * Qué ve y qué no ve lo dice el ADR 0208. La defensa de fondo, en el navegador, es Trusted Types: esta regla avisa en el repo, no reemplaza esa defensa.
+ * What it sees and what it does not is said by ADR 0208. The background defense, in the browser, is Trusted
+ * Types: this rule warns in the repo, it does not replace that defense.
  *
- * Vive fuera de `src` a propósito: nombra las formas prohibidas, así que no es código de un widget.
+ * It lives outside `src` on purpose: it names the forbidden forms, so it is not the code of a widget.
  */
 
 import {
@@ -58,8 +59,8 @@ import { createVirtualFileSystem } from "typescript/unstable/fs";
 import { API } from "typescript/unstable/sync";
 
 /**
- * Nombres que no tienen uso legítimo en un widget, estén donde estén (una propiedad, una clave, un
- * texto, un nombre armado con `+`): leer HTML, correr un texto o dibujar un documento aparte.
+ * Names that have no legitimate use in a widget, wherever they are (a property, a key, a text, a
+ * name built with `+`): reading HTML, running a text or drawing a separate document.
  */
 const SINK_NAMES: ReadonlySet<string> = new Set([
   "dangerouslySetInnerHTML",
@@ -82,7 +83,7 @@ const SINK_NAMES: ReadonlySet<string> = new Set([
   "CSSStyleSheet",
 ]);
 
-/** Atributos y propiedades que llevan una dirección: el navegador la abre o la carga. */
+/** Attributes and properties that carry an address: the browser opens or loads it. */
 const URL_NAMES: ReadonlySet<string> = new Set([
   "href",
   "src",
@@ -98,7 +99,7 @@ const URL_NAMES: ReadonlySet<string> = new Set([
   "xlink:href",
 ]);
 
-/** Elementos que cargan código, otro documento o cambian de dónde salen las direcciones. */
+/** Elements that load code, another document or change where addresses come from. */
 const ACTIVE_TAGS: ReadonlySet<string> = new Set([
   "script",
   "iframe",
@@ -111,7 +112,7 @@ const ACTIVE_TAGS: ReadonlySet<string> = new Set([
   "style",
 ]);
 
-/** Los objetos globales desde los que un nombre armado alcanza cualquier cosa. */
+/** The global objects from which a built name reaches anything. */
 const GLOBALS: ReadonlySet<string> = new Set([
   "globalThis",
   "window",
@@ -122,22 +123,22 @@ const GLOBALS: ReadonlySet<string> = new Set([
   "frames",
 ]);
 
-/** La única función que puede armar una dirección en un widget: solo deja pasar http y https. */
+/** The only function that can build an address in a widget: it only lets http and https through. */
 const TRUSTED_URL_BUILDERS: ReadonlySet<string> = new Set(["safeLink"]);
 
-/** Un archivo leído: su árbol, su texto y dónde se declara cada nombre que importa a la regla. */
+/** A read file: its tree, its text and where each name that matters to the rule is declared. */
 export interface Parsed {
   readonly file: SourceFile;
   readonly text: string;
   /**
-   * La declaración de cada nombre leído como `x.src`, `x.images` o desarmado de `x`
-   * (`const { images } = x`), según el compilador: un nombre local con el mismo nombre que una prop
-   * es otra declaración. Un nombre que el archivo no declara no está.
+   * The declaration of each name read as `x.src`, `x.images` or destructured from `x`
+   * (`const { images } = x`), according to the compiler: a local name with the same name as a prop
+   * is another declaration. A name the file does not declare is not there.
    */
   readonly declarations: ReadonlyMap<Node, Node>;
 }
 
-/** Si `node` es el primer parámetro de una función: donde un componente recibe sus props. */
+/** Whether `node` is the first parameter of a function: where a component receives its props. */
 function isFirstParameter(node: Node): node is ParameterDeclaration {
   if (!isParameterDeclaration(node)) return false;
   const fn = node.parent;
@@ -147,7 +148,7 @@ function isFirstParameter(node: Node): node is ParameterDeclaration {
   );
 }
 
-/** Si el nombre `node` se declara como las props: el primer parámetro, entero (`props`). */
+/** Whether the name `node` is declared as the props: the first parameter, whole (`props`). */
 function isPropsName(node: Expression, parsed: Parsed): boolean {
   if (!isIdentifier(node)) return false;
   const declared = parsed.declarations.get(node);
@@ -155,8 +156,8 @@ function isPropsName(node: Expression, parsed: Parsed): boolean {
 }
 
 /**
- * Si el nombre `node` es la prop `images` desarmada de las props: `({ images })` o
- * `const { images } = props`, también con otro nombre local (`{ images: fotos }`).
+ * Whether the name `node` is the `images` prop destructured from the props: `({ images })` or
+ * `const { images } = props`, also with another local name (`{ images: fotos }`).
  */
 function isImagesProp(node: Expression, parsed: Parsed): boolean {
   if (!isIdentifier(node)) return false;
@@ -183,15 +184,16 @@ function isImagesProp(node: Expression, parsed: Parsed): boolean {
 }
 
 /**
- * La dirección de una imagen del contrato de widget, `images.src(opción, fila)` (ADR 0212): la arma
- * el visor y siempre es del propio origen, nunca la dirección de la imagen. Vale solo si `images`
- * llega por las props: `props.images.src(…)`, o la prop desarmada (`({ images })`,
- * `const { images } = props`). Un `images` declarado en el archivo de otra forma (una constante, un
- * parámetro que no es el de las props) no vale, aunque se llame igual.
+ * The address of an image of the widget contract, `images.src(option, row)` (ADR 0212): the viewer
+ * builds it and it is always from the own origin, never the image's address. It is only valid if
+ * `images` arrives through the props: `props.images.src(…)`, or the destructured prop
+ * (`({ images })`, `const { images } = props`). An `images` declared in the file another way (a
+ * constant, a parameter that is not that of the props) is not valid, even if it is named the same.
  *
- * Lo que no ve: qué le pasa a la función quien la llama. Una función propia que desarma `images`
- * de su primer parámetro se toma por un componente, y quien la llama podría darle otro objeto. Esta
- * regla es la segunda barrera; la de verdad es la política de la app, `img-src 'self' data:`.
+ * What it does not see: what whoever calls the function passes to it. An own function that
+ * destructures `images` from its first parameter is taken for a component, and whoever calls it
+ * could give it another object. This rule is the second barrier; the real one is the app's policy,
+ * `img-src 'self' data:`.
  */
 function isImageSource(callee: Expression, parsed: Parsed): boolean {
   if (!isPropertyAccessExpression(callee) || callee.name.text !== "src") return false;
@@ -207,8 +209,8 @@ function isImageSource(callee: Expression, parsed: Parsed): boolean {
 const ROOT = "/mixto-reglas";
 
 /**
- * Lee cada archivo con el compilador de TypeScript (solo el árbol: sin tipos, sin seguir las
- * importaciones). Las claves son nombres relativos; el resultado usa las mismas.
+ * Reads each file with the TypeScript compiler (only the tree: without types, without following
+ * imports). The keys are relative names; the result uses the same.
  */
 export function parseAll(sources: Readonly<Record<string, string>>): Map<string, Parsed> {
   const files: Record<string, string> = {
@@ -227,7 +229,7 @@ export function parseAll(sources: Readonly<Record<string, string>>): Map<string,
     for (const [name, text] of Object.entries(sources)) {
       const file = project.program.getSourceFile(`${ROOT}/${name}`);
       if (file === undefined) throw new Error(`el compilador no leyó ${name}`);
-      // Los nombres que puede preguntar `isImageSource`, resueltos por el compilador.
+      // The names `isImageSource` can ask about, resolved by the compiler.
       const names: Node[] = [];
       walk(file, (node) => {
         if (isPropertyAccessExpression(node) && ["src", "images"].includes(node.name.text)) {
@@ -253,7 +255,7 @@ export function parseAll(sources: Readonly<Record<string, string>>): Map<string,
   }
 }
 
-/** Recorre cada nodo del árbol. */
+/** Walks each node of the tree. */
 function walk(node: Node, visit: (node: Node) => void): void {
   visit(node);
   node.forEachChild((child) => {
@@ -263,9 +265,9 @@ function walk(node: Node, visit: (node: Node) => void): void {
 }
 
 /**
- * El texto del archivo sin sus comentarios, con los saltos de línea en su lugar. Los textos, las
- * expresiones regulares y el texto de JSX los marca el árbol, así que un `"/*"` o un `"a//b"`
- * dentro de ellos ya no se toma por comentario.
+ * The file text without its comments, with the line breaks in their place. The texts, regular
+ * expressions and JSX text are marked by the tree, so a `"/*"` or an `"a//b"` inside them is no
+ * longer taken for a comment.
  */
 export function withoutComments({ file, text }: Parsed): string {
   const literal: [number, number][] = [];
@@ -279,7 +281,7 @@ export function withoutComments({ file, text }: Parsed): string {
       isRegularExpressionLiteral(node) ||
       isJsxText(node)
     ) {
-      // El texto de JSX empieza donde empieza el nodo; los demás, después de su espacio previo.
+      // JSX text starts where the node starts; the others, after their preceding space.
       const start = isJsxText(node) ? node.pos : skipTrivia(text, node.pos);
       literal.push([start, node.end]);
     }
@@ -300,7 +302,7 @@ export function withoutComments({ file, text }: Parsed): string {
   return out + code(text.slice(at));
 }
 
-/** El valor de un texto fijo, aunque venga armado con `+` o entre paréntesis; si no, `null`. */
+/** The value of a fixed text, even if built with `+` or between parentheses; if not, `null`. */
 function constantText(node: Expression): string | null {
   if (isStringLiteral(node) || isNoSubstitutionTemplateLiteral(node)) return node.text;
   if (isParenthesizedExpression(node) || isAsExpression(node) || isNonNullExpression(node)) {
@@ -314,14 +316,14 @@ function constantText(node: Expression): string | null {
   return null;
 }
 
-/** El nombre de una propiedad leída con `.x` o con `["x"]`, si se ve; si no, `null`. */
+/** The name of a property read with `.x` or with `["x"]`, if it is seen; if not, `null`. */
 function memberName(node: Node): string | null {
   if (isPropertyAccessExpression(node)) return node.name.text;
   if (isElementAccessExpression(node)) return constantText(node.argumentExpression);
   return null;
 }
 
-/** Quita paréntesis, `as` y `!` alrededor de una expresión. */
+/** Removes parentheses, `as` and `!` around an expression. */
 function bare(node: Expression): Expression {
   if (isParenthesizedExpression(node) || isAsExpression(node) || isNonNullExpression(node)) {
     return bare(node.expression);
@@ -339,22 +341,22 @@ function tagName(tag: JsxTagNameExpression): string | null {
   return null;
 }
 
-/** Una forma prohibida hallada: dónde y cuál. */
+/** A forbidden form found: where and which. */
 export interface Finding {
   readonly line: number;
   readonly shape: string;
 }
 
-/** Lo que se puede pedir de más a un widget. */
+/** What can be asked in addition of a widget. */
 export interface ShapeOptions {
   /**
-   * Ninguna dirección, ni siquiera escrita a mano ni hecha por `safeLink`: el texto, la sección y
-   * las pestañas no llevan enlaces ni imágenes en su versión 1 (ADR 0208).
+   * No address, not even written by hand or made by `safeLink`: the text, the section and the tabs
+   * carry no links or images in their version 1 (ADR 0208).
    */
   readonly noUrls?: boolean;
 }
 
-/** Las formas prohibidas de un archivo. */
+/** The forbidden forms of a file. */
 export function findShapes(parsed: Parsed, options: ShapeOptions = {}): Finding[] {
   const { file, text } = parsed;
   const found: Finding[] = [];
@@ -363,7 +365,7 @@ export function findShapes(parsed: Parsed, options: ShapeOptions = {}): Finding[
     found.push({ line: text.slice(0, start).split("\n").length, shape });
   };
 
-  // Las constantes del archivo, por nombre: lo que una `{...x}` o un `href={x}` trae de verdad.
+  // The file constants, by name: what a `{...x}` or an `href={x}` really brings.
   const constants = new Map<string, Expression>();
   walk(file, (node) => {
     if (isVariableDeclaration(node) && isIdentifier(node.name) && node.initializer !== undefined) {
@@ -371,7 +373,10 @@ export function findShapes(parsed: Parsed, options: ShapeOptions = {}): Finding[
     }
   });
 
-  /** Si una dirección sale de la única función que la limpia, o del visor (`images.src`). */
+  /**
+   * Whether an address comes from the only function that cleans it, or from the viewer
+   * (`images.src`).
+   */
   const trustedUrl = (value: Expression, seen = new Set<string>()): boolean => {
     const node = bare(value);
     if (isCallExpression(node)) {
@@ -387,7 +392,7 @@ export function findShapes(parsed: Parsed, options: ShapeOptions = {}): Finding[
     return false;
   };
 
-  /** Un atributo de JSX, escrito o esparcido desde un objeto que se ve. */
+  /** A JSX attribute, written or spread from an object that is seen. */
   const attribute = (node: Node, name: string, value: Expression | null, literal: boolean) => {
     if (name === "style") at(node, `el atributo style (${name})`);
     else if (/^on/i.test(name) && literal) at(node, `un manejador escrito como texto (${name})`);
@@ -397,7 +402,7 @@ export function findShapes(parsed: Parsed, options: ShapeOptions = {}): Finding[
     }
   };
 
-  /** Lo que una `{...x}` pone como atributos: si no se ve, se avisa. */
+  /** What a `{...x}` puts as attributes: if not seen, it warns. */
   const spread = (node: Node, value: Expression, seen = new Set<string>()): void => {
     const expr = bare(value);
     if (isConditionalExpression(expr)) {
@@ -440,7 +445,7 @@ export function findShapes(parsed: Parsed, options: ShapeOptions = {}): Finding[
   };
 
   walk(file, (node) => {
-    // Un nombre prohibido, esté donde esté.
+    // A forbidden name, wherever it is.
     if ((isIdentifier(node) || isPrivateIdentifier(node)) && SINK_NAMES.has(node.text)) {
       at(node, `el nombre ${node.text}`);
       return;
@@ -451,13 +456,13 @@ export function findShapes(parsed: Parsed, options: ShapeOptions = {}): Finding[
       isBinaryExpression(node)
     ) {
       const value = constantText(node);
-      // Se avisa una vez, sobre el texto armado entero, no sobre cada pedazo.
+      // It warns once, about the whole built text, not about each piece.
       const folded = isBinaryExpression(node.parent) && constantText(node.parent) !== null;
       if (value !== null && !folded && SINK_NAMES.has(value))
         at(node, `el nombre ${value} como texto`);
     }
 
-    // `document.write`, y un nombre armado sobre un objeto global: `window[x]`.
+    // `document.write`, and a built name over a global object: `window[x]`.
     if (isPropertyAccessExpression(node) && /^write(ln)?$/.test(node.name.text)) {
       if (isIdentifier(node.expression) && node.expression.text === "document") {
         at(node, "document.write");
@@ -470,10 +475,10 @@ export function findShapes(parsed: Parsed, options: ShapeOptions = {}): Finding[
       }
     }
 
-    // El estilo por CSSOM: `el.style.x = …`, `el["style"]`.
+    // Style through CSSOM: `el.style.x = …`, `el["style"]`.
     if (memberName(node) === "style") at(node, "el estilo por CSSOM (.style)");
 
-    // Asignar una dirección a una propiedad: `s.src = url`.
+    // Assigning an address to a property: `s.src = url`.
     if (
       isBinaryExpression(node) &&
       node.operatorToken.kind >= SyntaxKind.FirstAssignment &&
@@ -487,21 +492,21 @@ export function findShapes(parsed: Parsed, options: ShapeOptions = {}): Finding[
       const callee = bare(node.expression);
       const args = node.arguments ?? [];
       const first = args[0];
-      // `import(url)`: solo una ruta escrita.
+      // `import(url)`: only a written path.
       if (callee.kind === SyntaxKind.ImportKeyword) {
         if (first === undefined || constantText(first) === null)
           at(node, "import() de una ruta armada");
         return;
       }
       const name = isIdentifier(callee) ? callee.text : memberName(callee);
-      // `setTimeout(texto)`: el primer argumento tiene que ser una función escrita ahí.
+      // `setTimeout(text)`: the first argument has to be a function written there.
       if (name === "setTimeout" || name === "setInterval") {
         const fn = first === undefined ? null : bare(first);
         if (fn === null || !(isArrowFunction(fn) || isFunctionExpression(fn))) {
           at(node, `${name} sin una función escrita como primer argumento`);
         }
       }
-      // `createElement("script")` o con un nombre armado.
+      // `createElement("script")` or with a built name.
       if (name === "createElement" || name === "createElementNS") {
         const tag = args[name === "createElement" ? 0 : 1];
         const value = tag === undefined ? null : constantText(tag);
@@ -509,7 +514,7 @@ export function findShapes(parsed: Parsed, options: ShapeOptions = {}): Finding[
           at(node, `${name} de ${value ?? "un nombre armado"}`);
         }
       }
-      // `setAttribute("onclick" | "style" | "src", …)` o con un nombre armado.
+      // `setAttribute("onclick" | "style" | "src", …)` or with a built name.
       if (name !== null && /^(setAttribute(NS)?|toggleAttribute)$/.test(name)) {
         const attr = args[name === "setAttributeNS" ? 1 : 0];
         const value = attr === undefined ? null : constantText(attr);
@@ -526,7 +531,7 @@ export function findShapes(parsed: Parsed, options: ShapeOptions = {}): Finding[
       if (name === "setAttributeNode") at(node, "setAttributeNode");
     }
 
-    // JSX: elementos activos, atributos y atributos esparcidos.
+    // JSX: active elements, attributes and spread attributes.
     if (isJsxOpeningElement(node) || isJsxSelfClosingElement(node)) {
       const tag = tagName(node.tagName);
       if (tag !== null && ACTIVE_TAGS.has(tag)) at(node, `el elemento <${tag}>`);

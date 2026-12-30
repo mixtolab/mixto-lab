@@ -1,25 +1,25 @@
-# 0232. La zona horaria de un espacio va por su nombre
+# 0232. The time zone of a workspace goes by its name
 
-Fecha: 2026-12-26. Estado: aceptada.
+Date: 2026-12-26. Status: accepted.
 
-## Contexto
+## Context
 
-Los ajustes aceptaban una zona escrita como desfase (`+05:30`): `Intl` la lee. La zona del espacio
-llega a las consultas como `{{workspace.timezone}}`, y Postgres entiende un desfase con el signo al
-revés (la regla de POSIX): una consulta corría dos veces el desfase sin avisar. Un desfase, además,
-no sabe de cambios de hora. El modelo de datos ya lo rechaza (ADR 0227).
+The settings accepted a zone written as an offset (`+05:30`): `Intl` reads it. The workspace zone
+reaches the queries as `{{workspace.timezone}}`, and Postgres understands an offset with the sign the other
+way round (the POSIX rule): a query ran shifted twice the offset without warning. An offset, besides,
+knows nothing of time changes. The data model already rejects it (ADR 0227).
 
-## Decisión
+## Decision
 
-- Lo que se guarda empieza con una letra (`isZoneName` en `@mixto/core`): un nombre IANA o un alias
-  como `UTC`. Pedir la letra deja fuera los dos signos menos y cualquier otra forma de desfase.
-- El lector de zonas sigue leyendo desfases, para no perder lo que ya esté guardado.
-- Una migración pasa los desfases de horas enteras al nombre `Etc/GMT` que dice la misma hora (en
-  esos nombres el signo va al revés).
-- Los desfases con minutos no tienen un nombre que diga lo mismo, y elegir uno sería suponer un
-  país. Quedan como están, la pantalla de ajustes lo avisa y no deja guardar hasta elegir un nombre.
+- What is saved starts with a letter (`isZoneName` in `@mixto/core`): an IANA name or an alias
+  such as `UTC`. Asking for the letter leaves out the two minus signs and any other form of offset.
+- The zone reader keeps reading offsets, so as not to lose what is already saved.
+- A migration moves the whole-hour offsets to the `Etc/GMT` name that says the same time (in
+  those names the sign goes the other way round).
+- Offsets with minutes have no name that says the same, and choosing one would be assuming a
+  country. They stay as they are, the settings screen warns of it and does not let one save until choosing a name.
 
-## Lo que se supone
+## What is assumed
 
-Que casi nadie tiene un desfase guardado: la lista de la pantalla solo ofrece nombres. Quien tenga
-uno con minutos sigue con las consultas corridas hasta que elija una zona; no se pierde nada.
+That almost nobody has a saved offset: the screen list only offers names. Whoever has
+one with minutes keeps the queries shifted until choosing a zone; nothing is lost.

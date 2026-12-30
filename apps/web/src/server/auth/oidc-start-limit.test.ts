@@ -1,12 +1,12 @@
 /**
- * Alguien sin cuenta no frena la entrada con el proveedor y el inicio del flujo tiene su
- * límite, ADR 0133. Contra una base real y el proveedor inventado de la propia máquina; lo
- * que importa se cuenta en llamadas al proveedor y en llaves de `auth_throttle`, no en tiempo.
+ * Someone without an account does not stop the sign-in with the provider and the start of the flow
+ * has its limit, ADR 0133. Against a real database and the machine's own made-up provider; what
+ * matters is counted in calls to the provider and in `auth_throttle` keys, not in time.
  *
- * - La llave de todos (`o:g`) cuenta solo las vueltas que llegan al proveedor.
- * - Un código inventado con el `iss` del proveedor sí llega: ese lo acota la dirección, y el inicio
- *   del flujo por dirección.
- * - Un fallo al leer la descripción del proveedor se guarda un rato.
+ * - The everyone key (`o:g`) counts only the returns that reach the provider.
+ * - A made-up code with the provider's `iss` does get there: the address bounds it, and the flow
+ *   start per address.
+ * - A failure reading the provider description is kept for a while.
  */
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -28,7 +28,8 @@ import {
 } from "./testing/fake-oidc-provider";
 import { createUserWithPassword } from "./users";
 
-// Las cuentas de prueba nacen con contraseña: con el costo chico (ver `./testing/cheap-password-hash`).
+// The test accounts are born with a password: with the small cost (see
+// `./testing/cheap-password-hash`).
 vi.mock("./password-hash", async (importOriginal) =>
   (await import("./testing/cheap-password-hash")).withCheapCost(await importOriginal()),
 );
@@ -37,7 +38,7 @@ const APP_URL = "http://localhost:3000";
 const MINUTE = 60_000;
 const DISCOVERY_RETRY_MS = 30_000;
 
-/** Los topes de fábrica, de la configuración sin ajustes: la reproducción del issue corre con ellos. */
+/** The factory caps, from the configuration without settings: the issue reproduction runs with them. */
 const FACTORY: OidcLimits = oidcLimitsFrom(
   loadConfig({
     DATABASE_URL: "postgres://app:app@localhost:5432/app",
@@ -99,7 +100,7 @@ function buildOidc(
 }
 
 let counter = 0;
-/** Una persona con cuenta y correo comprobado, y cómo la ve el proveedor. */
+/** A person with an account and a checked email, and how the provider sees them. */
 async function personWithAccount(): Promise<FakePerson> {
   counter += 1;
   const email = `persona-limite${counter}@example.test`;
@@ -114,7 +115,7 @@ async function personWithAccount(): Promise<FakePerson> {
 
 const at = (address: string | null): RequestInfo => ({ address });
 
-/** Una vuelta con el `state` del flujo y un código que el proveedor nunca dio. */
+/** A return with the flow's `state` and a code the provider never gave. */
 async function inventedReturn(
   using: Oidc,
   options: { withIss: boolean; address: string | null },
@@ -126,7 +127,7 @@ async function inventedReturn(
   return using.complete({ params, flowCookie: started.flowCookie, request: at(options.address) });
 }
 
-/** La vuelta de una persona con cuenta, con el código bueno que le dio el proveedor. */
+/** The return of a person with an account, with the good code the provider gave them. */
 async function goodReturn(
   using: Oidc,
   person: FakePerson,
@@ -148,13 +149,13 @@ describe("la llave de todos cuenta solo lo que llega al proveedor", () => {
     expect(FACTORY).toMatchObject({ perFlow: 3, perAddress: 20, global: 200 });
     const using = buildOidc();
     for (let i = 0; i < FACTORY.global; i += 1) {
-      // Lo que hizo la revisión: el `state` de cada flujo y un código inventado, sin dirección.
+      // What the review did: the `state` of each flow and a made-up code, without an address.
       expect(await inventedReturn(using, { withIss: false, address: null })).toMatchObject({
         kind: "rejected",
         reason: "provider_error",
       });
     }
-    // La librería las rechazó todas antes de llamar al proveedor: ninguna gastó nada.
+    // The library rejected them all before calling the provider: none spent anything.
     expect(provider.tokenRequests).toHaveLength(0);
     expect(await db.select().from(authThrottle).where(like(authThrottle.key, "w:o:%"))).toEqual([]);
     const person = await personWithAccount();
@@ -163,14 +164,14 @@ describe("la llave de todos cuenta solo lo que llega al proveedor", () => {
 
   it("una vuelta que sí llega al proveedor y falla sigue contando contra la llave de todos", async () => {
     const using = buildOidc({ limits: { ...FACTORY, perAddress: 2, global: 3 } });
-    // Con el `iss` del proveedor, la librería no tiene cómo rechazar un código inventado: lo canjea.
+    // With the provider's `iss`, the library has no way to reject a made-up code: it redeems it.
     for (let i = 0; i < 3; i += 1) {
       expect(
         await inventedReturn(using, { withIss: true, address: `198.51.100.${i + 1}` }),
       ).toMatchObject({ reason: "provider_error" });
     }
     expect(provider.tokenRequests).toHaveLength(3);
-    // La llave de todos se llenó con lo que llegó al proveedor: una dirección nueva ya no llega.
+    // The everyone key filled with what reached the provider: a new address no longer reaches.
     expect(await inventedReturn(using, { withIss: true, address: "198.51.100.9" })).toMatchObject(
       rateLimited,
     );
@@ -184,7 +185,7 @@ describe("la llave de todos cuenta solo lo que llega al proveedor", () => {
     expect(FACTORY.startPerAddress).toBe(30);
     const using = buildOidc({ trackAddress: true });
     const outcomes: OidcOutcome[] = [];
-    // El inicio deja empezar 30 flujos sin terminar por dirección; cada uno vuelve una vez.
+    // The start lets 30 unfinished flows begin per address; each returns once.
     for (let i = 0; i < FACTORY.startPerAddress; i += 1) {
       outcomes.push(await inventedReturn(using, { withIss: true, address: "203.0.113.7" }));
     }
@@ -194,9 +195,9 @@ describe("la llave de todos cuenta solo lo que llega al proveedor", () => {
     expect(
       outcomes.filter((o) => o.kind === "rejected" && o.reason === "rate_limited"),
     ).toHaveLength(FACTORY.startPerAddress - FACTORY.perAddress);
-    // Llegaron al proveedor solo las que cabían en la dirección: la llave de todos tiene 20 de 200.
+    // Only those that fit in the address reached the provider: the everyone key has 20 of 200.
     expect(provider.tokenRequests).toHaveLength(FACTORY.perAddress);
-    // Y la dirección ya no empieza más flujos.
+    // And the address no longer starts more flows.
     await expect(using.begin("/", { request: at("203.0.113.7") })).rejects.toBeInstanceOf(
       OidcRateLimitedError,
     );
@@ -205,8 +206,8 @@ describe("la llave de todos cuenta solo lo que llega al proveedor", () => {
   });
 
   it("sin dirección, códigos inventados con `iss` sí agotan la llave de todos (lo que queda, ADR 0133)", async () => {
-    // Es el caso de una instalación en modo servidor sin `CLIENT_IP_HEADER`. En serverless la
-    // configuración ya no lo deja arrancar; el compose del modo servidor la pone.
+    // It is the case of an installation in server mode without `CLIENT_IP_HEADER`. In serverless
+    // the configuration no longer lets it start; the server mode compose sets it.
     const using = buildOidc({ limits: { ...FACTORY, global: 5 } });
     for (let i = 0; i < 5; i += 1) await inventedReturn(using, { withIss: true, address: null });
     expect(provider.tokenRequests).toHaveLength(5);
@@ -230,7 +231,7 @@ describe("el inicio del flujo tiene su límite por dirección", () => {
       OidcRateLimitedError,
     );
     const again = await using.begin("/", { request: at("203.0.113.20") }).catch((e: unknown) => e);
-    // Espera lo que falta para que cierre la ventana de quince minutos.
+    // Waits out what is left for the fifteen-minute window to close.
     expect(again).toBeInstanceOf(OidcRateLimitedError);
     const wait = again instanceof OidcRateLimitedError ? again.retryAfterSeconds : 0;
     expect(wait).toBeGreaterThan(14 * 60);
@@ -242,7 +243,7 @@ describe("el inicio del flujo tiene su límite por dirección", () => {
     expect(securityLines.filter((line) => line.msg === "request.rate_limited")).toEqual([
       expect.objectContaining({ scope: "oidc_start", by: "address" }),
     ]);
-    // Al cerrar la ventana, la dirección vuelve a empezar.
+    // On closing the window, the address starts again.
     offset = 16 * MINUTE;
     expect(await using.begin("/", { request: at("203.0.113.20") })).toMatchObject({
       flowCookie: expect.any(String),
@@ -253,7 +254,7 @@ describe("el inicio del flujo tiene su límite por dirección", () => {
     const using = buildOidc({ limits, trackAddress: true });
     const people = [];
     for (let i = 0; i < 4; i += 1) people.push(await personWithAccount());
-    // Doce entradas buenas, el cuádruple del tope, desde la misma dirección.
+    // Twelve good sign-ins, four times the cap, from the same address.
     for (let round = 0; round < 3; round += 1) {
       for (const person of people) {
         expect(await goodReturn(using, person, "203.0.113.30")).toMatchObject({
@@ -262,7 +263,7 @@ describe("el inicio del flujo tiene su límite por dirección", () => {
       }
     }
     expect(await startKeys()).toEqual(["w:os:a:203.0.113.30=0"]);
-    // Los tres inicios sin terminar siguen cabiendo.
+    // The three unfinished starts still fit.
     for (let i = 0; i < 3; i += 1) await using.begin("/", { request: at("203.0.113.30") });
     await expect(using.begin("/", { request: at("203.0.113.30") })).rejects.toBeInstanceOf(
       OidcRateLimitedError,
@@ -273,8 +274,8 @@ describe("el inicio del flujo tiene su límite por dirección", () => {
     const using = buildOidc({ limits, trackAddress: true });
     const person = await personWithAccount();
     const started = await using.begin("/", { request: at("203.0.113.40") });
-    await using.begin("/", { request: at("203.0.113.40") }); // uno sin terminar
-    // Dos códigos buenos para el mismo pedido: la persona pasó dos veces por el proveedor.
+    await using.begin("/", { request: at("203.0.113.40") }); // one unfinished
+    // Two good codes for the same request: the person went through the provider twice.
     for (let i = 0; i < 2; i += 1) {
       const back = provider.authorize(started.redirectTo, person);
       expect(
@@ -285,7 +286,8 @@ describe("el inicio del flujo tiene su límite por dirección", () => {
         }),
       ).toMatchObject({ kind: "signed_in" });
     }
-    // Queda contado el que no terminó: la segunda entrada del mismo flujo no lo borró.
+    // The one that did not finish stays counted: the second sign-in of the same flow did not erase
+    // it.
     expect(await startKeys()).toEqual(["w:os:a:203.0.113.40=1"]);
     await using.begin("/", { request: at("203.0.113.40") });
     await using.begin("/", { request: at("203.0.113.40") });
@@ -314,7 +316,7 @@ describe("el inicio del flujo tiene su límite por dirección", () => {
     await expect(using.begin("/", { request: at(viaProxy) })).rejects.toBeInstanceOf(
       OidcRateLimitedError,
     );
-    // Quien escribe la cabecera antes del intermediario declarado no se inventa otra dirección.
+    // Whoever writes the header before the declared intermediary does not invent another address.
     const spoofed = clientAddress(
       new Headers({ "x-forwarded-for": "192.0.2.99, 203.0.113.50, 10.0.0.7" }),
       { CLIENT_IP_HEADER: "x-forwarded-for", TRUSTED_PROXIES: ["10.0.0.0/8"] },
@@ -336,7 +338,7 @@ describe("el inicio del flujo tiene su límite por dirección", () => {
     );
     expect(await startKeys()).toEqual([`w:os:a:${UNRESOLVED_ADDRESS}=4`]);
     expect(securityLines.some((line) => line.msg === "auth.address_unresolved")).toBe(true);
-    // Las que traen dirección no gastan ese cupo.
+    // Those that bring an address do not spend that quota.
     expect(await using.begin("/", { request: at("203.0.113.60") })).toMatchObject({
       flowCookie: expect.any(String),
     });
@@ -344,7 +346,7 @@ describe("el inicio del flujo tiene su límite por dirección", () => {
 });
 
 describe("el fallo al leer la descripción del proveedor se guarda un rato", () => {
-  /** Un proveedor que responde mal su descripción, y cuenta cuántas veces se la pidieron. */
+  /** A provider that answers its description badly, and counts how many times it was asked. */
   async function brokenProvider() {
     let reads = 0;
     const server = createServer((_request, response) => {

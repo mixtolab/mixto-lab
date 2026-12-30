@@ -1,8 +1,8 @@
 /**
- * Lo propio del conector de API, más allá de la suite de conformidad: cada estilo de paginación,
- * el límite de peticiones, las respuestas del servicio y cada una de sus fallas, la credencial en
- * su cabecera y a dónde puede (y no puede) llegar una petición. Todo contra el servicio simulado,
- * por la puerta a la red de verdad.
+ * What is particular to the API connector, beyond the conformance suite: each pagination style, the
+ * request limit, the service responses and each of its failures, the credential in its header and
+ * where a request can (and cannot) reach. All against the simulated service, through the real
+ * network gateway.
  */
 import { gzipSync } from "node:zlib";
 import {
@@ -60,7 +60,7 @@ interface RigOptions extends Partial<Omit<SimulatedServiceOptions, "tables">> {
   readonly resolve?: Resolver;
 }
 
-/** Un servicio simulado, la puerta a la red de verdad y todo lo que hace falta para usarlos. */
+/** A simulated service, the real network gateway and all that is needed to use them. */
 async function rig(options: RigOptions = {}) {
   const service = await startSimulatedService({
     tables: conformanceFixture().tables,
@@ -151,9 +151,9 @@ function json(body: unknown): Response {
 }
 
 /**
- * Una puerta a la red de mentira, para un servicio con `https` que no se puede levantar aquí.
- * Responde con `answer` y, como la de verdad, sigue las redirecciones salvo que se pida
- * `manual` o `error`. Anota cada dirección que se pidió.
+ * A fake network gateway, for a service with `https` that cannot be raised here. It answers with
+ * `answer` and, like the real one, follows redirects unless `manual` or `error` is asked. It notes
+ * each address that was asked.
  */
 function scriptedNetwork(answer: (url: URL) => Response): {
   network: ConnectorNetwork;
@@ -184,7 +184,7 @@ function scriptedNetwork(answer: (url: URL) => Response): {
   return { network, asked };
 }
 
-/** Todo el texto que un error o un informe pueden mostrar, con sus causas y el mensaje de la fuente. */
+/** All the text an error or a report can show, with its causes and the source message. */
 function everythingAbout(error: unknown): string {
   const data = toSourceErrorData(error);
   return `${String(error)} ${JSON.stringify(error)} ${JSON.stringify(data)} ${
@@ -204,7 +204,7 @@ describe("la prueba de conexión", () => {
       { step: "read", status: "passed" },
       { step: "write_check", status: "passed" },
     ]);
-    // El servicio no anuncia que se pueda escribir: no se afirma nada, ni en un sentido ni en otro.
+    // The service does not announce that one can write: nothing is claimed, one way or the other.
     expect(report.writeAccess).toBe("unknown");
     const [get, options] = service.log;
     expect(get).toMatchObject({ method: "GET", target: "/" });
@@ -230,7 +230,7 @@ describe("la prueba de conexión", () => {
       expect(report.ok).toBe(false);
       const failed = report.steps.filter((step) => step.status === "failed");
       expect(failed).toHaveLength(1);
-      // Nada después del paso que falló.
+      // Nothing after the step that failed.
       expect(report.steps.at(-1)?.status).toBe("failed");
       expect(report.writeAccess).toBe("unknown");
       return failed[0];
@@ -406,7 +406,7 @@ describe("a dónde puede llegar una petición", () => {
       response.writeHead(302, { location: "http://169.254.169.254/latest/meta-data/" });
       response.end();
     });
-    // Sin credencial, la prueba de conexión pide una ruta que no la exige.
+    // Without a credential, the connection test asks for a path that does not require it.
     service.route("/abierto", (_request, response) => {
       response.writeHead(200, { "content-type": "application/json" });
       response.end('{"ok":true}');
@@ -420,8 +420,8 @@ describe("a dónde puede llegar una petición", () => {
   });
 
   it("una redirección a otro servidor no se sigue, aunque la instalación deje llegar a él", async () => {
-    // El otro servidor está en esta máquina, que la regla por defecto deja alcanzar: es lo que
-    // haría un servicio de afuera que redirige a uno interno que nadie escribió.
+    // The other server is on this machine, which the default rule lets reach: it is what an outside
+    // service that redirects to an internal one nobody wrote would do.
     const other = await rig();
     other.service.route("/interno", (_request, response) => {
       response.writeHead(200, { "content-type": "application/json" });
@@ -467,12 +467,12 @@ describe("a dónde puede llegar una petición", () => {
     });
     const { rows } = await readAll(session, { path: "/viejo", recordsPath: "datos" });
     expect(rows.length).toBeGreaterThan(0);
-    // El servicio pidió la clave en su cabecera también en el segundo salto, y la recibió.
+    // The service asked for the key in its header also on the second hop, and received it.
     const hops = service.log.filter((request) => /^\/(viejo|tipos)/.test(request.target));
     expect(hops.map((request) => request.target)).toEqual(["/viejo", "/tipos"]);
     expect(hops[1]?.headers["x-llave"]).toBe(service.tokens.reader);
 
-    // Una redirección que no termina se corta.
+    // A redirect that does not end is cut.
     service.route("/vuelta", (_request, response) => {
       response.writeHead(302, { location: `${SERVICE_PREFIX}/vuelta` });
       response.end();
@@ -566,8 +566,8 @@ describe("a dónde puede llegar una petición", () => {
   });
 
   it("una ruta que sube con barras o puntos codificados no llega al servicio", async () => {
-    // Los dos datos pueden venir de algo ya guardado: la ruta de prueba, de la conexión, y la
-    // ruta, de las opciones de una tabla cargada. El rechazo no toca ninguno de los dos.
+    // Both values can come from something already saved: the test path, from the connection, and
+    // the path, from the options of a loaded table. The rejection touches neither of the two.
     const { service, context, config, open } = await rig();
     const session = await open();
     const before = service.stats.requests;
@@ -666,7 +666,7 @@ describe("paginación", () => {
     expect(columns.map((column) => column.name)).toEqual(["id", "etiqueta"]);
     expect(idsOf(rows)).toEqual(rowsOf("long").map((row) => row[0]));
     const requests = targets("/largo");
-    // El servicio da 60 por página aunque se pidan 100.
+    // The service gives 60 per page even if 100 are asked.
     expect(requests.map((request) => new URL(request.target, "http://x.invalid").search)).toEqual([
       "?limite=100",
       "?limite=100&cursor=c60",
@@ -694,7 +694,7 @@ describe("paginación", () => {
       ...apiTableRead("hostile").options,
       firstPage: 0,
     });
-    // La página 0 del servicio simulado queda antes del principio: viene vacía y termina ahí.
+    // Page 0 of the simulated service is before the start: it comes empty and ends there.
     expect(rows).toEqual([]);
     expect(targets("/hostil").map((request) => request.target)).toEqual([
       "/hostil?tamano=50&pagina=0",
@@ -802,7 +802,7 @@ describe("límite de peticiones", () => {
     );
     expect(sourceErrorClass(error)).toBe("limit_exceeded");
     expect(targets("/largo")).toHaveLength(3);
-    // El mismo servicio, con el tope suficiente, se lee entero.
+    // The same service, with enough cap, is read whole.
     const { rows } = await readAll(session, { ...apiTableRead("long").options, maxPages: 5 });
     expect(rows).toHaveLength(250);
   });
@@ -855,7 +855,7 @@ describe("límite de peticiones", () => {
 
   it("un cursor que vuelve a uno anterior se corta, sin entregar filas repetidas", async () => {
     const { service, open, targets } = await rig();
-    // A, B, A, B...: ninguno se repite dos veces seguidas.
+    // A, B, A, B...: none repeats twice in a row.
     service.route("/ciclo", (request, response) => {
       const cursor = new URL(request.url ?? "/", "http://x.invalid").searchParams.get("cursor");
       response.writeHead(200, { "content-type": "application/json" });
@@ -936,11 +936,11 @@ describe("límite de peticiones", () => {
     const started = Date.now();
     const saturated = await rejection(() => readAll(session, { path: "/saturado" }));
     expect(sourceErrorClass(saturated)).toBe("limit_exceeded");
-    // La petición y tres reintentos.
+    // The request and three retries.
     expect(targets("/saturado")).toHaveLength(4);
     const tomorrow = await rejection(() => readAll(session, { path: "/manana" }));
     expect(sourceErrorClass(tomorrow)).toBe("limit_exceeded");
-    // No esperó una hora: devolvió el límite en el acto.
+    // It did not wait an hour: it returned the limit on the spot.
     expect(Date.now() - started).toBeLessThan(2_000);
     expect(targets("/manana")).toHaveLength(1);
   });
@@ -965,7 +965,7 @@ describe("límite de peticiones", () => {
 
   it("una respuesta más grande que el tope es un error de límite, la anuncie o no", async () => {
     const { service, open, logs } = await rig();
-    // Anuncia su tamaño: se descarta sin leerla.
+    // It announces its size: it is discarded without reading it.
     service.route("/anuncia", (_request, response) => {
       response.writeHead(200, {
         "content-type": "application/json",
@@ -973,7 +973,7 @@ describe("límite de peticiones", () => {
       });
       response.write("[");
     });
-    // No lo anuncia: se corta al pasar el tope.
+    // It does not announce it: it is cut on passing the cap.
     const chunk = `${"0,".repeat(512 * 1024)}`;
     service.route("/sin-anunciar", (_request, response) => {
       response.writeHead(200, { "content-type": "application/json" });
@@ -994,7 +994,7 @@ describe("límite de peticiones", () => {
     const session = await open();
     for (const path of ["/anuncia", "/sin-anunciar"]) {
       const error = await rejection(() => readAll(session, { path }));
-      // Si vuelve a dar otra clase, el rojo dice la falla de fondo (ADR 0145).
+      // If it gives another class again, the red says the underlying failure (ADR 0145).
       const seen = JSON.stringify([toSourceErrorData(error), logs.logged]);
       expect(sourceErrorClass(error), `${path} ${seen}`).toBe("limit_exceeded");
     }
@@ -1024,7 +1024,7 @@ describe("límite de peticiones", () => {
     expect(sourceErrorClass(error)).toBe("limit_exceeded");
     const cursor = await start(session, apiTableRead("long").options);
     while ((await cursor.next()) !== null) {
-      // Se lee todo para que las cuentas queden completas.
+      // Everything is read so the counts are complete.
     }
     expect(cursor.stats().bytesRead ?? 0).toBeGreaterThan(5_000);
     await cursor.close();
@@ -1057,7 +1057,7 @@ describe("lo que responde el servicio", () => {
       expect(sourceErrorClass(error), status).toBe(errorClass);
       const data = toSourceErrorData(error);
       expect(data?.message, status).not.toContain("estado");
-      // Nombra la ruta que escribió la persona, no la dirección entera del servicio.
+      // It names the path the person typed, not the service's whole address.
       expect(data?.sourceMessage, status).toBe(`HTTP ${status} on GET /estado-${status}`);
       expect(everythingAbout(error)).not.toContain("detalle-privado");
     }
@@ -1212,7 +1212,7 @@ describe("lo que responde el servicio", () => {
     const error = await rejection(() => readAll(session, options));
     expect(sourceErrorClass(error)).toBe("configuration");
     expect(everythingAbout(error)).not.toContain("2.75");
-    // Con la corrección que haría la persona, se lee.
+    // With the fix the person would make, it is read.
     const fixed = await readAll(session, options, { typeOverrides: { cantidad: "float" } });
     expect(fixed.rows).toEqual([[1], [2.75]]);
   });
@@ -1221,15 +1221,15 @@ describe("lo que responde el servicio", () => {
     const { service, open } = await rig();
     const first = { id: 1, monto: 5, cliente: { nombre: "Ana" }, nota: null, etiquetas: ["a"] };
     const later: Record<string, Record<string, unknown>> = {
-      // Un número que pasa a ser un objeto: no cabe en su columna.
+      // A number that becomes an object: it does not fit in its column.
       montoObjeto: { id: 2, monto: { valor: 98761 } },
-      // Un objeto que pasa a ser un número: sus columnas no tienen de dónde salir.
+      // An object that becomes a number: its columns have nowhere to come from.
       clienteNumero: { id: 2, cliente: 98762 },
-      // Una columna sin valores en la primera página (texto) recibe un objeto: va como texto.
+      // A column without values on the first page (text) receives an object: it goes as text.
       notaObjeto: { id: 2, nota: { texto: "hola" } },
-      // Una lista (JSON) que pasa a ser un objeto sigue siendo JSON.
+      // A list (JSON) that becomes an object is still JSON.
       etiquetasObjeto: { id: 2, etiquetas: { principal: "b" } },
-      // Vacío o nulo donde había un objeto: columnas nulas, sin error.
+      // Empty or null where there was an object: null columns, without error.
       clienteVacio: { id: 2, cliente: {} },
       clienteListaVacia: { id: 2, cliente: [] },
       clienteNulo: { id: 2, cliente: null },
@@ -1298,7 +1298,7 @@ describe("la sesión", () => {
         response.end(JSON.stringify({ datos: [{ id: 1 }, { id: 2 }], siguiente: "p2" }));
         return;
       }
-      // La segunda página tarda cinco segundos, o hasta que quien pidió corte.
+      // The second page takes five seconds, or until whoever asked cuts.
       const timer = setTimeout(() => response.end("{}"), 5_000);
       response.once("close", () => clearTimeout(timer));
     });
@@ -1401,7 +1401,7 @@ describe("la sesión", () => {
     for (const [options, field, problem] of [
       [{}, "path", "required"],
       [{ path: "/tipos", pagination: "otra" }, "pagination", "not_an_option"],
-      // Con esta paginación, dónde está la página siguiente es un campo obligatorio.
+      // With this pagination, where the next page is is a required field.
       [{ path: "/tipos", pagination: "cursor" }, "nextPath", "required"],
       [{ path: "/tipos", maxPages: 0 }, "maxPages", "too_small"],
       [{ path: "/tipos", maxPages: 1.5 }, "maxPages", "invalid_type"],
@@ -1415,7 +1415,7 @@ describe("la sesión", () => {
         details: { reason: "invalid_fields", problems: [{ field, problem }] },
       });
     }
-    // Ni una petición llegó al servicio.
+    // Not a single request reached the service.
     expect(service.log.length).toBe(before);
   });
 
@@ -1436,12 +1436,12 @@ describe("la sesión", () => {
     const error = await rejection(() => readAll(session, options, { signal: controller.signal }));
     expect((error as Error).message).toBe("cancelado");
     expect(Date.now() - started).toBeLessThan(1_000);
-    // El servicio dejó de atender la petición y el conector no pidió otra.
+    // The service stopped serving the request and the connector asked for no other.
     await vi_waitFor(() => service.stats.inFlight === 0);
     const requests = service.stats.requests;
     await new Promise((resolve) => setTimeout(resolve, 600));
     expect(service.stats.requests).toBe(requests);
-    // Una lectura que ya parte cancelada ni siquiera sale.
+    // A read that already starts cancelled does not even go out.
     const early = new AbortController();
     early.abort(new Error("cancelado antes"));
     const before = service.stats.requests;
@@ -1456,8 +1456,8 @@ const MIB = 1024 * 1024;
 const PIECE = 64 * 1024;
 
 /**
- * Un cuerpo de `total` bytes que se entrega en trozos de `PIECE`, y cuenta lo que se le pidió.
- * `highWaterMark: 0` para que no se adelante: lo contado es lo que quien lee de verdad pidió.
+ * A body of `total` bytes delivered in chunks of `PIECE`, and it counts what it was asked.
+ * `highWaterMark: 0` so it does not run ahead: what is counted is what whoever really reads asked.
  */
 function countedBody(total: number) {
   const counter = { pulled: 0, cancelled: false };
@@ -1520,7 +1520,7 @@ describe("el presupuesto de bytes de la lectura", () => {
   });
 
   it("un cuerpo comprimido cuenta lo que sale de descomprimir, no lo que viaja por la red", async () => {
-    // Pesa poco en la red (el tamaño anunciado cabe) pero sale de 8 MiB al leerlo.
+    // It weighs little on the network (the announced size fits) but comes out as 8 MiB on reading.
     const { body, counter } = countedBody(8 * MIB);
     const response = new Response(body, {
       status: 200,
@@ -1533,7 +1533,8 @@ describe("el presupuesto de bytes de la lectura", () => {
   });
 
   it("un cuerpo codificado que anuncia más que el tope se descarta sin leer nada", async () => {
-    // Lo anunciado es lo que viaja por la red: si ya pasa el tope, no hace falta leer.
+    // What is announced is what travels the network: if it already passes the cap, there is no need
+    // to read.
     const { body, counter } = countedBody(8 * MIB);
     const response = new Response(body, {
       status: 200,
@@ -1545,7 +1546,7 @@ describe("el presupuesto de bytes de la lectura", () => {
   });
 
   it("un tope que no es un número corta en el primer trozo, no deja pasar todo", async () => {
-    // Comparar contra NaN da siempre falso: el tope tiene que cerrar, no abrir.
+    // Comparing against NaN always gives false: the cap has to close, not open.
     const { body, counter } = countedBody(8 * MIB);
     const error = await rejection(() =>
       readBody(new Response(body, { status: 200 }), Number.NaN, never),
@@ -1566,7 +1567,7 @@ describe("el presupuesto de bytes de la lectura", () => {
     expect(counter.pulled).toBe(0);
   });
 
-  /** Una puerta a la red de mentira con una página grande que cuenta lo que se le pidió. */
+  /** A fake network gateway with a large page that counts what it was asked. */
   function bigPageNetwork(firstPage?: string, total = 8 * MIB) {
     const counter = { pulled: 0, cancelled: false };
     const { network, asked } = scriptedNetwork((url) => {
@@ -1575,7 +1576,7 @@ describe("el presupuesto de bytes de la lectura", () => {
       }
       if (url.pathname !== "/v1/grande") return json({ ok: true });
       const counted = countedBody(total);
-      // Se mira el contador al final, así que el cuerpo lo actualiza en su lugar.
+      // The counter is looked at at the end, so the body updates it in place.
       Object.defineProperty(counter, "pulled", { get: () => counted.counter.pulled });
       Object.defineProperty(counter, "cancelled", { get: () => counted.counter.cancelled });
       return new Response(counted.body, {
@@ -1624,7 +1625,7 @@ describe("el presupuesto de bytes de la lectura", () => {
       fetch: (input, init) => {
         const url = new URL(String(input));
         asked.push(url.pathname);
-        // La segunda página es la grande: la primera es la de arriba.
+        // The second page is the large one: the first is the one above.
         if (url.searchParams.get("cursor") === "dos") {
           return network.fetch(new URL("https://api.ejemplo.test/v1/grande"), init);
         }
@@ -1640,7 +1641,7 @@ describe("el presupuesto de bytes de la lectura", () => {
       ),
     );
     expect(sourceErrorClass(error)).toBe("limit_exceeded");
-    // Lo que sobraba: 512 KiB menos la primera página (poco más de 300 KiB).
+    // What was left over: 512 KiB minus the first page (a bit over 300 KiB).
     expect(counter.pulled).toBeGreaterThan(0);
     expect(counter.pulled).toBeLessThanOrEqual(212 * 1024 + PIECE);
   });
@@ -1663,7 +1664,7 @@ describe("el presupuesto de bytes de la lectura", () => {
       };
       more();
     });
-    // Cuenta lo que el conector saca del cuerpo, y el tamaño del último trozo.
+    // It counts what the connector takes from the body, and the size of the last chunk.
     const seen = { bytes: 0, last: 0 };
     const counting: ConnectorNetwork = {
       endpoint: (target) => network.endpoint(target),
@@ -1709,7 +1710,7 @@ describe("el presupuesto de bytes de la lectura", () => {
 
   it("un servicio que responde comprimido sin que se lo pidan: se cuenta lo que viaja y falla al leerlo", async () => {
     const { service, open } = await rig();
-    // 8 MiB de espacios pesan unos 8 KiB comprimidos. La puerta a la red no descomprime.
+    // 8 MiB of spaces weigh some 8 KiB compressed. The network gateway does not decompress.
     const packed = gzipSync(Buffer.alloc(8 * MIB, 0x20));
     service.route("/comprimido", (_request, response) => {
       response.writeHead(200, {
@@ -1722,13 +1723,13 @@ describe("el presupuesto de bytes de la lectura", () => {
     const session = await open();
     expect(packed.length).toBeGreaterThan(4 * 1024);
     expect(packed.length).toBeLessThan(64 * 1024);
-    // Con presupuesto de sobra, falla al leerlo: son bytes de gzip, no JSON.
+    // With budget to spare, it fails on reading it: they are gzip bytes, not JSON.
     const unreadable = await rejection(() =>
       readAll(session, { path: "/comprimido" }, { limits: { maxBytesRead: 64 * 1024 } }),
     );
     expect(sourceErrorClass(unreadable)).toBe("configuration");
-    // Lo que se cuenta es lo que viajó (unos KiB), no lo que saldría de descomprimirlo (8 MiB):
-    // con 64 KiB cabe, y con 4 KiB no.
+    // What is counted is what travelled (a few KiB), not what would come out of decompressing it (8
+    // MiB): with 64 KiB it fits, and with 4 KiB it does not.
     const tooLittle = await rejection(() =>
       readAll(session, { path: "/comprimido" }, { limits: { maxBytesRead: 4 * 1024 } }),
     );
@@ -1738,7 +1739,7 @@ describe("el presupuesto de bytes de la lectura", () => {
   it("sin presupuesto, el tope de una respuesta sigue siendo el de 16 MiB", async () => {
     const { network, counter } = bigPageNetwork();
     const session = await openOver(network);
-    // 8 MiB de espacios no traen registros: la lectura termina vacía, pero la leyó entera.
+    // 8 MiB of spaces bring no records: the read ends empty, but it read it whole.
     const { rows } = await readAll(session, { path: "/grande", recordsPath: "datos" });
     expect(rows).toHaveLength(0);
     expect(counter.pulled).toBe(8 * MIB);
@@ -1762,9 +1763,9 @@ describe("el presupuesto de bytes de la lectura", () => {
     expect(counter.cancelled).toBe(true);
   });
 
-  // Un presupuesto que no es un número finito y mayor que 0 ya no llega al conector: el contrato
-  // lo rechaza antes (ADR 0106). El arreglo del lector (`readWithinBudget`, ADR 0072) se
-  // queda como segunda defensa, y se sigue probando aparte, llamando al lector sin el contrato.
+  // A budget that is not a finite number greater than 0 no longer reaches the connector: the
+  // contract rejects it before (ADR 0106). The reader's fix (`readWithinBudget`, ADR 0072) stays as
+  // a second defense, and is still tested apart, calling the reader without the contract.
   const NOT_BUDGETS = [
     ["que no es un número", Number.NaN, "nan"],
     ["infinito", Number.POSITIVE_INFINITY, "infinite"],
@@ -1775,7 +1776,7 @@ describe("el presupuesto de bytes de la lectura", () => {
     async (_name, budget, problem) => {
       const { network, counter, asked } = bigPageNetwork(undefined, 24 * MIB);
       const session = await openOver(network);
-      // Abrir la sesión ya pidió la ruta de prueba: desde aquí, nada más.
+      // Opening the session already asked for the test path: from here on, nothing more.
       const before = asked.length;
       const error = await rejection(() =>
         readAll(
@@ -1810,7 +1811,7 @@ describe("el presupuesto de bytes de la lectura", () => {
         path: "/grande",
         recordsPath: "datos",
       });
-      // El lector, como lo llama la sesión, pero sin pasar por el contrato.
+      // The reader, as the session calls it, but without going through the contract.
       const error = await rejection(async () => {
         const cursor = await readResource({
           service: { settings: settingsOf(config), network, log: createTestContext().log },
@@ -1822,7 +1823,7 @@ describe("el presupuesto de bytes de la lectura", () => {
         });
         try {
           while ((await cursor.next()) !== null) {
-            // Se lee hasta el final o hasta el error.
+            // It is read to the end or to the error.
           }
         } finally {
           await cursor.close();
@@ -1856,7 +1857,7 @@ describe("un servicio que pide ir más despacio", () => {
       expect(toSourceErrorData(error)?.sourceMessage, String(status)).toBe(
         `HTTP ${status} on GET /ocupado-${status}`,
       );
-      // La petición y tres reintentos.
+      // The request and three retries.
       expect(targets(`/ocupado-${status}`), String(status)).toHaveLength(4);
     }
   });
@@ -1911,7 +1912,7 @@ async function vi_waitFor(condition: () => boolean, ms = 2_000): Promise<void> {
 }
 
 describe("la falla de fondo de un unavailable", () => {
-  /** Lo que manda el servidor y no puede llegar a ningún error ni al registro. */
+  /** What the server sends and cannot reach any error or the log. */
   const SECRET = "marca-del-servidor-7431";
 
   async function failure(route: Handler) {
@@ -1927,7 +1928,8 @@ describe("la falla de fondo de un unavailable", () => {
   it("la conexión cortada a mitad del cuerpo deja su código", async () => {
     const { data, logged } = await failure((_request, response) => {
       response.writeHead(200, { "content-type": "application/json" });
-      // Se corta cuando el trozo ya salió: el cliente recibe las cabeceras, el trozo y el corte.
+      // It is cut when the chunk has already gone out: the client receives the headers, the chunk
+      // and the cut.
       response.write(`["${SECRET}",`, () => response.socket?.destroy());
     });
     expect(data).toMatchObject({
@@ -1945,8 +1947,8 @@ describe("la falla de fondo de un unavailable", () => {
     expect(logged).toEqual([{ level: "warn", stage: "request", code: "ECONNRESET" }]);
   });
 
-  // El límite de lo que se sabe: la puerta a la red no le entrega al cuerpo el error del lector,
-  // y a mitad de la respuesta un trozo mal formado se ve como una conexión cortada (ADR 0145).
+  // The limit of what is known: the network gateway does not hand the body the reader's error, and
+  // halfway through the response a malformed chunk looks like a cut connection (ADR 0145).
   it("un trozo mal formado a mitad del cuerpo se ve como un corte", async () => {
     const { logged } = await failure((request) => {
       const head = "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n1\r\n[\r\n";

@@ -1,9 +1,10 @@
 /**
- * Los topes por persona del reparto de lugares (tarea 24 de F1, ADR 0114), con la base de verdad.
- * Cada "instancia" es una conexión propia a la misma base: lo que se cuenta vive en las filas.
+ * The per-person caps of the slot distribution (task 24 of F1, ADR 0114), with the real database.
+ * Each "instance" is a connection of its own to the same database: what is counted lives in the
+ * rows.
  *
- * Ninguna prueba mide tiempo: esperan hechos (filas en la cola, un lugar tomado) y el plazo de la
- * prueba es solo una guarda contra un cuelgue (ADR 0042 y 0092).
+ * No test measures time: they wait for facts (rows in the queue, a slot taken) and the test
+ * deadline is only a guard against a hang (ADR 0042 and 0092).
  */
 import { isAppError, uuidv7 } from "@mixto/core";
 import { closeDatabase, connection, createDatabase, type Database, querySlot } from "@mixto/db";
@@ -82,9 +83,9 @@ const runningOf = async (connectionId: string) =>
   (await rowsOf(connectionId)).filter((row) => row.state === "running");
 
 /**
- * Una espera que solo vuelve cuando la prueba la despierta (o se activa la señal). Recuerda los
- * avisos: si la prueba despierta antes de que la petición llegue a dormir, la espera vuelve en
- * seguida y ningún aviso se pierde. Una por petición.
+ * A wait that only returns when the test wakes it (or the signal is activated). It remembers the
+ * notices: if the test wakes before the request gets to sleep, the wait returns at once and no
+ * notice is lost. One per request.
  */
 function waker() {
   let generation = 0;
@@ -97,7 +98,7 @@ function waker() {
     },
     sleep: (_ms: number, signal: AbortSignal | undefined) =>
       new Promise<void>((resolve) => {
-        // Una señal que ya se activó no avisa otra vez: la espera vuelve en seguida.
+        // A signal already activated does not notify again: the wait returns at once.
         if (signal?.aborted) return resolve();
         if (generation !== seen) {
           seen = generation;
@@ -115,7 +116,7 @@ function waker() {
   };
 }
 
-/** Espera el hecho: que la conexión tenga esas filas `waiting` (el plazo de la prueba la corta). */
+/** Waits for the fact: that the connection has those `waiting` rows (the test deadline cuts it). */
 async function untilWaiting(connectionId: string, count: number, signal: AbortSignal) {
   for (;;) {
     signal.throwIfAborted();
@@ -157,7 +158,7 @@ describe("P2: nunca más de N consultas de una persona, en todas sus conexiones"
     );
     expect(third).toBeNull();
     expect(blocked).toBe("person");
-    // La conexión `c` está libre: otra persona entra.
+    // Connection `c` is free: another person gets in.
     need(await acquireSlot(db, c as string, p, options(beto)));
   });
 
@@ -196,9 +197,9 @@ describe("P2: nunca más de N consultas de una persona, en todas sus conexiones"
     const ana = await person();
     const p = policy({ maxPerPerson: 1 });
     need(await acquireSlot(db, a as string, p, options(ana, { holdMs: 1 })));
-    // Se adelanta el vencimiento con SQL, no durmiendo.
+    // The expiry is moved forward with SQL, not by sleeping.
     await db.execute(sql`update query_slot set expires_at = now() - interval '1 second'`);
-    // El lugar vencido de `a` no cuenta: la persona toma el suyo en `b` con su tope de uno.
+    // The expired slot of `a` does not count: the person takes theirs in `b` with their cap of one.
     const second = await acquireSlot(db, b as string, p, options(ana));
     expect(second).not.toBeNull();
     const vigentes = await db.execute<{ n: number }>(
@@ -206,7 +207,7 @@ describe("P2: nunca más de N consultas de una persona, en todas sus conexiones"
           where user_id = ${ana} and state = 'running' and expires_at > now()`,
     );
     expect(vigentes.rows[0]?.n).toBe(1);
-    // Y su tope sigue valiendo para lo vigente: un segundo lugar vigente ya no cabe.
+    // And their cap still counts for the current: a second current slot no longer fits.
     const c = await newConnection();
     expect(await acquireSlot(db, c, p, options(ana))).toBeNull();
   });
@@ -225,15 +226,16 @@ describe("P2: nunca más de N consultas de una persona, en todas sus conexiones"
     const [a, b] = await Promise.all([newConnection(), newConnection()]);
     const ana = await person();
     const p = policy({ maxPerPerson: 1 });
-    // Un lugar de segundo plano, y aun así su único lugar de primer plano cabe.
+    // One background slot, and even so their only foreground slot fits.
     expect(
       await acquireSlot(db, a as string, p, options(ana, { background: true })),
     ).not.toBeNull();
     expect(await acquireSlot(db, b as string, p, options(ana))).not.toBeNull();
-    // Y lo de primer plano de la persona no le quita su lugar al segundo plano de otra conexión.
+    // And the person's foreground does not take their slot from the background of another
+    // connection.
     const c = await newConnection();
     expect(await acquireSlot(db, c, p, options(ana, { background: true }))).not.toBeNull();
-    // El tope sigue valiendo para lo de primer plano: un segundo ya no cabe.
+    // The cap still counts for the foreground: a second no longer fits.
     const d = await newConnection();
     expect(await acquireSlot(db, d, p, options(ana))).toBeNull();
     const personal = await db.execute<{ n: number }>(
@@ -257,7 +259,7 @@ describe("P4: una persona no ocupa la conexión entera", () => {
         await acquireSlot(db, c, p, options(ana, { explain: (block) => (why = block) })),
       ).toBeNull();
       expect(why).toBe("person");
-      // El que queda es de otra persona.
+      // The one left belongs to another person.
       need(await acquireSlot(db, c, p, options(beto)));
       expect((await runningOf(c)).length).toBe(cap);
     }
@@ -286,7 +288,7 @@ describe("P4: una persona no ocupa la conexión entera", () => {
       need(await acquireSlot(db, c, p, options(beto))),
       need(await acquireSlot(db, c, p, options(beto))),
     ];
-    // Ana llega primero a la cola; Beto, después. Los dos llevan 2 lugares.
+    // Ana arrives first at the queue; Beto, afterwards. Both hold 2 slots.
     const stop = new AbortController();
     const ends = AbortSignal.any([signal, stop.signal]);
     const waitA = waker();
@@ -305,7 +307,8 @@ describe("P4: una persona no ocupa la conexión entera", () => {
       options(beto, { wait: true, signal: ends, sleep: waitB.sleep }),
     );
     await untilWaiting(c, 2, signal);
-    // Beto suelta uno: ahora Beto lleva 1 y Ana 2. Aunque Ana llegó antes, le toca a Beto.
+    // Beto releases one: now Beto holds 1 and Ana 2. Although Ana arrived earlier, it is Beto's
+    // turn.
     await (lugares[2] as Slot).release();
     waitA.wake();
     waitB.wake();
@@ -313,8 +316,8 @@ describe("P4: una persona no ocupa la conexión entera", () => {
     expect(got).not.toBeNull();
     expect((await rowsOf(c)).filter((row) => row.state === "waiting")).toHaveLength(1);
     expect((await runningOf(c)).filter((row) => row.userId === ana)).toHaveLength(2);
-    // Con la misma cuenta, el que llegó primero: Ana suelta uno de los suyos y Ana, con 1, sigue
-    // teniendo menos que Beto (que tiene 2): le toca a Ana.
+    // With the same count, whoever arrived first: Ana releases one of theirs and Ana, with 1, still
+    // has fewer than Beto (who has 2): it is Ana's turn.
     await (lugares[0] as Slot).release();
     waitA.wake();
     expect(await inA).not.toBeNull();
@@ -346,7 +349,7 @@ describe("P4: una persona no ocupa la conexión entera", () => {
     );
     await untilWaiting(c, 2, signal);
     await taken.release();
-    // Despierta primero al segundo: no le toca, y el primero recibe el lugar.
+    // Wakes the second first: it is not their turn, and the first receives the slot.
     w2.wake();
     w1.wake();
     expect(await first).not.toBeNull();
@@ -360,21 +363,21 @@ describe("P4: una persona no ocupa la conexión entera", () => {
     const [x, y] = await Promise.all([newConnection(), newConnection()]);
     const ana = await person();
     const beto = await person();
-    // `x` tiene un solo lugar: desde que toma lugar quien está entre los primeros
-    // libres, y no solo el primero, con cuatro lugares libres Beto entraba aunque el asiento de Ana
-    // retuviera uno, y la prueba no veía la regla rota.
+    // `x` has a single slot: since whoever is among the first free takes a slot, and not only the
+    // first, with four free slots Beto got in even though Ana's seat held one, and the test did not
+    // see the broken rule.
     const p = policy({ maxConcurrent: 1, maxPerPerson: 1 });
-    // Ana ocupa su único lugar en `y`; en `x` pide otro: espera por su propio tope, no por la
-    // conexión, que tiene su lugar libre.
+    // Ana occupies their only slot in `y`; in `x` they ask for another: they wait for their own
+    // cap, not for the connection, which has its slot free.
     need(await acquireSlot(db, y as string, p, options(ana)));
     const stop = new AbortController();
     const ends = AbortSignal.any([signal, stop.signal]);
     const waiting = acquireSlot(db, x as string, p, options(ana, { wait: true, signal: ends }));
     await untilWaiting(x as string, 1, signal);
-    // Beto llega después y la conexión tiene lugar: entra sin esperar a Ana.
+    // Beto arrives afterwards and the connection has room: gets in without waiting for Ana.
     const betos = await acquireSlot(other, x as string, p, options(beto));
     expect(betos).not.toBeNull();
-    // Ana sigue esperando (su persona está en su tope) y el lugar corriendo en `x` es el de Beto.
+    // Ana keeps waiting (their person is at their cap) and the slot running in `x` is Beto's.
     expect((await rowsOf(x as string)).map((row) => [row.userId, row.state]).sort()).toEqual(
       [
         [ana, "waiting"],
@@ -410,7 +413,7 @@ describe("P3: una persona no se queda con la cola de una conexión", () => {
       cause: "person_full",
       maxWaitingPerPerson: 2,
     });
-    // La cola de la conexión tiene lugar (2 de 4): otra persona entra a ella.
+    // The connection queue has room (2 of 4): another person gets into it.
     const gamma = await person();
     const other1 = acquireSlot(
       other,
@@ -445,8 +448,8 @@ describe("P3: una persona no se queda con la cola de una conexión", () => {
       options(ana, { wait: true, background: true, signal: ends, sleep: waker().sleep }),
     );
     await untilWaiting(c, 2, signal);
-    // Las dos esperan en la cola, con el tope de Ana en la cola de uno: la de segundo plano no se
-    // contó, no se rechazó como `person_busy`.
+    // Both wait in the queue, with Ana's queue cap at one: the background one was not counted, it
+    // was not rejected as `person_busy`.
     expect(
       (await rowsOf(c)).filter((row) => row.userId === ana && row.state === "waiting"),
     ).toHaveLength(2);
@@ -468,7 +471,7 @@ describe("P3: una persona no se queda con la cola de una conexión", () => {
       reason: "person_busy",
       cause: "queue_timeout",
     });
-    // No deja su turno en la cola.
+    // Does not leave their turn in the queue.
     expect(await rowsOf(x as string)).toHaveLength(0);
   });
 });
@@ -490,7 +493,7 @@ describe("P8: el segundo plano no ocupa más de la mitad de la conexión", () =>
       ),
     ).toBeNull();
     expect(why).toBe("connection");
-    // Lo de primer plano entra en los dos que quedan.
+    // The foreground gets into the two left.
     need(await acquireSlot(db, c, p, options(d)));
     need(await acquireSlot(db, c, p, options(e)));
     expect((await runningOf(c)).length).toBe(4);
@@ -519,8 +522,8 @@ describe("P8: el segundo plano no ocupa más de la mitad de la conexión", () =>
     const arrived = new Date(Date.now() - 60_000);
     const stop = new AbortController();
     const ends = AbortSignal.any([signal, stop.signal]);
-    // Beto espera en la cola de la conexión; Ana pide sin esperar (la cola de consultas largas),
-    // pero lleva más tiempo pidiendo.
+    // Beto waits in the connection queue; Ana asks without waiting (the long query queue), but has
+    // been asking longer.
     const w = waker();
     const waiting = acquireSlot(
       db,
@@ -530,9 +533,9 @@ describe("P8: el segundo plano no ocupa más de la mitad de la conexión", () =>
     );
     await untilWaiting(c, 1, signal);
     await held.release();
-    // Sin su hora de llegada, Ana va detrás de Beto: no hay lugar para ella.
+    // Without their arrival time, Ana goes behind Beto: there is no slot for them.
     expect(await acquireSlot(db, c, p, options(ana))).toBeNull();
-    // Con ella, va antes que él.
+    // With it, they go before him.
     const got = await acquireSlot(db, c, p, options(ana, { arrivedAt: arrived }));
     expect(got).not.toBeNull();
     stop.abort();
@@ -548,7 +551,7 @@ describe("pista 3: dos instancias con topes distintos", () => {
     const lenient = policy({ maxConcurrent: 5, maxPerPerson: 100 });
     need(await acquireSlot(db, c, strict, options(people[0] as string)));
     need(await acquireSlot(other, c, lenient, options(people[1] as string)));
-    // Hay dos corriendo y la fila estricta dice 2: la floja no pasa de ahí.
+    // There are two running and the strict queue says 2: the loose one does not go beyond.
     expect(await acquireSlot(other, c, lenient, options(people[2] as string))).toBeNull();
     expect(await acquireSlot(db, c, strict, options(people[3] as string))).toBeNull();
     expect(await runningOf(c)).toHaveLength(2);
@@ -620,14 +623,14 @@ describe("tomar el lugar y lo que se anota con él son una sola transacción", (
         }),
       ),
     );
-    // Dentro de la transacción ya se veía su fila.
+    // Inside the transaction its row was already seen.
     expect(seen).toBe(ana);
     expect(await runningOf(c)).toHaveLength(1);
     await slot.release();
   });
 });
 
-/** Una transacción abierta con sentencias, hasta que se cierra o se activa la señal de la prueba. */
+/** An open transaction with statements, until it is closed or the test signal is activated. */
 async function holdOpen(statements: readonly string[], signal: AbortSignal) {
   const client = await other.$client.connect();
   let closed = false;
@@ -657,12 +660,12 @@ describe("un candado que no se suelta nunca llega como otro error (punto 2)", ()
   }) => {
     const c = await newConnection();
     const ana = await person();
-    // La primera vez que se pide un lugar, la persona se crea con su llave a `user`: un `for update`
-    // ajeno sobre esa fila (que un perfil o un cambio de llave tomaría) frena esa inserción.
+    // The first time a slot is asked, the person is created with their key to `user`: another's
+    // `for update` on that row (which a profile or a key change would take) holds that insert.
     const held = await holdOpen([`select id from "user" where id = '${ana}' for update`], signal);
     const before = slotCounters.contended;
     const taking = acquireSlot(db, c, policy({ maxWaitMs: 60_000 }), options(ana, { wait: true }));
-    // El hecho que se espera: el paso se deshizo al menos una vez por el candado.
+    // The fact waited for: the step was undone at least once because of the lock.
     for (;;) {
       signal.throwIfAborted();
       if (slotCounters.contended > before) break;
@@ -708,7 +711,7 @@ describe("dos personas y dos conexiones, en los dos órdenes: sin interbloqueo",
     await Promise.all(
       Array.from({ length: 80 }, async (_, i) => {
         const userId = people[i % people.length] as string;
-        // La mitad pide primero `x` y después `y`, la otra mitad al revés.
+        // Half ask first for `x` and then `y`, the other half the other way round.
         const order = i % 2 === 0 ? [x, y] : [y, x];
         const held: Slot[] = [];
         for (const id of order) {

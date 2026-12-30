@@ -1,13 +1,13 @@
 /**
- * Contrato de acceso a datos (tarea 25 de F1, ADR 0032): la batería con la base de verdad.
+ * Data access contract (task 25 of F1, ADR 0032): the battery with the real database.
  *
- * Dos personas con distinto alcance (Beto y Caro) contra tres políticas, por cada camino que hoy
- * lleva a los datos: la versión publicada de un dataset, un borrador, una consulta suelta, y los
- * rodeos que quedan (publicar otro dataset, borrar o mover el protegido, el mensaje de la
- * fuente, el historial). Alrededor: quien no tiene ningún atributo, quien administra sin
- * comodín, quien lo ve todo, y un dataset sin política, que se comporta como antes.
+ * Two people with different scope (Beto and Caro) against three policies, through each path that
+ * today leads to the data: the published version of a dataset, a draft, a loose query, and the
+ * remaining detours (publishing another dataset, deleting or moving the protected one, the source
+ * message, the history). Around it: whoever has no attribute, whoever administers without wildcard,
+ * whoever sees everything, and a dataset without policy, which behaves as before.
  *
- * Las ventas, las personas y los documentos son inventados.
+ * The sales, people and documents are made up.
  */
 import { createHmac, randomBytes } from "node:crypto";
 import { createConnectorRegistry } from "@mixto/connectors";
@@ -46,8 +46,8 @@ import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Para pasar por la ruta de verdad (`handleApi`) sin sesión ni configuración: quién pide lo pone
-// cada prueba, y aquí solo importa qué responde la ruta y qué anota.
+// To go through the real route (`handleApi`) without session or configuration: who asks is set by
+// each test, and here only what the route responds and notes matters.
 vi.mock("./config", () => ({ getConfig: () => ({ LOG_LEVEL: "info" }) }));
 vi.mock("./auth", () => ({ getSession: async () => ({ user: { id: "persona-inventada" } }) }));
 vi.mock("./access", () => ({
@@ -92,7 +92,7 @@ const CEILING = {
   maxBytesRead: 10 ** 9,
 };
 
-/** Ventas de una tienda inventada: id, región, sucursal, vendedora, monto, costo y documento. */
+/** Sales of a made-up store: id, region, branch, seller, amount, cost and document. */
 const SALES = {
   path: ["tienda", "ventas"],
   kind: "table" as const,
@@ -118,7 +118,7 @@ const SALES = {
 };
 const SALES_SQL = 'select * from "tienda"."ventas"';
 const ALL_IDS = [1, 2, 3, 4, 5, 6, 7, 8];
-/** Lo que nadie sin permiso debe llegar a ver: costos y documentos. */
+/** What nobody without permission must get to see: costs and documents. */
 const PROTECTED_VALUES = /DOC-100\d|6\d\.\d0/;
 
 let t: TestDatabase;
@@ -127,21 +127,21 @@ let lines: string[];
 let deps: QueryRunDeps;
 let source: MemorySource;
 let workspaceId: string;
-/** Propietaria: administra el acceso y tiene el comodín en todo. */
+/** Owner: administers access and has the wildcard in everything. */
 let ana: Actor;
-/** Editor de la región norte y la sucursal 10. */
+/** Editor of the north region and branch 10. */
 let beto: Actor;
-/** Editora que recibe su alcance por un grupo: sur y centro, sucursales 20 y 30. */
+/** Editor who receives their scope through a group: south and center, branches 20 and 30. */
 let caro: Actor;
-/** Editor sin ningún atributo. */
+/** Editor without any attribute. */
 let dani: Actor;
-/** Administradora sin ningún atributo: su rol no la exime. */
+/** Administrator without any attribute: their role does not exempt them. */
 let eva: Actor;
 let governed: string;
 let open: string;
 let regionId: string;
 let branchesId: string;
-/** Los tres datasets con política, y uno sin ella en otra conexión. */
+/** The three datasets with a policy, and one without on another connection. */
 let byRegion: string;
 let byBranch: string;
 let byBoth: string;
@@ -185,7 +185,7 @@ beforeEach(async () => {
     logger: createLogger({ level: "debug", sink: (line) => lines.push(line) }),
     limits: CEILING,
     fingerprintKey: KEY,
-    // El tope de consultas a la vez por conexión (tarea 11).
+    // The cap of queries at once per connection (task 11).
     concurrency: { maxConcurrent: 4, maxWaiting: 8, maxWaitMs: 2000 },
   };
   workspaceId = await insertWorkspace(db, `ws-${uuidv7().slice(-8)}`, "XTS");
@@ -209,7 +209,7 @@ beforeEach(async () => {
   governed = await connect("Tienda");
   open = await connect("Tienda abierta");
 
-  // Los datasets se publican antes de que exista ninguna política.
+  // The datasets are published before any policy exists.
   byRegion = await newDataset("Ventas por región", governed);
   byBranch = await newDataset("Ventas por sucursal", governed);
   byBoth = await newDataset("Ventas por región y sucursal", governed);
@@ -242,7 +242,7 @@ beforeEach(async () => {
   await grant(regionId, { groupId: south.id }, ["sur", "centro"]);
   await grant(branchesId, { groupId: south.id }, ["20", "30.0"]);
 
-  // Las tres políticas.
+  // The three policies.
   const region = { column: "region", attributeId: regionId };
   const branch = { column: "sucursal", attributeId: branchesId };
   const policy = (datasetId: string, rows: (typeof region)[], columns: ClassRule[] = []) =>
@@ -295,9 +295,9 @@ const runs = () => db.select().from(queryRun).where(eq(queryRun.workspaceId, wor
 
 describe("dos personas, tres políticas: la versión publicada", () => {
   /**
-   * Escrita a mano, fila por fila de la tabla de ventas: qué ids recibe cada persona de cada
-   * dataset. Beto: región norte, sucursal 10. Caro (por su grupo): sur y centro, sucursales 20
-   * y 30.
+   * Written by hand, row by row of the sales table: which ids each person receives from each
+   * dataset. Beto: north region, branch 10. Caro (by their group): south and center, branches 20
+   * and 30.
    */
   const MATRIX = [
     { who: "Beto", policy: "por región", ids: [1, 2] },
@@ -323,7 +323,7 @@ describe("dos personas, tres políticas: la versión publicada", () => {
       const forCaro = await run(caro, published(datasetId));
       expect(forBeto.rows).not.toEqual(forCaro.rows);
     }
-    // La fila sin región y la de una región que nadie tiene no llegan por región a ninguno.
+    // The row without region and that of a region nobody has reach none by region.
     for (const actor of [beto, caro]) {
       const ids = await idsOf(actor, published(byRegion));
       expect(ids).not.toContain(7);
@@ -336,7 +336,7 @@ describe("dos personas, tres políticas: la versión publicada", () => {
       for (const datasetId of [byRegion, byBranch, byBoth]) {
         const result = await run(actor, published(datasetId));
         expect(result.rows).toEqual([]);
-        // Las columnas sí llegan: la forma del resultado es la misma para todos.
+        // The columns do arrive: the shape of the result is the same for all.
         expect(result.columns.map((column) => column.name)).toContain("region");
       }
     }
@@ -349,8 +349,8 @@ describe("dos personas, tres políticas: la versión publicada", () => {
   });
 
   it("el límite de filas cuenta las filas de la persona, no las de la tabla", async () => {
-    // Caro recibe por región las filas 3, 4, 5 y 6: con un tope de cuatro no sale cortado,
-    // aunque la tabla tenga ocho.
+    // Caro receives by region rows 3, 4, 5 and 6: with a cap of four it does not come out cut, even
+    // though the table has eight.
     const exact = await run(caro, { ...published(byRegion), limits: { maxRows: 4 } });
     expect(exact.rows.map((row) => row[0])).toEqual([3, 4, 5, 6]);
     expect(exact.truncated).toBe(false);
@@ -409,7 +409,7 @@ describe("SQL libre: una consulta suelta y un borrador", () => {
     for (const actor of [beto, caro, dani, eva]) {
       for (const request of [adHoc(governed), draft(byRegion), draft(byBoth)]) {
         if (request.target.kind === "dataset") {
-          // Cada quien tiene su borrador, que parte de lo publicado.
+          // Each one has their draft, which starts from the published one.
           await openDraft({ db }, actor, { workspaceId, datasetId: request.target.datasetId });
         }
         const error = await failure(run(actor, request));
@@ -421,7 +421,7 @@ describe("SQL libre: una consulta suelta y un borrador", () => {
     }
     expect(source.activity.queries).toBe(0);
     expect(source.activity.openSessions).toBe(0);
-    // Cada intento queda en el historial, como rechazado.
+    // Each attempt stays in the history, as rejected.
     const recorded = await runs();
     expect(recorded).toHaveLength(12);
     expect(recorded.every((row) => row.status === "failed" && row.errorCode === "forbidden")).toBe(
@@ -448,7 +448,7 @@ describe("SQL libre: una consulta suelta y un borrador", () => {
       false,
       false,
     ]);
-    // Beto con los dos comodines sigue sin el permiso de ver datos sensibles.
+    // Beto with both wildcards still lacks the permission to see sensitive data.
     for (const attributeId of [regionId, branchesId]) {
       await setAttributeGrant({ db }, ana, {
         workspaceId,
@@ -458,7 +458,7 @@ describe("SQL libre: una consulta suelta y un borrador", () => {
       });
     }
     expect(await full(beto)).toBe(false);
-    // Eva tiene el permiso por su rol: con los dos comodines ya ve todo.
+    // Eva has the permission through their role: with both wildcards they already see everything.
     await setAttributeGrant({ db }, ana, {
       workspaceId,
       attributeId: regionId,
@@ -474,7 +474,7 @@ describe("SQL libre: una consulta suelta y un borrador", () => {
     });
     expect(await full(eva)).toBe(true);
     expect(await idsOf(eva, adHoc(governed))).toEqual(ALL_IDS);
-    // Sin columnas protegidas en la conexión, a Beto le bastan los comodines.
+    // Without protected columns on the connection, the wildcards are enough for Beto.
     await setDatasetAccess({ db }, ana, {
       workspaceId,
       datasetId: byBoth,
@@ -508,18 +508,19 @@ describe("los rodeos", () => {
     const target = { workspaceId, datasetId: created.id };
     const direct = await failure(saveVersion({ db }, beto, { ...target, publish: true }));
     expect(direct.details.reason).toBe("data_access_restricted");
-    // Guardar la versión sin publicarla no expone nada: se puede.
+    // Saving the version without publishing it exposes nothing: it can be done.
     const saved = await saveVersion({ db }, beto, target);
     expect(saved.published).toBe(false);
     const later = await failure(
       publishVersion({ db }, beto, { ...target, versionId: saved.version.id }),
     );
     expect(later.details.reason).toBe("data_access_restricted");
-    // Y lo que no se publicó no se puede leer.
+    // And what was not published cannot be read.
     const unread = await failure(run(beto, published(created.id)));
     expect(unread.details.reason).toBe("not_published");
 
-    // Quien ve toda la conexión sí lo publica; es su decisión dejarlo sin política.
+    // Whoever sees the whole connection does publish it; it is their decision to leave it without
+    // policy.
     await publishVersion({ db }, ana, { ...target, versionId: saved.version.id });
     expect(await idsOf(beto, published(created.id))).toEqual(ALL_IDS);
   });
@@ -533,12 +534,12 @@ describe("los rodeos", () => {
       );
       expect(moved.details.reason).toBe("data_access_restricted");
     }
-    // Traer a la conexión protegida un dataset de otra, tampoco.
+    // Bringing to the protected connection a dataset of another, neither.
     const brought = await failure(
       updateDataset({ db }, beto, { workspaceId, datasetId: unprotected, connectionId: governed }),
     );
     expect(brought.details.reason).toBe("data_access_restricted");
-    // Cambiarle el nombre no toca los datos: se puede.
+    // Changing its name does not touch the data: it can be done.
     await updateDataset({ db }, beto, { workspaceId, datasetId: byRegion, name: "Ventas" });
     expect(await idsOf(beto, published(byRegion))).toEqual([1, 2]);
     await deleteDataset({ db }, ana, { workspaceId, datasetId: byRegion });
@@ -568,7 +569,7 @@ describe("los rodeos", () => {
     });
     const second = await saveVersion({ db }, ana, { ...target, publish: true });
     expect(second.version.number).toBe(2);
-    // La versión nueva filtra por sucursal; la política sigue filtrando por región.
+    // The new version filters by branch; the policy still filters by region.
     expect(await idsOf(beto, published(byRegion))).toEqual([1]);
     expect(await idsOf(caro, published(byRegion))).toEqual([6]);
 
@@ -580,8 +581,8 @@ describe("los rodeos", () => {
   });
 
   it("el mensaje de la fuente va solo a quien ve toda la conexión", async () => {
-    // Un dataset con política cuya consulta falla en la fuente: el mensaje podría repetir un
-    // valor de una fila ajena.
+    // A dataset with a policy whose query fails at the source: the message could repeat a value of
+    // a foreign row.
     const broken = await newDataset("Ventas rotas", governed, 'select * from "tienda"."no_existe"');
     await setDatasetAccess({ db }, ana, {
       workspaceId,
@@ -609,7 +610,7 @@ describe("los rodeos", () => {
   });
 
   it("una política que no calza con el resultado no entrega nada, y no nombra columnas a cualquiera", async () => {
-    // La versión nueva ya no trae la columna que la política protege.
+    // The new version no longer brings the column the policy protects.
     await setDatasetAccess({ db }, ana, {
       workspaceId,
       datasetId: byBoth,
@@ -631,7 +632,7 @@ describe("los rodeos", () => {
       columns: ["sueldo", "zona"],
     });
 
-    // El tipo también cuenta: una política de texto sobre una columna de números.
+    // The type also counts: a text policy over a column of numbers.
     await setDatasetAccess({ db }, ana, {
       workspaceId,
       datasetId: byBoth,
@@ -656,7 +657,7 @@ describe("los rodeos", () => {
     expect(lines.join("\n")).not.toMatch(PROTECTED_VALUES);
     expect(lines.join("\n")).not.toContain("Rosa Paz");
     const [first] = await runs();
-    // Se anota cuántas filas recibió la persona, no cuántas tiene la tabla.
+    // How many rows the person received is noted, not how many the table has.
     expect(first).toMatchObject({ status: "succeeded", rowCount: 1, userId: beto.userId });
   });
 
@@ -676,7 +677,7 @@ describe("los rodeos", () => {
       grant: { all: false, values: [] },
     });
     expect(await idsOf(beto, published(byRegion))).toEqual([]);
-    // Salir del grupo quita lo que el grupo daba.
+    // Leaving the group removes what the group gave.
     await db.delete(groupMember).where(eq(groupMember.userId, caro.userId));
     expect(await idsOf(caro, published(byRegion))).toEqual([]);
   });
@@ -759,7 +760,7 @@ describe("la huella para la caché", () => {
       (await insertUser(db, `fede-${uuidv7()}@ejemplo.test`)).id,
       "editor",
     );
-    // El mismo alcance de Beto, pero dado en otro orden, repetido y con otra escritura.
+    // The same scope as Beto, but given in another order, repeated and with another spelling.
     await setAttributeGrant({ db }, ana, {
       workspaceId,
       attributeId: regionId,
@@ -777,7 +778,7 @@ describe("la huella para la caché", () => {
         await hashOf(beto, published(datasetId)),
       );
     }
-    // Quienes no reciben filas comparten entre sí, y con nadie más.
+    // Those who receive no rows share among themselves, and with nobody else.
     expect(await hashOf(dani, published(byRegion))).toBe(await hashOf(eva, published(byRegion)));
   });
 
@@ -832,9 +833,9 @@ describe("administrar el acceso a datos", () => {
         expect((await failure(attempt())).code).toBe("forbidden");
       }
     }
-    // Nada cambió: Beto sigue con su alcance y la política sigue puesta.
+    // Nothing changed: Beto keeps their scope and the policy is still set.
     expect(await idsOf(beto, published(byRegion))).toEqual([1, 2]);
-    // Una administradora sí puede, también darse el comodín a sí misma: queda en la auditoría.
+    // An administrator can indeed, also give themselves the wildcard: it stays in the audit.
     await setAttributeGrant({ db }, eva, {
       workspaceId,
       attributeId: regionId,
@@ -842,7 +843,7 @@ describe("administrar el acceso a datos", () => {
       grant: { all: true },
     });
     expect(await idsOf(eva, published(byRegion))).toEqual(ALL_IDS);
-    // Y nadie administra el acceso de otro espacio.
+    // And nobody administers the access of another workspace.
     const other = await insertWorkspace(db, `ws-${uuidv7().slice(-8)}`, "XTS");
     expect(
       (
@@ -922,7 +923,7 @@ describe("administrar el acceso a datos", () => {
     expect((await failure(set(regionId, many))).details).toMatchObject({
       problems: [{ field: "values", problem: "too_many" }],
     });
-    // Un valor que no vale no cambia nada de lo que había.
+    // An invalid value changes nothing of what there was.
     expect(await idsOf(dani, published(byBranch))).toEqual([8]);
 
     const grants = await listAttributeGrants({ db }, ana, { workspaceId, attributeId: branchesId });
@@ -1032,10 +1033,10 @@ describe("administrar el acceso a datos", () => {
     expect((await failure(set([], [{ column: "x", class: "secreta" as never }]))).code).toBe(
       "validation_failed",
     );
-    // Nada de lo rechazado cambió la política.
+    // Nothing rejected changed the policy.
     expect(await idsOf(beto, published(byBoth))).toEqual([1]);
 
-    // Una clase `normal` es no tener clase; lo que no se manda, se quita.
+    // A `normal` class is having no class; what is not sent is removed.
     const next = await set(
       [region],
       [
@@ -1103,7 +1104,7 @@ describe("administrar el acceso a datos", () => {
   });
 });
 
-// ── Lo que sumó la revisión ────────────────────────────────────────────────────────────
+// ── What the review added ──────────────────────────────────────────────────────────────
 
 describe("revisión: los rodeos que la batería no probaba", () => {
   const REGION: DatasetParameter = {
@@ -1115,7 +1116,7 @@ describe("revisión: los rodeos que la batería no probaba", () => {
     validation: { minLength: null, maxLength: null },
   };
 
-  /** Un dataset publicado sobre la conexión protegida, con parámetros y política por región. */
+  /** A published dataset over the protected connection, with parameters and a region policy. */
   async function governedDataset(name: string, query: string, parameters: DatasetParameter[]) {
     const created = await createDataset({ db }, ana, {
       workspaceId,
@@ -1139,8 +1140,8 @@ describe("revisión: los rodeos que la batería no probaba", () => {
   });
 
   /**
-   * La misma ejecución, pero por la ruta: lo que ella responde y lo que escribe en la salida
-   * del servidor, que es otro registro distinto del que lleva el motor (`lines`).
+   * The same run, but through the route: what it responds and what it writes to the server output,
+   * which is another log distinct from the engine's (`lines`).
    */
   async function throughRoute(actor: Actor, request: QueryRunRequest) {
     const written: string[] = [];
@@ -1166,26 +1167,27 @@ describe("revisión: los rodeos que la batería no probaba", () => {
       `${SALES_SQL} [[ where "region" = {{region}} ]]`,
       [REGION],
     );
-    // Sin valor el bloque no entra: cada quien recibe lo suyo.
+    // Without a value the block does not get in: each receives their own.
     expect(await idsOf(beto, withParams(filtered, {}))).toEqual([1, 2]);
     expect(await idsOf(caro, withParams(filtered, {}))).toEqual([3, 4, 5, 6]);
-    // Pedir la región de otra persona no trae sus filas.
+    // Asking for another person's region does not bring its rows.
     expect(await idsOf(beto, withParams(filtered, { region: "sur" }))).toEqual([]);
     expect(await idsOf(caro, withParams(filtered, { region: "norte" }))).toEqual([]);
     expect(await idsOf(dani, withParams(filtered, { region: "norte" }))).toEqual([]);
-    // La propia, sí; y la sensible sigue vacía.
+    // The own one, yes; and the sensitive one is still empty.
     const own = await run(beto, withParams(filtered, { region: "norte" }));
     expect(own.rows.map((row) => row[0])).toEqual([1, 2]);
     expect(JSON.stringify(own)).not.toContain("DOC-100");
-    // Un valor que no es del tipo declarado no llega a la fuente.
+    // A value not of the declared type does not reach the source.
     const wrong = await failure(run(beto, withParams(filtered, { region: 7 })));
     expect(wrong.details.reason).toBe("invalid_parameters");
-    // Quien lo ve todo puede filtrar por cualquiera.
+    // Whoever sees everything can filter by any.
     expect(await idsOf(ana, withParams(filtered, { region: "sur" }))).toEqual([3, 4]);
   });
 
   it("una variable de contexto en la consulta tampoco: la política se aplica encima", async () => {
-    // La consulta ya filtra por el correo de quien pide; nadie se llama así en las ventas.
+    // The query already filters by the email of whoever asks; nobody is named that way in the
+    // sales.
     const mine = await governedDataset(
       "Mis ventas",
       `${SALES_SQL} where "vendedora" = {{user.email}}`,
@@ -1194,13 +1196,13 @@ describe("revisión: los rodeos que la batería no probaba", () => {
     for (const actor of [ana, beto, caro, dani]) {
       expect(await idsOf(actor, published(mine))).toEqual([]);
     }
-    // La huella cambia con la persona: usa una variable de contexto, además del alcance.
+    // The fingerprint changes with the person: it uses a context variable, besides the scope.
     const hashes = (await runs()).slice(-4).map((row) => row.paramsHash);
     expect(new Set(hashes).size).toBe(4);
   });
 
   it("un error de la fuente provocado con un parámetro no le muestra el mensaje a quien no ve todo", async () => {
-    // La consulta compara un texto con la sucursal, que es un número: la fuente la rechaza.
+    // The query compares a text with the branch, which is a number: the source rejects it.
     const broken = await governedDataset(
       "Ventas mal comparadas",
       `${SALES_SQL} where "sucursal" = {{region}}`,
@@ -1209,7 +1211,7 @@ describe("revisión: los rodeos que la batería no probaba", () => {
     const forBeto = toPublicError(await failure(run(beto, withParams(broken, { region: "sur" }))));
     expect(forBeto).toMatchObject({ code: "source_error", details: { errorClass: "syntax" } });
     expect(forBeto.details).not.toHaveProperty("sourceError");
-    // El mensaje es el de la fuente de mentira, que recibe el texto y lo lee como la columna.
+    // The message is that of the fake source, which receives the text and reads it as the column.
     expect(JSON.stringify(forBeto)).not.toContain("invalid input syntax");
     const forAna = toPublicError(await failure(run(ana, withParams(broken, { region: "sur" }))));
     expect(forAna.details).toMatchObject({
@@ -1218,8 +1220,8 @@ describe("revisión: los rodeos que la batería no probaba", () => {
   });
 
   it("con qué tipo viajó un parámetro tampoco le llega a quien no ve todo, ni queda en el historial", async () => {
-    // Revisión de la tarea 26 (ADR 0066): el aviso de tipos va con el mensaje de la fuente. Un
-    // número comparado con una columna de texto: con su tipo en la marca, la fuente lo rechaza.
+    // Review of task 26 (ADR 0066): the type warning goes with the source message. A number
+    // compared with a text column: with its type on the placeholder, the source rejects it.
     const codigo: DatasetParameter = {
       name: "codigo",
       label: null,
@@ -1237,13 +1239,13 @@ describe("revisión: los rodeos que la batería no probaba", () => {
     expect(forBeto).toMatchObject({ code: "source_error", details: { errorClass: "syntax" } });
     expect(forBeto.details).not.toHaveProperty("sourceError");
     expect(forBeto.details).not.toHaveProperty("typedParameters");
-    // A quien ve toda la conexión sí, con el nombre y el tipo, nunca el valor.
+    // To whoever sees the whole connection yes, with the name and the type, never the value.
     const forAna = toPublicError(await failure(run(ana, withParams(broken, { codigo: 987654 }))));
     expect(forAna.details).toMatchObject({
       typedParameters: [{ parameter: "codigo", type: "decimal" }],
     });
     expect(JSON.stringify(forAna)).not.toContain("987654");
-    // El historial guarda las dos fallas, sin el aviso y sin el valor.
+    // The history keeps both failures, without the warning and without the value.
     const recorded = JSON.stringify((await runs()).slice(-2));
     expect(recorded).toContain("failed");
     expect(recorded).not.toContain("typedParameters");
@@ -1251,7 +1253,7 @@ describe("revisión: los rodeos que la batería no probaba", () => {
   });
 
   it("el mensaje de la fuente de una consulta con política no queda en el historial ni en el registro", async () => {
-    // El nombre de la tabla hace de valor de una fila ajena que la fuente repite en su mensaje.
+    // The table name stands for a value of a foreign row the source repeats in its message.
     const broken = await governedDataset(
       "Ventas rotas con política",
       'select * from "tienda"."DOC-1001"',
@@ -1259,8 +1261,8 @@ describe("revisión: los rodeos que la batería no probaba", () => {
     );
     await failure(run(beto, published(broken)));
     await failure(run(ana, published(broken)));
-    // El SQL libre sobre una conexión con políticas, igual: lo corre quien ve todo, pero el
-    // historial lo puede leer después otra persona.
+    // Free SQL over a connection with policies, the same: whoever sees everything runs it, but the
+    // history can later be read by another person.
     await failure(run(ana, adHoc(governed, 'select * from "tienda"."DOC-1002"')));
     const stored = (await runs()).filter((row) => row.status === "failed");
     expect(stored).toHaveLength(3);
@@ -1269,13 +1271,14 @@ describe("revisión: los rodeos que la batería no probaba", () => {
     }
     expect(JSON.stringify(stored)).not.toMatch(PROTECTED_VALUES);
     expect(lines.join("\n")).not.toMatch(PROTECTED_VALUES);
-    // Lo que sí queda sirve para diagnosticar: la clase y el mensaje fijo del conector.
+    // What does remain serves to diagnose: the class and the connector's fixed message.
     expect(stored[0]?.error).toEqual({
       errorClass: "syntax",
       message: "The query names a table that does not exist",
     });
-    // Por la ruta tampoco: Beto no lo lee en la respuesta y el servidor no lo escribe. Y el
-    // error que sale del motor no lo lleva escondido en su causa, para quien lo anote después.
+    // Through the route neither: Beto does not read it in the response and the server does not
+    // write it. And the error that comes out of the engine does not carry it hidden in its cause,
+    // for whoever notes it later.
     const forBeto = await throughRoute(beto, published(broken));
     expect(forBeto.status).toBe(424);
     expect(forBeto.body).not.toMatch(PROTECTED_VALUES);
@@ -1288,7 +1291,7 @@ describe("revisión: los rodeos que la batería no probaba", () => {
       expect(thrown.cause).toBeUndefined();
     }
 
-    // Sin política nada cambia: el mensaje de la fuente se guarda entero, como antes.
+    // Without a policy nothing changes: the source message is saved whole, as before.
     const openBroken = await newDataset(
       "Abiertas rotas",
       open,
@@ -1304,7 +1307,7 @@ describe("revisión: los rodeos que la batería no probaba", () => {
   });
 
   it("una falla interna al leer tampoco deja su mensaje en el registro si hay una política", async () => {
-    // Un conector que falla al leer con un error propio, que repite un valor de una fila.
+    // A connector that fails on reading with an error of its own, which repeats a value of a row.
     const memory = createMemorySqlConnector([source]);
     type MemoryConfig = Parameters<typeof memory.open>[0];
     deps.registry.register({
@@ -1326,9 +1329,9 @@ describe("revisión: los rodeos que la batería no probaba", () => {
     });
     const plain = await newDataset("Falla sin política", broken.id);
 
-    // Sin política todo es como antes: el motor lanza el error tal cual (el conector envuelto
-    // lo vuelve a armar y conserva su nombre), su registro lo lleva entero, y la ruta lo anota
-    // entero y responde sin detalle.
+    // Without a policy everything is as before: the engine throws the error as is (the wrapped
+    // connector rebuilds it and keeps its name), its log carries it whole, and the route notes it
+    // whole and responds without detail.
     const raw = await run(beto, published(plain)).catch((thrown: unknown) => thrown);
     expect(isAppError(raw)).toBe(false);
     expect(raw).toMatchObject({ name: "TypeError" });
@@ -1347,8 +1350,8 @@ describe("revisión: los rodeos que la batería no probaba", () => {
       rows: [{ column: "region", attributeId: regionId }],
       columns: [],
     });
-    // Con política, de ese error no sale el texto por ningún lado: ni en lo que el motor lanza,
-    // ni en su registro, ni en el historial, ni en lo que la ruta responde o escribe.
+    // With a policy, from that error the text does not come out anywhere: neither in what the
+    // engine throws, nor in its log, nor in the history, nor in what the route responds or writes.
     const thrown = await failure(run(beto, published(withPolicy)));
     expect(thrown).toMatchObject({ code: "internal", details: { runId: expect.any(String) } });
     expect(thrown.cause).toBeUndefined();
@@ -1370,7 +1373,8 @@ describe("revisión: los rodeos que la batería no probaba", () => {
     await db.delete(group).where(eq(group.workspaceId, workspaceId));
     expect(await idsOf(caro, published(byRegion))).toEqual([]);
 
-    // Eva administra y recibe el comodín: ve la sensible mientras su rol tenga el permiso.
+    // Eva administers and receives the wildcard: they see the sensitive one while their role has
+    // the permission.
     for (const attributeId of [regionId, branchesId]) {
       await setAttributeGrant({ db }, ana, {
         workspaceId,
@@ -1385,7 +1389,7 @@ describe("revisión: los rodeos que la batería no probaba", () => {
       true,
     );
     await db.update(member).set({ role: "editor" }).where(eq(member.userId, eva.userId));
-    // Se pregunta con el actor viejo, el de la sesión: el motor lo vuelve a leer.
+    // It is asked with the old actor, the session's: the engine reads it again.
     const after = await run(eva, published(byBoth));
     expect(after.rows).toHaveLength(8);
     expect(JSON.stringify(after)).not.toMatch(PROTECTED_VALUES);

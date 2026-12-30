@@ -8,7 +8,7 @@ import BulletChart from "./component";
 
 type Language = "es" | "en";
 
-/** Los textos de la app, los mismos que ve una persona: aquí no se copia ninguno. */
+/** The app texts, the same a person sees: none is copied here. */
 const messages = (language: Language): Record<string, unknown> =>
   JSON.parse(
     readFileSync(new URL(`../../../apps/web/messages/${language}.json`, import.meta.url), "utf8"),
@@ -17,7 +17,7 @@ const messages = (language: Language): Record<string, unknown> =>
 const money = (name: string) =>
   ({ name, type: "decimal", role: "measure", format: "currency", decimals: 0 }) as const;
 
-/** Un resultado con el valor y, si vienen, la meta y los límites de los rangos. */
+/** A result with the value and, if they come, the goal and the range limits. */
 function result(value: unknown, goal?: unknown, ranges: unknown[] = []): WidgetResult {
   const names = ranges.map((_, i) => `rango_${i + 1}`);
   return {
@@ -71,7 +71,7 @@ describe("el indicador con viñeta", () => {
   it("dibuja la barra del valor sobre sus rangos, con la meta como raya, y lo dice con palabras", () => {
     const problems: string[] = [];
     const html = render("es", result("750", "1000", ["600", "900", "1200"]), {}, problems);
-    // La escala va de 0 a 1200: rangos de 0 a 600, de 600 a 900 y de 900 al final.
+    // The scale goes from 0 to 1200: ranges from 0 to 600, from 600 to 900 and from 900 to the end.
     expect(paths(html).map(([, d, fill]) => [d, fill])).toEqual([
       ["M0 0H50V12H0Z", "fill-chart-sequential-3"],
       ["M50 0H75V12H50Z", "fill-chart-sequential-2"],
@@ -106,7 +106,7 @@ describe("el indicador con viñeta", () => {
     const off = render("es", result("1100", "1000"), { highlightReached: false, accent: "chart4" });
     expect(off).not.toContain("fill-success");
     expect(off).toContain("fill-chart-4");
-    // Lo que no llega no se marca, aunque se lea casi 100 %.
+    // What does not arrive is not marked, even if it reads almost 100 %.
     expect(render("es", result("99996", "100000"))).not.toContain("fill-success");
   });
 
@@ -119,7 +119,7 @@ describe("el indicador con viñeta", () => {
         .map(([, , fill]) => fill),
     ).toEqual(["fill-chart-sequential-1", "fill-chart-sequential-2"]);
     expect(render("es", result("120", "100"), { goodWhen: "down" })).not.toContain("fill-success");
-    // Con «ninguna» no hay meta cumplida que marcar.
+    // With «ninguna» there is no met goal to mark.
     expect(render("es", result("120", "100"), { goodWhen: "neither" })).not.toContain(
       "fill-success",
     );
@@ -127,7 +127,7 @@ describe("el indicador con viñeta", () => {
 
   it("sin ranuras de meta y rangos usa las opciones, escritas con la forma del valor", () => {
     const html = render("es", result("250"), { goal: 400, ranges: [500, 200] });
-    // Los límites se ordenan: 200 y 500, y la escala llega a 500.
+    // The limits are sorted: 200 and 500, and the scale reaches 500.
     expect(html).toContain("Meta: 400 €. Rangos hasta 200 € y 500 €.");
     expect(plain(html)).toContain("62,5 % de 400 €");
     expect(paths(html)[0]?.[1]).toBe("M0 0H40V12H0Z");
@@ -136,7 +136,7 @@ describe("el indicador con viñeta", () => {
   it("las ranuras mandan sobre las opciones", () => {
     const html = render("es", result("250", "500", ["300"]), { goal: 1000, ranges: [100, 200] });
     expect(plain(html)).toContain("50,0 % de 500 €");
-    // Un solo límite no separa: queda un fondo, y no se nombran rangos.
+    // A single limit does not separate: one background is left, and no ranges are named.
     expect(paths(html)[0]?.slice(1)).toEqual(["M0 0H100V12H0Z", "fill-chart-sequential-1"]);
     expect(html).not.toContain("Rangos hasta");
   });
@@ -176,7 +176,7 @@ describe("el indicador con viñeta", () => {
     expect(plain(big)).toContain("35,6 M €");
     expect(plain(big)).toContain("74,9 % de 47,5 M €");
     expect(plain(big)).toContain("50 M €");
-    // 2^53 + 1: pasado por `Number` se leería …992.
+    // 2^53 + 1: passed through `Number` it would read …992.
     const huge = render("es", result("4503599627370496", "9007199254740993"), {
       abbreviate: "never",
     });
@@ -204,7 +204,7 @@ describe("el indicador con viñeta con monedas distintas (ADR 0223)", () => {
     );
     expect(plain(html)).toContain("La meta, 1000 US$, está en otra moneda o unidad.");
     expect(plain(html)).not.toContain("75,0 %");
-    // La escala va del cero al valor, con el único rango que está en su moneda.
+    // The scale goes from zero to the value, with the only range that is in its currency.
     expect(html).toContain('aria-label="750 €, en una escala de 0 € a 750 €."');
     expect(paths(html).map(([, d]) => d)).not.toContain("M83.33 1V11");
     expect(problems).toEqual([]);

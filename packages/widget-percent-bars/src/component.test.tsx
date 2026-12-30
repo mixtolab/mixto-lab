@@ -72,7 +72,7 @@ function render(
   return { html, text: html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " "), problems };
 }
 
-/** Lo que el widget le pasa al gráfico, para mirar qué nombres le da (ADR 0193). */
+/** What the widget passes to the chart, to look at which names it gives (ADR 0193). */
 const drawn = vi.hoisted(() => [] as unknown[]);
 vi.mock("@mixto/widgets-kit/chart", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@mixto/widgets-kit/chart")>();
@@ -85,7 +85,7 @@ vi.mock("@mixto/widgets-kit/chart", async (importOriginal) => {
   };
 });
 
-/** Lo que el widget dibuja: su HTML y la opción que le pasó al gráfico, como texto. */
+/** What the widget draws: its HTML and the option it passed to the chart, as text. */
 function seen(language: Language, main: WidgetResult, options: unknown = {}): string {
   drawn.length = 0;
   const { html, problems } = render(language, main, options);
@@ -93,7 +93,7 @@ function seen(language: Language, main: WidgetResult, options: unknown = {}): st
   return html + JSON.stringify(drawn);
 }
 
-/** Dos medidas como series, sin columna de series: la leyenda las nombra. */
+/** Two measures as series, without a series column: the legend names them. */
 const measures = (labels: readonly (string | undefined)[]): WidgetResult => ({
   columns: [
     { name: "tienda", type: "text", role: "dimension" },
@@ -159,8 +159,9 @@ describe("las barras al 100 %", () => {
       "vertical",
       false,
     );
-    // El dato es el valor (el aviso lo dice); la capa dibuja la parte y la escribe en la etiqueta.
-    // Cada tramo de una sola fila la declara (ADR 0205); el de Norte·Crédito, negativo, no dibuja fila.
+    // The value is the value (the tooltip says it); the layer draws the share and writes it on the
+    // label. Each single-row segment declares it (ADR 0205); that of Norte·Crédito, negative, draws no
+    // row.
     expect(option.series.map((series) => series.data)).toEqual([
       [
         { value: 30, row: 0 },
@@ -193,7 +194,7 @@ describe("las barras al 100 %: el nombre de una serie que es una medida (ADR 019
 });
 
 describe("las barras al 100 %: el clic (ADR 0205)", () => {
-  /** Lo que emite el widget con cada clic: la fila y, si va, el campo. */
+  /** What the widget emits with each click: the row and, if it goes, the field. */
   function emitted(model: ReturnType<typeof readPercentBars>, fields: readonly string[]) {
     const picked: [number, string | undefined][] = [];
     const onPick = percentBarsPicks(model, fields, {
@@ -204,8 +205,8 @@ describe("las barras al 100 %: el clic (ADR 0205)", () => {
   }
 
   /**
-   * La categoría que la capa entrega al tocar el hueco de una barra: la fila que comparten sus
-   * tramos que la declaran (`pick.ts`). Con una sola entre ellos, esa.
+   * The category the layer delivers on touching the gap of a bar: the row shared by those of its
+   * segments that declare it (`pick.ts`). With only one among them, that one.
    */
   function categoryPicks(model: ReturnType<typeof readPercentBars>) {
     const option = percentBarsOption(model, model.categories.map(String), [], "vertical", false);
@@ -225,7 +226,7 @@ describe("las barras al 100 %: el clic (ADR 0205)", () => {
 
   it("con la ranura de series, tocar la categoría no entrega la fila de una serie que nadie tocó", () => {
     const cases = [
-      // Norte con Web (una fila) y Tienda (dos filas que se suman).
+      // North with Web (one row) and Tienda (two rows that add up).
       readPercentBars(
         result([
           ["Norte", "Web", "10"],
@@ -237,7 +238,7 @@ describe("las barras al 100 %: el clic (ADR 0205)", () => {
         12,
         6,
       ),
-      // Tope de dos series con tres canales: Web y «Otros».
+      // Cap of two series with three channels: Web and «Otros».
       readPercentBars(
         result([
           ["Norte", "Web", "10"],
@@ -250,7 +251,7 @@ describe("las barras al 100 %: el clic (ADR 0205)", () => {
         12,
         2,
       ),
-      // Un canal que solo existe en una zona.
+      // A channel that only exists in one zone.
       readPercentBars(
         result([
           ["Norte", "Web", "10"],
@@ -263,12 +264,12 @@ describe("las barras al 100 %: el clic (ADR 0205)", () => {
     ];
     for (const model of cases) {
       const categories = categoryPicks(model);
-      // La capa sí entregaría una fila: la prueba mira el caso de verdad.
+      // The layer would deliver a row: the test looks at the real case.
       expect(categories.length).toBeGreaterThan(0);
       const { onPick, picked } = emitted(model, ["venta"]);
       for (const pick of categories) onPick?.(pick);
       expect(picked).toEqual([]);
-      // Un tramo de una sola fila sí se elige, con el campo de la medida.
+      // A single-row segment is chosen, with the measure's field.
       onPick?.({ row: 0, series: 0 });
       expect(picked).toEqual([[0, "venta"]]);
     }

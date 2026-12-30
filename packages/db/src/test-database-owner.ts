@@ -1,15 +1,15 @@
 /**
- * La conexión de cada proceso de pruebas a la base de administración, con los candados de sus
- * bases (ADR 0053). Solo lo usa `test-database.ts`.
+ * The connection of each test process to the administration database, with the locks of its
+ * databases (ADR 0053). Only `test-database.ts` uses it.
  */
 import { Client } from "pg";
 import { newDatabaseName, OWNER_APPLICATION_NAME, tryLock, unlock } from "./test-database-cleanup";
 
 /**
- * La conexión de este proceso a la base de administración, con los candados de sus bases. Los
- * candados son de la sesión: si la conexión se pierde, Postgres los suelta y hay que volver a
- * tomarlos en la nueva (`ensureOwner`). Entre una cosa y otra, una limpieza ajena podría borrar
- * una base viva: la prueba falla con un error claro, no se pierde ningún dato.
+ * The connection of this process to the administration database, with the locks of its databases.
+ * The locks belong to the session: if the connection is lost, Postgres releases them and they have
+ * to be taken again on the new one (`ensureOwner`). Between one thing and the other, a foreign
+ * cleanup could delete a live database: the test fails with a clear error, no data is lost.
  */
 interface Owner {
   client: Client;
@@ -20,7 +20,7 @@ interface Owner {
 const owners = new Map<string, Owner>();
 let lifecycle: Promise<unknown> = Promise.resolve();
 
-/** Abrir, reabrir y cerrar la conexión del dueño pasan de uno en uno. */
+/** Opening, reopening and closing the owner connection happen one at a time. */
 function serial<T>(work: () => Promise<T>): Promise<T> {
   const run = lifecycle.then(work, work);
   lifecycle = run.catch(() => {});
@@ -31,7 +31,7 @@ async function openOwner(adminUrl: string, names: Iterable<string>): Promise<Own
   const client = new Client({
     connectionString: adminUrl,
     application_name: OWNER_APPLICATION_NAME,
-    // Entre contenedores, una conexión quieta puede cortarse sin que nadie la cierre.
+    // Between containers, an idle connection can be cut without anyone closing it.
     keepAlive: true,
   });
   const owner: Owner = { client, names: new Set(names), lost: false };
@@ -72,13 +72,13 @@ async function closeIfIdle(adminUrl: string, owner: Owner): Promise<void> {
   await owner.client.end().catch(() => {});
 }
 
-/** Cuántas veces se intenta un nombre nuevo si su llave de candado ya la tiene otro. */
+/** How many times a new name is tried if its lock key is already held by another. */
 const CLAIM_ATTEMPTS = 5;
 
 /**
- * Toma el candado de un nombre nuevo, antes de que la base exista. Si la llave la tiene otro
- * (dos nombres cayeron en la misma, o una limpieza la tiene un instante), prueba otro nombre.
- * `tryLock` y no `pg_advisory_lock`: esperar dejaría un archivo de pruebas colgado hasta el plazo.
+ * Takes the lock of a new name, before the database exists. If another holds the key (two names
+ * fell on the same one, or a cleanup holds it for an instant), it tries another name. `tryLock` and
+ * not `pg_advisory_lock`: waiting would leave a test file hung until the deadline.
  */
 export async function claimTestDatabaseName(
   adminUrl: string,
@@ -108,7 +108,7 @@ export async function ownerClient(adminUrl: string): Promise<Client> {
   return (await serial(() => ensureOwner(adminUrl))).client;
 }
 
-/** Suelta el candado de un nombre y, si ya no queda ninguna base, cierra la conexión. */
+/** Releases the lock of a name and, if no database is left, closes the connection. */
 export async function releaseName(adminUrl: string, name: string): Promise<void> {
   await serial(async () => {
     const owner = owners.get(adminUrl);

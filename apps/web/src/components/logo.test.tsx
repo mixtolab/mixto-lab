@@ -1,6 +1,6 @@
 /**
- * El logo va en el color del texto del tema y en ningún otro (ADR 0143). Lo que se ve en pantalla,
- * con el tema aplicado, lo comprueba `e2e/logo.spec.ts`; aquí, lo que el componente dibuja.
+ * The logo goes in the theme text color and no other (ADR 0143). What is seen on screen, with the
+ * theme applied, is checked by `e2e/logo.spec.ts`; here, what the component draws.
  */
 import { readFileSync } from "node:fs";
 import { NextIntlClientProvider } from "next-intl";
@@ -17,7 +17,7 @@ function dibujo(variant: LogoVariant, className = ""): string {
   );
 }
 
-/** Las etiquetas del dibujo con ese nombre, cada una con sus atributos. */
+/** The drawing tags with that name, each with its attributes. */
 function etiquetas(html: string, nombre: string): Map<string, string>[] {
   return [...html.matchAll(new RegExp(`<${nombre}\\b([^>]*)>`, "g"))].map(
     (tag) =>
@@ -50,7 +50,9 @@ describe.each<[LogoVariant, number]>([
   });
 });
 
-/** Un trazo como su forma (las órdenes) y sus números, para comparar sin mirar los decimales. */
+/**
+ * A stroke as its shape (the commands) and its numbers, to compare without looking at the decimals.
+ */
 function partes(d: string): { ordenes: string; numeros: number[] } {
   const numero = /-?\d+(?:\.\d+)?/g;
   return { ordenes: d.replace(numero, "#"), numeros: [...d.matchAll(numero)].map(Number) };
@@ -65,7 +67,8 @@ it("el logo completo es la variante con el nombre entero de la marca, sin redibu
   expect(etiquetas(app, "svg")[0]?.get("viewBox")).toBe(
     etiquetas(original, "svg")[0]?.get("viewBox"),
   );
-  // El símbolo viene escrito distinto (67 y 67.0): por eso se comparan los números, no el texto.
+  // The symbol is written differently (67 and 67.0): that is why the numbers are compared, not the
+  // text.
   const trazos = (html: string) => etiquetas(html, "path").map((p) => partes(p.get("d") ?? ""));
   const enLaApp = trazos(app);
   const enLaMarca = trazos(original);

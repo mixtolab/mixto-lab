@@ -1,49 +1,49 @@
-# 0235. Los recorridos toman puertos libres
+# 0235. The walks take free ports
 
-Fecha: 2026-12-27. Estado: en PR.
+Date: 2026-12-27. Status: in PR.
 
-## Contexto
+## Context
 
-Los recorridos de punta a punta levantaban sus servidores en puertos escritos (`3100` a `3107`,
-`3125` a `3127`). Dos corridas a la vez, o un servidor que quedaba de una corrida cortada, hacían
-fallar la otra.
+The end-to-end walks brought up their servers on written ports (`3100` to `3107`,
+`3125` to `3127`). Two runs at once, or a server left over from a cut run, made
+the other fail.
 
-## Decisión
+## Decision
 
-- Ningún puerto está escrito. `e2e/puertos.ts` toma uno libre para cada servidor cuando parte la
-  corrida: el proceso de Playwright, el primero en leer `env.ts`, los deja en `FLOWS_PUERTOS` y
-  sus hijos usan los mismos.
-- Cada puerto se retiene teniendo abierto el socket UDP del mismo número hasta que el proceso
-  muere. Dos corridas no pueden tener el mismo, tampoco entre elegirlo y usarlo (los de correo,
-  proveedor e imágenes los abre un recorrido minutos después). El sistema lo suelta solo: no hay
-  archivos de candado que queden.
-- Antes de darlo se prueba que nadie escuche en él, en `127.0.0.1`, `::1` y en todas las
-  direcciones.
-- Salen del rango 20000 a 29999, que el sistema no reparte solo (ni en Linux ni en macOS), y el
-  navegador no bloquea.
-- La app que lanzan los recorridos muere con quien la lanzó (un canal IPC), y `serve.ts` sale si
-  Playwright muere sin avisar (se cierra su entrada). Playwright lo detiene con `SIGTERM`, para que
-  borre sus carpetas temporales.
-- `serve.ts` se lanza con `node --import tsx`, no con el comando `tsx`: ese pone un proceso en
-  medio que lo mata si no contesta el aviso en 30 ms, y con la máquina cargada no alcanzaba a
-  borrar. Por la misma regla, lo que una prueba crea lo borra ella: sus carpetas temporales, y
-  los contenedores con `docker rm -f -v` (`scripts/tests-leave-nothing.test.mjs`).
-- Con puertos libres, dos corridas sobre **el mismo Postgres** ya no se frenaban por el puerto, y
-  la segunda habría borrado las bases de la primera, que se llaman igual. `serve.ts` toma el turno
-  de su base mientras corre (el candado de servidor que ya usa `verify-mixto`): la segunda
-  falla a los diez segundos diciendo por qué, sin tocar nada.
+- No port is written. `e2e/puertos.ts` takes a free one for each server when the
+  run starts: the Playwright process, the first to read `env.ts`, leaves them in `FLOWS_PUERTOS` and
+  its children use the same ones.
+- Each port is held by keeping open the UDP socket of the same number until the process
+  dies. Two runs cannot have the same one, not between choosing it and using it either (those of mail,
+  provider and images are opened by a walk minutes later). The system releases it by itself: there are no
+  lock files left behind.
+- Before giving it, it is tested that nobody listens on it, on `127.0.0.1`, `::1` and on all the
+  addresses.
+- They come from the range 20000 to 29999, which the system does not hand out by itself (neither on Linux nor on macOS), and the
+  browser does not block.
+- The app the walks launch dies with whoever launched it (an IPC channel), and `serve.ts` exits if
+  Playwright dies without warning (its input is closed). Playwright stops it with `SIGTERM`, so that
+  it deletes its temporary folders.
+- `serve.ts` is launched with `node --import tsx`, not with the `tsx` command: that one puts a process in
+  between that kills it if it does not answer the notice within 30 ms, and with the machine loaded it did not manage to
+  delete. By the same rule, what a test creates it deletes: its temporary folders, and
+  the containers with `docker rm -f -v` (`scripts/tests-leave-nothing.test.mjs`).
+- With free ports, two runs on **the same Postgres** were no longer stopped by the port, and
+  the second would have deleted the databases of the first, which have the same names. `serve.ts` takes the turn
+  of its database while it runs (the server lock that `verify-mixto` already uses): the second
+  fails after ten seconds saying why, without touching anything.
 
-## Lo que se supone
+## What is assumed
 
-- **Cada corrida a la vez tiene su Postgres**, y su Redis y su bucket si usa esos servicios. Es
-  como se trabaja hoy. Si dos comparten Redis o bucket, sus datos de prueba se pueden mezclar y un
-  recorrido fallar; no se toca nada fuera de las pruebas.
-- **Nadie de fuera pide justo ese número** entre que se toma y que el servidor lo abre. Si pasa,
-  la app no arranca (o el recorrido dice que el puerto está en uso) y se corre de nuevo.
+- **Each run at a time has its Postgres**, and its Redis and its bucket if it uses those services. It is
+  how one works today. If two share Redis or bucket, their test data may get mixed and a
+  walk fail; nothing outside the tests is touched.
+- **Nobody from outside asks for just that number** between it being taken and the server opening it. If it happens,
+  the app does not start (or the walk says the port is in use) and it is run again.
 
-## Descartado
+## Ruled out
 
-- Poner puerto 0 y preguntar después: la app necesita saber su dirección (`APP_URL`) antes de
-  arrancar, y la de Next no acepta el puerto 0.
-- Elegir un puerto libre y soltarlo hasta usarlo: dos corridas pueden elegir el mismo.
-- Un número de partida por copia del repo: sigue siendo un número que se repite.
+- Putting port 0 and asking afterwards: the app needs to know its address (`APP_URL`) before
+  starting, and Next's does not accept port 0.
+- Choosing a free port and releasing it until using it: two runs may choose the same one.
+- A starting number per copy of the repo: it is still a number that repeats.

@@ -5,10 +5,11 @@ import { expect, test } from "./fixtures";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
 
 /**
- * Una salida que no pudo borrar la sesión no dice que salió (ADR 0245).
+ * A sign-out that could not delete the session does not say the person signed out (ADR 0245).
  *
- * La tabla de sesiones cambia de nombre mientras se pide salir: la app no la puede leer ni borrar,
- * que es lo que pasa si la base falla justo ahí. Después vuelve, y el mismo navegador sale.
+ * The sessions table changes name while sign-out is asked for: the app cannot read it or delete
+ * from it, which is what happens if the database fails just there. Afterwards it comes back, and
+ * the same browser signs out.
  */
 
 test.beforeEach(async () => {
@@ -44,7 +45,7 @@ async function salidaQueFalla(page: Page, pedirSalir: () => Promise<void>): Prom
       "Tu sesión sigue abierta",
     );
   });
-  // La sesión sigue en la base y el navegador conserva su cookie: nada quedó a medias.
+  // The session stays in the database and the browser keeps its cookie: nothing was left halfway.
   expect(await sesiones()).toBe(1);
   expect(await tieneCookieDeSesion(page)).toBe(true);
 }

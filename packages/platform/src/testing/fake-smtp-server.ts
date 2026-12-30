@@ -1,37 +1,37 @@
 /**
- * Servidor de correo de prueba: habla lo justo de SMTP para recibir un mensaje y guardarlo en
- * memoria, sin cifrado ni usuarios. Sirve para probar el envío sin un servidor real y para que
- * los recorridos lean el correo que mandó la app.
+ * A test mail server: it speaks just enough SMTP to receive a message and keep it in memory,
+ * without encryption or users. It serves to test sending without a real server and for the
+ * walkthroughs to read the mail the app sent.
  */
 import { createServer, type Server, type Socket } from "node:net";
 
 export interface ReceivedMail {
-  /** Remitente y destinatarios de la conversación SMTP (el sobre). */
+  /** Sender and recipients of the SMTP conversation (the envelope). */
   envelopeFrom: string;
   envelopeTo: string[];
-  /** Cabeceras del mensaje, con el nombre en minúsculas y el valor ya decodificado. */
+  /** Message headers, with the name in lower case and the value already decoded. */
   headers: Record<string, string>;
   subject: string;
-  /** Cuerpo de texto, ya decodificado. */
+  /** Text body, already decoded. */
   text: string;
-  /** El mensaje tal como llegó por la red. */
+  /** The message as it arrived over the network. */
   raw: string;
 }
 
 export interface FakeSmtpServer {
   host: string;
   port: number;
-  /** Mensajes recibidos, del más viejo al más nuevo. */
+  /** Messages received, from the oldest to the newest. */
   messages: ReceivedMail[];
-  /** Espera hasta que haya al menos `count` mensajes. Lanza si pasa el tiempo. */
+  /** Waits until there are at least `count` messages. Throws if the time passes. */
   waitForMessages(count: number, timeoutMs?: number): Promise<ReceivedMail[]>;
   close(): Promise<void>;
 }
 
 export interface FakeSmtpOptions {
-  /** Puerto fijo. Sin él, el sistema elige uno libre. */
+  /** Fixed port. Without it, the system picks a free one. */
   port?: number;
-  /** Destinatarios que el servidor rechaza, para probar ese camino. */
+  /** Recipients the server rejects, to test that path. */
   rejectRecipients?: readonly string[];
 }
 
@@ -52,7 +52,7 @@ function decodeQuotedPrintable(text: string): Buffer {
   return Buffer.from(bytes);
 }
 
-/** Palabras codificadas de una cabecera: `=?UTF-8?Q?...?=` o `=?UTF-8?B?...?=`. */
+/** Encoded words of a header: `=?UTF-8?Q?...?=` or `=?UTF-8?B?...?=`. */
 function decodeHeader(value: string): string {
   return value
     .replace(/(\?=)\s+(=\?)/g, "$1$2")
@@ -68,7 +68,7 @@ function parseMail(raw: string, envelopeFrom: string, envelopeTo: string[]): Rec
   const head = split === -1 ? raw : raw.slice(0, split);
   const body = split === -1 ? "" : raw.slice(split + 4);
   const headers: Record<string, string> = {};
-  // Una cabecera larga sigue en la línea siguiente, que empieza con espacio.
+  // A long header goes on in the next line, which starts with a space.
   for (const line of head.replace(/\r\n[ \t]+/g, " ").split("\r\n")) {
     const colon = line.indexOf(":");
     if (colon > 0)
@@ -100,7 +100,7 @@ export async function startFakeSmtpServer(options: FakeSmtpOptions = {}): Promis
     sockets.add(socket);
     socket.on("close", () => sockets.delete(socket));
     socket.on("error", () => socket.destroy());
-    // Los bytes se guardan uno a uno en un texto, para no partir un carácter entre dos trozos.
+    // The bytes are kept one by one in a text, so as not to split a character between two chunks.
     socket.setEncoding("latin1");
     let buffer = "";
     let inData = false;
@@ -112,7 +112,8 @@ export async function startFakeSmtpServer(options: FakeSmtpOptions = {}): Promis
     const onCommand = (line: string) => {
       const verb = line.split(/[ :]/)[0]?.toUpperCase() ?? "";
       if (verb === "EHLO" || verb === "HELO") {
-        // No ofrece cifrado ni usuarios: quien exija alguno de los dos no debe poder mandar.
+        // It offers no encryption or users: whoever demands either of the two must not be able to
+        // send.
         socket.write("250-mixto-prueba\r\n250-8BITMIME\r\n250 SMTPUTF8\r\n");
       } else if (verb === "MAIL") {
         from = addressOf(line);
@@ -151,13 +152,13 @@ export async function startFakeSmtpServer(options: FakeSmtpOptions = {}): Promis
       buffer += chunk;
       for (;;) {
         if (inData) {
-          // El mensaje termina con un punto solo en una línea.
+          // The message ends with a single dot on a line.
           const end = buffer.startsWith(".\r\n") ? 0 : buffer.indexOf("\r\n.\r\n");
           if (end === -1) return;
           const data = end === 0 ? "" : buffer.slice(0, end + 2);
           buffer = buffer.slice(end === 0 ? 3 : end + 5);
           inData = false;
-          // Una línea que empezaba con punto viaja con dos: se le quita el de más.
+          // A line that started with a dot travels with two: the extra one is removed.
           messages.push(parseMail(data.replace(/^\.\./gm, "."), from, to));
           from = "";
           to = [];

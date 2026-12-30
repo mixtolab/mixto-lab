@@ -19,7 +19,7 @@ interface Call {
   body: unknown;
 }
 
-/** Un `fetch` falso: anota lo que se pidió y responde lo que se le dijo. */
+/** A fake `fetch`: it notes what was asked and answers what it was told. */
 function fakeFetch(respond: (call: Call) => Response | Promise<Response>) {
   const calls: Call[] = [];
   const impl = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -80,7 +80,7 @@ describe("cliente de datasets", () => {
       ["PUT", "/api/w/ws/datasets/d1/cache", { policy: { kind: "duration", seconds: 900 } }],
       ["PUT", "/api/w/ws/datasets/d1/cache", { policy: null }],
     ]);
-    // Una respuesta que no calza con el esquema no pasa.
+    // A response that does not match the schema does not pass.
     const bad = createDatasetClient("ws", fakeFetch(() => json({ own: { kind: "siempre" } })).impl);
     expect(await bad.cacheSettings("d1")).toMatchObject({ ok: false, code: "unexpected_response" });
   });
@@ -124,7 +124,7 @@ describe("cliente de datasets", () => {
       ["PUT", "/api/w/ws/datasets/d1/cache/stale", { seconds: 3600 }],
       ["PUT", "/api/w/ws/datasets/d1/cache/stale", { seconds: null }],
     ]);
-    // Un tope fuera de rango en la respuesta no pasa el esquema.
+    // An out-of-range cap in the response does not pass the schema.
     const bad = createDatasetClient(
       "ws",
       fakeFetch(() =>
@@ -267,7 +267,7 @@ describe("cliente de datasets", () => {
       { name: "id", type: "integer" },
       { name: "", type: "text" },
     ]);
-    // Un nombre vacío se guarda como column_<posición> (ADR 0038).
+    // An empty name is saved as column_<position> (ADR 0038).
     expect(measuredColumns(response.value.columns, [])?.columns.map((c) => c.name)).toEqual([
       "id",
       "id",
@@ -412,7 +412,7 @@ describe("lo que el motor cuenta de un rechazo", () => {
       typedParameters: [
         { parameter: "codigo", type: "decimal" },
         { parameter: "dia", type: "date" },
-        // Un tipo que esta pantalla no conoce (un motor más nuevo) no rompe nada.
+        // A type this screen does not know (a newer engine) breaks nothing.
         { parameter: "otro", type: "geografia" },
         { tipo: "sin nombre" },
         "no es un objeto",
@@ -490,7 +490,7 @@ describe("mensajes de error", () => {
     expect(errorKey({ code: "rate_limited", reason: "person_jobs_limit" })).toBe(
       "person_jobs_limit",
     );
-    // El de la conexión sigue diciendo lo de siempre.
+    // The connection's one still says what it always said.
     expect(errorKey({ code: "rate_limited", reason: "connection_busy" })).toBe("rate_limited");
   });
 
@@ -602,7 +602,7 @@ describe("consultas largas y cancelar", () => {
     expect(response).toMatchObject({ ok: false, status: 400, reason: "not_read_only" });
   });
 
-  // Revisión: salir del editor no deja preguntando por una consulta larga hasta que termine.
+  // Review: leaving the editor does not leave it asking about a long query until it finishes.
   it("dejar de mirar una consulta larga deja de preguntar, sin cancelarla", async () => {
     const controller = new AbortController();
     const { impl, calls } = fakeFetch((call) => {

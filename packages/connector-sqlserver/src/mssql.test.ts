@@ -1,7 +1,7 @@
 /**
- * El comportamiento propio de SQL Server que la suite de conformidad no mira: qué cuentas se
- * rechazan por poder escribir, el catálogo con permisos a medias, los números exactos, los textos
- * en una base con página de códigos, los plazos y la cancelación. Contra un servidor de verdad
+ * The behavior particular to SQL Server that the conformance suite does not look at: which accounts
+ * are rejected for being able to write, the catalog with partial permissions, the exact numbers,
+ * the texts in a database with a code page, the deadlines and cancellation. Against a real server
  * (`TEST_SQLSERVER_URL`).
  */
 import { randomUUID } from "node:crypto";
@@ -32,12 +32,12 @@ const LIMITS: ExecutionLimits = {
   timeoutMs: 30_000,
 };
 
-/** Nombres que, sin citar, el servidor lee como otra cosa al preguntar por un permiso. */
+/** Names that, unquoted, the server reads as something else on asking for a permission. */
 const HOSTILE_NAMES = ["a.b", "c]d", "e[f", 'g"h', "i'j"];
 const bracket = (name: string) => `[${name.replaceAll("]", "]]")}]`;
 const HOSTILE_COLUMNS = HOSTILE_NAMES.map((name) => `${bracket(name)} int`).join(", ");
 
-/** Cuenta que solo lee: el punto de partida de las demás. */
+/** Account that only reads: the starting point of the others. */
 const reads = (user: string) => [`ALTER ROLE db_datareader ADD MEMBER ${user}`];
 
 serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () => {
@@ -174,7 +174,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
       }
     });
 
-    /** En una base del sistema, donde la cuenta entra con un usuario que se borra al terminar. */
+    /** In a system database, where the account enters with a user that is deleted on finishing. */
     const system: readonly (readonly [string, string, (user: string) => readonly string[]])[] = [
       ["db_owner en msdb", "msdb", (u) => [`ALTER ROLE db_owner ADD MEMBER ${u}`]],
       [
@@ -198,8 +198,8 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
     it.each(system)("rechaza la de %s", async (_, database, grants) => {
       const config = await db.account(reads);
       const user = bracket(config.user);
-      // Sin quedarse adentro (`USE`): con alguien en `model` el servidor no puede crear bases, y si otra
-      // prueba pide una, mientras espera no deja leer los permisos del servidor.
+      // Without staying inside (`USE`): with someone in `model` the server cannot create databases, and
+      // if another test asks for one, while it waits it does not let the server permissions be read.
       const inside = (sql: string) => db.server(inDatabase(database, sql));
       await inside(`CREATE USER ${user} FOR LOGIN ${user}`);
       try {
@@ -218,7 +218,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
       try {
         expect(await failureOf(session(config))).toBe("permission");
       } finally {
-        // Una entrada con permisos dados sobre ella no se puede borrar.
+        // A login with permissions given on it cannot be deleted.
         await db.server(`REVOKE ${grant} FROM ${bracket(config.user)}`);
       }
     });
@@ -237,7 +237,10 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
     });
   });
 
-  /** Base aparte: lo que se crea aquí no cambia lo que ven las cuentas de las demás pruebas. */
+  /**
+   * A separate database: what is created here does not change what the accounts of the other tests
+   * see.
+   */
   describe("las cuentas a las que se les esconde algo del examen", () => {
     let hidden: TestDatabase;
     let next = 0;
@@ -252,7 +255,9 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
       await hidden?.drop();
     });
 
-    /** No se consulta con ella, el aviso dice por qué, y la prueba de conexión dice que no se sabe. */
+    /**
+     * It is not queried with it, the warning says why, and the connection test says it is not known.
+     */
     const expectUnverified = async (config: TestConfig, says: string): Promise<SourceError> => {
       const error = await session(config).then(
         () => null,
@@ -262,7 +267,8 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
       expect(error.errorClass).toBe("permission");
       expect(error.help?.text.es).toContain("No se puede comprobar si esta cuenta solo lee");
       expect(error.help?.text.es).toContain(says);
-      // La prueba de conexión da el mismo aviso: al saltarse la revisión, o antes si nada se ve.
+      // The connection test gives the same warning: on skipping the check, or before if nothing is
+      // seen.
       const report = await connector.test(config, testContext());
       expect(report.writeAccess).toBe("unknown");
       const last = report.steps.at(-1);
@@ -272,7 +278,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
       return error;
     };
 
-    /** Lo que le deja escribir, y una orden que lo demuestra. */
+    /** What lets it write, and a command that proves it. */
     const writes = [
       [
         "una tabla",
@@ -318,7 +324,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
       it.each(writes)("no usa la que escribe en %s", async (_name, grant, proof) => {
         const config = await hidden.account((u) => [...reads(u), grant(u), ...(inside?.(u) ?? [])]);
         if (server) await hidden.server(server(bracket(config.user)));
-        // De verdad escribe: con la misma cuenta, y sin dejar nada.
+        // It really writes: with the same account, and without leaving anything.
         const own = await connectDriver(config, testContext(), new AbortController().signal);
         try {
           await ownQuery(own, `BEGIN TRANSACTION; ${proof}; ROLLBACK`);
@@ -401,7 +407,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
         await hidden.server(`DENY VIEW ANY DATABASE TO ${user}`);
         const error = await expectUnverified(config, "no ve las otras bases");
         await hidden.server(error.help?.code ?? "");
-        // Ahora ve la otra base, y se sabe que ahí escribe.
+        // Now it sees the other database, and it is known that it writes there.
         expect((await connector.test(config, testContext())).writeAccess).toBe("detected");
         await other.sql(`DROP USER ${user}`);
         expect(await rowsOf(await session(config), "SELECT 1 AS n")).toEqual([[1]]);
@@ -425,8 +431,8 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
         await contained.sql("ALTER ROLE db_datareader ADD MEMBER interna");
         await guests.sql("CREATE TABLE cosas (id int)");
         await guests.sql("GRANT CONNECT TO guest");
-        // Solo leer: a una base abierta a invitados entra también la cuenta de las pruebas que corren
-        // a la vez, y si ahí pudiera escribir, su examen la rechazaría con razón.
+        // Only read: into a database open to guests also enters the account of the tests running at
+        // the same time, and if it could write there, its exam would rightly reject it.
         await guests.sql("GRANT SELECT ON cosas TO guest");
         const config = { ...template, user: "interna", password };
         const own = await connectDriver(config, testContext(), new AbortController().signal);
@@ -477,7 +483,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
       await owned?.drop();
     });
 
-    /** Una tabla con su dueña puesta a mano, dentro de un esquema que se va a dar a otra. */
+    /** A table with its owner set by hand, inside a schema that is going to be given to another. */
     const schemaWithForeignTable = (schema: string) => [
       `EXEC (N'CREATE SCHEMA ${schema}')`,
       `CREATE TABLE ${schema}.t (id int)`,
@@ -504,7 +510,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
           owns("SCHEMA::e_rol", "duenas"),
         ],
       ],
-      // Sin nada dentro igual se puede borrar.
+      // With nothing inside it can be deleted all the same.
       [
         "un esquema vacío",
         "e_vacio",
@@ -606,13 +612,13 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
       ],
     ];
 
-    /** Lo que la cuenta crea mientras tuvo más permiso, y le queda a su nombre. */
+    /** What the account creates while it had more permission, and stays in its name. */
     const createdByIt = (user: string, sql: string) => [
       `ALTER ROLE db_owner ADD MEMBER ${user}`,
       `EXECUTE AS USER = N'${user.slice(1, -1)}'; ${sql}; REVERT;`,
       `ALTER ROLE db_owner DROP MEMBER ${user}`,
     ];
-    /** Cosas que no admiten `alter authorization`: hay que borrarlas. */
+    /** Things that do not admit `alter authorization`: they have to be deleted. */
     const kept: readonly Case[] = [
       [
         "una credencial de la base",
@@ -636,7 +642,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
       ],
     ];
 
-    /** Abre con la cuenta y entrega el aviso con que se rechaza. */
+    /** Opens with the account and delivers the warning with which it is rejected. */
     const refusalOf = async (config: TestConfig) => {
       const error: unknown = await session(config).then(
         () => null,
@@ -710,7 +716,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
       }
     });
 
-    /** Las vistas con una columna de dueña que no hace falta preguntar, y por qué. */
+    /** The views with an owner column that does not need asking about, and why. */
     const NOT_ASKED: Readonly<Record<string, readonly string[]>> = {
       "son objetos: entran por sys.objects": [
         "all_objects",
@@ -781,7 +787,8 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
     });
 
     it("usa la dueña de un esquema de los que vienen con la base, si no tiene nada", async () => {
-      // Se marca sin querer al dar el rol; no se puede borrar y dentro no hay qué cambiar.
+      // It is marked unintentionally on giving the role; it cannot be deleted and inside there is
+      // nothing to change.
       const config = await owned.account((u) => [...reads(u), owns("SCHEMA::db_datareader", u)]);
       expect(await rowsOf(await session(config), "SELECT 1 AS n")).toEqual([[1]]);
     });
@@ -835,7 +842,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
   describe("los enlaces a otros servidores", () => {
     it("sin permiso de la conexión no consulta, aunque el enlace le quede oculto", async () => {
       const link = `enlace_${randomUUID().slice(0, 8)}`;
-      // El enlace por defecto lleva a todos con una clave fija. No conecta a ninguna parte.
+      // The default link takes everyone with a fixed password. It connects nowhere.
       await db.server(
         `EXEC sp_addlinkedserver @server = N'${link}', @srvproduct = N'', @provider = N'MSOLEDBSQL', @datasrc = N'nadie.invalid'`,
       );
@@ -878,7 +885,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
       await db.server(`ALTER LOGIN ${bracket(config.user)} WITH DEFAULT_LANGUAGE = Spanish`);
       const rows = await rowsOf(
         await session(config),
-        // Los parámetros van marcados con su tipo, como los escribe el motor.
+        // Parameters go marked with their type, as the engine writes them.
         `SELECT @@LANGUAGE, @@DATEFIRST, DATENAME(month, CAST(@p1 AS date)),
            CAST(CAST(@p2 AS datetime2(7)) AS varchar(30))`,
         [
@@ -894,7 +901,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
         .split("\n")
         .filter((line) => line.startsWith("create login"));
       if (!create) throw new Error("La ayuda no crea una entrada");
-      // Con otro nombre, para no chocar con una cuenta que exista.
+      // With another name, so as not to clash with an existing account.
       const name = `ejemplo_${randomUUID().slice(0, 8)}`;
       await expect(db.server(create.replace("mixto_reader", name))).rejects.toThrow();
     });
@@ -917,7 +924,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
     it("da las mismas columnas que preguntando al servidor por cada una", async () => {
       const own = await createTestDatabase();
       try {
-        // Cada tabla, con lo que se le da y se le niega a la cuenta, a su rol o a todos.
+        // Each table, with what is given and denied to the account, its role or everyone.
         const cases: readonly ((table: string, user: string) => readonly string[])[] = [
           () => [],
           (t, u) => [`GRANT SELECT ON ${t} TO ${u}`],
@@ -964,14 +971,17 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
           columns.map((column) => [path.join("."), column.name]),
         );
         expect(listed).toEqual(asked);
-        // Ocho casos con alguna columna, la vista y las dos del esquema.
+        // Eight cases with some column, the view and the two of the schema.
         expect(new Set(asked.map(([table]) => table)).size).toBe(11);
       } finally {
         await own.drop();
       }
     });
 
-    /** Lo que se le niega para que no vea sus permisos: en la base, por un rol suyo o en el servidor. */
+    /**
+     * What is denied to it so it does not see its permissions: on the database, through a role of its
+     * own or on the server.
+     */
     const blind: readonly (readonly [
       string,
       { inside?: (user: string) => readonly string[]; server?: (login: string) => string },
@@ -1010,7 +1020,8 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
             ...(inside?.(u) ?? []),
           ]);
           if (server) await own.server(server(bracket(config.user)));
-          // Sin abrir una sesión: el listado no depende de si la cuenta se acepta para consultar.
+          // Without opening a session: the listing does not depend on whether the account is
+          // accepted for querying.
           const connection = await connectDriver(
             config,
             testContext(),
@@ -1106,7 +1117,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
 
     it("caben justo los que el conector declara", async () => {
       expect(await listed(MAX_PARAMETERS)).toHaveLength(MAX_PARAMETERS);
-      // Uno más ya lo rechaza el servidor: por eso el motor avisa antes.
+      // One more and the server already rejects it: that is why the engine warns before.
       expect(await failureOf(listed(MAX_PARAMETERS + 1))).not.toBe("no error");
     });
   });
@@ -1127,7 +1138,8 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
         expect(await by("ancho", WIDE)).toEqual([[1]]);
         expect(await by("angosto", "niño")).toEqual([[1]]);
         expect(await rowsOf(on, `SELECT id FROM t WHERE ancho = N'${WIDE}'`)).toEqual([[1]]);
-        // Así lo lee el servidor: sin `N`, lo que no cabe en la página de la base se pierde.
+        // That is how the server reads it: without `N`, what does not fit in the database's code
+        // page is lost.
         expect(await rowsOf(on, `SELECT id FROM t WHERE ancho = '${WIDE}'`)).toEqual([]);
       } finally {
         await Promise.all(open.splice(0).map((opened) => opened.close()));
@@ -1137,7 +1149,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
   });
 
   describe("plazos, cancelación y tope de filas", () => {
-    /** Miles de millones de filas y ninguna que salga: corre hasta que la corten. */
+    /** Billions of rows and none that comes out: it runs until it is cut. */
     const SILENT = "SELECT a.n FROM numeros a, numeros b, numeros c WHERE a.n + b.n + c.n = -1";
     const STREAM = "SELECT a.n FROM numeros a, numeros b, numeros c";
 
@@ -1164,7 +1176,7 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
 
     it.each([
       ["trabada", "la sesión", []],
-      // El reloj de la sesión no suena nunca: el plazo lo cuenta el servidor.
+      // The session clock never rings: the deadline is counted by the server.
       ["trabada_tarde", "el servidor", ["setTimeout"]],
     ] as const)(
       "esperando un candado (%s), el plazo lo da %s y es plazo vencido",
@@ -1211,10 +1223,10 @@ serviceSuite("sqlserver", ["TEST_SQLSERVER_URL"], "conector de SQL Server", () =
       await usable(on);
     });
 
-    /** Un resultado del que se leyó el primer lote y nadie pide más. */
+    /** A result whose first batch was read and nobody asks for more. */
     const stalled = async (on: ConnectorSession, timeoutMs: number, signal: AbortSignal) => {
       if (!on.execute) throw new Error("no execute");
-      // Sin un tope de filas que se pueda alcanzar: solo el corte la termina.
+      // Without a row cap that can be reached: only the cut ends it.
       const limits = {
         ...LIMITS,
         maxRows: Number.MAX_SAFE_INTEGER,

@@ -159,8 +159,8 @@ describe("logger", () => {
   });
 
   it("de una consulta fallida escribe la consulta y la causa, nunca los valores enviados", () => {
-    // La forma del error de consulta de la capa de datos: mensaje con los valores, y las
-    // propiedades `query` y `params`.
+    // The shape of the data layer's query error: message with the values, and the `query` and
+    // `params` properties.
     const query = 'insert into "account" ("user_id", "password") values ($1, $2)';
     const params = ["0190a1b2-0000-7000-8000-000000000001", "hash-de-prueba-9f8e7d"];
     const cause = Object.assign(new Error("connection terminated"), { code: "57P01" });
@@ -218,10 +218,10 @@ describe("logger", () => {
 });
 
 describe("credenciales en texto libre", () => {
-  // Valores inventados y distintos entre sí: si uno queda en la línea, se sabe cuál.
+  // Made-up values, different from each other: if one remains on the line, it is known which.
   const SECRET = "vlr-inventado-7f3a9c";
 
-  /** Cada forma pedida, con el secreto en `SECRET`. */
+  /** Each asked form, with the secret in `SECRET`. */
   const FORMS: string[] = [
     `Authorization: Bearer ${SECRET}`,
     `authorization: Basic ${SECRET}`,
@@ -245,7 +245,7 @@ describe("credenciales en texto libre", () => {
     "client_secret",
     "private_key",
   ];
-  /** Cada nombre, escrito con `=` o `:`, con o sin comillas, y dentro de un JSON. */
+  /** Each name, written with `=` or `:`, with or without quotes, and inside a JSON. */
   const PAIRS = (key: string): string[] => [
     `${key}=${SECRET}`,
     `${key}: ${SECRET}`,
@@ -259,7 +259,7 @@ describe("credenciales en texto libre", () => {
     `${key.toUpperCase()}=${SECRET}`,
     JSON.stringify({ user: "ana", [key]: SECRET, n: 1 }),
     JSON.stringify({ [key]: SECRET }, null, 2),
-    // Un JSON citado dentro de otro texto, como queda el cuerpo de una respuesta en un error.
+    // A quoted JSON inside another text, as the body of a response ends up in an error.
     JSON.stringify(JSON.stringify({ [key]: SECRET })),
   ];
   const ALL = [...FORMS, ...KEYS.flatMap(PAIRS)];
@@ -274,7 +274,7 @@ describe("credenciales en texto libre", () => {
     logger.error(`sent ${form} and failed`, { error, sent: form });
     const line = JSON.stringify(lines[0]);
     expect(line).not.toContain(SECRET);
-    // El mensaje, el del error y su traza llevan la marca: se ve que algo se tapó.
+    // The message, the error's and its trace carry the mark: it is seen that something was covered.
     const logged = lines[0] as { msg: string; error: { message: string; stack: string } };
     expect(logged.msg).toContain("[redacted]");
     expect(logged.error.message).toContain("[redacted]");
@@ -302,21 +302,21 @@ describe("credenciales en texto libre", () => {
       ["x-api-key: ak-1", "x-api-key: [redacted]"],
       ["host=db password=pw-1 dbname=app", "host=db password=[redacted] dbname=app"],
       ["host=db password='p w\\'1' dbname=app", "host=db password='[redacted]' dbname=app"],
-      // Así nombra Postgres el valor que se repite en una llave única.
+      // This is how Postgres names the value that repeats in a unique key.
       ["Key (api_key)=(ak-1) already exists.", "Key (api_key)=[redacted] already exists."],
       ['Error: password="pw-1". Try again.', 'Error: password="[redacted]". Try again.'],
-      // Una comilla pegada a una letra es parte del valor, no lo cierra.
+      // A quote stuck to a letter is part of the value, it does not close it.
       ["password='it''s' fin", "password='[redacted]' fin"],
       ['password="ab"cd" fin', 'password="[redacted]" fin'],
-      // Sin cerrar, se tapa hasta el final: ante la duda, de más.
+      // Unclosed, it is covered to the end: when in doubt, too much.
       ['token="tk-1 sin cerrar', 'token="[redacted]'],
-      // Lo que ya tapó la regla de las direcciones queda como estaba.
+      // What the address rule already covered stays as it was.
       [
         "https://x.example.test/cb?access_token=tk-1#f",
         "https://x.example.test/cb?access_token=[redacted]#f",
       ],
       ["?token=tk-1&x=1", "?token=[redacted]&x=1"],
-      // El nombre de un parámetro llega hasta su `=`, también con otro `?` adentro.
+      // The name of a parameter reaches its `=`, also with another `?` inside.
       ["?pass?y=1&z=2", "?pass?y=[redacted]&z=2"],
       ["?a=b?token=c", "?a=b?token=[redacted]"],
     ];
@@ -324,9 +324,9 @@ describe("credenciales en texto libre", () => {
   });
 
   describe("un JSON citado dentro de otro texto", () => {
-    // Citar un texto dobla sus barras y le suma una a cada comilla. Un valor con espacios (una
-    // llave, una frase de paso, `Bearer ...`) va entre comillas con barra: termina en la comilla
-    // de su mismo nivel, no en el primer espacio.
+    // Quoting a text doubles its slashes and adds one to each quote. A value with spaces (a key, a
+    // passphrase, `Bearer ...`) goes between slashed quotes: it ends at the quote of its same
+    // level, not at the first space.
     const quoted = (value: unknown, times: number): string => {
       let text = JSON.stringify(value);
       for (let i = 0; i < times; i += 1) text = JSON.stringify(text);
@@ -353,7 +353,8 @@ describe("credenciales en texto libre", () => {
             `body: ${quoted({ user: "ana", [key]: inner, n: 1 }, times)} fin`;
           const out = scrub(body(value));
           for (const piece of pieces) expect(out, `${label}, ${key}`).not.toContain(piece);
-          // Lo que va antes y después del valor queda igual: se tapa el valor, no la línea.
+          // What goes before and after the value stays the same: the value is covered, not the
+          // line.
           expect(out, `${label}, ${key}`).toBe(body("[redacted]"));
           expect(scrub(out)).toBe(out);
         }
@@ -377,7 +378,8 @@ describe("credenciales en texto libre", () => {
     });
 
     it("un valor mal escrito, con una comilla del mismo nivel pegada a una letra", () => {
-      // Igual que con las comillas sin barra: esa comilla es parte del valor, no lo cierra.
+      // The same as with quotes without slash: that quote is part of the value, it does not close
+      // it.
       expect(scrub('{\\"password\\":\\"ab\\"cd\\"} fin')).toBe(
         '{\\"password\\":\\"[redacted]\\"} fin',
       );
@@ -391,7 +393,7 @@ describe("credenciales en texto libre", () => {
     });
 
     it("unas barras que no son las de una comilla citada: el valor va sin comillas", () => {
-      // Dos barras y una comilla es una barra escrita y una comilla que cierra otra cosa.
+      // Two slashes and a quote is a written slash and a quote that closes something else.
       expect(scrub('token=\\\\"tk-1 sigue')).toBe("token=[redacted] sigue");
     });
   });
@@ -409,7 +411,7 @@ describe("credenciales en texto libre", () => {
       expect(scrub(text)).toBe(clean);
       expect(scrub(clean)).toBe(clean);
     }
-    // Los roles de lectura de la base comparten el comienzo y no son secretos.
+    // The database read roles share their start and are not secrets.
     const role = "el rol mixto_reader_0123456789abcdef0123456789abcdef no existe";
     expect(scrub(role)).toBe(role);
     const { logger, lines } = capture();
@@ -448,15 +450,15 @@ describe("credenciales en texto libre", () => {
   });
 
   it("tapa de más donde un nombre de secreto va delante de un valor que no lo es", () => {
-    // Pasa con SQL: en un error de la fuente que repite la consulta, o en la auditoría de un
-    // dataset. Se tapa igual: no hay manera de saber que el valor no es un secreto.
+    // It happens with SQL: in a source error that repeats the query, or in a dataset's audit. It is
+    // covered just the same: there is no way to know the value is not a secret.
     expect(scrub("where token = {{token}} and n = 1")).toBe("where token = [redacted] and n = 1");
     expect(scrub("Invalid token: expected 3 parts")).toBe("Invalid token: [redacted] 3 parts");
   });
 
   it("pasar dos veces deja lo mismo que pasar una", () => {
-    // Un error de la fuente pasa por `scrub` al armarse, otra vez al rearmarse y otra al
-    // escribirse en el registro.
+    // A source error goes through `scrub` on being built, again on being rebuilt and another on
+    // being written to the log.
     const clipped = `${"x".repeat(3990)} token=${SECRET}`.slice(0, 4000).concat("…");
     for (const text of [...ALL, clipped, 'token="sin cerrar', "Cookie: a=1\nb"]) {
       const once = scrub(text);
@@ -472,11 +474,11 @@ describe("scrub con un texto largo", () => {
     head + unit.repeat(Math.ceil((MiB - head.length) / unit.length));
 
   /**
-   * Cada caso es 1 MiB. Los de "sin coincidencias" hacen que una regla empiece a leer y no
-   * termine de reconocer nada: es donde una expresión que retrocede se vuelve lenta. Medido el
-   * 20-nov-2026: con las reglas de antes, con solo 64 KiB, `a.` tardaba 1,6 s, `?` repetido
-   * 2,2 s, `?token` 0,4 s y `private-` 0,4 s, y crecía con el cuadrado del largo (con 1 MiB,
-   * minutos). Con las de ahora cada caso de 1 MiB tarda menos de 35 ms.
+   * Each case is 1 MiB. The "no matches" ones make a rule start reading and never finish
+   * recognizing anything: it is where a backtracking expression becomes slow. Measured on
+   * 20-Nov-2026: with the previous rules, with only 64 KiB, `a.` took 1.6 s, repeated `?` 2.2 s,
+   * `?token` 0.4 s and `private-` 0.4 s, and it grew with the square of the length (with 1 MiB,
+   * minutes). With the current ones each 1 MiB case takes less than 35 ms.
    */
   const NONE: [string, string][] = [
     ["texto corriente", fill("lorem ipsum dolor sit amet ")],
@@ -533,7 +535,8 @@ describe("scrub con un texto largo", () => {
 
   it.each([
     ["comillas con barra que se abren y se cierran", fill('token=\\"a\\", '), Math.ceil(MiB / 13)],
-    // Pegada a una letra, la comilla no cierra: todo es un solo valor, hasta la última.
+    // Stuck to a letter, the quote does not close: everything is a single value, up to the last
+    // one.
     ["comillas con barra pegadas a una letra", fill('token=\\"'), 1],
     ["barras detrás del nombre, sin comilla", fill("\\", "token"), 0],
     ["barras detrás de cada nombre", fill("token\\\\\\"), 0],
@@ -546,12 +549,12 @@ describe("scrub con un texto largo", () => {
 });
 
 /**
- * Los errores que manda el servidor de Postgres (ADR 0123): el mensaje se escribe solo si su
- * clase está en la lista cerrada de las que no repiten un valor recibido. Los mensajes de estos
- * casos son los de errores de verdad de Postgres 16, con valores inventados.
+ * The errors the Postgres server sends (ADR 0123): the message is written only if its class is on
+ * the closed list of those that do not repeat a received value. The messages of these cases are
+ * those of real Postgres 16 errors, with made-up values.
  */
 describe("errores de Postgres", () => {
-  /** Un error con la forma que entrega el conductor de Postgres. */
+  /** An error with the shape the Postgres driver delivers. */
   function pgError(code: string, message: string, fields: Record<string, string> = {}): Error {
     return Object.assign(new Error(message), {
       name: "error",
@@ -562,7 +565,7 @@ describe("errores de Postgres", () => {
     });
   }
 
-  /** Una consulta fallida de la capa de datos, con sus valores y el error de Postgres de causa. */
+  /** A failed query of the data layer, with its values and the Postgres error as cause. */
   function failedQuery(cause: Error, params: unknown[]): Error {
     const query = 'select * from "session" where "user_id" = $1';
     return Object.assign(new Error(`Failed query: ${query}\nparams: ${params}`, { cause }), {
@@ -654,16 +657,16 @@ describe("errores de Postgres", () => {
         },
       },
     });
-    // La traza tampoco lo repite, y sigue diciendo dónde pasó.
+    // The trace does not repeat it either, and still says where it happened.
     const logged = lines[0]?.error as { cause: { stack?: string } };
     expect(logged.cause.stack).toContain("    at ");
   });
 
   it("solo es un error de Postgres el que trae `severity` y un código SQLSTATE", () => {
-    // Uno de Node con un código de cinco letras, sin `severity`: su mensaje se escribe como siempre.
+    // A Node one with a five-letter code, without `severity`: its message is written as always.
     const pipe = Object.assign(new Error("write EPIPE"), { code: "EPIPE", syscall: "write" });
     expect(redact(pipe)).toMatchObject({ message: "write EPIPE", code: "EPIPE" });
-    // Con `severity` pero un código con otra forma, tampoco es de Postgres.
+    // With `severity` but a code with another shape, it is not from Postgres either.
     const reset = Object.assign(new Error("read ECONNRESET"), {
       severity: "ERROR",
       code: "ECONNRESET",
@@ -685,15 +688,15 @@ describe("errores de Postgres", () => {
 });
 
 /**
- * Revisión (ADR 0123, "Cambios de la revisión"): la traza de un error cuyo mensaje se
- * rehace no puede traer un trozo del mensaje original, y un `RAISE` no escribe su texto aunque use
- * un código de la lista.
+ * Review (ADR 0123, "Changes from the review"): the trace of an error whose message is rebuilt
+ * cannot bring a piece of the original message, and a `RAISE` does not write its text even if it
+ * uses a code on the list.
  */
 describe("revisión: la traza rehecha y los RAISE", () => {
   const SECRET = "secreto-inventado-4301";
 
   it("un valor con forma de paso de traza no arrastra a la traza los valores que le siguen", () => {
-    // El primer valor es un texto libre de varias líneas; el segundo, el secreto.
+    // The first value is a free multi-line text; the second, the secret.
     const query = 'update "session" set "name" = $1 where "token" = $2';
     const params = ["x\n    at y", SECRET];
     const error = Object.assign(new Error(`Failed query: ${query}\nparams: ${params}`), {
@@ -703,7 +706,7 @@ describe("revisión: la traza rehecha y los RAISE", () => {
     const out = redact(error) as { message: string; stack: string };
     expect(JSON.stringify(out)).not.toContain(SECRET);
     expect(out.stack).not.toContain("at y");
-    // Sigue diciendo dónde pasó: los pasos de verdad quedan, detrás del mensaje tapado.
+    // It still says where it happened: the real steps remain, behind the covered message.
     expect(out.stack.startsWith(`Error: ${out.message}\n    at `)).toBe(true);
     expect(out.stack).toContain("log.test.ts");
   });
@@ -725,7 +728,8 @@ describe("revisión: la traza rehecha y los RAISE", () => {
     expect((redact(empty) as { stack: string }).stack).toMatch(
       /^Error: \[redacted\]\n {4}at .*log\.test\.ts/,
     );
-    // `Error: Err`: el mensaje aparece antes, dentro del nombre; vale la aparición con pasos detrás.
+    // `Error: Err`: the message appears before, inside the name; the occurrence with steps behind
+    // counts.
     const inName = Object.assign(new Error("Err"), { severity: "ERROR", code: "22P02" });
     expect((redact(inName) as { stack: string }).stack).toMatch(
       /^Error: \[redacted\]\n {4}at .*log\.test\.ts/,
@@ -738,12 +742,13 @@ describe("revisión: la traza rehecha y los RAISE", () => {
       query,
       params: ["a"],
     });
-    // Alguien cambió el mensaje con la traza ya armada: no se sabe dónde termina el viejo en ella.
+    // Someone changed the message with the trace already built: it is not known where the old one
+    // ends in it.
     expect(error.stack).toContain(SECRET);
     error.message = "otro mensaje";
     const out = redact(error) as { stack: string };
     expect(out.stack).toBe("Error: Failed query: select 1");
-    // Lo mismo si lo que sigue al mensaje no son solo pasos.
+    // The same if what follows the message are not only steps.
     const odd = Object.assign(new Error("Failed query: q"), { query: "q", params: [] });
     odd.stack = `Error: Failed query: q\nparams: ${SECRET}\n    at paso (archivo.ts:1:1)`;
     expect(redact(odd)).toMatchObject({ stack: "Error: Failed query: q" });

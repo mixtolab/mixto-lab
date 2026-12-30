@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import es from "../../messages/es.json";
 import { getAppFormat } from "./server-format";
 
-// La zona «del servidor» y la «del espacio» son dos inventadas para la prueba, lejos una de otra.
+// The «server» zone and the «workspace» one are two made up for the test, far from each other.
 vi.mock("next-intl/server", () => ({
   getLocale: async () => "es",
   getTimeZone: async () => "Etc/GMT+3",

@@ -1,7 +1,8 @@
 /**
- * Un tipo de conexión que no sabe resumir en la fuente (no declara `grouping`). Sobre un resultado que
- * no cabe en el tope de filas no da un número calculado con una parte: dice que no puede, y el widget lo
- * lee con su texto. Es un MariaDB de verdad al que se le quita esa declaración. Los datos son inventados.
+ * A connection type that does not know how to summarize at the source (does not declare `grouping`). On a
+ * result that does not fit in the row cap it does not give a number calculated with a part: it says it
+ * cannot, and the widget reads it with its text. It is a real MariaDB with that declaration taken away.
+ * The data is made up.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -39,7 +40,7 @@ import { ShapeRunner, shapePoolOf } from "./shape-runner";
 import { addMember, insertUser, insertWorkspace, roomy } from "./test-helpers";
 import { compiledWorker, SHAPE_WORKER } from "./testing/compiled-worker";
 
-// Las formas corren en un hilo: aquí arranca ya compilado (ADR 0263).
+// The shapes run in a thread: here it starts already compiled (ADR 0263).
 const COMPILED = await compiledWorker(SHAPE_WORKER);
 
 const CEILING = {
@@ -56,7 +57,7 @@ const box = createSecretBox({
 
 function withoutGrouping() {
   const { manifest, test, open } = createMariadbConnector();
-  // Sin resumir tampoco se calculan fórmulas: se quitan juntas.
+  // Without summarizing, formulas are not calculated either: they are removed together.
   const { grouping: _, formulas: _f, valueTypes: _v, ...dialect } = manifest.dialect;
   return defineConnector({ manifest: { ...manifest, dialect }, upgrades: {}, test, open });
 }

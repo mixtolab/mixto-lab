@@ -1,6 +1,6 @@
 /**
- * Concurrencia por conexión (tarea 11 de F1), con la base de verdad. Cada "instancia" es una
- * conexión propia a la misma base: lo que se reparte vive en las filas, no en la memoria.
+ * Concurrency per connection (task 11 of F1), with the real database. Each "instance" is a
+ * connection of its own to the same database: what is distributed lives in the rows, not in memory.
  */
 import { isAppError, uuidv7 } from "@mixto/core";
 import { closeDatabase, connection, createDatabase, type Database, querySlot } from "@mixto/db";
@@ -22,15 +22,15 @@ let db: Database;
 let other: Database;
 let connectionId: string;
 
-// Una espera de un minuto: las pruebas que no miran el reloj no deben fallar por él. Con cada
-// sentencia de la base 120 ms más lenta (medido en la revisión), una espera de 2 s hacía
-// fallar "perdió su fila" por `queue_timeout` y no por lo que cuida. Las que sí cuidan la espera
-// de la cola ponen la suya (`queue_timeout`, y las del candado).
+// A wait of one minute: the tests that do not look at the clock must not fail because of it. With
+// each database statement 120 ms slower (measured in the review), a 2 s wait made "lost its row"
+// fail by `queue_timeout` and not by what it looks after. Those that do look after the queue wait
+// set their own (`queue_timeout`, and the lock ones).
 const POLICY: SlotPolicy = { maxConcurrent: 2, maxWaiting: 3, maxWaitMs: 60_000 };
 
-// Desde la tarea 24 cada petición es de una persona. Estas pruebas cuidan el tope de la conexión y
-// el orden de la cola, no a la persona: cada petición es de una persona distinta (como eran antes,
-// sin dueño), así que los topes por persona no entran en ellas. Los de la persona están en
+// Since task 24 each request belongs to a person. These tests look after the connection cap and the
+// queue order, not the person: each request is of a different person (as they were before, without
+// an owner), so the per-person caps do not come into them. The person ones are in
 // `query-slots-person.test.ts`.
 const PEOPLE = 400;
 let people: string[] = [];
@@ -42,12 +42,12 @@ function hold(): SlotOptions {
 }
 
 /**
- * Un aviso de "se soltó un lugar" para quien espera en la cola: la prueba que quiere ver varios
- * relevos no espera los 250 ms del producto entre uno y otro ni sondea sin parar (cada sondeo es
- * una sentencia más sobre la fila de la conexión, y con la base lenta atrasa a todos). Cada
- * espera sale al próximo aviso, o en seguida si hubo uno desde que miró la cola por última vez
- * (así ninguno se pierde), y de todos modos al sondeo del producto: el aviso solo apura, ningún
- * resultado depende de él.
+ * A notice of "a slot was released" for whoever waits in the queue: the test that wants to see
+ * several handovers does not wait the product's 250 ms between one and another or poll without
+ * stopping (each poll is one more statement on the connection row, and with a slow database it
+ * delays everyone). Each wait comes out on the next notice, or at once if there was one since it
+ * last looked at the queue (so none is lost), and in any case on the product's poll: the notice
+ * only hurries, no result depends on it.
  */
 function releases() {
   let generation = 0;
@@ -56,7 +56,7 @@ function releases() {
     generation += 1;
     for (const wake of [...listeners]) wake();
   };
-  /** La espera de una sola petición: lleva la cuenta de los avisos que ya vio. */
+  /** The wait of a single request: it keeps count of the notices it already saw. */
   const sleepFor = (): NonNullable<SlotOptions["sleep"]> => {
     let seen = generation;
     return async (ms, signal) => {
@@ -78,7 +78,10 @@ function releases() {
   return { notify, sleepFor };
 }
 
-/** Una espera que solo termina cuando se activa la señal: ve que la cola se la pasa y la escucha. */
+/**
+ * A wait that only ends when the signal is activated: it sees that the queue passes it and listens
+ * to it.
+ */
 const untilAborted: NonNullable<SlotOptions["sleep"]> = (_ms, signal) =>
   new Promise<void>((resolve, reject) => {
     if (!signal) return reject(new Error("the queue slept without a signal"));
@@ -87,8 +90,8 @@ const untilAborted: NonNullable<SlotOptions["sleep"]> = (_ms, signal) =>
   });
 
 /**
- * Una señal que se activa cuando termina la prueba, por su plazo o por la falla de una comprobación,
- * o cuando `stop` se activa: lo que la prueba dejó esperando (una cola, un bucle) termina con ella.
+ * A signal that is activated when the test ends, by its deadline or by the failure of a check, or
+ * when `stop` is activated: what the test left waiting (a queue, a loop) ends with it.
  */
 function endsWith(signal: AbortSignal, stop: AbortController): AbortSignal {
   return AbortSignal.any([signal, stop.signal]);
@@ -125,10 +128,11 @@ const rowsOf = (id: string) =>
   db.select().from(querySlot).where(eq(querySlot.connectionId, id)).orderBy(querySlot.id);
 
 /**
- * Espera el hecho, no un plazo: vuelve cuando la conexión tiene esas filas `waiting`, o sale con la
- * señal de la prueba cuando esta se acaba (su plazo, o `stop`), para que el bucle no siga después.
- * Antes cada prueba dormía 100 o 150 ms con el reloj real y suponía que en ese tiempo la otra
- * petición ya estaba en la cola; con la máquina cargada no siempre estaba (ADR 0042, punto 3).
+ * Waits for the fact, not a deadline: it returns when the connection has those `waiting` rows, or
+ * exits with the test signal when this one is over (its deadline, or `stop`), so that the loop does
+ * not go on afterwards. Before each test slept 100 or 150 ms with the real clock and assumed that
+ * in that time the other request was already in the queue; with the machine loaded it was not
+ * always (ADR 0042, point 3).
  */
 async function untilWaiting(id: string, count: number, signal: AbortSignal) {
   for (;;) {
@@ -140,11 +144,10 @@ async function untilWaiting(id: string, count: number, signal: AbortSignal) {
 }
 
 /**
- * Espera `fact` mientras `queued` sigue esperando su turno. Si `queued` termina antes, eso es lo que
- * se ve, sea como sea que termine: con su error, o **con un lugar** que no le tocaba. Una carrera a
- * secas (`Promise.race([fact, queued])`) daba por llegado el hecho cuando la petición recibía el
- * lugar, y la prueba seguía como si nada: quien perdió su fila y se saltaba el tope pasaba en
- * verde.
+ * Waits for `fact` while `queued` keeps waiting its turn. If `queued` ends earlier, that is what is
+ * seen, however it ends: with its error, or **with a slot** that was not its turn. A bare race
+ * (`Promise.race([fact, queued])`) took the fact as arrived when the request received the slot, and
+ * the test went on as if nothing: whoever lost their row and skipped the cap passed green.
  */
 function whileQueued(fact: Promise<void>, queued: Promise<unknown>): Promise<void> {
   const left = queued.then((value) => {
@@ -192,8 +195,8 @@ describe("lugares de una conexión", () => {
     const first = await need(await acquireSlot(db, connectionId, policy, hold()));
     const order: string[] = [];
     const freed = releases();
-    // Lo que la prueba deja esperando (los dos que esperan, el bucle de abajo y la conexión que
-    // tiene tomada) termina cuando ella termina, con éxito o sin él.
+    // What the test leaves waiting (the two that wait, the loop below and the connection it has
+    // taken) ends when it ends, successfully or not.
     const stop = new AbortController();
     const ends = endsWith(signal, stop);
     const waiter = (name: string, instance: Database) => {
@@ -206,14 +209,15 @@ describe("lugares de una conexión", () => {
         await slot?.release();
         freed.notify();
       });
-      // Si la prueba falla antes de esperarlo, su cancelación no queda como rechazo sin atender.
+      // If the test fails before waiting for it, its cancellation is not left as an unhandled
+      // rejection.
       run.catch(() => {});
       return run;
     };
-    // El segundo tiene una base propia, de una sola conexión, que la prueba ocupa: mientras la
-    // tenga ocupada no puede mirar la cola, así que al soltarse el lugar solo el tercero lo mira.
-    // Sin esto, quién mira primero lo decidía el reloj y la prueba pasaba aunque el tercero se
-    // colara (lo que antes lograban los 150 ms de dormir, sin garantía).
+    // The second has a database of its own, with a single connection, which the test occupies:
+    // while it has it occupied it cannot look at the queue, so on the slot being released only the
+    // third looks at it. Without this, who looks first was decided by the clock and the test passed
+    // even if the third slipped in (what the 150 ms of sleep achieved before, without guarantee).
     const secondDb = createDatabase(t.url, { poolMax: 1 });
     try {
       const second = waiter("segundo", secondDb);
@@ -227,8 +231,8 @@ describe("lugares de una conexión", () => {
       try {
         const third = waiter("tercero", other);
         await untilWaiting(connectionId, 2, ends);
-        // El turno del tercero es el último de la cola; cada vez que mira, lo renueva. Si ya no
-        // está esperando (se coló), `thirdTurn` devuelve `undefined`.
+        // The third one's turn is the last of the queue; each time it looks, it renews it. If it is
+        // no longer waiting (it slipped in), `thirdTurn` returns `undefined`.
         const thirdId = (await rowsOf(connectionId))
           .filter((row) => row.state === "waiting")
           .at(-1)?.id;
@@ -238,10 +242,10 @@ describe("lugares de una conexión", () => {
             ?.expiresAt.getTime();
         await first.release();
         freed.notify();
-        // El tercero mira la cola con el lugar libre y el segundo todavía sin poder: tiene que
-        // dejarlo, porque no es el primero. Cada vez que mira, renueva su turno. La primera
-        // renovación después de soltar puede ser de una vuelta que empezó antes de soltar; la
-        // segunda ya salió de una vuelta que empezó con el lugar libre.
+        // The third looks at the queue with the slot free and the second still unable: it has to
+        // leave it, because it is not the first. Each time it looks, it renews its turn. The first
+        // renewal after releasing may belong to a round that started before releasing; the second
+        // already came from a round that started with the slot free.
         let renewals = 0;
         let last = await thirdTurn();
         while (renewals < 2) {
@@ -250,7 +254,7 @@ describe("lugares de una conexión", () => {
             renewals += 1;
             last = turn;
           }
-          // Si el tercero se coló, su fila ya no espera: se sale y las comprobaciones lo dicen.
+          // If the third slipped in, its row no longer waits: it exits and the checks say so.
           if (turn === undefined) break;
           ends.throwIfAborted();
           await new Promise((resolve) => setTimeout(resolve, 2));
@@ -274,19 +278,19 @@ describe("lugares de una conexión", () => {
   });
 
   it("con la cola llena responde 'demasiadas peticiones' sin esperar", async ({ signal }) => {
-    // Una espera de un minuto: si la respuesta esperara, la prueba se acabaría por su plazo
-    // antes (no se mide con el reloj cuánto tardó, que con la máquina cargada no es estable).
+    // A wait of one minute: if the response waited, the test would end by its deadline first (how
+    // long it took is not measured with the clock, which with the machine loaded is not stable).
     const policy = { ...POLICY, maxConcurrent: 1, maxWaiting: 1, maxWaitMs: 60_000 };
     const running = await need(await acquireSlot(db, connectionId, policy, hold()));
     const waiting = acquireSlot(db, connectionId, policy, { ...hold(), signal });
     waiting.catch(() => {});
     await untilWaiting(connectionId, 1, signal);
-    // "Sin esperar" es un hecho y no una medida: toda espera de la cola pasa
-    // por el `sleep` que recibe, y quien se rechaza no lo llama ni una vez. Antes se pedía que
-    // tardara menos de un segundo; después, que no escuchara la señal. Se piden las dos cosas
-    //: `pause` sigue a mano dentro de la cola, y una pausa hecha con ella a
-    // secas no pasa por `sleep`, pero sí escucha la señal. Mirando solo el `sleep`, esa pausa
-    // pasaba en verde y la prueba de antes la veía.
+    // "Without waiting" is a fact and not a measure: every queue wait goes through the `sleep` it
+    // receives, and whoever is rejected does not call it even once. Before it was asked to take
+    // less than a second; afterwards, not to listen to the signal. Both things are asked: `pause`
+    // is still at hand inside the queue, and a pause made with it alone does not go through
+    // `sleep`, but does listen to the signal. Looking only at `sleep`, that pause passed green and
+    // the earlier test saw it.
     const controller = new AbortController();
     const listened = vi.spyOn(controller.signal, "addEventListener");
     const slept = vi.fn(() => Promise.resolve());
@@ -319,16 +323,16 @@ describe("lugares de una conexión", () => {
     const policy = { ...POLICY, maxConcurrent: 1 };
     const running = await need(await acquireSlot(db, connectionId, policy, hold()));
     const controller = new AbortController();
-    // Duerme hasta que se active la señal que la cola le pasa: si la cola no la pasa, la espera
-    // falla por eso mismo y no por el plazo. Ver que la espera por omisión también la escucha
-    // es la prueba de `pause`, más abajo.
+    // Sleeps until the signal the queue passes it is activated: if the queue does not pass it, the
+    // wait fails for that very reason and not for the deadline. Seeing that the default wait also
+    // listens to it is the test of `pause`, further below.
     const waiting = acquireSlot(db, connectionId, policy, {
       ...hold(),
       signal: controller.signal,
       sleep: untilAborted,
     });
-    // Si la cola falla antes de esperar (por ejemplo, porque duerme sin escuchar la señal), se ve
-    // su error y no el plazo de la prueba.
+    // If the queue fails before waiting (for example, because it sleeps without listening to the
+    // signal), its error is seen and not the test deadline.
     await whileQueued(untilWaiting(connectionId, 1, signal), waiting);
     controller.abort();
     const failure = await waiting.catch((e: unknown) => e);
@@ -351,19 +355,18 @@ describe("lugares de una conexión", () => {
   it("con muchas peticiones a la vez nunca pasan más que el tope, entre dos instancias", async ({
     signal,
   }) => {
-    // Más peticiones que lugares, todas a la vez y entre dos instancias: tres toman lugar y dos
-    // esperan. Lo que hace ver un tope de más es que alguien llegue o mire la cola **con el tope
-    // lleno**, y eso es un hecho que la prueba espera, no una suerte del reloj.
-    // Antes los lugares se soltaban apenas se llenaba el tope, y que alguien mirara justo entonces
-    // lo decidían el sondeo y la cantidad de peticiones: con el tope subido en uno, la prueba de
-    // 12 peticiones daba rojo 10 de 10 y la de 8 con avisos, 7 de 10. Ahora, cada vez que el tope
-    // se llena:
-    //   1. nadie suelta su lugar hasta que todas las que faltan están en la cola (llegaron con el
-    //      tope lleno) y cada una miró la cola otra vez (renovó su turno) con el tope lleno;
-    //   2. después se suelta un solo lugar: la primera de la cola lo recibe, el tope vuelve a
-    //      llenarse con ese relevo adentro y las que quedan lo miran lleno de nuevo.
-    // Son pocas peticiones a propósito: cada mirada es un paso bajo el candado de la conexión, que
-    // es lo que una base lenta atrasa, y aquí ninguna mirada se deja a la suerte.
+    // More requests than slots, all at once and between two instances: three take a slot and two
+    // wait. What makes one too many visible is someone arriving or looking at the queue **with the
+    // cap full**, and that is a fact the test waits for, not a stroke of the clock's luck. Before
+    // the slots were released as soon as the cap filled, and whether someone looked right then was
+    // decided by the poll and the number of requests: with the cap raised by one, the 12-request
+    // test went red 10 of 10 and the 8 with notices one, 7 of 10. Now, each time the cap fills:
+    //   1. nobody releases their slot until all those missing are in the queue (they arrived with the
+    //      cap full) and each looked at the queue again (renewed their turn) with the cap full;
+    //   2. then a single slot is released: the first of the queue receives it, the cap fills
+    //      again with that handover inside and those left see it full again.
+    // They are few requests on purpose: each look is a step under the connection lock, which is
+    // what a slow database delays, and here no look is left to luck.
     const policy: SlotPolicy = { maxConcurrent: 3, maxWaiting: 40, maxWaitMs: 60_000 };
     const total = 5;
     const freed = releases();
@@ -373,7 +376,10 @@ describe("lugares de una conexión", () => {
     let peak = 0;
     let started = 0;
     let done = 0;
-    /** El turno de cada una que espera, con la hora exacta de la base (cambia cada vez que mira). */
+    /**
+     * The turn of each one that waits, with the database's exact time (it changes each time it
+     * looks).
+     */
     const turns = async () => {
       const found = await db.execute<{ id: string; expires: string }>(
         sql`select id, expires_at::text as expires from query_slot
@@ -381,12 +387,12 @@ describe("lugares de una conexión", () => {
       );
       return new Map(found.rows.map((row) => [row.id, row.expires]));
     };
-    // El hecho de cada tope lleno, uno por cada cantidad de peticiones que faltan (`pending`): no
-    // se repite, porque para volver a llenarse el tope tiene que empezar una más. El paso que
-    // renueva un turno corre bajo el candado de la conexión, después del paso que llenó el tope:
-    // lo que vio es el tope lleno. Un turno que ya no espera recibió un lugar con el tope lleno, y
-    // eso lo dice la comprobación de quien lo recibió. El aviso apura la mirada; sin él llega
-    // igual, con el sondeo de la cola.
+    // The fact of each full cap, one for each number of missing requests (`pending`): it does not
+    // repeat, because to fill again the cap has to start one more. The step that renews a turn runs
+    // under the connection lock, after the step that filled the cap: what it saw is the full cap. A
+    // turn that no longer waits received a slot with the cap full, and that is said by the check of
+    // whoever received it. The notice hurries the look; without it it arrives all the same, with
+    // the queue poll.
     const looked = new Map<number, Promise<void>>();
     const allLookedWhileFull = (pending: number) => {
       let fact = looked.get(pending);
@@ -424,12 +430,12 @@ describe("lugares de una conexión", () => {
               (r) => r.state === "running",
             ).length;
             expect(inTable).toBeLessThanOrEqual(3);
-            // Cada una guarda su lugar hasta que ya no queda quien llene el tope (la cola del
-            // final) o hasta que, con el tope lleno, las que faltan lo miraron lleno; y entonces
-            // lo suelta una sola: las otras ven que el tope ya no está lleno y siguen guardando el
-            // suyo. Son hechos, no plazos: con un reloj de 20 ms, una máquina cargada no dejaba
-            // que dos coincidieran y el choque nunca se veía. Si el hecho no llega, el bucle sale
-            // con el fin de la prueba y suelta su lugar.
+            // Each keeps their slot until there is nobody left to fill the cap (the queue at the
+            // end) or until, with the cap full, those missing saw it full; and then only one
+            // releases it: the others see the cap is no longer full and keep holding theirs. They
+            // are facts, not deadlines: with a 20 ms clock, a loaded machine did not let two
+            // coincide and the clash was never seen. If the fact does not arrive, the loop exits
+            // with the end of the test and releases its slot.
             for (;;) {
               while (now < 3 && started < total) {
                 ends.throwIfAborted();
@@ -451,10 +457,11 @@ describe("lugares de una conexión", () => {
       stop.abort();
     }
     expect(done).toBe(total);
-    // Llegó al tope y nunca lo pasó.
+    // It reached the cap and never passed it.
     expect(peak).toBe(3);
-    // Y el tope lleno se miró cada vez que se llenó: con dos esperando y, tras el primer relevo,
-    // con una. Si no, la prueba habría pasado sin mirar lo que cuida.
+    // And the full cap was looked at each time it filled: with two waiting and, after the first
+    // handover, with one. If not, the test would have passed without looking at what it looks
+    // after.
     expect([...looked.keys()]).toEqual([2, 1]);
     expect(await rowsOf(connectionId)).toHaveLength(0);
   });
@@ -469,12 +476,15 @@ describe("una cola que no se traba (revisión)", () => {
   it("quien se cayó esperando no deja a los demás detrás: su turno vence pronto aunque la espera sea larga", async ({
     signal,
   }) => {
-    // La espera es de un minuto: mucho más que el plazo de la prueba, que es lo único que la
-    // corta. Quien espere su espera entera en vez de recibir el lugar la hace fallar por plazo.
+    // The wait is one minute: much more than the test deadline, which is the only thing that cuts
+    // it. Whoever waits their whole wait instead of receiving the slot makes it fail by deadline.
     const policy: SlotPolicy = { maxConcurrent: 1, maxWaiting: 3, maxWaitMs: 60_000 };
     expect(WAITING_TTL_MS).toBeLessThan(policy.maxWaitMs);
     const running = await need(await acquireSlot(db, connectionId, policy, hold()));
-    /** El turno que espera primero y cuánto le queda, con el reloj de la base (el que lo vence). */
+    /**
+     * The turn that waits first and how long it has left, with the database clock (the one that
+     * expires it).
+     */
     const firstTurn = async () => {
       const found = await db.execute<{ id: string; expires: string; ms: number }>(
         sql`select id, expires_at::text as expires,
@@ -486,7 +496,8 @@ describe("una cola que no se traba (revisión)", () => {
       if (!turn) throw new Error("expected a waiting turn");
       return turn;
     };
-    // Una instancia se pone en la cola y muere: su base deja de responder y no alcanza a irse.
+    // An instance gets in the queue and dies: its database stops responding and it does not get to
+    // leave.
     const dying = createDatabase(t.url, { poolMax: 1 });
     let dead = false;
     const kill = async () => {
@@ -498,15 +509,14 @@ describe("una cola que no se traba (revisión)", () => {
     let entered: Awaited<ReturnType<typeof firstTurn>>;
     try {
       await untilWaiting(connectionId, 1, signal);
-      // Al entrar a la cola, su turno vive a lo más `WAITING_TTL_MS`...
+      // On entering the queue, its turn lives at most `WAITING_TTL_MS`...
       entered = await firstTurn();
       expect(entered.ms).toBeLessThanOrEqual(WAITING_TTL_MS);
-      // ...y también después de renovarlo. Muere con el turno ya renovado al menos una vez (el
-      // hecho es que cambió su vencimiento, no que pasó un rato): un turno que al renovarse
-      // durara lo que dura un lugar, o la espera entera, dejaría detenidos a los que vienen
-      // detrás.
+      // ...and also after renewing it. It dies with the turn already renewed at least once (the
+      // fact is that its expiry changed, not that a while passed): a turn that on renewal lasted
+      // what a slot lasts, or the whole wait, would leave those who come behind stopped.
       while ((await firstTurn()).expires === entered.expires) {
-        // Si la renovación no llega nunca, la prueba se acaba por su plazo y esta espera con ella.
+        // If the renewal never arrives, the test ends by its deadline and this wait with it.
         signal.throwIfAborted();
         await new Promise((resolve) => setTimeout(resolve, 2));
       }
@@ -520,11 +530,13 @@ describe("una cola que no se traba (revisión)", () => {
     expect(abandoned.ms).toBeLessThanOrEqual(WAITING_TTL_MS);
     await running.release();
 
-    // Quien llega después se pone detrás del turno abandonado, con la conexión ya libre...
+    // Whoever arrives afterwards gets behind the abandoned turn, with the connection already
+    // free...
     const next = acquireSlot(other, connectionId, policy, { ...hold(), signal });
     await untilWaiting(connectionId, 2, signal);
-    // ...y recibe el lugar apenas ese turno vence, sin llegar de nuevo y sin agotar su espera.
-    // Se adelanta el reloj de esa fila en vez de dormir 5 s con el reloj real.
+    // ...and receives the slot as soon as that turn expires, without arriving again and without
+    // exhausting their wait. The clock of that row is moved forward instead of sleeping 5 s with
+    // the real clock.
     await db.execute(
       sql`update query_slot set expires_at = now() - interval '1 second' where id = ${abandoned.id}`,
     );
@@ -541,11 +553,11 @@ describe("una cola que no se traba (revisión)", () => {
     const waiting = acquireSlot(other, connectionId, policy, { ...hold(), signal });
     waiting.catch(() => {});
     await untilWaiting(connectionId, 1, signal);
-    // La limpieza la dio por vencida (por ejemplo, tras una pausa larga de su proceso).
+    // The cleanup took it as expired (for example, after a long pause of its process).
     await db.execute(sql`delete from query_slot where state = 'waiting'`);
-    // Que quien esperaba haya vuelto a la cola antes de soltar el lugar. Si en cambio falla (no
-    // vuelve) o recibe un lugar con la conexión llena (se saltó el tope), se ve eso y no el plazo
-    // de la prueba, ni un verde.
+    // That whoever was waiting has come back to the queue before releasing the slot. If instead it
+    // fails (does not come back) or receives a slot with the connection full (skipped the cap),
+    // that is seen and not the test deadline, nor a green.
     await whileQueued(untilWaiting(connectionId, 1, signal), waiting);
     expect((await rowsOf(connectionId)).map((row) => row.state)).toEqual(["running", "waiting"]);
     await running.release();
@@ -556,9 +568,9 @@ describe("una cola que no se traba (revisión)", () => {
 });
 
 /**
- * Una transacción de otro proceso que se queda abierta con lo que hizo hasta que la prueba la
- * cierra. Si la prueba se acaba por su plazo (el código que se prueba se colgó), `signal` la
- * cierra también: sin eso quedaría tomada y la base de la prueba no se podría borrar.
+ * A transaction of another process that stays open with what it did until the test closes it. If
+ * the test ends by its deadline (the code under test hung), `signal` closes it too: without that it
+ * would stay taken and the test database could not be dropped.
  */
 async function holdOpen(statements: readonly string[], signal: AbortSignal) {
   const client = await other.$client.connect();
@@ -583,7 +595,7 @@ async function holdOpen(statements: readonly string[], signal: AbortSignal) {
   return { close };
 }
 
-/** Espera el hecho: que alguna sentencia de la base está esperando un candado. */
+/** Waits for the fact: that some database statement is waiting for a lock. */
 async function untilBlocked(signal: AbortSignal) {
   for (;;) {
     signal.throwIfAborted();
@@ -609,8 +621,8 @@ describe("el candado de la conexión no espera sin plazo", () => {
       signal,
     );
     try {
-      // Con la inserción todavía sin confirmar. Sin plazo propio, esto se cuelga y lo corta el
-      // plazo de la prueba, no un reloj que la prueba mida.
+      // With the insert still uncommitted. Without a deadline of its own, this hangs and the test
+      // deadline cuts it, not a clock the test measures.
       const slot = await need(await acquireSlot(db, connectionId, POLICY, hold()));
       expect((await rowsOf(connectionId)).map((row) => row.state)).toEqual(["running"]);
       await slot.release();
@@ -629,7 +641,8 @@ describe("el candado de la conexión no espera sin plazo", () => {
     it(`con ${name}, vuelve como una espera vencida y no deja su turno`, async ({ signal }) => {
       const held = await holdOpen([locker(connectionId)], signal);
       try {
-        // Más de un tramo de espera del candado: el plazo es el de `maxWaitMs`, no el del tramo.
+        // More than one stretch of waiting for the lock: the deadline is that of `maxWaitMs`, not
+        // that of the stretch.
         const policy = { ...POLICY, maxWaitMs: LOCK_WAIT_MS * 2 };
         const failure = await acquireSlot(db, connectionId, policy, hold()).catch(
           (e: unknown) => e,
@@ -650,7 +663,7 @@ describe("el candado de la conexión no espera sin plazo", () => {
     }) => {
       const held = await holdOpen([locker(connectionId)], signal);
       try {
-        // La espera de la cola es de un minuto: esperarla se acaba por el plazo de la prueba.
+        // The queue wait is one minute: waiting it out ends by the test deadline.
         const policy = { ...POLICY, maxWaitMs: 60_000 };
         expect(
           await acquireSlot(db, connectionId, policy, { ...hold(), holdMs: 1000, wait: false }),
@@ -716,9 +729,10 @@ describe("la espera de la cola", () => {
   });
 
   it("cancelar despierta en seguida a quien duerme, sin esperar el siguiente sondeo", async () => {
-    // Con un reloj de mentira el sondeo nunca llega por sí solo: si `pause` no escuchara la señal,
-    // la espera quedaría dormida y esta prueba lo vería sin medir tiempo. Antes, sin esa línea
-    // pasaban las once pruebas: se salía igual con `cancelled`, hasta 250 ms más tarde.
+    // With a fake clock the poll never arrives by itself: if `pause` did not listen to the signal,
+    // the wait would stay asleep and this test would see it without measuring time. Before, without
+    // that line the eleven tests passed: they came out with `cancelled` all the same, up to 250 ms
+    // later.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const controller = new AbortController();
     let woke = false;
@@ -728,19 +742,19 @@ describe("la espera de la cola", () => {
     expect(vi.getTimerCount()).toBe(1);
     expect(woke).toBe(false);
     controller.abort();
-    // Una vuelta del ciclo de eventos real alcanza para toda cadena de promesas ya resuelta.
+    // One turn of the real event loop is enough for any chain of already resolved promises.
     await new Promise((resolve) => setImmediate(resolve));
     expect(woke).toBe(true);
-    // Y no deja el temporizador del sondeo vivo.
+    // And it does not leave the poll timer alive.
     expect(vi.getTimerCount()).toBe(0);
     await sleeping;
   });
 
   it("la espera por omisión de la cola escucha la señal de quien espera", async ({ signal }) => {
-    // Sin `sleep`: la cola duerme con `pause`. Se espera el hecho de que ya durmió una vez (su
-    // turno se renovó: después de dormir mira la cola otra vez) y se mira que en esa espera
-    // escuchó la señal. Una espera por omisión que no la escuche (un `setTimeout` a secas) falla
-    // aquí por eso, y no por el plazo de la prueba.
+    // Without `sleep`: the queue sleeps with `pause`. The fact that it already slept once is waited
+    // for (its turn was renewed: after sleeping it looks at the queue again) and it is looked at
+    // that in that wait it listened to the signal. A default wait that does not listen to it (a
+    // bare `setTimeout`) fails here for that, and not for the test deadline.
     const policy = { ...POLICY, maxConcurrent: 1 };
     const running = await need(await acquireSlot(db, connectionId, policy, hold()));
     const controller = new AbortController();
@@ -765,12 +779,12 @@ describe("la espera de la cola", () => {
   it("quien espera mira la cola cada 25 a 250 ms, ni más seguido ni más espaciado", async ({
     signal,
   }) => {
-    // Cada cuánto mira la cola quien espera (ADR 0034) decide cuánto tarda en recibir el lugar que
-    // se soltó y cada cuánto renueva su turno. Antes lo cuidaba, sin quererlo, el plazo de "nunca
-    // pasan más del tope": sus relevos esperaban ese sondeo, y con el sondeo diez veces más
-    // espaciado se pasaba de plazo. Desde que los relevos salen por avisos ninguna prueba lo veía
-    //. Ahora se mira el hecho, sin reloj: la cola le dice a su espera cuánto
-    // dormir, y esta espera lo anota y vuelve en seguida. A la sexta vez deja de esperar.
+    // How often whoever waits looks at the queue (ADR 0034) decides how long it takes to receive
+    // the released slot and how often it renews its turn. Before, without meaning to, the deadline
+    // of "never more than the cap pass" looked after it: its handovers waited for that poll, and
+    // with the poll ten times more spaced it passed the deadline. Since handovers come from notices
+    // no test saw it. Now the fact is looked at, without a clock: the queue tells its wait how long
+    // to sleep, and this wait notes it and returns at once. On the sixth time it stops waiting.
     const policy = { ...POLICY, maxConcurrent: 1 };
     const running = await need(await acquireSlot(db, connectionId, policy, hold()));
     const controller = new AbortController();
@@ -784,7 +798,7 @@ describe("la espera de la cola", () => {
       },
     }).catch((e: unknown) => e);
     expect(isAppError(failure) && failure.details).toMatchObject({ reason: "cancelled" });
-    // Seis veces alcanzan para llegar al tope del sondeo (25, 50, 100, 200 y de ahí 250).
+    // Six times are enough to reach the poll cap (25, 50, 100, 200 and from there 250).
     expect(asked).toHaveLength(6);
     expect(Math.min(...asked)).toBeGreaterThanOrEqual(25);
     expect(Math.max(...asked)).toBeLessThanOrEqual(250);

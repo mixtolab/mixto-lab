@@ -1,53 +1,53 @@
-# 0206. La compuerta guarda la salida de una prueba que cae
+# 0206. The gate keeps the output of a failing test
 
-Fecha: 2026-11-29. Estado: aceptada. Toca la compuerta de pruebas (ADR 0119): `scripts/compuerta/`.
+Date: 2026-11-29. Status: accepted. It touches the test gate (ADR 0119): `scripts/compuerta/`.
 
-## Qué faltaba
+## What was missing
 
-La compuerta corre todo en una carpeta temporal y la borra entera al terminar, con verde o con rojo.
-Ahí vivían el informe (`.json`) y el reporte (`.reporte`) de cada paquete, y la salida cruda de cada
-comando se borraba apenas se leía. De una prueba que cae solo quedaba la primera línea del motivo.
-Así se perdió la caída de `query-slots-person.test.ts` del 29-nov a las 11:14: no se pudo
-saber qué pasó. De node:test pasaba lo mismo: solo quedaba el nombre de la prueba, y así se perdió
-el mensaje de un rojo de `scripts/compuerta-read.test.mjs` en el control.
+The gate runs everything in a temporary folder and deletes it whole on finishing, with green or with red.
+The report (`.json`) and the writeup (`.reporte`) of each package lived there, and the raw output of each
+command was deleted as soon as it was read. Of a failing test only the first line of the reason was left.
+That is how the failure of `query-slots-person.test.ts` of 29-Nov at 11:14 was lost: it could not be
+known what happened. The same happened with node:test: only the name of the test was left, and that is how the message of a red
+of `scripts/compuerta-read.test.mjs` in the control was lost.
 
-## Decisión
+## Decision
 
-1. **Argumento nuevo, `--guardar-en <carpeta>`.** Lo pasa quien lanza la compuerta. La compuerta no
-   sabe dónde deja su registro el control local (`~/.mixto/ci-local/`), así que no lo adivina.
-   Sin el argumento, la deja en una carpeta nueva `compuerta-caidas-*` junto a `--cuerpo`, que el
-   control ya le pasa. Sin ninguno de los dos no se guarda nada, y el motivo lo dice.
-   Si la carpeta de `--guardar-en` ya tiene algo, se guarda en una nueva dentro de ella
-   (`corrida-*`): no se mezclan corridas ni se pisa nada.
-2. **Cuándo.** Solo si el resultado es rojo. Una prueba de main que falla en A y el PR declara no
-   deja nada si al final todo da verde.
-3. **Qué.** De cada paquete que cayó en P, A, C o con carga: su `.json`, su `.reporte` y su salida
-   cruda (`.salida.txt`), en una carpeta por fase (`P/`, `A/`, `C/`, `carga/`). De cada archivo de
-   node:test que cayó, su salida cruda (`<archivo con _ por />.salida.txt`), en la carpeta de la
-   misma fase: node corre un proceso por archivo y no deja informe aparte, así que el mensaje de la
-   falla está ahí. Cayó quiere decir que
-   no terminó, no dejó informe, no se pudo leer, su configuración apaga reglas, no dejó ninguna
-   prueba o, salvo en C, tuvo una prueba que no pasó o un archivo que no cargó. En C, que una prueba
-   nueva falle con el código de main es lo esperado, así que eso solo no cuenta. Los paquetes que
-   pasaron no se guardan.
-4. **La salida cruda queda junto a su informe.** `correr` acepta `salidaEn`: la salida va a ese
-   archivo y no se borra. `correrVitest` la pone en la carpeta de su fase, junto al `.json`, y
-   `correrNode` en la carpeta que se le pase (`carpetaSalida`). Antes
-   iba a `compuerta-salidas-*/salida-N.txt` y se borraba apenas se leía.
-5. **Dónde se ve.** Una línea al final de «Motivos del rojo»: «La salida de las pruebas que cayeron
-   (P: packages/x, P: scripts/y.test.mjs, …) quedó en <ruta>». Una prueba que ya cayó sin carga y
-   vuelve a caer con carga aparece en las dos fases.
+1. **New argument, `--guardar-en <carpeta>`.** Whoever launches the gate passes it. The gate does not
+   know where the local control leaves its record (`~/.mixto/ci-local/`), so it does not guess it.
+   Without the argument, it leaves it in a new folder `compuerta-caidas-*` next to `--cuerpo`, which the
+   control already passes to it. Without either of the two nothing is saved, and the reason says so.
+   If the folder of `--guardar-en` already has something, it is saved in a new one inside it
+   (`corrida-*`): runs are not mixed and nothing is overwritten.
+2. **When.** Only if the result is red. A test of main that fails in A and the PR declares leaves
+   nothing if in the end everything gives green.
+3. **What.** Of each package that failed in P, A, C or with load: its `.json`, its `.reporte` and its raw
+   output (`.salida.txt`), in one folder per phase (`P/`, `A/`, `C/`, `carga/`). Of each node:test
+   file that failed, its raw output (`<archivo con _ por />.salida.txt`), in the folder of the
+   same phase: node runs one process per file and leaves no separate report, so the message of the
+   failure is there. Failed means that
+   it did not finish, left no report, could not be read, its configuration turns off rules, left no
+   test or, except in C, had a test that did not pass or a file that did not load. In C, that a new
+   test fail with the code of main is the expected thing, so that alone does not count. The packages that
+   passed are not saved.
+4. **The raw output stays next to its report.** `correr` accepts `salidaEn`: the output goes to that
+   file and is not deleted. `correrVitest` puts it in the folder of its phase, next to the `.json`, and
+   `correrNode` in the folder it is passed (`carpetaSalida`). Before,
+   it went to `compuerta-salidas-*/salida-N.txt` and was deleted as soon as it was read.
+5. **Where it is seen.** A line at the end of "Motivos del rojo": "La salida de las pruebas que cayeron
+   (P: packages/x, P: scripts/y.test.mjs, …) quedó en <ruta>". A test that already failed without load and
+   fails again with load appears in both phases.
 
-## Por qué así
+## Why this way
 
-- Lo demás se sigue borrando: los árboles de trabajo pesan cientos de megas y no dicen nada de la
-  caída. Lo que la explica es el informe, el reporte y lo que imprimió vitest.
-- Copiar antes de borrar, y no dejar de borrar: una compuerta cortada por una señal sigue sin
-  dejar nada atrás (ADR 0119).
-- El rastro de un paquete que no terminó (ADR 0129) no cambia: sigue en su carpeta y con su poda.
+- The rest keeps being deleted: the work trees weigh hundreds of megabytes and say nothing about the
+  failure. What explains it is the report, the writeup and what vitest printed.
+- Copy before deleting, and do not stop deleting: a gate cut by a signal still leaves
+  nothing behind (ADR 0119).
+- The trace of a package that did not finish (ADR 0129) does not change: it stays in its folder and with its pruning.
 
-## Lo que no hace
+## What it does not do
 
-- No toma una muestra de la carga ni de `pg_stat_activity` en el momento de la caída: eso lo
-  sabe tomar el vigía, que todavía no está en main.
-- No poda lo guardado: lo borra quien lo pidió (el control, con su registro).
+- It does not take a sample of the load or of `pg_stat_activity` at the moment of the failure: the
+  watchman knows how to take that, which is not yet in main.
+- It does not prune what was saved: whoever asked for it deletes it (the control, with its record).

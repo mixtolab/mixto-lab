@@ -1,6 +1,6 @@
 /**
- * Clases de direcciones y la regla de la instalación. Las direcciones son de los rangos
- * reservados para ejemplos o de los rangos que se quiere probar.
+ * Classes of addresses and the installation rule. The addresses are from the ranges reserved for
+ * examples or from the ranges one wants to test.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -18,7 +18,7 @@ const kindOf = (text: string): AddressKind | null => {
   return ip ? classifyIp(ip) : null;
 };
 
-/** Todas las formas de llegar a una dirección de metadatos que una regla tiene que atajar. */
+/** All the ways of reaching a metadata address a rule has to stop. */
 const METADATA_FORMS = [
   "169.254.169.254",
   "169.254.170.2",
@@ -29,7 +29,7 @@ const METADATA_FORMS = [
   "fd00:ec2::254",
   "fd20:ce::254",
   "[fd00:ec2::254]",
-  // El bloque entero: ahí está también la dirección que entrega credenciales a un contenedor.
+  // The whole block: the address that delivers credentials to a container is there too.
   "fd00:ec2::23",
   "fd00:ec2::253",
   "fd00:ec2:0:1::7",
@@ -46,7 +46,7 @@ const METADATA_FORMS = [
   "::169.254.169.254",
   "::ffff:100.100.100.200",
   "64:ff9b::6464:64c8",
-  // ISATAP: la IPv4 va al final de una dirección de cualquier red.
+  // ISATAP: the IPv4 goes at the end of an address of any network.
   "2a0f:6::5efe:169.254.169.254",
   "2a0f:6::200:5efe:a9fe:a9fe",
 ];
@@ -75,7 +75,7 @@ describe("leer direcciones", () => {
       "::g",
       "fe80::1%",
       "datos.ejemplo.test",
-      // Una IPv4 con puntos solo vale al final de una IPv6.
+      // A dotted IPv4 is only valid at the end of an IPv6.
       "1.2.3.4::",
       "1.2.3.4::1",
       "1.2.3.4:1:2:3:4:5:6",
@@ -101,7 +101,7 @@ describe("leer direcciones", () => {
       const ip = parseIp(text);
       if (!ip) throw new Error(`${text} should parse`);
       expect(formatIp(ip), text).toBe(written);
-      // Lo escrito se lee igual: es la misma dirección.
+      // What is written reads the same: it is the same address.
       expect(Array.from(parseIp(written)?.bytes ?? []), text).toEqual(Array.from(ip.bytes));
     }
   });

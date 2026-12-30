@@ -1,6 +1,6 @@
 /**
- * El reloj de los plazos de las pruebas del pool (`test-deadlines.ts`): lo que toma, lo que deja
- * pasar, y que un proceso ocupado no lo hace correr. No toca la base.
+ * The clock of the pool test deadlines (`test-deadlines.ts`): what it takes, what it lets through,
+ * and that a busy process does not make it run. It does not touch the database.
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { controlDeadlines, type DeadlineClock } from "./test-deadlines";
@@ -13,7 +13,7 @@ afterEach(() => {
   clock = undefined;
 });
 
-/** Deja el hilo de Node ocupado `ms`, sin que atienda relojes ni red. */
+/** Keeps the Node thread busy `ms`, without serving clocks or network. */
 function busy(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }

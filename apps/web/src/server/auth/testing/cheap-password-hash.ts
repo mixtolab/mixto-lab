@@ -1,15 +1,15 @@
 /**
- * El transformador de contraseñas con un costo chico, para las pruebas que cuentan intentos o
- * cruzan sesiones (ADR 0096). Es el mismo código y el mismo formato que en la app
- * (`createPasswordHasher`); cambia solo el costo: N = 2^10 en vez de 2^17.
+ * The password transformer with a small cost, for the tests that count attempts or cross sessions
+ * (ADR 0096). It is the same code and the same format as in the app (`createPasswordHasher`); only
+ * the cost changes: N = 2^10 instead of 2^17.
  *
- * Por qué: esas pruebas hacen decenas de entradas seguidas (30 fallos desde una dirección, por
- * ejemplo). Con el costo de la app, la más lenta tardaba unos 9 s contra un plazo de 30 s: poco
- * margen para una máquina cargada. Lo que prueban (la cuenta de intentos, el orden de los candados)
- * no depende del costo. El costo de la app lo prueban `password-hash.test.ts` y
- * `password-storage.test.ts`, que no usan esto, y los recorridos de punta a punta.
+ * Why: those tests do dozens of sign-ins in a row (30 failures from one address, for example). With
+ * the app's cost, the slowest took some 9 s against a 30 s deadline: little margin for a loaded
+ * machine. What they test (the attempt count, the lock order) does not depend on the cost. The
+ * app's cost is tested by `password-hash.test.ts` and `password-storage.test.ts`, which do not use
+ * this, and the end-to-end walkthroughs.
  *
- * Se usa así, al comienzo del archivo de prueba:
+ * It is used like this, at the start of the test file:
  *
  *   vi.mock("./password-hash", async (importOriginal) =>
  *     (await import("./testing/cheap-password-hash")).withCheapCost(await importOriginal()),

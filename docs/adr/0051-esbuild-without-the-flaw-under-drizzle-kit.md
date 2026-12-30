@@ -1,59 +1,59 @@
-# 0051. `esbuild` sin la falla bajo `drizzle-kit`
+# 0051. `esbuild` without the flaw under `drizzle-kit`
 
-Fecha: 2026-11-19. Estado: aceptada, revisada (frontera F1-1). Arreglo. Sigue la política de
-dependencias del ADR 0049. Lo marcado como propuesta no estaba pedido por el plan.
+Date: 2026-11-19. Status: accepted, reviewed (F1-1 boundary). Fix. It follows the dependency policy of
+ADR 0049. Anything marked as a proposal was not requested by the plan.
 
-## Qué pasaba
+## What was happening
 
-`pnpm check:supply` avisaba de una falla moderada, `GHSA-67mh-4wv8-2f99`, en `esbuild@0.18.20`
-(el servidor de desarrollo de `esbuild` deja que cualquier sitio le haga pedidos y lea la
-respuesta). Entraba solo en desarrollo, por `drizzle-kit@0.31.11` → `@esbuild-kit/esm-loader` →
-`@esbuild-kit/core-utils` → `esbuild@0.18.20`. Plazo del aviso: 19-dic-2026.
+`pnpm check:supply` warned of a moderate flaw, `GHSA-67mh-4wv8-2f99`, in `esbuild@0.18.20`
+(`esbuild`'s development server lets any site make requests to it and read the
+response). It came in only in development, through `drizzle-kit@0.31.11` → `@esbuild-kit/esm-loader` →
+`@esbuild-kit/core-utils` → `esbuild@0.18.20`. Deadline of the advisory: 19-Dec-2026.
 
-## Qué se probó
+## What was tried
 
-1. **Subir `drizzle-kit`.** `0.31.11` es la última versión estable (`latest`) y todavía depende de
-   `@esbuild-kit/esm-loader`. Lo único más nuevo son las `1.0.0-beta.*` y `1.0.0-rc.*`: son
-   prerrelease, van atadas a `drizzle-orm` 1.0 (otra versión mayor del motor de consultas) y
-   cambian el formato de la carpeta de migraciones, lo que choca con el ADR 0048 (las migraciones
-   de main no se tocan). No se usa una prerrelease para quitar un aviso moderado de desarrollo.
-   Este camino no se puede hoy.
-2. **`override` de `pnpm`** (el elegido). `package.json` raíz declara
-   `"pnpm": { "overrides": { "@esbuild-kit/core-utils>esbuild": "0.25.12" } }`. Lleva solo el
-   `esbuild` de ese paquete a `0.25.12`, la misma versión que ya fija `@mixto/db` y que ya está
-   en el lockfile, sin la falla (corregida desde `0.25.0`). El `override` está acotado a esa
-   dependencia: no toca el `esbuild` de nadie más. `@esbuild-kit/core-utils` solo usa la API de
-   transformación de `esbuild`, que no cambió entre esas versiones.
-3. La excepción con fecha no hizo falta.
+1. **Upgrading `drizzle-kit`.** `0.31.11` is the last stable version (`latest`) and still depends on
+   `@esbuild-kit/esm-loader`. The only newer ones are the `1.0.0-beta.*` and `1.0.0-rc.*`: they are
+   prereleases, they are tied to `drizzle-orm` 1.0 (another major version of the query engine) and
+   change the format of the migrations folder, which clashes with ADR 0048 (main's migrations are not
+   touched). A prerelease is not worth using just to clear a moderate development advisory. This path
+   cannot be taken today.
+2. **`pnpm`'s `override`** (chosen). The root `package.json` declares
+   `"pnpm": { "overrides": { "@esbuild-kit/core-utils>esbuild": "0.25.12" } }`. It moves only that
+   package's `esbuild` to `0.25.12`, the same version `@mixto/db` already pins and that is already in
+   the lockfile, without the flaw (fixed since `0.25.0`). The `override` is bounded to that dependency:
+   it does not touch anyone else's `esbuild`. `@esbuild-kit/core-utils` only uses `esbuild`'s transform
+   API, which did not change between those versions.
+3. The dated exception was not needed.
 
-## Qué se comprobó con el override
+## What was checked with the override
 
-- `pnpm check:supply`: 0 avisos en la auditoría; `esbuild@0.18.20` ya no está en el lockfile.
-- `pnpm --filter @mixto/db db:generate`: «No schema changes»; no genera migración.
-- `node scripts/check-migrations.mjs` y `~/.mixto/migraciones-fijas.sh origin/main`: en verde;
-  ningún `.sql` ni entrada del diario cambió.
-- `db:migrate` dos veces seguidas sobre una base vacía: sin error las dos.
+- `pnpm check:supply`: 0 advisories in the audit; `esbuild@0.18.20` is no longer in the lockfile.
+- `pnpm --filter @mixto/db db:generate`: "No schema changes"; it generates no migration.
+- `node scripts/check-migrations.mjs` and `~/.mixto/migraciones-fijas.sh origin/main`: green;
+  no `.sql` or journal entry changed.
+- `db:migrate` twice in a row on an empty database: without error both times.
 
-## Lo que cuesta
+## What it costs
 
-- Mientras `drizzle-kit` dependa de `@esbuild-kit/*`, el `override` sigue haciendo falta. Si una
-  versión nueva de `@esbuild-kit/core-utils` o de `drizzle-kit` cambiara lo que pide de `esbuild`,
-  `pnpm install` lo dejaría ver al fijar el lockfile.
+- While `drizzle-kit` depends on `@esbuild-kit/*`, the `override` is still needed. If a new version of
+  `@esbuild-kit/core-utils` or of `drizzle-kit` changed what it asks of `esbuild`, `pnpm install` would
+  reveal it when resolving the lockfile.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Cuando salga una versión estable de `drizzle-kit` que ya no traiga `@esbuild-kit/*`, subirla y
-  quitar el `override` (revisar `pnpm.overrides` en el `package.json` raíz).
-- Si una subida mayor de `drizzle-kit` reescribe las fotos de `packages/db/drizzle/meta`, eso se
-  permite (ADR 0048), pero ningún `.sql` ni entrada del diario de main puede cambiar.
+- When a stable version of `drizzle-kit` comes out that no longer brings `@esbuild-kit/*`, upgrade it and
+  remove the `override` (check `pnpm.overrides` in the root `package.json`).
+- If a major upgrade of `drizzle-kit` rewrites the snapshots of `packages/db/drizzle/meta`, that is
+  allowed (ADR 0048), but no `.sql` or journal entry of main may change.
 
-## Nota: dónde quedó el `override`
+## Note: where the `override` ended up
 
-Fecha: 2026-11-20. El `override` ya no está en el campo `pnpm` del `package.json` raíz: pnpm
-10.28.0 (la versión de `packageManager`) avisa que ese campo «ya no se lee» e ignora
-`pnpm.overrides`. Pasó a `overrides:` en `pnpm-workspace.yaml`, que es donde pnpm lo lee (ver
-[la documentación de ajustes](https://pnpm.io/settings)). Mismo valor
-(`"@esbuild-kit/core-utils>esbuild": 0.25.12`). `pnpm install --frozen-lockfile` ya no avisa y el
-lockfile no cambió. Una regeneración desde cero, en una copia sin lockfile, sigue resolviendo
-`esbuild@0.25.12` bajo `@esbuild-kit/core-utils`. Donde dice «revisar `pnpm.overrides` en el
-`package.json` raíz», léase `overrides` en `pnpm-workspace.yaml`. No hace falta un ADR nuevo.
+Date: 2026-11-20. The `override` is no longer in the `pnpm` field of the root `package.json`: pnpm
+10.28.0 (the version of `packageManager`) warns that that field "is no longer read" and ignores
+`pnpm.overrides`. It moved to `overrides:` in `pnpm-workspace.yaml`, which is where pnpm reads it (see
+[the settings documentation](https://pnpm.io/settings)). Same value
+(`"@esbuild-kit/core-utils>esbuild": 0.25.12`). `pnpm install --frozen-lockfile` no longer warns and the
+lockfile did not change. A regeneration from scratch, on a copy without lockfile, still resolves
+`esbuild@0.25.12` under `@esbuild-kit/core-utils`. Where it says "check `pnpm.overrides` in the
+root `package.json`", read `overrides` in `pnpm-workspace.yaml`. No new ADR is needed.

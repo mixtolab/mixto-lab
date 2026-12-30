@@ -1,7 +1,7 @@
 /**
- * Lo pendiente entre una navegación y la página que la dibuja (revisión del ADR 0195). Sin esto, un
- * segundo evento antes de que llegue la página del primero se armaba sobre los valores viejos y el
- * primer cambio se perdía.
+ * What is pending between a navigation and the page that draws it (review of ADR 0195). Without
+ * this, a second event before the first one's page arrived was built over the old values and the
+ * first change was lost.
  */
 import type { PageVariableValue } from "@mixto/core";
 import { describe, expect, it } from "vitest";
@@ -25,7 +25,7 @@ const variable = (
   choices: [],
 });
 
-// Lo que se ve: todas las regiones y la venta.
+// What is seen: all regions and the sales.
 const shown = [variable("region", null, null), variable("metrica", "venta", "venta")];
 const regionChange: ViewInteraction[] = [
   { on: "change", action: "set_variable", variable: "region", from: null },
@@ -34,7 +34,7 @@ const metricChange: ViewInteraction[] = [
   { on: "change", action: "set_variable", variable: "metrica", from: null },
 ];
 
-/** Lo que hace el visor con un evento: lo resuelve sobre lo último y navega con eso. */
+/** What the viewer does with an event: it resolves it over the latest and navigates with that. */
 function emit(
   pending: ReturnType<typeof createPendingValues>,
   interactions: ViewInteraction[],
@@ -83,7 +83,7 @@ describe("lo pendiente entre una navegación y su página", () => {
     const second = emit(pending, metricChange, "tickets");
     pending.rendered(first);
     expect(pending.over(shown).map((v) => v.value)).toEqual(["Sur", "tickets"]);
-    // La misma consulta con otra codificación es la misma dirección.
+    // The same query with another encoding is the same address.
     pending.rendered(second.replace("v.region", "v%2Eregion"));
     expect(pending.over(shown)).toBe(shown);
   });

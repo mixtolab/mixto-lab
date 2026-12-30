@@ -1,7 +1,7 @@
 /**
- * El formato anterior del almacén de materialización (ADR 0064), armado a mano para las pruebas de
- * la conversión: las tablas eran del espacio, en un esquema y con un rol por espacio. Se arma con
- * las mismas sentencias con que lo armaba la app. Solo para pruebas.
+ * The previous format of the materialization store (ADR 0064), built by hand for the conversion
+ * tests: tables belonged to the workspace, in a schema and with a role per workspace. It is built
+ * with the same statements with which the app built it. Only for tests.
  */
 import { type Database, materialization } from "@mixto/db";
 import { sql as raw } from "drizzle-orm";
@@ -9,8 +9,9 @@ import type { PostgresMaterializationStore } from "../materialization/postgres";
 import type { StoreOwner } from "../materialization/types";
 
 /**
- * Una tabla del formato anterior: su nombre, la conexión que la cargó (o nadie, una tabla sin
- * fila en la cuenta) y cuántas filas tiene. Sus columnas son `n` (de 1 en adelante) y `etiqueta`.
+ * A table of the previous format: its name, the connection that loaded it (or nobody, a table
+ * without a row in the account) and how many rows it has. Its columns are `n` (from 1 on) and
+ * `etiqueta`.
  */
 export interface LegacyTableFixture {
   readonly name: string;
@@ -19,10 +20,10 @@ export interface LegacyTableFixture {
 }
 
 /**
- * Arma el lugar de un espacio como lo dejaba la app antes del ADR 0064: el rol del espacio, con
- * su entrada y su permiso de conexión (en una sola sentencia, ver ADR 0053), el esquema del
- * espacio con sus tablas, y el permiso de leerlas todas. Cada tabla con dueña tiene su fila en la
- * cuenta. Devuelve el rol, que es del servidor entero: quien llama lo borra al final.
+ * Builds the place of a workspace as the app left it before ADR 0064: the workspace role, with its
+ * sign-in and connect permission (in a single statement, see ADR 0053), the workspace schema with
+ * its tables, and the permission to read them all. Each table with an owner has its row in the
+ * account. Returns the role, which belongs to the whole server: the caller deletes it at the end.
  */
 export async function buildLegacyLayout(
   db: Database,
@@ -61,9 +62,9 @@ export async function buildLegacyLayout(
 }
 
 /**
- * Lo que hacía una instancia con el código anterior antes de cargar o de leer, con las mismas
- * sentencias: prepara el lugar del espacio si falta, su rol y su esquema, aunque ya se hubieran
- * retirado. Devuelve el rol del espacio, para borrarlo al final.
+ * What an instance with the previous code did before loading or reading, with the same statements:
+ * it prepares the workspace place if missing, its role and its schema, even if they had already
+ * been retired. Returns the workspace role, to delete it at the end.
  */
 export async function prepareWithLegacyFormat(
   db: Database,
@@ -85,11 +86,11 @@ export async function prepareWithLegacyFormat(
 }
 
 /**
- * Lo que hacía una instancia con el código anterior al cargar una tabla, con las mismas
- * sentencias: prepara el lugar del espacio si falta (`prepareWithLegacyFormat`), pone la tabla en
- * el esquema del espacio en lugar de la que hubiera con ese nombre, y deja su fila lista en la
- * cuenta. Sirve para probar que una instancia así, corriendo a la vez que el formato nuevo, no
- * deja nada perdido. Devuelve el rol del espacio, para borrarlo al final.
+ * What an instance with the previous code did on loading a table, with the same statements: it
+ * prepares the workspace place if missing (`prepareWithLegacyFormat`), puts the table in the
+ * workspace schema in place of whatever had that name, and leaves its row ready in the account. It
+ * serves to test that such an instance, running at once with the new format, leaves nothing lost.
+ * Returns the workspace role, to delete it at the end.
  */
 export async function loadWithLegacyFormat(
   db: Database,

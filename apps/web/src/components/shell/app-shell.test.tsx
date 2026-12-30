@@ -1,6 +1,6 @@
 /**
- * El armazón se adapta (D3): barra lateral en escritorio y tableta, barra superior e inferior en
- * teléfono, y solo las secciones que el rol permite. Se revisa el HTML que sale del servidor.
+ * The frame adapts (D3): sidebar on desktop and tablet, top and bottom bar on phone, and only the
+ * sections the role allows. The HTML that comes from the server is checked.
  */
 import { NextIntlClientProvider } from "next-intl";
 import { renderToStaticMarkup } from "react-dom/server";

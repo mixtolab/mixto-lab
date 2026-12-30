@@ -1,4 +1,4 @@
-/** Para las pruebas: las respuestas de la venta en el exterior, calculadas desde lo leído. */
+/** For the tests: the answers of sales abroad, calculated from what was read. */
 import {
   InternationalTally,
   type InternationalTotals,

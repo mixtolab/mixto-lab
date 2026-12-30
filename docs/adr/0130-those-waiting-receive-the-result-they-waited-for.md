@@ -1,349 +1,326 @@
-# 0130. Los que esperan reciben el cálculo que esperaban
+# 0130. Those who wait receive the calculation they waited for
 
-Fecha: 2026-11-23. Estado: aceptada, revisada. Arreglo (N3, grave 1 de la frontera
-F1-3), con la decisión del equipo del 23-nov-2026: **los que esperaban reciben ese cálculo**, y a la
-caché no entra nada vencido para las peticiones que lleguen después. Corrige un punto del
-[ADR 0109](0109-the-cache-is-dated-at-the-start-in-one-place.md). Sigue el
-[ADR 0041](0041-result-cache.md) (la caché de resultados), el
-[ADR 0075](0075-the-cache-claim-has-an-owner.md) (el reclamo con dueño), el
-[ADR 0097](0097-the-cache-in-redis.md) (Redis puede perder claves) y el
-[ADR 0111](0111-serve-and-refresh-and-the-catalog-in-the-editor.md) (servir lo vencido, y `refresh`).
-No toca rutas sensibles: `packages/platform/src/result-cache/` no está en la lista, y las suites
-nuevas son archivos nuevos de `testing/`. Lo marcado como propuesta no estaba pedido. Pasó por su
-revisión propia, por orden del orquestador: dos hallazgos graves, arreglados (ver "Cambios de la
-revisión").
+Date: 2026-11-23. Status: accepted, reviewed. Fix (N3, serious finding 1 of boundary F1-3), following
+the team's 23-Nov-2026 decision: **those who were waiting receive that calculation**, and nothing
+expired enters the cache for later requests. It corrects a point of [ADR
+0109](0109-the-cache-is-dated-at-the-start-in-one-place.md). It follows [ADR 0041](0041-result-cache.md)
+(the result cache), [ADR 0075](0075-the-cache-claim-has-an-owner.md) (the claim with an owner), [ADR
+0097](0097-the-cache-in-redis.md) (Redis can lose keys) and [ADR
+0111](0111-serve-and-refresh-and-the-catalog-in-the-editor.md) (serving expired results, and `refresh`).
+It does not touch sensitive paths: `packages/platform/src/result-cache/` is not on the list, and the new
+suites are new files in `testing/`. Anything marked as a proposal was not requested. At the
+orchestrator's request it had its own review: two serious findings, both fixed (see "Changes from the
+review").
 
-## Qué pasaba
+## What was happening
 
-Desde el ADR 0109, lo que vence mientras se calcula no se guarda. Los que esperaban a quien
-calculaba solo miraban la caché: no encontraban nada, el primero reclamaba, calculaba otra vez y
-tampoco guardaba. Las consultas iban en fila, una entera tras otra; con el plazo de la consulta,
-las últimas fallaban por tiempo. El informe de la F1-3 lo midió: veinte peticiones, dos
-instancias, un cálculo más largo que la política: veinte consultas y 16 de 20 por tiempo; por el
-motor, cinco peticiones con 2,5 s de plazo: 3 consultas a la fuente y 3 rechazadas. El ADR 0109 lo
-daba por aceptado ("se acepta una consulta de más"); no era una: era una por cada petición que
-esperaba.
+Since ADR 0109, a result that expires while being calculated is not saved. Requests waiting on the
+calculation only checked the cache: finding nothing, the first one claimed it, recalculated and did not
+save either. Queries ran serially, each in full, and with the query deadline the last ones timed out.
+The F1-3 report measured it: twenty requests, two instances, a calculation longer than the policy:
+twenty queries and 16 of 20 timed out; through the engine, five requests with a 2.5 s deadline: 3
+queries to the source and 3 rejected. ADR 0109 accepted this ("one query too many is accepted"); it was
+not one, but one per waiting request.
 
-## Decisión
+## Decision
 
-1. **Quien calcula deja una entrega, y los que esperaban la reciben.** Al terminar, antes de
-   soltar el reclamo, el que calculó escribe en el mismo adaptador de la caché (memoria, Postgres
-   o Redis: el del ADR 0012) una entrada `qdeliver/<espacio>/<huella>/<dueño>` con lo mismo que él
-   devuelve: el valor, comprimido, con `storedAt` = el inicio del cálculo. Vale entre instancias
-   porque pasa por el adaptador compartido; nada depende de estar en el mismo proceso.
-   - **Siempre, no solo si no entró a `qres/`.** Un cálculo puede terminar con menos vida restante
-     que una vuelta de espera: la entrada se guarda y vence antes de que el que espera vuelva a
-     mirar. La entrega no depende de la vida de la entrada. Se publica también lo que nació
-     vencido, lo que `keep` no dejó guardar y lo que devuelve un refresco (`refresh` comparte
-     `leader`): un lector puede estar esperando el reclamo de un refresco.
-   - **Lo mismo que devuelve el primero.** Si el que ganó el reclamo encontró algo vigente en
-     `qres/` al volver a mirar, eso es lo que entrega. **No vuelve a publicar la entrega de otro
-     cálculo** que recibió al ganar el reclamo (esperaba a X, X terminó, ganó): ese cálculo ya
-     terminó, y mientras esta petición tiene el reclamo nadie calcula, así que una petición que
-     llegara entonces recibiría un resultado de antes de que llegara. Los que esperaban a X ya
-     miran la entrega de X antes de pasar a un dueño nuevo.
+1. **Whoever calculates leaves a delivery, and those who were waiting receive it.** On finishing, before
+   releasing the claim, the calculating request writes to the same cache adapter (memory, Postgres or
+   Redis, from ADR 0012) an entry `qdeliver/<espacio>/<huella>/<dueño>` with exactly what it returns:
+   the compressed value, with `storedAt` = the calculation's start. It works across instances because it
+   goes through the shared adapter; nothing depends on sharing a process.
+   - **Always, not only when it did not enter `qres/`.** A calculation can finish with less remaining
+     life than one wait round: the entry is saved and expires before the waiter looks again. Delivery
+     does not depend on the entry's life. Results born expired, ones `keep` did not allow saving and
+     refresh results (`refresh` shares `leader`) are published too: a reader may be waiting on a
+     refresh's claim.
+   - **Exactly what the first one returns.** If the claim winner finds a valid entry in `qres/` on
+     rechecking, it delivers that. **It does not republish another calculation's delivery** received on
+     winning the claim (it was waiting for X, X finished, it won): that calculation already finished,
+     and while this request holds the claim nobody calculates, so a request arriving then would receive
+     a result from before it arrived. Requests waiting for X check X's delivery before moving to a new
+     owner.
 
-2. **Un pedido que espera sabe a qué cálculo espera por el dueño del reclamo.** El reclamo ya
-   tiene dueño (un UUID por intento, ADR 0075). Quien lo ve ocupado lo lee con `cache.get` y
-   espera la entrega de ese dueño. Si el dueño cambia (el reclamo venció y otro calcula), primero
-   mira la entrega del anterior y después pasa al nuevo. Si dos calculan a la vez (un reclamo
-   perdido), hay dos entregas con dos nombres y cada espera recibe solo la de su dueño: nunca una
-   mezcla. Un dueño que no tiene forma de UUID se ignora: se espera como antes.
-3. **Una petición que llega después de que el cálculo terminó no puede leerlo, y calcula de
-   nuevo.** Tres cosas juntas:
-   - La entrega no es una entrada de la caché: una petición nueva solo lee `qres/` (y `qstale/`), a
-     donde nunca entra nada vencido. A `qdeliver/` solo llega quien aprendió el dueño.
-   - El dueño solo se aprende mirando el reclamo vivo, y la entrega se publica **antes** de
-     soltarlo. Quien vio el reclamo puesto y la entrega todavía sin publicar llegó durante el
-     cálculo. No depende de ningún reloj de las instancias (salvo el caso de la entrega tardía,
-     más abajo).
-   - Si soltar el reclamo falla y queda puesto hasta `leaseMs`, un recién llegado vería un dueño
-     con su entrega ya publicada. La regla: **solo se acepta una entrega que no estaba en la
-     primera mirada, hecha después de leer al dueño.** Si ya estaba, ese cálculo terminó antes de
-     que llegara: suelta ese reclamo (`releaseIfOwner`, con el dueño, que solo toca el suyo) y
-     calcula. Esa mirada es solo a la entrada de la entrega y tiene tres respuestas (desde la
-     revisión): estaba, no estaba, o no se pudo saber. Con "no se pudo saber" no se adopta a ese
-     dueño y la vuelta siguiente mira de nuevo.
-   - Quien gana el reclamo vuelve a mirar la entrega del dueño que vigilaba antes de calcular:
-     cierra la carrera "miré, terminó, reclamé".
-4. **Si el cálculo falla o se cancela no se publica nada.** El reclamo se suelta, y los que
-   esperaban no reciben su error: uno reclama y calcula lo suyo, y los demás esperan a ese, cada
-   uno dentro de su propio plazo. Con la fuente caída, cada uno intenta y falla por su cuenta, en
-   fila, como antes de este arreglo (queda abierto).
-5. **Lo que corta la espera: nada.** La huella de la llave (`queryCacheDigest`) lleva la
-   generación de invalidación, la versión del dataset, la decisión de acceso de quien pide y los
-   secretos de la conexión. Invalidar solo sube la generación (no borra entradas); publicar una
-   versión o cambiar un permiso cambia la huella. Las peticiones nuevas después del corte tienen
-   otra huella, otro reclamo y otro cálculo. El primero recibe, en los tres casos, su cálculo leído
-   al empezar (`runQuery` no revisa nada al terminar) y lo guarda bajo la huella vieja, que nadie
-   vuelve a pedir. Los que esperaban ya tenían esa huella: reciben lo mismo que el primero, ni más
-   ni menos. Lo prueban tres casos por el motor.
-6. **Qué recibe el que esperó.** `origin: "cache"` (la documentación ya decía "lo que dejó otra
-   petición que lo calculaba"), `ageSeconds` desde el inicio del cálculo, el `expiresAt`
-   verdadero (puede estar en el pasado, igual que el de un `computed` que no se guardó), `stale:
-   false` y sin refresco. Su fila del historial es la de una respuesta de la caché (`from_cache`,
-   sin bytes leídos de la fuente). Una prueba por el motor lo fija.
+2. **A waiting request identifies its calculation by the claim's owner.** The claim already has an owner
+   (a UUID per attempt, ADR 0075). A request that finds it taken reads it with `cache.get` and waits for
+   that owner's delivery. If the owner changes (the claim expired and another request calculates), it
+   first checks the previous owner's delivery, then switches. If two calculate at once (a lost claim),
+   there are two differently named deliveries, and each waiter receives only its owner's: never a mix.
+   An owner not shaped like a UUID is ignored: it waits as before.
+3. **A request arriving after the calculation finished cannot read it, and recalculates.** Three things
+   combine:
+   - The delivery is not a cache entry: a new request only reads `qres/` (and `qstale/`), where nothing
+     expired ever enters. Only a request that learned the owner reaches `qdeliver/`.
+   - The owner is learned only from the live claim, and the delivery is published **before** releasing
+     it. Whoever saw the claim held and no delivery yet arrived during the calculation. No instance
+     clock is involved (except the late-delivery case below).
+   - If releasing the claim fails and it stays held until `leaseMs`, a newcomer would see an owner whose
+     delivery is already published. The rule: **only a delivery that was not there on the first look,
+     made after reading the owner, is accepted.** If it was already there, that calculation finished
+     before the request arrived: it releases that claim (`releaseIfOwner`, with the owner, which only
+     touches its own) and calculates. That look is only at the delivery entry and has three answers
+     (since the review): it was there, it was not, or it could not be known. With "could not be known"
+     the owner is not adopted and the next round checks again.
+   - The claim winner rechecks the delivery of the owner it was watching before calculating: this closes
+     the "I looked, it finished, I claimed" race.
+4. **If the calculation fails or is cancelled, nothing is published.** The claim is released and waiters
+   do not receive the error: one claims and calculates its own, and the others wait for that one, each
+   within its own deadline. With the source down, each tries and fails on its own, serially, as before
+   this fix (still open).
+5. **What cuts the wait: nothing.** The key hash (`queryCacheDigest`) includes the invalidation
+   generation, dataset version, the requester's access decision and the connection secrets. Invalidating
+   only bumps the generation (no entries deleted); publishing a version or changing a permission changes
+   the hash. Requests arriving after the change have another hash, claim and calculation. The first one
+   receives, in all three cases, its calculation as read at the start (`runQuery` checks nothing at the
+   end) and saves it under the old hash, which nobody requests again. Waiters already had that hash:
+   they receive what the first one does, no more, no less. Three cases through the engine test it.
+6. **What a waiter receives.** `origin: "cache"` (already documented as "what another request that was
+   calculating it left"), `ageSeconds` counted from the calculation's start, the true `expiresAt`
+   (possibly in the past, as with an unsaved `computed`), `stale: false` and no refresh. Its history row
+   is that of a cache answer (`from_cache`, no bytes read from the source). A test through the engine
+   pins it down.
 
-## Qué limpia lo entregado, y cuándo
+## What cleans what is delivered, and when
 
-- **La entrada** vive `deliveryMs` (30 s por defecto), contados por el adaptador: Redis la vence
-  solo; en Postgres se ignora al leer y la borra `prune()` de la tarea horaria; en memoria, con su
-  reloj. La fila de Postgres no dura 30 s: dura hasta el siguiente `prune()`, a lo más una hora.
-- **El archivo de un resultado grande** es propio de la entrega
-  (`qdeliver/<espacio>/<huella>/<dueño>.json.gz`, con tamaño y sha256). No se comparte el de
-  `qres/`: una entrega que nació vencida podría pisar el archivo al que apunta una entrada vigente
-  o su copia `qstale/`, y la limpieza podría borrar un archivo sin entrada antes de que lo recojan.
-  `pruneResultFiles` también lista `qdeliver/` y borra los archivos cuya entrega ya no está (misma
-  gracia que los de `qres/`: uno escrito antes que su entrada puede borrarse en una ventana de
-  milisegundos, y el que esperaba calcula). Lo que devuelve sigue contando solo los de `qres/`.
-- **Todo lo que borra o lista por prefijo**, y si `qdeliver/` lo necesita:
-  - `evict`: no. Borra la entrada, la copia vencida y el archivo de una llave; las entregas no se
-    pueden enumerar por llave (su nombre lleva un dueño) y viven `deliveryMs`. Nadie lo llama
-    fuera de pruebas.
-  - Invalidar: no toca entradas (sube una generación). Lo que se entrega bajo la huella vieja solo
-    lo recibe quien ya esperaba esa huella.
-  - El borrado de un espacio: no hay ninguno que toque `qres/`, `qstale/` ni `qflight/`; lo guardado
-    de un espacio borrado se vence solo, y sus archivos los limpia `pruneResultFiles`. `qdeliver/`
-    sigue el mismo camino.
-  - `pruneResultFiles`: sí, ya lo hace (arriba).
-  - `prune()` de cada adaptador: no cambia. Borra lo vencido por clave, sin mirar prefijos.
-- **Si se pierde** (Redis la expulsa, vence antes de que llegue el que esperaba, el archivo no está
-  o no calza), el que esperaba no la encuentra y, con el reclamo libre, calcula. Es una consulta de
-  más **en total** (el primero que reclama; los demás esperan a ese), nunca el resultado de otro
-  cálculo ni uno vencido para una petición nueva. Un archivo que no calza (tamaño o sha256 distinto)
-  cuenta como perdido: nunca se entrega.
+- **The entry** lives `deliveryMs` (30 s by default), timed by the adapter: Redis expires it itself;
+  Postgres ignores it on read and the hourly task's `prune()` deletes it; memory uses its clock. The
+  Postgres row lasts not 30 s but until the next `prune()`, at most one hour.
+- **A large result's file** belongs to the delivery (`qdeliver/<espacio>/<huella>/<dueño>.json.gz`, with
+  size and sha256). The `qres/` file is not shared: a delivery born expired could overwrite the file a
+  valid entry or its `qstale/` copy points to, and cleanup could delete a file without an entry before
+  it is picked up. `pruneResultFiles` also lists `qdeliver/` and deletes files whose delivery is gone
+  (same grace as `qres/`: one written before its entry can be deleted in a millisecond window, and the
+  waiter calculates). Its return value still counts only `qres/`.
+- **Everything that deletes or lists by prefix**, and whether it needs to handle `qdeliver/`:
+  - `evict`: no. It deletes a key's entry, expired copy and file; deliveries cannot be enumerated by key
+    (their names carry an owner) and live `deliveryMs`. Nothing calls it outside tests.
+  - Invalidating: touches no entries (it bumps a generation). Deliveries under the old hash reach only
+    those already waiting for it.
+  - Workspace deletion: none touches `qres/`, `qstale/` or `qflight/`; a deleted workspace's entries
+    expire on their own, and `pruneResultFiles` cleans its files. `qdeliver/` follows the same path.
+  - `pruneResultFiles`: yes, it already does it (above).
+  - Each adapter's `prune()`: unchanged. It deletes expired keys regardless of prefix.
+- **If it is lost** (Redis evicts it, it expires before the waiter arrives, the file is missing or does
+  not match), the waiter does not find it and, with the claim free, calculates. That is one query too
+  many **in total** (the first to claim; the others wait for it), never another calculation's result or
+  an expired one for a new request. A mismatched file (different size or sha256) counts as lost: it is
+  never delivered.
 
-## `deliveryMs` contra la espera
+## `deliveryMs` against the wait
 
-Funciona solo si el que espera mira dentro de ese plazo. Una vuelta de espera es: un intento de
-reclamo, la lectura del dueño, la de la entrega, un sueño de a lo más `pollMs.max` (250 ms por
-defecto) y la mirada a la caché. Con el servicio sano son milisegundos más 250 ms: 30 s son más de
-cien vueltas. Cada operación del almacenamiento va con `bounded` (`operationMs`, 5 s; los archivos,
-`fileOperationMs`, 30 s): si el servicio contesta justo antes de su plazo en cada una, una vuelta
-puede acercarse a 30 s, y ahí la entrega puede vencer antes de que la mire. Entonces el que
-esperaba calcula: una consulta de más. Por eso es un plazo y no un supuesto de correctitud: si
-falla, se calcula, no se entrega otra cosa. Una prueba usa una entrega que vive menos que una
-vuelta (`deliveryMs: 1`) y afirma consultas de más, ningún dato ajeno y ningún error.
+It works only if the waiter looks within that deadline. One wait round is: a claim attempt, reading the
+owner, reading the delivery, one sleep of at most `pollMs.max` (250 ms by default) and checking the
+cache. With a healthy service that is milliseconds plus 250 ms: 30 s covers more than a hundred rounds.
+Every storage operation is `bounded` (`operationMs`, 5 s; files, `fileOperationMs`, 30 s): if the
+service answers just under each deadline, a round can approach 30 s, and the delivery can expire before
+being read. Then the waiter calculates: one query too many. So it is a deadline, not a correctness
+assumption: if it fails, the waiter calculates; it never delivers something else. A test uses a delivery
+living less than one round (`deliveryMs: 1`) and asserts extra queries, no one else's data and no error.
 
-## Qué cuesta (medido)
+## What it costs (measured)
 
-Contado con una caché que cuenta sus llamadas, sobre el código de antes y el de ahora (una consulta
-de un segundo, política de 10 minutos):
+Counted with a call-counting cache, before and after the change (a one-second query, 10-minute policy):
 
-| Caso                | Antes                            | Ahora                                |
-| ------------------- | -------------------------------- | ------------------------------------ |
-| Sin esperas, chico  | 1 `set`, 2 `get`                 | **2 `set`**, 2 `get`                 |
-| Sin esperas, grande | 1 `set`, 1 archivo escrito       | **2 `set`, 2 archivos escritos**     |
-| 19 esperan, 1 s     | 154 `get`, 134 reclamos, 1 `set` | **420 `get`**, 134 reclamos, 2 `set` |
+| Case                 | Before                         | Now                                |
+| -------------------- | ------------------------------ | ---------------------------------- |
+| Without waits, small | 1 `set`, 2 `get`               | **2 `set`**, 2 `get`               |
+| Without waits, large | 1 `set`, 1 file written        | **2 `set`, 2 files written**       |
+| 19 waiting, 1 s      | 154 `get`, 134 claims, 1 `set` | **420 `get`**, 134 claims, 2 `set` |
 
-- Cada cálculo suma **una escritura** a la caché (una fila de Postgres, hasta el siguiente
-  `prune()`; con el tope en línea de fábrica de 256 KB comprimidos, ≈ 340 KB como mucho por fila),
-  y **un archivo más** si el resultado es grande. Es por cálculo, no por petición.
-- Cada vuelta de una espera hace dos lecturas más (el dueño y su entrega): de 1 a 3 `get` por
-  vuelta. Los reclamos (un `setIfAbsent` por vuelta) no cambian. Con "servir y refrescar"
-  encendido una vuelta ya leía dos claves: pasa de 2 a 4 (medido en la revisión: 288 y 554 `get`
-  con 19 esperando).
-- La entrega se escribe antes de responderle a quien calculó y antes de soltar el reclamo: suma
-  esa escritura (y la del archivo, si es grande) a su respuesta y a la espera de los demás,
-  también cuando antes no se escribía nada (nació vencido, `keep` en falso). Cada una con su
-  plazo (`operationMs`, `fileOperationMs`).
-- Alternativa que no se tomó: publicar solo si alguien dijo que espera (una marca que los que
-  esperan renuevan). Ahorra la escritura del caso sin esperas, pero agrega una pieza con su propia
-  ventana (quien se anota después de que el que calcula miró).
+- Each calculation adds **one write** to the cache (a Postgres row until the next `prune()`; with the
+  default inline cap of 256 KB compressed, ≈ 340 KB at most per row), and **one more file** if the
+  result is large. Per calculation, not per request.
+- Each wait round makes two more reads (the owner and its delivery): 1 to 3 `get` per round. Claims (one
+  `setIfAbsent` per round) are unchanged. With "serve and refresh" on, a round already read two keys:
+  now 2 to 4 (measured in review: 288 and 554 `get` with 19 waiting).
+- The delivery is written before answering the calculating request and before releasing the claim: that
+  write (and the file's, if large) adds to its response and the waiters' wait, even when nothing was
+  written before (born expired, `keep` false). Each has its deadline (`operationMs`, `fileOperationMs`).
+- Rejected alternative: publishing only if someone said they were waiting (a mark waiters renew). It
+  saves the write in the no-waiter case but adds a piece with its own window (someone signing up after
+  the calculator looked).
 
-## Qué se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Se supone que el que espera recoge la entrega dentro de `deliveryMs`.** Si no, calcula.
-- **Se supone que el adaptador cumple el ADR 0075** (`setIfAbsent` atómico, el valor del reclamo es
-  el dueño): es lo que permite leer al dueño. Si el valor no es un UUID, se espera como antes.
-- **Ventanas de una consulta de más**, nunca de un dato ajeno. Las decidió el orquestador el
-  23-nov-2026 (no hace falta que las apruebe el equipo):
-  - Quien llega justo al soltar el reclamo es una petición nueva y calcula. Ejemplo: el reclamo
-    todavía está puesto y la entrega ya se publicó cuando esa petición mira por primera vez al
-    dueño: ve la entrega ya publicada, suelta el reclamo y calcula. Es lo mismo que si hubiera
-    llegado un instante después. El tamaño de la ventana es el de un viaje a la caché alrededor del
-    fin del cálculo.
-  - Quien, al mirar el reclamo por primera vez, lo encuentra libre o ya de otro cálculo, no conoció
-    al dueño que acababa de terminar: no puede recibir su entrega y calcula, o espera al nuevo
-    dueño. Cerrar esta ventana del todo pide que los que esperan se anoten (ver arriba).
-- **Una entrega que se escribe tarde.** Si la escritura de la entrega pasa su plazo
-  (`operationMs`), se da por fallida, el reclamo se suelta y quien esperaba calcula. La escritura
-  puede llegar igual más tarde: se borra apenas conteste (como el reclamo de `claim`, ADR 0075). Si
-  además soltar el reclamo falla y queda puesto hasta `leaseMs`, una petición que llega en esa
-  ventana ve un dueño sin entrega, y la recibiría si la escritura aterriza y ella la lee antes de
-  que se borre. **Esta ventana no termina en una consulta de más: termina en que una petición
-  nueva recibe un cálculo que terminó antes de que llegara** (a lo más `leaseMs` antes, 15 s). Es
-  la única que queda así. No son dos fallos sueltos: un mismo tropiezo de la conexión de quien
-  calculó puede dejar en el aire la escritura de la entrega y la suelta del reclamo. No se puede
-  cerrar desde quien llega: las dos señales con que quien calculó dice "terminé" (la entrega y la
-  suelta) están las dos sin confirmar, y para quien mira el reclamo se ve igual que un cálculo en
-  curso. La revisión la deja como supuesto, con esta redacción.
-- **Dos cálculos a la vez** (un reclamo perdido): cada espera recibe lo de su dueño; el que
-  termina tarde deja una entrega que nadie recoge y que vence sola.
-- **El reloj de la caché es del servicio** (ADR 0075 y 0097) para la vida de la entrega; el de la
-  app solo fecha `storedAt` (el inicio del cálculo, como siempre).
+- **That waiters pick up the delivery within `deliveryMs`.** If not, they calculate.
+- **That the adapter meets ADR 0075** (atomic `setIfAbsent`, the claim's value is the owner): that is
+  what allows reading the owner. If the value is not a UUID, it waits as before.
+- **Windows costing one extra query**, never someone else's data. The orchestrator settled them on
+  23-Nov-2026 (no team approval needed):
+  - A request arriving just as the claim is released is new and calculates. Example: the claim is still
+    held and the delivery already published when it first reads the owner: it sees the published
+    delivery, releases the claim and calculates. Same as arriving an instant later. The window is about
+    one cache round trip around the end of the calculation.
+  - A request that, on first checking the claim, finds it free or already held by another calculation
+    never learns the just-finished owner: it cannot receive that delivery, and calculates or waits for
+    the new owner. Closing this window entirely requires waiters to sign up (see above).
+- **A late delivery write.** If the write exceeds its deadline (`operationMs`), it counts as failed, the
+  claim is released and the waiter calculates. The write may still land later: it is deleted as soon as
+  it answers (like `claim`'s claim, ADR 0075). If releasing the claim also fails and it stays held until
+  `leaseMs`, a request arriving in that window sees an owner without a delivery, and would receive it if
+  the write lands and it reads it before deletion. **This window does not cost an extra query: it gives
+  a new request a calculation that finished before it arrived** (at most `leaseMs` earlier, 15 s). It is
+  the only such window left. These are not two independent failures: one hiccup in the calculator's
+  connection can leave both the delivery write and the claim release hanging. The arriving request
+  cannot close it: both signals the calculator uses to say "I finished" (delivery and release) are
+  unconfirmed, and to an observer of the claim it looks like a calculation in progress. The review keeps
+  it as an assumption, in this wording.
+- **Two simultaneous calculations** (a lost claim): each waiter receives its owner's; the late one
+  leaves a delivery nobody picks up, which expires on its own.
+- **The cache clock is the service's** (ADR 0075 and 0097) for the delivery's life; the app's only dates
+  `storedAt` (the calculation's start, as always).
 
-## Lo que no cambia
+## What does not change
 
-La decisión del equipo del 22-nov-2026: a la caché no entra nada vencido, `storedAt` es el inicio del
-cálculo y la suite de fechado (`testing/result-cache-dating.ts`) sigue igual y en verde con los tres
-adaptadores. Tampoco cambia el contrato de `ResultCache` ni `query-run*.ts`.
+The team's 22-Nov-2026 decision stands: nothing expired enters the cache, `storedAt` is the
+calculation's start, and the dating suite (`testing/result-cache-dating.ts`) is unchanged and green with
+all three adapters. Neither the `ResultCache` contract nor `query-run*.ts` changes.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Quien agregue otro camino que calcule detrás de un reclamo tiene que pasar por `leader`: ahí se
-  publica la entrega. Un camino que reclame y calcule por su cuenta deja a los que esperan sin su
-  cálculo.
-- Quien cambie el nombre o el contenido del reclamo tiene que conservar que su valor sea el dueño
-  (un UUID), porque de ahí se lee a qué cálculo se espera.
-- La fila de fallos con la fuente caída (cada espera falla por su cuenta, en fila) es otro cambio.
-- Si alguna vez hace falta cerrar las ventanas de arriba, la salida es que los que esperan se
-  anoten con una marca que renuevan; este ADR la describe y no la toma.
-- Las pruebas que cuentan escrituras de la caché de resultados deben contar la entrega: una
-  escritura más por cálculo.
+- Any new path that calculates behind a claim must go through `leader`, where the delivery is published.
+  A path that claims and calculates on its own leaves waiters without its calculation.
+- Changing the claim's name or content must keep its value as the owner (a UUID): that is how waiters
+  learn which calculation they await.
+- The serial failures with the source down (each waiter failing on its own) are another change.
+- If the windows above ever need closing, waiters can sign up with a renewed mark; this ADR describes it
+  but does not adopt it.
+- Tests counting result-cache writes must count the delivery: one more write per calculation.
 
-## Pruebas
+## Tests
 
-`testing/result-cache-delivery.ts`, corrida con memoria y con Postgres
-(`result-cache/result-cache-delivery.test.ts`) y con Redis (`result-cache-delivery-redis.test.ts`),
-con dos instancias sobre el mismo servicio, y una vez más en memoria con la segunda instancia
-lenta (desde la revisión). Por el motor, en `apps/web/src/server/query-cache.test.ts`:
-cinco peticiones con 2,5 s de plazo, qué dice la respuesta del que esperó y su fila del historial, y
-los tres cortes (invalidar, publicar una versión, cambiar un permiso). Cada regla se rompió a
-propósito y su prueba dio rojo; el PR lo anota.
+`testing/result-cache-delivery.ts`, run with memory and Postgres
+(`result-cache/result-cache-delivery.test.ts`) and Redis (`result-cache-delivery-redis.test.ts`), with
+two instances over the same service, plus once in memory with the second instance slow (since the
+review). Through the engine, in `apps/web/src/server/query-cache.test.ts`: five requests with a 2.5 s
+deadline, a waiter's response and history row, and the three changes (invalidating, publishing a
+version, changing a permission). Each rule was deliberately broken and its test went red; noted in the
+PR.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión propia (Fable 5.2, esfuerzo alto, 2026-11-24), PR de revisión sobre `claude/arreglo-456`.
-Las dos reproducciones del informe de la F1-3 se repitieron con el código de main y con el del PR.
-Con main: 20 consultas y 16 de 20 por tiempo; por el motor, 3 consultas, 2 cumplidas y 3 rechazadas.
-Con el PR: una consulta y nadie falla. La revisión intentó que alguien recibiera un dato que no le
-corresponde o que la caché sirviera algo vencido. Encontró dos graves, los dos arreglados.
+A separate review (Fable 5.2, high effort, 2026-11-24), review PR on `claude/arreglo-456`. The F1-3
+report's two reproductions were rerun on main and on the PR. Main: 20 queries and 16 of 20 timed out;
+through the engine, 3 queries, 2 fulfilled and 3 rejected. PR: one query and no failures. The review
+tried to make someone receive data not theirs or the cache serve something expired. It found two serious
+findings, both fixed.
 
-### 1. Una primera mirada que falla contaba como "no estaba" (grave, de la fase)
+### 1. A first look that fails counted as "it was not there" (serious, of the phase)
 
-La regla de la decisión 3 ("solo se acepta una entrega que no estaba en la primera mirada") es lo
-único que separa a quien esperaba de quien llega después con el reclamo de un cálculo terminado
-todavía puesto. Ese reclamo queda puesto por más de un camino: soltarlo falla, o una renovación
-aterriza después del cierre y lo retoma. La mirada usaba la misma lectura que entrega el resultado,
-que devuelve "no hay" tanto si la entrega no está como si no se pudo leer: la caché falló o pasó su
-plazo, o el archivo de un resultado grande no vino. Con eso, quien llegaba después adoptaba al dueño
-y en la mirada siguiente recibía el cálculo, con `origin: "cache"` y pasado de su política: un
-cálculo de 100 s con política de 60 s, entregado a una petición que llegó cuando ya había
-terminado. Es lo que el issue pide que no pase nunca. No cruza espacios, versiones ni permisos: la
-huella es la misma.
+Decision 3's rule ("only a delivery that was not there on the first look is accepted") is all that
+separates a waiter from a later arrival seeing a finished calculation's claim still held. More than one
+path leaves it held: releasing fails, or a renewal lands after closing and retakes it. The check used
+the same read that delivers the result, which returns "there is none" both if the delivery is absent and
+if it could not be read: the cache failed or timed out, or a large result's file did not arrive. So a
+late arrival adopted the owner and on the next check received the calculation, with `origin: "cache"`
+and past its policy: a 100 s calculation under a 60 s policy, delivered to a request arriving after it
+finished. That is what the issue says must never happen. It does not cross workspaces, versions or
+permissions: the hash is the same.
 
-**Arreglo:** la primera mirada (`published`) mira solo la entrada y responde estaba, no estaba o no
-se pudo saber. Con "no se pudo saber" no se adopta al dueño, y la vuelta siguiente mira de nuevo.
-Una entrada presente cuenta como publicada aunque su archivo falte o no calce: ese cálculo ya
-terminó igual. De paso, esa mirada ya no baja el archivo de un resultado grande para descartarlo.
+**Fix:** the first check (`published`) looks only at the entry and answers it was there, it was not, or
+it could not be known. With "could not be known" the owner is not adopted, and the next round checks
+again. A present entry counts as published even if its file is missing or mismatched: that calculation
+has finished regardless. As a bonus, this check no longer downloads a large result's file just to
+discard it.
 
-**Qué pasa si la mirada sigue fallando:** no se adopta a nadie y se espera a que el reclamo venza
-(`leaseMs`), como con un proceso muerto antes de este arreglo. Quien sí esperaba y no pudo mirar a
-tiempo puede encontrar la entrega ya publicada cuando por fin mira, y calcula: una consulta de más.
+**If the check keeps failing:** no owner is adopted and it waits for the claim to expire (`leaseMs`), as
+with a dead process before this fix. A waiter that could not check in time may find the delivery already
+published when it finally does, and calculates: one query too many.
 
-**Pruebas** (en la suite, con los tres adaptadores): la lectura de la entrada falla una vez; no se
-puede hacer nunca (espera el vencimiento del reclamo y calcula, sin error); y con un resultado
-grande, el archivo falla o todavía no aparece. Sin el arreglo fallan 12 de 104.
+**Tests** (in the suite, all three adapters): reading the entry fails once; it never succeeds (waits for
+claim expiry and calculates, no error); with a large result, the file fails or has not yet appeared.
+Without the fix 12 of 104 fail.
 
-### 2. La suite pasaba solo si la máquina alcanzaba (grave, de mantenimiento)
+### 2. The suite passed only if the machine made it (serious, of maintenance)
 
-El issue pide las pruebas "sin servicios ni suerte", y la suite decía que su única medida de tiempo
-real era una. No era así. En doce pruebas el cálculo dormía de 20 a 100 ms y la prueba pasaba solo
-si todas las demás peticiones alcanzaban a mirar al dueño en ese rato. Dos de ellas dependían
-además del cruce entre dos conexiones: una lectura que salía antes de publicar o de guardar y
-llegaba después. Con el `result-cache.ts` del PR la suite falló sola en 3 de 34 corridas, cada vez
-una prueba distinta:
+The issue asks for tests "without services or luck", and the suite claimed only one real-time measure.
+Not so. In twelve tests the calculation slept 20 to 100 ms, and the test passed only if every other
+request managed to read the owner meanwhile. Two also depended on how two connections interleaved: a
+read sent before publishing or saving that arrived after. With the PR's `result-cache.ts` the suite
+failed on its own in 3 of 34 runs, a different test each time:
 
-- 2 de 8 con la máquina ocupada por otros hilos (carga promedio cerca de 10). En esas ocho la suite
-  ya llevaba al final las pruebas nuevas de la revisión; las que fallaron eran de las del PR.
-- 1 de 10 con la máquina cargada a propósito, con el PR tal cual.
-- 0 de 16 en calma, con el PR tal cual.
+- 2 of 8 with the machine busy with other threads (load average near 10). In those eight the suite
+  already included the review's new tests at the end; the failures were among the PR's.
+- 1 of 10 with the machine deliberately loaded, PR unchanged.
+- 0 of 16 when idle, PR unchanged.
 
-Con una de las dos instancias de 30 a 40 ms más lenta por operación, la suite del PR falla siempre:
-7 u 8 de 21, entre ellas la reproducción del informe.
+With one instance 30 to 40 ms slower per operation, the PR's suite always fails: 7 or 8 of 21, including
+the report's reproduction.
 
-**Arreglo:** en una ráfaga cada petición corre en su propia instancia, sobre un cliente que cuenta
-los reclamos que pierde, y el cálculo termina cuando cada una de las demás perdió el suyo dos veces
-desde que el cálculo empezó (`crowd`): dio una vuelta entera esperándolo, y entre un reclamo perdido
-y el siguiente miró al dueño y su entrega. No queda ninguna pausa de la que dependa un resultado;
-la del plazo de cinco cálculos sigue, porque mide un plazo real. La prueba de la entrega corta
-repite la lectura que se cruzó con una publicación, y la de poca vida mueve el reloj al guardar. La
-suite corre además en memoria con la segunda instancia lenta, para que una pausa nueva falle siempre
-y no a veces. En `query-cache.test.ts`, cada una de las dos peticiones que esperan corre en su
-instancia: antes se contaban dos reclamos perdidos, que podían ser de la misma.
+**Fix:** in a burst each request runs in its own instance over a client counting its lost claims, and
+the calculation finishes once each of the others has lost its own claim twice since it started
+(`crowd`): each did a full round waiting for it, reading the owner and delivery between lost claims. No
+result depends on a pause; the five-calculation deadline one remains, since it measures a real deadline.
+The short-delivery test repeats the read that crossed a publication, and the short-life one advances the
+clock on save. The suite also runs in memory with the second instance slow, so a new pause fails always,
+not sometimes. In `query-cache.test.ts`, each of the two waiting requests runs in its own instance:
+before, two lost claims were counted, possibly from the same one.
 
-> Nota del 26-nov-2026 ([ADR 0168](0168-tests-that-failed-on-a-loaded-machine.md)):
-> la segunda instancia lenta ya no duerme 30 ms por operación: va atrás 50 vueltas del ciclo de
-> eventos. Con eso una pausa nueva ya no falla ahí por lenta; ahora la ataja una prueba que lee la
-> suite y exige que sus líneas con reloj sean solo las declaradas ahí (una ventana de 60 ms y la
-> vuelta de una espera por condición, además de su función). La del plazo de cinco cálculos ya no
-> mide un plazo real: la caché de resultados recibe el reloj con que cuenta `waitMs`
-> (`waitClock`), y en esa prueba cada cálculo lo adelanta 200 ms.
+> Note of 26-Nov-2026 ([ADR 0168](0168-tests-that-failed-on-a-loaded-machine.md)): the slow second
+> instance no longer sleeps 30 ms per operation: it runs 50 event-loop turns behind. So a new pause no
+> longer fails there for being slow; instead a test reading the suite stops it and requires its
+> clock-dependent lines to be only those declared there (a 60 ms window and the condition-based wait
+> round, besides its function). The five-calculation deadline no longer measures a real deadline: the
+> result cache receives the clock it counts `waitMs` with (`waitClock`), and in that test each
+> calculation advances it 200 ms.
 
-**Con el código de main las reproducciones siguen en rojo por lo que afirman**, que es lo que pide
-el issue: "veinte peticiones… una consulta" da 20 consultas, y la del plazo de cinco cálculos, 15 o
-16 de 20 por tiempo. La espera no mira ninguna lectura de la entrega a propósito: una primera
-versión de `crowd` esperaba a que las demás leyeran la entrega, y con el código de main, que no la
-lee nunca, la prueba se quedaba colgada hasta su plazo en vez de mostrar las 20 consultas. De las
-104 pruebas, 92 fallan con el `result-cache.ts` de main.
+**On main the reproductions still fail for the reason they state**, as the issue asks: "twenty requests…
+one query" gives 20 queries, and the five-calculation deadline one, 15 or 16 of 20 timed out. The wait
+deliberately checks no delivery read: a first version of `crowd` waited for the others to read the
+delivery, and on main, which never reads it, the test hung until its deadline instead of showing the 20
+queries. Of the 104 tests, 92 fail with main's `result-cache.ts`.
 
-La suite pasó de 63 a 104 pruebas. Con los tres adaptadores tarda unos 4 s (antes, unos 6); la
-instancia lenta suma unos 13 s.
+The suite grew from 63 to 104 tests. With three adapters it takes about 4 s (before, about 6); the slow
+instance adds about 13 s.
 
-### Lo que se comprobó y no falló
+### What was checked and did not fail
 
-- **El dueño de la entrega.** Quien espera al segundo de dos cálculos seguidos no lee la entrega
-  del primero: solo conoce al dueño que vio en el reclamo. Si el primero publica tarde, la reciben
-  solo los que lo vieron calcular. Quien gana el reclamo y releva no publica.
-- **Lo que cambia mientras se calcula** (invalidar, publicar una versión, quitar un permiso). Los
-  que esperaban tenían la huella de antes del corte y reciben lo del primero. Main ya hacía lo
-  mismo cuando el cálculo cabía en la política: quien esperaba leía la entrada guardada bajo la
-  huella vieja. No es de este PR.
-- **Los espacios.** La llave lleva el espacio y la huella; una entrega que apunta a otro archivo no
-  se sigue (`unpack`, con su prueba de main). No hay ningún borrado de un espacio que toque la
-  caché. `evict` no tiene quien lo llame fuera de pruebas.
-- **Los relojes.** La vida de la entrega la cuenta el servicio. Que una entrega se acepte no
-  depende de ningún reloj: depende de la primera mirada. Un reloj adelantado alarga o acorta la
-  vida de una entrega, no deja servirla a quien llegó después.
-- **El archivo grande.** Se lee una sola vez, y el tamaño y el sha256 se comprueban sobre esos
-  mismos bytes.
-- **El costo.** Medido de nuevo con una caché que cuenta: 1 `set` y 2 `get` pasan a 2 y 2; con un
-  resultado grande, de 1 archivo a 2; con 19 esperando, 154 `get` pasan a 420, con 134 reclamos en
-  los dos casos. Coincide con la tabla. Lo que la tabla no decía quedó agregado arriba.
-- **La compuerta.** Sobre la punta del PR (`6e41d46`) contra `026a3a5`, el main que trae la rama
-  (`origin/main` avanzó solo un documento): 254 pruebas en archivos nuevos o cambiados, 58 fallan
-  con el código de main; de las de main falla una con el código del PR, la declarada; no desaparece
-  ninguna. Esas cifras coinciden con las del PR. La corrida salió roja, por la revisión y no por el
-  PR: la fase P corre sobre el árbol del disco y tomó cuatro reproducciones sueltas de la revisión
-  que fallan a propósito (P: 5.936 pruebas y 4 fallan; sin esas ocho pruebas sueltas son las 5.928
-  del PR, sin ninguna falla). Las cifras de la compuerta sobre la punta de la revisión van en su PR.
-- **Codex** no revisó el PR: la cuenta llegó a su límite. No dejó hallazgos.
+- **The delivery's owner.** A waiter on the second of two consecutive calculations does not read the
+  first's delivery: it only knows the owner it saw in the claim. If the first publishes late, only those
+  who saw it calculating receive it. A claim winner taking over does not publish.
+- **Changes during a calculation** (invalidating, publishing a version, removing a permission). Waiters
+  had the pre-change hash and receive what the first one does. Main already did this when the
+  calculation fit within the policy: waiters read the entry saved under the old hash. Not this PR's.
+- **Workspaces.** The key carries workspace and hash; a delivery pointing to another file is not
+  followed (`unpack`, tested on main). No workspace deletion touches the cache. Nothing calls `evict`
+  outside tests.
+- **Clocks.** The service times the delivery's life. Accepting a delivery depends on no clock, only on
+  the first check. A fast clock lengthens or shortens a delivery's life but never lets a later arrival
+  get it.
+- **The large file.** Read only once, with size and sha256 checked on those same bytes.
+- **Cost.** Re-measured with a counting cache: 1 `set` and 2 `get` become 2 and 2; with a large result,
+  1 file becomes 2; with 19 waiting, 154 `get` become 420, 134 claims in both. Matches the table. What
+  the table omitted was added above.
+- **The gate.** PR head (`6e41d46`) against `026a3a5`, the main the branch includes (`origin/main` moved
+  only a document since): 254 tests in new or changed files, 58 fail with main's code; one of main's
+  fails with the PR's code, the declared one; none disappears. These match the PR's figures. The run
+  came out red because of the review, not the PR: phase P runs on the on-disk tree and picked up four
+  loose review reproductions that fail on purpose (P: 5,936 tests and 4 fail; without those eight loose
+  tests it is the PR's 5,928, no failures). The review head's gate figures go in its PR.
+- **Codex** did not review the PR: the account hit its limit. No findings from it.
 
-### Reglas rotas a propósito
+### Rules broken on purpose
 
-Cada una dio rojo con la suite final: `decide` sin mirar la entrega del dueño que vigilaba; aceptar
-la entrega que ya estaba en la primera mirada; que el relevo publique; `follow` sin mirar la
-entrega del dueño anterior (antes de la revisión no la marcaba ninguna prueba; ahora, una nueva);
-"no se pudo saber" tomado por "no estaba", y tomado por "estaba". Y tres de las del PR cuya prueba
-se reescribió: entregar solo si no se guardó, entregar solo si `keep` dejó guardar, y no entregar
-lo que nació vencido.
+Each went red with the final suite: `decide` not checking the watched owner's delivery; accepting a
+delivery already present on the first check; the takeover publishing; `follow` not checking the previous
+owner's delivery (no test caught it before the review; a new one does now); "could not be known" taken
+as "it was not there", and taken as "it was there". Plus three of the PR's whose test was rewritten:
+delivering only if unsaved, only if `keep` allowed saving, and not delivering born-expired results.
 
-### Menores (no se arreglan aquí)
+### Minor ones (not fixed here)
 
-1. Ninguna prueba falla si quien espera deja de mirar la entrega al despertar (`serve`, después
-   del sueño). Sin esa mirada, con un reclamo que no se soltó, los que esperaban la recibirían
-   recién cuando el reclamo venciera.
-2. La fila de Postgres de una entrega chica (hasta unos 340 KB) y el archivo de una grande duran
-   hasta la limpieza de la hora, uno por cálculo. Un dataset con política de un segundo y consultas
-   seguidas deja hasta 3.600 por hora. Quien calcula podría borrarlos pasado `deliveryMs`.
-3. Quien encuentra algo vigente al ganar el reclamo (y un refresco que no tenía qué refrescar)
-   vuelve a comprimir y a escribir ese resultado como entrega, aunque nadie lo espere.
-4. Si listar `qdeliver/` falla, `pruneResultFiles` lanza y se pierde la cuenta de los archivos de
-   `qres/` que ya borró.
-5. Quien espera puede pasar su plazo por más que antes: una vuelta hace hasta tres lecturas más
-   antes de volver a mirar su plazo y su señal.
-6. Con relojes distintos entre instancias, quien espera puede recibir por la entrega una entrada
-   vigente para quien ganó el reclamo y ya vencida para él. En main seguía esperando.
-7. La fase P de la compuerta corre sobre el árbol del disco e incluye los archivos sin seguir: una
-   reproducción suelta la pone roja. Es de la herramienta, no de este PR.
+1. No test fails if a waiter stops checking the delivery on waking (`serve`, after the sleep). Without
+   that check, with an unreleased claim, waiters would get it only when the claim expired.
+2. A small delivery's Postgres row (up to about 340 KB) and a large one's file last until the hourly
+   cleanup, one per calculation. A dataset with a one-second policy and continuous queries leaves up to
+   3,600 an hour. The calculator could delete them after `deliveryMs`.
+3. A request finding a valid entry on winning the claim (and a refresh with nothing to refresh)
+   recompresses and writes it as a delivery, even with no one waiting.
+4. If listing `qdeliver/` fails, `pruneResultFiles` throws, losing the count of `qres/` files already
+   deleted.
+5. A waiter can overshoot its deadline by more than before: a round makes up to three more reads before
+   rechecking its deadline and signal.
+6. With skewed instance clocks, a waiter may receive via delivery an entry still valid for the claim
+   winner but expired for the waiter. On main it kept waiting.
+7. The gate's phase P runs on the on-disk tree including untracked files: a loose reproduction turns it
+   red. A tool issue, not this PR's.

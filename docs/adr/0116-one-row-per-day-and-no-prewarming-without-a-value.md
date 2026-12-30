@@ -1,202 +1,197 @@
-# 0116. Auditoría de la limpieza: una fila por día; y el precalentado no corre sin valor
+# 0116. Cleanup audit: one row per day; and no prewarming without a value
 
-Fecha: 2026-11-23. Estado: aceptada, revisada (frontera F1-3). Arreglo, puntos 1 y 3 (decisión de
-el equipo del 22-nov-2026; el punto 2 se cierra con otro cambio y no pide código aquí). N3, frontera F1-3.
-Una migración nueva (0035). Sin variables nuevas, sin dependencias nuevas y sin tocar una ruta
-sensible. Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-23. Status: accepted, reviewed (boundary F1-3). Fix, points 1 and 3 (team decision of
+22-Nov-2026; point 2 is closed by another change and needs no code here). N3, boundary F1-3. One new
+migration (0035). No new variables or dependencies, and no sensitive route touched. Anything marked as a
+proposal was not requested.
 
-## Qué pasaba
+## What was happening
 
-1. La limpieza horaria (ADR 0043) dejaba una fila `query_run.pruned` por espacio **en cada lote**
-   que borraba algo. Con el historial al día, un espacio con actividad pasa las 24 horas borrando lo
-   que vence cada hora: 24 filas por día y por espacio, y hasta 20 más en una hora con atraso.
-   Quien audita leía una lista de "se borraron 312", "se borraron 298"...
-2. El precalentado (ADR 0043) corre con los valores por defecto de la versión publicada. Un
-   parámetro obligatorio sin valor por defecto hacía fallar cada intento, cada 15 minutos para
-   siempre: una ejecución fallida en el historial por cada intento, de un dataset que nunca iba a
-   funcionar. La pantalla dejaba encenderlo.
+1. The hourly cleanup (ADR 0043) left one `query_run.pruned` row per space **per batch** that deleted
+   something. With history caught up, an active space spends all 24 hours deleting what expires each
+   hour: 24 rows per day per space, and up to 20 more in a backlog hour. Auditors read a list of "312
+   deleted", "298 deleted"...
+2. Prewarming (ADR 0043) runs with the default values of the published version. A mandatory parameter
+   with no default made every attempt fail, every 15 minutes forever: one failed history run per
+   attempt, for a dataset that would never work. The screen allowed turning it on.
 
-## Decisión
+## Decision
 
-### Punto 1: una fila por día y por espacio
+### Point 1: one row per day and per space
 
-**Qué es un día.** La fecha del calendario en la zona horaria del espacio (`workspace.timezone`, que
-ya es configuración; nada va fijo en el código), calculada con `Intl` sobre la `now` de la tarea (la
-hora de la base cuando la llama `tick`). Es el mismo motor de fechas que valida la zona al guardarse (ajustes del espacio y
-primer arranque, `isTimeZone`) y que usa el motor de consultas para sus fechas relativas, así que la
-zona que guarda la app siempre la reconoce (no así una escritura directa en la base: ver abajo). Una prueba compara `localDay` con
-`calendarDateIn` de `@mixto/query` en seis zonas y seis instantes. Se repite la función (diez líneas)
-en vez de importarla para que `platform` no dependa del motor de consultas ni cambie su
-`package.json` ni `pnpm-lock.yaml`.
+**What a day is.** The calendar date in the space's time zone (`workspace.timezone`, already
+configuration; nothing hard-coded), computed with `Intl` from the task's `now` (database time when
+called by `tick`). It is the same date engine that validates the zone on save (space settings and first
+start, `isTimeZone`) and that the query engine uses for relative dates, so zones saved by the app are
+always recognized (not so for direct database writes: see below). A test compares `localDay` with
+`calendarDateIn` of `@mixto/query` in six zones and six instants. The function is duplicated (ten lines)
+rather than imported, so `platform` does not depend on the query engine and its `package.json` and
+`pnpm-lock.yaml` do not change.
 
-**Una zona que `Intl` no acepta no para la retención de los demás.** La app valida la zona al
-guardarla, pero una escritura directa en la base puede dejar una mala. No se le pregunta la zona a
-Postgres (`at time zone`): la validación es de `Intl`, y Postgres puede entender distinto un nombre
-que `Intl` acepta (un desfase como `+03:00` invierte el signo). Si el cálculo del día lanzara dentro
-de la transacción de un lote, el lote se desharía y, como elige `order by id limit 5000`, la hora
-siguiente tomaría las mismas filas: la limpieza de **todos** los espacios quedaría parada. Por eso:
+**A zone `Intl` rejects does not stop other spaces' retention.** The app validates zones on save, but a
+direct database write can leave a bad one. Postgres is not consulted (`at time zone`): validation is
+`Intl`'s, and Postgres may read a name `Intl` accepts differently (an offset like `+03:00` flips sign).
+If day computation threw inside a batch transaction, the batch would roll back and, since it selects
+`order by id limit 5000`, the next hour would take the same rows: cleanup of **all** spaces would stall.
+Therefore:
 
-- `pruneQueryRuns` deja **fuera de la selección** de cada lote a los espacios cuya zona no acepta
-  `Intl` (`workspace_id not in (...)`, calculado dentro del lote). Saltarlos después de elegir no
-  sirve: sus filas llenarían el lote. Sus filas **no se borran**: no se pierde nada, y los demás
-  espacios siguen.
-- `closePruneDays` salta los días de ese espacio (su suma sigue en `query_run_prune_day`) y cierra
-  los de los demás.
-- **Se informa**, no en silencio: `jobs.housekeeping.workspace_skipped` en el registro, con el paso
-  (`query_run.prune` o `query_run.close_days`), el motivo (`invalid_timezone`), cuántos son y, de
-  los primeros 50, su id y su zona guardada. Sale una vez por llamada, no en cada lote. No va en el
-  resultado de la limpieza (`HousekeepingResult`): sumarle un campo cambiaba una prueba de main que
-  lo compara entero.
-- No se elige otra zona por él (UTC, la de la base): se espera a que se corrija. Al corregirla, la
-  siguiente limpieza borra lo que quedó y el cierre escribe sus días.
-- Lo que se supone: que la zona no cambie a una mala _entre_ leer los espacios y borrar, dentro de
-  una misma transacción. Si pasara, ese lote falla a la vista y el siguiente ya la deja fuera.
+- `pruneQueryRuns` excludes **from each batch's selection** the spaces whose zone `Intl` rejects
+  (`workspace_id not in (...)`, computed inside the batch). Skipping them after selection does not work:
+  their rows would fill the batch. Their rows **are not deleted**: nothing is lost, and other spaces
+  proceed.
+- `closePruneDays` skips that space's days (their totals stay in `query_run_prune_day`) and closes the
+  others'.
+- **It is reported**, not silent: `jobs.housekeeping.workspace_skipped` in the log, with the step
+  (`query_run.prune` or `query_run.close_days`), the reason (`invalid_timezone`), the count and, for the
+  first 50, their id and saved zone. Once per call, not per batch. It is not part of the cleanup result
+  (`HousekeepingResult`): adding a field changed a main test that compares it whole.
+- No substitute zone is chosen (UTC, the database's): it waits to be fixed. Once fixed, the next cleanup
+  deletes the backlog and closing writes its days.
+- Assumption: the zone does not turn invalid _between_ reading spaces and deleting within the same
+  transaction. If it did, that batch fails visibly and the next excludes it.
 
-**Cómo se garantiza una sola fila.** La auditoría es solo inserción (migración 0001), así que la fila
-del día no se puede ir sumando. Lo que se suma es otra tabla, `query_run_prune_day`
-(`workspace_id`, `day`, `runs`, `first_at`, `last_at`, `last_older_than`, `retention_days`; llave
-primaria `(workspace_id, day)`):
+**How a single row is guaranteed.** The audit is insert-only (migration 0001), so the day's row cannot
+accumulate. Another table accumulates, `query_run_prune_day` (`workspace_id`, `day`, `runs`, `first_at`,
+`last_at`, `last_older_than`, `retention_days`; primary key `(workspace_id, day)`):
 
-- **Sumar.** Cada lote de la limpieza borra de `query_run` y suma al día de su espacio con
-  `insert ... on conflict (workspace_id, day) do update set runs = runs + excluded.runs`, **en la
-  misma transacción del borrado**. La suma la hace la base, no un conteo leído antes de escribir: dos
-  limpiezas a la vez suman las dos. Si el lote se deshace, la suma también. Los lotes toman sus filas
-  con `for update skip locked` en orden de `id`, y las sumas se hacen en orden de espacio: dos
-  limpiezas a la vez se reparten las filas sin esperarse ni trabarse entre sí.
-- **Cerrar.** En cada limpieza, después de borrar, `closePruneDays` abre **una** transacción: lee los
-  días pendientes, y por cada uno anterior a hoy (en la zona del espacio) hace
-  `delete from query_run_prune_day where (workspace_id, day) = ... returning *` y escribe con esa fila
-  devuelta la `query_run.pruned` del día. El `delete ... returning` es lo que toma el día: la segunda
-  instancia que llega espera la fila y ya no la encuentra, así que no escribe nada. Si el proceso muere
-  a la mitad, la transacción se deshace entera: no se pierde el día (su suma sigue) ni queda escrito
-  dos veces. Se leen en orden fijo para que dos cierres a la vez no se traben.
-- **La fila del día** lleva, sin autor (lo hizo la tarea): `day`, `runs` (la suma del día), `firstAt` y
-  `lastAt` (la primera y la última limpieza que borró algo ese día), `olderThan` (el corte de la
-  última) y `retentionDays` (el de la última). Su hora (`at`) la pone la base al cerrar.
+- **Adding.** Each cleanup batch deletes from `query_run` and adds to its space's day with
+  `insert ... on conflict (workspace_id, day) do update set runs = runs + excluded.runs`, **in the same
+  transaction as the delete**. The database does the sum, not a read-then-write: two concurrent cleanups
+  both add. If the batch rolls back, so does the sum. Batches take rows with `for update skip locked` in
+  `id` order, and sums are applied in space order: two concurrent cleanups split the rows without
+  waiting or deadlocking.
+- **Closing.** Each cleanup, after deleting, `closePruneDays` opens **one** transaction: it reads
+  pending days, and for each one before today (in the space's zone) does
+  `delete from query_run_prune_day where (workspace_id, day) = ... returning *` and writes the day's
+  `query_run.pruned` from the returned row. The `delete ... returning` claims the day: a second instance
+  waits for the row, no longer finds it and writes nothing. If the process dies halfway, the transaction
+  rolls back: the day is neither lost (its total stays) nor written twice. Days are read in a fixed
+  order so two concurrent closes do not deadlock.
+- **The day's row** carries, with no author (the task did it): `day`, `runs` (the day's total),
+  `firstAt` and `lastAt` (first and last cleanup that deleted something that day), `olderThan` (the last
+  one's cutoff) and `retentionDays` (the last one's). The database sets its time (`at`) on close.
 
-**Costo, a la vista.** La fila de un día aparece cuando el día termina, es decir, entre la medianoche
-del espacio y la limpieza siguiente (hasta una hora después). Antes aparecía en la hora del borrado.
-Si la tarea no corre durante varios días, los cierra todos juntos, cada uno con su fila.
+**Cost, stated openly.** A day's row appears after the day ends, between the space's midnight and the
+next cleanup (up to an hour later). Previously it appeared at delete time. If the task does not run for
+several days, it closes them all at once, one row each.
 
-**Un día en que la limpieza no borró nada no deja fila** (no hay fila en `query_run_prune_day`; antes
-tampoco la había en una hora sin nada).
+**A day with nothing deleted leaves no row** (there is no `query_run_prune_day` row; before, an empty
+hour left none either).
 
-**Si el espacio cambia de zona a mitad de día, ninguna suma se pierde.** Cada suma queda en el día de
-calendario que correspondía **cuando se borró**, y un día se cierra con lo que tiene. El peor caso es
-que, al mover la zona hacia el oeste, un mismo día de calendario salga en dos filas de auditoría (una
-con lo borrado con la zona de antes y otra con lo de después), nunca una suma perdida ni repetida. Una
-prueba cambia la zona entre dos limpiezas y comprueba que la suma de las filas es lo borrado.
+**A mid-day zone change loses no counts.** Each count stays on the calendar day in effect **when
+deleted**, and a day closes with what it has. At worst, moving the zone westward makes the same calendar
+day appear in two audit rows (one for deletions under the old zone, one after), never a lost or repeated
+count. A test changes the zone between two cleanups and checks the rows add up to what was deleted.
 
-**Las filas que ya existen no se tocan.** Ni migración de datos ni borrado: las `query_run.pruned`
-de antes (una por hora, con `{ runs, olderThan, retentionDays }` y sin `day`) quedan como están. La
-migración solo crea la tabla. Las filas nuevas llevan `day`, y la pantalla de auditoría (que muestra
-la acción y el detalle tal cual) las lee igual.
+**Existing rows are untouched.** No data migration or deletion: the earlier `query_run.pruned` rows (one
+per hour, `{ runs, olderThan, retentionDays }` without `day`) stay as they are. The migration only
+creates the table. New rows carry `day`, and the audit screen (which shows action and detail verbatim)
+reads them the same.
 
-### Punto 3: un parámetro obligatorio sin valor no se precalienta
+### Point 3: no prewarming with a mandatory parameter lacking a value
 
-**Qué es "sin valor".** Lo decide el motor, no una copia de su regla: `parametersWithoutValue`
-(`apps/web/src/server/prewarm-rule.ts`) resuelve cada parámetro obligatorio de la versión publicada
-con `resolveParameters`, sin valores de quien pregunta (como corre el precalentado), y cuenta el
-problema `required`. Un valor por defecto nulo, una lista vacía o lo que el motor trate hoy como "sin
-valor" cuentan igual que en una corrida de verdad. Se resuelve de a uno por parámetro: la lista de
-problemas del motor tiene un tope (20) y la regla no lo hereda. Los otros problemas de un valor por
-defecto (uno fuera de su rango, por ejemplo) **no los decide esta regla**: siguen fallando en la
-corrida, como hoy (ver "Queda abierto").
+**What "without a value" means.** The engine decides, not a copy of its rule: `parametersWithoutValue`
+(`apps/web/src/server/prewarm-rule.ts`) resolves each mandatory parameter of the published version with
+`resolveParameters`, with no caller values (as prewarming runs), and counts the `required` problem. A
+null default, an empty list or whatever the engine currently treats as "no value" counts just as in a
+real run. Parameters are resolved one at a time: the engine's problem list is capped (20) and the rule
+does not inherit that. Other problems with a default (out of range, say) **are not decided by this
+rule**: they still fail at run time, as today (see "What remains open").
 
-**Dónde vive: en el servidor, en un solo lugar.** `checkPrewarm` lee la versión publicada de hoy y
-devuelve qué falta. La usan los tres caminos que piden precalentar:
+**Where it lives: on the server, in one place.** `checkPrewarm` reads the current published version and
+returns what is missing. All three prewarming paths use it:
 
-1. **Encender** (`setDatasetPrewarm`, también cuando otra persona lo toma sobre uno encendido): si falta
-   alguno, `validation_failed` con motivo `prewarm_needs_values` y `details.parameters` (los
-   nombres). No cambia nada y no deja fila. Se mira dentro de la transacción que ya tiene el candado del
-   dataset. Apagarlo siempre se puede. Sin versión publicada se enciende como hoy: no hay qué mirar, y
-   la tarea lo mirará cuando haya una.
-2. **La tarea que precalienta** (`prewarm.ts`): antes de llamar al motor mira la misma regla sobre la
-   versión publicada **de hoy**. Si falta algo, no hay consulta, no hay ejecución en el historial, se
-   cuenta como `skipped` y se vuelve a mirar en 10 minutos. Esto cubre lo que ya estaba encendido
-   antes de esta regla y lo que deja de cumplir al **cambiar sus parámetros**: publicar otra versión,
-   restaurar una vieja o tocar la base. Publicar no se traba (no se mira al publicar): lo único que
-   cambia es que el precalentado no corre hasta que la versión publicada cumpla.
-3. **La ficha de la caché** (`GET .../cache`): `prewarm.blocked` trae los nombres, y `active` queda en
-   falso mientras falte alguno (antes solo decía si quien lo encendió seguía pudiendo editar).
+1. **Turning it on** (`setDatasetPrewarm`, also when another person takes over an enabled one): if any
+   is missing, `validation_failed` with reason `prewarm_needs_values` and `details.parameters` (the
+   names). Nothing changes and no row is written. Checked inside the transaction already holding the
+   dataset lock. Turning it off is always possible. With no published version it turns on as today:
+   there is nothing to check, and the task will check once there is one.
+2. **The task that prewarms** (`prewarm.ts`): before calling the engine it applies the same rule to the
+   **current** published version. If something is missing: no query, no history run, counted as
+   `skipped` and rechecked in 10 minutes. This covers what was enabled before this rule and what stops
+   complying when its **parameters change**: publishing another version, restoring an old one or editing
+   the database. Publishing is not blocked (not checked on publish): the only effect is that prewarming
+   does not run until the published version complies.
+3. **The cache card** (`GET .../cache`): `prewarm.blocked` returns the names, and `active` stays false
+   while any is missing (before, it only reflected whether the enabler could still edit).
 
-El motor (`query-run.ts`) no se toca: la tarea es su único llamador con origen `prewarm`.
+The engine (`query-run.ts`) is untouched: the task is its only caller with origin `prewarm`.
 
-**Lo que ya estaba encendido y no cumple (o deja de cumplir): queda encendido pero inerte.** No se
-apaga solo ni se migra. Apagarlo pediría un autor para la auditoría (no hay actor del sistema,
-ADR 0006) y borraría la decisión de quien lo encendió; dejarlo inerte no pierde nada, la pantalla lo
-dice y, cuando se publique una versión con valores por defecto, vuelve solo a precalentar.
+**Already-enabled datasets that do not comply (or stop complying) stay enabled but inert.** They are
+neither turned off automatically nor migrated. Turning them off would need an audit author (there is no
+system actor, ADR 0006) and would erase the enabler's decision; leaving them inert loses nothing, the
+screen says so, and publishing a version with defaults resumes prewarming automatically.
 
-**El aviso del registro.** Cada vuelta mira el dataset, pero `query.prewarm.skipped` (con
-`reason: "needs_values"` y los nombres) sale **una vez por versión publicada** y por proceso: la tarea
-recuerda `dataset:versión` ya avisadas (hasta 10.000; pasado el tope olvida todas, así que a lo más se
-repite un aviso por versión, y la memoria no crece sin fin). Tras un reinicio sale otra vez, una por
-versión. Una versión nueva que sigue sin cumplir avisa de nuevo, una vez.
+**The log warning.** Every round examines the dataset, but `query.prewarm.skipped` (with
+`reason: "needs_values"` and the names) is logged **once per published version** per process: the task
+remembers warned `dataset:version` pairs (up to 10,000; past that it forgets them all, so at most one
+warning per version repeats and memory stays bounded). After a restart it logs again, once per version.
+A new non-compliant version warns once again.
 
-**La pantalla.** En el bloque Precalentado de la pestaña Caché: si falta algún valor, la casilla queda
-desactivada (si ya estaba encendida se puede apagar) y un aviso dice qué parámetros: "Para precalentar,
-cada parámetro obligatorio necesita un valor por defecto en la versión publicada. Falta en: a, b." o,
-si ya estaba encendido, "Está encendido, pero no se está precalentando...". Los textos van por las
-claves `datasets.cache.policy.prewarm.needsValues` y `.blocked` y el motivo `prewarm_needs_values`,
-en es y en. La regla no depende de la pantalla: el servidor rechaza lo mismo si alguien llama a la ruta
-(el agente, un script).
+**The screen.** In the Prewarming block of the Cache tab: if a value is missing, the checkbox is
+disabled (if already on, it can be turned off) and a warning names the parameters: "Para precalentar,
+cada parámetro obligatorio necesita un valor por defecto en la versión publicada. Falta en: a, b." or,
+if already on, "Está encendido, pero no se está precalentando...". The texts use the keys
+`datasets.cache.policy.prewarm.needsValues` and `.blocked` and the reason `prewarm_needs_values`, in es
+and en. The rule does not depend on the screen: the server rejects the same if the route is called
+directly (the agent, a script).
 
-## Lo que se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Dos limpiezas a la vez** se reparten las filas (`skip locked`) y suman las dos al mismo día. Si
-  falla `skip locked` (no lo hace en Postgres), un lote espera al otro: más lento, no distinto.
-- **El reloj** que decide el día es el de la base (el que pasa `tick`). Si una instancia llamara a
-  `housekeeping` con otra hora, el día saldría de esa hora: en el peor caso un día se cierra antes o
-  después de lo esperado, sin perder una suma.
-- **La zona es válida.** Si no, ese espacio se salta y se informa (arriba); los demás siguen.
-- **Publicar justo después de encender.** Entre mirar la regla al encender y publicar una versión que la
-  rompe pasa un instante en que está encendido y no cumple: lo cubre la tarea (siguiente vuelta). No
-  hay datos en juego.
-- **La memoria del aviso** se pierde al reiniciar: a lo más se repite el aviso, una vez por versión.
+- **Two concurrent cleanups** split the rows (`skip locked`) and both add to the same day. If
+  `skip locked` failed (it does not in Postgres), one batch would wait for the other: slower, same
+  result.
+- **The clock** deciding the day is the database's (the one `tick` passes). If an instance called
+  `housekeeping` with another time, the day would derive from it: at worst a day closes earlier or later
+  than expected, losing no counts.
+- **The zone is valid.** If not, that space is skipped and reported (above); others proceed.
+- **Publishing right after enabling.** Between the check on enabling and publishing a version that
+  breaks the rule there is a moment of enabled non-compliance: the task covers it (next round). No data
+  is at stake.
+- **The warning memory** is lost on restart: at most the warning repeats, once per version.
 
-> **Nota (24-nov-2026):** lo de "El reloj" quedó atrás: el día de una suma sale ahora de la
-> hora de la base, leída dentro del lote bajo un candado que también toma el cierre, y la tarea
-> respeta la señal de corte. Lo que se supone ahora está en el
-> [ADR 0135](0135-the-day-of-a-sum-is-not-a-closed-one.md).
+> **Note (24-Nov-2026):** "The clock" above is superseded: a count's day now comes from the database
+> time read inside the batch under a lock that closing also takes, and the task honors the stop signal.
+> Current assumptions are in [ADR 0135](0135-the-day-of-a-sum-is-not-a-closed-one.md).
 
-## Propuestas (no estaban pedidas)
+## Proposals (not requested)
 
-- La suma en `query_run_prune_day` y el cierre al terminar el día (la decisión pedía una fila por día
-  y no decía cómo; la auditoría solo inserción obliga a cerrar el día para escribirla con el total).
-- Que lo encendido sin cumplir quede encendido e inerte.
-- Espera de 10 minutos para un dataset sin valores, y el aviso una vez por versión.
-- `localDay` repetido en `platform` en vez de importar el motor de consultas.
-- Que `active` en la ficha pase a ser falso con un valor por defecto que falta.
+- Accumulating in `query_run_prune_day` and closing when the day ends (the decision asked for one row
+  per day without saying how; an insert-only audit requires closing the day to write it with its total).
+- Non-compliant enabled datasets staying enabled and inert.
+- A 10-minute wait for a dataset without values, and the warning once per version.
+- `localDay` repeated in `platform` instead of importing the query engine.
+- The card's `active` becoming false when a default is missing.
 
-## Cambia pruebas que ya estaban en main
+## Changes to tests already in main
 
-Se listan una por una en el PR. En corto: `retention-and-audit.test.ts` (cuatro pruebas esperaban la
-fila apenas corre la limpieza: ahora la fila sale al cerrar el día), `cache-operations.test.ts` (la
-ficha trae `blocked`), `dataset-client.test.ts` (su ficha de ejemplo trae `blocked`) y
-`schema.test.ts` (una tabla y una migración más).
+The PR lists each one. In short: `retention-and-audit.test.ts` (four tests expected the row as soon as
+cleanup runs: it now appears when the day closes), `cache-operations.test.ts` (the card includes
+`blocked`), `dataset-client.test.ts` (its sample card includes `blocked`) and `schema.test.ts` (one more
+table and migration).
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Quien lea la auditoría** (una pantalla de seguridad, otro cambio, una exportación) debe saber que
-  `query_run.pruned` tiene dos formas: la vieja, una por hora, sin `day`, y la nueva, una por día, con
-  `day`, `firstAt` y `lastAt`. Las viejas no se migran.
-- **Un valor por defecto que no pasa su propia validación** (fuera de rango, una fecha mínima) sigue
-  fallando en cada intento del precalentado. La misma regla (`resolveParameters` sobre los valores por
-  defecto) lo cubre cambiando una línea de `parametersWithoutValue`; queda decidir si es "sin valor".
-- **Otra tarea que calcule por la cola con los valores por defecto** (los refrescos programados de F4)
-  debe usar `checkPrewarm`, no copiar la regla.
-- **Otra acción de auditoría diaria o por lote** puede usar el mismo molde (tabla de sumas por día y
-  cierre con `delete ... returning` en una transacción).
-- **`pruneQueryRuns` cambió de firma**: ahora recibe la hora de la tarea y la retención, no el corte.
+- **Audit consumers** (a security screen, another change, an export) must know `query_run.pruned` has
+  two shapes: the old hourly one without `day`, and the new daily one with `day`, `firstAt` and
+  `lastAt`. Old rows are not migrated.
+- **A default failing its own validation** (out of range, a minimum date) still fails every prewarming
+  attempt. The same rule (`resolveParameters` over defaults) would cover it with a one-line change to
+  `parametersWithoutValue`; whether it counts as "no value" remains to be decided.
+- **Another task that computes through the queue with the default values** (F4's scheduled refreshes)
+  must use `checkPrewarm`, not copy the rule.
+- **Another daily or per-batch audit action** can follow the same pattern (a per-day totals table,
+  closed with `delete ... returning` in a transaction).
+- **`pruneQueryRuns` changed signature**: it now receives the task time and retention, not the cutoff.
 
-## Cómo se prueba
+## How it is tested
 
-Ver el PR: cada regla tiene su prueba y se rompió a propósito para comprobar que da rojo.
+See the PR: each rule has a test and was deliberately broken to check it goes red.
 
-## Nota del 27-nov-2026: el día lo lee el lector de core (ADR 0187)
+## Note of 27-Nov-2026: core's reader reads the day (ADR 0187)
 
-`localDay` ya no repite la función de `@mixto/query`: lee el día con `zoneClock` de `@mixto/core`,
-el mismo lector que usan `calendarDateIn` y la validación de la zona (`isTimeZone`). `platform`
-sigue sin depender de `query`. Una zona que no existe es ahora un `AppError` con
-`invalid_timezone`, y un instante fuera de los años 0001 a 9999, `date_out_of_range`; quien llama
-sigue saltando el espacio ante cualquiera de los dos.
+`localDay` no longer duplicates `@mixto/query`'s function: it reads the day with `@mixto/core`'s
+`zoneClock`, the same reader used by `calendarDateIn` and zone validation (`isTimeZone`). `platform`
+still does not depend on `query`. A zone that does not exist is now an `AppError` with
+`invalid_timezone`, and an instant outside the years 0001 to 9999, `date_out_of_range`; the caller still
+skips the space on either.

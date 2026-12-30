@@ -1,7 +1,7 @@
 /**
- * Una letra de archivo inventada para los recorridos, armada aquí byte por byte: cada carácter de
- * U+0020 a U+00FF es el mismo bloque, mucho más ancho que una letra del sistema. Así, lo medido
- * con ella no se parece a lo medido con otra.
+ * A made-up file font for the walkthroughs, assembled here byte by byte: each character from U+0020
+ * to U+00FF is the same block, much wider than a system letter. That way, what is measured with it
+ * looks nothing like what is measured with another.
  */
 const ANCHO = 1300;
 const EM = 1000;
@@ -26,7 +26,7 @@ const suma = (b: Buffer) => {
   return total;
 };
 
-/** El bloque: un contorno de cuatro puntos. El primer glifo, el de lo que falta, va vacío. */
+/** The block: a four-point outline. The first glyph, that of what is missing, goes empty. */
 const BLOQUE = alineado(
   Buffer.concat([
     u16(1, 100, 0, 1100, 700),
@@ -39,7 +39,8 @@ const BLOQUE = alineado(
 
 function cmap(): Buffer {
   const cuantos = ULTIMO - PRIMERO + 1;
-  // Formato 4, dos tramos: el de los caracteres, por tabla, y el de cierre que exige el formato.
+  // Format 4, two segments: that of the characters, by table, and the closing one the format
+  // demands.
   const cuerpo = Buffer.concat([
     u16(4, 4, 1, 0),
     u16(ULTIMO, 0xffff),
@@ -99,14 +100,14 @@ function os2(): Buffer {
   return b;
 }
 
-/** El archivo TrueType entero. */
+/** The whole TrueType file. */
 export function letraDePrueba(): Buffer {
   const head = Buffer.concat([
     u32(0x00010000, 0x00010000, 0, 0x5f0f3cf5),
     u16(3, EM),
     u32(0, 0, 0, 0),
     u16(0, -200, ANCHO, 800),
-    // El último par: `loca` en formato corto (0) y el formato de los glifos.
+    // The last pair: `loca` in short format (0) and the glyph format.
     u16(0, 8, 2, 0, 0),
   ]);
   const hhea = Buffer.concat([

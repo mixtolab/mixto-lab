@@ -1,151 +1,137 @@
-# 0169. Las marcas de un eje de tiempo, en la zona del espacio
+# 0169. The marks of a time axis, in the workspace's zone
 
-Fecha: 2026-11-26. Estado: aceptada, revisada. Arreglo. No toca rutas sensibles.
+Date: 2026-11-26. Status: accepted, reviewed. Fix. No sensitive path touched.
 
-## Contexto
+## Context
 
-En un eje de tiempo, ECharts 6.1.0 decide **dónde** van las marcas con la zona del equipo que dibuja
-(`createIntervalTicks`, en `echarts/lib/scale/Time.js`, usa `getHours`, `setDate` y compañía). Cada
-marca escribía bien la hora en la zona del espacio (ADR 0164), pero un espacio en `America/Santiago`
-visto desde otra zona mostraba «21:00» donde debía haber una medianoche.
+On time axes ECharts 6.1.0 decides **where** ticks go by the drawing machine's zone (`createIntervalTicks` in
+`echarts/lib/scale/Time.js` uses `getHours`, `setDate` and the like). Each tick wrote workspace time
+correctly (ADR 0164), but an `America/Santiago` workspace viewed from another zone showed "21:00" where
+a midnight belonged.
 
-## Decisión
+## Decision
 
-**1. La capa calcula las marcas** (`packages/charts/src/time-ticks.ts`). La hora de reloj de la zona
-la lee un módulo nuevo de `core`, `zone-clock.ts`: `zoneClock(zona)` da, de un instante, la hora de
-reloj y el adelanto (`at`), y el primer instante de un día (`startOfDay`). Una zona que no existe y
-lo que cae fuera de los años 0001 a 9999 son un `AppError` con su razón.
+**1. The layer computes the marks** (`packages/charts/src/time-ticks.ts`). A new `core` module,
+`zone-clock.ts`, reads the zone's wall clock: `zoneClock(zona)` gives an instant's wall time and offset
+(`at`) and a day's first instant (`startOfDay`). A nonexistent zone, and anything outside years 0001 to
+9999, raise `AppError` with reason.
 
-**Va en `core` y está pensado para ser el único lector** (decisión del orquestador, 26-nov-2026).
-En main ya había tres lectores de zona escritos con `Intl` (`query/dates.ts`, `query/cache-expiry.ts`
-y `platform/jobs/query-run-prune.ts`), y la tarea 7, que entró antes que este arreglo, sumó un cuarto
-(`query/compare-times.ts`).
-`charts` no puede importar `query`, así que escribirlo en la capa habría sido el quinto. `core` lo
-pueden usar todos, y `format.ts` no es el lugar: escribe texto, no hace cuentas de calendario.
-`check-format` le da su excepción a este archivo y la capa no usa `Intl`. **Esta tarea no migra los
-otros lectores:** va en un arreglo aparte.
+**It lives in `core` as the intended single reader** (orchestrator's decision, 26-Nov-2026). Main
+already had three `Intl` zone readers (`query/dates.ts`, `query/cache-expiry.ts`,
+`platform/jobs/query-run-prune.ts`), and task 7, merged before this fix, added a fourth
+(`query/compare-times.ts`). `charts` cannot import `query`, so a reader in the layer would be a fifth.
+Everyone can use `core`, and `format.ts` is the wrong place: it writes text, no calendar math.
+`check-format` grants this file its exception, and the layer uses no `Intl`. **This task does not
+migrate the other readers:** a separate fix will.
 
-- **Pasos:** milisegundo, segundo, minuto, hora (1, 2, 3, 4, 6, 12), día (1, 2, 4), semana (1, 2),
-  mes (1, 2), trimestre (1, 2) y año (de 1 a 5.000). Se toma el primero que no sea más de un décimo
-  más corto que lo que la librería calcula entre dos marcas (el tramo dividido por `splitNumber`,
-  acotado por `minInterval` y `maxInterval`). **No hay clave nueva de granularidad:** quien quiera
-  marcas no más finas que la semana usa `minInterval`.
-- **Un día empieza en su primer instante.** Si la medianoche se repite, vale la primera; si no
-  existe (`America/Santiago` salta de las 23:59 a la 01:00), el primer instante cuyo reloj ya la
-  pasó. Un día que la zona se saltó entero (`Pacific/Apia`, 30-dic-2011) empieza donde el siguiente
-  y no da dos marcas.
-- **Dentro del día,** las marcas son las horas, minutos o segundos redondos del reloj de la zona. La
-  hora que se repite da sus dos marcas y la que no existe, ninguna. Con pasos de horas, cada día
-  tiene además la marca de su comienzo, también el que no tiene medianoche.
-- **La semana** empieza el día que dice el espacio (`workspace.week_start`, 1 a 7).
-- Las de varios días o semanas se cuentan desde una fecha fija, y las de meses y años desde enero y
-  desde el año 0: al acercar o correr el eje no cambian de lugar.
-- **Tope:** el paso nunca es tan fino que el tramo pida más de 1.000 marcas (`MAX_TIME_TICKS`),
-  aunque la opción pida más con `splitNumber`; solo se suman los comienzos de día de un paso de
-  horas. Un tramo fuera de los años 0001 a 9999 no lleva marcas: quedan los dos bordes.
+- **Steps:** millisecond, second, minute, hour (1, 2, 3, 4, 6, 12), day (1, 2, 4), week (1, 2), month
+  (1, 2), quarter (1, 2) and year (1 to 5,000). The first step at most a tenth shorter than the
+  library's computed tick spacing (span over `splitNumber`, bounded by `minInterval` and `maxInterval`).
+  **No new granularity key:** for ticks no finer than a week use `minInterval`.
+- **A day starts at its first instant.** A repeated midnight uses the first. A nonexistent one
+  (`America/Santiago` jumps 23:59 to 01:00) uses the first instant past it. A day the zone skipped
+  entirely (`Pacific/Apia`, 30-Dec-2011) starts where the next does and yields no double tick.
+- **Within the day,** ticks are round hours, minutes or seconds of the zone clock. A repeated hour
+  yields both ticks, a nonexistent one none. With hour steps each day also has its start tick, midnight
+  or not.
+- **The week** starts on the workspace's day (`workspace.week_start`, 1 to 7).
+- Multi-day or multi-week ticks count from a fixed date, months and years from January and year 0:
+  zooming or panning does not move them.
+- **Cap:** the step is never fine enough to yield more than 1,000 ticks (`MAX_TIME_TICKS`), even if
+  `splitNumber` asks; only hour-step day starts add to it. A span outside years 0001 to 9999 has no
+  ticks: just the two edges.
 
-**2. Cómo se las entrega: respondiendo `getTicks` de la escala de tiempo** (`time-scale.ts`). Otro
-cambio proponía marcas fijas o, si no se podía, un eje de categoría.
+**2. Delivery: overriding the time scale's `getTicks`** (`time-scale.ts`). Another change proposed fixed
+ticks or, failing that, a category axis.
 
-- La librería tiene marcas fijas públicas (`axisLabel.customValues` y `axisTick.customValues`), pero
-  son una lista quieta, y el tramo del eje lo decide ella: cambia con el zoom (`dataZoom` está
-  registrado), al esconder una serie desde la leyenda y cuando unas barras ensanchan el eje. Las de
-  la lista que caen fuera se descartan (`parseTickLabelCustomValues`, en
-  `coord/axisTickLabelBuilder.js`), así que al acercar podía quedar sin ninguna. Rehacer la lista
-  pedía escuchar cada causa, leer el tramo de una pieza interna y volver a dibujar.
-- Un eje de categoría perdería la escala de tiempo: distancias proporcionales, zoom por instante y
-  puntos sin dato.
-- `getTicks` es donde la librería pide las marcas (rótulos, rayas, grilla y marcas menores), con el
-  tramo que el eje tiene en ese momento. No hay estado que se atrase.
+- The library has public fixed ticks (`axisLabel.customValues`, `axisTick.customValues`), but as a
+  static list while the library decides the axis span, which changes with zoom (`dataZoom` is
+  registered), legend series hiding and bar widening. Out-of-span items are dropped
+  (`parseTickLabelCustomValues` in `coord/axisTickLabelBuilder.js`), so zooming in could leave none.
+  Rebuilding needed listening to every cause, reading the span from internals and redrawing.
+- A category axis would lose the time scale: proportional distances, instant zoom and empty points.
+- `getTicks` is where the library asks for ticks (labels, tick lines, grid, minor ticks), with the
+  current span. No state to go stale.
 
-**3. El calendario viaja en `useUTC`.** Es la única clave de la opción que la librería le entrega a
-la escala tal como viene, así que cada gráfico lleva el suyo (nada global). La capa pone ahí
-`{ mxCalendar: { timeZone, weekStart } }`. Una opción sigue sin poder escribir `useUTC`. Para el
-resto de la librería es un valor verdadero, que pide UTC. Quién lo lee en 6.1.0
-(`grep -rnE "useUTC|isUTC" node_modules/.pnpm/echarts@6.1.0/node_modules/echarts/lib`): la escala de
-tiempo, para sus marcas (las que se reemplazan) y sus rótulos de fábrica, y el aviso, para escribir un
-valor de tiempo sin `valueFormatter` y para un `formatter` dado como texto. La capa pone sus rótulos y
-su `valueFormatter` y rechaza el `formatter` de una opción (ADR 0164); `written-values.test.ts` falla
-con una cifra dibujada que no haya escrito el formateador.
+**3. The calendar travels in `useUTC`.** It is the only option key the library passes to the scale as
+is, so each chart carries its own (nothing global). The layer puts
+`{ mxCalendar: { timeZone, weekStart } }` there. Options still cannot write `useUTC`. To the rest of the
+library it is truthy, meaning UTC. In 6.1.0 it is read
+(`grep -rnE "useUTC|isUTC" node_modules/.pnpm/echarts@6.1.0/node_modules/echarts/lib`) by the time scale
+(its ticks, replaced, and factory labels) and the tooltip (a time value without `valueFormatter`, and a
+string `formatter`). The layer installs its labels and `valueFormatter` and rejects option `formatter`s
+(ADR 0164); `written-values.test.ts` fails on a drawn figure the formatter did not write.
 
-**4. Una sola zona.** `Formatter` de `@mixto/core` dice ahora su `timeZone`, y las marcas usan esa:
-no se pueden escribir las horas en una zona y poner las marcas en otra. El primer día de la semana
-entra en `ChartValues.weekStart`, y en la app baja del espacio por `ChartFormatProvider`. No cambia
-ningún documento guardado.
+**4. One zone.** `@mixto/core`'s `Formatter` now exposes its `timeZone`, used by the ticks: hours cannot
+be written in one zone and ticks placed in another. Week start enters via `ChartValues.weekStart`,
+passed from the workspace through `ChartFormatProvider`. No saved document changes.
 
-**5. Sin zona** (el navegador no conoce la del espacio, ADR 0164, punto 3) quedan las marcas de la
-librería: ningún rótulo dice una hora, todos dicen que no hay zona.
+**5. Without a zone** (browser does not know the workspace's, ADR 0164, point 3) the library's ticks
+remain: no label states a time, all say there is no zone.
 
-**6. Una opción no fija marcas** en un eje de tiempo: `customValues` se rechaza.
+**6. Options cannot fix ticks** on a time axis: `customValues` is rejected.
 
-## Cómo se comprueba
+## How it is checked
 
-- `packages/charts/src/time-ticks.test.ts`, sin navegador: lee las marcas del gráfico armado por la
-  capa, con un caso por cada una de `GRANULARITIES`, los dos cambios de hora de `America/Santiago`,
-  el día saltado de Apia, las semanas desde el lunes y desde el domingo, zoom, datos nuevos, tema,
-  barras, `minInterval`, tope y años fuera de rango. Cada caso pide dos zonas lejanas, así que da
-  rojo sin el arreglo sea cual sea la zona de la máquina.
-- `packages/core/src/zone-clock.test.ts`: los dos cambios de hora, la medianoche que no existe y la
-  que se repite, el día saltado, la zona que no existe y los años fuera de rango.
-- `e2e/graficos-marcas.spec.ts`, en escritorio y teléfono: navegador en `Asia/Kolkata`, espacio en
-  `America/Santiago`, y cada rótulo pintado es una medianoche del espacio.
+- `packages/charts/src/time-ticks.test.ts`, browserless: reads ticks of charts built by the layer. A
+  case per `GRANULARITIES` entry, `America/Santiago`'s two clock changes, Apia's skipped day, Monday and
+  Sunday weeks, zoom, new data, theme, bars, `minInterval`, cap and out-of-range years. Each case
+  requests two distant zones, so it goes red without the fix on any machine zone.
+- `packages/core/src/zone-clock.test.ts`: the two clock changes, nonexistent and repeated midnight,
+  skipped day, nonexistent zone and out-of-range years.
+- `e2e/graficos-marcas.spec.ts`, on desktop and phone: browser in `Asia/Kolkata`, workspace in
+  `America/Santiago`, and every painted label is a workspace midnight.
 
-La muestra de gráficos suma un eje de tiempo (propuesta: el plan no la pedía; hacía falta para
-usarlo y recorrerlo). La galería de librerías (`apps/chart-gallery`) no usa la capa: no cambia.
+The chart sample adds a time axis (proposal, not requested: needed to use and walk through it). The
+library gallery (`apps/chart-gallery`) does not use the layer and is unchanged.
 
-## Qué se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-En ningún caso se pierde ni se cambia un dato: una marca es dónde se traza una raya.
+No data is ever lost or changed: a tick is just where a line is drawn.
 
-- Que `TimeScale.getTicks`, `_useUTC`, `_interval` y `_approxInterval` siguen como en 6.1.0, la
-  versión exacta del `package.json`. Si el método desaparece, la capa falla al cargar; si cambia lo
-  demás, `time-ticks.test.ts` da rojo.
-- Que una zona no cambia de adelanto dos veces entre dos días seguidos. Si pasara, una marca de
-  ese día podría quedar corrida o faltar; cada una seguiría diciendo la hora que señala.
-- Que el navegador y el servidor tienen datos de zonas parecidos. Un navegador con reglas viejas
-  pone las marcas y escribe las horas con las suyas: coinciden entre sí.
+- That `TimeScale.getTicks`, `_useUTC`, `_interval` and `_approxInterval` remain as in 6.1.0,
+  `package.json`'s exact version. If the method disappears the layer fails at load; if the rest changes,
+  `time-ticks.test.ts` goes red.
+- That no zone changes offset twice between consecutive days. If it did, a tick that day could shift or
+  go missing; each would still state its own time.
+- That browser and server have similar zone data. A browser with old rules places ticks and writes times
+  by its own: mutually consistent.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- `timeTicks` arma un lector de zona cada vez que la librería pide las marcas, y los pide varias
-  veces por dibujo. No se midió su costo. Si pesa, el lector puede guardarse uno por gráfico.
-- **El arreglo de los lectores de zona:** pasar a `zoneClock` los de `query` y `platform`. Quien
-  necesite saber el día de un instante divide `at(instante).wall` por un día.
-- **Tarea 14 (series):** con datos por período, pasar en `minInterval` el largo del período, para
-  que el eje no marque horas entre dos semanas. Si una serie tiene datos por semana y se quiere una
-  marca por cada punto, sin elegir el paso por el tramo, eso sería una clave declarativa nueva.
-- Los rótulos de un eje de tiempo dicen siempre fecha y hora cortas (ADR 0164, punto 12). En una
-  caja angosta se enciman si el widget no pide `axisLabel.hideOverlap`. Una forma que según la marca
-  diga solo la fecha o el mes es una decisión de diseño para esa tarea.
-- Las marcas menores (`minorTick`) parten en tramos iguales lo que hay entre dos marcas: entre dos
-  comienzos de mes no caen en días enteros.
+- `timeTicks` builds a zone reader on every tick request, several per draw. Cost not measured. If it
+  matters, keep one reader per chart.
+- **Zone reader fix:** move `query`'s and `platform`'s to `zoneClock`. To get an instant's day, divide
+  `at(instante).wall` by one day.
+- **Task 14 (series):** with per-period data, pass the period length as `minInterval`, so the axis shows
+  no hours between weeks. One tick per weekly point regardless of span would be a new declarative key.
+- Time axis labels always show short date and time (ADR 0164, point 12). In narrow boxes they overlap
+  unless the widget sets `axisLabel.hideOverlap`. Showing only date or month per tick is a design
+  decision for that task.
+- Minor marks (`minorTick`) divide the span between ticks equally: between month starts they do not land
+  on whole days.
 
-## Cambios de la revisión
+## Changes from the review
 
-- **Un tramo con fracción de milisegundo se dibuja.** El eje empieza y termina donde los datos, y un
-  instante en milisegundos puede traer decimales (un dato con microsegundos, una cuenta con
-  segundos), también al acercar con el zoom sobre él. `zoneClock().at` solo lee milisegundos
-  enteros y lanzaba `date_out_of_range`: el gráfico entero dejaba de dibujarse, cuando con la capa
-  de main se dibujaba. `timeTicks` hace ahora sus cuentas con el primer y el último milisegundo
-  entero del tramo, que es donde puede caer una marca. El contrato de `zone-clock` no cambia.
-- **Pruebas:** `time-ticks.test.ts` suma datos con fracción (de días y de horas), fracción antes de
-  1970, zoom por porcentaje sobre un tramo con fracción, un tramo sin ningún milisegundo entero y
-  una serie vacía o sin datos. Y una prueba con tramos generados con semilla fija (400 tramos, la
-  mitad cerca de hoy y la otra en cualquier parte de los años 0001 a 9999, de un milisegundo a unos
-  10.000 años, en diez zonas, con cualquier primer día de la semana): ninguno lanza, y cada marca
-  es un milisegundo entero del tramo, sin repetir, en una hora redonda de la zona o en el comienzo
-  de un día. Sin el arreglo, las seis daban rojo.
-- **Medido en la revisión:** con la capa de main y la app de la rama, `graficos-marcas.spec.ts` da
-  rojo en escritorio y teléfono. `zone-clock` coincide con los lectores de `query`, de `platform` y
-  con `compare-times.ts` de la tarea 7 en 22 zonas (bitácora de F2). Ninguna zona de
-  `Intl.supportedValuesOf("timeZone")` cambia de adelanto dos veces en menos de 48 horas entre 1850
-  y 2040, mirada cada 6 horas: el supuesto de arriba no se pudo provocar.
+- **Fractional-millisecond spans now draw.** The axis starts and ends with the data, and millisecond
+  instants can have decimals (microsecond values, second calculations), also after zooming.
+  `zoneClock().at` reads only whole milliseconds and threw `date_out_of_range`: the whole chart stopped
+  drawing, though main's layer drew it. `timeTicks` now computes with the span's first and last whole
+  milliseconds, where ticks can fall. `zone-clock`'s contract is unchanged.
+- **Tests:** `time-ticks.test.ts` adds fractional data (days and hours), a pre-1970 fraction, percentage
+  zoom on a fractional span, a span with no whole millisecond and an empty or dataless series. Also a
+  fixed-seed test: 400 spans, half near today, half anywhere in years 0001 to 9999, from one millisecond
+  to about 10,000 years, in ten zones, any week start. None throws, and every tick is a whole span
+  millisecond, unrepeated, on a round zone hour or day start. Without the fix all six went red.
+- **Measured in review:** with main's layer and the branch's app, `graficos-marcas.spec.ts` goes red on
+  desktop and phone. `zone-clock` matches `query`'s, `platform`'s and task 7's `compare-times.ts`
+  readers in 22 zones (F2 log). No `Intl.supportedValuesOf("timeZone")` zone changes offset twice within
+  48 hours from 1850 to 2040, sampled every 6 hours: the assumption above could not be provoked.
 
-## Nota del 27-nov-2026: el lector único (ADR 0187)
+## Note of 27-Nov-2026: the single reader (ADR 0187)
 
-El arreglo pasó a `zoneClock` los cuatro lectores de `query` y `platform`, y la validación
-de la zona de los ajustes. El lector suma `instantsAt`, `dateAt`, `isKnownTimeZone` y una forma para
-series; `startOfDay` es ahora el primer instante de `instantsAt` a medianoche, con la misma conducta.
-`zone-clock.ts` sigue siendo la única excepción de lectura de zona en `check-format` (también lee
-la zona del equipo, `deviceTimeZone`), y la regla nueva `check-zone-reader` da rojo con cualquier
-otra.
+The fix moved the four `query` and `platform` readers and settings zone validation to `zoneClock`. The
+reader adds `instantsAt`, `dateAt`, `isKnownTimeZone` and a form for series; `startOfDay` is now
+`instantsAt`'s first instant at midnight, same behavior. `zone-clock.ts` remains `check-format`'s only
+zone-reading exception (it also reads the machine zone, `deviceTimeZone`), and the new
+`check-zone-reader` rule goes red on any other.

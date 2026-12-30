@@ -1,4 +1,4 @@
-/** Punto de entrada del comando `conformance`. La lógica está en `./command`. */
+/** Entry point of the `conformance` command. The logic is in `./command`. */
 import { runConformanceCommand } from "./command";
 
 const code = await runConformanceCommand(process.argv.slice(2), process.env, {
@@ -6,8 +6,8 @@ const code = await runConformanceCommand(process.argv.slice(2), process.env, {
   err: (line) => process.stderr.write(`${line}\n`),
 });
 
-// Un conector que deja algo vivo (una conexión, un temporizador) no puede dejar colgado al
-// comando: una vez escrito el informe, se sale con su código.
+// A connector that leaves something alive (a connection, a timer) cannot leave the command hanging:
+// once the report is written, it exits with its code.
 const written = (stream: NodeJS.WriteStream) =>
   new Promise<void>((resolve) => {
     stream.write("", () => resolve());

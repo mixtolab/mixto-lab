@@ -1,7 +1,7 @@
 /**
- * Lo común de los recorridos de las variables del visor (ADR 0178), en escritorio y en teléfono:
- * una página con variables, una fuente de datos de prueba que escribe en cada widget los valores
- * que sus datos usan, y el camino de dos personas con un mismo enlace. Todo es inventado.
+ * What is common to the viewer variable walkthroughs (ADR 0178), on desktop and on a phone: a page
+ * with variables, a test data source that writes in each widget the values its data uses, and the
+ * path of two people with a same link. Everything is made up.
  */
 import es from "../messages/es.json" with { type: "json" };
 import { sinDesbordeHorizontal } from "./cuenta";
@@ -12,7 +12,7 @@ import { celda, entrarComoLector, prepararDataset, rutaDe } from "./visor";
 const SLUG = "con-variables";
 const VALOR = "x-mixto-prueba-valor";
 
-/** Qué variables usan los datos de cada widget. La fuente de prueba las escribe en su celda. */
+/** Which variables each widget's data uses. The test source writes them in its cell. */
 const USA: Readonly<Record<string, readonly string[]>> = {
   por_region: ["region"],
   por_minimo: ["minimo"],
@@ -95,8 +95,8 @@ interface Pedido {
 }
 
 /**
- * La implementación de prueba de la fuente de datos (la ruta es de la tarea 8): cada widget recibe
- * una fila con los valores que sus datos usan, y cada petición queda en `window.__pedidosDeDatos`.
+ * The test implementation of the data source (the route belongs to task 8): each widget receives a
+ * row with the values its data uses, and each request is left in `window.__pedidosDeDatos`.
  */
 async function fuenteQueRepite(page: Page): Promise<void> {
   await page.addInitScript((usa: Record<string, readonly string[]>) => {
@@ -135,21 +135,21 @@ async function fuenteQueRepite(page: Page): Promise<void> {
 const pedidos = (page: Page): Promise<Pedido[]> =>
   page.evaluate(() => Reflect.get(window, "__pedidosDeDatos") as Pedido[]);
 
-/** Los widgets de cada petición desde la número `desde`. */
+/** The widgets of each request from number `desde` on. */
 async function pedidosDesde(page: Page, desde: number): Promise<(readonly string[])[]> {
   return (await pedidos(page)).slice(desde).map((p) => p.widgets);
 }
 
 const consulta = (page: Page) => new URL(page.url()).search;
 
-/** Lo que dice la celda de un widget, con ella en pantalla (ADR 0172). */
+/** What a widget's cell says, with it on screen (ADR 0172). */
 async function dice(page: Page, id: string, texto: string): Promise<void> {
   const lugar = celda(page, TITULOS[id] ?? id);
   await lugar.scrollIntoViewIfNeeded();
   await expect(lugar.getByRole("cell", { name: texto, exact: true })).toBeVisible();
 }
 
-/** La vista entera: qué widgets hay, en orden, y qué dice cada uno. */
+/** The whole view: which widgets there are, in order, and what each says. */
 async function vista(page: Page): Promise<string[]> {
   const celdas = page.locator("[data-mx-cell]");
   const ids = await celdas.evaluateAll((all) => all.map((c) => c.getAttribute("data-mx-cell")));
@@ -167,7 +167,7 @@ const avisos = (page: Page) => page.locator("[data-mx-variables]").getByRole("st
 const volver = (page: Page) =>
   page.getByRole("button", { name: es.viewer.variables.reset, exact: true });
 
-/** El camino entero. Ana arma la vista y comparte la dirección; Beto, lector, la abre. */
+/** The whole path. Ana builds the view and shares the address; Beto, a viewer, opens it. */
 export async function recorrerVariables(ana: Page, nuevaSesion: () => Promise<Page>) {
   const { pageId, versionId } = await publicar(ana);
   const beto = await entrarComoLector(ana, nuevaSesion);
@@ -175,7 +175,7 @@ export async function recorrerVariables(ana: Page, nuevaSesion: () => Promise<Pa
   await fuenteQueRepite(beto);
   const ruta = rutaDe(SLUG);
 
-  // Ana escribe solo la región: lo demás sale de la página, y la dirección se completa.
+  // Ana writes only the region: the rest comes from the page, and the address is completed.
   await ana.goto(`${ruta}?v.region=Sur`);
   await expect.poll(() => consulta(ana)).toBe("?v.minimo=0&v.modo=resumen&v.region=Sur");
   await dice(ana, "por_region", "por_region: Sur");
@@ -183,7 +183,7 @@ export async function recorrerVariables(ana: Page, nuevaSesion: () => Promise<Pa
   await expect(celda(ana, "Detalle")).toHaveCount(0);
   expect(await pedidosDesde(ana, 0)).toEqual([["por_region", "por_minimo", "de_los_dos", "fijo"]]);
 
-  // Cambiar una variable en la página vuelve a pedir solo los widgets que la usan, sin recargar.
+  // Changing a variable on the page asks again only for the widgets that use it, without reloading.
   await ana.evaluate(() => Reflect.set(window, "__sinRecargar", true));
   await volver(ana).click();
   await expect.poll(() => consulta(ana)).toBe("?v.minimo=0&v.modo=resumen&v.region=Norte");
@@ -193,7 +193,7 @@ export async function recorrerVariables(ana: Page, nuevaSesion: () => Promise<Pa
   expect(await pedidosDesde(ana, 1)).toEqual([["por_region", "de_los_dos"]]);
   await expect(volver(ana)).toHaveCount(0);
 
-  // El botón de atrás vuelve al valor anterior, también a la entrada que el visor completó.
+  // The back button returns to the previous value, also to the entry the viewer completed.
   await ana.goBack();
   await expect.poll(() => consulta(ana)).toBe("?v.minimo=0&v.modo=resumen&v.region=Sur");
   await dice(ana, "por_region", "por_region: Sur");
@@ -204,7 +204,7 @@ export async function recorrerVariables(ana: Page, nuevaSesion: () => Promise<Pa
   expect(await pedidosDesde(ana, 3)).toEqual([["por_region", "de_los_dos"]]);
   expect(await ana.evaluate(() => Reflect.get(window, "__sinRecargar"))).toBe(true);
 
-  // Una vista filtrada, con un widget que solo se ve en ella.
+  // A filtered view, with a widget that is only seen in it.
   await ana.goto(`${ruta}?v.region=Sur&v.minimo=15&v.modo=detalle`);
   await dice(ana, "detalle", "detalle: todo");
   const deAna = await vista(ana);
@@ -219,8 +219,8 @@ export async function recorrerVariables(ana: Page, nuevaSesion: () => Promise<Pa
   const [pedidoDeAna] = await pedidos(ana);
   await sinDesbordeHorizontal(ana, "la vista filtrada de Ana");
 
-  // Beto tiene una región recordada. Todavía no hay controles que la elijan (tarea 17): se guarda
-  // por la misma ruta que usa la página.
+  // Beto has a remembered region. There are no controls yet that choose it (task 17): it is saved
+  // through the same route the page uses.
   const recordada = await beto.request.patch(`/api/w/${ESPACIO.direccion}/pages/${pageId}/state`, {
     data: { versionId, changes: { region: "Este" }, forget: [] },
   });
@@ -230,11 +230,11 @@ export async function recorrerVariables(ana: Page, nuevaSesion: () => Promise<Pa
   await beto.goto(ruta);
   await expect.poll(() => consulta(beto)).toBe(conLaSuya);
   await dice(beto, "por_region", "por_region: Este");
-  // La preferencia es de la persona: Ana, sin dirección, sigue viendo el valor de la página.
+  // The preference belongs to the person: Ana, without an address, keeps seeing the page value.
   await ana.goto(ruta);
   await expect.poll(() => consulta(ana)).toBe(deFabrica);
 
-  // Beto abre el mismo enlace y ve exactamente lo mismo que Ana, a pesar de la suya.
+  // Beto opens the same link and sees exactly the same as Ana, despite theirs.
   await beto.goto(enlace);
   expect(await vista(beto)).toEqual(deAna);
   expect(beto.url()).toBe(enlace);
@@ -243,13 +243,13 @@ export async function recorrerVariables(ana: Page, nuevaSesion: () => Promise<Pa
   expect(deBeto?.variables).toEqual(pedidoDeAna?.variables);
   await sinDesbordeHorizontal(beto, "el enlace abierto por Beto");
 
-  // Abrir el enlace de otra persona no cambia lo que Beto tenía recordado.
+  // Opening another person's link does not change what Beto had remembered.
   await beto.goto(ruta);
   await expect.poll(() => consulta(beto)).toBe(conLaSuya);
   await beto.goto(enlace);
   expect(await vista(beto)).toEqual(deAna);
 
-  // Volver a los valores de la página oculta el detalle, y deja de recordar lo elegido.
+  // Going back to the page values hides the detail, and stops remembering what was chosen.
   const olvido = beto.waitForResponse(
     (r) => r.url().endsWith(`/pages/${pageId}/state`) && r.request().method() === "PATCH",
   );
@@ -259,8 +259,8 @@ export async function recorrerVariables(ana: Page, nuevaSesion: () => Promise<Pa
   await dice(beto, "por_minimo", "por_minimo: 0");
   expect(await pedidosDesde(beto, 1)).toEqual([["por_region", "por_minimo", "de_los_dos"]]);
   await beto.goBack();
-  // «Atrás» no carga otra página: la app cambia la vista cuando se entera. Se espera cada celda de
-  // la vista de Ana antes de leerla entera.
+  // «Atrás» does not load another page: the app changes the view when it finds out. Each cell of
+  // Ana's view is waited for before reading it whole.
   for (const linea of deAna) {
     const [id = "", texto = ""] = linea.split(" → ");
     await dice(beto, id, texto);
@@ -271,7 +271,8 @@ export async function recorrerVariables(ana: Page, nuevaSesion: () => Promise<Pa
   await beto.goto(ruta);
   await expect.poll(() => consulta(beto)).toBe(deFabrica);
 
-  // Valores que no sirven y filtros que la página no tiene: abre con los de la página y lo dice.
+  // Values that do not work and filters the page does not have: it opens with the page ones and
+  // says so.
   await beto.goto(`${ruta}?v.region=&v.minimo=mucho&v.modo=detalle&v.secreto=oculto-123`);
   await expect(avisos(beto)).toContainText(
     es.viewer.variables.rejected.replace("{names}", "Mínimo, Región"),
@@ -282,7 +283,7 @@ export async function recorrerVariables(ana: Page, nuevaSesion: () => Promise<Pa
   await expect.poll(() => consulta(beto)).toBe("?v.minimo=0&v.modo=detalle&v.region=Norte");
   await dice(beto, "de_los_dos", "de_los_dos: Norte y 0");
   await dice(beto, "detalle", "detalle: todo");
-  // Completar la dirección no se lleva el aviso: la persona todavía tiene que leerlo.
+  // Completing the address does not take the notice away: the person still has to read it.
   await expect(avisos(beto)).toContainText(es.viewer.variables.unknown);
   expect((await pedidos(beto))[0]?.variables).toEqual({
     region: "Norte",

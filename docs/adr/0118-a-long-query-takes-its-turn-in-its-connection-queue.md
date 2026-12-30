@@ -1,1027 +1,1007 @@
-# 0118. El turno de la consulta larga en la cola de su conexión
+# 0118. A long query takes its turn in its connection's queue
 
-Fecha: 2026-11-23. Estado: aceptada, revisada (las dos rondas; la segunda, en "Segunda ronda", al
-final: reemplaza la fila del turno por la señal). Arreglo (N3, de la frontera F1-4). Lleva
-revisión propia: toca `apps/web/src/server/query-run.ts` (el motor, `docs/templates/sensitive-routes.md`),
-además de `query-slots.ts` y `query-jobs.ts`. Cambia "una consulta entera por llamada" del
-[ADR 0034](0034-cancellation-queue-and-concurrency.md). Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-23. Status: accepted, reviewed (both rounds; the second, under "Second round" at the end,
+replaces the turn row with the signal). Fix (N3, from boundary F1-4). It has its own review: it touches
+`apps/web/src/server/query-run.ts` (the engine, `docs/templates/sensitive-routes.md`), besides
+`query-slots.ts` and `query-jobs.ts`. It changes "one whole query per call" of [ADR
+0034](0034-cancellation-queue-and-concurrency.md). Anything marked as a proposal was not requested.
 
-Viene del grave de diseño que dejó la revisión de la tarea 24 ([ADR 0114](0114-load-test-queue-and-limit-per-person.md),
-"Grave, de la fase, sin arreglar"): con una conexión llena, la cola de consultas largas rompía dos
-frases de la promesa: "una consulta pesada no frena a las demás" (4) y "nunca se queda sin correr para
-siempre" (8). Las tres caras venían de main (ADR 0034 y ADR 0111).
+It comes from the serious design finding left open by task 24's review ([ADR
+0114](0114-load-test-queue-and-limit-per-person.md), "Serious, phase-level, not fixed"): with a full
+connection, the long query queue broke two promise sentences: "a heavy query does not slow down the
+others" (4) and "it never stays without running forever" (8). All three facets came from main (ADR 0034
+and ADR 0111).
 
-## Las tres caras y qué cambia
+## The three facets and what changes
 
-1. **Quien espera en la cola directa no veía a la consulta larga.** La consulta larga pedía su lugar
-   sin esperar y no dejaba nada escrito; quien espera mira cada 25 a 250 ms y ella cada 3 s o en cada
-   llamada de tareas, así que el lugar que se soltaba se lo llevaba siempre quien esperaba, aunque ella
-   hubiera llegado antes. Ahora su turno queda escrito en la cola de la conexión (abajo).
-2. **Un refresco no se tomaba mientras hubiera una consulta larga de primer plano sin lugar.** Cada
-   llamada tomaba una sola consulta entera y la de primer plano iba siempre antes.
-3. **Un intento sin lugar gastaba la llamada.** Con K consultas sin lugar, la de otra conexión esperaba
-   hasta K llamadas.
+1. **Direct-queue waiters did not see the long query.** It asked for its place without waiting and wrote
+   nothing; waiters look every 25 to 250 ms, it every 3 s or on each task call, so a freed place always
+   went to a waiter, even if the query had arrived earlier. Now its turn is recorded in the connection's
+   queue (below).
+2. **No refresh was taken while a foreground long query lacked a place.** Each call took one whole query
+   and foreground always went first.
+3. **An attempt without a place used up the call.** With K queries without a place, one on another
+   connection waited up to K calls.
 
-Las dos reproducciones de la revisión son ahora pruebas: afirmaban lo que pasaba, y ahora dan
-rojo sin el arreglo y verde con él (`query-slots-turns.test.ts`, "la reproducción de la revisión, al
-revés", y `query-jobs.test.ts`, "un refresco de una conexión libre se toma aunque haya una consulta
-larga sin lugar en otra").
+The review's two reproductions are now tests: they asserted what happened, and now go red without the
+fix and green with it (`query-slots-turns.test.ts`, "la reproducción de la revisión, al revés", and
+`query-jobs.test.ts`, "un refresco de una conexión libre se toma aunque haya una consulta larga sin
+lugar en otra").
 
-## La fila del turno
+## The turn row
 
-> **Segunda ronda:** ya no hay fila de turno por consulta, ni `renewTurns`, `wakeTurns`,
-> `JOB_TURN_TTL_MS` ni `electedTurns`. Los reemplaza la señal (`query_job_signal`, migración 0037), que
-> retiene a lo más una consulta por familia en toda la instalación: ver "Segunda ronda", "La señal".
-> Esta sección queda como la decisión de la primera ronda.
+> **Second round:** there is no longer a per-query turn row, nor `renewTurns`, `wakeTurns`,
+> `JOB_TURN_TTL_MS` or `electedTurns`. The signal replaces them (`query_job_signal`, migration 0037),
+> which holds at most one query per family in the whole installation: see "Second round", "The signal".
+> This section remains as the decision of the first round.
 
-- **Dónde:** una fila `waiting` de `query_slot`, la tabla de la cola directa. No hay tabla ni columna
-  nueva, y no hay migración. Lleva la persona, `background`, los topes con que se tomó y `created_at`,
-  que es la hora en que se pidió la consulta.
-- **Qué la identifica:** su `id` es el número de la consulta (`query_slot.id = query_job.id`), la llave
-  primaria: no se puede repetir. Un segundo intento de la misma consulta cae en la misma fila, y la de
-  la cola directa nunca choca (su número es otro). Cuando la consulta consigue lugar, esa misma fila
-  pasa a `running`.
-- **Cuándo se escribe:** al pedir la consulta, en la misma transacción que crea el `query_job`, en los
-  tres caminos (`submitQueryJob` con tope por persona, sin tope, y el refresco). Quien llega a la cola
-  directa un instante después ya la ve, aunque ninguna llamada de tareas haya corrido (en serverless,
-  hasta un minuto).
-- **Cómo se renueva:** cada llamada de tareas, al empezar, renueva de una vez los turnos de **todas** las
-  consultas pendientes (`renewTurns`), sin depender de cuántas consiga intentar (a lo más `JOBS_PER_TICK`
-  por llamada, y las pendientes pueden ser más: una persona llega a 20, y con 19 personas, a 380). El
-  intento de una consulta también renueva la suya. La llamada que parte al pedirse una consulta en modo
-  servidor no renueva (`renew: false`).
-- **Cómo vence sola:** por su `expires_at` contra el `now()` de la base, como el resto de `query_slot`.
-  `JOB_TURN_TTL_MS` = 2 minutos. Es solo la señal de que alguien trabaja la cola: si las llamadas se
-  detienen, los turnos vencen y la cola directa sigue sin ellos. No decide ningún tope, solo el orden.
-- **Cuándo vale:** un turno solo vale mientras su consulta siga pendiente: en cola, o corriendo con su toma
-  vigente. El reparto ignora el de una consulta con su cancelación pedida o corriendo con la toma vencida
-  (su proceso murió), y borra el de una consulta ya cerrada. `finish`, la cancelación y `failAbandoned`
-  también lo borran, en su transacción.
-- **Si el proceso muere con la fila escrita:** la consulta sigue `queued` y otra llamada la toma y la
-  renueva. Si estaba `running`, su toma vence a los 60 s (`HEARTBEAT_LEASE_MS`) y desde ahí no retiene
-  nada; `failAbandoned` la cierra y se lleva la fila. Si nadie trabaja la cola, la fila vence a los 2
-  minutos. En ningún caso un lugar queda reservado para siempre.
-- **La invariante:** una fila de turno no puede sobrevivir a su consulta pendiente. `query_job.expires_at`
-  solo se fija al cerrar y nace nula, así que `removeExpired` solo borra consultas cerradas, cuyo turno ya
-  se fue. Borrar a la persona llega a `query_slot` por `query_person_lock` (cascada); borrar la conexión
-  llega a las dos tablas. Una prueba sostiene las dos cascadas.
+- **Where:** a `waiting` row in `query_slot`, the direct queue's table. No new table or column, no
+  migration. It carries the person, `background`, the caps it was taken with and `created_at`, the time
+  the query was requested.
+- **Identity:** its `id` is the query's id (`query_slot.id = query_job.id`), the primary key: it cannot
+  repeat. A second attempt by the same query hits the same row, and direct-queue rows never collide
+  (different ids). When the query gets a place, that row becomes `running`.
+- **When it is written:** when the query is requested, in the transaction creating the `query_job`, on
+  all three paths (`submitQueryJob` with a cap per person, without a cap, and the refresh). Anyone
+  joining the direct queue an instant later sees it, even if no task call has run (on serverless, up to
+  a minute).
+- **Renewal:** each task call, on start, renews at once the turns of **all** pending queries
+  (`renewTurns`), however many it manages to attempt (at most `JOBS_PER_TICK` per call, while pending
+  ones can be more: a person reaches 20, and 19 people 380). A query's attempt also renews its own. The
+  call triggered by a query request in server mode does not renew (`renew: false`).
+- **Self-expiry:** by its `expires_at` against the database's `now()`, like the rest of `query_slot`.
+  `JOB_TURN_TTL_MS` = 2 minutes. It only signals that someone is working the queue: if calls stop, turns
+  expire and the direct queue proceeds without them. It affects no cap, only order.
+- **When it counts:** a turn counts only while its query is pending: queued, or running with a live
+  claim. Slot allocation ignores it for a query with cancellation requested or running with an expired
+  claim (its process died), and deletes it for a closed query. `finish`, cancellation and
+  `failAbandoned` also delete it, in their transaction.
+- **If the process dies with the row written:** the query stays `queued` and another call takes and
+  renews it. If it was `running`, its claim expires at 60 s (`HEARTBEAT_LEASE_MS`), after which it holds
+  nothing; `failAbandoned` closes it and removes the row. If nobody works the queue, the row expires at
+  2 minutes. No place stays reserved forever.
+- **The invariant:** a turn row cannot outlive its pending query. `query_job.expires_at` is only set on
+  closing and is born null, so `removeExpired` only deletes closed queries, whose turn is already gone.
+  Deleting the person reaches `query_slot` through `query_person_lock` (cascade); deleting the
+  connection reaches both tables. A test covers both cascades.
 
-## Cómo la ve quien espera, y en qué orden se cede el lugar
+## What waiters see, and in what order places are yielded
 
-> **Segunda ronda:** quien espera ya no ve un asiento por cada consulta larga pendiente: ve a lo más
-> uno, el de la activa de la señal, y solo si es de su conexión y retiene (`signalSeats`). El reparto
-> (`planSeats`, P4 (a) y los topes) no cambia. Lo de "cuántos lugares retiene un turno" vale para ese
-> único asiento.
+> **Second round:** waiters no longer see a seat per pending long query: they see at most one, the
+> signal's active one, and only if it is on their connection and holding (`signalSeats`). Slot
+> allocation (`planSeats`, P4 (a) and the caps) is unchanged. What is said about "how many places a turn
+> holds" applies to that single seat.
 
-El paso del reparto ya leía todas las filas `waiting` de la conexión. Las filas de turno entran a la misma
-función (`planSeats`) como un asiento más, con las mismas reglas de la tarea 24: de los asientos que
-pueden tomar un lugar (la conexión tiene lugar; su persona está bajo su tope y bajo el tope menos 1 de la
-conexión; si es de segundo plano, bajo la mitad), van primero los de quien lleva menos lugares de su
-persona en la conexión, y si empatan, el que llegó primero. Un asiento que no puede tomarlo no frena a
-nadie. Las filas de turno no cuentan para `QUERY_QUEUE_MAX` ni para `QUERY_QUEUE_PER_PERSON`: una
-consulta larga no se come la cola directa.
+The allocation step already read all the connection's `waiting` rows. Turn rows go into the same
+function (`planSeats`) as additional seats, under task 24's rules: among seats able to take a place (the
+connection has one; its person is under their cap and under the connection cap minus 1; background work
+under half), those whose person holds fewer places on the connection go first, ties by arrival. A seat
+that cannot take one blocks nobody. Turn rows count toward neither `QUERY_QUEUE_MAX` nor
+`QUERY_QUEUE_PER_PERSON`: a long query does not consume the direct queue.
 
-**Cuántos lugares retiene un turno (la regla que manda):** N asientos de consultas largas delante retienen
-a lo más N lugares, y quien espera toma el N+1. Toma el lugar quien tiene menos de `free` (tope menos
-lo que corre) asientos con lugar delante. Desde la revisión, un asiento cuenta solo si sigue pudiendo
-tomar su lugar cuando los de delante tomen el suyo (`seated`: ver "Cambios de la revisión"). Antes solo tomaba el primero: con dos lugares libres y un turno
-adelante, una consulta larga ausente dejaba vacía la conexión entera hasta su próximo intento.
+**How many places a turn holds (the governing rule):** N long-query seats ahead hold at most N places,
+and a waiter takes the N+1th. A place goes to whoever has fewer than `free` (cap minus running) placed
+seats ahead. Since the review, a seat only counts if it can still take its place once those ahead take
+theirs (`seated`: see "Changes from the review"). Before, only the first got one: with two free places
+and one turn ahead, an absent long query left the whole connection empty until its next attempt.
 
-**Una decisión de orden que el plan no fijaba (propuesta):** dentro de un empate, los asientos de una
-misma persona que van delante cuentan como lugares que ya ocupa. Con la regla de la tarea 24 sola ("menos
-lugares de su persona que corren"), una persona con cuatro consultas largas pendientes tendría los cuatro
-primeros asientos y las demás personas esperarían detrás; ahora van intercaladas (A1, B1, A2, A3). Es la
-misma idea de "turnos entre personas" que ya usa `claim`, aplicada al reparto de lugares. Cambia el orden
-de la cola directa solo cuando una persona espera con varias consultas a la vez.
+**An ordering decision the plan did not settle (proposal):** on ties, the same person's earlier seats
+count as places they already hold. With task 24's rule alone ("fewer running places for their person"),
+a person with four pending long queries would take the first four seats and others would wait behind;
+now they interleave (A1, B1, A2, A3). It is `claim`'s "turns between people" idea applied to place
+allocation. It only changes direct-queue order when a person waits with several queries at once.
 
-## El despertar
+## The wake-up
 
-> **Segunda ronda:** la cifra de abajo era de la primera ronda y la revisión mostró que no se sostenía.
-> Lo que pasa ahora: retiene una sola consulta por familia, y la intenta primero la oportunidad
-> siguiente. En serverless, a lo más una llamada de tareas (60 s con el programador de la plataforma,
-> 20 s con el de `deploy/`); sin llamadas, la señal vence a los 2 minutos de su última renovación y
-> desde ahí nada retiene. En modo servidor, lo que tarda en partir una corredora; con las 8 ocupadas,
-> hasta que termine la primera (el despertar queda pendiente y no se pierde). Ya no se adelanta
-> `run_after` al soltarse un lugar: la activa se intenta primero aunque su `run_after` no haya llegado.
-> Si la llamada que la tomó se corta antes de pedir su lugar, el lugar queda retenido hasta que vence
-> su toma (60 s). Si falla la escritura de la señal del pedido de una consulta de primer plano, un
-> refresco concedido puede retener una llamada más (la excepción de "El pedido y la señal"). Ver
-> "Segunda ronda", "Las dos respuestas" y "Qué se supone".
+> **Second round:** the figure below is from the first round and the review showed it did not hold. Now:
+> one query per family holds, and the next opportunity attempts it first. On serverless, at most one
+> task call (60 s with the platform's scheduler, 20 s with that of `deploy/`); without calls, the signal
+> expires 2 minutes after its last renewal and nothing holds after that. In server mode, the time for a
+> runner to start; with all 8 busy, until the first finishes (the wake-up stays pending, not lost).
+> `run_after` is no longer advanced when a place frees: the active one is attempted first even before
+> its `run_after`. If the call that took it is cut before asking for its place, the place stays held
+> until its claim expires (60 s). If writing the signal for a foreground request fails, a granted
+> refresh can hold one more call (the exception in "The request and the signal"). See "Second round",
+> "The two answers" and "What is assumed".
 
-Quien espera en la cola directa toma el lugar apenas se lo ceden, pero una fila de turno no mira: el lugar
-queda vacío hasta que su consulta vuelve a mirar. Para no depender de los 3 s ni del minuto:
+A direct-queue waiter takes a place as soon as it is yielded, but a turn row does not look: the place
+stays empty until its query looks again. To avoid depending on the 3 s or the minute:
 
-- **Al soltarse un lugar** (`Slot.release`, `finish`, `failAbandoned`, después de confirmar), se adelanta
-  `run_after` de las consultas de esa conexión que tienen su turno escrito. Pasa por la base: despierta
-  también a otra instancia.
-- **En modo servidor**, además, se llama a `kickQueryJobs` (el mecanismo que ya parte una corredora
-  propia al pedirse una consulta, acotado por `MAX_LOCAL_RUNS`). La corredora hace una sola toma.
-- **Cuánto puede quedar vacío un lugar, en números** (la revisión mostró que la cifra de serverless no
-  se sostiene: ver "Cambios de la revisión", grave de diseño sin arreglar)**:** en modo servidor, lo que tarda en partir la
-  corredora (la sentencia de `release` y una toma: milisegundos, con la máquina cargada decenas); si las 8
-  corredoras locales (`MAX_LOCAL_RUNS`) están ocupadas, hasta que termine una. En serverless no hay quién
-  corra después de responder: hasta la próxima llamada de tareas, **60 s** con el período de la
-  plataforma y **20 s** con el de `deploy/`. Esos 60 s son el doble de `QUERY_QUEUE_WAIT_SECONDS` (30 s):
-  una persona que espera en la cola directa puede agotar su espera mientras un lugar queda retenido para
-  una consulta larga que nadie intentó. Por la regla de arriba son a lo más N lugares, y solo mientras la
-  consulta larga sea más vieja y elegible. Como `run_after` ya se adelantó, esa llamada la toma sin
-  esperar los 3 s.
+- **When a place frees** (`Slot.release`, `finish`, `failAbandoned`, after commit), `run_after` is
+  advanced for that connection's queries with a recorded turn. It goes through the database, so it also
+  wakes other instances.
+- **In server mode**, `kickQueryJobs` is also called (the existing mechanism starting a runner when a
+  query is requested, bounded by `MAX_LOCAL_RUNS`). The runner makes a single claim.
+- **How long a place can stay empty, in numbers** (the review showed the serverless figure does not
+  hold: see "Changes from the review", serious design finding not fixed)**:** in server mode, the time
+  for the runner to start (`release`'s statement and one claim: milliseconds, tens on a loaded machine);
+  with all 8 local runners (`MAX_LOCAL_RUNS`) busy, until one finishes. On serverless nobody runs after
+  responding: until the next task call, **60 s** with the platform's period and **20 s** with
+  `deploy/`'s. Those 60 s are twice `QUERY_QUEUE_WAIT_SECONDS` (30 s): a direct-queue waiter can exhaust
+  their wait while a place is held for a long query nobody attempted. By the rule above it is at most N
+  places, only while the long query is older and eligible. Since `run_after` was already advanced, that
+  call takes it without waiting the 3 s.
 
-## A cuál se intenta primero
+## Which one is attempted first
 
-Hoy hay dos órdenes: el del reparto (menos lugares por persona, después la llegada) y el de la toma
-(turnos entre personas y última toma). Si la toma no es la consulta que eligió el reparto, el intento
-sale sin lugar y el lugar queda retenido para una consulta que nadie intentó (con K > 9 consultas sin
-lugar, o con la toma única del despertar). La regla: **las consultas que tienen un lugar esperándolas se
-intentan primero, en el orden del reparto.**
+There are two orders today: allocation's (fewer places per person, then arrival) and the claim's (turns
+between people and last claim). If the claim does not take the query allocation chose, the attempt gets
+no place and the place stays held for a query nobody attempted (with K > 9 queries without a place, or
+the wake-up's single claim). The rule: **queries with a place waiting for them are attempted first, in
+allocation order.**
 
-`electedTurns` le pregunta al propio reparto (la misma `planSeats` que decide el lugar: no hay dos
-ordenes que puedan discrepar): para cada conexión con turnos escritos, las consultas largas que están
-entre los primeros `free` asientos. `claim` las toma primero, sin cambiar su orden entre ellas (turnos
-entre personas y última toma): la corredora de una sola toma corre a la elegida, y con K > 9 la elegida
-no queda detrás de las que no tienen lugar. **Límites de la pista:** se lee sin candados (la decisión de
-verdad la toma el paso de cada consulta); mira a lo más 25 conexiones por llamada, las de turno más viejo;
-y no sabe de otras instancias que ya cambiaron algo en este instante. Si la elegida de verdad es otra, el
-intento sale `waiting` y la llamada sigue con el candidato siguiente.
+`electedTurns` asks allocation itself (the same `planSeats` that assigns places, so the two cannot
+disagree): for each connection with recorded turns, the long queries among the first `free` seats.
+`claim` takes them first, preserving their relative order (turns between people, last claim): the
+single-claim runner runs the chosen one, and with K > 9 it is not stuck behind placeless ones. **Limits
+of the hint:** read without locks (each query's step makes the real decision); at most 25 connections
+per call, those with the oldest turns; unaware of instances that changed something at this instant. If
+the real choice is another, the attempt returns `waiting` and the call moves to the next candidate.
 
-## La llamada de tareas: cambia "una consulta entera por llamada" (ADR 0034)
+## The task call: "one whole query per call" changes (ADR 0034)
 
-Antes: cada llamada tomaba una consulta entera (`WHOLE_RUNS_PER_TICK`), y si no encontraba lugar, esa era
-la corrida de la llamada. Ahora:
+Before: each call took one whole query (`WHOLE_RUNS_PER_TICK`), and if it found no place, that was the
+call's run. Now:
 
-- Una llamada **corre** a lo más `maxWhole` consultas enteras (una, de fábrica), pero un **intento sin
-  lugar** en su conexión no cuenta como esa corrida: la llamada sigue con el candidato siguiente, en el
-  orden de los turnos, hasta que una corra, no haya más, o los intentos lleguen a `JOBS_PER_TICK`. Los
-  intentos cuentan también las fuentes con trabajos. Ningún intento espera un lugar dentro de la llamada:
-  solo lo pide y deja su fila (se mantiene "no se espera dentro de la llamada").
-- Se toman de a las que falten por correr, a la vez (la concurrencia de `maxWhole` no cambia), y las que
-  no encuentran lugar se reponen con las siguientes.
-- **Los refrescos tienen su intento propio:** mientras ninguna corra, un intento queda reservado para
-  ellos (si `JOBS_PER_TICK` lo permite). Si una de primer plano corrió, los refrescos esperan a la llamada
-  siguiente (ADR 0111). Una elegida, sea de primer plano o refresco, va antes que todo.
-- Las fuentes con trabajos se toman aparte y a la vez, como hoy; con un solo intento en total (la corredora
-  del despertar), las enteras van primero.
-- Con más de 9 consultas sin lugar, cada llamada intenta las que hace más que no se intentan (última
-  toma): todas llegan a su intento en `ceil(K / 9)` llamadas.
+- A call **runs** at most `maxWhole` whole queries (one by default), but an **attempt without a place**
+  on its connection does not count as a run: the call moves to the next candidate in turn order until
+  one runs, none remain, or attempts reach `JOBS_PER_TICK`. Attempts also count jobs sources. No attempt
+  waits for a place inside the call: it only requests it and leaves its row ("there is no waiting inside
+  the call" holds).
+- As many as remain to run are taken at once (`maxWhole` concurrency unchanged), and ones finding no
+  place are replaced by the next.
+- **Refreshes get their own attempt:** while none runs, one attempt is reserved for them (if
+  `JOBS_PER_TICK` allows). If a foreground query ran, refreshes wait for the next call (ADR 0111). A
+  chosen one, foreground or refresh, goes before everything.
+- Jobs sources are taken separately and at once, as today; with a single attempt in total (the wake-up
+  runner), whole queries go first.
+- With more than 9 placeless queries, each call attempts the least recently attempted (last claim): all
+  are attempted within `ceil(K / 9)` calls.
 
-## El orden de los candados (la condición que manda)
+## Lock order (the governing condition)
 
-Hay tres escrituras en `query_slot` que antes no pasaban por el reparto: la fila al pedir, la renovación y
-el cierre. La regla: todo camino toma **persona → conexión → consulta → lugar**, y quien no necesita uno
-se lo salta sin cambiar el orden de los demás.
+Three writes to `query_slot` did not previously go through allocation: the row written on request,
+renewal and close. The rule: every path takes **person → connection → query → place**, and whoever does
+not need one skips it without reordering the rest.
 
-| Camino                                                    | Qué toma, en orden                                                                                                                    |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Paso del reparto (`acquireSlot`)                          | persona (`for no key update`) → conexión (`for no key update`) → [con `turn`: la consulta, antes de borrar nada] → filas de lugar     |
-| Pedir una consulta larga                                  | persona (el candado del tope por persona) → consulta nueva y fila de turno nuevas                                                     |
-| Pedir un refresco                                         | persona (`lockPerson`) → conexión (`for no key update`) → consulta nueva y fila de turno nuevas                                       |
-| Renovar lo que está                                       | solo `update` del vencimiento con `for update … skip locked`: no revisa llaves, no toma persona ni conexión, no espera nunca una fila |
-| Escribir lo que faltaba                                   | persona → conexión → la consulta con `for share … skip locked` (vuelve a mirar que siga pendiente) → la fila nueva                    |
-| Cerrar una consulta (`finish`, cancelar, `failAbandoned`) | la consulta → su fila del lugar                                                                                                       |
+| Path                                              | What it takes, in order                                                                                                                |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Share-out step (`acquireSlot`)                    | person (`for no key update`) → connection (`for no key update`) → [with `turn`: the query, before deleting anything] → place rows      |
+| Ask for a long query                              | person (the lock of the per-person cap) → new query and new turn row                                                                   |
+| Ask for a refresh                                 | person (`lockPerson`) → connection (`for no key update`) → new query and new turn row                                                  |
+| Renew what is there                               | only `update` of the expiry with `for update … skip locked`: it checks no keys, takes neither person nor connection, never waits a row |
+| Write what was missing                            | person → connection → the query with `for share … skip locked` (it looks again that it is still pending) → the new row                 |
+| Close a query (`finish`, cancel, `failAbandoned`) | the query → its place row                                                                                                              |
 
-- **La llave foránea no choca.** El `insert` de una fila de turno revisa las llaves hacia la persona
-  (`query_person_lock`) y hacia la conexión, que toman `for key share`. El candado de la persona y el de la
-  conexión son `for no key update`, que no choca con `key share`. Una prueba lo muestra con los modos de
-  candado de verdad, y otra muestra que un `for update` ajeno (el modo que sí choca) frena la inserción:
-  la prueba tiene sensibilidad.
-- **El refresco toma persona antes que conexión** (antes tomaba solo la conexión). Con una persona nueva,
-  cuya fila de persona crea a la vez otro paso, el orden al revés era un interbloqueo (el refresco con la
-  conexión esperando la fila de la persona; el otro paso con la persona esperando la conexión). Una prueba
-  con la base y dos transacciones lo provoca; con el orden al revés da rojo.
-- **Consulta → lugar:** `finish` toma la consulta y después borra la fila del lugar (que es la misma fila
-  del turno). El paso, al tomar el lugar con `turn`, anota primero `slot_id` en la consulta (`onTaken`) y
-  después toca la fila del lugar. Si fuera al revés, un cierre a la vez y un paso se esperarían el uno al
-  otro. Una prueba los corre a la vez, 30 veces, sin 40P01. La fila del lugar se escribe con `insert … on
-  conflict do update`: si el cierre la borró entre que se leyó y ahora, se vuelve a escribir y el lugar
-  queda tomado de verdad, y quien corre la consulta la suelta al terminar (`finish`, como siempre).
-- **El paso con turno toma su consulta antes de borrar filas de lugar** (revisión): la limpieza de lo
-  vencido borra filas de lugar, también turnos, y sin ese candado el paso las borraba antes de pedir su
-  consulta. Ver "Cambios de la revisión".
-- **Ningún candado esperado de más le llega a nadie como otro error.** La renovación y la escritura de lo
-  que faltaba cuentan sus candados esperados y pasan a la llamada siguiente; el paso del reparto se
-  reintenta dentro del plazo.
-- **`lock_timeout` no decide nada:** ninguna regla de arriba depende de que un plazo venza antes que
-  otro.
+- **The foreign key does not conflict.** A turn row `insert` checks keys to the person
+  (`query_person_lock`) and connection, taking `for key share`. Person and connection locks are
+  `for no key update`, which does not conflict with `key share`. A test shows this with the real lock
+  modes, and another shows someone else's `for update` (the conflicting mode) does stall the insert: the
+  test is sensitive.
+- **The refresh takes person before connection** (previously only the connection). For a new person
+  whose row another step creates concurrently, the reverse order deadlocked (the refresh holding the
+  connection waits for the person row; the other step holding the person waits for the connection). A
+  database test with two transactions provokes it; with the reverse order it goes red.
+- **Query → place:** `finish` takes the query and then deletes the place row (the same row as the turn).
+  The step, when taking the place with `turn`, first records `slot_id` on the query (`onTaken`) and only
+  then touches the place row. Reversed, a concurrent close and step would wait on each other. A test
+  runs them concurrently 30 times without 40P01. The place row is written with
+  `insert … on conflict do update`: if a close deleted it since it was read, it is rewritten, the place
+  really is taken, and whoever runs the query releases it on finishing (`finish`, as always).
+- **The step with a turn locks its query before deleting place rows** (review): expiry cleanup deletes
+  place rows, turns included, and without that lock the step deleted them before requesting its query.
+  See "Changes from the review".
+- **No lock timeout surfaces as another error.** Renewal and backfill count their lock waits and defer
+  to the next call; the allocation step retries within the deadline.
+- **`lock_timeout` decides nothing:** no rule above depends on one timeout expiring before another.
 
-## Qué se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Quien trabaja la cola mira al menos una vez al minuto** (el período mínimo del programador). Si la
-  llamada de tareas es más lenta que el TTL de 2 minutos, el turno vence entre dos miradas y en ese rato
-  quien espera en la cola directa puede pasarle por delante. Al volver, `renewTurns` lo reescribe con su
-  hora de llegada de siempre, así que el orden se recupera. Solo afecta el orden, nunca un tope.
-- **La pista de `electedTurns` es una pista.** Si falla, la consulta se intenta igual en su turno; lo peor
-  es un lugar vacío hasta la llamada siguiente (la cifra de arriba).
-- **Un turno retiene un lugar aunque su consulta esté en una conexión que otra instancia gobierna con otro
-  tope.** El tope más estricto de los lugares en uso manda (ADR 0114).
-- Nada de esto pierde ni corrompe datos: la fila de turno solo ordena; cada paso vuelve a comprobar los
-  topes con sus candados.
+- **Whoever works the queue looks at least once a minute** (the scheduler's minimum period). If the task
+  call takes longer than the 2-minute TTL, the turn expires between looks and direct-queue waiters can
+  get ahead meanwhile. On return, `renewTurns` rewrites it with its original arrival time, restoring the
+  order. Only order is affected, never a cap.
+- **`electedTurns` is only a hint.** If wrong, the query is still attempted in its turn; at worst a
+  place stays empty until the next call (figure above).
+- **A turn holds a place even if another instance governs the connection with a different cap.** The
+  strictest cap among places in use rules (ADR 0114).
+- None of this loses or corrupts data: the turn row only orders; each step rechecks caps under its
+  locks.
 
-## Qué cambia en las pruebas de main
+## What changes in main's tests
 
-- `query-jobs.test.ts`: el apoyo `ownerlessSlots` (lugares que ninguna consulta tiene anotados) también da
-  por de la consulta su fila de turno, que lleva su número. No se aflojó ninguna comprobación: antes no
-  había turnos escritos.
-- `query-load.test.ts`, el límite del puesto de la última consulta liviana (P4): **cambia, y es una
-  decisión no fijada por el plan**. Con el código de main la última de las 19 livianas arrancaba en el
-  puesto 20, exacto, en 40 de 40 corridas, porque el orden de arranque era el orden de la toma, sin mirar
-  los lugares. Con este arreglo, el lugar que se suelta va primero a quien lleva menos lugares suyos en la
-  conexión (la misma regla de la cola directa), así que la persona de las 20 consultas retiene siempre 1
-  de los 4 lugares y las 19 se reparten los otros 3: la última queda en 19 + ⌈19 / 3⌉ = 26. Medido en 40
-  corridas: 24 (10 veces), 25 (23) y 26 (7). El límite viejo (20 + los 6 trabajadores = 26) quedaba
-  justo en la cola de esa distribución y dio 27 en una corrida de 20. El nuevo se sigue de la regla
-  (`19 + ⌈19 / (maxConcurrent − 1)⌉ + trabajadores` = 32) y no de lo medido. Por orden de llegada la
-  posición sería 39, y la prueba da rojo (probado: sin el turno ni en el reparto ni en la toma, 39 > 32).
-  Es un límite más flojo que el de antes, y por una razón: antes se medía el orden de toma y ahora el de
-  los lugares. Si se prefiere el orden por turnos puro (la persona de las 20 solo una vez por vuelta), hay
-  que cambiar `planSeats` y no el límite: propuesta, no pedida.
-- Las pruebas de main sobre mi código (`query-jobs.test.ts`, `query-load.test.ts` y
-  `query-slots-person.test.ts`, con la versión de main de cada una y de `e2e/carga/instance.ts`): 93 de 95
-  pasan; fallan **2**, las dos de "cerrar la consulta y soltar su lugar van juntos" ("si soltar el
-  lugar falla…" y "si acortar el lugar falla…"). Las dos usan `ownerlessSlots`, y la causa es una sola:
-  el apoyo de main da por sin dueño toda fila de `query_slot` que ninguna consulta tiene en `slot_id`,
-  y desde este arreglo la fila de turno de una consulta (su `id` es el de la consulta) es suya. Es un
-  apoyo que cambia, no una comprobación que se afloja: cada prueba sigue exigiendo que nada quede sin
-  dueño.
+- `query-jobs.test.ts`: the `ownerlessSlots` helper (places no query has recorded) now also treats a
+  query's turn row, which carries its id, as belonging to the query. No check was loosened: there were
+  no recorded turns before.
+- `query-load.test.ts`, the bound on the last light query's position (P4): **it changes, a decision the
+  plan did not settle**. On main, the last of the 19 light ones started exactly 20th in 40 of 40 runs,
+  because start order was claim order, ignoring places. With this fix a freed place goes first to
+  whoever holds fewer on the connection (the direct queue's rule), so the person with 20 queries always
+  holds 1 of the 4 places and the 19 share the other 3: the last lands at 19 + ⌈19 / 3⌉ = 26. Measured
+  over 40 runs: 24 (10 times), 25 (23), 26 (7). The old bound (20 + 6 workers = 26) sat at the tail of
+  that distribution and gave 27 once in 20 runs. The new one derives from the rule
+  (`19 + ⌈19 / (maxConcurrent − 1)⌉ + workers` = 32), not from measurements. Arrival order would give
+  39, and the test goes red (tested: without turns in both allocation and claim, 39 > 32). The bound is
+  looser than before for a reason: before it measured claim order, now place order. If pure turn order
+  is preferred (the person with 20 only once per round), `planSeats` must change, not the bound: a
+  proposal, not requested.
+- Main's tests on my code (`query-jobs.test.ts`, `query-load.test.ts` and `query-slots-person.test.ts`,
+  main's version of each and of `e2e/carga/instance.ts`): 93 of 95 pass; **2** fail, both under "closing
+  the query and releasing its place go together" ("si soltar el lugar falla…" and "si acortar el lugar
+  falla…"). Both use `ownerlessSlots`, with a single cause: main's helper treats every `query_slot` row
+  with no query in `slot_id` as ownerless, and since this fix a query's turn row (its `id` is the
+  query's) belongs to it. It is a helper change, not a loosened check: each test still requires that
+  nothing be left ownerless.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **El lugar retenido en serverless** (hasta 60 s) puede pasar de `QUERY_QUEUE_WAIT_SECONDS`. Si una
-  instalación lo siente, el arreglo es un programador con período menor o un despertar propio de la
-  plataforma; hoy el ADR lo dice y no lo cierra.
-- **`electedTurns` mira a lo más 25 conexiones por llamada.** Con muchas conexiones llenas a la vez habría
-  que subirlo o turnarlo.
-- **Las mediciones del ADR 0034** (cuántas consultas largas caben en el programador antes de matar de
-  hambre al latido, y el costo de mirar los lugares con la cola mucho más llena que 16) siguen sin
-  hacerse.
-- **El costo del orden por turnos** (`claim`, la subconsulta de "última toma" por candidato) sigue sin
-  medirse con decenas de miles de filas.
+- **The place held on serverless** (up to 60 s) can exceed `QUERY_QUEUE_WAIT_SECONDS`. If an
+  installation feels it, the fix is a shorter-period scheduler or a platform wake-up; the ADR states
+  this and does not close it.
+- **`electedTurns` looks at at most 25 connections per call.** With many full connections at once it
+  would need raising or rotating.
+- **ADR 0034's measurements** (how many long queries fit in the scheduler before starving the heartbeat,
+  and the cost of checking places with a queue much fuller than 16) are still not done.
+- **The cost of turn ordering** (`claim`'s per-candidate "last claim" subquery) is still unmeasured with
+  tens of thousands of rows.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisó Fable 5.2, esfuerzo alto, el 23-nov-2026, sobre la punta `8f00b1e`. PR de revisión:
-otro cambio. **Veredicto: no pasa sin graves.** Cinco graves: tres arreglados aquí, cada uno con una
-prueba que da rojo sin su arreglo, y dos que vuelven al orquestador (uno de diseño, otro con su
-propuesta). Otro pendiente no tiene comentarios: las condiciones de las dos rondas son las que trae el
-encargo de la revisión.
+Reviewed by Fable 5.2, high effort, on 23-Nov-2026, on the tip `8f00b1e`. Review PR: another change.
+**Verdict: does not pass without serious findings.** Five serious: three fixed here, each with a test
+that goes red without its fix, and two returned to the orchestrator (one design, one with its proposal).
+Another pending item has no comments: the two rounds' conditions are those in the review's assignment.
 
-### Grave, de la fase, de diseño, sin arreglar: los turnos retienen lugares que la llamada no va a usar
+### Serious, phase-level, design, not fixed: turns hold places the call will not use
 
-**Nota del 27-dic-2026:** quedó respondido en la «Segunda ronda», más abajo. Lo que sigue describe cómo era entonces.
+**Note of 27-Dec-2026:** answered in the «Second round», below. What follows describes the state at the
+time.
 
-`planSeats` retiene un lugar por cada asiento de consulta larga que puede tomarlo, hasta todos los libres
-(`query-slots.ts`, `seated`). Pero la llamada de tareas corre una sola consulta entera, en toda la
-instalación, y corta ahí (`query-jobs.ts:1380`, `if (ran > 0) break`); y un refresco solo corre si
-ninguna de primer plano corrió. En serverless nadie corre entre una llamada y otra. Resultado: la cola
-directa de una conexión queda cerrada con la conexión vacía, y quien pide recibe `connection_busy` al
-agotar su espera (`QUERY_QUEUE_WAIT_SECONDS`, 30 s). En main no pasa (corrido: con el código de main,
-en el primer caso y en el tercero de la tabla la cola directa entra en todas las llamadas): no hay fila
-de turno.
+`planSeats` holds a place for every long-query seat able to take one, up to all free ones
+(`query-slots.ts`, `seated`). But the task call runs one whole query installation-wide and stops
+(`query-jobs.ts:1380`, `if (ran > 0) break`); and a refresh only runs if no foreground one did. On
+serverless nothing runs between calls. Result: a connection's direct queue stays closed with the
+connection empty, and callers get `connection_busy` after exhausting their wait
+(`QUERY_QUEUE_WAIT_SECONDS`, 30 s). This does not happen in main (run: with main's code, the direct
+queue gets in on every call in cases one and three of the table): there is no turn row.
 
-Las reproducciones cuentan llamadas de tareas, no tiempo, y están corridas sobre el código ya arreglado
-de esta revisión (el guion va en el PR de revisión; no se fusiona):
+The reproductions count task calls, not time, and run on this review's fixed code (the script goes in
+the review PR; it is not merged):
 
-| Caso                                                                                                                                                                                                                  | Qué pasa                                                                                                                                            |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Conexión vacía de tope 4, ocho personas con una consulta larga cada una (serverless)                                                                                                                                  | Nadie entra por la cola directa hasta la llamada 5, con 0 corriendo. Son 5 minutos con el programador de un minuto                                  |
-| Lo mismo en modo servidor                                                                                                                                                                                             | Las ocho corren sin ninguna llamada de tareas: no pasa                                                                                              |
-| Conexión X de tope 1 con un refresco pendiente; a otra conexión llega una consulta larga de primer plano por llamada                                                                                                  | En 10 llamadas el refresco no corre y nadie entra a X por la cola directa. Sin cota mientras sigan llegando                                         |
-| 25 conexiones con un turno viejo que no puede tomar lugar (su persona está en su tope) y una consulta nueva con lugar por llamada; la conexión 26, de tope 1 y vacía, con una consulta larga más vieja que las nuevas | En 12 llamadas la de la 26 no corre y nadie entra a la 26 por la cola directa. Sin cota: `electedTurns` mira 25 conexiones y la 26 nunca es elegida |
+| Case                                                                                                                                                                                                        | What happens                                                                                                                                                  |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Empty connection with cap 4, eight people with one long query each (serverless)                                                                                                                             | Nobody gets in through the direct queue until call 5, with 0 running. That is 5 minutes with the one-minute scheduler                                         |
+| The same in server mode                                                                                                                                                                                     | The eight run without any task call: it does not happen                                                                                                       |
+| Connection X with cap 1 with a pending refresh; to another connection a long foreground query arrives per call                                                                                              | In 10 calls the refresh does not run and nobody gets into X through the direct queue. No bound while they keep arriving                                       |
+| 25 connections with an old turn that cannot take a place (its person is at their cap) and a new query with a place per call; connection 26, with cap 1 and empty, with a long query older than the new ones | In 12 calls that of 26 does not run and nobody gets into 26 through the direct queue. No bound: `electedTurns` looks at 25 connections and 26 is never chosen |
 
-- **Qué rompe.** P4 del ADR 0114 ("otras conexiones nunca se ven afectadas"): consultas largas de una
-  conexión cierran la cola directa de otra. P5: se rechaza lo que sí cabe. P8 ("ninguno de los dos lados
-  queda sin correr para siempre"): con llegadas sostenidas, la cola directa de esa conexión no corre.
-  No pierde datos ni abre un acceso.
-- **La cifra de "El despertar" no se reproduce.** Decía "hasta la próxima llamada de tareas, 60 s" y "a lo
-  más N lugares". Son N lugares durante tantas llamadas como consultas tenga delante en la fila de toda
-  la instalación, y sin cota en los dos últimos casos. `docs/installation.md` queda corregido.
-- **Que un refresco no corra mientras corre una de primer plano por llamada ya pasaba en main** (ADR
-  0111). Lo nuevo es que ese refresco, sin correr, retiene el lugar.
-- **Por qué no se arregló aquí.** Sale de tres condiciones aprobadas juntas: todas las pendientes tienen
-  su fila renovada, N filas retienen N lugares, y la llamada sigue solo "hasta que una corra". Cualquier
-  salida cambia una, y eso lo decide el orquestador.
-- **La restricción que manda:** los lugares que retienen los turnos no pueden ser más que las consultas
-  que la próxima llamada va a correr.
-- **Opciones (propuesta):**
-  - **A. La llamada corre todas las que tienen un lugar esperándolas** (hasta `JOBS_PER_TICK`), sean de
-    primer plano o refrescos. Cambia "hasta que una corra" (ADR 0034, `WHOLE_RUNS_PER_TICK`) y "los
-    refrescos esperan si una de primer plano corrió" (ADR 0111). Deja cierta la cifra de este ADR: un
-    lugar vacío dura a lo más una llamada. Costo: varias consultas enteras dentro de una llamada
-    serverless, que es la medición que el ADR 0034 dejó pendiente. Recomendada si esa medición lo
-    permite.
-  - **B. Solo retienen lugar las consultas que la próxima llamada va a correr** (tantas como `maxWhole`):
-    la llamada, al terminar, deja señaladas las siguientes. Cambia "N filas retienen N lugares" y pide
-    una marca en la fila (columna nueva, con migración) o que solo las señaladas tengan fila vigente
-    (cambia "se renueva para todas"). Lugares vacíos: a lo más `maxWhole` en toda la instalación. Hay
-    que cuidar que una señalada sin lugar no frene a las de otras conexiones.
-  - **C. Dejarlo y escribir la cifra de verdad.** No recomendada: dos casos no tienen cota.
-  - En cualquiera: `electedTurns` sin el tope fijo de 25 conexiones (o turnándolas), y que la corredora
-    local que termina vuelva a despertar (menor 1).
-- El arreglo de `planSeats` de abajo no cierra este grave: lo acota en un caso (el segundo plano en una
-  conexión de tope 2 o más).
+- **What it breaks.** ADR 0114's P4 ("other connections are never affected"): one connection's long
+  queries close another's direct queue. P5: things that fit are rejected. P8 ("neither side goes without
+  running forever"): under sustained arrivals that connection's direct queue never runs. No data loss,
+  no access opened.
+- **"The wake-up" figure does not reproduce.** It said "until the next task call, 60 s" and "at most N
+  places". It is N places for as many calls as there are queries ahead in the installation-wide queue,
+  unbounded in the last two cases. `docs/installation.md` is corrected.
+- **A refresh not running while a foreground query runs each call already happened in main** (ADR 0111).
+  What is new is that the refresh, without running, holds the place.
+- **Why it was not fixed here.** It stems from three jointly approved conditions: all pending rows are
+  renewed, N rows hold N places, and the call continues only "until one runs". Any fix changes one,
+  which is the orchestrator's decision.
+- **The governing constraint:** turns cannot hold more places than the next call is going to run.
+- **Options (proposal):**
+  - **A. The call runs everything with a waiting place** (up to `JOBS_PER_TICK`), foreground or refresh.
+    It changes "until one runs" (ADR 0034, `WHOLE_RUNS_PER_TICK`) and "refreshes wait if a foreground
+    one ran" (ADR 0111). It makes this ADR's figure true: an empty place lasts at most one call. Cost:
+    several whole queries within a serverless call, the measurement ADR 0034 left pending. Recommended
+    if that measurement allows.
+  - **B. Only queries the next call will run hold places** (`maxWhole` of them): the call, on finishing,
+    marks the next ones. It changes "N rows hold N places" and requires a mark on the row (new column, a
+    migration) or only marked ones keeping a live row (changing "all are renewed"). Empty places: at
+    most `maxWhole` installation-wide. A marked one without a place must not block other connections.
+  - **C. Leave it and state the true figure.** Not recommended: two cases are unbounded.
+  - In any case: `electedTurns` without the fixed 25-connection cap (or rotating), and a finishing local
+    runner waking again (minor 1).
+- The `planSeats` fix below does not close this finding: it bounds it in one case (background work on a
+  connection with cap 2 or more).
 
-### Grave, de la fase, arreglado: un asiento que no podía tomar su lugar lo retenía
+### Serious, phase-level, fixed: a seat unable to take its place held it
 
-`planSeats` miraba los topes de cada asiento contra lo que corría, y no contra los asientos de delante.
-Cuatro refrescos de cuatro personas retenían los cuatro lugares de una conexión vacía de tope 4, donde
-el segundo plano corre a lo más dos a la vez: nadie entraba por la cola directa (rompe P8: el segundo
-plano se quedaba con más de la mitad). Lo mismo con los asientos de una persona sobre su tope o sobre el
-tope menos 1.
+`planSeats` checked each seat's caps against what was running, not against the seats ahead. Four
+refreshes from four people held all four places of an empty cap-4 connection, where background work runs
+at most two at once: nobody got in through the direct queue (breaks P8: background kept more than half).
+Likewise a person's seats over their cap or over the cap minus 1.
 
-- Arreglo: `planSeats` devuelve `seated`, los asientos con un lugar esperándolos. Recorre el orden y
-  cada asiento que recibe lugar cuenta para los topes de los que vienen detrás (la mitad del segundo
-  plano, el tope de la persona, el tope menos 1). El que no podría tomarlo no retiene nada ni frena a
-  los de detrás. Lo usan el paso y `electedTurns`.
-- **Un cambio que trae este arreglo, dicho sin rodeos:** los asientos de una persona cuentan también
-  para su propia consulta directa. Con el código del PR, una persona con menos consultas largas
-  pendientes que lugares libres entraba por la cola directa; ahora, si sus consultas pendientes llenan
-  lo que ella puede ocupar (el tope menos 1, o su tope por persona), espera a las suyas aunque la
-  conexión esté vacía, y si se le acaba el plazo la razón es `person_busy` (antes, `connection_busy`
-  cuando tenía cuatro o más). El lugar que queda es para otra persona. En serverless esto cae dentro
-  del grave de diseño de arriba: quien elija la opción tiene que mirarlo. Tiene su prueba.
-- Pruebas (`query-slots-turns.test.ts`, "un asiento que no puede tomar su lugar no retiene ninguno"):
-  cinco con la función sola y dos con la base. Sin el arreglo dan rojo las dos de la base, por lo que
-  el código hace ("no slot was given"); las cinco de la función sola dan rojo porque `seated` no existe.
+- Fix: `planSeats` returns `seated`, the seats with a place waiting for them. It walks the order and
+  each placed seat counts toward the caps of those behind (background half, per-person cap, cap minus
+  1). One that could not take a place holds nothing and does not block those behind. The step and
+  `electedTurns` use it.
+- **A change this fix brings, stated plainly:** a person's seats also count against their own direct
+  query. With the PR's code, a person with fewer pending long queries than free places got in via the
+  direct queue; now, if their pending ones fill what they may occupy (cap minus 1, or their per-person
+  cap), they wait for theirs even with the connection empty, and on timeout the reason is `person_busy`
+  (before, `connection_busy` with four or more). The remaining place is for someone else. On serverless
+  this falls under the design finding above: whoever picks an option has to consider it. It has its
+  test.
+- Tests (`query-slots-turns.test.ts`, "un asiento que no puede tomar su lugar no retiene ninguno"): five
+  on the function alone and two with the database. Without the fix the two database ones go red on
+  behavior ("no slot was given"); the five function ones because `seated` does not exist.
 
-### Grave, de mantenimiento, arreglado: el paso tocaba filas de lugar antes que su consulta
+### Serious, maintenance-level, fixed: the step touched place rows before its query
 
-La tabla de arriba dice persona → conexión → consulta → lugar en todos los caminos. El paso con turno
-no lo cumplía: borraba las filas de lugar vencidas de la conexión (también su propio turno) y después
-pedía su consulta en `onTaken`. Con el turno vencido y otra llamada cerrando esa consulta
-(`failAbandoned`: consulta → lugar), los dos se esperaban el uno al otro. No salía `40P01` solo porque
-`lock_timeout` (250 ms) cortaba al paso antes que `deadlock_timeout` (1 s): justo lo que la frase
-"`lock_timeout` no decide nada" niega. Provocado: el cierre quedaba esperando al paso 250 ms.
+The table above says person → connection → query → place on every path. The step with a turn did not
+comply: it deleted the connection's expired place rows (its own turn too) and then requested its query
+in `onTaken`. With the turn expired and another call closing that query (`failAbandoned`: query →
+place), the two waited on each other. `40P01` did not surface only because `lock_timeout` (250 ms) cut
+the step before `deadlock_timeout` (1 s): exactly what "`lock_timeout` decides nothing" denies.
+Provoked: the close waited 250 ms on the step.
 
-- Arreglo: el paso con turno toma el candado de su consulta (`for no key update`) apenas tiene el de la
-  conexión, antes de borrar nada. Desde ahí no espera ninguna consulta mientras tiene una fila de
-  lugar. Qué pasa con una consulta ya cerrada no cambia.
-- Prueba: "con su turno vencido, el paso toma la consulta antes de borrar ninguna fila de lugar: quien
-  la cierra no lo espera". Sin el arreglo, rojo.
+- Fix: the step with a turn locks its query (`for no key update`) as soon as it holds the connection,
+  before deleting anything. After that it never waits on a query while holding a place row. Behavior for
+  an already closed query is unchanged.
+- Test: "con su turno vencido, el paso toma la consulta antes de borrar ninguna fila de lugar: quien la
+  cierra no lo espera". Without the fix, red.
 
-### Grave, de mantenimiento, arreglado: dos pruebas no veían la regla que dicen cuidar
+### Serious, maintenance-level, fixed: two tests did not detect the rule they claim to guard
 
-"Quien está en su tope no frena a los demás" se rompió a propósito (un asiento en su tope que igual
-cuenta delante) y dos pruebas siguieron en verde: `query-slots-person.test.ts`, "quien espera y su
-persona está en su tope no frena a los que esperan detrás", y `query-slots-turns.test.ts`, "la fila de
-una persona en su tope no retiene ningún lugar". Las dos dejaban lugares de sobra (cuatro y dos libres),
-y desde este PR toma lugar quien está entre los primeros libres, no solo el primero. El PR afirmaba que
-esa rotura daba rojo "por esa prueba y por otra": la veía solo una de `electedTurns`. Ahora las dos usan
-una conexión de un solo lugar, y dan rojo con la regla rota.
+"Someone at their cap does not block others" was deliberately broken (a capped seat still counting
+ahead) and two tests stayed green: `query-slots-person.test.ts`, "quien espera y su persona está en su
+tope no frena a los que esperan detrás", and `query-slots-turns.test.ts`, "la fila de una persona en su
+tope no retiene ningún lugar". Both left spare places (four and two free), and since this PR a place
+goes to anyone among the first free ones, not only the first. The PR claimed the breakage went red "via
+that test and another": only one `electedTurns` test saw it. Now both use a single-place connection and
+go red when the rule is broken.
 
-### Grave, de mantenimiento, sin arreglar: el límite 32 de P4 depende del tiempo
+### Serious, maintenance-level, not fixed: the P4 bound of 32 depends on timing
 
-**Nota del 27-dic-2026:** cerrado después: ver «El vigilante de P4», más abajo.
+**Note of 27-Dec-2026:** closed later: see «The P4 watcher», below.
 
-`query-load.test.ts`, el puesto de la última consulta liviana ≤ 19 + ⌈19/3⌉ + 6 = 32.
+`query-load.test.ts`, the position of the last light query ≤ 19 + ⌈19/3⌉ + 6 = 32.
 
-- **No es una cota que la regla asegure.** La cuenta supone que una consulta de la persona de las 20
-  dura lo mismo que una liviana. En la prueba todas son la misma consulta, así que la diferencia la
-  pone el reloj. Con una copia de la regla en una simulación (no es `planSeats`: es la misma regla
-  escrita aparte), el puesto es 26 con duraciones iguales, 38 si las de la persona de las 20 duran un
-  tercio y 39 si duran un décimo. Medido aquí con el código del PR: 25, 26 y 25.
-- **Distingue la regla buena de algunas malas, no de todas.** Por llegada: rojo 2 de 2 (39). Sin contar
-  los asientos de delante: rojo 2 de 2 (37 y 39). Al azar: rojo 1 de 2 (34 y 26). Por persona sin mirar
-  la conexión: verde 2 de 2 (24 y 25), porque en ese mundo la persona de las 20 tiene todo en una
-  conexión.
-- **Propuesta, la comprobación que no depende del tiempo:** un vigilante en la base, como los de los
-  topes. Cada vez que un lugar pasa a `running`, bajo el candado del vigilante, anota si quien lo
-  recibe ya tenía k lugares en esa conexión mientras esperaban, con lugar posible, tantos asientos de
-  personas con menos de k como lugares libres había. La prueba afirma que eso no pasó nunca. Vale con
-  cualquier duración. Conviene hacerla junto con el grave de diseño, que va a cambiar la regla que mide.
-- **¿Turnos puros en `planSeats`?** Con la misma simulación: el puesto de la última liviana es 20 con
-  cualquier duración (la comprobación dejaría de depender del tiempo), y las 19 livianas terminan antes
-  (5 contra 7 unidades con duraciones iguales; 15 contra 21 si las de la persona de las 20 duran un
-  tercio). La persona de las 20 termina un poco después (12 contra 11). Pero P4 (a), aprobada por el equipo,
-  dice "el que lleva menos lugares de su persona en esa conexión": turnos puros es otra promesa. Opinión:
-  es mejor para las demás personas y para la prueba, y es una decisión del equipo, no de un arreglo.
+- **The rule does not guarantee it.** The calculation assumes a query from the person with 20 lasts as
+  long as a light one. In the test they are all the same query, so differences come from timing. In a
+  simulation with a separate copy of the rule (not `planSeats`), the position is 26 with equal
+  durations, 38 if the 20-person's queries last a third and 39 if a tenth. Measured here with the PR's
+  code: 25, 26 and 25.
+- **It distinguishes the right rule from some wrong ones, not all.** By arrival: red 2 of 2 (39). Not
+  counting seats ahead: red 2 of 2 (37, 39). Random: red 1 of 2 (34, 26). By person ignoring the
+  connection: green 2 of 2 (24, 25), since there the 20-person has everything on one connection.
+- **Proposal, a time-independent check:** a database watcher, like the cap ones. Each time a place
+  becomes `running`, under the watcher's lock, it records whether the recipient already held k places on
+  that connection while at least as many placeable seats of people holding fewer than k were waiting as
+  there were free places. The test asserts this never happens. It holds for any duration. Do it together
+  with the design finding, which will change the rule it measures.
+- **Pure turns in `planSeats`?** In the same simulation the last light query is 20th at any duration
+  (the check would stop depending on timing), and the 19 light ones finish earlier (5 vs 7 units with
+  equal durations; 15 vs 21 if the 20-person's last a third). The 20-person finishes slightly later (12
+  vs 11). But the team-approved P4 (a) says "the one holding fewer places for their person on that
+  connection": pure turns is a different promise. Opinion: better for others and for the test, but a
+  team decision, not a fix's.
 
-### Lo que el PR dejó abierto, clasificado
+### What the PR left open, classified
 
-- **El lugar retenido en serverless pasa de `QUERY_QUEUE_WAIT_SECONDS`.** Es el grave de diseño de
-  arriba, no "hasta 60 s". En la letra no rompe "espera o `rate_limited` con su razón"; en el fondo sí:
-  se rechaza lo que cabe.
-- **`electedTurns` mira 25 conexiones.** Con 25 conexiones llenas y la 26 con lugar, la de la 26 corre
-  en la llamada 3 (10 intentos por llamada) o en la 26 (la corredora de un intento): acotado. Con
-  elegidas llegando sin parar, no corre nunca (tabla de arriba): parte del grave de diseño.
-- **El costo de `claim` y las cifras del ADR 0034.** Siguen sin medirse; no se midieron aquí. De
-  mantenimiento. Si se elige la opción A, la medición del ADR 0034 pasa a ser condición.
+- **A place held on serverless can exceed `QUERY_QUEUE_WAIT_SECONDS`.** That is the design finding
+  above, not "up to 60 s". By the letter it does not break "waits or `rate_limited` with its reason"; in
+  substance it does: things that fit are rejected.
+- **`electedTurns` looks at 25 connections.** With 25 full connections and a 26th with a place, the
+  26th's runs in call 3 (10 attempts per call) or call 26 (the single-attempt runner): bounded. With
+  chosen ones arriving nonstop it never runs (table above): part of the design finding.
+- **The cost of `claim` and ADR 0034's figures.** Still unmeasured, not measured here either.
+  Maintenance-level. If option A is chosen, ADR 0034's measurement becomes a precondition.
 
-### Las pruebas de main sobre el código del PR
+### Main's tests on the PR's code
 
-Con la versión de main de `query-jobs.test.ts`, `query-load.test.ts`, `query-slots-person.test.ts` y
-`e2e/carga/instance.ts`: 93 de 95, como dice el PR. Fallan las dos de otro cambio que nombra, en la línea de
-`ownerlessSlots`, por la fila de turno. Lo que comprobaban se sigue comprobando: con `failAbandoned`
-roto para que no borre el turno de la consulta que cierra, dan rojo cuatro pruebas, esas dos entre
-ellas. Las 4 de `query-slots-person.test.ts` que no afirmaban: tres dan rojo con su regla rota; la
-cuarta no lo daba (grave de arriba, arreglado).
+With main's `query-jobs.test.ts`, `query-load.test.ts`, `query-slots-person.test.ts` and
+`e2e/carga/instance.ts`: 93 of 95, as the PR says. The two it names fail at the `ownerlessSlots` line,
+because of the turn row. What they checked is still checked: with `failAbandoned` broken not to delete
+its query's turn, four tests go red, those two among them. Of the 4 non-asserting tests in
+`query-slots-person.test.ts`, three go red when their rule is broken; the fourth did not (finding above,
+fixed).
 
-### La condición de terminada, comprobada
+### The done condition, checked
 
-- **Las dos reproducciones dan rojo sin el arreglo.** Si quien espera no ve los turnos, dan
-  rojo "la reproducción de la revisión, al revés", "al pedirla, la consulta deja su turno escrito" y
-  "nunca para siempre". Si la llamada no intenta primero a las elegidas, da rojo "un refresco de una
-  conexión libre se toma aunque haya una consulta larga sin lugar en otra", con otras dos; con eso y
-  con el intento sin lugar gastando la llamada, dan rojo cinco. Ninguna duerme a mano a quien espera
-  ni compara un plazo con otro: despiertan a quien espera con un aviso de la prueba y esperan hechos
-  (sale de leer).
-- **"Ninguna consulta larga ni ningún refresco queda sin correr para siempre con una conexión llena"**
-  se cumple para la conexión llena. Lo que no se cumple es lo del grave de diseño: la cola directa de
-  otra conexión, o de la misma vacía.
-- **La prueba de carga 20 de 20:** abajo, en "Lo que se corrió".
+- **Both reproductions go red without the fix.** If waiters do not see turns, "la reproducción de la
+  revisión, al revés", "al pedirla, la consulta deja su turno escrito" and "nunca para siempre" go red.
+  If the call does not attempt chosen ones first, "un refresco de una conexión libre se toma aunque haya
+  una consulta larga sin lugar en otra" goes red, plus two more; adding the placeless attempt using up
+  the call, five go red. None puts the waiter to sleep by hand or compares timeouts: they wake waiters
+  with a test signal and wait for facts (from reading).
+- **"No long query or refresh goes without running forever with a full connection"** is met for the full
+  connection. What is not met is the design finding: another connection's direct queue, or the same
+  one's while empty.
+- **The load test 20 of 20:** below, under "What was run".
 
-### Menores, para un issue de mantenimiento
+### Minor ones, for a maintenance issue
 
-1. `query-jobs.ts:1406`, `kickQueryJobs`: con las 8 corredoras locales ocupadas el despertar se
-   descarta, y la corredora que termina despierta antes de descontarse (`finish` corre dentro de ella).
-   El lugar queda retenido hasta la llamada de tareas siguiente, no "hasta que termine una". Sale de
-   leer.
-2. `query-jobs.ts:1524`: el `onTaken` de `work` nunca devuelve `false`. Una consulta que otra llamada
-   cerró entre tomarla y pedir lugar toma el lugar igual, como en main; la prueba de main "un trabajo
-   que la fuente lanzó para una consulta ya cerrada se detiene en la fuente" depende de eso. La frase
-   "si la consulta ya no está pendiente, no se toma el lugar" no es lo que hace producción. Corrido.
-3. `query-slots.ts:195` y `query-run-deps.ts:79`: cada consulta directa que termina hace ahora un
-   `update` de `query_job` (`wakeTurns`) y, en modo servidor, una llamada entera de `runQueryJobs`,
-   aunque no haya ninguna consulta larga pendiente. Costo sin medir. Sale de leer.
-4. `query-slots.ts:170`, `wakeTurns`: cambia varias filas de `query_job` en una sentencia sin orden; dos
-   a la vez en la misma conexión podrían esperarse, y el error se traga. Sale de leer.
-5. `query-jobs.ts:533`: `enqueue` sin `maxJobsPerPerson` toma `lockPerson` sin `lock_timeout`.
-   Producción siempre pasa el tope; solo las pruebas llegan ahí. Sale de leer.
-6. `query-jobs.test.ts:1785`, `ownerlessSlots`: da por con dueño toda fila cuyo número sea el de una
-   consulta, también de una cerrada. Bastaba con las pendientes. Corrido (la rotura se ve por otras
-   afirmaciones).
-7. `query-slots-turns.test.ts`, "con el cierre a medias, tomar el lugar espera a la consulta": si el
-   sondeo no ve al paso esperando antes de sus 250 ms, gira hasta el plazo de la prueba. La prueba nueva
-   de la revisión relanza el intento. Sale de leer.
-8. `query-slots.ts:629`, `electedTurns`: tres lecturas por conexión, hasta 75 por llamada, también en
-   cada despertar del modo servidor. Costo sin medir. Sale de leer.
+1. `query-jobs.ts:1406`, `kickQueryJobs`: with all 8 local runners busy the wake-up is dropped, and a
+   finishing runner wakes before decrementing itself (`finish` runs inside it). The place stays held
+   until the next task call, not "until one finishes". From reading.
+2. `query-jobs.ts:1524`: `work`'s `onTaken` never returns `false`. A query closed by another call
+   between claim and place request still takes the place, as in main; main's test "un trabajo que la
+   fuente lanzó para una consulta ya cerrada se detiene en la fuente" depends on it. The sentence "if
+   the query is no longer pending, the place is not taken" is not what production does. Run.
+3. `query-slots.ts:195` and `query-run-deps.ts:79`: every finished direct query now does a `query_job`
+   `update` (`wakeTurns`) and, in server mode, a full `runQueryJobs` call, even with no pending long
+   query. Cost unmeasured. From reading.
+4. `query-slots.ts:170`, `wakeTurns`: it updates several `query_job` rows in one unordered statement;
+   two concurrent ones on a connection could deadlock, and the error is swallowed. From reading.
+5. `query-jobs.ts:533`: `enqueue` without `maxJobsPerPerson` takes `lockPerson` without `lock_timeout`.
+   Production always passes the cap; only tests reach this. From reading.
+6. `query-jobs.test.ts:1785`, `ownerlessSlots`: it treats any row whose id matches a query, even a
+   closed one, as owned. Pending ones would have sufficed. Run (the breakage shows via other
+   assertions).
+7. `query-slots-turns.test.ts`, "con el cierre a medias, tomar el lugar espera a la consulta": if the
+   probe misses the step waiting within its 250 ms, it spins until the test timeout. The review's new
+   test relaunches the attempt. From reading.
+8. `query-slots.ts:629`, `electedTurns`: three reads per connection, up to 75 per call, also on every
+   server-mode wake-up. Cost unmeasured. From reading.
 9. `query-jobs.test.ts`, "un intento sin lugar no gasta la llamada: la consulta de otra conexión corre
-   en la misma": pasa aunque el intento sin lugar sí gaste la llamada, porque la consulta de la otra
-   conexión es elegida y va primero. Esa regla la cuida otra prueba ("con más consultas sin lugar que
-   intentos por llamada, el refresco tiene su intento propio"). Corrido.
+   en la misma": it passes even if the placeless attempt does use up the call, because the other
+   connection's query is chosen and goes first. Another test guards that rule ("con más consultas sin
+   lugar que intentos por llamada, el refresco tiene su intento propio"). Run.
 
-### Lo que se corrió
+### What was run
 
-Todo en mi base (Postgres 5594), sobre el código final de esta rama salvo donde dice otra cosa.
+All on my database (Postgres 5594), on this branch's final code unless stated.
 
-- **La prueba de carga entera, 20 veces seguidas con la máquina cargada:** 20 de 20, 9 a 11 s cada una, en una sola toma del turno, con 8 procesos de carga propios además de lo que corría (carga del sistema de 12 a 35 en 12 núcleos). Los 8 procesos se detuvieron por su número y no quedó ninguno.
-- **La suite de `@mixto/web` entera, dentro del turno:** 114 archivos, 1805 pruebas en verde.
-- **Las pruebas de main sobre el código del PR** (`8f00b1e`): 93 de 95, las dos de otro cambio que el PR declara.
-- **Las reproducciones del grave de diseño** (tabla de arriba), sobre el código final; las de la conexión de tope 4 y la de tope 1, también sobre el código de main, donde la cola directa entra siempre.
-- **Defensas rotas a propósito:**
-  - las 4 de `query-slots-person.test.ts`: contar el lugar vencido, contar el segundo plano para el tope de la persona y contarlo en la cola dan rojo; "quien está en su tope cuenta delante" no lo daba (grave arreglado);
-  - la regla del reparto contra la prueba de carga, dos corridas cada una: por llegada, rojo 2 de 2; sin contar los asientos de delante, rojo 2 de 2; al azar, rojo 1 de 2; por persona sin mirar la conexión, verde 2 de 2;
-  - las dos mitades del arreglo de la llamada de tareas: sin la pista de las elegidas, rojo 3; con el intento sin lugar gastando la llamada, rojo 1; las dos a la vez, rojo 5;
-  - quien espera no ve los turnos: rojo 3, la reproducción 1 entre ellas;
-  - `failAbandoned` sin borrar el turno de la consulta que cierra: rojo 4;
-  - mis tres arreglos, cada uno sin su cambio: rojo.
-- **`pnpm lint`** (una nota de nivel info en `apps/web/e2e/medir-vara.ts`, que viene de main), **`pnpm typecheck`** y **`pnpm check:agnostic`:** verde.
-- **No corrí** `pnpm build` ni los recorridos: los corre el control local. No medí el costo de `claim` ni las cifras del ADR 0034.
-- **Codex** no revisó la punta ni la de otro cambio (estado `failed`, el límite de uso) y no dejó ningún hilo, ni abierto ni cerrado.
-- **Un tropiezo de proceso:** la primera tanda de cargas la lancé con los procesos de carga corriendo mientras esperaba el turno, y mientras corría toqué el código con roturas a propósito. La detuve por su número y no la cuento: las 20 de arriba son de una tanda limpia, con el árbol sin tocar.
+- **The whole load test, 20 times in a row with the machine loaded:** 20 of 20, 9 to 11 s each, within a
+  single turn claim, with 8 load processes of my own on top of what was running (system load from 12 to
+  35 on 12 cores). The 8 processes were stopped by PID and none remained.
+- **The whole `@mixto/web` suite, inside the turn:** 114 files, 1805 tests green.
+- **Main's tests on the PR's code** (`8f00b1e`): 93 of 95, the two of another change that the PR declares.
+- **The design-finding reproductions** (table above), on the final code; the cap-4 and cap-1 connection
+  ones also on main's code, where the direct queue always gets in.
+- **Defenses deliberately broken:**
+  - the 4 in `query-slots-person.test.ts`: counting an expired place, counting background toward the
+    person cap and counting it in the queue go red; "someone at their cap counts ahead" did not
+    (finding, fixed);
+  - the allocation rule against the load test, two runs each: by arrival, red 2 of 2; not counting seats
+    ahead, red 2 of 2; random, red 1 of 2; by person ignoring the connection, green 2 of 2;
+  - the two halves of the task-call fix: without the chosen-ones hint, 3 red; with the placeless attempt
+    using up the call, 1 red; both, 5 red;
+  - waiters not seeing turns: 3 red, reproduction 1 among them;
+  - `failAbandoned` without deleting the turn of the query it closes: red 4;
+  - my three fixes, each reverted: red.
+- **`pnpm lint`** (one info-level note in `apps/web/e2e/medir-vara.ts`, from main), **`pnpm typecheck`**
+  and **`pnpm check:agnostic`:** green.
+- **I did not run** `pnpm build` or the walkthroughs: the local control does. I did not measure
+  `claim`'s cost or ADR 0034's figures.
+- **Codex** did not review this head or the other change's (state `failed`, usage limit) and left no
+  threads.
+- **A process slip:** I launched the first load batch with the load processes running while it waited
+  for the turn, and edited code with deliberate breakages while it ran. I stopped it by PID and do not
+  count it: the 20 above are from a clean batch on an untouched tree.
 
-## Segunda ronda
+## Second round
 
-Estado: aceptada, revisada (ver "Cambios de la revisión de la segunda ronda", al final). Construyó
-Opus 5.5, esfuerzo extra alto, el 23-nov-2026, sobre otro cambio. Responde al grave de diseño de la revisión ("los turnos retienen lugares que la llamada no va a
-usar") con la opción B, en la forma D3; las dos las aprobó el orquestador. Lo marcado como propuesta no
-estaba pedido.
+Status: accepted, reviewed (see "Changes from the review of the second round", at the end). Built by
+Opus 5.5, extra high effort, on 23-Nov-2026, on another change. It answers the review's design finding
+("turns hold places the call will not use") with option B, in form D3; the orchestrator approved both.
+Anything marked as a proposal was not requested.
 
-### La regla
+### The rule
 
-**Los lugares que retienen las consultas largas nunca son más que las que van a correr antes de la
-próxima oportunidad.** La próxima oportunidad es la llamada de tareas siguiente o, en modo servidor,
-una corredora del proceso. Las dos corren una sola consulta entera, así que retiene lugar a lo más una
-consulta por familia (`whole`, `async`) en toda la instalación: la activa de la señal.
+**Long queries never hold more places than will run before the next opportunity.** The next opportunity
+is the next task call or, in server mode, a process runner. Both run one whole query, so at most one
+query per family (`whole`, `async`) holds a place installation-wide: the signal's active one.
 
-### La señal
+### The signal
 
-- **Dónde:** `query_job_signal`, migración 0037, una fila por familia: `members` (la lista), `granted`
-  (los refrescos concedidos), `last_granted`, `version`, `written_at` y `renewed_at`. Reemplaza las filas
-  de turno por consulta de la primera ronda.
-- **La lista:** se recorre el orden de la toma (el de `claim`: turnos entre personas, lo de primer plano
-  antes que los refrescos) y se deja una consulta por conexión, la primera cuya persona no está en su
-  tope, hasta la primera que tiene lugar en su conexión. Las de delante no tenían lugar al escribirse.
-  Desde la revisión de esta ronda, una de segundo plano sin lugar solo representa al segundo plano de
-  su conexión, y la lista puede llevar también la de primer plano de esa conexión ("Cambios de la
-  revisión de la segunda ronda").
-  Se miran a lo más `SIGNAL_CANDIDATES` = 1000 pendientes por escritura.
-- **La activa:** la primera de la lista que sigue pendiente y cuya conexión no está llena (desde la
-  revisión de esta ronda: que tiene lugar por su conexión, que para una de segundo plano pide además
-  que la mitad del segundo plano no esté tomada). Pendiente es
-  en cola, o tomada por una llamada que todavía está pidiendo su lugar (`running`, sin lugar ni trabajo
-  lanzado y con la toma vigente): esa sigue reteniendo hasta que lo tiene. Una que ya no está pendiente
-  (corre con su lugar, se cerró, se pidió cancelarla) corta la lista; una llena deja pasar a la
-  siguiente (la cabeza de fila: si la conexión de una de delante se libera, pasa a ser la activa). La
-  última solo cuenta si `last_granted` (quien la escribió tenía tomada su conexión). Sin vigencia no hay
-  activa.
-- **Quién retiene:** solo la activa, en su conexión, y solo si retiene (D3, abajo). Quien espera en la
-  cola directa la ve como un asiento más de `planSeats` (`signalSeats`), con su llegada y sus topes.
-- **Quién la escribe**, siempre con `writeSignal` y el candado de la fila:
-  - quien corre (`refreshSignal`): la llamada de tareas al empezar, y la llamada o la corredora en
-    cuanto decidió sus intentos, con los que no encontraron lugar en su conexión (`attempted`). Solo
-    ellos renuevan la vigencia;
-  - quien pide una consulta larga, después de confirmarla, en su propia transacción y sin el candado
-    de su persona (`requestSignal`; "El pedido y la señal", abajo). Cambia la lista (una de primer
-    plano que llega va delante de un refresco, ADR 0111), no el reloj.
-- **Cerrar o cancelar no escribe la señal.** Decisión que el plan no fijaba (la propuesta decía que sí):
-  la que ya no está pendiente corta la lista al leerla, así que deja de retener en ese momento sin un
-  candado más en el cierre, y la próxima escritura la saca.
-- **El paso del reparto** lee la señal sin candado, en una sola sentencia con lo que necesita de cada
-  consulta de la lista y de su conexión, y anota en `mixto.signal_seen` (local a su transacción) las
-  versiones que leyó.
+- **Where:** `query_job_signal`, migration 0037, one row per family: `members` (the list), `granted`
+  (the granted refreshes), `last_granted`, `version`, `written_at` and `renewed_at`. It replaces the
+  first round's per-query turn rows.
+- **The list:** walking the claim order (`claim`'s: turns between people, foreground before refreshes),
+  one query per connection is kept, the first whose person is under their cap, up to the first one with
+  a place on its connection. Those ahead had no place at write time. Since this round's review, a
+  placeless background query only represents its connection's background, and the list may also carry
+  that connection's foreground one ("Changes from the review of the second round"). At most
+  `SIGNAL_CANDIDATES` = 1000 pending ones are examined per write.
+- **The active one:** the first in the list still pending whose connection is not full (since this
+  round's review: that has a place on its connection, which for background work also requires the
+  background half to be free). Pending means queued, or claimed by a call still requesting its place
+  (`running`, without a place or launched job, with a live claim): it keeps holding until it has one.
+  One no longer pending (running with its place, closed, cancel requested) truncates the list; a full
+  one lets the next through (head of line: if an earlier one's connection frees, it becomes active). The
+  last one only counts if `last_granted` (its writer held its connection). Without validity there is no
+  active one.
+- **Who holds:** only the active one, on its connection, and only if it holds (D3, below). Direct-queue
+  waiters see it as one more `planSeats` seat (`signalSeats`), with its arrival and caps.
+- **Who writes it**, always with `writeSignal` and the row lock:
+  - whoever runs (`refreshSignal`): the task call on start, and the call or runner as soon as it has
+    decided its attempts, with those that found no place (`attempted`). Only they renew validity;
+  - whoever requests a long query, after committing it, in its own transaction without the person lock
+    (`requestSignal`; "The request and the signal", below). It changes the list (an arriving foreground
+    query goes before a refresh, ADR 0111), not the clock.
+- **Closing or canceling does not write the signal.** A decision the plan did not settle (the proposal
+  said it did): a non-pending entry truncates the list when read, so it stops holding right then with no
+  extra lock on close, and the next write removes it.
+- **The share-out step** reads the signal without a lock, in one statement with what it needs about each
+  listed query and connection, and records the versions read in `mixto.signal_seen` (transaction-local).
 
-### D3: cuándo retiene la activa
+### D3: when the active one holds
 
-- **Lo de primer plano retiene y se honra.** Si la activa anterior es de primer plano, sigue pendiente y
-  tiene lugar, la lista nueva solo mira a las que iban delante de ella y a ella: quien llegó después va
-  detrás. Si una de delante se libera, pasa a ser la activa. Si la honrada ya no puede (corre, se
-  cerró, se llenó su conexión), la lista se calcula de nuevo.
-- **Un refresco retiene solo si está concedido:** su conexión se vio llena mientras él seguía en la
-  lista. Lo concede quien escribe si lo ve sin lugar, un intento sin lugar de quien corre, o la lista
-  anterior si ya estaba concedido y sigue en ella. Una consulta de primer plano con lugar que llega
-  delante lo saca de la lista, y con eso pierde lo concedido (si la escritura de ese pedido falla,
-  recién en la escritura siguiente: "El pedido y la señal", abajo). Un refresco que va detrás de otra consulta
-  de su conexión queda concedido por la llamada que arrancó a esa: la llamada escribe la señal con la
-  conexión llena.
-- **Por qué.** Con la forma aprobada antes de D3 (la activa retenía siempre), E3 no se cumplía, medido:
-  la llamada escribía la señal y el refresco pasaba a ser la activa con X libre; la consulta de primer
-  plano siguiente lo desplazaba recién al llegar. Si llegaban justo antes de cada llamada, X quedaba
-  cerrada casi todo el tiempo para un refresco que ninguna llamada corría. Lo mismo le pasaba a una
-  persona ya atendida, puesta a la cabeza, frente a personas nuevas.
-- **Descartadas:** D1 (la activa de cualquier clase corre primero y los pedidos no escriben) cambiaba el
-  ADR 0111, que es del equipo. D2 (los refrescos no retienen nunca) rompe "ningún refresco queda sin correr
-  para siempre con una conexión llena": con la cola directa siempre con gente, el refresco no toma
-  nunca el lugar (la prueba "un refresco con su conexión llena y la cola directa siempre con gente…" da
-  rojo con D2).
+- **Foreground holds and is honored.** If the previous active one is foreground, still pending and
+  placeable, the new list only considers those ahead of it and itself: later arrivals go behind. If one
+  ahead frees, it becomes active. If the honored one no longer can (running, closed, connection full),
+  the list is recomputed.
+- **A refresh holds only if granted:** its connection was seen full while it was in the list. A writer
+  grants it on seeing it placeless, on a runner's placeless attempt, or if the previous list had granted
+  it and it is still there. A placeable foreground query arriving ahead removes it from the list, losing
+  the grant (if that request's write fails, only at the next write: "The request and the signal",
+  below). A refresh behind another query of its connection is granted by the call that started that one:
+  the call writes the signal with the connection full.
+- **Why.** With the pre-D3 approved form (the active one always held), E3 failed, measured: the call
+  wrote the signal and the refresh became active with X free; the next foreground query only displaced
+  it on arrival. Arriving right before each call, X stayed closed almost all the time for a refresh no
+  call ran. Same for an already-served person, put at the head, against new people.
+- **Discarded:** D1 (any kind of active one runs first and requests do not write) changed the team's
+  ADR 0111. D2 (refreshes never hold) breaks "no refresh goes without running forever with a full
+  connection": with the direct queue always occupied, the refresh never gets the place (the test "un
+  refresco con su conexión llena y la cola directa siempre con gente…" goes red under D2).
 
-### Cómo se cumple la regla en cada modo
+### How each mode satisfies the rule
 
-- **Serverless:** retiene a lo más una consulta entera y una de fuente con trabajos. La llamada siguiente
-  intenta primero la activa (`claim` la toma antes que el orden de la toma, aunque su `run_after` no
-  haya llegado). "Una consulta entera por llamada" (ADR 0034) y el ADR 0111 no cambian.
-- **La activa va primero una vez por elección.** Quien corre anota, junto con la activa que escribió,
-  su `claimed_at` tal como lo vio (en microsegundos, de la base). `claim` la prefiere solo si sigue
-  igual. Tomarla lo cambia siempre: cada toma deja `greatest(now(), claimed_at + 1 µs)`, estrictamente
-  mayor que el anterior, con la fila bajo candado, y `claim` es el único que lo escribe. Así la
-  igualdad es exacta: no depende de que dos tomas empiecen en microsegundos distintos ni de que el reloj
-  no retroceda. Una activa tomada que no encontró lugar no vuelve a ir primero en las tandas
-  siguientes de la misma llamada ni en otra instancia, hasta que otra escritura la elija de nuevo. La
-  condición vive en la base y no en la memoria de la llamada, así que vale entre instancias.
-- **Solo se prefiere la activa que retiene para quien lee** (`countedActive`): si la última de la lista
-  no tiene `last_granted`, quien lee no ve activa y nadie le guarda lugar, así que la llamada sigue los
-  turnos. Preferirla la pasaba delante sin la razón de la excepción a P4.
-- **Modo servidor:** la llamada que dejó una activa, si algo corrió, despierta a otra corredora
-  (`kickQueryJobs`). Con las 8 corredoras ocupadas (`MAX_LOCAL_RUNS`) queda un despertar pendiente que
-  atiende la primera que termina, después de descontarse: no se pierde (cierra el menor 1 de la
-  revisión). Al soltarse un lugar también se despierta a la corredora (`afterSlotRelease`). Prueba:
-  "con las ocho corredoras ocupadas, la primera que termina atiende el despertar pendiente aunque las
-  otras siete sigan ocupadas". La de E1s con las ocho ocupadas no lo veía: al terminar todas a la vez,
-  cada una despertaba a otra por su cuenta.
+- **Serverless:** at most one whole query and one jobs-source query hold. The next call attempts the
+  active one first (`claim` takes it ahead of claim order, even before its `run_after`). "One whole
+  query per call" (ADR 0034) and ADR 0111 are unchanged.
+- **The active one goes first once per election.** The runner records, with the active one it wrote, its
+  `claimed_at` as seen (microseconds, from the database). `claim` prefers it only if unchanged. Claiming
+  always changes it: each claim writes `greatest(now(), claimed_at + 1 µs)`, strictly greater, with the
+  row locked, and only `claim` writes it. So equality is exact: it does not depend on claims starting at
+  different microseconds or the clock not going backwards. A claimed active one that found no place does
+  not go first again, in later batches of the same call or on another instance, until another write
+  re-elects it. The condition lives in the database, not call memory, so it holds across instances.
+- **Only an active one that holds for readers is preferred** (`countedActive`): if the last in the list
+  has no `last_granted`, readers see no active one and nobody reserves a place for it, so the call
+  follows the turns. Preferring it would put it ahead without the reason for the P4 exception.
+- **Server mode:** a call that left an active one, if something ran, wakes another runner
+  (`kickQueryJobs`). With all 8 runners busy (`MAX_LOCAL_RUNS`), a pending wake-up remains for the first
+  to finish, after decrementing itself: not lost (closes the review's minor 1). A freed place also wakes
+  a runner (`afterSlotRelease`). Test: "con las ocho corredoras ocupadas, la primera que termina atiende
+  el despertar pendiente aunque las otras siete sigan ocupadas". The E1s test with all eight busy missed
+  it: they finished together, each waking another.
 
-### Las dos respuestas
+### The two answers
 
-1. **La vigencia.** Solo renuevan quienes corren (`SIGNAL_TTL_MS` = 2 minutos desde la última
-   renovación). Mientras las llamadas corren, una activa retiene a lo más una llamada: la siguiente la
-   intenta primero. Sin llamadas, la señal vence a los 2 minutos y desde ahí nada retiene: la cola
-   directa queda como en main. Un pedido cambia la lista pero no el reloj: sin nadie que corra la
-   consulta larga antes de la próxima oportunidad, retenerle un lugar no le sirve a nadie. En modo
-   servidor, la activa espera a la primera corredora libre; si no hay ninguna y el despertar queda sin
-   atender, a la llamada del programador: a lo más una llamada de 20 s con el de `deploy/`.
-2. **El tope 1.** En una conexión de un solo lugar, la activa retiene ese lugar: por él, quien espera
-   en la cola directa espera a lo más una llamada (después, la consulta larga corre y ocupa el lugar
-   como cualquiera). Si el período T de las llamadas pasa de `QUERY_QUEUE_WAIT_SECONDS` (30 s; el
-   programador de la plataforma es de 60 s), quien espera recibe `connection_busy` con la conexión
-   vacía antes de que la llamada llegue. Con T menor, el rato retenido se suma a lo que ya esperaba.
-   **Queda abierto.**
+1. **Validity.** Only runners renew (`SIGNAL_TTL_MS` = 2 minutes from last renewal). While calls run, an
+   active one holds at most one call: the next attempts it first. Without calls, the signal expires at 2
+   minutes and nothing holds afterwards: the direct queue behaves as in main. A request changes the
+   list, not the clock: with nobody to run the long query before the next opportunity, holding a place
+   for it helps no one. In server mode the active one waits for the first free runner; if none and the
+   wake-up goes unattended, for the scheduler call: at most one 20 s call with `deploy/`'s.
+2. **Cap 1.** In a single-place connection, the active one holds that place: because of it, a
+   direct-queue waiter waits at most one call (then the long query runs and occupies it like any other).
+   If the call period T exceeds `QUERY_QUEUE_WAIT_SECONDS` (30 s; the platform scheduler is 60 s), the
+   waiter gets `connection_busy` with the connection empty before the call arrives. With a smaller T,
+   the hold adds to their wait. **Still open.**
 
-### El cruce de dos activas
+### Two active ones crossing
 
-Quien espera lee la señal y lo que necesita de las otras conexiones de la lista sin candado. Si dos pasos
-leen a la vez un estado viejo pueden ver dos activas (la de delante se liberó y el paso de la de detrás
-todavía no lo vio). Lo que se lee de otras conexiones solo puede quitarle retención a la propia, nunca
-sumarle una espera que no venga de su propia cola. Nadie entra de más: cupos y topes se cuentan bajo el
-candado de la conexión. Se corrige en la siguiente mirada de quien espera (prueba: "dos activas a la vez
-(el cruce, ADR 0118)": queda en la mirada 1 y entra en la mirada 2).
+Waiters read the signal and the other listed connections without a lock. Two steps reading stale state
+concurrently can see two active ones (an earlier one freed and a later step has not seen it). Reading
+other connections can only remove holding from one's own, never add a wait beyond one's own queue.
+Nobody extra gets in: quotas and caps are counted under the connection lock. It corrects itself on the
+waiter's next look (test: "dos activas a la vez (el cruce, ADR 0118)": stays on look 1, gets in on look
+2).
 
-### La excepción a P4 del ADR 0114
+### The exception to P4 of ADR 0114
 
-- **Qué frase cambia:** la última de P4, "la cola de consultas largas se toma por turnos entre personas,
-  no por llegada". Desde aquí dice: _la cola de consultas largas se toma por turnos entre personas, no
-  por llegada, salvo la activa de la señal, que va primero; una de primer plano se honra, y quien llega
-  después espera a lo más una llamada detrás de ella._ P4 (a), P4 (b) y las demás P no cambian.
-- **Por qué:** la activa es la única que retiene un lugar. Si la toma siguiente no la intenta primero,
-  ese lugar queda retenido para nada (la cabeza de fila). Si no se honra, una persona ya atendida
-  puesta a la cabeza queda detrás de cada persona nueva que llega antes de la llamada, con su lugar
-  retenido (lo de D3).
-- **La cota:** una llamada. Prueba: "lo de primer plano se honra: la activa corre en la llamada
-  siguiente aunque lleguen personas nuevas, que esperan a lo más una llamada": la activa corre en la
-  llamada 2, la cola directa de su conexión queda cerrada a lo más una llamada, y cada persona que llegó
-  terminó antes de la llamada siguiente a la suya.
-- **El 0114 no se edita:** lo cambia este ADR, que lo nombra.
-- **El vigilante de la prueba de carga** juzga con esta P4 y no exime nada más (abajo).
+- **Which sentence changes:** P4's last, "the long query queue is taken by turns between people, not by
+  arrival". It now reads: _the long query queue is taken by turns between people, not by arrival, except
+  the signal's active one, which goes first; a foreground one is honored, and later arrivals wait at
+  most one call behind it._ P4 (a), P4 (b) and the other Ps do not change.
+- **Why:** the active one is the only holder of a place. If the next claim does not attempt it first,
+  the place is held for nothing (head of line). If not honored, an already-served person put at the head
+  falls behind every newcomer arriving before the call, with their place held (the D3 issue).
+- **Bound:** one call. Test: "lo de primer plano se honra: la activa corre en la llamada siguiente
+  aunque lleguen personas nuevas, que esperan a lo más una llamada": the active one runs in call 2, the
+  direct queue of its connection stays closed at most one call, and each person who arrived finished
+  before the call following theirs.
+- **0114 is not edited:** this ADR, which names it, changes it.
+- **The load test watcher** judges with this P4 and exempts nothing more (below).
 
-### E3 y cuándo corre el refresco
+### E3 and when the refresh runs
 
-"Un refresco pendiente en X (tope 1) y consultas de primer plano llegando a Y": en las 10 llamadas la
-cola directa de X entra y el refresco no corre ni retiene (lo de primer plano va antes, ADR 0111).
-Cuando paran las llegadas, el refresco corre en la llamada siguiente: una llamada. Se afirma justo
-después de cada llamada, como la midió la revisión. Rojo con la primera ronda y con la forma aprobada
-antes de D3; verde con D3.
+"A pending refresh in X (cap 1) and foreground queries arriving at Y": in the 10 calls the
+direct queue of X gets in and the refresh neither runs nor holds (foreground goes first, ADR 0111).
+When the arrivals stop, the refresh runs in the next call: one call. It is asserted right
+after each call, as the review measured it. Red with the first round and with the form approved
+before D3; green with D3.
 
-### El orden de los candados
+### The order of the locks
 
-Persona → conexión → consulta → lugar → **señal**. Quien tiene la señal solo la lee y la escribe, sin
-esperar ningún otro candado: la conexión de la activa la intenta tomar antes, con plazo, y si no la
-consigue la última de la lista no cuenta (`last_granted` falso). El pedido de una consulta larga ya no
-toma la señal con la persona tomada: la escribe después, en otra transacción (abajo). Pruebas: el orden
-de los candados (cuatro), tomar y cerrar a la vez (dos), ninguna termina en `40P01`, y 160 escrituras a
-la vez desde dos instancias.
+Person → connection → query → place → **signal**. Whoever holds the signal only reads and writes it, without
+waiting for any other lock: the connection of the active one it tries to take earlier, with a deadline, and if it does not
+get it the last of the list does not count (`last_granted` false). The request of a long query no longer
+takes the signal with the person taken: it writes it afterwards, in another transaction (below). Tests: the order
+of the locks (four), taking and closing at once (two), none ends in `40P01`, and 160 simultaneous writes
+from two instances.
 
-**Cada camino, con lo que toma y cuánto espera.** Quién puede recibir un interbloqueo (`40P01`)
-depende de la espera. Postgres se lo da a quien revisa el interbloqueo, y revisa quien lleva
-`deadlock_timeout` esperando (1 s, de fábrica). Un camino que espera 250 ms sale antes por 55P03, que ya
-se convierte, salvo en una instalación con un `deadlock_timeout` más corto.
+**Each path, with what it takes and how long it waits.** Who can receive a deadlock (`40P01`)
+depends on the wait. Postgres gives it to whoever checks the deadlock, and whoever has been waiting
+`deadlock_timeout` (1 s, from the factory) checks. A path that waits 250 ms leaves first through 55P03, which is already
+converted, except in an installation with a shorter `deadlock_timeout`.
 
-| Camino                                                         | Qué toma, en orden                                                                                                                                       | Espera                                     |
-| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| El paso del reparto (`step`)                                   | persona → conexión → consulta (si es larga) → su fila de lugar. Las vencidas de la conexión, con `skip locked`. La señal y el estado los lee sin candado | 250 ms                                     |
-| El pedido de una consulta larga (`enqueue`)                    | persona; después, en otra transacción, la señal                                                                                                          | 250 ms (presupuesto de 5 s); la señal, 5 s |
-| El pedido de un refresco (`enqueue`)                           | persona → conexión → su consulta nueva → señal                                                                                                           | 250 ms                                     |
-| Quien corre (`refreshSignal`)                                  | la conexión de la activa, si puede → señal                                                                                                               | 250 ms; la señal, 5 s                      |
-| La toma (`claim`)                                              | consultas, con `skip locked`                                                                                                                             | nunca espera                               |
-| Cerrar y cancelar (`finish`, `cancelQueryJob`)                 | consulta → su lugar                                                                                                                                      | sin plazo                                  |
-| Las perdidas (`failAbandoned`)                                 | consultas, con `skip locked` → sus lugares                                                                                                               | sin plazo                                  |
-| Soltar un lugar, la vuelta a la cola, la renovación de la toma | una sola fila                                                                                                                                            | sin plazo                                  |
+| Path                                                  | What it takes, in order                                                                                                                       | Wait                                    |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| Share-out step (`step`)                               | person → connection → query (if long) → its place row. The expired ones of the connection, with `skip locked`. Signal and state read unlocked | 250 ms                                  |
+| Request of a long query (`enqueue`)                   | person; then, in another transaction, the signal                                                                                              | 250 ms (budget of 5 s); the signal, 5 s |
+| Request of a refresh (`enqueue`)                      | person → connection → its new query → signal                                                                                                  | 250 ms                                  |
+| Whoever runs (`refreshSignal`)                        | the active one's connection, if it can → signal                                                                                               | 250 ms; the signal, 5 s                 |
+| The claim (`claim`)                                   | queries, with `skip locked`                                                                                                                   | never waits                             |
+| Close and cancel (`finish`, `cancelQueryJob`)         | query → its place                                                                                                                             | no deadline                             |
+| The lost ones (`failAbandoned`)                       | queries, with `skip locked` → their places                                                                                                    | no deadline                             |
+| Release a place, return to the queue, renew the claim | a single row                                                                                                                                  | no deadline                             |
 
-Ninguno toma dos candados en orden inverso al de otro. Los que esperan sin plazo no pueden cerrar un
-ciclo, y por eso no se les convierte el `40P01`:
+None takes two locks in the reverse order of another. Those that wait without a deadline cannot close a
+cycle, and that is why their `40P01` is not converted:
 
-- soltar un lugar, la vuelta a la cola y la renovación de la toma tienen una sola fila;
-- `finish` y `cancelQueryJob` esperan la consulta sin tener nada tomado, y después su lugar. Quien
-  tiene ese lugar no espera ninguna consulta: el paso toma la consulta antes de tocar filas de lugar, y
-  `failAbandoned` toma sus consultas con `skip locked`;
-- `failAbandoned` toma sus consultas sin esperar (`skip locked`) y después espera sus lugares, que
-  tampoco los tiene nadie que espere una consulta.
+- releasing a place, returning to the queue and renewing the claim have a single row;
+- `finish` and `cancelQueryJob` wait for the query without having anything taken, and then its place. Whoever
+  holds that place waits for no query: the step takes the query before touching place rows, and
+  `failAbandoned` takes its queries with `skip locked`;
+- `failAbandoned` takes its queries without waiting (`skip locked`) and then waits for their places, which
+  nobody who waits for a query holds either.
 
-**Tres excepciones, arregladas en esta ronda.** Salieron de buscar la pista del `unknown` (hallazgo
-"Tres excepciones al orden de los candados", abajo). Ninguna lo explica.
+**Three exceptions, fixed in this round.** They came out of looking for the clue of the `unknown` (finding
+"Three exceptions to the order of the locks", below). None explains it.
 
-- **La limpieza del paso contra `failAbandoned`.** El paso borraba las filas de lugar vencidas de su
-  conexión, varias, con la conexión tomada y en el orden del recorrido. `failAbandoned` escribe los
-  lugares de varias consultas perdidas, en su orden y sin la conexión. Ahora la limpieza salta las que
-  otro tiene (`skip locked`), y el paso no espera ninguna fila de lugar. Una vencida no cuenta para nada
-  (`readState` y `readSignal` miran solo las vigentes), así que solo cambia cuándo se borra.
-- **`failAbandoned` contra sí mismo.** Su `for update` tomaba varias consultas sin orden fijo, y dos
-  llamadas a la vez (dos instancias) podían tomarlas en órdenes distintos. Las dos esperaban sin plazo,
-  así que, aun con el servidor de fábrica, una recibía el `40P01` crudo en la llamada de tareas. Ahora
-  salta las que otro tiene (`skip locked`): una perdida que otro tiene se cierra en la llamada
-  siguiente.
-- **La primera escritura de la señal de una familia.** `writeSignal` creaba la fila antes de tomar la
-  conexión de la activa. Una fila nueva retiene a quien la quiera insertar hasta que se confirma, así
-  que quien corre esperaba la conexión reteniendo la señal, mientras el pedido de un refresco esperaba
-  la señal con esa conexión tomada. Ahora la fila se crea después de la conexión.
+- **The step's cleanup against `failAbandoned`.** The step deleted the expired place rows of its
+  connection, several, with the connection taken and in the order of the walkthrough. `failAbandoned` writes the
+  places of several lost queries, in its order and without the connection. Now the cleanup skips those that
+  another holds (`skip locked`), and the step waits for no place row. An expired one counts for nothing
+  (`readState` and `readSignal` look only at the current ones), so only when it is deleted changes.
+- **`failAbandoned` against itself.** Its `for update` took several queries without a fixed order, and two
+  calls at once (two instances) could take them in different orders. Both waited without a deadline,
+  so, even with the factory server, one received the raw `40P01` in the task call. Now it
+  skips those that another holds (`skip locked`): a lost one that another holds is closed in the next
+  call.
+- **The first write of a family's signal.** `writeSignal` created the row before taking the
+  connection of the active one. A new row holds back whoever wants to insert it until it is committed, so
+  whoever runs waited for the connection while holding the signal, while the request of a refresh waited
+  for the signal with that connection taken. Now the row is created after the connection.
 
-Pruebas fijas, cada una roja con su rotura:
+Fixed tests, each red with its breakage:
 
 - "la limpieza del paso salta una fila de lugar vencida que otro tiene tomada…" (`limpieza-espera`);
 - "dar por perdidas las consultas salta la que otro tiene tomada…" (`perdidas-esperan`);
 - "la primera escritura de la señal crea su fila con la conexión de la activa ya tomada"
-  (`senal-antes-de-la-conexion`). Un disparador de la prueba detiene la inserción de la fila sin plazo,
-  y mientras tanto se mira con `nowait` si la conexión ya está tomada.
+  (`senal-antes-de-la-conexion`). A trigger of the test stops the insert of the row without a deadline,
+  and meanwhile it looks with `nowait` whether the connection is already taken.
 
-**El `40P01` no sale crudo.** Se convierte con su propio predicado (`isDeadlock`), sin ensanchar
-`isLockTimeout`, en los tres caminos que esperan con candados tomados y con plazo: con un
-`deadlock_timeout` más corto que ese plazo, ellos recibirían el de un cruce. Como con el 55P03, la
-transacción se deshizo entera y no quedó nada escrito:
+**`40P01` does not come out raw.** It is converted with its own predicate (`isDeadlock`), without widening
+`isLockTimeout`, on the three paths that wait with locks taken and with a deadline: with a
+`deadlock_timeout` shorter than that deadline, they would receive that of a crossing. As with 55P03, the
+transaction was rolled back entirely and nothing was written:
 
-- **el paso:** `contended`, contado aparte (`slotCounters.deadlocked`), y se vuelve a intentar;
-- **`inPersonLock`:** se vuelve a intentar dentro del presupuesto. Pasado este, `person_busy`, con la
-  causa `deadlock`;
-- **el pedido de un refresco:** `busy`.
+- **the step:** `contended`, counted apart (`slotCounters.deadlocked`), and it is tried again;
+- **`inPersonLock`:** it is tried again within the budget. Past it, `person_busy`, with the
+  cause `deadlock`;
+- **the request of a refresh:** `busy`.
 
-No se convierte en `requestSignal`, `refreshSignal` ni `tryLockConnection`: con el orden de arriba no
-pueden cerrar un ciclo. `requestSignal` y `tryLockConnection` no tienen nada tomado cuando esperan.
-`refreshSignal` espera la señal con la conexión de la activa tomada, pero quien tiene la señal ya no
-espera nada más.
+It is not converted in `requestSignal`, `refreshSignal` or `tryLockConnection`: with the order above they
+cannot close a cycle. `requestSignal` and `tryLockConnection` hold nothing when they wait.
+`refreshSignal` waits for the signal with the active one's connection taken, but whoever holds the signal no longer
+waits for anything else.
 
-Las pruebas fijas provocan un 40P01 de verdad:
+The fixed tests provoke a real 40P01:
 
-- las sesiones del producto revisan a los 20 ms (`-c deadlock_timeout=20ms`);
-- la otra transacción, con una hora, ya está bloqueada cuando el producto empieza a esperar, así que
-  quien revisa y recibe el error es el producto;
-- son cuatro: "en el paso del reparto…", "con el candado de la persona…", "con el candado de la
-  persona y el presupuesto agotado: sale `person_busy` con la causa `deadlock`" y "un pedido de
+- the product's sessions check at 20 ms (`-c deadlock_timeout=20ms`);
+- the other transaction, with an hour, is already blocked when the product starts to wait, so
+  whoever checks and receives the error is the product;
+- there are four: "en el paso del reparto…", "con el candado de la persona…", "con el candado de la
+  persona y el presupuesto agotado: sale `person_busy` con la causa `deadlock`" and "un pedido de
   refresco que se cruza con otra transacción (40P01) responde `busy`…";
-- roturas: `paso-sin-40P01`, `persona-sin-40P01` (roja en las dos de la persona) y
-  `refresco-sin-40P01`, todas rojas con "deadlock detected".
+- breakages: `paso-sin-40P01`, `persona-sin-40P01` (red in the two of the person) and
+  `refresco-sin-40P01`, all red with "deadlock detected".
 
-**El nivel de las transacciones de la cola.** `claim`, `finish`, `cancelQueryJob` y `failAbandoned`
-fijan `read committed` (`SLOT_ISOLATION`), como ya lo hacían el reparto, los pedidos y la señal. Antes
-tomaban el nivel por omisión de la base. Lo que promete esta ronda (el orden de los candados,
-`skip locked` y la relectura de la señal) supone `read committed`, y una instalación con
-`serializable` por omisión, que es legal, cambiaba las reglas de esos caminos. Fijar el nivel arregla la
-causa; convertir el `40001` solo taparía el síntoma.
+**The isolation level of the queue's transactions.** `claim`, `finish`, `cancelQueryJob` and `failAbandoned`
+set `read committed` (`SLOT_ISOLATION`), as the share-out, the requests and the signal already did. Before,
+they took the database's default level. What this round promises (the order of the locks,
+`skip locked` and rereading the signal) assumes `read committed`, and an installation with
+`serializable` by default, which is legal, changed the rules of those paths. Setting the level fixes the
+cause; converting `40001` would only cover the symptom.
 
-Pruebas fijas, en sesiones con `-c default_transaction_isolation=serializable`:
+Fixed tests, in sessions with `-c default_transaction_isolation=serializable`:
 
-- un disparador de la prueba anota el nivel de cada toma y de cada cierre, y tienen que ser los cuatro
-  `read committed` (roturas `toma-sin-nivel`, `cierre-sin-nivel`, `cancelacion-sin-nivel` y
+- a trigger of the test notes the level of each claim and each closing, and all four have to be
+  `read committed` (breakages `toma-sin-nivel`, `cierre-sin-nivel`, `cancelacion-sin-nivel` and
   `perdidas-sin-nivel`);
-- cancelar una consulta que otra transacción está cambiando la cancela igual: en `serializable` daba
+- canceling a query that another transaction is changing cancels it all the same: in `serializable` it gave
   40001.
 
-### El pedido y la señal
+### The request and the signal
 
-- **Qué hace el pedido de una consulta larga:** cuenta su tope y guarda la consulta en la transacción
-  con el candado de su persona, como en main, y la confirma. Después escribe la señal de su familia en
-  su propia transacción (`requestSignal`), sin el candado de la persona y con la espera de quien corre
-  (`SIGNAL_LOCK_WAIT_MS` = 5 s). Si no la consigue, lo anota (`query.job.signal_not_written`) y responde
-  con la consulta guardada.
-- **Por qué** (hallazgo de esta ronda, abajo): la fila de la señal es una por familia en toda la
-  instalación, y la toman todas las llamadas que corren y todos los pedidos. El pedido la esperaba dentro
-  de la transacción de su persona, con el plazo de esa transacción (250 ms) y el presupuesto del candado
-  de la persona (5 s). Con la fila tomada por otro, un pedido con cupo libre salía `person_busy`, y los
-  otros pedidos de la misma persona esperaban detrás de la señal.
-- **Por qué no se pierde nada si la señal no se escribe:** cada escritura arma la lista entera desde la
-  cola (`computeSignal` la saca de `pendingCandidates`; de la anterior solo toma lo concedido y la activa
-  honrada), no le agrega la consulta nueva a lo que había. La escritura siguiente la incluye sin que nadie
-  la vuelva a pedir: la llamada que despierta el mismo pedido (`kickQueryJobs`) o, en serverless, la
-  próxima llamada de tareas. La señal nunca nombra una consulta que no esté guardada.
-- **Una excepción a la regla de la ronda (aprobada por el coordinador):** mientras la señal no se
-  escribe, retiene lo que retenía. El caso que importa: un refresco R concedido en X, y llega una
-  consulta de primer plano F con lugar en otra conexión. Con la escritura del pedido, R sale de la lista
-  en el momento. Si esa escritura falla, R sigue reteniendo su lugar en X hasta la escritura siguiente
-  (a más tardar, la que hace la llamada siguiente al empezar), y esa llamada intenta primero a F, no a
-  R. Quien espera en la cola directa de X espera igual a lo más una llamada, la cota de siempre, pero esa
-  espera es por un refresco que esa llamada no corre. O sea: **la regla se afloja para ese lugar durante
-  a lo más una llamada, y solo cuando falla la escritura de la señal del pedido.** No pasa un tope ni
-  pierde nada, tiene su cota, y queda anotada. Prueba fija (`query-signal.test.ts`): "si el pedido de
+- **What the request of a long query does:** it counts its cap and saves the query in the transaction
+  with its person's lock, as in main, and commits it. Then it writes its family's signal in
+  its own transaction (`requestSignal`), without the person's lock and with the wait of whoever runs
+  (`SIGNAL_LOCK_WAIT_MS` = 5 s). If it does not get it, it notes it (`query.job.signal_not_written`) and answers
+  with the saved query.
+- **Why** (finding of this round, below): the signal row is one per family in the whole
+  installation, and all the calls that run and all the requests take it. The request waited for it inside
+  its person's transaction, with that transaction's deadline (250 ms) and the budget of the person's
+  lock (5 s). With the row taken by another, a request with free quota came out `person_busy`, and the
+  other requests of the same person waited behind the signal.
+- **Why nothing is lost if the signal is not written:** each write builds the whole list from the
+  queue (`computeSignal` takes it from `pendingCandidates`; from the previous one it only takes what was granted and the honored
+  active one), it does not append the new query to what was there. The next write includes it without anyone
+  asking for it again: the call that the same request wakes (`kickQueryJobs`) or, on serverless, the
+  next task call. The signal never names a query that is not saved.
+- **An exception to the round's rule (approved by the coordinator):** while the signal is not
+  written, it holds what it held. The case that matters: a refresh R granted in X, and a foreground
+  query F with a place in another connection arrives. With the request's write, R leaves the list
+  at once. If that write fails, R keeps holding its place in X until the next write
+  (at the latest, the one the next call makes on starting), and that call attempts F first, not
+  R. Whoever waits in the direct queue of X still waits at most one call, the usual bound, but that
+  wait is for a refresh that that call does not run. In other words: **the rule loosens for that place for
+  at most one call, and only when the write of the request's signal fails.** It goes past no cap and
+  loses nothing, it has its bound, and it is noted. Fixed test (`query-signal.test.ts`): "si el pedido de
   una de primer plano no llega a escribir la señal, el refresco concedido sigue reteniendo hasta la
   escritura siguiente, y la de quien corre se lo quita".
-- **La anotación lleva la clase del error.** El pedido se traga cualquier error de esa escritura (la
-  consulta ya está confirmada, y responder un error haría creer que no), pero un plazo vencido se anota
-  como aviso con `errorClass: "lock_timeout"`, y cualquier otro como error con `errorClass:
-  "unexpected"`. Un error de programación no queda escondido detrás de un candado esperado de más.
-- **Pruebas fijas** (`query-jobs.test.ts`, sin carga ni suerte):
+- **The note carries the class of the error.** The request swallows any error of that write (the
+  query is already committed, and answering an error would make it believed it was not), but an expired deadline is noted
+  as a warning with `errorClass: "lock_timeout"`, and any other as an error with `errorClass:
+  "unexpected"`. A programming error is not hidden behind a lock waited too long.
+- **Fixed tests** (`query-jobs.test.ts`, without load or luck):
   - "con la fila de la señal tomada por otra transacción, una persona con cupo libre recibe su consulta
     guardada, no `person_busy`";
   - "si la señal no se escribe, la consulta queda guardada y la escritura siguiente la incluye, sin que
-    nadie la vuelva a pedir": a la espera del pedido se la corta con `pg_cancel_backend` en cuanto la
-    consulta se ve confirmada, y se anota como error `unexpected`;
+    nadie la vuelva a pedir": the wait of the request is cut with `pg_cancel_backend` as soon as the
+    query is seen committed, and it is noted as an `unexpected` error;
   - "si la espera de la señal vence, la consulta queda guardada y se anota como aviso con la clase
-    `lock_timeout`": la fila queda tomada todo el pedido, y tarda los 5 s de la espera.
+    `lock_timeout`": the row stays taken for the whole request, and it takes the 5 s of the wait.
 
-  Con el pedido de antes (rotura `senal-con-la-persona`), las tres dan rojo: las dos primeras con
-  `rate_limited` `person_busy`, y la tercera con el error del pedido.
-- **El refresco no cambia:** su pedido escribe la señal dentro de su transacción, con su conexión tomada
-  (la concesión la necesita), y con 250 ms de espera por candado. Si no la consigue, no se encola
-  (`busy`) y lo vencido se sigue entregando.
+  With the previous request (breakage `senal-con-la-persona`), all three go red: the first two with
+  `rate_limited` `person_busy`, and the third with the request's error.
+- **The refresh does not change:** its request writes the signal inside its transaction, with its connection taken
+  (the grant needs it), and with 250 ms of wait per lock. If it does not get it, it is not queued
+  (`busy`) and what is expired keeps being delivered.
 
-### Qué se supone, y qué pasa si falla
+### What is assumed, and what happens if it fails
 
-- **Quien corre la cola llama al menos una vez cada 2 minutos.** Si no, la señal vence y la cola
-  directa no espera a la consulta larga: se pierde el orden un rato, nunca un tope ni un dato. La
-  consulta larga sigue en cola y corre cuando vuelva una llamada.
-- **La vigencia se mide con el reloj de la base** (`now()`), como el resto de `query_slot`.
-- **La activa en curso retiene mientras dura su toma.** Si la llamada que la tomó muere antes de pedir
-  su lugar, el lugar queda retenido hasta que vence la toma (`HEARTBEAT_LEASE_MS` = 60 s). Desde ahí
-  ya no cuenta como pendiente, corta la lista y nada retiene. La consulta se da por interrumpida como
-  cualquier toma vencida sin trabajo lanzado (`failAbandoned`). Lo peor es la cola directa de esa
-  conexión cerrada 60 s, nunca un tope ni un dato.
-- **Un refresco que no consigue a tiempo un candado no se encola** (`busy`): lo vencido se sigue
-  entregando y el siguiente lector lo vuelve a pedir. Con mucha disputa por la señal, un refresco puede
-  tardar más en pedirse; nunca queda a medias ni se pasa un tope.
-- **Solo `claim` escribe `claimed_at`**, siempre mayor que el anterior de la misma consulta. Si otro
-  código lo escribiera, la elegida podría volver a ir primero una vez; nunca se pasa un tope.
-- **Una escritura de quien corre que falla** se anota (`query.job.signal_not_written`) y la llamada
-  sigue; la señal anterior vence sola. Lo peor es un lugar retenido hasta su vencimiento.
-- **Una escritura de quien pide que falla** se anota igual, y el pedido responde con su consulta
-  guardada. La señal la incluye en la escritura siguiente. Lo peor es un lugar retenido para un refresco
-  que la llamada siguiente no corre ("El pedido y la señal").
-- **Lo que se lee sin candado puede estar viejo:** el cruce, arriba. Nadie entra de más.
-- **Las sentencias sueltas de la cola toman el nivel por omisión de la base.** Son la vuelta a la cola
-  sin lugar, el tiempo de la consulta al tener lugar, la renovación de la toma, la marca de cancelar
-  una consulta que corre y soltar un lugar. Las transacciones de la cola fijan `read committed`, y estas
-  no. En `repeatable read` o `serializable`, una de estas sentencias sobre una fila que otra cambió
-  después de su foto da 40001, y la sentencia no hace nada. Según cuál sea:
-  - la petición falla (la marca de cancelar);
-  - la consulta larga se da por interrumpida cuando vence su toma (la vuelta a la cola, su tiempo o su
-    renovación);
-  - un lugar queda tomado hasta que vence (soltarlo).
+- **Whoever runs the queue calls at least once every 2 minutes.** If not, the signal expires and the direct
+  queue does not wait for the long query: the order is lost for a while, never a cap or a value. The
+  long query stays queued and runs when a call comes back.
+- **The validity is measured with the database's clock** (`now()`), like the rest of `query_slot`.
+- **The active one in progress holds while its claim lasts.** If the call that took it dies before asking for
+  its place, the place stays held until the claim expires (`HEARTBEAT_LEASE_MS` = 60 s). From then on
+  it no longer counts as pending, it cuts the list and nothing holds. The query is taken as interrupted like
+  any expired claim without a launched job (`failAbandoned`). The worst is the direct queue of that
+  connection closed for 60 s, never a cap or a value.
+- **A refresh that does not get a lock in time is not queued** (`busy`): what is expired keeps being
+  delivered and the next reader asks for it again. With much contention for the signal, a refresh can
+  take longer to be asked for; it is never left halfway nor goes past a cap.
+- **Only `claim` writes `claimed_at`**, always greater than the previous one of the same query. If other
+  code wrote it, the chosen one could go first once again; a cap is never exceeded.
+- **A write by whoever runs that fails** is noted (`query.job.signal_not_written`) and the call
+  goes on; the previous signal expires on its own. The worst is a place held until its expiry.
+- **A write by whoever asks that fails** is noted the same, and the request answers with its saved
+  query. The signal includes it in the next write. The worst is a place held for a refresh
+  that the next call does not run ("The request and the signal").
+- **What is read without a lock can be old:** the crossing, above. Nobody gets in extra.
+- **The standalone statements of the queue take the database's default level.** They are the return to the queue
+  without a place, the query's time on getting a place, the renewal of the claim, the mark for canceling
+  a running query and releasing a place. The queue's transactions set `read committed`, and these
+  do not. In `repeatable read` or `serializable`, one of these statements on a row that another changed
+  after its snapshot gives 40001, and the statement does nothing. Depending on which it is:
+  - the request fails (the cancel mark);
+  - the long query is taken as interrupted when its claim expires (the return to the queue, its time or its
+    renewal);
+  - a place stays taken until it expires (releasing it).
 
-  No se pierde ni se corrompe ningún dato. Fijar el nivel en toda la app, en la conexión, como lo hizo
-  el ADR 0061 con las migraciones, queda en otro cambio.
-- **`deadlock_timeout` mayor que la espera de un candado del reparto (250 ms)**, como el de fábrica
-  (1 s). Si una instalación lo pone más corto, un cruce lo puede recibir el paso, la persona o el pedido
-  de un refresco. Se convierte (arriba): se reintenta, o se responde `busy`. Nunca sale crudo.
-- Nada de esto pierde ni corrompe datos: la señal solo ordena, y cada paso vuelve a comprobar los topes
-  con sus candados.
+  No data is lost or corrupted. Setting the level in the whole app, on the connection, as
+  ADR 0061 did with migrations, is left for another change.
+- **`deadlock_timeout` greater than the wait for a lock of the share-out (250 ms)**, like the factory one
+  (1 s). If an installation sets it shorter, a crossing can be received by the step, the person or the request
+  of a refresh. It is converted (above): it is retried, or `busy` is answered. It never comes out raw.
+- None of this loses or corrupts data: the signal only orders, and each step checks the caps again
+  with its locks.
 
-### Qué cambia en las pruebas de main (esta ronda)
+### What changes in main's tests (this round)
 
-- **`query-jobs.test.ts`:** `ownerlessSlots` vuelve a ser el de main (ya no hay filas de turno). El
-  `beforeEach` vacía también `query_job_signal` y, antes de vaciar, espera a las llamadas propias del
-  proceso (`localRunsIdle`): con corredoras residentes de la prueba anterior, el `truncate` chocaba con
-  ellas (`40P01`, visto una vez). El bloque de la primera ronda se reemplaza por el de esta.
-  Ese bloque corre con caché (`cachedDeps`) y pide sus refrescos con `submitRefreshJob`, el camino de la
-  caché: sin caché, el refresco de un dataset sale con `no_cache` antes de llegar a la fuente.
-- **`query-load.test.ts`:** P4 de la cola larga deja de ser un límite de puesto (ni el 26 de main ni el
-  32 de la primera ronda): la juzga el vigilante. Sale `WORKERS`, que solo usaba ese límite. La prueba
-  de la mezcla cambia de nombre y suma el juicio.
-- **`e2e/carga/world.ts`:** el historial del vigilante.
-- **`e2e/carga/instance.ts`:** el tipo "refresh", de la primera ronda, que pide con `enqueue`. Un
-  refresco sin candado a tiempo se anota como `busy`, no como error.
+- **`query-jobs.test.ts`:** `ownerlessSlots` is again main's (there are no turn rows anymore). The
+  `beforeEach` also empties `query_job_signal` and, before emptying, waits for the process's own
+  calls (`localRunsIdle`): with runners resident from the previous test, the `truncate` collided with
+  them (`40P01`, seen once). The block of the first round is replaced with this one's.
+  That block runs with a cache (`cachedDeps`) and asks for its refreshes with `submitRefreshJob`, the cache's
+  path: without a cache, a dataset's refresh comes out with `no_cache` before reaching the source.
+- **`query-load.test.ts`:** P4 of the long queue stops being a position limit (neither main's 26 nor the
+  32 of the first round): the watcher judges it. `WORKERS` goes, which only that limit used. The test
+  of the mix changes name and adds the judgment.
+- **`e2e/carga/world.ts`:** the watcher's history.
+- **`e2e/carga/instance.ts`:** the type "refresh", from the first round, which asks with `enqueue`. A
+  refresh without a lock in time is noted as `busy`, not as an error.
 
-### El vigilante de P4
+### The P4 watcher
 
-Cierra el grave de mantenimiento de la revisión ("el límite 32 de P4 depende del tiempo"), con la
-propuesta que traía.
+It closes the serious maintenance one of the review ("the P4 limit of 32 depends on time"), with the
+proposal it brought.
 
-- **Qué anota** (`e2e/carga/world.ts`): cada versión de cada consulta larga, de cada lugar y de la
-  señal, con la transacción que la escribió, lo que esa transacción veía de las demás
-  (`pg_current_snapshot`), su hora de inicio y la del reloj. De cada lugar, además, la versión de la
-  señal que leyó esa transacción (`mixto.signal_seen`). Los disparadores solo agregan filas: no leen
-  otras tablas ni toman candados, así que no cambian el orden de lo que vigilan.
-- **Qué juzga** (`e2e/carga/vigilante.ts`), después de la corrida, desde el texto de P4 y no con
-  `planSeats` ni `takeOrder`:
-  - cada toma de primer plano: ninguna pasó delante de una persona que esperaba con una consulta
-    tomable y llevaba más sin que se le tomara una; la activa de la señal es la excepción y se cuenta
-    aparte;
-  - cada lugar entregado: no lo recibió nadie que tuviera delante, seguro, tantos de la cola de su
-    conexión con menos lugares de su persona (o los mismos y llegados antes) como lugares libres había.
-- **Qué recorre la carga.** La carga grande y la mezcla no pasan por dos caminos que el vigilante
-  juzga. En ellas ninguna toma de la activa pasa delante de alguien ("de la activa 0" en cada
-  corrida), y nadie que espera en una cola directa tiene más lugares ahí que otro: cada persona pide
-  una sola consulta en cada conexión con cola. El caso "una conexión llena de consultas largas y una
-  persona con varios lugares en una conexión llena…" los arma con compuertas y fases (`go`, `go2`,
-  `go3`). Lo de la cola directa está contado: con la cola de una conexión por llegada
-  (`lugar-por-llegada`) puesta, en 24 corridas bajo carga, la grande y la mezcla no tuvieron ninguna
-  entrega con alguien esperando que tuviera seguro menos lugares que quien recibió. El hueco estaba en
-  la carga, no en las cotas del juicio.
-  - **la activa:** las seis corredoras (tres instancias de dos) quedan ocupadas, dos en X (tope 2) y
-    cuatro en otra conexión. P, que no tuvo ninguna toma, pide en X, que está llena. Q, que ya tuvo una,
-    pide en Y, que tiene lugar: la activa es la de Q. Se suelta una sola corredora, y toma a la de Q
-    delante de la de P, que va antes por turnos;
-  - **menos lugares:** en L (tope 4), A tiene dos lugares, y B y D uno cada una. A pide un tercero y
-    espera; después llega C, sin ninguno. Se suelta el de B y el lugar va a C.
+- **What it notes** (`e2e/carga/world.ts`): each version of each long query, of each place and of the
+  signal, with the transaction that wrote it, what that transaction saw of the others
+  (`pg_current_snapshot`), its start time and that of the clock. Of each place, besides, the version of the
+  signal that that transaction read (`mixto.signal_seen`). The triggers only add rows: they do not read
+  other tables or take locks, so they do not change the order of what they watch.
+- **What it judges** (`e2e/carga/vigilante.ts`), after the run, from the text of P4 and not with
+  `planSeats` or `takeOrder`:
+  - each foreground claim: none went ahead of a person who was waiting with a takeable
+    query and had gone longer without one being taken; the signal's active one is the exception and is counted
+    apart;
+  - each place given: nobody received it who had ahead, for sure, as many of their connection's queue
+    with fewer places of their person (or the same and arrived earlier) as there were free places.
+- **What the load walks through.** The big load and the mix do not go through two paths that the watcher
+  judges. In them no claim of the active one goes ahead of anyone ("of the active one 0" on each
+  run), and nobody waiting in a direct queue has more places there than another: each person asks for
+  a single query in each connection with a queue. The case "a connection full of long queries and a
+  person with several places in a full connection…" builds them with gates and phases (`go`, `go2`,
+  `go3`). What concerns the direct queue is counted: with the queue of a connection by arrival
+  (`lugar-por-llegada`) set, in 24 runs under load, the big one and the mix had no
+  give with someone waiting who had for sure fewer places than whoever received it. The gap was in
+  the load, not in the bounds of the judgment.
+  - **the active one:** the six runners (three instances of two) are busy, two in X (cap 2) and
+    four in another connection. P, who had no claim, asks in X, which is full. Q, who already had one,
+    asks in Y, which has a place: the active one is Q's. A single runner is released, and it takes Q's
+    ahead of P's, which goes first by turns;
+  - **fewer places:** in L (cap 4), A has two places, and B and D one each. A asks for a third and
+    waits; then C arrives, with none. B's is released and the place goes to C.
 
-  La prueba pide que los dos caminos se hayan recorrido: una toma de la activa delante de alguien
-  (`turns.active`) y un lugar entregado por menos lugares (`seats.byFewer`, que cuenta las entregas a
-  quien tenía seguro menos lugares ahí que alguien que esperaba desde antes), los dos mayores que cero.
-  Sin eso, un verde no diría nada de ellos. Suma entre 1 y 1,5 s al archivo (de unos 9 a unos 10 s,
-  sin carga a la vez).
-- **Qué roturas ve la carga**, con el caso dentro (3 corridas de cada una, con dos `tsc` en bucle a la
-  vez):
-  - la toma por llegada y no por turnos: rojo 3 de 3, por saltos de turnos en la grande y en la mezcla;
-  - la cola de una conexión por llegada: rojo 3 de 3, por un salto en la cola de L;
-  - la toma que no intenta primero a la activa (`sin-activa-primero`): rojo 3 de 3, pero por la
-    aserción del camino ("de la activa 0"), no por un salto. Con la rotura, la llamada toma primero a
-    la de P, que no tiene lugar y vuelve a la cola con un `run_after` más tarde. Después toma a la de Q
-    sin nadie tomable delante, así que no hay salto que juzgar. El vigilante ve las tomas, no lo que
-    eligió cada llamada; para verlo habría que anotar esa elección. Lo cuidan sus pruebas fijas, entre
-    ellas "después de soltarse un lugar, una sola toma corre a la activa y no a otra que no tiene
+  The test asks that both paths have been walked: a claim of the active one ahead of someone
+  (`turns.active`) and a place given for fewer places (`seats.byFewer`, which counts the gives to
+  whoever had for sure fewer places there than someone who had been waiting longer), both greater than zero.
+  Without that, a green would say nothing about them. It adds between 1 and 1.5 s to the file (from about 9 to about 10 s,
+  without load at the same time).
+- **Which breakages the load sees**, with the case inside (3 runs of each, with two `tsc` in a loop at the
+  same time):
+  - the claim by arrival and not by turns: red 3 of 3, by turn skips in the big one and in the mix;
+  - the queue of a connection by arrival: red 3 of 3, by a skip in L's queue;
+  - the claim that does not attempt the active one first (`sin-activa-primero`): red 3 of 3, but by the
+    assertion of the path ("of the active one 0"), not by a skip. With the breakage, the call first takes
+    P's, which has no place and returns to the queue with a later `run_after`. Then it takes Q's
+    without anyone takeable ahead, so there is no skip to judge. The watcher sees the claims, not what
+    each call chose; to see it that choice would have to be noted. Its fixed tests look after it, among
+    them "después de soltarse un lugar, una sola toma corre a la activa y no a otra que no tiene
     lugar";
-  - la elegida que se vuelve a tomar primero (`elegida-sin-toma`) y la activa sin `last_granted` que
-    se prefiere igual (`sin-contar-activa`): 0 de 3 cada una. La carga no produce su carrera. La
-    primera necesita una llamada de varias tandas, o dos instancias con la misma elección, y la carga
-    hace una toma por llamada. La segunda necesita que quien corre escriba la señal sin conseguir el
-    candado de la conexión de la activa, y en la carga nadie lo tiene tomado en ese momento. Las
-    cuidan sus pruebas fijas;
-  - las demás roturas de la ronda no tocan lo que juzga el vigilante, y las cuidan sus pruebas fijas.
-- **Cómo no se equivoca:** solo marca lo que puede demostrar. Toma como foto de lo que vio la
-  transacción juzgada (G) la última fila anotada antes de que empezara, que es anterior a todo lo que
-  leyó. Lo que cambió a la vez queda fuera del juicio: otra toma, el adelanto de `run_after` de la
-  prueba, un lugar que se soltó, una fila nueva en la cola. "A la vez" es lo que G no ve y escribió una
-  transacción que recibió su número antes que la juzgada: pudo verse o no, o tener el candado de la
-  fila cuando la juzgada pasó por ella con `skip locked`.
-- **De dónde sale cada orden, y hacia qué lado falla:**
-  - "A la vez" sale del orden de los números de transacción, no de un reloj. Postgres los asigna de a
-    uno, cuando la transacción escribe o toma un candado por primera vez. La toma de la cola toma de a
-    una fila (`wholeLimit` = 1), así que recibe su número al tomar la suya, después de pasar por las que
-    iban antes. Otra transacción con número mayor tomó su primer candado después, así que el de la fila
-    de otra persona no lo tenía cuando la toma pasó por ella, y esa persona se juzga. No sirve comparar
-    el número con el `xmax` de la foto: el `xmax` es la última terminada más uno, y una transacción que ya
-    corría puede tener un número mayor (fue el rojo falso de esta ronda, abajo).
-  - Lo que no distingue: una transacción que escribió primero otra cosa y después la fila de otra
-    persona recibe su número con lo primero. Si eso fue antes que la toma juzgada y la fila la tomó
-    después de que la juzgada pasara por ella, el vigilante no juzga a esa persona, aunque la juzgada
-    la hubiera saltado sin razón. Ese lado deja de ver un salto que sí hubo. Por eso la prueba adelanta
-    `run_after` de a una consulta, cada una en su sentencia (`advanceRetries`). Con una sola sentencia
-    para todas, el número salía de la primera fila. En la carga no queda nadie más que escriba la
-    consulta de otra persona después de haber escrito otra cosa en la misma transacción: la toma escribe
-    solo la suya, la vuelta a la cola sin lugar es una sentencia sola, y el pedido de una consulta nueva
-    escribe una fila que la juzgada no pudo saltar (si se confirmó después, no la vio). Si la toma
-    juzgada tomara varias filas, recibiría su número en la primera, y el vigilante podría juzgar a
-    alguien cuya fila estaba tomada cuando pasó: un rojo falso, con su historial.
-  - G sale del reloj del servidor de la base: la última fila con reloj (`clock_timestamp()`) menor que el
-    `now()` de la juzgada, los dos del mismo Postgres. Es de la prueba, no del producto, y no falla
-    callado. Con el reloj bien, todo lo que G ve terminó antes de que la juzgada empezara, así que tiene
-    número menor que el de la juzgada (que lo recibe después de empezar), y G también. Si G tiene número
-    mayor, o ve terminada una transacción con número mayor o igual (el `xmax` de su foto es la última
-    terminada más uno), el reloj retrocedió (`clockWentBack`). Esa toma o entrega no se juzga, queda
-    anotada, y la prueba falla con "el reloj del servidor retrocedió durante la corrida" y lo anotado:
-    ni un verde ni un salto. Con el reloj bien nunca se dispara. Pruebas fijas: "con un reloj que
-    retrocede, la toma no se juzga…" y "…la entrega no se juzga…", rojas si no se comprueba. No sirve
-    ordenar las filas por una secuencia y mirar que el reloj no baje: dentro de una misma fila,
-    `nextval` y `clock_timestamp()` no se toman en el mismo instante, y dos transacciones a la vez
-    pueden dejarlos cruzados con el reloj bien (una falsa alarma).
-  - Lo que esa comprobación no ve: un retroceso que deja a G después de lo que leyó la juzgada, pero
-    antes de que recibiera su número, sin que nada con número mayor haya terminado. G ve entonces lo
-    que terminó en ese rato, que es "a la vez" de verdad, como si la juzgada lo hubiera visto. Es el
-    mismo rato que el criterio de "a la vez" no distingue (arriba).
-- La llegada a la cola se compara en milisegundos, la precisión con que la lee el reparto (una fecha
-  de JavaScript): dos llegadas del mismo milisegundo son a la vez para el reparto, que las desempata
-  siempre igual (por el número del lugar), y el vigilante no las juzga entre sí. Medido: con la
-  comparación en microsegundos, el vigilante marcó una vez un salto entre dos llegadas separadas por
-  117 µs del mismo milisegundo. Las pruebas del propio vigilante (`query-load-vigilante.test.ts`)
-  muestran que marca el salto que debe y no lo que el texto permite.
-- **Supuestos:** el reloj del servidor de la base no retrocede durante la corrida (solo para elegir G, y
-  si retrocede, la prueba lo dice);
-  quien escribe la consulta de otra persona recibe su número al tomar su candado (arriba); y lo que no
-  deja versión no cambió nada que importe. El vigilante no ve una transacción que se deshace ni un
-  candado sobre una fila que no se llega a escribir (`skip locked` salta esa fila y aquí no queda por
-  qué). Si fallan, el vigilante puede equivocarse; nunca se pierden datos. En las corridas de esta
-  ronda no se vio ninguno.
-- **Lo de quien toma solo cuenta lo que ve G:** una toma suya que G no ve pudo no verla tampoco la
-  toma juzgada, así que no la cuenta. Con eso, la última toma de quien toma solo puede quedar más vieja
-  que la real, y el vigilante nunca marca de más por ese lado. Prueba de resguardo: "no cuenta una toma
+  - the chosen one that is taken first again (`elegida-sin-toma`) and the active one without `last_granted` that
+    is preferred all the same (`sin-contar-activa`): 0 of 3 each. The load does not produce their race. The
+    first needs a call with several batches, or two instances with the same election, and the load
+    makes one claim per call. The second needs whoever runs to write the signal without getting the
+    lock on the active one's connection, and in the load nobody holds it at that moment. Their
+    fixed tests look after them;
+  - the other breakages of the round do not touch what the watcher judges, and their fixed tests look after them.
+- **How it is not wrong:** it only flags what it can prove. It takes as a snapshot of what the judged
+  transaction (G) saw the last row noted before it started, which is earlier than everything it
+  read. What changed at the same time is left out of the judgment: another claim, the test's bringing forward of `run_after`,
+  a place that was released, a new row in the queue. "At the same time" is what G does not see and was written by a
+  transaction that received its number before the judged one: it may or may not have been seen, or it held the
+  row lock when the judged one went past it with `skip locked`.
+- **Where each order comes from, and which way it fails:**
+  - "At the same time" comes from the order of transaction numbers, not from a clock. Postgres assigns them one
+    at a time, when the transaction writes or takes a lock for the first time. The queue's claim takes one
+    row at a time (`wholeLimit` = 1), so it receives its number on taking its own, after going past those that
+    went before. Another transaction with a greater number took its first lock later, so it did not hold that of another
+    person's row when the claim went past it, and that person is judged. Comparing
+    the number with the `xmax` of the snapshot does not work: `xmax` is the last finished plus one, and a transaction that was already
+    running can have a greater number (it was the false red of this round, below).
+  - What it does not tell apart: a transaction that first wrote something else and then another
+    person's row receives its number with the first. If that was before the judged claim and it took the row
+    after the judged one went past it, the watcher does not judge that person, even though the judged one
+    had skipped them without reason. That side stops seeing a skip that did happen. That is why the test brings
+    `run_after` forward one query at a time, each in its statement (`advanceRetries`). With a single statement
+    for all, the number came from the first row. In the load nobody else is left who writes another
+    person's query after writing something else in the same transaction: the claim writes
+    only its own, the return to the queue without a place is a single statement, and the request of a new query
+    writes a row that the judged one could not skip (if it was committed later, it did not see it). If the judged
+    claim took several rows, it would receive its number on the first, and the watcher could judge
+    someone whose row was taken when it went past: a false red, with its history.
+  - G comes from the database server's clock: the last row with a clock (`clock_timestamp()`) smaller than the
+    `now()` of the judged one, both from the same Postgres. It is the test's, not the product's, and it does not fail
+    silently. With the clock right, everything G sees finished before the judged one started, so it has a
+    smaller number than the judged one's (which receives it after starting), and so does G. If G has a greater
+    number, or sees finished a transaction with a greater or equal number (the `xmax` of its snapshot is the last
+    finished plus one), the clock went back (`clockWentBack`). That claim or give is not judged, it is
+    noted, and the test fails with "the server clock went back during the run" and what was noted:
+    neither a green nor a skip. With the clock right it never fires. Fixed tests: "con un reloj que
+    retrocede, la toma no se juzga…" and "…la entrega no se juzga…", red if not checked. It is no good
+    to order the rows by a sequence and check that the clock does not go down: within the same row,
+    `nextval` and `clock_timestamp()` are not taken at the same instant, and two simultaneous transactions
+    can leave them crossed with the clock right (a false alarm).
+  - What that check does not see: a step back that leaves G after what the judged one read, but
+    before it received its number, without anything with a greater number having finished. G then sees what
+    finished in that time, which is really "at the same time", as if the judged one had seen it. It is the
+    same time that the "at the same time" criterion does not tell apart (above).
+- The arrival in the queue is compared in milliseconds, the precision with which the share-out reads it (a
+  JavaScript date): two arrivals of the same millisecond are at the same time for the share-out, which always
+  breaks the tie the same way (by the place's number), and the watcher does not judge them against each other. Measured: with the
+  comparison in microseconds, the watcher once flagged a skip between two arrivals separated by
+  117 µs of the same millisecond. The watcher's own tests (`query-load-vigilante.test.ts`)
+  show that it flags the skip it should and not what the text allows.
+- **Assumptions:** the database server's clock does not go back during the run (only to choose G, and
+  if it does, the test says so);
+  whoever writes another person's query receives their number on taking their lock (above); and what
+  leaves no version changed nothing that matters. The watcher does not see a transaction that is rolled back or a
+  lock on a row that ends up not being written (`skip locked` skips that row and here there is no way of knowing
+  why). If they fail, the watcher can be wrong; data is never lost. In the runs of this
+  round none was seen.
+- **What whoever takes counts only what G sees:** a claim of theirs that G does not see may not have been seen either by the
+  judged claim, so it is not counted. With that, the last claim of whoever takes can only be older
+  than the real one, and the watcher never over-flags on that side. Guard test: "no cuenta una toma
   de quien toma que G no ve…".
-- **Un salto trae su historial:** el mensaje de la aserción lleva lo que vio el vigilante
-  (`explainTurnSkip`): la toma, su foto G, las versiones de quien tomó y de quienes esperaban (con su
-  transacción, si G y la toma las veían, y sus horas) y la señal de alrededor. Un rojo que no se repite
-  se puede explicar con lo que dejó.
-- **Afirma:** que el reloj no retrocedió (antes que todo lo demás), cero saltos en las tres pruebas de
-  carga que lo llaman, cero lugares entregados por una transacción que no leyó la señal (sin leerla, el reparto no
-  pudo contar el asiento de la activa), que juzgó tomas y entregas con alguien esperando (no estaba
-  ciego) y, en el caso de la conexión llena, que recorrió los dos caminos.
+- **A skip brings its history:** the assertion's message carries what the watcher saw
+  (`explainTurnSkip`): the claim, its snapshot G, the versions of whoever took and of those waiting (with their
+  transaction, whether G and the claim saw them, and their times) and the signal around it. A red that does not repeat
+  can be explained with what it left.
+- **It asserts:** that the clock did not go back (before everything else), zero skips in the three load
+  tests that call it, zero places given by a transaction that did not read the signal (without reading it, the share-out could
+  not count the active one's seat), that it judged claims and gives with someone waiting (it was not
+  blind) and, in the case of the full connection, that it walked both paths.
 
-### Hallazgos de esta ronda
+### Findings of this round
 
-Salieron al construir y medir la segunda ronda. Cada uno tiene una prueba fija que da rojo sin su
-arreglo, sin reloj, sin esperas y sin depender de cuántas corridas salen bien.
+They came out of building and measuring the second round. Each has a fixed test that goes red without its
+fix, without a clock, without waits and without depending on how many runs come out well.
 
-- **La elegida se volvía a tomar primero.** `claim` prefería a la elegida por su número. En una llamada
-  de varias tandas, la elegida que no encontraba lugar volvía a la cola y la tanda siguiente la volvía a
-  tomar primero, aunque su `run_after` no hubiera llegado, por delante de las demás en su turno. Lo
-  mismo hacía otra instancia con la misma elección. No se le puede atribuir ninguna frecuencia: el salto
-  de turnos que dio la carga con el defecto (1 en 34 corridas) no dejó historial, y el vigilante tenía
-  entonces un rojo falso que da el mismo salto (abajo, "El vigilante decía «a la vez» con el número de
-  la transacción contra el `xmax` de la foto"). Lo demuestra la prueba fija: "una activa que no
-  encuentra lugar no vuelve a ir primero en la misma llamada…". Un disparador de la prueba llena la
-  conexión de la activa en la misma transacción en que la llamada escribe la señal. Sin el arreglo, la
-  activa se lleva los tres intentos de primer plano (`claimed: 3`), y con él la otra corre en la misma
-  llamada. Arreglo: la condición de `claimed_at` (arriba), con su toma estrictamente creciente. Prueba
-  fija de la toma creciente: "cada toma deja la hora de la toma mayor que la anterior…". Con
-  `claimed_at` una hora por delante del reloj, `now()` a secas lo dejaba menor.
-- **La activa en curso dejaba de retener.** Entre la toma (`running`) y el paso con que pide su lugar,
-  la activa no contaba como pendiente: cortaba la lista, y quien llegaba por la cola directa de su
-  conexión se llevaba el lugar que se le retenía. La activa, al pedirlo, ya no lo tenía, y la regla no se
-  cumplía en esa llamada. No lo vio el vigilante (el rato es corto); lo mostró la prueba fija "una
-  activa que la llamada ya tomó y todavía pide su lugar lo sigue reteniendo…", que deja ese rato
-  abierto sin plazos. Arreglo: cuenta como pendiente la que está en curso sin lugar, sin trabajo
-  lanzado y con la toma vigente, tanto para quien lee (`readSignal`) como para quien escribe
+- **The chosen one was taken first again.** `claim` preferred the chosen one by its number. In a call
+  with several batches, the chosen one that found no place returned to the queue and the next batch took it
+  first again, even though its `run_after` had not arrived, ahead of the others in their turn. The same
+  did another instance with the same election. No frequency can be attributed to it: the turn
+  skip that the load gave with the defect (1 in 34 runs) left no history, and the watcher then had
+  a false red that gives the same skip (below, "The watcher said «at the same time» with the number of
+  the transaction against the snapshot's `xmax`"). The fixed test proves it: "una activa que no
+  encuentra lugar no vuelve a ir primero en la misma llamada…". A trigger of the test fills the
+  active one's connection in the same transaction in which the call writes the signal. Without the fix, the
+  active one takes the three foreground attempts (`claimed: 3`), and with it the other runs in the same
+  call. Fix: the `claimed_at` condition (above), with its strictly increasing claim. Fixed
+  test of the increasing claim: "cada toma deja la hora de la toma mayor que la anterior…". With
+  `claimed_at` one hour ahead of the clock, plain `now()` left it smaller.
+- **The active one in progress stopped holding.** Between the claim (`running`) and the step with which it asks for its place,
+  the active one did not count as pending: it cut the list, and whoever arrived through the direct queue of its
+  connection took the place held for it. The active one, when asking for it, no longer had it, and the rule was not
+  met in that call. The watcher did not see it (the time is short); the fixed test showed it: "una
+  activa que la llamada ya tomó y todavía pide su lugar lo sigue reteniendo…", which leaves that time
+  open without deadlines. Fix: the one in progress without a place, without a launched job
+  and with a current claim counts as pending, both for whoever reads (`readSignal`) and for whoever writes
   (`pendingCandidates`).
-- **La activa sin `last_granted` se prefería igual.** Quien lee no la ve activa, así que no retiene. La
-  llamada la prefería y la pasaba delante de los turnos. No se vio en la carga; lo mostró la lectura del
-  código. Prueba fija: "una activa sin `last_granted` no va primero…": otra transacción tiene el
-  candado de la conexión de la activa durante toda la llamada. Sin el arreglo, la llamada toma a la
-  activa; con él, toma a la que va antes por turnos.
-- **El plazo del candado del pedido de un refresco salía como error crudo.** El pedido del refresco
-  espera cada candado (el de la persona, el de su conexión y el de la señal) a lo más
-  `REFRESH_LOCK_WAIT_MS` = 250 ms y no reintenta: si uno no se suelta, el refresco no se encola. La caché
-  ya lo veía como `unavailable` y seguía entregando lo vencido, pero `enqueue` lanzaba el error de la
-  base tal cual. No se le puede atribuir ninguna frecuencia: la prueba de carga, que pide los refrescos
-  con `enqueue`, dio un `unknown` en los refrescos una vez en 64 corridas hechas con el defecto, pero no
-  dejó mensaje, y después salió otro `unknown` por un camino que no pasa por `enqueue` ("Queda
-  abierto"). Esta ronda le suma al pedido el candado de la señal, que también lo escriben quienes corren. Ahora
-  `enqueue` responde `busy`, y la caché sigue respondiendo `unavailable`. Prueba fija: "un
+- **The active one without `last_granted` was preferred all the same.** Whoever reads does not see it active, so it does not hold. The
+  call preferred it and put it ahead of the turns. It was not seen in the load; reading the
+  code showed it. Fixed test: "una activa sin `last_granted` no va primero…": another transaction holds the
+  lock on the active one's connection throughout the call. Without the fix, the call takes the
+  active one; with it, it takes the one that goes first by turns.
+- **The deadline of the lock of a refresh request came out as a raw error.** The refresh request
+  waits for each lock (the person's, its connection's and the signal's) at most
+  `REFRESH_LOCK_WAIT_MS` = 250 ms and does not retry: if one is not released, the refresh is not queued. The cache
+  already saw it as `unavailable` and kept delivering what was expired, but `enqueue` threw the database
+  error as it was. No frequency can be attributed to it: the load test, which asks for refreshes
+  with `enqueue`, gave an `unknown` in the refreshes once in 64 runs made with the defect, but it did not
+  leave a message, and later another `unknown` came out by a path that does not go through `enqueue` ("What remains
+  open"). This round adds to the request the signal lock, which those that run also write. Now
+  `enqueue` answers `busy`, and the cache keeps answering `unavailable`. Fixed test: "un
   refresco que no consigue a tiempo el candado de la persona, de su conexión o de la señal responde
-  `busy`…": otra transacción tiene cada candado durante todo el pedido. Sin el arreglo, el error de
-  drizzle llega crudo.
-- **El pedido de una consulta larga salía `person_busy` por la señal.** Bajo carga (dos `tsc` en bucle a
-  la vez) y con roturas de `query-slots.ts` puestas, P5 de la carga grande dio rojo 2 veces en 23
-  corridas (`regla-rota` y `lugar-por-llegada`, las dos de más de un minuto). De los 100 pedidos de quien
-  pide en masa (tope 20), 13 salieron `rate_limited` `person_busy` en vez de `person_jobs_limit` (la
-  diferencia de una de las dos; la otra corrida no la guardó). El mecanismo, demostrado sin carga: el
-  pedido esperaba la fila de la señal (una por familia en toda la instalación) dentro de la transacción
-  con el candado de su persona, y cualquier candado vencido ahí sale `person_busy`. El error de
-  Postgres lo dice (`while locking tuple (0,1) in relation "query_job_signal"`). Con lo anotado no se
-  sabe qué candado venció en esas dos corridas, si el de la persona o el de la señal. Arreglo: "El
-  pedido y la señal" (arriba). Pruebas fijas: las tres de esa sección, rojas con el pedido de antes.
-  Después del arreglo, con las mismas dos roturas bajo carga (3 + 3 corridas, anotando cada candado
-  vencido y dónde): ningún `person_busy` y ningún vencido en la señal. Eso no confirma el arreglo: con
-  el pedido de antes puesto (`senal-con-la-persona`), también 0 de 3 y ningún vencido en la señal. La
-  carga casi no produce esa espera, y lo que sostiene el arreglo son las pruebas fijas. Los únicos
-  vencidos fueron en `query_person_lock` (de 0 a 2 por corrida, pedidos de la misma persona a la vez),
-  y ninguno llegó a `person_busy`.
-- **El vigilante comparaba la llegada en microsegundos** y el reparto la lee en milisegundos (arriba).
-  Marcó un salto falso una vez, en una de las 4 corridas de la carga hechas antes del arreglo. Prueba
-  fija: "no compara dos llegadas del mismo milisegundo…" (`query-load-vigilante.test.ts`).
-- **El vigilante decía "a la vez" con el número de la transacción contra el `xmax` de la foto.**
-  Juzgaba a una persona si lo suyo lo había escrito una transacción con número mayor o igual que el
-  `xmax` de la foto de la toma, como si eso quisiera decir "empezó después". Daba un salto de turnos
-  falso: la carga lo dio 1 vez en 34 corridas, 1 en 71 y 1 en 17 (esta, con carga pesada a la vez).
-  Solo la última tiene historial, que ya traía el mensaje de la aserción (`explainTurnSkip`); las otras
-  dos son atribución:
+  `busy`…": another transaction holds each lock throughout the request. Without the fix, the drizzle
+  error arrives raw.
+- **The request of a long query came out `person_busy` because of the signal.** Under load (two `tsc` in a loop at
+  the same time) and with breakages of `query-slots.ts` set, P5 of the big load went red 2 times in 23
+  runs (`regla-rota` and `lugar-por-llegada`, both of more than a minute). Of the 100 requests of whoever
+  asks in bulk (cap 20), 13 came out `rate_limited` `person_busy` instead of `person_jobs_limit` (the
+  difference of one of the two; the other run did not keep it). The mechanism, shown without load: the
+  request waited for the signal row (one per family in the whole installation) inside the transaction
+  with its person's lock, and any expired lock there comes out `person_busy`. The Postgres
+  error says so (`while locking tuple (0,1) in relation "query_job_signal"`). With what was noted it is not
+  known which lock expired in those two runs, whether the person's or the signal's. Fix: "The
+  request and the signal" (above). Fixed tests: the three of that section, red with the previous request.
+  After the fix, with the same two breakages under load (3 + 3 runs, noting each expired
+  lock and where): no `person_busy` and none expired on the signal. That does not confirm the fix: with
+  the previous request set (`senal-con-la-persona`), also 0 of 3 and none expired on the signal. The
+  load hardly produces that wait, and what supports the fix are the fixed tests. The only
+  expired ones were on `query_person_lock` (from 0 to 2 per run, requests of the same person at once),
+  and none got to `person_busy`.
+- **The watcher compared arrival in microseconds** and the share-out reads it in milliseconds (above).
+  It flagged a false skip once, in one of the 4 load runs made before the fix. Fixed
+  test: "no compara dos llegadas del mismo milisegundo…" (`query-load-vigilante.test.ts`).
+- **The watcher said "at the same time" with the transaction number against the snapshot's `xmax`.**
+  It judged a person if theirs had been written by a transaction with a number greater than or equal to the
+  `xmax` of the claim's snapshot, as if that meant "started later". It gave a false turn
+  skip: the load gave it 1 time in 34 runs, 1 in 71 and 1 in 17 (this one, with heavy load at the same time).
+  Only the last has a history, which the assertion's message already brought (`explainTurnSkip`); the other
+  two are attribution:
 
   ```text
   salto: toma 561 de …639d (persona …5ea5-7014), xid 2987643, foto 2987635:2987635:, reloj 4.913
@@ -1031,264 +1011,264 @@ arreglo, sin reloj, sin esperas y sin depender de cuántas corridas salen bien.
       …6398 560 running xid 2987639 -- inicio -7.140    reloj 3.404     toma -7.140
   ```
 
-  La consulta de quien esperaba la tomó a la vez otra transacción (2987639), que empezó 7 ms antes que
-  la juzgada, recibió su número antes que ella (2987643) y escribió su toma a los 3,4 ms. Tenía el
-  candado de esa fila, y `skip locked` la saltó, como debe. La propia toma muestra que el criterio no
-  valía: su número es mayor que el `xmax` de su foto. No era un candado sin versión: la otra toma sí la
-  dejó. Arreglo: el criterio de arriba, por el orden de los números. Un primer arreglo lo decía por el
-  reloj ("la otra empezó antes de que la juzgada escribiera"). El coordinador lo paró antes de dar nada
-  por bueno, y con razón: dependía de un reloj, y dejaba fuera del juicio a una transacción que empezó
-  antes pero tomó el candado después de que la juzgada pasara por la fila (un salto real, que no se
-  vería). Pruebas fijas, cada una con su rotura:
+  The query of whoever waited was taken at the same time by another transaction (2987639), which started 7 ms before
+  the judged one, received its number before it (2987643) and wrote its claim at 3.4 ms. It held the
+  lock on that row, and `skip locked` skipped it, as it should. The claim itself shows that the criterion did not
+  hold: its number is greater than the `xmax` of its snapshot. It was not a lock without a version: the other claim did
+  leave it. Fix: the criterion above, by the order of numbers. A first fix said it by the
+  clock ("the other one started before the judged one wrote"). The coordinator stopped it before anything was taken
+  as good, and rightly: it depended on a clock, and left out of the judgment a transaction that started
+  earlier but took the lock after the judged one went past the row (a real skip, which would not be
+  seen). Fixed tests, each with its breakage:
   - "no juzga a quien otra toma a la vez le tomó la suya, aunque el número de esa transacción pase el
-    xmax de la foto de la toma": el historial de arriba, armado a mano. Rojo con el criterio del
-    `xmax`.
+    xmax de la foto de la toma": the history above, built by hand. Red with the `xmax`
+    criterion.
   - "juzga a quien otra toma le tomó la suya después de que la toma juzgada pasara por ella, aunque
-    haya empezado antes": rojo con el criterio del reloj, y rojo si todo lo que G no ve cuenta como a la
-    vez.
-- **El vigilante reconocía una toma por `claimed_at` igual al `now()` de su transacción.** Con la toma
-  creciente eso deja de valer en el caso del microsegundo. Ahora una toma es la versión en curso que
-  cambió `claimed_at`. Prueba: "cuenta como toma la que no dejó el now() de su transacción, y no la
+    haya empezado antes": red with the clock criterion, and red if everything G does not see counts as at
+    the same time.
+- **The watcher recognized a claim by `claimed_at` equal to the `now()` of its transaction.** With the
+  increasing claim that stops holding in the microsecond case. Now a claim is the running version that
+  changed `claimed_at`. Test: "cuenta como toma la que no dejó el now() de su transacción, y no la
   renovación de una toma".
 
-- **Tres excepciones al orden de los candados.** Las buscó el coordinador como la pista del
-  `unknown` de abajo, y ninguna lo explica: la prueba de una sola conexión no tiene consultas largas ni
-  refrescos, y `failAbandoned` no corre en un pedido. Las tres:
-  - la limpieza del paso contra `failAbandoned`, sobre las filas de lugar;
-  - `failAbandoned` contra sí mismo, sobre las consultas;
-  - la primera escritura de la señal, que creaba la fila antes de tomar la conexión.
+- **Three exceptions to the order of the locks.** The coordinator looked for them as the clue of the
+  `unknown` below, and none explains it: the single-connection test has no long queries or
+  refreshes, and `failAbandoned` does not run in a request. The three:
+  - the step's cleanup against `failAbandoned`, on the place rows;
+  - `failAbandoned` against itself, on the queries;
+  - the first write of the signal, which created the row before taking the connection.
 
-  Con el servidor de fábrica (`deadlock_timeout` de 1 s), la primera y la tercera no daban 40P01: en
-  las dos, un lado espera 250 ms y sale antes por 55P03, que se reintenta. La segunda sí podía: los dos
-  lados esperaban sin plazo, así que, si dos llamadas tomaban las consultas en órdenes distintos, al
-  segundo una recibía el 40P01 crudo, en la llamada de tareas. Con un `deadlock_timeout` más corto, las
-  tres. Arreglo, pruebas y roturas: en "El orden de los candados". En la
-  misma revisión se vio que cuatro transacciones de la cola tomaban el nivel de la base, y se fijó
-  `read committed` (ahí mismo).
+  With the factory server (`deadlock_timeout` of 1 s), the first and the third did not give 40P01: in
+  both, one side waits 250 ms and leaves first through 55P03, which is retried. The second could: both
+  sides waited without a deadline, so, if two calls took the queries in different orders, after a
+  second one received the raw 40P01, in the task call. With a shorter `deadlock_timeout`, all
+  three. Fix, tests and breakages: in "The order of the locks". In the
+  same review it was seen that four queue transactions took the database's level, and
+  `read committed` was set (right there).
 
-### Queda abierto
+### What remains open
 
-- **Un `unknown` de la carga, sin historial.** Bajo carga, la prueba "500 personas sobre una sola
-  conexión… un candado esperado de más nunca llega como otro error" dio una vez, entre los 480
-  rechazos, un error que no es de la app. Fue 1 en 24 corridas del archivo entero, y 1 en las 147
-  corridas guardadas del archivo entero en toda la ronda, de distintas versiones. Sola, 0 de 20, pero
-  sin la grande antes y en una base nueva. No dejó mensaje: la prueba solo agrupaba por código y la
-  base se borra al terminar. No es atribuible.
-  - **Las pistas descartadas:**
-    - un 40P01, porque en esa prueba no hay cruces y el paso, que espera 250 ms, sale antes por 55P03
-      ("El orden de los candados");
-    - un 40001, porque el paso fija `read committed`, donde Postgres no lo da en un primario.
-  - **Una candidata sin atribuir:** la base de las pruebas acepta 100 conexiones (`max_connections`), y
-    la carga usa 3 × 6 más las de la prueba. Con la suite entera a la vez puede faltar lugar: el error
-    es 53300 ("too many clients") y sale crudo.
-  - **Lo que trae si vuelve:** la instancia de la carga anota la cadena entera del error, con el código
-    de cada `cause` primero (`[53300] …`, `[40P01] …`), su `where` y su pila. La grande y la de una
-    conexión la muestran antes de contar los rechazos.
-- **Lo que la carga no ve:** la toma que no intenta primero a la activa la atrapa solo la aserción del
-  camino, no el vigilante, que no anota lo que eligió cada llamada. La elegida que se vuelve a tomar
-  primero y la activa sin `last_granted` no salen en la carga, que no produce su carrera. Las tres
-  tienen su prueba fija ("El vigilante de P4", "Qué roturas ve la carga").
-- **El tope 1 con un período de llamadas mayor que `QUERY_QUEUE_WAIT_SECONDS`** (respuesta 2).
-- De los menores de la revisión, esta ronda cierra el 1 (el despertar se pierde), el 4 y el 8 (ya no
-  existen `wakeTurns` ni `electedTurns`), el 6 (`ownerlessSlots` es el de main), el 7 (ya no existe
-  `query-slots-turns.test.ts`) y el 9: "un intento sin lugar no gasta la llamada" sigue pasando aunque
-  el intento la gaste, pero ahora lo cuida una prueba que sí da rojo, "una activa que no encuentra lugar
-  no vuelve a ir primero en la misma llamada…" (la activa sin lugar es el intento, y la otra corre en
-  la misma llamada). Siguen abiertos:
-  - el 2: el `onTaken` de `work` nunca devuelve `false`;
-  - el 3, en parte: en modo servidor, cada consulta directa que termina parte una llamada entera de
-    `runQueryJobs` (`afterSlotRelease`), aunque no haya ninguna consulta larga pendiente. Costo sin
-    medir;
-  - el 5: `enqueue` sin `maxJobsPerPerson` toma `lockPerson` sin plazo (solo las pruebas llegan ahí).
-- **El costo de `claim` y las mediciones del ADR 0034** siguen sin hacerse.
+- **An `unknown` of the load, without history.** Under load, the test "500 people on a single
+  connection… a lock waited too long never arrives as another error" once gave, among the 480
+  rejections, an error that is not the app's. It was 1 in 24 runs of the whole file, and 1 in the 147
+  saved runs of the whole file in the whole round, of different versions. Alone, 0 of 20, but
+  without the big one before and on a new database. It left no message: the test only grouped by code and the
+  database is deleted on finishing. It cannot be attributed.
+  - **The discarded clues:**
+    - a 40P01, because in that test there are no crossings and the step, which waits 250 ms, leaves first through 55P03
+      ("The order of the locks");
+    - a 40001, because the step sets `read committed`, where Postgres does not give it on a primary.
+  - **A candidate not attributed:** the test database accepts 100 connections (`max_connections`), and
+    the load uses 3 × 6 plus those of the test. With the whole suite at once room can run out: the error
+    is 53300 ("too many clients") and it comes out raw.
+  - **What it brings if it comes back:** the load instance notes the whole chain of the error, with the code
+    of each `cause` first (`[53300] …`, `[40P01] …`), its `where` and its stack. The big one and the
+    single-connection one show it before counting the rejections.
+- **What the load does not see:** the claim that does not attempt the active one first is caught only by the path's
+  assertion, not by the watcher, which does not note what each call chose. The chosen one taken
+  first again and the active one without `last_granted` do not show up in the load, which does not produce their race. All three
+  have their fixed test ("The P4 watcher", "Which breakages the load sees").
+- **Cap 1 with a period of calls greater than `QUERY_QUEUE_WAIT_SECONDS`** (answer 2).
+- Of the review's minor ones, this round closes 1 (the wake-up is lost), 4 and 8 (`wakeTurns` and `electedTurns` no longer
+  exist), 6 (`ownerlessSlots` is main's), 7 (`query-slots-turns.test.ts` no longer
+  exists) and 9: "un intento sin lugar no gasta la llamada" still passes even if
+  the attempt spends it, but now a test that does go red looks after it, "una activa que no encuentra lugar
+  no vuelve a ir primero en la misma llamada…" (the active one without a place is the attempt, and the other runs in
+  the same call). Still open:
+  - 2: the `onTaken` of `work` never returns `false`;
+  - 3, in part: in server mode, each direct query that finishes starts a whole call of
+    `runQueryJobs` (`afterSlotRelease`), even if there is no pending long query. Cost not
+    measured;
+  - 5: `enqueue` without `maxJobsPerPerson` takes `lockPerson` without a deadline (only the tests get there).
+- **The cost of `claim` and the measurements of ADR 0034** are still not done.
 
-### Para las tareas que siguen
+### For the tasks that follow
 
-- Si una instalación usa un programador de más de 30 s, la respuesta 2 la toca: el arreglo es un
-  programador más rápido o un despertar propio de la plataforma.
-- Cualquier cambio del orden de la toma (`takeOrder`) cambia la señal, porque es el mismo orden: el
-  vigilante lo juzga contra el texto de P4.
+- If an installation uses a scheduler of more than 30 s, answer 2 touches it: the fix is a
+  faster scheduler or a wake-up of the platform's own.
+- Any change to the claim order (`takeOrder`) changes the signal, because it is the same order: the
+  watcher judges it against the text of P4.
 
-### Cambios de la revisión de la segunda ronda
+### Changes from the review of the second round
 
-Revisó Fable 5.2, esfuerzo alto, el 24-nov-2026, sobre otro cambio (punta 5165cce), en otro cambio. **Veredicto: no pasa sin graves.** Un grave de la fase, arreglado aquí con su prueba. El
-diseño de la ronda (la señal, D3, el pedido que escribe después) se sostiene.
+Reviewed by Fable 5.2, high effort, on 24-Nov-2026, on another change (tip 5165cce), in another change. **Verdict: it does not pass without serious ones.** One serious one of the phase, fixed here with its test. The
+design of the round (the signal, D3, the request that writes afterwards) holds.
 
-#### Las dos reproducciones, repetidas
+#### The two reproductions, repeated
 
-- **Con el código de main** (de47071; los cuatro archivos del producto de la cola y su prueba), las dos
-  originales de otro cambio dan lo que dice el issue: la consulta larga, diez minutos más vieja, mira doce
-  veces y no entra mientras seis personas que llegaron después entran una tras otra; y en ocho llamadas
-  seguidas el refresco de la conexión libre no se toma ninguna vez.
-- **Con el código del PR**, sus versiones convertidas pasan: la consulta larga toma el lugar en las seis
-  rondas, y el refresco corre en la primera llamada. Ninguna duerme a nadie ni compara plazos.
+- **With main's code** (de47071; the four product files of the queue and its test), the two
+  originals of another change give what the issue says: the long query, ten minutes older, looks twelve
+  times and does not get in while six people who arrived later get in one after another; and in eight calls
+  in a row the refresh of the free connection is not taken a single time.
+- **With the PR's code**, its converted versions pass: the long query takes the place in all six
+  rounds, and the refresh runs in the first call. None puts anyone to sleep or compares deadlines.
 
-#### Grave, de la fase, arreglado: "sin lugar" no era lo mismo al escribir la señal que al leerla
+#### Serious, of the phase, fixed: "without a place" was not the same when writing the signal as when reading it
 
-- **Qué pasaba.** Quien escribe la señal anota como sin lugar (`walk`, con `planSeats`) a una consulta
-  de segundo plano cuya mitad del segundo plano está tomada, aunque su conexión tenga lugares libres.
-  Quien la lee (`signalActive`, con `looksFull` y el estado de la conexión propia) solo miraba si la
-  conexión estaba llena. Esa consulta pasaba por la activa para todos: no podía tomar su lugar, no
-  retenía nada, y la que sí podía tomar el suyo en otra conexión dejaba de retener. Duraba mientras la
-  mitad siguiera tomada, y con refrescos seguidos en esa conexión, sin fin.
-- **Con qué se reproduce.** X, de tope 2, con un lugar de segundo plano tomado y uno libre, y un
-  refresco pendiente. Y, de tope 1, llena, con gente en la cola directa y un refresco que va después en
-  el orden de la toma. La llamada intenta a los dos sin lugar. Al soltarse el lugar de Y se lo lleva
-  quien espera en la cola directa, y la llamada siguiente no corre el refresco de Y. Es la cara 1 de
-  otro
-  cambio otra vez, para un refresco: incumple "ningún refresco queda sin correr para siempre con una
-  conexión llena" y la cabeza de fila (una sin lugar no frena a las de otras conexiones).
-- **El arreglo, en la causa.** Una sola regla, `noRoom` (llena, o la mitad del segundo plano tomada
-  para una de segundo plano), que usan el reparto (`planSeats`) y quien lee la señal (`looksFull` para
-  las otras conexiones y `signalSeats` para la propia). Quien lee la señal recibe además cuántos
-  lugares de segundo plano tiene tomados la conexión de cada consulta de la lista.
-- **Lo mismo, dentro de una conexión.** Una de segundo plano sin lugar representaba a toda su
-  conexión en la lista, y tapaba a una de primer plano de la misma conexión que viniera después en el
-  orden de la toma. Hoy no pasa en el producto: los refrescos van detrás de todo lo de primer plano, y
-  el precalentado no pasa por la cola larga. Pero el orden de la toma pone un precalentado de la cola
-  junto a lo de primer plano, y el código ya lo cuenta como segundo plano. Ahora una de segundo plano
-  solo representa al segundo plano de su conexión, y la lista puede llevar las dos.
-- **Pruebas fijas,** rojas sin el arreglo:
+- **What happened.** Whoever writes the signal notes as without a place (`walk`, with `planSeats`) a
+  background query whose background half is taken, even if its connection has free places.
+  Whoever reads it (`signalActive`, with `looksFull` and the state of their own connection) only looked at whether the
+  connection was full. That query passed as the active one for everyone: it could not take its place, it held
+  nothing, and the one that could take its own in another connection stopped holding. It lasted as long as the
+  half stayed taken, and with back-to-back refreshes in that connection, endlessly.
+- **What it reproduces with.** X, with cap 2, with one background place taken and one free, and a
+  pending refresh. Y, with cap 1, full, with people in the direct queue and a refresh that comes later in
+  the claim order. The call attempts both without a place. When Y's place is freed, whoever waits
+  in the direct queue takes it, and the next call does not run Y's refresh. It is face 1 of
+  another
+  change once again, for a refresh: it breaks "no refresh stays without running forever with a
+  full connection" and the head of line (one without a place does not slow down those of other connections).
+- **The fix, at the cause.** A single rule, `noRoom` (full, or the background half taken
+  for a background one), used by the share-out (`planSeats`) and by whoever reads the signal (`looksFull` for
+  the other connections and `signalSeats` for one's own). Whoever reads the signal also receives how many
+  background places the connection of each query of the list has taken.
+- **The same, within a connection.** A background one without a place represented its whole
+  connection in the list, and covered a foreground one of the same connection that came later in the
+  claim order. Today it does not happen in the product: refreshes go behind everything foreground, and
+  prewarming does not go through the long queue. But the claim order puts a prewarm of the queue
+  next to foreground, and the code already counts it as background. Now a background one
+  only represents the background of its connection, and the list can carry both.
+- **Fixed tests,** red without the fix:
   - `query-jobs.test.ts`, "un refresco sin lugar por la mitad del segundo plano de su conexión, que
-    tiene lugares libres, no le quita la retención al refresco de otra conexión llena": tres rondas, y
-    al soltarse la mitad de X su refresco corre en la llamada siguiente;
+    tiene lugares libres, no le quita la retención al refresco de otra conexión llena": three rounds, and
+    when X's half is released its refresh runs in the next call;
   - `query-signal.test.ts`, "una de segundo plano con la mitad del segundo plano tomada no es la
     activa, aunque su conexión tenga lugares libres: deja pasar a la siguiente";
   - `query-signal.test.ts`, "una de segundo plano sin lugar no tapa a la de primer plano de su
     conexión: las dos van en la lista, y el lugar que se libera es de la que puede tomarlo".
-- **Roturas:** con quien lee sin mirar la mitad, rojas las tres; con la de segundo plano
-  representando a toda su conexión, roja la tercera.
+- **Breakages:** with whoever reads not looking at the half, all three red; with the background one
+  representing its whole connection, the third red.
 
-#### Lo que trajo el arreglo: la sentencia de la señal y el compilador de Postgres
+#### What the fix brought: the signal statement and the Postgres compiler
 
-- La sentencia con que cada paso del reparto lee la señal (`readSignal`) traía los lugares de la
-  conexión de cada consulta con una subconsulta por cada número. El arreglo necesita un número más.
-  Con una tercera subconsulta, la prueba de carga pasó de 3,7 a 47 s en su caso grande, y de 2,6 a
-  10 s en el de una sola conexión, que no tiene consultas largas.
-- **La causa, medida:** en una base sin estadísticas (recién creada, como la de las pruebas o una
-  instalación nueva), Postgres supone 540 filas en `query_job_signal` y 10 consultas por lista. Con
-  eso estima el costo de la sentencia en unos 90.500 con dos subconsultas y en 135.500 con tres. El
-  umbral de su compilador (`jit_above_cost`) es 100.000, de fábrica: con tres, cada lectura de la
-  señal pagaba unos 6 ms de compilación para una sentencia que corre en 0,1 ms. La del PR quedaba al
-  90 % del umbral.
-- **El arreglo:** los tres números salen de una sola lectura lateral de `query_slot` por consulta. El
-  costo estimado en la misma base baja a unos 2.300, y la carga vuelve a sus tiempos (3,7 s el caso
-  grande).
-- **Prueba fija, sin tiempo:** `query-signal.test.ts`, "sin estadísticas de la señal, su costo estimado
-  queda bajo el umbral de fábrica del compilador de Postgres": pide el plan (`explain`) y exige que el
-  costo quede bajo 100.000. Con una subconsulta por número da rojo (133.586).
-- **De qué depende el costo, medido en Postgres 16 y 17 (el mismo en los dos):** 2.475 con el plan de
-  fábrica, que guarda en memoria la lectura de cada conexión; 45.095 sin esa memoria; 60.390 en el
-  peor plan (sin la memoria ni las uniones por tabla de dispersión y por mezcla). Todos bajo el
-  umbral.
-- **Qué se supone:** que el umbral de la instalación no es menor que el de fábrica y que Postgres no
-  estima la sentencia muy distinto en otra versión. Si el costo sube, la prueba da rojo. En una
-  instalación, lo peor es que cada paso tarde unos milisegundos más hasta que Postgres junte
-  estadísticas de la señal (pocos minutos con el servidor de fábrica), nunca un tope ni un dato.
+- The statement with which each share-out step reads the signal (`readSignal`) brought the places of the
+  connection of each query with one subquery per number. The fix needs one more number.
+  With a third subquery, the load test went from 3.7 to 47 s in its big case, and from 2.6 to
+  10 s in the single-connection one, which has no long queries.
+- **The cause, measured:** on a database without statistics (newly created, like that of the tests or a
+  new installation), Postgres assumes 540 rows in `query_job_signal` and 10 queries per list. With
+  that it estimates the cost of the statement at about 90,500 with two subqueries and at 135,500 with three. The
+  threshold of its compiler (`jit_above_cost`) is 100,000, from the factory: with three, each read of the
+  signal paid about 6 ms of compilation for a statement that runs in 0.1 ms. The PR's was at
+  90 % of the threshold.
+- **The fix:** the three numbers come out of a single lateral read of `query_slot` per query. The
+  estimated cost on the same database drops to about 2,300, and the load returns to its times (3.7 s the big
+  case).
+- **Fixed test, without time:** `query-signal.test.ts`, "sin estadísticas de la señal, su costo estimado
+  queda bajo el umbral de fábrica del compilador de Postgres": it asks for the plan (`explain`) and requires the
+  cost to be under 100,000. With one subquery per number it goes red (133,586).
+- **What the cost depends on, measured on Postgres 16 and 17 (the same on both):** 2,475 with the factory
+  plan, which keeps in memory the read of each connection; 45,095 without that memory; 60,390 in the
+  worst plan (without the memory or hash and merge joins). All under the
+  threshold.
+- **What is assumed:** that the installation's threshold is not lower than the factory one and that Postgres does not
+  estimate the statement very differently in another version. If the cost goes up, the test goes red. On an
+  installation, the worst is that each step takes a few more milliseconds until Postgres gathers
+  statistics of the signal (a few minutes with the factory server), never a cap or a datum.
 
-#### La vara de la ronda, punto por punto
+#### The yardstick of the round, point by point
 
-1. **El orden de los candados.** Se cumple en todos los caminos. Buscado en `apps/web/src` y en
-   `packages/*/src`: fuera de `query-jobs.ts`, `query-slots.ts` y `query-signal.ts` no hay código que
-   tome filas de `query_job`, `query_slot`, `query_person_lock` o `query_job_signal`. El borrado de una
-   conexión baja en cascada a sus consultas y a sus lugares; por lectura, sin correrlo, primero a las
-   consultas (la llave de `query_job` se crea antes en la migración 0021, y Postgres dispara en ese
-   orden), que es el mismo orden.
-2. **El 40P01.** El argumento de `finish`, `cancelQueryJob`, `failAbandoned`, `requestSignal`,
-   `refreshSignal` y `tryLockConnection` se sostiene: ninguno espera un candado teniendo otro que
-   alguien pida en el orden inverso. Se buscó uno con todas las sesiones revisando a los 20 ms
-   (`deadlock_timeout`), en seis archivos de la cola con la carga entre ellos (sus instancias heredan
-   el entorno de la prueba): pasan las 192 pruebas y ningún 40P01 salió crudo.
-3. **El nivel.** `claim`, `finish`, `cancelQueryJob` y `failAbandoned` fijan `read committed`. Con
-   `serializable` por omisión en todas las sesiones de los mismos seis archivos, pasan 187 de 192, y
-   ninguna de las 5 que fallan es de esos caminos:
-   - una es una transacción de la propia prueba, con un disparador suyo que cuenta lugares;
-   - tres son `createConnection` en el armado de la carga, que está fuera de la cola (lo de otro cambio).
-     Esos tres casos de la carga no llegaron a correr con `serializable`;
-   - una exige otro nivel por omisión en su sesión.
-4. **La cola avanza con la conexión llena.** Sí, con el grave de arriba arreglado. Lo que queda es lo
-   que el PR ya declara abierto (el tope 1 con un programador de más de 30 s).
-5. **Las sentencias sueltas.** Si fallan no se pierde ni se corrompe ningún dato. La lista del
-   ADR no nombra dos, y una de ellas puede dejar un trabajo corriendo en la fuente sin lugar (menor 2).
+1. **The order of the locks.** It is met on all paths. Searched in `apps/web/src` and in
+   `packages/*/src`: outside `query-jobs.ts`, `query-slots.ts` and `query-signal.ts` there is no code that
+   takes rows of `query_job`, `query_slot`, `query_person_lock` or `query_job_signal`. Deleting a
+   connection cascades to its queries and its places; by reading, without running it, first to the
+   queries (the key of `query_job` is created earlier in migration 0021, and Postgres fires in that
+   order), which is the same order.
+2. **The 40P01.** The argument of `finish`, `cancelQueryJob`, `failAbandoned`, `requestSignal`,
+   `refreshSignal` and `tryLockConnection` holds: none waits for a lock while holding another that
+   someone asks for in the reverse order. One was looked for with all sessions checking at 20 ms
+   (`deadlock_timeout`), on six queue files with the load among them (its instances inherit
+   the test's environment): all 192 tests pass and no 40P01 came out raw.
+3. **The level.** `claim`, `finish`, `cancelQueryJob` and `failAbandoned` set `read committed`. With
+   `serializable` by default in all sessions of the same six files, 187 of 192 pass, and
+   none of the 5 that fail is of those paths:
+   - one is a transaction of the test itself, with a trigger of its own that counts places;
+   - three are `createConnection` in the load's setup, which is outside the queue (another change's).
+     Those three load cases did not get to run with `serializable`;
+   - one requires another default level in its session.
+4. **The queue moves forward with the connection full.** Yes, with the serious one above fixed. What remains is
+   what the PR already declares open (cap 1 with a scheduler of more than 30 s).
+5. **The loose statements.** If they fail no data is lost or corrupted. The ADR's
+   list does not name two, and one of them can leave a job running at the source without a place (minor 2).
 
-#### Menores, para un issue de mantenimiento
+#### Minor ones, for a maintenance issue
 
-1. **Un candado esperado de más cuenta como "conexión llena" para un refresco** (por lectura, sin
-   correrlo). Con otra transacción
-   teniendo la fila de la conexión o de la persona más de 250 ms cuando la llamada intenta un refresco
-   que tiene lugar, el paso vuelve `contended`, `acquireSlot` devuelve `null` sin decir la razón
-   (`query-slots.ts`, en `acquireSlot`, "Sin lugar que dar ahora") y `work` lo toma por conexión llena
-   (`query-jobs.ts`, `why.block` nace `"connection"`). El refresco queda concedido sin que su conexión
-   se haya visto llena, y si es la activa retiene su lugar hasta la llamada siguiente. D3 dice que
-   retiene solo si se vio llena.
-2. **La lista de las sentencias sueltas no nombra dos, y una deja un trabajo huérfano en la fuente**
-   (por lectura, sin correrlo).
-   "Qué se supone" nombra cinco. Faltan guardar el comprobante de una fuente con trabajos
-   (`asyncDriver`, `set({ ticket })`) y la vuelta de una que sigue trabajando (`work`, la rama de
-   `isSuspended`). Con `serializable` o `repeatable read` por omisión, si guardar el comprobante se
-   cruza con la renovación de la toma (`watchJob`) da 40001: la consulta se cierra como fallida y suelta
-   su lugar, pero el trabajo recién lanzado sigue en la fuente hasta su plazo, sin lugar tomado y sin
-   que nadie lo detenga (`stopOrphan` no lo hace: el conductor ya lo había recibido y la consulta no
-   tiene comprobante guardado). Pasa igual con cualquier error de la base en esa sentencia. Viene de
-   main; es de otro cambio.
-3. **La cabecera de `query-signal.ts` dice otra cosa que el código.** Dice que quien pide una consulta
-   larga escribe la señal "en la misma transacción del pedido y como lo último antes de confirmar".
-   Desde "El pedido y la señal" eso vale solo para el refresco: el pedido de una consulta larga la
-   escribe después, en otra transacción (`requestSignal`).
-4. **Una cifra del PR no es la de la punta.** "Cómo se comprueba" dice 122 de 122 en
-   `query-jobs.test.ts` y `query-signal.test.ts`. En la punta 5165cce son 131 (98 y 33): la cifra es de
-   antes de sumar las pruebas del orden de los candados.
+1. **A lock waited too long counts as "connection full" for a refresh** (by reading, without
+   running it). With another transaction
+   holding the connection's or the person's row more than 250 ms when the call attempts a refresh
+   that has a place, the step returns `contended`, `acquireSlot` returns `null` without saying the reason
+   (`query-slots.ts`, in `acquireSlot`, "Sin lugar que dar ahora") and `work` takes it as a full connection
+   (`query-jobs.ts`, `why.block` is born `"connection"`). The refresh is granted without its connection
+   having been seen full, and if it is the active one it holds its place until the next call. D3 says it
+   holds only if it was seen full.
+2. **The list of loose statements does not name two, and one leaves an orphan job at the source**
+   (by reading, without running it).
+   "What is assumed" names five. Missing are saving the receipt of a source with jobs
+   (`asyncDriver`, `set({ ticket })`) and the return of one that is still working (`work`, the branch of
+   `isSuspended`). With `serializable` or `repeatable read` by default, if saving the receipt
+   crosses the renewal of the claim (`watchJob`) it gives 40001: the query closes as failed and releases
+   its place, but the newly launched job stays at the source until its deadline, without a place taken and without
+   anyone stopping it (`stopOrphan` does not: the driver had already received it and the query has no
+   saved receipt). It happens the same with any database error in that statement. It comes from
+   main; it belongs to another change.
+3. **The header of `query-signal.ts` says something else than the code.** It says that whoever asks for a long
+   query writes the signal "in the same transaction as the request and as the last thing before committing".
+   Since "The request and the signal" that holds only for the refresh: the request of a long query writes it
+   afterwards, in another transaction (`requestSignal`).
+4. **A figure of the PR is not the tip's.** "How it is checked" says 122 of 122 in
+   `query-jobs.test.ts` and `query-signal.test.ts`. At the tip 5165cce they are 131 (98 and 33): the figure is from
+   before adding the tests of the order of the locks.
 
-#### Observaciones
+#### Observations
 
-- En modo servidor, una llamada de un solo intento que no encontró lugar no despierta a otra
-  corredora aunque al volver a escribir la señal haya quedado una activa (`ranTotal > 0`). Esa activa
-  espera al próximo lugar que se suelte, al próximo pedido o a la llamada del programador.
-- Quien corre espera la fila de la señal hasta 5 s con la fila de la conexión de la activa tomada. En
-  ese rato ningún paso de esa conexión reparte lugares. Quien tiene la señal la suelta en milisegundos;
-  solo se notaría con una transacción detenida a mitad de escribirla.
-- Con más de 1.000 pendientes en una familia (`SIGNAL_CANDIDATES`), las que van después no entran a la
-  lista y no retienen lugar. Se siguen tomando por su turno, como en main.
-- En las pruebas del bloque, las dos líneas que siguen a "se suelta el lugar" (`directEnters`
-  falso y cero lugares tomados) no esperan a que quien está en la cola directa termine de mirar. Si la
-  retención fallara podrían pasar igual; lo que da el rojo es la llamada siguiente, que sí lo ve.
-- Codex no revisó ningún commit del PR: no hay hilos que mirar.
+- In server mode, a single-attempt call that found no place does not wake another
+  runner even if on rewriting the signal an active one was left (`ranTotal > 0`). That active one
+  waits for the next place that is freed, the next request or the scheduler's call.
+- Whoever runs waits for the signal row up to 5 s with the active one's connection row taken. In
+  that time no step of that connection shares out places. Whoever holds the signal releases it in milliseconds;
+  it would only be noticed with a transaction stopped halfway through writing it.
+- With more than 1,000 pending ones in a family (`SIGNAL_CANDIDATES`), those that come after do not go into the
+  list and hold no place. They are still taken in their turn, as in main.
+- In the block's tests, the two lines that follow "the place is released" (`directEnters`
+  false and zero places taken) do not wait for whoever is in the direct queue to finish looking. If the
+  holding failed they could pass all the same; what gives the red is the next call, which does see it.
+- Codex did not review any commit of the PR: there are no threads to look at.
 
-#### Lo que se corrió
+#### What was run
 
-Sobre 3b23ad4 (el arreglo), con main de47071 dentro. Todo dentro del turno.
+On 3b23ad4 (the fix), with main at de47071 inside. All inside the turn.
 
-- **Las dos reproducciones originales de otro cambio, con el código de main:** pasan las dos, afirmando lo
-  que dice el issue. Con el código del PR, sus versiones convertidas pasan.
-- **Los diez archivos de prueba de la cola** (`query-jobs`, `query-signal`, `query-slots`,
+- **The two original reproductions of another change, with main's code:** both pass, asserting what
+  the issue says. With the PR's code, their converted versions pass.
+- **The ten test files of the queue** (`query-jobs`, `query-signal`, `query-slots`,
   `query-slots-person`, `query-slots-isolation`, `query-load`, `query-load-vigilante`,
-  `query-load.guard`, `query-jobs-access` y `query-jobs-cache`), con
-  `--expect.requireAssertions=true --allowOnly=false --retry=0`: 295 de 295.
-- **Las tres roturas del arreglo:** rojas en sus pruebas (arriba).
-- **La compuerta, contra main de47071:** verde, con los dos cambios declarados del PR (la cuenta de
-  migraciones), y su razón se sostiene: la 0037 suma una al diario. Corrió las 6.081 pruebas del árbol
-  sin fallas, y de las 139 pruebas de main contra el código del PR fallan las 2 declaradas.
-- **La prueba de carga con la máquina cargada:** 10 de 10 verdes, con 8 procesos de carga propios
-  (carga del sistema de 11 a 19 en 12 núcleos), entre 19 y 29 s cada una. El tope de esta revisión
-  son 10 corridas, no las 20 del issue. No quedó ningún proceso de carga vivo.
-- **Con `deadlock_timeout` de 20 ms y con `serializable` por omisión en todas las sesiones:** en la
-  vara, puntos 2 y 3.
-- **Las tres pruebas del arreglo de `query-signal.test.ts`, contra Postgres 17:** verdes.
-- **Los recorridos `consultas-largas` y `servir-y-refrescar`:** 11 de 11.
-- **`pnpm lint`, `pnpm typecheck`, `pnpm build` y `pnpm check:agnostic`:** en verde.
-- **Codex:** no revisó ningún commit de otro cambio; hallazgos sin cerrar, 0.
-- **Lo que no se corrió:** la carga 20 veces (el tope de la revisión son 10) y los tres casos de la
-  carga con `serializable`, que no pasan de su armado.
+  `query-load.guard`, `query-jobs-access` and `query-jobs-cache`), with
+  `--expect.requireAssertions=true --allowOnly=false --retry=0`: 295 of 295.
+- **The three breakages of the fix:** red in their tests (above).
+- **The gate, against main de47071:** green, with the two declared changes of the PR (the count of
+  migrations), and their reason holds: 0037 adds one to the journal. It ran the tree's 6,081 tests
+  without failures, and of main's 139 tests against the PR's code the 2 declared ones fail.
+- **The load test with the machine loaded:** 10 of 10 green, with 8 load processes of my own
+  (system load from 11 to 19 on 12 cores), between 19 and 29 s each. The cap of this review
+  is 10 runs, not the issue's 20. No load process was left alive.
+- **With `deadlock_timeout` of 20 ms and with `serializable` by default in all sessions:** in the
+  yardstick, points 2 and 3.
+- **The three tests of the fix of `query-signal.test.ts`, against Postgres 17:** green.
+- **The walkthroughs `consultas-largas` and `servir-y-refrescar`:** 11 of 11.
+- **`pnpm lint`, `pnpm typecheck`, `pnpm build` and `pnpm check:agnostic`:** green.
+- **Codex:** it did not review any commit of another change; unclosed findings, 0.
+- **What was not run:** the load 20 times (the review's cap is 10) and the three load cases
+  with `serializable`, which do not get past their setup.
 
-## Nota (2026-11-26, arreglo)
+## Note (2026-11-26, fix)
 
-La revisión dice de las pruebas de la cola con una conexión llena que ninguna compara un plazo con
-otro. No era así: quien esperaba en la cola directa usaba la espera máxima de 2 s, que el producto
-cuenta con su reloj, y con la máquina cargada «nunca para siempre» caía con `connection_busy`. Desde
-el [ADR 0158](0158-the-queue-deadline-only-stops-a-hang.md), esa espera,
-`until` y el plazo del grupo llevan el mismo tope, que solo ataja un cuelgue.
+The review says of the queue tests with a full connection that none compares one deadline with
+another. It was not so: whoever waited in the direct queue used the maximum wait of 2 s, which the product
+counts with its clock, and with the machine loaded «never forever» fell with `connection_busy`. Since
+[ADR 0158](0158-the-queue-deadline-only-stops-a-hang.md), that wait,
+`until` and the group's deadline carry the same cap, which only catches a hang.
 
-La revisión encontró dos más que sí medían un tiempo con los 5 s de Vitest: el refresco que
-no consigue su candado (`REFRESH_LOCK_WAIT_MS`) y la escritura de la señal con la conexión tomada
-(`LOCK_WAIT_MS`). Desde esa revisión miden la espera del candado con su propio reloj, en la base (ADR
-0158, «Cambios de la revisión»).
+The review found two more that did measure a time with Vitest's 5 s: the refresh that
+does not get its lock (`REFRESH_LOCK_WAIT_MS`) and the write of the signal with the connection taken
+(`LOCK_WAIT_MS`). Since that review they measure the lock wait with their own clock, in the database (ADR
+0158, «Changes from the review»).

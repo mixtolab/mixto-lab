@@ -21,12 +21,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished }
 import { tick } from "../jobs/builtin";
 import { RESEAL_IDLE_TIMEOUT_MS, RESEAL_TURN_SETTING, resealConnectionSecrets } from "./reseal";
 
-// Llaves y secretos inventados para la prueba, distintos en cada corrida.
+// Keys and secrets made up for the test, different on each run.
 const key = (id: string) => `${id}:${randomBytes(32).toString("base64")}`;
 const OLD = key("k1");
 const NEW = key("k2");
 const GONE = key("k0");
-// Otra llave anterior que la instalación todavía tiene, además de `OLD`.
+// Another previous key the installation still has, besides `OLD`.
 const ALSO = key("k9");
 const box = (current: string, readOnly?: string): SecretBox =>
   createSecretBox({ keyring: secretKeyringFrom(current, readOnly), purpose: "stored-secrets" });
@@ -58,7 +58,7 @@ beforeEach(async () => {
   await db.execute(sql`truncate job, job_run cascade`);
 });
 
-/** Guarda una conexión con un secreto por campo, sellado con esa caja. */
+/** Saves a connection with a secret per field, sealed with that box. */
 async function store(
   sealer: SecretBox,
   secrets: Record<string, string>,
@@ -109,7 +109,7 @@ describe("volver a sellar al rotar la llave", () => {
       failed: 0,
       remaining: 0,
     });
-    // Nada que hacer: no vuelve a tocar lo que ya está con la llave de hoy.
+    // Nothing to do: it does not touch again what already is with today's key.
     const before = await rows();
     expect(await resealConnectionSecrets(db, rotating)).toEqual({
       resealed: 0,
@@ -147,7 +147,7 @@ describe("volver a sellar al rotar la llave", () => {
   it("un secreto alterado no se rota y se cuenta como fallido", async () => {
     const id = await store(box(OLD), { password: "clave-uno-1234" });
     const other = await box(OLD).seal("otra", connectionSecretContext(workspaceId, id, "otro"));
-    // Lo sellado para otro campo, copiado aquí, no abre con el contexto de este.
+    // What was sealed for another field, copied here, does not open with this one's context.
     await db
       .update(connectionSecret)
       .set({ value: other })
@@ -163,7 +163,7 @@ describe("volver a sellar al rotar la llave", () => {
     await store(box(OLD), { password: "clave-uno-1234" });
     const lines: string[] = [];
     const logger = createLogger({ sink: (line) => lines.push(line) });
-    // La comprobación de la llave se crea con la vieja, como en una instalación que ya corría.
+    // The key check is created with the old one, as in an installation that was already running.
     await tick(db, { secretBox: box(OLD), logger });
     await tick(db, { secretBox: box(NEW, OLD), logger });
     expect((await rows()).map((row) => row.keyId)).toEqual(["k2"]);
@@ -174,15 +174,15 @@ describe("volver a sellar al rotar la llave", () => {
   it("con la llave equivocada no rota nada", async () => {
     await store(box(OLD), { password: "clave-uno-1234" });
     await tick(db, { secretBox: box(OLD) });
-    // Una llave que no abre la comprobación: no se toca lo guardado.
+    // A key that does not open the check: what is saved is not touched.
     await tick(db, { secretBox: box(key("k3"), key("k1")) });
     expect((await rows()).map((row) => row.keyId)).toEqual(["k1"]);
   });
 });
 
-// ── La auditoría del recifrado (ADR 0113) ───────────────────────────────────────────
+// ── The audit of the re-sealing (ADR 0113) ─────────────────────────────────────────────
 
-/** Un espacio propio por prueba: la auditoría es solo de inserción, no se vacía entre pruebas. */
+/** A workspace of its own per test: the audit is insert-only, it is not emptied between tests. */
 async function newWorkspace(): Promise<string> {
   const id = uuidv7();
   await db.insert(workspace).values({
@@ -205,7 +205,7 @@ async function resealedRows(inWorkspace: string) {
     .orderBy(asc(auditLog.at), asc(auditLog.id));
 }
 
-/** Todo trozo de al menos 12 caracteres de una llave, escrita en base64 corriente, base64url y hex. */
+/** Every piece of at least 12 characters of a key, written in ordinary base64, base64url and hex. */
 function pieces(keyText: string): string[] {
   const material = Buffer.from(keyText.slice(keyText.indexOf(":") + 1), "base64");
   const forms = [
@@ -246,7 +246,7 @@ describe("la rotación queda en la auditoría", () => {
     expect(extra).toEqual([]);
     expect(first).toMatchObject({
       workspaceId: mine,
-      // Lo corrió la tarea, no una persona.
+      // The task ran it, not a person.
       actorId: null,
       action: "secrets.resealed",
       entityType: "connection_secret",
@@ -260,7 +260,7 @@ describe("la rotación queda en la auditoría", () => {
         toKeyId: "k2",
       },
     });
-    // La hora la pone la base: la fila tiene su `at`.
+    // The database sets the time: the row has its `at`.
     expect(first?.at).toBeInstanceOf(Date);
     const [second] = await resealedRows(other);
     expect(second).toMatchObject({ after: { resealed: 1, remaining: 0, complete: true } });
@@ -317,7 +317,8 @@ describe("la rotación queda en la auditoría", () => {
       .set({ value: other })
       .where(eq(connectionSecret.connectionId, id));
     await resealConnectionSecrets(db, box(NEW, OLD));
-    // Nada se volvió a sellar: no hay nada que afirmar, y repetirlo en cada llamada llenaría el registro.
+    // Nothing was sealed again: there is nothing to assert, and repeating it on each call would fill the
+    // log.
     expect(await resealedRows(mine)).toEqual([]);
     await store(box(OLD), { apiKey: "llave-dos-5678" }, mine);
     await resealConnectionSecrets(db, box(NEW, OLD));
@@ -338,7 +339,7 @@ describe("la rotación queda en la auditoría", () => {
     await store(box(OLD), { a: "clave-a-1234", b: "clave-b-1234", c: "clave-c-1234" }, mine);
     const before = await rows();
     const rotating = box(NEW, OLD);
-    // Falla en el segundo secreto con un error que no es de la caja: el lote se corta.
+    // It fails on the second secret with an error that is not the box's: the batch is cut.
     let calls = 0;
     const cut: SecretBox = {
       ...rotating,
@@ -351,7 +352,7 @@ describe("la rotación queda en la auditoría", () => {
     await expect(resealConnectionSecrets(db, cut)).rejects.toThrow("se cortó");
     expect(await rows()).toEqual(before);
     expect(await resealedRows(mine)).toEqual([]);
-    // La siguiente pasada lo termina y entonces sí queda la fila.
+    // The next pass finishes it and then the row does remain.
     expect(await resealConnectionSecrets(db, rotating)).toMatchObject({ resealed: 3 });
     expect(await resealedRows(mine)).toHaveLength(1);
   });
@@ -382,9 +383,9 @@ describe("la rotación queda en la auditoría", () => {
       resealConnectionSecrets(db, rotating, { limit: 4 }),
       resealConnectionSecrets(db, rotating, { limit: 4 }),
     ]);
-    // Lo que una no hizo por no tener el turno, lo hace la siguiente llamada.
+    // What one did not do for not having the turn, the next call does.
     while ((await resealConnectionSecrets(db, rotating, { limit: 4 })).remaining > 0) {
-      /* sigue */
+      /* goes on */
     }
     const audited = (await resealedRows(mine)).reduce(
       (sum, row) => sum + Number((row.after as { resealed: number }).resealed),
@@ -395,7 +396,7 @@ describe("la rotación queda en la auditoría", () => {
     expect(
       (await rows()).filter((row) => row.workspaceId === mine).map((row) => row.keyId),
     ).toEqual(Array(6).fill("k2"));
-    // La última fila es la que dice que terminó.
+    // The last row is the one that says it finished.
     const last = (await resealedRows(mine)).at(-1);
     expect(last?.after).toMatchObject({ complete: true });
   });
@@ -404,7 +405,7 @@ describe("la rotación queda en la auditoría", () => {
     const mine = await newWorkspace();
     await store(box(OLD), { password: "clave-uno-1234" }, mine);
     const rotating = box(NEW, OLD);
-    // Una primera pasada para que exista la fila del turno.
+    // A first pass so that the turn row exists.
     await resealConnectionSecrets(db, rotating);
     await store(box(OLD), { apiKey: "llave-dos-5678" }, mine);
     let release: () => void = () => {};
@@ -458,8 +459,8 @@ describe("la rotación queda en la auditoría", () => {
     await store(box(OLD), { password: "clave-uno-1234" }, mine);
     await resealConnectionSecrets(db, box(NEW, OLD));
     await store(box(OLD), { apiKey: "llave-dos-5678" }, mine);
-    // Otra instancia confirmó un lote cuya hora de base es posterior al inicio de este: sin plazos,
-    // la hora se pone en el futuro.
+    // Another instance committed a batch whose database time is later than this one's start:
+    // without deadlines, the time is set in the future.
     await db
       .update(appSetting)
       .set({ value: { lastBatchAt: "2999-01-01T00:00:00.000000+00:00" } })
@@ -485,9 +486,9 @@ describe("la rotación queda en la auditoría", () => {
   });
 });
 
-// ── Lo que encontró la revisión (ADR 0113, "Cambios de la revisión") ────────────────
+// ── What the review found (ADR 0113, "Changes from the review") ─────────────────────
 
-/** Otra instancia con el turno tomado, hasta que se suelta. */
+/** Another instance with the turn taken, until released. */
 async function holdTurn(): Promise<() => Promise<void>> {
   let release: () => void = () => {};
   const held = new Promise<void>((resolve) => {
@@ -514,32 +515,32 @@ describe("el turno, las filas por espacio y el lote detenido", () => {
     const mine = await newWorkspace();
     await store(box(OLD), { password: "clave-uno-1234" }, mine);
     const rotating = box(NEW, OLD);
-    // Una primera pasada para que exista la fila del turno.
+    // A first pass so that the turn row exists.
     await resealConnectionSecrets(db, rotating);
     await store(box(OLD), { apiKey: "llave-dos-5678" }, mine);
-    // Otra fila cualquiera de `app_setting` que también guarda una hora, ya pasada.
+    // Some other `app_setting` row that also keeps a time, already past.
     await db
       .insert(appSetting)
       .values({ key: "otra.tarea", value: { lastBatchAt: "2000-01-01T00:00:00.000000+00:00" } });
     const before = await rows();
     const busy = { resealed: 0, failed: 0, remaining: 1, busy: true };
 
-    // Con un lote confirmado después del inicio de este, esa fila no sirve de turno.
+    // With a batch committed after this one's start, that row does not serve as a turn.
     await db
       .update(appSetting)
       .set({ value: { lastBatchAt: "2999-01-01T00:00:00.000000+00:00" } })
       .where(eq(appSetting.key, RESEAL_TURN_SETTING));
     expect(await resealConnectionSecrets(db, rotating)).toEqual(busy);
-    // Y con el turno tomado por otra instancia, tampoco.
+    // And with the turn taken by another instance, neither.
     await db.update(appSetting).set({ value: {} }).where(eq(appSetting.key, RESEAL_TURN_SETTING));
     const release = await holdTurn();
-    // Pase lo que pase con la prueba, el turno se suelta al final.
+    // Whatever happens with the test, the turn is released at the end.
     onTestFinished(() => release());
     expect(await resealConnectionSecrets(db, rotating)).toEqual(busy);
     await release();
     expect(await rows()).toEqual(before);
     expect(await resealedRows(mine)).toHaveLength(1);
-    // La otra fila queda como estaba: el lote no la toca.
+    // The other row stays as it was: the batch does not touch it.
     const [other] = await db.select().from(appSetting).where(eq(appSetting.key, "otra.tarea"));
     expect(other?.value).toEqual({ lastBatchAt: "2000-01-01T00:00:00.000000+00:00" });
   });
@@ -547,7 +548,7 @@ describe("el turno, las filas por espacio y el lote detenido", () => {
   it("la fila de un espacio solo cuenta lo suyo, y un espacio al que el lote no llegó no tiene fila aunque le falte", async () => {
     const first = await newWorkspace();
     const second = await newWorkspace();
-    // El orden del lote es el de las conexiones: primero las del primer espacio.
+    // The batch order is that of the connections: first those of the first workspace.
     await store(box(OLD), { password: "clave-uno-1234", apiKey: "llave-uno-5678" }, first);
     const broken = await store(box(OLD), { password: "clave-rota-1234" }, first);
     const other = await box(OLD).seal("otra", connectionSecretContext(first, broken, "otro"));
@@ -564,13 +565,13 @@ describe("el turno, las filas por espacio y el lote detenido", () => {
         .map((row) => row.keyId)
         .sort();
 
-    // El primer lote alcanza solo para el primer espacio.
+    // The first batch is only enough for the first workspace.
     expect(await resealConnectionSecrets(db, rotating, { limit: 3 })).toEqual({
       resealed: 2,
       failed: 1,
       remaining: 4,
     });
-    // Su fila habla solo de él: le queda uno, no los cuatro de la instalación.
+    // Its row speaks only of it: it has one left, not the installation's four.
     expect((await resealedRows(first)).map((row) => row.after)).toEqual([
       {
         origin: "direct",
@@ -582,12 +583,13 @@ describe("el turno, las filas por espacio y el lote detenido", () => {
         toKeyId: "k2",
       },
     ]);
-    // El segundo espacio no tiene fila y sigue entero con las llaves anteriores: "sin fila" no
-    // quiere decir que no había nada que rotar.
+    // The second workspace has no row and is still whole with the previous keys: "no row" does not
+    // mean there was nothing to rotate.
     expect(await resealedRows(second)).toEqual([]);
     expect(await keysOf(second)).toEqual(["k0", "k9", "k9"]);
 
-    // El lote siguiente llega al segundo. Lo que falla es del primero y no aparece en su fila.
+    // The next batch reaches the second. What fails belongs to the first and does not appear in its
+    // row.
     expect(await resealConnectionSecrets(db, rotating)).toEqual({
       resealed: 2,
       failed: 1,
@@ -604,7 +606,7 @@ describe("el turno, las filas por espacio y el lote detenido", () => {
         toKeyId: "k2",
       },
     ]);
-    // Al primero no se le cambió nada esta vez: sigue con su única fila.
+    // Nothing was changed for the first this time: it keeps its single row.
     expect(await resealedRows(first)).toHaveLength(1);
     expect(await keysOf(second)).toEqual(["k0", "k2", "k2"]);
   });
@@ -612,7 +614,7 @@ describe("el turno, las filas por espacio y el lote detenido", () => {
   it("la transacción del lote lleva su plazo de sesión ociosa, y no lo deja puesto en la conexión", async () => {
     const mine = await newWorkspace();
     await store(box(OLD), { password: "clave-uno-1234" }, mine);
-    // La propia base anota qué plazo tiene la sesión que cambia el secreto.
+    // The database itself notes what deadline the session changing the secret has.
     await db.execute(sql`create table reseal_test_seen (n serial primary key, idle text not null)`);
     await db.execute(sql`create function reseal_test_note() returns trigger language plpgsql as
       $$ begin
@@ -638,8 +640,8 @@ describe("el turno, las filas por espacio y el lote detenido", () => {
     }
     expect(RESEAL_IDLE_TIMEOUT_MS).toBe(30_000);
     expect(seen).toEqual(["30s", "1500ms"]);
-    // Fuera del lote ninguna conexión del pool se queda con el plazo: es solo de esa transacción.
-    // Todas tienen el de su sesión, que el pool pone al abrirlas (un minuto, ADR 0134).
+    // Outside the batch no pool connection keeps the deadline: it belongs only to that transaction.
+    // All have their session's one, which the pool sets on opening them (one minute, ADR 0134).
     const after = await Promise.all(
       Array.from({ length: 8 }, () =>
         db.execute<{ idle: string }>(
@@ -663,13 +665,13 @@ describe("el turno, las filas por espacio y el lote detenido", () => {
     const stopped = new Promise<void>((resolve) => {
       resume = resolve;
     });
-    // Pase lo que pase con la prueba, la instancia detenida sigue al final y suelta lo suyo.
+    // Whatever happens with the test, the stopped instance goes on at the end and releases its own.
     onTestFinished(() => resume());
     let reached: () => void = () => {};
     const inside = new Promise<void>((resolve) => {
       reached = resolve;
     });
-    // La instancia se detiene con el primer secreto ya cambiado, sin morir.
+    // The instance stops with the first secret already changed, without dying.
     let calls = 0;
     const stalled: SecretBox = {
       ...rotating,
@@ -686,10 +688,10 @@ describe("el turno, las filas por espacio y el lote detenido", () => {
       () => "terminó",
       () => "cortado",
     );
-    // Llegó a detenerse, o la base lo cortó antes (una máquina muy lenta): vale lo mismo.
+    // It got to stop, or the database cut it first (a very slow machine): it counts the same.
     await Promise.race([inside, outcome]);
-    // Quien quiere guardar ese secreto espera a que se suelte. No lleva plazo propio: lo que lo
-    // destraba es que la base corte a la instancia detenida, tarde lo que tarde.
+    // Whoever wants to save that secret waits for it to be released. It carries no deadline of its
+    // own: what unsticks it is the database cutting the stopped instance, however long it takes.
     await db.transaction(async (tx) => {
       await tx
         .select({ field: connectionSecret.field })
@@ -699,7 +701,7 @@ describe("el turno, las filas por espacio y el lote detenido", () => {
     });
     resume();
     expect(await outcome).toBe("cortado");
-    // Ni un cambio ni una fila, y el turno quedó libre: la siguiente llamada hace el lote entero.
+    // Not a change nor a row, and the turn was left free: the next call does the whole batch.
     expect(await rows()).toEqual(before);
     expect(await resealedRows(mine)).toEqual([]);
     expect(await resealConnectionSecrets(db, rotating)).toEqual({

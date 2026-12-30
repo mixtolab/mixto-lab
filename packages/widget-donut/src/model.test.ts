@@ -72,8 +72,8 @@ describe("lo que dibuja la dona", () => {
       ["D", 5],
     ];
     const whole = readDonut(result(rows, 1), 8);
-    // «Otros» no tiene fila (ADR 0193, punto 12), tampoco cuando junta una sola: el «resto» del
-    // motor no es un valor de la dimensión.
+    // «Otros» has no row (ADR 0193, point 12), nor when it gathers just one: the engine's «rest» is
+    // not a dimension value.
     expect(whole.slices.map((s) => [s.name, s.rest, s.row])).toEqual([
       ["A", false, 0],
       ["B", false, 2],
@@ -81,7 +81,7 @@ describe("lo que dibuja la dona", () => {
       ["D", false, 4],
       [null, true, null],
     ]);
-    // Una sola fila junta: su valor se escribe como llegó.
+    // A single row gathered: its value is written as it arrived.
     expect(whole.slices[4]?.raw).toBe(25);
     const capped = readDonut(result(rows, 1), 3);
     expect(capped.slices.map((s) => [s.name, s.value, s.rest, s.row])).toEqual([
@@ -133,7 +133,7 @@ describe("los colores de la dona con las opciones de fábrica (ADR 0193)", () =>
       const slices = readDonut(result(rows), DEFAULT_OPTIONS.maxSlices).slices;
       const colors = slices.map((_, i) => paletteFill(i));
       expect(new Set(colors).size).toBe(colors.length);
-      // La última y la primera se tocan: el anillo da la vuelta.
+      // The last and the first touch: the ring goes all the way round.
       expect(colors.at(-1) === colors[0] && colors.length > 1).toBe(false);
     }
   });

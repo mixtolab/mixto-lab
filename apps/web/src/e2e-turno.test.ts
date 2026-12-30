@@ -1,7 +1,7 @@
 /**
- * El turno de la base de los recorridos (ADR 0235). Con puertos libres, dos corridas que
- * comparten Postgres ya no se frenan por el puerto, y las bases se llaman igual: la segunda tiene
- * que salir antes de tocarlas.
+ * The database turn of the walkthroughs (ADR 0235). With free ports, two runs that share Postgres
+ * no longer stop each other for the port, and the databases are named the same: the second has to
+ * exit before touching them.
  */
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -14,8 +14,8 @@ const WEB = fileURLToPath(new URL("..", import.meta.url));
 
 describe("dos corridas de los recorridos sobre el mismo Postgres", () => {
   it("la segunda no toca la base que la primera usa, y dice por qué", { timeout: 60_000 }, () => {
-    // Un nombre propio: con el de verdad, unos recorridos sobre este mismo Postgres harían esperar
-    // a la prueba hasta que terminen, y si el turno fallara, serve.ts les borraría la base.
+    // An own name: with the real one, some walkthroughs on this same Postgres would make the test
+    // wait until they finish, and if the turn failed, serve.ts would drop their database.
     const base = `mixto_turno_${randomUUID().replaceAll("-", "")}`;
     return withServerLock(testDatabaseAdminUrl(), `recorridos:${base}`, async () => {
       const segunda = spawn(process.execPath, ["--import", "tsx", "e2e/serve.ts"], {

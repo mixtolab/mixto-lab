@@ -1,11 +1,11 @@
 /**
- * "Todo cambio queda en la auditoría" (criterio de trazabilidad de F1, tarea 21, ADR 0124), en la
- * parte que se puede comprobar sin ejecutar nada: cada acción de la lista cerrada `AUDIT_ACTIONS`
- * tiene que nombrarse en alguna prueba que no sea esta. Una acción que se suma a la lista sin una
- * prueba que la dispare y lea su fila se queda sin red, y esta prueba lo dice con su nombre.
+ * "Every change stays in the audit" (traceability criterion of F1, task 21, ADR 0124), in the part
+ * that can be checked without running anything: each action of the closed list `AUDIT_ACTIONS` has to
+ * be named in some test other than this one. An action added to the list without a test that triggers
+ * it and reads its row is left without a net, and this test says so with its name.
  *
- * Es una comprobación de lectura de texto: dice que la acción se nombra en una prueba, no que esa
- * prueba la dispare bien. Lo segundo lo hace cada prueba (por ejemplo `retention-and-audit.test.ts`).
+ * It is a text-reading check: it says the action is named in a test, not that the test triggers it
+ * well. The second is done by each test (for example `retention-and-audit.test.ts`).
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -28,7 +28,7 @@ function testFiles(dir: string): string[] {
   return found;
 }
 
-/** Los archivos de prueba que nombran la acción entre comillas. */
+/** The test files that name the action between quotes. */
 function namedIn(action: string, files: ReadonlyMap<string, string>): string[] {
   const quoted = [`"${action}"`, `'${action}'`, `\`${action}\``];
   return [...files]

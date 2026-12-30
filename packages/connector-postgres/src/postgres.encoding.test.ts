@@ -1,21 +1,21 @@
 /**
- * Una consulta que cambia `client_encoding`: contra un Postgres de verdad, con cada
- * codificación que el servidor acepta del lado del cliente.
+ * A query that changes `client_encoding`: against a real Postgres, with each encoding the server
+ * accepts on the client side.
  *
- * La librería lee siempre UTF-8. El servidor manda las filas de un `fetch` recién cuando lo
- * terminó, con la codificación que haya entonces: la sesión la fija antes de cada lote y la lee
- * después, en el mismo pedido (ADR 0059, "Cambios del arreglo"). Lo que entrega, entonces,
- * es lo bueno o es un error: nunca un texto mal decodificado.
+ * The library always reads UTF-8. The server sends the rows of a `fetch` only when it has finished
+ * it, with the encoding there is then: the session fixes it before each batch and reads it
+ * afterwards, in the same request (ADR 0059, "Changes from the fix"). What it delivers, then, is the
+ * good thing or an error: never a badly decoded text.
  *
- * Cómo leer las pruebas:
- * - las que cambian la codificación y la dejan fallan con el código anterior al arreglo (entregan
- *   los textos mal leídos). Con UTF8 no cambia nada y no fallan. Con SQL_ASCII el servidor no
- *   convierte, así que los bytes de UTF-8 llegaban bien: ahí no había un texto malo, y la sesión
- *   rechaza el cambio de todos modos (no sabe leer otra codificación), por eso esas pruebas piden
- *   el error y fallan con el código anterior;
- * - las que la cambian y la devuelven dentro de un mismo lote NO fallan con el código anterior:
- *   son la guarda del supuesto en que se apoya el arreglo (el servidor corre el `fetch` entero
- *   antes de mandar la primera fila). Si un servidor lo hiciera distinto, esas pruebas fallan.
+ * How to read the tests:
+ * - those that change the encoding and leave it fail with the code before the fix (they deliver
+ *   the texts misread). With UTF8 nothing changes and they do not fail. With SQL_ASCII the server does not
+ *   convert, so the UTF-8 bytes arrived fine: there was no bad text there, and the session
+ *   rejects the change anyway (it does not know how to read another encoding), that is why those tests ask for
+ *   the error and fail with the previous code;
+ * - those that change it and put it back within one same batch do NOT fail with the previous code:
+ *   they are the guard of the assumption the fix rests on (the server runs the whole `fetch`
+ *   before sending the first row). If a server did it differently, those tests fail.
  */
 import {
   type AnyConnector,
@@ -65,7 +65,7 @@ function contextOf(): ConnectorContext {
 const open = (config = source.config): Promise<ConnectorSession> =>
   connector.open(config, contextOf());
 
-/** Lee un resultado hasta el final o hasta que falla; devuelve lo que llegó y el error, si hubo. */
+/** Reads a result to the end or until it fails; returns what arrived and the error, if any. */
 async function drain(cursor: ResultCursor) {
   const rows: (readonly unknown[])[] = [];
   let error: unknown;
@@ -81,7 +81,7 @@ async function drain(cursor: ResultCursor) {
   return { rows, error };
 }
 
-/** Corre una consulta y devuelve lo que llegó antes de que fallara, si falló. */
+/** Runs a query and returns what arrived before it failed, if it failed. */
 async function run(session: ConnectorSession, sql: string, limits: Partial<ExecutionLimits> = {}) {
   const { execute } = session;
   if (!execute) throw new Error("the session has no execute");
@@ -93,14 +93,14 @@ async function run(session: ConnectorSession, sql: string, limits: Partial<Execu
     );
     return await drain(cursor);
   } catch (error) {
-    // Falló al abrir el resultado (el primer lote): no llegó nada.
+    // It failed on opening the result (the first batch): nothing arrived.
     return { rows: [], error };
   }
 }
 
 /**
- * Las codificaciones del cliente que Postgres 16 y 17 aceptan. La prueba de más abajo compara esta
- * lista con la que acepta el servidor de la corrida: si una versión suma una, esa prueba falla.
+ * The client encodings Postgres 16 and 17 accept. The test further down compares this list with the
+ * one the run's server accepts: if a version adds one, that test fails.
  */
 const ENCODINGS = [
   "BIG5",
@@ -147,24 +147,24 @@ const ENCODINGS = [
 ];
 
 /**
- * Con UTF8 no cambia nada, y con SQL_ASCII el servidor no convierte: los bytes de UTF-8 llegan
- * tal cual. En las dos, lo que llega es bueno aunque la sesión cambie; aun así, la sesión falla
- * si la codificación no es UTF8 (no sabe leer otra).
+ * With UTF8 nothing changes, and with SQL_ASCII the server does not convert: the UTF-8 bytes arrive
+ * as they are. In both, what arrives is good even if the session changes; even so, the session
+ * fails if the encoding is not UTF8 (it does not know how to read another).
  */
-/** El servidor la nombra, pero no la deja como `client_encoding` (comprobado en 16 y 17). */
+/** The server names it, but does not leave it as `client_encoding` (checked on 16 and 17). */
 const NOT_FOR_CLIENTS = ["MULE_INTERNAL"];
 
 const KEEPS_BYTES = new Set(["UTF8", "SQL_ASCII"]);
 
-/** Caracteres de donde sale, para cada codificación, un texto que ella sabe escribir. */
+/** Characters from which comes out, for each encoding, a text it knows how to write. */
 const CANDIDATES = [..."éñüøжωαกאا日本한中řłğёєế€¥"];
 
 const texts = new Map<string, string>();
 
 /**
- * Un texto fuera de ASCII que la codificación sabe escribir y que en ella no son los mismos bytes
- * que en UTF-8. Se lo pregunta al servidor (`convert_to`): con un texto que la codificación no
- * tiene, el servidor falla al convertir también sin el arreglo, y la prueba no mostraría nada.
+ * A non-ASCII text the encoding knows how to write and that in it is not the same bytes as in
+ * UTF-8. The server is asked (`convert_to`): with a text the encoding does not have, the server
+ * fails on converting also without the fix, and the test would show nothing.
  */
 async function textFor(encoding: string): Promise<string> {
   const known = texts.get(encoding);
@@ -188,18 +188,20 @@ async function textFor(encoding: string): Promise<string> {
   return text;
 }
 
-/** El texto como lo arma el servidor, sin pasar por la codificación de lo que escribe quien consulta. */
+/**
+ * The text as the server builds it, without going through the encoding of what whoever queries writes.
+ */
 const textSql = (text: string) =>
   `convert_from(decode('${Buffer.from(text, "utf8").toString("hex")}', 'hex'), 'UTF8')`;
 
-/** Cambia la codificación de la transacción (`null`: la vuelve a su valor por defecto). */
+/** Changes the transaction's encoding (`null`: returns it to its default value). */
 const setEncoding = (name: string | null) =>
   `set_config('client_encoding', ${name === null ? "null" : `'${name}'`}, true)`;
 
 /**
- * Una consulta de `rows` filas, cada una con su número y el texto, que en las filas que dice
- * `changes` cambia la codificación a lo que dice. Ejemplo: `{ 1: "SJIS", 3: "UTF8" }` la cambia en
- * la primera fila y la devuelve en la tercera.
+ * A query of `rows` rows, each with its number and the text, which in the rows `changes` says
+ * changes the encoding to what it says. Example: `{ 1: "SJIS", 3: "UTF8" }` changes it in the first
+ * row and puts it back in the third.
  */
 function changing(text: string, rows: number, changes: Record<number, string | null>): string {
   const cases = Object.entries(changes)
@@ -210,11 +212,12 @@ function changing(text: string, rows: number, changes: Record<number, string | n
 }
 
 /**
- * Lo que queda de la sesión: la codificación, un texto fuera de ASCII armado en el servidor y el
- * mismo escrito en la consulta. El escrito es el que delata una sesión que quedó en otra
- * codificación: el servidor lo lee al declarar el cursor, antes de que el pedido del lote fije
- * UTF-8, y con otra codificación saldría distinto (`譌･譛ｬ…` en vez de `日本…`). Los otros dos
- * salen bien aunque la sesión haya quedado mal: el pedido de cada lote fija UTF-8 antes del `fetch`.
+ * What is left of the session: the encoding, a non-ASCII text built in the server and the same one
+ * written in the query. The written one is what gives away a session that was left in another
+ * encoding: the server reads it on declaring the cursor, before the batch request fixes UTF-8, and
+ * with another encoding it would come out different (`譌･譛ｬ…` instead of `日本…`). The other two come
+ * out fine even if the session was left wrong: the request of each batch fixes UTF-8 before the
+ * `fetch`.
  */
 async function sessionAfter(session: ConnectorSession) {
   const sql = `select current_setting('client_encoding') as codificacion,
@@ -227,12 +230,13 @@ async function sessionAfter(session: ConnectorSession) {
 const isSyntaxError = (error: unknown) =>
   error instanceof SourceError && sourceErrorClass(error) === "syntax";
 
-/** Cada texto que llegó es el bueno: nunca uno mal decodificado. */
+/** Each text that arrived is the good one: never a badly decoded one. */
 const texts3 = (rows: readonly (readonly unknown[])[]) => rows.map((row) => row[1]);
 
 describe("las codificaciones que prueba este archivo", () => {
   it("son las que el servidor acepta del lado del cliente", async () => {
-    // Con una conexión aparte: cambiar la codificación de la del administrador estropearía las demás.
+    // With a separate connection: changing the encoding of the administrator's one would spoil the
+    // others.
     const probe = new Client({ connectionString: process.env.TEST_DATABASE_URL });
     await probe.connect();
     try {
@@ -287,7 +291,9 @@ describe("las codificaciones que prueba este archivo", () => {
 describe.each(ENCODINGS)("una consulta que cambia client_encoding a %s", (encoding) => {
   const trivial = KEEPS_BYTES.has(encoding);
 
-  /** Con lo que no se puede leer, falla; con lo que llega, es lo bueno. Nunca un texto mal leído. */
+  /**
+   * With what cannot be read, it fails; with what arrives, it is the good one. Never a misread text.
+   */
   async function neverGarbled(
     sql: string,
     expected: readonly string[],
@@ -296,7 +302,7 @@ describe.each(ENCODINGS)("una consulta que cambia client_encoding a %s", (encodi
     const session = await open();
     try {
       const { rows, error } = await run(session, sql, limits);
-      // Lo que llegó es el texto bueno, entero. Esto es lo que se rompía.
+      // What arrived is the good text, whole. This is what used to break.
       for (const text of texts3(rows)) expect(expected).toContain(text);
       await sessionAfter(session);
       return { rows, error };
@@ -307,13 +313,13 @@ describe.each(ENCODINGS)("una consulta que cambia client_encoding a %s", (encodi
 
   it("y se queda en ella: error, o los textos buenos; nunca los textos mal leídos", async () => {
     const text = await textFor(encoding);
-    // Un solo lote, y un lote por fila.
+    // A single batch, and one batch per row.
     for (const maxBatchRows of [1000, 1]) {
       const { rows, error } = await neverGarbled(changing(text, 3, { 1: encoding }), [text], {
         maxBatchRows,
       });
-      // Salvo en UTF8, la sesión no sabe leer lo que sale: falla, y no entrega ninguna fila de lo
-      // que salió con otra codificación.
+      // Except in UTF8, the session does not know how to read what comes out: it fails, and
+      // delivers no row of what came out with another encoding.
       if (encoding === "UTF8") {
         expect(error).toBeUndefined();
         expect(rows).toHaveLength(3);
@@ -326,13 +332,13 @@ describe.each(ENCODINGS)("una consulta que cambia client_encoding a %s", (encodi
 
   it("y la devuelve a UTF8 dentro del mismo lote: los textos salen bien (guarda del supuesto)", async () => {
     const text = await textFor(encoding);
-    // De varias formas de plan: la consulta puede cambiar la codificación en cualquier fila.
+    // Of several plan shapes: the query can change the encoding in any row.
     const shapes = [
       changing(text, 5, { 2: encoding, 4: "UTF8" }),
       `select g, ${textSql(text)} as t, case when g = 2 then ${setEncoding(encoding)} when g = 4 then ${setEncoding(null)} end as x
          from (values (1), (2), (3), (4), (5)) as v(g)`,
-      // Con `order by g desc` la consulta recorre las filas al revés: la cambia en la 4 y la vuelve a
-      // poner en la 2.
+      // With `order by g desc` the query goes through the rows backwards: it changes it in 4 and puts
+      // it back in 2.
       `select g, ${textSql(text)} as t, case when g = 4 then ${setEncoding(encoding)} when g = 2 then ${setEncoding("utf-8")} end as x
          from generate_series(1, 5) as g order by g desc`,
       `select g, ${textSql(text)} as t, case when g = 2 then ${setEncoding(encoding)} when g = 4 then ${setEncoding("utf8")} end as x
@@ -347,7 +353,7 @@ describe.each(ENCODINGS)("una consulta que cambia client_encoding a %s", (encodi
 
   it("en un lote y la devuelve en el siguiente: falla, y no entrega el lote mal leído", async () => {
     const text = await textFor(encoding);
-    // Lotes de dos filas: el primero (filas 1 y 2) termina con la codificación cambiada.
+    // Batches of two rows: the first (rows 1 and 2) ends with the encoding changed.
     const { rows, error } = await neverGarbled(
       changing(text, 6, { 1: encoding, 3: "UTF8" }),
       [text],
@@ -364,7 +370,7 @@ describe.each(ENCODINGS)("una consulta que cambia client_encoding a %s", (encodi
 
   it("en un lote de más adelante: los anteriores llegan bien y el que la cambió falla", async () => {
     const text = await textFor(encoding);
-    // Lotes de dos filas: el segundo (filas 3 y 4) la cambia y ya no la devuelve.
+    // Batches of two rows: the second (rows 3 and 4) changes it and no longer puts it back.
     const { rows, error } = await neverGarbled(changing(text, 6, { 3: encoding }), [text], {
       maxBatchRows: 2,
     });
@@ -373,17 +379,17 @@ describe.each(ENCODINGS)("una consulta que cambia client_encoding a %s", (encodi
       expect(rows).toHaveLength(6);
     } else {
       expect(isSyntaxError(error)).toBe(true);
-      // Las dos filas del primer lote llegaron antes, y bien.
+      // The two rows of the first batch arrived before, and fine.
       expect(texts3(rows)).toEqual([text, text]);
     }
   });
 
-  // Para una codificación que conserva los bytes no hay nada que comprobar: la prueba no se registra.
+  // For an encoding that keeps the bytes there is nothing to check: the test is not registered.
   if (!trivial) {
     it("sin que la consulta lo nombre: una función de la base la cambia", async () => {
       const text = await textFor(encoding);
-      // Una función de la base que cambia la codificación al ejecutar un `set`: nada de eso se ve
-      // en el texto de la consulta, y no hay filtro que lo detenga.
+      // A database function that changes the encoding on running a `set`: none of that is seen in
+      // the query text, and there is no filter that stops it.
       await owner.query(`
       create function public.mixto_cambia_codificacion(nombre text) returns int
       language plpgsql as $$
@@ -404,9 +410,9 @@ describe.each(ENCODINGS)("una consulta que cambia client_encoding a %s", (encodi
 
 describe("lo que la sesión hace para que no se le escape", () => {
   it("fija la codificación antes del fetch: una que la consulta cambió al planificarse no llega al lote", async () => {
-    // Una función que dice ser inmutable se ejecuta al planificar (en el `declare`), antes de
-    // que corra ninguna fila. Sin fijar la codificación antes del `fetch`, el lote sale en SJIS,
-    // y el servidor lee con ella el `fetch` y la copia de la consulta, que lleva el texto de abajo.
+    // A function that says it is immutable runs at planning (in the `declare`), before any row
+    // runs. Without fixing the encoding before the `fetch`, the batch comes out in SJIS, and the
+    // server reads with it the `fetch` and the copy of the query, which carries the text below.
     await owner.query(`
       create function public.mixto_cambia_al_planificar() returns int
       language plpgsql immutable as $$
@@ -428,8 +434,8 @@ describe("lo que la sesión hace para que no se le escape", () => {
   });
 
   it("lee la codificación con `show`, no con una función que la consulta pueda redirigir", async () => {
-    // Un esquema con una `current_setting` que siempre dice UTF8, y una consulta que lo pone
-    // primero en el `search_path` antes de cambiar la codificación.
+    // A schema with a `current_setting` that always says UTF8, and a query that puts it first in
+    // the `search_path` before changing the encoding.
     await owner.query("create schema mixto_falso");
     await owner.query(`
       create function mixto_falso.current_setting(text) returns text
@@ -469,9 +475,9 @@ describe("lo que la sesión hace para que no se le escape", () => {
   });
 
   it("`UNICODE` lo deja el servidor tal cual, sin llamarlo UTF8: la sesión no lo toma por UTF8 y falla", async () => {
-    // El servidor lo acepta como UTF8 pero `show` dice `UNICODE`. Rechazarlo es seguro (nunca
-    // entrega algo mal leído); aceptarlo exigiría comparar nombres en vez de preguntarle al
-    // servidor, y la consulta no tiene por qué usar ese nombre.
+    // The server accepts it as UTF8 but `show` says `UNICODE`. Rejecting it is safe (it never
+    // delivers something misread); accepting it would require comparing names instead of asking the
+    // server, and the query has no reason to use that name.
     const session = await open();
     try {
       const sql = `select ${textSql("日本")} as t, ${setEncoding("UNICODE")} as x`;
@@ -504,8 +510,8 @@ describe("lo que la sesión hace para que no se le escape", () => {
     try {
       const session = await open();
       try {
-        // El escrito en la consulta es el testigo: se lee en el `declare`, con la codificación de
-        // la sesión, antes de que el lote fije UTF-8.
+        // The one written in the query is the witness: it is read in the `declare`, with the
+        // session's encoding, before the batch fixes UTF-8.
         const { rows, error } = await run(
           session,
           `select current_setting('client_encoding') as codificacion, '日本' as escrito`,

@@ -1,19 +1,19 @@
 /**
- * La caché de resultados (tarea 10, ADR 0041) por la cola de consultas largas (tarea 11, ADR 0034).
- * La cola pasa por `runQuery`, así que usa la misma llave que el camino directo y toma la decisión
- * de acceso al correr. Lo que se prueba:
+ * The result cache (task 10, ADR 0041) through the long query queue (task 11, ADR 0034). The queue
+ * goes through `runQuery`, so it uses the same key as the direct path and takes the access decision
+ * on running. What is tested:
  *
- * - dos consultas largas iguales comparten, y alguien con otro alcance no recibe lo del otro;
- * - un cambio de regla entre pedir y correr vale: manda la decisión de al correr;
- * - un borrador no entra a la caché;
- * - la cola y el camino directo comparten la llave cuando piden los mismos límites, y no cuando
- *   el tiempo de cada una es otro (el tiempo va en la llave);
- * - una consulta que ya lanzó su trabajo en la fuente (otra llamada) no pasa por la caché: no se
- *   sirve lo guardado ni se guarda lo que recoja.
+ * - two equal long queries share, and someone with another scope does not receive the other's;
+ * - a rule change between asking and running counts: the decision at running time rules;
+ * - a draft does not get into the cache;
+ * - the queue and the direct path share the key when they ask for the same limits, and not when
+ *   the time of each is different (the time goes in the key);
+ * - a query that already launched its job at the source (another call) does not go through the
+ *   cache:
+ *   what is saved is not served and what it collects is not saved.
  *
- * Cada prueba corre por los dos caminos de la cola cuando importa: una fuente que lanza trabajos
- * (`async_jobs`) y una que corre entera dentro de la llamada. Las personas y las ventas son
- * inventadas.
+ * Each test runs through both paths of the queue when it matters: a source that launches jobs
+ * (`async_jobs`) and one that runs whole inside the call. The people and sales are made up.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -117,19 +117,18 @@ let wholeConnection: string;
 let jobsDataset: string;
 let wholeDataset: string;
 /**
- * El proceso se queda vivo entre llamadas (modo servidor): una fuente que lanza trabajos termina
- * dentro de la misma llamada. En `false` (serverless) cada llamada suelta la consulta mientras la
- * fuente trabaja, y la que recoge es otra.
+ * The process stays alive between calls (server mode): a source that launches jobs finishes within
+ * the same call. With `false` (serverless) each call releases the query while the source works, and
+ * the one that collects is another.
  */
 let resident = true;
 /**
- * El reloj de la caché de resultados, si la prueba lo maneja. La caché de la base (`cache_entry`)
- * sigue con la hora de la base: así lo que se prueba es la vigencia que mira la cola, no el
- * vencimiento de la fila.
+ * The result cache clock, if the test drives it. The database cache (`cache_entry`) keeps the
+ * database time: that way what is tested is the freshness the queue looks at, not the row's expiry.
  */
 let clock: ManualClock | null = null;
 const MAX_AGE_MS = 30 * 24 * 3600_000;
-/** Las llaves que alguien reclamó para calcular (la espera compartida). */
+/** The keys someone claimed to calculate (the shared wait). */
 let claims: string[] = [];
 
 const PATHS = [
@@ -161,7 +160,7 @@ afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-/** Las dependencias de una llamada: todo nuevo (como una función de serverless), menos lo común. */
+/** The dependencies of a call: all new (like a serverless function), except the common. */
 function makeDeps(overrides: Partial<QueryJobDeps> = {}): QueryJobDeps {
   const registry = createConnectorRegistry();
   registry.register(createMemorySqlConnector([jobsSource]));
@@ -233,7 +232,7 @@ const grant = (actor: Actor, values: readonly unknown[] | "all") =>
   });
 
 beforeEach(async () => {
-  // Lo que una prueba anterior dejó corriendo en el proceso termina antes de vaciar la cola.
+  // What an earlier test left running in the process finishes before emptying the queue.
   await localRunsIdle();
   await db.execute(sql`truncate query_job, query_slot, cache_entry`);
   resident = true;
@@ -301,14 +300,14 @@ const storedResults = async () =>
     )
   ).rows[0]?.n ?? 0;
 
-/** Llamadas de tareas hasta que la consulta termine, sin esperar entre una y otra. */
+/** Task calls until the query finishes, without waiting between one and another. */
 async function drain(jobId: string): Promise<void> {
   for (let call = 0; call < 100; call += 1) {
     await db.execute(sql`update query_job set run_after = now() - interval '1 second'`);
     await runQueryJobs(makeDeps());
     const { status } = await rowOf(jobId);
     if (status !== "queued" && status !== "running") return;
-    // En modo servidor, pedirla también la toma de inmediato: se espera a que termine.
+    // In server mode, asking for it also takes it immediately: it is waited for to finish.
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   throw new Error("the job did not finish");
@@ -336,7 +335,7 @@ describe("la cola usa la caché de resultados con la misma llave", () => {
       expect(second.result?.origin).toBe("cache");
       expect(ids(second)).toEqual(ALL_IDS);
       expect(source().activity.queries).toBe(1);
-      // El historial lo cuenta: la segunda no leyó nada de la fuente.
+      // The history tells: the second read nothing from the source.
       const rows = await runs();
       expect(rows.filter((row) => row.fromCache)).toHaveLength(1);
       expect(rows.filter((row) => row.fromCache && row.bytesRead !== null)).toHaveLength(0);
@@ -355,14 +354,14 @@ describe("la cola usa la caché de resultados con la misma llave", () => {
     });
 
     it(`${path}: la decisión de acceso es la de al correr, no la de al pedir`, async () => {
-      // Beto, con el norte, deja guardado lo suyo. Pide otra consulta larga; antes de que corra,
-      // su regla pasa al sur. Recibe el sur, no lo que quedó guardado para el norte.
+      // Beto, with the north, leaves their own saved. Asks for another long query; before it runs,
+      // their rule moves to the south. They receive the south, not what was saved for the north.
       const warmed = await throughQueue(beto, published(dataset()));
       expect(ids(warmed)).toEqual([1, 3, 6]);
 
-      // Sin que pedirla la tome de inmediato: corre en la llamada de tareas, después del cambio. La
-      // corredora que partió al pedir la anterior puede no haber mirado la cola todavía (la llamada
-      // de tareas le ganó): se espera, o toma la nueva antes del cambio.
+      // Without asking for it taking it immediately: it runs in the task call, after the change.
+      // The runner that started on asking for the previous one may not have looked at the queue yet
+      // (the task call beat it): it is waited for, or it takes the new one before the change.
       await localRunsIdle();
       resident = false;
       const { jobId } = await submitQueryJob(makeDeps(), beto, workspaceId, published(dataset()));
@@ -374,9 +373,9 @@ describe("la cola usa la caché de resultados con la misma llave", () => {
     });
 
     it(`${path}: lo que guarda vale desde que empezó a correr, no desde que terminó`, async () => {
-      // Una fuente lenta (más de un segundo) y una política de un segundo: lo que la consulta
-      // leyó al empezar ya venció al terminar, así que no se guarda. Fechado al terminar, quedaba
-      // un segundo más como recién hecho (revisión de la integración).
+      // A slow source (more than a second) and a one-second policy: what the query read on starting
+      // already expired on finishing, so it is not saved. Dated on finishing, it stayed one second
+      // more as just made (integration review).
       const slow = createSampleSource({ port: PORT_WHOLE, tables: [SALES], batchDelayMs: 1200 });
       const slowJobs = createSampleSource({
         port: PORT_JOBS,
@@ -399,14 +398,14 @@ describe("la cola usa la caché de resultados con la misma llave", () => {
     });
 
     it(`${path}: la cola no se une a la espera compartida: nunca reclama la llave`, async () => {
-      // Llega con su lugar en la conexión ya tomado: esperar a otra que calcula lo mismo podría
-      // tener ocupado el lugar que la otra necesita. Y una fuente con trabajos se corta entre
-      // llamadas, lo que soltaría el reclamo a mitad (ADR 0041, "Integración con las tareas 11
-      // y 17").
+      // It arrives with its slot on the connection already taken: waiting for another that
+      // calculates the same could hold the slot the other needs. And a source with jobs is cut
+      // between calls, which would release the claim halfway (ADR 0041, "Integration with tasks 11
+      // and 17").
       expect((await throughQueue(ana, published(dataset()))).result?.origin).toBe("source");
       expect((await throughQueue(ana, published(dataset()))).result?.origin).toBe("cache");
       expect(claims).toEqual([]);
-      // El camino directo sí reclama: la prueba mira lo que debe.
+      // The direct path does claim: the test looks at what it should.
       await runQuery(makeDeps(), beto, workspaceId, {
         target: { kind: "dataset", datasetId: dataset(), source: "published" },
         params: {},
@@ -420,7 +419,7 @@ describe("la cola usa la caché de resultados con la misma llave", () => {
       expect((await throughQueue(ana, published(dataset()))).result?.origin).toBe("source");
       clock.advance(HOUR * 1000 - 1);
       expect((await throughQueue(ana, published(dataset()))).result?.origin).toBe("cache");
-      // La política es de una hora. La fila de la caché sigue (su hora es la de la base).
+      // The policy is one hour. The cache row is still there (its time is the database's).
       clock.advance(1);
       const after = await throughQueue(ana, published(dataset()));
       expect(after.result?.origin).toBe("source");
@@ -467,7 +466,7 @@ describe("la cola y el camino directo: el tiempo de la consulta va en la llave",
     it(`${path}: con los topes de siempre no se comparten (el tiempo de una consulta larga es otro)`, async () => {
       await direct(dataset());
       expect(source().activity.queries).toBe(1);
-      // Una consulta larga corre con `jobTimeoutMs` (60 s aquí), la directa con 10 s.
+      // A long query runs with `jobTimeoutMs` (60 s here), the direct one with 10 s.
       const queued = await throughQueue(ana, published(dataset()));
       expect(queued.result?.origin).toBe("source");
       expect(source().activity.queries).toBe(2);
@@ -488,12 +487,12 @@ describe("la cola y el camino directo: el tiempo de la consulta va en la llave",
 });
 
 describe("una consulta que ya lanzó su trabajo en la fuente no pasa por la caché", () => {
-  // En serverless la que lanza el trabajo y la que lo recoge son llamadas distintas.
+  // In serverless the one that launches the job and the one that collects it are different calls.
   beforeEach(() => {
     resident = false;
   });
 
-  /** Lanza el trabajo en la fuente y deja la consulta esperando la llamada siguiente. */
+  /** Launches the job at the source and leaves the query waiting for the next call. */
   async function launched(actor: Actor) {
     const { jobId } = await submitQueryJob(
       makeDeps(),
@@ -522,7 +521,7 @@ describe("una consulta que ya lanzó su trabajo en la fuente no pasa por la cach
   it("con lo mismo ya guardado por otra petición: no lo sirve ni lo pisa, y el trabajo de la fuente es el suyo", async () => {
     const jobId = await launched(ana);
     expect(jobsSource.activity.queries).toBe(1);
-    // Mientras tanto otra petición, con el mismo tiempo, deja el resultado en la caché.
+    // Meanwhile another request, with the same time, leaves the result in the cache.
     const warmed = await runQuery(makeDeps(), ana, workspaceId, {
       target: { kind: "dataset", datasetId: jobsDataset, source: "published" },
       params: {},
@@ -533,11 +532,12 @@ describe("una consulta que ya lanzó su trabajo en la fuente no pasa por la cach
 
     await drain(jobId);
     const view = await getQueryJob(makeDeps(), ana, workspaceId, jobId);
-    // Recogió lo suyo de la fuente: sirvió de la caché dejaría su trabajo corriendo sin dueño.
+    // It collected its own from the source: serving from the cache would leave its job running
+    // without an owner.
     expect(view.result?.origin).toBe("source");
     expect(ids(view)).toEqual(ALL_IDS);
     expect(await storedResults()).toBe(1);
-    // Su historial dice que salió de la fuente.
+    // Its history says it came from the source.
     const mine = (await runs()).find((row) => row.id === jobId);
     expect(mine?.fromCache).toBe(false);
   });

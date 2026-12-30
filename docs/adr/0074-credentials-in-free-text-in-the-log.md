@@ -1,257 +1,254 @@
-# 0074. Credenciales en texto libre en el registro
+# 0074. Credentials in free text in the log
 
-Fecha: 2026-11-20. Estado: aceptada, revisada (ver "Cambios de la revisión", al final). Arreglo (N4, secretos en el registro). Toca una ruta sensible
-(`packages/connectors/src/redaction.ts`). Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-20. Status: accepted, reviewed (see "Changes from the review", at the end). Fix (N4, secrets in the log). It touches a sensitive route
+(`packages/connectors/src/redaction.ts`). Anything marked as a proposal was not requested.
 
-## Qué pasaba
+## What was happening
 
-1. **`scrub` solo reconocía direcciones.** `scrub` (`packages/core/src/log.ts`) tapaba la
-   contraseña de una dirección (`esquema://usuario:clave@`) y los parámetros con nombre de secreto
-   (`?token=`). `Authorization: Bearer …`, `token=…`, `password: …` y `api_key=…` salían enteros
-   en el mensaje y en el texto de un error (hallazgo P2 de Codex en otro cambio). No se encontró una
-   ruta del código que escriba esos textos: es defensa en profundidad.
-2. **Las dos reglas de dirección retrocedían (encontrado al hacer la prueba de 1 MiB).** Con solo
-   64 KiB, `a.a.a.…` tardaba 1,6 s; `????…`, 2,2 s; `?tokentoken…` y `private-private-…`, 0,4 s.
-   El tiempo crecía con el cuadrado del largo: con 1 MiB eran minutos, con el proceso detenido.
-   Bastaba un mensaje de la fuente con esa forma: `SourceError` lo pasa por `scrub` antes de
-   cortarlo a 4000 caracteres.
+1. **`scrub` only recognized URLs.** `scrub` (`packages/core/src/log.ts`) covered the password in a URL
+   (`esquema://usuario:clave@`) and parameters named like a secret (`?token=`).
+   `Authorization: Bearer …`, `token=…`, `password: …` and `api_key=…` came out whole in the message and
+   in the text of an error (Codex P2 finding in another change). No code path that writes such texts was
+   found: this is defense in depth.
+2. **The two URL rules backtracked (found while writing the 1 MiB test).** With only 64 KiB, `a.a.a.…`
+   took 1.6 s; `????…`, 2.2 s; `?tokentoken…` and `private-private-…`, 0.4 s. The time grew with the
+   square of the length: with 1 MiB it took minutes, with the process frozen. A source message of that
+   shape was enough: `SourceError` passes it through `scrub` before cutting it to 4000 characters.
 
-## Decisión
+## Decision
 
-1. **Pares nombre y valor, desde una lista.** `SECRET_TEXT_KEYS` (`log.ts`) tiene `password`,
-   `passwd`, `secret`, `token`, `api_key` y `private_key`, con valor de una palabra, y
-   `authorization` y `cookie`, con valor de cabecera. Para sumar un nombre se agrega una línea; la
-   forma de buscarlo no cambia.
-   - **El nombre.** Cuenta también uno que termina en uno de la lista: `access_token`,
-     `refresh_token`, `client_secret`, `db_password`, `Proxy-Authorization`, `Set-Cookie`. Da igual
-     mayúsculas o minúsculas, y cada `_` puede ser `-` o faltar: `api_key`, `API-KEY`, `apiKey` y
-     `apikey` son el mismo. Un nombre seguido de una letra no cuenta: `tokens`, `token_type`,
-     `passwordless` y `cookies` quedan igual.
-   - **El separador.** Detrás del nombre puede ir lo que lo cierra si va citado (una comilla, con
-     las barras que traiga antes, un `)` o un `]`: así nombra Postgres el valor repetido de una llave única,
-     `Key (api_key)=(…)`). Después, `=` o `:`, con espacios de la misma línea alrededor (también
-     U+00A0 y tabulaciones). Propuesta:
-     también `=>` y `:=`, como escriben un diccionario otros lenguajes (`[password] => …`,
-     `"password" => "…"`, `password := "…"`); sin eso, el valor quedaba a la vista.
-   - **El valor citado** (`"`, `'` o `` ` ``) llega hasta la comilla que lo cierra: la misma, sin
-     barra antes, y que no siga pegada a una letra, un número, un `_` u otra comilla igual (en
-     `'it''s'` y `"ab"cd"` la comilla del medio es parte del valor). Si no se cierra, se tapa hasta
-     el final del texto. Se tapa lo de adentro y las comillas quedan: `{"token":"[redacted]"}`.
-   - **El valor sin comillas** llega hasta el primer espacio, o hasta el final de la línea si es
-     de cabecera: `Cookie: a=1; b=2` queda `Cookie: [redacted]`.
-   - Lo que ya tapó la regla de los parámetros (el valor empieza con `[redacted]`) no se vuelve a
-     tapar: si no, se comería lo que sigue (`?access_token=[redacted]#f` queda así).
-2. **La cadena de conexión de Postgres por claves no lleva regla propia.** `host=… password=…
-   dbname=…` y `password='… \' …'` son pares de la lista.
-3. **Las reglas de dirección, reescritas sin retroceso.** Dan el mismo resultado en todas las
-   pruebas que había (`log.test.ts` y `redaction.test.ts`, sin cambiar ninguna). El nombre de un
-   parámetro se lee como tirada entera desde el primer `?` o `&` hasta el `=`: contiene a cada
-   nombre que empieza más adelante en ella, así que tapa lo mismo que antes (`?pass?y=1` y
-   `?a=b?token=c` incluidos) sin volver a leer la tirada desde cada `?`. Una diferencia, en un
-   texto que no es una dirección de verdad: ya no se exige un esquema delante de `://`, así que se
-   tapa también `1://u:clave@h`.
-4. **Ninguna regla lee un tramo más de dos veces, aunque empiece a reconocer algo y no
-   termine.** El valor se recorre con expresiones fijas (`\S*`, hasta el fin de línea) o a mano
-   (el citado), sin volver atrás. Medido: cada caso de 1 MiB de la prueba, incluidos los de arriba,
-   en menos de 35 ms.
-5. **El ocultador por valor de los conectores sabe lo que dejan las reglas nuevas.** Un
-   `SourceError` pasa por `scrub` al armarse, antes de que `secretRedactor` busque los secretos
-   de la conexión por su valor. Si `scrub` tapa solo el principio de un secreto (una clave con un
-   espacio detrás de `password=`, o con su propia comilla dentro de un valor citado), el ocultador
-   ya no encuentra el valor entero y el resto queda a la vista: con las reglas nuevas y el
-   ocultador de antes, 7 de las 16 formas de la prueba cruzada dejaban un trozo. `scrubLeftovers`
-   ya le preguntaba a `scrub` qué deja de un secreto, con dos sondas (dirección y parámetro).
-   Ahora son siete (`SCRUB_PROBES`): las dos de antes, `token=`, `authorization: ` y una por cada
-   comilla (trece desde la revisión, que sumó las comillas con barra). Un resto sin nada del secreto después de la marca no se busca: `'[redacted]` es como
-   queda cualquier valor citado, y buscarlo taparía otros.
+1. **Name and value pairs, from a list.** `SECRET_TEXT_KEYS` (`log.ts`) has `password`, `passwd`,
+   `secret`, `token`, `api_key` and `private_key`, with a one-word value, and `authorization` and
+   `cookie`, with a header value. Adding a name takes one line; the way it is searched for does not
+   change.
+   - **The name.** A name that ends in one from the list also counts: `access_token`, `refresh_token`,
+     `client_secret`, `db_password`, `Proxy-Authorization`, `Set-Cookie`. Case does not matter, and each
+     `_` may be `-` or be missing: `api_key`, `API-KEY`, `apiKey` and `apikey` are the same. A name
+     followed by a letter does not count: `tokens`, `token_type`, `passwordless` and `cookies` are left
+     unchanged.
+   - **The separator.** After the name may come whatever closes it if it is quoted (a quote, with any
+     backslashes before it, a `)` or a `]`: that is how Postgres reports the duplicated value of a
+     unique key, `Key (api_key)=(…)`). Then, `=` or `:`, with spaces of the same line around (also
+     U+00A0 and tabs). Proposal: also `=>` and `:=`, as other languages write a dictionary
+     (`[password] => …`, `"password" => "…"`, `password := "…"`); without that, the value stayed
+     visible.
+   - **The quoted value** (`"`, `'` or `` ` ``) extends to the matching closing quote: the same
+     character, with no backslash before it, and not attached to a letter, a number, a `_` or another
+     identical quote (in `'it''s'` and `"ab"cd"` the middle quote is part of the value). If it is never
+     closed, it is masked to the end of the text. The contents are masked and the quotes stay:
+     `{"token":"[redacted]"}`.
+   - **The unquoted value** extends to the first space, or to the end of the line for a header value:
+     `Cookie: a=1; b=2` is left `Cookie: [redacted]`.
+   - What the parameter rule already masked (the value starts with `[redacted]`) is not masked again:
+     otherwise, it would swallow what follows (`?access_token=[redacted]#f` stays so).
+2. **Postgres's key-by-key connection string has no rule of its own.** `host=… password=…
+   dbname=…` and `password='… \' …'` are pairs from the list.
+3. **The URL rules, rewritten without backtracking.** They give the same result in all the existing
+   tests (`log.test.ts` and `redaction.test.ts`, without changing any). A parameter name is read as one
+   whole run from the first `?` or `&` up to the `=`: it contains every name that starts further along
+   in it, so it masks the same as before (`?pass?y=1` and `?a=b?token=c` included) without rereading the
+   run from each `?`. One difference, in text that is not a real URL: a scheme before `://` is no longer
+   required, so `1://u:clave@h` is also masked.
+4. **No rule reads a stretch more than twice, even if it starts recognizing something and never
+   finishes.** The value is scanned with fixed expressions (`\S*`, to end of line) or by hand (the
+   quoted one), without backtracking. Measured: each 1 MiB case of the test, including those above, in
+   less than 35 ms.
+5. **The connectors' by-value redactor accounts for what the new rules leave behind.** A `SourceError`
+   passes through `scrub` when it is built, before `secretRedactor` looks for the connection's secrets
+   by their value. If `scrub` masks only the start of a secret (a password with a space after
+   `password=`, or with its own quote inside a quoted value), the redactor no longer finds the whole
+   value and the rest stays visible: with the new rules and the previous redactor, 7 of the 16 forms in
+   the cross test left a fragment. `scrubLeftovers` already asked `scrub` what it leaves of a secret,
+   using two probes (URL and parameter). Now there are seven (`SCRUB_PROBES`): the two from before,
+   `token=`, `authorization: ` and one for each quote (thirteen since the review, which added the quotes
+   with a backslash). A leftover with nothing of the secret after the mark is not searched for:
+   `'[redacted]` is what any quoted value looks like, and searching for it would mask others.
 
-## Qué cubre
+## What it covers
 
-En el mensaje, en cada texto de un campo, y en el mensaje y la traza de un error y de su causa
-(también en el mensaje de la fuente de un `SourceError`, que pasa por `scrub`):
+In the message, in each text of a field, and in the message and stack of an error and of its cause
+(also in the source message of a `SourceError`, which passes through `scrub`):
 
-- `Authorization: Bearer …`, `Authorization: Basic …`, `Proxy-Authorization: …`, `Cookie: …` y
-  `Set-Cookie: …`, también citados (`authorization: 'Bearer …'`).
+- `Authorization: Bearer …`, `Authorization: Basic …`, `Proxy-Authorization: …`, `Cookie: …` and
+  `Set-Cookie: …`, also quoted (`authorization: 'Bearer …'`).
 - `token`, `password`, `passwd`, `secret`, `api_key`, `apikey`, `access_token`, `refresh_token`,
-  `client_secret` y `private_key`, con `=` o `:`, con o sin comillas, y dentro de un JSON, también
-  de un JSON citado dentro de otro texto (`{\"token\":\"…\"}`).
-- La cadena de conexión de Postgres por claves.
+  `client_secret` and `private_key`, with `=` or `:`, with or without quotes, and inside a JSON, also
+  of a JSON quoted inside another text (`{\"token\":\"…\"}`).
+- Postgres's key-by-key connection string.
 
-## Qué no cubre
+## What it does not cover
 
-- **Dónde termina un valor sin comillas que trae un espacio.** `password: mi clave larga` tapa
-  `mi` y deja `clave larga`. Igual con un valor citado que trae su propia comilla, sin barra,
-  seguida de un signo (`password="ab", cd"` deja `, cd"`). `scrub` no puede saberlo. Los secretos
-  de una conexión los tapa además el ocultador por su valor, con las sondas de arriba; un secreto
-  de la app escrito así en un mensaje queda a medias.
-- **Un valor en la línea siguiente al nombre** (`token:` y el valor abajo): el espacio después del
-  separador no cruza un salto de línea, para no tapar la línea siguiente de un texto cualquiera.
-- **Un valor sin separador**, como el de un elemento XML (`<password>…</password>`).
-- **Nombres fuera de la lista**, como `pwd`, `credential`, `auth`, `jwt`, `signature` o `key`
-  solo; un `Bearer …` sin `Authorization:` delante; una ficha suelta sin nombre. El registro sigue
-  tapando esos nombres cuando son el nombre de un campo (`SECRET_KEY`), no en el texto.
-- **Un secreto escrito dos veces como JSON** (un JSON citado dentro de otro) que trae `"` o `\`:
-  el ocultador de los conectores no busca esa forma. Ya pasaba antes de este cambio; queda
-  abierto.
+- **Where an unquoted value containing a space ends.** `password: mi clave larga` masks `mi` and leaves
+  `clave larga`. The same goes for a quoted value containing its own quote, without a backslash,
+  followed by punctuation (`password="ab", cd"` leaves `, cd"`). `scrub` cannot know it. A connection's
+  secrets are also masked by value by the redactor, using the probes above; an app secret written that
+  way in a message is only half masked.
+- **A value on the line after the name** (`token:` with the value below): the space after the separator
+  does not cross a line break, so as not to mask the following line of arbitrary text.
+- **A value without a separator**, like that of an XML element (`<password>…</password>`).
+- **Names outside the list**, such as `pwd`, `credential`, `auth`, `jwt`, `signature` or `key` alone; a
+  `Bearer …` without `Authorization:` before it; a bare token without a name. The log still masks those
+  names when they are a field name (`SECRET_KEY`), not in the text.
+- **A secret JSON-encoded twice** (JSON quoted inside another) that contains `"` or `\`: the connectors'
+  redactor does not look for that form. This already happened before this change; it stays open.
 
-## Lo que tapa de más
+## What it over-masks
 
-- **SQL.** `where token = {{token}}` queda `where token = [redacted]`, y
-  `Invalid token: expected 3 parts` queda `Invalid token: [redacted] 3 parts`: `scrub` no sabe que
-  ese valor no es un secreto. Se ve en el mensaje de la fuente que recibe quien edita un dataset
-  (`SourceError` pasa por `scrub`), en el motivo de una corrida fallida y en el antes y después de
-  la auditoría (`redact`). La auditoría solo se muestra (`settings/audit/page.tsx`): nada la usa
-  para restaurar ni para comparar, así que no se pierde ni se corrompe un dato.
-- **Una cabecera tapa hasta el final de su línea**: `Authorization: Bearer … (status 401)` pierde
-  el `(status 401)`.
-- **Un valor citado que no se cierra tapa hasta el final del texto.**
-- **Un nombre que termina en uno de la lista y no es secreto**: `next_page_token=…`, `csrf_token=…`,
+- **SQL.** `where token = {{token}}` becomes `where token = [redacted]`, and
+  `Invalid token: expected 3 parts` becomes `Invalid token: [redacted] 3 parts`: `scrub` does not know
+  that the value is not a secret. It shows in the source message that a dataset editor receives
+  (`SourceError` passes through `scrub`), in the reason of a failed run and in the before and after of
+  the audit (`redact`). The audit is only shown (`settings/audit/page.tsx`): nothing uses it to restore
+  or to compare, so no datum is lost or corrupted.
+- **A header masks to the end of its line**: `Authorization: Bearer … (status 401)` loses the
+  `(status 401)`.
+- **An unclosed quoted value masks to the end of the text.**
+- **A name that ends in one from the list but is not a secret**: `next_page_token=…`, `csrf_token=…`,
   `max_token: 5`.
 
-## Supuestos y qué pasa si fallan
+## Assumptions and what happens if they fail
 
-- **Un secreto no empieza con `[redacted]`.** Si empezara, la regla de pares lo tomaría por ya
-  tapado y no lo taparía. Nada produce un texto así salvo `scrub` mismo.
-- **`scrub` no se usa para lo que se guarda y se vuelve a usar.** Cambia el texto; está para lo que
-  se muestra o se registra. Hoy lo llaman el registro, `redact` (registro, auditoría, motivo de
-  una corrida) y `SourceError`. Si algo lo usara sobre un texto que después se ejecuta (una
-  consulta guardada), lo dañaría. No hay hoy un caso así; una tarea que lo necesite usa otra cosa.
-- **Las sondas de `scrubLeftovers` alcanzan.** Cubren cada forma en que `scrub` corta un valor hoy.
-  Si una regla nueva corta de otra manera y nadie suma su sonda, el ocultador de un conector deja
-  a la vista el resto de un secreto con ese corte. Lo atrapa la prueba cruzada de
-  `redaction.test.ts`, si la regla nueva suma su forma ahí ("Para las tareas que siguen").
+- **A secret does not start with `[redacted]`.** If it did, the pair rule would treat it as already
+  masked and leave it. Nothing produces text like that except `scrub` itself.
+- **`scrub` is not used on anything that is saved and reused.** It changes the text; it is for what is
+  displayed or logged. Today the log, `redact` (log, audit, reason of a run) and `SourceError` call it.
+  If something used it on a text that is later executed (a saved query), it would damage it. There is no
+  such case today; a task that needs it uses something else.
+- **The probes in `scrubLeftovers` are enough.** They cover every way `scrub` cuts a value today. If a
+  new rule cuts another way and nobody adds its probe, a connector's redactor leaves visible the rest of
+  a secret cut that way. The cross test in `redaction.test.ts` catches it, if the new rule adds its form
+  there ("For the tasks that follow").
 
-## Por qué no se usa el de `core` en los limpiadores de los conectores
+## Why `core`'s function is not used in the connectors' redactors
 
-`secretRedactor` (`packages/connectors/src/redaction.ts`) y `createScrubber` del conector de
-BigQuery buscan secretos conocidos **por su valor**: los de la conexión, la ficha de acceso, el
-pedido firmado. `scrub` busca credenciales desconocidas **por su forma**. Son trabajos distintos y
-se suman: no hay uno que repita al otro.
+`secretRedactor` (`packages/connectors/src/redaction.ts`) and the BigQuery connector's `createScrubber`
+look for known secrets **by their value**: those of the connection, the access token, the signed
+request. `scrub` looks for unknown credentials **by their shape**. They are different jobs and
+complement each other: neither duplicates the other.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Un nombre nuevo de secreto en un texto: una línea en `SECRET_TEXT_KEYS` (`log.ts`), con su caso
-  en `log.test.ts` ("credenciales en texto libre").
-- Una regla nueva en `scrub` que corte un valor de otra manera: su sonda en `SCRUB_PROBES`
-  (`redaction.ts`) y su forma en la prueba cruzada de `redaction.test.ts` ("lo que el registro deja
-  de una clave escrita como nombre y valor"). Con la regla y sin la sonda, esa prueba falla.
-- Toda regla nueva lleva su caso de 1 MiB en `log.test.ts` ("scrub con un texto largo"), incluido
-  uno que empiece a reconocer algo y no termine.
+- A new secret name in a text: a line in `SECRET_TEXT_KEYS` (`log.ts`), with its case
+  in `log.test.ts` ("credenciales en texto libre").
+- A new rule in `scrub` that cuts a value another way: add its probe to `SCRUB_PROBES` (`redaction.ts`)
+  and its form to the cross test in `redaction.test.ts` ("lo que el registro deja de una clave escrita
+  como nombre y valor"). With the rule and without the probe, that test fails.
+- Every new rule carries its 1 MiB case in `log.test.ts` ("scrub con un texto largo"), including one
+  that starts recognizing something and never finishes.
 
-## Cómo se prueba
+## How it is tested
 
-- `packages/core/src/log.test.ts`, 166 pruebas nuevas:
-  - cada forma pedida, en el mensaje, en un campo, en el mensaje, la traza, los detalles y la
-    causa de un error: la línea entera no trae el valor (139 formas);
-  - las cuatro del hallazgo con el valor `abc`;
-  - lo que queda a la vista en 19 casos exactos, incluidos los de dirección que ya había;
-  - 19 textos normales que quedan iguales, y dos casos de lo que tapa de más;
-  - pasar dos veces deja lo mismo que pasar una, también con un texto cortado en 4000 con `…`;
-  - 22 casos de 1 MiB: 12 sin coincidencias (cuatro de ellos son los que retrocedían y tardaban
-    minutos con las reglas de antes), 5 con muchas y 5 que son un solo valor.
-  - con el `scrub` de antes fallan 143 de las 144 que no son de 1 MiB (se comprobó); pasa la de
-    los textos normales.
-- `packages/connectors/src/redaction.test.ts`, 17 pruebas nuevas: 12 claves difíciles (con espacio,
-  `&`, `#`, comillas, saltos de línea, barras, signos) escritas de 16 formas, con `scrub` antes del
-  ocultador y después, por `SourceError` y por la línea entera del registro de un conector: no
-  queda ningún trozo de 8 caracteres. Con las reglas nuevas y el ocultador de antes fallan 7 de
-  las 16 formas; con el `scrub` de antes y el ocultador nuevo pasan todas (se comprobó). El JSON
-  citado dos veces con una clave que trae `"` o `\` dejaba un trozo también con el código de antes,
-  y esa prueba usaba solo las claves que JSON escribe igual. Desde la revisión `scrub` tapa el
-  valor entero y la prueba lleva todas las claves (ver "Cambios de la revisión").
+- `packages/core/src/log.test.ts`, 166 new tests:
+  - each requested form, in the message, in a field, and in the message, stack, details and cause of an
+    error: the whole line does not contain the value (139 forms);
+  - the four of the finding with the value `abc`;
+  - what stays visible in 19 exact cases, including the existing URL ones;
+  - 19 normal texts that stay unchanged, and two cases of over-masking;
+  - running it twice gives the same result as running it once, also with a text truncated at 4000 with
+    `…`;
+  - 22 cases of 1 MiB: 12 without matches (four of them are those that backtracked and took
+    minutes with the previous rules), 5 with many and 5 that are a single value.
+  - with the previous `scrub`, 143 of the 144 non-1 MiB tests fail (checked); the normal-texts one
+    passes.
+- `packages/connectors/src/redaction.test.ts`, 17 new tests: 12 difficult passwords (with space, `&`,
+  `#`, quotes, line breaks, backslashes, signs) written in 16 ways, with `scrub` before and after the
+  redactor, through `SourceError` and through a connector's full log line: no 8-character fragment is
+  left. With the new rules and the previous redactor 7 of the 16 forms fail; with the previous `scrub`
+  and the new redactor all pass (checked). Twice-quoted JSON with a password containing `"` or `\` left
+  a fragment with the previous code too, and that test used only the passwords JSON writes unchanged.
+  Since the review `scrub` masks the whole value and the test uses all the passwords (see "Changes from
+  the review").
 
-## Cambios de la revisión (2026-11-20)
+## Changes from the review (2026-11-20)
 
-Revisión propia (Fable 5.2, esfuerzo alto). Dos hallazgos graves, arreglados cada uno con una
-prueba que falla sin el arreglo. Lo demás que afirma el PR se reprodujo: con el `scrub` de main
-fallan 143 de las 144 pruebas que no son de 1 MiB, con las reglas nuevas y el ocultador de main
-fallan 7 formas, y ninguna regla crece más que con el largo del texto (44 peores casos propios,
-de 64 KiB a 1 MiB).
+A review of its own (Fable 5.2, high effort). Two serious findings, each fixed with a test that fails
+without the fix. The rest of what the PR claims was reproduced: with main's `scrub` 143 of the 144 non-1
+MiB tests fail, with the new rules and main's redactor 7 forms fail, and no rule grows faster than the
+length of the text (44 worst cases of its own, from 64 KiB to 1 MiB).
 
-### 1. Un valor entre comillas con barra se cortaba en el primer espacio
+### 1. A value in backslash-escaped quotes was cut at the first space
 
-**Qué pasaba.** "Qué cubre" decía que un JSON citado dentro de otro texto (`{\"token\":\"…\"}`)
-quedaba tapado. Solo era cierto si el valor no traía espacios: `\"` no contaba como comilla, el
-valor se leía como uno sin comillas y terminaba en el primer espacio. De
-`{\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nMIIE…` quedaba tapado `\"-----BEGIN` y la llave
-entera a la vista; de `{\"token\":\"Bearer abc\"}`, la ficha. Y un JSON citado dos veces
-(`\\\"password\\\":…`) no se reconocía: detrás del nombre se aceptaba una sola barra.
+**What was happening.** "What it covers" said that a JSON quoted inside another text
+(`{\"token\":\"…\"}`) was covered. That was only true if the value had no spaces: `\"` did not count as
+a quote, the value was read as unquoted and ended at the first space. In
+`{\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nMIIE…` only `\"-----BEGIN` was masked and the whole
+key stayed visible; in `{\"token\":\"Bearer abc\"}`, the token stayed visible. And twice-quoted JSON
+(`\\\"password\\\":…`) was not recognized: only a single backslash was accepted after the name.
 
-**Qué se hizo** (`log.ts`):
+**What was done** (`log.ts`):
 
-- Detrás del nombre, la comilla que lo cierra puede traer cualquier cantidad de barras.
-- Un valor que abre con comilla con barra es un valor citado. Las barras de la comilla que abre
-  dicen cuántas veces se citó el texto: 1, 3, 7… Con otra cuenta (dos barras, por ejemplo) no es
-  una comilla que abre y el valor sigue yendo sin comillas.
-- El valor termina en la comilla de su mismo nivel (`closingEscapedQuote`). No se adivina: citar
-  un texto dobla sus barras y le suma una a cada comilla, así que antes de la comilla que cierra
-  hay esas mismas barras más un múltiplo de `2 × (barras + 1)`, y antes de una comilla que es
-  parte del valor, nunca. Si no se cierra, se tapa hasta el final, como con las otras comillas.
-- Se tapa lo de adentro y queda lo demás: `{\"token\":\"[redacted]\",\"user\":\"ana\"}`. Antes se
-  comía la coma y lo que seguía hasta el primer espacio.
-- Un valor mal escrito, que trae adentro una comilla con las mismas barras de la que cierra, se
-  trata igual que con las comillas sin barra: pegada a una letra, un número o un `_` es parte del
-  valor (`\"ab\"cd\"` se tapa entero); seguida de un signo, lo cierra, y queda lo que sigue
-  (`\"ab\",cd\"` deja `,cd\"`). Esto último es menos de lo que tapaba el PR sin revisar cuando el
-  resto no traía espacios: tapaba hasta el primer espacio, por accidente, y con él los campos
-  vecinos. Es el mismo límite que "Qué no cubre" ya dice de las comillas sin barra.
-- Sigue leyendo cada tramo una vez: los casos de 1 MiB nuevos tardan menos de 20 ms.
+- After the name, its closing quote may carry any number of backslashes.
+- A value that opens with a backslash-escaped quote is a quoted value. The backslashes of the opening
+  quote say how many times the text was quoted: 1, 3, 7… With any other count (two backslashes, for
+  example) it is not an opening quote and the value is treated as unquoted.
+- The value ends at the quote of the same level (`closingEscapedQuote`). There is no guessing: quoting a
+  text doubles its backslashes and adds one to each quote, so before the closing quote there are those
+  same backslashes plus a multiple of `2 × (barras + 1)`, and before a quote that is part of the value,
+  never. If it is not closed, it is masked to the end, as with the other quotes.
+- The contents are masked and the rest stays: `{\"token\":\"[redacted]\",\"user\":\"ana\"}`. Previously
+  it swallowed the comma and whatever followed up to the first space.
+- A malformed value, containing a quote with the same backslashes as the closing one, is treated like
+  unescaped quotes: attached to a letter, a number or a `_` it is part of the value (`\"ab\"cd\"` is
+  masked whole); followed by punctuation, it closes the value, and what follows stays (`\"ab\",cd\"`
+  leaves `,cd\"`). The latter masks less than the unreviewed PR did when the rest had no spaces: it
+  masked up to the first space, by accident, and the neighboring fields with it. It is the same limit
+  "What it does not cover" already states for unescaped quotes.
+- It still reads each stretch once: the new 1 MiB cases take less than 20 ms.
 
-**En el ocultador** (`redaction.ts`): es una manera nueva de cortar un valor, así que lleva sus
-sondas, como pide "Para las tareas que siguen". Seis más: las tres comillas con una barra y con
-tres. Importan cuando la clave va escrita con menos barras que las comillas que la rodean (un JSON
-armado a mano): `scrub` corta en la `\"` de la clave y el ocultador tiene que reconocer el resto.
-La prueba cruzada lleva cuatro formas nuevas y tres claves difíciles más; sin las sondas fallan las
-cuatro. Además, la prueba del JSON citado ya no se limita a las claves "que JSON escribe igual":
-con nombre delante, `scrub` tapa el valor entero, así que van todas, citadas una, dos y tres veces.
+**In the redactor** (`redaction.ts`): this is a new way of cutting a value, so it gets its probes, as
+"For the tasks that follow" requires. Six more: the three quotes with one backslash and with three. They
+matter when the password is written with fewer backslashes than the quotes around it (hand-built JSON):
+`scrub` cuts at the password's `\"` and the redactor has to recognize the rest. The cross test adds four
+new forms and three more difficult passwords; without the probes the four fail. Also, the quoted JSON
+test is no longer limited to the passwords "JSON writes unchanged": with a name before it, `scrub` masks
+the whole value, so all of them are used, quoted once, twice and three times.
 
-**Supuesto.** No hay sonda para comillas con siete barras o más. Si una clave va escrita con menos
-barras que las comillas que la rodean dentro de un JSON citado tres veces, queda un trozo en un
-mensaje de error. No pierde ni corrompe datos.
+**Assumption.** There is no probe for quotes with seven backslashes or more. If a password is written
+with fewer backslashes than the quotes around it inside a triple-quoted JSON, a fragment stays in an
+error message. No data is lost or corrupted.
 
-### 2. El principio de un secreto quedaba a la vista si el tope cortaba justo en la marca
+### 2. The start of a secret stayed visible if the cap cut right at the mark
 
-**Qué pasaba.** Si el secreto de una conexión trae su propia credencial (una dirección con su
-clave, un `host=… password=…`), `scrub` le tapa la clave y deja lo de antes. El ocultador busca
-esa forma ya tapada y, en un mensaje cortado a 4000, también su principio. Con las sondas nuevas
-esa misma forma aparecía además como "resto", con un `lead` que descontaba todo hasta la marca, y
-ese valor pisaba al de la forma. Un mensaje cortado dentro de la marca o justo después dejaba el
-principio: `https://robot:[redacted]…`, `host=db.interno.test user=lectora password=[redacted]…`.
-Con el ocultador de main no pasaba (se comprobó, también con el `scrub` nuevo): era de este
-cambio.
+**What was happening.** If a connection's secret contains its own credential (a URL with its password, a
+`host=… password=…`), `scrub` masks the password and leaves what comes before. The redactor looks for
+that already-masked form and, in a message truncated at 4000, also for its start. With the new probes
+that same form also showed up as a "leftover", with a `lead` that discounted everything up to the mark,
+and that value overwrote the form's own. A message cut inside the mark or right after it left the start
+visible: `https://robot:[redacted]…`, `host=db.interno.test user=lectora password=[redacted]…`. With
+main's redactor it did not happen (checked, also with the new `scrub`): this change introduced it.
 
-**Qué se hizo.** El `lead` descuenta la marca solo cuando el resto empieza con ella (ahí la marca
-sola no dice de quién es). Si antes de la marca va el principio del secreto, ese principio ya lo
-delata y no se descuenta nada. Prueba: cuatro secretos, cortados en cada punto de su largo.
+**What was done.** The `lead` discounts the mark only when the leftover starts with it (there the mark
+alone does not say whose it is). If the start of the secret comes before the mark, that start already
+identifies it and nothing is discounted. Test: four secrets, cut at each point of their length.
 
-### Lo que la revisión comprobó y no cambió
+### What the review checked and did not change
 
-- **Lo que tapa de más no estropea nada guardado que se vuelva a usar.** `scrub` y `redact`
-  corren en cuatro lugares: el registro, `SourceError`, el motivo de una corrida (`job_run.error`)
-  y el antes y después de la auditoría. Los tres últimos se guardan, tapados para siempre, y solo
-  se muestran; es a propósito. Ninguna consulta, versión de dataset ni configuración que después
-  se ejecute pasa por ahí. Una precisión: hoy ninguna fila de auditoría guarda SQL (guarda
-  nombres, descripciones, notas y configuración legible), así que el caso de `where token =
-  {{token}}` se ve en el mensaje de la fuente, no en la auditoría.
-- **Un texto normal queda igual**: 50 mensajes comunes de Postgres, de BigQuery y de una API, en
-  español e inglés, y trazas con direcciones.
-- **Las pruebas que había no cambiaron** lo que esperan.
+- **Over-masking damages nothing that is saved and reused.** `scrub` and `redact` run in four places:
+  the log, `SourceError`, the reason of a run (`job_run.error`) and the before and after of the audit.
+  The last three are saved, masked permanently, and are only displayed; that is intentional. No query,
+  dataset version or configuration that is later executed goes through there. One clarification: today
+  no audit row saves SQL (it saves names, descriptions, notes and readable configuration), so the case
+  of `where token = {{token}}` shows in the source message, not in the audit.
+- **A normal text stays unchanged**: 50 common messages from Postgres, BigQuery and an API, in Spanish
+  and English, and stacks with addresses.
+- **The existing tests did not change** their expectations.
 
-### Queda abierto (menores, van a issue)
+### What remains open (minor ones, left for an issue)
 
-- **Nombres que el registro tapa como campo y no dentro de un texto**: `secret_key`,
-  `access_key`, `aws_secret_access_key`, `encryption_key`, `signing_key`, `master_key`,
-  `passphrase`, además de los que ya nombra "Qué no cubre". Es una línea por nombre.
-- **El separador escrito con `%`** (`password%3Dabc`, `token%3Aabc`), como queda una dirección
-  dentro de un parámetro de otra. Igual una dirección con clave escrita con `%`
-  (`postgres%3A%2F%2Fu%3Aclave%40h`), que ya pasaba en main.
-- **Una llave sin comillas** detrás de `private_key:` o `private_key=`: se tapa `-----BEGIN` y
-  queda el resto. Pide una regla por la forma del bloque (`-----BEGIN … PRIVATE KEY-----`).
-- **Signos de otro ancho** (`password＝abc`, `password：abc`) y un espacio sin ancho antes del
-  separador; una cabecera partida en dos líneas (`Authorization: Bearer` y la ficha abajo).
-- **Una ficha en la ruta de una dirección** (`/invite/<ficha>`, también dentro de `?next=`): ninguna
-  regla la ve. Hoy la app no registra direcciones.
-- **Tapa de más con forma rara**: `password == null` queda `password =[redacted] null`, y en un
-  error de consulta a la base `"token" = $1` pierde el `$1`.
-- **Al rearmar un error, `scrub` puede comerse el `…` de un mensaje cortado** dentro de un valor
-  (`token="abc…` queda `token="[redacted]`): deja de verse que se cortó. No queda nada a la vista.
+- **Names the log masks as a field but not inside text**: `secret_key`, `access_key`,
+  `aws_secret_access_key`, `encryption_key`, `signing_key`, `master_key`, `passphrase`, besides those
+  "What it does not cover" already names. It is one line per name.
+- **The separator written with `%`** (`password%3Dabc`, `token%3Aabc`), as a URL inside another's
+  parameter is written. The same for a URL with its password written with `%`
+  (`postgres%3A%2F%2Fu%3Aclave%40h`), which already happened in main.
+- **A key without quotes** behind `private_key:` or `private_key=`: `-----BEGIN` is masked and the rest
+  stays. It needs a rule based on the shape of the block (`-----BEGIN … PRIVATE KEY-----`).
+- **Full-width characters** (`password＝abc`, `password：abc`) and a zero-width space before the
+  separator; a header split across two lines (`Authorization: Bearer` and the token below).
+- **A token in a URL path** (`/invite/<ficha>`, also inside `?next=`): no rule sees it. The app logs no
+  URLs today.
+- **It over-masks some odd shapes**: `password == null` becomes `password =[redacted] null`, and in a
+  database query error `"token" = $1` loses the `$1`.
+- **When rebuilding an error, `scrub` may swallow the `…` of a truncated message** inside a value
+  (`token="abc…` becomes `token="[redacted]`): you can no longer tell it was truncated. Nothing is left
+  visible.

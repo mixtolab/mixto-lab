@@ -1,7 +1,7 @@
 /**
- * El paso previo pone las cabeceras de seguridad en toda respuesta y le pasa al marco el nonce de
- * cada petición (ADR 0058). Aquí se llama directo; los recorridos (`e2e/cabeceras.spec.ts`) lo
- * comprueban contra la app servida.
+ * The pre-step sets the security headers on every response and passes to the framework the nonce of
+ * each request (ADR 0058). Here it is called directly; the walkthroughs (`e2e/cabeceras.spec.ts`)
+ * check it against the served app.
  */
 import { randomBytes } from "node:crypto";
 import { NextRequest } from "next/server";
@@ -24,7 +24,8 @@ async function proxyFor(appUrl: string, extra: Record<string, string> = {}) {
   return (await import("./proxy")).proxy;
 }
 
-// La primera vez, importar el paso previo compila todo lo que trae: va fuera del plazo de una prueba.
+// The first time, importing the pre-step compiles everything it brings: it goes outside a test's
+// deadline.
 beforeAll(async () => {
   await proxyFor("https://bi.ejemplo.test");
   vi.unstubAllEnvs();
@@ -48,7 +49,7 @@ describe("cabeceras desde el paso previo", () => {
   it("una página: política con nonce nuevo, que también llega al marco en la petición", async () => {
     const proxy = await proxyFor("http://localhost:3000");
     const response = await proxy(
-      // Quien pide no elige el nonce: lo que traiga se pisa.
+      // Whoever asks does not choose the nonce: whatever they bring is overwritten.
       request("http://localhost:3000/w/huerto", { headers: { "x-nonce": "elegido-afuera" } }),
     );
     const policy = response.headers.get("content-security-policy");

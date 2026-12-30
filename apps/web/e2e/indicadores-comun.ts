@@ -1,4 +1,4 @@
-/** Lo que los recorridos de indicadores comprueban, en escritorio y en teléfono. */
+/** What the KPI walkthroughs check, on desktop and on a phone. */
 import { expect, type Page } from "./fixtures";
 import {
   ESTADOS,
@@ -8,7 +8,7 @@ import {
   tituloDeEstado,
 } from "./indicadores";
 
-/** Los textos de la app en cada idioma, leídos de las claves: aquí no se copia ninguno. */
+/** The app texts in each language, read from the keys: none is copied here. */
 async function textos(idioma: "es" | "en") {
   const { default: m } = await import(`../messages/${idioma}.json`, { with: { type: "json" } });
   return m;
@@ -17,23 +17,23 @@ async function textos(idioma: "es" | "en") {
 export const celda = (page: Page, titulo: string) =>
   page.getByRole("region", { name: titulo, exact: true });
 
-/** El texto de una celda con los espacios duros de los números vueltos espacios simples. */
+/** The text of a cell with the hard spaces of the numbers turned into plain spaces. */
 const llano = async (page: Page, titulo: string) =>
   ((await celda(page, titulo).textContent()) ?? "").replace(/\s+/g, " ");
 
 /**
- * Las tarjetas, la fila y los medidores muestran sus números, escritos con el idioma del espacio
- * (`es`), y sus textos en el idioma de la pantalla. Lo de abajo se dibuja al acercarse: se recorre
- * la página antes de mirar.
+ * The cards, the row and the gauges show their numbers, written with the workspace language (`es`),
+ * and their texts in the screen language. What is below is drawn on approaching: the page is gone
+ * through before looking.
  */
 export async function comprobarIndicadores(page: Page, idioma: "es" | "en"): Promise<void> {
   const { widgets: w } = await textos(idioma);
   const con = (texto: string, valores: Record<string, string>) =>
     Object.entries(valores).reduce((t, [clave, valor]) => t.replace(`{${clave}}`, valor), texto);
 
-  // La cifra va abreviada desde un millón, y su variación es relativa: (48,2 − 45,4) / 45,4.
-  // Al recargar, el navegador puede dejar la página corrida hacia abajo: sin volver a la celda,
-  // que sus datos lleguen depende de si se miró antes o después de que se corriera.
+  // The figure goes abbreviated from a million up, and its change is relative: (48,2 − 45,4) /
+  // 45,4. On reloading, the browser may leave the page scrolled down: without going back to the
+  // cell, whether its data arrives depends on whether one looked before or after it scrolled.
   const venta = celda(page, "Venta neta");
   await venta.scrollIntoViewIfNeeded();
   await expect(venta.locator("[data-direction=up]")).toBeVisible();
@@ -43,18 +43,18 @@ export async function comprobarIndicadores(page: Page, idioma: "es" | "en"): Pro
   expect(textoVenta).toContain(con(w.shared.versus, { value: "45,4 M" }));
   expect(textoVenta).toContain(con(w.shared.goalProgress, { percent: "101,5 %", goal: "47,5 M" }));
   expect(textoVenta).toContain(w.shared.delta.up);
-  // El minigráfico, dicho con palabras, y su tabla en orden de fecha (la respuesta llega al revés).
+  // The sparkline, said in words, and its table in date order (the response arrives reversed).
   await expect(venta.getByRole("img")).toHaveAccessibleName(
     con(w.shared.trendSummary, { from: "41", to: "52", min: "40", max: "52" }),
   );
   await expect(venta.getByRole("row")).toHaveCount(14);
   await expect(venta.getByRole("rowheader").first()).toHaveText("1 mar 2026");
 
-  // Bajo el millón, entera.
+  // Under a million, whole.
   expect(await llano(page, "Unidades")).toContain("182.430");
   expect(await llano(page, "Unidades")).toContain(con(w.shared.versus, { value: "176.940" }));
 
-  // Entre dos porcentajes la variación va en puntos: 23,8 % − 24,4 %.
+  // Between two percentages the change goes in points: 23,8 % − 24,4 %.
   const conversion = await llano(page, "Conversión");
   expect(conversion).toContain("23,8 %");
   expect(conversion).toContain(con(w.shared.points, { value: "-0,6" }));
@@ -75,7 +75,7 @@ export async function comprobarIndicadores(page: Page, idioma: "es" | "en"): Pro
   expect(textoFila).toContain(con(w.shared.points, { value: "+0,4" }));
   expect(textoFila).toContain(w.shared.delta.down);
 
-  // 35,6 M de 47,5 M: 74,9 %. El medidor lleva el valor escrito, con su decimal.
+  // 35,6 M of 47,5 M: 74,9 %. The gauge carries the value written, with its decimal.
   const medidor = celda(page, "Meta de la semana");
   await medidor.scrollIntoViewIfNeeded();
   await expect(medidor.getByRole("meter", { name: w.goalGauge.label })).toHaveAttribute(
@@ -87,14 +87,14 @@ export async function comprobarIndicadores(page: Page, idioma: "es" | "en"): Pro
   expect(textoMedidor).toContain("35,6 M");
   expect(textoMedidor).toContain("47,5 M");
 
-  // La meta escrita en las opciones: 600 de 800.
+  // The goal written in the options: 600 of 800.
   const escrito = celda(page, "Meta escrita a mano");
   await escrito.scrollIntoViewIfNeeded();
   await expect(escrito.getByRole("meter")).toHaveAttribute("value", "75");
   expect(await llano(page, "Meta escrita a mano")).toContain("75,0 %");
   expect(await llano(page, "Meta escrita a mano")).toMatch(/600 \S+ 800/);
 
-  // El número destacado: la cifra y el texto de la página, con su salto de renglón (ADR 0209).
+  // The highlighted number: the figure and the page text, with its line break (ADR 0209).
   const destacado = celda(page, "Clientes nuevos");
   await destacado.scrollIntoViewIfNeeded();
   await expect(destacado.locator("[data-figure]")).toHaveText("1284");
@@ -109,7 +109,7 @@ export async function comprobarIndicadores(page: Page, idioma: "es" | "en"): Pro
   expect(renglones).toBeGreaterThanOrEqual(2);
   expect(await llano(page, "Pedidos a tiempo")).toContain("93,2 %");
 
-  // La viñeta: 35,6 M sobre una escala de 0 a 50 M, con la meta de 47,5 M y tres rangos.
+  // The bullet: 35,6 M on a scale from 0 to 50 M, with the goal of 47,5 M and three ranges.
   const vineta = celda(page, "Venta contra la meta");
   await vineta.scrollIntoViewIfNeeded();
   await expect(vineta.getByRole("img")).toHaveAccessibleName(
@@ -124,7 +124,7 @@ export async function comprobarIndicadores(page: Page, idioma: "es" | "en"): Pro
   expect(await llano(page, "Venta contra la meta")).toContain(
     avance({ percent: "74,9 %", goal: "47,5 M" }),
   );
-  // La de las opciones: 5 devoluciones con meta de 3, donde lo bueno es bajar: no se marca.
+  // The options one: 5 returns with a goal of 3, where good is going down: it is not marked.
   const escrita = celda(page, "Devoluciones del mes");
   await escrita.scrollIntoViewIfNeeded();
   await expect(escrita.locator("[data-reached]")).toHaveCount(0);
@@ -134,8 +134,8 @@ export async function comprobarIndicadores(page: Page, idioma: "es" | "en"): Pro
 }
 
 /**
- * El dibujo de la viñeta ocupa el ancho de su celda sin pedirle alto: la celda mide lo que piden
- * sus dos filas de grilla, y la barra y la raya de la meta quedan dentro del dibujo.
+ * The bullet drawing takes the width of its cell without asking it for height: the cell measures
+ * what its two grid rows ask, and the bar and the goal line stay inside the drawing.
  */
 export async function comprobarVineta(page: Page, titulo: string): Promise<void> {
   const caja = celda(page, titulo);
@@ -147,7 +147,7 @@ export async function comprobarVineta(page: Page, titulo: string): Promise<void>
     return {
       alto: r.height,
       minimo: Number.parseFloat(estilo.minHeight),
-      // El ancho de adentro: sin el borde (`clientWidth`) y sin el relleno.
+      // The inner width: without the border (`clientWidth`) and without the padding.
       ancho:
         e.clientWidth -
         Number.parseFloat(estilo.paddingLeft) -
@@ -159,7 +159,9 @@ export async function comprobarVineta(page: Page, titulo: string): Promise<void>
   expect(medida.dibujo).toBeCloseTo(medida.ancho, 0);
 }
 
-/** La caja justa del texto de la cifra que va dentro del arco del medidor, sin el aire de su línea. */
+/**
+ * The tight box of the text of the figure that goes inside the gauge arc, without the air of its line.
+ */
 export const cifraDelMedidor = (page: Page, titulo: string) =>
   celda(page, titulo)
     .locator("svg ~ p > span")
@@ -171,8 +173,8 @@ export const cifraDelMedidor = (page: Page, titulo: string) =>
     });
 
 /**
- * Cada tipo, cargando, sin datos y con error: el estado lo dibuja el visor con el catálogo de
- * estados (ADR 0161) y el widget no aparece. Los demás widgets de la página no se enteran.
+ * Each type, loading, without data and with error: the state is drawn by the viewer with the state
+ * catalog (ADR 0161) and the widget does not appear. The other widgets of the page do not notice.
  */
 export async function comprobarEstados(page: Page, idioma: "es" | "en"): Promise<void> {
   const m = await textos(idioma);
@@ -186,16 +188,16 @@ export async function comprobarEstados(page: Page, idioma: "es" | "en"): Promise
         falla: m.viewer.sourceErrors.timeout,
       }[estado];
       await expect(caja).toContainText(esperado);
-      // Ninguna cifra ni dibujo de indicador en una celda que no tiene datos.
+      // No KPI figure or drawing in a cell that has no data.
       await expect(caja.locator("[data-direction], meter, dl, [data-figure]")).toHaveCount(0);
     }
   }
 }
 
 /**
- * El nombre de 60 letras de la fila se lee entero: no desborda su caja (cortado con puntos
- * suspensivos, el texto entero mide más que lo que se ve) y, como no cabe en un renglón, se parte
- * en más de uno.
+ * The 60-letter name of the row is read whole: it does not overflow its box (cut with an ellipsis,
+ * the whole text measures more than what is seen) and, since it does not fit on one line, it breaks
+ * into more than one.
  */
 export async function comprobarNombreLargo(page: Page): Promise<void> {
   const nombre = celda(page, "Resumen de la semana").getByRole("term").first();

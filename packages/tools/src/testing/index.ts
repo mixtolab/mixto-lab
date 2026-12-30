@@ -1,2 +1,2 @@
-/** Las herramientas de mentira y su espacio en memoria: el ejemplo de cómo se escribe una. */
+/** The fake tools and their in-memory workspace: the example of how one is written. */
 export * from "./memory-workspace";

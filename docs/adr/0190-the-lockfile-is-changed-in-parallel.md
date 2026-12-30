@@ -1,38 +1,38 @@
-# 0190. `pnpm-lock.yaml` se cambia en paralelo y entra de a uno
+# 0190. `pnpm-lock.yaml` is changed in parallel and goes in one at a time
 
-Fecha: 2026-11-27. Estado: aceptada (el equipo, 27-nov-2026). No toca código del producto.
+Date: 2026-11-27. Status: accepted (the team, 27-Nov-2026). It does not touch product code.
 
-## Contexto
+## Context
 
-La regla era que solo una tarea a la vez cambiara `pnpm-lock.yaml`, como con las migraciones. Las
-tareas de widgets de F2 (13, 14 y 15, y las que siguen) agregan cada una su paquete al repo, y cada
-paquete nuevo escribe su importador en el lockfile. Con la regla vieja, esas tareas iban en fila
-aunque no compartan ningún otro archivo, y el M1 quedaba sin trabajo.
+The rule was that only one task at a time change `pnpm-lock.yaml`, as with migrations. The
+F2 widget tasks (13, 14 and 15, and those that follow) each add their package to the repo, and each
+new package writes its importer in the lockfile. With the old rule, those tasks went in a queue
+although they share no other file, and the M1 was left without work.
 
-Una migración y el lockfile no se parecen en lo que importa. Dos migraciones que se cruzan pueden
-llevar el mismo número o depender de un orden, y por eso la segunda se vuelve a generar. El lockfile
-no se escribe a mano: es lo que `pnpm install` deduce de todos los `package.json`. Si dos ramas lo
-cambian, mezclar main y correr `pnpm install` da el mismo archivo que habría dado hacer las dos
-tareas en fila.
+A migration and the lockfile are not alike in what matters. Two migrations that cross can
+carry the same number or depend on an order, and that is why the second is generated again. The lockfile
+is not written by hand: it is what `pnpm install` deduces from all the `package.json`. If two branches
+change it, merging main and running `pnpm install` gives the same file that doing the two
+tasks in a queue would have given.
 
-## Decisión
+## Decision
 
-- Varias tareas pueden cambiar `pnpm-lock.yaml` a la vez. Las migraciones siguen de a una.
-- Antes de su control, cada tarea mezcla `origin/main` y corre `pnpm install`. Si la mezcla choca en
-  el lockfile, el choque no se arregla a mano: se toma cualquiera de los dos lados y `pnpm install`
-  lo vuelve a escribir.
-- Entran a main de a una, como todas. Cuando una entra, la siguiente repite la mezcla y
-  `pnpm install` antes de su control.
+- Several tasks can change `pnpm-lock.yaml` at once. Migrations are still one at a time.
+- Before its control, each task merges `origin/main` and runs `pnpm install`. If the merge conflicts in
+  the lockfile, the conflict is not fixed by hand: either of the two sides is taken and `pnpm install`
+  writes it again.
+- They enter main one at a time, like all. When one enters, the next repeats the merge and
+  `pnpm install` before its control.
 
-## Qué lo hace seguro
+## What makes it safe
 
-El control instala con `pnpm install --frozen-lockfile` sobre el árbol mezclado con main. Si el
-lockfile no corresponde a los `package.json` de ese árbol, porque alguien se saltó `pnpm install`
-después de mezclar, el primer paso sale rojo y no entra nada.
+The control installs with `pnpm install --frozen-lockfile` over the tree merged with main. If the
+lockfile does not correspond to the `package.json` of that tree, because someone skipped `pnpm install`
+after merging, the first step comes out red and nothing goes in.
 
-## Lo que se supone
+## What is assumed
 
-Se supone que `pnpm install` sobre un lockfile existente solo resuelve lo que cambió y deja las
-otras versiones como estaban. Si no fuera así, alguna dependencia subiría de versión sin que nadie
-lo pidiera; el diff del lockfile en el PR lo deja a la vista y las pruebas corren con esas
-versiones, así que no se pierde ni se corrompe nada.
+It is assumed that `pnpm install` over an existing lockfile only resolves what changed and leaves the
+other versions as they were. If it were not so, some dependency would go up in version without anyone
+asking for it; the diff of the lockfile in the PR leaves it in sight and the tests run with those
+versions, so nothing is lost or corrupted.

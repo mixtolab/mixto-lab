@@ -10,7 +10,7 @@ import { printFormula } from "./print";
 import { randomRowFormula, seededRandom } from "./random-formulas";
 import { parseFormula } from "./text";
 
-/** Una fila de prueba: el tipo de cada columna y su valor como viaja. */
+/** A test row: the type of each column and its value as it travels. */
 type TestRow = Readonly<Record<string, readonly [FormulaType, unknown]>>;
 const ROW: TestRow = {
   cinco: ["integer", 5],
@@ -32,7 +32,7 @@ const ROW: TestRow = {
   json: ["json", { a: 1 }],
 };
 const SETTINGS: FormulaSettings = {
-  // Tres horas detrás de UTC, sin cambio de hora: el instante cae el día anterior.
+  // Three hours behind UTC, without clock change: the instant falls on the previous day.
   zone: zoneClock("Etc/GMT+3"),
   weekStart: 1,
   today: "2026-12-26",
@@ -77,7 +77,7 @@ const calculate = (...args: Parameters<typeof calculated>) => calculated(...args
 const byRow = (text: string) => calculate(read(text));
 const total = (text: string) => calculate(read(text), "exact");
 
-/** Los casos de cada función del catálogo. Sumar una función pide sumar los suyos. */
+/** The cases of each function of the catalog. Adding a function asks to add its own. */
 const CASES: Readonly<Record<string, readonly (readonly [string, unknown])[]>> = {
   add: [
     ["[cinco] + [tres]", 8],
@@ -139,7 +139,7 @@ const CASES: Readonly<Record<string, readonly (readonly [string, unknown])[]>> =
     ["IF([sí], 1, 2)", 1],
     ["IF([duda], 1, 2)", 2],
     ["IF(NOT([sí]), 1)", null],
-    // Un camino que es aproximado hace aproximada a la fórmula entera.
+    // A path that is approximate makes the whole formula approximate.
     ["IF([sí], [precio], [peso])", 19.9],
     ["IF([cero] = 0, 0, 1 / [cero])", 0],
   ],
@@ -261,13 +261,13 @@ const CASES: Readonly<Record<string, readonly (readonly [string, unknown])[]>> =
     ["QUARTER([día])", 1],
     ["QUARTER(DATE(2026, 12, 1))", 4],
   ],
-  // El instante es el 31 de enero en la zona; el reloj dice 1 de febrero y no se mueve.
+  // The instant is January 31 in the zone; the clock says February 1 and does not move.
   month: [
     ["MONTH([instante])", 1],
     ["MONTH([reloj])", 2],
   ],
   day: [["DAY([instante])", 31]],
-  // Sábado.
+  // Saturday.
   weekday: [["WEEKDAY([día])", 6]],
   hour: [
     ["HOUR([instante])", 22],
@@ -326,7 +326,7 @@ describe("los números", () => {
     ['MID("abcdef", 0.3 / 0.1, 0.3 / 0.1)', "cde"],
     ['DATEADD([día], 0.3 / 0.1, "day")', "2026-02-03"],
     ["DATE(2026, 0.3 / 0.1, 1)", "2026-03-01"],
-    // Lo que de verdad tiene decimales se corta, o no es una fecha.
+    // What really has decimals is cut, or is not a date.
     ['LEFT("abcdef", 2.9)', "ab"],
     ['DATEADD([día], -1.9, "day")', "2026-01-30"],
     ['LEFT("abcdef", 2.99999999999999999999)', "ab"],
@@ -342,7 +342,7 @@ describe("los números", () => {
   });
 
   it("por fila, un paso aproximado lo es aunque el camino tomado sea exacto", () => {
-    // Exacto daría 0; una fuente, que fija el tipo de cada paso, da esto mismo.
+    // Exact would give 0; a source, which fixes the type of each step, gives this same thing.
     const text = "IF([sí], 0.3, [peso]) - 3 * IF([sí], 0.1, [peso])";
     expect(byRow(text)).toBe(0.3 - 3 * 0.1);
     expect(byRow("0.3 / 0.1")).toBe(0.3 / 0.1);
@@ -353,7 +353,7 @@ describe("los números", () => {
     const written = (value: number) => writeValue(exactOfFloat(value), "decimal");
     expect(written(12345678901234.25)).toBe("12345678901234.2");
     expect(written(-12345678901234.75)).toBe("-12345678901234.8");
-    // Parece un empate escrito corto, pero el número está un poco por debajo.
+    // It looks like a tie written short, but the number is a bit below.
     expect(written(2.000000000000005)).toBe("2.00000000000000");
     expect(written(1.000000000000015)).toBe("1.00000000000002");
   });
@@ -419,7 +419,7 @@ describe("los topes del cálculo", () => {
   });
 
   it("el tope de un texto cuenta letras, no unidades de JavaScript", () => {
-    // 1.000 emojis por 60 son 60.000 letras y 120.000 unidades.
+    // 1,000 emojis by 60 are 60,000 letters and 120,000 units.
     const emojis = "😀".repeat(1_000);
     const times = (count: number) => `REPLACE("${"a".repeat(count)}", "a", "${emojis}")`;
     expect(byRow(`LEN(${times(60)})`)).toBe(60_000);
@@ -521,7 +521,7 @@ it("ninguna fórmula al azar falla, y su resultado calza con su tipo", { timeout
     if (value !== null && !fits[type]) wrong.push(`${printFormula(formula)} dio ${text}`);
   }
   expect(wrong).toEqual([]);
-  // Que no pase por estar todo vacío.
+  // That it does not pass for being all empty.
   expect(seen.full).toBeGreaterThan(2_000);
   expect(seen.empty).toBeGreaterThan(300);
 });

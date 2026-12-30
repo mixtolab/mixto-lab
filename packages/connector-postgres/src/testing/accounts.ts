@@ -1,6 +1,6 @@
 /**
- * Una cuenta que solo lee, para las pruebas que consultan por el conector. La cuenta que
- * administra el servidor de prueba es superusuaria, y con una así el conector no consulta (ADR
+ * An account that only reads, for the tests that query through the connector. The account that
+ * administers the test server is superuser, and with such a one the connector does not query (ADR
  * 0234).
  */
 import { randomBytes } from "node:crypto";
@@ -13,14 +13,14 @@ export interface ReaderAccount {
 }
 
 /**
- * Crea la cuenta en el servidor de `adminUrl`, con lectura de todas las tablas (también las que
- * se creen después). Quien la pide la borra con `drop` al terminar.
+ * Creates the account in the `adminUrl` server, with read on all the tables (also those created
+ * later). Whoever asks for it deletes it with `drop` on finishing.
  */
 export async function createReaderAccount(adminUrl: string): Promise<ReaderAccount> {
   const user = `mxc_consulta_${randomBytes(5).toString("hex")}`;
   const password = `mxs-${randomBytes(12).toString("hex")}`;
-  // Las cuentas son del servidor: se administran desde su base de mantenimiento, así `drop`
-  // sirve aunque la base de la prueba ya no exista.
+  // Accounts belong to the server: they are administered from its maintenance database, so `drop`
+  // serves even if the test database no longer exists.
   const maintenance = new URL(adminUrl);
   maintenance.pathname = "/postgres";
   const run = async (statements: readonly string[]): Promise<void> => {

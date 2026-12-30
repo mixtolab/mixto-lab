@@ -1,8 +1,8 @@
 /**
- * Preguntarle a un modelo publicado (F5a tarea 6, ADR 0246), contra un Postgres de verdad y con los
- * datos de referencia (inventados). Aquí se prueba lo que pone el servicio: qué se publicó, quién
- * puede preguntar, qué ve cada persona y por dónde corre cada sentencia. Las cuentas del motor se
- * prueban en `model-engine.test.ts`.
+ * Asking a published model (F5a task 6, ADR 0246), against a real Postgres and with the reference
+ * data (made up). Here what the service adds is tested: what was published, who can ask, what each
+ * person sees and where each statement runs. The engine counts are tested in
+ * `model-engine.test.ts`.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -60,7 +60,7 @@ import { ShapeRunner, shapePoolOf } from "./shape-runner";
 import { addMember, insertUser, insertWorkspace, roomy } from "./test-helpers";
 import { compiledWorker, SHAPE_WORKER } from "./testing/compiled-worker";
 
-// Las formas corren en un hilo: aquí arranca ya compilado (ADR 0263).
+// The shapes run in a thread: here it starts already compiled (ADR 0263).
 const COMPILED = await compiledWorker(SHAPE_WORKER);
 
 const route = vi.hoisted(
@@ -116,7 +116,10 @@ const box = createSecretBox({
 });
 
 let t: TestDatabase;
-/** La cuenta con que consulta el conector: la que administra el servidor no sirve (ADR 0234). */
+/**
+ * The account the connector queries with: the one that administers the server does not serve (ADR
+ * 0234).
+ */
 let reader: ReaderAccount;
 let db: Database;
 let dir: string;
@@ -126,13 +129,13 @@ let connectionId: string;
 let modelId: string;
 let governedModelId: string;
 let stores: string;
-/** Ve todas las regiones. */
+/** Sees all regions. */
 let ana: Actor;
-/** Ve una sola región. */
+/** Sees a single region. */
 let beto: Actor;
-/** Puede editar consultas, sin ninguna región concedida. */
+/** Can edit queries, without any granted region. */
 let carla: Actor;
-/** Solo ve páginas. */
+/** Only sees pages. */
 let dario: Actor;
 let region: string;
 
@@ -227,7 +230,7 @@ const ask = (
   }).then(({ answer }) => answer);
 };
 
-/** Las filas como `[corte, cifra, …]`, con las cifras en número, para compararlas. */
+/** The rows as `[cut, figure, …]`, with the figures as numbers, to compare them. */
 const figures = (answer: DataModelAnswer) =>
   answer.rows.map((row) =>
     row.map((value, i) =>
@@ -335,7 +338,7 @@ beforeAll(async () => {
     tables: {
       lineas: { kind: "rows", datasetId: lines, key: ["venta_id", "linea"] },
       tiendas: { kind: "rows", datasetId: stores, key: ["tienda_id"] },
-      // Dos tablas sobre el mismo dataset, cada una con su valor del parámetro.
+      // Two tables over the same dataset, each with its parameter value.
       primeras: { kind: "rows", datasetId: from, params: { minimo: 1 } },
       segundas: { kind: "rows", datasetId: from, params: { minimo: 2 } },
     },
@@ -371,7 +374,7 @@ beforeAll(async () => {
     openTables: [],
   });
 
-  // La política va después de publicar: cada quien ve las regiones que tiene concedidas.
+  // The policy goes after publishing: each one sees the regions granted to them.
   const attribute = await createUserAttribute({ db }, ana, {
     workspaceId,
     key: "region",
@@ -432,7 +435,7 @@ describe("preguntarle a un modelo publicado", () => {
     const total = await ask(beto, { measures: ["venta"] });
     expect(figures(total)).toEqual([[Number(only?.[0])]]);
 
-    // Sin ninguna región concedida no llega ninguna cifra.
+    // Without any granted region no figure arrives.
     const none = await ask(carla, { measures: ["venta"], by: [{ dimension: "region" }] });
     expect(figures(none)).toEqual([]);
   });
@@ -498,7 +501,7 @@ describe("una columna protegida", () => {
       const limited = await ask(beto, { measures: ["venta"] });
       expect(limited.rows.flat().filter((value) => value !== null)).toEqual([]);
       expect(limited.notices.map((notice) => notice.code)).toContain("restricted");
-      // El agente de quien sí puede tampoco la recibe (ADR 0271).
+      // The agent of whoever can does not receive it either (ADR 0271).
       const agent = { origin: "agent", agentOutput: "rows" } as const;
       const received = await ask(ana, { measures: ["venta"] }, modelId, agent);
       expect(received.rows.flat().filter((value) => value !== null)).toEqual([]);
@@ -516,7 +519,7 @@ describe("un agente", () => {
     const as = (agentOutput?: "structure" | "aggregates" | "rows") =>
       ask(ana, question, modelId, { origin: "agent", ...(agentOutput ? { agentOutput } : {}) });
     expect((await as("rows")).rows).toEqual(person.rows);
-    // Sus cifras no pasan por la regla de los grupos de una fila: cuentan como filas.
+    // Its figures do not go through the rule of one-row groups: they count as rows.
     for (const level of ["aggregates", "structure", undefined] as const) {
       expect((await failure(as(level))).details.reason).toBe("agent_output_restricted");
     }
@@ -524,7 +527,7 @@ describe("un agente", () => {
 });
 
 describe("el calendario no muestra una fecha que no se puede ver", () => {
-  /** La misma pregunta que haría una pantalla: por la ruta, con la sesión de la persona. */
+  /** The same question a screen would ask: through the route, with the person's session. */
   async function post(actor: Actor, id: string, question: Record<string, unknown>) {
     route.userId = actor.userId;
     const response = await queryRoute.POST(
@@ -590,7 +593,7 @@ describe("el calendario no muestra una fecha que no se puede ver", () => {
       expect(answer.status).toBe(200);
       return answer.json.rows.map((row: unknown[]) => row[0]);
     };
-    // Sin política, quien no es dueña ve los días.
+    // Without a policy, a non-owner sees the days.
     expect((await days(beto)).length).toBeGreaterThan(1);
 
     const close = (kind: "sensitive" | "hidden" | null) =>
@@ -634,7 +637,7 @@ describe("el calendario no muestra una fecha que no se puede ver", () => {
       unit: null,
       role: "dimension",
     });
-    // Un calendario que dice lo mismo que ir siete días atrás.
+    // A calendar that says the same as going seven days back.
     const calendar = await publishedDataset(
       "Semana contra semana",
       `select d::date as fecha, (d - interval '7 days')::date as comparada
@@ -700,7 +703,8 @@ describe("el calendario no muestra una fecha que no se puede ver", () => {
     expect(unknown.status).toBe(400);
     expect(unknown.json.error.details.reason).toBe("rule_not_found");
 
-    // Quien no ve parte del calendario no compara con él, y se le dice que es por permiso.
+    // Whoever does not see part of the calendar does not compare with it, and is told it is because
+    // of permission.
     await setDatasetAccess({ db }, ana, {
       workspaceId,
       datasetId: calendar,
@@ -746,7 +750,7 @@ describe("un widget de una página que pregunta al modelo", () => {
       document,
     });
 
-  /** Publica una página con estos widgets y devuelve quien pide sus datos. */
+  /** Publishes a page with these widgets and returns whoever asks for its data. */
   async function published(widgets: Record<string, unknown>[]) {
     const made = await newPage(documentOf(widgets));
     const target = { workspaceId, pageId: made.page.id };
@@ -806,13 +810,13 @@ describe("un widget de una página que pregunta al modelo", () => {
     const whole = await data(ana);
     expect(sorted(whole.get("w1"))).toEqual(await expected());
     expect(whole.get("w2")).toEqual(whole.get("w1"));
-    // Sin nada elegido en la variable, el filtro no se aplica.
+    // With nothing chosen in the variable, the filter does not apply.
     expect(sorted(whole.get("w3"))).toEqual(await expected());
     const chosen = await data(ana, { zona: region });
     expect(chosen.get("w3")).toEqual(await expected(`s.region = '${region}'`));
 
-    // Quien solo ve páginas no puede preguntarle al modelo, pero sí ver la publicada, y solo con
-    // lo que su política le deja: sin región concedida no le llega ninguna fila.
+    // Whoever only sees pages cannot ask the model, but can see the published one, and only with
+    // what their policy leaves them: without a granted region no row reaches them.
     expect((await failure(ask(dario, { measures: ["venta"] }))).code).toBe("forbidden");
     expect((await data(dario)).get("w1")).toEqual([]);
     expect((await data(beto)).get("w1")).toEqual(await expected(`s.region = '${region}'`));
@@ -846,7 +850,7 @@ describe("un widget de una página que pregunta al modelo", () => {
       { values: names },
     );
     expect(result.columns.map((column) => column.divided ?? false)).toEqual([false, true]);
-    // La forma que trae la respuesta es la que usa el widget.
+    // The shape the response brings is the one the widget uses.
     expect(result.columns.map(({ format, decimals }) => [format, decimals])).toEqual([
       ["plain", 1],
       ["plain", 1],
@@ -961,7 +965,7 @@ describe("un widget de una página que pregunta al modelo", () => {
     await deletePage({ db }, ana, target);
     expect(await publishes()).toBe(false);
     await deleteDataModel({ db }, ana, { workspaceId, modelId: own });
-    // Vuelve igual, y el widget es el que dice que su modelo ya no está.
+    // It comes back the same, and the widget is what says its model is no longer there.
     await restorePage({ db }, ana, target);
   });
 });

@@ -1,131 +1,126 @@
-# 0072. El presupuesto del cuerpo y el 503 en el conector de API
+# 0072. The body budget and the 503 in the API connector
 
-Fecha: 2026-11-20. Estado: aceptada, revisada. Arreglo (N3). Toca una ruta
-sensible (`packages/connector-api/src/`): lleva revisión propia. Lo marcado como propuesta no estaba
-pedido.
+Date: 2026-11-20. Status: accepted, reviewed. Fix (N3). It touches a sensitive route
+(`packages/connector-api/src/`): it carries a review of its own. Anything marked as a proposal was not
+requested.
 
-## Qué pasaba
+## What was happening
 
-1. **El cuerpo se leía con el tope de una respuesta, no con lo que quedaba del presupuesto.**
-   `PageWalker.next` llamaba a `readBody(response, MAX_RESPONSE_BYTES)` (16 MiB) y recién después
-   comparaba el total con `maxBytesRead`. Con un presupuesto de 1 MiB y una página de 8 MiB se
-   leían los 8 MiB y el error llegaba al final: en una API que cobra por dato, cada página que no
-   cabía consumía más de lo que el límite permitía.
-2. **Un 503 con `Retry-After`, repetido hasta agotar los reintentos, salía `unavailable`.** `send`
-   lo trata como un pedido de esperar (igual que el 429) y devuelve la respuesta al agotarse, pero
-   `errorForStatus` solo miraba el estado y mandaba todo 5xx a `unavailable`. El ADR 0036 y el
-   comentario de `send` decían `limit_exceeded`.
+1. **The body was read with a response's cap, not with what was left of the budget.** `PageWalker.next`
+   called `readBody(response, MAX_RESPONSE_BYTES)` (16 MiB) and only afterwards compared the total with
+   `maxBytesRead`. With a 1 MiB budget and an 8 MiB page, the 8 MiB were read and the error arrived at
+   the end: with an API that charges by the amount of data, every page that did not fit consumed more
+   than the limit allowed.
+2. **A 503 with `Retry-After`, repeated until exhausting the retries, came out `unavailable`.** `send`
+   treats it as a request to wait (like 429) and returns the response when retries run out, but
+   `errorForStatus` only looked at the status and classified every 5xx as `unavailable`. ADR 0036 and
+   the comment in `send` said `limit_exceeded`.
 
-## Decisión
+## Decision
 
-1. **Cada lectura de cuerpo lleva el menor entre `MAX_RESPONSE_BYTES` y lo que queda del
-   presupuesto** (`maxBytesRead` menos lo ya leído; sin presupuesto, solo el tope de la respuesta).
-   `readBody` cuenta trozo a trozo lo que entrega `response.body` y corta en el primer trozo que
-   pasa el tope: se leen a lo más el tope más ese trozo, se cancela el cuerpo y no se pide más. El
-   error es `limit_exceeded`; si el tope era el presupuesto, el mensaje de la fuente es el del
-   presupuesto (`the read went over N bytes`), el mismo de antes. Un cuerpo que justo cabe se lee.
-2. **Un solo criterio para "el servicio pide ir más despacio"**: `isThrottled(status, headers)`
-   (429, o 503 con `Retry-After`). Lo usan `send` (decide si espera y reintenta) y `errorForStatus`
-   (decide si el error es `limit_exceeded`), así no pueden separarse. Un 503 sin `Retry-After` sigue
-   siendo `unavailable` y no se reintenta. `errorForStatus` ahora recibe las cabeceras; la prueba de
-   conexión pasa por la misma función.
+1. **Each body read is capped at the smaller of `MAX_RESPONSE_BYTES` and what is left of the budget**
+   (`maxBytesRead` minus what was already read; without a budget, only the response cap). `readBody`
+   counts what `response.body` delivers chunk by chunk and cuts at the first chunk that exceeds the cap:
+   at most the cap plus that chunk is read, the body is canceled and no more is asked for. The error is
+   `limit_exceeded`; if the cap was the budget, the source message is that of the budget
+   (`the read went over N bytes`), the same as before. A body that fits exactly is read.
+2. **A single criterion for "the service is asking us to slow down"**: `isThrottled(status, headers)`
+   (429, or 503 with `Retry-After`). `send` uses it (decides whether it waits and retries) and
+   `errorForStatus` (decides whether the error is `limit_exceeded`), so the two cannot drift apart. A
+   503 without `Retry-After` is still `unavailable` and is not retried. `errorForStatus` now receives
+   the headers; the connection test goes through the same function.
 
-### Cómo estaba el cuerpo comprimido (revisado)
+### Where compressed bodies stood (checked)
 
-La puerta a la red (`createGuardedNetwork`) habla con `node:http` y `node:https`, que no piden
-`gzip` ni descomprimen: entrega los bytes tal como vienen por la red, y el conector no pide
-`Accept-Encoding`. Hoy, entonces, lo que se lee de la red y lo que entrega el cuerpo son lo mismo, y
-el tope ya contaba lo correcto. Qué pasa con un servicio que responde comprimido sin que se lo
-pidan (medido con una prueba por la puerta de verdad):
-con `Content-Encoding: gzip` y un cuerpo de 8 MiB de espacios (unos 8 KiB comprimidos), la lectura
-cuenta los bytes comprimidos, que son los que viajaron, y falla al leerlos con `configuration`
-(`The service did not answer JSON`): no sale `limit_exceeded` ni se descomprime en memoria. Con
-un presupuesto de 4 KiB sale `limit_exceeded`; con 64 KiB, `configuration`. La clase
-`configuration` es la de siempre para "no es JSON", pero el mensaje no dice que el servicio mandó
-algo comprimido; queda anotado en "Queda abierto" del PR.
+The network gate (`createGuardedNetwork`) uses `node:http` and `node:https`, which neither request
+`gzip` nor decompress: it delivers the bytes exactly as they arrive over the network, and the connector
+does not send `Accept-Encoding`. Today, then, what is read from the network and what the body delivers
+are the same, and the cap already counted the right thing. Here is what happens with a service that
+answers compressed without being asked (measured with a test through the real gate): with
+`Content-Encoding: gzip` and an 8 MiB body of spaces (about 8 KiB compressed), the read counts the
+compressed bytes, which are the ones that traveled, and fails when parsing them with `configuration`
+(`The service did not answer JSON`): `limit_exceeded` does not come out and it is not decompressed in
+memory. With a 4 KiB budget `limit_exceeded` comes out; with 64 KiB, `configuration`. The
+`configuration` class is the usual one for "not JSON", but the message does not say the service sent
+something compressed; it is noted in the PR's "Remains open".
 
-El conteo tampoco debe depender de que la puerta no descomprima: si un día descomprime,
-`response.body` entrega la salida de descomprimir, que es lo que ocupa memoria, y el tope tiene que
-contar esa. Por eso `readBody` hace las dos cuentas: rechaza sin leer si el `Content-Length`
-anunciado (lo que viaja por la red) ya pasa el tope, también con `Content-Encoding`, y cuenta trozo
-a trozo lo que entrega `response.body` (lo que sale de descomprimir), cortando en el primer trozo
-que lo pasa. Hay pruebas de las dos cosas: un cuerpo codificado que anuncia más que el tope no se
-lee, y uno que anuncia 8 KiB y sale de 8 MiB se corta al pasar 1 MiB.
+The count must not depend on the gate not decompressing either: if one day it does, `response.body`
+delivers the decompressed output, which is what uses memory, and the cap has to count that. That is why
+`readBody` does both counts: it rejects without reading if the announced `Content-Length` (what travels
+over the network) already passes the cap, also with `Content-Encoding`, and counts what `response.body`
+delivers (the decompressed output) chunk by chunk, cutting at the first chunk that exceeds it. There are
+tests of both things: an encoded body that announces more than the cap is not read, and one that
+announces 8 KiB and expands to 8 MiB is cut once it passes 1 MiB.
 
-## Supuestos y qué pasa si fallan
+## Assumptions and what happens if they fail
 
-- **El servicio manda trozos de tamaño razonable.** "A lo más el tope más un trozo" vale por lo que
-  entrega el flujo: un trozo gigante de una sola vez ocuparía su tamaño. Node entrega trozos de
-  hasta 64 KiB desde un socket, y un descompresor, de 16 KiB por defecto. Si falla, se lee más de
-  lo medido en ese único trozo, pero igual se corta ahí y el error es el mismo: no se pierde ni se
-  corrompe ningún dato.
-- **El presupuesto es un tope, no una cuenta exacta de lo que cobra el servicio.** Lo que el
-  servicio ya mandó por la red antes de que se cancele (lo que el sistema operativo ya tenía en sus
-  búferes) no se puede recoger. Se cuenta lo que el conector pidió leer.
+- **The service sends chunks of reasonable size.** "At most the cap plus one chunk" holds for what the
+  stream delivers: a single giant chunk would take its full size. Node delivers chunks of up to 64 KiB
+  from a socket, and a decompressor, of 16 KiB by default. If that fails, more than intended is read in
+  that one chunk, but it is still cut there with the same error: no data is lost or corrupted.
+- **The budget is a cap, not an exact account of what the service bills.** Whatever the service already
+  sent over the network before cancellation (what the operating system already had in its buffers)
+  cannot be taken back. What the connector asked to read is what gets counted.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Tarea 28 (conector de API consultable) y cualquier lectura nueva por HTTP:** el tope de cada
-  lectura de cuerpo es `min(MAX_RESPONSE_BYTES, presupuesto que queda)`, y se lee con ese tope; no
-  leer con el tope entero y comparar después. Cada página que se pide pasa por esa regla en
-  `reader.ts`.
-- **Cualquier traducción de estado a clase de error** pasa por `errorForStatus` con las cabeceras, y
-  la decisión de esperar y la de `limit_exceeded` salen de `isThrottled`. No volver a mirar
-  `status === 503` por separado.
-- Si la puerta a la red empieza a descomprimir, el conteo ya es el correcto; falta decidir si
-  `Accept-Encoding` se pide (hoy no). Es una decisión aparte.
+- **Task 28 (queryable API connector) and any new read over HTTP:** the cap of each body read is
+  `min(MAX_RESPONSE_BYTES, presupuesto que queda)`, and the read uses that cap; do not read with the
+  full cap and compare afterwards. Every requested page goes through that rule in `reader.ts`.
+- **Any translation from a status to an error class** goes through `errorForStatus` with the headers,
+  and the decision to wait and that of `limit_exceeded` come from `isThrottled`. Do not check
+  `status === 503` separately again.
+- If the network gate starts decompressing, the count is already right; what remains is deciding whether
+  `Accept-Encoding` is asked for (today no). It is a separate decision.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión propia (2026-11-20), en otra sesión y desde cero. Un hallazgo grave, arreglado
-con sus pruebas; los menores quedaron en el informe de la revisión, para un issue.
+A review of its own (2026-11-20), in a separate session and from scratch. One serious finding, fixed
+with its tests; the minor ones were left in the review report, for an issue.
 
-**El tope de 16 MiB por respuesta se podía perder (grave: aflojaba una comprobación).** En main el
-tope de una respuesta valía siempre, y el presupuesto se comparaba aparte. El arreglo los juntó en
-un solo número, `min(tope, lo que queda)`, pero lo calculaba con `Math.max(0, presupuesto − leído)`
-y preguntaba `>= tope`: con un presupuesto que no es un número (`NaN`) las dos cuentas dan `NaN`,
-ninguna comparación da verdadero, y `readBody` recibía `NaN` como tope y leía el cuerpo entero. Se
-midió por la puerta a la red de verdad: un cuerpo de 40 MiB se leyó completo, y con el código de
-main se cortaba a los 16 MiB. El contrato no revisa `limits` antes de llamar a `read`
-(`defineConnector` revisa solo las opciones del recurso), así que nada garantiza que ese número
-llegue bien formado. Se arregló en los dos lugares:
+**The 16 MiB per-response cap could be lost (serious: it loosened a check).** In main the per-response
+cap always applied, and the budget was compared separately. The fix joined them in a single number,
+`min(tope, lo que queda)`, but computed it with `Math.max(0, presupuesto − leído)` and checked
+`>= tope`: with a budget that is not a number (`NaN`) both computations give `NaN`, no comparison is
+true, and `readBody` received `NaN` as its cap and read the whole body. It was measured through the real
+network gate: a 40 MiB body was read in full, whereas with main's code it was cut at 16 MiB. The
+contract does not check `limits` before calling `read` (`defineConnector` checks only the resource
+options), so nothing guarantees that number arrives well-formed. It was fixed in both places:
 
-- `readWithinBudget` (`reader.ts`) pregunta `lo que queda < tope`. Solo entonces baja el tope; con
-  cualquier otra cosa (un presupuesto más grande, infinito o que no es un número) vale el tope de
-  una respuesta, como en main.
-- `readBody` (`service.ts`), que es donde el tope se hace cumplir y lo que la tarea 28 va a usar,
-  pregunta si cabe (`<= maxBytes`) y corta si la respuesta no es que sí, tanto para el tamaño
-  anunciado como para lo contado trozo a trozo. Con un tope que no es un número corta en el primer
-  trozo, en vez de dejar pasar todo.
+- `readWithinBudget` (`reader.ts`) checks `lo que queda < tope`. Only then does it lower the cap;
+  otherwise (a larger budget, infinite or not a number) the response cap applies, as in main.
+- `readBody` (`service.ts`), which is where the cap is enforced and which task 28 is going to use,
+  checks whether it fits (`<= maxBytes`) and cuts unless the answer is yes, both for the announced size
+  and for the chunk-by-chunk count. With a cap that is not a number it cuts at the first chunk instead
+  of letting everything through.
 
-Cinco pruebas nuevas en `connector.test.ts`; tres fallan sin el arreglo (las dos de `readBody` con
-tope `NaN` y la lectura con presupuesto `NaN`) y dos cuidan que un presupuesto infinito o más grande
-que el tope tampoco lo quite.
+Five new tests in `connector.test.ts`; three fail without the fix (the two of `readBody` with cap `NaN`
+and the read with budget `NaN`) and two check that an infinite budget or one larger than the cap does
+not remove it either.
 
-**Lo que la revisión midió y se sostiene** (por la puerta a la red de verdad, contra el servicio
-simulado):
+**What the review measured and holds** (through the real network gate, against the simulated service):
 
-- La puerta no pide `gzip` ni descomprime: el conector manda `accept`, `user-agent` y la
-  credencial, nada más.
-- Un cuerpo mandado de un solo golpe (8 MiB en una escritura) le llega al conector en trozos de
-  64 KiB como mucho, así que "el tope más un trozo" vale.
-- Al cortar por presupuesto la conexión se cierra: con 1 MiB de presupuesto y un cuerpo de 256 MiB
-  el servicio alcanzó a mandar 1,4 MiB (lo que cabía en los búferes) y quedó sin peticiones en
-  curso. Con un lector detenido, la puerta frena al servicio en 1,2 MiB.
-- Con un `Content-Length` que anuncia menos de lo que manda (10 bytes anunciados, 4 MiB
-  mandados), la puerta le entrega al conector solo los 10 anunciados y el cuerpo termina ahí. No
-  se midió cuánto del resto alcanzó a cruzar la red.
-- Cancelar con el cuerpo detenido a medias, o durante la espera de un `Retry-After`, termina en el
-  acto con el motivo de quien canceló y sin peticiones en curso.
-- Las seis pruebas que el PR dice que fallan con el código de main, fallan.
+- The gate neither requests `gzip` nor decompresses: the connector sends `accept`, `user-agent` and the
+  credential, nothing else.
+- A body sent all at once (8 MiB in one write) reaches the connector in chunks of at most 64 KiB, so
+  "the cap plus one chunk" holds.
+- On cutting by budget the connection is closed: with a 1 MiB budget and a 256 MiB body the service
+  managed to send 1.4 MiB (what fit in the buffers) and was left with no requests in progress. With a
+  stalled reader, the gate holds the service back at 1.2 MiB.
+- With a `Content-Length` that announces less than it sends (10 bytes announced, 4 MiB sent), the gate
+  delivers only the 10 announced bytes to the connector and the body ends there. How much of the rest
+  crossed the network was not measured.
+- Canceling while the body is stalled halfway, or while waiting on a `Retry-After`, ends immediately
+  with the canceler's reason and no requests in progress.
+- The six tests the PR says fail with main's code, fail.
 
-**Lo que conviene saber y no se cambió:**
+**Worth knowing, not changed:**
 
-- El presupuesto cuenta los cuerpos que se leen (las páginas con estado 2xx). El cuerpo de un 429,
-  de un 503 o de una redirección se descarta sin leer y no se cuenta, pero algo cruza la red antes
-  de que la conexión se cierre: medido, medio MiB por cada intento descartado, con un servicio que
-  manda un cuerpo grande en su 429. Entra en el supuesto de los búferes, de más arriba.
-- Hoy el producto no le pasa `maxBytesRead` a este conector: fuera de las pruebas y de la suite
-  de conformidad, el único llamado a `read` de una sesión es el de los archivos subidos
-  (`apps/web/src/server/files.ts`), y no lleva ese límite. El presupuesto empieza a contar de
-  verdad con la tarea 28.
+- The budget counts the bodies that are read (pages with a 2xx status). The body of a 429, a 503 or a
+  redirect is discarded unread and not counted, but some of it crosses the network before the connection
+  closes: measured, half a MiB per discarded attempt, with a service that sends a large body on its 429.
+  It falls under the buffers assumption above.
+- Today the product does not pass `maxBytesRead` to this connector: outside the tests and the
+  conformance suite, the only call to a session's `read` is that of uploaded files
+  (`apps/web/src/server/files.ts`), and it does not set that limit. The budget only starts to matter
+  with task 28.

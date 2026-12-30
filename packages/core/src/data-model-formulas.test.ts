@@ -1,4 +1,4 @@
-/** Las medidas por fórmula de un modelo (ADR 0228, punto 7; ADR 0250). El negocio es inventado. */
+/** The formula measures of a model (ADR 0228, point 7; ADR 0250). The business is made up. */
 import { describe, expect, it } from "vitest";
 import {
   checkDataModelDatasets,
@@ -161,7 +161,9 @@ const RATES = {
   maxAgeDays: 7,
 } as const;
 
-/** Los problemas del documento solo, y si no hay, los que salen con los datasets. */
+/**
+ * The problems of the document alone, and if there are none, those that come out with the datasets.
+ */
 function problems(built: DataModel, workspace: string | null = "QAA"): string[] {
   const written = (list: readonly { path: string; reason: string }[]) =>
     list.map((one) => `${one.path} ${one.reason}`);
@@ -406,7 +408,7 @@ describe("la moneda que cambia por fila", () => {
     expect(one("SUM([ventas].[neto])", from("ventas", "unidades"))).toEqual([
       `${at}/column wrong_column_type`,
     ]);
-    // Lo que no es un monto no la necesita.
+    // What is not an amount does not need it.
     expect(one("SUM([metas].[monto]) / [unidades] + 0", from("metas", "x"))).toEqual([
       `${at}/column unknown_column`,
     ]);
@@ -428,7 +430,7 @@ describe("con tasas en el modelo", () => {
   it("un total no se junta con un número: la pregunta puede pedirlo en otra moneda", () => {
     expect(one("[venta] + 100", {}, withRates)).toEqual(["~/args/1 mixed_units"]);
     expect(one("[venta] + 100")).toEqual([]);
-    // Dentro del resumen el número está en la moneda de su columna, y se convierte con ella.
+    // Inside the summary the number is in its column's currency, and is converted with it.
     expect(one("SUM([ventas].[neto] + 100)", {}, withRates)).toEqual([]);
   });
 
@@ -513,10 +515,10 @@ describe("cómo se muestra", () => {
     const said = (text: string, currency: Rest["currency"]) =>
       problems(model({ m: measure(text, { currency }) }));
     const refused = ["/measures/m/value/currency currency_not_used"];
-    // Unidades no está marcada como monto: sumaría cuatro monedas como si fueran un número.
+    // Units is not marked as an amount: it would add four currencies as if they were one number.
     expect(said("SUM([ventas].[unidades])", from)).toEqual(refused);
     expect(said("[unidades] * 2", from)).toEqual(refused);
-    // El flete ya dice que está en QBB.
+    // The freight already says it is in QBB.
     expect(said("SUM([ventas].[flete])", from)).toEqual(refused);
     expect(said("SUM([ventas].[flete])", fixed("QCC"))).toEqual(refused);
     expect(said("SUM([ventas].[flete])", fixed("QBB"))).toEqual([]);

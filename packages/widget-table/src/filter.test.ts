@@ -12,7 +12,7 @@ import {
 
 const column = (type: WidgetColumn["type"]): WidgetColumn => ({ name: "c", type, role: null });
 
-/** Inventadas: producto, cantidad, margen (fracción) y día. */
+/** Made up: product, quantity, margin (fraction) and day. */
 const rows: readonly (readonly unknown[])[] = [
   ["Sartén", "12", "0.31", "2026-03-01"],
   ["Cortina de baño", "3", "0.08", "2026-03-15T00:00:00Z"],
@@ -58,7 +58,7 @@ describe("el buscador y los filtros de la tabla", () => {
     expect(found({ search: "bano cort" })).toEqual([1]);
     expect(found({ search: "cortina 3" })).toEqual([1]);
     expect(found({ search: "sartén 3" })).toEqual([]);
-    // «n12» solo existiría pegando el final de una columna con el principio de la otra.
+    // «n12» would only exist by gluing the end of one column to the start of the other.
     expect(found({ search: "n12" })).toEqual([]);
     expect(found({ search: "sin dato" })).toEqual([3]);
   });
@@ -80,7 +80,7 @@ describe("el buscador y los filtros de la tabla", () => {
     expect(filtered(1, { kind: "range", min: "0", max: "" })).toEqual([0, 1, 2]);
     expect(filtered(1, { kind: "range", min: "", max: "3" })).toEqual([1, 2, 3]);
     expect(filtered(1, { kind: "range", min: "1", max: "12" })).toEqual([0, 1]);
-    // Un porcentaje se escribe en puntos y se guarda como fracción.
+    // A percentage is written in points and kept as a fraction.
     expect(filtered(2, { kind: "range", min: "10", max: "" }, 100)).toEqual([0, 3]);
   });
 

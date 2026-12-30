@@ -1,5 +1,6 @@
 /**
- * La página que se dibuja por partes, en escritorio (tarea 8 de F2, ADR 0183). Lo que hace está en `visor-por-partes.ts`.
+ * The page that is drawn in parts, on desktop (task 8 of F2, ADR 0183). What it does is in
+ * `visor-por-partes.ts`.
  */
 import { resetInstallation } from "./db";
 import { test } from "./fixtures";

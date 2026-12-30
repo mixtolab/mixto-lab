@@ -1,4 +1,4 @@
-/** El comando de la suite: qué carga, qué imprime y con qué sale. */
+/** The suite's command: what it loads, what it prints and what it exits with. */
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -36,7 +36,7 @@ describe("comando conformance", () => {
     expect(code).toBe(0);
     expect(run.loaded).toEqual(["file:///repo/harness.ts"]);
     expect(run.out.join("\n")).toContain("Connector conformance: memory-sql 1.0.0");
-    // De las 27, a un conector sql no le aplica una: no tiene opciones de lectura.
+    // Of the 27, one does not apply to a sql connector: it has no read options.
     expect(run.out.join("\n")).toContain("Passed: 26 passed, 0 failed, 2 skipped.");
   });
 
@@ -48,7 +48,7 @@ describe("comando conformance", () => {
   });
 
   it("sale con 1 si algo falla, y dice qué", { timeout: 30_000 }, async () => {
-    // Sin el ejemplo guardado de la versión 1.
+    // Without the saved example of version 1.
     const broken = () => memoryHarness({ connector: createMemorySqlConnector });
     const run = io({ "rota.ts": { broken } });
     const code = await runConformanceCommand(
@@ -101,7 +101,7 @@ describe("comando conformance", () => {
   });
 
   it("termina aunque el conector deje algo vivo", { timeout: 60_000 }, async () => {
-    // El comando de verdad, en su propio proceso: es el proceso el que no puede quedar colgado.
+    // The real command, in its own process: it is the process that cannot be left hanging.
     const file = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
     const { stdout } = await promisify(execFile)(
       process.execPath,

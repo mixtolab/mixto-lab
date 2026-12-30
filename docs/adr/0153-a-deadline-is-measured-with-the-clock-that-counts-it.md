@@ -1,162 +1,153 @@
-# 0153. El plazo de una consulta larga se comprueba con el reloj que lo cuenta
+# 0153. The deadline of a long query is checked with the clock that counts it
 
-Fecha: 2026-11-25. Estado: aceptada, revisada. Arreglo (N3). Toca una
-ruta sensible: cambia `query-jobs.test.ts`, que la fila «El motor, la caché y la cola» de
-`sensitive-routes.md` cubre, con sus pruebas cambiadas (revisión).
+Date: 2026-11-25. Status: accepted, reviewed. Fix (N3). Touches a sensitive path: it changes
+`query-jobs.test.ts`, covered by the "The engine, the cache and the queue" row of `sensitive-routes.md`,
+changed tests included (review).
 
-## Contexto
+## Context
 
-La compuerta de la tarea 27 dio rojo una vez en «un `start` que contesta tarde…»: según las horas
-de la fila, la consulta se cerró 20 ms antes de su plazo y la prueba admite 5 ms
+Task 27's gate went red once on «un `start` que contesta tarde…»: per the row's timestamps, the query
+closed 20 ms before its deadline, and the test allows 5 ms
 (`expected 1795637702353 to be greater than or equal to 1795637702368`).
 
-La prueba restaba `finished_at - deadline_at`. Las dos son del reloj de pared de Postgres
-(`now()`), pero lo que pasa entre las dos lo cuenta otro reloj:
+The test subtracted `finished_at - deadline_at`. Both come from Postgres's wall clock (`now()`), but the
+interval between them is counted by another clock:
 
-1. La cola escribe `deadline_at = now() + plazo` y la base devuelve cuánto queda.
-2. El conductor arma su plazo después, con el reloj monótono de Node:
-   `performance.now() + remainingMs`. En una fuente colgada lo único que corta es un `setTimeout`.
-3. `finished_at` es el `now()` de la transacción que cierra.
+1. The queue writes `deadline_at = now() + plazo` and the database returns the time remaining.
+2. The driver sets its deadline later on Node's monotonic clock: `performance.now() + remainingMs`. With
+   a hung source only a `setTimeout` cuts.
+3. `finished_at` is the closing transaction's `now()`.
 
-Como el paso 2 empieza después que el 1, en tiempo real la consulta no puede cerrar antes de
-`deadline_at` salvo que el temporizador venza antes de lo pedido. Para que las horas de la base
-digan lo contrario, su reloj de pared tiene que avanzar menos que el tiempo real durante la
-consulta. En el equipo de desarrollo, Postgres corre en la máquina virtual de Docker y Node fuera
-de ella.
+Since step 2 follows step 1, in real time the query cannot close before `deadline_at` unless the timer
+fires early. For database times to say otherwise, its wall clock must advance slower than real time
+during the query. On the development machine Postgres runs in Docker's VM and Node outside.
 
-## Lo que se midió
+## What was measured
 
-Con Node 24.22.3 (`node -v`), Postgres 16 en Docker Desktop con motor 29.6.1 (`docker version`), en
-macOS con 12 núcleos (`sysctl -n hw.ncpu`). Los guiones están al final, en «Cómo repetir». Son medidas
-de relojes: repetir el comando no da las mismas cifras.
+With Node 24.22.3 (`node -v`), Postgres 16 in Docker Desktop with engine 29.6.1 (`docker version`), on
+macOS with 12 cores (`sysctl -n hw.ncpu`). Scripts are at the end, in "How to repeat". Being clock
+measurements, reruns give different figures.
 
-| Qué (guion)                                                                                                           | Resultado                                                                               |
-| --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Avance de la base menos el de Node, en ventanas de 1 s, sin carga, 3 min (`relojes.mjs 180`)                          | de −3,25 a +3,97 ms (sin registro guardado; ver «Cambios de la revisión»)               |
-| Lo mismo con la carga de la compuerta, durante 30 corridas de las pruebas del plazo (`relojes.mjs`)                   | de −4,94 a +4,92 ms                                                                     |
-| 40 min seguidos, con lo que la máquina tuviera corriendo (`relojes.mjs 2400`): 20019 muestras, ida y vuelta ≤ 20,2 ms | **de −102,52 a +25,32 ms**; la base quedó atrasada más de 5 ms en 69 de 20009 ventanas  |
-| En esos 40 min, la hora de la base menos la del equipo                                                                | entre −36,4 y +101,9 ms                                                                 |
-| Otra tanda de 30 corridas con carga (4127 muestras)                                                                   | de −15,07 a +3,45 ms, y un salto de −14,5 ms entre dos muestras seguidas, a los 187,6 s |
-| En esa tanda, reloj de pared del equipo menos el monótono de Node                                                     | de −14,7 a +2,6 ms                                                                      |
-| `setTimeout` de 200 ms pedido tras 0 a 50 ms de trabajo síncrono, desde la lectura de un archivo (`temporizador.mjs`) | a lo más 0,59 ms antes de lo pedido (revisión, 4 corridas)                              |
+| What (script)                                                                                                      | Result                                                                                        |
+| ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| Database advance minus Node's, in 1 s windows, without load, 3 min (`relojes.mjs 180`)                             | from −3.25 to +3.97 ms (no saved log; see "Changes from the review")                          |
+| The same with the gate's load, during 30 runs of the deadline tests (`relojes.mjs`)                                | from −4.94 to +4.92 ms                                                                        |
+| 40 min continuous, with whatever the machine was running (`relojes.mjs 2400`): 20019 samples, round trip ≤ 20.2 ms | **from −102.52 to +25.32 ms**; the database fell more than 5 ms behind in 69 of 20009 windows |
+| In those 40 min, the database time minus the machine's                                                             | between −36.4 and +101.9 ms                                                                   |
+| Another batch of 30 runs with load (4127 samples)                                                                  | from −15.07 to +3.45 ms, and a jump of −14.5 ms between two consecutive samples, at 187.6 s   |
+| In that batch, the machine's wall clock minus Node's monotonic one                                                 | from −14.7 to +2.6 ms                                                                         |
+| `setTimeout` of 200 ms asked after 0 to 50 ms of synchronous work, from reading a file (`temporizador.mjs`)        | at most 0.59 ms before what was asked (review, 4 runs)                                        |
 
-**La causa.** El reloj de pared se corrige mientras la consulta corre, y el monótono no. En una de
-las tandas, la base retrocedió 14,5 ms de golpe respecto de Node, y en la misma tanda el reloj de
-pared del equipo se separó otro tanto del monótono: se lee como una corrección de la hora de la
-máquina, que la de Docker también recibe. Es del orden de la falla (20 ms antes del plazo).
-En los 40 min hubo desvíos mayores: no se puede contar con que dos relojes de pared digan lo mismo.
+**The cause.** The wall clock gets corrected mid-query; the monotonic one does not. In one batch the
+database jumped back 14.5 ms at once relative to Node, and the machine's wall clock diverged equally
+from the monotonic one: it looks like a host time correction also received by Docker's VM. That matches
+the failure's order of magnitude (20 ms early). The 40 min run had larger deviations: two wall clocks
+cannot be counted on to agree.
 
-**Hasta dónde está probado.** El salto se vio en las medidas, no en la corrida que falló, y la falla
-no se volvió a dar en una tanda de 30 corridas con carga con el archivo de prueba que tenía `main`.
-Que aquella corrida cruzó una corrección así se concluye de tres cosas: el temporizador de Node no se
-adelantó más de 0,59 ms en las medidas; el producto arma su plazo después de que la base fijó el suyo; y moviendo a
-propósito el reloj de la base mientras la consulta corre, la comprobación vieja da el mismo error con
-el producto sin cambios. De dónde sale la corrección en macOS no se averiguó.
+**How far it is proven.** The jump appeared in measurements, not in the failing run, and the failure did
+not recur in a batch of 30 loaded runs with `main`'s test file. That the failing run hit such a
+correction is inferred from three things: Node's timer never fired more than 0.59 ms early; the product
+sets its deadline after the database sets its own; and moving the database clock deliberately mid-query
+makes the old check give the same error with the product unchanged. The origin of the macOS correction
+was not determined.
 
-## Decisión
+## Decision
 
-1. **El producto no cambia: no corta antes.** Una duración dentro de un proceso se cuenta con un
-   reloj monótono, que ninguna corrección de hora mueve. `deadline_at` sigue siendo de la base,
-   porque es lo que comparten las llamadas y las instancias: cada llamada lee de ella cuánto queda y
-   lo cuenta con su reloj.
-2. **La prueba mide con ese mismo reloj** (`expectEndedByDeadline`), y mide un tramo que queda dentro
-   del que medían las horas de la base:
-   - **inicio:** cuando contesta el `update` que fija `deadline_at`. Es después de que la base fijó el
-     plazo y antes de que el conductor arme el suyo, así que un producto correcto no puede dar menos;
-   - **final:** lo que pase primero de dos cosas. Una, que se active la señal de la llamada colgada
-     (`estimate`, `start` o `check`): `withinTime` la activa dentro de su temporizador, antes de
-     detener la fuente y de cerrar. En el producto de hoy es la que llega primero: `runQuery` no pone
-     otro plazo alrededor del conductor (el de `executeQuery` corre cuando el conductor ya entregó la
-     sesión). La otra, que se pida la transacción que cierra la consulta, antes de que la base ponga
-     `finished_at`: así un producto que cerrara por otro camino tampoco se escapa.
+1. **The product is unchanged: it does not cut early.** In-process durations use a monotonic clock,
+   immune to time corrections. `deadline_at` stays the database's, being shared by calls and instances:
+   each call reads the time left and counts it on its own clock.
+2. **The test measures on that same clock** (`expectEndedByDeadline`), over an interval inside the one
+   database times measured:
+   - **start:** when the `update` setting `deadline_at` returns: after the database set the deadline and
+     before the driver sets its own, so a correct product cannot measure less;
+   - **end:** whichever comes first. One: the hung call's (`estimate`, `start` or `check`) signal fires:
+     `withinTime` fires it inside its timer, before stopping the source and closing. In today's product
+     it comes first: `runQuery` sets no other deadline around the driver (`executeQuery`'s runs after
+     the driver has handed over the session). Two: the closing transaction is requested, before the
+     database sets `finished_at`, so a product closing by another path does not escape either.
 
-   Con el reloj de la base quieto y el plazo entero por delante (el caso de estas pruebas), lo nuevo
-   menos el plazo nunca es más que `finished_at − deadline_at`: **lo que la comprobación vieja habría
-   rechazado, la nueva también**, en cuándo dejó de esperar y cerró. No depende de cuánto tarde la
-   máquina, sino del orden de los hechos. El margen sigue en 5 ms. La hora que guarda el cierre no la
-   lee: la cuida el caso del reloj quieto del punto 3 (revisión).
+   With the database clock still and the full deadline ahead (these tests' case), the new measure minus
+   the deadline never exceeds `finished_at − deadline_at`: **whatever the old check rejected, the new
+   one rejects too**, regarding when it stopped waiting and closed. It depends on event order, not
+   machine speed. Margin stays 5 ms. It does not read the saved closing time: point 3's frozen-clock
+   case covers that (review).
 
-3. **Tres casos mueven el reloj de la base:** 20 s atrás, 20 s adelante, y quieto en el plazo (este,
-   de la revisión). Un `now()` propio va en un
-   esquema que solo unas conexiones tienen primero en su `search_path`, y lo corre un disparador de la
-   base en la misma sentencia que fija `deadline_at`: la prueba no compite con el plazo para moverlo.
-   Comprueban además que las horas de la base sí se movieron. Con el reloj quieto, la hora de cierre
-   guardada tiene que ser el plazo mismo: es la única comparación de horas de la base que no cruza
-   una corrección del reloj, porque el reloj no avanza.
+3. **Three cases move the database clock:** 20 s back, 20 s forward, and frozen at the deadline (the
+   last from the review). A custom `now()` goes in a schema only some connections have first in
+   `search_path`, and a database trigger runs it in the same statement that sets `deadline_at`, so the
+   test does not race the deadline to move it. They also check the database times actually moved. With
+   the clock frozen, the saved closing time must equal the deadline: the only database-time comparison
+   that crosses no clock correction, since the clock does not advance.
 
-**Descartado:**
+**Rejected:**
 
-- Que el conductor, al vencer su temporizador, pregunte a la base si ya es la hora y siga esperando
-  si no. Haría depender la espera de un reloj de pared: si la base atrasa una hora, la consulta
-  espera una hora de más.
-- Subir el margen: un salto más grande volvería a fallar.
-- Marcar el inicio antes del `update` y el final en el registro `query.job.failed` (la primera versión
-  de esta rama). Incluía la preparación y todo el cierre: era más floja que la comprobación vieja.
+- Having the driver, on timer expiry, ask the database whether it is time and keep waiting if not: the
+  wait would depend on a wall clock; a database an hour behind means an extra hour.
+- Raising the margin: a bigger jump would fail again.
+- Marking start before the `update` and end at the `query.job.failed` record (this branch's first
+  version): it included preparation and the whole close, looser than the old check.
 
-## Supuestos
+## Assumptions
 
-- El temporizador de Node no vence más de 5 ms antes de lo pedido. Si fallara, las pruebas del plazo
-  darían rojo; no toca datos.
-- La preparación de la consulta tarda menos que el plazo de 1 s, así que alguna llamada llega a
-  quedar colgada. Si tarda más, `withinTime` falla sin hacer la llamada, no hay señal que activar y
-  la prueba da rojo (`expected NaN`), nunca verde. Provocado con una pausa de 1100 ms al abrir la
-  sesión (comando abajo). No toca datos.
-- El inicio se anota envolviendo `execute` del `update`: en la versión de drizzle de este repo,
-  esperar la consulta lo llama, y `where` y `returning` devuelven el mismo objeto. Si cambia, no hay
-  marca y la prueba da rojo (`expected NaN`). Provocado (comando abajo).
-- La consulta se cierra con una transacción de `deps.db` que escribe `finishedAt`. Si deja de ser
-  así, no hay marca de cierre y la prueba da rojo (`expected NaN`). Provocado quitando la marca.
-- En Postgres, una función `now()` de un esquema puesto antes de `pg_catalog` en `search_path`
-  reemplaza a la de fábrica en las consultas sin esquema. Lo comprueba la propia prueba: si no fuera
-  así, las horas de la base no se moverían y daría rojo.
+- Node's timer never fires more than 5 ms early. If it did, deadline tests would go red; no data
+  affected.
+- Query preparation takes under the 1 s deadline, so some call ends up hung. If longer, `withinTime`
+  fails without calling, no signal fires and the test goes red (`expected NaN`), never green. Provoked
+  with a 1100 ms pause on session open (command below). No data affected.
+- The start is recorded by wrapping the `update`'s `execute`: in this drizzle version awaiting the query
+  calls it, and `where` and `returning` return the same object. If that changes there is no mark and the
+  test goes red (`expected NaN`). Provoked (command below).
+- The query closes via a `deps.db` transaction writing `finishedAt`. Otherwise there is no close mark
+  and the test goes red (`expected NaN`). Provoked by removing the mark.
+- In Postgres, a `now()` in a schema before `pg_catalog` in `search_path` shadows the built-in for
+  unqualified calls. The test checks this itself: otherwise database times would not move and it would
+  go red.
 
-## Consecuencias
+## Consequences
 
-La comprobación ve que el producto corte antes cuando el adelanto es mayor que el margen más lo que
-va desde la respuesta del `update` hasta que el conductor arma su plazo (ahí se lee quién pidió).
+The check detects early cuts when the advance exceeds the margin plus the time from the `update`'s reply
+to the driver setting its deadline (which reads who asked).
 
-Con el plazo del conductor adelantado a propósito en `query-jobs.ts`, de las 10 pruebas del grupo
-(9 miden el plazo; la de cancelar, no):
+With the driver's deadline deliberately advanced in `query-jobs.ts`, out of the group's 10 tests (9
+measure the deadline; the cancel one does not):
 
-| Adelanto | Comprobación nueva | Comprobación vieja                                                          |
-| -------- | ------------------ | --------------------------------------------------------------------------- |
-| 100 ms   | rojo en las 9      | rojo en 7, todas entre esas 9; una es «atrasa», roja también sin tocar nada |
-| 500 ms   | rojo en las 9      | rojo en 8, todas entre esas 9; deja en verde «adelanta» (revisión)          |
+| Advance | New check    | Old check                                                                        |
+| ------- | ------------ | -------------------------------------------------------------------------------- |
+| 100 ms  | red in all 9 | red in 7, all among those 9; one is "delays", red also without touching anything |
+| 500 ms  | red in all 9 | red in 8, all among those 9; it leaves "advances" green (review)                 |
 
-Con un producto que deja de esperar 100 ms antes **por otro camino**, activa la señal después, a su
-hora, y tarda en volver (`otro-camino.py`, abajo): mirando solo la señal, las 10 quedan en verde; con
-la marca del cierre, rojo en 8. Por eso el final son las dos.
+With a product that stops waiting 100 ms early **via another path**, fires the signal later on time and
+returns slowly (`otro-camino.py`, below): checking only the signal, all 10 stay green; with the close
+mark, 8 go red. Hence both ends.
 
-Con 100 ms en el plazo del conductor, la vieja deja en verde el caso del reloj adelantado y el de la fuente que tampoco contesta
-al detener: sus 200 ms de gracia quedaban dentro de lo medido.
+With 100 ms off the driver's deadline, the old check leaves the clock-forward case green, and the
+source-that-ignores-stop case too: their 200 ms grace fell inside the measurement.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Para comprobar una duración, restar dos lecturas del reloj que la cuenta. No restar horas de la
-  base para saber cuánto esperó un proceso, ni mezclar `Date.now()` con horas guardadas.
-- `expectEndedByDeadline` supone la primera llamada con lugar, con el plazo entero por delante. Una
-  prueba de una consulta que sigue en otra llamada espera menos que el plazo entero y tiene que
-  comparar con lo que quedaba.
-- Entre llamadas, lo que queda del plazo sale del reloj de pared de la base: si ese reloj se corrige,
-  el plazo de una consulta que sigue en otra llamada se alarga o se acorta en lo mismo. Es lo que
-  cuesta tener un reloj común a las instancias.
+- To check a duration, subtract two readings of the clock that counts it. Do not subtract database times
+  to learn how long a process waited, nor mix `Date.now()` with stored times.
+- `expectEndedByDeadline` assumes the first call with a slot, with the full deadline ahead. A test of a
+  query continuing in another call waits less than the full deadline and must compare against the
+  remainder.
+- Between calls the remaining time comes from the database wall clock: if it is corrected, a continuing
+  query's deadline lengthens or shortens equally. The price of a clock shared by instances.
 
-## Cómo repetir
+## How to repeat
 
-Todo, desde la raíz del repo, con el entorno de pruebas puesto (`TEST_DATABASE_URL`) y después de
-`pnpm install --frozen-lockfile` y `node scripts/generate-connectors.mjs apps/web`. Los guiones se
-guardan fuera del repo.
+All from the repo root, with the test environment set (`TEST_DATABASE_URL`) and after
+`pnpm install --frozen-lockfile` and `node scripts/generate-connectors.mjs apps/web`. Scripts are kept
+outside the repo.
 
-Las pruebas del plazo, una corrida (`PLAZO`, en lo que sigue):
+Deadline tests, one run (`PLAZO` below):
 
 ```sh
 (cd apps/web && pnpm exec vitest run src/server/query-jobs.test.ts -t "el plazo del conductor" \
   --expect.requireAssertions=true --allowOnly=false --retry=0)
 ```
 
-Las 30 corridas con la carga de la compuerta: `node con-carga.mjs bash treinta.sh`, donde
-`treinta.sh` es `PLAZO` en un `for i in $(seq 30)`. Para la tanda de comparación se corrió con el
-archivo de prueba de `main`. `con-carga.mjs`:
+The 30 runs under the gate's load: `node con-carga.mjs bash treinta.sh`, where `treinta.sh` is `PLAZO`
+in `for i in $(seq 30)`. The comparison batch used `main`'s test file. `con-carga.mjs`:
 
 ```js
 // Corre un comando con la carga de la compuerta y la detiene al terminar.
@@ -187,7 +178,7 @@ try {
 process.exit(code);
 ```
 
-Relojes (`node relojes.mjs <segundos>`; durante una tanda, hasta que exista el archivo de `PARAR`):
+Clocks (`node relojes.mjs <segundos>`; during a batch, until the `PARAR` file exists):
 
 ```js
 // Mide el reloj de Postgres (clock_timestamp) contra el reloj monótono y el de pared de Node.
@@ -257,7 +248,7 @@ console.log(`saltos > 4 ms entre muestras seguidas: ${steps.length}`);
 console.log(steps.slice(0, 40).join("\n"));
 ```
 
-El temporizador (`node temporizador.mjs`):
+Timer (`node temporizador.mjs`):
 
 ```js
 import { readFile } from "node:fs";
@@ -274,17 +265,17 @@ for (const busy of [0, 5, 20, 50]) {
 }
 ```
 
-El plazo del conductor adelantado 100 ms (para 500, cambiar la cifra). Se corre `PLAZO` y se deshace
-con `git checkout apps/web/src/server/query-jobs.ts`:
+Driver deadline advanced 100 ms (change the figure for 500). Run `PLAZO`, then undo with
+`git checkout apps/web/src/server/query-jobs.ts`:
 
 ```sh
 sed -i '' 's|performance.now() + time.remainingMs;|performance.now() + time.remainingMs - 100;|' \
   apps/web/src/server/query-jobs.ts
 ```
 
-La comprobación vieja puesta de vuelta, sola o junto con lo anterior (`T` es
-`apps/web/src/server/query-jobs.test.ts`). Sin tocar el producto da rojo solo «atrasa»
-(`expected -19996 to be greater than or equal to -5`; los últimos dígitos cambian):
+Old check restored, alone or with the previous one (`T` is `apps/web/src/server/query-jobs.test.ts`).
+With the product untouched only "delays" goes red (`expected -19996 to be greater than or equal to -5`;
+the last digits change):
 
 ```sh
 sed -i '' \
@@ -292,8 +283,8 @@ sed -i '' \
   -e 's|expect(waitedMs).toBeGreaterThanOrEqual(max - 5);|expect(waitedMs).toBeGreaterThanOrEqual(-5);|' $T
 ```
 
-El producto que cierra antes por otro camino: `python3 otro-camino.py`, `PLAZO`, y deshacer con
-`git checkout apps/web/src/server/query-jobs.ts`. Para mirar solo la señal, además:
+The product closing early via another path: `python3 otro-camino.py`, `PLAZO`, undo with
+`git checkout apps/web/src/server/query-jobs.ts`. To check only the signal, also:
 `sed -i '' 's|const endedAt = .*;|const endedAt = faults.cutAt ?? Number.NaN;|' $T`. `otro-camino.py`:
 
 ```py
@@ -334,7 +325,7 @@ sub('''  wakeConnection(deps);
 open(p,'w').write(s)
 ```
 
-Los tres supuestos provocados, cada uno por separado (rojo en las 9):
+The three assumptions provoked, each separately (all 9 red):
 
 ```sh
 sed -i '' 's|            if ("finishedAt" in values) closingAt ??= openedAt;|            if ("finishedAt" in values) closingAt = undefined;|' $T
@@ -343,72 +334,72 @@ sed -i '' 's|      const session = await inner.open(config, context);|      awai
 sed -i '' 's|                grantedAt = performance.now();|                grantedAt = undefined;|' $T
 ```
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisó: Opus 5.5, esfuerzo alto (2026-11-25, sobre `85327b4`). No se encontró una forma de que el
-producto cierre antes del plazo, la comprobación nueva quede en verde y la vieja lo ataje. Sí una de
-que guarde una hora de cierre falsa: ese es el grave de la revisión, con su arreglo. Además cambian
-cifras de este ADR que no se reproducían.
+Reviewed by: Opus 5.5, high effort (2026-11-25, on `85327b4`). No way was found for the product to close
+early with the new check green and the old one catching it. There is one to save a false closing time:
+the review's serious finding, with its fix. Non-reproducing figures in this ADR also change.
 
-**El grave: la nueva dejó de leer la hora de cierre guardada.** La vieja comparaba `finished_at` con
-`deadline_at`; la nueva mide la espera con el reloj de Node y solo miraba `finished_at` en los dos
-casos del reloj corrido, por el signo y los 10 s. Con el producto cerrando a su hora pero guardando
-`finished_at` 100 ms antes (`finishedAt: sql\`now() - interval '100 milliseconds'\``en`closedFields`), la nueva daba verde en las 10 y la vieja rojo en 7. Ninguna otra prueba lo atajaba:
-`query-jobs`, `query-jobs-access`, `query-signal`y`query-cache-stale` (321 pruebas) en verde con esa
-mutación. Volver a restar las dos horas del reloj de pared no es el arreglo: es la falla. El
-arreglo es un tercer caso, con el reloj de la base quieto en el plazo (`fijo = new.deadline_at` en el
-mismo disparador). Ahí la hora guardada tiene que ser el plazo mismo (`toBe(0)`), y ningún reloj se
-corrige en medio porque no avanza. Con la mutación da rojo (`expected -100 to be +0`). Sin ella da
-verde, y con el corte de 100 ms da rojo, junto con las otras 9.
+**The serious one: the new check stopped reading the saved closing time.** The old one compared
+`finished_at` with `deadline_at`; the new one measures the wait on Node's clock and only read
+`finished_at` in the two shifted-clock cases, for sign and the 10 s. With the product closing on time
+but saving `finished_at` 100 ms early (``finishedAt: sql`now() - interval '100 milliseconds'` `` in
+`closedFields`), the new one gave 10 green and the old 7 red. No other test caught it: `query-jobs`,
+`query-jobs-access`, `query-signal` and `query-cache-stale` (321 tests) green with that mutation.
+Re-subtracting the two wall-clock times is no fix: that is the failure. The fix is a third case,
+database clock frozen at the deadline (`fijo = new.deadline_at` in the same trigger). There the saved
+time must be the deadline (`toBe(0)`), and no correction can intrude since it does not advance. With the
+mutation it goes red (`expected -100 to be +0`). Without it, green; with the 100 ms cut it goes red
+along with the other 9.
 
-**Nueva contra vieja.** Cada fila es una corrida de `PLAZO` con la mutación puesta, y cada mutación se
-comprobó aplicada antes de correr. En todas, lo que la vieja da en rojo la nueva también lo da en rojo,
-salvo «atrasa», que la vieja da en rojo sin tocar nada, y salvo la última fila, que es el grave.
-Las filas son de antes del caso nuevo (10 pruebas):
+**New vs old.** Each row is a `PLAZO` run with the mutation applied, verified applied before running.
+Everywhere the old check goes red the new one does too, except "delays", red in the old even untouched,
+and the last row, the serious one. Rows predate the new case (10 tests):
 
-| Mutación del producto                                          | Nueva                                                           | Vieja                               |
-| -------------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------- |
-| ninguna                                                        | verde las 10                                                    | rojo solo «atrasa»                  |
-| plazo del conductor 100 ms antes                               | rojo en 9                                                       | rojo en 7                           |
-| plazo del conductor 500 ms antes                               | rojo en 9                                                       | rojo en 8 (verde «adelanta»)        |
-| `otro-camino.py`                                               | rojo en 8                                                       | rojo en 7 (además verde «adelanta») |
-| una carrera de 100 ms menos alrededor de `runQuery`, sin señal | rojo en 9                                                       | rojo en 9                           |
-| fijar el plazo y leer lo que queda en dos sentencias           | rojo en «adelanta»                                              | rojo en «atrasa» y «adelanta»       |
-| guardar `finished_at` 100 ms antes, cerrando a su hora         | verde las 10 (con el caso nuevo: rojo en «detiene en el plazo») | rojo en 7                           |
+| Product mutation                                                | New                                                            | Old                              |
+| --------------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------- |
+| none                                                            | all 10 green                                                   | only "delays" red                |
+| driver's deadline 100 ms earlier                                | red in 9                                                       | red in 7                         |
+| driver's deadline 500 ms earlier                                | red in 9                                                       | red in 8 ("advances" green)      |
+| `otro-camino.py`                                                | red in 8                                                       | red in 7 (also "advances" green) |
+| a race of 100 ms less around `runQuery`, without a signal       | red in 9                                                       | red in 9                         |
+| setting the deadline and reading what is left in two statements | red in "advances"                                              | red in "delays" and "advances"   |
+| saving `finished_at` 100 ms earlier, closing on time            | all 10 green (with the new case: red in «detiene en el plazo») | red in 7                         |
 
-La de `runQuery` es otro camino que el de `otro-camino.py`: cierra la consulta antes sin activar
-ninguna señal. Con solo la señal (`senal`), también da rojo en 9, porque la carrera deja la llamada
-colgada hasta su hora. La de dos sentencias no adelanta el corte: con el reloj atrasado lee que queda
-más tiempo, y `withinTime` no espera más que el plazo entero, así que «atrasa» queda en verde con
-razón. Los tres supuestos provocados dan rojo en 9, como dice el ADR.
+The `runQuery` one differs from `otro-camino.py`: it closes early without firing any signal. With signal
+only (`senal`) it also gives 9 red, since the race leaves the call hung until its time. The
+two-statement one does not advance the cut: with the clock behind it reads more time left, and
+`withinTime` never waits beyond the full deadline, so "delays" rightly stays green. The three provoked
+assumptions give 9 red, as stated.
 
-Los guiones: `mia.py` (las dos últimas mutaciones) y `fila.sh` (aplica, comprueba, corre y deshace) se
-guardan fuera del repo; son `sed` y reemplazos de una sola aparición como los de «Cómo repetir».
+The scripts: `mia.py` (last two mutations) and `fila.sh` (apply, check, run, undo) are kept outside the
+repo; `sed` and single-occurrence replacements like "How to repeat".
 
-**Las 30 con carga**, repetidas por la revisión sobre `85327b4` con `con-carga.mjs`, dentro del turno:
-30 de 30 en verde, la carga entera hasta el final, 0 procesos vivos al salir. Con el caso nuevo, otra vez sobre `db73af1`: 30 de 30, con 11 pruebas en cada una.
+**The 30 loaded runs**, repeated by the review on `85327b4` with `con-carga.mjs`, within the turn: 30/30
+green, load intact to the end, 0 processes left. With the new case, again on `db73af1`: 30/30, 11 tests
+each.
 
-**Cifras corregidas** (eran falsas o no se habían corrido):
+**Corrected figures** (false or never run):
 
-- El temporizador: `temporizador.mjs`, 4 veces, dio en 3 un vencimiento antes de lo pedido, de hasta
-  0,59 ms. Decía «nunca venció antes». Se lee como el redondeo de Node al milisegundo, aunque eso no
-  se midió. Queda dentro del margen de 5 ms, que ya lo dice. La conclusión de «Hasta dónde está probado» sigue: 20 ms no salen de ahí.
-- La fila de 500 ms con la vieja decía «no se corrió»: da rojo en 8.
-- La cabecera decía «en main, sin revisar» y «No toca rutas sensibles». No estaba en main, y la prueba
-  cambiada de `query-jobs.test.ts` está en la fila «El motor, la caché y la cola» de
-  `sensitive-routes.md`, que cubre sus pruebas cambiadas. El cuerpo del PR y la entrada de la bitácora
-  también lo decían; se corrigieron después de la revisión.
+- The timer: `temporizador.mjs`, 4 runs, gave early expiry in 3, up to 0.59 ms. The text said "it never
+  expired earlier". Likely Node's millisecond rounding, not measured. Within the 5 ms margin, as already
+  stated. "How far it is proven" stands: 20 ms do not come from there.
+- The old check's 500 ms row said "it was not run": it gives 8 red.
+- The header said "in main, not reviewed" and "It does not touch sensitive paths". It was not in main,
+  and the changed `query-jobs.test.ts` test falls under the "The engine, the cache and the queue" row of
+  `sensitive-routes.md`, which covers its changed tests. The PR body and log entry said the same;
+  corrected after review.
 
-**La fila sin carga.** No tiene registro guardado, y la revisión no pudo repetirla sin carga porque
-la máquina es compartida. Por eso se deja con su aviso y no se corrige, como sí se corrigió la del
-temporizador: esa afirmaba «nunca», y la repetición lo desmintió en las mismas condiciones.
-`relojes.mjs 180`, con la máquina compartida: ventanas de 1 s de
-−0,59 a +57,75 ms, con un salto de +57,8 ms a los 48,8 s, y el reloj de pared del equipo se separó del
-monótono lo mismo (+60,8). No da las cifras del constructor (−3,25 a +3,97), como avisa la tabla, pero
-muestra otra vez la causa: el reloj de pared del equipo se corrige, la base lo sigue, y el monótono no.
+**The unloaded row.** It has no saved log, and the review could not repeat it unloaded since the machine
+is shared. So it keeps its warning uncorrected, unlike the timer row, which asserted "never" and was
+disproved under the same conditions. `relojes.mjs 180` on the shared machine: 1 s windows from −0.59 to
++57.75 ms, with a +57.8 ms jump at 48.8 s, and the machine wall clock diverged from the monotonic by the
+same (+60.8). It does not reproduce the builder's figures (−3.25 to +3.97), as the table warns, but
+shows the cause again: the machine wall clock gets corrected, the database follows, the monotonic does
+not.
 
-**Queda abierto, para issue.** `query-jobs.ts:1680` decide rendirse con `Date.now()` de la app contra
-`created_at` de la base (clase K15). Provocado con una prueba temporal, que no quedó: con la conexión
-ocupada y el reloj de la app 61 s adelante (`jobTimeoutMs` de 60 s), una consulta recién pedida falla
-como `connection_busy` en su primer intento. Con un desfase menor, se rinde antes o después en lo
-mismo. Lo robusto es decidirlo en la base, con `now() - created_at`.
+**Left open, for an issue.** `query-jobs.ts:1680` decides to give up comparing the app's `Date.now()`
+with the database's `created_at` (class K15). Provoked with a temporary test, not kept: with the
+connection busy and the app clock 61 s ahead (`jobTimeoutMs` 60 s), a fresh query fails
+`connection_busy` on first attempt. Smaller offsets shift give-up equally. The robust fix decides in the
+database, with `now() - created_at`.

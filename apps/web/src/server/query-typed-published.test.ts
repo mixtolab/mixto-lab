@@ -1,10 +1,11 @@
 /**
- * Un dataset publicado antes de que la marca de parámetro llevara su tipo (ADR 0066), corrido
- * después, de punta a punta: el motor, el conector de Postgres y un Postgres de verdad.
+ * A dataset published before the parameter placeholder carried its type (ADR 0066), run afterwards,
+ * end to end: the engine, the Postgres connector and a real Postgres.
  *
- * "Antes" es el mismo conector con su dialecto sin `parameterTypes`: arma la consulta igual que
- * el motor anterior, con la marca sola (`$1`). Con esa se publica, guardando las columnas que
- * entregó la base. "Después" es el conector como está. Los datos son inventados.
+ * "Before" is the same connector with its dialect without `parameterTypes`: it builds the query the
+ * same as the previous engine, with the bare placeholder (`$1`). With that one it is published,
+ * saving the columns the database delivered. "After" is the connector as it is. The data is made
+ * up.
  */
 import { randomBytes } from "node:crypto";
 import { createPostgresConnector, POSTGRES_MANIFEST } from "@mixto/connector-postgres";
@@ -54,7 +55,7 @@ const number = (name: string, integer: boolean): DatasetParameter => ({
   validation: { min: null, max: null, integer },
 });
 
-/** El conector de Postgres como armaba la consulta el motor anterior: la marca sola. */
+/** The Postgres connector as the previous engine built the query: the bare placeholder. */
 function connectorBefore(): AnyConnector {
   const now = createPostgresConnector();
   const { parameterTypes: _types, ...dialect } = POSTGRES_MANIFEST.dialect;
@@ -75,7 +76,7 @@ let workspaceId: string;
 let ana: Actor;
 let connectionId: string;
 
-/** La cuenta con que consulta el conector. */
+/** The account the connector queries with. */
 let reader: ReaderAccount;
 
 beforeAll(async () => {
@@ -129,7 +130,7 @@ afterAll(async () => {
 
 const PARAMETERS = [number("n", true)];
 
-/** La hora del reloj de las pruebas: es el valor de `{{now}}`. */
+/** The time of the test clock: it is the value of `{{now}}`. */
 const NOW = new Date("2031-06-04T12:00:00Z");
 
 const DAY: DatasetParameter = {
@@ -144,7 +145,7 @@ const DAY: DatasetParameter = {
 describe("un dataset publicado antes de que la marca llevara su tipo", () => {
   it("la columna que repite un parámetro cambia de tipo, y queda el aviso de cambio de esquema", async () => {
     const query = `select id, cliente, {{n}} as n from ${SCHEMA}.pedidos where id <= {{n}} order by id`;
-    // Lo que entregaba la base con el motor anterior: tomaba el parámetro suelto por un texto.
+    // What the database delivered with the previous engine: it took the loose parameter for a text.
     const measured = await runQuery(before, ana, workspaceId, {
       target: { kind: "ad_hoc", connectionId, text: query, parameters: PARAMETERS },
       params: { n: 2 },
@@ -159,7 +160,7 @@ describe("un dataset publicado antes de que la marca llevara su tipo", () => {
       [1, "Ana", "2"],
       [2, "Beto", "2"],
     ]);
-    // Se publicó con esas columnas guardadas.
+    // It was published with those columns saved.
     const datasetDeps: DatasetDeps = { db, registry: after.registry };
     const d = await createDataset(datasetDeps, ana, {
       workspaceId,
@@ -176,7 +177,7 @@ describe("un dataset publicado antes de que la marca llevara su tipo", () => {
     await saveVersion(datasetDeps, ana, { ...target, publish: true });
     expect((await getDataset(datasetDeps, ana, target)).schemaChange).toBeNull();
 
-    // Después del cambio: corre igual, y la columna sale con el tipo declarado.
+    // After the change: it runs all the same, and the column comes out with the declared type.
     const result = await runQuery(after, ana, workspaceId, {
       target: { kind: "dataset", datasetId: target.datasetId, source: "published" },
       params: { n: 2 },
@@ -200,9 +201,9 @@ describe("un dataset publicado antes de que la marca llevara su tipo", () => {
 
 describe("una fecha y un instante con su tipo en la marca", () => {
   it("no toman la zona horaria del servidor: se leen igual que antes", async () => {
-    // La base, con una zona que no es UTC (cinco horas detrás). La sesión del conector fija la
-    // suya al abrirse, así que no debería cambiar nada: con la zona de la base, las dos
-    // consultas de abajo no encontrarían la fila.
+    // The database, with a zone that is not UTC (five hours behind). The connector session sets its
+    // own on opening, so it should change nothing: with the database zone, the two queries below
+    // would not find the row.
     const database = new URL(t.url).pathname.slice(1);
     await db.$client.query(`alter database "${database}" set timezone = 'Etc/GMT+5'`);
     try {
@@ -214,14 +215,14 @@ describe("una fecha y un instante con su tipo en la marca", () => {
         });
         return result.rows.map((row) => row[0]);
       };
-      // `{{now}}` (las 12:00 en UTC) contra una hora de reloj de las 11:00. Leída en la zona de
-      // la base, esa hora de reloj serían las 16:00 en UTC, y no sería anterior.
+      // `{{now}}` (12:00 in UTC) against a clock time of 11:00. Read in the database zone, that
+      // clock time would be 16:00 in UTC, and would not be earlier.
       const clock = `select id from ${SCHEMA}.momentos where reloj < {{now}}`;
-      // Una fecha contra un instante de las 02:00 en UTC de ese día. En la zona de la base el
-      // día empezaría a las 05:00 en UTC, y el instante quedaría fuera.
+      // A date against an instant of 02:00 in UTC of that day. In the database zone the day would
+      // start at 05:00 in UTC, and the instant would be left out.
       const day = `select id from ${SCHEMA}.momentos where instante >= {{dia}}`;
-      // El control: las mismas dos comparaciones en una sesión que sí usa la zona de la base no
-      // encuentran la fila. Sin esto, la prueba pasaría aunque la zona no importara.
+      // The control: the same two comparisons in a session that does use the database zone do not
+      // find the row. Without this, the test would pass even if the zone did not matter.
       const client = await db.$client.connect();
       try {
         await client.query("begin; set local timezone = 'Etc/GMT+5'");
@@ -241,7 +242,7 @@ describe("una fecha y un instante con su tipo en la marca", () => {
         expect(await idsOf(deps, clock, [])).toEqual([1]);
         expect(await idsOf(deps, day, [DAY])).toEqual([1]);
       }
-      // Y lo que vuelve es el mismo instante, no la hora de otra zona.
+      // And what comes back is the same instant, not the time of another zone.
       const echoed = await runQuery(after, ana, workspaceId, {
         target: {
           kind: "ad_hoc",

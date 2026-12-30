@@ -1,11 +1,12 @@
 /**
- * Qué es la instancia de verificación de esta copia del repo (ADR 0148): sus nombres, su estado
- * anotado, cómo se reconoce el proceso que arrancó y la huella de las fuentes con que se armó.
+ * What the verification instance of this copy of the repo is (ADR 0148): its names, its noted
+ * state, how the process that started is recognized and the fingerprint of the sources it was built
+ * with.
  *
- * Tres reglas mandan aquí. Lo que se crea se anota **antes** de crearlo, para que `limpiar` pueda
- * deshacer un arranque cortado a la mitad. Lo que se lanza lleva la marca de la instancia, porque
- * su número no se puede anotar antes. Y un proceso se reconoce por su número **y** su hora de
- * inicio, porque un número solo se repite.
+ * Three rules govern here. What is created is noted **before** creating it, so that `limpiar` can
+ * undo a start cut halfway. What is launched carries the instance's mark, because its number cannot
+ * be noted earlier. And a process is recognized by its number **and** its start time, because a
+ * number alone repeats.
  */
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -27,13 +28,15 @@ import { fileURLToPath } from "node:url";
 
 export const RAIZ = fileURLToPath(new URL("../../../../", import.meta.url)).replace(/\/$/, "");
 
-/** La versión del archivo de estado. Si cambia su forma, sube y se escribe su conversión. */
+/**
+ * The version of the state file. If its shape changes, it goes up and its conversion is written.
+ */
 export const ESQUEMA_DEL_ESTADO = 1;
 const PLAZO_PARA_TERMINAR = 10_000;
 
 export interface Identidad {
   pid: number;
-  /** La hora de inicio que dice `ps`. */
+  /** The start time `ps` says. */
   inicio: string;
 }
 
@@ -41,15 +44,15 @@ export interface Estado {
   esquema: typeof ESQUEMA_DEL_ESTADO;
   copia: string;
   puerto: number;
-  /** El puerto del Postgres de la copia. */
+  /** The port of the copy's Postgres. */
   puertoDePostgres: string;
-  /** La base de la instancia. Nulo mientras no sea seguro que es de esta instancia. */
+  /** The instance database. Null while it is not certain that it belongs to this instance. */
   base: string | null;
-  /** La cuenta y el esquema de la fuente inventada, si se creó. */
+  /** The account and schema of the made-up source, if it was created. */
   fuente: string | null;
-  /** La carpeta temporal de la instancia: archivos de la app, registro del servidor y sesiones. */
+  /** The instance's temporary folder: app files, server log and sessions. */
   temporal: string;
-  /** Dónde queda la evidencia. `limpiar` no la toca. */
+  /** Where the evidence is left. `limpiar` does not touch it. */
   evidencia: string;
   commit: string;
   huella: string;
@@ -59,8 +62,8 @@ export interface Estado {
 }
 
 /**
- * El nombre corto de una copia: el de su carpeta más un trozo de la ruta entera, porque dos copias
- * pueden tener carpetas con el mismo nombre.
+ * The short name of a copy: that of its folder plus a piece of the whole path, because two copies
+ * may have folders with the same name.
  */
 export function nombreDeCopia(raiz: string): string {
   const carpeta = basename(raiz)
@@ -110,7 +113,7 @@ export function esEstado(valor: unknown): valor is Estado {
   );
 }
 
-/** Se escribe entero a un costado y se cambia de nombre: nunca queda a medias. */
+/** It is written whole to one side and renamed: it is never left halfway. */
 export function anotarEstado(raiz: string, estado: Estado): void {
   mkdirSync(carpetaDelEstado(raiz), { recursive: true });
   const archivo = archivoDelEstado(raiz);
@@ -123,7 +126,7 @@ export function borrarEstado(raiz: string): void {
   rmSync(archivoDelEstado(raiz), { force: true });
 }
 
-/** Lo que dice una orden de solo lectura, o vacío si termina con error (no encontró nada). */
+/** What a read-only command says, or empty if it ends with an error (it found nothing). */
 function preguntar(orden: string, argumentos: string[], entorno?: NodeJS.ProcessEnv): string {
   try {
     return execFileSync(orden, argumentos, {
@@ -133,7 +136,8 @@ function preguntar(orden: string, argumentos: string[], entorno?: NodeJS.Process
       env: entorno ?? process.env,
     }).trim();
   } catch (error) {
-    // Sin `status` la orden no corrió (no existe, o pasó de su plazo): eso no es "no hay nada".
+    // Without `status` the command did not run (it does not exist, or passed its deadline): that is
+    // not "there is nothing".
     if (typeof error === "object" && error !== null && Reflect.get(error, "status") === 1) {
       return "";
     }
@@ -141,7 +145,9 @@ function preguntar(orden: string, argumentos: string[], entorno?: NodeJS.Process
   }
 }
 
-/** La hora de inicio de un proceso, o nulo si no existe. La zona y el idioma van fijos. */
+/**
+ * The start time of a process, or null if it does not exist. The zone and the language are fixed.
+ */
 export function inicioDe(pid: number): string | null {
   const dicho = preguntar("ps", ["-o", "lstart=", "-p", String(pid)], {
     ...process.env,
@@ -151,7 +157,9 @@ export function inicioDe(pid: number): string | null {
   return dicho === "" ? null : dicho;
 }
 
-/** Si el proceso anotado sigue vivo y es el mismo, no otro que heredó su número. */
+/**
+ * Whether the noted process is still alive and is the same, not another that inherited its number.
+ */
 export function sigueSiendo(identidad: Identidad): boolean {
   return inicioDe(identidad.pid) === identidad.inicio;
 }
@@ -163,7 +171,7 @@ export function quienEscucha(puerto: number): number[] {
     .map(Number);
 }
 
-/** Si el proceso tiene una conexión establecida hacia ese puerto. */
+/** Whether the process has an established connection to that port. */
 export function conectaAlPuerto(pid: number, puerto: number): boolean {
   const salida = preguntar("lsof", [
     "-nP",
@@ -188,10 +196,10 @@ export function carpetaDeProceso(pid: number): string | null {
 }
 
 /**
- * Quién escucha en el puerto de la instancia y podría ser su servidor: los que corren desde la app
- * de la copia, y los que no dejan ver desde dónde corren. Uno que corre en otra carpeta tomó el
- * puerto después y no tiene que ver. Mientras haya alguno no se borra nada, diga lo que diga el
- * número anotado.
+ * Who listens on the instance port and could be its server: those that run from the copy's app, and
+ * those that do not let one see where they run from. One that runs in another folder took the port
+ * afterwards and has nothing to do with it. While there is any nothing is deleted, whatever the
+ * noted number says.
  */
 export function quienPodriaSerElServidor(puerto: number, copia: string): number[] {
   const app = join(realpathSync(copia), "apps", "web");
@@ -202,10 +210,10 @@ export function quienPodriaSerElServidor(puerto: number, copia: string): number[
 }
 
 /**
- * La marca de la instancia: un archivo de su carpeta temporal, que es distinta en cada arranque y
- * está anotada antes de lanzar nada. El servidor la hereda abierta para escribir desde que nace,
- * así que se lo puede encontrar aunque quien lo lanzó haya muerto sin anotar su número. No
- * depende de sus argumentos ni de su título, que el servidor cambia.
+ * The instance's mark: a file of its temporary folder, which is different at each start and is
+ * noted before launching anything. The server inherits it open for writing from birth, so it can be
+ * found even if whoever launched it died without noting its number. It does not depend on its
+ * arguments or its title, which the server changes.
  */
 export const MARCA = "marca-del-servidor";
 
@@ -219,9 +227,9 @@ export function lanzarServidor(
   try {
     const hijo = spawn(process.execPath, [...argumentos], {
       ...opciones,
-      // Suelto: sigue andando cuando la orden termina.
+      // Loose: it keeps running when the command ends.
       detached: true,
-      // El cuarto es la marca: nadie la usa, solo queda abierta mientras el proceso viva.
+      // The fourth is the mark: nobody uses it, it only stays open while the process lives.
       stdio: ["ignore", registro, registro, marca],
     });
     hijo.unref();
@@ -232,10 +240,10 @@ export function lanzarServidor(
   }
 }
 
-/** Quiénes tienen la marca abierta para escribir. Quien solo la lee no es un servidor. */
+/** Who has the mark open for writing. Whoever only reads it is not a server. */
 function conLaMarca(temporal: string): number[] {
   const marca = join(temporal, MARCA);
-  // Se crea antes de lanzar: sin ella no se lanzó nada.
+  // It is created before launching: without it nothing was launched.
   if (!existsSync(marca)) return [];
   const pids = new Set<number>();
   let pid = 0;
@@ -246,19 +254,19 @@ function conLaMarca(temporal: string): number[] {
   return [...pids];
 }
 
-/** Los procesos que arrancó esta instancia y siguen vivos, cada uno con su hora de inicio. */
+/** The processes this instance started that are still alive, each with its start time. */
 export function losArrancados(temporal: string): Identidad[] {
   const vistos = conLaMarca(temporal).flatMap((pid) => {
     const inicio = inicioDe(pid);
     return inicio === null ? [] : [{ pid, inicio }];
   });
-  // Se vuelve a mirar: la hora anotada tiene que ser de uno que todavía tiene la marca, no de
-  // otro que heredó su número entre las dos preguntas.
+  // It is looked at again: the noted time has to be of one that still has the mark, not of another
+  // that inherited its number between the two questions.
   const siguen = new Set(conLaMarca(temporal));
   return vistos.filter(({ pid }) => siguen.has(pid));
 }
 
-/** Detiene un proceso por su número, solo mientras siga siendo el mismo. */
+/** Stops a process by its number, only while it is still the same. */
 async function detener(proceso: Identidad, decir: (texto: string) => void): Promise<void> {
   for (const senal of ["SIGTERM", "SIGKILL"] as const) {
     if (!sigueSiendo(proceso)) return;
@@ -276,10 +284,10 @@ async function detener(proceso: Identidad, decir: (texto: string) => void): Prom
 }
 
 /**
- * La parte de `limpiar` que toca procesos, y lo primero que hace: detiene los que tienen la marca
- * de la instancia, haya quedado o no anotado su número, y ningún otro. Después se comprueba: si
- * queda alguno, o escucha en su puerto uno de la app que no tiene la marca, falla y no se borra
- * nada.
+ * The part of `limpiar` that touches processes, and the first thing it does: it stops those that
+ * have the instance's mark, whether or not their number was noted, and no other. Afterwards it
+ * checks: if any is left, or one of the app without the mark listens on its port, it fails and
+ * nothing is deleted.
  */
 export async function detenerLoArrancado(
   instancia: Pick<Estado, "temporal" | "puerto" | "copia">,
@@ -305,7 +313,7 @@ export function git(raiz: string, ...argumentos: string[]): string {
   });
 }
 
-/** Lo que decide qué queda en la app armada. Los recorridos y las pruebas no entran. */
+/** What decides what ends up in the built app. The walkthroughs and tests do not count. */
 const FUENTES = [
   "apps",
   "packages",
@@ -320,8 +328,8 @@ const FUENTES = [
 const NO_ENTRA = /^apps\/web\/e2e\/|\.(test|spec)\.[cm]?[jt]sx?$/;
 
 /**
- * La huella de las fuentes de la copia, con lo que todavía no está en un commit: cambia si cambia
- * cualquier archivo que entra en la app. Lo que git ignora (lo generado) no cuenta.
+ * The fingerprint of the copy's sources, with what is not yet in a commit: it changes if any file
+ * that goes into the app changes. What git ignores (what is generated) does not count.
  */
 export function huellaDeFuentes(raiz: string): string {
   const archivos = git(
@@ -347,7 +355,7 @@ export function huellaDeFuentes(raiz: string): string {
   return huella.digest("hex");
 }
 
-/** La rama de la copia como nombre de una sola carpeta. */
+/** The copy's branch as the name of a single folder. */
 export function nombreDeRama(raiz: string): string {
   const rama = git(raiz, "rev-parse", "--abbrev-ref", "HEAD").trim();
   const nombre = rama === "HEAD" ? `sin-rama-${git(raiz, "rev-parse", "--short", "HEAD")}` : rama;

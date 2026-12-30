@@ -1,236 +1,232 @@
-# 0083. Quien calcula no espera las renovaciones que no responden
+# 0083. Whoever computes does not wait for unresponsive renewals
 
-Fecha: 2026-11-20. Estado: aceptada, revisada (ver "Cambios de la revisión", al final). Otro pendiente,
-punto 10 (grave, de antes: ya era así en main). Toca `packages/platform/src/result-cache/result-cache.ts`, que no es ruta sensible. Lleva
-revisión propia por pedido del issue.
+Date: 2026-11-20. Status: accepted, reviewed (see "Changes from the review", at the end). Another
+pending item, point 10 (serious, pre-existing: it was already this way in main). It touches
+`packages/platform/src/result-cache/result-cache.ts`, which is not a sensitive route. It carries a
+review of its own at the issue's request.
 
-## Qué pasaba
+## What was happening
 
-La caché de resultados (ADR 0041, 0075) renueva el reclamo de quien calcula con un latido, y al
-terminar, `leader` hacía `await Promise.all(renewing)` antes de soltar: esperaba las renovaciones
-en curso para que una que llegara tarde no viera el reclamo libre y lo retomara, sin nadie que
-calculara. Si una renovación **nunca responde** (la caché dejó de contestar a esa operación), esa
-espera no termina: `serve` no vuelve, con el resultado ya calculado, y quien lo pidió espera para
-siempre. La espera dependía de que una operación ajena terminara, que es lo que la regla del repo
-no permite.
+The result cache (ADR 0041, 0075) renews the claim of whoever computes with a heartbeat, and when it
+finished, `leader` ran `await Promise.all(renewing)` before releasing: it waited for in-flight renewals
+so that a late one would not find the claim free and take it back with nobody computing. If a renewal
+**never responds** (the cache stopped answering that operation), that wait never ends: `serve` does not
+return, with the result already computed, and whoever asked for it waits forever. The wait depended on
+someone else's operation finishing, which the repo's rule does not allow.
 
-**Reproducido** con una caché de prueba cuya `renewIfOwner` devuelve una promesa que no se resuelve,
-contra el código de main: `serve` no vuelve (la prueba lo corta a los 3 s, plazo de la prueba, no
-del código). Las cuatro pruebas nuevas fallan con el código de main, todas por colgarse.
+**Reproduced** with a test cache whose `renewIfOwner` returns a promise that does not resolve,
+against main's code: `serve` does not return (the test cuts it at 3 s, the test's deadline, not the
+code's). The four new tests fail with main's code, all by hanging.
 
-## Decisión
+## Decision
 
-Quien calcula **no espera** sus renovaciones. Al terminar cierra el latido (`closed`) y suelta con
-`releaseIfOwner`. Lo que la espera protegía lo hace ahora la propia renovación, sin plazos:
+Whoever computes **does not wait** for their renewals. On finishing they close the heartbeat (`closed`)
+and release with `releaseIfOwner`. The renewal itself now provides the protection the wait used to give,
+without deadlines:
 
-- Antes de **cada** paso (la retoma con `setIfAbsent`, la segunda mirada con `renewIfOwner`) mira
-  `closed`. Una renovación que llega después del cierre no retoma nada ni anota nada.
-- Si un paso ya estaba en vuelo cuando se cerró y le devuelve el reclamo (lo retomó o lo renovó),
-  **lo suelta ella misma** con `releaseIfOwner(flight, owner)`: solo si sigue siendo suyo, nunca el
-  de otro. Todas las operaciones del reclamo comparan el dueño en un solo paso (ADR 0075), así que
-  no puede haber dos dueños.
-- Un paso que **falla** después del cierre pudo haber llegado a la caché y retomado el reclamo sin
-  que nadie lo sepa: también suelta, con el dueño. No se anota como fallo de renovación (la
-  petición ya terminó); sí el fallo de esa suelta (`result_cache.release_failed`).
+- Before **each** step (taking back with `setIfAbsent`, the second look with `renewIfOwner`) it looks at
+  `closed`. A renewal that arrives after closing takes nothing back and records nothing.
+- If a step was already in flight at closing and hands it the claim (it took it back or renewed it),
+  **it releases it itself** with `releaseIfOwner(flight, owner)`: only if it is still its own, never
+  another's. All the claim's operations compare the owner in a single step (ADR 0075), so there cannot
+  be two owners.
+- A step that **fails** after closing could have reached the cache and taken the claim back without
+  anyone knowing: it releases too, with the owner. It is not noted as a renewal failure (the request
+  already ended); the failure of that release is (`result_cache.release_failed`).
 
-## Qué supone, y qué pasa si falla
+## What it assumes, and what happens if it fails
 
-- **La renovación que llegó a la caché y cuya respuesta nunca vuelve** no puede soltar lo que
-  tomó. Es el caso que el arreglo no cierra al instante (un error que vuelve sí se cierra): el reclamo queda puesto a nombre de
-  quien ya terminó, sin nadie que lo renueve, y **vence solo en `leaseMs`** (15 s por defecto). No
-  queda para siempre ni hay dos dueños. Quien llega en ese rato espera a que venza o a que se
-  encuentre lo que dejó quien calculó (lo normal), y después reclama. Lo peor es una espera de
-  hasta `leaseMs` de alguien que no encuentra resultado guardado (cuando `keep` dijo que no, por
-  ejemplo); nunca se pierde ni se corrompe un dato. Una prueba lo fija.
-- _(Cambió en la revisión: ahora cada operación tiene plazo. Ver "Cambios de la revisión", 1.)_
-  **Todo lo demás del camino sigue esperándose** antes de entregar: el `get` de la primera mirada,
-  el reclamo, el `cache.set` del resultado, el almacén de archivos y la suelta final. Si la caché
-  entera deja de responder (la causa más probable de una renovación colgada), `serve` se cuelga
-  igual en esos pasos. Supuesto: **toda operación del camino principal termina o falla**. Eso lo
-  tiene que dar el adaptador, y hoy el de Postgres no lo asegura. Lo que se comprobó en el repo:
-  `createDatabase` abre el pool solo con `max` (`packages/db/src/client.ts`) y la app lo llama sin
-  más opciones (`apps/web/src/server/db.ts`); no hay `statement_timeout`, `query_timeout`,
-  `connectionTimeoutMillis` ni `keepAlive` en el pool de la app. El único plazo que puede cortar
-  una operación es el que quien administra la base ponga en el servidor (las migraciones lo
-  respetan, ADR 0054). Sin él, una operación que nunca responde (red cortada sin aviso) deja su
-  conexión del pool tomada hasta que el sistema operativo corte el socket, y con el pool lleno
-  las demás esperan una conexión sin plazo. Ponerle plazo al pool es una decisión que alcanza a
-  toda la app y **no se tomó aquí**: queda como issue.
-- _(Cambió en la revisión: ahora tienen tope. Ver "Cambios de la revisión", 2.)_
-  **Cada latido sigue lanzando una renovación** aunque la anterior no haya vuelto (ADR 0075: una
-  que no termina no puede frenar a las siguientes). Con la caché sin responder, se acumulan hasta
-  que termina el cálculo; con el pool sin plazo, cada una toma una conexión. Acotarlas también va
-  al issue.
+- **The renewal that reached the cache and whose response never comes back** cannot release what it
+  took. This is the case the fix does not close immediately (an error that comes back does): the claim
+  stays set in the name of whoever already finished, with nobody renewing it, and **expires by itself in
+  `leaseMs`** (15 s by default). It does not stay forever and there are no two owners. Whoever arrives
+  meanwhile waits for it to expire or to find what the computer left (the usual case), and then claims.
+  The worst is a wait of up to `leaseMs` for someone who finds no saved result (when `keep` said no, for
+  example); no data is ever lost or corrupted. A test pins it down.
+- _(Changed in the review: now each operation has a deadline. See "Changes from the review", 1.)_
+  **Everything else on the path is still awaited** before delivering: the first look's `get`, the claim,
+  the result's `cache.set`, the file store and the final release. If the whole cache stops responding
+  (the most likely cause of a hanging renewal), `serve` hangs just the same on those steps. Assumption:
+  **every operation on the main path finishes or fails**. The adapter has to guarantee that, and today
+  the Postgres one does not. What was checked in the repo: `createDatabase` opens the pool only with
+  `max` (`packages/db/src/client.ts`) and the app calls it with no other options
+  (`apps/web/src/server/db.ts`); there is no `statement_timeout`, `query_timeout`,
+  `connectionTimeoutMillis` or `keepAlive` on the app's pool. The only deadline that can cut an
+  operation is the one the database administrator sets on the server (migrations respect it, ADR 0054).
+  Without it, an operation that never responds (network cut without warning) keeps its pool connection
+  until the operating system cuts the socket, and with the pool full the others wait for a connection
+  with no deadline. Putting a deadline on the pool is a decision that affects the whole app and **was
+  not made here**: it remains as an issue.
+- _(Changed in the review: now they have a cap. See "Changes from the review", 2.)_ **Each heartbeat
+  still launches a renewal** even if the previous one has not come back (ADR 0075: one that does not
+  finish cannot hold back the following ones). With the cache unresponsive, they pile up until the
+  computation ends; with no pool deadline, each takes a connection. Bounding them also goes to the
+  issue.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Tarea 29 (Redis).** El cliente del adaptador tiene que poner su propio plazo a cada operación
-  (`commandTimeout` o equivalente): `serve` no puede seguir esperando a una caché que no
-  contesta, y la renovación colgada de Redis también retiene su conexión. La prueba "una renovación
-  que nunca responde" corre con la caché de prueba; sumar una igual con el cliente de Redis
-  detenido.
-- Quien lance trabajo de fondo ligado a una petición (un latido, una renovación) lo cierra con una
-  bandera y hace que lo que quede en vuelo deshaga lo que gane; no lo espera.
+- **Task 29 (Redis).** The adapter's client has to set its own deadline on each operation
+  (`commandTimeout` or equivalent): `serve` cannot keep waiting on a cache that does not answer, and a
+  hanging Redis renewal also holds its connection. The test "una renovación que nunca responde" runs
+  with the test cache; add an equivalent one with the Redis client stopped.
+- Whoever launches background work tied to a request (a heartbeat, a renewal) closes it with a flag and
+  makes whatever is left in flight undo what it wins; does not wait for it.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión propia (Fable 5.2, esfuerzo alto, 2026-11-20), contra Postgres 16. El arreglo
-del punto 10 aguantó. Salieron tres hallazgos graves, los tres de la misma clase que el punto 10
-(una espera que se cuelga) y los tres de antes de este PR, que los dejaba anotados en "Queda
-abierto". Dos se arreglaron con sus pruebas en otro cambio, hacia `claude/arreglo-269`. El
-tercero queda abierto con su reproducción y una propuesta, porque su causa no está en esta pieza.
+A review of its own (Fable 5.2, high effort, 2026-11-20), against Postgres 16. The fix of point 10 held
+up. Three serious findings came out, all of the same class as point 10 (a wait that hangs) and all
+predating this PR, which had noted them under "What remains open". Two were fixed with their tests in
+another change, targeting `claude/arreglo-269`. The third remains open with its reproduction and a
+proposal, because its cause is not in this piece.
 
-### Lo que aguantó
+### What held up
 
-- **El arreglo del punto 10.** Con el `result-cache.ts` de main caen las cinco pruebas nuevas,
-  todas por colgarse y cortadas por el plazo de la prueba (este ADR y el PR decían cuatro; son
-  cinco desde que se sumó la del paso que falla). Diez cambios al arreglo, de a uno y sin dejarlos
-  en el repo: siete hacen caer alguna prueba (no mirar el cierre antes de retomar, no soltar la
-  retoma que gana ya cerrada, soltar sin dueño, no soltar cuando el paso falla, quitar la suelta
-  final, no cerrar nunca, anotar un fallo después de cerrar). Los tres que sobreviven están en
-  los menores.
-- **Ni dos dueños ni un reclamo perdido.** La suelta compensatoria va con el dueño de ese intento,
-  que no se repite: no puede soltar el reclamo de otro. Las cinco pruebas, con sus órdenes
-  forzados, pasan también con la caché en memoria (corridas así para la revisión; en el repo usan
-  Postgres).
-- **Las pruebas de los puntos 1 a 5.** Doce cambios a `postgres.ts` y `memory.ts` (no comparar el
-  dueño al renovar o al soltar, correr el borde del vencimiento hacia cada lado, tratar el reclamo
-  sin plazo como vencido, no ponerle plazo al renovarlo): caen los doce. La prueba del punto 4 cae
-  si renovar o soltar dejan de comparar el dueño.
-- **Ninguna prueba se aflojó.** La que esperaba las renovaciones se reemplazó por la que afirma lo
-  contrario, que es lo que cambió.
+- **The fix of point 10.** With main's `result-cache.ts` the five new tests fail, all by hanging and
+  being cut off by the test's deadline (this ADR and the PR said four; there have been five since the
+  failing-step one was added). Ten mutations of the fix, one at a time and not left in the repo: seven
+  make some test fail (not looking at the closing before taking back, not releasing the take-back that
+  wins once closed, releasing without an owner, not releasing when the step fails, removing the final
+  release, never closing, noting a failure after closing). The three that survive are listed in the
+  minor ones.
+- **Neither two owners nor a lost claim.** The compensating release carries that attempt's owner, which
+  is never reused: it cannot release another's claim. The five tests, with their forced orders, also
+  pass with the in-memory cache (run that way for the review; in the repo they use Postgres).
+- **The tests of points 1 to 5.** Twelve mutations of `postgres.ts` and `memory.ts` (not comparing the
+  owner on renew or release, moving the expiry boundary each way, treating a claim without a deadline as
+  expired, not setting a deadline on renewal): all twelve fail. The test of point 4 fails if renewing or
+  releasing stop comparing the owner.
+- **No test was loosened.** The one that waited for renewals was replaced by one asserting the opposite,
+  which is what changed.
 
-### 1. Grave, arreglado: `serve` se seguía colgando con cualquier otra operación que no respondiera
+### 1. Serious, fixed: `serve` still hung with any other operation that did not respond
 
-El PR quitó una espera sin plazo y dejó las demás. Con una caché de prueba que no responde nunca
-en `get`, en `setIfAbsent`, en `set` o en la suelta final, `serve` no volvía; lo mismo si no
-respondía el almacén de archivos o `keep`, y `read`, `put` y `evict` igual. Quien esperaba a otro
-tampoco respetaba su plazo si la mirada a la caché no respondía. Y antes de llegar a `serve`, la
-app lee las generaciones directo de la caché (`readEpochs`), también sin plazo.
+The PR removed one deadline-less wait and left the others. With a test cache that never responds on
+`get`, on `setIfAbsent`, on `set` or on the final release, `serve` did not return; the same if the file
+store or `keep` did not respond, and `read`, `put` and `evict` likewise. Someone waiting for another
+request did not respect their deadline either if the cache lookup did not respond. And before reaching
+`serve`, the app reads the generations directly from the cache (`readEpochs`), also without a deadline.
 
-**Arreglo: un plazo por operación, del lado de quien espera.** Un reloj de este proceso
-(`withDeadline`, `packages/platform/src/cache/deadline.ts`): no depende de que la operación ni
-nadie más responda. Pasado el plazo, la operación cuenta como fallida y entra por el camino de
-fallo que ya existía (se anota y se sigue como si no hubiera caché).
+**Fix: a per-operation deadline, on the waiter's side.** A clock in this process (`withDeadline`,
+`packages/platform/src/cache/deadline.ts`): it does not depend on the operation or anything else
+responding. Past the deadline, the operation counts as failed and takes the failure path that already
+existed (it is logged and processing continues as if there were no cache).
 
-- **En la caché de resultados**, cada llamada a la caché y a `keep` se espera `operationMs` (5 s
-  por defecto) y cada llamada al almacén de archivos `fileOperationMs` (30 s, el plazo que ya
-  tiene cada llamada a S3). Son dos porque lo que se espera antes de calcular sale del tiempo de
-  la consulta (ADR 0041), y un archivo grande tarda legítimamente más que una entrada.
-- **En la app**, `readEpochs` e `invalidateQueryCache` usan la caché con plazo
-  (`createDeadlineCache`, 10 s por defecto). Si no responde, la consulta sigue sin caché, como con
-  cualquier otro fallo, e invalidar falla en vez de quedarse esperando.
-- **La caché con plazo no se le pasa a la caché de resultados**, y la fábrica no la pone para
-  todos. Detrás de ese plazo una operación colgada parece terminada mientras sigue ocupando su
-  conexión: el tope del punto 2 dejaría de contar las renovaciones de verdad, y el reclamo tardío
-  de abajo no se podría soltar. Una primera versión de este arreglo lo ponía en la fábrica y se
-  descartó por eso.
+- **In the result cache**, each call to the cache and to `keep` is awaited `operationMs` (5 s by
+  default) and each call to the file store `fileOperationMs` (30 s, the deadline each S3 call already
+  has). There are two because whatever is awaited before computing comes out of the query's time (ADR
+  0041), and a large file legitimately takes longer than an entry.
+- **In the app**, `readEpochs` and `invalidateQueryCache` use the cache with a deadline
+  (`createDeadlineCache`, 10 s by default). If it does not respond, the query goes on without cache, as
+  with any other failure, and invalidating fails instead of hanging.
+- **The deadline-wrapped cache is not passed to the result cache**, and the factory does not apply it
+  for everyone. Behind that deadline a hanging operation looks finished while it still occupies its
+  connection: point 2's cap would stop counting the real renewals, and the late claim below could not be
+  released. A first version of this fix put it in the factory and was discarded for that reason.
 
-**La operación no se cancela: deja de esperarse.** Puede llegar igual, más tarde. Qué pasa:
+**The operation is not canceled: it just stops being awaited.** It may still arrive later. What happens:
 
-| Lo que llega tarde                | Qué pasa                                                                                                                                                                                                                                                    |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| El reclamo (`setIfAbsent`) y gana | Quedaría a nombre de un dueño que nadie renueva. Quien lo lanzó lo suelta cuando responde, con su dueño; también si respondió con error. Si no responde nunca, vence en `leaseMs`.                                                                          |
-| El reclamo y pierde               | Nada: el reclamo es de otro y no se toca.                                                                                                                                                                                                                   |
-| La lectura (`get`, el archivo)    | Nada: nadie la espera.                                                                                                                                                                                                                                      |
-| Guardar el resultado (`set`)      | Queda guardado el mismo resultado con el `storedAt` que traía. No se entrega más allá de su política: la vigencia se mide al leer, desde `storedAt`.                                                                                                        |
-| El archivo de un resultado grande | Queda sin entrada y lo borra la limpieza. Si entretanto otra petición guardó el suyo para la misma llave, lo pisa: la entrada trae el largo y la huella de su archivo, así que si difieren es "no hay resultado" y se calcula de nuevo, nunca un dato malo. |
-| La suelta final                   | Suelta entonces. Si no llega nunca, el reclamo vence en `leaseMs`.                                                                                                                                                                                          |
-| La generación nueva (invalidar)   | Lo guardado queda invalidado entonces. Nunca revive nada.                                                                                                                                                                                                   |
+| What arrives late                  | What happens                                                                                                                                                                                                                                                                        |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The claim (`setIfAbsent`) and wins | It would stay under an owner nobody renews. Whoever launched it releases it, with that owner, when it responds, even if it responds with an error. If it never responds, it expires in `leaseMs`.                                                                                   |
+| The claim and loses                | Nothing: the claim is another's and is not touched.                                                                                                                                                                                                                                 |
+| The read (`get`, the file)         | Nothing: nobody awaits it.                                                                                                                                                                                                                                                          |
+| Saving the result (`set`)          | The same result stays saved with the `storedAt` it brought. It is not delivered beyond its policy: validity is measured on reading, from `storedAt`.                                                                                                                                |
+| The file of a large result         | It is left without an entry and the cleanup deletes it. If another request meanwhile saved its own for the same key, the late one overwrites it: the entry carries its file's length and fingerprint, so a mismatch counts as "no result" and it is computed again, never bad data. |
+| The final release                  | It releases when it arrives. If it never does, the claim expires in `leaseMs`.                                                                                                                                                                                                      |
+| The new generation (invalidating)  | What is saved is invalidated at that point. It never revives anything.                                                                                                                                                                                                              |
 
-**Qué supone, y qué pasa si falla.**
+**What it assumes, and what happens if it fails.**
 
-- Que una operación sana tarda menos que su plazo. Si una sana tarda más, cuenta como fallida: se
-  calcula de nuevo o no se guarda. Más lento, nunca un dato perdido ni cruzado.
-- Los plazos se suman. Con la caché entera sin responder, una petición espera como mucho 10 s
-  antes de calcular (la mirada y el reclamo; 15 s si además le toca la segunda mirada) y 15 s
-  después (`keep`, guardar y soltar), más los 10 s de las generaciones, y 30 s por cada llamada
-  al almacén de archivos que no responda. Antes era para siempre.
-  Lo de antes de calcular sale del tiempo de la consulta: con un `QUERY_TIMEOUT_SECONDS` menor
-  que esa suma, la consulta puede terminar por tiempo. Quien espera a otro puede pasarse de su
-  plazo en una operación, no más.
-- La limpieza (`pruneResultFiles` y `prune`) sigue sin plazo: no corre dentro de una petición y
-  borrar mucho tarda legítimamente. Está en los menores.
+- That a healthy operation takes less than its deadline. If a healthy one takes longer, it counts as
+  failed: the result is computed again or not saved. Slower, but never lost or mixed-up data.
+- The deadlines add up. With the whole cache unresponsive, a request waits at most 10 s before computing
+  (the look and the claim; 15 s if besides it gets the second look) and 15 s after (`keep`, saving and
+  releasing), plus the 10 s of the generations, and 30 s for each unresponsive call to the file store.
+  Before, it was forever. What comes before computing comes out of the query's time: with a
+  `QUERY_TIMEOUT_SECONDS` smaller than that sum, the query may end on timeout. Whoever waits for another
+  may exceed their deadline by one operation, no more.
+- The cleanup (`pruneResultFiles` and `prune`) still has no deadline: it does not run inside a request,
+  and deleting a lot legitimately takes a long time. It is in the minor ones.
 
-**Pruebas** (`result-cache.test.ts`, `deadline.test.ts`, `query-cache.test.ts` de la app): una por
-operación que no responde, el reclamo que llega tarde y gana, el que vuelve con error, el que
-pierde (los tres con los dos adaptadores), quien espera a otro, y `read`, `put` y `evict`. Todas
-caen sin el arreglo, por colgarse. Las que ponen un plazo corto usan la caché en memoria de
-base, para que lo único que pueda vencerlo sea la operación que la prueba deja sin respuesta; las
-de Postgres llevan plazos de segundos.
-Veintinueve cambios al arreglo de los puntos 1 y 2, de a uno y sin dejarlos en el repo: caen los
-veintinueve.
+**Tests** (`result-cache.test.ts`, `deadline.test.ts`, the app's `query-cache.test.ts`): one per
+unresponsive operation, the claim that arrives late and wins, the one that comes back with an error, the
+one that loses (all three with both adapters), someone waiting for another, and `read`, `put` and
+`evict`. All fail without the fix, by hanging. Those that set a short deadline use the in-memory cache
+as a base, so the only thing that can expire is the operation the test leaves unanswered; the Postgres
+ones use deadlines of several seconds. Twenty-nine mutations of the fix for points 1 and 2, one at a
+time and not left in the repo: all twenty-nine make tests fail.
 
-### 2. Grave, arreglado: las renovaciones sin respuesta se juntaban sin tope
+### 2. Serious, fixed: unanswered renewals piled up without a cap
 
-Cada latido lanzaba una renovación aunque las anteriores no hubieran vuelto. Con
-Postgres de verdad, un pool de 10 como el de la app y la fila del reclamo tomada por otra
-conexión, una sola petición ocupó las 10 conexiones en 2,5 s, dejó 14 pedidos esperando conexión
-(56 un rato después) y a otra parte de la app sin poder consultar; y `serve` no volvió, porque
-guardar el resultado tampoco tenía conexión.
+Each heartbeat launched a renewal even if the previous ones had not come back. With a real Postgres, a
+pool of 10 like the app's and the claim's row locked by another connection, a single request occupied
+all 10 connections in 2.5 s, left 14 requests waiting for a connection (56 a while later) and left
+another part of the app unable to query; and `serve` did not return, because saving the result had no
+connection either.
 
-**Arreglo:** con tres renovaciones sin respuesta no se lanza otra, y se anota una vez
-(`result_cache.renew_stalled`). Tres latidos son un plazo entero del reclamo: si en ese rato
-ninguna respondió, lanzar más no lo salva. El tope cuenta respuestas, no tiempo: en cuanto una
-vuelve, bien, mal o tarde, el latido siguiente renueva otra vez. La misma reproducción con el
-arreglo: 3 conexiones tomadas, ninguna en espera, la otra consulta responde y `serve` vuelve.
+**Fix:** with three unanswered renewals no more are launched, and it is logged once
+(`result_cache.renew_stalled`). Three heartbeats are a whole lease of the claim: if none responded in
+that time, launching more will not save it. The cap counts responses, not time: as soon as one comes
+back, successfully, with an error or late, the following heartbeat renews again. The same reproduction
+with the fix: 3 connections taken, none waiting, the other query answers and `serve` returns.
 
-**Qué supone, y qué pasa si falla.** Mientras hay tres sin respuesta el reclamo no se renueva y
-puede vencer: otro lo toma y calcula lo mismo a la par. Es una consulta de más, nunca un resultado
-ajeno, y es lo que ya pasaba si las renovaciones no llegaban. La decisión ("una que no
-termina no frena a las siguientes") sigue valiendo hasta dos colgadas; su prueba pasa sin tocarla.
+**What it assumes, and what happens if it fails.** While three are unanswered the claim is not renewed
+and may expire: another request takes it and computes the same thing alongside. It is one query too
+many, never someone else's result, and it is what already happened when renewals did not arrive. The
+decision ("one that does not finish does not hold back the following ones") still holds with up to two
+hanging; its test passes without touching it.
 
-### 3. Grave, abierto: el adaptador de Postgres no corta sus operaciones
+### 3. Serious, open: the Postgres adapter does not cut its operations
 
-_(Se arregló en otro cambio: ver el ADR 0088. Lo que sigue es lo que se dejó anotado aquí.)_
+_(It was fixed in another change: see ADR 0088. What follows is what was noted here.)_
 
-Los plazos de arriba hacen que nadie espere para siempre, pero no sueltan lo que la operación
-tiene tomado. Una consulta a la base que no responde sigue con su conexión del pool hasta que la
-base conteste o el sistema operativo corte el socket, y pedir una conexión a un pool lleno espera
-sin plazo. Una petición ya no puede ocupar más de tres conexiones con renovaciones, más las pocas
-de su camino principal; varias a la vez contra una base que no responde sí pueden ocupar el pool
-entero. Eso vale para toda la app, no solo para la caché: cualquier consulta por ese pool hace lo
-mismo.
+The deadlines above mean nobody waits forever, but they do not release what the operation holds. An
+unanswered database query keeps its pool connection until the database answers or the operating system
+cuts the socket, and asking a full pool for a connection waits with no deadline. A request can no longer
+occupy more than three connections with renewals, plus the few on its main path; several at once against
+a database that does not respond can occupy the whole pool. That holds for the whole app, not only for
+the cache: any query through that pool does the same.
 
-No se arregló aquí porque la salida robusta es del pool, que comparten las migraciones, el
-almacén y todo lo demás, y un plazo solo para la caché sobre el mismo pool dejaría la causa.
-**Propuesta**, para un issue propio (toca `packages/db/src/client.ts`, y por el almacén y las
-migraciones es de nivel N4):
+It was not fixed here because the robust solution belongs in the pool, which migrations, the store and
+everything else share, and a cache-only deadline over the same pool would leave the cause in place.
+**Proposal**, for an issue of its own (it touches `packages/db/src/client.ts`, and because of the store
+and the migrations it is of level N4):
 
-1. `connectionTimeoutMillis` en el pool: pedir o abrir una conexión con plazo, y error en vez de
-   espera sin fin.
-2. `keepAlive` con un primer aviso corto: una conexión cuya red murió sin aviso termina con error
-   cuando el sistema la da por muerta, en vez de nunca.
-3. Un plazo del cliente por consulta (`query_timeout` de `pg`, que al vencer cierra la conexión y
-   libera su lugar) para las consultas cortas. No cabe para todo el pool tal cual: las cargas del
-   almacén y las migraciones corren largo. O un pool aparte para lo corto, o el plazo por
-   consulta. `statement_timeout` solo no alcanza: depende de que el servidor responda.
-4. Con prueba de cada uno: la fila tomada por otra conexión (como en las pruebas de esta revisión)
-   y un proxy que deja de pasar bytes sin cerrar.
+1. `connectionTimeoutMillis` on the pool: a deadline for acquiring or opening a connection, and an error
+   instead of endless waiting.
+2. `keepAlive` with a short initial delay: a connection whose network died silently ends with an error
+   when the system declares it dead, instead of never.
+3. A client deadline per query (`pg`'s `query_timeout`, which on expiry closes the connection and frees
+   its slot) for short queries. It does not suit the whole pool as is: store loads and migrations run
+   long. Either a separate pool for short ones, or a per-query deadline. `statement_timeout` alone is
+   not enough: it depends on the server responding.
+4. With a test for each: the row locked by another connection (as in this review's tests) and a proxy
+   that stops passing bytes without closing.
 
-### Menores (van a issue, no se arreglaron aquí)
+### Minor ones (they go to an issue, they were not fixed here)
 
-1. Tres piezas del arreglo del punto 10 no tienen prueba que las fije: soltar cuando una
-   renovación (no una retoma) vuelve con éxito ya cerrada la petición; mirar el cierre antes de
-   la segunda mirada (sin ella el resultado es el mismo, con una operación de más); y no anotar
-   `lease_lost` después del cierre.
-2. La prueba "una renovación que nunca responde…" usa el reloj real con `leaseMs: 300`: su
-   `get(flight)` da `undefined` también por puro vencimiento si la máquina tarda más de 300 ms.
-   Nunca falla en falso, pero en esa corrida no vería que falta la suelta final. Otras trece
-   pruebas sí lo ven.
-3. El cuerpo y este ADR dicen que cuatro pruebas caen con main; son cinco.
-4. `pruneResultFiles` y `Cache.prune` no tienen plazo: si la caché o el almacén no responden, la
-   limpieza horaria se queda esperando. No es una petición; hay que ver qué plazo le da el tick.
-5. `operationMs`, `fileOperationMs` y los 10 s de las generaciones son valores del código, como
-   `leaseMs`. Si una instalación necesita otros, pasan a configuración (propuesta).
-6. No hay una prueba de punta a punta de una consulta de la app con la caché sin responder: están
-   las de cada pieza (`serve`, `readEpochs`, `invalidateQueryCache`).
+1. Three pieces of point 10's fix have no test pinning them down: releasing when a renewal (not a
+   take-back) comes back successfully after the request has closed; checking for closure before the
+   second look (without it the result is the same, with one operation too many); and not noting
+   `lease_lost` after the closing.
+2. The test "una renovación que nunca responde…" uses the real clock with `leaseMs: 300`: its
+   `get(flight)` also gives `undefined` by pure expiry if the machine takes more than 300 ms. It never
+   fails spuriously, but in that run it would not notice that the final release is missing. Thirteen
+   other tests do notice.
+3. The body and this ADR say that four tests fail with main; there are five.
+4. `pruneResultFiles` and `Cache.prune` have no deadline: if the cache or the store do not respond, the
+   hourly cleanup hangs. It is not a request; it remains to be seen what deadline the tick gives it.
+5. `operationMs`, `fileOperationMs` and the 10 s of the generations are values of the code, like
+   `leaseMs`. If an installation needs different values, they move to configuration (proposal).
+6. There is no end-to-end test of an app query with the cache not responding: there are
+   those of each piece (`serve`, `readEpochs`, `invalidateQueryCache`).
 
-### Para las tareas que siguen (se suma a lo de arriba)
+### For the tasks that follow (added to the above)
 
-- **Tarea 29 (Redis).** El `commandTimeout` del cliente sigue haciendo falta: es lo que suelta lo
-  que la operación tiene tomado. Los plazos de esta revisión son la red de atrás, del lado de
-  quien espera. El adaptador se le pasa a `createResultCache` tal cual, sin `createDeadlineCache`.
-- Quien use la caché directo desde una petición la envuelve con `createDeadlineCache`. Quien
-  reclame con `setIfAbsent` y ponga plazo a esa espera tiene que soltar el reclamo que llegue
-  tarde, como hace `serve`.
+- **Task 29 (Redis).** The client's `commandTimeout` is still needed: it is what releases what the
+  operation holds. This review's deadlines are the backstop behind it, on the waiter's side. The adapter
+  is passed to `createResultCache` as is, without `createDeadlineCache`.
+- Whoever uses the cache directly from a request wraps it with `createDeadlineCache`. Whoever claims
+  with `setIfAbsent` and puts a deadline on that wait has to release a claim that arrives late, as
+  `serve` does.

@@ -68,7 +68,7 @@ const ROWS = {
   requirements: ["local_disk"],
 };
 
-/** Los problemas con que se rechaza un manifiesto. Vacío si se acepta. */
+/** The problems with which a manifest is rejected. Empty if accepted. */
 function problemsOf(input: unknown): readonly ManifestProblem[] {
   try {
     parseManifest(input);
@@ -104,14 +104,14 @@ describe("lo que declara el contrato", () => {
 
   it("un conector escrito para la versión anterior del contrato se rechaza", () => {
     expect(pathsOf({ ...SQL, contract: 1 })).toEqual(["contract"]);
-    // El dialecto de la versión 1 no decía cómo escapa los textos ni qué separa las sentencias.
+    // The dialect of version 1 did not say how it escapes texts or what separates statements.
     const { stringEscape: _texts, statementSeparator: _separator, ...versionOne } = SQL.dialect;
     expect(pathsOf({ ...SQL, contract: 1, dialect: versionOne })).toEqual([
       "contract",
       "dialect.stringEscape",
       "dialect.statementSeparator",
     ]);
-    // La subida de la versión 2 no decía cuáles extensiones son texto.
+    // The upload of version 2 did not say which extensions are text.
     const versionTwo = {
       ...ROWS.resource,
       upload: { extensions: ROWS.resource.upload.extensions },
@@ -152,7 +152,7 @@ describe("revisar un manifiesto", () => {
     expect(Object.isFrozen(manifest.config.fields)).toBe(true);
     expect(Object.isFrozen(manifest.config.fields[0])).toBe(true);
     expect(Object.isFrozen(manifest.name)).toBe(true);
-    // Cambiar lo que se entregó no cambia lo revisado.
+    // Changing what was delivered does not change what was reviewed.
     input.name.es = "Otro";
     expect(manifest.name.es).toBe("Ejemplo");
   });
@@ -342,7 +342,7 @@ describe("reglas de cada familia", () => {
         "requiresReadOnlyCredential",
       ]);
     }
-    // Una sesión que rechaza escribir con cualquier credencial no necesita pedir una.
+    // A session that rejects writing with any credential does not need to ask for one.
     const both = { ...SQL, capabilities: ["read_only_session"], requiresReadOnlyCredential: true };
     expect(pathsOf(both)).toEqual(["requiresReadOnlyCredential"]);
   });
@@ -373,9 +373,9 @@ describe("reglas de cada familia", () => {
       expect(parseManifest(ROWS).family === "sql" ? undefined : ROWS.resource.upload).toEqual(
         ROWS.resource.upload,
       );
-      // Ninguna es texto: se dice con una lista vacía.
+      // None is text: it is said with an empty list.
       expect(problemsOf(withText([]))).toEqual([]);
-      // Las 39 que la plataforma conoce, todas en una extensión.
+      // The 39 the platform knows, all in one extension.
       expect(problemsOf(withText([{ extension: "txt", encodings: [...TEXT_ENCODINGS] }]))).toEqual(
         [],
       );
@@ -417,7 +417,7 @@ describe("reglas de cada familia", () => {
           problem: '"ebcdic" is not an encoding the platform knows (see TEXT_ENCODINGS)',
         },
       ]);
-      // La que no lee nada tampoco, aunque sea del estándar.
+      // Nor the one that reads nothing, even if it is from the standard.
       expect(pathsOf(withText([{ extension: "csv", encodings: ["replacement"] }]))).toEqual([
         "resource.upload.text.0.encodings.0",
       ]);
@@ -434,7 +434,7 @@ describe("reglas de cada familia", () => {
           problem: '"csv" is declared as text more than once',
         },
       ]);
-      // Y, como antes, en las extensiones aceptadas.
+      // And, as before, in the accepted extensions.
       expect(problemsOf(withUpload({ extensions: ["csv", "csv"], text: [] }))).toEqual([
         { path: "resource.upload.extensions", problem: "repeats an extension" },
       ]);
@@ -474,10 +474,10 @@ describe("reglas de cada familia", () => {
     expect(pathsOf(withDialect({ identifierEscape: "ninguno" }))).toEqual([
       "dialect.identifierEscape",
     ]);
-    // No tiene valor por defecto: quien escribe el conector lo declara mirando su fuente.
+    // It has no default value: whoever writes the connector declares it looking at their source.
     const { identifierEscape: _escape, ...withoutEscape } = SQL.dialect;
     expect(pathsOf({ ...SQL, dialect: withoutEscape })).toEqual(["dialect.identifierEscape"]);
-    // Tampoco el escape de los textos ni lo que separa dos sentencias.
+    // Nor the escaping of texts or what separates two statements.
     expect(pathsOf(withDialect({ stringEscape: "ninguno" }))).toEqual(["dialect.stringEscape"]);
     const { stringEscape: _texts, ...withoutTexts } = SQL.dialect;
     expect(pathsOf({ ...SQL, dialect: withoutTexts })).toEqual(["dialect.stringEscape"]);
@@ -489,7 +489,7 @@ describe("reglas de cada familia", () => {
     for (const change of [
       { stringEscape: "backslash" },
       { statementSeparator: "optional" },
-      // El escape de los textos no tiene por qué ser el de los nombres.
+      // The escaping of texts has no reason to be that of names.
       { identifierEscape: "doubled", stringEscape: "backslash" },
     ]) {
       expect(pathsOf(withDialect(change))).toEqual([]);
@@ -557,7 +557,7 @@ describe("reglas de cada familia", () => {
         "dialect.formulas.multiply",
         "dialect.formulas.short_float",
       ]);
-      // El tope se puede decir sin calcular fórmulas.
+      // The cap can be said without calculating formulas.
       const alone = { ...SQL, dialect: { ...SQL.dialect, exactNumbers: limited.exactNumbers } };
       expect(problemsOf(alone)).toEqual([]);
     });
@@ -584,7 +584,7 @@ describe("reglas de cada familia", () => {
       expect(pathsOf(withFormulas({ once }, { grouping, valueTypes: open }))).toEqual([
         "dialect.valueTypes.date",
       ]);
-      // Es solo de esa plantilla.
+      // It belongs only to that template.
       expect(pathsOf(withFormulas({ floor: "FLOOR({0}, {3})" }))).toEqual([
         "dialect.formulas.floor",
       ]);
@@ -618,13 +618,13 @@ describe("reglas de cada familia", () => {
       time: "time",
     };
     expect(pathsOf(withTypes(good))).toEqual([]);
-    // Puede declarar solo algunos: el resto va con la marca sola.
+    // It may declare only some: the rest goes with the bare placeholder.
     expect(pathsOf(withTypes({ integer: "INT64" }))).toEqual([]);
     expect(pathsOf(withTypes({}))).toEqual([]);
-    // El texto no lleva tipo, y lo que no es un tipo de parámetro tampoco.
+    // Text carries no type, and what is not a parameter type does not either.
     expect(pathsOf(withTypes({ text: "text" }))).toEqual(["dialect.parameterTypes"]);
     expect(pathsOf(withTypes({ json: "jsonb" }))).toEqual(["dialect.parameterTypes"]);
-    // Va escrito en la consulta: no admite nada con que seguir escribiéndola.
+    // It goes written in the query: it admits nothing with which to keep writing it.
     for (const name of [
       "",
       "bigint) or (1=1",
@@ -645,7 +645,7 @@ describe("reglas de cada familia", () => {
         "dialect.parameterTypes.integer",
       ]);
     }
-    // Un dialecto sin marcas no tiene dónde ponerle tipo: el valor lo escribe `literal`.
+    // A dialect without placeholders has nowhere to put a type: the value is written by `literal`.
     expect(
       problemsOf({
         ...SQL,
@@ -698,7 +698,7 @@ describe("escribir según el dialecto", () => {
     rowLimit: "limit",
     ...change,
   });
-  /** Un parámetro cualquiera, con el nombre que le pone el motor. */
+  /** Any parameter, with the name the engine gives it. */
   const param = (name: string, type = "text", value: unknown = "x") => ({ name, type, value });
 
   it("cita un nombre con las comillas del dialecto y duplica las que traiga dentro", () => {
@@ -729,7 +729,7 @@ describe("escribir según el dialecto", () => {
   });
 
   it("un nombre armado para cerrar las comillas con una barra invertida no las cierra", () => {
-    // Lee el texto como lo leería una fuente y dice dónde termina el nombre citado.
+    // Reads the text as a source would and says where the quoted name ends.
     const endOfName = (text: string, close: string, backslashEscapes: boolean): number => {
       let index = 1;
       while (index < text.length) {
@@ -750,12 +750,12 @@ describe("escribir según el dialecto", () => {
       const escaping = dialect({ identifierQuote: "backtick", identifierEscape: "backslash" });
       const quoted = quoteIdentifier(escaping, attack);
       expect(endOfName(quoted, "`", true)).toBe(quoted.length - 1);
-      // En una fuente donde la barra es un carácter más, la comilla repetida también encierra.
+      // In a source where the slash is just another character, the repeated quote also encloses.
       const doubling = dialect({ identifierQuote: "backtick" });
       const doubled = quoteIdentifier(doubling, attack);
       expect(endOfName(doubled, "`", false)).toBe(doubled.length - 1);
     }
-    // Por eso el estilo se declara: la comilla repetida no basta donde la barra escapa.
+    // That is why the style is declared: the repeated quote is not enough where the slash escapes.
     const wrong = quoteIdentifier(dialect({ identifierQuote: "backtick" }), attacks[0] ?? "");
     expect(endOfName(wrong, "`", true)).toBeLessThan(wrong.length - 1);
   });
@@ -849,7 +849,7 @@ describe("escribir según el dialecto", () => {
       const clock = param("p1", "datetime", "2031-03-04T10:15:30");
       expect(placeholder(typed, 1, instant)).toBe("CAST($1 AS timestamptz)");
       expect(placeholder(typed, 1, clock)).toBe("CAST($1 AS timestamp)");
-      // Un nulo no dice cuál de los dos es: va como hora de reloj.
+      // A null does not say which of the two it is: it goes as clock time.
       expect(placeholder(typed, 1, param("p1", "datetime", null))).toBe("CAST($1 AS timestamp)");
       expect(parameterTypeKey("datetime", "2031-03-04T08:15:30Z")).toBe("instant");
       expect(parameterTypeKey("datetime", null)).toBe("datetime");
@@ -863,7 +863,7 @@ describe("escribir según el dialecto", () => {
       expect(placeholder(typed, 1, param("p1", "text", "norte"))).toBe("$1");
       expect(placeholder(typed, 1, param("p1", "text", null))).toBe("$1");
       expect(parameterTypeKey("text", "norte")).toBeUndefined();
-      // Lo que no es un tipo de parámetro tampoco lleva tipo.
+      // What is not a parameter type does not carry a type either.
       expect(placeholder(typed, 1, param("p1", "json", {}))).toBe("$1");
       expect(placeholder(typed, 1, param("p1", "instant", "x"))).toBe("$1");
     });
@@ -872,7 +872,7 @@ describe("escribir según el dialecto", () => {
       const some = dialect({ parameterTypes: { integer: "bigint" } });
       expect(placeholder(some, 1, param("p1", "integer", 7))).toBe("CAST($1 AS bigint)");
       expect(placeholder(some, 1, param("p1", "decimal", "7.5"))).toBe("$1");
-      // Sin la declaración, todo va como antes.
+      // Without the declaration, everything goes as before.
       expect(placeholder(dialect(), 1, param("p1", "integer", 7))).toBe("$1");
     });
 
@@ -882,7 +882,7 @@ describe("escribir según el dialecto", () => {
       expect(placeholder(typed, 1, seven, { typed: false })).toBe("$1");
       expect(placeholder(typed, 1, seven, { typed: true })).toBe("CAST($1 AS numeric)");
       expect(placeholder(typed, 1, param("p1", "decimal", null), { typed: false })).toBe("$1");
-      // Sigue revisando la posición y el nombre.
+      // It keeps checking the position and the name.
       expect(() => placeholder(typed, 0, seven, { typed: false })).toThrow(
         expect.objectContaining({ code: "internal" }),
       );
@@ -910,13 +910,13 @@ describe("textos en cada idioma", () => {
     expect(localize(text, "es")).toBe("Servidor");
     expect(localize(text, "pt")).toBe("Servidor (pt)");
     expect(localize(text, "fr")).toBe("Server");
-    // Una variante regional que el conector no trae cae en su idioma, no en inglés.
+    // A regional variant the connector does not bring falls back to its language, not to English.
     expect(localize(text, "es-419")).toBe("Servidor");
     expect(localize({ ...text, "es-419": "Servidor (región)" }, "es-419")).toBe(
       "Servidor (región)",
     );
     expect(localize(text, "fr-CA")).toBe("Server");
-    // Una clave que todo objeto ya trae no cuenta como idioma.
+    // A key every object already brings does not count as a language.
     expect(localize(text, "toString")).toBe("Server");
   });
 });

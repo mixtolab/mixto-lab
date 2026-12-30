@@ -1,243 +1,243 @@
-# 0179. El árbol de main de la compuerta solo recibe las pruebas que main puede correr
+# 0179. The main tree of the gate only receives the tests main can run
 
-Fecha: 2026-11-26. Estado: aceptada, revisada. Arreglo. Toca una ruta sensible
-(`scripts/compuerta/` y su prueba): lleva revisión propia. Sigue los ADR
-[0119](0119-the-test-gate-from-main.md) y [0139](0139-not-being-able-to-look-is-not-green.md).
+Date: 2026-11-26. Status: accepted, reviewed. Fix. It touches a sensitive path
+(`scripts/compuerta/` and its test): it carries its own review. It follows ADRs
+[0119](0119-the-test-gate-from-main.md) and [0139](0139-not-being-able-to-look-is-not-green.md).
 
-## Qué pasaba
+## What was happening
 
-En la fase C la compuerta corre las pruebas nuevas o cambiadas del PR contra el código de main. Para
-eso arma el árbol C: main puro, y encima todo el lado de las pruebas del PR
-(`superponerLadoDePruebas`). Recién después, al repartir los archivos por paquete, decidía qué
-paquetes no existen en main (`sinMain`) y no los corría.
+In phase C the gate runs the new or changed tests of the PR against main's code. For
+that it builds tree C: pure main, and on top the whole test side of the PR
+(`superponerLadoDePruebas`). Only afterwards, on distributing the files by package, did it decide which
+packages do not exist in main (`sinMain`) and did not run them.
 
-Pero sus archivos ya estaban en el árbol C. Un PR que suma `packages/widget-x` dejaba ahí
-`packages/widget-x/src/*.test.ts` sin su `package.json`. El script `test` de `apps/web` corre antes
-el generador de widgets (`scripts/connectors-installed.cjs`, `findWidgets`, desde la tarea 9),
-que ve «un widget a medias» y falla. La fase C de `apps/web` caía entera: «No se pudo mirar qué
-pruebas pasan con el código de main», y todas las declaraciones `igual-con-main` de `apps/web` del
-tren salían «sin uso». Pasó en el tren 638-666-672, por los tres widgets de otro cambio.
+But their files were already in tree C. A PR that adds `packages/widget-x` left there
+`packages/widget-x/src/*.test.ts` without its `package.json`. The `test` script of `apps/web` first runs
+the widget generator (`scripts/connectors-installed.cjs`, `findWidgets`, since task 9),
+which sees "a half-built widget" and fails. The whole phase C of `apps/web` fell: "No se pudo mirar qué
+pruebas pasan con el código de main", and all the `igual-con-main` declarations of `apps/web` of the
+train came out "without use". It happened on train 638-666-672, because of the three widgets of another change.
 
-Se reprodujo antes de arreglar, con la prueba nueva de `scripts/compuerta.test.mjs` («un widget
-nuevo no le rompe la fase C…»): un main de mentira con un `apps/web` cuyo paso previo es un
-generador que rechaza una carpeta `packages/widget-*` sin `package.json`, y un PR que suma un widget
-y una prueba de la app. Sin el arreglo da rojo con el mismo motivo que el tren («El paso previo
-«node ../../scripts/widgets.cjs» de apps/web falló … packages/widget-nuevo: es un widget a medias»).
+It was reproduced before fixing, with the new test of `scripts/compuerta.test.mjs` («un widget
+nuevo no le rompe la fase C…»): a fake main with an `apps/web` whose previous step is a
+generator that rejects a `packages/widget-*` folder without `package.json`, and a PR that adds a widget
+and a test of the app. Without the fix it gives red with the same reason as the train ("El paso previo
+«node ../../scripts/widgets.cjs» de apps/web falló … packages/widget-nuevo: es un widget a medias").
 
-## Decisión
+## Decision
 
-El árbol C es main más las pruebas del PR que main puede correr.
+Tree C is main plus the PR tests main can run.
 
-- `paquetesSinMain(archivosMain, archivosPr)` (en `lado-de-pruebas.mjs`) da las carpetas de paquete
-  (`apps/<x>` y `packages/<x>`) que el PR tiene y de las que main no tiene ni un archivo. Se calcula
-  una vez, de las listas de git de las dos revisiones, antes de armar nada.
-- `superponerLadoDePruebas(arbolC, cabeza, paquetesNuevos)` no copia ni borra nada dentro de esas
-  carpetas.
-- La fase C usa el mismo conjunto para decir «no existe en main» y no correrlas. Antes eran
-  dos cuentas; ahora es una, así que lo que no llega al árbol y lo que no se corre no pueden
-  diferir.
+- `paquetesSinMain(archivosMain, archivosPr)` (in `lado-de-pruebas.mjs`) gives the package folders
+  (`apps/<x>` and `packages/<x>`) the PR has and of which main does not have a single file. It is computed
+  once, from the git lists of the two revisions, before building anything.
+- `superponerLadoDePruebas(arbolC, cabeza, paquetesNuevos)` copies and deletes nothing inside those
+  folders.
+- Phase C uses the same set to say "does not exist in main" and not run them. Before they were
+  two calculations; now it is one, so what does not reach the tree and what is not run cannot
+  differ.
 
-Es por carpeta, no por nombre: vale igual para un widget, un conector o cualquier paquete nuevo,
-tenga vitest o no, y aunque el PR no le ponga `package.json`. No se tocó el generador.
+It is by folder, not by name: it holds the same for a widget, a connector or any new package,
+whether it has vitest or not, and even if the PR does not give it a `package.json`. The generator was not touched.
 
-Las carpetas de paquete salen de `RAICES_DE_PAQUETES` (`apps`, `packages`), que ahora usan también
-`paquetesConVitest` y `grafoDePaquetes` en vez de escribir la lista dos veces. Una prueba la compara
-con `pnpm-workspace.yaml`.
+The package folders come from `RAICES_DE_PAQUETES` (`apps`, `packages`), which `paquetesConVitest` and
+`grafoDePaquetes` now use too instead of writing the list twice. A test compares it
+with `pnpm-workspace.yaml`.
 
-## Qué se supone y qué pasa si falla
+## What is assumed and what happens if it fails
 
-- **Que un paquete es una carpeta directa de `apps/` o `packages/`.** Es lo que dice
-  `pnpm-workspace.yaml`, y la prueba lo compara. Si un día se suma otra carpeta de paquetes sin
-  cambiar la compuerta, esa prueba da rojo. Si igual pasara, las pruebas de un paquete nuevo en
-  esa carpeta volverían a llegar al árbol C, y un paso previo que la recorra daría rojo en C, como
-  antes de este arreglo: un rojo de más, nunca un verde de más. (Esto vale para la lista de
-  carpetas; lo que deja de ver K1 está en «Ronda 2».)
-- **Una carpeta que main tiene, aunque sea sin `package.json`, cuenta como de main** (igual que
-  antes): sus pruebas sí van al árbol C, y si su `package.json` no se puede leer ahí es rojo.
+- **That a package is a direct folder of `apps/` or `packages/`.** It is what
+  `pnpm-workspace.yaml` says, and the test compares it. If one day another package folder is added without
+  changing the gate, that test gives red. If it happened all the same, the tests of a new package in
+  that folder would reach tree C again, and a previous step that walks it would give red in C, as
+  before this fix: an extra red, never an extra green. (This holds for the list of
+  folders; what K1 stops seeing is in "Round 2".)
+- **A folder main has, even without `package.json`, counts as main's** (the same as
+  before): its tests do go to tree C, and if its `package.json` cannot be read there it is red.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Las pruebas de un paquete nuevo siguen corriendo en P y no contra el código de main, como dice
-  otro cambio. Nada de esto cambia para quien escribe un widget o un conector.
-- Si otro paso previo recorre carpetas fuera de `apps/` y `packages/` (por ejemplo `scripts/`), lo
-  nuevo del PR que caiga ahí sí llega al árbol C: esas carpetas existen en main y sus pruebas se
-  corren contra él a propósito.
+- The tests of a new package keep running in P and not against main's code, as
+  another change says. None of this changes for whoever writes a widget or a connector.
+- If another previous step walks folders outside `apps/` and `packages/` (for example `scripts/`), what
+  is new in the PR that falls there does reach tree C: those folders exist in main and their tests are
+  run against it on purpose.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisó: Opus 5.5, alto (26-nov-2026), sobre la punta `65967c1`. **Un grave de mantenimiento, sin
-arreglar en la revisión**, porque arreglarlo de verdad pide decidir el diseño (abajo). No cambia
-código: suma este apartado y una línea en la bitácora. Todo se corrió dentro del turno.
+Reviewed by: Opus 5.5, high (26-Nov-2026), on the tip `65967c1`. **One serious maintenance item, not
+fixed in the review**, because fixing it properly asks to decide the design (below). It does not change
+code: it adds this section and a line in the log. Everything was run inside the turn.
 
-**Lo que se sostiene.**
+**What holds.**
 
-- Sin la guarda (`&& !fuera.has(carpetaDePaquete(ruta))` en `arboles.mjs`), dos de las tres pruebas
-  nuevas dan rojo: la de punta a punta, con el mismo motivo del tren («El paso previo «node
-  ../../scripts/widgets.cjs» de apps/web falló … es un widget a medias»), y la de la superposición.
-  Con la guarda, verdes. No dependen de un plazo.
-- La cuenta de «no existe en main» de la fase C da lo mismo que antes para todo paquete con vitest
-  del PR: antes buscaba un archivo de main que empezara con `<paquete>/`, ahora busca la carpeta en
-  el conjunto, y los paquetes de la compuerta siempre son `apps/<x>` o `packages/<x>`. Borrar un
-  paquete de main, renombrarlo, mover sus pruebas a uno nuevo o sumar una carpeta dentro de uno que
-  existe se juzga igual que antes. Las pruebas de un paquete nuevo siguen obligadas a correr en P: ese tramo no cambió y su prueba sigue en verde.
-- Una carpeta vacía no está en git, así que main no la tiene; una con solo `package.json` sí; un
-  enlace simbólico o un submódulo es una ruta de dos partes y no cuenta como carpeta, igual que
-  antes.
-- El caso real: esta compuerta sobre otro cambio (`f7fb8b7`, que ya trae main `e59d405`) corre la fase
-  C, no da «No se pudo mirar qué pruebas pasan con el código de main», nombra los tres widgets como
-  paquetes que main no tiene, y los motivos que quedan son de otro cambio: `scripts/create-widget.test.mjs`
-  (falla con el código del PR y pasa con el de main) y sus dos declaraciones sin uso. El motivo de
-  biome que cita el PR ya no sale: otro cambio lo arregló después.
+- Without the guard (`&& !fuera.has(carpetaDePaquete(ruta))` in `arboles.mjs`), two of the three new
+  tests give red: the end-to-end one, with the same reason as the train ("El paso previo «node
+  ../../scripts/widgets.cjs» de apps/web falló … es un widget a medias"), and that of the overlay.
+  With the guard, green. They do not depend on a deadline.
+- The calculation of "does not exist in main" of phase C gives the same as before for every package with vitest
+  of the PR: before it looked for a file of main starting with `<paquete>/`, now it looks for the folder in
+  the set, and the packages of the gate are always `apps/<x>` or `packages/<x>`. Deleting a
+  package of main, renaming it, moving its tests to a new one or adding a folder inside one that
+  exists is judged the same as before. The tests of a new package are still forced to run in P: that stretch did not change and its test stays green.
+- An empty folder is not in git, so main does not have it; one with only `package.json` does; a
+  symbolic link or a submodule is a path of two parts and does not count as a folder, the same as
+  before.
+- The real case: this gate on another change (`f7fb8b7`, which already brings main `e59d405`) runs phase
+  C, does not give "No se pudo mirar qué pruebas pasan con el código de main", names the three widgets as
+  packages main does not have, and the reasons left are from another change: `scripts/create-widget.test.mjs`
+  (fails with the PR code and passes with main's) and its two unused declarations. The biome
+  reason the PR cites no longer comes out: another change fixed it afterwards.
 
-**El grave: la regla K1 deja de ver una prueba que lee lo de un paquete nuevo.** Antes, todo el lado
-de las pruebas del PR llegaba al árbol C, también los `fixtures/`, `testing/` y `test-*.ts` de un
-paquete nuevo. Ahora no llegan. Una prueba nueva o cambiada de un paquete que main sí tiene, que lee
-uno de esos archivos y no depende del código del PR, falla en C porque el archivo no está, y cuenta
-como «falla con el código de main». La compuerta ya no la marca como «también pasa con el código de
-main».
+**The serious one: rule K1 stops seeing a test that reads something of a new package.** Before, the whole
+test side of the PR reached tree C, also the `fixtures/`, `testing/` and `test-*.ts` of a
+new package. Now they do not arrive. A new or changed test of a package main does have, which reads
+one of those files and does not depend on the PR code, fails in C because the file is not there, and counts
+as "fails with main's code". The gate no longer marks it as "also passes with main's
+code".
 
-Reproducción (en `scripts/compuerta.test.mjs`, con el main de mentira): un PR suma
-`packages/widget-nuevo` (con `package.json`, `fixtures/datos.json` y una prueba) y
-`packages/uno/src/lee.test.ts`, que lee `../../widget-nuevo/fixtures/datos.json` y comprueba su
-valor. Con la compuerta de esta rama: «nuevas o cambiadas que también pasan: 0», **VERDE**. Sin la
-guarda (lo que hace main): «Una prueba nueva o cambiada también pasa con el código de main:
-packages/uno/src/lee.test.ts», **ROJO**. Un `fixtures/datos.json` puesto en `packages/uno` sigue
-dando rojo: la regla depende de dónde vive el archivo, no de qué prueba la prueba.
+Reproduction (in `scripts/compuerta.test.mjs`, with the fake main): a PR adds
+`packages/widget-nuevo` (with `package.json`, `fixtures/datos.json` and a test) and
+`packages/uno/src/lee.test.ts`, which reads `../../widget-nuevo/fixtures/datos.json` and checks its
+value. With the gate of this branch: "nuevas o cambiadas que también pasan: 0", **GREEN**. Without the
+guard (what main does): "Una prueba nueva o cambiada también pasa con el código de main:
+packages/uno/src/lee.test.ts", **RED**. A `fixtures/datos.json` put in `packages/uno` still
+gives red: the rule depends on where the file lives, not on what the test tests.
 
-Es estrecho: hace falta una prueba de un paquete viejo que lea, por ruta, un archivo de apoyo de un
-paquete nuevo. Pero es justo lo que pueden hacer los widgets 13 a 18 (una prueba de la app que lea
-los ejemplos de cada widget), y la compuerta no lo dice en ningún lado.
+It is narrow: it takes a test of an old package that reads, by path, a support file of a
+new package. But it is just what widgets 13 to 18 can do (a test of the app that reads
+the examples of each widget), and the gate says it nowhere.
 
-No se arregla con un parche, porque las dos salidas evidentes no sirven:
+It is not fixed with a patch, because the two obvious ways out do not serve:
 
-- Volver a copiar esos archivos al árbol C trae de vuelta la carpeta a medias de otro cambio.
-- Copiar el paquete nuevo entero (con su `package.json` y su código) hace que el código de main
-  «tenga» el widget, y entonces pasan con main las pruebas de la app que sí dependen de él: afloja
-  K1 por el otro lado.
+- Copying those files to tree C again brings back the half-built folder of another change.
+- Copying the whole new package (with its `package.json` and its code) makes main's code
+  "have" the widget, and then the app tests that do depend on it pass with main: it loosens
+  K1 on the other side.
 
-**Qué se propone** (lo decide quien arma la tarea):
+**What is proposed** (whoever builds the task decides):
 
-1. Una regla de la compuerta en C: un archivo nuevo o cambiado del lado de las pruebas de un paquete
-   que main tiene, cuyo texto nombra la carpeta de un paquete de `paquetesSinMain` (`packages/<x>` o
-   `../<x>/`), pide una declaración con su razón, como piden razón las esperas (K2). Viviría en
-   `scripts/compuerta/index.mjs` (fase C) y su prueba en `scripts/compuerta.test.mjs`, con el caso
-   de arriba. No ve una ruta armada en tiempo de ejecución; eso hay que decirlo.
-2. O aceptar el hueco y escribirlo en «Qué se supone»: que ninguna prueba de un paquete que main
-   tiene lee archivos de apoyo de un paquete nuevo; si pasa, K1 da un verde de más en esa prueba.
-   Esa frase falta hoy: el apartado dice «un rojo de más, nunca un verde de más» y eso vale solo
-   para la lista de carpetas de paquetes.
+1. A rule of the gate in C: a new or changed file of the test side of a package
+   main has, whose text names the folder of a package of `paquetesSinMain` (`packages/<x>` or
+   `../<x>/`), asks for a declaration with its reason, as waits ask for a reason (K2). It would live in
+   `scripts/compuerta/index.mjs` (phase C) and its test in `scripts/compuerta.test.mjs`, with the case
+   above. It does not see a path built at run time; that has to be said.
+2. Or accept the gap and write it in "What is assumed": that no test of a package main
+   has reads support files of a new package; if it happens, K1 gives an extra green on that test.
+   That sentence is missing today: the section says "an extra red, never an extra green" and that holds only
+   for the list of package folders.
 
-## Ronda 2: la regla para K1 y la cifra de node:test
+## Round 2: the rule for K1 and the node:test figure
 
-Fecha: 2026-11-26. Construyó: Opus 5.5, alto. Lo decidió el orquestador: la salida es la regla (la
-primera propuesta de arriba), no aceptar el hueco.
+Date: 2026-11-26. Built by: Opus 5.5, high. The orchestrator decided it: the way out is the rule (the
+first proposal above), not accepting the gap.
 
-**La regla.** En la fase C, una prueba nueva o cambiada de un paquete que main tiene (o de
-`scripts/` o `deploy/`) que nombra lo del lado de las pruebas de un paquete de `paquetesSinMain` no
-cuenta como «falla con main». No se corre en C y sale como las demás que la compuerta no puede
-juzgar: «No se pudo saber qué pruebas de <archivo> pasan con el código de main: nombra lo del lado
-de las pruebas de <paquete>…», declarable por archivo (`igual-con-main-archivo`) con su razón. La
-cifra la cuenta aparte («de N no se pudo saber»). Vive en `scripts/compuerta/paquetes-nuevos.mjs`
-y la llama la fase C de `index.mjs`.
+**The rule.** In phase C, a new or changed test of a package main has (or of
+`scripts/` or `deploy/`) that names something of the test side of a package of `paquetesSinMain` does not
+count as "fails with main". It is not run in C and comes out like the others the gate cannot
+judge: "No se pudo saber qué pruebas de <archivo> pasan con el código de main: nombra lo del lado
+de las pruebas de <paquete>…", declarable per file (`igual-con-main-archivo`) with its reason. The
+figure counts it apart ("de N no se pudo saber"). It lives in `scripts/compuerta/paquetes-nuevos.mjs`
+and phase C of `index.mjs` calls it.
 
-Es exactamente lo que otro cambio sacó del árbol C: el lado de las pruebas de un paquete nuevo. Su
-código nunca estuvo en C, así que una prueba que importa el código del widget nuevo falla con main
-como antes, y eso sí es el cambio: no se marca.
+It is exactly what another change took out of tree C: the test side of a new package. Its
+code was never in C, so a test that imports the code of the new widget fails with main
+as before, and that is indeed the change: it is not marked.
 
-**Qué formas ve** (en el texto del archivo, comentarios incluidos):
+**Which forms it sees** (in the text of the file, comments included):
 
-- la ruta desde la raíz: `packages/widget-x/fixtures/a.json`, también dentro de
+- the path from the root: `packages/widget-x/fixtures/a.json`, also inside
   `../../packages/widget-x/…`;
-- la ruta relativa desde un paquete hermano: `../widget-x/fixtures/a.json`, `../../widget-x/…`;
-- las piezas: el nombre de la carpeta como pieza de una ruta (`"widget-x"`, `/widget-x/`) en un
-  texto que también tiene su raíz como pieza (`"packages"`, `packages/`) o sube hacia ella con un
-  texto que es solo `..` (`".."`, `"../.."`; lo sumó la segunda revisión), como en
-  `join(raiz, "packages", "widget-x", "fixtures")`, `` `${raiz}/widget-x/` `` o
+- the relative path from a sibling package: `../widget-x/fixtures/a.json`, `../../widget-x/…`;
+- the pieces: the folder name as a piece of a path (`"widget-x"`, `/widget-x/`) in a
+  text that also has its root as a piece (`"packages"`, `packages/`) or goes up towards it with a
+  text that is only `..` (`".."`, `"../.."`; the second review added it), as in
+  `join(raiz, "packages", "widget-x", "fixtures")`, `` `${raiz}/widget-x/` `` or
   `join(aqui, "..", "..", "widget-x", "fixtures")`;
-- lo mismo en un ayudante del lado de las pruebas que la prueba importa por ruta relativa
-  (`import`, `import()`, `require`, `export … from`), a cualquier profundidad, con o sin extensión
-  y con `.js` por `.ts`;
-- un archivo del lado de las pruebas que el PR agrega o cambia, que nombra el paquete nuevo y al
-  que ninguna prueba de C llega por ruta relativa, se marca él mismo (declarable por archivo): la
-  compuerta no sabe qué pruebas lo usan. No se marca así lo que está bajo `e2e/`: C no corre
-  recorridos, y lo que solo ellos usan no cambia lo que C juzga (si una prueba de C lo importa, sí
-  se sigue).
+- the same in a helper of the test side that the test imports by relative path
+  (`import`, `import()`, `require`, `export … from`), at any depth, with or without extension
+  and with `.js` for `.ts`;
+- a file of the test side that the PR adds or changes, that names the new package and that
+  no test of C reaches by relative path, is marked itself (declarable per file): the
+  gate does not know which tests use it. What is under `e2e/` is not marked so: C does not run
+  walks, and what only they use does not change what C judges (if a test of C imports it, it is
+  followed).
 
-Una ruta con archivo se mira: cuenta si es (o, sin extensión, puede ser) un archivo del lado de las
-pruebas del paquete nuevo; una carpeta, si tiene alguno. Una pieza suelta cuenta por el paquete
-entero.
+A path with a file is looked at: it counts if it is (or, without extension, can be) a file of the test
+side of the new package; a folder, if it has any. A loose piece counts for the whole
+package.
 
-**Qué formas no ve** (con ellas, K1 puede volver a dar el verde de más que mostró la revisión):
+**Which forms it does not see** (with them, K1 can again give the extra green the review showed):
 
-- una ruta armada en tiempo de ejecución que no deja en el texto ni la ruta ni las dos piezas:
-  `"widget-" + tipo`, un nombre que viene de una variable, del entorno o de otro archivo de datos,
-  o recorrer `packages/` con `readdirSync` o un glob (`packages/widget-*`);
-- un ayudante que la prueba importa por el nombre de su paquete (`@mixto/algo/testing`) o por un
-  alias de la configuración, en vez de por ruta relativa. Si ese ayudante es nuevo o cambiado y
-  nombra el paquete nuevo, se marca él mismo (arriba); si no cambió, es de main y no puede nombrar
-  lo que main no tiene;
-- el nombre del paquete nuevo (`@fx/widget-x/testing`): se resuelve por `node_modules`, que en C es
-  el de main, así que nunca se pudo resolver ahí; no es parte de lo que otro cambio sacó.
+- a path built at run time that leaves in the text neither the path nor the two pieces:
+  `"widget-" + tipo`, a name that comes from a variable, from the environment or from another data file,
+  or walking `packages/` with `readdirSync` or a glob (`packages/widget-*`);
+- a helper the test imports by the name of its package (`@mixto/algo/testing`) or by an
+  alias of the configuration, instead of by relative path. If that helper is new or changed and
+  names the new package, it is marked itself (above); if it did not change, it is main's and cannot name
+  what main does not have;
+- the name of the new package (`@fx/widget-x/testing`): it is resolved through `node_modules`, which in C is
+  main's, so it could never be resolved there; it is not part of what another change took out.
 
-**Qué se supone y qué pasa si falla.** Que una prueba que lee lo de prueba de un paquete nuevo lo
-nombra de una de las formas de arriba. Si lo arma de otra, esa prueba falla en C y cuenta como que
-distingue el cambio: un verde de más en K1, el de la revisión, en esa sola prueba. No se pierde ni se
-corrompe nada. Al revés, nombrar un paquete nuevo sin leer su lado de las pruebas (en un comentario,
-por ejemplo) pide una declaración de más: un rojo de más, que se declara.
+**What is assumed and what happens if it fails.** That a test that reads something of the tests of a new package
+names it in one of the forms above. If it builds it another way, that test fails in C and counts as
+distinguishing the change: an extra green in K1, that of the review, in that single test. Nothing is lost or
+corrupted. The other way round, naming a new package without reading its test side (in a comment,
+for example) asks for an extra declaration: an extra red, which is declared.
 
-**El menor K14: la cifra de un archivo de node:test que no carga.** node deja una sola falla con el
-nombre del archivo en vez de sus pruebas, y la cifra decía «1 prueba, 1 por una aserción». Ahora las
-de node:test se cuentan por lo que corrió en P (donde el archivo sí carga), y un archivo del que en
-C no corrió ninguna de las pruebas que corrieron en P cuenta todas como «su archivo no carga».
+**The minor item K14: the figure of a node:test file that does not load.** node leaves a single failure with the
+file name instead of its tests, and the figure said "1 prueba, 1 por una aserción". Now those
+of node:test are counted by what ran in P (where the file does load), and a file of which in
+C none of the tests that ran in P ran counts all as "su archivo no carga".
 
-**Pruebas** (`scripts/compuerta.test.mjs`):
+**Tests** (`scripts/compuerta.test.mjs`):
 
-- «una prueba de un paquete de main que lee lo de prueba de un paquete nuevo pide su razón»: la
-  reproducción de la revisión, más un ayudante importado, una de node:test por piezas, un apoyo
-  suelto y una que importa el código del widget (que no se marca). Con la compuerta de antes de la
-  ronda (`git show 4745e1b:scripts/compuerta/index.mjs`) da **VERDE**, «fallan 5 (2 …, 3 por una
-  aserción)»; con la regla, rojo con los cuatro motivos, y verde con las cuatro declaraciones.
-- «un archivo de node:test que no carga con el código de main cuenta sus pruebas, no una»: con la
-  compuerta de antes, «1 pruebas …; fallan 1 (0 …, 1 por una aserción)»; con el arreglo, «3 pruebas
-  …; fallan 3 (3 porque su archivo no carga …)».
-- «qué formas de nombrar…» y «una prueba llega a lo de un paquete nuevo por los ayudantes…»: las
-  formas que ve y las que no, y el recorrido de imports con un ciclo.
+- «una prueba de un paquete de main que lee lo de prueba de un paquete nuevo pide su razón»: the
+  reproduction of the review, plus an imported helper, a node:test one by pieces, a loose
+  support file and one that imports the widget code (which is not marked). With the gate from before the
+  round (`git show 4745e1b:scripts/compuerta/index.mjs`) it gives **GREEN**, "fallan 5 (2 …, 3 por una
+  aserción)"; with the rule, red with the four reasons, and green with the four declarations.
+- «un archivo de node:test que no carga con el código de main cuenta sus pruebas, no una»: with the
+  gate of before, "1 pruebas …; fallan 1 (0 …, 1 por una aserción)"; with the fix, "3 pruebas
+  …; fallan 3 (3 porque su archivo no carga …)".
+- «qué formas de nombrar…» and «una prueba llega a lo de un paquete nuevo por los ayudantes…»: the
+  forms it sees and those it does not, and the walk of imports with a cycle.
 
-El comando de las dos primeras, con y sin el arreglo:
+The command of the first two, with and without the fix:
 `node --test --test-name-pattern='lee lo de prueba de un paquete nuevo|no carga con el código de main cuenta' scripts/compuerta.test.mjs`.
 
-**Otro cambio.** Ningún archivo del lado de las pruebas que otro cambio cambia fuera de sus tres widgets
-nombra a esos widgets
-(`git diff --name-only origin/main...origin/claude/f2-t12` y `git grep` de sus nombres en esos
-archivos): la regla no le cambia nada.
+**Another change.** No file of the test side that another change changes outside its three widgets
+names those widgets
+(`git diff --name-only origin/main...origin/claude/f2-t12` and `git grep` of their names in those
+files): the rule changes nothing for it.
 
-## Cambios de la revisión (ronda 2)
+## Changes from the review (round 2)
 
-Revisó: Opus 5.5, alto (27-nov-2026), sobre la punta `ed15b5b`. Solo la ronda 2. Todo se corrió
-dentro del turno.
+Reviewed by: Opus 5.5, high (27-Nov-2026), on the tip `ed15b5b`. Only round 2. Everything was run
+inside the turn.
 
-**Lo que se sostiene.**
+**What holds.**
 
-- La reproducción de la primera revisión, con la compuerta de antes de la ronda, da VERDE; con la
-  regla, rojo con su motivo y verde con la declaración por archivo.
-- Las formas que el ADR dice que no ve no abren un hueco común: un `readdirSync` o un glob sobre
-  `packages/` no encuentra el paquete nuevo en el árbol de main, así que la prueba no falla porque
-  le falte un archivo (corre sobre los paquetes de main); y un ayudante por el nombre de su paquete
-  (`@mixto/connector-x/testing`, el uso común de la app) nunca se resolvió en C, porque C instala
-  con el `pnpm-lock.yaml` de main.
-- K14: un archivo de varias pruebas que no carga en C cuenta todas como «su archivo no carga», y la
-  cifra total cuadra con la suma.
+- The reproduction of the first review, with the gate from before the round, gives GREEN; with the
+  rule, red with its reason and green with the per-file declaration.
+- The forms the ADR says it does not see do not open a common gap: a `readdirSync` or a glob over
+  `packages/` does not find the new package in main's tree, so the test does not fail because
+  a file is missing (it runs over main's packages); and a helper by the name of its package
+  (`@mixto/connector-x/testing`, the common use of the app) was never resolved in C, because C installs
+  with main's `pnpm-lock.yaml`.
+- K14: a file of several tests that does not load in C counts all as "su archivo no carga", and the
+  total figure matches the sum.
 
-**El grave (de mantenimiento): la regla no veía la subida con piezas `..`.** Una prueba de
-`packages/uno` que lee `join(import.meta.dirname, "..", "..", "widget-nuevo", "fixtures",
-"datos.json")` no nombra `packages`, y la regla de piezas pedía la raíz como pieza. Con la punta
-`ed15b5b`: «fallan 2 (1 …, 1 por una aserción); de 0 no se pudo saber», **VERDE**: el mismo verde de
-más de la primera revisión. No es una forma rara: `join(aqui, "..", "..", …)` está en cinco
-archivos de prueba de `apps/web` (por ejemplo `apps/web/src/deploy-config.test.ts:12`).
+**The serious one (of maintenance): the rule did not see going up with `..` pieces.** A test of
+`packages/uno` that reads `join(import.meta.dirname, "..", "..", "widget-nuevo", "fixtures",
+"datos.json")` does not name `packages`, and the pieces rule asked for the root as a piece. With the tip
+`ed15b5b`: "fallan 2 (1 …, 1 por una aserción); de 0 no se pudo saber", **GREEN**: the same extra
+green of the first review. It is not a rare form: `join(aqui, "..", "..", …)` is in five
+test files of `apps/web` (for example `apps/web/src/deploy-config.test.ts:12`).
 
-**Arreglo.** En `nombraPaqueteNuevo`, la raíz como pieza también puede ser un texto que es solo
-`..` (`".."`, `"../.."`). Un import relativo (`"../algo"`) no es solo `..` y no cuenta. Prueba
-nueva de punta a punta («una prueba que sube con piezas «..»…»): VERDE con la regla de `ed15b5b`,
-rojo con el arreglo y verde con la declaración; y tres casos más en «qué formas de nombrar…» (rojo
-sin el arreglo). Costo: un archivo con un `".."` y el nombre de la carpeta nueva como pieza
-(`"widget-x"`) pide una declaración aunque no lea nada, igual que ya pasaba con `"packages"`.
+**Fix.** In `nombraPaqueteNuevo`, the root as a piece can also be a text that is only
+`..` (`".."`, `"../.."`). A relative import (`"../algo"`) is not only `..` and does not count. New
+end-to-end test («una prueba que sube con piezas «..»…»): GREEN with the rule of `ed15b5b`,
+red with the fix and green with the declaration; and three more cases in «qué formas de nombrar…» (red
+without the fix). Cost: a file with a `".."` and the name of the new folder as a piece
+(`"widget-x"`) asks for a declaration although it reads nothing, the same as already happened with `"packages"`.

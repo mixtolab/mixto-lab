@@ -1,7 +1,7 @@
 /**
- * El límite de peticiones por ventana fija (ADR 0125): el orden de las llaves, qué se
- * descuenta y qué no. Las pruebas de cada superficie (la vuelta del proveedor y las pruebas de
- * conexión) están en `oidc.test.ts` y `../connection-test-limit.test.ts`.
+ * The request limit by fixed window (ADR 0125): the order of the keys, what is deducted and what is
+ * not. The tests of each surface (the return from the provider and the connection tests) are in
+ * `oidc.test.ts` and `../connection-test-limit.test.ts`.
  */
 import { createLogger, uuidv7 } from "@mixto/core";
 import { authThrottle, type Database } from "@mixto/db";
@@ -51,7 +51,7 @@ describe("el orden y el descuento de las reglas", () => {
     expect(await failuresOf(personal.key)).toBe(1);
     const rejected = await run([personal, shared]);
     expect(rejected).toMatchObject({ ok: false, by: "connection", subject: "alguien" });
-    // La personal quedó como estaba antes del rechazo.
+    // The personal one stayed as it was before the rejection.
     expect(await failuresOf(personal.key)).toBe(1);
   });
 
@@ -99,7 +99,7 @@ describe("el orden y el descuento de las reglas", () => {
   it("si la base falla al contar una regla, lo contado antes se devuelve y el error sale", async () => {
     const first = rule({ by: "person" });
     const second = rule({ by: "connection" });
-    // Una base que cuenta la primera regla y se cae en la segunda.
+    // A database that counts the first rule and fails on the second.
     let inserts = 0;
     const flaky = new Proxy(db, {
       get(target, property) {
@@ -127,17 +127,17 @@ describe("la limpieza de ventanas viejas", () => {
     const thirtyMinutesAgo = new Date(at.getTime() - 30 * 60_000);
     await admit({ db, logger, now: () => dayAgo }, [old]);
     await admit({ db, logger, now: () => thirtyMinutesAgo }, [recent]);
-    // Una ventana de una hora que empezó hace 30 minutos sigue abierta: no se toca.
+    // A one-hour window that started 30 minutes ago is still open: it is not touched.
     await run([rule({ by: "person" })]);
     expect(await failuresOf(old.key)).toBeUndefined();
     expect(await failuresOf(recent.key)).toBe(1);
   });
 
   it("la que cerró hace un momento ya no cuenta para nadie: se borra sin esperar un margen", async () => {
-    // Antes la limpieza dejaba cinco minutos de margen por si el reloj del proceso estaba corrido.
-    // Ya no hace falta: las ventanas se cortan con la misma hora con que se cuentan (la de la base,
-    // o la inyectada aquí). Que el reloj del proceso no decide nada lo prueba
-    // `rate-limit-clock.test.ts`, sin inyectar la hora.
+    // Before, the cleanup left five minutes of margin in case the process clock was skewed. It is
+    // no longer needed: windows are cut with the same time they are counted with (the database's,
+    // or the one injected here). That the process clock decides nothing is tested by
+    // `rate-limit-clock.test.ts`, without injecting the time.
     const justClosed = rule({ by: "person" });
     const stillOpen = rule({ by: "person" });
     await admit({ db, logger, now: () => new Date(at.getTime() - HOUR - 2 * 60_000) }, [

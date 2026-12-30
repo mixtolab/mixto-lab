@@ -90,7 +90,7 @@ export const SHAPE_STEP_MS = 30_000;
 /**
  * The least a request works in its thread before giving it back to whoever waits, in ms. Each slice
  * sends the thread a copy of the request table (ADR 0189), much less than the clone of the rows that
- * was sent before (up to about 90 ms with 50 MiB, ADR 0175, «Medido»): with a 1 s slice, the extra
+ * was sent before (up to about 90 ms with 50 MiB, ADR 0175, «Measured»): with a 1 s slice, the extra
  * copy is a small part of the slice, and only when someone is waiting.
  */
 export const SHAPE_SLICE_MS = 1_000;
@@ -124,7 +124,7 @@ export interface ShapeRunnerOptions
  * take up, according to the installation configuration: what `SHAPE_WORKERS`,
  * `SHAPE_WORKER_MEMORY_MB` and `SHAPE_ROWS_MB` say, or that of its size (`INSTALLATION_SIZE`,
  * `SIZE_MACHINES`). With that of the size, the heaviest shape with the queue full fits in the
- * memory the size leaves to the app (ADR 0175, «Tercera ronda» and «Cuarta ronda»).
+ * memory the size leaves to the app (ADR 0175, «Third round» and «Fourth round»).
  */
 export function shapePoolOf(
   config: Pick<

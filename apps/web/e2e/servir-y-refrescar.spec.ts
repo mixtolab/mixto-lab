@@ -5,12 +5,12 @@ import { borrarFuente, cambiarFuente, conectarFuente, crearFuente } from "./fuen
 import { completarPrimerArranque, ESPACIO } from "./helpers";
 
 /**
- * "Servir y refrescar" de punta a punta (tarea 31 de F1, ADR 0111), con la app construida en modo
- * servidor y el conector de Postgres de verdad: se enciende por la ruta y por la pantalla, lo
- * vencido llega marcado y se refresca en segundo plano. Las ventas son inventadas.
+ * "Serve and refresh" end to end (task 31 of F1, ADR 0111), with the app built in server mode and
+ * the real Postgres connector: it is turned on through the route and through the screen, what is
+ * expired arrives marked and is refreshed in the background. The sales are made up.
  *
- * Lo único que usa tiempo real es esperar a que pase un segundo para que la política de un
- * segundo venza: es un mínimo, no un plazo que una máquina lenta pueda romper.
+ * The only thing that uses real time is waiting for one second to pass so that the one-second
+ * policy expires: it is a minimum, not a deadline a slow machine can break.
  */
 const FUENTE = { nombre: "recorrido_servir_refrescar", clave: "clave-inventada-servir-5521" };
 const ESQUEMA = FUENTE.nombre;
@@ -39,7 +39,7 @@ interface Respuesta {
 async function prepararDataset(page: Page, nombre: string, umbralMb?: number) {
   const conexion = await conectarFuente(page.request, FUENTE, `Conexión de ${nombre}`);
   if (umbralMb !== undefined) {
-    // El umbral de aviso de la conexión, como lo pone quien la administra (ADR 0090).
+    // The connection's warning threshold, as whoever administers it sets it (ADR 0090).
     const puesto = await page.request.patch(`${API}/connections/${conexion}`, {
       data: { queryLimits: { confirmReadMb: umbralMb } },
     });
@@ -77,7 +77,7 @@ test("lo vencido llega marcado, y la cola lo refresca sin que nadie lo espere", 
   await completarPrimerArranque(page);
   const dataset = await prepararDataset(page, "Ventas que se refrescan");
 
-  // Un segundo de vigencia y diez minutos de tolerancia.
+  // One second of validity and ten minutes of tolerance.
   await page.request.put(`${API}/datasets/${dataset}/cache`, {
     data: { policy: { kind: "duration", seconds: 1 } },
   });
@@ -88,18 +88,19 @@ test("lo vencido llega marcado, y la cola lo refresca sin que nadie lo espere", 
   expect(await encendida.json()).toMatchObject({
     stale: { seconds: 600, available: true, applies: true, unconfirmedReads: false },
   });
-  // Un valor fuera de rango se rechaza y no cambia nada.
+  // A value out of range is rejected and changes nothing.
   const mala = await page.request.put(`${API}/datasets/${dataset}/cache/stale`, {
     data: { seconds: 604_801 },
   });
   expect(mala.status()).toBe(400);
 
-  // La primera sale de la fuente y no va marcada.
+  // The first one comes from the source and is not marked.
   const primera = await correr(page.request, dataset);
   expect(primera).toMatchObject({ origin: "source", stale: false, refresh: null });
   expect(primera.rows).toHaveLength(3);
 
-  // La fuente cambia y pasa la política: lo vencido llega ya, marcado, con lo de antes.
+  // The source changes and the policy passes: what is expired arrives at once, marked, with what
+  // was there before.
   await cambiarFuente(FUENTE, "insert into ventas values (4, 40)");
   await page.waitForTimeout(1300);
   const vencida = await correr(page.request, dataset);
@@ -107,7 +108,7 @@ test("lo vencido llega marcado, y la cola lo refresca sin que nadie lo espere", 
   expect(vencida.rows).toHaveLength(3);
   expect(vencida.ageSeconds).toBeGreaterThanOrEqual(1);
 
-  // La cola (en modo servidor, el mismo proceso) lo recalcula: en un rato llegan las cuatro filas.
+  // The queue (in server mode, the same process) recalculates it: in a while the four rows arrive.
   await expect
     .poll(async () => (await correr(page.request, dataset)).rows.length, { timeout: 20_000 })
     .toBe(4);
@@ -126,7 +127,7 @@ test("la pantalla enciende la opción y el resultado vencido se ve marcado", asy
   const opcion = page.getByLabel("Entregar lo vencido mientras se refresca");
   await expect(opcion).not.toBeChecked();
   await opcion.check();
-  // Propone una hora.
+  // Proposes a time.
   await expect(page.getByLabel("Hasta cuánto después de vencido", { exact: true })).toHaveValue(
     "1",
   );
@@ -135,8 +136,8 @@ test("la pantalla enciende la opción y el resultado vencido se ve marcado", asy
   const guardada = await page.request.get(`${API}/datasets/${dataset}/cache`);
   expect(await guardada.json()).toMatchObject({ stale: { seconds: 3600 } });
 
-  // Se ejecuta la versión publicada, pasa la política y se ejecuta de nuevo: el resultado es de
-  // antes y la pantalla lo dice.
+  // The published version is run, the policy passes and it is run again: the result is from before
+  // and the screen says so.
   await page.getByRole("tab", { name: "Resultados" }).click();
   await page.getByLabel("Qué ejecutar").selectOption("published");
   await page.getByRole("button", { name: "Ejecutar", exact: true }).click();
@@ -149,7 +150,7 @@ test("la pantalla enciende la opción y el resultado vencido se ve marcado", asy
   await expect(aviso).toContainText("Resultado anterior");
   await expect(aviso).toContainText("Venció");
 
-  // Apagarla desde la pantalla la deja sin efecto en el pedido siguiente.
+  // Turning it off from the screen leaves it without effect on the next request.
   await page.getByRole("tab", { name: "Caché" }).click();
   await page.getByLabel("Entregar lo vencido mientras se refresca").uncheck();
   await page.getByRole("button", { name: "Guardar", exact: true }).click();
@@ -167,8 +168,8 @@ test("si el servidor tarda después de ejecutar la publicada, quien ya cambió d
   await page.goto(`/w/${ESPACIO.direccion}/datasets/${dataset}`);
   await page.getByLabel("Qué ejecutar").selectOption("published");
 
-  // Después de ejecutar la publicada, el editor vuelve a leer la ficha. Se retiene esa respuesta
-  // hasta que la persona ya esté en otra pestaña.
+  // After running the published one, the editor reads the tab's content again. That response is
+  // held until the person is already on another tab.
   let soltar = () => {};
   const retenida = new Promise<void>((resolver) => {
     soltar = resolver;
@@ -188,12 +189,12 @@ test("si el servidor tarda después de ejecutar la publicada, quien ya cambió d
   await expect(cache).toHaveAttribute("aria-selected", "true");
 
   soltar();
-  // El botón vuelve a «Ejecutar» cuando la ejecución terminó del todo.
+  // The button goes back to «Ejecutar» when the run has finished completely.
   await expect(ejecutar).toBeEnabled();
   await expect(cache).toHaveAttribute("aria-selected", "true");
 });
 
-/** Retiene las respuestas de esta ruta. Devuelve con qué soltarlas. */
+/** Holds the responses of this route. Returns what to release them with. */
 async function retener(page: Page, ruta: (url: URL) => boolean) {
   let soltar = () => {};
   const retenida = new Promise<void>((resolver) => {
@@ -217,26 +218,26 @@ test("quien cambia de pestaña mientras la consulta corre o mientras se vuelve a
     expect(pestana(nombre)).toHaveAttribute("aria-selected", "true");
   const ejecutar = page.getByRole("button", { name: "Ejecutar", exact: true });
 
-  // Sin cambiar de pestaña, ejecutar lleva a Resultados desde la que sea.
+  // Without changing tabs, running leads to Results from whichever it is.
   await pestana("Caché").click();
   await ejecutar.click();
   await expect(page.getByRole("cell", { name: "30" })).toBeVisible();
   await elegida("Resultados");
 
-  // La consulta se retiene y la persona se va a Caché, con el ratón: ahí se queda.
+  // The query is held and the person goes to Cache, with the mouse: they stay there.
   const soltarConsulta = await retener(page, (url) => url.pathname === `${API}/queries/run`);
   await ejecutar.click();
   await pestana("Caché").click();
   soltarConsulta();
-  // El botón vuelve a «Ejecutar» cuando la ejecución terminó del todo.
+  // The button goes back to «Ejecutar» when the run has finished completely.
   await expect(ejecutar).toBeEnabled();
   await elegida("Caché");
 
-  // Lo mismo al volver a una versión, ahora con el teclado.
+  // The same on going back to a version, now with the keyboard.
   await pestana("Versiones").click();
   const soltarVuelta = await retener(page, (url) => url.pathname.endsWith("/restore"));
   await page.getByRole("button", { name: "Llevar al borrador" }).click();
-  // Ejecutar guardó las columnas en el borrador, así que pide confirmar.
+  // Running saved the columns in the draft, so it asks to confirm.
   await page.getByRole("button", { name: "Reemplazar el borrador" }).click();
   await pestana("Versiones").press("ArrowRight");
   await elegida("Datos");
@@ -268,7 +269,7 @@ test("en una conexión con umbral de aviso, al encender la opción la pantalla a
     await expect(page.getByRole("heading", { name: "Servir y refrescar" })).toBeVisible();
     const opcion = page.getByLabel("Entregar lo vencido mientras se refresca");
     const aviso = page.getByTestId("stale-unconfirmed-reads");
-    // Apagada no hay nada que avisar, tenga o no umbral la conexión.
+    // Turned off there is nothing to warn of, whether or not the connection has a threshold.
     await expect(opcion).not.toBeChecked();
     await expect(aviso).toHaveCount(0);
     await opcion.check();

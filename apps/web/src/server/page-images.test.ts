@@ -1,18 +1,23 @@
 /**
- * Las imágenes de una página publicada (ADR 0212), del lado del servidor y con base: de dónde sale
- * la dirección y qué se guarda de ella. Lo que se prueba:
+ * The images of a published page (ADR 0212), on the server side and with a database: where the
+ * address comes from and what is saved of it. What is tested:
  *
- * - quien no ve la página no pide sus imágenes, y una versión vieja recibe el `409`;
- * - un widget o una opción que el tipo no declara como imagen no se pueden pedir;
- * - la dirección escrita por el autor sale de las opciones, aunque el widget no tenga datos, y no
- *   lleva fila; un widget sin datos oculto por una variable no se pide;
- * - la de una columna sale de la fila del resultado calculado con los permisos de quien mira: una
- *   columna enmascarada o una fila que no le llega no dan dirección;
- * - la copia se reutiliza, es de cada espacio y vence; un rechazo se recuerda y también vence;
- * - dos pedidos iguales a la vez se juntan en una descarga, y una que ya nadie espera se corta;
- * - la limpieza borra lo vencido y deja lo vigente.
+ * - whoever does not see the page does not ask for its images, and an old version receives the
+ *   `409`;
+ * - a widget or an option the type does not declare as an image cannot be asked for;
+ * - the address written by the author comes from the options, even if the widget has no data, and
+ *   carries
+ *   no row; a widget without data hidden by a variable is not asked for;
+ * - that of a column comes from the row of the result calculated with the permissions of whoever
+ *   looks: a
+ *   masked column or a row that does not reach them give no address;
+ * - the copy is reused, belongs to each workspace and expires; a rejection is remembered and also
+ *   expires;
+ * - two equal requests at once are joined into one download, and one nobody waits for any more is
+ *   cut;
+ * - the cleanup deletes the expired and leaves the current.
  *
- * Las personas, las tiendas y las direcciones son inventadas.
+ * The people, stores and addresses are made up.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -74,7 +79,7 @@ import { addMember, insertUser, insertWorkspace, roomy } from "./test-helpers";
 import { compiledWorker, SHAPE_WORKER } from "./testing/compiled-worker";
 import { appJobsOf, IMAGE_COPY_SWEEP_KIND } from "./tick";
 
-// Las formas corren en un hilo: aquí arranca ya compilado (ADR 0263).
+// The shapes run in a thread: here it starts already compiled (ADR 0263).
 const COMPILED = await compiledWorker(SHAPE_WORKER);
 
 const box = createSecretBox({
@@ -92,7 +97,7 @@ const KEY = fingerprintKey("secreto-de-la-instalacion-para-pruebas-123456");
 const NORTE = "https://fotos.ejemplo.test/tiendas/norte.png";
 const SUR = "https://fotos.ejemplo.test/tiendas/sur.png";
 const LOGO = "https://marcas.ejemplo.test/logo.png";
-/** Dos tiendas con la foto de su fachada. */
+/** Two stores with the photo of their front. */
 const STORES = {
   path: ["tienda", "fotos"],
   kind: "table" as const,
@@ -107,8 +112,8 @@ const STORES = {
 };
 
 /**
- * Un tipo de mentira con dos imágenes: `photo`, una columna de los datos, y `logo`, una dirección
- * escrita. `title` es un texto cualquiera: no es imagen y no se puede pedir como tal.
+ * A fake type with two images: `photo`, a column of the data, and `logo`, a written address.
+ * `title` is any text: it is not an image and cannot be asked for as such.
  */
 const IMAGE_OPTIONS = z.strictObject({
   photo: optionFieldRef().nullable().default(null),
@@ -142,7 +147,7 @@ let source: MemorySource;
 let workspaceId: string;
 let ana: Actor;
 
-// Todo lo temporal sale de aquí: lo que se crea queda anotado y se borra al final.
+// Everything temporary comes from here: what is created is noted and deleted at the end.
 const temporales: string[] = [];
 async function carpetaTemporal(prefijo: string): Promise<string> {
   const carpeta = await mkdtemp(join(tmpdir(), prefijo));
@@ -240,7 +245,7 @@ const at = (y: number) => {
   const cell = { x: 0, y, w: 3, h: 2 };
   return { phone: cell, tablet: cell, desktop: cell };
 };
-/** La galería: la foto de cada tienda (una columna) y la marca (escrita). */
+/** The gallery: the photo of each store (a column) and the brand (written). */
 const gallery = {
   id: "galeria",
   type: "x-mentira-imagen",
@@ -253,7 +258,7 @@ const gallery = {
   },
   data: { dataset: "fotos", params: {}, slots: { values: ["region", "foto"] } },
 };
-/** La marca sola, sin datos: como el widget de imagen. */
+/** The brand alone, without data: like the image widget. */
 const brand = {
   id: "marca",
   type: "x-mentira-imagen",
@@ -261,7 +266,7 @@ const brand = {
   layout: at(2),
   options: { logo: LOGO, title: "Marca" },
 };
-/** Un texto cualquiera: su tipo no declara imágenes. */
+/** Any text: its type declares no images. */
 const note = {
   id: "nota",
   type: "text",
@@ -278,7 +283,7 @@ const documentOf = (fotos: string) => ({
   widgets: [gallery, brand, note],
 });
 
-/** Publica la página de las tiendas y devuelve cómo pedir una de sus imágenes. */
+/** Publishes the stores page and returns how to ask for one of its images. */
 async function publishStores(document: (fotos: string) => object = documentOf) {
   const fotos = await storesDataset();
   const made = await createPage(pageDeps(), ana, {
@@ -306,7 +311,7 @@ async function publishStores(document: (fotos: string) => object = documentOf) {
   return { fotos, target, versionId: made.version.id, ask };
 }
 
-/** El resultado de la promesa: la dirección, o el código y la razón con que se rechazó. */
+/** The result of the promise: the address, or the code and reason it was rejected with. */
 async function outcome(promise: Promise<string>): Promise<string> {
   try {
     return await promise;
@@ -338,7 +343,7 @@ describe("de dónde sale la dirección", () => {
     expect(await outcome(ask(ana, { widget: "galeria", image: "photo" }))).toBe(
       "validation_failed:bad_row",
     );
-    // La marca no nombra columna: su `photo` no existe.
+    // The brand names no column: its `photo` does not exist.
     expect(await outcome(ask(ana, { widget: "marca", image: "photo", row: 0 }))).toBe(
       "validation_failed:unknown_image",
     );
@@ -346,8 +351,8 @@ describe("de dónde sale la dirección", () => {
 
   it("un widget o una opción que el tipo no declara como imagen no se piden", async () => {
     const { ask } = await publishStores();
-    // `title` es un texto del mismo tipo, y `text` el de un tipo sin imágenes: tienen direcciones
-    // escritas, pero no son imágenes.
+    // `title` is a text of the same type, and `text` that of a type without images: they have
+    // written addresses, but they are not images.
     expect(await outcome(ask(ana, { widget: "galeria", image: "title" }))).toBe(
       "validation_failed:unknown_image",
     );
@@ -360,7 +365,8 @@ describe("de dónde sale la dirección", () => {
   });
 
   it("un widget sin datos oculto por una variable no se pide; con el valor que lo muestra, sí", async () => {
-    // La marca (sin datos: pasa por `withoutData`) solo se ve con `modo` en `con-marca`.
+    // The brand (without data: it goes through `withoutData`) is only seen with `modo` at
+    // `con-marca`.
     const { ask } = await publishStores((fotos) => ({
       ...documentOf(fotos),
       variables: { modo: { type: "choice", default: "sin-marca" } },
@@ -380,7 +386,7 @@ describe("de dónde sale la dirección", () => {
     expect(
       await ask(beto, { widget: "marca", image: "logo", variables: { modo: "con-marca" } }),
     ).toBe(LOGO);
-    // La galería, que no depende de la variable, se sigue pidiendo.
+    // The gallery, which does not depend on the variable, keeps being asked for.
     expect(await ask(beto, { widget: "galeria", image: "logo" })).toBe(LOGO);
   });
 
@@ -391,7 +397,7 @@ describe("de dónde sale la dirección", () => {
     expect(await outcome(ask(outsider, { widget: "marca", image: "logo" }))).toMatch(
       /^(not_found|forbidden)/,
     );
-    // Republicada: la versión que tenía el visor ya no es la de ahora.
+    // Republished: the version the viewer had is no longer the current one.
     const next = await savePageVersion(pageDeps(), ana, {
       ...target,
       baseNumber: 1,
@@ -446,31 +452,31 @@ describe("de dónde sale la dirección", () => {
       rows: [{ column: "region", attributeId: region.id }],
       columns: [],
     });
-    // Beto solo ve la tienda del sur: su fila 0 es la del sur, y no tiene fila 1.
+    // Beto only sees the south store: their row 0 is the south one, and they have no row 1.
     expect(await ask(beto, { widget: "galeria", image: "photo", row: 0 })).toBe(SUR);
     expect(await outcome(ask(beto, { widget: "galeria", image: "photo", row: 1 }))).toBe(
       "validation_failed:bad_row",
     );
-    // La misma fila 0 es otra tienda para Carla, que solo ve la del norte.
+    // The same row 0 is another store for Carla, who only sees the north one.
     expect(await ask(carla, { widget: "galeria", image: "photo", row: 0 })).toBe(NORTE);
-    // Ana no tiene valor del atributo: con acceso por fila, no le llega ninguna.
+    // Ana has no value of the attribute: with row access, none reaches them.
     expect(await outcome(ask(ana, { widget: "galeria", image: "photo", row: 0 }))).toBe(
       "validation_failed:bad_row",
     );
   });
 });
 
-// ── La copia ───────────────────────────────────────────────────────────────────────────
+// ── The copy ───────────────────────────────────────────────────────────────────────────
 
-/** La firma de PNG y su IHDR: 3 × 2 píxeles. */
+/** The PNG signature and its IHDR: 3 × 2 pixels. */
 const PNG = Uint8Array.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 3,
   0, 0, 0, 2, 8, 6, 0, 0, 0,
 ]);
-/** Quien pide la imagen, para su tope de descargas a la vez. */
+/** Whoever asks for the image, for their cap of downloads at once. */
 const ASK = { person: "persona-de-prueba" };
 
-/** Una red de mentira que responde un PNG, o un 404 a lo que diga `missing`, y cuenta. */
+/** A fake network that responds a PNG, or a 404 to what `missing` says, and counts. */
 function countingNetwork(missing: ReadonlySet<string> = new Set()) {
   const asked: string[] = [];
   const network: ConnectorNetwork = {
@@ -507,7 +513,7 @@ describe("la copia", () => {
     const again = await imageCopy(deps, space, NORTE, ASK);
     expect([...again.body]).toEqual([...PNG]);
     expect(asked).toEqual([NORTE]);
-    // Otro espacio con la misma dirección no usa esa copia.
+    // Another workspace with the same address does not use that copy.
     await imageCopy(deps, uuidv7(), NORTE, ASK);
     expect(asked).toEqual([NORTE, NORTE]);
     time.advance(IMAGE_COPY_TTL_MS - 1000);
@@ -544,7 +550,7 @@ describe("la copia", () => {
     );
     expect(asked).toEqual([NORTE]);
     for (const image of got) expect([...image.body]).toEqual([...PNG]);
-    // Otro espacio no se junta: su copia es aparte.
+    // Another workspace does not join: its copy is separate.
     await Promise.all([imageCopy(deps, space, SUR, ASK), imageCopy(deps, uuidv7(), SUR, ASK)]);
     expect(asked).toEqual([NORTE, SUR, SUR]);
     expect(fetches.state).toEqual({ running: 0, queued: 0, shared: 0 });
@@ -573,13 +579,13 @@ describe("la copia", () => {
     const space = uuidv7();
     const viewer = new AbortController();
     const pending = imageCopy(deps, space, LOGO, { person: "ana", signal: viewer.signal });
-    // Espera a que la descarga llegue a la red, sin reloj.
+    // Waits for the download to reach the network, without a clock.
     await reached;
     expect(signals).toHaveLength(1);
     viewer.abort();
     await expect(pending).rejects.toThrow();
     expect(signals[0]?.aborted).toBe(true);
-    // No quedó recordado: la próxima vista sale a la red otra vez.
+    // It was not remembered: the next view goes out to the network again.
     const { network, asked } = countingNetwork();
     await imageCopy({ ...deps, network }, space, LOGO, ASK);
     expect(asked).toEqual([LOGO]);
@@ -614,15 +620,15 @@ describe("la copia", () => {
     await imageCopy(deps, space, NORTE, ASK);
     time.advance(IMAGE_COPY_TTL_MS + 1000);
     await imageCopy(deps, space, SUR, ASK);
-    // Un archivo suelto, sin entrada: de una escritura cortada.
+    // A loose file, without an entry: from a cut write.
     await store.put(`${IMAGE_COPY_FOLDER}${space}/${"0".repeat(64)}.img`, PNG);
-    // Algo de otra carpeta no se toca.
+    // Something of another folder is not touched.
     await store.put("exportes/informe.csv", new TextEncoder().encode("a,b\n"));
     expect(await sweepImageCopies(deps)).toEqual({ kept: 1, deleted: 2 });
     const left = (await store.list()).map((f) => f.key).sort();
     expect(left).toHaveLength(2);
     expect(left).toContain("exportes/informe.csv");
-    // La que queda es la del sur: se sigue sirviendo sin volver a la red.
+    // The one left is the south one: it keeps being served without going back to the network.
     const { network: quiet, asked } = countingNetwork();
     await imageCopy({ ...deps, network: quiet }, space, SUR, ASK);
     expect(asked).toEqual([]);

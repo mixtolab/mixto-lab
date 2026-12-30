@@ -1,7 +1,7 @@
 /**
- * Leer un resultado por lotes para guardarlo (ADR 0269): llega entero o falla, y lo que devuelve
- * no trae filas. Corre contra la fuente SQL de mentira y contra sesiones hechas a mano que no
- * cumplen el contrato. Los datos son inventados.
+ * Reading a result by batches to save it (ADR 0269): it arrives whole or fails, and what it returns
+ * brings no rows. It runs against the fake SQL source and against hand-made sessions that do not
+ * meet the contract. The data is made up.
  */
 import type { ColumnInfo, ConnectorSession, ResultCursor, Row } from "@mixto/connectors";
 import {
@@ -21,7 +21,7 @@ import { type ResultStream, type StreamOptions, streamQuery } from "./stream";
 const LIMITS = { maxRows: 100_000, timeoutMs: 60_000, maxBytesRead: 10 * 1024 ** 3 };
 const NUMBERS: ColumnInfo[] = [{ name: "n", type: "integer", sourceType: "bigint" }];
 
-/** Junta lo que llega, como lo haría quien guarda. */
+/** Gathers what arrives, as whoever saves would. */
 async function collect(stream: ResultStream): Promise<Row[]> {
   const rows: Row[] = [];
   for await (const batch of stream.batches) rows.push(...batch);
@@ -38,12 +38,12 @@ async function failure(promise: Promise<unknown>) {
   throw new Error("expected an error");
 }
 
-/** Una sesión que entrega los lotes que se le digan y anota si cerró el resultado. */
+/** A session that delivers the batches it is told and notes whether it closed the result. */
 function handMade(options: {
   batches: readonly (readonly Row[])[];
   bytesPerBatch?: number;
   estimate?: number;
-  /** Después del último lote no contesta nunca. */
+  /** After the last batch it never answers. */
   stuck?: boolean;
 }) {
   const seen = { closed: 0, asked: 0, maxRows: 0 };
@@ -116,7 +116,7 @@ describe("leer un resultado por lotes para guardarlo", () => {
       collect,
     );
     expect(read.value).toEqual([[1], [2], [3]]);
-    // A la fuente se le pide una más, para saber si había.
+    // One more is asked of the source, to know whether there was any.
     expect(fits.seen.maxRows).toBe(4);
     const over = handMade({ batches: three });
     const refused = streamQuery(

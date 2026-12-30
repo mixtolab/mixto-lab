@@ -1,26 +1,26 @@
 /**
- * Limpieza de lo que una corrida de pruebas cortada a la mitad deja en el Postgres de prueba:
- * bases `mixto_test_*` y roles `mixto_reader_*` sin dueño (ADR 0053).
+ * Cleanup of what a test run cut halfway leaves in the test Postgres: `mixto_test_*` databases and
+ * `mixto_reader_*` roles without an owner (ADR 0053).
  *
- * Quién lleva la cuenta de lo que está en uso es Postgres, no un número de proceso ni el nombre
- * de la máquina (un número se reusa, y las pruebas pueden correr en otro contenedor que la base):
- * - Una base está en uso mientras alguien tenga su candado de sesión (`pg_advisory_lock`) en la
- *   base de administración. El dueño lo toma antes de crear la base, y si muere, Postgres lo
- *   suelta solo. La limpieza borra una base solo si logra tomar ese candado.
- * - Un rol de lectura está en uso mientras tenga algo suyo en alguna base: una fila en
- *   `pg_shdepend` (permisos o pertenencias). El almacén crea el rol y le da sus permisos en una
- *   sola transacción, así que un rol vivo nunca se ve sin ellos.
+ * Who keeps count of what is in use is Postgres, not a process number or the machine name (a number
+ * is reused, and the tests may run in another container than the database):
+ * - A database is in use while someone has its session lock (`pg_advisory_lock`) on the
+ *   administration database. The owner takes it before creating the database, and if it dies, Postgres
+ *   releases it by itself. The cleanup deletes a database only if it manages to take that lock.
+ * - A read role is in use while it has something of its own in some database: a row in
+ *   `pg_shdepend` (permissions or memberships). The store creates the role and gives it its permissions in a
+ *   single transaction, so a live role is never seen without them.
  *
- * La limpieza corre dentro de `createTestDatabase`, así que no espera sin tope por nadie: lo que
- * otra sesión tiene tomado se salta pasado un plazo corto (`LOCK_WAIT_MS`) y queda para la
- * limpieza siguiente.
+ * The cleanup runs inside `createTestDatabase`, so it does not wait without a cap for anyone: what
+ * another session has taken is skipped after a short deadline (`LOCK_WAIT_MS`) and is left for the
+ * next cleanup.
  *
- * Este archivo solo lo usa el código de pruebas.
+ * This file is only used by test code.
  */
 import { createHash } from "node:crypto";
 import { Client } from "pg";
 
-/** Con este nombre de aplicación se reconoce la conexión de un dueño de bases de prueba. */
+/** With this application name the connection of an owner of test databases is recognized. */
 export const OWNER_APPLICATION_NAME = "mixto-test-owner";
 const CLEANER_APPLICATION_NAME = "mixto-test-cleaner";
 
@@ -28,31 +28,31 @@ export const TEST_DATABASE_PREFIX = "mixto_test_";
 export const READER_ROLE_PREFIX = "mixto_reader_";
 
 /**
- * Las bases de prueba llevan una marca ("owned") en el nombre: dicen que su dueño tomó el candado
- * antes de crearlas. Una base `mixto_test_*` sin esa marca (el formato de antes del candado,
- * `mixto_test_<hora>_<número>`) no se toca: no hay candado que diga si está en uso (ADR 0053,
- * sección "Cambios").
+ * Test databases carry a mark ("owned") in the name: they say their owner took the lock before
+ * creating them. A `mixto_test_*` database without that mark (the format from before the lock,
+ * `mixto_test_<time>_<number>`) is not touched: there is no lock to say whether it is in use (ADR
+ * 0053, section "Changes").
  */
 const OWNED_DATABASE = /^mixto_test_owned_(\d+)_[0-9a-f]+$/;
 
 /**
- * Cuánto espera la limpieza por algo que otra sesión tiene tomado (una transacción abierta sobre
- * un rol, por ejemplo). Pasado esto se salta lo que quería borrar: la limpieza corre dentro de
- * `createTestDatabase` y no puede dejar colgado al archivo de pruebas que la llamó.
+ * How long the cleanup waits for something another session has taken (an open transaction on a
+ * role, for example). Past this it skips what it wanted to delete: the cleanup runs inside
+ * `createTestDatabase` and cannot leave hung the test file that called it.
  */
 export const LOCK_WAIT_MS = 1000;
-/** Cuántas esperas vencidas aguanta una limpieza antes de dejar el resto para la siguiente. */
+/** How many expired waits a cleanup withstands before leaving the rest for the next one. */
 const MAX_EXPIRED_WAITS = 3;
 
-/** Los candados de la prueba viven en este espacio: ningún otro código de la base de prueba lo usa. */
+/** The test's locks live in this space: no other code of the test database uses it. */
 export const LOCK_NAMESPACE = 0x4d585444;
 
 export type LockKind = "database" | "role" | "server";
 
 /**
- * La llave del candado de un nombre: dos enteros de 32 bits, el primero fijo. Dos nombres pueden
- * caer en la misma llave. Quien crea una base y no logra tomar su llave elige otro nombre; la
- * limpieza que no logra tomarla se salta lo que ve. El error siempre queda del lado seguro.
+ * The key of the lock of a name: two 32-bit integers, the first fixed. Two names may fall on the
+ * same key. Whoever creates a database and cannot take its key picks another name; the cleanup that
+ * cannot take it skips what it sees. The error always lands on the safe side.
  */
 export function testLockKey(kind: LockKind, name: string): readonly [number, number] {
   const digest = createHash("sha256").update(`${kind}:${name}`).digest();
@@ -73,14 +73,15 @@ export async function unlock(client: Client, kind: LockKind, name: string): Prom
   await client.query("select pg_advisory_unlock($1::int4, $2::int4)", [space, key]);
 }
 
-/** Con este nombre de aplicación se reconoce a quien tiene (o espera) un candado de servidor. */
+/** With this application name whoever has (or waits for) a server lock is recognized. */
 export const SERVER_LOCK_APPLICATION_NAME = "mixto-test-server-lock";
 
 /**
- * La base donde viven los candados de todo el servidor. Un candado de aviso es de la base en que
- * se toma: para que valga por el servidor entero, todos lo toman en la misma, la de administración
- * (`postgres`), también quien trabaja sobre otra base del servidor. Sale de la URL de la base que
- * se trabaja: el mismo usuario y el mismo servidor, otra base.
+ * The database where the locks of the whole server live. An advisory lock belongs to the database
+ * where it is taken: for it to hold for the whole server, everyone takes it in the same one, the
+ * administration one (`postgres`), also whoever works on another database of the server. It comes
+ * from the URL of the database being worked on: the same user and the same server, another
+ * database.
  */
 export function serverLockUrl(url: string): string {
   const parsed = new URL(url);
@@ -89,17 +90,18 @@ export function serverLockUrl(url: string): string {
 }
 
 /**
- * Corre `work` con el candado de servidor `name` tomado: de dos que lo piden a la vez, uno espera a
- * que el otro termine. Es para lo que cambia el catálogo compartido del servidor (roles y permisos
- * sobre las bases), que Postgres no serializa: dos cambios de la misma fila fallan con "tuple
- * concurrently updated" (XX000) en vez de esperarse. Los roles son del servidor y los permisos de
- * la base están en una fila de un catálogo compartido, así que el alcance es el servidor, no una
- * base.
+ * Runs `work` with the server lock `name` taken: of two that ask for it at once, one waits for the
+ * other to finish. It is for what changes the server's shared catalog (roles and permissions on
+ * databases), which Postgres does not serialize: two changes of the same row fail with "tuple
+ * concurrently updated" (XX000) instead of waiting for each other. Roles belong to the server and
+ * database permissions are in a row of a shared catalog, so the scope is the server, not a
+ * database.
  *
- * El candado es de sesión y vive en una conexión propia que se queda abierta mientras dura `work`.
- * Si el proceso muere, o su conexión se cae, Postgres lo suelta solo. La espera no tiene plazo: lo
- * que tarda es lo que tarda el dueño, y quien espera no puede saberlo. Un dueño detenido sin morir
- * (un `SIGSTOP`) hace esperar a los demás hasta que siga o muera; no se pierde ni se corrompe nada.
+ * The lock is a session one and lives in a connection of its own that stays open while `work`
+ * lasts. If the process dies, or its connection drops, Postgres releases it by itself. The wait has
+ * no deadline: what it takes is what the owner takes, and whoever waits cannot know it. An owner
+ * stopped without dying (a `SIGSTOP`) makes the others wait until it goes on or dies; nothing is
+ * lost or corrupted.
  */
 export async function withServerLock<T>(
   url: string,
@@ -110,7 +112,7 @@ export async function withServerLock<T>(
     connectionString: serverLockUrl(url),
     application_name: SERVER_LOCK_APPLICATION_NAME,
   });
-  // Un aviso de la conexión en reposo sin quien lo reciba tumba el proceso.
+  // A notice of the idle connection without anyone to receive it brings down the process.
   client.on("error", () => {});
   await client.connect();
   try {
@@ -123,7 +125,7 @@ export async function withServerLock<T>(
   }
 }
 
-/** Cómo se llama una base nueva de prueba (con la marca de las que tienen candado). */
+/** What a new test database is called (with the mark of those that have a lock). */
 export function newDatabaseName(now: number = Date.now(), random?: string): string {
   const suffix = random ?? createHash("sha256").update(`${Math.random()}:${now}`).digest("hex");
   return `${TEST_DATABASE_PREFIX}owned_${now}_${suffix.slice(0, 8)}`;
@@ -135,17 +137,17 @@ function sqlStateOf(error: unknown): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
-/** Un `drop role` sobre un rol que todavía tiene permisos o cosas suyas en alguna base. */
+/** A `drop role` on a role that still has permissions or things of its own in some database. */
 const DEPENDENT_OBJECTS = "2BP01";
 /**
- * Dos `drop role` sobre el mismo rol a la vez: el que llega segundo, cuando el primero ya lo
- * borró, falla con este error interno de Postgres ("could not find tuple for role"). Medido: 300
- * de 300 rondas con dos conexiones. No es un fallo de verdad si el rol ya no existe.
+ * Two `drop role` on the same role at once: the one arriving second, when the first already deleted
+ * it, fails with this internal Postgres error ("could not find tuple for role"). Measured: 300 of
+ * 300 rounds with two connections. It is not a real failure if the role no longer exists.
  */
 const CONCURRENT_DROP = "XX000";
-/** La espera por algo que otra sesión tiene tomado pasó de `lock_timeout`. */
+/** The wait for something another session has taken passed `lock_timeout`. */
 const LOCK_NOT_AVAILABLE = "55P03";
-/** Un `drop database` sin `force` sobre una base con sesiones abiertas. */
+/** A `drop database` without `force` on a database with open sessions. */
 const OBJECT_IN_USE = "55006";
 
 export interface RoleDropper {
@@ -153,9 +155,9 @@ export interface RoleDropper {
 }
 
 /**
- * Borra un rol si existe y aguanta que otro lo borre a la vez. Si falla con el error de la carrera
- * y el rol ya no existe, lo cuenta como borrado. Un rol que todavía tiene permisos falla igual
- * (`2BP01`): quien lo llama decide si eso importa.
+ * Deletes a role if it exists and withstands another deleting it at once. If it fails with the race
+ * error and the role no longer exists, it counts it as deleted. A role that still has permissions
+ * fails just the same (`2BP01`): the caller decides whether that matters.
  */
 export async function dropRoleIfExists(client: RoleDropper, role: string): Promise<void> {
   try {
@@ -168,8 +170,9 @@ export async function dropRoleIfExists(client: RoleDropper, role: string): Promi
 }
 
 /**
- * Los roles de lectura que tienen algo suyo en esta base: permisos dentro de ella o sobre ella
- * (`grant connect`). Se leen antes de borrar la base, porque al borrarla esas filas desaparecen.
+ * The read roles that have something of their own in this database: permissions inside it or on it
+ * (`grant connect`). They are read before deleting the database, because on deleting it those rows
+ * disappear.
  */
 export async function readerRolesOf(client: Client, database: string): Promise<string[]> {
   const result = await client.query<{ rolname: string }>(
@@ -184,7 +187,10 @@ export async function readerRolesOf(client: Client, database: string): Promise<s
   return result.rows.map((row) => row.rolname);
 }
 
-/** Borra los roles que se quedaron sin base; el que todavía tiene algo en otra base se queda. */
+/**
+ * Deletes the roles left without a database; the one that still has something in another database
+ * stays.
+ */
 export async function dropReaderRoles(client: Client, roles: readonly string[]): Promise<void> {
   for (const role of roles) {
     try {
@@ -196,12 +202,15 @@ export async function dropReaderRoles(client: Client, roles: readonly string[]):
 }
 
 export interface CleanupReport {
-  /** Lo que esta limpieza borró. */
+  /** What this cleanup deleted. */
   readonly databases: string[];
   readonly roles: string[];
-  /** Lo que se saltó porque está en uso (candado ajeno) o por esperas vencidas. */
+  /** What was skipped because it is in use (someone else's lock) or because of expired waits. */
   readonly skipped: string[];
-  /** Lo que no pudo borrar y sigue ahí. La limpieza no hace fallar las pruebas: avisa. */
+  /**
+   * What it could not delete and is still there. The cleanup does not make the tests fail: it
+   * warns.
+   */
   readonly failures: string[];
 }
 
@@ -225,8 +234,9 @@ async function exists(client: Client, sql: string, name: string): Promise<boolea
 }
 
 /**
- * Otra base de administración con dueños vivos: los candados de sesión son por base, así que esta
- * limpieza no vería sus candados y podría borrarles una base viva. Si lo detecta, no toca bases.
+ * Another administration database with live owners: session locks are per database, so this cleanup
+ * would not see their locks and could delete a live database of theirs. If it detects it, it does
+ * not touch databases.
  */
 async function otherAdminDatabases(client: Client): Promise<string[]> {
   const result = await client.query<{ datname: string }>(
@@ -238,11 +248,11 @@ async function otherAdminDatabases(client: Client): Promise<string[]> {
 }
 
 /**
- * Borra las bases `mixto_test_*` y los roles `mixto_reader_*` que nadie usa. Corre contra el
- * servidor de la URL de administración que recibe, nunca contra la base de la app, con su propia
- * conexión (los candados de sesión se pueden tomar de nuevo desde la conexión que ya los tiene,
- * así que nunca debe ser la de un dueño). Varios procesos pueden correrla a la vez: lo que ya no
- * existe o ganó algo nuevo se salta.
+ * Deletes the `mixto_test_*` databases and `mixto_reader_*` roles nobody uses. It runs against the
+ * server of the administration URL it receives, never against the app database, with its own
+ * connection (session locks can be taken again from the connection that already has them, so it
+ * must never be an owner's). Several processes may run it at once: what no longer exists or gained
+ * something new is skipped.
  */
 export async function cleanOrphanTestResources(adminUrl: string): Promise<CleanupReport> {
   const client = new Client({
@@ -257,7 +267,8 @@ export async function cleanOrphanTestResources(adminUrl: string): Promise<Cleanu
     failures: [],
   };
   try {
-    // Sin esto, un `drop role` o un `drop database` espera sin tope a la transacción de otro.
+    // Without this, a `drop role` or a `drop database` waits without a cap for another's
+    // transaction.
     await client.query(`set lock_timeout = ${LOCK_WAIT_MS}`);
     const waits: Waits = { expired: 0 };
     const foreign = await otherAdminDatabases(client);
@@ -275,14 +286,15 @@ export async function cleanOrphanTestResources(adminUrl: string): Promise<Cleanu
   return report;
 }
 
-/** Las esperas que vencieron en esta limpieza: con pocas basta para dejar de intentar. */
+/** The waits that expired in this cleanup: a few are enough to stop trying. */
 interface Waits {
   expired: number;
 }
 
 /**
- * Lo que la limpieza no pudo borrar porque está en uso: otra sesión lo tiene tomado y no lo soltó
- * dentro del plazo, o hay sesiones abiertas en la base. Se salta, no es una falla.
+ * What the cleanup could not delete because it is in use: another session has it taken and did not
+ * release it within the deadline, or there are open sessions on the database. It is skipped, it is
+ * not a failure.
  */
 function busy(error: unknown, waits: Waits): boolean {
   const state = sqlStateOf(error);
@@ -296,7 +308,8 @@ async function cleanDatabases(client: Client, report: CleanupReport, waits: Wait
     [TEST_DATABASE_PREFIX],
   );
   for (const { datname: name } of found.rows) {
-    // Lo que no lleva la marca (el formato viejo, u otro nombre) no es de esta limpieza.
+    // What does not carry the mark (the old format, or another name) does not belong to this
+    // cleanup.
     if (!OWNED_DATABASE.test(name)) continue;
     if (waits.expired >= MAX_EXPIRED_WAITS) {
       report.skipped.push(name);
@@ -305,7 +318,7 @@ async function cleanDatabases(client: Client, report: CleanupReport, waits: Wait
     try {
       let dropped = false;
       const mine = await withLock(client, "database", name, async () => {
-        // El candado es del dueño: si se pudo tomar, su dueño ya no lo tiene.
+        // The lock is the owner's: if it could be taken, its owner no longer has it.
         await client.query(`drop database if exists "${name}" with (force)`);
         dropped = true;
       });
@@ -316,7 +329,8 @@ async function cleanDatabases(client: Client, report: CleanupReport, waits: Wait
         report.skipped.push(name);
         continue;
       }
-      // Otra limpieza puede haberla borrado a la vez: si ya no existe, no hay nada que contar.
+      // Another cleanup may have deleted it at once: if it no longer exists, there is nothing to
+      // count.
       if (await exists(client, "select 1 from pg_database where datname = $1", name)) {
         report.failures.push(`${name}: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -325,8 +339,8 @@ async function cleanDatabases(client: Client, report: CleanupReport, waits: Wait
 }
 
 async function cleanRoles(client: Client, report: CleanupReport, waits: Waits): Promise<void> {
-  // Una sola consulta ve el rol y sus filas con la misma foto: no hay un instante en que el rol
-  // aparezca sin los permisos que se le dieron en su misma transacción.
+  // A single query sees the role and its rows with the same snapshot: there is no instant at which
+  // the role appears without the permissions given to it in its same transaction.
   const found = await client.query<{ rolname: string }>(
     `select r.rolname from pg_roles r
      where starts_with(r.rolname, $1)
@@ -348,8 +362,9 @@ async function cleanRoles(client: Client, report: CleanupReport, waits: Waits): 
       if (mine) report.roles.push(role);
       else report.skipped.push(role);
     } catch (error) {
-      // 2BP01: ganó permisos entre la lectura y el borrado, así que está en uso. Se queda. Lo
-      // mismo si otra sesión lo tiene tomado en una transacción y no lo suelta dentro del plazo.
+      // 2BP01: it gained permissions between the read and the deletion, so it is in use. It stays.
+      // The same if another session has it taken in a transaction and does not release it within
+      // the deadline.
       if (sqlStateOf(error) === DEPENDENT_OBJECTS || busy(error, waits)) {
         report.skipped.push(role);
       } else {

@@ -1,188 +1,177 @@
-# 0136. Cada ruta de API pide su permiso: una declaración y una prueba que llama a la ruta
+# 0136. Each API route asks for its permission: one declaration and a test that calls the route
 
-Fecha: 2026-11-24. Estado: aceptada, revisada. N4, permisos, pasada de mantenimiento
-antes de F2. No toca rutas sensibles: son archivos nuevos de `apps/web/src/app/api/`, que
-`sensitive-routes.md` deja fuera a propósito; es justo lo que la revisión de frontera leía a mano.
+Date: 2026-11-24. Status: accepted, reviewed. N4, permissions, maintenance pass before F2. It touches no
+sensitive paths: these are new files in `apps/web/src/app/api/`, deliberately excluded by
+`sensitive-routes.md`; it is exactly what the boundary review read by hand.
 
-## Qué se decidió
+## What was decided
 
-1. **Una sola declaración**, `apps/web/src/app/api/permisos.ts`. Por cada ruta (su carpeta desde
-   `src/app`) y cada método, la lista de permisos que pide (`needs`) o los caminos que bastan
-   (`either`, hoy solo el historial de ejecuciones: `audit.view` o `query.edit`). Las públicas van en
-   otra lista, cada una con su razón y la prueba que cuida lo suyo. La app no importa este archivo.
-2. **Las rutas se encuentran en el disco**: todo `route.*` bajo `src/app`, importado de verdad, con
-   los métodos que exporta. Da rojo (`declarationProblems`):
-   - una ruta o un método sin declarar;
-   - uno declarado que ya no existe;
-   - uno que está en las dos listas;
-   - uno del espacio sin permiso o sin receta;
-   - una pública sin razón;
-   - una ruta con `[slug]` declarada pública;
-   - una lectura (`GET`), o una receta que no nombra ningún id, que no dice si su respuesta trae
-     lo de su espacio (`shows`) ni por qué no (`showsNothing`).
-3. **La prueba llama a la ruta** (`permisos.test.ts`) con la app, una base de prueba y el pedido de
-   su receta (`test-permisos-recetas.ts`: partes de la dirección, `?`, cuerpo y lo que responde
-   bien). Una ruta que acepta varias formas de pedido (las consultas: un dataset o una consulta
-   suelta) tiene una receta por forma, y cada una se prueba aparte. Arma dos espacios con los
-   servicios de verdad. Siempre: dos conexiones, la foto del catálogo y un dataset con dos
-   versiones y el borrador de la dueña. Solo si la receta los nombra: archivos a medio subir y
-   subidos con su tabla cargada, una fuente de recursos con su tabla, y una consulta larga con su
-   ejecución. Cada nombre y cada dato lleva una marca propia del espacio. Por cada ruta y método
-   exige:
-   - **sin sesión**: 401, sin marcas del espacio;
-   - **una persona de otro espacio** (dueña del suyo): 404, sin marcas;
-   - **esa persona en su espacio, con ids del otro**: los ids que la receta nombra, estén en la
-     dirección o en el cuerpo, se cruzan en toda combinación: de a uno, de a varios y todos juntos.
-     De a uno, el padre propio no tapa al hijo ajeno. De a varios, dos hijos ajenos que calzan
-     entre sí no pasan por ir con el padre propio. Todos juntos, un hijo propio que no calza con
-     el padre ajeno no tapa a un servicio que no filtra al padre. No responde bien y no trae marcas
-     ni ids del otro. Un id que solo filtra una lista (`filters`) puede responder bien, vacío;
-   - **la dueña del otro espacio, con todo lo suyo**: lo que dice la receta, sin nada del primero.
-     Así se sabe que el rechazo con el id cruzado vino del cruce y no de una receta rota. Si la
-     receta dice `shows` (las listas y las lecturas de un objeto que muestran nombres), la
-     respuesta además trae la marca de su espacio: una lista vacía no pasa por una que filtra.
-     Y ese pedido, hecho bien en el otro espacio, no cambia nada de lo guardado del primero, tampoco
-     su auditoría ni su historial: así se ve una escritura que no filtra por el espacio aunque no
-     nombre ningún id;
-   - **una persona del espacio sin el permiso**, con todos los demás: 403. Con `either`, se quita un
-     permiso de cada camino, en toda combinación;
-   - **una persona con solo ese permiso**: lo que dice la receta (si responde por partes, termina
-     en `done`; con `shows: "always"`, trae la marca de su espacio. Con `"owner"` se le exige
-     solo a la dueña: en el historial, con solo `query.edit` se ven las propias y sin nombre);
-   - **ningún pedido rechazado cambia lo guardado**: se comparan todas las tablas con `workspace_id`
-     antes y después, salvo la auditoría y el historial de ejecuciones, que anotan también lo negado.
-4. **La comprobación se prueba a sí misma** con rutas inventadas que nunca están en el disco: una que
-   no llama a `can()`, una que no filtra por el espacio, una que declara otro permiso, una que
-   responde bien pero sin nada de su espacio, una que escribe sin filtrar por el espacio, una que
-   escribe antes de pedir el permiso y una que deja pasar dos ids ajenos que calzan entre sí. Cada una
-   tiene que salir con su ruta y lo que falta. Si la comprobación dejara de ver eso, la prueba de
-   las rutas de verdad no probaría nada.
-5. **Dónde corre**: en `pnpm test` (es un `*.test.ts` de `@mixto/web`), así que el control local y
-   el paso `test` de `ci.yml` (con su Postgres) ya la corren. No hace falta otro comando.
-6. **Una ruta que hoy no cumple** va en `KNOWN_GAPS`, con su issue y el comienzo exacto de cada
-   falla. La prueba exige justo esas fallas: si aparece otra, o si la ruta se arregla, da rojo y la
-   entrada se borra. Es un parche con fecha (CLAUDE.md): el arreglo de la ruta va en su issue.
+1. **A single declaration**, `apps/web/src/app/api/permisos.ts`. For each route (its folder under
+   `src/app`) and method, the permissions required (`needs`) or sufficient alternatives (`either`, today
+   only run history: `audit.view` or `query.edit`). Public ones go in a separate list, each with its
+   reason and the test covering it. The app does not import this file.
+2. **Routes are discovered on disk**: every `route.*` under `src/app`, actually imported, with its
+   exported methods. It goes red (`declarationProblems`) on:
+   - a route or a method not declared;
+   - a declared one no longer existing;
+   - one in both lists;
+   - a workspace route without permission or recipe;
+   - a public one without reason;
+   - a route with `[slug]` declared public;
+   - a read (`GET`), or a recipe naming no id, not saying whether its response includes workspace data
+     (`shows`) or why not (`showsNothing`).
+3. **The test calls the route** (`permisos.test.ts`) with the app, a test database and its recipe's
+   request (`test-permisos-recetas.ts`: path params, `?`, body and success criteria). A route accepting
+   several request forms (queries: dataset or ad hoc) has one recipe per form, each tested separately.
+   It builds two workspaces with real services. Always: two connections, the catalog snapshot and a
+   dataset with two versions and the owner's draft. Only if the recipe names them: half-uploaded and
+   uploaded files with loaded table, a resource source with its table, and a long query with its run.
+   Every name and datum carries its workspace's marker. For each route and method it requires:
+   - **no session**: 401, no workspace markers;
+   - **a person from another workspace** (owner of theirs): 404, no markers;
+   - **that person in their own workspace, using the other's ids**: the ids the recipe names, in path or
+     body, are crossed in every combination: singly, several together and all. Singly, one's own parent
+     does not cover the other's child. Several together, two of the other's matching children do not
+     slip through under one's own parent. All together, one's own child not matching the other's parent
+     does not cover a service that fails to filter the parent. It must not succeed, and returns no
+     markers or ids of the other. An id that only filters a list (`filters`) may succeed, empty;
+   - **the other workspace's owner, with all their own**: what the recipe says, nothing of the first. So
+     rejection with a crossed id is known to come from crossing, not a broken recipe. If the recipe says
+     `shows` (lists and reads showing names), the response also carries its workspace's marker: an empty
+     list does not pass as a filtering one. And that successful request in the other workspace changes
+     nothing saved of the first, neither audit nor history: so a write not filtering by workspace shows
+     up even if it names no id;
+   - **a workspace member lacking the permission**, with all others: 403. With `either`, one permission
+     from each alternative is removed, in every combination;
+   - **a person with only that permission**: what the recipe says (if it answers in parts, it ends in
+     `done`; with `shows: "always"`, it carries its workspace's marker. With `"owner"` this is required
+     only of the owner: in history, `query.edit` alone sees only one's own, without a name);
+   - **no rejected request changes saved data**: all tables with `workspace_id` are compared before and
+     after, except audit and run history, which also record denials.
+4. **The check tests itself** with invented routes never on disk: one not calling `can()`, one not
+   filtering by workspace, one declaring a different permission, one succeeding with nothing from its
+   workspace, one writing without filtering by workspace, one writing before checking permission and one
+   letting through two of the other's matching ids. Each must report its route and what is missing. If
+   the check stopped seeing that, the real-route test would prove nothing.
+5. **Where it runs**: in `pnpm test` (a `*.test.ts` of `@mixto/web`), so the local check and `ci.yml`'s
+   `test` step (with its Postgres) already run it. No other command needed.
+6. **A route failing today** goes in `KNOWN_GAPS`, with its issue and the exact prefix of each failure.
+   The test requires exactly those: a new failure, or a fixed route, turns it red and the entry is
+   deleted. It is a dated patch (CLAUDE.md): the route fix goes in its issue.
 
-## Lo que se sustituye, y por qué
+## What is substituted, and why
 
-Todo lo demás es de verdad: `handleApi`, `findMembership`, los servicios, `can()`, la base, el
-almacén de materialización, la caché en Postgres y los archivos en disco.
+Everything else is real: `handleApi`, `findMembership`, the services, `can()`, the database, the
+materialization store, the cache in Postgres and the files on disk.
 
-- **La lectura de la sesión** (`getSession`): devuelve la persona del caso. La cookie y la sesión
-  tienen sus pruebas en `server/auth/`, y otro hilo trabaja ahí.
-- **La configuración y la base**: las de la prueba.
-- **La red de los conectores**: resuelve el nombre de la fuente de prueba de `@mixto/connectors/testing`.
-- **El registro de conectores**: la fuente SQL de prueba, el de archivos y una fuente de recursos
-  inventada. Va por el mismo lugar que usan los recorridos (`__mixtoConnectorRegistry`).
-- **Los permisos de un rol de prueba** (`findActor`): los roles son fijos hasta F4, y "solo este
-  permiso" o "todos menos este" no existen entre los de fábrica. La persona es un miembro de verdad
-  con una clave de rol de prueba; `findActor` le pone la lista del caso. Los roles de fábrica no se
-  tocan.
+- **Session reading** (`getSession`): returns the case's person. Cookie and session have their tests in
+  `server/auth/`, where another thread is working.
+- **Configuration and database**: the test's.
+- **Connector network**: resolves the `@mixto/connectors/testing` test source name.
+- **The connector registry**: the test SQL source, the file one and an invented resource source. It uses
+  the same hook as the walkthroughs (`__mixtoConnectorRegistry`).
+- **A test role's permissions** (`findActor`): roles are fixed until F4, and no factory role is "only
+  this permission" or "all but this one". The person is a real member with a test role key; `findActor`
+  assigns the case's list. Factory roles are untouched.
 
-## Qué se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Que todo servicio lea al actor con `findActor` de `@mixto/db`** (hoy lo hacen todos los de
-  `apps/web/src/server/`). Si uno leyera la fila de miembro por otro camino, la persona del caso
-  quedaría sin permisos (su clave de rol no es de fábrica): el caso "solo ese permiso" da rojo, no
-  un verde falso.
-- **Que cada objeto que se pide por id tenga su propio filtro de espacio, o lo herede de uno que lo
-  tiene.** La prueba mira lo que la ruta hace, no cómo está escrita: si un servicio deja de filtrar
-  pero otra lectura del mismo pedido sí filtra, el pedido sigue sin salir del espacio y la prueba
-  pasa. Quitar a propósito el filtro del dataset (`findRow` de `server/datasets.ts`) dio rojo en 8
-  métodos de ruta; los demás de datasets tienen un segundo filtro propio.
-- **Que la marca del espacio llegue a lo que la ruta devuelve.** Una ruta que filtrara un dato sin
-  marca (un número suelto) solo se ve por el estado: con un id cruzado no puede responder bien.
-- **Que la receta haga lo que hace la pantalla.** Si una receta se rompe, la dueña de su propio
-  espacio no recibe lo que dice `ok` y la prueba lo dice: nunca pasa en silencio.
+- **That every service reads the actor via `@mixto/db`'s `findActor`** (today all of
+  `apps/web/src/server/` do). If one read the member row another way, the case's person would have no
+  permissions (their role key is not a factory one): the "only that permission" case goes red, not a
+  false green.
+- **That each object requested by id has its own workspace filter, or inherits it from one that does.**
+  The test checks behavior, not code: if a service stops filtering but another read in the same request
+  filters, the request still stays in the workspace and the test passes. Deliberately removing the
+  dataset filter (`findRow` in `server/datasets.ts`) turned 8 route methods red; the other dataset ones
+  have a second filter of their own.
+- **That the workspace marker reaches the route's output.** A route leaking unmarked data (a bare
+  number) is caught only by status: with a crossed id it must not succeed.
+- **That the recipe does what the screen does.** If a recipe breaks, the owner of their own workspace
+  does not get what `ok` says and the test reports it: never silently.
 
-- **Que ninguna prueba tarde más de 30 segundos.** Es el tope de vitest para cada prueba que arma
-  sus dos espacios (`WORLD_TIMEOUT`), puesto porque con la suite entera a la vez pasan del tope de
-  cinco segundos por omisión. Nada en la prueba espera un plazo para seguir: lo que corre aparte se
-  espera con `localRunsIdle`, no con el reloj. El tope solo corta una prueba que se colgara, y la
-  corta en rojo: nunca da un verde falso.
+- **That no test takes over 30 seconds.** That is vitest's cap for each test building its two workspaces
+  (`WORLD_TIMEOUT`), since with the whole suite at once they exceed the default five seconds. Nothing in
+  the test waits on a deadline to proceed: background work is awaited with `localRunsIdle`, not the
+  clock. The cap only cuts a hung test, red: never a false green.
 
-Ninguno de estos supuestos pierde ni corrompe datos: es una prueba sobre una base que se borra al
-terminar.
+None of these assumptions loses or corrupts data: the test database is deleted on finishing.
 
-## Qué queda fuera, y por qué
+## What is left out, and why
 
-- **Las acciones del servidor y las pantallas.** No son rutas `route.ts`. Pasan por
-  `getWorkspaceContext` y tienen sus pruebas propias.
-- **Las políticas de fila, las clases de columna y `sensitive_data.view`.** Deciden qué filas y
-  columnas ve quien ya tiene el permiso, no si entra. Las cuidan `data-access` y el motor, que sí
-  están en `sensitive-routes.md`.
-- **El borrador como forma de consulta** (`source: "draft"` en `run`, `estimate` y `jobs`). Las dos
-  formas que se prueban son el dataset publicado y la consulta suelta. El borrador es de cada
-  persona; su lectura por id ya se cruza en las rutas de `draft`.
-- **`shows` en las lecturas que no muestran nombres del espacio**: cada una dice por qué en su
-  receta (`showsNothing`). Son la lista de recursos de una fuente (el nombre de la tabla es fijo),
-  el borrador (solo el texto de la consulta), la caché, el catálogo, la comparación, la consulta
-  larga y los usos de un dataset (hoy vacíos). El historial lo exige solo a la dueña: quien tiene
-  solo `query.edit` ve las suyas, sin nombre. Todas siguen cruzadas por id y sin dejar ver nada del
-  otro espacio.
-- **Cancelar una consulta larga que sigue en cola o corriendo.** Antes de la foto de la base la
-  prueba espera a que terminen las del proceso (`localRunsIdle`), así que cancelar ve una consulta
-  ya terminada. La falla de permiso de esa ruta se ve igual (responde 200, no 403). Que con una viva
-  también la cancelaría sale de leer `cancelQueryJob`, no de la prueba.
-- **Lo que cuidan las rutas públicas** (el secreto de tareas, la cookie del flujo del proveedor).
-  Lo prueban las pruebas que nombra cada razón.
+- **Server actions and screens.** Not `route.ts` routes. They go through `getWorkspaceContext` and have
+  their own tests.
+- **Row policies, column classes and `sensitive_data.view`.** They decide which rows and columns a
+  permitted user sees, not whether they get in. `data-access` and the engine cover them, listed in
+  `sensitive-routes.md`.
+- **The draft as a form of query** (`source: "draft"` in `run`, `estimate` and `jobs`). The two tested
+  forms are the published dataset and ad hoc query. Drafts are per person; reading them by id is already
+  crossed in the `draft` routes.
+- **`shows` on reads not showing workspace names**: each says why in its recipe (`showsNothing`). They
+  are a source's resource list (fixed table name), the draft (only query text), cache, catalog,
+  comparison, long query and dataset uses (empty today). History requires it only of the owner:
+  `query.edit` alone sees one's own, unnamed. All are still crossed by id, exposing nothing of the other
+  workspace.
+- **Cancelling a long query still queued or running.** Before the database snapshot the test waits for
+  in-process ones to finish (`localRunsIdle`), so cancel sees a finished query. That route's permission
+  failure is still seen (200, not 403). That it would also cancel a live one comes from reading
+  `cancelQueryJob`, not the test.
+- **What public routes guard** (the task secret, the provider-flow cookie). The tests named in each
+  reason cover it.
 
-## Cómo se agrega una ruta nueva
+## How a new route is added
 
-1. Se escribe la ruta. La prueba da rojo: "no está declarada en permisos.ts".
-2. Se declara en `permisos.ts` el permiso que pide, o se la suma a las públicas con su razón.
-3. Se escribe su receta en `test-permisos-recetas.ts`: un pedido que vale y lo que responde. Si
-   nombra un objeto que el mundo no tiene, se suma a `ID_KEYS` y a `buildWorkspace`, con la marca
-   del espacio en su nombre o en sus datos. Si es una lectura o no nombra ningún id, dice `shows`,
-   y entonces el mundo tiene que armar lo que lista (con `world`, si la receta no lo nombra), o
-   dice por qué no muestra nada del espacio (`showsNothing`).
-4. Se corre `pnpm --filter @mixto/web exec vitest run src/app/api/permisos.test.ts`.
+1. Write the route. The test goes red: "not declared in permisos.ts".
+2. Declare its permission in `permisos.ts`, or add it to the public ones with a reason.
+3. Write its recipe in `test-permisos-recetas.ts`: a valid request and its response. If it names an
+   object the world lacks, add it to `ID_KEYS` and `buildWorkspace`, with the workspace marker in its
+   name or data. If it is a read or names no id, it states `shows`, and the world must build what it
+   lists (with `world`, if the recipe does not name it), or states why it shows nothing of the workspace
+   (`showsNothing`).
+4. Run `pnpm --filter @mixto/web exec vitest run src/app/api/permisos.test.ts`.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **F2 (páginas, widgets, filtros):** cada ruta nueva de `app/api/` entra con su línea en
-  `permisos.ts` y su receta. Si una página suma un dato que limita quién entra (ver solo ciertas
-  páginas), la receta lleva una persona con el permiso pero sin ese acceso, y el caso se suma a
-  `checkRoute`.
-- **F4 (roles a medida):** la sustitución de `findActor` se reemplaza por roles a medida de verdad,
-  guardados en el espacio. La prueba sigue igual.
-- **Lo que podría sumarse:** las acciones del servidor con la misma forma (una declaración y una
-  prueba que las llama). Hoy no hay una lista de ellas que leer del disco.
+- **F2 (pages, widgets, filters):** each new `app/api/` route arrives with its `permisos.ts` line and
+  recipe. If a page adds data limiting access (seeing only certain pages), the recipe takes a person
+  with the permission but without that access, and the case is added to `checkRoute`.
+- **F4 (custom roles):** real custom roles saved in the workspace replace the `findActor` substitution.
+  The test stays.
+- **Possible addition:** server actions in the same form (a declaration and a test calling them). Today
+  there is no on-disk list of them to read.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisó: Fable 5.2, esfuerzo alto (2026-11-24, otro cambio sobre `claude/arreglo-490`). Las cuatro
-roturas del PR se repitieron y dan el rojo que dice. No se encontró ninguna ruta de la app que se
-salte un permiso o cruce espacios. Sí tres formas de ruta rota con las que la comprobación daba
-verde; cada una quedó con su arreglo y una prueba que falla sin él:
+Reviewed by: Fable 5.2, high effort (2026-11-24, another change on `claude/arreglo-490`). The PR's four
+breakages were repeated and give the reds it states. No app route skipping a permission or crossing
+workspaces was found. Three kinds of broken route got a green from the check; each got a fix and a test
+failing without it:
 
-1. **Una escritura que no filtra por el espacio y no nombra ningún id.** Los pedidos aceptados no
-   se comparaban con nada: solo los rechazados. Una ruta que pide su permiso y pisa filas de todos
-   los espacios pasaba. Con una línea de más en `datasetUpdate` (`update dataset` sin `where`), las
-   68 pruebas seguían en verde. Ahora, después del pedido que la dueña del otro espacio hace bien
-   en el suyo, se compara lo guardado del primero, con la auditoría y el historial incluidos: nada
-   cambia.
-2. **Una lista de algo que el mundo no arma.** Una ruta nueva que lista una tabla sin filtrar por
-   el espacio, con una receta sin `shows`, respondía vacía en los dos espacios y pasaba. Es el caso
-   de toda lista nueva de F2. Ahora una lectura (`GET`) o una receta sin ids dice `shows` o por qué
-   no (`showsNothing`); sin eso la declaración da rojo. Las 13 recetas de hoy que no muestran
-   nombres dicen por qué.
-3. **Dos ids ajenos que calzan entre sí, con el padre propio.** Los ids se cruzaban de a uno y
-   todos juntos. Una ruta que filtra al padre y lee dos hijos solo por su id pasaba: de a uno no
-   calzan entre sí, y todos juntos el padre no se encuentra. Ahora se cruzan en toda combinación
-   (`crossingsOf`): con tres ids son siete pedidos, no cuatro.
+1. **A write not filtering by workspace and naming no id.** Accepted requests were compared with
+   nothing: only rejected ones. A route asking for its permission and overwriting rows of every
+   workspace passed. With one extra line in `datasetUpdate` (`update dataset` without `where`), all 68
+   tests stayed green. Now, after the other workspace's owner's successful request there, the first's
+   saved data is compared, audit and history included: nothing changes.
+2. **A list of something the world does not build.** A new route listing a table without filtering by
+   workspace, with a recipe without `shows`, returned empty in both and passed: the case of every new F2
+   list. Now a read (`GET`) or id-less recipe states `shows` or why not (`showsNothing`); otherwise the
+   declaration goes red. Today's 13 recipes showing no names say why.
+3. **Two of the other's matching ids under one's own parent.** Ids were crossed one at a time and all
+   together. A route filtering the parent but reading two children by id only passed: singly they do not
+   match, and all together the parent is not found. Now every combination is crossed (`crossingsOf`):
+   with three ids, seven requests, not four.
 
-`snapshot` trae ahora todas las tablas con `workspace_id`, y `changedTables` recibe las que no se
-miran: la auditoría y el historial se saltan solo en los pedidos rechazados.
+`snapshot` now reads all tables with `workspace_id`, and `changedTables` receives the ones to skip:
+audit and history are skipped only for rejected requests.
 
-Lo que la revisión deja anotado y no arregla (va al informe: los menores, a sus issues):
+Noted by the review, not fixed (into the report; minor findings, into issues):
 
-- Lo que ve cada camino de un `either` no se comprueba. Con solo `query.edit`, el historial
-  responde 200 aunque muestre las ejecuciones de todos.
-- La foto de lo guardado no mira la caché (`cache_entry`, sin `workspace_id`), los archivos en
-  disco ni el almacén de materialización.
-- Un id cruzado que responde 500 pasa: solo se exige que no responda bien.
-- Las cabeceras de la respuesta no se miran, solo el cuerpo.
-- Siguen fuera las acciones del servidor (`app/w/[slug]/settings/actions.ts`: ajustes, miembros,
-  invitaciones) y las pantallas con ids en la dirección. La revisión de frontera no puede dejar de
-  leer esas entradas ni los servicios que solo ellas llaman.
+- What each `either` alternative sees is unchecked. With `query.edit` alone, history answers 200 even if
+  it shows everyone's runs.
+- The saved-data snapshot ignores the cache (`cache_entry`, no `workspace_id`), files on disk and the
+  materialization store.
+- A crossed id answering 500 passes: it is only required not to succeed.
+- Response headers are not checked, only the body.
+- Server actions (`app/w/[slug]/settings/actions.ts`: settings, members, invitations) and screens with
+  ids in the URL remain uncovered. The boundary review cannot stop reading those entry points or the
+  services only they call.

@@ -1,6 +1,6 @@
 /**
  * The shape engine (F2 task 6, ADR 0160): it takes a result the query engine already delivered and
- * applies to it the operations the page document can name (ADR 0151, «Enlace de datos»). It reads
+ * applies to it the operations the page document can name (ADR 0151, «Data binding»). It reads
  * nothing: it works on the columns and rows it receives, which already went through the access
  * decision of whoever asks (ADR 0032). Nor does it change them.
  *

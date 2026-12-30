@@ -1,113 +1,113 @@
-# 0255. Comparar períodos en el modelo de datos
+# 0255. Comparing periods in the data model
 
-Fecha: 2026-12-27. Estado: construido, sin revisar. F5a tarea 4, la parte del motor, y F3 tarea 23. Lleva la
-comparación del [ADR 0162](0162-period-comparison.md) al motor del
-[ADR 0237](0237-the-engine-that-computes-with-the-model.md), y con ella `COMPARED` y `CHANGE` del
+Date: 2026-12-27. Status: built, not reviewed. F5a task 4, the engine part, and F3 task 23. It takes the
+comparison of [ADR 0162](0162-period-comparison.md) to the engine of
+[ADR 0237](0237-the-engine-that-computes-with-the-model.md), and with it `COMPARED` and `CHANGE` of
 [ADR 0228](0228-formula-language-contract.md).
 
-Lo aprobado es qué se compara con qué, la cuenta de la variación y que la regla la elige la persona. El contrato no
-decía cómo se muestra en la respuesta del modelo ni qué pasa con un corte por semana o por un calendario propio: lo
-que se resolvió aquí va marcado como **propuesta**.
+What is approved is what is compared with what, the computation of the change and that the person chooses the rule. The contract did not
+say how it is shown in the model's answer or what happens with a breakdown by week or by an own calendar: what
+was settled here is marked as **proposal**.
 
-## Qué se compara con qué
+## What is compared with what
 
-- **La regla es la de la pregunta**: el período anterior, un año antes, tantos días, semanas, meses o años atrás, o una
-  regla guardada del espacio. Ninguna está fija en el código. Las guardadas las lee quien llama al motor
-  (`comparisonRule`), con los permisos de quien pide.
-- **El rango sale de los filtros de la fecha común**, y tiene que tener principio y fin (`range_not_chosen`). Una lista
-  de días sueltos, o un momento con su hora, no es un período que se pueda mover (`date_filter_not_comparable`).
-- **Cada día se compara con el que dice la regla** (ADR 0162). Las filas del otro período se leen como si hubieran
-  pasado el día con que se comparan, así caen en su fila de la respuesta. **Propuesta**: vale para todo corte por
-  tiempo, también una semana, un período del calendario propio o cualquier dato del calendario. Por eso una semana
-  contra el año pasado compara siete días con siete días, aunque no empiecen el mismo día de la semana.
-- **Los días que no calzan.** Un mes se compara entero: septiembre contra los 31 días de agosto. Cortado por mes,
-  trimestre o año, el 31 cuenta en su mes. Cortado por día, por semana o por el calendario propio no va en ninguna
-  fila, y la suma de las filas puede no dar el total. La respuesta dice qué fechas quedaron sin pareja en cada período.
-- **Un filtro del calendario mira el día con que se compara** (propuesta). «Solo los feriados» de este mes se
-  compara con esas mismas fechas de antes. Para comparar un feriado móvil con el del año pasado está la regla de
-  calendario propio, que dice qué día va con cuál.
-- **Todo lo demás es del día verdadero de la fila**: su permiso, la vigencia de una relación, la tasa de cambio y las
-  condiciones escritas dentro de una fórmula.
-- **Una tabla con un dato por mes** se compara por meses. Contra siete días atrás no se puede: su cifra sale igual, y la
-  de antes va vacía con su aviso (`grain_not_available`).
-- **Fotos**: cada período toma la suya. La de fin de mes se compara con la de fin del otro mes.
+- **The rule is that of the question**: the previous period, a year before, so many days, weeks, months or years back, or a
+  saved rule of the workspace. None is fixed in the code. The saved ones are read by whoever calls the engine
+  (`comparisonRule`), with the permissions of the requester.
+- **The range comes from the filters of the common date**, and has to have a start and an end (`range_not_chosen`). A list
+  of loose days, or a moment with its time, is not a period that can be moved (`date_filter_not_comparable`).
+- **Each day is compared with the one the rule says** (ADR 0162). The rows of the other period are read as if they had
+  happened on the day they are compared with, so they fall in their row of the answer. **Proposal**: it holds for every breakdown by
+  time, also a week, a period of the own calendar or any piece of calendar data. That is why a week
+  against last year compares seven days with seven days, even if they do not start on the same day of the week.
+- **The days that do not fit.** A month is compared whole: September against the 31 days of August. Broken down by month,
+  quarter or year, the 31st counts in its month. Broken down by day, by week or by the own calendar it goes in no
+  row, and the sum of the rows may not give the total. The answer says which dates were left without a pair in each period.
+- **A calendar filter looks at the day it is compared with** (proposal). "Only the holidays" of this month is
+  compared with those same dates of before. To compare a movable holiday with last year's there is the rule of an
+  own calendar, which says which day goes with which.
+- **Everything else belongs to the real day of the row**: its permission, the validity of a relationship, the exchange rate and the
+  conditions written inside a formula.
+- **A table with one piece of data per month** is compared by months. Against seven days back it cannot: its figure comes out the same, and the
+  earlier one goes empty with its warning (`grain_not_available`).
+- **Snapshots**: each period takes its own. The end-of-month one is compared with the end-of-month one of the other.
 
-## Cómo sale en la respuesta (propuesta)
+## How it comes out in the answer (proposal)
 
-- Cada medida trae tres columnas más con su mismo nombre y `part`: `comparison` (la cifra de antes), `difference` y
-  `change` (`diferencia / |comparación|`). Lo que no es un número trae solo la primera.
-- `comparison` dice los dos rangos, si el período todavía no termina y qué fechas quedaron sin pareja.
-- **Lo que solo hubo antes también tiene su fila**: una tienda que dejó de vender se ve, y su cifra de ahora va vacía. El
-  ADR 0162 las entrega aparte; aquí van juntas para que el orden, los N primeros y la fila del resto las cuenten.
-- **Una moneda que solo hubo antes no impide ordenar** ni pedir los N primeros por la cifra de ahora o por una
-  medida con `CHANGE`, cuando la de ahora viene en una sola moneda: la otra tiene su columna, y nada más. Si las dos están en el período pedido, ordenar
-  sigue pidiendo elegir una (`mixed_units`).
-- Un aviso que habla del otro período lleva `compared: true`. No se puede ordenar por la variación con esas columnas:
-  para eso se pide una medida con `CHANGE`.
-- Donde no hubo filas, contar da cero. Donde no hay con qué comparar (el 29 de febrero contra un año sin él) va vacío.
+- Each measure brings three more columns with its same name and `part`: `comparison` (the earlier figure), `difference` and
+  `change` (`difference / |comparison|`). What is not a number brings only the first.
+- `comparison` says the two ranges, whether the period has not ended yet and which dates were left without a pair.
+- **What only existed before also has its row**: a store that stopped selling is seen, and its current figure goes empty.
+  ADR 0162 delivers them apart; here they go together so that the order, the first N and the rest row count them.
+- **A currency that only existed before does not prevent ordering** or asking for the first N by the current figure or by a
+  measure with `CHANGE`, when the current one comes in a single currency: the other has its column, and nothing else. If both are in the requested period, ordering
+  still asks to choose one (`mixed_units`).
+- A warning that speaks of the other period carries `compared: true`. One cannot order by the change with those columns:
+  for that a measure with `CHANGE` is asked for.
+- Where there were no rows, counting gives zero. Where there is nothing to compare with (29 February against a year without it) it goes empty.
 
-## `COMPARED` y `CHANGE`
+## `COMPARED` and `CHANGE`
 
-- Usan el período de la pregunta. Si la pregunta no compara, la medida va vacía con el aviso `comparison_required`.
-- Una medida que ya los usa no se compara otra vez: trae solo su columna.
-- `COMPARED` no acepta una participación (`TOTAL` adentro), como dice el ADR 0228. Su comparación sale sola al
-  preguntar: la parte de antes sobre el total de antes.
+- They use the period of the question. If the question does not compare, the measure goes empty with the warning `comparison_required`.
+- A measure that already uses them is not compared again: it brings only its column.
+- `COMPARED` does not accept a share (`TOTAL` inside), as ADR 0228 says. Its comparison comes out by itself on
+  asking: the earlier part over the earlier total.
 
-## Cómo se escribe para la fuente
+## How it is written for the source
 
-Lo primero que se hizo fue una condición por cada día del otro período, repetida en cada lugar que usa la fecha. Una
-fuente que compila sus consultas tardaba más en prepararla que en sumar: un año por día, 28 segundos con 280.000 filas.
-Ahora la consulta no crece con los días que se piden:
+The first thing done was one condition per day of the other period, repeated in every place that uses the date. A
+source that compiles its queries took longer preparing it than adding up: one year by day, 28 seconds with 280,000 rows.
+Now the query does not grow with the days that are asked for:
 
-- **Por día se escribe cuántos días se corre la fecha**, y los días seguidos que se corren lo mismo van en un solo tramo.
-  «Un año antes» cambia solo en cada 29 de febrero. Lo escriben las plantillas de fechas que el conector declara para las
-  fórmulas; con uno que no las declara se vuelve a una condición por día, con las mismas cifras.
-- **Por semana, mes u otro período**, una condición por período.
-- **Un momento con hora** necesita el borde de cada día en la zona del modelo, una condición por día, igual que al cortar
-  por día sin comparar.
-- **Solo se escriben los días que tienen filas.** Si mientras se calcula llega una fila de un día que no había, la
-  pregunta se calcula de nuevo, como ya hacía el motor.
-- Los días sin pareja se quitan solo si los hay, y se escriben solo esos.
+- **By day what is written is how many days the date is shifted**, and consecutive days shifted the same go in a single stretch.
+  "A year before" changes only at each 29 February. The date templates the connector declares for
+  formulas write it; with one that does not declare them it goes back to one condition per day, with the same figures.
+- **By week, month or another period**, one condition per period.
+- **A moment with time** needs the edge of each day in the model's zone, one condition per day, the same as on breaking down
+  by day without comparing.
+- **Only the days that have rows are written.** If while computing a row of a day that there was not arrives, the
+  question is computed again, as the engine already did.
+- The days without a pair are removed only if there are any, and only those are written.
 
-Medido en Postgres con 280.000 líneas (con fecha) y 155.000 ventas (con hora) de dos años, contra un año antes:
+Measured in Postgres with 280,000 lines (with a date) and 155,000 sales (with a time) of two years, against a year before:
 
-| Rango y corte               | Fecha, sin comparar | Fecha, comparando | Con hora, sin comparar | Con hora, comparando |
-| --------------------------- | ------------------- | ----------------- | ---------------------- | -------------------- |
-| Un año por día              | 0,3 s               | 1,0 s             | 2,7 s                  | 5,1 s                |
-| Un año por semana           | 0,7 s               | 1,7 s             | 2,0 s                  | 2,8 s                |
-| Dos años por día            | 0,3 s               | 1,0 s             | 4,5 s                  | 6,6 s                |
-| Dos años por semana         | 1,3 s               | 1,8 s             | 3,1 s                  | 4,6 s                |
-| 77 años pedidos, por día    | 0,3 s               | 1,3 s             | 3,4 s                  | 6,1 s                |
-| 77 años pedidos, por semana | 1,3 s               | 2,5 s             | 2,4 s                  | 5,3 s                |
+| Range and breakdown         | Date, not comparing | Date, comparing | With time, not comparing | With time, comparing |
+| --------------------------- | ------------------- | --------------- | ------------------------ | -------------------- |
+| A year by day               | 0.3 s               | 1.0 s           | 2.7 s                    | 5.1 s                |
+| A year by week              | 0.7 s               | 1.7 s           | 2.0 s                    | 2.8 s                |
+| Two years by day            | 0.3 s               | 1.0 s           | 4.5 s                    | 6.6 s                |
+| Two years by week           | 1.3 s               | 1.8 s           | 3.1 s                    | 4.6 s                |
+| 77 years asked for, by day  | 0.3 s               | 1.3 s           | 3.4 s                    | 6.1 s                |
+| 77 years asked for, by week | 1.3 s               | 2.5 s           | 2.4 s                    | 5.3 s                |
 
-Se descartó unir la consulta con una tabla de días: la fuente no sabe cuántas filas quedan y puede recorrerla entera
-por cada una (dos años por día, 14 segundos).
+Joining the query with a table of days was ruled out: the source does not know how many rows are left and may walk it whole
+for each one (two years by day, 14 seconds).
 
-## Permisos
+## Permissions
 
-El otro período usa los mismos caminos y las mismas políticas. Lo que se lee del calendario del día con que se compara
-una fila exige poder ver los dos días, el suyo y ese: si no, el nombre de un día que la persona no ve saldría en un
-corte. Quien no ve la fecha de una tabla no puede comparar, porque tampoco puede filtrar por ella.
+The other period uses the same paths and the same policies. What is read from the calendar of the day a row is compared
+with requires being able to see both days, its own and that one: if not, the name of a day the person does not see would come out in a
+breakdown. Whoever does not see the date of a table cannot compare, because they cannot filter by it either.
 
-## Supuestos, y qué pasa si fallan
+## Assumptions, and what happens if they fail
 
-- **Las dos consultas leen la fuente en momentos distintos** (ADR 0237). Si entran filas entre una y otra, la variación
-  las cuenta en un lado. No se guarda ni se pierde nada.
-- **El rango cabe en 40.000 días.** Uno más largo se rechaza (`date_span_too_long`), no se corta.
-- **Un calendario propio que junta los días sin ningún orden** se escribe con una condición por cada día con filas, y
-  será lento con varios años. Los que corren semanas o meses enteros quedan en pocos tramos. La cifra es la misma.
-- Comparar hace a lo más el doble de consultas. Sobre cinco millones de filas, 18 meses contra el
-  año anterior tardan unos 3 segundos ([ADR 0265](0265-large-tables-use-the-date-index.md)).
+- **The two queries read the source at different moments** (ADR 0237). If rows come in between one and the other, the change
+  counts them on one side. Nothing is saved or lost.
+- **The range fits in 40,000 days.** A longer one is rejected (`date_span_too_long`), it is not cut.
+- **An own calendar that groups days in no order** is written with one condition for each day with rows, and
+  it will be slow with several years. Those that shift whole weeks or months stay in few stretches. The figure is the same.
+- Comparing makes at most twice the queries. Over five million rows, 18 months against the
+  previous year take about 3 seconds ([ADR 0265](0265-large-tables-use-the-date-index.md)).
 
-## Pruebas
+## Tests
 
-En `model-engine.test.ts`, contra Postgres. 120 preguntas al azar (cinco reglas, cuatro rangos, diez clases de corte y
-dos configuraciones de zona, semana y año) dan lo mismo que la cuenta a mano. Doce medidas de todas las clases, en cinco
-situaciones de moneda, fotos y permisos, dan lo que da el otro período al preguntarlo solo, con sus mismos avisos. Al
-romper a propósito 54 partes del código, la suite nota 52: las otras dos solo alargan el texto de la consulta. Una prueba cuenta las condiciones que agrega comparar,
-de un día a 77 años y por cada clase de corte, y otra mete una venta de un día nuevo a mitad del cálculo.
+In `model-engine.test.ts`, against Postgres. 120 random questions (five rules, four ranges, ten classes of breakdown and
+two configurations of zone, week and year) give the same as the calculation by hand. Twelve measures of all classes, in five
+situations of currency, snapshots and permissions, give what the other period gives on being asked alone, with its same warnings. On
+breaking 54 parts of the code on purpose, the suite notices 52: the other two only lengthen the query text. A test counts the conditions comparing adds,
+from one day to 77 years and for each class of breakdown, and another puts in a sale of a new day halfway through the computation.
 
-## Lo que falta de la tarea 4
+## What is missing from task 4
 
-- Leer las reglas y los calendarios guardados del espacio desde la app (lo conecta F5a tarea 6).
-- Los textos de los avisos y las columnas nuevas en pantalla.
+- Reading the saved rules and calendars of the workspace from the app (F5a task 6 connects it).
+- The texts of the warnings and the new columns on screen.

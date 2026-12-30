@@ -1,8 +1,8 @@
 /**
- * La prueba de carga corre sola en cada versión (tarea 24 de F1, ADR 0114). Esta prueba cuida que
- * eso siga siendo cierto: que el archivo exista, que no se salte ni se aísle, que cuente con las
- * personas de la talla grande leídas de `size-targets.ts` (y no con un número escrito), que sus
- * instancias sean procesos de verdad, y que `ci.yml` siga corriendo todas las pruebas del repo.
+ * The load test runs by itself in each version (task 24 of F1, ADR 0114). This test watches that it
+ * stays so: that the file exists, that it is not skipped or isolated, that it counts with the
+ * people of the large size read from `size-targets.ts` (and not with a written number), that its
+ * instances are real processes, and that `ci.yml` keeps running all the tests of the repo.
  */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -25,7 +25,7 @@ describe("la prueba de carga no puede dejar de correr", () => {
 
   it("cuenta con las personas de la talla grande, leídas de size-targets.ts", () => {
     expect(load).toContain("SIZE_TARGETS.large.concurrentUsers");
-    // Y no con un número escrito a mano en su lugar.
+    // And not with a hand-written number in its place.
     expect(load).not.toContain(String(SIZE_TARGETS.large.concurrentUsers));
     expect(SIZE_TARGETS.large.concurrentUsers).toBeGreaterThanOrEqual(500);
   });
@@ -56,11 +56,11 @@ describe("la prueba de carga no puede dejar de correr", () => {
     const web = JSON.parse(read(join(here, "..", "..", "package.json"))) as {
       scripts: Record<string, string>;
     };
-    // `pnpm test` de la app corre vitest sobre todo lo que no excluye su configuración.
+    // The app's `pnpm test` runs vitest over everything its configuration does not exclude.
     expect(web.scripts.test).toMatch(/vitest run/);
     expect(web.scripts.test).not.toMatch(/--exclude|--testPathIgnorePatterns/);
     const config = read(join(here, "..", "..", "vitest.config.ts"));
-    // La configuración le reserva sus conexiones, pero no la excluye.
+    // The configuration reserves its connections for it, but does not exclude it.
     expect(config).toMatch(/"src\/server\/query-load\.test\.ts": \d+/);
     const excluded = /exclude:\s*\[([^\]]*)\]/.exec(config)?.[1] ?? "";
     expect(excluded).not.toMatch(/query-load|src\/server|\*\*\/\*\.test/);

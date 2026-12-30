@@ -3,23 +3,24 @@ import { FLOWS } from "./env";
 import { type BrowserContext, expect, type Page, test } from "./fixtures";
 
 /**
- * El vigilante de la política de contenido (`fixtures.ts`, ADR 0058) ve lo que la política
- * bloquea. Aquí se agrega a propósito, a una respuesta real de la app y con su política intacta,
- * lo que dejaría una inyección: un script, una etiqueta de estilo y un atributo `style`, sin nonce.
- * Se comprueba que no corren y que el vigilante los vio, en la página del recorrido y en un
- * contexto abierto aparte. Si el vigilante dejara de ver, este recorrido falla y los demás no
- * podrían dar por buena una consola limpia.
+ * The content policy watcher (`fixtures.ts`, ADR 0058) sees what the policy blocks. Here what an
+ * injection would leave is added on purpose to a real response of the app, with its policy intact:
+ * a script, a style tag and a `style` attribute, without a nonce. It is checked that they do not
+ * run and that the watcher saw them, on the walkthrough's page and in a context opened apart. If
+ * the watcher stopped seeing, this walkthrough fails and the others could not take a clean console
+ * as good.
  *
- * No se inyecta con `page.evaluate`: lo que corre por ahí viene de las herramientas del navegador,
- * que se saltan la política.
+ * It is not injected with `page.evaluate`: what runs that way comes from the browser tools, which
+ * skip the policy.
  */
 
 /**
- * Marca de lo inyectado. El evento de la página copia el comienzo de lo que bloqueó (la política
- * lleva `'report-sample'`); el aviso de la consola no lo copia, pero trae su huella sha256.
+ * Mark of what is injected. The page event copies the beginning of what it blocked (the policy
+ * carries `'report-sample'`); the console warning does not copy it, but brings its sha256
+ * fingerprint.
  */
 const MARCA = "canario";
-/** Una dirección que no existe: la app responde su página de "no encontrado", con su política. */
+/** An address that does not exist: the app responds its "not found" page, with its policy. */
 const RUTA = "/pagina-que-no-existe";
 
 const SCRIPT = `/*${MARCA}*/document.title = "corrio";`;
@@ -34,7 +35,10 @@ const HUELLAS = [SCRIPT, ESTILO, ATRIBUTO].map(
   (texto) => `'sha256-${createHash("sha256").update(texto).digest("base64")}'`,
 );
 
-/** El aviso es de algo inyectado aquí: lleva la marca o la huella de una de las tres cosas. */
+/**
+ * The warning is about something injected here: it carries the mark or the fingerprint of one of
+ * the three things.
+ */
 function esInyectado(aviso: string): boolean {
   return aviso.includes(MARCA) || HUELLAS.some((huella) => aviso.includes(huella));
 }
@@ -48,8 +52,8 @@ async function inyectarEnLaPagina(context: BrowserContext): Promise<void> {
 }
 
 /**
- * Espera a que el vigilante vea las tres cosas inyectadas, en los avisos que da `avisos()`, por
- * sus dos caminos: el evento de la página y la consola.
+ * Waits for the watcher to see the three injected things, in the warnings `avisos()` gives, through
+ * its two paths: the page event and the console.
  */
 async function comprobar(avisos: () => string[], pagina: Page) {
   const vio = (directiva: string) => () =>
@@ -64,7 +68,7 @@ async function comprobar(avisos: () => string[], pagina: Page) {
       )
       .toBe(true);
   }
-  // Nada de lo inyectado tuvo efecto.
+  // Nothing of what was injected had any effect.
   expect(await pagina.title()).not.toBe("corrio");
   await expect(pagina.locator(`#${MARCA}`)).toBeVisible();
 }
@@ -90,7 +94,8 @@ test("el vigilante ve lo que la política bloquea, también en un contexto abier
     await aparte.close();
   }
   await page.close();
-  // Ya se comprobó que el vigilante los vio: solo quedan los provocados aquí, y se sueltan.
+  // It was already checked that the watcher saw them: only those provoked here are left, and they
+  // are dropped.
   const ajenos = avisosDePolitica.filter((aviso) => !esInyectado(aviso));
   expect(ajenos).toEqual([]);
   avisosDePolitica.length = 0;

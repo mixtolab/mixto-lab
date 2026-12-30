@@ -15,7 +15,7 @@ import {
 const CLAVE_NUEVA = "clave-nueva-inventada-444";
 const AVISO = "Revisa tu correo";
 
-// Este recorrido corre contra la segunda instalación, la que tiene correo configurado.
+// This walkthrough runs against the second installation, the one with email configured.
 test.use({ baseURL: FLOWS_WITH_MAIL.url });
 
 let correo: FakeSmtpServer;
@@ -48,18 +48,19 @@ test("recuperar la contraseña por correo: la respuesta no dice si la cuenta exi
 }) => {
   await completarPrimerArranque(page);
 
-  // Con correo configurado, quien administra no genera enlaces a mano.
+  // With email configured, whoever administers does not generate links by hand.
   await page.goto(`/w/${ESPACIO.direccion}/settings/members`);
   await expect(page.getByRole("button", { name: /Generar un enlace/ })).toHaveCount(0);
 
-  // Desde otro equipo: pedir por un correo que no tiene cuenta y por uno que sí dice lo mismo.
+  // From another machine: asking for an email that has no account and for one that does says the
+  // same.
   const otroEquipo = await browser.newContext({ locale: "es-ES", baseURL: FLOWS_WITH_MAIL.url });
   const pagina = await otroEquipo.newPage();
   const respuestaSinCuenta = await pedirEnlace(pagina, "nadie@ejemplo.test");
   const respuestaConCuenta = await pedirEnlace(pagina, PROPIETARIO.correo);
   expect(respuestaConCuenta).toBe(respuestaSinCuenta);
 
-  // Llega un solo correo, a la dueña de la cuenta, con el enlace de esta instalación.
+  // A single email arrives, to the owner of the account, with this installation's link.
   const [mensaje] = await correo.waitForMessages(1);
   expect(correo.messages).toHaveLength(1);
   expect(mensaje?.envelopeTo).toEqual([PROPIETARIO.correo]);
@@ -73,23 +74,24 @@ test("recuperar la contraseña por correo: la respuesta no dice si la cuenta exi
 
   await elegirClaveNueva(pagina, enlace, CLAVE_NUEVA);
 
-  // Llega el aviso de que la contraseña cambió, y ese no trae ningún enlace para cambiarla.
+  // The notice that the password changed arrives, and that one brings no link to change it.
   const mensajes = await correo.waitForMessages(2);
   expect(mensajes[1]?.envelopeTo).toEqual([PROPIETARIO.correo]);
   expect(mensajes[1]?.text).not.toContain("/reset-password/");
 
-  // La sesión que estaba abierta se cerró.
+  // The session that was open was closed.
   await page.goto(`/w/${ESPACIO.direccion}`);
   await expect(page).toHaveURL(/\/login/);
 
-  // La clave de antes ya no entra; la nueva sí. El enlace no sirve dos veces.
+  // The earlier password no longer gets in; the new one does. The link does not serve twice.
   await entrar(pagina, PROPIETARIO);
   await expect(pagina.getByText("El correo o la contraseña no son correctos.")).toBeVisible();
   await entrar(pagina, { ...PROPIETARIO, clave: CLAVE_NUEVA });
   await pagina.waitForURL(`**/w/${ESPACIO.direccion}`);
   await esperarEnlaceGastado(page, enlace);
 
-  // Quedó en la auditoría: el pedido, sin autor, y el cambio, hecho por la dueña de la cuenta.
+  // It was left in the audit: the request, without an author, and the change, made by the owner of
+  // the account.
   await pagina.goto(`/w/${ESPACIO.direccion}/settings/audit`);
   const filas = pagina.getByRole("paragraph");
   await expect(

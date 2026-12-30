@@ -1,10 +1,10 @@
 /**
- * Lo que usan las pruebas del contrato de widget: los tipos de mentira, sus ejemplos y sus
- * copias congeladas (`schemas/<tipo>.v<N>.json`, junto a este archivo). Lee archivos: no se
- * exporta desde el índice del paquete.
+ * What the widget contract tests use: the fake types, their examples and their frozen copies
+ * (`schemas/<type>.v<N>.json`, next to this file). It reads files: it is not exported from the
+ * package index.
  *
- * Un paquete de widget real hace lo mismo con sus propios archivos: sus copias congeladas en
- * `schemas/` y su prueba, que llama a `checkWidgetContract` con ellas y con sus ejemplos.
+ * A real widget package does the same with its own files: its frozen copies in `schemas/` and its
+ * test, which calls `checkWidgetContract` with them and with its examples.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -30,7 +30,7 @@ const data = (slots: Record<string, string[]>, groupBy: string[], measures: stri
 
 const series = data({ axis: ["fecha"], values: ["venta"] }, ["fecha"], ["venta"]);
 
-/** Un ejemplo por versión de cada tipo de mentira. El de `bar` 1 tiene su par en la 2. */
+/** One example per version of each fake type. That of `bar` 1 has its counterpart in 2. */
 export const MOCK_EXAMPLES: Readonly<Record<string, WidgetHarness["examples"]>> = {
   "kpi-card": {
     1: {
@@ -103,7 +103,7 @@ export const MOCK_EXAMPLES: Readonly<Record<string, WidgetHarness["examples"]>> 
 const frozenPath = (dir: string, type: string, version: number) =>
   join(dir, `${type}.v${version}.json`);
 
-/** Las copias congeladas de un tipo, leídas de `dir` (por defecto, `schemas/`). */
+/** The frozen copies of a type, read from `dir` (by default, `schemas/`). */
 export function readFrozen(
   definition: WidgetDefinition,
   dir: string = SCHEMAS,
@@ -117,8 +117,8 @@ export function readFrozen(
 }
 
 /**
- * Escribe en `dir` las copias congeladas que faltan, y dice cuáles escribió. Nunca sobrescribe
- * una: cambiar una versión publicada es sumar otra.
+ * Writes in `dir` the frozen copies that are missing, and says which it wrote. It never overwrites
+ * one: changing a published version is adding another.
  */
 export function writeMissingFrozen(definition: WidgetDefinition, dir: string = SCHEMAS): string[] {
   const written: string[] = [];
@@ -134,9 +134,9 @@ export function writeMissingFrozen(definition: WidgetDefinition, dir: string = S
 }
 
 /**
- * El arnés de la suite para un tipo de mentira. Con `UPDATE_SCHEMAS=1` en el ambiente, primero
- * escribe las copias que faltan (`writeMissingFrozen`): así se escribe la de una versión nueva,
- * corriendo `UPDATE_SCHEMAS=1 pnpm --filter @mixto/widgets exec vitest run src/suite.test.ts`.
+ * The suite harness for a fake type. With `UPDATE_SCHEMAS=1` in the environment, it first writes
+ * the missing copies (`writeMissingFrozen`): that is how that of a new version is written, running
+ * `UPDATE_SCHEMAS=1 pnpm --filter @mixto/widgets exec vitest run src/suite.test.ts`.
  */
 export function mockHarness(
   definition: WidgetDefinition,
@@ -149,7 +149,7 @@ export function mockHarness(
   };
 }
 
-/** Un registro con los nueve tipos de mentira, todos con nombres del catálogo. */
+/** A registry with the nine fake types, all with names from the catalog. */
 export function mockRegistry(): WidgetRegistry {
   const registry = createWidgetRegistry();
   for (const definition of MOCK_WIDGETS) registry.register(definition, "catalog");

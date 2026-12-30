@@ -2,12 +2,12 @@ import { isSourceError, SourceError, type SourceErrorClass } from "@mixto/connec
 import { describe, expect, it } from "vitest";
 import { answeredByServer, toSourceError } from "./errors";
 
-/** Un error como el que da el servidor: con su código de cinco caracteres y su gravedad. */
+/** An error like the one the server gives: with its five-character code and its severity. */
 function serverError(code: string, message = "mensaje de la fuente") {
   return Object.assign(new Error(message), { code, severity: "ERROR" });
 }
 
-/** Un error de red de Node: su código es un nombre, y no trae gravedad. */
+/** A Node network error: its code is a name, and it brings no severity. */
 function networkError(code: string, message: string) {
   return Object.assign(new Error(message), { code });
 }
@@ -91,7 +91,8 @@ describe("answeredByServer", () => {
     expect(answeredByServer(toSourceError(networkError("ECONNREFUSED", "nadie atiende")))).toBe(
       false,
     );
-    // Un código con forma de respuesta, pero sin la gravedad que trae el servidor, es de la red.
+    // A code with the shape of a response, but without the severity the server brings, is from the
+    // network.
     expect(answeredByServer(toSourceError(networkError("57014", "no es del servidor")))).toBe(
       false,
     );

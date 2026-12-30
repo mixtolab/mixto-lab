@@ -1,9 +1,9 @@
 /**
- * Pruebas de la recuperación de contraseña contra una base real. Demuestran la condición de la
- * tarea: el enlace sirve una vez y vence a los 30 minutos, en la base queda solo su hash, la
- * respuesta es la misma exista o no la cuenta, hay tope de pedidos, cambiar la contraseña
- * cierra las sesiones, y los dos caminos (correo y administrador) dejan su auditoría.
- * Las personas, los correos y las claves son inventados.
+ * Password recovery tests against a real database. They show the task's condition: the link serves
+ * once and expires in 30 minutes, only its hash stays in the database, the response is the same
+ * whether the account exists or not, there is a cap on requests, changing the password closes the
+ * sessions, and both paths (email and administrator) leave their audit. The people, emails and keys
+ * are made up.
  */
 import { createHash } from "node:crypto";
 import { type Actor, actorFromMember, createLogger, isAppError } from "@mixto/core";
@@ -51,11 +51,11 @@ import { type AuthService, createAuthService } from "./service";
 import { emailKey } from "./throttle";
 import { CREDENTIAL_PROVIDER, createUserWithPassword } from "./users";
 
-// Estas pruebas miran qué pasa con el enlace, las sesiones y los frenos, no cuánto trabajo hace el
-// hash: corren el mismo scrypt con un costo chico (ver `./testing/cheap-password-hash`, ADR 0207).
-// Con el costo de la app, cada persona nueva y cada entrada gastan unos 280 ms de CPU, y el archivo
-// sumaba 38 s solo y 57 s con un quemador por núcleo. El costo de la app al restablecer lo
-// prueba `password-storage.test.ts` («al crear, al cambiar y al restablecer»).
+// These tests look at what happens with the link, the sessions and the brakes, not how much work
+// the hash does: they run the same scrypt with a small cost (see `./testing/cheap-password-hash`,
+// ADR 0207). With the app's cost, each new person and each sign-in spend some 280 ms of CPU, and
+// the file added up to 38 s alone and 57 s with one burner per core. The app's cost on reset is
+// tested by `password-storage.test.ts` («al crear, al cambiar y al restablecer»).
 vi.mock("./password-hash", async (importOriginal) =>
   (await import("./testing/cheap-password-hash")).withCheapCost(await importOriginal()),
 );
@@ -116,7 +116,7 @@ async function newWorkspace(): Promise<string> {
   return insertWorkspace(db, `espacio-${counter}`, CURRENCY);
 }
 
-/** Un espacio con su propietaria y un miembro con el rol pedido. */
+/** A workspace with its owner and a member with the asked role. */
 async function workspaceWith(role = "viewer") {
   const workspaceId = await newWorkspace();
   const owner = await newPerson();
@@ -137,7 +137,7 @@ const deps = (extra: Partial<ResetRequestDeps> = {}): ResetRequestDeps => ({
   ...extra,
 });
 
-/** Pide el enlace y corre la entrega, como hace la acción después de responder. */
+/** Asks for the link and runs the delivery, as the action does after answering. */
 async function request(email: string, address: string | null = null, extra = deps()) {
   const result = await requestPasswordReset(extra, { email, address });
   if (result.status === "accepted") await result.deliver();
@@ -190,7 +190,7 @@ describe("pedir el enlace por correo", () => {
     expect(rows[0]?.createdBy).toBeNull();
     expect(rows[0]?.expiresAt.getTime()).toBe(START.getTime() + 30 * MINUTE);
     expect(PASSWORD_RESET_TTL_MS).toBe(30 * MINUTE);
-    // El token no queda escrito en ninguna parte: ni en la base ni en el registro.
+    // The token is not left written anywhere: neither in the database nor in the log.
     expect(JSON.stringify(rows)).not.toContain(token);
     expect(JSON.stringify(await auditOf(workspaceId))).not.toContain(token);
     expect(logLines.join("\n")).not.toContain(token);
@@ -301,7 +301,7 @@ describe("tope de pedidos", () => {
       const blocked = await requestPasswordReset(deps(), { email, address: null });
       expect(blocked).toEqual({ status: "blocked", retryAfterSeconds: 60 * 60 });
     }
-    // A la casilla de la persona llegaron tres correos, no cuatro.
+    // Three emails reached the person's mailbox, not four.
     expect(
       await db.select().from(passwordReset).where(eq(passwordReset.userId, person.id)),
     ).toHaveLength(1);
@@ -320,7 +320,7 @@ describe("tope de pedidos", () => {
     for (let i = 0; i < 3; i += 1) await request(person.email);
     expect(await throttleState(db, emailKey(person.email), START)).toEqual({ blocked: false });
     expect(await signIn(person.email, OLD_PASSWORD)).toMatchObject({ ok: true });
-    // Entrar bien borra la cuenta de intentos de entrada, no la de pedidos.
+    // Signing in well clears the count of sign-in attempts, not that of requests.
     expect((await throttleState(db, resetRequestEmailKey(person.email), START)).blocked).toBe(true);
   });
 
@@ -331,7 +331,7 @@ describe("tope de pedidos", () => {
     }
     expect(await request("otro@example.test", address)).toBe("blocked");
     expect(await request("otro@example.test", "203.0.113.10")).toBe("accepted");
-    // Sin dirección en la que confiar, el tope por dirección no corre.
+    // Without an address to trust, the per-address cap does not run.
     expect(await request("uno-mas@example.test", null)).toBe("accepted");
   });
 
@@ -351,13 +351,13 @@ describe("tope de pedidos", () => {
   });
 
   it("la limpieza de cada hora borra las cuentas de pedidos que ya no frenan a nadie", async () => {
-    // Cada correo distinto que alguien escribe en la pantalla deja una fila, exista o no la
-    // cuenta. Si nadie las borrara, la tabla crecería sin tope desde una pantalla pública.
+    // Each distinct email someone writes on the screen leaves a row, whether the account exists or
+    // not. If nobody deleted them, the table would grow without cap from a public screen.
     for (let i = 0; i < 5; i += 1) await request(`inventado${i}@example.test`, "203.0.113.12");
     for (let i = 0; i < 4; i += 1) await request("frenado@example.test");
     expect(await db.select().from(authThrottle)).toHaveLength(7);
 
-    // Mientras una fila todavía puede sumar a una serie o frenar a alguien, se queda.
+    // While a row can still add to a series or stop someone, it stays.
     const soon = new Date(START.getTime() + LONGEST_THROTTLE_WINDOW_MS - MINUTE);
     expect((await housekeeping(db, undefined, soon)).throttles).toBe(0);
     expect(await request("frenado@example.test", null, deps({ now: () => soon }))).toBe("blocked");
@@ -365,7 +365,7 @@ describe("tope de pedidos", () => {
     const later = new Date(START.getTime() + RETENTION.throttleMs + MINUTE);
     expect((await housekeeping(db, undefined, later)).throttles).toBe(7);
     expect(await db.select().from(authThrottle)).toHaveLength(0);
-    // La limpieza nunca le acorta la cuenta a ninguna regla.
+    // The cleanup never shortens any rule's count.
     expect(RETENTION.throttleMs).toBeGreaterThan(LONGEST_THROTTLE_WINDOW_MS);
     for (const policy of [RESET_REQUEST_EMAIL_THROTTLE, RESET_REQUEST_ADDRESS_THROTTLE]) {
       expect(RETENTION.throttleMs).toBeGreaterThanOrEqual(policy.lockMs);
@@ -428,8 +428,8 @@ describe("usar el enlace", () => {
       eq(account.providerId, CREDENTIAL_PROVIDER),
     );
     const newHash = await hashPassword(NEW_PASSWORD);
-    // Un cambio de contraseña detenido justo antes de confirmarse: ya tocó la cuenta y ya
-    // borró las sesiones, igual que al usar el enlace.
+    // A password change stopped just before committing: it already touched the account and already
+    // deleted the sessions, same as on using the link.
     let confirm = () => {};
     const held = new Promise<void>((resolve) => {
       confirm = resolve;
@@ -446,8 +446,8 @@ describe("usar el enlace", () => {
     });
     await changing;
 
-    // Entra alguien con la contraseña de antes: la base todavía muestra la de antes, así que
-    // la comprobación pasa y la sesión nace después de que el cambio borró las demás.
+    // Someone signs in with the previous password: the database still shows the previous one, so
+    // the check passes and the session is born after the change deleted the others.
     const attempt = service.signIn({ email: person.email, password: OLD_PASSWORD }, new Headers());
     await expect.poll(() => sessionsOf(db, person.id), { timeout: 10_000 }).toBe(1);
     confirm();
@@ -466,7 +466,7 @@ describe("usar el enlace", () => {
     const attempts = Array.from({ length: 6 }, () => signIn(person.email, OLD_PASSWORD));
     await completePasswordReset(db, { token, password: NEW_PASSWORD }, START);
     await Promise.all(attempts);
-    // Las que terminaron antes del cambio fueron cerradas por él; las demás no llegaron a valer.
+    // Those that ended before the change were closed by it; the rest did not come to be valid.
     expect(await sessionsOf(db, person.id)).toBe(0);
   });
 
@@ -645,7 +645,7 @@ describe("enlace generado por un administrador (instalación sin correo)", () =>
     });
     expect(audit?.after).toMatchObject({ email: person.email, origin: "admin" });
     expect(JSON.stringify(await auditOf(workspaceId))).not.toContain(created.token);
-    // Generar el enlace no cambia nada todavía: la contraseña y las sesiones siguen igual.
+    // Generating the link changes nothing yet: the password and the sessions stay the same.
     expect(await sessionsOf(db, person.id)).toBe(1);
 
     const done = await completePasswordReset(
@@ -659,7 +659,7 @@ describe("enlace generado por un administrador (instalación sin correo)", () =>
       (r) => r.action === "password_reset.completed",
     );
     expect(completed?.after).toMatchObject({ origin: "admin", linkCreatedBy: owner.id });
-    // El enlace no llegó por correo: no prueba de quién es la casilla.
+    // The link did not arrive by email: it does not prove whose mailbox it is.
     const [account] = await db.select().from(user).where(eq(user.id, person.id));
     expect(account?.emailVerified).toBe(false);
   });
@@ -684,7 +684,7 @@ describe("enlace generado por un administrador (instalación sin correo)", () =>
       "forbidden",
       "target_exceeds_actor",
     );
-    // Un administrador sí puede con un editor, y una propietaria con un administrador.
+    // An administrator can with an editor, and an owner with an administrator.
     await createResetLinkAsAdmin(db, adminActor, { workspaceId, userId: editor.id }, noMail);
     await createResetLinkAsAdmin(db, ownerActor, { workspaceId, userId: person.id }, noMail);
     expect(await db.select().from(passwordReset)).not.toHaveLength(0);
@@ -717,16 +717,16 @@ describe("enlace generado por un administrador (instalación sin correo)", () =>
   });
 
   it("a quien puede entrar con el proveedor de identidad no se le genera enlace", async () => {
-    // Esa persona no necesita la contraseña para entrar. Si un administrador se la cambiara,
-    // ella seguiría entrando con el proveedor sin notar nada, y él guardaría una contraseña de
-    // su cuenta para cuando ella tenga más permisos o entre a otro espacio.
+    // That person does not need the password to sign in. If an administrator changed it, they would
+    // keep signing in with the provider without noticing anything, and the administrator would keep
+    // a password of their account for when they have more permissions or join another workspace.
     const { workspaceId, ownerActor, person } = await workspaceWith();
     const linked = await newPerson();
     const verified = await newPerson();
     await addMember(db, workspaceId, linked.id, "viewer");
     await addMember(db, workspaceId, verified.id, "viewer");
     await linkIdentity(linked.id);
-    // Con el correo comprobado, el proveedor la enlaza sin pedirle la contraseña.
+    // With the email checked, the provider links them without asking for the password.
     await db.update(user).set({ emailVerified: true }).where(eq(user.id, verified.id));
 
     for (const target of [linked, verified]) {
@@ -752,15 +752,16 @@ describe("enlace generado por un administrador (instalación sin correo)", () =>
     );
     expect([...offered]).toEqual([person.id]);
 
-    // Quien solo entra con contraseña sí recibe su enlace, también con proveedor configurado.
+    // Whoever only signs in with a password does receive their link, also with a provider
+    // configured.
     await createResetLinkAsAdmin(
       db,
       ownerActor,
       { workspaceId, userId: person.id },
       noMailWithProvider,
     );
-    // Sin proveedor configurado, esas identidades no dejan entrar a nadie: la contraseña es
-    // su único camino y el enlace se les puede generar.
+    // Without a configured provider, those identities let nobody in: the password is their only
+    // path and the link can be generated for them.
     const withoutProvider = await listResettableMembers(
       db,
       ownerActor,
@@ -794,7 +795,7 @@ describe("enlace generado por un administrador (instalación sin correo)", () =>
         "not_found",
       );
     }
-    // A quien no administra miembros se le responde lo mismo, exista o no la persona.
+    // Whoever does not administer members gets the same answer, whether the person exists or not.
     const outsider: Actor = actorFromMember({ workspaceId, userId: stranger.id, role: "owner" });
     await expectCode(
       createResetLinkAsAdmin(db, outsider, { workspaceId, userId: stranger.id }, noMail),
@@ -827,20 +828,20 @@ describe("enlace generado por un administrador (instalación sin correo)", () =>
     await addMember(db, elsewhere, otherOwner.id, "owner");
     await addMember(db, elsewhere, person.id, "viewer");
 
-    // La persona también está en un espacio donde quien pide no es nadie.
+    // The person is also in a workspace where whoever asks is nobody.
     await expectCode(
       createResetLinkAsAdmin(db, ownerActor, { workspaceId, userId: person.id }, noMail),
       "forbidden",
       "member_of_other_workspace",
     );
-    // Ni si allá es solo lectora.
+    // Not even if there they are only a viewer.
     await addMember(db, elsewhere, owner.id, "viewer");
     await expectCode(
       createResetLinkAsAdmin(db, ownerActor, { workspaceId, userId: person.id }, noMail),
       "forbidden",
       "member_of_other_workspace",
     );
-    // Ni si allá administra pero la persona tiene más permisos que ella.
+    // Not even if there they administer but the person has more permissions than them.
     await db
       .update(member)
       .set({ role: "admin" })
@@ -854,7 +855,7 @@ describe("enlace generado por un administrador (instalación sin correo)", () =>
       "forbidden",
       "member_of_other_workspace",
     );
-    // Cuando puede con la persona en todos sus espacios, sí.
+    // When they can with the person in all their workspaces, yes.
     await db
       .update(member)
       .set({ role: "editor" })
@@ -866,12 +867,12 @@ describe("enlace generado por un administrador (instalación sin correo)", () =>
       noMail,
     );
     await completePasswordReset(db, { token: created.token, password: NEW_PASSWORD }, START);
-    // El cambio queda anotado en los dos espacios de la persona.
+    // The change is noted in the person's two workspaces.
     for (const id of [workspaceId, elsewhere]) {
       const rows = (await auditOf(id)).filter((r) => r.action === "password_reset.completed");
       expect(rows).toHaveLength(1);
     }
-    // Un espacio borrado no cuenta: ya no da acceso a nadie.
+    // A deleted workspace does not count: it no longer gives access to anyone.
     const gone = await newWorkspace();
     await addMember(db, gone, person.id, "owner");
     await db.update(workspace).set({ deletedAt: new Date() }).where(eq(workspace.id, gone));
@@ -972,7 +973,7 @@ describe("enlace generado por un administrador (instalación sin correo)", () =>
       const { target, token } = await generated();
       await linkIdentity(target.id);
       await dead(token);
-      // En una instalación sin proveedor esa identidad no deja entrar: el enlace sigue valiendo.
+      // On an installation without a provider that identity does not let in: the link stays valid.
       const setup = { providerConfigured: false };
       expect(await findPasswordReset(db, token, START, setup)).not.toBeNull();
       await completePasswordReset(db, { token, password: NEW_PASSWORD }, START, setup);

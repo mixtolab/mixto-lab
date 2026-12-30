@@ -18,7 +18,7 @@ const result: WidgetResult = {
   truncated: false,
 };
 
-/** Las celdas que dibuja, en un espacio en `es` mirado con la pantalla en `en`. */
+/** The cells it draws, in a workspace in `es` looked at with the screen in `en`. */
 function cells(timeZone: string): string[] {
   const props: WidgetViewProps<ReactNode> = {
     id: "a",
@@ -40,7 +40,7 @@ function cells(timeZone: string): string[] {
 
 describe("el formato en el componente de un widget (ADR 0164 y 0166)", () => {
   it("escribe con el idioma, la zona y la moneda del espacio, y la forma de cada columna", () => {
-    // La hora es de otro día en la zona del espacio.
+    // The time is of another day in the workspace zone.
     expect(cells("Asia/Kolkata")).toEqual([
       "1.234.567,5",
       "1500,00 €",

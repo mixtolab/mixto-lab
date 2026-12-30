@@ -1,6 +1,6 @@
 /**
- * Los widgets de composición y de relación en el visor, en escritorio (tarea 15 de F2, ADR 0193 y
- * 0204): la dona, el árbol de rectángulos, las barras al 100 %, la dispersión y el mapa de calor.
+ * The composition and relation widgets in the viewer, on desktop (task 15 of F2, ADR 0193 and
+ * 0204): the donut, the treemap, the 100 % bars, the scatter and the heatmap.
  */
 import { recorridoDeComposicion } from "./composicion";
 import { resetInstallation } from "./db";

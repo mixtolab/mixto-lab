@@ -1,7 +1,7 @@
 /**
- * Condición de la tarea 2 de F2b: una llave revocada o vencida se rechaza en la llamada siguiente.
- * Se comprueba con `runTool` de verdad y la base de verdad: la misma llave, dos llamadas seguidas, y
- * entre las dos el cambio. Los datos son inventados.
+ * Condition of task 2 of F2b: a revoked or expired key is rejected on the next call. It is checked
+ * with real `runTool` and the real database: the same key, two calls in a row, and between the two
+ * the change. The data is made up.
  */
 import { type Actor, createLogger, isAppError, OWNER_ROLE, uuidv7 } from "@mixto/core";
 import {
@@ -69,7 +69,7 @@ let betoSession: Omit<SessionRef, "userId">;
 const failsWith = (code: string, reason?: string) => (e: unknown) =>
   isAppError(e) && e.code === code && (reason === undefined || e.details.reason === reason);
 
-/** Una sesión que se identificó hace `minutes` minutos; nulo es nunca. */
+/** A session that identified `minutes` minutes ago; null is never. */
 async function sessionOf(
   userId: string,
   minutes: number | null = 0,
@@ -107,7 +107,7 @@ const statusOf = async (key: string) => {
 const actions = async () =>
   (await db.select().from(auditLog)).map((row) => row.action).filter((a) => a.startsWith("agent"));
 
-/** Espera a que alguien quede esperando un candado en esta base. */
+/** Waits until someone is left waiting for a lock in this database. */
 const someoneWaits = () =>
   vi.waitFor(
     async () => {
@@ -119,7 +119,7 @@ const someoneWaits = () =>
     { timeout: 20_000, interval: 20 },
   );
 
-/** Una transacción que ya escribió y todavía no confirma. */
+/** A transaction that already wrote and has not committed yet. */
 async function halfDone(
   write: (tx: DatabaseExecutor) => Promise<unknown>,
 ): Promise<{ commit: () => Promise<void> }> {
@@ -145,7 +145,7 @@ async function halfDone(
   };
 }
 
-/** Una llave de Beto a medio crear: los candados y la escritura de `createAgentKey`. */
+/** A half-created key of Beto: the locks and the write of `createAgentKey`. */
 const halfCreated = () =>
   halfDone(async (tx) => {
     await tx.select().from(member).where(eq(member.userId, beto.userId)).for("update");
@@ -174,7 +174,7 @@ afterEach(async () => {
   await t?.drop();
 });
 
-// ── La condición de la tarea ───────────────────────────────────────────────────────────
+// ── The condition of the task ──────────────────────────────────────────────────────────
 
 const whoami = defineTool<null>()({
   manifest: {
@@ -198,7 +198,7 @@ const whoami = defineTool<null>()({
   run: async (_input, { actor }) => ({ output: { userId: actor.userId } }),
 });
 
-/** Un agente conectado con esta llave. Cada `call` es una llamada nueva. */
+/** An agent connected with this key. Each `call` is a new call. */
 function agentWith(key: string) {
   const registry = createToolRegistry<null>();
   registry.register(whoami);
@@ -310,7 +310,7 @@ describe("una llave que deja de valer se rechaza en la llamada siguiente", () =>
       const during = calls();
       await revoking;
       expect(new Set(await Promise.all(calls()))).toEqual(new Set(["unauthenticated"]));
-      // Las que corrían a la vez pasan o se rechazan: nunca otro error.
+      // Those that ran at once pass or are rejected: never another error.
       for (const status of await Promise.all([...before, ...during])) {
         expect(["ok", "unauthenticated"]).toContain(status);
       }
@@ -342,7 +342,7 @@ describe("una llave que deja de valer se rechaza en la llamada siguiente", () =>
   });
 });
 
-// ── Leer quién llama ───────────────────────────────────────────────────────────────────
+// ── Reading who calls ──────────────────────────────────────────────────────────────────
 
 describe("leer quién llama", () => {
   it("da a la persona con los permisos que tiene hoy, el ámbito y la llave", async () => {
@@ -404,7 +404,7 @@ describe("leer quién llama", () => {
   });
 });
 
-// ── Crear ──────────────────────────────────────────────────────────────────────────────
+// ── Create ─────────────────────────────────────────────────────────────────────────────
 
 describe("crear una llave", () => {
   it("la muestra una vez y guarda solo su huella", async () => {
@@ -520,7 +520,7 @@ describe("crear una llave", () => {
     for (const r of tries) {
       if (r.status === "rejected") expect(r.reason).toSatisfy(failsWith("conflict", "tooManyKeys"));
     }
-    // El tope es de cada persona.
+    // The cap is per person.
     await keyFor(ana);
     const [first] = await listOwnAgentGrants(db, beto, workspaceId);
     await revokeAgentGrant(db, beto, { workspaceId, grantId: first?.id ?? "" });
@@ -528,7 +528,7 @@ describe("crear una llave", () => {
   });
 });
 
-// ── Ver y revocar ──────────────────────────────────────────────────────────────────────
+// ── View and revoke ────────────────────────────────────────────────────────────────────
 
 describe("ver y revocar", () => {
   it("cada persona ve las suyas; quien configura el agente, todas", async () => {
@@ -609,7 +609,7 @@ describe("ver y revocar", () => {
       .from(auditLog)
       .where(eq(auditLog.action, "agent_grant.all_revoked"));
     expect(audit).toMatchObject({ actorId: ana.userId, workspaceId, after: { revoked: 2 } });
-    // Cuáles y de quién: es lo que queda cuando la limpieza borra las filas.
+    // Which and whose: it is what remains when the cleanup deletes the rows.
     expect(audit?.before).toEqual({
       keys: [a, b].map(({ grant }) => ({ id: grant.id, userId: grant.userId, name: grant.name })),
     });
@@ -645,7 +645,7 @@ describe("ver y revocar", () => {
   });
 });
 
-// ── La contraseña ──────────────────────────────────────────────────────────────────────
+// ── The password ───────────────────────────────────────────────────────────────────────
 
 describe("cambiar o recuperar la contraseña deja vivas las llaves de esa persona", () => {
   const OLD = "un-riego-largo-de-madrugada";

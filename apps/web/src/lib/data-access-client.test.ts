@@ -8,7 +8,7 @@ interface Call {
   body: unknown;
 }
 
-/** Un `fetch` falso: anota lo que se pidió y responde lo que se le dijo. */
+/** A fake `fetch`: it notes what was asked and answers what it was told. */
 function fakeFetch(respond: (call: Call) => Response) {
   const calls: Call[] = [];
   const impl = (async (input: RequestInfo | URL, init?: RequestInit) => {

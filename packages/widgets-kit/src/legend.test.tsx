@@ -6,7 +6,7 @@ import { PART_NAME } from "./name";
 
 describe("la leyenda de un gráfico", () => {
   it("sus rellenos son la paleta categórica del tema, en su orden", () => {
-    // `chart1` sale al CSS como `--mx-chart-1`, y su clase de relleno es `bg-chart-1`.
+    // `chart1` comes out to CSS as `--mx-chart-1`, and its fill class is `bg-chart-1`.
     const classes = CHART_CATEGORICAL_TOKENS.map((token) => `bg-${token.replace(/(\d+)$/, "-$1")}`);
     expect([...PALETTE_FILLS]).toEqual(classes);
   });
@@ -24,7 +24,7 @@ describe("la leyenda de un gráfico", () => {
     expect(items).toHaveLength(3);
     expect(items[1]).toContain(`class="size-2 shrink-0 rounded-pill bg-chart-2"`);
     expect(items[1]).toContain(`<span class="${PART_NAME}">Sur</span>`);
-    // La muestra es un adorno: el nombre es lo que se lee.
+    // The swatch is an ornament: the name is what is read.
     expect(items[2]).toContain(
       `aria-hidden="true" class="size-2 shrink-0 rounded-pill bg-chart-3"`,
     );

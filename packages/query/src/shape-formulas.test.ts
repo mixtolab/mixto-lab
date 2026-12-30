@@ -1,17 +1,18 @@
 /**
- * Fórmulas en un widget sin modelo de datos (ADR 0274), sobre un resultado que cabe entero. Las ventas son
- * inventadas y chicas, para sacar cada cifra a mano:
+ * Formulas in a widget without a data model (ADR 0274), over a result that fits whole. The sales are made
+ * up and small, to work out each figure by hand:
  *
- * | fila | región | tienda | venta  | costo | kilos | cliente | abierta |
- * | ---- | ------ | ------ | ------ | ----- | ----- | ------- | ------- |
- * | 1    | norte  | A      | 100.00 | 60    | 2     | ana     | sí      |
- * | 2    | norte  | A      | 50.00  | 20    | 1     | beto    | no      |
- * | 3    | norte  | B      | 30.00  | vacío | 3     | ana     | sí      |
- * | 4    | sur    | C      | 200.00 | 150   | 4     | caro    | sí      |
- * | 5    | sur    | C      | vacío  | 10    | vacío | ana     | no      |
- * | 6    | vacío  | D      | 20.00  | 25    | 0     | vacío   | sí      |
+ *  fila | región | tienda | venta  | costo | kilos | cliente | abierta |
+ *  ---- | ------ | ------ | ------ | ----- | ----- | ------- | ------- |
+ *  1    | norte  | A      | 100.00 | 60    | 2     | ana     | sí      |
+ *  2    | norte  | A      | 50.00  | 20    | 1     | beto    | no      |
+ *  3    | norte  | B      | 30.00  | vacío | 3     | ana     | sí      |
+ *  4    | sur    | C      | 200.00 | 150   | 4     | caro    | sí      |
+ *  5    | sur    | C      | vacío  | 10    | vacío | ana     | no      |
+ *  6    | vacío  | D      | 20.00  | 25    | 0     | vacío   | sí      |
  *
- * Venta: norte 180, sur 200, sin región 20, todo 400. Costo: norte 80, sur 160, sin región 25, todo 265.
+ * Sales: north 180, south 200, without region 20, all 400. Cost: north 80, south 160, without region 25,
+ * all 265.
  */
 import type { CommonValue, Row } from "@mixto/connectors";
 import { isAppError, type PageShape } from "@mixto/core";
@@ -40,7 +41,7 @@ const ROWS: readonly Row[] = [
 ];
 
 type Calculated = NonNullable<PageShape["calculated"]>[number];
-/** `[nombre]` es un campo de la forma si está en `fields`; si no, una columna del dataset. */
+/** `[name]` is a shape field if it is in `fields`; if not, a dataset column. */
 function text(source: string, fields: readonly string[] = []): FormulaNode {
   const parsed = parseFormula(source, {
     kind: "dataset",
@@ -90,11 +91,11 @@ function run(shape: PageShape, fields: readonly string[], options: Options = {})
     },
   };
   const result = shapeResult(input, request, context);
-  // En la tabla por columnas con que viaja al hilo de formas da lo mismo.
+  // In the table by columns with which it travels to the shape thread it gives the same.
   expect(shapePacked(packRows(input), request, context)).toEqual(result);
   return result;
 }
-/** Las cifras como números, a diez cifras: cómo se escribe cada tipo ya lo prueba `core`. */
+/** The figures as numbers, to ten digits: how each type is written is already tested by `core`. */
 const figures = (rows: readonly Row[]): readonly CommonValue[][] =>
   rows.map((row) =>
     row.map((value) => {
@@ -168,7 +169,7 @@ describe("una fórmula entre totales", () => {
         formula("en_todo", "SUM([venta]) / TOTAL(SUM([venta]))"),
       ],
     };
-    // Abiertas: A 100, B 30 (norte 130), C 200, D 20; todo 350.
+    // Open ones: A 100, B 30 (north 130), C 200, D 20; all 350.
     expect(rowsOf(shape, ["tienda", "en_region", "en_todo"])).toEqual([
       ["A", 0.7692307692, 0.2857142857],
       ["B", 0.2307692308, 0.08571428571],
@@ -183,7 +184,7 @@ describe("una fórmula entre totales", () => {
       measures: [{ name: "clientes", agg: "count_distinct", field: "cliente" }],
       calculated: [formula("de_region", "TOTAL([clientes], [region])", ["clientes"])],
     };
-    // Norte: ana y beto, no uno por tienda.
+    // North: ana and beto, not one per store.
     expect(rowsOf(shape, ["tienda", "de_region"])).toEqual([
       ["A", 2],
       ["B", 2],
@@ -227,7 +228,7 @@ describe("una fórmula entre totales", () => {
       },
       ["region", "margen", "parte", "corrido"],
     );
-    // El resto: norte y sin región. Venta 200, costo 105.
+    // The rest: north and without region. Sales 200, cost 105.
     expect(figures(result.rows)).toEqual([
       ["sur", 0.2, 0.5, 200],
       [null, 0.475, 0.5, 400],
@@ -267,7 +268,7 @@ describe("una fórmula entre totales", () => {
         ["region", "parte", "parte_doble"],
       ),
     ).toEqual([
-      // Todo: 400 - 265 = 135.
+      // All: 400 - 265 = 135.
       ["norte", 0.7407407407, 1.481481481],
       ["sur", 0.2962962963, 0.5925925926],
       [null, -0.03703703704, -0.07407407407],
@@ -330,7 +331,7 @@ describe("una fórmula entre totales", () => {
         row[at(`f_${agg}_${field}`)],
       ]);
       for (const [measure, calculated] of pairsOf) {
-        // Un aproximado puede variar en la última cifra; un exacto, solo en los ceros que escribe.
+        // An approximate may vary in the last digit; an exact one, only in the zeros it writes.
         if (typeof measure === "number" && field === "kilos")
           expect(calculated).toBeCloseTo(measure, 6);
         else if (typeof measure === "string") expect(Number(calculated)).toBe(Number(measure));
@@ -508,7 +509,8 @@ describe("lo que hay que decir", () => {
         columns: ["venta", "costo"],
       },
       { code: "empty_operands", field: "junto", of: "groups", count: 2 },
-      // Sin región no se sabe si la fila es del sur: la condición quedó sin decidir.
+      // Without a region it is not known whether the row is from the south: the condition was left
+      // undecided.
       { code: "empty_operands", field: "junto", of: "rows", count: 1, columns: ["region"] },
     ]);
   });
@@ -591,7 +593,7 @@ describe("en qué está la cifra", () => {
         calculated: [formula("x", "[a] + [b]", ["a", "b"])],
       },
       { calculated: [formula("a", "[venta] * 2"), formula("x", "[a] + [costo]", ["a"])] },
-      // Kilos por peso no se suman con kilos, aunque los dos se muestren en kilos.
+      // Kilos per peso are not added to kilos, even if both are shown in kilos.
       { calculated: [formula("a", "[kilos] / [venta]"), formula("x", "[a] + [kilos]", ["a"])] },
     ];
     for (const shape of shapes) {

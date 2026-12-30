@@ -1,104 +1,104 @@
-# 0281. El interruptor, los límites y la actividad de los agentes
+# 0281. The switch, the limits and the activity of agents
 
-Fecha: 28-dic-2026. Estado: propuesta, sin revisar. Tarea 12 de F2b y otro pendiente. Toca rutas sensibles
-(`packages/db/src/schema.ts`, `server/agent-door/`, `server/auth/`) y suma la migración 0050. Lo
-marcado como propuesta no lo pedía el plan.
+Date: 28-Dec-2026. Status: proposed, not reviewed. Task 12 of F2b and another pending item. Touches sensitive paths
+(`packages/db/src/schema.ts`, `server/agent-door/`, `server/auth/`) and adds migration 0050. What is
+marked as a proposal was not asked for by the plan.
 
-## Contexto
+## Context
 
-La puerta de los agentes (ADR 0262) entra a cualquier espacio donde alguien cree una llave, sin que
-un administrador la haya encendido, y lo único que deja de cada llamada son dos líneas en el registro
-técnico. El ADR 0262 dejó dicho que la tarea 12 trae el interruptor, apagado de fábrica, antes o junto
-con la pantalla de llaves, y que `journal` y `limited` pasan a escribir en una tabla.
+The agents' door (ADR 0262) lets into any workspace where someone creates a key, without an
+administrator having turned it on, and the only thing it leaves of each call is two lines in the technical
+log. ADR 0262 already said that task 12 brings the switch, off from the factory, before or together
+with the key screen, and that `journal` and `limited` move to writing in a table.
 
-## Decisión
+## Decision
 
-**1. El interruptor es del espacio y nace apagado.** Tabla `agent_settings` (una fila por espacio). Sin
-fila la puerta está apagada, así que ni un espacio nuevo ni uno que ya existía quedan abiertos sin que
-un administrador (`agent.configure`) lo encienda. Cambiarlo deja una fila de auditoría con antes y
-después (`agent_settings.changed`).
+**1. The switch belongs to the workspace and is born off.** Table `agent_settings` (one row per workspace). Without
+a row the door is off, so neither a new workspace nor one that already existed is left open without
+an administrator (`agent.configure`) turning it on. Changing it leaves an audit row with before and
+after (`agent_settings.changed`).
 
-**2. Se mira en cada llamada, sin guardar la respuesta.** La puerta lo lee después de la llave (quien no
-trae una que vale no se entera de si está encendida) y `host.caller()` lo vuelve a leer en cada
-llamada, así que apagarlo corta la siguiente aunque el agente siga conectado y su llave siga vigente.
-Una llamada que ya corría al apagarlo termina, pero su respuesta no se entrega: antes de anotar el final,
-`runTool` pregunta al anfitrión (`ToolHost.holdReply`) y, si el interruptor ya está apagado, la respuesta se
-cambia por `agents_off`. La nota queda como **retenida** (`withheld`) con lo que se leyó (filas y datasets) y
-el agente recibe el motivo, no una falla interna; si era de escritura, se le dice que el borrador pudo quedar
-guardado. No es una falla de anotar: no se loguea como tal.
+**2. It is looked at on each call, without keeping the answer.** The door reads it after the key (whoever does not
+bring a valid one does not find out whether it is on) and `host.caller()` reads it again on each
+call, so turning it off cuts the next one even if the agent is still connected and its key still valid.
+A call that was already running when it was turned off finishes, but its reply is not delivered: before noting the end,
+`runTool` asks the host (`ToolHost.holdReply`) and, if the switch is already off, the reply is
+changed to `agents_off`. The note stays as **withheld** (`withheld`) with what was read (rows and datasets) and
+the agent receives the reason, not an internal failure; if it was a write, it is told that the draft may have been
+saved. It is not a failure to note: it is not logged as one.
 
-**Los intentos con la puerta apagada se cuentan.** Cada uno suma a `agent_call_limited` con el motivo
-`agents_off`, por autorización y minuto (nunca una fila por intento), y se ve en la pantalla. Así quien apaga
-la puerta por un problema ve si el agente sigue insistiendo. Una llave que no vale no se cuenta aquí: sigue su
-camino de siempre (ADR 0262).
+**The attempts with the door off are counted.** Each one adds to `agent_call_limited` with the reason
+`agents_off`, by authorization and minute (never one row per attempt), and is seen on the screen. That way whoever turns off
+the door because of a problem sees whether the agent keeps insisting. A key that is not valid is not counted here: it follows its
+usual path (ADR 0262).
 
-**3. Un tope de llamadas por autorización en 24 horas.** Tabla `agent_call_window`, una fila por
-autorización, con una ventana fija que abre la primera llamada. Se cuenta con una sola sentencia
-(`insert … on conflict do update … where calls < tope`) sobre esa fila: dos llamadas a la vez no pasan
-del tope y no hace falta un candado ni un plazo. No se usa `auth_throttle` porque su limpieza borra
-ventanas de más de una hora. El tope de cada espacio se guarda en `agent_settings.calls_per_day`; vacío
-vale `AGENT_CALLS_PER_DAY_DEFAULT` (5000, **propuesta**). El máximo que se puede fijar es un millón.
-El tope por minuto de cada herramienta sigue donde estaba (ADR 0258).
+**3. A cap of calls per authorization in 24 hours.** Table `agent_call_window`, one row per
+authorization, with a fixed window that the first call opens. It is counted with a single statement
+(`insert … on conflict do update … where calls < cap`) on that row: two calls at once do not go past
+the cap and neither a lock nor a time window is needed. `auth_throttle` is not used because its cleanup deletes
+windows of more than an hour. The cap of each workspace is stored in `agent_settings.calls_per_day`; empty
+takes `AGENT_CALLS_PER_DAY_DEFAULT` (5000, **proposal**). The maximum that can be set is a million.
+The per-minute cap of each tool stays where it was (ADR 0258).
 
-**4. Cada llamada queda en `agent_call`.** `journal.start` escribe la fila antes de hacer nada (si no se
-puede, la llamada no se hace) y `journal.finish` la completa: resultado, motivo, duración, bytes,
-filas, si se cortó, si quedó incierta y de qué datasets y páginas salieron las filas. Una fila sin
-resultado es una llamada que se cortó. La fila **nunca** lleva la entrada ni un valor de los datos:
-solo la huella con llave (`ADR 0262`) y los identificadores. No lleva llave foránea hacia la
-autorización ni hacia la persona: la actividad tiene que seguir legible cuando se borran, y por eso el
-nombre de la autorización se copia al escribir la fila. Sí cae con el espacio.
+**4. Each call is kept in `agent_call`.** `journal.start` writes the row before doing anything (if it
+cannot, the call is not made) and `journal.finish` completes it: result, reason, duration, bytes,
+rows, whether it was cut, whether it stayed uncertain and which datasets and pages the rows came out of. A row without
+a result is a call that was cut. The row **never** carries the input or a value of the data:
+only the keyed fingerprint (`ADR 0262`) and the identifiers. It carries no foreign key to the
+authorization or to the person: the activity has to stay readable when they are deleted, and that is why the
+name of the authorization is copied when writing the row. It does fall with the workspace.
 
-**5. Lo frenado se cuenta, no se escribe.** `journal.limited` suma a `agent_call_limited`, una fila por
-autorización, herramienta, motivo (`per_minute` o `per_day`) y minuto. Un agente en bucle no hace
-crecer la tabla justo cuando el límite lo frena (ADR 0258).
+**5. What is held back is counted, not written.** `journal.limited` adds to `agent_call_limited`, one row per
+authorization, tool, reason (`per_minute` or `per_day`) and minute. An agent in a loop does not make
+the table grow just when the limit holds it back (ADR 0258).
 
-**6. La actividad se ve en Ajustes → Agentes** (`agent.configure`): el interruptor, el tope, lo frenado
-en las últimas 24 horas y la lista de llamadas con filtro por autorización y resultado, paginada con
-el mismo cursor de la auditoría (ADR 0077). Una llamada sin resultado se ve como «Sin terminar».
+**6. The activity is seen in Settings → Agents** (`agent.configure`): the switch, the cap, what was held back
+in the last 24 hours and the list of calls with a filter by authorization and result, paginated with
+the same cursor as the audit (ADR 0077). A call without a result is seen as "Sin terminar".
 
-**7. Retención, también por espacio.** `agent_settings.retention_days` (1 a 3650; vacío vale 90, **propuesta**). La
-limpieza horaria borra las notas y lo frenado más viejos que el plazo de su espacio, y las ventanas de 24
-horas que ya cerraron. Se cambia en la misma pantalla que el tope; el plazo que se acorta borra en la
-limpieza siguiente, y uno que se alarga no recupera lo ya borrado.
+**7. Retention, also per workspace.** `agent_settings.retention_days` (1 to 3650; empty means 90, **proposal**). The
+hourly cleanup deletes the notes and what was held back that are older than the term of their workspace, and the 24-hour
+windows that already closed. It is changed on the same screen as the cap; a term that is shortened deletes in the
+next cleanup, and one that is lengthened does not bring back what was already deleted.
 
-**8. Las fallas de la puerta antes del protocolo.** `handleAgentDoor` atrapa lo que lanza buscar
-la llave, mirar el interruptor o leer el cuerpo, lo anota como `agent.door_failed` (con el
-identificador de la petición, que ya trae el registro de la ruta) y responde un 500 con la forma de
-las demás respuestas, sin el mensaje del error.
+**8. The failures of the door before the protocol.** `handleAgentDoor` catches what is thrown by looking up
+the key, looking at the switch or reading the body, notes it as `agent.door_failed` (with the
+identifier of the request, which the route log already brings) and answers a 500 with the shape of
+the other replies, without the error message.
 
-## Lo que se supone
+## What is assumed
 
-- **El tope diario es por autorización, no por persona:** quien tiene varias llaves tiene un cupo por
-  cada una, igual que el límite por minuto (ADR 0262). Un tope por persona o por espacio queda para
-  quien lo pida; el interruptor ya corta a todos.
-- **Apagar no interrumpe la herramienta que corre**: la deja terminar dentro de su plazo y retiene su
-  respuesta. Si el proceso se cae a mitad, la nota queda sin resultado.
-- **Los dos valores de partida (5000 llamadas por día y 90 días) son propuestas, y cada espacio los cambia.** Si fallan, no se pierde ni se
-  corrompe nada: un tope bajo rechaza llamadas con el tiempo de espera, y una retención corta borra
-  actividad vieja (la auditoría de cambios no se toca), nunca datos.
-- **Listar herramientas no tiene límite propio** más que el tope diario, que lo cuenta como una
-  llamada más cuando pasa por `tools/call`; `tools/list` solo se frena con el interruptor.
+- **The daily cap is per authorization, not per person:** whoever has several keys has a quota for
+  each one, the same as the per-minute limit (ADR 0262). A cap per person or per workspace is left for
+  whoever asks for it; the switch already cuts everyone off.
+- **Turning off does not interrupt the tool that is running**: it lets it finish within its deadline and withholds its
+  reply. If the process goes down halfway, the note is left without a result.
+- **The two starting values (5000 calls per day and 90 days) are proposals, and each workspace changes them.** If they fail, nothing is lost or
+  corrupted: a low cap rejects calls with the waiting time, and a short retention deletes
+  old activity (the audit of changes is not touched), never data.
+- **Listing tools has no limit of its own** other than the daily cap, which counts it as one
+  more call when it goes through `tools/call`; `tools/list` is only held back by the switch.
 
-## Al actualizar una instalación que ya existe
+## On updating an installation that already exists
 
-La puerta queda **apagada en todos los espacios**, también en los que ya existían (sin fila, apagada) y no se
-avisa a nadie: la persona lo ve al entrar a Ajustes → Agentes. Hoy no corta a nadie, porque ninguna pantalla
-crea llaves todavía. La pantalla de llaves (tarea 13) tiene que decir que la puerta está apagada cuando lo
-esté; si no, alguien crea su llave y el agente no entra sin que nadie le explique por qué.
+The door is left **off in every workspace**, also in those that already existed (without a row, off) and nobody is
+told: the person sees it on entering Settings → Agents. Today it cuts nobody off, because no screen
+creates keys yet. The key screen (task 13) has to say that the door is off when it
+is; if not, someone creates their key and the agent does not get in without anyone explaining why.
 
-## Lo que quedó fuera
+## What was left out
 
-- Un tope de filas o de bytes por día: el tope de llamadas y el de filas por llamada (ADR 0258) ya
-  acotan lo que sale; medirlo por día pide una cuenta que se pueda probar y se deja para cuando se
-  mida el uso real (tarea 15).
-- Exportar la actividad y avisos cuando una autorización llega a su tope.
-- Revocar desde esta pantalla: la pantalla de llaves es la tarea 13.
+- A cap of rows or bytes per day: the cap of calls and that of rows per call (ADR 0258) already
+  bound what goes out; measuring it per day calls for a counter that can be tested and is left for when
+  real use is measured (task 15).
+- Exporting the activity and warnings when an authorization reaches its cap.
+- Revoking from this screen: the key screen is task 13.
 
-## La pantalla sigue el armazón de la app (28-dic-2026)
+## The screen follows the app's frame (28-Dec-2026)
 
-El equipo pidió que todo lo visual siga el sistema de diseño y se compare antes de armar. Se comparó la pestaña
-con su estructura (página de actividad: encabezado, filtros en fichas, filas con estado) y con los
-ADR 0222, 0240, 0241 y 0243. La pantalla usa `FormPanel` para el interruptor y los límites, `Panel`
-para las llamadas frenadas y la actividad, `StatusChip` para el estado de la puerta y el resultado
-de cada llamada, y `ChoiceMenu` (dos botones con menú, en la dirección) en lugar de dos selectores
-sueltos. Solo cambia la forma: los datos, los permisos y los textos de la actividad no cambian.
+The team asked that everything visual follow the design system and be compared before building. The tab was compared
+with its structure (activity page: header, filters in chips, rows with status) and with
+ADR 0222, 0240, 0241 and 0243. The screen uses `FormPanel` for the switch and the limits, `Panel`
+for the held-back calls and the activity, `StatusChip` for the state of the door and the result
+of each call, and `ChoiceMenu` (two buttons with a menu, in the address) instead of two loose
+selectors. Only the shape changes: the data, the permissions and the texts of the activity do not change.

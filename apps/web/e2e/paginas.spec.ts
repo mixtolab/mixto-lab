@@ -1,7 +1,7 @@
 /**
- * Armar una página desde la pantalla (tarea 21 de F2, ADR 0236): es la condición de terminada de la
- * tarea, así que el recorrido no crea la página por la API. El dataset sí (su pantalla tiene su
- * propio recorrido).
+ * Building a page from the screen (task 21 of F2, ADR 0236): it is the done condition of the task,
+ * so the walkthrough does not create the page through the API. The dataset it does (its screen has
+ * its own walkthrough).
  */
 import es from "../messages/es.json" with { type: "json" };
 import { resetInstallation } from "./db";
@@ -18,7 +18,7 @@ test.beforeEach(async () => {
 const RAIZ = `/w/${ESPACIO.direccion}`;
 const NOMBRE = "Ventas inventadas";
 
-/** El botón de la galería de un tipo, por su nombre en el catálogo de la app. */
+/** The gallery button of a type, by its name in the app catalog. */
 const agregar = (page: Page, nombre: string) =>
   page.getByRole("button", {
     name: es.pages.gallery.add.replace("{name}", nombre),
@@ -32,14 +32,14 @@ async function agregarWidget(page: Page, nombre: string, titulo: string) {
     .getByRole("combobox", { name: es.pages.gallery.dataset })
     .selectOption({ label: "Ventas por tienda" });
   await page.getByRole("button", { name: es.pages.gallery.confirm }).click();
-  // Agregar guarda, y la página dibujada lleva a la vista lo recién puesto.
+  // Adding saves, and the drawn page brings into view what was just put.
   const aviso = es.pages.gallery.addedSaved.replace("{name}", titulo);
   await expect(page.getByRole("status").filter({ hasText: aviso })).toBeVisible();
   const previa = page.getByRole("region", { name: es.pages.editor.previewLabel });
   await expect(previa.getByRole("region", { name: titulo })).toBeInViewport();
 }
 
-/** La barra lateral: el encabezado de arriba repite el nombre de la sección. */
+/** The sidebar: the heading above repeats the section name. */
 const menu = (page: Page) => page.getByRole("navigation", { name: es.shell.mainNav });
 
 test("se arma y publica una página nueva completa sin salir de la app", async ({ page }) => {
@@ -54,10 +54,10 @@ test("se arma y publica una página nueva completa sin salir de la app", async (
 
   await agregarWidget(page, "Barras", "Venta por tienda");
   await agregarWidget(page, "Tabla", "Detalle");
-  // Se abre en la página dibujada: el código queda en su pestaña.
+  // It opens on the drawn page: the code stays in its tab.
   await expect(page.getByRole("textbox", { name: es.pages.editor.documentLabel })).toBeHidden();
 
-  // La vista previa dibuja la versión guardada con sus datos, antes de publicarla.
+  // The preview draws the saved version with its data, before publishing it.
   const previa = page.getByRole("region", { name: es.pages.editor.previewLabel });
   const tabla = previa.getByRole("region", { name: "Detalle" });
   await tabla.scrollIntoViewIfNeeded();
@@ -72,7 +72,8 @@ test("se arma y publica una página nueva completa sin salir de la app", async (
   await publicada.scrollIntoViewIfNeeded();
   await expect(publicada.getByRole("cell", { name: "Sur" })).toBeVisible();
 
-  // De la página se vuelve a su editor, la lista la muestra publicada y la portada lo da por hecho.
+  // From the page one goes back to its editor, the list shows it published and the home page counts
+  // it as done.
   await page.getByRole("link", { name: es.viewer.edit }).click();
   await expect(page).toHaveURL(/\/pages\/[0-9a-f-]+$/);
   await expect(page.getByRole("heading", { level: 1, name: NOMBRE })).toBeVisible();
@@ -81,7 +82,7 @@ test("se arma y publica una página nueva completa sin salir de la app", async (
     page.getByRole("row", { name: NOMBRE }).getByText(es.pages.list.published),
   ).toBeVisible();
 
-  // El estado de la lista se elige en un menú que se abre, y elegir filtra al momento.
+  // The list status is chosen in a menu that opens, and choosing filters right away.
   const filtrar = async (actual: string, opcion: string) => {
     await page.getByRole("button", { name: `${es.pages.list.statusLabel}: ${actual}` }).click();
     await page.getByRole("menuitemradio", { name: opcion, exact: true }).click();
@@ -96,7 +97,7 @@ test("se arma y publica una página nueva completa sin salir de la app", async (
   await page.goto(RAIZ);
   await expect(page.getByRole("link", { name: es.home.steps.page.review })).toBeVisible();
 
-  // Abrir una versión anterior lo dice, y al guardar la página dibujada es esa.
+  // Opening a previous version says so, and on saving the drawn page is that one.
   await page.goto(`${RAIZ}/pages`);
   await page.getByRole("link", { name: es.pages.list.editPage.replace("{name}", NOMBRE) }).click();
   await page.getByRole("button", { name: es.pages.side.versions, exact: true }).click();
@@ -108,7 +109,7 @@ test("se arma y publica una página nueva completa sin salir de la app", async (
   await expect(page.getByText(es.viewer.noWidgets)).toBeVisible();
 });
 
-/** El menú de acciones de una página de la lista. */
+/** The actions menu of a page of the list. */
 async function accion(page: Page, nombre: string, cual: string) {
   await page.getByRole("button", { name: es.pages.list.more.replace("{name}", nombre) }).click();
   await page.getByRole("menuitem", { name: cual }).click();
@@ -123,7 +124,7 @@ test("desde la lista se cambia el nombre de una página y se duplica", async ({ 
   await page.getByRole("button", { name: es.pages.editor.publish, exact: true }).click();
   await expect(page.getByText(es.pages.editor.published)).toBeVisible();
 
-  // Publicada, el nombre cambia en la lista y avisa que el título publicado sigue igual.
+  // Published, the name changes in the list and warns that the published title stays the same.
   await page.goto(`${RAIZ}/pages`);
   await accion(page, NOMBRE, es.pages.list.rename);
   const nombrar = page.getByRole("dialog", { name: es.pages.actions.renameTitle });
@@ -135,10 +136,11 @@ test("desde la lista se cambia el nombre de una página y se duplica", async ({ 
   const tabla = page.getByRole("table");
   await expect(tabla.getByRole("link", { name: "Cierre inventado", exact: true })).toBeVisible();
 
-  // El diálogo abre en el nombre y, al cancelar, el foco vuelve al menú de la fila.
+  // The dialog opens on the name and, on canceling, the focus goes back to the row menu.
   await accion(page, "Cierre inventado", es.pages.list.rename);
   await expect(nombrar.getByRole("textbox", { name: es.pages.actions.name })).toBeFocused();
-  // Otra persona (aquí, otra pestaña) la cambia con la lista ya abierta: se rechaza y se ve lo suyo.
+  // Another person (here, another tab) changes it with the list already open: it is rejected and
+  // theirs is seen.
   const otra = await page.context().newPage();
   await otra.goto(`${RAIZ}/pages`);
   await accion(otra, "Cierre inventado", es.pages.list.rename);
@@ -158,7 +160,7 @@ test("desde la lista se cambia el nombre de una página y se duplica", async ({ 
     page.getByRole("button", { name: es.pages.list.more.replace("{name}", "Cierre inventado") }),
   ).toBeFocused();
 
-  // La copia abre su editor, con lo mismo dentro y sin publicar.
+  // The copy opens its editor, with the same inside and unpublished.
   await accion(page, "Cierre inventado", es.pages.list.duplicate);
   const copiar = page.getByRole("dialog", { name: es.pages.actions.duplicateTitle });
   await copiar.getByRole("button", { name: es.pages.actions.create }).click();
@@ -198,7 +200,7 @@ test("desde la lista se borra una página, se deshace y se restaura después", a
   await expect(confirmar).toBeHidden();
   await expect(enLista).toBeVisible();
 
-  // Cerrado el aviso, sigue en «Borradas» y su dirección no abre nada.
+  // With the notice closed, it is still in «Borradas» and its address opens nothing.
   await borrar();
   await confirmar.getByRole("button", { name: es.pages.actions.close }).first().click();
   await expect(enLista).toBeHidden();
@@ -230,7 +232,7 @@ test("lo escrito a mano se revisa al momento y no se pierde al salir sin querer"
     page.getByRole("button", { name: es.pages.editor.viewDocument, exact: true }).click();
   await verCodigo();
   await documento.click();
-  // Una clave de más, justo después de la primera llave. El editor cierra solo las comillas.
+  // One key too many, right after the first brace. The editor closes the quotes on its own.
   await page.keyboard.press("ControlOrMeta+Home");
   await page.keyboard.press("ArrowRight");
   await page.keyboard.type('"otra');
@@ -240,7 +242,7 @@ test("lo escrito a mano se revisa al momento y no se pierde al salir sin querer"
   await expect(page.getByText(es.pages.problem.unknown_key)).toBeVisible();
   await expect(page.getByText(es.pages.editor.unsaved)).toBeVisible();
 
-  // Con cambios sin guardar, un enlace pregunta antes de salir.
+  // With unsaved changes, a link asks before leaving.
   let pregunta = "";
   page.once("dialog", (dialogo) => {
     pregunta = dialogo.message();
@@ -250,7 +252,7 @@ test("lo escrito a mano se revisa al momento y no se pierde al salir sin querer"
   expect(pregunta).toBe(es.pages.editor.leave);
   await expect(documento).toBeVisible();
 
-  // Si igual se sale, lo escrito vuelve al entrar, y se puede descartar.
+  // If one leaves anyway, what was written comes back on entering, and can be discarded.
   page.once("dialog", (dialogo) => dialogo.accept());
   await page.reload();
   await expect(page.getByText(es.pages.editor.recovered)).toBeVisible();
@@ -259,7 +261,7 @@ test("lo escrito a mano se revisa al momento y no se pierde al salir sin querer"
   await page.getByRole("button", { name: es.pages.editor.discard }).click();
   await expect(documento).not.toContainText('"otra"');
 
-  // Borrada desde otra pestaña, guardar lo dice en vez de pedir que se reintente.
+  // Deleted from another tab, saving says so instead of asking to retry.
   await documento.fill(
     JSON.stringify({
       schemaVersion: 1,

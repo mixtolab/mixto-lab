@@ -1,38 +1,35 @@
-# 0127. La portada del espacio: pasos con enlace, según el permiso y lo ya hecho
+# 0127. Space home page: steps with links, by permission and progress
 
-Fecha: 2026-11-23. Estado: en main, sin revisar. Arreglo, N2, de F1. No toca rutas
-sensibles.
+Date: 2026-11-23. Status: in main, not reviewed. F1 fix, N2. It touches no sensitive paths.
 
-## Decisión
+## Decision
 
-- **Los pasos que ya existen llevan a su pantalla.** "Conectar una fuente de datos" va a
-  `/connections/new` y "Hacer una consulta" a `/datasets/new`. "Crear una página" sigue con
-  "Próximamente" y sin enlace hasta F2.
-- **El permiso decide si hay enlace**, con el mismo que pide la pantalla de destino:
-  `connection.manage` para conexiones y `query.edit` para datasets (`ctx.allowed`). Quien no lo
-  tiene ve el paso sin enlace y la línea `home.restricted` ("lo hace quien administra"). Nunca un
-  enlace que termina en "sin permiso".
-- **Lo ya hecho.** Si el espacio tiene al menos una conexión (que no se esté quitando, ADR 0056),
-  el paso 1 dice "Hecho" y su enlace lleva a la lista de conexiones; igual el paso 2 con los
-  datasets. Se calcula en `server/home.ts` con una consulta `exists` por cosa: no trae filas.
-- **Se cuenta solo lo que la persona puede ver.** Sin el permiso del paso, `getHomeProgress`
-  devuelve `null` y no consulta nada: quien lee no ve "Hecho" ni se entera de cuántas cosas hay.
-- **El encabezado sirve para los dos casos**: "Estos son los pasos para dejar este espacio
-  listo." Ya no dice que el espacio está vacío.
-- **Propuesta (no pedida):** `data-step` y `data-done` en cada paso, para que el recorrido lo
-  encuentre sin depender del texto.
+- **Existing steps link to their screen.** "Connect a data source" goes to `/connections/new` and "Run a
+  query" to `/datasets/new`. "Create a page" stays "Coming soon", unlinked until F2.
+- **Permission decides whether there is a link**, the same one the target screen requires:
+  `connection.manage` for connections, `query.edit` for datasets (`ctx.allowed`). Without it, the step
+  shows without a link plus `home.restricted` ("whoever administers does it"). Never a link ending in
+  "no permission".
+- **Progress.** If the space has at least one connection (not being removed, ADR 0056), step 1 says
+  "Done" and links to the connection list; likewise step 2 with datasets. Computed in `server/home.ts`
+  with one `exists` query each: no rows fetched.
+- **Only what the person can see counts.** Without the step's permission, `getHomeProgress` returns
+  `null` and queries nothing: read-only users see no "Done" and learn nothing about counts.
+- **One heading serves both cases**: "These are the steps to get this workspace ready." It no longer
+  says the space is empty.
+- **Proposal (not asked for):** `data-step` and `data-done` on each step, so the walkthrough finds it
+  without relying on text.
 
-## Qué se supone y qué pasa si falla
+## What is assumed and what happens if it fails
 
-- Se supone que el permiso del espacio completo decide el acceso a las listas (hoy no hay permisos
-  por conexión ni por dataset). Si un día los hay, "Hecho" podría contar algo que la persona no ve
-  en la lista; solo cambia una marca, no se expone ningún dato más que un sí o un no.
-- Si dos personas crean la primera conexión a la vez, la portada se calcula en cada petición: no
-  guarda nada, así que no hay nada que se pierda o se corrompa.
+- It assumes space-wide permission governs list access (no per-connection or per-dataset permissions
+  today). If those appear, "Done" could count something the person cannot see in the list; it only
+  changes a mark, exposing nothing beyond yes or no.
+- If two people create the first connection at once, the home page is computed per request: nothing
+  stored, so nothing to lose or corrupt.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- F2: "Crear una página" pasa a enlace y a "Hecho" con el mismo patrón (permiso `page.edit`, una
-  consulta `exists` más en `getHomeProgress`).
-- Si aparecen permisos por objeto, `getHomeProgress` tiene que contar solo los objetos a los que
-  la persona tiene acceso.
+- F2: "Create a page" gets a link and "Done" with the same pattern (`page.edit` permission, one more
+  `exists` in `getHomeProgress`).
+- With per-object permissions, `getHomeProgress` must count only objects the person can access.

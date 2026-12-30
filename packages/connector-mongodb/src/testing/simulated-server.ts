@@ -1,10 +1,10 @@
 /**
- * Un servidor de mentira que habla lo justo del protocolo de MongoDB para que el controlador se
- * conecte y lea. Sirve para lo que un servidor suelto no puede mostrar: un conjunto de réplicas que
- * anuncia los nombres que la prueba quiera, y cuántas veces se le conectaron.
+ * A fake server that speaks just enough of the MongoDB protocol for the driver to connect and read.
+ * It serves for what a lone server cannot show: a replica set that announces whatever names the
+ * test wants, and how many times it was connected to.
  *
- * Escrito a partir de la descripción pública del protocolo (mensajes `OP_MSG`, y `OP_QUERY` para el
- * saludo). Sin credencial: la identificación se prueba contra el servidor de verdad.
+ * Written from the public description of the protocol (`OP_MSG` messages, and `OP_QUERY` for the
+ * handshake). Without a credential: identification is tested against the real server.
  */
 import { type AddressInfo, createServer, type Socket } from "node:net";
 import { BSON, type Document } from "mongodb";
@@ -16,20 +16,20 @@ const HEADER = 16;
 
 export interface SimulatedServer {
   readonly port: number;
-  /** Lo que dice de sí mismo. Se puede cambiar en cualquier momento. */
+  /** What it says of itself. It can be changed at any moment. */
   hello: Document;
-  /** Si exige permisos. Sin ellos, contesta a cualquiera lo que solo administra. */
+  /** Whether it demands permissions. Without them, it answers anyone what only administers. */
   accessControl: boolean;
-  /** Una orden que recibe y no contesta nunca. */
+  /** A command it receives and never answers. */
   silentOn: string | null;
-  /** La última lectura que le pidieron, tal como llegó. */
+  /** The last read it was asked for, just as it arrived. */
   readonly lastFind: Document | null;
-  /** Cuántas conexiones ha recibido. */
+  /** How many connections it has received. */
   readonly connections: number;
   close(): Promise<void>;
 }
 
-/** El saludo de un servidor suelto que admite la versión del controlador. */
+/** The handshake of a lone server that admits the driver's version. */
 const BASE_HELLO: Document = {
   ok: 1,
   helloOk: true,
@@ -43,7 +43,7 @@ const BASE_HELLO: Document = {
   readOnly: false,
 };
 
-/** `name` es el valor que devuelve en su única colección, para saber cuál contestó. */
+/** `name` is the value it returns in its only collection, to know which one answered. */
 export async function startSimulatedServer(
   name: string,
   hello: Document = {},
@@ -86,14 +86,16 @@ export async function startSimulatedServer(
     }
   };
 
-  /** La respuesta; `null` si no se contesta y `undefined` si no se entiende lo que llegó. */
+  /**
+   * The response; `null` if it does not answer and `undefined` if what arrived is not understood.
+   */
   const reply = (message: Buffer): Buffer | null | undefined => {
     const id = message.readInt32LE(4);
     const kind = message.readInt32LE(12);
     let prefix: Buffer;
     let body: Uint8Array;
     if (kind === OP_MSG) {
-      // Tras las marcas viene la sección 0: la orden entera en un documento.
+      // After the flags comes section 0: the whole command in one document.
       const start = HEADER + 5;
       const length = message.readInt32LE(start);
       const command = BSON.deserialize(message.subarray(start, start + length));
@@ -120,7 +122,7 @@ export async function startSimulatedServer(
     connections += 1;
     sockets.add(socket);
     socket.on("close", () => sockets.delete(socket));
-    // Un corte del otro lado no es un error de la prueba.
+    // A cut from the other side is not an error of the test.
     socket.on("error", () => {});
     let pending = Buffer.alloc(0);
     socket.on("data", (chunk: Buffer) => {

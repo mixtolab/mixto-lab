@@ -1,12 +1,12 @@
 /**
- * El servidor al que conecta el almacén S3 (ADR 0121). La regla de los conectores lo usa
- * para no dejarlos llegar al almacén de la instalación: tiene que ser el mismo al que el almacén
- * manda cada petición. Las direcciones y llaves son inventadas.
+ * The server the S3 store connects to (ADR 0121). The connector rule uses it so as not to let them
+ * reach the installation's store: it has to be the same one the store sends each request to. The
+ * addresses and keys are made up.
  */
 import { describe, expect, it } from "vitest";
 import { createS3FileStore, s3RequestHost } from "./s3";
 
-/** El servidor de la primera petición que manda el almacén. */
+/** The server of the first request the store sends. */
 async function hostOfRequests(urlStyle: "path" | "virtual"): Promise<string> {
   const seen: string[] = [];
   const store = createS3FileStore({

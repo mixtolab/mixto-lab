@@ -3,10 +3,10 @@ import { expect } from "./fixtures";
 import { conectarFuente, type Fuente } from "./fuente";
 import { ESPACIO } from "./helpers";
 
-/** Lo común de los recorridos de un dataset guardado (F4 tarea 3, ADR 0269), en escritorio y teléfono. */
+/** What is common to the walkthroughs of a saved dataset (F4 task 3, ADR 0269), on desktop and phone. */
 export const API = `/api/w/${ESPACIO.direccion}`;
 
-/** Un dataset publicado sobre la tabla `ventas` de la fuente. Cada fila con `total` 0 lo hace fallar. */
+/** A dataset published over the `ventas` table of the source. Each row with `total` 0 makes it fail. */
 export async function prepararDataset(
   page: Page,
   fuente: Fuente,

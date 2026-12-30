@@ -41,7 +41,7 @@ export default function GoalGauge({ data, format, options }: WidgetViewProps<Rea
   const slotGoal = otherGoal ? null : readGoal;
   // The slot goal rules; the option is the fallback, written with the shape of the value. The slot
   // one is written from the data as it arrived: passed through `Number`, a figure of more than 15
-  // digits would be shown with others (ADR 0173, «Qué se supone»).
+  // digits would be shown with others (ADR 0173, «What is assumed»).
   const goal = otherGoal ? null : (slotGoal ?? chosen.goal);
   const shownGoal = slotGoal === null ? chosen.goal : rawGoal;
   const writeGoal = slotGoal === null ? writeValue : write.value(goalColumn, chosen);

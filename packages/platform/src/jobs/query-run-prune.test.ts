@@ -1,10 +1,11 @@
 /**
- * La limpieza del historial deja una fila `query_run.pruned` por día y por espacio (ADR 0116), con la base de verdad y, donde importa, con dos procesos de Node aparte: cada uno es
- * una instancia con su propio pool, y solo la base los pone en fila.
+ * The history cleanup leaves one `query_run.pruned` row per day and per workspace (ADR 0116), with the real
+ * database and, where it matters, with two separate Node processes: each is an instance with its own pool,
+ * and only the database puts them in line.
  *
- * Para que las dos limpiezas coincidan de verdad y no por suerte del reloj (ADR 0092), la prueba
- * toma un candado de tabla antes de lanzarlas y lo suelta solo cuando la base muestra a los dos
- * procesos esperándolo. Los espacios, las zonas y las cantidades son inventados.
+ * For the two cleanups to really coincide and not by clock luck (ADR 0092), the test takes a table lock
+ * before launching them and releases it only when the database shows both processes waiting for it. The
+ * workspaces, zones and amounts are made up.
  */
 import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
@@ -20,11 +21,11 @@ import { closePruneDays, localDay, pruneQueryRuns } from "./query-run-prune";
 const DAY = 24 * 3600_000;
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PACKAGE = join(HERE, "..", "..");
-/** Una hora fija: las pruebas no dependen del reloj. */
+/** A fixed time: the tests do not depend on the clock. */
 const T0 = new Date("2030-03-10T15:00:00.000Z");
 const RETENTION = 90 * DAY;
 
-/** La razón del error que lanza, o el error si no es un AppError. */
+/** The reason of the error it throws, or the error if it is not an AppError. */
 function reasonOf(run: () => unknown): unknown {
   try {
     run();
@@ -46,7 +47,8 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  // Cada prueba parte sin lo que dejó la anterior (la auditoría no se borra: se filtra por espacio).
+  // Each test starts without what the previous one left (the audit is not deleted: it is filtered by
+  // workspace).
   await db.execute(sql`truncate query_run, query_run_prune_day`);
 });
 
@@ -64,7 +66,7 @@ async function newWorkspace(timezone = "Etc/UTC"): Promise<string> {
   return id;
 }
 
-/** Historial vencido (más viejo que la retención, contado desde `now`) de un espacio. */
+/** Expired history (older than the retention, counted from `now`) of a workspace. */
 async function insertOld(workspaceId: string, count: number, now = T0): Promise<void> {
   await db.execute(sql`
     insert into query_run (id, workspace_id, origin, status, duration_ms, created_at)
@@ -135,7 +137,7 @@ describe("el día de un espacio", () => {
   });
 
   it("fuera de los años 0001 a 9999 no escribe una fecha", () => {
-    // Antes escribía «0001-12-31» para un instante del año 1 antes de Cristo, y «10000-01-01».
+    // Before, it wrote «0001-12-31» for an instant of year 1 BC, and «10000-01-01».
     const beforeChrist = new Date(Date.parse("0001-01-01T00:00:00Z") - 12 * 3_600_000);
     expect(reasonOf(() => localDay("Etc/UTC", beforeChrist))).toBe("date_out_of_range");
     expect(reasonOf(() => localDay("Etc/UTC", new Date("+010000-01-01T00:00:00Z")))).toBe(
@@ -165,7 +167,7 @@ describe("la suma del día", () => {
     expect(day?.lastOlderThan.toISOString()).toBe(
       new Date(later.getTime() - RETENTION).toISOString(),
     );
-    // El día sigue abierto: ni a la última hora del día se escribe la fila.
+    // The day is still open: not even at the last hour of the day is the row written.
     expect(await closePruneDays(db, new Date("2030-03-10T23:59:59.000Z"))).toBe(0);
     expect(await pruned(ws)).toHaveLength(0);
     expect(await pending(ws)).toHaveLength(1);
@@ -211,14 +213,14 @@ describe("el cierre del día", () => {
       olderThan: new Date(T0.getTime() - RETENTION).toISOString(),
     });
     expect(await pending(ws)).toHaveLength(0);
-    // Una segunda llamada no escribe nada más.
+    // A second call writes nothing more.
     await closePruneDays(db, new Date(T0.getTime() + 5 * DAY));
     expect(await pruned(ws)).toHaveLength(1);
   });
 
   it("el día es el de la zona del espacio, no el de UTC", async () => {
-    // 15:00 UTC del 10 de marzo es el 11 a las 05:00 en Kiritimati (UTC+14) y el 10 a las 04:00
-    // en Pago Pago (UTC-11).
+    // 15:00 UTC on March 10 is the 11th at 05:00 in Kiritimati (UTC+14) and the 10th at 04:00 in
+    // Pago Pago (UTC-11).
     const east = await newWorkspace("Pacific/Kiritimati");
     const west = await newWorkspace("Pacific/Pago_Pago");
     await insertOld(east, 2);
@@ -227,27 +229,27 @@ describe("el cierre del día", () => {
     expect((await pending(east)).map((row) => row.day)).toEqual(["2030-03-11"]);
     expect((await pending(west)).map((row) => row.day)).toEqual(["2030-03-10"]);
 
-    // 10:30 UTC del día 11: en el oriente ya es el 12 (su día terminó); en el occidente es el 10
-    // (todavía no). Con el día de UTC, los dos seguirían abiertos.
+    // 10:30 UTC on the 11th: in the east it is already the 12th (its day ended); in the west it is
+    // the 10th (not yet). With the UTC day, both would still be open.
     const probe = new Date("2030-03-11T10:30:00.000Z");
     await closePruneDays(db, probe);
     expect(await pruned(east)).toHaveLength(1);
     expect(await pruned(west)).toHaveLength(0);
-    // 11:00 UTC del 11 son las 00:00 del 11 en Pago Pago: el 10 terminó.
+    // 11:00 UTC on the 11th is 00:00 on the 11th in Pago Pago: the 10th ended.
     await closePruneDays(db, new Date("2030-03-11T11:00:00.000Z"));
     expect(await pruned(west)).toHaveLength(1);
   });
 
   it("cuando se cambia de hora, el día sigue el calendario local", async () => {
-    // Madrid pasa al horario de verano el 31 de marzo de 2030 (02:00 → 03:00).
+    // Madrid moves to daylight saving time on March 31, 2030 (02:00 → 03:00).
     const ws = await newWorkspace("Europe/Madrid");
-    const beforeJump = new Date("2030-03-30T23:30:00.000Z"); // 31 mar 00:30 local
+    const beforeJump = new Date("2030-03-30T23:30:00.000Z"); // 31 Mar 00:30 local
     await insertOld(ws, 1, beforeJump);
     await pruneQueryRuns(db, beforeJump, RETENTION);
     expect((await pending(ws)).map((row) => row.day)).toEqual(["2030-03-31"]);
-    // 21:59 UTC del 31: ya es el 31 a las 23:59 local (UTC+2): sigue abierto.
+    // 21:59 UTC on the 31st: it is already the 31st at 23:59 local (UTC+2): still open.
     expect(await closePruneDays(db, new Date("2030-03-31T21:59:00.000Z"))).toBe(0);
-    // 22:00 UTC del 31: 00:00 del 1 de abril local: cierra.
+    // 22:00 UTC on the 31st: 00:00 of April 1 local: it closes.
     await closePruneDays(db, new Date("2030-03-31T22:00:00.000Z"));
     expect((await pruned(ws)).map((row) => after(row).day)).toEqual(["2030-03-31"]);
   });
@@ -255,11 +257,11 @@ describe("el cierre del día", () => {
   it("si el espacio cambia de zona a mitad de día, ninguna suma se pierde", async () => {
     const ws = await newWorkspace("Pacific/Kiritimati");
     await insertOld(ws, 5);
-    await pruneQueryRuns(db, T0, RETENTION); // día local 2030-03-11
+    await pruneQueryRuns(db, T0, RETENTION); // local day 2030-03-11
     await db.update(workspace).set({ timezone: "Pacific/Pago_Pago" }).where(eq(workspace.id, ws));
     await insertOld(ws, 8, new Date(T0.getTime() + 60_000));
-    await pruneQueryRuns(db, new Date(T0.getTime() + 60_000), RETENTION); // día local 2030-03-10
-    // Hoy sigue siendo el 10 en la zona nueva: el día 11 queda abierto y el 10 también.
+    await pruneQueryRuns(db, new Date(T0.getTime() + 60_000), RETENTION); // local day 2030-03-10
+    // Today is still the 10th in the new zone: day 11 is left open and the 10th too.
     expect((await pending(ws)).map((row) => row.day).sort()).toEqual(["2030-03-10", "2030-03-11"]);
     await closePruneDays(db, new Date("2030-03-13T00:00:00.000Z"));
     const rows = await pruned(ws);
@@ -284,7 +286,7 @@ describe("el cierre del día", () => {
     await closePruneDays(db, new Date(T0.getTime() + DAY));
     const rows = await pruned(ws);
     expect(rows).toHaveLength(3);
-    // Las dos de antes siguen idénticas, con su forma de antes.
+    // The two from before are still identical, with their previous shape.
     expect(rows.filter((row) => before.some((old) => old.id === row.id))).toEqual(before);
     expect(before.map((row) => row.after)).toEqual([
       { runs: 3, olderThan: "2030-01-01T00:00:00.000Z", retentionDays: 90 },
@@ -298,8 +300,8 @@ describe("el cierre del día", () => {
     await insertOld(good, 2);
     await insertOld(bad, 3);
     await pruneQueryRuns(db, T0, RETENTION);
-    // El espacio `bad` rechaza su fila de auditoría, como un proceso que muere a la mitad: el
-    // cierre ya borró la suma de `good` en la misma transacción.
+    // The workspace `bad` rejects its audit row, like a process that dies halfway: the close
+    // already deleted the sum of `good` in the same transaction.
     const fn = `fail_prune_audit_${good.slice(-8).replaceAll("-", "")}`;
     await db.execute(
       sql.raw(`create function ${fn}() returns trigger language plpgsql as $$
@@ -318,7 +320,7 @@ describe("el cierre del día", () => {
     const nextDay = new Date(T0.getTime() + DAY);
     try {
       await expect(closePruneDays(db, nextDay)).rejects.toThrow();
-      // Nada cambió: las dos sumas siguen, y no hay filas de auditoría.
+      // Nothing changed: both sums are still there, and there are no audit rows.
       expect((await pending(good)).map((row) => row.runs)).toEqual([2]);
       expect((await pending(bad)).map((row) => row.runs)).toEqual([3]);
       expect(await pruned(good)).toHaveLength(0);
@@ -327,7 +329,7 @@ describe("el cierre del día", () => {
       await db.execute(sql.raw(`drop trigger ${fn} on audit_log`));
       await db.execute(sql.raw(`drop function ${fn}()`));
     }
-    // Al reintentar, cada día sale una sola vez.
+    // On retrying, each day comes out only once.
     await closePruneDays(db, nextDay);
     expect((await pruned(good)).map((row) => after(row).runs)).toEqual([2]);
     expect((await pruned(bad)).map((row) => after(row).runs)).toEqual([3]);
@@ -339,12 +341,13 @@ describe("el cierre del día", () => {
 describe("un espacio con una zona que Intl no acepta", () => {
   const BAD_ZONE = "No/Existe";
 
-  // Un espacio con zona mala se queda en la base: se arregla para que no cuente en otra prueba.
+  // A workspace with a bad zone stays in the database: it is fixed so it does not count in another
+  // test.
   afterEach(async () => {
     await db.update(workspace).set({ timezone: "Etc/UTC" }).where(eq(workspace.timezone, BAD_ZONE));
   });
 
-  /** Un registro que guarda lo que se le escribe, para ver qué se informó. */
+  /** A log that keeps what is written to it, to see what was reported. */
   function capture() {
     const lines: Record<string, unknown>[] = [];
     const logger = createLogger({
@@ -356,7 +359,7 @@ describe("un espacio con una zona que Intl no acepta", () => {
     return { logger, lines, skipped };
   }
 
-  /** Historial vencido con ids que se ordenan en un lugar dado (el lote ordena por id). */
+  /** Expired history with ids that sort in a given place (the batch orders by id). */
   async function insertOldWithIds(workspaceId: string, count: number, prefix: string) {
     await db.execute(sql`
       insert into query_run (id, workspace_id, origin, status, duration_ms, created_at)
@@ -365,7 +368,7 @@ describe("un espacio con una zona que Intl no acepta", () => {
       from generate_series(1, ${count}) as i`);
   }
 
-  /** A este espacio se le escribe una zona mala directo en la base, como lo haría un descuido. */
+  /** A bad zone is written to this workspace directly in the database, as an oversight would. */
   const breakZone = (workspaceId: string) =>
     db.update(workspace).set({ timezone: BAD_ZONE }).where(eq(workspace.id, workspaceId));
 
@@ -386,7 +389,7 @@ describe("un espacio con una zona que Intl no acepta", () => {
     await closePruneDays(db, new Date(T0.getTime() + DAY), { logger: log.logger });
     expect((await pruned(good)).map((row) => after(row).runs)).toEqual([6]);
 
-    // Se informó, con el id y la zona, y la limpieza lo dijo una sola vez.
+    // It was reported, with the id and the zone, and the cleanup said it only once.
     const poda = log.skipped().filter((line) => line.step === "query_run.prune");
     expect(poda).toHaveLength(1);
     expect(poda[0]).toMatchObject({
@@ -395,7 +398,7 @@ describe("un espacio con una zona que Intl no acepta", () => {
       workspaces: [{ workspaceId: bad, timezone: BAD_ZONE }],
     });
 
-    // Al corregir la zona, el espacio retoma: se limpia lo que había quedado.
+    // On correcting the zone, the workspace resumes: what had been left is cleaned.
     await db.update(workspace).set({ timezone: "Etc/UTC" }).where(eq(workspace.id, bad));
     expect(await pruneQueryRuns(db, T0, RETENTION)).toBe(4);
     expect(await remaining(bad)).toBe(0);
@@ -404,7 +407,8 @@ describe("un espacio con una zona que Intl no acepta", () => {
   it("aunque las filas del malo sean las primeras y llenen el lote, el sano se limpia", async () => {
     const good = await newWorkspace();
     const bad = await newWorkspace();
-    // Con un lote de 10: las 25 del malo van primero por id y llenarían el lote de varias vueltas.
+    // With a batch of 10: the 25 of the bad one go first by id and would fill the batch for several
+    // rounds.
     await insertOldWithIds(bad, 25, "00000000-0000-4000-8000-");
     await insertOldWithIds(good, 15, "ffffffff-ffff-4fff-8fff-");
     await breakZone(bad);
@@ -415,7 +419,7 @@ describe("un espacio con una zona que Intl no acepta", () => {
     expect(await remaining(good)).toBe(0);
     expect(await remaining(bad)).toBe(25);
     expect((await pending(good)).map((row) => row.runs)).toEqual([15]);
-    // Dos lotes (10 y 5) y un solo aviso.
+    // Two batches (10 and 5) and a single warning.
     expect(log.skipped()).toHaveLength(1);
   });
 
@@ -424,14 +428,14 @@ describe("un espacio con una zona que Intl no acepta", () => {
     const bad = await newWorkspace();
     await insertOld(good, 3);
     await insertOld(bad, 5);
-    await pruneQueryRuns(db, T0, RETENTION); // con las dos zonas sanas, los dos tienen su suma
+    await pruneQueryRuns(db, T0, RETENTION); // with both zones healthy, both have their sum
     await breakZone(bad);
     const log = capture();
 
     expect(await closePruneDays(db, new Date(T0.getTime() + DAY), { logger: log.logger })).toBe(1);
     expect((await pruned(good)).map((row) => after(row).runs)).toEqual([3]);
     expect(await pruned(bad)).toHaveLength(0);
-    // Su suma sigue guardada y se cierra cuando se corrige la zona.
+    // Its sum is still saved and closes when the zone is corrected.
     expect((await pending(bad)).map((row) => row.runs)).toEqual([5]);
     const cierre = log.skipped().filter((line) => line.step === "query_run.close_days");
     expect(cierre).toHaveLength(1);
@@ -452,9 +456,9 @@ describe("un espacio con una zona que Intl no acepta", () => {
   });
 });
 
-// ── Dos instancias a la vez ────────────────────────────────────────────────────────────
+// ── Two instances at once ──────────────────────────────────────────────────────────────
 
-/** Lo que cada proceso hijo hace con la base y lo que escribe al terminar. */
+/** What each child process does with the database and what it writes on finishing. */
 const CHILD_SCRIPT = [
   `import { closeDatabase, createDatabase } from "@mixto/db";`,
   `import { closePruneDays, pruneQueryRuns } from ${JSON.stringify(pathToFileURL(join(HERE, "query-run-prune.ts")).href)};`,
@@ -506,7 +510,7 @@ function runInAnotherProcess(mode: "prune" | "close", now: Date) {
   return { child, done };
 }
 
-/** Cuántas consultas de esta base esperan un candado sobre una tabla. */
+/** How many queries of this database wait for a lock on a table. */
 async function waitingOn(table: string): Promise<number> {
   const result = await db.execute<{ n: number }>(sql`
     select count(*)::int as n from pg_stat_activity
@@ -516,8 +520,8 @@ async function waitingOn(table: string): Promise<number> {
 }
 
 /**
- * Lanza dos procesos que hacen lo mismo contra la misma tabla y los suelta a la vez: la prueba
- * tiene el candado de la tabla hasta que la base muestra a los dos esperándolo.
+ * Launches two processes that do the same against the same table and releases them at once: the
+ * test holds the table lock until the database shows both waiting for it.
  */
 async function twoAtOnce(mode: "prune" | "close", table: string, now: Date): Promise<number[]> {
   let release: () => void = () => {};
@@ -549,9 +553,9 @@ async function twoAtOnce(mode: "prune" | "close", table: string, now: Date): Pro
 }
 
 /**
- * Arrancar dos procesos que cargan la app es el trabajo que estas pruebas necesitan (ADR 0207): en
- * la máquina de CI, sin nada guardado, no cabe en los 5 s de fábrica. Ninguna mira el tiempo: el
- * plazo solo corta un cuelgue, y es el mismo con que `twoAtOnce` espera a los procesos.
+ * Starting two processes that load the app is the work these tests need (ADR 0207): on the CI
+ * machine, with nothing cached, it does not fit in the factory 5 s. None looks at time: the
+ * deadline only cuts a hang, and it is the same one with which `twoAtOnce` waits for the processes.
  */
 const PROCESSES_MS = 60_000;
 
@@ -559,8 +563,8 @@ describe("dos instancias a la vez, con procesos y la base", { timeout: PROCESSES
   it("dos limpiezas sobre el mismo historial borran cada fila una vez y suman exacto", async () => {
     const a = await newWorkspace();
     const b = await newWorkspace();
-    // Más de un lote (5.000) por espacio: las dos instancias se reparten las filas y suman al
-    // mismo día de cada espacio.
+    // More than one batch (5,000) per workspace: the two instances share the rows and add to the
+    // same day of each workspace.
     await insertOld(a, 7300);
     await insertOld(b, 5100);
     const removed = await twoAtOnce("prune", "query_run", T0);
@@ -573,7 +577,7 @@ describe("dos instancias a la vez, con procesos y la base", { timeout: PROCESSES
 
   it("dos cierres a la vez dejan una sola fila por día y por espacio", async () => {
     const spaces = [await newWorkspace(), await newWorkspace(), await newWorkspace()];
-    // Diez días terminados por espacio.
+    // Ten finished days per workspace.
     for (const ws of spaces) {
       for (let back = 1; back <= 10; back++) {
         const when = new Date(T0.getTime() - back * DAY);
@@ -584,7 +588,7 @@ describe("dos instancias a la vez, con procesos y la base", { timeout: PROCESSES
     for (const ws of spaces) expect(await pending(ws)).toHaveLength(10);
 
     const closed = await twoAtOnce("close", "query_run_prune_day", new Date(T0.getTime() + DAY));
-    // Entre las dos cierran cada día una vez: no hay día perdido ni repetido.
+    // Between the two they close each day once: there is no lost or repeated day.
     expect(closed.reduce((sum, n) => sum + n, 0)).toBe(30);
     for (const ws of spaces) {
       const rows = await pruned(ws);

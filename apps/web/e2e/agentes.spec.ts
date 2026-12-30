@@ -1,8 +1,8 @@
 /**
- * Condición de la tarea 12 de F2b (ADR 0281), contra la app construida y por la red: la puerta
- * nace apagada; se enciende desde Ajustes → Agentes; cada llamada aparece en la actividad; el
- * tope diario frena y se ve; y apagarla corta la llamada siguiente de un agente ya conectado. Las
- * herramientas son las dos de prueba (`herramientas-de-prueba.ts`) y los datos son inventados.
+ * Condition of task 12 of F2b (ADR 0281), against the built app and over the network: the door is
+ * born switched off; it is turned on from Settings → Agents; each call appears in the activity; the
+ * daily cap stops and is seen; and switching it off cuts the next call of an already connected
+ * agent. The tools are the two test ones (`herramientas-de-prueba.ts`) and the data is made up.
  */
 
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -37,7 +37,7 @@ test("la puerta nace apagada, se enciende desde la pantalla, deja su actividad y
   await completarPrimerArranque(page);
   const { key } = await crearLlaveDeAgente(FLOWS_WITH_TEST_CONNECTORS, { encender: false });
 
-  // De fábrica, ni con una llave que vale entra nadie.
+  // From the factory, not even with a valid key does anyone get in.
   const refused = await page.request.post(DOOR, {
     headers: {
       authorization: `Bearer ${key}`,
@@ -54,7 +54,7 @@ test("la puerta nace apagada, se enciende desde la pantalla, deja su actividad y
   await expect(page.getByTestId("agents-state")).toContainText("Los agentes no pueden entrar");
   await expect(page.getByText("No hay llamadas con esos filtros.")).toBeVisible();
 
-  // Se enciende con un tope de tres llamadas.
+  // It is turned on with a cap of three calls.
   await page.getByRole("switch", { name: "Dejar entrar a los agentes" }).check();
   await page.getByLabel("Llamadas por día de cada autorización").fill("3");
   await page
@@ -66,7 +66,7 @@ test("la puerta nace apagada, se enciende desde la pantalla, deja su actividad y
   await expect(page.getByTestId("agents-state")).toContainText("Los agentes pueden entrar");
   await expect(page.getByLabel("Llamadas por día de cada autorización")).toHaveValue("3");
 
-  // Tres llamadas pasan; la cuarta, no.
+  // Three calls pass; the fourth does not.
   const client = await connect(key);
   try {
     for (let i = 0; i < 3; i += 1) {
@@ -74,7 +74,7 @@ test("la puerta nace apagada, se enciende desde la pantalla, deja su actividad y
       expect(result.structuredContent).toMatchObject({ ok: true });
     }
     const fourth = await client.callTool({ name: "describe_space", arguments: {} });
-    // Una respuesta de error llega como texto, no como contenido estructurado.
+    // An error response arrives as text, not as structured content.
     const [text] = fourth.content as { type: string; text: string }[];
     expect(fourth.isError).toBe(true);
     expect(JSON.parse(text?.text ?? "{}")).toMatchObject({
@@ -90,7 +90,7 @@ test("la puerta nace apagada, se enciende desde la pantalla, deja su actividad y
     await expect(activity.first()).toContainText("Asistente del recorrido");
     await expect(page.getByText("Tope del día: 1 llamada")).toBeVisible();
 
-    // Apagarla corta la llamada siguiente del mismo agente, ya conectado.
+    // Switching it off cuts the next call of the same, already connected, agent.
     await page.getByRole("switch", { name: "Dejar entrar a los agentes" }).uncheck();
     await page
       .getByRole("region", { name: "Interruptor y límites" })
@@ -102,7 +102,7 @@ test("la puerta nace apagada, se enciende desde la pantalla, deja su actividad y
     await client.close().catch(() => undefined);
   }
 
-  // Los dos cambios quedaron en la auditoría.
+  // The two changes were left in the audit.
   await page.goto(`/w/${ESPACIO.direccion}/settings/audit`);
   await expect(
     page.getByRole("paragraph").filter({ hasText: /^Interruptor o tope de los agentes cambiado$/ }),

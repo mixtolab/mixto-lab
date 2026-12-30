@@ -1,6 +1,6 @@
 /**
- * La consulta con las fórmulas adentro (ADR 0228), sin base: qué se lee, qué no se escribe nunca y en
- * qué orden van los valores. Lo que da contra una fuente de verdad se prueba en la app
+ * The query with the formulas inside (ADR 0228), without database: what is read, what is never
+ * written and in what order the values go. What it gives against a real source is tested in the app
  * (`formula-source.test.ts`).
  */
 import { POSTGRES_FORMULAS, type SqlDialect } from "@mixto/connectors";
@@ -112,7 +112,7 @@ function reasonOf(run: () => unknown): unknown {
 describe("la consulta", () => {
   it("cada resumen junta su columna, y una que la pregunta usa pasa tal cual", () => {
     const { source, measures } = build({}, ["SUM([monto] * 2)", "COUNTROWS()"], { keep: ["zona"] });
-    // Ya hay una columna `s0`: los nombres propios la esquivan.
+    // There is already an `s0` column: the own names dodge it.
     expect(measures).toEqual([
       { agg: "sum", column: { name: "_s0", type: "decimal" } },
       { agg: "count_rows", column: null },
@@ -152,7 +152,7 @@ describe("la consulta", () => {
       DIALECT,
       access,
     );
-    // La política se aplica una sola vez, adentro.
+    // The policy is applied only once, inside.
     expect(sql.match(/IN \(\$/g)).toHaveLength(1);
     expect(sql).toContain("GROUP BY k0");
   });
@@ -215,10 +215,10 @@ describe("los permisos", () => {
     };
     expect(ask("sueldo")).toBe(ask("sobra"));
     expect(ask("sueldo")).not.toContain("NULL AS");
-    // Tampoco la delatan los nombres propios de los resúmenes: uno se llama como la oculta `s0`.
+    // Nor do the summaries' own names give it away: one is named like the hidden `s0`.
     expect(ask("otra")).toContain('AS "s0"');
     expect(ask("otra")).not.toMatch(/_s0|NULL AS/);
-    // Una fórmula sigue sin poder leerla, aunque una calculada se llame igual.
+    // A formula still cannot read it, even if a calculated one is named the same.
     expect(reasonOf(() => build({ sueldo: "[monto]", b: "[sueldo]" }, [], { access }))).toBe(
       "unknown_name",
     );
@@ -237,11 +237,12 @@ describe("los permisos", () => {
     });
     const refused = "access_policy_not_applicable";
     const cases: readonly AccessDecision[] = [
-      // Número contra texto haría fallar la consulta mostrando el valor; texto contra número, pasar filas.
+      // Number against text would make the query fail showing the value; text against number, let rows
+      // through.
       on("zona", "number", ["1"]),
       on("monto", "text", ["1"]),
       on("nada", "text", ["1"]),
-      // A quien recibe todas las filas, o ninguna, también: la política igual está mal.
+      // To whoever receives all the rows, or none, too: the policy is wrong just the same.
       { ...ACCESS, compared: [{ column: "zona", type: "number" }] },
       { ...ACCESS, required: ["nada"] },
       { ...ACCESS, rows: { kind: "none" }, compared: [{ column: "monto", type: "text" }] },

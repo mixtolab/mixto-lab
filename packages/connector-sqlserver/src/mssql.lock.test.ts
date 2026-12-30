@@ -1,7 +1,8 @@
 /**
- * Una consulta que espera un candado tiene dos relojes con el mismo plazo: el de la sesión y el del
- * servidor (`LOCK_TIMEOUT`). Dé la hora quien la dé primero, es plazo vencido. Aquí el de la sesión
- * está detenido, así que siempre la da el servidor. Contra uno de verdad (`TEST_SQLSERVER_URL`).
+ * A query that waits for a lock has two clocks with the same deadline: the session's and the
+ * server's (`LOCK_TIMEOUT`). Whichever gives the time first, it is an expired deadline. Here the
+ * session's is stopped, so it is always the server that gives it. Against a real one
+ * (`TEST_SQLSERVER_URL`).
  */
 import { type ExecutionLimits, sourceErrorClass } from "@mixto/connectors";
 import { serviceSuite } from "@mixto/connectors/testing/services";

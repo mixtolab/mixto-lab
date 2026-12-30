@@ -1,7 +1,7 @@
 /**
- * Un administrador cierra las sesiones de un miembro sin quitarlo del espacio (ADR 0060).
- * Puede quien podría quitarlo, y nadie más; el miembro sigue en el espacio con su rol y queda la
- * fila de auditoría con quién lo hizo y a quién. Los datos son inventados.
+ * An administrator closes a member's sessions without removing them from the workspace (ADR 0060).
+ * Whoever could remove them can, and nobody else; the member stays in the workspace with their role
+ * and the audit row is left with who did it and to whom. The data is made up.
  */
 import { type Actor, actorFromMember, createLogger, isAppError, OWNER_ROLE } from "@mixto/core";
 import { auditLog, findActor, session } from "@mixto/db";
@@ -61,11 +61,11 @@ describe("condición de la tarea: cerrar las sesiones de un miembro sin quitarlo
       sessionsClosed: 3,
     });
     expect(await sessionsOf(t.db, beto.userId)).toBe(0);
-    // Sigue siendo miembro, con el mismo rol, y puede volver a entrar.
+    // Still a member, with the same role, and can sign in again.
     expect(await findActor(t.db, { userId: beto.userId, workspaceId })).toMatchObject({
       role: "editor",
     });
-    // Quien cierra conserva su propia sesión.
+    // Whoever closes keeps their own session.
     expect(await sessionsOf(t.db, admin.userId)).toBe(1);
 
     const rows = await t.db.select().from(auditLog).where(eq(auditLog.workspaceId, workspaceId));
@@ -174,7 +174,7 @@ describe("quién puede", () => {
       reason: "self_target",
     });
     const editor = actorFromMember({ userId: "e", workspaceId: "w", role: "editor" });
-    // Sin permiso se dice eso, y no si la otra persona es uno mismo.
+    // Without permission that is said, and not whether the other person is oneself.
     expect(decideCloseMemberSessions(editor, "w", target("e", "editor"), 1)).toMatchObject({
       allowed: false,
       reason: "missing_permission",
@@ -200,8 +200,8 @@ describe("a la vez que el miembro cierra las suyas", () => {
         .where(eq(session.userId, beto.userId))
         .orderBy(desc(session.id));
       if (!first) throw new Error("no session");
-      // Beto acaba de volver a identificarse en esa sesión (ADR 0117): puede cerrar las demás,
-      // con el token que le dejó identificarse.
+      // Beto just identified again in that session (ADR 0117): can close the others, with the token
+      // identifying left them.
       const sessionToken = await markIdentified(t.db, {
         userId: beto.userId,
         sessionId: first.id,
@@ -216,9 +216,9 @@ describe("a la vez que el miembro cierra las suyas", () => {
           { userId: beto.userId, sessionId: first.id, sessionToken, address: null },
         ),
       ]);
-      // O el miembro cerró sus otras tres y el administrador la que quedaba, o el administrador
-      // cerró las cuatro y al miembro ya no le quedaba sesión. Nunca un rechazo por no haberse
-      // identificado: así los dos cierres compiten de verdad.
+      // Either the member closed their other three and the administrator the one left, or the
+      // administrator closed the four and the member had no session left. Never a rejection for not
+      // having identified: that way the two closings really compete.
       if (!byMember.ok) expect(byMember.reason).toBe("session_closed");
       const memberClosed = byMember.ok ? byMember.closed : 0;
       expect(byAdmin.sessionsClosed + memberClosed).toBe(4);

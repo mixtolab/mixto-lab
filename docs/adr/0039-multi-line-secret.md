@@ -1,162 +1,154 @@
-# 0039. Secreto de varias líneas en el formulario de una conexión
+# 0039. Multi-line secret in a connection's form
 
-Fecha: 2026-11-18. Estado: propuesta del constructor. Arreglo, nivel N4 (secretos).
-Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-18. Status: the builder's proposal. Fix, level N4 (secrets). Anything marked as a proposal
+was not requested.
 
-Lo pedido: un secreto de varias líneas (una llave, el archivo de una cuenta de servicio) no se
-muestra mientras se escribe ni después, y al editar una conexión el secreto guardado no vuelve al
-navegador. Hasta ahora se escribía en un cuadro de texto a la vista (ADR 0027, "Lo que cuesta").
-Afectaba a todos los conectores.
+The request: a multiline secret (a key, a service account file) is not shown while it is being entered
+or afterwards, and editing a connection does not send the saved secret back to the browser. Until now it
+was typed into a visible text box (ADR 0027, "What it costs"). This affected all connectors.
 
-## Decisión
+## Decision
 
-**De entrada no hay cuadro.** Un cuadro de texto no se tapa como una contraseña, y taparlo con
-CSS (`-webkit-text-security`) deja el texto a la vista en un navegador que no lo entienda. El
-campo (`components/connections/secret-area.tsx`) dice solo si hay algo escrito y cuántas líneas
-tiene; el valor vive en la memoria del formulario, en ningún control de la página. Se llena de
-dos maneras:
+**At first there is no box.** A text box cannot be masked like a password field, and masking it with CSS
+(`-webkit-text-security`) leaves the text visible in a browser that does not support it. The field
+(`components/connections/secret-area.tsx`) only says whether something has been entered and how many
+lines it has; the value lives in the form's memory, in no page control. It is filled in two ways:
 
-- **Cargar desde un archivo.** Un botón abre el selector; el archivo se lee y no se muestra. Uno
-  más largo de lo que acepta el campo no se carga (si su peso ya lo dice, ni se lee). Leído el
-  archivo, el control queda vacío.
-- **Mostrar y escribir.** Un botón abre el cuadro a pedido y el mismo botón lo cierra
-  (`aria-expanded`). Se cierra solo cuando el campo queda deshabilitado: al probar, al guardar o
-  al pedir quitar lo guardado.
+- **Load from a file.** A button opens the picker; the file is read and not shown. One longer than the
+  field accepts is not loaded (if its size already shows that, it is not even read). Once the file is
+  read, the control is left empty.
+- **Show and type.** A button opens the box on request and the same button closes it (`aria-expanded`).
+  It closes on its own when the field is disabled: on test, on save or on asking to remove the saved
+  one.
 
-"Borrar lo escrito" vacía lo escrito sin verlo. La etiqueta del campo nombra lo que está a la
-vista: el aviso (un `<output>`, que un lector de pantalla anuncia al cambiar) o el cuadro abierto.
-Cada botón dice además, solo para un lector de pantalla, de qué campo es: un conector puede pedir
-más de un secreto así. Textos por claves (es, en) y colores del tema.
+"Clear what was typed" empties the input without showing it. The field's label names what is visible:
+the notice (an `<output>`, which a screen reader announces when it changes) or the open box. Each button
+also says, for screen readers only, which field it belongs to: a connector can ask for more than one
+secret of this kind. Texts by keys (es, en) and theme colors.
 
-**El secreto de una línea no cambia:** sigue como contraseña, sin botón para mostrarla. Ya
-cumplía lo pedido al editar: ninguna ruta devuelve un secreto, el formulario parte con cada
-secreto vacío (`initialValues`) y lo que vuelve al guardar trae solo los datos legibles. Las
-pruebas nuevas lo comprueban también para el de varias líneas.
+**The one-line secret does not change:** it stays a password field, with no button to show it. It
+already met what was asked about editing: no route returns a secret, the form starts with every secret
+empty (`initialValues`) and what comes back on save contains only the readable data. The new tests check
+this for the multiline one too.
 
-**El tope llega a la pantalla solo para no cargar un archivo de más.** Si el conector no declara
-`maxLength` para un secreto de varias líneas, la definición del formulario lleva el que aplica el
-servidor (`DEFAULT_SECRET_MAX_LENGTH`). Se usa solo con el archivo: el cuadro abierto no corta lo
-escrito a mano, porque cortarlo en silencio guardaría una llave rota; si pasa el tope, lo rechaza
-el servidor y el campo lo dice. El secreto de una línea queda como estaba.
+**The cap reaches the screen only to avoid loading a file that is too large.** If the connector does not
+declare `maxLength` for a multiline secret, the form definition carries the one the server applies
+(`DEFAULT_SECRET_MAX_LENGTH`). It is used only with files: the open box does not truncate what is typed
+by hand, because truncating silently would save a broken key; if it exceeds the cap, the server rejects
+it and the field says so. The one-line secret stays as it was.
 
-**El recorrido usa un conector de mentira sin tocar el producto.** Ningún conector instalado tiene
-un secreto de varias líneas. Los recorridos levantan una tercera instalación (puerto 3102) que,
-antes de arrancar la app, carga `e2e/conectores-de-prueba.ts` con `--import`: deja armado el
-registro de conectores del proceso con la fuente que filtra de `@mixto/connectors/testing`. La
-app usa el registro que encuentra (`server/connectors.ts`), así que no lleva código de prueba ni
-una variable para encenderlo. `serve.ts` arma ese archivo con esbuild, porque Node no carga
-directo el TypeScript de los paquetes. Las otras dos instalaciones siguen con los conectores
-instalados.
+**The walkthrough uses a made-up connector without touching the product.** No installed connector has a
+multiline secret. The walkthroughs start a third installation (port 3102) which, before starting the
+app, loads `e2e/conectores-de-prueba.ts` with `--import`: it leaves the process's connector registry
+prebuilt with the leaking source from `@mixto/connectors/testing`. The app uses the registry it finds
+(`server/connectors.ts`), so it carries no test code or a variable to turn it on. `serve.ts` builds that
+file with esbuild, because Node does not load the packages' TypeScript directly. The other two
+installations keep the installed connectors.
 
-## Propuestas (no estaban pedidas)
+## Proposals (not requested)
 
-- **Ningún control de un secreto lleva nombre (`name`).** Antes de que cargue el código de la
-  página, el navegador enviaría el formulario él mismo, por GET, con cada campo que tenga nombre
-  en la dirección: la contraseña quedaría en el historial del navegador y en los registros de
-  acceso. Comprobado con un recorrido que bloquea el código de la app: con el código de antes, la
-  dirección quedaba con `password=...&apiKey=...`. Ahora ningún secreto viaja así. Los datos
-  legibles conservan su nombre (y sí viajan en la dirección en ese caso).
+- **No secret control has a `name`.** Before the page's code loads, the browser would submit the form
+  itself, via GET, with every named field in the address: the password would end up in the browser
+  history and the access logs. Checked with a walkthrough that blocks the app's code: with the previous
+  code, the address ended up as `password=...&apiKey=...`. Now no secret travels that way. Readable data
+  keeps its name (and does travel in the address in that case).
 
-## Lo que cuesta
+## What it costs
 
-- Escribir una llave a mano pide abrir el cuadro, y abierto se ve. Es a pedido, como el botón de
-  mostrar una contraseña.
-- Un tercer servidor en cada corrida de los recorridos: unos segundos más.
-- El recorrido cuenta con que el registro vive en `globalThis.__mixtoConnectorRegistry`. Si ese
-  nombre cambia, el recorrido falla a la vista (no encuentra la fuente de prueba), no en silencio.
+- Typing a key by hand requires opening the box, and while open it is visible. That is on request, like
+  the button that shows a password.
+- A third server on each walkthrough run: a few more seconds.
+- The walkthrough relies on the registry living in `globalThis.__mixtoConnectorRegistry`. If that name
+  changes, the walkthrough fails visibly (it does not find the test source), not silently.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Conectores con un archivo de credencial (bodega, API, archivo remoto, planilla en línea): un
-  campo `secret` con `multiline: true` ya se dibuja así; no necesitan nada propio.
-- Un recorrido que necesite otro conector de mentira lo suma a `conectores-de-prueba.ts` y corre
-  contra `FLOWS_WITH_TEST_CONNECTORS`.
+- Connectors with a credential file (warehouse, API, remote file, online spreadsheet): a `secret` field
+  with `multiline: true` is already drawn this way; they need nothing of their own.
+- A walkthrough that needs another made-up connector adds it to `conectores-de-prueba.ts` and runs
+  against `FLOWS_WITH_TEST_CONNECTORS`.
 
-## Cómo se prueba
+## How it is tested
 
-- `components/connections/connection-form.test.tsx` (5): el secreto de varias líneas no es un
-  cuadro de texto, el de una línea sigue tapado, ningún secreto lleva nombre, al editar lo
-  guardado no vuelve (aunque el servidor lo mandara) y los textos en los dos idiomas. Con el
-  código de antes fallan 4 de las 5; la que pasa es la del secreto de una línea.
-- `components/connections/secret-area.test.tsx` (6): con un valor escrito no aparece ninguna
-  línea, solo cuántas son; vacío; el botón del archivo; cada botón dice su campo; deshabilitado;
-  la cuenta de líneas. Y una en `server/connector-form.test.ts`: el tope del servidor solo para
-  el secreto de varias líneas.
-- `e2e/secreto-multilinea.spec.ts`: cargar la llave desde un archivo, abrirla y cerrarla a pedido,
-  probar (la fuente de prueba intenta repetir sus secretos en el informe), crear, cambiar solo el
-  nombre, cambiar un dato y escribir la llave a mano, recargar y quitar la guardada. En cada paso,
-  ninguna línea de la llave está en la pantalla (texto, HTML ni valor de un control que no sea una
-  contraseña), en la lista ni en el detalle de la API, ni en ninguna respuesta que recibió la
-  página. Para que eso no pase en falso: con el cuadro abierto, la misma revisión sí encuentra la
-  llave; las respuestas de probar, crear y las tres de guardar están y traen cuerpo; y el informe
-  de la prueba trae la marca de lo tapado (la fuente sí intentó filtrar). Con el código de antes
-  falla: la llave es un cuadro de texto a la vista.
-- En el mismo archivo, con el código de la app bloqueado: Enter en el formulario lo envía por la
-  dirección, y ni la contraseña ni la llave de API van en ella. Con el código de antes falla.
+- `components/connections/connection-form.test.tsx` (5): the multiline secret is not a text box, the
+  one-line one stays masked, no secret has a name, editing does not bring back what is saved (even if
+  the server sent it) and the texts in both languages. With the previous code 4 of the 5 fail; the one
+  that passes is the one-line secret one.
+- `components/connections/secret-area.test.tsx` (6): with a value entered no line of it appears, only
+  how many there are; empty; the file button; each button names its field; disabled; the line count. And
+  one in `server/connector-form.test.ts`: the server's cap only for the multiline secret.
+- `e2e/secreto-multilinea.spec.ts`: load the key from a file, open and close it on request, test (the
+  test source tries to repeat its secrets in the report), create, change only the name, change one
+  setting and type the key by hand, reload and remove the saved one. At each step, no line of the key is
+  on screen (text, HTML or value of a non-password control), in the list or the API detail, or in any
+  response the page received. So that this cannot pass falsely: with the box open, the same check does
+  find the key; the test, create and three save responses are there and have a body; and the test report
+  carries the redaction mark (the source did try to leak). With the previous code it fails: the key is a
+  visible text box.
+- In the same file, with the app's code blocked: pressing Enter in the form submits it through the
+  address, and neither the password nor the API key is in it. With the previous code it fails.
 
-## Revisión
+## Review
 
-Revisión en frío del 2026-11-18, en otra sesión, con el modelo revisor del plan (N4). Se buscó
-cada camino por el que un secreto llega a la pantalla, a la dirección, al historial, a una
-respuesta o al registro, y se quitó cada defensa de a una para ver si alguna prueba fallaba.
+Cold review of 2026-11-18, in another session, with the plan's reviewer model (N4). Every path by which
+a secret might reach the screen, the address, the history, a response or the log was searched, and each
+defense was removed one at a time to see whether some test failed.
 
-**Arreglado, con la prueba escrita antes**
+**Fixed, with the test written before**
 
-- **Un archivo cargado con el cuadro abierto quedaba a la vista.** "Mostrar y escribir" y
-  después "Cargar desde un archivo" dejaba la llave del archivo en el cuadro. Ahora cargar un
-  archivo cierra el cuadro.
-- **Una llave escrita con `%` dejaba a la vista su línea corta.** Es del ocultador de
-  `packages/connectors` (ADR 0024) y ya estaba antes de este cambio. Tapaba primero lo escrito
-  tal cual y después buscaba lo escrito con `%`: de una llave repetida por la fuente con `%` en
-  minúsculas o a medias, el primer paso tapaba las líneas largas una por una, el secreto entero
-  ya no se reconocía y la línea corta (la última de una llave suele serlo) pasaba al informe, al
-  error y al registro. Ahora todo se busca en el texto como llegó y se tapa de una vez.
+- **A file loaded with the box open was left visible.** "Show and type" followed by "Load from a file"
+  left the file's key in the box. Now loading a file closes the box.
+- **A key written with `%` left its short line visible.** This belongs to the redactor in
+  `packages/connectors` (ADR 0024) and predated this change. It first redacted what was written as is
+  and then looked for what was written with `%`: with a key repeated by the source with `%` in lowercase
+  or partway, the first step redacted the long lines one by one, the whole secret was no longer
+  recognized and the short line (the last line of a key usually is) got through to the report, the error
+  and the log. Now everything is searched in the text as it arrived and redacted at once.
 
-**Defensas que ninguna prueba cuidaba**
+**Defenses no test looked after**
 
-El recorrido y las pruebas del formulario, tal como venían, pasaban igual con el campo sin estas
-cinco cosas (comprobado quitándolas juntas, con los dos): cerrarse solo al probar, al guardar y
-al pedir quitar lo guardado; cerrarse al cargar un archivo; el cuadro abierto sin nombre; sin
-autocompletar y sin corrector del navegador; y el tope del archivo. Las pruebas del formulario
-miran solo el HTML del servidor, donde el cuadro nunca está abierto, y el recorrido ocultaba el
-cuadro a mano antes de cada paso. Ahora el recorrido prueba cada una, y falla si se quita.
+The walkthrough and the form tests, as they arrived, passed just the same with the field lacking these
+five things (checked by removing them together, against both): closing on its own on test, save and
+request to remove the saved one; closing when a file is loaded; the open box having no name; no
+autocomplete and no browser spellcheck; and the file cap. The form tests only look at the server HTML,
+where the box is never open, and the walkthrough hid the box by hand before each step. Now the
+walkthrough tests each one, and fails if it is removed.
 
-**Lo que suma el recorrido**
+**What the walk adds**
 
-- El informe de una prueba que la fuente rechaza, con su mensaje a la vista: repite los secretos
-  enteros y cortados por la mitad, y quedan tapados.
-- Un error de validación del servidor (una llave más larga que el tope): el campo lo dice, la
-  respuesta no repite la llave y lo escrito se borra sin verlo.
-- Volver atrás después de crear no trae lo escrito. Ningún secreto viaja en una dirección. La
-  página no se queda con el archivo. Abrir y cerrar el cuadro con el teclado.
-- "Ninguna respuesta que recibió la página" valía solo para las que llegan enteras, y las que
-  pide la app al navegar sin recargar casi siempre se cortan. Ahora se exige que la pantalla de
-  la conexión con sus datos del servidor haya llegado entera al menos una vez.
+- The report of a test the source rejects, with its message visible: it repeats the secrets whole and
+  cut in half, and they come out redacted.
+- A server validation error (a key longer than the cap): the field says so, the response does not repeat
+  the key and the input can be cleared without showing it.
+- Going back after creating does not bring back what was typed. No secret travels in an address. The
+  page does not keep the file. Opening and closing the box with the keyboard.
+- "No response the page received" held only for responses that arrive whole, and those the app requests
+  while navigating without reloading are almost always cut short. Now it is required that the connection
+  screen with its server data has arrived whole at least once.
 
-Las demás defensas ya fallaban al quitarlas, con el recorrido tal como venía: el campo como
-cuadro a la vista, un nombre en un secreto, los secretos que quedan después de guardar, un
-secreto en los datos que la página manda a la pantalla, en el detalle de la API, y el informe de
-la prueba sin tapar. Un secreto guardado que vuelve al formulario lo atajan las pruebas del
-formulario (esa no se corrió contra el recorrido).
+The other defenses already failed when removed, with the walkthrough as it arrived: the field as a
+visible box, a name on a secret, secrets remaining after save, a secret in the data the page sends to
+the screen, in the API detail, and an unredacted test report. A saved secret coming back to the form is
+caught by the form tests (that one was not run against the walkthrough).
 
-**Comprobado, sin cambios**
+**Checked, without changes**
 
-- El acceso de prueba no abre nada en producción. `globalThis.__mixtoConnectorRegistry` ya estaba
-  en main (el cambio solo le suma un comentario); ninguna ruta ni acción lo escribe ni registra
-  conectores; la fuente de prueba no queda en lo que se construye; y dejar otro registro pide
-  decidir con qué opciones arranca Node, o sea, ya ser dueño del proceso.
-- El registro del servidor, con el nivel en `debug`: están las líneas en que la fuente de prueba
-  intenta escribir sus secretos, y ningún secreto.
-- Los otros formularios con contraseña usan acciones del servidor: antes de que cargue el código
-  se envían por POST, no por la dirección. Mirado en el HTML del primer arranque con el código
-  bloqueado; los de entrar, aceptar una invitación y cambiar la contraseña usan lo mismo (leído).
-- Teléfono (360 px): los botones bajan de línea y el cuadro entra en el ancho.
+- The test access opens nothing in production. `globalThis.__mixtoConnectorRegistry` was already in main
+  (the change only adds a comment to it); no route or action writes it or registers connectors; the test
+  source is not left in the build; and leaving a different registry requires controlling the options
+  Node starts with, that is, already owning the process.
+- The server log, with the level at `debug`: the lines where the test source tries to write its secrets
+  are there, and no secret is.
+- The other password forms use server actions: before the code loads they are submitted by POST, not
+  through the address. Checked in the first-start HTML with the code blocked; sign-in, invitation
+  acceptance and password change use the same (read).
+- Phone (360 px): the buttons wrap to a new line and the box fits the width.
 
-**Queda abierto**
+**Left open**
 
-- Un secreto de una línea, mientras está escrito, queda en el atributo `value` del HTML: React lo
-  copia ahí en todo control que maneja. No se ve en la pantalla ni viaja, pero lo lee quien
-  guarde la página o una extensión que mande el HTML a otro lado. Evitarlo pide que el
-  formulario común (ADR 0027) no maneje el valor de ese control. Ya era así antes de este cambio.
-- Una línea de menos de 16 caracteres de una llave no se busca sola (ADR 0024). Si la fuente
-  repite la llave con otros saltos de línea o partida, esa línea queda a la vista.
+- A one-line secret, while being typed, stays in the HTML `value` attribute: React copies it there on
+  every control it manages. It is not seen on screen or transmitted, but someone who saves the page, or
+  an extension that sends the HTML elsewhere, can read it. Avoiding that requires the shared form
+  (ADR 0027) not to manage that control's value. This predates the change.
+- A line of a key shorter than 16 characters is not searched for on its own (ADR 0024). If the source
+  repeats the key with different line breaks or split up, that line is left visible.

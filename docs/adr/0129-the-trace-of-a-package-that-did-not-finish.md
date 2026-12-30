@@ -1,252 +1,224 @@
-# 0129. El rastro de un paquete que no terminó
+# 0129. The trace of a package that did not finish
 
-Fecha: 2026-11-23. Estado: aceptada, revisada. Arreglo, N3, de mantenimiento.
-Toca rutas sensibles (`scripts/compuerta/` y `.github/workflows/ci.yml`): pasa por revisión propia.
-Sigue el [ADR 0119](0119-the-test-gate-from-main.md) (la compuerta) y el
-[ADR 0107](0107-real-service-suites-are-not-skipped-silently.md) (una suite que necesita un servicio no se salta).
-Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-23. Status: accepted, reviewed. Fix, N3, of maintenance. It touches sensitive paths
+(`scripts/compuerta/` and `.github/workflows/ci.yml`): it gets its own review. It follows [ADR
+0119](0119-the-test-gate-from-main.md) (the gate) and [ADR
+0107](0107-real-service-suites-are-not-skipped-silently.md) (suites needing a service are not skipped).
+Anything marked as a proposal was not requested.
 
-## Qué pasaba
+## What was happening
 
-El 23-nov-2026, en el control, tres paquetes (`apps/web`, `packages/db`,
-`packages/platform`) pasaron el tope de 15 minutos de la compuerta. De eso solo quedó una línea,
-"no terminó en 15 min: posible cuelgue": la salida se borra al terminar el comando, y nadie guardó
-qué procesos seguían vivos ni qué esperaba la base. El mismo árbol corrió en 91 s al repetirse, así
-que el cuelgue es intermitente y no se pudo buscar su causa. Además, el corte de un paquete dejaba a
-sus pruebas fuera de la corrida P, y la comparación "ninguna prueba de main desaparece" las contaba
-como desaparecidas: "desaparecen 3013", 211 motivos de rojo que no eran ciertos y tapaban los tres
-reales.
+On 23-Nov-2026, in the control, three packages (`apps/web`, `packages/db`, `packages/platform`) exceeded
+the gate's 15-minute cap. All that remained was one line, "did not finish in 15 min: possible hang":
+output is deleted when the command ends, and nothing saved which processes were alive or what the
+database was waiting on. The same tree ran in 91 s on repeat, so the hang is intermittent and its cause
+could not be investigated. Also, cutting a package left its tests out of run P, and "no main test
+disappears" counted them as gone: "3013 disappear", 211 false red reasons hiding the three real ones.
 
-## Decisión
+## Decision
 
-**Al pasar su tope, antes de matarlo, el paquete deja un rastro en un archivo que sobrevive a la
-corrida.** Lo guarda `scripts/compuerta/rastro.mjs`; lo llama `correr` (`ejecutar.mjs`) con la opción
-`alVencer`, para la corrida de vitest de cada paso (P, A, C) y para el listado de las pruebas de main.
-El rastro trae:
+**On exceeding its cap, before being killed, a package leaves a trace in a file that survives the run.**
+`scripts/compuerta/rastro.mjs` saves it; `correr` (`ejecutar.mjs`) calls it via `alVencer`, for each
+step's vitest run (P, A, C) and main's test listing. The trace holds:
 
-1. el final de la salida del paquete (hasta 100 000 caracteres) y lo que vitest tenía en marcha:
-   los archivos y las pruebas que empezaron y no terminaron, según el reportero de la compuerta
-   (`reportero.mjs`, que ahora anota inicio y fin de cada archivo y de cada prueba). Hace falta porque
-   con el informe JSON vitest no escribe nada hasta el final, y sin eso la salida de un paquete
-   colgado sale vacía;
-2. los procesos de su grupo y los que cuelgan de ellos aunque estén en otro grupo, con su estado,
-   su tiempo y su línea de comando (`ps -axo`, que sirve igual en macOS y en Linux);
-3. de la base, con `TEST_DATABASE_URL` (que la compuerta ya exige: no se lee ningún `.env`): las
-   sesiones que no están ociosas o están bloqueadas (`pg_stat_activity`: estado, `wait_event_type`,
-   `wait_event`, tiempo, quién las bloquea y la consulta sin valores), los candados sin conceder
-   (`pg_locks`) y, por sesión, cuántos candados consultivos tiene concedidos: las reservas de las
-   pruebas son candados consultivos de sesión (ADR 0098), y así se ve quién tiene los lugares de la
-   compuerta de conexiones (con su nombre de aplicación y su estado). Quien espera su turno hace
-   intentos sin bloquear (`pg_try_advisory_lock`), así que **no** aparece como sesión que espera ni
-   como candado sin conceder: de él solo queda lo que hace el proceso, en los procesos y en lo que
-   vitest tenía en marcha. _(Propuesta: los candados.)_
+1. the tail of the package output (up to 100,000 characters) and what vitest had in progress: files and
+   tests started but unfinished, per the gate's reporter (`reportero.mjs`, which now records each file's
+   and test's start and end). Needed because with the JSON report vitest writes nothing until the end,
+   so a hung package's output would be empty;
+2. its process group and descendants, even in other groups, with state, time and command line
+   (`ps -axo`, same on macOS and Linux);
+3. from the database, via `TEST_DATABASE_URL` (already required by the gate: no `.env` is read):
+   non-idle or blocked sessions (`pg_stat_activity`: state, `wait_event_type`, `wait_event`, time,
+   blockers and the query without values), ungranted locks (`pg_locks`) and each session's granted
+   advisory lock count: test reservations are session advisory locks (ADR 0098), so this shows who holds
+   the connection gate's places (with application name and state). Turn waiters try without blocking
+   (`pg_try_advisory_lock`), so they show up **neither** as waiting sessions nor ungranted locks: only
+   what the process is doing, in processes and vitest's in-progress list. _(Proposal: the locks.)_
 
-**Dónde.** `$XDG_CACHE_HOME/mixto/compuerta-rastros`, o `~/.cache/mixto/compuerta-rastros`;
-`COMPUERTA_RASTROS` la cambia. Carpeta 0700, archivo 0600 creado con `wx`, nombre
-`<fecha>-<paquete>-<8 hex al azar>.txt`: nunca un número de proceso. Al escribir uno nuevo se dejan los
-20 más recientes y se borran los más viejos, solo los que tienen ese nombre; si borrar falla, se anota
-como aviso y se sigue. Su ruta sale en el motivo del paquete, en el resumen.
+**Where.** `$XDG_CACHE_HOME/mixto/compuerta-rastros`, or `~/.cache/mixto/compuerta-rastros`;
+`COMPUERTA_RASTROS` changes it. Folder 0700, file 0600 created with `wx`, name
+`<fecha>-<paquete>-<8 hex al azar>.txt`: never a process number. Writing a new one keeps the 20 most
+recent and deletes older ones, only files with that name pattern; a failed delete is a warning and
+execution continues. Its path appears in the package's reason in the summary.
 
-**La recolección no puede esperar sin plazo.** Tiene un tope de 20 s (`COMPUERTA_RECOLECCION_MS` en las
-pruebas), y sus dos partes que pueden colgarse corren a la vez, cada una como un proceso aparte que
-`correr` mata al vencer su plazo: `ps` (5 s) y `rastro-base.mjs` (la base). Si la base no responde, el
-rastro dice "La base no respondió en N s" y se sigue; el paquete se mata igual. Además `correr` no
-espera a `alVencer` más de 30 s: si se colgara aun así, se mata el paquete y lo que llegue tarde se
-descarta. La base se mira en un hijo y no en el proceso de la compuerta por dos razones: un `pg` que
-no contesta no puede frenar el corte, y el `pg` sale del árbol del PR (la compuerta sale de una copia
-de main que no trae dependencias), así que su código no corre dentro del proceso que da el veredicto.
-El hijo recibe solo `PATH` y `TEST_DATABASE_URL`, y muere con el resto si cortan la compuerta.
+**Collection never waits unbounded.** It has a 20 s cap (`COMPUERTA_RECOLECCION_MS` in tests), and its
+two hang-prone parts run concurrently, each a separate process `correr` kills on timeout: `ps` (5 s) and
+`rastro-base.mjs` (the database). If the database does not respond, the trace says "The database did not
+answer in N s" and continues; the package is killed regardless. Also `correr` waits for `alVencer` at
+most 30 s: if it still hangs, the package is killed and late data discarded. The database is queried in
+a child, not the gate process, for two reasons: an unresponsive `pg` cannot delay the kill, and `pg`
+comes from the PR's tree (the gate, a copy of main, has no dependencies), so its code never runs in the
+verdict process. The child gets only `PATH` and `TEST_DATABASE_URL`, and dies with the rest if the gate
+is interrupted.
 
-**El listado de las pruebas de main** tiene como tope el menor entre 5 minutos y el tope del paquete,
-y si no termina es el mismo "no terminó" (sin contar cuántas pruebas de main quedaron sin correr: no
-se sabe, falta su lista) y rojo.
+**Main's test listing** is capped at the lesser of 5 minutes and the package cap; if unfinished it is
+the same "did not finish" (without counting unrun main tests: unknown, the list is missing) and red.
 
-**Si el comando termina solo mientras se recoge**, no se venció: vale su resultado, no se mata nada
-(su número de grupo ya podría ser de otro proceso) y el rastro se borra antes de entregar el resultado.
+**If the command finishes on its own during collection**, it did not time out: its result stands,
+nothing is killed (its group id might already belong to another) and the trace is deleted before
+returning the result.
 
-**Qué no se escribe** (`limpieza.mjs`, con su prueba). En las consultas, todo valor: cadenas (`'…'`,
-`E'…'`, `$$…$$`, `$tag$…$tag$`), números y comentarios pasan a `?`; lo que queda sin cerrar porque la
-base corta la consulta a 1024 caracteres se descarta hasta el final; y si aun así queda una comilla
-suelta, la consulta no se escribe. En las líneas de comando y en la salida: la clave de una URL
-(`://usuario:clave@`), `NOMBRE=valor` y `--nombre valor` cuando el nombre suena a secreto, los
-`Bearer`, y el valor entero de toda variable de entorno cuyo nombre suene a secreto o a conexión,
-donde aparezca tal cual (no la contraseña suelta de una URL: la clave del control es `postgres`, y
-tacharla taparía medio texto, como el nombre del conector; la de una URL ya se tacha por su forma). Ninguna variable de entorno ni la URL de la base se escriben, y `ps` se llama sin
-`e`, que es lo que muestra el entorno de un proceso. La limpieza de la salida es lo mejor que se puede
-hacer sobre texto libre: lo que no tenga forma de secreto ni sea el valor de una variable conocida no
-se detecta. Por eso la carpeta es 0700 y el archivo 0600.
+**What is not written** (`limpieza.mjs`, with its test). In queries, every value: strings (`'…'`,
+`E'…'`, `$$…$$`, `$tag$…$tag$`), numbers and comments become `?`; anything left unclosed by the
+database's 1024-character query cut is dropped to the end; and if a stray quote remains, the query is
+omitted. In command lines and output: URL passwords (`://usuario:clave@`), `NOMBRE=valor` and
+`--nombre valor` when the name sounds secret, `Bearer` tokens, and the full value of every environment
+variable whose name sounds like a secret or connection, wherever it appears verbatim (not a URL's bare
+password: the control's password is `postgres`, and masking it would cover half the text, such as the
+connector name; URLs are already masked by form). No environment variable or database URL is written,
+and `ps` runs without `e`, which would show process environments. Cleaning free-text output is best
+effort: anything neither secret-shaped nor a known variable's value goes undetected. Hence folder 0700
+and file 0600.
 
-**Un paquete que no terminó no es un paquete que perdió pruebas.** `correrVitest` y `listarVitest`
-devuelven `noTermino` (paquete, paso, tope, ruta del rastro) y ningún `problema`. `index.mjs` junta un
-solo motivo por paquete aunque venza en más de un paso: "`apps/web` no terminó: las pruebas del PR
-pasó el tope de 15 min (N pruebas de main quedaron sin correr; rastro: …)", con N sacada de la lista de
-main de ese paquete. Esas pruebas no entran a "desaparecen". El resultado **sigue siendo rojo**, no se
-puede declarar, y el resumen dice "Paquetes que no terminaron: n". Lo que el PR haya declarado de ese
-paquete no queda "sin uso" por eso, pero tampoco lo arregla: el rojo del paquete no se declara. En
-las cifras de C (informativas) un cuelgue es un aviso con su rastro y las cifras dicen qué paquete no
-cuentan.
+**A package that did not finish has not lost tests.** `correrVitest` and `listarVitest` return
+`noTermino` (package, step, cap, path of the trace) and no `problema`. `index.mjs` produces one reason
+per package even if it times out in several steps: "`apps/web` did not finish: the PR's tests went past
+the cap of 15 min (N tests of main were left unrun; trace: …)", N from main's list for that package.
+Those tests do not count as "disappear". The result **is still red**, cannot be declared, and the
+summary says "Packages that did not finish: n". The PR's declarations about that package are not thereby
+"unused", but neither do they fix it: the package's red is not declarable. In C's figures (informative)
+a hang is a warning with its trace, and the figures name the uncounted package.
 
-_Nota del 2026-11-24:_ desde el [ADR 0139](0139-not-being-able-to-look-is-not-green.md) (parte 2, K1), un
-paquete que no termina en C pide declarar sus archivos de prueba (`igual-con-main-archivo`): sin él
-no se sabe cuáles pasan con main.
+_Note of 2026-11-24:_ since [ADR 0139](0139-not-being-able-to-look-is-not-green.md) (part 2, K1), a
+package that does not finish in C requires declaring its test files (`igual-con-main-archivo`):
+otherwise it is unknown which pass on main.
 
-**La prueba del rastro usa un Postgres de verdad.** `scripts/compuerta-rastro.test.mjs` provoca una
-sesión que espera un candado de otra, con una llave al azar de cada corrida, y comprueba que el
-archivo trae esa sesión con su `wait_event` y que su consulta sale sin el valor. Exige
-`TEST_DATABASE_URL` y falla si falta (ADR 0107). Por eso el trabajo `agnostic` de `ci.yml`, que corre
-`node --test scripts/*.test.mjs`, suma un servicio de Postgres 16 y esa variable. El control local ya
-la exporta.
+**The test of the trace uses a real Postgres.** `scripts/compuerta-rastro.test.mjs` provokes a session
+waiting on another's lock, with a random key per run, and checks the file includes that session with its
+`wait_event` and the query without the value. It requires `TEST_DATABASE_URL` and fails without it (ADR
+0107). So `ci.yml`'s `agnostic` job, running `node --test scripts/*.test.mjs`, adds a Postgres 16
+service and that variable. The local control already exports it.
 
-_Nota del 2026-11-26:_ desde el
-[ADR 0170](0170-a-hang-is-cut-by-a-signal-and-a-silent-death-is-named.md), un vitest que
-termina solo y sin informe también deja un rastro, que dice con qué señal o código terminó, y sus
-pruebas de main tampoco cuentan como desaparecidas. En las pruebas de la compuerta, lo colgado a
-propósito se corta cuando avisa, y `ps` tiene ahí su propio plazo.
+_Note of 2026-11-26:_ since [ADR 0170](0170-a-hang-is-cut-by-a-signal-and-a-silent-death-is-named.md), a
+vitest exiting on its own without a report also leaves a trace, naming the signal or exit code, and its
+main tests do not count as disappeared either. In the gate's tests, deliberately hung processes are cut
+when they signal, and `ps` has its own timeout there.
 
-## Qué supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Que `ps` y `pg` responden en 20 s.** Si no, el rastro lo dice y se sigue; el veredicto no cambia.
-- **Que se puede escribir en la carpeta de caché.** Si no, el motivo del paquete dice "sin rastro (no
-  se pudo guardar…)": el paquete sigue sin terminar y en rojo, y no se pierde ningún dato.
-- **Que las sesiones que se ven son de este paquete.** No lo son: el servidor es uno y corren hasta 4
-  paquetes a la vez. El archivo lo dice y no atribuye ninguna. Quien lee distingue por la consulta y
-  por quién bloquea a quién.
-- **Que sobra con 20 rastros.** Si hacen falta más, se sube la constante; el costo de perder uno viejo
-  es no tener ese rastro, nada más.
+- **That `ps` and `pg` respond within 20 s.** Otherwise the trace says so and continues; the verdict is
+  unchanged.
+- **That the cache folder is writable.** Otherwise the package's reason says "no trace (it could not be
+  saved…)": it is still unfinished and red, and no data is lost.
+- **That the sessions seen belong to this package.** They may not: one server, up to 4 concurrent
+  packages. The file says so and attributes none. Readers tell them apart by query and blocking
+  relations.
+- **That 20 traces suffice.** If not, raise the constant; losing an old one only means not having it.
 
-## Lo que queda fuera
+## Out of scope
 
-- **GitHub Actions no conserva el rastro.** Hace falta subirlo como artefacto, y eso cambia el paso de
-  la compuerta en `ci.yml`.
-- Las variables `COMPUERTA_RASTROS` y `COMPUERTA_RECOLECCION_MS` son para las pruebas, pero la compuerta
-  de verdad también las obedece, como las demás `COMPUERTA_*` (el punto 7 de otro cambio, que no se arregla
-  aquí).
-- Buscar la causa del cuelgue: solo se puede con el rastro de una vez que vuelva a pasar.
+- **GitHub Actions does not keep the trace.** It must be uploaded as an artifact, which changes the gate
+  step in `ci.yml`.
+- The variables `COMPUERTA_RASTROS` and `COMPUERTA_RECOLECCION_MS` are for tests, but the real gate
+  honors them too, like other `COMPUERTA_*` ones (point 7 of another change, not fixed here).
+- Finding the hang's cause: only possible with a trace from a recurrence.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Quien lea un "no terminó" de la compuerta abre el archivo de su motivo antes que nada, y anota en otro
-  cambio lo que ve: procesos, sesiones que esperan y candados sin conceder.
-- Un `correr` nuevo que pueda colgarse de verdad y valga un rastro pasa `alVencer` (hoy lo hacen
-  vitest de cada paquete y su listado, no `biome`, la instalación ni `node:test`).
-- Todo texto nuevo que vaya al rastro pasa por `limpieza.mjs`; una consulta de la base, por
-  `limpiarConsulta`. Una regla nueva de qué se escribe trae su prueba en `compuerta-rastro.test.mjs`.
+- Anyone reading a gate "did not finish" first opens the file named in its reason, and records in
+  another change what they see: processes, waiting sessions and ungranted locks.
+- A new `correr` call that can genuinely hang and merits a trace passes `alVencer` (today each package's
+  vitest and listing do; `biome`, install and `node:test` do not).
+- All new text going into the trace passes through `limpieza.mjs`; database queries through
+  `limpiarConsulta`. A new writing rule brings its test in `compuerta-rastro.test.mjs`.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión propia (Fable 5.2, esfuerzo alto, 2026-11-23). La revisión intentó que el rastro sacara un
-secreto, que la compuerta matara algo ajeno o dejara pasar algo, y que alguna espera no terminara.
-Lo que sigue pasaba y ya no; cada punto tiene su prueba en `scripts/compuerta-rastro.test.mjs` (el
-5, en `scripts/compuerta.test.mjs`), y cada prueba se comprobó rompiendo su arreglo. Todos son
-graves de mantenimiento: ninguno pierde datos del producto ni abre un acceso.
+Own review (Fable 5.2, high effort, 2026-11-23). The review tried to make the trace leak a secret, make
+the gate kill something not its own or let something through, and make a wait never end. The following
+used to happen and no longer does; each point has a test in `scripts/compuerta-rastro.test.mjs` (point
+5's in `scripts/compuerta.test.mjs`), each verified by breaking its fix. All are serious
+maintenance-level findings: none loses product data or grants access.
 
-1. **La línea que el corte de la salida parte ya no se escribe.** La salida se cortaba a 100 000
-   caracteres y después se limpiaba línea por línea. El corte cae en cualquier parte de una línea,
-   y de `postgres://usuario:clave@servidor` puede quedar `usuario:clave@servidor`, que ya no tiene
-   forma de URL ni es el valor entero de ninguna variable. Con una salida que repite la URL (un
-   bucle de reintentos), la clave llegaba al archivo en 12 de las 73 posiciones del corte. Ahora
-   la primera línea de una salida cortada se descarta (`finalDeLaSalida`); una sola línea más larga
-   que el tope no deja nada.
-2. **El valor que sigue a un nombre de secreto se tacha entero.** Se tachaba una sola palabra
-   después de `nombre=` o `nombre:`, y el nombre no podía venir entre comillas. Pasaban la clave de
-   un JSON (`"password":"…"`, también escapado dentro de otro), `Authorization: Token …` (se tachaba
-   `Token` y quedaba la clave), `Cookie: a=b; sid=…` y una frase con espacios. Ahora el nombre
-   admite comillas; un valor entre comillas se tacha hasta su cierre (sin cierre, hasta el final de
-   la línea); y después de `: ` se tacha hasta el final de la línea. Lo que viene después de un
-   valor entre comillas se conserva.
-3. **Lo que responde el hijo de la base es un dato de afuera.** El hijo carga `pg` del árbol del PR,
-   y el proceso de la compuerta escribía en el archivo lo que el hijo dijera, sin mirarlo: con un
-   `pg` que no es el de verdad llegaban la URL de la base con su clave, valores crudos y líneas
-   inventadas (hasta una sección falsa). Y una respuesta con otra forma hacía caer la recolección
-   entera: el paquete quedaba "sin rastro", sin su salida ni sus procesos. Ahora `textoDeLaBase`
-   comprueba cada campo (un número es un número; un estado o un tipo de candado es una palabra de
-   Postgres; un nombre va en una línea, limpio y corto; la consulta pierde otra vez sus valores) y
-   tacha los valores secretos conocidos, que el hijo no recibe. Lo que no calza sale como `-`, y un
-   fallo ahí pierde esa sección, no el rastro. Lo mismo con lo que anota el reportero (lo escribe el
-   proceso de vitest): un dato que no es texto ya no hace caer la recolección, y el nombre de una
-   prueba con saltos de línea ocupa una sola.
-4. **Una corrida no poda sus propios rastros.** La poda protegía solo el archivo recién escrito. Con
-   más de 20 rastros en una corrida (hay 16 paquetes con vitest y hasta cuatro pasos por paquete;
-   pasa justo cuando la máquina entera se queda parada) los primeros se borraban antes de que el
-   resumen mostrara su ruta: de 24, sobrevivían 20. Ahora el proceso recuerda los que escribió y no
-   los poda; los poda la corrida siguiente.
-5. **Las cifras de C dicen qué paquete no cuentan también cuando el cuelgue es solo en C.** La línea
-   de cifras nombraba los paquetes que no terminaron en P, A o el listado, pero no los que no
-   terminan en C. Con una prueba nueva que termina con el código del PR y no con el de main (la
-   prueba de un arreglo de un cuelgue), la línea decía "con el código de main fallan 0" sin más, y
-   esa es la línea que un PR cita.
-6. **Una línea larguísima se corta antes de limpiarla.** Las reglas de `limpiarLinea` cuestan el
-   cuadrado del largo en una línea sin espacios. Medido sin carga: una línea de 99 000 puntos, 4,7
-   s; en base64url, 13,6 s; con trozos de nombres de secreto, 16,5 s. Es código que no suelta el
-   proceso, así que ningún plazo lo corta y la compuerta entera queda detenida ese tiempo, por cada
-   paquete colgado. Ahora una línea de más de 4000 caracteres se corta antes (después de tachar los
-   valores conocidos sobre la línea entera), y la palabra que queda a medias se descarta, porque
-   tampoco se puede limpiar con seguridad.
-7. **La prueba de la base no se cuelga ni deja conexiones abiertas si falla.** La espera a que la
-   sesión llegara a esperar el candado no tenía fin. Si no llegaba (comprobado con un plazo de
-   candado de 1 ms en la conexión), la prueba se cortaba a los 60 s, pero el bucle seguía vivo: no
-   corría el `finally`, quedaban tres conexiones abiertas y el proceso del archivo no terminaba
-   nunca (seguía vivo a los 112 s, hasta que se lo mató). Ahora la espera tiene un tope que no decide
-   si la prueba pasa: solo hace que falle. El escenario cierra al dueño del candado antes de esperar
-   a la otra sesión, así que cerrar no depende de que la consulta de soltar funcione. Además, un
-   proceso de la prueba que ya terminó sale de la lista de los que se matan al final: `after` mata
-   por número de grupo, y ese número ya puede ser de otro.
+1. **The line split by truncation is no longer written.** Output was cut to 100,000 characters, then
+   cleaned line by line. The cut can fall mid-line, leaving `usuario:clave@servidor` from
+   `postgres://usuario:clave@servidor`, neither URL-shaped nor any variable's full value. With output
+   repeating the URL (a retry loop), the password reached the file in 12 of 73 cut positions. Now the
+   first line of truncated output is discarded (`finalDeLaSalida`); a single line over the cap leaves
+   nothing.
+2. **The whole value after a secret's name is masked.** Only one word after `nombre=` or `nombre:` was
+   masked, and quoted names were not matched. Leaking: a JSON password (`"password":"…"`, also escaped
+   inside another), `Authorization: Token …` (`Token` masked, key left), `Cookie: a=b; sid=…` and
+   space-containing phrases. Now names may be quoted; quoted values are masked to the closing quote
+   (without one, to end of line); and after `: ` masking runs to end of line. Text after a quoted value
+   is kept.
+3. **The database child's output is external data.** The child loads `pg` from the PR's tree, and the
+   gate wrote whatever it said unchecked: with a fake `pg`, the database URL with password, raw values
+   and fabricated lines (even a fake section) got through. And an unexpected response shape crashed
+   collection: the package was left "without a trace", no output or processes. Now `textoDeLaBase`
+   validates each field (numbers are numbers; states and lock types are Postgres words; names are
+   single, clean, short lines; queries lose their values again) and masks known secrets, which the child
+   never receives. Nonconforming values appear as `-`, and a failure there loses only that section.
+   Likewise the reporter's notes (written by vitest's process): non-text data no longer crashes
+   collection, and a test name with newlines takes one line.
+4. **A run does not prune its own traces.** Pruning protected only the latest file. With over 20 traces
+   in one run (16 vitest packages, up to four steps each; exactly when the whole machine stalls), the
+   first were deleted before the summary showed their paths: of 24, 20 survived. Now the process
+   remembers what it wrote and skips them; the next run prunes them.
+5. **C's figures name uncounted packages even when only C hangs.** The line named packages unfinished in
+   P, A or listing, not C. With a new test finishing on the PR's code but not main's (a hang fix's
+   test), it said just "with main's code 0 fail", the line a PR quotes.
+6. **Very long lines are cut before cleaning.** `limpiarLinea`'s rules are quadratic on lines without
+   spaces. Measured unloaded: 99,000 dots, 4.7 s; base64url, 13.6 s; secret-name fragments, 16.5 s. It
+   blocks the process, so no timeout interrupts it, stalling the whole gate per hung package. Now lines
+   over 4000 characters are cut first (after masking known values across the whole line), and the half
+   word left is discarded, since it cannot be safely cleaned.
+7. **The database test neither hangs nor leaks connections on failure.** Waiting for the session to
+   block on the lock was unbounded. If it never did (checked with a 1 ms lock timeout on the
+   connection), the test was cut at 60 s but the loop lived on: `finally` never ran, three connections
+   stayed open and the file's process never ended (still alive at 112 s, until killed). Now the wait has
+   a cap that never decides a pass, only a failure. The scenario closes the lock owner before waiting on
+   the other session, so teardown does not depend on the release query. Also, a finished test process
+   leaves the end-of-run kill list: `after` kills by group id, which might belong to another by then.
 
-**Medido en la revisión.**
+**Measured in the review.**
 
-- La compuerta de main (f384aae, de donde parte la rama; main avanzó después solo en documentos)
-  contra la punta del PR (fd9b27a), dentro del turno: VERDE, 266 s. P 5661 pruebas, 0 fallan, 0 sin
-  aserción, 0 saltadas; A 0 paquetes; pruebas de main 5661, desaparecen 0; `node:test` 402;
-  recorridos 99 y 99. Coincide con lo que dice el PR, que no declara nada. Ese paso corre también
-  el `compuerta.test.mjs` de main contra el código del PR: pasa.
-- Con la revisión: `scripts/compuerta-rastro.test.mjs` pasa de 24 a 32 pruebas, y
-  `scripts/compuerta.test.mjs` suma una. La misma compuerta de main sobre la rama revisada: VERDE,
-  255 s, las mismas cifras y `node:test` 411, sin pedir ninguna declaración.
-- Lo que no se pudo provocar: que el tope mate un grupo ajeno. Con `process.kill` espiado, `correr`
-  no manda ninguna señal a un grupo si el comando termina solo mientras se recoge, si la
-  recolección pasa su plazo con el comando ya terminado, ni con `cortarTodo()` después o durante;
-  en el caso de control (un comando colgado de verdad) manda una, a su grupo. El conteo de sesiones
-  justo después de cerrar las conexiones no falló ninguna de 700 vueltas, 400 de ellas con la
-  máquina cargada.
+- Main's gate (f384aae, the branch base; main later moved only in docs) against the PR head (fd9b27a),
+  within the turn: GREEN, 266 s. P 5661 tests, 0 fail, 0 without assertion, 0 skipped; A 0 packages;
+  tests of main 5661, 0 disappear; `node:test` 402; walkthroughs 99 and 99. Matches the PR's claims,
+  which declare nothing. That step also runs main's `compuerta.test.mjs` against the PR's code: passes.
+- With the review: `scripts/compuerta-rastro.test.mjs` goes from 24 to 32 tests, and
+  `scripts/compuerta.test.mjs` adds one. Main's gate on the reviewed branch: GREEN, 255 s, same figures,
+  `node:test` 411, no declarations requested.
+- Not provocable: the cap killing another's group. With `process.kill` spied, `correr` signals no group
+  when the command finishes during collection, when collection times out after the command finished, or
+  with `cortarTodo()` during or after; in the control case (really hung command) it signals once, its
+  group. The session count right after closing connections did not fail in 700 rounds, 400 on a loaded
+  machine.
 
-**Lo que se supone después de la revisión, y qué pasa si falla.**
+**Assumptions after the review, and what happens if they fail.**
 
-- **Que dos compuertas a la vez no suman más de 20 rastros nuevos mientras una sigue corriendo.**
-  Cada corrida protege los suyos, no los de otra. Si pasa, el resumen de la primera nombra un
-  archivo que la segunda podó: se pierde ese rastro, nada más. En el camino normal las compuertas
-  corren de a una, dentro del turno.
-- **Que la última línea de la salida está entera.** El paquete sigue escribiendo cuando se lee su
-  salida. Si su última línea quedó a medio escribir justo dentro de una clave, ese trozo no tiene
-  forma de secreto. No se descarta porque la última línea es lo que más dice de un cuelgue.
+- **That two concurrent gates do not produce over 20 new traces while one is running.** Each run
+  protects only its own. If it happens, the first's summary names a file the second pruned: just that
+  trace is lost. Normally gates run one at a time, within the turn.
+- **That the output's last line is complete.** The package keeps writing while output is read. A last
+  line half-written inside a key would not look like a secret. It is kept because the last line says the
+  most about a hang.
 
-**Lo que sigue sin cerrar** (menores; van a issues):
+**What remains open** (minor findings; go to issues):
 
-- Dos compuertas a la vez pueden podarse rastros de una corrida en marcha (el primer supuesto de
-  arriba). Cerrarlo pide saber desde un proceso si otra corrida sigue viva.
-- Formas de secreto que no se reconocen: opciones cortas (`-pclave`, `-a clave`, `-password clave`),
-  `pwd=` y `contraseña=`, las claves con forma propia (`sk-…`, `ghp_…`, un JWT, un bloque PEM), una
-  clave de URL con `/` o `@` sin codificar, y `--password "con espacios"` (en `ps` las comillas no
-  se ven: se tacha la primera palabra). En las consultas, un valor sin comillas (`SET x TO valor`)
-  y las cadenas con barra cuando el servidor tiene `standard_conforming_strings` apagado.
-- La carpeta: si `COMPUERTA_RASTROS` apunta a una carpeta que ya existía (o a un enlace), se le
-  ponen permisos 0700 a esa carpeta; y una ruta relativa en `XDG_CACHE_HOME` o en
-  `COMPUERTA_RASTROS` se acepta, con lo que el rastro puede quedar dentro del repo. Un paquete con
-  un nombre fuera de `[A-Za-z0-9_.-]` deja un rastro que la poda nunca borra.
-- Leer el archivo del reportero y escribir el rastro son llamadas que no sueltan el proceso: con un
-  disco que no contesta, el plazo de 30 s de `correr` no llega a cortar (su comentario dice que sí).
-- Con un paquete que no terminó, todas las declaraciones del PR sobre ese paquete se dan por
-  usadas, también las que no dependen de la corrida (`afloja`, `supresion`, `config`) y también
-  cuando solo se colgó A o el listado. El resultado ya es rojo; al arreglar el cuelgue vuelven a
-  mirarse.
-- El motivo de un listado que no termina dice "no se pudo contar las pruebas de main que quedaron
-  sin correr", aunque esas pruebas sí corren en P: lo que no se sabe es si alguna desapareció.
-- Un rastro que se descarta porque el comando terminó solo ya podó uno viejo: quedan 19.
-- Un paso previo del `scripts.test` que se cuelga sigue contando las pruebas del paquete como
-  desaparecidas (el PR lo deja abierto como "sin rastro", pero también trae de vuelta la lista
-  larga de motivos).
-- La posición de un error en un archivo con nombre de secreto (`session.ts:45:10`) sale tachada
-  (`session.ts:***`): la regla toma el nombre del archivo por el de un secreto. Ya pasaba antes de
-  la revisión; se pierde la línea, no se escribe nada de más.
-- De las pruebas: `Candados consultivos concedidos…candados=1` calza con cualquier sesión del
-  servidor, no solo con la de la prueba; y `process.kill(pid, 0)` sobre un número que ya pudo pasar
-  a otro proceso da un rojo falso (nunca un verde), igual que una prueba que ya estaba en main.
+- Two concurrent gates can prune each other's in-progress traces (first assumption above). Closing it
+  needs one process knowing whether another run is alive.
+- Secret forms not recognized: short options (`-pclave`, `-a clave`, `-password clave`), `pwd=` and
+  `contraseña=`, self-shaped keys (`sk-…`, `ghp_…`, a JWT, a PEM block), URL passwords with unencoded
+  `/` or `@`, and `--password "con espacios"` (`ps` drops quotes: only the first word is masked). In
+  queries, unquoted values (`SET x TO valor`) and backslash strings when the server has
+  `standard_conforming_strings` off.
+- The folder: if `COMPUERTA_RASTROS` names an existing folder (or a link), it is chmodded 0700; and
+  relative paths in `XDG_CACHE_HOME` or `COMPUERTA_RASTROS` are accepted, so traces can land inside the
+  repo. A package name outside `[A-Za-z0-9_.-]` leaves a trace pruning never deletes.
+- Reading the reporter file and writing the trace are blocking calls: with an unresponsive disk,
+  `correr`'s 30 s timeout cannot fire (its comment says it does).
+- For an unfinished package all its PR declarations count as used, including run-independent ones
+  (`afloja`, `supresion`, `config`), even when only A or listing hung. The result is already red; once
+  the hang is fixed they are re-examined.
+- An unfinished listing's reason says "the tests of main that were left unrun could not be counted",
+  though those tests do run in P: what is unknown is whether any disappeared.
+- A trace discarded because the command finished has already pruned an old one: 19 remain.
+- A hanging `scripts.test` pre-step still counts the package's tests as disappeared (left open by the PR
+  as "without a trace", but it also brings back the long reason list).
+- An error position in a secret-named file (`session.ts:45:10`) comes out masked (`session.ts:***`): the
+  rule reads the filename as a secret name. Pre-existing; the line is lost, nothing extra written.
+- In tests: `Candados consultivos concedidos…candados=1` matches any server session, not only the
+  test's; and `process.kill(pid, 0)` on a possibly reused pid gives a false red (never green), as does a
+  test already in main.

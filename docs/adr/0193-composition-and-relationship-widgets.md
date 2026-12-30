@@ -1,333 +1,333 @@
-# 0193. Widgets de composición y de relación: lo que cada uno lee, sus topes y lo que no dibuja
+# 0193. Composition and relationship widgets: what each one reads, its caps and what it does not draw
 
-Fecha: 2026-11-27. Estado: propuesto, en otro cambio. Tarea 15 de F2 (N3). Toca tres rutas
-sensibles: `packages/widgets/src/view.ts`, `apps/web/src/server/query-run.ts` y
-`apps/web/src/server/page-data.ts`. Las tres solo suman el rótulo de columnas que ya están en el
-resultado (punto 10): no cambian qué datos salen ni a quién. Describe la primera tanda (dona, barras al 100 %, mapa de calor, árbol de rectángulos y
-dispersión), con su componente sobre el gráfico común del ADR 0194. La sección «Lo que falta» dice
-qué queda.
+Date: 2026-11-27. Status: proposed, in another change. F2 task 15 (N3). It touches three sensitive
+paths: `packages/widgets/src/view.ts`, `apps/web/src/server/query-run.ts` and
+`apps/web/src/server/page-data.ts`. The three only add the label of columns that are already in the
+result (point 10): they do not change which data goes out or to whom. It describes the first batch (donut, 100% bars, heat map, treemap and
+scatter), with its component over the common chart of ADR 0194. The section "What is missing" says
+what is left.
 
-## Qué se construye
+## What is built
 
-La tarea son las dos tandas del catálogo (el registro interno, «Catálogo de widgets de F2»), en dos
-PR (decisión del orquestador, 27-nov-2026):
+The task is the two batches of the catalog (the internal record, "Catalog of F2 widgets"), in two
+PRs (decision of the orchestrator, 27-Nov-2026):
 
-| PR                        | Composición                                 | Relación y distribución                  |
-| ------------------------- | ------------------------------------------- | ---------------------------------------- |
-| 1, «Parte de otro cambio» | Dona, árbol de rectángulos, barras al 100 % | Dispersión con cuadrantes, mapa de calor |
-| 2, «Cierra otro cambio»   | Embudo, diagrama de flujos                  | Histograma, diagrama de caja, radar      |
+| PR                          | Composition               | Relationship and distribution    |
+| --------------------------- | ------------------------- | -------------------------------- |
+| 1, "Part of another change" | Donut, treemap, 100% bars | Scatter with quadrants, heat map |
+| 2, "Closes another change"  | Funnel, flow diagram      | Histogram, box plot, radar       |
 
-Los tipos de la primera tanda: `donut`, `treemap`, `percent-bars`, `scatter` y `heatmap`, cada uno
-en su `packages/widget-<tipo>` con el molde del ADR 0173 y la pieza común del 0184.
+The types of the first batch: `donut`, `treemap`, `percent-bars`, `scatter` and `heatmap`, each one
+in its `packages/widget-<tipo>` with the mold of ADR 0173 and the common piece of 0184.
 
-## Decisión
+## Decision
 
-### 1. Cada widget lee su resultado en un modelo, aparte de dibujarlo
+### 1. Each widget reads its result into a model, apart from drawing it
 
-Cada paquete tiene `model.ts`: una función pura que recibe el resultado (`WidgetResult`) y las
-opciones que cambian la lectura, y devuelve lo que se dibuja y lo que no. El componente no calcula
-nada: arma la opción del gráfico con el modelo. Así cada regla de abajo tiene su prueba sin
-navegador (`model.test.ts`).
+Each package has `model.ts`: a pure function that receives the result (`WidgetResult`) and the
+options that change the reading, and returns what is drawn and what is not. The component computes
+nothing: it builds the chart option with the model. That way each rule below has its test without a
+browser (`model.test.ts`).
 
-### 2. Las reglas de lectura
+### 2. The reading rules
 
-| Widget         | Qué es una parte                                          | Lo que no se dibuja, y cómo se dice                                                                  |
-| -------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `donut`        | Una fila; su parte del total es valor / suma              | Lo que no es mayor que cero (`skipped`): no tiene tamaño ni entra al total                           |
-| `treemap`      | Una fila; con dos campos, grupo y parte                   | Igual que la dona                                                                                    |
-| `percent-bars` | Categoría × serie; las filas repetidas se **suman**       | Un negativo no compone (`negatives`); una barra sin total queda vacía                                |
-| `scatter`      | Una fila con sus dos medidas                              | Fila sin alguna de las dos (`skipped`); puntos pasado el tope (`hidden`)                             |
-| `heatmap`      | El cruce de columna y fila; repetido, **vale el primero** | Fila sin valor (`skipped`), cruce repetido (`repeated`), columnas y filas pasado el tope (`hidden…`) |
+| Widget         | What a part is                                                 | What is not drawn, and how it is said                                                                        |
+| -------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `donut`        | A row; its share of the total is value / sum                   | What is not greater than zero (`skipped`): it has no size and does not enter the total                       |
+| `treemap`      | A row; with two fields, group and part                         | Same as the donut                                                                                            |
+| `percent-bars` | Category × series; repeated rows are **added**                 | A negative does not compose (`negatives`); a bar without a total is left empty                               |
+| `scatter`      | A row with its two measures                                    | A row without one of the two (`skipped`); points past the cap (`hidden`)                                     |
+| `heatmap`      | The crossing of column and row; repeated, **the first counts** | A row without a value (`skipped`), repeated crossing (`repeated`), columns and rows past the cap (`hidden…`) |
 
-- **Sumar o no lo repetido.** Una composición es aditiva, así que `percent-bars` suma. En el mapa de
-  calor la medida puede ser un promedio: sumar daría un número que no existe, así que vale el
-  primero y el resto se cuenta para decirlo. El motor de forma agrupa por las dos dimensiones, así
-  que un cruce repetido solo llega si la página se armó sin agrupar.
-- **Las series de `percent-bars`** salen de la ranura `series` (una dimensión, con la primera
-  medida) o, sin ella, de cada medida de `values`.
-- **Los cuadrantes de `scatter`** salen de una línea por eje: promedio (de fábrica), mediana o un
-  valor a mano, calculados **sobre los puntos que se dibujan**. Un punto sobre una línea cuenta
-  arriba o a la derecha (`quadrantOf`). Sin las dos líneas no hay cuadrantes.
-- **Dos valores son la misma parte** solo si son del mismo tipo y se escriben igual (`partKey`):
-  `1` y `"1"` son filas distintas.
-- **Los valores se guardan como llegaron** (`raw`) al lado del número con que se dibujan: se
-  escriben desde `raw`, sin pasar por `Number` (ADR 0173, «Qué se supone»). Lo que se calcula (un
-  total, la suma de «Otros») sí es un `Number`: con más de 15 dígitos pierde cifras.
+- **Adding or not what is repeated.** A composition is additive, so `percent-bars` adds. In the heat
+  map the measure can be an average: adding would give a number that does not exist, so the first
+  counts and the rest is counted in order to say it. The shape engine groups by the two dimensions, so
+  a repeated crossing only arrives if the page was built without grouping.
+- **The series of `percent-bars`** come out of the `series` slot (a dimension, with the first
+  measure) or, without it, of each measure of `values`.
+- **The quadrants of `scatter`** come out of a line per axis: average (by default), median or a
+  value by hand, computed **over the points that are drawn**. A point on a line counts as
+  above or to the right (`quadrantOf`). Without the two lines there are no quadrants.
+- **Two values are the same part** only if they are of the same type and are written the same (`partKey`):
+  `1` and `"1"` are different rows.
+- **The values are kept as they arrived** (`raw`) next to the number they are drawn with: they are
+  written from `raw`, without going through `Number` (ADR 0173, "What is assumed"). What is computed (a
+  total, the sum of "Otros") is indeed a `Number`: with more than 15 digits it loses figures.
 
-### 3. Topes: nunca se dibuja más de lo que la opción dice
+### 3. Caps: never is more drawn than the option says
 
-| Widget         | Opción (fábrica; mínimo–máximo)                    | Al llegar al tope                                                      |
-| -------------- | -------------------------------------------------- | ---------------------------------------------------------------------- |
-| `donut`        | `maxSlices` (6; 2–24)                              | Lo que pasa se junta en una parte, «Otros»                             |
-| `treemap`      | `maxItems` (30; 2–200)                             | Igual; con dos niveles, «Otros» es un grupo al final                   |
-| `percent-bars` | `maxCategories` (12; 2–50) y `maxSeries` (6; 2–12) | Barras y series que pasan se suman en «Otros»                          |
-| `scatter`      | `maxPoints` (500; 10–2000) y `maxGroups` (6; 2–12) | Los puntos que siguen no se dibujan y se cuentan; los grupos se juntan |
-| `heatmap`      | `maxColumns` (31; 2–60) y `maxRows` (24; 2–40)     | Las que siguen no se dibujan y se cuentan                              |
+| Widget         | Option (default; minimum–maximum)                    | On reaching the cap                                                         |
+| -------------- | ---------------------------------------------------- | --------------------------------------------------------------------------- |
+| `donut`        | `maxSlices` (6; 2–24)                                | What goes over is joined into one part, "Otros"                             |
+| `treemap`      | `maxItems` (30; 2–200)                               | Same; with two levels, "Otros" is a group at the end                        |
+| `percent-bars` | `maxCategories` (12; 2–50) and `maxSeries` (6; 2–12) | Bars and series that go over are added into "Otros"                         |
+| `scatter`      | `maxPoints` (500; 10–2000) and `maxGroups` (6; 2–12) | The points that follow are not drawn and are counted; the groups are joined |
+| `heatmap`      | `maxColumns` (31; 2–60) and `maxRows` (24; 2–40)     | Those that follow are not drawn and are counted                             |
 
-El «resto» que ya trae el motor de forma (`restRow`) se junta con lo que pasó del tope y ocupa su
-lugar: con él tampoco se pasa del tope (`capParts(…, merged)`). Seis series, seis grupos y seis
-partes de fábrica porque la paleta del tema tiene seis colores: con más, se repiten.
+The "rest" the shape engine already brings (`restRow`) is joined with what went over the cap and takes its
+place: with it the cap is not exceeded either (`capParts(…, merged)`). Six series, six groups and six
+parts by default because the theme palette has six colors: with more, they repeat.
 
-La dona salía con ocho partes (revisión del contrato, hallazgo 5): la séptima tomaba el color de la
-primera y, en el anillo, quedaban pegadas; en la lista había dos muestras iguales. Se miraron dos
-caminos. Repartir los colores para que dos vecinas no se repitan arregla el anillo, pero no la
-lista: con siete partes y seis colores, dos partes siguen con la misma muestra y el color ya no
-nombra una parte. Bajar el tope de fábrica a lo que da la paleta arregla las dos cosas, y es la
-misma regla que ya tenían las series y los grupos. Va eso: `maxSlices` de fábrica es
-`PALETTE_FILLS.length` (los colores de la paleta, que `legend.test.tsx` compara con los del tema),
-con «Otros» incluida, y `model.test.ts` comprueba que con las opciones de fábrica ninguna parte
-repite color, tampoco la última con la primera. Quien sube el tope a mano acepta colores repetidos;
-la lista sigue diciendo el nombre de cada una. El esquema `donut.v1.json` cambió su valor de
-fábrica sin versión nueva porque la dona no ha llegado a main: no hay ninguna página guardada con
-ella.
+The donut came out with eight parts (review of the contract, finding 5): the seventh took the color of the
+first and, in the ring, they were stuck together; in the list there were two equal swatches. Two
+paths were looked at. Sharing out the colors so that two neighbors do not repeat fixes the ring, but not the
+list: with seven parts and six colors, two parts still have the same swatch and the color no longer
+names a part. Lowering the default cap to what the palette gives fixes both things, and it is the
+same rule the series and the groups already had. That goes: `maxSlices` by default is
+`PALETTE_FILLS.length` (the colors of the palette, which `legend.test.tsx` compares with those of the theme),
+with "Otros" included, and `model.test.ts` checks that with the default options no part
+repeats a color, not even the last with the first. Whoever raises the cap by hand accepts repeated colors;
+the list still says the name of each one. The schema `donut.v1.json` changed its default
+value without a new version because the donut has not reached main: there is no page saved with
+it.
 
-### 4. Lo que sumó la pieza común
+### 4. What the common piece added
 
-`@mixto/widgets-kit/parts` (nuevo, con `parts.test.ts`), porque lo usan los cinco: `slotColumn`,
-`slotSize` y `cell` (leer una ranura), `positive`, `partKey`, `capParts`, y la lectura de opciones
-que faltaba en `choices` (`intOf`, `numberOf`, `textOf`, `written`).
+`@mixto/widgets-kit/parts` (new, with `parts.test.ts`), because the five use it: `slotColumn`,
+`slotSize` and `cell` (reading a slot), `positive`, `partKey`, `capParts`, and the reading of options
+that was missing in `choices` (`intOf`, `numberOf`, `textOf`, `written`).
 
-Un texto de una opción (`totalLabel`, el nombre de un cuadrante) se guarda como llega: la copia
-congelada no admite `trim()` (no es un dato llano, `freezeOptionRules`). Un texto vacío o de puro
-espacio vale como «sin texto» al dibujar (`written`).
+A text of an option (`totalLabel`, the name of a quadrant) is saved as it arrives: the frozen
+copy does not admit `trim()` (it is not a plain data, `freezeOptionRules`). An empty or all-blank
+text counts as "no text" on drawing (`written`).
 
-### 5. Lo que se pidió a la capa de gráficos
+### 5. What was asked of the chart layer
 
-Va en el PR base de la tarea 14 (ADR 0194), no aquí: los módulos treemap, markLine y markArea (los
-cuadrantes y su nombre), sankey, boxplot y radar; que la capa escriba con `valueFormat` las
-etiquetas del árbol y de las líneas; la leyenda común en HTML; y `WidgetChart` sin título visible.
-El tamaño del punto por una tercera medida no va: el porqué no lo pide.
+It goes in the base PR of task 14 (ADR 0194), not here: the modules treemap, markLine and markArea (the
+quadrants and their name), sankey, boxplot and radar; that the layer write with `valueFormat` the
+labels of the tree and of the lines; the common legend in HTML; and `WidgetChart` without a visible title.
+The size of the point by a third measure does not go: the why does not ask for it.
 
-### 6. Lo que sumó la segunda ronda a la pieza común (29-nov-2026)
+### 6. What the second round added to the common piece (29-Nov-2026)
 
-- `@mixto/widgets-kit/chart-shape`: `chartShape(columna, forma, mayor)` da el `valueFormat` de una
-  medida para la capa, con la misma regla que `writers.value` (abrevia sola desde un millón y,
-  abreviada, suelta los decimales de la columna). `shapeOf` es la forma de la columna con un cambio
-  encima. La tarea 14 tiene la misma regla privada en `series.ts` (rama `claude/f2-t14`): cuando
-  las dos estén en main, conviene que `series.ts` use esta.
-- `ChartLegend` acepta `details`: lo que el widget dice de cada parte (la dona, su valor y su
-  parte del total), en el mismo orden que los nombres. Sin `details` es la de antes.
-- La opción de cada gráfico se arma en `chart.ts` del paquete, una función pura; su prueba la pasa
-  por `checkChartOption` de la capa (sin estilo ni formateadores). Por eso cada widget declara
+- `@mixto/widgets-kit/chart-shape`: `chartShape(columna, forma, mayor)` gives the `valueFormat` of a
+  measure for the layer, with the same rule as `writers.value` (it abbreviates on its own from a million and,
+  abbreviated, drops the decimals of the column). `shapeOf` is the form of the column with a change
+  on top. Task 14 has the same rule private in `series.ts` (branch `claude/f2-t14`): when
+  both are in main, it is best that `series.ts` use this one.
+- `ChartLegend` accepts `details`: what the widget says of each part (the donut, its value and its
+  share of the total), in the same order as the names. Without `details` it is the earlier one.
+- The option of each chart is built in the package's `chart.ts`, a pure function; its test passes it
+  through `checkChartOption` of the layer (without style or formatters). That is why each widget declares
   `@mixto/charts`.
 
-### 7. Las opciones y el porqué de cada valor de fábrica (29-nov-2026)
+### 7. The options and the why of each default value (29-Nov-2026)
 
-Los topes van en el punto 3. Lo que todos los que escriben un valor comparten (`format`,
-`decimals`, `abbreviate`) va de fábrica como en el ADR 0173: la forma de la columna, sus
-decimales y abreviar desde un millón.
+The caps go in point 3. What all those that write a value share (`format`,
+`decimals`, `abbreviate`) goes by default as in ADR 0173: the form of the column, its
+decimals and abbreviating from a million.
 
-| Widget         | Opción                                                  | De fábrica        | Por qué                                                                                               |
-| -------------- | ------------------------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------- |
-| `donut`        | `shape` (`donut`, `pie`)                                | `donut`           | El hueco deja lugar al total, que es lo primero que se pregunta de un reparto.                        |
-| `donut`        | `showTotal`                                             | sí                | Sin el total, las partes no dicen de cuánto son.                                                      |
-| `donut`        | `totalLabel`                                            | sin texto         | Vale «Total»; un nombre propio solo si el total no se entiende solo.                                  |
-| `donut`        | `showLegend`                                            | sí                | El color solo no nombra una parte, y la lista se lee sin pasar el cursor.                             |
-| `donut`        | `legendValues` (`both`, `value`, `share`, `none`)       | `both`            | Se pregunta cuánto es y cuánto pesa: los dos sin pasar el cursor.                                     |
-| `treemap`      | `labels` (`value`, `share`, `name`)                     | `value`           | Igual que una tabla: el valor como llegó. La parte o solo el nombre, por la capa (ADR 0204).          |
-| `percent-bars` | `orientation` (`horizontal`, `vertical`)                | `horizontal`      | Los nombres de las categorías se leen enteros a lo ancho, también en teléfono.                        |
-| `percent-bars` | `showLegend`                                            | sí                | Las series se distinguen solo por color: hay que nombrarlas.                                          |
-| `percent-bars` | `showLabels`                                            | no                | En tramos angostos la cifra no cabe y tapa el dibujo; el aviso la dice.                               |
-| `scatter`      | `xLine`, `yLine` (`average`, `median`, `value`, `none`) | `average`         | Arriba o abajo del promedio es la lectura más común; la mediana y un valor a mano quedan a un cambio. |
-| `scatter`      | `xValue`, `yValue`                                      | sin número        | Solo sirven con `value`.                                                                              |
-| `scatter`      | `topRight`, `topLeft`, `bottomLeft`, `bottomRight`      | sin nombre        | El nombre depende de qué se mide; sin uno, la cuenta usa el lugar («Arriba a la derecha»).            |
-| `scatter`      | `showCounts`                                            | sí                | Cuántos caen en cada cuadrante es lo que el dibujo pregunta, y contar puntos a ojo no se puede.       |
-| `scatter`      | `showLegend`                                            | sí                | Solo con la ranura `group`: un color por grupo necesita su nombre.                                    |
-| `scatter`      | `xDecimals`, `yDecimals`                                | los de la columna | Cada eje es una medida distinta, cada una con su forma.                                               |
-| `heatmap`      | `showValues`                                            | no                | Con 31 columnas la cifra no cabe en la celda; el color y el aviso dicen el valor.                     |
-| `heatmap`      | `showScale`                                             | sí                | Sin la escala, un color no dice cuánto es.                                                            |
-| `heatmap`      | `scaleFrom` (`min`, `zero`)                             | `min`             | Del menor al mayor se ven las diferencias; desde cero, solo si el cero importa.                       |
+| Widget         | Option                                                  | Default             | Why                                                                                                        |
+| -------------- | ------------------------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `donut`        | `shape` (`donut`, `pie`)                                | `donut`             | The hole leaves room for the total, which is the first thing asked of a split.                             |
+| `donut`        | `showTotal`                                             | yes                 | Without the total, the parts do not say of how much they are.                                              |
+| `donut`        | `totalLabel`                                            | no text             | "Total" holds; an own name only if the total is not understood on its own.                                 |
+| `donut`        | `showLegend`                                            | yes                 | Color alone does not name a part, and the list is read without hovering.                                   |
+| `donut`        | `legendValues` (`both`, `value`, `share`, `none`)       | `both`              | How much it is and how much it weighs are asked: both without hovering.                                    |
+| `treemap`      | `labels` (`value`, `share`, `name`)                     | `value`             | Like a table: the value as it arrived. The share or only the name, through the layer (ADR 0204).           |
+| `percent-bars` | `orientation` (`horizontal`, `vertical`)                | `horizontal`        | The names of the categories read whole across, also on phone.                                              |
+| `percent-bars` | `showLegend`                                            | yes                 | The series are told apart only by color: they have to be named.                                            |
+| `percent-bars` | `showLabels`                                            | no                  | In narrow segments the figure does not fit and covers the drawing; the tooltip says it.                    |
+| `scatter`      | `xLine`, `yLine` (`average`, `median`, `value`, `none`) | `average`           | Above or below the average is the most common reading; the median and a value by hand are one change away. |
+| `scatter`      | `xValue`, `yValue`                                      | no number           | They only serve with `value`.                                                                              |
+| `scatter`      | `topRight`, `topLeft`, `bottomLeft`, `bottomRight`      | no name             | The name depends on what is measured; without one, the count uses the place ("Arriba a la derecha").       |
+| `scatter`      | `showCounts`                                            | yes                 | How many fall in each quadrant is what the drawing asks, and points cannot be counted by eye.              |
+| `scatter`      | `showLegend`                                            | yes                 | Only with the `group` slot: one color per group needs its name.                                            |
+| `scatter`      | `xDecimals`, `yDecimals`                                | those of the column | Each axis is a different measure, each with its form.                                                      |
+| `heatmap`      | `showValues`                                            | no                  | With 31 columns the figure does not fit in the cell; the color and the tooltip say the value.              |
+| `heatmap`      | `showScale`                                             | yes                 | Without the scale, a color does not say how much it is.                                                    |
+| `heatmap`      | `scaleFrom` (`min`, `zero`)                             | `min`               | From lowest to highest the differences are seen; from zero, only if zero matters.                          |
 
-### 8. El nombre de una columna (29-nov-2026)
+### 8. The name of a column (29-Nov-2026)
 
-En el dataset, una columna puede no tener rótulo: `label` es `null` de fábrica
-(`datasetColumnSchema` en `packages/core/src/datasets.ts`, y `plainColumn` lo deja así). Su
-`name` es el nombre técnico que da la fuente (`ventas_netas`): no es una clave de idioma ni lo
-eligió la persona para quien mira. Hasta la quinta ronda los widgets dibujaban ese nombre como
-encabezado de la raíz del árbol de dos niveles, en el aviso de la dona, del mapa de calor y del
-árbol, en la leyenda de las barras al 100 % cuando las series son medidas y en la de la dispersión
-sin grupos (revisión del contrato, hallazgo 4).
+In the dataset, a column can have no label: `label` is `null` by default
+(`datasetColumnSchema` in `packages/core/src/datasets.ts`, and `plainColumn` leaves it so). Its
+`name` is the technical name the source gives (`ventas_netas`): it is not a language key and the
+person did not choose it for whoever looks. Until the fifth round the widgets drew that name as
+the header of the root of the two-level tree, in the tooltip of the donut, of the heat map and of the
+tree, in the legend of the 100% bars when the series are measures and in that of the scatter
+without groups (review of the contract, finding 4).
 
-- **El rótulo viaja con la columna, como el formato y los decimales** (ADR 0038 y 0183):
-  `ColumnSettings` lleva `label` (`apps/web/src/server/query-run.ts`), `columnFormats` lo hereda
-  con la misma regla que el formato (la columna misma, su suma, promedio, mínimo o máximo y su
-  acumulado; un conteo, una parte o una razón no) y `withFormats` lo pone en la columna del
-  resultado (`apps/web/src/server/page-data.ts`). `WidgetColumn.label` es opcional. No es un
-  contrato guardado: el resultado de una forma viaja en cada petición y no lleva versión de
-  esquema, así que no hay conversión.
-- **Sin rótulo, nunca el nombre técnico.** `columnLabel(columna, en su lugar)` de
-  `@mixto/widgets-kit/name` da el rótulo o lo que se le pase:
-  - en un aviso, la clave neutra `widgets.shared.value` («Valor», «Value»);
-  - en el encabezado de la raíz del árbol, nada: sin rótulo la raíz no lleva encabezado
-    (`levels[0].upperLabel.show: false`). Medido con la capa en Node: con el nombre vacío la
-    librería deja igual una franja vacía arriba (el primer grupo bajaba de 61 a 80 píxeles), así
-    que no basta con no darle nombre;
-  - en una leyenda, que tiene que distinguir series, la serie por su lugar:
-    `widgets.shared.seriesNumber` («Serie 2», «Series 2»).
-- **Pruebas:** cada `component.test.tsx` de los cinco widgets mira el HTML y la opción que el
-  widget le pasa al gráfico con una columna llamada `ventas_netas`: sin rótulo no aparece y sí la
-  clave neutra, con rótulo aparece el rótulo. Las cinco caen si `columnLabel` devuelve el nombre
-  (lo probé). `page-data.test.ts` pide el rótulo en la columna que sale de la parte de la página,
-  también para una columna con rótulo y sin formato.
+- **The label travels with the column, like the format and the decimals** (ADR 0038 and 0183):
+  `ColumnSettings` carries `label` (`apps/web/src/server/query-run.ts`), `columnFormats` inherits it
+  with the same rule as the format (the column itself, its sum, average, minimum or maximum and its
+  running total; a count, a part or a ratio no) and `withFormats` puts it in the column of the
+  result (`apps/web/src/server/page-data.ts`). `WidgetColumn.label` is optional. It is not a
+  saved contract: the result of a shape travels in each request and carries no schema
+  version, so there is no conversion.
+- **Without a label, never the technical name.** `columnLabel(columna, en su lugar)` of
+  `@mixto/widgets-kit/name` gives the label or what is passed to it:
+  - in a tooltip, the neutral key `widgets.shared.value` ("Valor", "Value");
+  - in the header of the root of the tree, nothing: without a label the root carries no header
+    (`levels[0].upperLabel.show: false`). Measured with the layer in Node: with an empty name the
+    library leaves all the same an empty strip above (the first group went down from 61 to 80 pixels), so
+    not giving it a name is not enough;
+  - in a legend, which has to tell series apart, the series by its place:
+    `widgets.shared.seriesNumber` ("Serie 2", "Series 2").
+- **Tests:** each `component.test.tsx` of the five widgets looks at the HTML and the option the
+  widget passes to the chart with a column called `ventas_netas`: without a label it does not appear and the
+  neutral key does, with a label the label appears. All five fail if `columnLabel` returns the name
+  (I tested it). `page-data.test.ts` asks for the label in the column that comes out of the page part,
+  also for a column with a label and without a format.
 
-### 9. La lista de la dona escribe cada valor como su aviso (29-nov-2026)
+### 9. The list of the donut writes each value like its tooltip (29-Nov-2026)
 
-La forma del gráfico de la dona se abreviaba por el total, que el gráfico no escribe (va en el
-hueco, en HTML), y la lista abreviaba cada cifra por su tamaño: con un total de 1,2 millones, una
-parte de 300.000 decía «300.000 €» en la lista y «300 mil €» en el aviso (hallazgo 8). Ahora hay
-una sola forma para el valor de una parte, por lo mayor que el gráfico escribe (la parte más
-grande, como en el árbol), y la lista escribe con esa misma forma (`writers.inShape`, en
-`@mixto/widgets-kit/numbers`). El total del hueco es otra cifra y sigue con la suya. La prueba
-compara la lista con lo que la función única escribe con la forma de la serie, en los dos casos
-(ninguna parte llega al millón; una sí).
+The form of the donut chart was abbreviated by the total, which the chart does not write (it goes in the
+hole, in HTML), and the list abbreviated each figure by its size: with a total of 1.2 million, a
+part of 300,000 said "300.000 €" in the list and "300 mil €" in the tooltip (finding 8). Now there is
+a single form for the value of a part, by the largest thing the chart writes (the largest
+part, as in the tree), and the list writes with that same form (`writers.inShape`, in
+`@mixto/widgets-kit/numbers`). The total of the hole is another figure and keeps its own. The test
+compares the list with what the single function writes with the form of the series, in both cases
+(no part reaches a million; one does).
 
-### 10. Tres menores de la revisión del contrato (29-nov-2026)
+### 10. Three minor items from the review of the contract (29-Nov-2026)
 
-- **Mapa de calor, sin filas ni columnas vacías.** Una columna o una fila toma su lugar solo con
-  una celda cuyo cruce cabe en los dos ejes: una fila que solo cruza columnas ocultas (o al revés)
-  ya no ocupa un lugar vacío y cuenta como oculta solo si no cupo en su eje (`Axis` en
-  `model.ts`). Una celda sin valor sí deja su fila y su columna, como antes: eso se dice debajo.
-- **Mapa de calor, sin píxeles fijos.** El lugar de la escala sale del tema (`ChartTheme.space` y
-  `font.size`, por `useChartTheme`): va a una unidad del borde de abajo, tan gruesa como la letra,
-  y la grilla le deja `3 × unidad + letra`. Los otros márgenes los pone la capa con su unidad.
-  Medido con la capa en Node: con la letra de fábrica (12) y con la absurda de las pruebas (21), la
-  escala queda dos unidades bajo los rótulos del eje y no los pisa.
-- **Dispersión, una línea a mano fuera de los puntos.** Con `scale: true` el eje solo llegaba a
-  los puntos y la línea no se veía, aunque la cuenta por cuadrante hablara de ella. Ahora el eje
-  llega hasta la línea y un poco más, en una cifra redonda de la escala de los datos
-  (`axisReach` en `chart.ts`); dentro de los puntos, el eje queda como lo arma la librería. Así la
-  cuenta habla de una línea que se ve. No lo miré en el navegador.
+- **Heat map, without empty rows or columns.** A column or a row takes its place only with
+  a cell whose crossing fits in both axes: a row that only crosses hidden columns (or the reverse)
+  no longer takes an empty place and counts as hidden only if it did not fit in its axis (`Axis` in
+  `model.ts`). A cell without a value does leave its row and its column, as before: that is stated underneath.
+- **Heat map, without fixed pixels.** The place of the scale comes out of the theme (`ChartTheme.space` and
+  `font.size`, through `useChartTheme`): it goes one unit from the bottom edge, as thick as the type,
+  and the grid leaves it `3 × unidad + letra`. The other margins are put by the layer with its unit.
+  Measured with the layer in Node: with the factory type size (12) and with the absurd one of the tests (21), the
+  scale sits two units under the axis labels and does not step on them.
+- **Scatter, a line by hand outside the points.** With `scale: true` the axis only reached
+  the points and the line was not seen, although the count per quadrant spoke of it. Now the axis
+  reaches the line and a bit more, to a round figure of the data scale
+  (`axisReach` in `chart.ts`); inside the points, the axis stays as the library builds it. That way the
+  count speaks of a line that is seen. I did not look at it in the browser.
 
-Lo de la escala y el eje de este punto lo reemplaza el punto 11: medido en el navegador, no
-alcanzaba.
+The part about the scale and the axis of this point is replaced by point 11: measured in the browser, it was not
+enough.
 
-### 11. La escala y el eje, medidos en la app (29-nov-2026, séptima ronda)
+### 11. The scale and the axis, measured in the app (29-Nov-2026, seventh round)
 
-Las capturas mostraron lo que la medida en Node no vio: en teléfono la barra de la escala tapaba
-el rótulo «Tienda», la escala no decía ninguna cifra, y en la dispersión los puntos menor y mayor
-caían en la esquina, encima de las cifras de los ejes.
+The screenshots showed what the measure in Node did not see: on phone the bar of the scale covered
+the label "Tienda", the scale showed no figure, and in the scatter the lowest and highest points
+fell in the corner, over the figures of the axes.
 
-- **La escala va arriba.** Abajo van los rótulos de las columnas y su alto real no se conoce al
-  armar la opción (la librería los estima, y con rótulos largos o un lienzo angosto la estimación
-  no alcanzó). Arriba no hay ningún rótulo: la escala va a una unidad del borde, tan gruesa como la
-  letra, sin el relleno de fábrica de la librería (`padding: 0`), y la grilla empieza en
-  `2 × unidad + letra`. Es la misma franja de la leyenda de las barras.
-- **La escala dice sus dos puntas.** Lo hace la capa (`bindScale` en `value-format.ts`), no el
-  widget: toda escala continua sin tiradores lleva su mínimo y su máximo escritos con la forma de
-  la columna, como cada valor del dibujo (ADR 0194). Con tiradores no, porque las cifras ya las
-  dicen ellos. Las puntas van a una unidad de la barra (`textGap`).
-- **El eje de la dispersión deja aire, con una regla.** `axisScale` en `chart.ts` arma el eje con
-  el paso que la librería elegiría para esos datos (1, 2, 3, 5 o 10 por una potencia de diez, para
-  cinco tramos) y lo cierra en la primera marca que deja al menos medio paso entre el dato y el
-  borde. La línea puesta a mano entra en el alcance como un dato más, así que el caso del punto 10
-  queda en la misma regla. Reemplaza a `axisReach`.
-- **Medido en el navegador.** El recorrido anota lo pintado en cada lienzo (`anotarDibujo` en
-  `graficos-textos.ts`: la caja de tinta de cada texto, la de cada relleno, y si es un degradado)
-  y comprueba que la barra de la escala tiene una punta a cada lado y nada encima, que ningún texto
-  pisa a otro y que ningún punto pisa un texto. Suma un mapa de calor con rótulos largos y montos,
-  y una dispersión con la línea a mano fuera de los puntos, con sus capturas.
-- **Abierto: rótulos de columna que no caben.** Con rótulos más anchos que su columna (el caso
-  `calor-largo`, en media celda de escritorio y en teléfono) la librería no pinta ninguno: su
-  intervalo automático los esconde. En un mapa de calor cada columna es un dato y su nombre tiene
-  que verse. Lo correcto es que la capa ajuste el rótulo al ancho de su banda (partirlo en líneas
-  con `overflow: "break"` y el ancho de la banda, que solo se sabe después de armar la grilla, y
-  el nombre entero en el aviso), con `interval: 0` en el eje de las columnas. Es de la capa y
-  sirve a todo eje de categorías, así que no lo tapé aquí con un corte por cantidad de letras.
-  Reproducido en Node con un lienzo de 400 px. Queda en otro pendiente, en la capa; entra a main
-  abierto.
+- **The scale goes on top.** Below go the column labels and their real height is not known when
+  building the option (the library estimates them, and with long labels or a narrow canvas the estimate
+  was not enough). On top there is no label: the scale goes one unit from the edge, as thick as the
+  type, without the library's factory padding (`padding: 0`), and the grid starts at
+  `2 × unidad + letra`. It is the same strip as the legend of the bars.
+- **The scale says its two ends.** The layer does it (`bindScale` in `value-format.ts`), not the
+  widget: every continuous scale without handles carries its minimum and its maximum written with the form of
+  the column, like each value of the drawing (ADR 0194). With handles no, because the handles already
+  say the figures. The ends go one unit from the bar (`textGap`).
+- **The scatter axis leaves air, with a rule.** `axisScale` in `chart.ts` builds the axis with
+  the step the library would choose for those data (1, 2, 3, 5 or 10 times a power of ten, for
+  five intervals) and closes it at the first tick that leaves at least half a step between the data and the
+  edge. The line put by hand enters the range as one more data item, so the case of point 10
+  falls under the same rule. It replaces `axisReach`.
+- **Measured in the browser.** The walk notes what is painted on each canvas (`anotarDibujo` in
+  `graficos-textos.ts`: the ink box of each text, that of each fill, and whether it is a gradient)
+  and checks that the bar of the scale has one end on each side and nothing on top, that no text
+  steps on another and that no point steps on a text. It adds a heat map with long labels and amounts,
+  and a scatter with the line by hand outside the points, with their screenshots.
+- **Open: column labels that do not fit.** With labels wider than their column (the case
+  `calor-largo`, in half a desktop cell and on phone) the library paints none: its
+  automatic interval hides them. In a heat map each column is a data item and its name has
+  to be seen. The correct thing is for the layer to fit the label to the width of its band (breaking it into lines
+  with `overflow: "break"` and the width of the band, which is only known after building the grid, and
+  the whole name in the tooltip), with `interval: 0` on the column axis. It belongs to the layer and
+  serves every category axis, so I did not cover it here with a cut by number of letters.
+  Reproduced in Node with a canvas of 400 px. It stays in another pending item, in the layer; it enters main
+  open.
 
-### 12. El clic en un punto (29-nov-2026, octava ronda)
+### 12. The click on a point (29-Nov-2026, eighth round)
 
-Los cinco declaran `select` en su versión 1 con `SELECT_EVENT_DECLARATION` (ADR 0195) y pasan
-`onPick` a su gráfico solo si `pointSelection` dice que hay interacciones (ADR 0205). La versión 1
-cambia sin una 2 porque ninguno está publicado todavía: sus copias congeladas se escribieron de
-nuevo. Lo común está en `chartPicks` (`widgets-kit/src/control.ts`): un punto emite su fila y,
-como valor, el campo que dibuja su serie; una categoría entera, solo su fila.
+The five declare `select` in their version 1 with `SELECT_EVENT_DECLARATION` (ADR 0195) and pass
+`onPick` to their chart only if `pointSelection` says there are interactions (ADR 0205). Version 1
+changes without a 2 because none is published yet: their frozen copies were written
+again. What is common is in `chartPicks` (`widgets-kit/src/control.ts`): a point emits its row and,
+as value, the field its series draws; a whole category, only its row.
 
-Qué se elige en cada uno, y por qué:
+What is chosen in each one, and why:
 
-- **Dona:** cada parte de una sola fila. **«Otros» no se elige:** junta varias filas (o es el
-  «resto» del motor, que no es un valor de la dimensión), así que no tiene una celda que escribir.
-  Esto vale también cuando «Otros» junta una sola fila pasada del tope: se dibuja como «Otros», y
-  elegir esa fila escribiría un nombre que no se ve. El valor es el campo de la ranura `value`.
-- **Árbol de rectángulos:** solo las hojas llevan `row`. Un grupo no es una fila y su clic saldría
-  igual que el de su primera hoja (ADR 0205, «Lo que no hace»), así que no se elige; «Otros»
-  tampoco. `nodeClick` ya iba apagado: el clic elige, no acerca.
-- **Barras al 100 %:** un tramo lleva `row` solo si lo dibuja **una sola fila** con valor mayor que
-  cero (`Series.rows` en el modelo). Un tramo que suma filas repetidas de categoría y serie, uno de
-  la barra o de la serie de «Otros», y uno vacío no tienen fila. El valor es el campo de su medida
-  (sin la ranura de series, la medida de esa serie; con ella, la primera). Para la categoría
-  entera (el clic en el hueco o sobre la barra fuera de un tramo, con el aviso por eje): **sin la
-  ranura de series** todos los tramos de una barra son de la misma fila, la capa la encuentra
-  (ADR 0205) y se elige esa fila, sin valor. **Con la ranura de series el widget no emite el clic
-  de categoría** (`percentBarsPicks` en `component.tsx`). La capa entrega la fila que comparten
-  los tramos que declaran una, y con series eso no basta: un tramo sin fila puede sumar varias
-  filas o ser «Otros», y la capa no lo distingue de uno en cero. Medido en la segunda revisión del
-  contrato: Norte con Web (una fila) y Tienda (dos filas) entregaba la fila de Web; con tope de dos
-  series, todas las barras entregaban la de Web aunque «Otros» fuera 50 de 60. Con `from` sobre la
-  serie se escribía «Web» sin que nadie tocara Web, que es lo que el ADR 0205 pone como ejemplo de
-  lo que no debe pasar. Solo el widget sabe si hay ranura de series, así que el arreglo es suyo y
-  la regla de la capa no cambia. Lo prueba «con la ranura de series, tocar la categoría no entrega
-  la fila de una serie que nadie tocó» (`component.test.tsx`), con los tres casos medidos; da rojo
-  sin el arreglo (comprobado).
-- **Mapa de calor:** cada celda lleva la fila que la dibuja (la primera que llega a ese cruce; las
-  repetidas no se dibujan). El valor es el campo de la ranura `value`.
-- **Dispersión:** cada punto es una fila, también los del grupo «Otros» (ahí se junta el color, no
-  las filas). Emite **solo la fila, sin valor**: un punto son dos medidas y ninguna es «lo
-  elegido»; mandar el campo de una sería inventar cuál.
+- **Donut:** each part of a single row. **"Otros" is not chosen:** it joins several rows (or it is the
+  "rest" of the engine, which is not a value of the dimension), so it has no cell to write.
+  This also holds when "Otros" joins a single row past the cap: it is drawn as "Otros", and
+  choosing that row would write a name that is not seen. The value is the field of the `value` slot.
+- **Treemap:** only the leaves carry `row`. A group is not a row and its click would come out
+  the same as that of its first leaf (ADR 0205, "What it does not do"), so it is not chosen; "Otros"
+  neither. `nodeClick` was already off: the click chooses, it does not zoom.
+- **100% bars:** a segment carries `row` only if **a single row** draws it with a value greater than
+  zero (`Series.rows` in the model). A segment that adds repeated rows of category and series, one of
+  the bar or of the series of "Otros", and an empty one have no row. The value is the field of its measure
+  (without the series slot, the measure of that series; with it, the first). For the whole
+  category (the click in the gap or on the bar outside a segment, with the axis tooltip): **without the
+  series slot** all the segments of a bar are of the same row, the layer finds it
+  (ADR 0205) and that row is chosen, without a value. **With the series slot the widget does not emit the category
+  click** (`percentBarsPicks` in `component.tsx`). The layer delivers the row shared by
+  the segments that declare one, and with series that is not enough: a segment without a row may add several
+  rows or be "Otros", and the layer does not tell it apart from one at zero. Measured in the second review of the
+  contract: Norte with Web (one row) and Tienda (two rows) delivered the row of Web; with a cap of two
+  series, all the bars delivered that of Web although "Otros" was 50 of 60. With `from` over the
+  series "Web" was written without anyone touching Web, which is what ADR 0205 gives as an example of
+  what must not happen. Only the widget knows whether there is a series slot, so the fix is its own and
+  the rule of the layer does not change. «con la ranura de series, tocar la categoría no entrega
+  la fila de una serie que nadie tocó» (`component.test.tsx`) tests it, with the three measured cases; it gives red
+  without the fix (checked).
+- **Heat map:** each cell carries the row that draws it (the first that arrives at that crossing; the
+  repeated ones are not drawn). The value is the field of the `value` slot.
+- **Scatter:** each point is a row, also those of the "Otros" group (there the color is joined, not
+  the rows). It emits **only the row, without a value**: a point is two measures and neither is "the
+  chosen one"; sending the field of one would be inventing which.
 
-Ninguno queda sin elegir: en los cinco la selección cruzada tiene sentido.
+None is left without choosing: in all five cross selection makes sense.
 
-Para que las barras pudieran declarar `row`, la capa ahora acepta `{ value, row }` en una pila en
-partes (`checkStacks`) y, al cambiar el valor por su parte, conserva el objeto (`value-format.ts`):
-antes rechazaba el objeto y dejaba números sueltos. Lo miran «una pila en partes acepta un dato con
-su fila» (`declared.test.ts`) y la guarda del ADR 0205 (`pick.test.ts`); las dos dan rojo sin el
-arreglo (comprobado).
+So that the bars could declare `row`, the layer now accepts `{ value, row }` in a stack in
+parts (`checkStacks`) and, on changing the value for its part, keeps the object (`value-format.ts`):
+before it rejected the object and left loose numbers. «una pila en partes acepta un dato con
+su fila» (`declared.test.ts`) and the guard of ADR 0205 (`pick.test.ts`) look at it; both give red without the
+fix (checked).
 
-El recorrido «un clic en un punto cambia la variable de la página» (`composicion.ts`, en
-escritorio y teléfono) hace clic en la dona, el mapa de calor, las barras y la dispersión de una
-página con tres variables y mira la dirección (`v.canal`, `v.zona`, `v.tienda`). En teléfono los
-clics son de ratón sobre un lienzo de 390 px, no toques.
+The walk «un clic en un punto cambia la variable de la página» (`composicion.ts`, on
+desktop and phone) clicks on the donut, the heat map, the bars and the scatter of a
+page with three variables and looks at the address (`v.canal`, `v.zona`, `v.tienda`). On phone the
+clicks are mouse clicks on a canvas of 390 px, not touches.
 
-Como pide el ADR 0205 («Lo que no hace»), hasta la tarea 22 la selección desde estos cinco
-gráficos es solo con ratón o toque: no hay foco por punto ni tabla alternativa. El gráfico lo dice
-en su nombre accesible, no en texto en pantalla: con interacciones en `select`, la figura suma
-«Se elige un punto o una categoría con un clic o un toque; con el teclado, todavía no». Es la
-misma clave que usa la tarea 14 (`widgets.shared.pickByPointer`, ADR 0192), con el mismo texto;
-al juntar main con la tarea 14 (undécima ronda) quedó una sola vez en es.json y en.json, con el
-texto de main, que era igual. Lo prueba cada `component.test.tsx`, en es y en en.
+As ADR 0205 asks ("What it does not do"), until task 22 selection from these five
+charts is only with mouse or touch: there is no focus per point or table alternative. The chart says so
+in its accessible name, not in text on screen: with interactions on `select`, the figure adds
+"Se elige un punto o una categoría con un clic o un toque; con el teclado, todavía no". It is the
+same key task 14 uses (`widgets.shared.pickByPointer`, ADR 0192), with the same text;
+on joining main with task 14 (eleventh round) it was left only once in es.json and en.json, with the
+text of main, which was the same. Each `component.test.tsx` tests it, in es and in en.
 
-## Lo que falta (para la sesión que siga)
+## What is missing (for the session that follows)
 
-Hecho en la segunda ronda: la mezcla con main y `component.tsx` de la dona,
-el mapa de calor y las barras al 100 %, con `component.test.tsx` en es y en en, sus textos y
-«Otros» en `widgets.shared`.
+Done in the second round: the merge with main and `component.tsx` of the donut,
+the heat map and the 100% bars, with `component.test.tsx` in es and in en, their texts and
+"Otros" in `widgets.shared`.
 
-Hecho en la tercera ronda: la declaración de la etiqueta en la capa (ADR 0204), `component.tsx` del
-árbol de rectángulos y de la dispersión, los recorridos (`composicion.spec.ts` y `-telefono`), la
-receta en `verify-mixto` y la tabla de opciones (punto 7).
+Done in the third round: the declaration of the label in the layer (ADR 0204), `component.tsx` of the
+treemap and of the scatter, the walks (`composicion.spec.ts` and `-telefono`), the
+recipe in `verify-mixto` and the options table (point 7).
 
-1. Las capturas en `docs/brand/widgets/composicion/` y `relacion/`.
-2. `series.ts` de la tarea 14 repite la regla de `chart-shape` (punto 6): se unifica cuando las dos
-   estén en main, no antes.
-3. Otro cambio, con la segunda tanda.
+1. The screenshots in `docs/brand/widgets/composicion/` and `relacion/`.
+2. `series.ts` of task 14 repeats the rule of `chart-shape` (point 6): it is unified when both
+   are in main, not before.
+3. Another change, with the second batch.
 
-Hecho en la cuarta ronda: la declaración del ADR 0204 dejó de ser solo del árbol (`labelShows`,
-con el todo de cada módulo) y las barras al 100 % dejaron el parche: su dato es el valor, la capa
-dibuja la parte (`shareStack`), la etiqueta dice la parte y el aviso el valor. El modelo del árbol
-ya no calcula una parte que nadie dibujaba, y la dona escribe la parte con la misma regla que la
-capa (`write.share`).
+Done in the fourth round: the declaration of ADR 0204 stopped being only of the tree (`labelShows`,
+with the whole of each module) and the 100% bars dropped the patch: their data is the value, the layer
+draws the share (`shareStack`), the label says the share and the tooltip the value. The tree model
+no longer computes a share that nobody drew, and the donut writes the share with the same rule as the
+layer (`write.share`).
 
-## Qué se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Que el motor de forma entrega una fila por parte.** Si no (una página sin agrupar), la dona y el
-  árbol dibujan una parte por fila aunque repitan nombre, las barras suman y el mapa de calor
-  cuenta lo repetido. No se pierde ni se corrompe nada: se ve.
+- **That the shape engine delivers one row per part.** If not (a page without grouping), the donut and the
+  tree draw one part per row even if they repeat a name, the bars add and the heat map
+  counts what is repeated. Nothing is lost or corrupted: it is seen.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Un widget con gráfico nuevo separa `model.ts` (leer) de `component.tsx` (dibujar) y toma de
-  `@mixto/widgets-kit/parts` la lectura de ranuras y el tope.
-- **Ideas, no defectos:** la paleta divergente para el mapa de calor (la capa hoy ofrece la
-  secuencial); el tamaño del punto de la dispersión por una tercera medida; pintar «Otros» en un
-  color neutro del tema en vez del siguiente de la paleta.
+- A new widget with a chart separates `model.ts` (reading) from `component.tsx` (drawing) and takes from
+  `@mixto/widgets-kit/parts` the reading of slots and the cap.
+- **Ideas, not defects:** the diverging palette for the heat map (the layer today offers the
+  sequential one); the size of the scatter point by a third measure; painting "Otros" in a
+  neutral color of the theme instead of the next of the palette.

@@ -1,6 +1,6 @@
 /**
- * Cuándo vence un resultado guardado (tarea 10 de F1, ADR 0041): las cuatro políticas, y la hora
- * del día en varias zonas, con los saltos del reloj.
+ * When a saved result expires (task 10 of F1, ADR 0041): the four policies, and the time of day in
+ * several zones, with the clock jumps.
  */
 import { isAppError } from "@mixto/core";
 import { describe, expect, it } from "vitest";
@@ -26,7 +26,7 @@ describe("sin caché, duración y manual", () => {
   });
 
   it("la duración no depende de la zona ni de los cambios de hora", () => {
-    // Cuatro horas antes del salto del reloj de Nueva York: sigue siendo medio día de reloj.
+    // Four hours before the New York clock jump: it is still half a day of clock.
     const before = at("2031-03-09T03:00:00.000Z");
     expect(
       iso(cacheExpiresAt({ kind: "duration", seconds: 43_200 }, before, "America/New_York")),
@@ -54,22 +54,23 @@ describe("hasta una hora del día", () => {
   });
 
   it("la hora es la del reloj de la zona del espacio, no la del servidor", () => {
-    // Las 06:00 en Calcuta (+05:30) son las 00:30 UTC.
+    // 06:00 in Calcutta (+05:30) is 00:30 UTC.
     expect(iso(cacheExpiresAt(policy, at("2031-06-10T00:00:00.000Z"), "Asia/Kolkata"))).toBe(
       "2031-06-10T00:30:00.000Z",
     );
-    // En Los Ángeles (-07:00 en verano) son las 13:00 UTC.
+    // In Los Angeles (-07:00 in summer) it is 13:00 UTC.
     expect(iso(cacheExpiresAt(policy, at("2031-06-10T12:00:00.000Z"), "America/Los_Angeles"))).toBe(
       "2031-06-10T13:00:00.000Z",
     );
-    // A las 05:00 UTC ya pasaron las 06:00 en Berlín (+02:00) del día siguiente al de Los Ángeles.
+    // At 05:00 UTC 06:00 in Berlin (+02:00) of the day after Los Angeles' has already passed.
     expect(iso(cacheExpiresAt(policy, at("2031-06-10T05:00:00.000Z"), "Europe/Berlin"))).toBe(
       "2031-06-11T04:00:00.000Z",
     );
   });
 
   it("el día depende de la zona: la misma hora UTC es otro día en otra parte", () => {
-    // 2031-06-10T23:00Z es ya el 11 en Kiritimati (+14:00): la próxima 06:00 es el 12 a las 16:00Z.
+    // 2031-06-10T23:00Z is already the 11th in Kiritimati (+14:00): the next 06:00 is the 12th at
+    // 16:00Z.
     expect(iso(cacheExpiresAt(policy, at("2031-06-10T23:00:00.000Z"), "Pacific/Kiritimati"))).toBe(
       "2031-06-11T16:00:00.000Z",
     );
@@ -87,7 +88,7 @@ describe("hasta una hora del día", () => {
   describe("el reloj salta una hora adelante (Nueva York, 2031-03-09 a las 07:00 UTC)", () => {
     it("una hora que sí existe sigue siendo esa hora", () => {
       const early = { kind: "daily_at", time: "04:00" } as const;
-      // 04:00 EDT del día 9 son las 08:00 UTC.
+      // 04:00 EDT on the 9th is 08:00 UTC.
       expect(iso(cacheExpiresAt(early, at("2031-03-09T05:00:00.000Z"), "America/New_York"))).toBe(
         "2031-03-09T08:00:00.000Z",
       );
@@ -95,12 +96,12 @@ describe("hasta una hora del día", () => {
 
     it("una hora que no existe ese día vence cuando termina el salto, a las 03:00", () => {
       const gap = { kind: "daily_at", time: "02:30" } as const;
-      // No hay 02:30 el día 9: el reloj pasa de 02:00 a 03:00 (07:00 UTC). Vence a las 03:00 EDT,
-      // la primera hora que existe después del salto.
+      // There is no 02:30 on the 9th: the clock goes from 02:00 to 03:00 (07:00 UTC). It expires at
+      // 03:00 EDT, the first time that exists after the jump.
       expect(iso(cacheExpiresAt(gap, at("2031-03-09T05:00:00.000Z"), "America/New_York"))).toBe(
         "2031-03-09T07:00:00.000Z",
       );
-      // Al día siguiente vuelve a existir.
+      // The next day it exists again.
       expect(iso(cacheExpiresAt(gap, at("2031-03-09T08:00:00.000Z"), "America/New_York"))).toBe(
         "2031-03-10T06:30:00.000Z",
       );
@@ -164,12 +165,12 @@ describe("hasta una hora del día", () => {
 
   it("en Europa los saltos caen en otra fecha y a otra hora, y también se respetan", () => {
     const night = { kind: "daily_at", time: "02:30" } as const;
-    // 2031-03-30: a la 01:00 UTC el reloj de Berlín pasa de 02:00 a 03:00. Las 02:30 no existen:
-    // vence a las 03:00, que es la 01:00 UTC.
+    // 2031-03-30: at 01:00 UTC the Berlin clock goes from 02:00 to 03:00. 02:30 does not exist: it
+    // expires at 03:00, which is 01:00 UTC.
     expect(iso(cacheExpiresAt(night, at("2031-03-29T22:00:00.000Z"), "Europe/Berlin"))).toBe(
       "2031-03-30T01:00:00.000Z",
     );
-    // 2031-10-26: a la 01:00 UTC retrocede de 03:00 a 02:00; las 02:30 ocurren dos veces.
+    // 2031-10-26: at 01:00 UTC it goes back from 03:00 to 02:00; 02:30 happens twice.
     expect(iso(cacheExpiresAt(night, at("2031-10-25T22:00:00.000Z"), "Europe/Berlin"))).toBe(
       "2031-10-26T00:30:00.000Z",
     );
@@ -181,7 +182,7 @@ describe("hasta una hora del día", () => {
   describe("saltos de otra duración: el cálculo no supone una hora", () => {
     it("un salto de media hora (Lord Howe, 2031-10-05: de 02:00 a 02:30)", () => {
       const gap = { kind: "daily_at", time: "02:15" } as const;
-      // Las 02:15 no existen: vence a las 02:30 (+11:00), que son las 15:30 UTC del día 4.
+      // 02:15 does not exist: it expires at 02:30 (+11:00), which is 15:30 UTC on the 4th.
       expect(iso(cacheExpiresAt(gap, at("2031-10-04T14:00:00.000Z"), "Australia/Lord_Howe"))).toBe(
         "2031-10-04T15:30:00.000Z",
       );
@@ -189,8 +190,9 @@ describe("hasta una hora del día", () => {
 
     it("un día entero que no existe (Apia, 2011-12-30) vence cuando empieza el día siguiente", () => {
       const daily = { kind: "daily_at", time: "10:00" } as const;
-      // Guardado el 29 a las 11:00 (-10:00). El reloj pasó del 29 a las 24:00 al 31 a las 00:00
-      // (+14:00): las 10:00 del 30 no existen, y vence a las 00:00 del 31, las 10:00 UTC del 30.
+      // Saved on the 29th at 11:00 (-10:00). The clock went from the 29th at 24:00 to the 31st at
+      // 00:00 (+14:00): 10:00 on the 30th does not exist, and it expires at 00:00 on the 31st,
+      // 10:00 UTC on the 30th.
       expect(iso(cacheExpiresAt(daily, at("2011-12-29T21:00:00.000Z"), "Pacific/Apia"))).toBe(
         "2011-12-30T10:00:00.000Z",
       );
@@ -201,8 +203,8 @@ describe("hasta una hora del día", () => {
 const isoOf = (instant: number) => new Date(instant).toISOString();
 
 /**
- * Lo que `Intl` dice que marca el reloj de la zona en un instante: un lector aparte del producto,
- * escrito aquí, para no comprobar el lector con él mismo.
+ * What `Intl` says the zone's clock shows at an instant: a reader apart from the product, written
+ * here, so as not to check the reader with itself.
  */
 function wallText(timeZone: string, instant: number): string {
   const parts = new Intl.DateTimeFormat("en-US-u-ca-gregory-nu-latn", {
@@ -224,7 +226,7 @@ function wallText(timeZone: string, instant: number): string {
 
 describe("los primeros años del calendario", () => {
   it("una fecha de los años 1 a 99 no se lee como del siglo veinte", () => {
-    // Antes `Date.UTC` leía el año 50 como 1950 y el instante salía corrido.
+    // Before, `Date.UTC` read year 50 as 1950 and the instant came out shifted.
     expect(instantsAtLocalTime("+05:30", "0050-06-15", 10 * 60).map(isoOf)).toEqual([
       "0050-06-15T04:30:00.000Z",
     ]);
@@ -235,7 +237,7 @@ describe("los primeros años del calendario", () => {
   });
 
   it("la medianoche del 0001-01-01 es la de la zona, con su adelanto de entonces", () => {
-    // Antes el día anterior, del año 1 antes de Cristo, se leía como del año 1 después.
+    // Before, the previous day, of year 1 BC, was read as of year 1 AD.
     expect(instantsAtLocalTime("+05:30", "0001-01-01", 0).map(isoOf)).toEqual([
       "0000-12-31T18:30:00.000Z",
     ]);

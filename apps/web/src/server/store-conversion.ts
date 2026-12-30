@@ -19,7 +19,7 @@
  * warning is for whoever operates the installation, and comes from a scan of the query text
  * (`namesTable`): it may count a dataset that names something else with the same name as a table.
  * It does not go to the audit log: the F1 list of actions is closed (ADR 0043). It comes out once
- * in the normal case; ADR 0064 says when not ("Qué supone y qué pasa si falla").
+ * in the normal case; ADR 0064 says when not ("What it assumes, and what happens if it fails").
  *
  * Everything can be repeated and cut: what the store already moved is not moved again, and a pass
  * that is cut leaves each table in one place or another, whole. Two instances at once do not

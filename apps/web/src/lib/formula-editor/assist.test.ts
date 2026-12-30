@@ -41,7 +41,7 @@ describe("lo que se sugiere", () => {
       ).toContain("[venta]");
       expect(found, typed).toMatchObject({ from: 0, to: 4 });
     }
-    // Con la tilde al final de lo escrito también sugiere, y reemplaza desde el comienzo.
+    // With the accent at the end of what was written it also suggests, and replaces from the start.
     const placed = [{ insert: "[región]", label: "Región", kind: "column" as const }];
     for (const typed of ["regió", "REGIO", "regi"]) {
       const found = suggestionsAt(`1 + ${typed}`, 4 + typed.length, placed);
@@ -166,7 +166,8 @@ describe("la ayuda de cada función", () => {
         const parsed = parseFormula(example, dataset);
         expect(parsed.ok, `${id}: ${example}`).toBe(true);
         expect(example).toContain(`${fn?.text}(`);
-        // Se escribe con su nombre y sus partes entre paréntesis; sin partes, no dice ninguna.
+        // It is written with its name and its parts between parentheses; without parts, it says
+        // none.
         expect(signature, id).toMatch(new RegExp(`^${fn?.text}\\((.+)?\\)$`));
         const inside = signature.slice(signature.indexOf("(") + 1, -1);
         const parts = inside === "" ? 0 : inside.split(", ").length;

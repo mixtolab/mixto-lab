@@ -7,9 +7,9 @@ import { borrarFuente, conectarFuente, crearFuente } from "./fuente";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
 
 /**
- * Cancelar, consultas largas por la cola y concurrencia por conexión (tarea 11 de F1), por la API
- * de la app construida y contra el Postgres de los recorridos, con el conector de verdad. Cada
- * consulta lleva una marca en su texto para encontrarla en la fuente. Los datos son inventados.
+ * Canceling, long queries through the queue and concurrency per connection (task 11 of F1), through
+ * the built app's API and against the walkthroughs' Postgres, with the real connector. Each query
+ * carries a mark in its text to find it at the source. The data is made up.
  */
 const FUENTE = { nombre: "recorrido_largas", clave: "clave-inventada-de-largas-8841" };
 const API = `/api/w/${ESPACIO.direccion}`;
@@ -24,7 +24,7 @@ test.beforeEach(async () => {
   await resetInstallation();
 });
 
-/** Cuántas consultas con esa marca está ejecutando la fuente ahora mismo. */
+/** How many queries with that mark the source is running right now. */
 async function activas(marca: string): Promise<number> {
   const db = createDatabase(ADMIN_DATABASE_URL, { poolMax: 1 });
   try {
@@ -74,14 +74,14 @@ test("cancelar desde el navegador corta la consulta en la fuente", async ({ page
   const conexion = await conectarFuente(page.request, FUENTE, "Fuente de consultas largas");
   const marca = "marca_cancelar_directa";
 
-  // Quien pide se va a los dos segundos: la petición se corta sin respuesta.
+  // Whoever asks leaves after two seconds: the request is cut without a response.
   const pedida = page.request.post(`${API}/queries/run`, {
     data: { connectionId: conexion, text: `select pg_sleep(60), '${marca}' as marca` },
     timeout: 2000,
   });
   await expect(pedida).rejects.toThrow();
 
-  // La fuente deja de ejecutarla: no queda trabajando hasta que termine sola.
+  // The source stops running it: it does not stay working until it finishes on its own.
   await hasta(async () => (await activas(marca)) === 0, 8000);
   await hasta(async () => {
     const rows = await withDatabase(
@@ -98,7 +98,7 @@ test("una consulta larga se pide, se consulta por su número y termina; se puede
   const conexion = await conectarFuente(page.request, FUENTE, "Fuente de consultas largas");
   const esquema = FUENTE.nombre;
 
-  // Se acepta de inmediato, sin esperar lo que tarde.
+  // It is accepted immediately, without waiting however long it takes.
   const antes = Date.now();
   const pedida = await page.request.post(`${API}/queries/jobs`, {
     data: {
@@ -111,19 +111,19 @@ test("una consulta larga se pide, se consulta por su número y termina; se puede
   const trabajo = (await pedida.json()) as Trabajo;
   expect(["queued", "running"]).toContain(trabajo.status);
 
-  // Un pedido que no vale responde su error al pedirlo, no después.
+  // A request that is not valid responds its error on asking, not afterwards.
   const mala = await page.request.post(`${API}/queries/jobs`, {
     data: { connectionId: conexion, text: `delete from ${esquema}.cifras` },
   });
   expect(mala.status()).toBe(400);
 
-  // Termina por la cola y deja su resultado, un solo número en el historial.
+  // It finishes through the queue and leaves its result, a single number in the history.
   await hasta(async () => (await estado(page.request, trabajo.jobId)).status === "succeeded");
   const listo = await estado(page.request, trabajo.jobId);
   expect(listo.result?.rows.map((fila) => fila[0])).toEqual([1, 2, 3, 4, 5]);
   expect(await historial(trabajo.jobId)).toEqual(["succeeded"]);
 
-  // Una larga que se cancela mientras corre: se corta en la fuente.
+  // A long one that is canceled while it runs: it is cut at the source.
   const marca = "marca_cancelar_larga";
   const otra = await page.request.post(`${API}/queries/jobs`, {
     data: { connectionId: conexion, text: `select pg_sleep(60), '${marca}' as marca` },
@@ -169,7 +169,7 @@ test("una conexión con tope 1 atiende de a una, sin que las demás fallen", asy
   mirando = false;
   await vigilante;
   expect(respuestas.map((r) => r.status())).toEqual([200, 200, 200]);
-  // Una tras otra: nunca dos al mismo tiempo, y juntas tardan lo de las tres.
+  // One after another: never two at the same time, and together they take the time of all three.
   expect(pico).toBe(1);
   expect(Date.now() - inicio).toBeGreaterThanOrEqual(2800);
 });

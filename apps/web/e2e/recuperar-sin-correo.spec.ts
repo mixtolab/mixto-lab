@@ -25,12 +25,12 @@ test("recuperar la contraseña sin correo: quien administra genera el enlace, si
   await completarPrimerArranque(page);
   const invitacion = await invitar(page, INVITADO.correo, "Lector");
 
-  // La persona invitada queda con una sesión abierta en su navegador.
+  // The invited person is left with an open session in their browser.
   const invitada = await browser.newContext({ locale: "es-ES" });
   const paginaInvitada = await invitada.newPage();
   await aceptarInvitacion(paginaInvitada, invitacion, INVITADO);
 
-  // Desde otro equipo olvidó la clave: la pantalla le dice a quién pedirle el enlace.
+  // From another machine they forgot the password: the screen tells them whom to ask for the link.
   const otroEquipo = await browser.newContext({ locale: "es-ES" });
   const paginaOlvido = await otroEquipo.newPage();
   await paginaOlvido.goto("/login");
@@ -40,7 +40,7 @@ test("recuperar la contraseña sin correo: quien administra genera el enlace, si
   ).toBeVisible();
   await expect(paginaOlvido.getByLabel("Correo")).toHaveCount(0);
 
-  // La propietaria genera el enlace desde Ajustes, Miembros. Para sí misma no hay botón.
+  // The owner generates the link from Settings, Members. For herself there is no button.
   await page.goto(`/w/${ESPACIO.direccion}/settings/members`);
   await expect(
     page.getByRole("button", {
@@ -56,37 +56,38 @@ test("recuperar la contraseña sin correo: quien administra genera el enlace, si
   await expect(campo).toBeVisible();
   const enlace = await campo.inputValue();
   expect(enlace).toMatch(/\/reset-password\/[A-Za-z0-9_-]{43}$/);
-  // El enlace se muestra una sola vez: al recargar ya no está.
+  // The link is shown only once: on reloading it is gone.
   await page.reload();
   await expect(page.getByLabel("Enlace para cambiar la contraseña")).toHaveCount(0);
 
-  // Abrir el enlace no lo gasta: se puede abrir dos veces antes de usarlo.
+  // Opening the link does not spend it: it can be opened twice before using it.
   await paginaOlvido.goto(enlace);
   await expect(paginaOlvido.getByText(INVITADO.correo)).toBeVisible();
   await elegirClaveNueva(paginaOlvido, enlace, CLAVE_NUEVA);
 
-  // La sesión que tenía abierta ya no sirve.
+  // The session they had open no longer works.
   await paginaInvitada.goto(`/w/${ESPACIO.direccion}`);
   await expect(paginaInvitada).toHaveURL(/\/login/);
 
-  // La clave de antes ya no entra; la nueva sí.
+  // The earlier password no longer gets in; the new one does.
   await entrar(paginaOlvido, INVITADO);
   await expect(paginaOlvido.getByText("El correo o la contraseña no son correctos.")).toBeVisible();
   await entrar(paginaOlvido, { ...INVITADO, clave: CLAVE_NUEVA });
   await paginaOlvido.waitForURL(`**/w/${ESPACIO.direccion}`);
 
-  // El enlace no sirve dos veces.
+  // The link does not serve twice.
   const tercero = await browser.newContext({ locale: "es-ES" });
   await esperarEnlaceGastado(await tercero.newPage(), enlace);
 
-  // Quedó en la auditoría: quién generó el enlace y que la persona cambió su contraseña.
+  // It was left in the audit: who generated the link and that the person changed their password.
   await page.goto(`/w/${ESPACIO.direccion}/settings/audit`);
   const filas = page.getByRole("paragraph");
   await expect(
     filas.filter({ hasText: /^Enlace de contraseña generado por un administrador$/ }),
   ).toHaveCount(1);
   await expect(filas.filter({ hasText: /^Contraseña cambiada con un enlace$/ })).toHaveCount(1);
-  // Dos filas llevan a la invitada como autora: aceptó la invitación y cambió su contraseña.
+  // Two rows carry the invited person as author: they accepted the invitation and changed their
+  // password.
   await expect(filas.filter({ hasText: `Por ${INVITADO.nombre}` })).toHaveCount(2);
 
   await tercero.close();

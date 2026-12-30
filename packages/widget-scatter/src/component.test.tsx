@@ -13,7 +13,7 @@ import { readScatter } from "./model";
 
 type Language = "es" | "en";
 
-/** Los textos de la app, los mismos que ve una persona: aquí no se copia ninguno. */
+/** The app texts, the same a person sees: none is copied here. */
 const messages = (language: Language): Record<string, unknown> =>
   JSON.parse(
     readFileSync(new URL(`../../../apps/web/messages/${language}.json`, import.meta.url), "utf8"),
@@ -38,7 +38,7 @@ const result = (rows: unknown[][], grouped = false): WidgetResult => ({
   truncated: false,
 });
 
-// Promedio de visitas 25 y de ventas 250: un punto en cada cuadrante.
+// Average of visits 25 and of sales 250: one point in each quadrant.
 const rows = [
   ["Centro", "Norte", "40", "400"],
   ["Puerto", "Norte", "10", "400"],
@@ -83,7 +83,7 @@ function render(
 
 const AVERAGE = { line: "average", value: null } as const;
 
-/** Lo que el widget le pasa al gráfico, para mirar qué nombres le da (ADR 0193). */
+/** What the widget passes to the chart, to look at which names it gives (ADR 0193). */
 const drawn = vi.hoisted(() => [] as unknown[]);
 vi.mock("@mixto/widgets-kit/chart", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@mixto/widgets-kit/chart")>();
@@ -96,7 +96,7 @@ vi.mock("@mixto/widgets-kit/chart", async (importOriginal) => {
   };
 });
 
-/** La columna `from` con el nombre técnico `ventas_netas` y, si se da, un rótulo. */
+/** The `from` column with the technical name `ventas_netas` and, if given, a label. */
 function technical(main: WidgetResult, from: string, label?: string): WidgetResult {
   const rename = (name: string) => (name === from ? "ventas_netas" : name);
   return {
@@ -112,7 +112,7 @@ function technical(main: WidgetResult, from: string, label?: string): WidgetResu
   };
 }
 
-/** Lo que el widget dibuja: su HTML y la opción que le pasó al gráfico, como texto. */
+/** What the widget draws: its HTML and the option it passed to the chart, as text. */
 function seen(language: Language, main: WidgetResult, options: unknown = {}): string {
   drawn.length = 0;
   const { html, problems } = render(language, main, options);
@@ -206,7 +206,7 @@ describe("la dispersión", () => {
       data: [quadrantArea("topRight", 25, 250, "Estrellas")],
     });
     expect(second?.markLine).toBeUndefined();
-    // Cada punto declara su fila (ADR 0205), con nombre o sin él.
+    // Each point declares its row (ADR 0205), with a name or without.
     expect(second?.data).toEqual([
       { name: "Plaza", value: [10, 100], row: 2 },
       { value: [40, 100], row: 3 },
@@ -237,11 +237,11 @@ describe("la dispersión: el eje deja aire y alcanza la línea (ADR 0193)", () =
   });
 
   it("entre el dato menor o mayor y el borde queda al menos medio paso, y el borde es una marca", () => {
-    // Los de la vista de prueba: 10 a 40 visitas y 100 a 400 de venta.
+    // Those of the test view: 10 to 40 visits and 100 to 400 of sales.
     expect(axisScale([10, 20, 30, 40], 25)).toEqual({ min: 5, max: 45, interval: 5 });
     expect(axisScale([100, 200, 300, 400], 250)).toEqual({ min: 50, max: 450, interval: 50 });
     expect(axisScale([10, 20, 30], null)).toEqual({ min: 5, max: 35, interval: 5 });
-    // Datos apenas bajo cero: el borde de arriba es cero, no menos cero.
+    // Data barely below zero: the top edge is zero, not minus zero.
     expect(Object.is(axisScale([-92, -12], null).max, 0)).toBe(true);
     expect(Object.is(axisScale([-40], null).max, 0)).toBe(true);
     expect(axisScale([14, 40], null)).toEqual({ min: 10, max: 45, interval: 5 });
@@ -287,12 +287,12 @@ describe("la dispersión: el eje deja aire y alcanza la línea (ADR 0193)", () =
     const xAxis = option.xAxis as { max?: number };
     expect(xAxis.max).toBeGreaterThanOrEqual(1000);
     expect(() => checkChartOption(option)).not.toThrow();
-    // La línea a mano lo declara; la del promedio, que sale de una cuenta.
+    // The hand-made line declares it; that of the average, which comes from a sum, does not.
     expect((option.series[0]?.markLine as { data?: unknown } | undefined)?.data).toEqual([
       { xAxis: 1000, valueIs: "entered" },
       { yAxis: model.yLine, valueIs: "computed" },
     ]);
-    // Todos los puntos quedan a la izquierda de la línea, que ahora se ve.
+    // All points are left of the line, which is now seen.
     expect((model.counts?.topRight ?? 0) + (model.counts?.bottomRight ?? 0)).toBe(0);
   });
 });

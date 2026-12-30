@@ -1,11 +1,11 @@
 /**
- * Cómo se llama a cada ruta del espacio con un pedido que vale (ADR 0136): las partes de la
- * dirección, lo de `?` y el cuerpo, y qué responde a quien tiene el permiso. La prueba de permisos
- * usa la misma receta para cada caso (sin sesión, otro espacio, sin el permiso, solo ese permiso),
- * así el rechazo nunca sale de un pedido mal armado: la dueña de un espacio, con la misma receta,
- * tiene que recibir lo que dice `ok`.
+ * How each workspace route is called with a valid request (ADR 0136): the parts of the address,
+ * what comes after `?` and the body, and what it answers to whoever has the permission. The
+ * permission test uses the same recipe for each case (without session, another workspace, without
+ * the permission, only that permission), so the rejection never comes from a badly built request:
+ * the owner of a workspace, with the same recipe, has to receive what `ok` says.
  *
- * Una ruta o un método declarado en `permisos.ts` sin su receta aquí da rojo.
+ * A route or method declared in `permisos.ts` without its recipe here goes red.
  */
 import { SAMPLE_HOST, SAMPLE_PASSWORD } from "@mixto/connectors/testing";
 import { uuidv7 } from "@mixto/core";
@@ -23,34 +23,36 @@ import {
 
 export interface Recipe {
   readonly call: (ids: Ids) => RouteCall;
-  /** Lo que responde a quien tiene el permiso. */
+  /** What it answers to whoever has the permission. */
   readonly ok: number;
   /**
-   * Los ids que solo filtran una lista: con el de otro espacio la lista responde bien y vacía. Lo
-   * que se mira entonces es que no traiga nada de ese otro espacio.
+   * The ids that only filter a list: with that of another workspace the list answers fine and
+   * empty. What is looked at then is that it brings nothing of that other workspace.
    */
   readonly filters?: readonly IdKey[];
-  /** Una respuesta por partes que termina bien dice cómo: si no, el pedido no valió. */
+  /** A response in parts that ends well says how: if not, the request was not valid. */
   readonly done?: (text: string) => boolean;
   /**
-   * Lo que el espacio tiene que tener aunque la receta no lo nombre: una lista sin nada del espacio
-   * no muestra si filtra.
+   * What the workspace has to have even if the recipe does not name it: a list with nothing of the
+   * workspace does not show whether it filters.
    */
   readonly world?: readonly IdKey[];
   /**
-   * La respuesta de quien puede trae la marca de su espacio. Así una lista que mostrara la de otro
-   * espacio se nota, y una vacía no pasa por buena. `always`: a la dueña y a quien tiene solo el
-   * permiso; `owner`: solo a la dueña, cuando con solo el permiso se ve menos (lo suyo, sin nombres).
+   * The response of whoever can brings the placeholder of their workspace. That way a list that
+   * showed that of another workspace is noticed, and an empty one does not pass for good. `always`:
+   * to the owner and to whoever has only the permission; `owner`: only to the owner, when with only
+   * the permission less is seen (their own, without names).
    */
   readonly shows?: "always" | "owner";
   /**
-   * Por qué la respuesta no trae nada propio del espacio, cuando no lo trae. Una lectura (`GET`) y
-   * toda receta que no nombra ningún id dicen `shows` o esto: sin un id que cruzar, lo único que
-   * prueba el filtro del espacio es que la respuesta traiga lo suyo y no lo del otro. Sin ninguna de
-   * las dos, la declaración da rojo: una lista de algo que el mundo no arma no pasa en silencio.
+   * Why the response brings nothing of the workspace's own, when it does not. A read (`GET`) and
+   * every recipe that names no id say `shows` or this: without an id to cross, the only thing that
+   * proves the workspace filter is that the response brings its own and not the other's. Without
+   * either, the declaration goes red: a list of something the world does not build does not pass in
+   * silence.
    */
   readonly showsNothing?: string;
-  /** Cuando la ruta acepta varias formas de pedido, cuál es esta: cada una se prueba aparte. */
+  /** When the route accepts several request forms, which one this is: each is tested apart. */
   readonly form?: string;
 }
 
@@ -63,23 +65,25 @@ const emptyPage = {
   widgets: [],
 };
 const SAMPLE_QUERY = 'select * from "tienda"."pedidos"';
-/** Un cursor que vale para la lista de datasets sin política: desde antes del primero. */
+/** A cursor valid for the list of datasets without policy: from before the first. */
 const FIRST_OPEN_PAGE = Buffer.from(JSON.stringify(["", uuidv7()]), "utf8").toString("base64url");
-/** La huella de un dataset sin política de acceso: lo que manda quien la vio vacía. */
+/** The fingerprint of a dataset without access policy: what whoever saw it empty sends. */
 const NO_POLICY_REVISION = datasetAccessRevision({ rows: [], columns: [] });
 
-/** La última línea de una respuesta por partes, leída como la lee la pantalla, es la de `done`. */
+/** The last line of a response in parts, read as the screen reads it, is that of `done`. */
 const endsDone = (text: string): boolean =>
   parseLoadEvent(text.trim().split("\n").at(-1) ?? "")?.type === "done";
 
-/** Lo mismo para el refresco de un dataset guardado. */
+/** The same for the refresh of a saved dataset. */
 const savedDone = (text: string): boolean =>
   parseSavedEvent(text.trim().split("\n").at(-1) ?? "")?.type === "done";
 
 const ok200 = (call: (ids: Ids) => RouteCall): Recipe => ({ call, ok: 200 });
-/** Una lectura que responde 200 y trae lo del espacio: una lista, o el objeto que nombra. */
+/**
+ * A read that responds 200 and brings something of the workspace: a list, or the object it names.
+ */
 const shows200 = (call: (ids: Ids) => RouteCall): Recipe => ({ call, ok: 200, shows: "always" });
-/** Una que responde 200 sin nada propio del espacio, y dice por qué. */
+/** One that responds 200 with nothing of the workspace's own, and says why. */
 const plain200 = (showsNothing: string, call: (ids: Ids) => RouteCall): Recipe => ({
   call,
   ok: 200,
@@ -94,8 +98,8 @@ const CACHE_SETTINGS =
   "Trae la política de caché y sus plazos: valores, sin nombres ni textos del espacio.";
 
 /**
- * Las dos formas de pedir una consulta (`runBodySchema`): un dataset publicado o una consulta suelta
- * sobre una conexión. Cada una lee su objeto por otro camino, así que cada una se cruza aparte.
+ * The two ways of asking for a query (`runBodySchema`): a published dataset or a loose query on a
+ * connection. Each reads its object by another path, so each is crossed apart.
  */
 const bothForms = (ok: number): readonly Recipe[] => [
   {
@@ -112,15 +116,15 @@ const bothForms = (ok: number): readonly Recipe[] => [
   },
 ];
 
-/** Una receta, o una por cada forma de pedido que acepta la ruta. */
+/** A recipe, or one for each request form the route accepts. */
 export type Recipes = Recipe | readonly Recipe[];
 
-/** Las recetas de una ruta y un método, siempre como lista. */
+/** The recipes of a route and a method, always as a list. */
 export const recipesOf = (entry: Recipes | undefined): readonly Recipe[] =>
   entry === undefined ? [] : "call" in entry ? [entry] : entry;
 
 export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes>>>> = {
-  // ── Caché ──────────────────────────────────────────────────────────────────────────────
+  // ── Cache ──────────────────────────────────────────────────────────────────────────────
   "api/w/[slug]/cache/invalidate": {
     POST: plain200(
       "Responde el alcance y la hora de la invalidación: no lee nada guardado del espacio.",
@@ -176,7 +180,7 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
     },
   },
 
-  // ── Catálogo ───────────────────────────────────────────────────────────────────────────
+  // ── Catalog ────────────────────────────────────────────────────────────────────────────
   "api/w/[slug]/connections/[id]/catalog": {
     GET: plain200(SAME_SOURCE, (ids) => ({ params: { id: ids.connectionId } })),
   },
@@ -196,7 +200,7 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
     })),
   },
 
-  // ── Conexiones ─────────────────────────────────────────────────────────────────────────
+  // ── Connections ────────────────────────────────────────────────────────────────────────
   "api/w/[slug]/connections": {
     GET: shows200(() => ({})),
     POST: {
@@ -218,7 +222,7 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
     },
   },
   "api/w/[slug]/connections/test": {
-    // Probar unos datos sobre una conexión guardada: lo que no se escribe sale de la guardada.
+    // Testing some data on a saved connection: what is not written comes from the saved one.
     POST: ok200((ids) => ({
       body: {
         connectorId: "memory-sql",
@@ -242,7 +246,7 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
     ),
   },
 
-  // ── Archivos subidos y tablas cargadas ─────────────────────────────────────────────────
+  // ── Uploaded files and loaded tables ───────────────────────────────────────────────────
   "api/w/[slug]/connections/[id]/files": {
     GET: shows200((ids) => ({ params: { id: ids.filesConnectionId } })),
     POST: {
@@ -280,7 +284,8 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
     POST: {
       call: (ids) => ({
         params: { id: ids.filesConnectionId, uploadId: ids.completedUploadId },
-        // Se recarga encima de la tabla que ya está: reemplazar pide su mismo nombre.
+        // It is reloaded on top of the table that is already there: replacing asks for its same
+        // name.
         body: { table: "ventas", replaces: ids.tableId },
       }),
       ok: 200,
@@ -294,7 +299,7 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
     },
   },
 
-  // ── Recursos de una fuente ─────────────────────────────────────────────────────────────
+  // ── Source resources ───────────────────────────────────────────────────────────────────
   "api/w/[slug]/connections/[id]/resources": {
     GET: plain200(
       "Trae las tablas cargadas de la fuente, y el nombre de la tabla de prueba es fijo: sin la marca.",
@@ -372,10 +377,11 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
     ),
   },
   "api/w/[slug]/datasets/[datasetId]/access": {
-    // La ficha nombra la conexión del dataset, que lleva la marca del espacio.
+    // The record names the dataset connection, which carries the workspace placeholder.
     GET: shows200((ids) => ({ params: { datasetId: ids.datasetId } })),
-    // El dataset del mundo no tiene política: se manda la huella de la política vacía y la misma
-    // lista vacía, así el pedido vale las veces que se repita y no deja nada marcado.
+    // The dataset of the world has no policy: the fingerprint of the empty policy and the same
+    // empty list are sent, so the request is valid as many times as it is repeated and leaves
+    // nothing marked.
     PATCH: ok200((ids) => ({
       params: { datasetId: ids.datasetId },
       body: { expectedRevision: NO_POLICY_REVISION, columns: [] },
@@ -396,7 +402,7 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
   "api/w/[slug]/datasets/[datasetId]/versions": {
     GET: shows200((ids) => ({ params: { datasetId: ids.datasetId } })),
     POST: {
-      // Guarda el borrador de quien pide: el suyo, con cambios desde la última versión.
+      // Saves the draft of whoever asks: theirs, with changes since the last version.
       call: (ids) => ({
         params: { datasetId: ids.datasetId },
         body: { note: "Otra", expectedRevision: Number(ids.draftRevision) },
@@ -419,7 +425,7 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
     })),
   },
 
-  // ── Modelos de datos ───────────────────────────────────────────────────────────────────
+  // ── Data models ────────────────────────────────────────────────────────────────────────
   "api/w/[slug]/models": {
     GET: shows200(() => ({})),
     POST: {
@@ -476,8 +482,8 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
     GET: shows200((ids) => ({ params: { modelId: ids.modelId } })),
   },
   "api/w/[slug]/models/[modelId]/query": {
-    // El conector de prueba no agrupa en la fuente: quien puede preguntar llega hasta el motor,
-    // que pide copias (409). Las cifras se prueban contra Postgres en model-query.test.ts.
+    // The test connector does not group at the source: whoever can ask gets as far as the engine,
+    // which asks for copies (409). The figures are tested against Postgres in model-query.test.ts.
     POST: {
       call: (ids) => ({ params: { modelId: ids.modelId }, body: { measures: ["pedidos"] } }),
       ok: 409,
@@ -493,7 +499,7 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
         body: {
           versionId: ids.modelVersionId,
           datasetVersions: { [ids.datasetId]: ids.versionId },
-          // La medida del mundo de prueba cuenta filas: su cifra no depende de la moneda.
+          // The measure of the test world counts rows: its figure does not depend on the currency.
           workspaceSettings: { timezone: "Etc/UTC", weekStart: 1 },
         },
       }),
@@ -502,7 +508,7 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
     DELETE: { call: (ids) => ({ params: { modelId: ids.modelId, measure: "pedidos" } }), ok: 204 },
   },
 
-  // ── Páginas ────────────────────────────────────────────────────────────────────────────
+  // ── Pages ──────────────────────────────────────────────────────────────────────────────
   "api/w/[slug]/pages": {
     GET: shows200(() => ({})),
     POST: {
@@ -545,9 +551,10 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
     ),
   },
   "api/w/[slug]/pages/[pageId]/images": {
-    // La publicada del mundo no tiene widgets: quien puede ver la página pasa la puerta y recibe el
-    // 400 de un widget que no está; quien no, el rechazo. La imagen servida de verdad la prueban
-    // `page-images.test.ts` y el recorrido `imagenes-de-otro-origen.spec.ts`.
+    // The published one of the world has no widgets: whoever can see the page passes the door and
+    // receives the 400 of a widget that is not there; whoever cannot, the rejection. The image
+    // actually served is tested by `page-images.test.ts` and the walkthrough
+    // `imagenes-de-otro-origen.spec.ts`.
     GET: {
       call: (ids) => ({
         params: { pageId: ids.pageId },
@@ -609,7 +616,7 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
     })),
   },
 
-  // ── Reglas de comparación ──────────────────────────────────────────────────────────────
+  // ── Comparison rules ───────────────────────────────────────────────────────────────────
   "api/w/[slug]/comparison-rules": {
     GET: shows200(() => ({})),
     POST: {
@@ -641,7 +648,7 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
     },
   },
 
-  // ── Consultas ──────────────────────────────────────────────────────────────────────────
+  // ── Queries ────────────────────────────────────────────────────────────────────────────
   "api/w/[slug]/queries/run": { POST: bothForms(200) },
   "api/w/[slug]/queries/estimate": { POST: bothForms(200) },
   "api/w/[slug]/queries/jobs": { POST: bothForms(202) },
@@ -656,10 +663,10 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
       call: (ids) => ({ query: { connectionId: ids.connectionId } }),
       ok: 200,
       filters: ["connectionId"],
-      // Quien ve las ejecuciones de todas las personas ve el nombre de quien la pidió; con solo
-      // query.edit se ven las propias, sin nombre.
+      // Whoever sees the runs of all people sees the name of who asked for it; with only query.edit
+      // the own ones are seen, without name.
       shows: "owner",
-      // La consulta larga de la dueña deja su ejecución en el historial.
+      // The owner's long query leaves its run in the history.
       world: ["jobId"],
     },
   },

@@ -1,18 +1,18 @@
 /**
- * Por https las cuatro cookies de la app llevan `__Host-` y `Secure` (CN-02, ADR 0058). Aquí, las
- * de preferencia y la de la barra lateral; la de sesión, en `server/auth/auth.test.ts`.
+ * Over https the four cookies of the app carry `__Host-` and `Secure` (CN-02, ADR 0058). Here, the
+ * preference ones and that of the sidebar; the session one, in `server/auth/auth.test.ts`.
  */
 import { ResponseCookies } from "next/dist/compiled/@edge-runtime/cookies";
 import { describe, expect, it } from "vitest";
 import { SIDEBAR_COOKIE_NAME } from "../components/shell/constants";
 import { cookieName, HOST_PREFIX, preferenceCookieOptions, sidebarCookie } from "./cookie-names";
 
-/** Atributos de una línea `Set-Cookie` o de `document.cookie`, en minúsculas. */
+/** Attributes of a `Set-Cookie` line or of `document.cookie`, in lower case. */
 function attributes(line: string): string[] {
   return line.split(";").map((part) => part.trim().toLowerCase());
 }
 
-/** Lo que el navegador exige para guardar una cookie `__Host-`. */
+/** What the browser demands to keep a `__Host-` cookie. */
 function expectHostRules(line: string) {
   const parts = attributes(line);
   expect(line.startsWith(HOST_PREFIX)).toBe(true);

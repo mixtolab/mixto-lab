@@ -1,13 +1,13 @@
 /**
- * Las fórmulas de un widget sin modelo de datos (ADR 0274) sobre un resultado que no cabe, contra bases de
- * verdad. Cada forma, armada al azar, se calcula dos veces: con todas las filas en el motor de forma y con
- * los resúmenes que hace la fuente. Tienen que dar lo mismo, o la fuente decir que no puede.
+ * The formulas of a widget without a data model (ADR 0274) over a result that does not fit, against real
+ * databases. Each shape, built at random, is calculated twice: with all the rows in the shape engine and
+ * with the summaries the source makes. They have to give the same, or the source say it cannot.
  *
- * Los datos son inventados: nulos, mayúsculas, una columna vacía por su clase, una oculta y una política
- * de fila. Necesita TEST_DATABASE_URL, TEST_MYSQL_URL, TEST_MARIADB_URL y TEST_SQLSERVER_URL.
+ * The data is made up: nulls, upper case, a column empty by its class, a hidden one and a row policy. It
+ * needs TEST_DATABASE_URL, TEST_MYSQL_URL, TEST_MARIADB_URL and TEST_SQLSERVER_URL.
  *
- * La copia que guarda la app (ADR 0226) se escribe con su propio dialecto sobre el mismo Postgres: es lo que
- * cambia entre leer la fuente y leer la copia.
+ * The copy the app saves (ADR 0226) is written with its own dialect on the same Postgres: it is what changes
+ * between reading the source and reading the copy.
  */
 
 import { randomBytes, randomUUID } from "node:crypto";
@@ -63,7 +63,7 @@ const ROWS = 600;
 type Calculated = NonNullable<PageShape["calculated"]>[number];
 type Measure = NonNullable<PageShape["measures"]>[number];
 
-/** Lo que se inserta en cada base, escrito igual en las dos. */
+/** What is inserted in each database, written the same in both. */
 function cells(i: number): readonly (string | number | null)[] {
   const pad = (n: number) => String(n).padStart(2, "0");
   return [
@@ -87,7 +87,7 @@ interface Source {
   readonly connector: AnyConnector;
   readonly dialect: SqlDialect;
   readonly config: unknown;
-  /** La consulta del dataset. */
+  /** The dataset query. */
   readonly sql: string;
   readonly stop: () => Promise<void>;
 }
@@ -100,7 +100,7 @@ const insert = (boolean: (value: string | number) => string) => {
   };
   return `insert into ventas values ${VALUES.map((row) => `(${row.map(text).join(",")})`).join(",")}`;
 };
-/** El booleano va como `1 = 1`: Postgres, MySQL y MariaDB lo entienden. */
+/** The boolean goes as `1 = 1`: Postgres, MySQL and MariaDB understand it. */
 const INSERT = insert((value) => `(${value} = 1)`);
 
 const startPostgres = (dialect: SqlDialect) => async (): Promise<Source> => {
@@ -132,7 +132,7 @@ const startPostgres = (dialect: SqlDialect) => async (): Promise<Source> => {
   };
 };
 
-/** Las columnas de `ventas` como las guarda la copia de la app, en el orden de `cells`. */
+/** The `ventas` columns as the app copy saves them, in the order of `cells`. */
 const COPY_COLUMNS: readonly { readonly name: string; readonly type: CommonType }[] = [
   { name: "id", type: "integer" },
   { name: "zona", type: "text" },
@@ -149,9 +149,9 @@ const COPY_COLUMNS: readonly { readonly name: string; readonly type: CommonType 
 ];
 
 /**
- * La copia que guarda la app (ADR 0226), escrita por su almacén de verdad (`replaceTable`, con los tipos
- * que él elige) y leída con su dialecto, sobre el mismo Postgres. Es por donde se leen los archivos y las
- * API. Los valores van como los entrega un conector: el booleano como tal, el decimal como texto.
+ * The copy the app saves (ADR 0226), written by its real store (`replaceTable`, with the types it
+ * chooses) and read with its dialect, on the same Postgres. It is where files and APIs are read through.
+ * The values go as a connector delivers them: the boolean as such, the decimal as text.
  */
 const startCopy = async (): Promise<Source> => {
   const t = await createTestDatabase();
@@ -211,7 +211,7 @@ const startMysql = (service: "mysql" | "mariadb") => async (): Promise<Source> =
     connector: mariadb ? createMariadbConnector() : createMysqlConnector(),
     dialect: (mariadb ? MARIADB_MANIFEST : MYSQL_MANIFEST).dialect,
     config: source.reader,
-    // Estas dos no conservan un `ORDER BY` al agrupar: sin él, las filas llegan por la llave.
+    // These two do not keep an `ORDER BY` on grouping: without it, rows arrive by the key.
     sql: "select * from ventas",
     stop: () => source.drop(),
   };
@@ -290,7 +290,7 @@ describe.each(SERVICES)("%s", (_where, service, variable, start) => {
 
     async function execute({ sql, params }: CompiledQuery, maxRows: number) {
       if (!session.execute) throw new Error("la sesión no trae execute");
-      // Una fila de más dice si se cortó, como lo hace el motor de consultas.
+      // One extra row says whether it was cut, as the query engine does.
       const limits = { maxRows: maxRows + 1, maxBatchRows: 1000, timeoutMs: 30_000 };
       const call = { signal: new AbortController().signal };
       const cursor = await session.execute({ sql, params, limits }, call);
@@ -306,7 +306,7 @@ describe.each(SERVICES)("%s", (_where, service, variable, start) => {
       return { columns: cursor.columns, rows: rows.slice(0, maxRows), truncated };
     }
 
-    /** Lo que recibe esta persona del dataset entero. */
+    /** What this person receives of the whole dataset. */
     function seen(access: AccessDecision | null) {
       if (access === null) return { columns: real, rows: everything };
       const gate = openAccessGate(access, real);
@@ -356,7 +356,7 @@ describe.each(SERVICES)("%s", (_where, service, variable, start) => {
           run: async (query) => {
             queries.push(query);
             const origin = { sql: source.sql, params: [] };
-            // La llave de la caché sale de la pregunta escrita: nada en ella se pierde al escribirla.
+            // The cache key comes from the written question: nothing in it is lost on writing it.
             const written = JSON.parse(JSON.stringify(query)) as PushdownQuery;
             const answer = await execute(
               compileShapeQuery(written, origin, source.dialect, access, real),
@@ -374,18 +374,19 @@ describe.each(SERVICES)("%s", (_where, service, variable, start) => {
     const within = (part: number) => (a: unknown, b: unknown) =>
       Math.abs(Number(a) - Number(b)) <= part * Math.max(1, Math.abs(Number(a)));
     /**
-     * Un número aproximado se suma en otro orden: puede cambiar el final. Uno exacto es el mismo, pero lo que
-     * no termina se escribe con más o menos decimales según con cuántos lo entregue la fuente.
+     * An approximate number is added in another order: the end may change. An exact one is the same, but what
+     * does not terminate is written with more or fewer decimals depending on how many the source delivers it
+     * with.
      */
     const near: Partial<Record<CommonType, (a: unknown, b: unknown) => boolean>> = {
       float: within(1e-9),
       decimal: within(1e-12),
     };
-    /** En qué difieren dos resultados, o `null`. */
+    /** In what two results differ, or `null`. */
     function difference(wanted: ShapedResult, found: ShapedResult): string | null {
       const { rows: a, ...rest } = wanted;
       const { rows: b, ...other } = found;
-      // Lo que ni así cabe llega cortado y lo dice: son las primeras filas, tal cual.
+      // What still does not fit arrives cut and says so: they are the first rows, as is.
       const cut = found.truncated && !wanted.truncated;
       for (const part of [
         "columns",
@@ -585,14 +586,17 @@ describe.each(SERVICES)("%s", (_where, service, variable, start) => {
         if (item === undefined) throw new Error("No hay de dónde elegir");
         return item;
       };
-      // MariaDB y SQL Server no dicen en qué orden juntan las filas de una consulta sin `ORDER BY`: ahí se pide siempre uno.
+      // MariaDB and SQL Server do not say in which order they join the rows of a query without `ORDER BY`:
+      // there one is always asked.
       const sorts = () => (service === "mariadb" || service === "sqlserver" ? 0 : random());
       const some = <T>(items: readonly T[], chance: number) =>
         items.filter(() => random() < chance);
       const KEYS = ["zona", "canal", "activo", "unidades"] as const;
       const NUMBERS: readonly FormulaType[] = ["integer", "decimal", "float"];
 
-      /** Una fórmula por fila que nombra una columna: sin ninguna, un resumen no dice de qué filas es. */
+      /**
+       * A per-row formula that names a column: without any, a summary does not say which rows it is of.
+       */
       const row = (types: readonly FormulaType[], columns: readonly ColumnInfo[]): FormulaNode => {
         const usable = columns.flatMap(({ name, type }) =>
           type === "json" || type === "binary" || (name === "secreto" && random() < 0.9)
@@ -764,7 +768,8 @@ describe.each(SERVICES)("%s", (_where, service, variable, start) => {
         if (problem !== null) different.push(`${at}: ${problem}\n${JSON.stringify(shape)}`);
       }
       expect(different.slice(0, 5)).toEqual([]);
-      // MySQL y MariaDB no suman en la fuente un número aproximado (ADR 0226): dicen más veces que no pueden.
+      // MySQL and MariaDB do not add an approximate number at the source (ADR 0226): they say more often that
+      // they cannot.
       expect(outcomes.get("igual")).toBeGreaterThan(150);
     });
   });

@@ -1,52 +1,52 @@
-# 0286. La pantalla avisa cuando una conexión va sin cifrar y cuando no se va a consultar
+# 0286. The screen warns when a connection is unencrypted and when it will not be queried
 
-Fecha: 2026-12-28. Estado: aprobada. El equipo aprobó el 28-dic-2026 los dos datos del contrato y, en una segunda
-vez, lo que se agregó al construirlos: lo que la suite pide a todo conector, el caso de no poder comprobar la cuenta, el
-aviso al probar y las dos revisiones de lo declarado. F1b tarea 3, pendientes. Completa el [ADR 0022](0022-connector-contract.md).
+Date: 2026-12-28. Status: approved. The team approved the two contract fields on 28-Dec-2026 and, a second
+time, what was added while building them: what the suite asks of every connector, the case of not being able to check the account, the
+warning on testing and the two checks of what is declared. F1b task 3, pending items. Completes [ADR 0022](0022-connector-contract.md).
 
-## Contexto
+## Context
 
-- Con una cuenta de SQL Server que puede escribir no corre ninguna consulta (ADR 0253). La prueba de
-  conexión salía en verde y solo recomendaba usar otra: la persona guardaba la conexión y todo fallaba después.
-- «No cifrar» se podía elegir con una base en otra máquina sin que la pantalla dijera qué significa.
+- With a SQL Server account that can write no query runs (ADR 0253). The connection
+  test came out green and only recommended using another one: the person saved the connection and everything failed afterwards.
+- "No cifrar" could be chosen with a database on another machine without the screen saying what that means.
 
-La pantalla no conoce a ningún conector, así que los dos avisos tienen que salir de lo que el conector declara.
+The screen knows no connector, so both warnings have to come out of what the connector declares.
 
-## Decisión
+## Decision
 
-**Dos datos opcionales en el manifiesto.** Un conector que no los declara sigue igual, así que la versión del
-contrato no cambia.
+**Two optional fields in the manifest.** A connector that does not declare them stays the same, so the contract
+version does not change.
 
-1. `requiresReadOnlyCredential: true`: el conector no lee ni consulta con una credencial que puede escribir,
-   ni con una que no pudo comprobar. Lo declara SQL Server. No va junto con `read_only_session`, que promete lo
-   contrario: consultar sin escribir aunque la credencial pueda.
-2. `unencrypted: true` en una opción de una lista: con ella nada va cifrado. La declaran PostgreSQL, MySQL, MariaDB,
-   SQL Server y MongoDB en «No cifrar». Solo vale en los datos de la conexión.
+1. `requiresReadOnlyCredential: true`: the connector does not read or query with a credential that can write,
+   nor with one it could not check. SQL Server declares it. It does not go together with `read_only_session`, which promises the
+   opposite: querying without writing even if the credential can.
+2. `unencrypted: true` on an option of a list: with it nothing goes encrypted. PostgreSQL, MySQL, MariaDB,
+   SQL Server and MongoDB declare it on "No cifrar". It is only valid in the connection fields.
 
-**Qué se ve.**
+**What is seen.**
 
-- Si la prueba pasa pero con esa credencial no se va a consultar, el resultado lo dice arriba, en rojo, y abajo
-  explica por qué: puede escribir, o no se pudo comprobar. La conexión queda anotada como que falló, también en la
-  lista y en la auditoría: llegar a la fuente no basta. Lo decide el servidor, que conoce el manifiesto
-  (`refusesQueries`), y lo manda en el informe como `queriesRefused`.
-- Al elegir la opción sin cifrar aparece un aviso debajo. Se puede elegir igual.
+- If the test passes but that credential is not going to be queried with, the result says so at the top, in red, and below
+  explains why: it can write, or it could not be checked. The connection is noted as failed, also in the
+  list and in the audit: reaching the source is not enough. The server, which knows the manifest, decides it
+  (`refusesQueries`), and sends it in the report as `queriesRefused`.
+- On choosing the unencrypted option a warning appears below. It can be chosen anyway.
 
-**El aviso de cifrado no mira el servidor escrito.** Dice «si el servidor está en otra máquina». Una dirección
-local puede ser un túnel hacia otra parte y un nombre puede ser esta misma máquina: adivinarlo callaría el aviso
-justo cuando hace falta.
+**The encryption warning does not look at the server typed.** It says "if the server is on another machine". A local
+address can be a tunnel to somewhere else and a name can be this very machine: guessing it would silence the warning
+just when it is needed.
 
-**La suite de conformidad comprueba lo declarado.** Con las cuentas de prueba que escriben, quien lo declara tiene
-que rechazar la lectura por falta de permiso, y quien no lo declara tiene que poder leer. Así ningún conector
-deja de consultar sin que la pantalla lo diga. Va dentro de `connection_test`.
+**The conformance suite checks what is declared.** With the test accounts that write, whoever declares it has
+to refuse the read for lack of permission, and whoever does not declare it has to be able to read. That way no connector
+stops querying without the screen saying so. It goes inside `connection_test`.
 
-## Lo que se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Que cada conector marca su opción sin cifrar.** Si uno no lo hace, falta el aviso y nada más: la conexión se
-  comporta igual. Una prueba de la app busca, entre los conectores instalados, opciones cuyo nombre diga que no
-  se cifra y exige que estén marcadas.
+- **That each connector marks its unencrypted option.** If one does not, the warning is missing and nothing else: the connection
+  behaves the same. A test of the app looks, among the installed connectors, for options whose name says there is no
+  encryption and requires them to be marked.
 
-## Alternativas
+## Alternatives
 
-- **Que falle la prueba entera.** Descartada: los pasos sí pasaron, y sin ellos no se sabe que la dirección y la
-  contraseña están bien.
-- **Que el conector escriba el aviso.** Descartada: cada uno diría lo mismo con otras palabras.
+- **Failing the whole test.** Ruled out: the steps did pass, and without them one does not know that the address and the
+  password are right.
+- **The connector writing the warning.** Ruled out: each one would say the same in other words.

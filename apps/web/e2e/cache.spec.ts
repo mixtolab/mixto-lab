@@ -5,14 +5,14 @@ import { borrarFuente, conectarFuente, crearFuente } from "./fuente";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
 
 /**
- * La caché de resultados de punta a punta (tarea 10 de F1, ADR 0041), por la API de la app
- * construida y desde la pestaña Caché del editor, contra el Postgres de los recorridos y con el
- * conector de Postgres de verdad. Las ventas son inventadas.
+ * The result cache end to end (task 10 of F1, ADR 0041), through the built app's API and from the
+ * editor's Cache tab, against the walkthroughs' Postgres and with the real Postgres connector. The
+ * sales are made up.
  *
- * La prueba de las veinte peticiones con dos instancias está en `query-cache.test.ts`, que
- * levanta las dos instancias y cuenta las consultas que recibe la fuente. Aquí se prueba lo que
- * solo se ve con la app armada: elegir la política por la ruta y por la pantalla, y que lo que
- * responde la caché lleve su origen, su antigüedad y su vencimiento.
+ * The test of the twenty requests with two instances is in `query-cache.test.ts`, which brings up
+ * the two instances and counts the queries the source receives. Here what is only seen with the app
+ * assembled is tested: choosing the policy by the route and by the screen, and that what the cache
+ * responds carries its origin, its age and its expiry.
  */
 const FUENTE = { nombre: "recorrido_cache", clave: "clave-inventada-de-cache-7731" };
 const ESQUEMA = FUENTE.nombre;
@@ -71,7 +71,7 @@ test("la política se elige por la ruta y por la pantalla, y lo guardado se entr
   const cache = (policy: unknown) =>
     page.request.put(`${API}/datasets/${dataset}/cache`, { data: { policy } });
 
-  // Sin política en ningún lado, la instalación no guarda nada: todo como antes.
+  // Without a policy anywhere, the installation saves nothing: everything as before.
   const inicial = await page.request.get(`${API}/datasets/${dataset}/cache`);
   expect(await inicial.json()).toMatchObject({
     own: null,
@@ -80,7 +80,7 @@ test("la política se elige por la ruta y por la pantalla, y lo guardado se entr
   expect((await correr()).origin).toBe("source");
   expect((await correr()).origin).toBe("source");
 
-  // Por duración: la primera sale de la fuente, la siguiente de la caché, con su vencimiento.
+  // By duration: the first comes from the source, the next from the cache, with its expiry.
   const elegida = await cache({ kind: "duration", seconds: 600 });
   expect(elegida.status()).toBe(200);
   expect(await elegida.json()).toMatchObject({
@@ -95,16 +95,16 @@ test("la política se elige por la ruta y por la pantalla, y lo guardado se entr
   expect(segunda.expiresAt).not.toBeNull();
   expect(new Date(segunda.expiresAt ?? "").getTime()).toBeGreaterThan(Date.now());
 
-  // El borrador nunca entra a la caché.
+  // The draft never enters the cache.
   expect((await correr("draft")).origin).toBe("source");
   expect((await correr("draft")).origin).toBe("source");
 
-  // Una política que no es válida se rechaza, con el campo, y no cambia la que había.
+  // A policy that is not valid is rejected, with the field, and does not change the one there was.
   const mala = await cache({ kind: "duration", seconds: 0 });
   expect(mala.status()).toBe(400);
   expect((await correr()).origin).toBe("cache");
 
-  // Desde la pantalla: la pestaña Caché dice cuál rige y deja elegir otra.
+  // From the screen: the Cache tab says which applies and lets another be chosen.
   await page.goto(`/w/${ESPACIO.direccion}/datasets/${dataset}`);
   await page.getByRole("tab", { name: "Caché" }).click();
   await expect(page.getByText("vale 10 minutos")).toBeVisible();
@@ -113,11 +113,12 @@ test("la política se elige por la ruta y por la pantalla, y lo guardado se entr
   await expect(page.getByText("Política guardada.")).toBeVisible();
   const manual = await page.request.get(`${API}/datasets/${dataset}/cache`);
   expect(await manual.json()).toMatchObject({ own: { kind: "manual" } });
-  // Con la política manual lo guardado no vence por tiempo: sale de la caché y sin vencimiento.
+  // With the manual policy what is saved does not expire by time: it comes from the cache and
+  // without expiry.
   await correr();
   expect(await correr()).toMatchObject({ origin: "cache", expiresAt: null });
 
-  // Sin caché: vuelve a consultar la fuente cada vez.
+  // Without cache: it queries the source again every time.
   await cache({ kind: "none" });
   expect((await correr()).origin).toBe("source");
   expect((await correr()).origin).toBe("source");
@@ -162,7 +163,7 @@ test("invalidar a mano por la pantalla y por la API, y precalentar por la cola, 
   expect((await correr()).origin).toBe("source");
   expect((await correr()).origin).toBe("cache");
 
-  // Desde la pestaña Caché: invalidar este dataset. La siguiente consulta vuelve a la fuente.
+  // From the Cache tab: invalidate this dataset. The next query goes back to the source.
   await page.goto(`/w/${ESPACIO.direccion}/datasets/${dataset}`);
   await page.getByRole("tab", { name: "Caché" }).click();
   await page.getByRole("button", { name: "Invalidar la caché de este dataset" }).click();
@@ -170,21 +171,21 @@ test("invalidar a mano por la pantalla y por la API, y precalentar por la cola, 
   expect((await correr()).origin).toBe("source");
   expect((await correr()).origin).toBe("cache");
 
-  // Por la API: la conexión y todo el espacio.
+  // Through the API: the connection and the whole workspace.
   const porConexion = await page.request.post(`${API}/connections/${conexion}/cache/invalidate`);
   expect(porConexion.status()).toBe(200);
   expect(await porConexion.json()).toMatchObject({ scope: "connection" });
   expect((await correr()).origin).toBe("source");
   expect((await page.request.post(`${API}/cache/invalidate`)).status()).toBe(200);
   expect((await correr()).origin).toBe("source");
-  // Un dataset que no existe en el espacio: no se encuentra y no deja rastro.
+  // A dataset that does not exist in the workspace: it is not found and leaves no trace.
   const ajeno = await page.request.post(
     `${API}/datasets/00000000-0000-7000-8000-000000000000/cache/invalidate`,
   );
   expect(ajeno.status()).toBe(404);
 
-  // Precalentado: encendido desde la pantalla, la cola recalcula lo invalidado y el siguiente
-  // lector lo recibe de la caché sin tocar la fuente.
+  // Prewarming: turned on from the screen, the queue recalculates what was invalidated and the next
+  // reader receives it from the cache without touching the source.
   await page.reload();
   await page.getByRole("tab", { name: "Caché" }).click();
   await page.getByLabel("Precalentar este dataset").click();
@@ -194,8 +195,8 @@ test("invalidar a mano por la pantalla y por la API, y precalentar por la cola, 
   expect((await tick()).status()).toBe(200);
   expect((await correr()).origin).toBe("cache");
 
-  // Todo quedó en la auditoría: cuatro invalidaciones (dataset, conexión, todo y la de antes del
-  // precalentado) y el cambio de precalentado.
+  // Everything was left in the audit: four invalidations (dataset, connection, everything and the
+  // one before the prewarming) and the prewarming change.
   await page.goto(`/w/${ESPACIO.direccion}/settings/audit`);
   const filas = page.getByRole("paragraph");
   await expect(filas.filter({ hasText: /^Caché invalidada$/ })).toHaveCount(4);

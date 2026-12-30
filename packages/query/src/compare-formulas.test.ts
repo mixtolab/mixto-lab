@@ -1,8 +1,8 @@
 /**
- * `COMPARED` y `CHANGE` en las fórmulas de un widget (ADR 0283), con el motor de forma y el alineado de
- * verdad. Las ventas y las tiendas son inventadas y las cifras están calculadas a mano. La vara es la
- * comparación de siempre (ADR 0162): `COMPARED(x)` es la cifra con que se compara una columna que vale `x`,
- * y `CHANGE(x)`, su variación.
+ * `COMPARED` and `CHANGE` in a widget's formulas (ADR 0283), with the real shape engine and alignment. The
+ * sales and stores are made up and the figures are calculated by hand. The yardstick is the usual
+ * comparison (ADR 0162): `COMPARED(x)` is the figure a column worth `x` is compared with, and `CHANGE(x)`,
+ * its variation.
  */
 import type { CommonType, Row } from "@mixto/connectors";
 import type { PageShape } from "@mixto/core";
@@ -70,7 +70,7 @@ const yearBefore = (range: DateRange) =>
 const monthBefore = (range: DateRange) =>
   planShift({ kind: "shift", amount: 1, unit: "month" }, range);
 
-/** La columna `name` de cada fila de la respuesta, como número (o `null`). */
+/** The `name` column of each row of the response, as a number (or `null`). */
 const column = (result: ComparedResult, name: string) => {
   const at = result.current.columns.findIndex((one) => one.name === name);
   if (at === -1) throw new Error(`no viene ${name}`);
@@ -108,13 +108,13 @@ describe("COMPARED y CHANGE en un widget", () => {
     );
     expect(column(result, "antes")).toEqual([8, null, 6]);
     expect(column(result, "cambio")).toEqual([0.25, null, 1]);
-    // Lo que ya mira el otro período no se compara otra vez.
+    // What already looks at the other period is not compared again.
     expect(result.measures).toEqual(["venta_total"]);
     expect(result.rows.map((row) => row.values.length)).toEqual([1, 1, 1]);
   });
 
   it("el otro período se cuenta con los mismos filtros de la forma", () => {
-    // Si el otro período no filtrara, «antes» sumaría también la tienda b (8 + 100) y contaría sus filas.
+    // If the other period did not filter, "before" would also add store b (8 + 100) and count its rows.
     const shape: PageShape = {
       filters: [{ field: "tienda", op: "eq", value: { kind: "value", value: "a" } }],
       groupBy: ["fecha"],
@@ -152,7 +152,7 @@ describe("COMPARED y CHANGE en un widget", () => {
       calculated: [
         formula("antes", "COMPARED(SUM([venta]))"),
         formula("filas_antes", "COMPARED(COUNTROWS())"),
-        // Una medida de la forma se lee igual que un resumen.
+        // A shape measure is read just like a summary.
         formula("medida_antes", "COMPARED([venta_total]) * 2"),
       ],
       sort: [{ field: "tienda", direction: "asc" }],
@@ -202,13 +202,14 @@ describe("COMPARED y CHANGE en un widget", () => {
       ]),
       monthBefore(span("2031-03-01", "2031-03-31")),
     );
-    // a sube 100 %, b queda igual, c baja a la mitad: c va al resto, con d, que solo vendió antes.
+    // a goes up 100 %, b stays equal, c drops by half: c goes to the rest, with d, which only sold
+    // before.
     expect(result.current.rows.map((row) => row[0])).toEqual(["a", "b", null]);
     expect(result.current.restRow).toBe(2);
     expect(column(result, "antes")).toEqual([50, 40, 25]);
     expect(column(result, "cambio")).toEqual([1, 0, -0.6]);
     expect(column(result, "corrido")).toEqual([50, 90, 115]);
-    // La comparación de siempre del resto dice lo mismo que la fórmula.
+    // The usual comparison of the rest says the same as the formula.
     expect(result.rows[2]?.values[0]?.comparison).toBe("25");
   });
 
@@ -235,7 +236,7 @@ describe("COMPARED y CHANGE en un widget", () => {
         ["2031-04-07", "a", "10"],
         ["2031-04-08", "a", "30"],
       ]),
-      // El 23 llega con el rango pedido y no es pareja de nadie.
+      // The 23rd arrives with the requested range and is nobody's pair.
       sales([
         ["2030-04-22", "a", "5"],
         ["2030-04-23", "a", "1000"],
@@ -332,11 +333,11 @@ describe("COMPARED(x) es la cifra con que se compara x, en formas al azar", () =
       const change = column(result, "cambio");
       result.rows.forEach((row, i) => {
         const [value] = row.values;
-        // La fila del resto: una cuenta que mira toda la respuesta no se compara (ADR 0162).
+        // The rest row: a sum that looks at the whole response is not compared (ADR 0162).
         if (value?.variation.status === "not_comparable") return;
         const told = value?.comparison ?? null;
         const label = `${x} ${JSON.stringify(shape.sort)} ${JSON.stringify(limit)} fila ${i}`;
-        // Con pareja y sin filas, la comparación de siempre no tiene fila: contar ahí es cero.
+        // With a pair and no rows, the usual comparison has no row: counting there is zero.
         const counts = x === "COUNTROWS()";
         const paired = !byDay || row.comparedWith !== null;
         if (told === null && counts && paired && i !== result.current.restRow) {
@@ -355,7 +356,7 @@ describe("COMPARED(x) es la cifra con que se compara x, en formas al azar", () =
         }
       });
     }
-    // Que de verdad se haya comparado.
+    // That it really was compared.
     expect(compared).toBeGreaterThan(150);
   });
 });

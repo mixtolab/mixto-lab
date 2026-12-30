@@ -15,11 +15,11 @@ import { SVG_SURFACE } from "./testing/draw";
 import { FIXTURES } from "./testing/fixtures";
 import { MARKED } from "./testing/marked-values";
 
-// El color de las muestras sale del tema: es una entrada que la capa rechaza, no algo que se pinte.
+// The samples' color comes from the theme: it is an input the layer rejects, not something painted.
 const ink = factoryTheme.light.danger;
 const base: ChartOption = { series: [{ type: "bar", data: [1, 2] }] };
 
-/** Cada forma en que un gráfico podría escribir un color, una letra o un tamaño. */
+/** Each way a chart could write a color, a font or a size. */
 const STYLED: Array<[string, Record<string, unknown>, string]> = [
   ["la paleta", { color: [ink] }, "color"],
   ["el fondo", { backgroundColor: ink }, "backgroundColor"],
@@ -75,8 +75,8 @@ const STYLED: Array<[string, Record<string, unknown>, string]> = [
     { legend: { icon: "none", itemSymbol: "emptyRect" } },
     "legend.itemSymbol",
   ],
-  // Revisión: los extremos de una línea de referencia van en lista, y un símbolo de
-  // imagen trae los colores que quiera.
+  // Review: the ends of a reference line go in a list, and an image symbol brings whatever colors
+  // it wants.
   [
     "un extremo hueco de una línea de referencia",
     { series: [{ type: "line", markLine: { symbol: ["none", "emptyCircle"], data: [] } }] },
@@ -121,8 +121,8 @@ const STYLED: Array<[string, Record<string, unknown>, string]> = [
 const write = () => "x";
 
 /**
- * Cada lugar de los tipos que expone la capa donde la librería deja decidir cómo se escribe un
- * valor, con función o con plantilla de texto.
+ * Each place of the types the layer exposes where the library lets one decide how a value is
+ * written, with a function or a text template.
  */
 const HANDWRITTEN: Array<[Record<string, unknown>, string]> = [
   [{ xAxis: { axisLabel: { formatter: write } } }, "xAxis.axisLabel.formatter"],
@@ -167,7 +167,7 @@ const HANDWRITTEN: Array<[Record<string, unknown>, string]> = [
 
 const NUMBER = { kind: "number", decimals: null, compact: false };
 
-/** Formas que no son una forma de la función única, o que están donde no se declara nada. */
+/** Shapes that are not a shape of the single function, or that are where nothing is declared. */
 const BAD_DECLARATIONS: Array<[Record<string, unknown>, string]> = [
   [{ tooltip: { valueFormat: NUMBER } }, "tooltip.valueFormat"],
   [{ series: [{ type: "bar", data: [{ valueFormat: NUMBER }] }] }, "series[0].data[0].valueFormat"],
@@ -195,7 +195,7 @@ const timed = (series: unknown, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-/** Lo que en un eje de tiempo se podría leer corrido según la máquina. */
+/** What on a time axis could be read shifted according to the machine. */
 const AMBIGUOUS_TIMES: Array<[string, Record<string, unknown>, string]> = [
   ["una fecha sin hora", timed(point("2026-03-05")), "series[0].data[0][0]"],
   ["una hora sin zona", timed(point("2026-03-05T12:00:00")), "series[0].data[0][0]"],
@@ -244,7 +244,8 @@ describe("cómo se escriben los valores", () => {
         declared.add(key);
       }
     }
-    // Estas son de adentro de la librería (la escala de un eje y el dibujo): no son opciones.
+    // These are internal to the library (the scale of an axis and the drawing): they are not
+    // options.
     for (const internal of ["intervalPrecision", "valuePrecision", "formatterParamsExtra"]) {
       declared.delete(internal);
     }
@@ -319,7 +320,7 @@ describe("la opción de un gráfico", () => {
     expect(() => checkChartOption(many)).not.toThrow();
   });
 
-  // En la leyenda, las claves de `selected` son los nombres de las series: son datos.
+  // In the legend, the keys of `selected` are the series names: they are data.
   it.each(["Fontanería", "Colorado", "Lifestyle", "fill", "Estilo style"])(
     "admite una serie llamada %s en la leyenda",
     (name) => {
@@ -356,7 +357,7 @@ describe("la opción de un gráfico", () => {
     expect(drawableOption(withTooltip, true, MARKED).tooltip).toEqual({
       trigger: "axis",
       renderMode: "richText",
-      // El clic en una categoría elige la que el aviso ubicó en ese clic (ADR 0205).
+      // A click on a category chooses the one the tooltip located on that click (ADR 0205).
       triggerOn: "mousemove|click",
     });
     expect(drawableOption(withTooltip, true, MARKED)).not.toHaveProperty("animation");

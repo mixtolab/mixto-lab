@@ -1,4 +1,4 @@
-/** Un gráfico por cada tipo de serie de la capa, con datos inventados y sin ningún estilo. */
+/** One chart per each series type of the layer, with made-up data and without any style. */
 import type { ChartOption, ChartSeriesType } from "../option";
 
 const days = ["Uno", "Dos", "Tres", "Cuatro", "Cinco"];
@@ -26,7 +26,7 @@ export const FIXTURES: Readonly<Record<ChartSeriesType, ChartOption>> = {
     tooltip: { ...axisTooltip, axisPointer: { type: "shadow" } },
     xAxis: category,
     yAxis: value,
-    // Siete series: la paleta categórica tiene seis y vuelve a empezar.
+    // Seven series: the categorical palette has six and starts over.
     series: names.map((name, i) => ({
       type: "bar",
       name,
@@ -67,7 +67,7 @@ export const FIXTURES: Readonly<Record<ChartSeriesType, ChartOption>> = {
     grid: { bottom: 80 },
     xAxis: { type: "category", data: days },
     yAxis: { type: "category", data: ["Mañana"] },
-    // Cinco valores, uno en cada paso de la paleta secuencial.
+    // Five values, one in each step of the sequential palette.
     visualMap: { min: 0, max: 100, orient: "horizontal", calculable: true },
     series: [
       {
@@ -87,7 +87,7 @@ export const FIXTURES: Readonly<Record<ChartSeriesType, ChartOption>> = {
         type: "boxplot",
         name: "Norte",
         dimensions: ["Día", "Mínimo", "Primer cuartil", "Mediana", "Tercer cuartil", "Máximo"],
-        // Mínimo, primer cuartil, mediana, tercer cuartil y máximo de cada día.
+        // Minimum, first quartile, median, third quartile and maximum of each day.
         data: days.map((_, i) => [1 + i, 3 + i, 5 + i, 8 + i, 11 + i]),
       },
     ],

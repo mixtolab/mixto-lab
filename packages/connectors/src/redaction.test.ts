@@ -1,5 +1,5 @@
 /**
- * Quitar los secretos de una conexión por su valor. Las claves y las llaves son inventadas.
+ * Removing a connection's secrets by their value. The passwords and keys are made up.
  */
 import { AppError, createLogger, isAppError, scrub } from "@mixto/core";
 import { describe, expect, it } from "vitest";
@@ -33,7 +33,7 @@ import {
   textsIn,
 } from "./testing";
 
-/** Una clave con todo lo que cambia al escribirla en otro lado: espacios, comillas, signos. */
+/** A password with everything that changes on writing it elsewhere: spaces, quotes, signs. */
 const PASSWORD = `Cl@ve "rara" 'con' /barras\\ y +más&=?#`;
 const API_KEY = "llave-api-inventada-0a1b2c3d";
 const PRIVATE_KEY = [
@@ -108,7 +108,8 @@ describe("formas de un secreto", () => {
     const forms = secretForms(file);
     expect(forms).toContain(key.join("\n"));
     expect(forms).toContain("QUJDREVGR0hJSktMTU5PUFFSU1RV");
-    // Lo demás del documento no se busca suelto: taparía datos que sirven para diagnosticar.
+    // The rest of the document is not searched for on its own: it would cover data that helps
+    // diagnose.
     expect(forms).not.toContain("robot@ejemplo.test");
     const redactor = secretRedactor([file]);
     expect(redactor.text("bad key: QUJDREVGR0hJSktMTU5PUFFSU1RV for robot@ejemplo.test")).toBe(
@@ -128,9 +129,9 @@ describe("formas que cuesta más ver", () => {
       address.href,
       encodeURI(`https://fuente.ejemplo.test/v1?auth=${PASSWORD}`),
       encodeURIComponent(PASSWORD).replace(/%[0-9A-F]{2}/g, (byte) => byte.toLowerCase()),
-      // Todo con %, hasta las letras.
+      // Everything with %, even the letters.
       Array.from(new TextEncoder().encode(API_KEY), (byte) => `%${byte.toString(16)}`).join(""),
-      // Para un formulario, con solo algunos signos escritos.
+      // For a form, with only some signs written.
       PASSWORD.replaceAll("+", "%2b").replaceAll(" ", "+").replaceAll("á", "%C3%A1"),
     ];
     for (const mix of mixes) {
@@ -143,8 +144,9 @@ describe("formas que cuesta más ver", () => {
   });
 
   it("una llave escrita con % se tapa entera, también su línea corta", () => {
-    // La última línea de una llave suele ser corta, y una línea corta no se busca sola. Tapar
-    // primero las líneas largas dejaba la corta a la vista: el secreto entero ya no se reconocía.
+    // The last line of a key is usually short, and a short line is not searched for on its own.
+    // Covering the long lines first left the short one in view: the whole secret was no longer
+    // recognized.
     const key = [
       "-----BEGIN LLAVE INVENTADA-----",
       "QUJDREVGR0hJSktMTU5PUFFSU1RV+ldYWVo0/jQy",
@@ -167,7 +169,8 @@ describe("formas que cuesta más ver", () => {
   });
 
   it("lo que el registro deja de una clave con arroba y barra escrita en una dirección", () => {
-    // Al armar el error, `scrub` tapa hasta la arroba y deja el resto de la clave a la vista.
+    // On building the error, `scrub` covers up to the at sign and leaves the rest of the password
+    // in view.
     const error = new SourceError("authentication", "Login failed", {
       sourceMessage: `invalid dsn fuente://lectora:${PASSWORD}@servidor/datos`,
     });
@@ -193,10 +196,10 @@ describe("formas que cuesta más ver", () => {
   });
 
   describe("lo que el registro deja de una clave escrita como nombre y valor", () => {
-    // `scrub` tapa el valor de `password=`, `token: `, una cabecera o un JSON hasta donde cree que
-    // termina: el primer espacio, la comilla que cierra, el final de la línea. Al armar el error
-    // pasa antes que el ocultador, así que de una clave con esos signos el ocultador ve solo el
-    // resto. Cada trozo de estas claves pasa de 8 caracteres: si uno queda, `leaksIn` lo ve.
+    // `scrub` covers the value of `password=`, `token: `, a header or a JSON up to where it thinks
+    // it ends: the first space, the closing quote, the end of the line. On building the error it
+    // goes before the redactor, so of a password with those signs the redactor sees only the rest.
+    // Each piece of these passwords is over 8 characters: if one remains, `leaksIn` sees it.
     const HARD = [
       PASSWORD,
       "parteuno1 partedos2 partetres3",
@@ -231,8 +234,8 @@ describe("formas que cuesta más ver", () => {
         (s) => `host=db password='${s.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}' dbname=x`,
       ],
       ["valor repetido en Postgres", (s) => `Key (api_key)=(${s}) already exists.`],
-      // Un JSON citado dentro de otro texto, con la clave escrita tal cual o como en un JSON sin
-      // citar: `scrub` termina el valor en la primera comilla con barra.
+      // A quoted JSON inside another text, with the password written as is or as in an unquoted
+      // JSON: `scrub` ends the value at the first quote with a slash.
       ["comillas con barra", (s) => `body "{\\"client_secret\\":\\"${s}\\",\\"user\\":\\"ana\\"}"`],
       [
         "comillas con barra, la clave escrita para un JSON",
@@ -247,18 +250,18 @@ describe("formas que cuesta más ver", () => {
       ["parámetro", (s) => `GET https://servidor/v1?api_key=${s}&x=1`],
     ];
 
-    /** Lo que se comprueba de cada clave escrita de una forma: no queda ningún trozo. */
+    /** What is checked of each password written one way: no piece remains. */
     function expectNoLeftover(said: string, secret: string) {
       const guard = secretRedactor([secret]);
       const label = JSON.stringify(said);
-      // `scrub` primero, al armar el error, y el ocultador después.
+      // `scrub` first, on building the error, and the redactor afterwards.
       const error = new SourceError("authentication", said, { sourceMessage: said });
       const clean = guard.error(error);
       expect(leaksIn(clean, [secret]), label).toEqual([]);
       expect(leaksIn(toSourceErrorData(clean), [secret]), label).toEqual([]);
-      // El ocultador primero y `scrub` después, como en el registro.
+      // The redactor first and `scrub` afterwards, as in the log.
       expect(leaksIn(scrub(guard.text(said)), [secret]), label).toEqual([]);
-      // La línea entera del registro del conector, con traza y causa: el ocultador y `scrub`.
+      // The whole line of the connector's log, with trace and cause: the redactor and `scrub`.
       const lines: string[] = [];
       const log = redactingLog(createLogger({ sink: (line) => lines.push(line) }), guard);
       log.error(said, { error: new Error("wrapped", { cause: clean }), note: said });
@@ -270,10 +273,10 @@ describe("formas que cuesta más ver", () => {
     });
 
     it("un JSON citado dentro de otro texto: no queda ningún trozo", () => {
-      // Citado dos veces, una clave con `"` o `\\` queda con barras que el ocultador no busca: eso
-      // ya pasaba antes de que `scrub` tapara estos pares, y queda abierto para una clave sin
-      // nombre delante. Con nombre, `scrub` tapa el valor entero hasta la comilla de su nivel, así
-      // que aquí van todas las claves, citadas una, dos y tres veces.
+      // Quoted twice, a password with `"` or `\\` is left with slashes the redactor does not search
+      // for: that already happened before `scrub` covered these pairs, and is left open for a
+      // password without a name in front. With a name, `scrub` covers the whole value up to the
+      // quote of its level, so here go all the passwords, quoted once, twice and three times.
       for (const secret of HARD) {
         let body = JSON.stringify({ access_token: secret, user: "lectora" });
         for (let times = 1; times <= 3; times += 1) {
@@ -294,8 +297,9 @@ describe("formas que cuesta más ver", () => {
   });
 
   it("un secreto que el registro tapa a medias, cortado por el tope en cualquier punto", () => {
-    // El secreto trae su propia credencial: `scrub` le tapa la clave y deja lo de antes. Si el
-    // tope corta el mensaje dentro de la marca o justo después, lo de antes no puede quedar.
+    // The secret brings its own credential: `scrub` covers its password and leaves what came
+    // before. If the cap cuts the message inside the mark or right after, what came before cannot
+    // remain.
     const secrets = [
       "https://robot:clave-del-robot@ganchos.ejemplo.test/entrada",
       "host=db.interno.test user=lectora password=clave-larga-1 dbname=datos",
@@ -330,12 +334,12 @@ describe("formas que cuesta más ver", () => {
       const before = toSourceErrorData(error)?.sourceMessage ?? "";
       expect(before.endsWith(`${API_KEY.slice(0, kept)}…`)).toBe(true);
       expect(redactor.text(before)).toBe(`${filler} ${REDACTED_SECRET}…`);
-      // Vuelto a armar, el error corta de nuevo en su tope: lo que importa es que no quede.
+      // Built again, the error cuts again at its cap: what matters is that it does not remain.
       const after = toSourceErrorData(redactor.error(error))?.sourceMessage ?? "";
       expect(after.startsWith(`${filler} [`)).toBe(true);
       expect(REDACTED_SECRET.startsWith(after.slice(filler.length + 1, -1))).toBe(true);
     }
-    // Un texto corto que termina igual no es un mensaje cortado: no se toca.
+    // A short text that ends the same is not a cut message: it is not touched.
     expect(redactor.text(`termina en ${API_KEY.slice(0, 5)}…`)).toBe(
       `termina en ${API_KEY.slice(0, 5)}…`,
     );
@@ -426,7 +430,7 @@ describe("ocultar en errores", () => {
       sourceMessage: `password=${REDACTED_SECRET}`,
     });
     expect(leaksIn(clean, SECRETS)).toEqual([]);
-    // Lo original no se toca: quien lo tenga sigue teniendo lo suyo.
+    // The original is not touched: whoever has it still has their own.
     expect(leaksIn(original, SECRETS)).not.toEqual([]);
   });
 
@@ -521,7 +525,7 @@ describe("el conector envuelto", () => {
       expect(sourceErrorClass(error)).not.toBeNull();
       expect(leaksIn(error, SECRETS)).toEqual([]);
     }
-    // Lo que informa un resultado también puede fallar, y no es una promesa.
+    // What a result reports can also fail, and is not a promise.
     let statsError: unknown;
     try {
       cursor.stats();
@@ -560,7 +564,7 @@ describe("el conector envuelto", () => {
   });
 
   it("tapa también los secretos que quien llama dice conocer, aunque no vengan en un campo secreto", async () => {
-    // Un secreto guardado que una conversión dejó en un campo legible: el manifiesto no lo marca.
+    // A saved secret that a conversion left in a readable field: the manifest does not mark it.
     const moved = "ficha-de-mentira-en-otro-campo";
     const config = { ...leakyConfig(), user: moved };
     const loose = await guardConnector(leaky).test(config, createTestContext());

@@ -1,7 +1,6 @@
 /**
- * Los datos de referencia leídos desde una planilla en línea (ADR 0219): las tablas de la venta
- * en el exterior, como hojas de la planilla de mentira, tienen que dar las mismas respuestas que
- * anuncia el generador.
+ * The reference data read from an online spreadsheet (ADR 0219): the tables of the sales abroad, as
+ * sheets of the fake spreadsheet, have to give the same answers the generator announces.
  */
 import type { AnyConnector, Row } from "@mixto/connectors";
 import { createGuardedNetwork, DEFAULT_NETWORK_POLICY } from "@mixto/connectors/network";
@@ -23,8 +22,8 @@ beforeAll(async () => {
 });
 
 /**
- * Como queda al pegar el CSV en una planilla: las fechas como fechas, y los importes y los tipos
- * de cambio como números.
+ * As it is left on pasting the CSV into a spreadsheet: dates as dates, and amounts and exchange
+ * rates as numbers.
  */
 function sheetOf(table: Name): SimSheet {
   const header = Object.keys(run.records(table)[0] ?? {});

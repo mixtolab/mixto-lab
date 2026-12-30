@@ -1,64 +1,64 @@
-# 0280. Un agente crea y cambia borradores de página
+# 0280. An agent creates and changes page drafts
 
-Fecha: 28-dic-2026. Estado: propuesta, sin revisar.
+Date: 28-Dec-2026. Status: proposed, not reviewed.
 
-## Contexto
+## Context
 
-La puerta para agentes (ADR 0258) hoy solo descubre y consulta. La tarea 7 de F2b pide que un agente
-cree y modifique páginas, siempre como borrador. El lenguaje de cambios ya existe (ADR 0257) y dejó
-dicho cómo lo usa esta tarea: `{ base, operations }`, guardar por la misma puerta que la ruta de
-versiones y una prueba de paridad.
+The door for agents (ADR 0258) today only discovers and queries. Task 7 of F2b asks that an agent
+create and modify pages, always as a draft. The change language already exists (ADR 0257) and left
+said how this task uses it: `{ base, operations }`, saving through the same door as the versions
+route and a parity test.
 
-## Decisión
+## Decision
 
-Tres herramientas nuevas, cada una en su carpeta de `server/agent-tools/`:
+Three new tools, each in its folder of `server/agent-tools/`:
 
-- **`validate_page`** (lectura, `page.edit`): revisa un documento sin guardarlo y dice qué impide
-  publicarlo. Con `page`, lo revisa como una versión de esa página.
-- **`create_page`** (escribe borrador, `page.edit`): crea la página con el documento como primera
-  versión. Sin `slug`, la dirección sale del nombre y, si otra página ya la usa, se prueba con un
-  número (hasta 20 veces): un nombre repetido no es un error del agente. Con `slug` dado y ocupado,
-  se rechaza con `slug_taken`.
-- **`change_page`** (escribe borrador, `page.edit`): recibe `page`, `base` (el número de versión que
-  el agente leyó) y `operations`. Aplica `applyPageChange` sobre la última versión y guarda con
-  `savePageVersion`, el mismo servicio de la ruta de la app, con sus permisos y su revisión.
+- **`validate_page`** (read, `page.edit`): checks a document without saving it and says what prevents
+  publishing it. With `page`, it checks it as a version of that page.
+- **`create_page`** (writes draft, `page.edit`): creates the page with the document as its first
+  version. Without `slug`, the address comes from the name and, if another page already uses it, one with a
+  number is tried (up to 20 times): a repeated name is not an error of the agent. With `slug` given and taken,
+  it is rejected with `slug_taken`.
+- **`change_page`** (writes draft, `page.edit`): receives `page`, `base` (the version number that
+  the agent read) and `operations`. It applies `applyPageChange` over the last version and saves with
+  `savePageVersion`, the same service as the app's route, with its permissions and its check.
 
-Reglas:
+Rules:
 
-1. **Solo borradores.** Guardar es agregar una versión sin publicar. Ninguna herramienta publica,
-   borra, renombra ni mueve de carpeta.
-2. **Un conflicto no pierde nada.** Si la última versión no es `base`, no se guarda nada y la
-   respuesta es `conflict / stale_page` con el número de la última. Si alguien guarda entre la
-   lectura y el candado, el servicio lo rechaza con la misma razón. De dos cambios a la vez sobre la
-   misma base entra uno.
-3. **El cambio entra entero o no entra.** Un cambio inválido se responde como `invalid_change`, con
-   cada problema y la ruta `/operations/<n>/…` de la operación que falló.
-4. **La respuesta lleva la inversa** cuando cabe (hasta 50.000 bytes): mandarla como cambio con
-   `base` nuevo deshace. Si no cabe va `null`; la página siempre se puede leer de nuevo.
-5. **Los permisos son los de la persona.** Las herramientas no revisan nada propio: el servicio
-   resuelve el rol de la persona en la base, igual que para la app.
-6. **Pendiente de la paridad (ADR 0257, punto 8).** Un `dataset.add` de un dataset que quien pide no puede
-   leer se rechaza en el servicio (`query.edit`), pero hoy ningún rol de fábrica tiene `page.edit` sin
-   `query.edit` y el servicio resuelve el rol en la base: la prueba no se puede armar hasta que lleguen
-   los roles a medida (F4). La cubre `pages.test.ts`; esta tarea no la cierra.
-7. **Se declara un dataset ajeno o inexistente** como en la app: se guarda y la respuesta dice que no
-   se puede publicar, con su ruta.
-8. **La entrada de `operations` va como valor abierto** con su descripción en el esquema, y la
-   revisión la hace `applyPageChange`. El esquema congelado de ADR 0257 (`oneOf` con dieciséis ramas)
-   no se probó con todos los proveedores de modelos; el contrato es la función, no el dibujo.
+1. **Drafts only.** Saving is adding an unpublished version. No tool publishes,
+   deletes, renames or moves between folders.
+2. **A conflict loses nothing.** If the last version is not `base`, nothing is saved and the
+   answer is `conflict / stale_page` with the number of the last one. If someone saves between the
+   read and the lock, the service rejects it with the same reason. Of two changes at once over the
+   same base one gets in.
+3. **The change goes in whole or does not go in.** An invalid change is answered as `invalid_change`, with
+   each problem and the path `/operations/<n>/…` of the operation that failed.
+4. **The answer carries the inverse** when it fits (up to 50,000 bytes): sending it as a change with a
+   new `base` undoes. If it does not fit it goes `null`; the page can always be read again.
+5. **The permissions are the person's.** The tools check nothing of their own: the service
+   resolves the person's role in the database, the same as for the app.
+6. **Pending from parity (ADR 0257, point 8).** A `dataset.add` of a dataset that the requester cannot
+   read is rejected in the service (`query.edit`), but today no factory role has `page.edit` without
+   `query.edit` and the service resolves the role in the database: the test cannot be built until
+   custom roles arrive (F4). `pages.test.ts` covers it; this task does not close it.
+7. **A foreign or nonexistent dataset is declared** as in the app: it is saved and the answer says it
+   cannot be published, with its path.
+8. **The `operations` input goes as an open value** with its description in the schema, and the
+   check is made by `applyPageChange`. The frozen schema of ADR 0257 (`oneOf` with sixteen branches)
+   was not tried with all the model providers; the contract is the function, not the drawing.
 
-## Lo que se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Que `base` es el número de la última versión.** Si no, se rechaza sin guardar.
-- **Que la revisión del grupo de hilos puede no tener lugar.** Es el comportamiento de guardar: la
-  versión queda guardada y `check` dice que no se puede publicar (`review_incomplete`).
-- **Que si la escritura se corta a medias el agente no sabe si entró.** Pasa por el aviso de
-  `runTool` («lee la página antes de repetir»), y repetir con la misma `base` se rechaza como
-  `stale_page` si ya entró: no se duplica.
+- **That `base` is the number of the last version.** If not, it is rejected without saving.
+- **That the check by the thread group may have no room.** It is the behavior of saving: the
+  version stays saved and `check` says it cannot be published (`review_incomplete`).
+- **That if the write is cut halfway the agent does not know whether it got in.** It goes through the warning of
+  `runTool` ("read the page before repeating"), and repeating with the same `base` is rejected as
+  `stale_page` if it already got in: it is not duplicated.
 
-## Pruebas
+## Tests
 
-`agent-door/draft-pages.test.ts`: guion fijo (revisar, crear, cambiar, deshacer), conflicto simple y
-simultáneo, cambio inválido, paridad con el servicio y permisos. La suite de contrato de cada
-herramienta. Casos en `leaks.test.ts`. Su arnés (`testing/world.ts`) cuenta como borrador la ficha de
-la página y su nota de auditoría, y sigue vigilando que nada se publique o se borre.
+`agent-door/draft-pages.test.ts`: fixed script (check, create, change, undo), simple and
+simultaneous conflict, invalid change, parity with the service and permissions. The contract suite of each
+tool. Cases in `leaks.test.ts`. Its harness (`testing/world.ts`) counts as a draft the page's
+record and its audit note, and keeps watching that nothing is published or deleted.

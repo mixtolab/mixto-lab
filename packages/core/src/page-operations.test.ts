@@ -43,7 +43,10 @@ function load(name: string): Page {
   return validation.page;
 }
 
-/** Congela el valor entero: si aplicar un cambio tocara lo que recibe, la prueba cae con un error. */
+/**
+ * Freezes the whole value: if applying a change touched what it receives, the test fails with an
+ * error.
+ */
 function deepFreeze<T>(value: T): T {
   if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
     Object.freeze(value);
@@ -52,7 +55,7 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-/** Como viaja de verdad entre la pantalla y el servidor: escrito como JSON y vuelto a leer. */
+/** As it really travels between the screen and the server: written as JSON and read back. */
 const wire = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 
 function must<T>(value: T | undefined | null): T {
@@ -66,11 +69,11 @@ const empty = deepFreeze(load("v1-empty"));
 
 const change = (...operations: PageOperation[]): PageChange => ({ operations });
 
-/** Aplica un cambio que tiene que entrar, y comprueba la ida, la vuelta y la ida otra vez. */
+/** Applies a change that has to get in, and checks the way there, back and there again. */
 function accepted(page: Page, input: unknown): { page: Page; inverse: PageChange } {
   const result = applyPageChange(page, deepFreeze(input));
   if (!result.ok) throw new Error(`se rechazó: ${JSON.stringify(result.problems)}`);
-  // Nada de lo que sale se pierde al escribirlo como JSON, y la inversa vale después del viaje.
+  // Nothing of what comes out is lost on writing it as JSON, and the inverse holds after the trip.
   expect(sameJson(wire(result.page), result.page)).toBe(true);
   expect(sameJson(wire(result.inverse), result.inverse)).toBe(true);
   const back = applyPageChange(wire(result.page), wire(result.inverse));
@@ -94,7 +97,7 @@ const widget = (page: Page, id: string): PageWidget =>
 
 const ids = (page: Page): string[] => page.widgets.map((candidate) => candidate.id);
 
-/** La primera fila libre de la raíz, en los tres tamaños de pantalla. */
+/** The first free row of the root, in the three screen sizes. */
 function freeRow(page: Page): number {
   let row = 0;
   for (const candidate of page.widgets) {
@@ -105,7 +108,7 @@ function freeRow(page: Page): number {
   return row;
 }
 
-/** Una copia de un widget con otro `id`, en una fila libre de la raíz. */
+/** A copy of a widget with another `id`, in a free row of the root. */
 function copyOf(page: Page, source: PageWidget, id: string, row = freeRow(page)): PageWidget {
   const box = { x: 0, y: row, w: 4, h: 2 };
   return { ...source, id, layout: { phone: box, tablet: box, desktop: box } };
@@ -266,8 +269,8 @@ describe("las operaciones, cada una con su inversa", () => {
   });
 
   it("una clave con `/` o `~` se nombra con su escape", () => {
-    // Una opción no puede llamarse así, y el rechazo muestra que el escape se leyó: la clave
-    // que llegó a la página es `a/b~c`, no el texto de la ruta.
+    // An option cannot be named that way, and the rejection shows that the escape was read: the key
+    // that reached the page is `a/b~c`, not the path text.
     const problems = rejected(
       five,
       change(
@@ -441,7 +444,7 @@ describe("los rechazos dicen qué operación y por qué", () => {
     expect(
       one(change({ op: "widget.set", id: "w1", path: "/title/largo", value: 1 })),
     ).toMatchObject({ reason: "path_not_found", params: { missing: "/title/largo" } });
-    // El lugar que sigue al último de una lista no existe: no se agrega por ahí.
+    // The place after the last of a list does not exist: one does not add there.
     expect(widget(five, "w1").data?.slots.value).toHaveLength(1);
     expect(
       one(change({ op: "widget.set", id: "w1", path: "/data/slots/value/1", value: "x" })),
@@ -529,7 +532,7 @@ describe("los rechazos dicen qué operación y por qué", () => {
     const cycle: { operations: unknown[] } = { operations: [] };
     cycle.operations.push(cycle);
     const result = applyPageChange(five, cycle);
-    // Un ciclo es anidar sin fin: se corta en el tope de niveles.
+    // A cycle is endless nesting: it is cut at the level cap.
     expect(result).toMatchObject({
       ok: false,
       problems: [{ scope: "change", reason: "too_deep" }],
@@ -600,7 +603,7 @@ describe("nada de lo que llega se ejecuta ni contamina", () => {
     expect(problems).toMatchObject([
       { scope: "page", reason: "unknown_key", path: "/widgets/5/__proto__", widget: "w9" },
     ]);
-    // Y una clave así en la operación o en el cambio se rechaza donde está.
+    // And such a key in the operation or in the change is rejected where it is.
     const inOperation: unknown = JSON.parse(
       '{"operations":[{"op":"widget.remove","id":"w5","__proto__":{"a":1}}]}',
     );
@@ -647,7 +650,7 @@ describe("nada de lo que llega se ejecuta ni contamina", () => {
     expect(rejected(five, set(sparse))).toMatchObject([
       { scope: "change", path: "/operations/0/value/1", reason: "not_json" },
     ]);
-    // El caso de la pantalla: una receta que arma `value` con un título que no hay.
+    // The screen's case: a recipe that builds `value` with a title that does not exist.
     const none: { title?: string } = {};
     const title = none.title;
     expect(
@@ -726,7 +729,7 @@ describe("el costo de un cambio sigue a su peso", () => {
   });
 
   it("el tope deja reemplazar todos los widgets agregando primero y quitando después", () => {
-    // Doscientos widgets en una columna, y otros doscientos que toman su lugar.
+    // Two hundred widgets in a column, and another two hundred that take their place.
     const column = (prefix: string, count: number): PageWidget[] =>
       Array.from({ length: count }, (_, i) => {
         const box = { x: 0, y: i, w: 1, h: 1 };
@@ -747,7 +750,7 @@ describe("el costo de un cambio sigue a su peso", () => {
       ],
     }).page;
     expect(ids(replaced)).toEqual(column("b", 200).map((added) => added.id));
-    // Uno más en el paso intermedio ya no cabe.
+    // One more in the middle step no longer fits.
     expect(
       rejected(full, {
         operations: [
@@ -772,8 +775,8 @@ describe("el costo de un cambio sigue a su peso", () => {
   });
 
   it("lo que comparte partes y escrito pesaría de más se corta sin terminar de leerlo", () => {
-    // Treinta niveles que se nombran dos veces cada uno: en memoria son treinta listas, y escritas
-    // como JSON, mil millones de valores.
+    // Thirty levels named twice each: in memory they are thirty lists, and written as JSON, a
+    // billion values.
     let shared: unknown = "x";
     for (let level = 0; level < 30; level += 1) shared = [shared, shared];
     expect(
@@ -848,7 +851,7 @@ describe("el tope vale para el cambio y para su inversa", () => {
         params: { maximum: PAGE_CHANGE_MAX_BYTES, what: "inverse" },
       },
     ]);
-    // El mismo cambio sin el relleno entra, y se deshace.
+    // The same change without the padding gets in, and is undone.
     accepted(
       heavy,
       change(
@@ -860,7 +863,7 @@ describe("el tope vale para el cambio y para su inversa", () => {
 });
 
 describe("la inversa entra por la misma puerta que un cambio", () => {
-  /** `count` objetos `{ x: … }` uno dentro de otro. */
+  /** `count` objects `{ x: … }` one inside another. */
   const chain = (count: number): unknown => {
     let value: unknown = 1;
     for (let level = 0; level < count; level += 1) value = { x: value };
@@ -870,7 +873,7 @@ describe("la inversa entra por la misma puerta que un cambio", () => {
   const inside = `/options/a${"/x".repeat(half)}`;
 
   it("un cambio cuya inversa anidaría más de lo que se lee se rechaza, y dice que es por ella", () => {
-    // Cada operación cabe en los niveles que se leen; lo que la tercera saca, no.
+    // Each operation fits in the levels that are read; what the third takes out, does not.
     const problems = rejected(
       five,
       change(
@@ -933,12 +936,12 @@ describe("la copia congelada de las operaciones", () => {
       required: string[];
     };
     const named = Object.values(PAGE_NAMED_MAPS);
-    // Quien agregue una clave a la raíz decide aquí con qué operación se cambia.
+    // Whoever adds a key to the root decides here with which operation it is changed.
     expect(Object.keys(schema.properties).sort()).toEqual(
       [...PAGE_HEADER_KEYS, ...named, "widgets"].sort(),
     );
-    // Un mapa con nombre y la lista de widgets existen siempre, aunque estén vacíos: si pudieran
-    // faltar, quitar la última entrada no dejaría la página como estaba antes de agregarla.
+    // A map with a name and the widget list always exist, even if empty: if they could be missing,
+    // removing the last entry would not leave the page as it was before adding it.
     for (const key of [...named, "widgets"]) expect(schema.required).toContain(key);
   });
 
@@ -969,9 +972,9 @@ describe("la copia congelada de las operaciones", () => {
   });
 });
 
-// ── Comparar dos páginas ───────────────────────────────────────────────────────────────
+// ── Comparing two pages ────────────────────────────────────────────────────────────────
 
-/** Aplica la comparación y exige que dé la segunda página. */
+/** Applies the comparison and demands that it give the second page. */
 function reaches(from: Page, to: Page): PageOperation[] {
   const operations = diffPages(from, to);
   const result = applyPageChange(from, { operations });
@@ -1043,7 +1046,7 @@ describe("comparar dos páginas", () => {
   });
 });
 
-// ── Secuencias al azar ─────────────────────────────────────────────────────────────────
+// ── Random sequences ───────────────────────────────────────────────────────────────────
 
 const UUIDS = [
   "0195f3a0-7c1e-7a10-8b2c-4d5e6f708192",
@@ -1085,7 +1088,7 @@ const fresh = (g: Generator, prefix: string): string => {
   return `${prefix}_${g.counter}`;
 };
 
-/** Un `id` de la página, o a veces uno que no existe. */
+/** An `id` of the page, or sometimes one that does not exist. */
 function someId(g: Generator, page: Page): string {
   return page.widgets.length === 0 || chance(g, 0.08) ? "no_existe" : pick(g, page.widgets).id;
 }
@@ -1146,7 +1149,7 @@ function namedOperation(g: Generator, page: Page): PageOperation {
   return pick(g, operations);
 }
 
-/** Un widget sin datos, para las páginas que no tienen de dónde copiar. */
+/** A widget without data, for pages that have nowhere to copy from. */
 const PLAIN: PageWidget = (() => {
   const box = { x: 0, y: 0, w: 4, h: 2 };
   const result = applyPageChange(empty, {
@@ -1168,7 +1171,7 @@ const PLAIN: PageWidget = (() => {
   return deepFreeze(must(result.page.widgets[0]));
 })();
 
-/** Agrega una copia de un widget de la misma página, casi siempre en un lugar libre. */
+/** Adds a copy of a widget of the same page, almost always in a free place. */
 function addOperation(g: Generator, page: Page): PageOperation {
   const before = chance(g, 0.4) ? null : someId(g, page);
   const source = page.widgets.length > 0 && chance(g, 0.8) ? pick(g, page.widgets) : PLAIN;
@@ -1187,7 +1190,7 @@ function widgetListOperation(g: Generator, page: Page): PageOperation {
 }
 
 function widgetPathOperation(g: Generator, page: Page): PageOperation {
-  // Con pocos widgets casi todo daría "no existe": primero se puebla la página.
+  // With few widgets almost everything would give "does not exist": the page is populated first.
   if (page.widgets.length < 3 && chance(g, 0.7)) return addOperation(g, page);
   const id = someId(g, page);
   const size = pick(g, ["phone", "tablet", "desktop"]);
@@ -1228,7 +1231,7 @@ function widgetPathOperation(g: Generator, page: Page): PageOperation {
   return pick(g, sets);
 }
 
-/** Dos operaciones que solo valen juntas: los dos widgets cambian de lugar. */
+/** Two operations that are only valid together: the two widgets swap places. */
 function swap(g: Generator, page: Page): PageOperation[] {
   if (page.widgets.length < 2) return [pagePathOperation(g, page)];
   const a = pick(g, page.widgets);
@@ -1239,7 +1242,7 @@ function swap(g: Generator, page: Page): PageOperation[] {
   ];
 }
 
-/** Lo que no es una operación, de varias maneras. */
+/** What is not an operation, in several ways. */
 function malformed(g: Generator): unknown {
   return pick<unknown>(g, [
     { op: "widget.rename", id: "w1", to: "w2" },
@@ -1291,7 +1294,7 @@ describe("secuencias al azar", () => {
   it("todo cambio termina en una página válida o en un rechazo, y lo aceptado se deshace", () => {
     let page: Page = five;
     for (let step = 0; step < CHANGES; step += 1) {
-      // De vez en cuando se parte de nuevo, para no quedar siempre en páginas parecidas.
+      // Now and then it starts over, so as not to always end up on similar pages.
       if (step % 400 === 0 || page.widgets.length > 24) page = pick(g, starts);
       const input = deepFreeze(randomChange(g, page));
       const result = applyPageChange(page, input);
@@ -1311,13 +1314,13 @@ describe("secuencias al azar", () => {
       if (operations.length > 1) longer += 1;
       for (const op of operations) acceptedKinds.set(op.op, (acceptedKinds.get(op.op) ?? 0) + 1);
 
-      // Lo que sale es una página que guardar aceptaría.
+      // What comes out is a page saving would accept.
       const saved = { ...result.page, schemaVersion: pageDocument.currentVersion };
       expect(validatePage(saved).ok).toBe(true);
       expect(result.inverse.operations).toHaveLength(operations.length);
 
-      // La inversa devuelve la página original, y la inversa de la inversa, la del cambio.
-      // Las dos viajan como JSON, que es como llegan de verdad: nada se pierde en el camino.
+      // The inverse returns the original page, and the inverse of the inverse, that of the change.
+      // Both travel as JSON, which is how they really arrive: nothing is lost along the way.
       if (
         !sameJson(wire(result.page), result.page) ||
         !sameJson(wire(result.inverse), result.inverse)
@@ -1346,12 +1349,12 @@ describe("secuencias al azar", () => {
       expect([kind, (acceptedKinds.get(kind) ?? 0) >= 20]).toEqual([kind, true]);
     }
     expect([...scopes].sort()).toEqual([...PAGE_CHANGE_PROBLEM_SCOPES].sort());
-    // `change_too_large` tiene su prueba aparte: pide megas.
+    // `change_too_large` has its own test: it asks for megabytes.
     for (const reason of PAGE_OPERATION_PROBLEM_REASONS) {
       if (reason !== "change_too_large")
         expect([reason, reasons.has(reason)]).toEqual([reason, true]);
     }
-    // Y la página resultante falla por razones de la página, no solo de la operación.
+    // And the resulting page fails for reasons of the page, not only of the operation.
     for (const reason of [
       "overlap",
       "unknown_variable",

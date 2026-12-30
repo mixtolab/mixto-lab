@@ -1,10 +1,10 @@
 /**
- * La prueba de conexión de la plantilla con una fuente que falla de formas que la suite de
- * conformidad no provoca (revisión de la tarea 20, ADR 0044). Esta carpeta (`verificacion/`) no se
- * copia a un conector nuevo: aquí se prueba la plantilla misma, no un conector que parte de ella.
+ * The template's connection test with a source that fails in ways the conformance suite does not
+ * provoke (review of task 20, ADR 0044). This folder (`verificacion/`) is not copied into a new
+ * connector: here the template itself is tested, not a connector that starts from it.
  *
- * El contrato dice que `test` no lanza por un problema de la fuente: lo informa en el paso que
- * falló. La suite solo ve el camino feliz de `detectWrite`.
+ * The contract says that `test` does not throw because of a source problem: it reports it in the
+ * step that failed. The suite only sees the happy path of `detectWrite`.
  */
 import { SourceError } from "@mixto/connectors";
 import { createTestContext } from "@mixto/connectors/testing";
@@ -19,7 +19,7 @@ const CONFIG = {
   password: "clave-7f3a-x",
 };
 
-/** Una fuente que acepta todo, salvo lo que cada prueba cambia. */
+/** A source that accepts everything, except what each test changes. */
 function driverWith(over: Partial<SourceLink>): SourceDriver {
   const link: SourceLink = {
     authenticate: async () => {},

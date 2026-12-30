@@ -8,7 +8,7 @@ import KpiRow from "./component";
 
 type Language = "es" | "en";
 
-/** Los textos de la app, los mismos que ve una persona: aquí no se copia ninguno. */
+/** The app texts, the same a person sees: none is copied here. */
 const messages = (language: Language): Record<string, unknown> =>
   JSON.parse(
     readFileSync(new URL(`../../../apps/web/messages/${language}.json`, import.meta.url), "utf8"),
@@ -29,7 +29,7 @@ const result = (overrides: Partial<WidgetResult> = {}): WidgetResult => ({
   ...overrides,
 });
 
-/** Lo que el visor le pasa a un widget cuya página le da interacciones a `select`. */
+/** What the viewer passes to a widget whose page gives interactions to `select`. */
 const selecting = (value: string): WidgetInteractions => ({
   events: { select: { writes: ["metrica"], selects: [], clears: [], opens: false } },
   variables: {
@@ -116,7 +116,7 @@ describe("la fila de indicadores", () => {
     expect(text).toContain("+25,0 %");
     expect(text).toContain("vs 1200");
     expect(text).toContain("Comparado con 1 feb 2031 a 28 feb 2031");
-    // Lo que no se comparó no muestra variación.
+    // What was not compared shows no variation.
     expect(text.split("vs ").length).toBe(2);
     expect(problems).toEqual([]);
   });
@@ -143,7 +143,7 @@ describe("la fila de indicadores", () => {
     });
     const html = render("es", result(), {}, [], undefined, { trend });
     expect(html.match(/role="img"/g)).toHaveLength(2);
-    // De lo más antiguo a lo más nuevo, y cada una con las cifras de su indicador.
+    // From the oldest to the newest, and each with the figures of its indicator.
     expect(html).toContain("Tendencia de 600 a 900, entre 600 y 900");
     expect(html).toContain("Tendencia de 9 a 7");
     const off = render("es", result(), { showTrend: false }, [], undefined, { trend });
@@ -159,7 +159,7 @@ describe("la fila de indicadores", () => {
     ]);
     const text = plain(html);
     expect(text).toContain("1500 €");
-    // (1500 − 1000) / 1000 y (80 − 100) / 100
+    // (1500 − 1000) / 1000 and (80 − 100) / 100
     expect(text).toContain("+50,0 %");
     expect(text).toContain("-20,0 %");
     expect(text).toContain("vs 1000 €");
@@ -186,7 +186,7 @@ describe("la fila de indicadores", () => {
         { label: "", goodWhen: "down" },
       ],
     });
-    // Un nombre vacío deja el de la columna.
+    // An empty name leaves the column's.
     expect([...html.matchAll(/<dt[^>]*>([^<]*)<\/dt>/g)].map((m) => m[1])).toEqual([
       "Venta neta",
       "tickets",
@@ -195,7 +195,7 @@ describe("la fila de indicadores", () => {
     expect(html).toMatch(/data-direction="down"[^>]*text-trend-up/);
     expect(plain(html)).toContain("1500,00 ");
     expect(plain(html)).not.toContain("1500 €");
-    // Sin ajustes, lo bueno es subir.
+    // Without settings, going up is good.
     const plainRow = render("es", result());
     expect(plainRow).toMatch(/data-direction="up"[^>]*text-trend-up/);
     expect(plainRow).toMatch(/data-direction="down"[^>]*text-trend-down/);
@@ -259,7 +259,8 @@ describe("la fila de indicadores", () => {
   });
 
   it("si la variación es buena o mala se dice con una palabra, por indicador", () => {
-    // Las ventas suben (bueno) y los tickets bajan; con «bueno al bajar» la baja de tickets es buena.
+    // Sales go up (good) and tickets go down; with «good when going down» the drop in tickets is
+    // good.
     const text = plain(render("es", result(), { indicators: [{}, { goodWhen: "down" }] }));
     expect(text).toMatch(/Sube \+50,0 % mejor/);
     expect(text).toMatch(/Baja -20,0 % mejor/);
@@ -295,7 +296,7 @@ describe("la fila de indicadores", () => {
         ["tickets", "true"],
       ]);
     }
-    // Sin interacciones (o en la versión 1) no hay nada que tocar.
+    // Without interactions (or in version 1) there is nothing to touch.
     expect(render("es", result())).not.toContain("<button");
   });
 });

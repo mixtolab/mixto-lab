@@ -1,16 +1,16 @@
 /**
- * Un lector de texto no deja que sus celdas retengan el trozo del que salieron (ADR 0181).
+ * A text reader does not let its cells retain the chunk they came from (ADR 0181).
  *
- * V8 guarda un texto cortado de otro (`slice`) de 13 caracteres o más como una vista del texto
- * grande: mientras viva la celda, vive el trozo entero. La cuenta de memoria de las formas
- * (`resultMemoryBytes`, ADR 0175) pesa cada texto como un texto propio; con celdas que retienen su
- * trozo, el montón tiene mucho más de lo contado.
+ * V8 keeps a text cut from another (`slice`) of 13 characters or more as a view of the big text:
+ * while the cell lives, the whole chunk lives. The memory count of the shapes (`resultMemoryBytes`,
+ * ADR 0175) weighs each text as a text of its own; with cells that retain their chunk, the heap has
+ * much more than counted.
  *
- * Lo que se mira es memoria, no tiempo. Se lee un archivo grande y se guardan pocas filas (como
- * hace un límite de filas, un filtro o una agregación), se suelta todo lo demás, se limpia el
- * montón y se compara lo que queda con lo que ocupan esas mismas filas armadas con textos propios:
- * justo lo que `resultMemoryBytes` cuenta (su prueba, `packages/query/src/result-memory.test.ts`,
- * compara esa cuenta con el montón). Los datos son inventados.
+ * What is looked at is memory, not time. A large file is read and a few rows are kept (as a row
+ * limit, a filter or an aggregation does), everything else is released, the heap is cleaned and
+ * what remains is compared with what those same rows built with own texts take: just what
+ * `resultMemoryBytes` counts (its test, `packages/query/src/result-memory.test.ts`, compares that
+ * count with the heap). The data is made up.
  */
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
@@ -37,12 +37,12 @@ const gc = (): void => {
 
 const LIMITS: ExecutionLimits = { maxRows: 1_000_000, maxBatchRows: 1000, timeoutMs: 600_000 };
 
-/** De cada cuántas filas se guarda una. */
+/** One row of every how many is kept. */
 const KEEP_EVERY = 25;
-/** Cuántas filas tiene el archivo: unos 5 MB de CSV, muchos trozos de 64 KB. */
+/** How many rows the file has: some 5 MB of CSV, many 64 KB chunks. */
 const ROWS = 50_000;
 
-/** Los valores de la fila `i`: textos de más de 13 caracteres (los que V8 corta como vista). */
+/** The values of row `i`: texts of more than 13 characters (those V8 cuts as a view). */
 function valuesOf(i: number, mark = ""): readonly [number, string, string, string] {
   return [
     i,
@@ -52,23 +52,25 @@ function valuesOf(i: number, mark = ""): readonly [number, string, string, strin
   ];
 }
 
-/** Va en cada nombre: parece el comienzo de un escape de la planilla (`_x000D_`), y no lo es. */
+/**
+ * It goes in each name: it looks like the start of a spreadsheet escape (`_x000D_`), and is not.
+ */
 const NOT_ESCAPE = "_x";
 
 const HEADER = ["id", "nombre", "direccion", "nota"];
 
-/** Un texto propio: lo que arma una fuente que decodifica sus textos, o la caché. */
+/** An own text: what a source that decodes its texts builds, or the cache. */
 const own = (text: string): string => Buffer.from(text, "latin1").toString("latin1");
 
-/** Arma y suelta: el resultado no queda en el marco de quien llama, que lo tendría vivo. */
+/** Builds and releases: the result is not left in the caller's frame, which would keep it alive. */
 async function discard(make: () => unknown): Promise<void> {
   await make();
 }
 
 /**
- * Lo que ocupa en el montón lo que arma `make`, ya soltado todo lo demás. Se arma una vez antes
- * sin medir: la primera vez el montón también guarda el código y la información de tipos que V8
- * arma al correr, y eso no es de las filas.
+ * What what `make` builds takes in the heap, with everything else already released. It is built
+ * once before without measuring: the first time the heap also keeps the code and type information
+ * V8 builds on running, and that does not belong to the rows.
  */
 async function retained<T>(make: () => Promise<T> | T): Promise<{ bytes: number; kept: T }> {
   await discard(make);
@@ -79,7 +81,7 @@ async function retained<T>(make: () => Promise<T> | T): Promise<{ bytes: number;
   return { bytes: process.memoryUsage().heapUsed - before, kept };
 }
 
-/** Lee todo el archivo y guarda cada `KEEP_EVERY`-ésima fila: el resto queda para recoger. */
+/** Reads the whole file and keeps every `KEEP_EVERY`-th row: the rest is left to collect. */
 async function keepSample(upload: UploadedContent, kind?: "workbook"): Promise<Row[]> {
   const cursor = await readFile({
     upload,
@@ -103,7 +105,7 @@ async function keepSample(upload: UploadedContent, kind?: "workbook"): Promise<R
   return kept;
 }
 
-/** Las mismas filas que se guardan, armadas con textos propios. */
+/** The same rows that are kept, built with own texts. */
 function control(mark = ""): Row[] {
   const rows: Row[] = [];
   for (let i = 0; i < ROWS; i += KEEP_EVERY) {
@@ -116,8 +118,8 @@ function control(mark = ""): Row[] {
 }
 
 /**
- * Cuánto más de lo contado puede ocupar lo guardado. Con los textos propios da 1; el margen cubre
- * lo que mueve el montón entre una medida y otra.
+ * How much more than counted what was kept may take. With own texts it gives 1; the margin covers
+ * what the heap moves between one measure and another.
  */
 const MARGIN = 1.25;
 
@@ -137,7 +139,7 @@ describe("las celdas de un lector no retienen su trozo", () => {
       return keepSample(uploadedText("clientes.csv", text, { chunk: 64 * 1024 }));
     });
     expectOwned(read, reference);
-    // Lo que se guardó es lo que se leyó.
+    // What was kept is what was read.
     expect(read.kept[3]).toEqual([...valuesOf(3 * KEEP_EVERY)]);
   }, 120_000);
 
@@ -165,8 +167,8 @@ describe("las celdas de un lector no retienen su trozo", () => {
 });
 
 /**
- * Una hoja escrita a mano, con cada texto en la celda que arma `cellOf`: para las formas de celda
- * que el armador de libros de prueba no escribe.
+ * A sheet written by hand, with each text in the cell `cellOf` builds: for the cell shapes the test
+ * workbook builder does not write.
  */
 function sheetXml(
   rows: readonly (readonly (number | string)[])[],
@@ -185,8 +187,8 @@ function sheetXml(
 }
 
 describe("ninguna forma de celda de un libro retiene su trozo", () => {
-  // Cada camino por el que una celda del libro da un texto, con un `_x` que no es escape: si
-  // ningún escape calza, quitar escapes devuelve el mismo texto, todavía cortado del trozo.
+  // Each path by which a workbook cell gives a text, with a `_x` that is not an escape: if no
+  // escape matches, removing escapes returns the same text, still cut from the chunk.
   const helped: [string, (text: string) => WorkbookCell][] = [
     ["un texto compartido", (text) => text],
     ["un texto en la celda", (text) => ({ inline: text })],

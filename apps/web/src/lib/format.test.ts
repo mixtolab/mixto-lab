@@ -16,7 +16,7 @@ describe("el formato en la interfaz", () => {
   });
 
   const reason = (key: FormatReason) => es.format.reasons[key];
-  // Una zona inventada para la prueba, a tres cuartos de hora de las vecinas.
+  // A zone made up for the test, three quarters of an hour from its neighbors.
   const format = appFormat({ locale: "es", timeZone: "Pacific/Chatham" }, reason);
 
   it("escribe las fechas en la zona que recibe", () => {
@@ -32,7 +32,7 @@ describe("el formato en la interfaz", () => {
     );
     expect(unknown.date("2026-03-05", "weekday")).toBe("jueves");
     expect(unknown.bytes(1536)).toBe("1,5 kB");
-    // Un idioma mal escrito es un error del producto y se ve.
+    // A badly written language is a product error and it shows.
     expect(() => appFormat({ locale: "xx", timeZone: "Marte/Base" }, reason)).toThrow(RangeError);
   });
 

@@ -1,6 +1,6 @@
 /**
- * La migración 0005 exige el correo en minúsculas. Una base que ya tenga correos con mayúsculas
- * tiene que poder actualizarse: primero se pasan a minúsculas y después se pone la regla.
+ * Migration 0005 demands the email in lower case. A database that already has emails with upper
+ * case has to be able to update: they are first turned into lower case and then the rule is set.
  */
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,7 +15,7 @@ interface Journal {
   entries: { idx: number; tag: string }[];
 }
 
-/** Copia de la carpeta de migraciones con solo las anteriores a la 0005. */
+/** A copy of the migrations folder with only those before 0005. */
 function migrationsBefore0005(): string {
   const folder = mkdtempSync(join(tmpdir(), "mixto-migrations-"));
   mkdirSync(join(folder, "meta"));
@@ -50,8 +50,8 @@ async function databaseBefore0005() {
 const insertUser = (email: string) =>
   sql`insert into "user" (id, name, email) values (${uuidv7()}, 'Persona de prueba', ${email})`;
 
-// Cada prueba crea su base, aplica las migraciones en dos tandas y la borra: con el equipo
-// cargado pasa de los 5 s de las demás, sin que haya nada colgado.
+// Each test creates its database, applies the migrations in two batches and deletes it: with the
+// machine loaded it passes the 5 s of the others, without anything being hung.
 describe("migración 0005 sobre una base con datos", { timeout: 30_000 }, () => {
   it("pasa a minúsculas los correos que ya estaban guardados", async () => {
     const db = await databaseBefore0005();
@@ -87,8 +87,8 @@ describe("migración 0005 sobre una base con datos", { timeout: 30_000 }, () => 
     await expect(runMigrations(db)).rejects.toMatchObject({
       cause: { constraint: "user_email_unique" },
     });
-    // Se ordena aquí y no en la consulta: el orden de mayúsculas y minúsculas depende de cómo
-    // esté configurada cada base.
+    // It is sorted here and not in the query: the order of upper and lower case depends on how each
+    // database is configured.
     const users = await db.execute<{ email: string }>(sql`select email from "user"`);
     expect(users.rows.map((row) => row.email).sort()).toEqual([
       "Repetida@Example.Test",

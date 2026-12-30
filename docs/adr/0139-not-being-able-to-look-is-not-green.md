@@ -1,280 +1,265 @@
-# 0139. Las comprobaciones de la pasada: no poder mirar no es verde
+# 0139. The checks of the pass: not being able to look is not green
 
-Fecha: 2026-11-24. Estado: aceptada, revisada. Otro pendiente (carril (a) de la pasada entre F1 y F2),
-con otro cambio. Sigue al [ADR 0119](0119-the-test-gate-from-main.md). Toca la ruta sensible
-`scripts/compuerta/`. El carril va en cuatro partes (K14, K1, K2 y K3); este ADR se completa con
-cada una.
+Date: 2026-11-24. Status: accepted, reviewed. Another pending item (track (a) of the F1–F2 pass), with
+another change. It follows [ADR 0119](0119-the-test-gate-from-main.md). It touches the sensitive path
+`scripts/compuerta/`. The track has four parts (K14, K1, K2 and K3); this ADR grows with each.
 
-## Parte 1: K14 y otro cambio
+## Part 1: K14 and another change
 
-### El problema
+### The problem
 
-Varias lecturas de la compuerta trataban "no pude leer" como "no hay nada": git con
-`tolerar` devolvía una lista vacía de líneas o "el archivo no existe" ante cualquier falla; sin
-biome había un aviso y verde; con la configuración de Playwright borrada, los recorridos no se
-comparaban; y una lista de pruebas cortada se daba por entera. Al revés, una falla de red de `gh`
-al leer la descripción del PR daba rojo como si fuera del PR.
+Several gate reads treated "I could not read" as "there is nothing": git with `tolerar` returned an
+empty line list or "the file does not exist" on any failure; without biome there was a warning and
+green; with the Playwright configuration deleted, walkthroughs were not compared; and a truncated test
+list was taken as complete. Conversely, a `gh` network failure reading the PR description went red as if
+the PR's fault.
 
-### Decisión
+### Decision
 
-**Una lectura que falla es rojo, con el nombre de lo que no se pudo leer.**
+**A read that fails is red, with the name of what could not be read.**
 
-- Git: que un archivo no exista en una revisión lo dice su árbol (`ls-tree`); si el árbol o el
-  contenido no se pueden leer, es un error. El diff se pide como texto (`--text`), porque un
-  `.gitattributes` del PR (`*.test.ts -diff`) dejaba las reglas de texto sin una sola línea que
-  mirar, y con las rutas tomadas al pie de la letra (`--literal-pathspecs`). Las cabeceras del diff
-  se reconocen por su lugar y no por cómo empieza la línea.
-- Un bloque `compuerta` abierto y sin cerrar es un error.
-- Sin biome es rojo.
-- La lista de las pruebas de un paquete no vale si vitest sale mal sin decir qué archivo falló, si
-  su informe no se puede leer o si sale vacía. Un árbol sin ningún paquete con pruebas es rojo.
-- node:test que sale mal sin una prueba fallida en la salida que se alcanzó a leer es rojo.
-- La lista de recorridos no vale con errores de carga o si Playwright sale mal. Haber recorridos
-  sin `playwright.config.ts` es rojo. Si el PR se queda sin recorridos ni configuración,
-  desaparecen todos (se declaran como cualquier recorrido borrado).
-- El lanzador le pregunta al árbol de main si trae la compuerta: si git no lo puede leer, corta en
-  rojo en vez de decir "main todavía no la trae".
+- Git: a file's absence in a revision is determined from its tree (`ls-tree`); if tree or content cannot
+  be read, it is an error. The diff is requested as text (`--text`), since a PR `.gitattributes`
+  (`*.test.ts -diff`) left text rules with no lines to check, and with paths taken literally
+  (`--literal-pathspecs`). Diff headers are recognized by position, not by how the line starts.
+- An unclosed `compuerta` block is an error.
+- Without biome it is red.
+- A package's test list is invalid if vitest exits with an error without naming the failed file, its
+  report cannot be read or it comes out empty. A tree with no package with tests is red.
+- node:test exiting with an error without a failed test in the output read is red.
+- The walkthrough list is invalid with load errors or if Playwright exits with an error. Walkthroughs
+  without `playwright.config.ts` are red. If the PR removes all walkthroughs or the configuration, all
+  disappear (declared like any deleted walkthrough).
+- The launcher checks main's tree for the gate: if git cannot read it, it stops red instead of saying
+  "main does not bring it yet".
 
-**La descripción del PR se pide hasta 5 veces**, con esperas de 5, 10, 20 y 40 s y un tope de 60 s
-por intento (a lo sumo 6 min 15 s). Si ninguna responde, la compuerta no corre nada, sale con **3**
-y termina con `RESULTADO DE LA COMPUERTA: NO SE PUDO LEER LA DESCRIPCIÓN DEL PR`: ni verde ni
-`ROJO`. Lo mismo con un `--cuerpo` o `--declaracion` que no se puede leer. El control local ya lee
-la descripción con su propio reintento (`gh_r`) y para antes de empezar si no puede, así que no
-cambia. Es la única llamada a `gh` de la compuerta.
+**The PR description is requested up to 5 times**, with 5, 10, 20 and 40 s waits and a 60 s cap per
+attempt (at most 6 min 15 s). If none answers, the gate runs nothing, exits with **3** and ends with
+`RESULTADO DE LA COMPUERTA: NO SE PUDO LEER LA DESCRIPCIÓN DEL PR`: neither green nor `ROJO`. Same for
+an unreadable `--cuerpo` or `--declaracion`. The local check already reads the description with its own
+retry (`gh_r`) and stops before starting if it cannot, so it is unchanged. It is the gate's only `gh`
+call.
 
-### Qué supone, y qué pasa si falla
+### What it assumes, and what happens if it fails
 
-- Que toda falla de `gh pr view` merece reintento. Un número de PR que no existe se reintenta igual
-  y tarda 75 s en decirlo; no cambia ningún resultado.
-- Que vitest y Playwright salen con código distinto de cero cuando su lista queda a medias. Además
-  se miran los archivos fallidos del informe y los errores de carga de Playwright.
+- That every `gh pr view` failure deserves a retry. A nonexistent PR number is retried too and takes 75
+  s to report; no result changes.
+- That vitest and Playwright exit non-zero when their list is incomplete. The report's failed files and
+  Playwright's load errors are also checked.
 
-### Para las tareas que siguen
+### For the tasks that follow
 
-- `~/.mixto/compuerta.sh` es una copia de `scripts/compuerta/lanzador.sh`, fuera del repo: cuando
-  este cambio esté en main hay que copiarla de nuevo. Mientras no se copie, la anterior sigue
-  sirviendo, con el hueco del lanzador.
-- Una lectura nueva de la compuerta no usa `git(..., { tolerar: true })` salvo que la falla sea una
-  respuesta (`esAncestro`), y entra con su prueba de entrada ilegible en
-  `scripts/compuerta-read.test.mjs`.
+- `~/.mixto/compuerta.sh` is a copy of `scripts/compuerta/lanzador.sh`, outside the repo: once this
+  change is in main it must be recopied. Until then the old one keeps working, with the launcher's gap.
+- A new gate read does not use `git(..., { tolerar: true })` unless failure is an answer (`esAncestro`),
+  and ships with its unreadable-input test in `scripts/compuerta-read.test.mjs`.
 
-## Parte 2: K1
+## Part 2: K1
 
-### El problema
+### The problem
 
-Una prueba nueva que también pasa sin el cambio no demuestra nada, y una aserción que compara un
-valor consigo mismo pasa siempre. La compuerta ya corría las pruebas nuevas o cambiadas contra el
-código de main (paso C), pero solo para dar cifras.
+A new test that also passes without the change proves nothing, and an assertion comparing a value with
+itself always passes. The gate already ran new or changed tests against main's code (step C), but only
+for figures.
 
-### Decisión
+### Decision
 
-**Una prueba nueva o cambiada que pasa con el código de main se declara** (`igual-con-main: <prueba>`
-o, con más de tres en un archivo, `igual-con-main-archivo: <archivo>`). El mensaje trae el archivo y
-la línea. Vale para vitest y para node:test (`scripts/` y `deploy/`).
+**A new or changed test passing on main's code must be declared** (`igual-con-main: <prueba>` or, for
+more than three in a file, `igual-con-main-archivo: <archivo>`). The message gives file and line.
+Applies to vitest and node:test (`scripts/` and `deploy/`).
 
-- **Nueva:** su nombre no estaba en main (siguiendo los renombrados de git). La lista de main es la
-  de main puro (vitest) o la de la corrida del paso A (node:test).
-- **Cambiada:** estaba en main y el PR agregó, dentro de su tramo, una línea que no es vacía ni un
-  comentario. La línea de cada prueba la dicen vitest (`--includeTaskLocation`) y, para node:test,
-  un reportero propio (`reportero-node.mjs`), porque el TAP no la trae. El tramo va de esa línea a
-  la que cierra con la misma sangría y `;`; en un `it.each`, sube hasta donde empieza la tabla. Si no
-  se halla el cierre, llega al final del archivo.
-- Una prueba de main sin tocar en un archivo cambiado no se marca.
-- **C deja de ser informativo.** Lo que no se puede leer (vitest sin informe o con un informe roto,
-  node:test sin resultados, un archivo sin ninguna prueba ni falla) es rojo y no se declara. Si la
-  corrida contra main pasa su tope o sale mal sin decir qué falló, no se sabe cuáles pasan, pero es
-  también lo que hace la prueba de un arreglo de un cuelgue o de un error sin atrapar: se declara por
-  archivo (`igual-con-main-archivo`). Un archivo que no carga con main cuenta como "falla con
-  main", igual que las pruebas de un paquete que main no tiene. Una prueba de main de la que no se
-  sabe la línea se toma por cambiada si el PR tocó su archivo.
-- `leerTap` quita el escape de `#` y `\` de los nombres, que el reportero con líneas no pone.
+- **New:** its name was not in main (following git renames). Main's list is pure main's (vitest) or step
+  A's run (node:test).
+- **Changed:** it was in main and the PR added, within its span, a non-empty, non-comment line. Each
+  test's line comes from vitest (`--includeTaskLocation`) and, for node:test, a custom reporter
+  (`reportero-node.mjs`), since TAP lacks it. The span runs from that line to the one closing with the
+  same indentation and `;`; in an `it.each`, to where the table starts. If no close is found, it extends
+  to end of file.
+- An untouched main test in a changed file is not flagged.
+- **C stops being merely informative.** What cannot be read (vitest without or with a broken report,
+  node:test without results, a file with no test or failure) is red and not declarable. If the run
+  against main exceeds its cap or exits with an error without saying what failed, which tests pass is
+  unknown, but that is also what a test fixing a hang or an uncaught error does: declared per file
+  (`igual-con-main-archivo`). A file that fails to load on main counts as "fails on main", as do tests
+  of a package main lacks. A main test with unknown line counts as changed if the PR touched its file.
+- `leerTap` unescapes `#` and `\` in names, which the line-aware reporter does not add.
 
-**Una aserción que compara un valor consigo mismo se declara** (`contra-si-misma: <archivo>`), y el
-mensaje trae cada archivo y línea: `expect(x).toBe(x)` (también `toEqual`, `toStrictEqual` y
-`toMatchObject`) y `assert.equal`, `strictEqual`, `deepEqual` y `deepStrictEqual` con los dos
-primeros argumentos escritos igual. También una condicional cuya última rama es lo esperado
-(`expect(c ? x : a.b).toEqual(a.b)`), que es la forma de otro cambio. Solo las que el PR escribe o toca, en el lado de las pruebas, y
-partidas en varias líneas o no. Se puede declarar porque comparar dos llamadas iguales es a veces
-una prueba de que el resultado no cambia. El texto se lee con `codigo.mjs`, que tapa cadenas,
-plantillas, expresiones regulares y comentarios; si no puede (algo sin cerrar), es rojo con el
-archivo y no se declara. Dos literales iguales (`expect(1).toBe(1)`) también cuentan.
+**An assertion comparing a value with itself must be declared** (`contra-si-misma: <archivo>`), and the
+message gives each file and line: `expect(x).toBe(x)` (also `toEqual`, `toStrictEqual`, `toMatchObject`)
+and `assert.equal`, `strictEqual`, `deepEqual` and `deepStrictEqual` with identically written first two
+arguments. Also a conditional whose last branch is the expected value
+(`expect(c ? x : a.b).toEqual(a.b)`), another change's shape. Only those the PR writes or touches, on
+the test side, on one line or several. Declarable because comparing two identical calls is sometimes a
+test that the result is stable. The text is read with `codigo.mjs`, covering strings, templates, regular
+expressions and comments; if it cannot (something unclosed), it is red with the file and not declarable.
+Two equal literals (`expect(1).toBe(1)`) also count.
 
-### Qué supone, y qué pasa si falla
+### What it assumes, and what happens if it fails
 
-- Que las pruebas siguen la forma que deja el formato del repo (biome, que la compuerta exige). Con
-  otra, el tramo sale más largo y se marca de más.
-- Que una prueba que falla con el código de main falla por lo que el PR cambió. Si falla por otra
-  cosa (un servicio, el azar), no se marca: se pierde la marca, no se corrompe nada.
-- Que el lector de código reconoce bien dónde empieza una expresión regular. Si se equivoca sobre
-  algo sin cerrar, es un rojo con el archivo, nunca un verde callado.
-- No se ve como cambiada una prueba a la que solo se le quitan líneas (si pierde aserciones, la
-  marca `afloja`).
-- No se ve un cambio fuera del tramo de la prueba: un ayudante, un `beforeEach`, los datos de un
-  `it.each` declarados aparte. Tampoco dos lados iguales en valor y escritos distinto.
-- Los recorridos no se corren contra main; el resumen dice cuántos archivos de recorridos quedaron
-  sin mirar.
+- That tests follow the repo's formatted shape (biome, required by the gate). Otherwise the span comes
+  out longer and too much is flagged.
+- That a test failing on main's code fails because of the PR's change. If it fails for another reason (a
+  service, chance), it is not flagged: the flag is lost, nothing is corrupted.
+- That the code reader correctly detects where regular expressions start. A mistake leaving something
+  unclosed yields red with the file, never a silent green.
+- A test with only removed lines is not seen as changed (lost assertions are flagged by `afloja`).
+- Changes outside the test's span go unseen: a helper, a `beforeEach`, separately declared `it.each`
+  data. Nor two sides equal in value but written differently.
+- Walkthroughs are not run against main; the summary says how many walkthrough files were not checked.
 
-### Para las tareas que siguen
+### For the tasks that follow
 
-- La regla "tu prueba tiene que fallar sin tu arreglo" sigue en la plantilla: la compuerta compara
-  con todo el código de main, no con cada guarda por separado.
-- Una prueba que a propósito fija una conducta que ya estaba (una guarda) se declara con esa razón.
+- The template keeps "your test must fail without your fix": the gate compares against all of main's
+  code, not each guard separately.
+- A test deliberately pinning existing behavior (a guard) is declared with that reason.
 
-## Parte 3: K2
+## Part 3: K2
 
-### El problema
+### The problem
 
-Una prueba que espera un rato fijo o mide cuánto tardó algo pasa en la máquina de quien la escribe
-y falla en una cargada, o al revés. La compuerta no miraba las esperas, y corría cada prueba solo
-con la carga que hubiera en ese momento.
+A test waiting a fixed time or measuring duration passes on the author's machine and fails on a loaded
+one, or vice versa. The gate ignored waits and ran each test only under whatever load existed then.
 
-### Decisión
+### Decision
 
-**Una línea de prueba que el PR agrega y que espera o lee el reloj se declara** (`reloj: <archivo>`,
-con cada archivo y línea en el mensaje). Del lado de las pruebas: `setTimeout`, `setInterval`,
-`waitForTimeout`, `sleep`, `delay`, el import de `node:timers/promises` y el `pg_sleep` del SQL (esperas); `Date.now()`,
-`performance.now()`, `process.hrtime`, `process.uptime` y `new Date().getTime()` o `.valueOf()`
-(tiempos medidos). Se busca con las cadenas y los comentarios tapados, salvo `pg_sleep`, que va
-dentro de una cadena. Un archivo que el lector no puede leer es rojo y no se declara.
+**A PR-added test line that waits or reads the clock must be declared** (`reloj: <archivo>`, with each
+file and line in the message). On the test side: `setTimeout`, `setInterval`, `waitForTimeout`, `sleep`,
+`delay`, importing `node:timers/promises` and SQL's `pg_sleep` (waits); `Date.now()`,
+`performance.now()`, `process.hrtime`, `process.uptime` and `new Date().getTime()` or `.valueOf()`
+(measured times). Searched with strings and comments masked, except `pg_sleep`, which lives inside
+strings. A file the reader cannot read is red and not declarable.
 
-No se marcan los topes (`{ timeout: 30_000 }`), las comparaciones (`toBeLessThan`) ni las esperas
-con condición (`vi.waitFor`, `expect.poll`): son cientos en main, y marcarlas haría que casi todo PR
-declarara algo que no es de esta clase. Un tiempo medido que se compara después se ve por la línea
-que lee el reloj.
+Caps (`{ timeout: 30_000 }`), comparisons (`toBeLessThan`) and conditional waits (`vi.waitFor`,
+`expect.poll`) are not flagged: main has hundreds, and flagging them would make nearly every PR declare
+something outside this class. A measured time compared later is caught by the clock-reading line.
 
-**Los archivos de prueba nuevos o cambiados, de vitest y de node:test, se corren una vez más con la
-máquina cargada**, al final, cuando los demás pasos ya terminaron. Cargada es un proceso de CPU
-propio por núcleo (`quemador.mjs`), que es como se han repetido a mano estas pruebas (ADR 0104 y
-0114). Corren sobre el árbol del PR con las mismas banderas que en P.
+**New or changed vitest and node:test files run once more under load**, at the end, after the other
+steps. Load is one dedicated CPU process per core (`quemador.mjs`), as these tests have been repeated by
+hand (ADR 0104 and 0114). They run on the PR tree with P's flags.
 
-- Una prueba que pasó sin carga y falla con ella se declara (`falla-con-carga: <prueba>` o
-  `falla-con-carga-archivo: <archivo>`, esta también para un archivo que con carga no carga). Como
-  una falla así puede no repetirse, **su declaración no queda «sin uso» cuando la prueba pasa**:
-  basta con que lo que nombra haya corrido con carga. El resumen lo dice. Es una decisión que el
-  plan no fijaba.
-- Es rojo y no se declara: que la carga no arranque, que un proceso de carga muera antes del final,
-  que la corrida no deje informe o salga mal sin decir qué falló, que un archivo no deje ninguna
-  prueba o le falten pruebas que sin carga corrieron, y que un paquete pase su tope (ADR 0129).
-- Los archivos de un paquete que en P no terminó o no se pudo correr no se corren con carga: ya es
-  rojo, y esperarlo de nuevo solo sumaría su tope.
-- Los procesos de carga no tienen plazo: viven mientras su entrada siga abierta. La compuerta los
-  detiene al terminar o al cortarse, y si muere con `kill -9` el sistema cierra la tubería y
-  terminan solos. Solo su arranque tiene un tope (30 s).
+- A test passing unloaded and failing loaded is declared (`falla-con-carga: <prueba>` or
+  `falla-con-carga-archivo: <archivo>`, the latter also for a file that fails to load under load). Since
+  such a failure may not recur, **its declaration is not reported "unused" when the test passes**: it
+  suffices that what it names ran under load. The summary says so. A decision the plan did not make.
+- Red and not declarable: the load not starting, a load process dying early, the run leaving no report
+  or exiting with an error without saying what failed, a file producing no tests or missing ones that
+  ran unloaded, and a package exceeding its cap (ADR 0129).
+- Files of packages that did not finish or run in P are skipped under load: already red, waiting again
+  would only add their cap.
+- Load processes have no deadline: they live while their input is open. The gate stops them on finishing
+  or being cut, and if it dies by `kill -9` the system closes the pipe and they exit. Only startup is
+  capped (30 s).
 
-### Qué supone, y qué pasa si falla
+### What it assumes, and what happens if it fails
 
-- Que una prueba que falla solo en la segunda corrida falla por la carga. Si falla porque la primera
-  dejó estado, se la nombra "de carga" siendo de estado: igual es un rojo.
-- Que un núcleo ocupado por proceso es carga suficiente para que se vea. Una prueba frágil puede
-  pasar igual: se pierde la marca, no se corrompe nada. No carga el disco, la red ni la base.
-- La carga se la lleva la máquina entera. La compuerta corre dentro del turno
-  (`~/.mixto/ci-local.turno`), así que no le quita la máquina a otro trabajo pesado.
-- Los recorridos no se corren con carga; el resumen dice cuántos archivos quedaron fuera.
-- La regla de texto no ve una espera escrita de otra forma (un ayudante propio con otro nombre, o
-  dentro de una cadena que corre en otro proceso, como `node -e`).
+- That a test failing only in the second run fails due to load. If it fails because the first run left
+  state, it is labelled "load" though it is "state": red either way.
+- That one busy core per process is enough load to expose it. A fragile test may still pass: the flag is
+  lost, nothing is corrupted. Disk, network and database are not loaded.
+- The load takes the whole machine. The gate runs within its turn (`~/.mixto/ci-local.turno`), so it
+  does not starve another heavy job.
+- Walkthroughs are not run under load; the summary says how many files were left out.
+- The text rule misses waits written otherwise (a custom helper with another name, or inside a string
+  run in another process, like `node -e`).
 
-### Para las tareas que siguen
+### For the tasks that follow
 
-- Una espera nueva en una prueba casi siempre se puede cambiar por una condición (`vi.waitFor`,
-  `expect.poll`, una barrera) o por un reloj inyectado. La declaración es para lo que no.
-- Quedan sin comprobar los plazos y arriendos cortos de reloj real (`leaseMs: 300`).
-- `COMPUERTA_QUEMADORES` y `COMPUERTA_QUEMADOR` son para las pruebas de la compuerta: con carga de
-  verdad, las de punta a punta le saturarían la máquina a los demás.
+- A new test wait can almost always be replaced by a condition (`vi.waitFor`, `expect.poll`, a barrier)
+  or an injected clock. The declaration is for what cannot.
+- Short real-clock deadlines and leases (`leaseMs: 300`) remain unchecked.
+- `COMPUERTA_QUEMADORES` and `COMPUERTA_QUEMADOR` are for the gate's tests: with real load, end-to-end
+  ones would saturate the machine for others.
 
-## Parte 4: K3
+## Part 4: K3
 
-### El problema
+### The problem
 
-Una corrida que deja una base, un rol, una consulta viva, un proceso o un archivo se ve verde, y la
-que falla es la siguiente. Y dos corridas que escriben el mismo puerto se pisan.
+A run leaving behind a database, role, live query, process or file looks green, and the next one fails.
+And two runs using the same port clobber each other.
 
-### Decisión
+### Decision
 
-**Un puerto escrito en una línea de prueba que el PR agrega se declara** (`puerto: <archivo>`, con
-cada archivo y línea). El único archivo que puede escribirlos es `apps/web/e2e/env.ts`. Cuenta una
-dirección de este equipo con puerto (también dentro de una URL que solo es un dato), `port:` o una
-constante `…_PORT` con un número, `listen(N` y `--port N`. El puerto 0 y los calculados no.
+**A literal port in a PR-added test line must be declared** (`puerto: <archivo>`, with each file and
+line). Only `apps/web/e2e/env.ts` may write them. Counted: a local address with a port (even inside a
+URL used only as data), `port:` or a `…_PORT` constant with a number, `listen(N` and `--port N`. Port 0
+and computed ones do not count.
 
-**«Sin residuos» es el último paso.** Toma una foto antes de la última corrida (la de los archivos
-del PR, con carga) y mira después. Lo que queda se declara por clase (`residuo: <clase>`), y el
-mensaje nombra cada cosa. Cada clase dice qué es de esta corrida:
+**"No residue" is the last step.** It snapshots before the last run (the PR's files under load) and
+checks afterwards. Leftovers are declared per class (`residuo: <clase>`), and the message names each.
+Each class defines what belongs to this run:
 
-- **procesos:** los que seguían en el grupo de un comando de esa corrida cuando el comando terminó
-  (se anotan en ese momento) y que siguen ahí después de la espera;
-- **contenedores:** los nuevos que montan, o se levantaron desde, el árbol o la carpeta de la corrida;
-- **archivos:** todo lo que `git status` ve en el árbol, que empezó limpio (también lo que escribió
-  P; lo ignorado por git no se ve);
-- **bases, roles y sesiones:** lo nuevo en `TEST_DATABASE_URL` y `TEST_PG17_URL` (una sesión cuenta
-  si está haciendo algo). Se miran si algún `package.json` de main declara `pg`.
+- **processes:** those still in a run command's group when the command finished (recorded then) and
+  still present after the wait;
+- **containers:** new ones mounting, or started from, the run's tree or folder;
+- **files:** everything `git status` sees in the tree, which started clean (including P's writes;
+  git-ignored files are unseen);
+- **databases, roles and sessions:** what is new in `TEST_DATABASE_URL` and `TEST_PG17_URL` (a session
+  counts if active). Checked if some main `package.json` declares `pg`.
 
-A lo que se está cerrando se le dan hasta 10 s; el paso sigue apenas no queda nada. La foto de cada
-Postgres la toma un proceso aparte que la compuerta corta a los 15 s; git, ps y docker tienen el
-mismo tope. **No poder mirar es rojo y no se declara**, y lo que falló no se vuelve a esperar. La
-compuerta no mata ni borra nada de lo que encuentra. Una declaración `residuo` sin nada que le
-corresponda queda «sin uso», como las demás: no se declara de antemano.
+Things still closing get up to 10 s; the step proceeds as soon as nothing remains. Each Postgres
+snapshot is taken by a separate process the gate kills at 15 s; git, ps and docker have the same cap.
+**Being unable to look is red and not declarable**, and what failed is not retried. The gate neither
+kills nor deletes anything it finds. A `residuo` declaration with nothing matching is "unused", like the
+others: not declared in advance.
 
-Decisiones que el plan no fijaba: la ventana (la corrida de los archivos del PR, para no cargarle a
-un PR lo que deje una prueba que no toca), la clave por clase (los nombres de lo que queda cambian
-en cada corrida), y que un residuo se nombra por lo que es y no por un archivo y una línea (de una
-base o un archivo suelto no se sabe qué línea lo dejó; un proceso sí dice qué comando lo dejó).
+Decisions the plan did not make: the window (the run of the PR's files, so a PR is not charged for what
+a test it did not touch leaves), the per-class key (leftover names change every run), and naming a
+residue by what it is, not by file and line (for a database or loose file the creating line is unknown;
+a process does name its command).
 
-### Qué supone, y qué pasa si falla
+### What it assumes, and what happens if it fails
 
-- Que el Postgres de la corrida no lo usa nadie más mientras corre. Si otro lo usa, hay rojo de
-  más; no se borra nada.
-- Que el número de un grupo cuyo líder acaba de terminar no pasa a otro antes de la lista de `ps`,
-  que se pide enseguida. Si pasara, hay rojo de más; no se mata nada.
-- Que 10 s alcanzan para que se cierre lo que se está cerrando. Si no, hay rojo de más, declarable.
+- That nobody else uses the run's Postgres meanwhile. Otherwise there is one spurious red; nothing is
+  deleted.
+- That a just-finished leader's group id is not reused before the immediately requested `ps` list. If it
+  were, one spurious red; nothing is killed.
+- That 10 s suffice for closing things to close. Otherwise one spurious red, which can be declared.
 
-### Qué no mira
+### What it does not look at
 
-- Un proceso que se separa a su propio grupo (`detached`). En macOS `ps -E` no muestra el entorno de
-  los programas del sistema (`sleep`, `sh`), así que una marca en el entorno no sirve para hallarlo.
-- Una base o un rol de nombre fijo que P ya dejó: en la última foto no es nuevo.
-- Un contenedor que no monta nada de la corrida, y lo que se escriba fuera del árbol (`/tmp`) o en
-  un archivo que git ignora.
-- Los recorridos: la compuerta no los corre.
-- Lo que deja la suite fuera de la ventana: si el PR no trae archivos de prueba que la compuerta
-  corra, la ventana queda vacía y solo se miran los archivos del árbol. Un proceso, una base o un
-  contenedor que deje el código del PR, o un ayudante de prueba, al correr las pruebas de main en P
-  no se ve (lo halló la revisión; ver "Cambios de la revisión").
-- Redis y el bucket de S3 de la corrida: ni sus claves ni sus objetos.
+- A process detaching into its own group (`detached`). On macOS `ps -E` does not show system programs'
+  environment (`sleep`, `sh`), so an environment marker cannot find it.
+- A fixed-name database or role already left by P: not new in the last snapshot.
+- A container mounting nothing from the run, and writes outside the tree (`/tmp`) or to git-ignored
+  files.
+- The walkthroughs: the gate does not run them.
+- What the suite leaves outside the window: if the PR brings no test files the gate runs, the window is
+  empty and only tree files are checked. A process, database or container left by the PR's code, or a
+  test helper, while running main's tests in P goes unseen (the review found it; see "Changes from the
+  review").
+- The run's Redis and S3 bucket: neither keys nor objects.
 
-### Para las tareas que siguen
+### For the tasks that follow
 
-- Una prueba que necesita un puerto pide el 0 y lee cuál le tocó.
-- Un `TMPDIR` propio por corrida daría atribución exacta de los temporales; falta medir si las
-  pruebas lo aguantan (rutas de socket más largas, cachés de las herramientas).
-- `COMPUERTA_RESIDUOS_BASE`, `COMPUERTA_RESIDUOS_PLAZO_MS`, `COMPUERTA_RESIDUOS_GRACIA_MS`,
-  `COMPUERTA_DOCKER` y `COMPUERTA_PS` son para las pruebas de la compuerta.
+- A test needing a port requests 0 and reads the assigned one.
+- A per-run `TMPDIR` would attribute temporaries exactly; whether tests tolerate it (longer socket
+  paths, tool caches) remains to be measured.
+- `COMPUERTA_RESIDUOS_BASE`, `COMPUERTA_RESIDUOS_PLAZO_MS`, `COMPUERTA_RESIDUOS_GRACIA_MS`, `COMPUERTA_DOCKER`
+  and `COMPUERTA_PS` are for the gate's tests.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión (25-nov-2026). Un grave, de mantenimiento, arreglado en lo que se podía sin
-cambiar el diseño:
+Review (25-Nov-2026). One serious maintenance-level finding, fixed as far as possible without changing
+the design:
 
-- **«Sin residuos» decía que miró sin haber mirado.** Con un PR sin archivos de prueba que la
-  compuerta corra, no corre ningún comando entre las dos fotos, y el resumen igual decía «se miraron
-  procesos, contenedores, archivos, bases, roles, sesiones; quedaron 0». Un PR que solo cambia
-  código, y cuyo código deja un proceso vivo cada vez que las pruebas de main lo usan, daba verde
-  con esa frase (reproducido: tres procesos vivos al terminar). Ahora el vigía cuenta los comandos
-  que terminaron mientras miraba; con cero, el paso mira solo los archivos del árbol y el resumen
-  dice que no corrió ninguna prueba del PR. Sigue en verde: ese caso no es de esta ventana.
-  Prueba: «un PR sin archivos de prueba no dice que miró los procesos que deja la suite».
-- **Las cifras callaban un archivo de prueba que la compuerta no corre.** Un archivo de prueba
-  fuera de un paquete con vitest y que no es node:test de `scripts/` ni de `deploy/` (por ejemplo
-  `deploy/server/…`) no corre en ningún paso, y el resumen decía «el PR no agrega ni cambia
-  archivos de prueba». Ahora los nombra. Prueba: «un archivo de prueba que la compuerta no corre se
-  nombra…».
+- **"No residue" claimed to have looked without looking.** With a PR with no test files the gate runs,
+  no command runs between the snapshots, yet the summary said «se miraron procesos, contenedores,
+  archivos, bases, roles, sesiones; quedaron 0». A code-only PR whose code leaves a live process each
+  time main's tests use it got green with that sentence (reproduced: three live processes at the end).
+  Now the watcher counts commands finished while watching; at zero, the step checks only tree files and
+  the summary says it ran no PR test. It stays green: that case is outside this window. Test: «un PR sin
+  archivos de prueba no dice que miró los procesos que deja la suite».
+- **The figures omitted a test file the gate does not run.** A test file outside a vitest package and
+  not node:test in `scripts/` or `deploy/` (e.g. `deploy/server/…`) runs in no step, while the summary
+  said «el PR no agrega ni cambia archivos de prueba». Now it names them. Test: «un archivo de prueba
+  que la compuerta no corre se nombra…».
 
-**Queda abierto, de diseño:** la ventana de «Sin residuos» es solo la corrida con carga de los
-archivos del PR. Las fugas que más pasan vienen del código o de un ayudante, y las corren las
-pruebas de main en P. Propuesta: una segunda ventana alrededor de P (nunca de C, donde las pruebas
-del PR corren contra el código de main y pueden dejar cosas con razón), después de medir una vez
-qué procesos deja P sobre main; lo que deje hoy se arregla o queda en la lista de K3.
+**Left open (design):** the "No residue" window is only the loaded run of the PR's files. The most
+common leaks come from code or a helper and run in P's main tests. Proposal: a second window around P
+(never C, where PR tests run against main's code and may legitimately leave things), after measuring
+once which processes P leaves on main; what it leaves today gets fixed or stays on the K3 list.
 
-**Nota (2026-11-26).** El [ADR 0179](0179-the-main-tree-only-receives-tests-main-can-run.md)
-cambia dos cosas de C. Una prueba de un paquete que main tiene que nombra lo del lado de las pruebas
-de un paquete que main no tiene ya no cuenta como «falla con main»: no se corre en C y se declara
-por archivo (`igual-con-main-archivo`). Y un archivo de node:test que no carga con main cuenta sus
-pruebas (las que corrieron en P), no una sola.
+**Note (2026-11-26).** [ADR 0179](0179-the-main-tree-only-receives-tests-main-can-run.md) changes two
+things in C. A test in a package main has that names test-side code of a package main lacks no longer
+counts as "fails on main": it is not run in C and is declared per file (`igual-con-main-archivo`). And a
+node:test file that fails to load on main counts its tests (those run in P), not one.

@@ -11,7 +11,7 @@ import {
 
 describe("firma del protocolo S3", () => {
   it("deriva la llave de firma igual que el ejemplo publicado del protocolo", () => {
-    // Ejemplo de la especificación de la firma, versión 4.
+    // Example from the version 4 signature specification.
     const key = signingKey(
       "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
       "20120215",
@@ -48,8 +48,8 @@ describe("firma del protocolo S3", () => {
       payloadHash: empty,
       amzDate: "20300102T030405Z",
     };
-    // Escrita a mano desde la especificación: método, ruta, consulta, cabeceras en minúscula
-    // ordenadas y recortadas, línea en blanco, cabeceras firmadas y huella del cuerpo.
+    // Written by hand from the specification: method, path, query, lower-case headers sorted and
+    // trimmed, blank line, signed headers and body hash.
     const expected = [
       "GET",
       "/mixto/carpeta/archivo.txt",
@@ -65,7 +65,7 @@ describe("firma del protocolo S3", () => {
       text: expected,
       signedHeaders: "host;x-amz-content-sha256;x-amz-date",
     });
-    // La firma esperada se calculó aparte, con openssl, sobre la petición canónica de arriba.
+    // The expected signature was calculated apart, with openssl, over the canonical request above.
     expect(
       authorizationHeader(request, {
         accessKeyId: "id-prueba",

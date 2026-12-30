@@ -1,4 +1,4 @@
-/** Suites de conformidad y ayudas de prueba para los adaptadores. Solo para pruebas. */
+/** Conformance suites and test helpers for the adapters. Only for tests. */
 export * from "./cache-conformance";
 export * from "./clock";
 export * from "./fake-s3-server";

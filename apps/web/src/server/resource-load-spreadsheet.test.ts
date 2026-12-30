@@ -1,14 +1,14 @@
 /**
- * Cargar una hoja de una planilla en línea al almacén, consultarla con SQL desde un dataset y
- * refrescarla a mano (tarea 23 de F1, ADR 0095), por el mismo camino de la tarea 28 (ADR 0091) y
- * sin nada propio de la planilla en la app. Contra el proveedor simulado del conector, la base y el
- * almacén de verdad. Los pedidos, las regiones y las personas son inventados.
+ * Loading a sheet of an online spreadsheet to the store, querying it with SQL from a dataset and
+ * refreshing it by hand (task 23 of F1, ADR 0095), through the same path of task 28 (ADR 0091) and
+ * without anything specific to the spreadsheet in the app. Against the connector's simulated
+ * provider, the real database and store. The orders, regions and people are made up.
  *
- * Lo que se prueba, y sobre todo lo que el refresco supone que no pasa: que el proveedor corte la
- * respuesta a la mitad, que responda un error, que deje de reconocer la credencial, que la hoja
- * desaparezca o que un valor posterior no calce con el tipo que la persona confirmó. En cada caso
- * la carga anterior queda entera. Y que ni la llave de la cuenta ni lo que se deriva de ella
- * llegue a algún lado.
+ * What is tested, and above all what the refresh assumes does not happen: that the provider cuts
+ * the response in half, that it responds an error, that it stops recognizing the credential, that
+ * the sheet disappears or that a later value does not match the type the person confirmed. In each
+ * case the previous load stays whole. And that neither the account key nor what is derived from it
+ * gets anywhere.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -91,7 +91,7 @@ const CEILING = {
 };
 const HOUR = 3600;
 
-// ── La planilla de pedidos ─────────────────────────────────────────────────────────────
+// ── The orders spreadsheet ─────────────────────────────────────────────────────────────
 
 const HEADER: SimCell[] = ["id", "region", "monto", "cliente"];
 const ORDERS: SimCell[][] = [
@@ -105,17 +105,17 @@ const ORDERS: SimCell[][] = [
 let service: SimulatedSheets;
 let planilla: SimSpreadsheet;
 
-/** Las opciones del recurso, como las escribe la persona en el formulario. */
+/** The resource options, as the person writes them in the form. */
 const OPTIONS = () => ({ spreadsheet: planilla.id, sheet: "Pedidos", header: true });
 
-/** Cambia lo que guarda la hoja `Pedidos`, como lo haría quien edita la planilla. */
+/** Changes what the `Pedidos` sheet keeps, as whoever edits the spreadsheet would. */
 function setOrders(rows: SimCell[][]): void {
   const sheet = planilla.sheets.find((one) => one.name === "Pedidos");
   if (!sheet) throw new Error("The sheet is missing");
   sheet.rows = [HEADER, ...rows];
 }
 
-// ── La instalación de la prueba ────────────────────────────────────────────────────────
+// ── The test installation ──────────────────────────────────────────────────────────────
 
 let t: TestDatabase;
 let db: Database;
@@ -210,13 +210,13 @@ afterEach(async () => {
   await service.close();
 });
 
-/** Una conexión al proveedor simulado. El rol de lectura del almacén se borra al final. */
+/** A connection to the simulated provider. The store read role is dropped at the end. */
 async function connect(name: string): Promise<string> {
   const created = await createConnection(roomy(deps), ana, {
     workspaceId,
     name,
     connectorId: ONLINE_SPREADSHEET_MANIFEST.id,
-    // El proveedor y sus direcciones los arma el conector: la prueba solo dice qué planilla.
+    // The connector builds the provider and its addresses: the test only says which spreadsheet.
     config: { ...sheetsConfig(service, service.accounts.reader), testSpreadsheet: planilla.id },
   });
   roles.add((await store.placeOf({ workspaceId, connectionId: created.id })).role);
@@ -288,8 +288,9 @@ const ids = (result: { rows: readonly (readonly unknown[])[] }) => result.rows.m
 const BY_ID = "select id, region, monto from pedidos order by id";
 
 /**
- * Lo que ve quien pide un refresco por la ruta: si la falla llega antes de empezar la respuesta
- * por líneas, es un error de la ruta; si llega después, es la última línea de la respuesta.
+ * What whoever asks for a refresh through the route sees: if the failure arrives before starting
+ * the response by lines, it is a route error; if it arrives afterwards, it is the last line of the
+ * response.
  */
 async function streamedFailure(id: string): Promise<{ code: string; text: string } | null> {
   const outcome = await streamLoad((onProgress) =>
@@ -309,7 +310,7 @@ async function streamedFailure(id: string): Promise<{ code: string; text: string
   return parsed.type === "done" ? null : { code: code ?? "unknown", text: outcome.text };
 }
 
-// ── Sin pantalla propia ────────────────────────────────────────────────────────────────
+// ── Without a screen of its own ────────────────────────────────────────────────────────
 
 describe("la planilla entra por el camino de la tarea 28", () => {
   it("define lo que lee con opciones y no declara catálogo: la pantalla de recursos sale del manifiesto", () => {
@@ -324,7 +325,7 @@ describe("la planilla entra por el camino de la tarea 28", () => {
   });
 });
 
-// ── La llave y las direcciones ─────────────────────────────────────────────────────────
+// ── The key and the addresses ──────────────────────────────────────────────────────────
 
 describe("cambiar a dónde va la llave obliga a escribirla de nuevo", () => {
   it.each([
@@ -345,12 +346,12 @@ describe("cambiar a dónde va la llave obliga a escribirla de nuevo", () => {
       code: "validation_failed",
       details: { reason: "secrets_required" },
     });
-    // Nada cambió: la conexión sigue leyendo con su llave y sus direcciones de antes.
+    // Nothing changed: the connection keeps reading with its previous key and addresses.
     expect((await load()).status).toBe("ready");
   });
 });
 
-// ── Cargar y consultar ─────────────────────────────────────────────────────────────────
+// ── Load and query ─────────────────────────────────────────────────────────────────────
 
 describe("cargar una hoja al almacén y consultarla con SQL", () => {
   it("la deja lista, con su origen anotado, y no escribe nada en la planilla", async () => {
@@ -362,7 +363,7 @@ describe("cargar una hoja al almacén y consultarla con SQL", () => {
       "monto:integer",
       "cliente:text",
     ]);
-    // Lo anotado son las opciones de hoy, con su valor por defecto, y la versión del conector.
+    // What is noted is today's options, with their default value, and the connector version.
     expect(table.resource).toMatchObject({
       settingsVersion: 2,
       options: { spreadsheet: planilla.id, sheet: "Pedidos", header: true },
@@ -430,7 +431,7 @@ describe("cargar una hoja al almacén y consultarla con SQL", () => {
   });
 });
 
-// ── Refrescar ──────────────────────────────────────────────────────────────────────────
+// ── Refresh ────────────────────────────────────────────────────────────────────────────
 
 describe("un cambio en la planilla se ve al refrescar", () => {
   it("trae lo nuevo en la misma tabla, y la caché del dataset no entrega lo viejo", async () => {
@@ -438,7 +439,7 @@ describe("un cambio en la planilla se ve al refrescar", () => {
     const dataset = await newDataset("Pedidos", BY_ID);
     expect(ids(await run(ana, dataset))).toEqual([1, 2, 3, 4, 5]);
 
-    // Alguien edita la planilla: cambia un monto, quita una fila, suma dos y una columna nueva.
+    // Someone edits the spreadsheet: changes an amount, removes a row, adds two and a new column.
     setOrders([
       [1, "norte", 111, "Ana Ruiz"],
       [2, "sur", 200, "Beto Gil"],
@@ -465,10 +466,10 @@ describe("un cambio en la planilla se ve al refrescar", () => {
   });
 });
 
-// ── Una falla a medias ─────────────────────────────────────────────────────────────────
+// ── A failure halfway ──────────────────────────────────────────────────────────────────
 
 describe("un refresco que falla deja la carga anterior entera, nunca una a medias", () => {
-  /** La tabla como se consulta: sus filas, y lo que dice su fila de cuenta. */
+  /** The table as it is queried: its rows, and what its audit row says. */
   async function snapshot(id: string, dataset: string) {
     const row = await rowOf(id);
     const result = await run(ana, dataset);
@@ -482,7 +483,7 @@ describe("un refresco que falla deja la carga anterior entera, nunca una a media
     };
   }
 
-  /** Cambia lo que daría una carga entera, y rompe el refresco como se diga. */
+  /** Changes what a whole load would give, and breaks the refresh as told. */
   async function failsLike(
     breakIt: () => void,
     repair: () => void,
@@ -497,15 +498,15 @@ describe("un refresco que falla deja la carga anterior entera, nunca una a media
     expect(failure.code).toBe(expected.code);
     expect(failure.details.errorClass).toBe(expected.errorClass);
 
-    // El proveedor entrega el rango entero antes de que el almacén toque nada: una falla de
-    // lectura llega antes de tomar el nombre de la tabla, que queda como estaba, lista.
+    // The provider delivers the whole range before the store touches anything: a read failure
+    // arrives before taking the table name, which stays as it was, ready.
     expect(await snapshot(loaded.id, dataset)).toEqual(before);
     const row = await rowOf(loaded.id);
     expect(row).toMatchObject({ status: "ready", error: null });
     const [listed] = (await listResourceTables(deps, ana, target())).tables;
     expect(listed).toMatchObject({ status: "ready", rowCount: 5, error: null });
 
-    // Cuando el proveedor se arregla, el refresco siguiente deja todo lo nuevo y limpia el error.
+    // When the provider is fixed, the next refresh leaves all the new and clears the error.
     repair();
     expect(await refresh(loaded.id)).toMatchObject({ status: "ready", rowCount: 5, error: null });
     expect((await snapshot(loaded.id, dataset)).amounts).toEqual([9, 9, 9, 9, 9]);
@@ -585,7 +586,7 @@ describe("un refresco que falla deja la carga anterior entera, nunca una a media
     });
     const dataset = await newDataset("Pedidos", BY_ID, null);
     const before = await snapshot(loaded.id, dataset);
-    // La última fila trae un monto que no es un número.
+    // The last row brings an amount that is not a number.
     setOrders([...ORDERS.slice(0, 4), [5, "sur", "quinientos", "Eli Mora"]]);
     const failure = await appFailure(refresh(loaded.id));
     expect(failure.code).toBe("source_error");
@@ -603,8 +604,8 @@ describe("un refresco que falla deja la carga anterior entera, nunca una a media
     });
     const dataset = await newDataset("Pedidos", BY_ID, null);
     const before = await snapshot(loaded.id, dataset);
-    // Más de dos lotes de carga: el valor malo está en el tercero, así que el almacén ya recibió
-    // dos lotes enteros cuando la conversión falla.
+    // More than two load batches: the bad value is in the third, so the store already received two
+    // whole batches when the conversion fails.
     const many: SimCell[][] = Array.from({ length: 12_000 }, (_, i) => [
       i + 1,
       "norte",
@@ -622,7 +623,7 @@ describe("un refresco que falla deja la carga anterior entera, nunca una a media
     );
     expect(failure.code).toBe("source_error");
     expect(failure.details.errorClass).toBe("configuration");
-    // Pasaron filas al almacén antes de la falla: esto es "a medias" de verdad.
+    // Rows passed to the store before the failure: this is really "halfway".
     expect(Math.max(...seen)).toBeGreaterThanOrEqual(LOAD_BATCH_ROWS);
     expect(await snapshot(loaded.id, dataset)).toEqual(before);
     expect(await rowOf(loaded.id)).toMatchObject({ status: "failed", rowCount: 5 });
@@ -655,7 +656,7 @@ describe("un refresco que falla deja la carga anterior entera, nunca una a media
   });
 });
 
-// ── Secretos ───────────────────────────────────────────────────────────────────────────
+// ── Secrets ────────────────────────────────────────────────────────────────────────────
 
 describe("los secretos de la conexión no salen", () => {
   it("ni la llave, ni el pedido firmado ni la ficha aparecen en una respuesta, error, fila, auditoría, historial o registro", async () => {
@@ -672,7 +673,8 @@ describe("los secretos de la conexión no salen", () => {
     const dataset = await newDataset("Pedidos", BY_ID, null);
     keep(await run(ana, dataset));
 
-    // El proveedor repite todo lo que le llegó, y lo que sabe, en el cuerpo de sus errores.
+    // The provider repeats everything that reached it, and what it knows, in the body of its
+    // errors.
     for (const status of [401, 403, 500]) {
       service.intercept = () => ({
         status,
@@ -695,11 +697,11 @@ describe("los secretos de la conexión no salen", () => {
     keep(await db.select().from(queryRun).where(eq(queryRun.workspaceId, workspaceId)));
     keep(logLines);
 
-    // La ficha sí viajó al proveedor (si no, la prueba no prueba nada)...
+    // The token did travel to the provider (if not, the test proves nothing)...
     expect(
       service.log.some((request) => /^Bearer ya29\./.test(request.headers.authorization ?? "")),
     ).toBe(true);
-    // ...y nada de lo que sale de la app la trae, ni la llave, ni su archivo, ni la ficha.
+    // ...and nothing that leaves the app carries it, neither the key, nor its file, nor the token.
     const text = everything.join("\n");
     expect(text).not.toContain(keyLine);
     expect(text).not.toContain(credentials);
@@ -709,7 +711,7 @@ describe("los secretos de la conexión no salen", () => {
 });
 
 describe("la prueba de conexión guardada advierte si la cuenta puede editar", () => {
-  /** Una conexión con la cuenta que se diga, con su planilla de prueba. */
+  /** A connection with whatever account is told, with its test spreadsheet. */
   async function connectAs(
     account: SimulatedSheets["accounts"]["reader"],
     probe: SimSpreadsheet,
@@ -777,16 +779,17 @@ describe("la prueba de conexión guardada advierte si la cuenta puede editar", (
   });
 
   it("el plazo más largo que acepta el campo de la revisión cabe en el de la prueba, con un tercio de margen", () => {
-    // La revisión de permisos va al final de la prueba y tiene su propio plazo, que sale de un
-    // campo de la conexión. Si ese campo aceptara un valor mayor que el plazo de la prueba, con la
-    // API de archivos sin responder la prueba entera fallaría por plazo en vez de decir `unknown`.
-    // El conector no conoce el plazo de la app (no va en el contrato): esta prueba ata los dos.
+    // The permissions check goes at the end of the test and has its own deadline, which comes from
+    // a connection field. If that field admitted a value greater than the test deadline, with the
+    // files API not responding the whole test would fail by deadline instead of saying `unknown`.
+    // The connector does not know the app's deadline (it does not go in the contract): this test
+    // ties the two.
     const field = ONLINE_SPREADSHEET_MANIFEST.config.fields.find(
       (one) => one.key === "writeCheckMaxSeconds",
     );
     const longest = field !== undefined && "max" in field ? field.max : undefined;
     expect(typeof longest).toBe("number");
-    // Queda al menos un tercio del plazo de la prueba para resolver, conectar, presentarse y leer.
+    // At least a third of the test deadline is left to resolve, connect, introduce itself and read.
     expect(Number(longest) * 1000).toBeLessThanOrEqual((CONNECTION_TEST_TIMEOUT_MS * 2) / 3);
   });
 

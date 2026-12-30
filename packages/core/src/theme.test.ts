@@ -69,10 +69,10 @@ describe("contraste del tema de fábrica", () => {
     expect(contrastRatio("#777777", "#ffffff")).toBeCloseTo(4.48, 2);
     expect(contrastRatio("#0000ff", "#ffffff")).toBeCloseTo(8.59, 2);
     expect(contrastRatio("#ff0000", "#ffffff")).toBeCloseTo(4.0, 2);
-    // Con transparencia se mide lo que se ve: el negro al 50 % sobre blanco es un gris medio.
+    // With transparency what is seen is measured: black at 50 % over white is a medium grey.
     expect(contrastRatio("#00000080", "#ffffff")).toBeCloseTo(3.98, 1);
     expect(contrastRatio("#000000", "#00000080", "#ffffff")).toBeCloseTo(5.28, 1);
-    // Si la pantalla también es transparente, no se sabe qué hay debajo.
+    // If the screen is also transparent, it is not known what is underneath.
     expect(contrastRatio("#000000", "#ffffff80", "#ffffff80")).toBeNull();
     expect(contrastRatio("#000000", "#ffffff80")).toBeNull();
     expect(contrastRatio("oklch(0 0 0)", "oklch(100% 0 0)")).toBeCloseTo(21, 5);
@@ -164,7 +164,8 @@ describe("un tema guardado es solo diferencias sobre el de fábrica", () => {
       expect(tokens[mode].chartAxis).toBe(factoryTheme[mode].chartAxis);
       expect(tokens[mode].chartGrid).toBe(factoryTheme[mode].chartGrid);
       expect(tokens[mode].chartAxisLabel).toBe(factoryTheme[mode].chartAxisLabel);
-      // Y de fábrica no coinciden con los que antes seguían: si no, la prueba no mide nada.
+      // And out of the factory they do not match those they used to follow: if they did, the test
+      // measures nothing.
       expect(factoryTheme[mode].chartAxis).not.toBe(factoryTheme[mode].border);
       expect(factoryTheme[mode].chartGrid).not.toBe(factoryTheme[mode].muted);
       expect(factoryTheme[mode].chartAxisLabel).not.toBe(factoryTheme[mode].mutedForeground);
@@ -173,7 +174,8 @@ describe("un tema guardado es solo diferencias sobre el de fábrica", () => {
   });
 
   it("un espacio que cambió algunos colores conserva los suyos y ve el de fábrica en lo demás", () => {
-    // `#2563eb` es el primario de la fábrica anterior: escrito en el documento, es del espacio.
+    // `#2563eb` is the primary of the previous factory: written in the document, it is the
+    // workspace's.
     const stored = themeDocument.serialize(
       customTheme({
         light: { primary: "#2563eb", border: "#222222" },
@@ -193,7 +195,7 @@ describe("un tema guardado es solo diferencias sobre el de fábrica", () => {
       },
       dark: { ...factoryTheme.dark, background: "#101010" },
     });
-    // El anillo de foco no sigue al primario: sin cambiarlo, es el de fábrica.
+    // The focus ring does not follow the primary: without changing it, it is the factory one.
     expect(tokens.light.ring).toBe(factoryTheme.light.ring);
   });
 
@@ -208,8 +210,8 @@ describe("un tema guardado es solo diferencias sobre el de fábrica", () => {
     });
     expect(chartTheme(tokens, "light", "card").text).toBe("#202020");
     expect(chartTheme(tokens, "dark")).toMatchObject({ background: "#000000", text: "#ffffff" });
-    // De fábrica la hoja y las tarjetas van en blanco en el modo claro (ADR 0222); en el oscuro la
-    // tarjeta se levanta del fondo.
+    // Out of the factory the sheet and the cards go white in light mode (ADR 0222); in dark the
+    // card lifts from the background.
     expect(chartTheme(factoryTheme, "dark", "card").background).not.toBe(
       chartTheme(factoryTheme, "dark").background,
     );
@@ -231,17 +233,17 @@ describe("un tema guardado es solo diferencias sobre el de fábrica", () => {
 });
 
 /**
- * Lo que la conversión a la versión actual hace con unas diferencias de la versión 2: las pruebas
- * de la versión 1 dicen qué diferencias quedan sobre Tinta, y esto las lleva a la versión de hoy.
+ * What the conversion to the current version does with some differences of version 2: the version 1
+ * tests say which differences remain over Tinta, and this takes them to today's version.
  */
 const fromV2 = (overrides: Record<string, unknown>) =>
   themeDocument.parse({ schemaVersion: 2, ...overrides }).value;
 
-/** Lo mismo para unas diferencias de la versión 3. */
+/** The same for some differences of version 3. */
 const fromV3 = (overrides: Record<string, unknown>) =>
   themeDocument.parse({ schemaVersion: 3, ...overrides }).value;
 
-/** Los colores de un modo de Tinta, con los que seguían a otro ya resueltos. */
+/** The colors of a Tinta mode, with those that followed another already resolved. */
 const tintaColors = (mode: ThemeMode) => {
   const base = factoryThemeV2[mode];
   return {
@@ -255,7 +257,7 @@ const tintaColors = (mode: ThemeMode) => {
   };
 };
 
-/** Tinta entera: el tema de fábrica de la versión 2, como se veía. */
+/** Tinta whole: the factory theme of version 2, as it looked. */
 const tinta = {
   ...factoryThemeV2,
   light: tintaColors("light"),
@@ -264,21 +266,21 @@ const tinta = {
   chartFont: factoryThemeV2.fontSans,
 };
 
-/** El esquema de una versión del tema. */
+/** The schema of a theme version. */
 function schemaOf(version: number) {
   const schema = themeDocument.versions[version];
   if (!schema) throw new Error(`no schema for version ${version}`);
   return schema;
 }
 
-/** Un tema entero de la versión 1 con un cambio. */
+/** A whole version 1 theme with a change. */
 const v1With = (patch: Record<string, unknown>) => ({ ...defaultThemeTokensV1, ...patch });
 const v1WithColor = (primary: string) =>
   v1With({ light: { ...defaultThemeTokensV1.light, primary } });
 
 describe("la versión 2 es más estricta que la 1", () => {
   const FONTS_ONLY_V1 = [
-    // La del informe de la revisión: una palabra sin comillas que empieza con número.
+    // That of the review report: an unquoted word that starts with a number.
     "Source Sans 3, sans-serif",
     "3D",
     "\"'\"'",
@@ -288,7 +290,7 @@ describe("la versión 2 es más estricta que la 1", () => {
     "url(x)",
     '"Letra d\'Or"',
     "a\tb",
-    // Una palabra clave de CSS como familia entera y sin comillas: el navegador no la aplica.
+    // A CSS keyword as a whole family and unquoted: the browser does not apply it.
     "inherit",
     "INHERIT",
     "initial",
@@ -303,7 +305,7 @@ describe("la versión 2 es más estricta que la 1", () => {
     " default ",
   ];
   const FONTS_BOTH = [
-    // Entre comillas es un nombre, y como parte de otra palabra o de un nombre de varias, también.
+    // Between quotes it is a name, and as part of another word or of a multi-word name, too.
     '"inherit", serif',
     "'default'",
     "inherited",
@@ -324,7 +326,7 @@ describe("la versión 2 es más estricta que la 1", () => {
     "oklch(62% 0.19 .)",
     "oklch(62% 0.19 260 / .)",
     "oklch(62% 0.19 260 / 1.2.3%)",
-    // El espacio de no separar no es un espacio para CSS.
+    // The non-breaking space is not a space for CSS.
     "oklch(62%\u00a00.19 260)",
   ];
   const COLORS_BOTH = [
@@ -373,7 +375,7 @@ describe("la versión 2 es más estricta que la 1", () => {
 describe("temas guardados con la versión 1", () => {
   const v1Files = readdirSync(FIXTURES).filter((f) => /^v1-.*\.json$/.test(f));
 
-  /** Los tokens de cada ejemplo que la versión 2 no admite. Los demás ejemplos, ninguno. */
+  /** The tokens of each example that version 2 does not admit. The other examples, none. */
   const DROPPED_BY_V2: Record<string, string[]> = {
     "v1-dropped.json": ["dark.border", "fontSans", "light.ring"],
   };
@@ -389,7 +391,7 @@ describe("temas guardados con la versión 1", () => {
     const read = readStoredTheme(raw);
     expect(read.ignored.sort()).toEqual(dropped);
     expect(read.error === null).toBe(dropped.length === 0);
-    // Lo mismo que da la conversión del documento, y sin tocar lo guardado.
+    // The same as the document conversion gives, and without touching what was saved.
     expect(read.theme).toEqual(themeDocument.parse(raw).value);
     expect(raw).toEqual(before);
 
@@ -404,10 +406,10 @@ describe("temas guardados con la versión 1", () => {
       light: { ...(light as Record<string, string>) },
       dark: { ...(dark as Record<string, string>) },
     };
-    // La versión 1 guardaba el tema entero: lo igual a lo de su fábrica es lo que nadie tocó. En un
-    // tema sin ningún cambio, eso sigue a lo de fábrica de hoy. En uno con algún cambio, se queda
-    // en Tinta, que era lo de fábrica cuando se convirtió a la versión 2: así conserva su aspecto
-    // entero (ADR 0213). Lo distinto se conserva siempre.
+    // Version 1 saved the whole theme: what is equal to its factory's is what nobody touched. In a
+    // theme without any change, that follows today's factory. In one with some change, it stays in
+    // Tinta, which was the factory one when it was converted to version 2: that way it keeps its
+    // whole look (ADR 0213). What differs is always kept.
     const now = Object.keys(read.theme).length === 0 ? factoryTheme : tinta;
     const follow = (
       values: Record<string, unknown>,
@@ -422,7 +424,7 @@ describe("temas guardados con la versión 1", () => {
     for (const mode of THEME_MODES) {
       follow(expected[mode], defaultThemeTokensV1[mode], now[mode]);
     }
-    // Un token que la 2 no admite se ve con el valor de fábrica de entonces.
+    // A token 2 does not admit is seen with the factory value of that time.
     for (const name of dropped) {
       const [first = "", second] = name.split(".");
       if (second === undefined) expected[first] = Reflect.get(now, first);
@@ -435,7 +437,7 @@ describe("temas guardados con la versión 1", () => {
 
   it("un token que la versión 2 no admite se suelta: no falla la conversión", () => {
     const raw = fixture("v1-dropped");
-    // Leído con el documento, sin tolerancia: la conversión no da `upgrade_failed`.
+    // Read with the document, without tolerance: the conversion does not give `upgrade_failed`.
     const parsed = themeDocument.parse(raw);
     expect(parsed.upgradedFrom).toBe(1);
     expect(parsed.value).toEqual(
@@ -445,7 +447,7 @@ describe("temas guardados con la versión 1", () => {
     const read = readStoredTheme(raw);
     expect(read.theme).toEqual(parsed.value);
     expect(read.ignored.sort()).toEqual(["dark.border", "fontSans", "light.ring"]);
-    // El registro recibe por qué y cuáles; no es un error de la app.
+    // The log receives why and which; it is not an app error.
     expect(documentErrorReason(read.error)).toBeNull();
     expect(isAppError(read.error) && read.error.code).toBe("validation_failed");
     expect(isAppError(read.error) && read.error.details).toMatchObject({
@@ -674,7 +676,7 @@ describe("la letra de fábrica", () => {
 });
 
 describe("temas guardados con la versión 3", () => {
-  /** La base del ADR 0198 entera, con los colores que seguían a otro ya resueltos. */
+  /** The whole base of ADR 0198, with the colors that followed another already resolved. */
   const baseColors = (mode: ThemeMode, changed: Record<string, string>) => {
     const own = { ...factoryThemeV3[mode], ...changed };
     return {
@@ -682,7 +684,8 @@ describe("temas guardados con la versión 3", () => {
       chartTooltipForeground: own.surfaceForeground,
       chartTooltipBorder: own.border,
       ...own,
-      // El borde de un campo era el filo; la barra lateral, la hoja; lo elegido en ella, el acento.
+      // The border of a field was the edge; the sidebar, the sheet; what is chosen in it, the
+      // accent.
       inputBorder: own.border,
       sidebar: own.surface,
       sidebarActive: own.accent,
@@ -723,7 +726,7 @@ describe("temas guardados con la versión 3", () => {
   });
 
   it("queda sobre la base del ADR 0198 con lo suyo, así no depende del tema de fábrica de hoy", () => {
-    // También un color que coincide con el de fábrica de hoy: no es el de su base.
+    // Also a color that matches today's factory one: it is not its base's.
     const background = factoryTheme.light.background;
     expect(fromV3({ light: { background } })).toEqual({
       custom: { base: 3, light: { background } },
@@ -758,7 +761,7 @@ describe("temas guardados con la versión 2", () => {
     ["la letra de los títulos", { fontHeading: "Georgia, serif" }],
   ] as const)("con %s, se ve igual que se veía sobre Tinta", (_name, overrides) => {
     const seen = resolveStoredTheme(themeDocument.parse({ schemaVersion: 2, ...overrides }).value);
-    // Lo que se veía: lo guardado sobre Tinta, con las reglas de la versión 2.
+    // What was seen: what was saved over Tinta, with the rules of version 2.
     const own: Record<string, unknown> = overrides;
     const fontSans = (own.fontSans as string | undefined) ?? tinta.fontSans;
     const expected: Record<string, unknown> = {
@@ -780,7 +783,7 @@ describe("temas guardados con la versión 2", () => {
         chartTooltipBorder: base.border,
       };
       expect(seen[mode]).toMatchObject({ ...follows, ...base });
-      // Lo que la versión 2 no tenía toma lo que entonces hacía ese trabajo.
+      // What version 2 did not have takes what did that job then.
       expect(seen[mode].trendUp).toBe(base.success);
       expect(seen[mode].trendDown).toBe(base.danger);
       expect(seen[mode].chartTrack).toBe(base.muted);
@@ -792,7 +795,7 @@ describe("temas guardados con la versión 2", () => {
   });
 
   it("queda sobre Tinta con lo suyo, así no depende del tema de fábrica de hoy", () => {
-    // También un color que coincide con el de fábrica de hoy: no es el de Tinta.
+    // Also a color that matches today's factory one: it is not Tinta's.
     const background = factoryTheme.light.background;
     expect(fromV2({ light: { background } })).toEqual({
       custom: { base: 2, light: { background } },

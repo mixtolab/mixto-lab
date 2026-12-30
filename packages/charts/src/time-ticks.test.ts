@@ -1,11 +1,11 @@
 /**
- * Las marcas de un eje de tiempo caen en la zona horaria del espacio, no en la del equipo que
- * dibuja (ADR 0169). Cada caso pide las mismas marcas en dos zonas lejanas entre sí: sea cual sea
- * la zona de la máquina que corre la prueba, al menos una de las dos no es la suya. Las
- * esperadas están escritas a mano. Los cambios de hora de las zonas de la prueba salen de
- * Node 24.22.3 (tzdata 2026e): `America/Santiago` pasa de -03 a -04 el 2026-04-05T03:00Z (el 4
- * de abril dura 25 horas) y de -04 a -03 el 2026-09-06T04:00Z (el 6 de septiembre no tiene
- * medianoche: de las 23:59 salta a las 01:00 y dura 23 horas). `Asia/Kolkata` está a +05:30.
+ * The marks of a time axis fall in the workspace time zone, not in that of the machine that draws
+ * (ADR 0169). Each case asks for the same marks in two zones far apart: whatever the zone of the
+ * machine running the test, at least one of the two is not its own. The expected ones are written
+ * by hand. The clock changes of the test zones come from Node 24.22.3 (tzdata 2026e):
+ * `America/Santiago` goes from -03 to -04 on 2026-04-05T03:00Z (April 4 lasts 25 hours) and from
+ * -04 to -03 on 2026-09-06T04:00Z (September 6 has no midnight: from 23:59 it jumps to 01:00 and
+ * lasts 23 hours). `Asia/Kolkata` is at +05:30.
  */
 import { chartTheme, createFormatter, factoryTheme, GRANULARITIES, zoneClock } from "@mixto/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -72,7 +72,7 @@ function open(option: ChartOption, timeZone: string | undefined, weekStart?: num
   const { chart, handle } = openChart(null, settings, SVG_SURFACE);
   const scale = () =>
     (chart as unknown as { getModel(): ScaleModel }).getModel().getComponent("xAxis", 0).axis.scale;
-  /** Las marcas elegidas; los dos bordes del eje, cuando no caen en una, no cuentan. */
+  /** The chosen marks; the two edges of the axis, when they do not fall on one, do not count. */
   const marks = () =>
     scale()
       .getTicks()
@@ -102,7 +102,7 @@ const BY_GRANULARITY: Record<(typeof GRANULARITIES)[number], Case[]> = {
       name: "la noche en que no hay medianoche",
       from: "2026-09-06T01:00:00Z",
       to: "2026-09-06T07:00:00Z",
-      // 21:00, 22:00, 23:00, 01:00 (primer instante del 6), 02:00, 03:00 y 04:00.
+      // 21:00, 22:00, 23:00, 01:00 (first instant of the 6th), 02:00, 03:00 and 04:00.
       santiago: [
         "2026-09-06T01:00Z",
         "2026-09-06T02:00Z",
@@ -112,7 +112,7 @@ const BY_GRANULARITY: Record<(typeof GRANULARITIES)[number], Case[]> = {
         "2026-09-06T06:00Z",
         "2026-09-06T07:00Z",
       ],
-      // De 07:00 a 12:00, que en UTC caen a la media hora.
+      // From 07:00 to 12:00, which in UTC fall on the half hour.
       kolkata: [
         "2026-09-06T01:30Z",
         "2026-09-06T02:30Z",
@@ -126,7 +126,7 @@ const BY_GRANULARITY: Record<(typeof GRANULARITIES)[number], Case[]> = {
       name: "cada cuatro horas, el día sin medianoche también tiene su marca de comienzo",
       from: "2026-09-05T18:00:00Z",
       to: "2026-09-06T18:00:00Z",
-      // 16:00 y 20:00 del 5; 01:00 (comienzo del 6), 04:00, 08:00 y 12:00.
+      // 16:00 and 20:00 of the 5th; 01:00 (start of the 6th), 04:00, 08:00 and 12:00.
       santiago: [
         "2026-09-05T20:00Z",
         "2026-09-06T00:00Z",
@@ -148,7 +148,7 @@ const BY_GRANULARITY: Record<(typeof GRANULARITIES)[number], Case[]> = {
       name: "cada cuatro horas, con la hora que se repite",
       from: "2026-04-04T14:00:00Z",
       to: "2026-04-05T14:00:00Z",
-      // 12:00, 16:00 y 20:00 del 4 (-03); 00:00, 04:00 y 08:00 del 5 (-04).
+      // 12:00, 16:00 and 20:00 of the 4th (-03); 00:00, 04:00 and 08:00 of the 5th (-04).
       santiago: [
         "2026-04-04T15:00Z",
         "2026-04-04T19:00Z",
@@ -217,7 +217,7 @@ const BY_GRANULARITY: Record<(typeof GRANULARITIES)[number], Case[]> = {
       name: "comienzos de semana a los dos lados del cambio de hora",
       from: "2026-08-20T00:00:00Z",
       to: "2026-10-01T00:00:00Z",
-      // Lunes.
+      // Mondays.
       santiago: [
         "2026-08-24T04:00Z",
         "2026-08-31T04:00Z",
@@ -321,7 +321,7 @@ describe("las marcas de un eje de tiempo caen en la zona del espacio", () => {
 
   it("la semana empieza el día que dice la configuración", () => {
     const option = lineOver("2026-08-20T00:00:00Z", "2026-10-01T00:00:00Z");
-    // Domingos: el 6 de septiembre empieza a las 01:00 de Santiago.
+    // Sundays: September 6 starts at 01:00 Santiago time.
     expect(marksOf(option, "America/Santiago", SUNDAY)).toEqual([
       "2026-08-23T04:00Z",
       "2026-08-30T04:00Z",
@@ -334,7 +334,7 @@ describe("las marcas de un eje de tiempo caen en la zona del espacio", () => {
   });
 
   it("un día que la zona se saltó entero no da dos marcas en el mismo instante", () => {
-    // Samoa pasó del 29 de diciembre de 2011 al 31, a las 2011-12-30T10:00Z.
+    // Samoa went from December 29, 2011 to the 31st, at 2011-12-30T10:00Z.
     const option = lineOver("2011-12-27T00:00:00Z", "2012-01-02T00:00:00Z");
     expect(marksOf(option, "Pacific/Apia")).toEqual([
       "2011-12-27T10:00Z",
@@ -475,10 +475,10 @@ describe("las marcas de un eje de tiempo caen en la zona del espacio", () => {
 });
 
 /**
- * El tramo de un eje es un número real: un instante en milisegundos puede traer fracción (un dato
- * con microsegundos, una cuenta con segundos) y el eje empieza y termina donde empiezan y terminan
- * los datos. Una marca es un milisegundo entero. Con el código de main estos gráficos se dibujaban;
- * la capa no puede dejar de dibujarlos.
+ * The span of an axis is a real number: an instant in milliseconds can bring a fraction (a datum
+ * with microseconds, a sum with seconds) and the axis starts and ends where the data start and end.
+ * A mark is a whole millisecond. With the main code these charts were drawn; the layer cannot stop
+ * drawing them.
  */
 describe("un tramo con fracciones de milisegundo", () => {
   const DAY = 86_400_000;
@@ -570,11 +570,10 @@ describe("un tramo con fracciones de milisegundo", () => {
 });
 
 /**
- * Tramos generados con una semilla fija (clase K10: entrada de afuera con forma rara): bordes
- * reales con o sin fracción, en cualquier parte de los años 0001 a 9999, de un milisegundo a unos
- * 10.000 años, y pasos de cualquier largo. Ninguno lanza, y toda marca es un milisegundo entero
- * del tramo, sin repetir, que cae en una hora redonda del reloj de la zona o en el comienzo de un
- * día.
+ * Spans generated with a fixed seed (class K10: outside input with a strange shape): real edges
+ * with or without a fraction, anywhere in the years 0001 to 9999, from one millisecond to some
+ * 10,000 years, and steps of any length. None throws, and every mark is a whole millisecond of the
+ * span, without repeating, that falls on a round hour of the zone clock or at the start of a day.
  */
 describe("tramos generados", () => {
   const ZONES = [
@@ -590,7 +589,7 @@ describe("tramos generados", () => {
     "UTC",
   ];
   const DAY = 86_400_000;
-  /** Lo que dura la unidad de una marca dentro del día: su reloj es múltiplo de eso. */
+  /** How long the unit of a mark within the day lasts: its clock is a multiple of that. */
   const YEAR_1 = Date.parse("0001-01-01T00:00:00Z");
   const YEAR_9999_END = Date.parse("9999-12-31T23:59:59Z");
   const CLOCK_UNITS: Record<string, number> = {
@@ -600,7 +599,7 @@ describe("tramos generados", () => {
     hour: 3_600_000,
   };
 
-  /** Números pseudoaleatorios con semilla (mulberry32): la misma corrida siempre. */
+  /** Seeded pseudorandom numbers (mulberry32): always the same run. */
   function random(seed: number): () => number {
     let state = seed >>> 0;
     return () => {
@@ -619,8 +618,8 @@ describe("tramos generados", () => {
     for (let round = 0; round < 400; round += 1) {
       const timeZone = ZONES[Math.floor(next() * ZONES.length)] ?? "UTC";
       const fraction = next() < 0.5 ? next() : 0;
-      // La mitad de los tramos, cerca de hoy; la otra mitad, en cualquier parte de los años 0001
-      // a 9999 (y un poco más allá: esos no llevan marcas).
+      // Half of the spans, near today; the other half, anywhere in the years 0001 to 9999 (and a
+      // bit beyond: those carry no marks).
       const near = next() < 0.5;
       const from =
         Math.floor(near ? (next() * 2 - 1) * 2e12 : YEAR_1 + next() * (YEAR_9999_END - YEAR_1)) +
@@ -655,7 +654,7 @@ describe("tramos generados", () => {
       }
     }
     expect(problems).toEqual([]);
-    // Que la prueba haya mirado marcas, y no solo tramos vacíos.
+    // That the test has looked at marks, and not just empty spans.
     expect(checked).toBeGreaterThan(1_000);
   });
 });

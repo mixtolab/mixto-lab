@@ -1,7 +1,7 @@
 /**
- * El formulario de límites de una conexión, visto como HTML del servidor: el umbral de aviso de
- * lectura (tarea 30, ADR 0090) con su valor guardado y sin él, en los dos idiomas. Lo que pasa al
- * guardar lo cubre el recorrido `e2e/umbral-de-lectura.spec.ts` y la prueba del servicio.
+ * The limits form of a connection, seen as server HTML: the read warning threshold (task 30, ADR
+ * 0090) with its saved value and without it, in both languages. What happens on saving is covered
+ * by the walkthrough `e2e/umbral-de-lectura.spec.ts` and the service test.
  */
 import { NextIntlClientProvider } from "next-intl";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -33,7 +33,7 @@ describe("el umbral de aviso de lectura", () => {
     expect(html).toContain("Megabytes leídos desde los que se pide confirmar");
     expect(html).toContain("No es un límite: con la confirmación, corre");
     expect(html).toContain('placeholder="Sin aviso"');
-    // Los límites de verdad siguen diciendo que vacío es el de la instalación.
+    // The real limits still say that empty means that of the installation.
     expect(html).toContain('placeholder="El de la instalación"');
   });
 

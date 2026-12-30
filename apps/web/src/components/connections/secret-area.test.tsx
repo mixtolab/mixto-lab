@@ -1,6 +1,6 @@
 /**
- * El campo de un secreto de varias líneas, visto como HTML del servidor: con un valor escrito, la
- * pantalla dice cuántas líneas tiene y nada más.
+ * The field of a multi-line secret, seen as server HTML: with a written value, the screen says how
+ * many lines it has and nothing more.
  */
 import { NextIntlClientProvider } from "next-intl";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -9,7 +9,7 @@ import en from "../../../messages/en.json";
 import es from "../../../messages/es.json";
 import { lineCount, SecretArea } from "./secret-area";
 
-// Inventada: no abre nada.
+// Made up: it opens nothing.
 const LINES = [
   "-----BEGIN LLAVE INVENTADA-----",
   "bGxhdmUtaW52ZW50YWRhLXNvbG8tcGFyYS1wcnVlYmFzLTAx",
@@ -42,7 +42,7 @@ describe("secreto de varias líneas", () => {
     expect(html).toMatch(
       /<output id="field-llave" aria-describedby="field-llave-hint"[^>]*>Escrito y oculto \(4 líneas\)\.<\/output>/,
     );
-    // Lo escrito se puede borrar sin verlo.
+    // What was written can be erased without seeing it.
     expect(html).toContain("Borrar lo escrito");
     expect(render("una", "en")).toContain("Entered and hidden (1 line).");
   });

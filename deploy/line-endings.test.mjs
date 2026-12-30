@@ -1,7 +1,7 @@
 // The repository's files come out with LF line endings on every machine, whatever conversion it
 // has (`core.autocrlf`). With CRLF, the scripts of `deploy/server` do not run (`#!/bin/sh` with a
 // carriage return stuck to it), neither on the machine nor inside the containers, which are Linux, and the
-// migrations change their checksum (ADR 0061, "Cambios de la revisión"). `.gitattributes` pins it.
+// migrations change their checksum (ADR 0061, "Changes from the review"). `.gitattributes` pins it.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";

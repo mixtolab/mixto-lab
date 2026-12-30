@@ -19,11 +19,11 @@ const data: Data = {
   slots: { axis: ["dia"], values: ["total"] },
 };
 
-/** La versión 2 (ADR 0264): los ejemplos de la 1 y uno que compara con otro período. */
+/** Version 2 (ADR 0264): the examples of 1 and one that compares with another period. */
 const withComparison = (examples: Examples): Examples => ({
   ...examples,
   2: {
-    // Lo que la conversión hace con cada uno: sin relleno elegido, sigue sin.
+    // What the conversion does with each: without a chosen fill, it stays without.
     ...Object.fromEntries(
       Object.entries(examples[1] ?? {}).map(([name, example]) => [
         name,

@@ -1,31 +1,34 @@
 /**
- * Cada ruta de la API pide su permiso y no deja ver ni tocar lo de otro espacio (ADR 0136).
+ * Each API route asks for its permission and does not let anyone see or touch another workspace's
+ * things (ADR 0136).
  *
- * Las rutas se encuentran en el disco y cada una, con cada método, tiene que estar declarada en
- * `permisos.ts`: con el permiso que pide o, si es pública, con su razón. Por cada ruta del espacio
- * se llama de verdad a la ruta, con la app y una base de prueba, con el pedido de su receta
- * (`test-permisos-recetas.ts`), y se exige (`test-permisos-comprobar.ts`):
+ * The routes are found on disk and each one, with each method, has to be declared in `permisos.ts`:
+ * with the permission it asks for or, if it is public, with its reason. For each workspace route
+ * the route is really called, with the app and a test database, with the request of its recipe
+ * (`test-permisos-recetas.ts`), and it is required (`test-permisos-comprobar.ts`):
  *
- * - sin sesión: 401, sin datos;
- * - una persona de otro espacio, con todos los permisos en el suyo: 404, sin datos del espacio;
- * - esa misma persona en su espacio, con los ids de la receta cambiados por los del otro espacio
- *   en toda combinación (de a uno, de a varios y todos juntos): no responde bien ni trae datos del
- *   otro; y sin cambiar nada, responde bien (así se sabe que el rechazo vino del id cruzado),
- *   tampoco trae nada del otro y no cambia nada de lo guardado del otro;
- * - una persona del espacio sin el permiso declarado (con todos los demás): 403;
- * - una persona del espacio con solo ese permiso: lo que dice la receta;
- * - ningún pedido rechazado cambia lo guardado del espacio.
+ * - without session: 401, without data;
+ * - a person from another workspace, with all permissions in theirs: 404, without data of the
+ *   workspace;
+ * - that same person in their workspace, with the recipe ids swapped for those of the other
+ *   workspace
+ *   in every combination (one at a time, several and all together): it does not answer well or bring data from the
+ *   other; and without changing anything, it answers well (so it is known the rejection came from the crossed id),
+ *   it also brings nothing from the other and changes nothing saved of the other;
+ * - a person of the workspace without the declared permission (with all the others): 403;
+ * - a person of the workspace with only that permission: what the recipe says;
+ * - no rejected request changes what is saved in the workspace.
  *
- * Una lectura, y toda receta que no nombra ningún id, dice además si su respuesta trae lo de su
- * espacio (`shows`) o por qué no (`showsNothing`): sin eso la declaración da rojo.
+ * A read, and every recipe that names no id, also says whether its response brings something of its
+ * workspace (`shows`) or why not (`showsNothing`): without that the declaration goes red.
  *
- * Cada prueba arma su propio mundo: no depende del orden ni de otra prueba, y ninguna espera un
- * plazo de reloj. La comprobación misma se prueba con rutas inventadas que rompen cada regla.
+ * Each test builds its own world: it does not depend on order or on another test, and none waits
+ * for a clock deadline. The check itself is tested with made-up routes that break each rule.
  *
- * Lo que se sustituye en la app (todo lo demás es de verdad): la lectura de la sesión (tiene sus
- * pruebas en `server/auth/`), la configuración y la base (las de la prueba), la red de los
- * conectores (resuelve el nombre de la fuente de prueba) y la lista de permisos de un rol de
- * prueba (`findActor`, mientras no existan los roles a medida de F4).
+ * What is replaced in the app (everything else is real): the reading of the session (it has its
+ * tests in `server/auth/`), the configuration and the database (the test ones), the connectors
+ * network (it resolves the test source name) and the permission list of a test role (`findActor`,
+ * while the custom roles of F4 do not exist).
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -98,8 +101,9 @@ vi.mock("@mixto/db", async (importOriginal) => {
   const real = await importOriginal<typeof import("@mixto/db")>();
   return {
     ...real,
-    // Un rol de prueba trae la lista de permisos de su caso; los de fábrica, la suya. Un servicio
-    // que leyera al miembro por otro camino dejaría a la persona sin permisos: daría rojo, no verde.
+    // A test role brings the permission list of its case; the factory ones, their own. A service
+    // that read the member by another path would leave the person without permissions: it would go
+    // red, not green.
     findActor: async (...args: Parameters<typeof real.findActor>) => {
       const found = await real.findActor(...args);
       const granted = found ? state.roles.get(found.role) : undefined;
@@ -139,7 +143,7 @@ vi.mock("@/server/shape-runner", async (importOriginal) => {
   };
 });
 
-/** Lo que la app guarda una vez por proceso; la prueba lo arma y lo suelta. */
+/** What the app keeps once per process; the test builds it and releases it. */
 const holder = globalThis as typeof globalThis & {
   __mixtoConnectorRegistry?: unknown;
   __mixtoCache?: unknown;
@@ -192,7 +196,7 @@ beforeAll(async () => {
 });
 
 afterEach(async () => {
-  // Las consultas largas siguen en el proceso después de responder: ninguna queda para la siguiente.
+  // Long queries keep running in the process after responding: none is left for the next one.
   await localRunsIdle();
   state.userId = null;
 });
@@ -213,12 +217,12 @@ const check = (target: CheckTarget) => {
   return checkRoute(state.db, state, target);
 };
 
-// ── La declaración ─────────────────────────────────────────────────────────────────────
+// ── The declaration ────────────────────────────────────────────────────────────────────
 
 describe("la declaración de permisos", () => {
   it("cada ruta y cada método del disco está declarado una vez, y las públicas dicen por qué", () => {
     expect(declarationProblems(routes, DECLARED)).toEqual([]);
-    // Las rutas se leen de verdad: las del espacio y las públicas.
+    // The routes are really read: the workspace ones and the public ones.
     expect(routes.some((r) => r.route === "api/w/[slug]/datasets")).toBe(true);
     expect(routes.some((r) => r.route === "api/health")).toBe(true);
   });
@@ -299,7 +303,7 @@ describe("la declaración de permisos", () => {
         permissions: { "api/w/[slug]/c": { GET: need } },
       }),
     ).toEqual(["GET /api/w/[slug]/c: falta su receta en test-permisos-recetas.ts"]);
-    // Una lista de formas sin ninguna tampoco es una receta.
+    // A list of forms with none is not a recipe either.
     expect(
       declarationProblems([found("api/w/[slug]/c")], {
         ...none,
@@ -310,8 +314,9 @@ describe("la declaración de permisos", () => {
   });
 
   it("una lectura, o una receta sin ids, que no dice si muestra lo de su espacio da rojo", () => {
-    // Sin un id que cruzar, lo único que prueba el filtro es que la respuesta traiga lo suyo: una
-    // lista de algo que el mundo no arma responde vacía en los dos espacios y pasaría en verde.
+    // Without an id to cross, the only thing that proves the filter is that the response brings its
+    // own: a list of something the world does not build answers empty in both workspaces and would
+    // pass green.
     const silent: Recipe = { call: () => ({}), ok: 200 };
     const withId: Recipe = { call: (ids) => ({ params: { datasetId: ids.datasetId } }), ok: 200 };
     const route = (method: "GET" | "POST"): FoundRoute => ({
@@ -329,10 +334,10 @@ describe("la declaración de permisos", () => {
     const missing =
       "su receta no dice si la respuesta trae lo de su espacio (shows) ni por qué no (showsNothing)";
     expect(problemsOf("GET", silent)).toEqual([`GET /api/w/[slug]/lista: ${missing}`]);
-    // Una lectura con id también: lo que lista debajo de ese id puede no estar en el mundo.
+    // A read with an id too: what it lists below that id may not be in the world.
     expect(problemsOf("GET", withId)).toEqual([`GET /api/w/[slug]/lista: ${missing}`]);
     expect(problemsOf("POST", silent)).toEqual([`POST /api/w/[slug]/lista: ${missing}`]);
-    // Una escritura que nombra un id se cruza por ese id: no hace falta.
+    // A write that names an id is crossed by that id: not needed.
     expect(problemsOf("POST", withId)).toEqual([]);
     expect(problemsOf("GET", { ...silent, shows: "always" })).toEqual([]);
     expect(problemsOf("GET", { ...silent, shows: "owner" })).toEqual([]);
@@ -343,7 +348,7 @@ describe("la declaración de permisos", () => {
     expect(problemsOf("GET", { ...recipe, shows: "always" })).toEqual([
       "GET /api/w/[slug]/lista: su receta dice a la vez que muestra lo de su espacio (shows) y que no (showsNothing)",
     ]);
-    // Cada forma de pedido dice lo suyo.
+    // Each request form says its own thing.
     expect(
       declarationProblems([route("GET")], {
         ...none,
@@ -386,19 +391,18 @@ describe("la declaración de permisos", () => {
   });
 });
 
-// ── La comprobación encuentra lo que falta ─────────────────────────────────────────────
+// ── The check finds what is missing ────────────────────────────────────────────────────
 
 /**
- * Cada prueba que llama a una ruta arma dos espacios con la base de verdad: con toda la suite a la
- * vez tarda más que el tope de cinco segundos de vitest, como las demás pruebas con base que arman
- * mucho. Nada en la prueba espera un plazo: el tope solo corta una que se colgara.
+ * Each test that calls a route builds two workspaces with the real database: with the whole suite
+ * at once it takes longer than the five-second cap of vitest, like the other database tests that
+ * build a lot. Nothing in the test waits for a deadline: the cap only cuts one that hangs.
  */
 const WORLD_TIMEOUT = 30_000;
 
 /**
- * Rutas inventadas que nunca están en el disco: cada una rompe una regla, y la comprobación tiene
- * que decir qué ruta y qué falta. Si dejara de verlo, la prueba de las rutas de verdad no probaría
- * nada.
+ * Made-up routes that are never on disk: each breaks a rule, and the check has to say which route
+ * and what is missing. If it stopped seeing it, the test of the real routes would prove nothing.
  */
 describe("la comprobación da rojo con una ruta que se salta una regla", {
   timeout: WORLD_TIMEOUT,
@@ -412,7 +416,7 @@ describe("la comprobación da rojo con una ruta que se salta una regla", {
   };
   const need: RouteNeed = { anyOf: [["query.edit"]] };
 
-  /** Lee el nombre de un dataset; `askPermission` y `filterWorkspace` son lo que se olvida. */
+  /** Reads the name of a dataset; `askPermission` and `filterWorkspace` are what is forgotten. */
   const datasetName =
     (rules: {
       askPermission: boolean;
@@ -435,7 +439,7 @@ describe("la comprobación da rojo con una ruta que se salta una regla", {
               ? and(eq(dataset.id, datasetId), eq(dataset.workspaceId, ctx.workspaceId))
               : eq(dataset.id, datasetId),
           );
-        // Como los servicios de verdad: lo que no se encuentra es 404.
+        // Like the real services: what is not found is 404.
         if (rows.length === 0) throw new AppError("not_found", "Dataset not found");
         return respond(names, { names: rules.answerEmpty ? [] : rows.map((r) => r.name) });
       });
@@ -449,7 +453,7 @@ describe("la comprobación da rojo con una ruta que se salta una regla", {
   it("sin can(): dice qué ruta y que sin el permiso no la rechaza", async () => {
     const handler = datasetName({ askPermission: false, filterWorkspace: true });
     const problems = await check({ route: ROUTE, method: "GET", handler, need, recipe });
-    // Responde y, como responde, deja ver el nombre: las dos cosas, y nada más.
+    // Answers and, as it answers, lets the name be seen: both things, and nothing more.
     expect(problems).toHaveLength(2);
     expect(problems[0]).toMatch(
       /^GET \/api\/w\/\[slug\]\/datasets\/\[datasetId\]\/prueba: sin query\.edit responde 200 .*, no 403$/,
@@ -487,7 +491,7 @@ describe("la comprobación da rojo con una ruta que se salta una regla", {
       /^GET \/api\/w\/\[slug\]\/datasets\/\[datasetId\]\/prueba: la dueña en su propio espacio recibe 200 sin nada de su espacio: /,
     );
     expect(problems[1]).toContain(": con solo query.edit recibe 200 sin nada de su espacio: ");
-    // Con `owner` se le exige solo a la dueña.
+    // With `owner` it is required only from the owner.
     const owner: Recipe = { ...recipe, shows: "owner" };
     const toOwner = await check({ route: ROUTE, method: "GET", handler, need, recipe: owner });
     expect(toOwner).toHaveLength(1);
@@ -497,9 +501,10 @@ describe("la comprobación da rojo con una ruta que se salta una regla", {
   });
 
   it("una que escribe sin filtrar por el espacio, sin nombrar ningún id, da rojo", async () => {
-    // Pide el permiso y no deja ver nada, pero lo que escribe no lleva el filtro del espacio: pisa
-    // los datasets de todos. No nombra ningún id, así que el cruce no la ve: la ve la foto de lo
-    // guardado alrededor del pedido que otra persona hace bien en su propio espacio.
+    // Asks for the permission and does not let anything be seen, but what it writes does not carry
+    // the workspace filter: it overwrites everyone's datasets. It names no id, so the cross does
+    // not see it: the snapshot of what is saved around the request that another person makes well
+    // in their own workspace sees it.
     const handler: RouteHandler = async (request: Request, { params }: Params) => {
       const { slug } = await params;
       return handleApi(request, slug ?? "", async (ctx) => {
@@ -543,9 +548,10 @@ describe("la comprobación da rojo con una ruta que se salta una regla", {
   });
 
   it("dos ids ajenos que calzan entre sí, con el padre propio, dan rojo", async () => {
-    // Filtra bien el dataset, pero lee las dos versiones solo por su id y les exige nada más que
-    // ser del mismo dataset entre sí. De a una, la ajena no calza con la propia; todas juntas, el
-    // dataset ajeno no se encuentra. Solo las dos versiones ajenas con el dataset propio la abren.
+    // Filters the dataset well, but reads both versions only by their id and requires of them
+    // nothing more than being of the same dataset. One at a time, the foreign one does not match
+    // the own one; all together, the foreign dataset is not found. Only the two foreign versions
+    // with the own dataset open it.
     const handler: RouteHandler = async (request: Request, { params }: Params) => {
       const { slug, datasetId = "" } = await params;
       return handleApi(request, slug ?? "", async (ctx) => {
@@ -587,7 +593,7 @@ describe("la comprobación da rojo con una ruta que se salta una regla", {
   });
 });
 
-// ── Cada ruta del espacio ──────────────────────────────────────────────────────────────
+// ── Each workspace route ───────────────────────────────────────────────────────────────
 
 const targets = routes.flatMap(({ route, methods }) =>
   [...methods].flatMap(([method, handler]) => {
@@ -608,8 +614,8 @@ describe("cada ruta del espacio pide su permiso y filtra por el espacio", {
   )("%s", async (_name, target) => {
     const gap = KNOWN_GAPS[target.route]?.[target.method];
     const problems = await check(target);
-    // Una falla conocida se nombra por el comienzo de lo que dice (el resto trae ids de la
-    // corrida): tiene que salir justo esa, ni otra ni ninguna.
+    // A known failure is named by the start of what it says (the rest brings ids of the run):
+    // exactly that one has to come out, no other and not none.
     const named = problems.map((p) => gap?.problems.find((known) => p.startsWith(known)) ?? p);
     expect(named).toEqual(gap ? [...gap.problems] : []);
   });

@@ -1,19 +1,21 @@
-// Un hilo de prueba para el grupo (`worker-pool.test.ts`). Usa el mismo `serveJobs` que los hilos de
-// la app, así la prueba mira también el lado del hilo. Cada petición dice qué hace.
+// A test thread for the group (`worker-pool.test.ts`). It uses the same `serveJobs` as the app
+// threads, so the test also looks at the thread side. Each request says what it does.
 import { serveJobs } from "../worker-serve";
 
 interface Request {
   readonly do: string;
   readonly values?: readonly unknown[];
   readonly flag?: SharedArrayBuffer;
-  /** Para `buffer`: un búfer que llegó transferido. */
+  /** For `buffer`: a buffer that arrived transferred. */
   readonly buffer?: ArrayBuffer;
-  /** Para `steps`: desde qué paso sigue y cuántos son. */
+  /** For `steps`: from which step it goes on and how many there are. */
   readonly from?: number;
   readonly count?: number;
 }
 
-/** El último búfer que llegó transferido: el tramo siguiente dice si `serveJobs` lo soltó. */
+/**
+ * The last buffer that arrived transferred: the next stretch says whether `serveJobs` released it.
+ */
 let previous: ArrayBuffer | undefined;
 
 const isRequest = (value: unknown): value is Request =>
@@ -26,15 +28,15 @@ serveJobs((request, emit, turnOver) => {
       for (const value of request.values ?? []) emit(value);
       return;
     case "hold": {
-      // Se detiene hasta que quien prueba sube la bandera (compartida), sin esperas de reloj.
+      // It stops until whoever tests raises the (shared) flag, without clock waits.
       const flag = new Int32Array(request.flag ?? new SharedArrayBuffer(4));
       emit("started");
       Atomics.wait(flag, 0, 0);
       return;
     }
     case "long": {
-      // Un trabajo largo hecho de pasos: no termina mientras la bandera esté baja, y entre paso y
-      // paso devuelve el turno si el grupo se lo pide. Entrega una parte al empezar cada tramo.
+      // A long job made of steps: it does not finish while the flag is low, and between step and
+      // step it returns the turn if the group asks. It delivers a part on starting each stretch.
       const flag = new Int32Array(request.flag ?? new SharedArrayBuffer(4));
       emit("tramo");
       while (Atomics.load(flag, 0) === 0) {
@@ -44,8 +46,8 @@ serveJobs((request, emit, turnOver) => {
       return;
     }
     case "steps": {
-      // Un trabajo de pasos que quien pide sigue: entrega el número de cada paso y, entre paso y
-      // paso, devuelve el turno si el grupo se lo pide. Quien pide sabe por dónde va.
+      // A job of steps that whoever asks follows: it delivers the number of each step and, between
+      // step and step, returns the turn if the group asks. Whoever asks knows where it is.
       const count = request.count ?? 0;
       for (let step = request.from ?? 0; step < count; step += 1) {
         emit(step);
@@ -54,7 +56,7 @@ serveJobs((request, emit, turnOver) => {
       return;
     }
     case "never":
-      // No contesta nunca: lo corta el plazo, o quien pidió.
+      // Never answers: the deadline cuts it, or whoever asked.
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
       return;
     case "allocate": {
@@ -62,7 +64,7 @@ serveJobs((request, emit, turnOver) => {
       for (;;) kept.push(new Array<number>(100_000).fill(kept.length));
     }
     case "buffer": {
-      // Entrega su primer byte y si el búfer del tramo anterior quedó desprendido.
+      // Delivers its first byte and whether the previous stretch's buffer was left detached.
       const buffer = request.buffer ?? new ArrayBuffer(0);
       emit({
         first: new Uint8Array(buffer)[0] ?? null,

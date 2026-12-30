@@ -1,22 +1,24 @@
 /**
- * El costo real del hash, solo donde se prueba el costo (ADR 0207). Corre antes de cada
- * archivo de prueba de `apps/web` (`setupFiles` en `vitest.config.ts`), y va primero en la lista.
+ * The real cost of the hash, only where the cost is tested (ADR 0207). It runs before each test
+ * file of `apps/web` (`setupFiles` in `vitest.config.ts`), and goes first in the list.
  *
- * Mira scrypt mismo, no `password-hash.ts`: cuenta cada llamada a `scrypt` o `scryptSync` con
- * trabajo del costo de la app (`isRealCostWork`, en `real-cost.ts`). No reemplaza nada, así que
- * tampoco cambia lo que prueba un archivo que carga copias reales del módulo. Al terminar el
- * archivo, si transformó con el costo de la app y no está en `REAL_COST`, falla y dice qué hacer.
+ * It watches scrypt itself, not `password-hash.ts`: it counts each call to `scrypt` or `scryptSync`
+ * with work of the app's cost (`isRealCostWork`, in `real-cost.ts`). It replaces nothing, so it
+ * does not change what a file that loads real copies of the module tests either. When the file
+ * ends, if it transformed with the app's cost and is not in `REAL_COST`, it fails and says what to
+ * do.
  *
- * Que el vigía no quede mudo lo exige `password-hash.test.ts`: transforma con el costo de la app y
- * pide ver subir el contador, con `scrypt` y con `scryptSync`. Si `password-hash.ts` dejara de
- * usar scrypt de `node:crypto`, esa prueba da rojo.
+ * That the watcher does not go mute is demanded by `password-hash.test.ts`: it transforms with the
+ * app's cost and asks to see the counter rise, with `scrypt` and with `scryptSync`. If
+ * `password-hash.ts` stopped using scrypt of `node:crypto`, that test goes red.
  *
- * Por qué va primero: vitest corre los `afterAll` de los arranques al revés y deja de correr los
- * que siguen apenas uno lanza. Primero en la lista, el suyo corre al final: aunque falle, la
- * compuerta de conexiones ya soltó su reserva y dio su informe.
+ * Why it goes first: vitest runs the setup `afterAll`s backwards and stops running the following
+ * ones as soon as one throws. First in the list, its own runs at the end: even if it fails, the
+ * connection gate already released its reservation and gave its report.
  *
- * Lo que no ve: un proceso hijo. Hoy los hijos que se lanzan en las pruebas leen el costo de lo
- * guardado, que es el chico (`session-cap-processes.test.ts`), o no transforman (`reset-link`).
+ * What it does not see: a child process. Today the children launched in the tests read the cost
+ * from what is saved, which is the small one (`session-cap-processes.test.ts`), or do not transform
+ * (`reset-link`).
  */
 import type * as Crypto from "node:crypto";
 import { createRequire, syncBuiltinESMExports } from "node:module";
@@ -31,7 +33,7 @@ import {
   realCostWatch,
 } from "./real-cost";
 
-/** El trabajo (N·r·p) de una llamada a scrypt, con los valores de Node cuando no se dicen. */
+/** The work (N·r·p) of a call to scrypt, with Node's values when not said. */
 function workOf(options: unknown): number {
   const given = typeof options === "object" && options !== null ? options : {};
   const read = (...keys: string[]) => {
@@ -41,7 +43,7 @@ function workOf(options: unknown): number {
     }
     return undefined;
   };
-  // Los valores de Node cuando no se dicen: N = 16384, r = 8, p = 1.
+  // Node's values when not said: N = 16384, r = 8, p = 1.
   return (
     (read("N", "cost") ?? 16384) *
     (read("r", "blockSize") ?? 8) *
@@ -49,7 +51,7 @@ function workOf(options: unknown): number {
   );
 }
 
-/** Pone el contador sobre scrypt una sola vez por proceso, aunque este archivo corra en cada uno. */
+/** Puts the counter over scrypt only once per process, even if this file runs in each. */
 function install(): RealCostWatch {
   const existing = realCostWatch();
   if (existing) return existing;
@@ -59,20 +61,20 @@ function install(): RealCostWatch {
     const original: unknown = Reflect.get(crypto, name);
     if (typeof original !== "function") throw new Error(`node:crypto has no ${name}`);
     Reflect.set(crypto, name, function (this: unknown, ...args: unknown[]) {
-      // Los dos piden (contraseña, sal, largo, opciones); en `scrypt` las opciones pueden faltar.
+      // Both ask for (password, salt, length, options); in `scrypt` the options may be missing.
       if (isRealCostWork(workOf(args[3]))) watch.expensive += 1;
       return Reflect.apply(original, this, args);
     });
   }
-  // `import { scrypt } from "node:crypto"` ve el cambio desde aquí.
+  // `import { scrypt } from "node:crypto"` sees the change from here.
   syncBuiltinESMExports();
   keepRealCostWatch(watch);
   return watch;
 }
 
 const watch = install();
-// En cero aquí y no en un `beforeAll`: este arranque corre antes de cargar cada archivo de prueba,
-// así que también cuenta lo que se transforma al cargarlo.
+// At zero here and not in a `beforeAll`: this setup runs before loading each test file, so it also
+// counts what is transformed on loading it.
 watch.expensive = 0;
 
 afterAll(() => {

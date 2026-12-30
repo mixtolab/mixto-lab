@@ -1,9 +1,9 @@
 /**
- * El filtro de `activeWork()` (`CONNECTOR_WORK`) sobre filas con la forma de `pg_stat_activity`,
- * sin esperar a que el servidor arranque ningún proceso. Así se comprueba lo que no se puede
- * provocar a la hora que uno quiere, como el autovacuum: su lanzador decide cuándo visita una base.
- * La forma de sus filas es la que muestra el Postgres 16 de prueba: `backend_type` es
- * `autovacuum worker` (o `autovacuum launcher`) y no tiene cuenta.
+ * The `activeWork()` filter (`CONNECTOR_WORK`) on rows with the shape of `pg_stat_activity`,
+ * without waiting for the server to start any process. That way what cannot be provoked at the hour
+ * one wants is checked, like autovacuum: its launcher decides when it visits a database. The shape
+ * of its rows is the one the test Postgres 16 shows: `backend_type` is `autovacuum worker` (or
+ * `autovacuum launcher`) and has no account.
  */
 
 import { Client } from "pg";
@@ -24,7 +24,7 @@ afterAll(async () => {
   await server?.end().catch(() => {});
 });
 
-/** Cuántas de estas filas cuenta el filtro, como si fueran las de `pg_stat_activity`. */
+/** How many of these rows the filter counts, as if they were those of `pg_stat_activity`. */
 async function counted(rows: [string, string, string, string | null][]): Promise<number> {
   const values = rows
     .map((_, i) => `($${3 + i * 4}, $${4 + i * 4}, $${5 + i * 4}, $${6 + i * 4})`)

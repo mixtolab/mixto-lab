@@ -37,7 +37,7 @@ const ok = (widget: string, rows: unknown[][] = [["Norte"]]): WidgetDataPart => 
 
 const REQUEST = { protocol: 1 as const, versionId: "v", variables: {}, widgets: ["a", "b"] };
 
-/** Una respuesta cuyo cuerpo escribe la prueba, trozo a trozo. */
+/** A response whose body the test writes, chunk by chunk. */
 function response(status = 200) {
   let writer!: ReadableStreamDefaultController<Uint8Array>;
   const body = new ReadableStream<Uint8Array>({
@@ -131,7 +131,7 @@ describe("el protocolo de datos", () => {
       return dataView(applyPart({}, ids, part).a);
     };
     expect(view({ ...ok("a"), ...said })).toMatchObject(said);
-    // Sin filas también se dice por qué.
+    // Without rows it also says why.
     expect(view({ ...ok("a", []), ...said })).toMatchObject({ ...said, instead: "empty" });
     const broken = parsePart(
       JSON.stringify({ ...ok("a"), formulas: [{ field: "margen" }], emptyVariables: "meta" }),
@@ -177,7 +177,7 @@ describe("la fuente de datos por HTTP", () => {
     answer.write(`${line.slice(10)}\n\n`);
     await arrived;
     expect(parts).toEqual(["a"]);
-    // La última línea vale aunque no traiga su salto.
+    // The last line counts even if it does not bring its line break.
     answer.write(encodePart(ok("b")).trimEnd());
     answer.close();
     expect(await done).toBeNull();
@@ -200,7 +200,7 @@ describe("la fuente de datos por HTTP", () => {
     let sent: AbortSignal | null | undefined;
     const send = (async (_url: unknown, init?: RequestInit) => {
       sent = init?.signal;
-      // Un cuerpo que nadie va a leer y que no se cierra solo.
+      // A body nobody is going to read and that does not close by itself.
       return new Response(new ReadableStream(), { status: 404 });
     }) as typeof fetch;
     const source = httpDataSource("/datos", { fetch: send });
@@ -225,7 +225,7 @@ describe("la fuente de datos por HTTP", () => {
   });
 
   it("el silencio lo corta el plazo, y una respuesta que nunca termina, el total", async () => {
-    // El cuerpo no se cierra nunca: la única salida es que el plazo suelte la lectura.
+    // The body never closes: the only way out is for the deadline to release the read.
     vi.useFakeTimers();
     try {
       for (const [options, limit] of [
@@ -266,7 +266,7 @@ describe("la fuente de datos por HTTP", () => {
   });
 });
 
-/** Una fuente que la prueba maneja: cada petición queda abierta hasta que la prueba la termina. */
+/** A source the test drives: each request stays open until the test finishes it. */
 function manualSource() {
   const calls: {
     ids: readonly string[];
@@ -322,7 +322,7 @@ describe("las peticiones de una página abierta", () => {
     const { manual, controller, kinds, state } = controlled();
     controller.request(["a", "b"]);
     manual.call(0).part({ widget: "a", status: "error", code: "internal" });
-    // La primera sigue abierta (b no llegó) mientras se reintenta a.
+    // The first is still open (b did not arrive) while a is retried.
     controller.request(["a"]);
     manual.call(1).part(ok("a", [["nuevo"]]));
     manual.call(0).part({ widget: "a", status: "error", code: "internal" });

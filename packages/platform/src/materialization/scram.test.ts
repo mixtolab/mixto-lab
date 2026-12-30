@@ -1,6 +1,6 @@
 /**
- * El verificador de la clave de un rol. Que Postgres lo acepta y que la clave entra lo prueban
- * las pruebas del almacén (cada sesión entra con un rol creado así); aquí, su forma.
+ * The verifier of a role's password. That Postgres accepts it and that the password gets in is
+ * tested by the store tests (each session enters with a role created that way); here, its shape.
  */
 import { describe, expect, it } from "vitest";
 import { SCRAM_ITERATIONS, scramVerifier } from "./scram";

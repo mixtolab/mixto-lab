@@ -1,10 +1,9 @@
 /**
- * Las reglas de comparación con nombre (tarea 7 de F2, ADR 0162): sus rutas, su auditoría, lo que
- * revisa publicar una página que las nombra, su calendario como dataset en uso y dos cambios a la
- * vez.
+ * The named comparison rules (task 7 of F2, ADR 0162): their routes, their audit, what publishing a
+ * page that names them checks, their calendar as a dataset in use and two changes at once.
  *
- * Se llama a las rutas de verdad, con una base de prueba. Se sustituyen la sesión, la
- * configuración y la base.
+ * The real routes are called, with a test database. The session, the configuration and the database
+ * are replaced.
  */
 
 import { randomBytes } from "node:crypto";
@@ -54,7 +53,7 @@ import { ShapeRunner } from "./shape-runner";
 import { addMember, insertUser, insertWorkspace } from "./test-helpers";
 import { compiledWorker, SHAPE_WORKER } from "./testing/compiled-worker";
 
-// Las formas corren en un hilo: aquí arranca ya compilado (ADR 0263).
+// The shapes run in a thread: here it starts already compiled (ADR 0263).
 const COMPILED = await compiledWorker(SHAPE_WORKER);
 
 const state = vi.hoisted(
@@ -104,7 +103,7 @@ let viewer: Actor;
 let salesId: string;
 let calendarId: string;
 
-/** El grupo de hilos de verdad, ya compilado: aquí no pasa por Next. */
+/** The real thread group, already compiled: here it does not go through Next. */
 const reviewer = new ShapeRunner({
   size: 1,
   memoryMb: 512,
@@ -198,7 +197,7 @@ beforeEach(async () => {
   owner = await person(workspaceId, OWNER_ROLE);
   editor = await person(workspaceId, "editor");
   viewer = await person(workspaceId, "viewer");
-  // Comparar contra otro período pide un rango de fechas que desplazar (ADR 0177).
+  // Comparing against another period asks for a date range to shift (ADR 0177).
   salesId = await publishedDataset(workspaceId, owner, [plainColumn("venta", "decimal")], [PERIOD]);
   calendarId = await publishedDataset(workspaceId, owner, calendarColumns());
 });
@@ -241,7 +240,7 @@ const create = (actor: Actor, name: string, alignment: unknown) =>
   call(actor, rulesRoute.POST, "POST", {}, { name, alignment });
 
 const box = { x: 0, y: 0, w: 12, h: 2 };
-/** Una tarjeta que compara con una regla. */
+/** A card that compares with a rule. */
 function document(rule: string) {
   return {
     schemaVersion: 1,
@@ -452,7 +451,7 @@ describe("las páginas que nombran una regla", () => {
       confirm: true,
     });
 
-    // La regla queda, y publicar la página dice dónde está roto y por qué.
+    // The rule stays, and publishing the page says where it is broken and why.
     await expect(
       publishPageVersion(pageDeps(), editor, {
         workspaceId,
@@ -497,8 +496,8 @@ describe("las páginas que nombran una regla", () => {
   });
 
   /**
-   * Dónde puede una página nombrar una regla está escrito dos veces: en `pageComparisonRuleNames`
-   * y en la consulta de `versionNamesRule`. Esta prueba compara las dos.
+   * Where a page can name a rule is written twice: in `pageComparisonRuleNames` and in the query of
+   * `versionNamesRule`. This test compares the two.
    */
   it("la consulta mira los mismos lugares que `pageComparisonRuleNames`", async () => {
     const against = (name: string) => ({ compare: { against: { kind: "rule", name } } });
@@ -509,13 +508,13 @@ describe("las páginas que nombran una regla", () => {
       variables: {
         alternador: { type: "comparison", default: { kind: "rule", name: "en_variable" } },
         sin_valor: { type: "comparison", default: null },
-        // Un texto que dice «rule» no nombra ninguna regla.
+        // A text saying «rule» names no rule.
         texto: { type: "text", default: "rule" },
       },
       widgets: [
         { data: { ...against("en_widget"), extra: { total: against("en_adicional") } } },
         { data: against("en_segundo") },
-        // Las opciones de un widget no nombran reglas, aunque se parezcan.
+        // A widget's options name no rules, even if they look like it.
         { options: { compare: { against: { kind: "rule", name: "en_opciones" } } } },
         { data: { compare: { against: { kind: "variable", name: "alternador" } } } },
       ],
@@ -555,13 +554,13 @@ describe("las páginas que nombran una regla", () => {
   });
 });
 
-// ── Dos cambios a la vez ───────────────────────────────────────────────────────────────
+// ── Two changes at once ────────────────────────────────────────────────────────────────
 
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 /**
- * La barrera: otra transacción toma `take` y no confirma. Se lanzan las operaciones, se espera a
- * que la base diga que todas esperan un candado, y recién entonces se suelta.
+ * The barrier: another transaction takes `take` and does not commit. The operations are launched,
+ * it is waited until the database says all wait for a lock, and only then it is released.
  */
 async function atOnce<T>(
   take: (tx: Tx) => Promise<unknown>,
@@ -583,7 +582,7 @@ async function atOnce<T>(
   await ready;
   const running: Promise<PromiseSettledResult<T>>[] = [];
   try {
-    // De a una, en este orden: cada una queda en la fila detrás de la anterior.
+    // One at a time, in this order: each is left in line behind the previous one.
     for (const operation of operations) {
       running.push(
         Promise.allSettled([operation()]).then(([result]) => result as PromiseSettledResult<T>),
@@ -664,7 +663,7 @@ describe("dos cambios a la vez", () => {
       alignment: weeks,
     });
     const made = await newPage("comercial");
-    // La barrera retiene el dataset: publicar ya tiene la regla y espera ahí.
+    // The barrier holds the dataset: publishing already has the rule and waits there.
     const results = await atOnce<unknown>(
       (tx) => tx.execute(sql`select 1 from dataset where id = ${salesId} for update`),
       [

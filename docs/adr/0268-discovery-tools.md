@@ -1,72 +1,72 @@
-# 0268. Las herramientas de descubrir
+# 0268. The discovery tools
 
-Fecha: 27-dic-2026. Estado: vigente. Tarea 5 de F2b. Toca rutas sensibles
-(`server/agent-door/`, `server/agent-tools/`, `app/api/mcp/`). No suma migraciones ni dependencias y
-no cambia el contrato de herramienta. Lo marcado como propuesta no lo pedía el plan.
+Date: 27-Dec-2026. Status: in force. Task 5 of F2b. Touches sensitive paths
+(`server/agent-door/`, `server/agent-tools/`, `app/api/mcp/`). It adds no migrations or dependencies and
+does not change the tool contract. What is marked as a proposal was not asked for by the plan.
 
-## Contexto
+## Context
 
-El plan pide que un agente pueda ver qué conexiones, datasets, widgets, páginas y temas existen,
-sin traer datos, y sin ver más que la persona en la app.
+The plan asks that an agent be able to see which connections, datasets, widgets, pages and themes exist,
+without bringing data, and without seeing more than the person in the app.
 
-## Decisión
+## Decision
 
-**1. Diez herramientas, todas `read_structure`.** Cada una pide el permiso que la app pide para ver
-lo mismo, así que quien solo mira recibe cuatro y quien edita, las diez.
+**1. Ten tools, all `read_structure`.** Each one asks for the permission the app asks for to see
+the same, so whoever only looks receives four and whoever edits, the ten.
 
-| Herramienta          | Qué devuelve                                                    | Pide         |
-| -------------------- | --------------------------------------------------------------- | ------------ |
-| `describe_workspace` | Nombre, idioma, formato regional, zona, moneda y semana         | `page.view`  |
-| `get_theme`          | Los tokens del tema activo                                      | `page.view`  |
-| `list_pages`         | Las páginas; sin `page.edit`, solo las publicadas               | `page.view`  |
-| `get_page`           | El documento publicado o el último guardado (este, `page.edit`) | `page.view`  |
-| `list_connections`   | Nombre y tipo de cada conexión, nada de su configuración        | `query.edit` |
-| `list_datasets`      | Los datasets y si están publicados                              | `query.edit` |
-| `get_dataset`        | Columnas y parámetros de la versión publicada, sin la consulta  | `query.edit` |
-| `list_widget_types`  | Los tipos instalados y para qué sirven                          | `page.edit`  |
-| `get_widget_type`    | Ranuras, opciones, tamaños, eventos y un ejemplo                | `page.edit`  |
-| `get_page_schema`    | El esquema del documento de página y uno vacío                  | `page.edit`  |
+| Tool                 | What it returns                                                    | Asks for     |
+| -------------------- | ------------------------------------------------------------------ | ------------ |
+| `describe_workspace` | Name, language, regional format, zone, currency and week           | `page.view`  |
+| `get_theme`          | The tokens of the active theme                                     | `page.view`  |
+| `list_pages`         | The pages; without `page.edit`, only the published ones            | `page.view`  |
+| `get_page`           | The published document or the last saved one (this, `page.edit`)   | `page.view`  |
+| `list_connections`   | Name and type of each connection, nothing of its configuration     | `query.edit` |
+| `list_datasets`      | The datasets and whether they are published                        | `query.edit` |
+| `get_dataset`        | Columns and parameters of the published version, without the query | `query.edit` |
+| `list_widget_types`  | The installed types and what they are for                          | `page.edit`  |
+| `get_widget_type`    | Slots, options, sizes, events and an example                       | `page.edit`  |
+| `get_page_schema`    | The schema of the page document and an empty one                   | `page.edit`  |
 
-Todas pasan además por `agent.use` (ADR 0258) y sirven con el ámbito más chico.
+All of them go besides through `agent.use` (ADR 0258) and work with the smallest scope.
 
-**2. Son una capa delgada.** Llaman a los servicios que ya usan las pantallas
-(`listConnectionChoices`, `findDatasets`, `getVersion`, `findPages`, `getPageVersion`), que vuelven a
-comprobar el permiso. Lo que esos servicios no filtran (espacio, tema y tipos de widget) lo cubre el
-permiso de la herramienta.
+**2. They are a thin layer.** They call the services the screens already use
+(`listConnectionChoices`, `findDatasets`, `getVersion`, `findPages`, `getPageVersion`), which check the
+permission again. What those services do not filter (workspace, theme and widget types) is covered by the
+tool's permission.
 
-**3. La búsqueda de las listas mira nombres, no la consulta.** La búsqueda del servicio de datasets
-mira también el texto de la consulta. Por la puerta, eso dejaría adivinar los valores que la consulta
-nombra probando textos. Los servicios suman `findDatasets` y `findPages`, que miran solo nombre,
-descripción y carpeta, sin distinguir mayúsculas ni tildes.
+**3. The search of the lists looks at names, not at the query.** The search of the datasets service
+also looks at the text of the query. Through the door, that would let one guess the values that the query
+names by trying texts. The services add `findDatasets` and `findPages`, which look only at name,
+description and folder, without distinguishing capitals or accents.
 
-El tope se aplica después de buscar. Las listas de la app cortan en 1.000 datasets y 500 páginas; si
-la herramienta filtrara lo ya cortado, lo que queda fuera no se podría encontrar y el agente lo daría
-por inexistente. Así la búsqueda llega a todo y el total que dice la respuesta es el de verdad.
+The cap is applied after searching. The app lists cut at 1,000 datasets and 500 pages; if
+the tool filtered what was already cut, what is left out could not be found and the agent would take it
+as nonexistent. That way the search reaches everything and the total that the answer says is the real one.
 
-**4. Los ejemplos salen de lo que cada tipo declara.** `get_widget_type` arma la página de ejemplo
-con la misma función que usa la galería del editor, sobre un dataset de mentira con columnas
-`your_<tipo>_column`. Ningún widget está nombrado: uno nuevo trae su ejemplo solo. Una prueba
-comprueba que el de cada widget instalado pasa la validación de página.
+**4. The examples come out of what each type declares.** `get_widget_type` builds the example page
+with the same function the editor gallery uses, over a fake dataset with columns
+`your_<type>_column`. No widget is named: a new one brings its example by itself. A test
+checks that that of each installed widget passes the page validation.
 
-**5. La puerta presta dos cosas más a las herramientas:** el registro de widgets y el de conectores
+**5. The door lends two more things to the tools:** the widget registry and the connector one
 (`AgentToolServices`).
 
-**Propuestas** (números que el plan no pedía): 200 elementos por lista, 120 llamadas por minuto y
-por herramienta, y respuestas de hasta 200 KB (600 KB un dataset o un widget; el máximo del contrato,
-una página). La tarea 12 hace ajustes los topes de la puerta; estos van con ellos.
+**Proposals** (numbers that the plan did not ask for): 200 items per list, 120 calls per minute and
+per tool, and replies of up to 200 KB (600 KB a dataset or a widget; the contract maximum,
+a page). Task 12 makes the door's caps into settings; these go with them.
 
-## Lo que se supone
+## What is assumed
 
-- Buscar lee el nombre, la descripción y la carpeta de todos los datasets o páginas del espacio. Con
-  miles es poco; si un espacio llega a cientos de miles, la búsqueda sin tildes tiene que pasar a la
-  base.
-- Los nombres y las etiquetas que devuelven los escribió una persona: viajan dentro de `data`, que el
-  agente trata como contenido (ADR 0258).
+- Searching reads the name, description and folder of all the datasets or pages of the workspace. With
+  thousands it is little; if a workspace gets to hundreds of thousands, the search without accents has to move to the
+  database.
+- The names and labels they return were written by a person: they travel inside `data`, which the
+  agent treats as content (ADR 0258).
 
-## Lo que quedó fuera
+## What was left out
 
-- **Los modelos de datos.** El plan deja el modelo semántico para F5a y en F2b el agente trabaja con
-  datasets. Una página que pregunta a un modelo se lee, pero el agente no puede listar sus métricas.
-- La guía de diseño y las instrucciones propias del espacio (tarea 11).
-- Una lista de temas: la app hoy usa solo el activo.
-- Filas, perfiles y columnas sensibles (tarea 6). Cerrar antes otro pendiente.
+- **Data models.** The plan leaves the semantic model for F5a and in F2b the agent works with
+  datasets. A page that asks a model is read, but the agent cannot list its metrics.
+- The design guide and the workspace's own instructions (task 11).
+- A list of themes: the app today uses only the active one.
+- Rows, profiles and sensitive columns (task 6). Another pending item has to be closed first.

@@ -203,7 +203,7 @@ export const layoutScale = {
 } as const;
 
 /**
- * The measurements of a chart (ADR 0198, «Reglas de los gráficos»). They are data: the chart layer
+ * The measurements of a chart (ADR 0198, «Chart rules»). They are data: the chart layer
  * reads them as numbers, and what is drawn with boxes (the progress bar) receives them as
  * `--mx-chart-*` variables.
  */

@@ -6,7 +6,7 @@ const entries: readonly CatalogEntry[] = Object.values(UI_CATALOG);
 
 describe("la lista del catálogo", () => {
   it("todo componente que exporta el paquete está en una entrada, y solo en una", () => {
-    // Un componente se llama como tal: empieza con mayúscula y no es una constante.
+    // A component is named as such: it starts with upper case and is not a constant.
     const components = Object.keys(ui).filter((name) => /^[A-Z][a-z]/.test(name));
     const listed = entries.flatMap((entry) => entry.exports);
     expect(listed.toSorted()).toEqual(components.toSorted());

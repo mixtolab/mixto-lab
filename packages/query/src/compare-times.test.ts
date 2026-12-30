@@ -1,14 +1,14 @@
 /**
- * Cambios de hora en dos zonas configuradas, una de cada hemisferio, contra los datos de zonas de
- * Node. Las zonas son datos de la prueba: el producto nunca fija una.
+ * Clock changes in two configured zones, one from each hemisphere, against Node's zone data. The
+ * zones are test data: the product never fixes one.
  */
 import { isAppError } from "@mixto/core";
 import { describe, expect, it } from "vitest";
 import { timeKey, timeReader } from "./compare-times";
 
-/** Adelanta en la noche, a las 02:00; atrasa a las 03:00. */
+/** It springs forward at night, at 02:00; falls back at 03:00. */
 const NORTH = "Europe/Madrid";
-/** Adelanta y atrasa a la medianoche. */
+/** It springs forward and falls back at midnight. */
 const SOUTH = "America/Santiago";
 
 const read = (zone: string, value: string) => timeReader(zone)(value);
@@ -102,7 +102,7 @@ describe("cambios de hora", () => {
   });
 
   it("una hora de reloj se lee tal cual, sin pasar por la zona", () => {
-    // La zona no existe: si se usara, fallaría.
+    // The zone does not exist: if it were used, it would fail.
     expect(read("Mar/Inventado", "2031-03-30T02:00:00")).toEqual({
       date: "2031-03-30",
       time: "02:00:00",
@@ -131,7 +131,7 @@ describe("cambios de hora", () => {
   });
 
   it("un instante del primer día del calendario se lee, aunque el día antes no tenga fecha", () => {
-    // Antes preguntaba por un día antes, del año 1 antes de Cristo, y lanzaba date_out_of_range.
+    // Before, it asked about one day earlier, of year 1 BC, and threw date_out_of_range.
     expect(read("UTC", "0001-01-01T00:00:00Z")).toEqual({
       date: "0001-01-01",
       time: "00:00:00",
@@ -157,7 +157,7 @@ describe("cambios de hora", () => {
       }
       return "no error";
     };
-    // Ya es el año 10000 al este, y todavía el año 1 antes de Cristo al oeste.
+    // It is already year 10000 in the east, and still year 1 BC in the west.
     expect(reason("+05:30", "9999-12-31T20:00:00Z")).toBe("date_out_of_range");
     expect(reason(SOUTH, "0001-01-01T01:00:00Z")).toBe("date_out_of_range");
   });

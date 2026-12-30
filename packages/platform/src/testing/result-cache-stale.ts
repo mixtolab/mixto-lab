@@ -1,19 +1,20 @@
 /**
- * Suite de lo vencido en la caché de resultados (tarea 31 de F1, ADR 0111). Cada adaptador de la
- * caché la corre con `describeResultCacheStale`, con el reloj de la prueba (ADR 0042): todo el
- * tiempo lo mueve la prueba, nunca una espera real.
+ * Suite of the expired in the result cache (task 31 of F1, ADR 0111). Each cache adapter runs it
+ * with `describeResultCacheStale`, with the test clock (ADR 0042): all the time is moved by the
+ * test, never a real wait.
  *
- * Lo que afirma, una frase por prueba:
- * - sin `staleMs` lo vencido no se entrega nunca; con él, solo mientras no pasen `vence + staleMs`
- *   ni el tope de vida de la instalación, que es absoluto;
- * - lo vencido se entrega marcado, sin calcular ni reclamar nada;
- * - lo vigente y lo vencido viven en claves distintas del adaptador: la entrada de siempre, lo
- *   que le queda a su política; la copia para quien pidió lo vencido, `staleMs` más. Los dos
- *   bordes los cuenta el servicio de caché: un proceso con el reloj atrasado no recibe lo vencido
- *   como vigente, ni lo recibe pasado su tope (ADR 0111, "Cambios de la revisión");
- * - lo que nace vencido no se guarda;
- * - `refresh` toma el mismo reclamo con dueño que los lectores: a lo más uno calcula una llave a la
- *   vez, sea un refresco o un lector; no espera a nadie; y no deja nada guardado si falla.
+ * What it asserts, one sentence per test:
+ * - without `staleMs` the expired is never delivered; with it, only while neither
+ *   `expiry + staleMs`
+ *   nor the installation's lifetime cap, which is absolute, has passed;
+ * - the expired is delivered marked, without computing or claiming anything;
+ * - the current and the expired live under different adapter keys: the usual entry, what
+ *   is left of its policy; the copy for whoever asked for the expired, `staleMs` more. Both
+ *   edges are counted by the cache service: a process with a slow clock does not receive the expired
+ *   as current, nor receives it past its cap (ADR 0111, "Changes from the review");
+ * - what is born expired is not saved;
+ * - `refresh` takes the same owned claim as readers: at most one computes a key at a
+ *   time, be it a refresh or a reader; it waits for nobody; and it leaves nothing saved if it fails.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -34,7 +35,7 @@ import {
 import type { ManualClock } from "./clock";
 
 export interface ResultCacheStaleTarget {
-  /** El adaptador de la caché, armado con `clock` como reloj. */
+  /** The cache adapter, built with `clock` as its clock. */
   cache: Cache;
   clock: ManualClock;
   cleanup?: () => Promise<void>;
@@ -74,7 +75,7 @@ export function describeResultCacheStale(
           inlineMaxBytes: 1024,
           maxAgeMs: 24 * HOUR,
           now: target.clock.now,
-          // La espera de quien no reclama es lo único que usa tiempo real: corta.
+          // The wait of whoever does not claim is the only thing that uses real time: short.
           pollMs: { min: 1, max: 5 },
           ...options,
           ...over,
@@ -100,7 +101,7 @@ export function describeResultCacheStale(
       throw new Error("no debía calcularse");
     };
 
-    /** Un cálculo que empieza y termina cuando la prueba lo suelta. */
+    /** A computation that starts and finishes when the test releases it. */
     function stalled<T extends JsonValue>(value: T) {
       let finish: () => void = () => {};
       let begin: () => void = () => {};
@@ -121,7 +122,7 @@ export function describeResultCacheStale(
       };
     }
 
-    /** Guarda un resultado en `key` con `policy`, y deja el reloj donde estaba. */
+    /** Saves a result under `key` with `policy`, and leaves the clock where it was. */
     async function seed(
       results: ResultCache,
       key: ResultKey,
@@ -133,7 +134,7 @@ export function describeResultCacheStale(
       expect(served.origin).toBe("computed");
     }
 
-    // ── Entregar lo vencido ────────────────────────────────────────────────────────────────
+    // ── Delivering the expired ─────────────────────────────────────────────────────────────
 
     it("sin staleMs lo vencido no se entrega nunca: se calcula de nuevo", async () => {
       const { clock, results } = await open();
@@ -143,7 +144,7 @@ export function describeResultCacheStale(
       clock.advance(MINUTE + 1);
       const next = await results.serve(requestOf(key, async () => "nuevo", policy));
       expect([next.origin, next.value]).toEqual(["computed", "nuevo"]);
-      // Con staleMs en cero es lo mismo.
+      // With staleMs at zero it is the same.
       clock.advance(MINUTE + 1);
       const zero = await results.serve(requestOf(key, async () => "otro", policy, 0));
       expect([zero.origin, zero.value]).toEqual(["computed", "otro"]);
@@ -161,9 +162,9 @@ export function describeResultCacheStale(
       expect(served.value).toBe("viejo");
       expect(served.storedAt).toEqual(t0);
       expect(served.expiresAt).toEqual(new Date(t0.getTime() + MINUTE));
-      // Entregar lo vencido no toma el reclamo: lo refresca quien llama, si quiere.
+      // Delivering the expired does not take the claim: the caller refreshes it, if they want.
       expect(await cache.get(resultNames(key).flight)).toBeUndefined();
-      // Mientras vale sigue siendo "cache", no "stale".
+      // While it is valid it is still "cache", not "stale".
       const other = keyOf("vigente");
       await seed(results, other, "vigente", policy, 10 * MINUTE);
       const live = await results.serve(requestOf(other, neverComputed, policy, 10 * MINUTE));
@@ -187,7 +188,7 @@ export function describeResultCacheStale(
       const { clock, results } = await open();
       const key = keyOf("borde-del-lector");
       const policy = after(MINUTE);
-      // Quien guardó la dejó vivir diez minutos de más; quien lee solo acepta cinco.
+      // Whoever saved it let it live ten minutes more; whoever reads only accepts five.
       await results.put(
         { ...key, expiresOf: policy, startedAt: clock.now(), keepStaleMs: 10 * MINUTE },
         "viejo",
@@ -256,7 +257,7 @@ export function describeResultCacheStale(
       expect(sinceShorter.origin).toBe("stale");
     });
 
-    // ── Guardar con staleMs ────────────────────────────────────────────────────────────────
+    // ── Saving with staleMs ────────────────────────────────────────────────────────────────
 
     it("la entrada vive en el adaptador lo que su política, con o sin staleMs; la copia para lo vencido, staleMs más", async () => {
       const { cache, clock, results } = await open();
@@ -265,13 +266,14 @@ export function describeResultCacheStale(
       const without = keyOf("vive-justo");
       await seed(results, withStale, "a", policy, 5 * MINUTE);
       await seed(results, without, "b", policy);
-      // Sin staleMs no hay copia.
+      // Without staleMs there is no copy.
       expect(await cache.get(resultNames(without).stale)).toBeUndefined();
       clock.advance(MINUTE - 1);
       expect(await cache.get(resultNames(withStale).entry)).not.toBeUndefined();
       expect(await cache.get(resultNames(without).entry)).not.toBeUndefined();
       clock.advance(1);
-      // Vencida la política, la entrada ya no está para nadie: tampoco la que se guardó con staleMs.
+      // With the policy expired, the entry is no longer there for anyone: not the one saved with
+      // staleMs either.
       expect(await cache.get(resultNames(withStale).entry)).toBeUndefined();
       expect(await cache.get(resultNames(without).entry)).toBeUndefined();
       clock.advance(5 * MINUTE - 1);
@@ -291,7 +293,7 @@ export function describeResultCacheStale(
       reading.finish();
       expect((await served).value).toBe("leído al empezar");
       expect(await results.read(key)).toBeUndefined();
-      // Por put, lo mismo.
+      // Through put, the same.
       const startedAt = new Date(clock.now().getTime() - 2 * MINUTE);
       await results.put({ ...key, expiresOf: policy, startedAt, keepStaleMs: 10 * HOUR }, "x");
       expect(await results.read(key)).toBeUndefined();
@@ -301,7 +303,8 @@ export function describeResultCacheStale(
       const { clock, results } = await open();
       const key = keyOf("guarda-para-otros");
       const policy = after(MINUTE);
-      // El precalentado: no recibe lo vencido, pero lo que calcula tiene que poder entregarse así.
+      // The prewarming: it does not receive the expired, but what it computes has to be able to be
+      // delivered that way.
       const first = await results.serve({
         ...requestOf(key, async () => "calentado", policy),
         keepStaleMs: 5 * MINUTE,
@@ -333,9 +336,9 @@ export function describeResultCacheStale(
       expect(await cache.get(resultNames(key).stale)).not.toBeUndefined();
     });
 
-    // ── Los bordes los cuenta el servicio de caché, no el reloj de cada proceso ────────────
+    // ── The edges are counted by the cache service, not each process's clock ────────────────
 
-    /** Otra instancia sobre la misma caché, con el reloj de su proceso atrasado `lagMs`. */
+    /** Another instance on the same cache, with its process clock behind by `lagMs`. */
     const lagging = (
       target: { clock: ManualClock; build: (over?: Partial<ResultCacheOptions>) => ResultCache },
       lagMs: number,
@@ -357,9 +360,10 @@ export function describeResultCacheStale(
           },
           "viejo",
         );
-        // Venció hace 30 segundos para el servicio; para el proceso atrasado le quedaría minuto y medio.
+        // It expired 30 seconds ago for the service; for the slow process it would have a minute and a
+        // half left.
         clock.advance(MINUTE + 30 * SECOND);
-        // Quien no pidió lo vencido calcula: no encuentra nada pasado de su política.
+        // Whoever did not ask for the expired computes: they find nothing past its policy.
         const picky = await late.serve(requestOf(key, async () => "nuevo", policy));
         expect([picky.origin, picky.value]).toEqual(["computed", "nuevo"]);
         expect(await late.read(key)).toMatchObject({ value: "nuevo" });
@@ -374,7 +378,8 @@ export function describeResultCacheStale(
       const key = keyOf("reloj-atrasado-con-stale");
       await seed(results, key, "viejo", policy, 10 * MINUTE);
       clock.advance(MINUTE + 30 * SECOND);
-      // Para el servicio venció; para este proceso no: no lo entrega vigente ni vencido, calcula.
+      // For the service it expired; for this process not: it does not deliver it as current or
+      // expired, it computes.
       let computed = 0;
       const early = await late.serve(
         requestOf(
@@ -388,7 +393,8 @@ export function describeResultCacheStale(
         ),
       );
       expect([early.origin, early.value, computed]).toEqual(["computed", "nuevo", 1]);
-      // Lo que guardó vence a su vez; cuando su reloj también lo da por vencido, lo entrega marcado.
+      // What it saved expires in turn; when its clock also gives it as expired, it delivers it
+      // marked.
       clock.advance(MINUTE + 2 * MINUTE + 1);
       const marked = await late.serve(requestOf(key, neverComputed, policy, 10 * MINUTE));
       expect([marked.origin, marked.value]).toEqual(["stale", "nuevo"]);
@@ -401,7 +407,7 @@ export function describeResultCacheStale(
       const late = lagging(target, 2 * MINUTE);
       const key = keyOf("tope-con-reloj-atrasado");
       await seed(results, key, "viejo", policy, 5 * MINUTE);
-      // Para el servicio pasó vence + tope; para el proceso atrasado faltarían dos minutos.
+      // For the service expiry + cap passed; for the slow process two minutes would be missing.
       clock.advance(MINUTE + 5 * MINUTE);
       const served = await late.serve(requestOf(key, async () => "nuevo", policy, 5 * MINUTE));
       expect([served.origin, served.value]).toEqual(["computed", "nuevo"]);
@@ -411,7 +417,7 @@ export function describeResultCacheStale(
       const { clock, build } = await open();
       const key = keyOf("tope-de-vida-bajado");
       const policy = after(HOUR);
-      // Se guardó cuando la instalación dejaba vivir un día.
+      // It was saved when the installation let things live a day.
       await seed(build({ maxAgeMs: 24 * HOUR }), key, "viejo", policy, 10 * HOUR);
       const lowered = build({ maxAgeMs: 2 * HOUR });
       clock.advance(2 * HOUR - 1);
@@ -426,7 +432,7 @@ export function describeResultCacheStale(
       const { cache, clock, build } = await open();
       const results = build({ maxAgeMs: 2 * HOUR });
       const key = keyOf("copia-y-tope-de-vida");
-      // Empezó a calcularse hace media hora: le queda hora y media de vida, no dos.
+      // It started computing half an hour ago: it has an hour and a half of life left, not two.
       const startedAt = new Date(clock.now().getTime() - 30 * MINUTE);
       await results.put({ ...key, expiresOf: after(HOUR), startedAt, keepStaleMs: 10 * HOUR }, "x");
       clock.advance(90 * MINUTE - 1);
@@ -441,12 +447,13 @@ export function describeResultCacheStale(
       const policy = after(MINUTE);
       await seed(results, key, "primero", policy, 10 * MINUTE);
       clock.advance(MINUTE + 1);
-      // Con la opción apagada se calcula y se guarda sin copia: la del resultado anterior se va.
+      // With the option off it is computed and saved without a copy: that of the previous result
+      // goes away.
       const second = await results.serve(requestOf(key, async () => "segundo", policy));
       expect(second.origin).toBe("computed");
       expect(await cache.get(resultNames(key).stale)).toBeUndefined();
       clock.advance(MINUTE + 1);
-      // Encender la opción ahora no trae de vuelta "primero".
+      // Turning the option on now does not bring back "primero".
       const third = await results.serve(requestOf(key, async () => "tercero", policy, 10 * MINUTE));
       expect([third.origin, third.value]).toEqual(["computed", "tercero"]);
     });
@@ -455,7 +462,7 @@ export function describeResultCacheStale(
       const { cache, clock, results, files } = await open();
       const key = keyOf("grande");
       const policy = after(MINUTE);
-      // Más que `inlineMaxBytes` ya comprimido: va al almacén de archivos.
+      // More than `inlineMaxBytes` already compressed: it goes to the file store.
       const big = Array.from({ length: 400 }, () => randomUUID());
       await seed(results, key, big, policy, 5 * MINUTE);
       clock.advance(MINUTE + 1);
@@ -465,14 +472,14 @@ export function describeResultCacheStale(
       expect([served.origin, served.value]).toEqual(["stale", big]);
       await results.evict(key);
       expect(await cache.get(resultNames(key).stale)).toBeUndefined();
-      // Sin entrada ni copia, el archivo de otro resultado grande ya no tiene quién lo use.
+      // Without entry or copy, the file of another large result no longer has anyone to use it.
       const other = keyOf("grande-sin-nadie");
       await seed(results, other, big, policy, 5 * MINUTE);
       clock.advance(MINUTE + 5 * MINUTE);
       expect(await pruneResultFiles(cache, files)).toBe(1);
     });
 
-    // ── Refrescar ──────────────────────────────────────────────────────────────────────────
+    // ── Refreshing ─────────────────────────────────────────────────────────────────────────
 
     it("el refresco calcula, guarda con la misma regla de fechado y el siguiente lector recibe lo nuevo vigente", async () => {
       const { clock, results } = await open();
@@ -522,7 +529,7 @@ export function describeResultCacheStale(
         },
       });
       await first.started;
-      // El reclamo está puesto; el segundo (de "otra instancia") se va sin calcular ni esperar.
+      // The claim is set; the second (from "another instance") leaves without computing or waiting.
       expect(await cache.get(resultNames(key).flight)).not.toBeUndefined();
       const b = await build().refresh({
         ...key,
@@ -536,7 +543,7 @@ export function describeResultCacheStale(
       first.finish();
       expect(await a).toEqual({ kind: "computed" });
       expect(computed).toBe(1);
-      // Al terminar suelta el reclamo.
+      // On finishing it releases the claim.
       expect(await cache.get(resultNames(key).flight)).toBeUndefined();
     });
 
@@ -545,7 +552,7 @@ export function describeResultCacheStale(
       const key = keyOf("refresco-y-lector");
       const policy = after(MINUTE);
       await seed(build(), key, "viejo", policy, MINUTE);
-      // Pasó el vencimiento y la ventana de lo vencido: el lector tendría que calcular.
+      // The expiry and the expired window passed: the reader would have to compute.
       clock.advance(10 * MINUTE);
       const slow = stalled("lo que calculó el refresco");
       let computed = 0;
@@ -569,7 +576,7 @@ export function describeResultCacheStale(
           MINUTE,
         ),
       );
-      // El lector espera al refresco en vez de calcular a la par.
+      // The reader waits for the refresh instead of computing alongside.
       await new Promise((resolve) => setTimeout(resolve, 30));
       slow.finish();
       const served = await reader;
@@ -605,7 +612,7 @@ export function describeResultCacheStale(
       const policy = after(MINUTE);
       await seed(results, key, "viejo", policy, 10 * MINUTE);
       clock.advance(2 * MINUTE);
-      // Un proceso que murió dejó su reclamo puesto, sin nadie que lo renueve.
+      // A process that died left its claim set, with nobody to renew it.
       await cache.setIfAbsent(resultNames(key).flight, "proceso-muerto", { ttlMs: 15 * SECOND });
       expect(await results.refresh({ ...key, expiresOf: policy, compute: neverComputed })).toEqual({
         kind: "busy",

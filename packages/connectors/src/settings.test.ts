@@ -21,7 +21,7 @@ const rows: AnyConnector = createMemoryRowsConnector([]);
 
 const CURRENT = { host: SAMPLE_HOST, port: 7000, user: "lectora", password: SAMPLE_PASSWORD };
 
-/** El error con que se rechaza lo guardado. */
+/** The error with which what was saved is rejected. */
 function rejection(run: () => unknown) {
   try {
     run();
@@ -94,7 +94,7 @@ describe("leer los datos guardados de una conexión", () => {
     ];
     for (const item of stored) {
       const error = rejection(() => readStoredConfig(sql, item));
-      // El nombre de un campo desconocido sí se dice; su valor, no.
+      // The name of an unknown field is said; its value, no.
       const said = JSON.stringify([error.message, error.details]).replaceAll(
         `"field":"${SAMPLE_PASSWORD}"`,
         "",
@@ -125,7 +125,7 @@ describe("conversiones entre versiones", () => {
           return { ...rest, location: url };
         },
       },
-      // La versión 3 no cambió nada.
+      // Version 3 changed nothing.
       2: {},
       3: {
         config: ({ location, ...rest }: Readonly<Record<string, unknown>>) => {

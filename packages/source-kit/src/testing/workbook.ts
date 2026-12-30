@@ -1,19 +1,19 @@
 /**
- * Libros de Excel para las pruebas, armados aquí con datos inventados: las mismas partes que
- * escribe una planilla (el índice de tipos, las relaciones, el libro, sus hojas, los textos
- * compartidos y los estilos). Así las pruebas de los conectores y de la app arman un `.xlsx` sin
- * depender de la librería de zip, que es de este paquete.
+ * Excel workbooks for the tests, built here with made-up data: the same parts a spreadsheet writes
+ * (the type index, the relationships, the workbook, its sheets, the shared texts and the styles).
+ * That way the connector and app tests build a `.xlsx` without depending on the zip library, which
+ * belongs to this package.
  */
 import type { UploadedContent } from "@mixto/connectors";
 import { zipSync } from "fflate";
 
-/** Un número con un formato de la planilla (`yyyy-mm-dd`, `[h]:mm:ss`...). */
+/** A number with a spreadsheet format (`yyyy-mm-dd`, `[h]:mm:ss`...). */
 export interface FormattedNumber {
   readonly number: number;
   readonly format: string;
 }
 
-/** Una fórmula con el resultado que la planilla guardó (o sin resultado). */
+/** A formula with the result the spreadsheet saved (or without result). */
 export interface Formula {
   readonly formula: string;
   readonly cached: number | string | null;
@@ -32,19 +32,19 @@ export type WorkbookCell =
 export interface WorkbookSheet {
   readonly name: string;
   readonly rows: readonly (readonly WorkbookCell[])[];
-  /** Escribe la fila con este número (empieza en 1). Sin decirlo, van seguidas. */
+  /** Writes the row with this number (starts at 1). Without saying it, they go consecutively. */
   readonly rowNumbers?: readonly number[];
   readonly hidden?: boolean;
-  /** Una hoja de gráficos: no tiene celdas. */
+  /** A chart sheet: it has no cells. */
   readonly chart?: boolean;
 }
 
 export interface WorkbookOptions {
-  /** El libro cuenta los días desde 1904. */
+  /** The workbook counts days from 1904. */
   readonly date1904?: boolean;
-  /** Las partes van guardadas tal cual, sin comprimir. */
+  /** The parts are saved as they are, uncompressed. */
   readonly stored?: boolean;
-  /** Partes de más, o en lugar de las que arma esta ayuda, con su nombre en el zip. */
+  /** Extra parts, or in place of those this helper builds, with their name in the zip. */
   readonly extraParts?: Readonly<Record<string, string | Uint8Array>>;
 }
 
@@ -54,8 +54,8 @@ const RELS = "http://schemas.openxmlformats.org/officeDocument/2006/relationship
 const PACKAGE_RELS = "http://schemas.openxmlformats.org/package/2006/relationships";
 
 /**
- * Un texto escrito dentro de XML: los caracteres especiales y los de control, escapados. El retorno
- * de carro también, como lo escribe la planilla (`_x000D_`): el XML lo cambiaría por un salto.
+ * A text written inside XML: special and control characters, escaped. Carriage return too, as the
+ * spreadsheet writes it (`_x000D_`): the XML would change it into a line break.
  */
 export function xmlText(text: string): string {
   return text
@@ -65,13 +65,13 @@ export function xmlText(text: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(
-      // biome-ignore lint/suspicious/noControlCharactersInRegex: justo lo que se escapa
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: exactly what is escaped
       /[\u0000-\u0008\u000B-\u001F]/g,
       (char) => `_x${char.charCodeAt(0).toString(16).padStart(4, "0").toUpperCase()}_`,
     );
 }
 
-/** La letra de una columna: la 0 es `A`, la 26 es `AA`. */
+/** The letter of a column: 0 is `A`, 26 is `AA`. */
 export function columnLetters(index: number): string {
   let letters = "";
   for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) {
@@ -85,7 +85,7 @@ const isFormatted = (cell: WorkbookCell): cell is FormattedNumber =>
 const isFormula = (cell: WorkbookCell): cell is Formula =>
   typeof cell === "object" && cell !== null && "formula" in cell;
 
-/** Arma un libro con estas hojas. */
+/** Builds a workbook with these sheets. */
 export function workbookBytes(
   sheets: readonly WorkbookSheet[],
   options: WorkbookOptions = {},
@@ -108,7 +108,7 @@ export function workbookBytes(
       index = formats.length;
       formats.push(format);
     }
-    // El estilo 0 es el normal: los demás van después.
+    // Style 0 is the normal one: the others go after.
     return index + 1;
   };
   const space = (text: string) => (text.trim() === text ? "" : ' xml:space="preserve"');
@@ -225,7 +225,7 @@ export function workbookBytes(
   return zipBytes(parts, { stored: options.stored === true });
 }
 
-/** Un zip con estas partes. Para armar libros raros o dañados en las pruebas. */
+/** A zip with these parts. To build odd or damaged workbooks in the tests. */
 export function zipBytes(
   parts: Readonly<Record<string, string | Uint8Array>>,
   options: { readonly stored?: boolean } = {},
@@ -238,7 +238,7 @@ export function zipBytes(
   return zipSync(entries, { level: options.stored === true ? 0 : 6 });
 }
 
-/** Un libro como contenido subido, entregado en trozos de `chunkBytes`. */
+/** A workbook as uploaded content, delivered in chunks of `chunkBytes`. */
 export function uploadedWorkbook(
   name: string,
   bytes: Uint8Array,

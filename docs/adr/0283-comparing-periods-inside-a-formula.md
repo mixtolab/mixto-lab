@@ -1,84 +1,84 @@
-# 0283. Comparar períodos dentro de una fórmula de un widget
+# 0283. Comparing periods inside a widget formula
 
-Fecha: 2026-12-28. Estado: propuesta, sin revisar. Tarea 23 de F3, tercera parte del
-[ADR 0274](0274-formulas-in-a-widget.md). Lleva `COMPARED` y `CHANGE` del
-[ADR 0228](0228-formula-language-contract.md) a los widgets que leen un dataset, con la comparación del
+Date: 2026-12-28. Status: proposed, not reviewed. Task 23 of F3, third part of
+[ADR 0274](0274-formulas-in-a-widget.md). It takes `COMPARED` and `CHANGE` of
+[ADR 0228](0228-formula-language-contract.md) to the widgets that read a dataset, with the comparison of
 [ADR 0162](0162-period-comparison.md).
 
-## Contexto
+## Context
 
-El contrato ya está aprobado: `COMPARED` y `CHANGE` usan el período con que el widget ya se compara (`compare`), y
-agregarlas no cambia lo que se guarda. Hasta ahora la página no se dejaba guardar con ellas. En un modelo de datos ya
-se calculan ([ADR 0255](0255-comparing-periods-in-the-model.md)).
+The contract is already approved: `COMPARED` and `CHANGE` use the period the widget already compares with (`compare`), and
+adding them does not change what is saved. Until now the page could not be saved with them. In a data model they are
+already computed ([ADR 0255](0255-comparing-periods-in-the-model.md)).
 
-La comparación de siempre calcula la forma en cada período y después empareja las filas. Una fórmula con `COMPARED`
-necesita la cifra del otro período **antes**: para ordenar por la variación, quedarse con los primeros, llenar la fila
-del resto y acumular.
+The usual comparison computes the shape in each period and then pairs the rows. A formula with `COMPARED`
+needs the figure of the other period **before**: to order by the change, keep the first ones, fill the rest
+row and accumulate.
 
-## Decisión
+## Decision
 
-### Lo que se guarda
+### What is saved
 
-Nada nuevo. La revisión de la página cambia así:
+Nothing new. The page check changes like this:
 
-- Se aceptan `COMPARED` y `CHANGE` si el widget (o la forma de `extra` que las usa) se compara con otro período: uno
-  fijo, una regla guardada o el alternador de comparación.
-- Sin comparación, o comparado con otra medida, siguen rechazadas (`formula_not_in_widget`, `what: "comparison"`): la
-  cifra nunca saldría.
+- `COMPARED` and `CHANGE` are accepted if the widget (or the `extra` shape that uses them) compares with another period: a
+  fixed one, a saved rule or the comparison switch.
+- Without a comparison, or compared with another measure, they are still rejected (`formula_not_in_widget`, `what: "comparison"`): the
+  figure would never come out.
 
-### Cómo se calcula
+### How it is computed
 
-- **El otro período se cuenta con sus propias filas**, con los mismos filtros, cortes y medidas de la forma, en el
-  mismo motor de forma. Cada resumen que va dentro de `COMPARED` se calcula ahí, exacto, igual que en el período de la
-  pregunta. La cuenta final la hace la misma fórmula (`compileFinal`).
-- **Cada grupo lee el de su pareja**, con la misma regla que empareja las filas de la comparación de siempre: las
-  mismas claves y, para la fecha, la que dice la regla (un día, un mes, un calendario propio).
-- **Sin pareja** (el 29 de febrero contra un año sin él) va vacía. **Con pareja y sin filas** (una tienda que antes no
-  vendía), cada resumen es el de ninguna fila: contar da cero y sumar va vacío. Es lo que hace el modelo.
-- **La fila del resto** lee, en el otro período, las filas de todo lo que no es pareja de un grupo que quedó a la
-  vista: las de los grupos cortados y las de los que solo hubo antes. Es lo mismo que ya hace la comparación de
-  siempre con el resto.
-- **Se ordena, se corta y se acumula** por una fórmula con `CHANGE` como por cualquier otra. Una que lo usa no se
-  compara otra vez: trae solo su columna, y el otro período ni la calcula.
-- **Que la serie sea por días** (ADR 0162, el día que la hora cambia a la medianoche) se decide sobre todos los grupos
-  de los dos períodos, antes de cortar: lo que da una fórmula no depende del límite. En un widget con una de estas
-  fórmulas, la comparación de siempre usa esa misma decisión. Sin ellas, nada cambia.
-- **La fuente no resume nada de esto.** Comparar ya pide todas las filas de los dos períodos (`comparison_truncated`
-  si no caben). Si el resultado no cabe y el widget no se compara, la fórmula llega vacía sin pedirle nada a la fuente.
+- **The other period is counted with its own rows**, with the same filters, breakdowns and measures of the shape, in the
+  same shape engine. Each aggregation that goes inside `COMPARED` is computed there, exactly, the same as in the period of the
+  question. The final calculation is made by the same formula (`compileFinal`).
+- **Each group reads that of its pair**, with the same rule that pairs the rows of the usual comparison: the
+  same keys and, for the date, the one the rule says (a day, a month, an own calendar).
+- **Without a pair** (29 February against a year without it) it goes empty. **With a pair and no rows** (a store that did not
+  sell before), each aggregation is that of no row: counting gives zero and summing goes empty. It is what the model does.
+- **The rest row** reads, in the other period, the rows of everything that is not the pair of a group that stayed in
+  view: those of the groups cut off and those of the ones that only existed before. It is what the usual
+  comparison already does with the rest.
+- **It is ordered, cut and accumulated** by a formula with `CHANGE` like by any other. One that uses it is not
+  compared again: it brings only its column, and the other period does not even compute it.
+- **That the series be by days** (ADR 0162, the day the time changes at midnight) is decided over all the groups
+  of the two periods, before cutting: what a formula gives does not depend on the limit. In a widget with one of these
+  formulas, the usual comparison uses that same decision. Without them, nothing changes.
+- **The source summarizes none of this.** Comparing already asks for all the rows of the two periods (`comparison_truncated`
+  if they do not fit). If the result does not fit and the widget does not compare, the formula arrives empty without asking the source for anything.
 
-### Sin un período con que comparar
+### Without a period to compare with
 
-Con el alternador en «sin comparar», la cifra llega vacía y el widget lo dice (`comparison_required`, con texto en es y
-en). Las demás cifras se calculan igual.
+With the switch on "sin comparar", the figure arrives empty and the widget says so (`comparison_required`, with text in es and
+en). The other figures are computed the same.
 
-### Permisos
+### Permissions
 
-Los mismos que la comparación de siempre: el otro período sale de la misma consulta con el acceso de quien mira, y una
-fórmula que nombra una columna sensible llega vacía y marcada en los dos.
+The same as the usual comparison: the other period comes out of the same query with the access of whoever looks, and a
+formula that names a sensitive column arrives empty and marked in both.
 
-## Lo que se supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Las dos consultas leen la fuente en momentos distintos**, como en el ADR 0162. Si entran filas entre una y otra, la
-  variación las cuenta en un lado. No se guarda ni se pierde nada.
-- **`TOTAL` y `COMPARED` no se anidan**: el lenguaje lo rechaza en los dos sentidos (`wrong_level`). El motor igual
-  cuenta una agrupación del otro período con menos cortes por su propia llave, por si el lenguaje lo abre después.
-- **El aviso de filas a medias (`empty_operands`) habla de las filas de la respuesta**: lo que quedó a medias en el otro
-  período no se cuenta ahí. El de grupos sí mira los dos, como dice el ADR 0228.
+- **The two queries read the source at different moments**, as in ADR 0162. If rows come in between one and the other, the
+  change counts them on one side. Nothing is saved or lost.
+- **`TOTAL` and `COMPARED` do not nest**: the language rejects it in both directions (`wrong_level`). The engine counts
+  a grouping of the other period with fewer breakdowns by its own key anyway, in case the language opens it later.
+- **The warning of half-empty rows (`empty_operands`) speaks of the rows of the answer**: what stayed half empty in the other
+  period is not counted there. That of groups does look at both, as ADR 0228 says.
 
-## Pruebas
+## Tests
 
-- `compare-formulas.test.ts`: casos a mano (la regla con el 29 de febrero, los filtros de la forma en el otro período,
-  una tienda nueva, el resto, el orden por la variación, el acumulado, el calendario propio, un widget cuya única cifra es una variación, y sin otro período), y
-  cien formas al azar donde `COMPARED(x)` y `CHANGE(x)` dan lo mismo que la comparación de siempre de una columna `x`.
-  Romper a propósito la regla de la pareja o el resto hace fallar entre dos y tres de ellas.
-- `query-compare.test.ts`: contra Postgres, el total y las tiendas dan lo mismo que el SQL escrito a mano, y con el
-  alternador apagado llegan vacías con su aviso.
-- `page-document.test.ts`: la página se acepta con un período, una regla o el alternador, y se rechaza contra otra medida.
+- `compare-formulas.test.ts`: cases by hand (the rule with 29 February, the filters of the shape in the other period,
+  a new store, the rest, the order by the change, the running total, the own calendar, a widget whose only figure is a change, and without another period), and
+  a hundred random shapes where `COMPARED(x)` and `CHANGE(x)` give the same as the usual comparison of a column `x`.
+  Breaking on purpose the pair rule or the rest makes two or three of them fail.
+- `query-compare.test.ts`: against Postgres, the total and the stores give the same as SQL written by hand, and with the
+  switch off they arrive empty with their warning.
+- `page-document.test.ts`: the page is accepted with a period, a rule or the switch, and is rejected against another measure.
 
-## Alternativas descartadas
+## Alternatives ruled out
 
-- **Calcular la forma entera en el otro período y leer de sus filas.** Con un `AVERAGE` adentro, la cifra pasaría por
-  su texto y perdería la división exacta; y la fila del resto no se puede armar desde las filas ya cortadas.
-- **Que la fuente resuma el otro período.** Comparar ya necesita todas las filas, y sería un segundo camino que probar.
-- **Rechazar la página si el widget se compara con el alternador.** Quien mira puede elegir no comparar: la cifra va
-  vacía y se dice, como en el modelo.
+- **Computing the whole shape in the other period and reading from its rows.** With an `AVERAGE` inside, the figure would pass through
+  its text and lose the exact division; and the rest row cannot be built from the rows already cut.
+- **The source summarizing the other period.** Comparing already needs all the rows, and it would be a second path to test.
+- **Rejecting the page if the widget compares with the switch.** Whoever looks can choose not to compare: the figure goes
+  empty and it is said, as in the model.

@@ -9,12 +9,12 @@ import { expect, type Page, test } from "./fixtures";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
 
 /**
- * Cargar una hoja de una planilla en línea, consultarla con SQL y refrescarla a mano, de punta a
- * punta (tarea 23 de F1, ADR 0095). No hay una línea de la pantalla sobre este conector: el
- * formulario de la conexión y el de la hoja salen de su manifiesto, y la carga, la consulta y el
- * refresco son los de la tarea 28. El proveedor es de mentira (con datos inventados) y escucha en
- * un puerto que pide el sistema. Aquí se edita la planilla entre la carga y el refresco, y se le
- * rompe la respuesta para ver que la tabla anterior queda entera.
+ * Loading a sheet of an online spreadsheet, querying it with SQL and refreshing it by hand, end to
+ * end (task 23 of F1, ADR 0095). There is not one line of the screen about this connector: the
+ * connection form and the sheet form come from its manifest, and the load, the query and the
+ * refresh are those of task 28. The provider is fake (with made-up data) and listens on a port it
+ * asks of the system. Here the spreadsheet is edited between the load and the refresh, and its
+ * response is broken to see that the previous table stays whole.
  */
 const API = `/api/w/${ESPACIO.direccion}`;
 const LISTA = `/w/${ESPACIO.direccion}/connections`;
@@ -53,7 +53,8 @@ test("cargar una hoja, consultarla con SQL y refrescarla a mano; una falla del p
       data: {
         name: "Planilla de pedidos",
         connectorId: "online-spreadsheet",
-        // El proveedor y sus direcciones los arma el conector: la prueba solo dice qué planilla.
+        // The connector builds the provider and its addresses: the test only says which
+        // spreadsheet.
         config: {
           ...sheetsConfig(proveedor, proveedor.accounts.reader),
           testSpreadsheet: planilla.id,
@@ -64,12 +65,13 @@ test("cargar una hoja, consultarla con SQL y refrescarla a mano; una falla del p
     const conexion = ((await creada.json()) as { connection: { id: string } }).connection.id;
     await page.goto(`${LISTA}/${conexion}`);
 
-    // La pantalla de recursos sale del manifiesto: sin tablas, con su botón para cargar la primera.
+    // The resources screen comes from the manifest: without tables, with its button to load the
+    // first.
     await expect(page.getByTestId("resources-panel")).toBeVisible();
     await expect(page.getByTestId("files-panel")).toHaveCount(0);
     await expect(page.getByTestId("no-tables")).toBeVisible();
 
-    // Elegir la planilla, la hoja y el rango; con la primera fila como encabezados por defecto.
+    // Choose the spreadsheet, the sheet and the range; with the first row as headers by default.
     await page.getByTestId("open-form").click();
     const form = formulario(page);
     await form.getByTestId("table-name").fill("pedidos");
@@ -78,7 +80,7 @@ test("cargar una hoja, consultarla con SQL y refrescarla a mano; una falla del p
     await expect(form.getByLabel("La primera fila trae los encabezados")).toBeChecked();
     await expect(page.getByTestId("load-button")).toBeDisabled();
 
-    // Una hoja que no existe se dice antes de cargar, y no queda nada por cargar.
+    // A sheet that does not exist is said before loading, and nothing is left to load.
     await form.getByLabel("Hoja", { exact: true }).fill("No existe");
     await page.getByTestId("preview-button").click();
     await expect(page.getByTestId("resource-problem")).toHaveAttribute(
@@ -87,7 +89,7 @@ test("cargar una hoja, consultarla con SQL y refrescarla a mano; una falla del p
     );
     await expect(page.getByTestId("load-button")).toBeDisabled();
 
-    // Con la hoja bien, los tipos se infieren y se pueden corregir como en cualquier tabla.
+    // With the sheet right, the types are inferred and can be corrected as in any table.
     await form.getByLabel("Hoja", { exact: true }).fill("Pedidos");
     await page.getByTestId("preview-button").click();
     const columnas = page.getByTestId("preview-columns");
@@ -111,7 +113,7 @@ test("cargar una hoja, consultarla con SQL y refrescarla a mano; una falla del p
     await expect(tabla).toContainText("5 filas");
     await expect(tabla).toContainText("4 columnas");
 
-    // Se consulta con SQL desde el editor de datasets, igual que cualquier otra fuente.
+    // It is queried with SQL from the dataset editor, like any other source.
     await page.goto(`/w/${ESPACIO.direccion}/datasets/new`);
     await page.getByLabel("Nombre").fill("Pedidos por región");
     await expect(page.getByLabel("Conexión")).toContainText("Planilla de pedidos");
@@ -131,7 +133,8 @@ test("cargar una hoja, consultarla con SQL y refrescarla a mano; una falla del p
     await expect(resultados).toContainText("700");
     await page.keyboard.press("ControlOrMeta+s");
 
-    // Alguien edita la planilla: un pedido nuevo y un monto distinto. Refrescar a mano los trae.
+    // Someone edits the spreadsheet: a new order and a different amount. Refreshing by hand brings
+    // them.
     hoja.rows = [
       ENCABEZADO,
       [1, "norte", 111, "Ana Ruiz"],
@@ -150,7 +153,8 @@ test("cargar una hoja, consultarla con SQL y refrescarla a mano; una falla del p
       "1000",
     );
 
-    // El proveedor falla (corta la respuesta): lo dice, y lo que se consultaba sigue ahí, entero.
+    // The provider fails (cuts the response): it says so, and what was queried is still there,
+    // whole.
     proveedor.intercept = ({ path }) =>
       path.includes("/values/") ? { status: 200, cut: true } : undefined;
     await page.goto(`${LISTA}/${conexion}`);
@@ -167,7 +171,7 @@ test("cargar una hoja, consultarla con SQL y refrescarla a mano; una falla del p
       "1000",
     );
 
-    // Cuando el proveedor vuelve, el refresco siguiente funciona.
+    // When the provider comes back, the next refresh works.
     proveedor.intercept = null;
     await page.goto(`${LISTA}/${conexion}`);
     await page.getByTestId("refresh-pedidos").click();
@@ -176,7 +180,7 @@ test("cargar una hoja, consultarla con SQL y refrescarla a mano; una falla del p
     );
     await expect(page.getByTestId("table-pedidos")).toHaveAttribute("data-status", "ready");
 
-    // La llave de la cuenta no vuelve por ninguna ruta ni por la pantalla.
+    // The account key does not come back through any route or through the screen.
     const llave = (JSON.parse(credentials) as { private_key: string }).private_key;
     const linea = llave.split("\n").find((texto) => texto.length > 20) ?? "";
     for (const ruta of [
@@ -191,7 +195,7 @@ test("cargar una hoja, consultarla con SQL y refrescarla a mano; una falla del p
     }
     expect(await page.content()).not.toContain(linea);
 
-    // Solo se pidió el permiso de lectura y nada escribió en la planilla.
+    // Only the read permission was asked for and nothing wrote to the spreadsheet.
     expect(new Set(proveedor.stats.scopes)).toEqual(new Set([SIM_READ_ONLY_SCOPE]));
     expect(proveedor.stats.writes).toBe(0);
   } finally {
@@ -226,13 +230,13 @@ test("la prueba de conexión advierte si la cuenta puede editar la planilla, y n
     const comoLectora = await crear("Planilla, cuenta lectora", lectora);
     const comoEditora = await crear("Planilla, cuenta editora", editora);
 
-    // Una cuenta que solo lee: se miraron las planillas que ve y ninguna se edita.
+    // An account that only reads: the spreadsheets it sees were looked at and none is edited.
     await page.goto(`${LISTA}/${comoLectora}`);
     await page.getByRole("button", { name: "Probar la conexión guardada" }).click();
     await expect(page.getByTestId("test-result")).toHaveAttribute("data-ok", "true");
     await expect(page.getByTestId("write-access")).toHaveAttribute("data-write", "not_detected");
 
-    // Una cuenta editora: la prueba sigue funcionando y advierte con el texto de la pantalla.
+    // An editor account: the test keeps working and warns with the screen's text.
     await page.goto(`${LISTA}/${comoEditora}`);
     await page.getByRole("button", { name: "Probar la conexión guardada" }).click();
     await expect(page.getByTestId("test-result")).toHaveAttribute("data-ok", "true");
@@ -240,8 +244,8 @@ test("la prueba de conexión advierte si la cuenta puede editar la planilla, y n
     await expect(page.getByText("Esta credencial puede escribir en la fuente.")).toBeVisible();
     await expect(page.getByText("compártela solo como lectora", { exact: false })).toBeVisible();
 
-    // Si el segundo permiso no se concede, la prueba dice que no se pudo comprobar y la conexión
-    // se sigue usando.
+    // If the second permission is not granted, the test says it could not be checked and the
+    // connection keeps being used.
     proveedor.deniedScopes.add(SIM_FILES_READ_ONLY_SCOPE);
     await page.goto(`${LISTA}/${comoEditora}`);
     await page.getByRole("button", { name: "Probar la conexión guardada" }).click();
@@ -250,7 +254,7 @@ test("la prueba de conexión advierte si la cuenta puede editar la planilla, y n
     await expect(
       page.getByText("No se pudo comprobar si la credencial puede escribir."),
     ).toBeVisible();
-    // Con su motivo: el segundo permiso no se concedió.
+    // With its reason: the second permission was not granted.
     await expect(page.getByText("La credencial no tiene permiso para esto.")).toBeVisible();
     await page.goto(`${LISTA}/${comoEditora}`);
     await expect(page.getByTestId("resources-panel")).toBeVisible();

@@ -1,12 +1,11 @@
 /**
- * Toda entrada que falla pasa una vez por el transformador de Mixto Lab (`./password-hash`), también
- * cuando el correo no existe o la cuenta no tiene contraseña (SA-05, ADR 0096). Ahí la librería
- * transforma la contraseña igual, para tardar lo mismo, y tiene que hacerlo con el costo de hoy:
- * con el suyo de fábrica, que cuesta la cuarta parte, el tiempo de la respuesta diría qué correos
- * tienen cuenta.
+ * Every failing sign-in passes once through Mixto Lab's transformer (`./password-hash`), also when
+ * the email does not exist or the account has no password (SA-05, ADR 0096). There the library
+ * transforms the password anyway, to take the same time, and it has to do so with today's cost: with
+ * its factory one, which costs a quarter, the response time would tell which emails have an account.
  *
- * Aquí se cuenta por dónde pasa cada entrada, no cuánto tarda. Cuánto trabajo hace cada forma de
- * comparar lo prueba `password-hash.test.ts`. Las personas y las contraseñas son inventadas.
+ * Here what each sign-in goes through is counted, not how long it takes. How much work each way of
+ * comparing does is tested by `password-hash.test.ts`. The people and passwords are made up.
  */
 import { createLogger } from "@mixto/core";
 import { account, type Database } from "@mixto/db";
@@ -18,8 +17,8 @@ import { hashPassword, verifyPassword } from "./password-hash";
 import { type AuthService, createAuthService } from "./service";
 import { CREDENTIAL_PROVIDER, createUserWithPassword } from "./users";
 
-// El mismo código con el costo chico (se cuentan llamadas, no trabajo), y con cada función
-// envuelta para ver quién la llama.
+// The same code with the small cost (calls are counted, not work), and with each function wrapped
+// to see who calls it.
 vi.mock("./password-hash", async (importOriginal) => {
   const cheap = (await import("./testing/cheap-password-hash")).withCheapCost(
     await importOriginal(),
@@ -96,7 +95,7 @@ describe("una entrada que falla pasa una vez por el transformador de Mixto Lab",
     expect(await signIn(person.email, WRONG)).toEqual(INVALID);
     expect(verifyPassword).toHaveBeenCalledTimes(1);
     expect(hashPassword).not.toHaveBeenCalled();
-    // Y la buena entra, para que lo anterior no pase por otra cosa.
+    // And the good one signs in, so the above does not pass for another reason.
     expect(await signIn(person.email, PASSWORD)).toEqual({ ok: true, userId: person.id });
   });
 });

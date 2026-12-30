@@ -1,18 +1,19 @@
 /**
- * Pruebas contra una base real y con el costo de la app (ADR 0096). Demuestran la
- * condición de la tarea, un punto por bloque:
+ * Tests against a real database and with the app's cost (ADR 0096). They show the task's condition,
+ * one point per block:
  *
- * 1. Crear (primer arranque e invitación), cambiar (pantalla de cuenta) y restablecer (enlace,
- *    también el del comando de consola) rechazan una contraseña común y una que se arma con el
- *    correo o el nombre, sin tocar nada.
- * 2. El hash nuevo usa el costo de OWASP y guarda sus parámetros.
- * 3. Un hash con los parámetros de antes (N = 16384, r = 16, p = 1) se rehace al entrar; quien no
- *    entra conserva el suyo y entra igual. Y el rehash no le gana a nada que pase a la vez.
- * 4. Cada lugar de la app que transforma o escribe una contraseña corrió aquí, con el costo de la
- *    app (ADR 0207). Los lugares salen del código (`testing/password-writers.ts`): uno nuevo
- *    da rojo hasta que se le sume su caso al bloque 2.
+ * 1. Creating (first start and invitation), changing (account screen) and resetting (link,
+ *    also that of the console command) reject a common password and one built with the
+ *    email or the name, without touching anything.
+ * 2. The new hash uses the OWASP cost and keeps its parameters.
+ * 3. A hash with the previous parameters (N = 16384, r = 16, p = 1) is redone on signing in;
+ *    whoever does not
+ *    sign in keeps theirs and signs in all the same. And the rehash does not beat anything that happens at once.
+ * 4. Each place of the app that transforms or writes a password ran here, with the app's
+ *    cost (ADR 0207). The places come from the code (`testing/password-writers.ts`): a new one
+ *    goes red until its case is added to block 2.
  *
- * Las personas, los correos y las contraseñas son inventados.
+ * The people, emails and passwords are made up.
  */
 import { createLogger, isAppError } from "@mixto/core";
 import { account, authThrottle, type Database, session, user } from "@mixto/db";
@@ -39,8 +40,8 @@ import {
 import { CREDENTIAL_PROVIDER, createUserWithPassword } from "./users";
 
 /**
- * Desde qué lugar de la app se transformó y se escribió una contraseña en este archivo (bloque 4).
- * Se observa sin reemplazar: el `hashPassword` que corre es el de la app, con su costo.
+ * From which place of the app a password was transformed and written in this file (block 4). It is
+ * observed without replacing: the `hashPassword` that runs is the app's, with its cost.
  */
 const reached = vi.hoisted(() => ({ hash: new Set<string>(), write: new Set<string>() }));
 vi.mock("./password-hash", async (importOriginal) => {
@@ -56,7 +57,7 @@ vi.mock("./password-hash", async (importOriginal) => {
   };
 });
 
-/** Anota desde dónde se llama a `update(account)` o `insert(account)`, y devuelve cómo deshacerlo. */
+/** Notes from where `update(account)` or `insert(account)` is called, and returns how to undo it. */
 function observeAccountWrites(verb: "update" | "insert"): () => void {
   const proto: object = PgDatabase.prototype;
   const original: unknown = Reflect.get(proto, verb);
@@ -79,7 +80,7 @@ const CONFIG: AuthConfig = {
   TRUSTED_PROXIES: [],
 };
 
-/** Generados el 21-nov-2026 con `better-auth/crypto` 1.7.25, el formato de antes. */
+/** Generated on 21-Nov-2026 with `better-auth/crypto` 1.7.25, the previous format. */
 const LEGACY = {
   password: "clave de antes, de 2026",
   hash: "bb90d94a27afc347d2b70c37336b43bd:63877dbb78b65caf76fa6211c815825d02f0c18ec7499ce327493dda564a2bc42deeeb8b149c671d42a00a1ce20cd2b0f1bb109f803170789eac51bc05fd78e7",
@@ -97,7 +98,9 @@ let db: Database;
 let service: AuthService;
 const logLines: string[] = [];
 const logger = createLogger({ level: "debug", sink: (line) => logLines.push(line) });
-/** Estas pruebas miran lo guardado, no la cookie que estrena la sesión que cambia la contraseña. */
+/**
+ * These tests look at what is saved, not the cookie the session that changes the password debuts.
+ */
 const ignoreCookie = async (): Promise<void> => {};
 
 beforeAll(async () => {
@@ -134,7 +137,7 @@ async function stored(userId: string): Promise<string | null> {
   return row?.password ?? null;
 }
 
-/** Deja guardado lo que habría dejado la versión de antes. */
+/** Leaves saved what the previous version would have left. */
 async function storeLegacy(userId: string, hash = LEGACY.hash): Promise<void> {
   await db.update(account).set({ password: hash }).where(credentialOf(userId));
 }
@@ -162,7 +165,7 @@ async function browser(email: string, password: string) {
 const sessionsOf = async (userId: string) =>
   (await db.select({ id: session.id }).from(session).where(eq(session.userId, userId))).length;
 
-/** El motivo de un `validation_failed` de la contraseña, o lo que haya pasado. */
+/** The reason of a `validation_failed` of the password, or whatever happened. */
 async function problemOf(run: () => Promise<unknown>): Promise<unknown> {
   try {
     await run();
@@ -173,7 +176,7 @@ async function problemOf(run: () => Promise<unknown>): Promise<unknown> {
   }
 }
 
-/** Espera a que alguna consulta de esta base quede esperando un candado. */
+/** Waits until some query of this database is left waiting for a lock. */
 async function someoneWaitsForALock() {
   await expect
     .poll(
@@ -191,8 +194,8 @@ async function someoneWaitsForALock() {
 }
 
 /**
- * Retiene la fila de la cuenta de alguien en una transacción, con el candado que se diga, hasta
- * que se suelte. `then` corre dentro, después de tomarla y antes de soltarla.
+ * Holds the account row of someone in a transaction, with whatever lock is said, until released.
+ * `then` runs inside, after taking it and before releasing it.
  */
 async function holdAccount(
   userId: string,
@@ -331,7 +334,7 @@ describe("2. el hash nuevo usa el costo de OWASP y guarda sus parámetros", {
   });
 
   it("al entrar con un correo que no existe la librería transforma igual, para tardar lo mismo", async () => {
-    // No guarda nada, pero es un lugar que transforma: el bloque 4 exige que pase por aquí.
+    // Saves nothing, but is a place that transforms: block 4 demands it goes through here.
     expect(await signIn("nadie@huerta.example", NEW_PASSWORD)).toEqual({
       ok: false,
       reason: "invalid_credentials",
@@ -348,7 +351,7 @@ describe("3. un hash viejo se rehace al entrar", { timeout: 30_000 }, () => {
     expect(upgraded).toMatch(CURRENT_FORMAT);
     expect(await verifyPassword(upgraded ?? "", LEGACY.password)).toBe(true);
     expect(logLines.some((line) => line.includes('"auth.password_rehashed"'))).toBe(true);
-    // Con el de hoy ya no hay nada que rehacer: entrar de nuevo no lo toca.
+    // With today's there is nothing left to redo: signing in again does not touch it.
     expect(await signIn(person.email, LEGACY.password)).toMatchObject({ ok: true });
     expect(await stored(person.id)).toBe(upgraded);
   });
@@ -378,7 +381,7 @@ describe("3. un hash viejo se rehace al entrar", { timeout: 30_000 }, () => {
     expect(needsRehash((await stored(fresh.id)) ?? "")).toBe(false);
 
     expect(await signIn(fresh.email, NEW_PASSWORD)).toMatchObject({ ok: true });
-    // Que otra persona entre no toca el hash viejo de quien no entró.
+    // Another person signing in does not touch the old hash of whoever did not sign in.
     expect(await stored(old.id)).toBe(LEGACY.hash);
     expect(await signIn(old.email, LEGACY.password)).toMatchObject({ ok: true });
     expect(await stored(old.id)).toMatch(CURRENT_FORMAT);
@@ -406,7 +409,7 @@ describe("3. el rehash con otras cosas a la vez", { timeout: 30_000 }, () => {
     const person = await newPerson();
     await storeLegacy(person.id);
     const rehashed = await hashPassword(LEGACY.password);
-    // Otra entrada está rehaciendo el hash: tiene la fila y deja el de hoy, de la misma contraseña.
+    // Another sign-in is redoing the hash: it has the row and leaves today's, of the same password.
     const other = await holdAccount(person.id, "update", async (tx) => {
       await tx.update(account).set({ password: rehashed }).where(credentialOf(person.id));
     });
@@ -429,7 +432,7 @@ describe("3. el rehash con otras cosas a la vez", { timeout: 30_000 }, () => {
     const here = await browser(person.email, LEGACY.password);
     await storeLegacy(person.id);
     const rehashed = await hashPassword(LEGACY.password);
-    // Mientras el cambio comprueba la actual, una entrada en otro navegador rehace el hash.
+    // While the change checks the current one, a sign-in in another browser redoes the hash.
     const other = await holdAccount(person.id, "update", async (tx) => {
       await tx.update(account).set({ password: rehashed }).where(credentialOf(person.id));
     });
@@ -481,9 +484,9 @@ describe("3. el rehash con otras cosas a la vez", { timeout: 30_000 }, () => {
     const person = await newPerson();
     await storeLegacy(person.id);
     const chosen = await hashPassword(NEW_PASSWORD);
-    // Un enlace que se está usando: lee la fila (sin impedir que la entrada la lea) y, antes de
-    // confirmar, deja la contraseña nueva y cierra las sesiones. La entrada con la de antes ya la
-    // comprobó y queda esperando para escribir el rehash.
+    // A link being used: it reads the row (without preventing the sign-in from reading it) and,
+    // before committing, leaves the new password and closes the sessions. The sign-in with the
+    // previous one already checked it and is left waiting to write the rehash.
     const link = await holdAccount(person.id, "share", async (tx) => {
       await tx.update(account).set({ password: chosen }).where(credentialOf(person.id));
       await tx.delete(session).where(eq(session.userId, person.id));
@@ -503,7 +506,7 @@ describe("3. el rehash con otras cosas a la vez", { timeout: 30_000 }, () => {
   it("si el rehash falla, la entrada sigue y el hash viejo queda", async () => {
     const person = await newPerson();
     await storeLegacy(person.id);
-    // La base rechaza toda escritura en la fila de esta cuenta.
+    // The database rejects every write on this account's row.
     await db.execute(sql`
       create function test_refuse_account_update() returns trigger language plpgsql as $$
       begin raise exception 'escritura rechazada por la prueba'; end $$`);
@@ -523,21 +526,23 @@ describe("3. el rehash con otras cosas a la vez", { timeout: 30_000 }, () => {
     expect(await stored(person.id)).toBe(LEGACY.hash);
     const failed = logLines.filter((line) => line.includes('"auth.password_rehash_failed"'));
     expect(failed).toHaveLength(1);
-    // El aviso no lleva lo guardado ni la transformación nueva, aunque vayan en la consulta.
+    // The warning carries neither what is saved nor the new transformation, even though they go in
+    // the query.
     expect(failed[0]).not.toContain(LEGACY.hash.slice(33));
     expect(failed[0]).not.toContain("$scrypt$");
-    // La vez siguiente se rehace.
+    // The next time it is redone.
     expect(await signIn(person.email, LEGACY.password)).toMatchObject({ ok: true });
     expect(await stored(person.id)).toMatch(CURRENT_FORMAT);
   });
 });
 
 describe("4. cada lugar que transforma o escribe una contraseña corrió aquí", () => {
-  // Va al final: junta lo que observaron los bloques de arriba.
+  // It goes at the end: it gathers what the blocks above observed.
   const missing = (sites: Site[], seen: Set<string>) => sites.filter((site) => !seen.has(site));
 
   it("con el costo de la app: ninguno quedó sin recorrer", () => {
-    // Un lugar que aparece aquí no tiene su caso: súmalo al bloque 2, que corre con este costo.
+    // A place that appears here does not have its case: add it to block 2, which runs with this
+    // cost.
     expect({
       transforman: missing(hashCallSites(), reached.hash),
       escriben: missing(passwordWriteSites(), reached.write),

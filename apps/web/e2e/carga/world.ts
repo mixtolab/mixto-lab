@@ -1,14 +1,14 @@
 /**
- * El mundo de la prueba de carga (tarea 24 de F1, ADR 0114): lo que comparten la prueba y las
- * instancias que lanza. Son piezas de prueba y no se importan desde la app.
+ * The world of the load test (task 24 of F1, ADR 0114): what the test and the instances it launches
+ * share. They are test pieces and are not imported from the app.
  *
- * Una "instancia" es un proceso de Node de verdad con su propio pool de conexiones a la misma base.
- * Lo que la prueba y las instancias se dicen va por tablas de la base (`zz_load_*`): nada depende de
- * cuánto tarda un proceso en contestar, solo de lo que ya quedó escrito.
+ * An "instance" is a real Node process with its own pool of connections to the same database. What
+ * the test and the instances say to each other goes through database tables (`zz_load_*`): nothing
+ * depends on how long a process takes to answer, only on what is already written.
  *
- * La compuerta: una consulta cuyo texto termina en `limit 7`, `8` o `9` queda retenida en la fuente
- * hasta que la prueba abre la compuerta de ese número. Es lo que hace que una consulta sea "pesada"
- * sin medir tiempo: pesa lo que la prueba decide, el tiempo que la prueba decide.
+ * The gate: a query whose text ends in `limit 7`, `8` or `9` is held at the source until the test
+ * opens the gate of that number. It is what makes a query "heavy" without measuring time: it weighs
+ * what the test decides, for the time the test decides.
  */
 import { randomBytes } from "node:crypto";
 import { type AnyConnector, createConnectorRegistry } from "@mixto/connectors";
@@ -34,12 +34,12 @@ export type GateName = keyof typeof GATE_NUMBERS;
 export const LOAD_SAMPLE_PORT = 7000;
 
 /**
- * Cuántos trabajan la cola de consultas largas en cada instancia, con llamadas seguidas. La prueba lo
- * usa para ocuparlos a todos (`e2e/carga/instance.ts`).
+ * How many work the long query queue in each instance, with consecutive calls. The test uses it to
+ * occupy them all (`e2e/carga/instance.ts`).
  */
 export const WORKERS_PER_INSTANCE = 2;
 
-/** La consulta de una persona: la que se retiene lleva el número de su compuerta. */
+/** A person's query: the one that is held carries its gate number. */
 export function loadQuery(gate: GateName | null): string {
   const base = "select * from `tienda`.`clientes`";
   return gate === null ? base : `${base} limit ${GATE_NUMBERS[gate]}`;
@@ -49,7 +49,7 @@ const GATE_OF = new Map<number, GateName>(
   (Object.entries(GATE_NUMBERS) as [GateName, number][]).map(([name, n]) => [n, name]),
 );
 
-/** Una llave de la caja de secretos para la prueba: la misma en la prueba y en sus instancias. */
+/** A secret box key for the test: the same in the test and in its instances. */
 export function newBoxKey(): string {
   return `k1:${randomBytes(32).toString("base64")}`;
 }
@@ -63,11 +63,11 @@ export interface WorldOptions {
 }
 
 /**
- * El historial del vigilante de P4 (`vigilante.ts`): cada versión de cada consulta larga, de cada
- * lugar y de la señal, con la transacción que la escribió (`pg_current_xact_id`), lo que esa
- * transacción veía de las demás (`pg_current_snapshot`), su hora de inicio (`now()`) y la hora del
- * reloj al anotarla (`clock_timestamp()`). Los disparadores solo agregan filas: no leen otras tablas
- * ni toman candados, así que no cambian el orden de nada de lo que vigilan.
+ * The history of the P4 watcher (`vigilante.ts`): each version of each long query, of each slot and
+ * of the signal, with the transaction that wrote it (`pg_current_xact_id`), what that transaction
+ * saw of the others (`pg_current_snapshot`), its start time (`now()`) and the clock time on noting
+ * it (`clock_timestamp()`). The triggers only add rows: they do not read other tables or take locks,
+ * so they do not change the order of anything they watch.
  */
 const WATCH_STATEMENTS = [
   `create table if not exists zz_watch_job (
@@ -83,8 +83,8 @@ const WATCH_STATEMENTS = [
      max_concurrent int not null, max_per_person int not null,
      xid xid8 not null, snap pg_snapshot not null, tx_now timestamptz not null,
      clock timestamptz not null)`,
-  // La versión de la señal que leyó quien escribió el lugar (`SIGNAL_SEEN_SETTING`); vacía si no la
-  // leyó en esa transacción.
+  // The signal version read by whoever wrote the slot (`SIGNAL_SEEN_SETTING`); empty if they did
+  // not read it in that transaction.
   `alter table zz_watch_slot add column if not exists seen text`,
   `create table if not exists zz_watch_signal (
      seq bigserial primary key, family text not null, members uuid[] not null,
@@ -130,13 +130,13 @@ const WATCH_STATEMENTS = [
      for each row execute function zz_watch_signal_note()`,
 ];
 
-/** Vacía el historial del vigilante: cada prueba juzga solo lo suyo. */
+/** Empties the watcher's history: each test judges only its own. */
 export async function resetWatch(db: Database): Promise<void> {
   await db.execute(sql`truncate zz_watch_job, zz_watch_slot, zz_watch_signal`);
 }
 
 export async function installLoadTables(db: Database): Promise<void> {
-  // Sentencias sueltas: un `execute` no admite varias a la vez.
+  // Loose statements: an `execute` does not admit several at once.
   const statements = [
     `create table if not exists zz_load_control (key text primary key, value text not null)`,
     `create table if not exists zz_load_gate (name text primary key, open boolean not null default false)`,
@@ -149,17 +149,17 @@ export async function installLoadTables(db: Database): Promise<void> {
        connection_id uuid not null, outcome text not null, code text, reason text, cause text,
        message text, job_id uuid, at timestamptz not null default now())`,
     `create table if not exists zz_load_stat (instance text primary key, stats jsonb not null)`,
-    // Los vigilantes: cuántos corren a la vez de cada conexión, de cada persona (de primer plano) y
-    // de cada persona en cada conexión. Solo cuentan lugares vigentes: uno vencido de un proceso que
-    // murió no es "corriendo".
+    // The watchers: how many run at once of each connection, of each person (foreground) and of each
+    // person in each connection. They only count current slots: an expired one of a process that
+    // died is not "running".
     `create table if not exists zz_peak_connection (connection_id uuid primary key, peak int not null)`,
     `create table if not exists zz_peak_person (user_id uuid primary key, peak int not null)`,
     `create table if not exists zz_peak_pair (
        connection_id uuid not null, user_id uuid not null, peak int not null,
        primary key (connection_id, user_id))`,
-    // Los que anotan van en fila por la fila que anotan (`for update`, hasta que su transacción
-    // confirma): sin eso, dos lugares tomados a la vez no se ven entre sí y el vigilante anotaría de
-    // menos justo cuando el reparto falla. No usa candados de asesoría (ADR 0067).
+    // Those that note go in line by the row they note (`for update`, until their transaction
+    // commits): without that, two slots taken at once do not see each other and the watcher would
+    // note too little just when the distribution fails. It does not use advisory locks (ADR 0067).
     `create or replace function zz_peak_note() returns trigger as $$
      declare n int;
      begin
@@ -196,11 +196,13 @@ export async function installLoadTables(db: Database): Promise<void> {
   }
 }
 
-// ── La compuerta, del lado de la fuente ─────────────────────────────────────────────────
+// ── The gate, on the source side ───────────────────────────────────────────────────────
 
 const GATE_POLL_MS = 20;
 
-/** Quien espera una compuerta y la base que mira. Un solo sondeo por proceso, no uno por consulta. */
+/**
+ * Who waits for a gate and the database they look at. A single poll per process, not one per query.
+ */
 function gateWatcher(db: Database) {
   const waiting = new Map<GateName, Set<() => void>>();
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -217,7 +219,7 @@ function gateWatcher(db: Database) {
         for (const wake of [...(waiting.get(name) ?? [])]) wake();
       }
     } catch {
-      // La base de la prueba puede estar cerrándose: el siguiente sondeo lo vuelve a intentar.
+      // The test database may be closing: the next poll tries again.
     } finally {
       looking = false;
     }
@@ -273,7 +275,7 @@ function withGate(inner: AnyConnector, gate: ReturnType<typeof gateWatcher>): An
   };
 }
 
-/** Las dependencias de una instancia: la base, la fuente de mentira con su compuerta y la caja. */
+/** An instance's dependencies: the database, the fake source with its gate and the box. */
 export function buildDeps(options: WorldOptions): QueryJobDeps {
   const sample = createSampleSource({ port: LOAD_SAMPLE_PORT });
   const registry = createConnectorRegistry();

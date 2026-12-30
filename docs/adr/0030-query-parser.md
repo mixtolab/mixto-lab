@@ -1,288 +1,275 @@
-# 0030. Analizador de la consulta: parámetros, bloques opcionales y variables de contexto
+# 0030. Query parser: parameters, optional blocks and context variables
 
-Fecha: 2026-11-18. Estado: construida y revisada en frío en otra sesión el mismo día, con el
-modelo revisor del plan; lo que cambió la revisión está en "Cambios de la revisión". Tarea 8 de
-F1. Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-18. Status: built and reviewed cold in another session on the same day, with the plan's
+reviewer model; what the review changed is in "Changes from the review". Task 8 of F1. Anything marked
+as a proposal was not requested.
 
-Lo pedido: un analizador que lee el texto de una consulta con parámetros `{{nombre}}`, bloques
-opcionales `[[ ... ]]` y variables de contexto que pone el servidor (`{{user.email}}`,
-`{{user.groups}}`, `{{workspace.timezone}}`, `{{now}}`), y arma la consulta para la fuente con
-los valores aparte del texto. Queda terminada cuando las pruebas con la lista de entradas
-maliciosas están en verde.
+The request: a parser that reads the text of a query with `{{nombre}}` parameters, optional `[[ ... ]]`
+blocks and context variables set by the server (`{{user.email}}`, `{{user.groups}}`,
+`{{workspace.timezone}}`, `{{now}}`), and builds the query for the source with the values kept apart
+from the text. It is done when the tests with the list of malicious inputs are green.
 
-## Decisión
+## Decision
 
-**Un paquete nuevo, `@mixto/query`** (propuesta). Es el motor de consultas: esta tarea pone el
-analizador y la tarea 9 le suma la ejecución. Usa `@mixto/core` y `@mixto/connectors`, y no lo
-importa nadie más que la app. Cuatro pasos, cada uno con su error:
+**A new package, `@mixto/query`** (proposal). It is the query engine: this task contributes the parser
+and task 9 adds execution to it. It uses `@mixto/core` and `@mixto/connectors`, and only the app imports
+it. Four steps, each with its own error:
 
-1. `parseTemplate(texto, dialecto)`: lee el texto y encuentra marcas y bloques.
-2. `checkTemplate(leído, declaraciones)`: cada parámetro que nombra el texto está declarado y
-   se usa como corresponde a su tipo.
-3. `resolveParameters(declaraciones, valores, contexto)`: revisa los valores que manda quien
-   pregunta y los deja en la forma única de su tipo común.
-4. `compileQuery(...)`: el texto final, con una marca del dialecto por valor, y la lista de
-   valores en el orden de sus marcas.
+1. `parseTemplate(texto, dialecto)`: reads the text and finds placeholders and blocks.
+2. `checkTemplate(leído, declaraciones)`: each parameter the text names is declared and is used as its
+   type requires.
+3. `resolveParameters(declaraciones, valores, contexto)`: checks the values the requester sends and puts
+   them in the single form of their common type.
+4. `compileQuery(...)`: the final text, with one dialect placeholder per value, and the list of values
+   in placeholder order.
 
-`prepareQuery` corre los cuatro en orden y devuelve además la forma estable de los valores y
-de las variables de contexto usadas, para la llave de caché (tarea 10) y la huella del
-historial (tarea 9).
+`prepareQuery` runs the four in order and also returns the stable form of the values and of the context
+variables used, for the cache key (task 10) and the history fingerprint (task 9).
 
-### Lo que se escribe en la consulta
+### What is written in the query
 
-- `{{nombre}}`: un parámetro. El nombre es `[a-z][a-z0-9_]{0,62}`, y puede llevar espacios
-  dentro de las llaves (`{{ nombre }}`). Un rango de fechas se usa por sus dos extremos,
-  `{{nombre.from}}` y `{{nombre.to}}`, los dos incluidos.
-- `{{user.email}}`, `{{user.groups}}`, `{{workspace.timezone}}`, `{{now}}`: las variables de
-  contexto. `user`, `workspace` y `now` no pueden ser nombre de parámetro: `{{user}}` o
-  `{{user.otra}}` son un error, y quien pregunta no puede mandarlas como valor.
-- `[[ ... ]]`: un bloque opcional. Entra entero solo si todos sus parámetros tienen valor; si
-  no, queda fuera entero. Nombra al menos un parámetro (las variables de contexto no cuentan),
-  y no va dentro de otro.
-- Nada de esto se busca dentro de un texto entre comillas, de un nombre citado ni de un
-  comentario. Un parámetro entre comillas (`'{{nombre}}'`) es un error, porque el valor nunca
-  se pega en el texto.
-- Una marca de la fuente escrita a mano fuera de comillas (`?`, `$1`, `@p1`, según el
-  dialecto) es un error: el motor numera las marcas y una escrita a mano tomaría el valor de
-  otro parámetro (propuesta).
+- `{{nombre}}`: a parameter. The name is `[a-z][a-z0-9_]{0,62}`, and may have spaces inside the braces
+  (`{{ nombre }}`). A date range is used through its two ends, `{{nombre.from}}` and `{{nombre.to}}`,
+  both inclusive.
+- `{{user.email}}`, `{{user.groups}}`, `{{workspace.timezone}}`, `{{now}}`: the context variables.
+  `user`, `workspace` and `now` cannot be parameter names: `{{user}}` or `{{user.otra}}` are errors, and
+  the requester cannot send them as values.
+- `[[ ... ]]`: an optional block. It goes in whole only if all its parameters have a value; otherwise it
+  is left out whole. It names at least one parameter (context variables do not count), and cannot be
+  nested.
+- None of this is looked for inside a quoted string, a quoted name or a comment. A parameter inside
+  quotes (`'{{nombre}}'`) is an error, because the value is never pasted into the text.
+- A source placeholder written by hand outside quotes (`?`, `$1`, `@p1`, depending on the dialect) is an
+  error: the engine numbers the placeholders, and a hand-written one would take another parameter's
+  value (proposal).
 
-Cada problema del texto sale con su código, línea y columna (`invalid_template`), sin repetir
-el texto: `too_long`, `too_many_references`, `invalid_text`, `invalid_placeholder`,
+Each problem in the text comes out with its code, line and column (`invalid_template`), without
+repeating the text: `too_long`, `too_many_references`, `invalid_text`, `invalid_placeholder`,
 `parameter_in_quotes`, `placeholder_in_text`, `unknown_context_variable`, `invalid_reference`,
 `nested_block`, `unclosed_block`, `unmatched_block_end`, `empty_block`, `ambiguous_quoting`,
-`too_complex`, `unknown_parameter`, `range_needs_part` y `part_not_allowed`.
+`too_complex`, `unknown_parameter`, `range_needs_part` and `part_not_allowed`.
 
-### Los valores
+### The values
 
-La declaración de cada parámetro tiene la forma que guarda un conjunto de datos (documento
-`dataset-definition` de la tarea 12, acordada con ese hilo). Mientras ese PR no llegó a `main`,
-`@mixto/query` llevó una copia del tipo. Desde el arreglo (2026-11-19) usa el de
-`core`, `DatasetParameter`, y también sus listas de fechas y rangos relativos: no le queda copia.
+Each parameter declaration has the form a dataset saves (task 12's `dataset-definition` document, agreed
+with that thread). While that PR had not reached `main`, `@mixto/query` carried a copy of the type.
+Since the fix (2026-11-19) it uses the one from `core`, `DatasetParameter`, and also its lists of
+relative dates and ranges: it has no copy left.
 
-| Tipo declarado | Viaja como                                     |
-| -------------- | ---------------------------------------------- |
-| `text`         | `text`                                         |
-| `number`       | `decimal`, o `integer` si se declaró entero    |
-| `boolean`      | `boolean`                                      |
-| `date`         | `date`                                         |
-| `date_range`   | dos `date`, por `.from` y `.to`                |
-| `list`         | varios `text` o `decimal`, separados por comas |
-| `choice`       | `text`, solo si es una de las opciones         |
+| Declared type | Travels as                                       |
+| ------------- | ------------------------------------------------ |
+| `text`        | `text`                                           |
+| `number`      | `decimal`, or `integer` if declared integer      |
+| `boolean`     | `boolean`                                        |
+| `date`        | `date`                                           |
+| `date_range`  | two `date`, through `.from` and `.to`            |
+| `list`        | several `text` or `decimal`, separated by commas |
+| `choice`      | `text`, only if it is one of the options         |
 
-Las variables de contexto: `user.email` y `workspace.timezone` como `text`, `user.groups` como
-lista de `text` y `now` como `datetime` en UTC.
+The context variables: `user.email` and `workspace.timezone` as `text`, `user.groups` as
+a list of `text` and `now` as `datetime` in UTC.
 
-Reglas:
+Rules:
 
-- Lo que no viene toma su valor por defecto. Lo que viene en `null` queda sin valor aunque
-  tenga uno por defecto, para que una página pueda quitar un filtro (propuesta).
-- Un obligatorio sin valor, un valor de otro tipo o fuera de su validación cortan la consulta.
-  Un valor que no se declaró también corta (propuesta). Todos los problemas salen juntos
-  (`invalid_parameters`), cada uno con el nombre del parámetro y su código, nunca con el valor.
-- Una lista vacía es lo mismo que sin valor (propuesta).
-- Las fechas relativas (hoy, ayer, últimos N días, semana, mes y año en curso, y el período
-  anterior de igual largo) se resuelven con el día de hoy en la zona horaria del espacio de
-  trabajo; desde ahí todo es aritmética de días, sin horas.
-- Los valores van en un objeto llano. Un nombre como `__proto__` o `constructor` es un nombre
-  más: si no está declarado, corta.
+- A value that is not sent takes its default. One sent as `null` is left without a value even if it has
+  a default, so that a page can remove a filter (proposal).
+- A required parameter without a value, or a value of another type or outside its validation, stops the
+  query. So does a value that was not declared (proposal). All problems come out together
+  (`invalid_parameters`), each with the parameter's name and its code, never the value.
+- An empty list counts as no value (proposal).
+- Relative dates (today, yesterday, last N days, current week, month and year, and the preceding period
+  of equal length) are resolved from today's date in the workspace's time zone; from there on it is all
+  day arithmetic, without hours.
+- Values travel in a plain object. A name like `__proto__` or `constructor` is just another name: if it
+  is not declared, the query stops.
 
-### El armado
+### The building
 
-- Una marca por valor, en el estilo del dialecto, con nombres `p1`, `p2`... En una fuente sin
-  parámetros (`inline`), el valor lo escribe `literal`, la función de escape del conector, y
-  lo que devuelve se revisa (no vacío, sin carácter nulo, sin Unicode roto).
-- Un parámetro sin valor fuera de un bloque va como un nulo de su tipo (propuesta). Una lista,
-  como varios valores separados por comas, pensada para `in ({{ids}})`. `{{user.groups}}` sin
-  grupos va como un nulo de texto (propuesta).
-- **Lo que el motor pone o quita no se pega al texto vecino** (propuesta). Cada valor, cada
-  `[[`, cada `]]` y cada bloque que no entra queda separado por un espacio de lo que tiene al
-  lado, salvo junto a un espacio, una coma o un paréntesis. Sin esto, quitar `[[ ... ]]` de
-  `-[[ ... ]]-` deja `--` y comenta el resto de la línea, un `-5` detrás de un `-` también, y
-  una `E` delante de un valor cambia cómo la fuente lee las barras invertidas que vienen.
-- Tope de 10 000 valores por consulta, contando cada elemento de una lista (`too_many_values`).
+- One placeholder per value, in the dialect's style, with names `p1`, `p2`... In a source without
+  parameters (`inline`), the value is written by `literal`, the connector's escape function, and what it
+  returns is checked (not empty, no null character, no broken Unicode).
+- A parameter without a value outside a block goes as a null of its type (proposal). A list goes as
+  several comma-separated values, meant for `in ({{ids}})`. `{{user.groups}}` with no groups goes as a
+  text null (proposal).
+- **What the engine adds or removes does not stick to the neighboring text** (proposal). Each value,
+  each `[[`, each `]]` and each omitted block is separated by a space from what is next to it, except
+  next to a space, a comma or a parenthesis. Without this, removing `[[ ... ]]` from `-[[ ... ]]-`
+  leaves `--` and comments out the rest of the line, as does a `-5` after a `-`, and an `E` before a
+  value changes how the source reads the backslashes that follow.
+- A cap of 10,000 values per query, counting each list element (`too_many_values`).
 
-### Fuentes sin parámetros: todas las lecturas tienen que coincidir
+### Sources without parameters: all readings have to agree
 
-Con parámetros propios de la fuente, el valor nunca está en el texto: si el analizador leyera
-mal una comilla, a lo más la marca queda donde la fuente no la espera y la consulta falla.
+With the source's own parameters, the value is never in the text: if the parser misread a quote, at
+worst the placeholder ends up where the source does not expect it and the query fails.
 
-En una fuente `inline` no es así. Si el analizador cree que un `{{a}}` está fuera de comillas y
-la fuente lo lee dentro de un texto, el valor escrito con `literal` cierra ese texto y sigue como
-consulta. Las fuentes no se ponen de acuerdo en cómo se leen comillas y comentarios, y el
-dialecto del conector no lo dice todo. Por eso, con `inline`, el texto se lee además con cada
-combinación de estas variantes, y si alguna encuentra las marcas en otro lugar, la consulta se
-rechaza con `ambiguous_quoting` y la línea y columna donde empiezan a diferir:
+It is not so in an `inline` source. If the parser thinks a `{{a}}` is outside quotes and the source
+reads it inside a string, the value written with `literal` closes that string and carries on as query.
+Sources do not agree on how quotes and comments are read, and the connector's dialect does not say it
+all. So, with `inline`, the text is also read with each combination of these variants, and if any of
+them finds the placeholders elsewhere, the query is rejected with `ambiguous_quoting` and the line and
+column where the readings start to differ:
 
-- la barra invertida escapa dentro de toda comilla, o solo en `E'...'`;
-- `#` abre un comentario de línea;
-- `//` abre un comentario de línea;
-- `--` abre un comentario solo si lo sigue un espacio o un carácter de control;
-- un `\r` suelto termina o no un comentario de línea;
-- los comentarios de bloque se anidan;
-- lo que va en `/*! ... */` se lee como consulta;
-- `$$...$$` y `$etiqueta$...$etiqueta$` son textos;
-- `'''...'''` y `"""..."""` son textos;
-- `q'[...]'` es un texto con el cierre elegido;
-- las comillas invertidas y los corchetes citan aunque el dialecto no los use.
+- the backslash escapes inside every quote, or only in `E'...'`;
+- `#` opens a line comment;
+- `//` opens a line comment;
+- `--` opens a comment only if followed by a space or a control character;
+- a lone `\r` ends or does not end a line comment;
+- block comments nest;
+- what goes in `/*! ... */` is read as query;
+- `$$...$$` and `$etiqueta$...$etiqueta$` are texts;
+- `'''...'''` and `"""..."""` are texts;
+- `q'[...]'` is a text with the chosen closing;
+- backticks and brackets quote even if the dialect does not use them.
 
-Solo se prueban las variantes que el texto puede cambiar (sin una barra invertida, la primera
-no cambia nada), así que una consulta común se lee una o pocas veces. El trabajo tiene tope:
-lecturas por caracteres hasta 10 millones; más que eso es `too_complex` (propuesta). El peor
-caso que pasa el tope (unos 2 300 caracteres que despiertan todas las variantes, sin
-diferencias) tarda menos de un segundo; una consulta sin esas marcas, de cualquier
-largo, se lee una sola vez más.
+Only the variants the text can affect are tried (with no backslash, the first one changes nothing), so
+an ordinary query is read once or a few times. The work is capped: readings times characters up to 10
+million; beyond that it is `too_complex` (proposal). The worst case that stays within the cap (some
+2,300 characters that trigger every variant, with no differences) takes under a second; a query without
+those marks, of any length, is read only once more.
 
-**Un valor no va junto a un texto entre comillas** (propuesta de la revisión). Hay fuentes que
-leen dos textos seguidos, separados solo por espacios o saltos de línea, como uno solo, y leen
-el segundo con las reglas del primero. Si el primero lleva escapes con barra invertida y el
-segundo es un valor escrito por `literal` sin ellos, una barra invertida del valor cierra las
-comillas y lo que sigue se lee como consulta. Por eso, con `inline`, una marca que queda
-después o antes de un texto entre comillas, sin nada más que espacios y comentarios al medio,
-se rechaza con `ambiguous_quoting`. Se mira en cada lectura, y con cada bloque opcional
-puesto y quitado.
+**A value does not go next to a quoted string** (proposal of the review). Some sources read two
+consecutive strings, separated only by spaces or line breaks, as one, and read the second with the first
+one's rules. If the first uses backslash escapes and the second is a value written by `literal` without
+them, a backslash in the value closes the quotes and what follows is read as query. So, with `inline`, a
+placeholder that ends up right after or before a quoted string, with nothing but spaces and comments in
+between, is rejected with `ambiguous_quoting`. This is checked in each reading, with each optional block
+both included and excluded.
 
-### Topes
+### Caps
 
-Texto de la consulta: 100 000 caracteres y 1 000 marcas. Un valor de texto: 100 000
-caracteres, o menos si la declaración lo dice. Una lista: 100 elementos, o menos. "Últimos N
-días": hasta 36 600. Todos son propuesta.
+Query text: 100,000 characters and 1,000 placeholders. A text value: 100,000 characters, or fewer if the
+declaration says so. A list: 100 elements, or fewer. "Last N days": up to 36,600. All are proposals.
 
-## Propuestas (no estaban pedidas)
+## Proposals (they were not asked for)
 
-- El paquete propio `@mixto/query`, y la forma en cuatro pasos.
-- El `null` explícito que quita el valor por defecto; cortar ante un valor no declarado; la
-  lista vacía como sin valor; el nulo con tipo fuera de un bloque; `{{user.groups}}` ordenado,
-  sin repetir y como nulo si no hay grupos; `{{now}}` al segundo.
-- Rechazar las marcas de la fuente escritas a mano.
-- La lectura con todas las variantes en fuentes sin parámetros, con su tope de trabajo.
-- La separación por espacios de lo que el motor pone o quita.
-- Los decimales sin ceros de más a la derecha (`12.50` es `12.5`), para que el mismo valor dé
-  la misma llave de caché.
-- Los topes y los códigos de cada problema.
+- The separate `@mixto/query` package, and the four-step form.
+- The explicit `null` that removes the default; stopping on an undeclared value; an empty list as no
+  value; the typed null outside a block; `{{user.groups}}` sorted, without duplicates and null if there
+  are no groups; `{{now}}` to the second.
+- Rejecting source placeholders written by hand.
+- Reading with all variants in sources without parameters, with its work cap.
+- Separating with spaces what the engine adds or removes.
+- Decimals without trailing zeros (`12.50` is `12.5`), so that the same value gives the same cache key.
+- The caps and the code for each problem.
 
-## Cambios de la revisión (2026-11-18)
+## Changes from the review (2026-11-18)
 
-Otra sesión revisó el analizador desde cero, contra los ADR 0022 y 0023 y con textos armados al
-azar. Las 199 pruebas pasaban y los dos revisores automáticos del repositorio no marcaron nada.
-Lo que sigue se encontró atacándolo; todo quedó con su prueba. Lo marcado como propuesta es de
-la revisión y no estaba pedido.
+Another session reviewed the parser from scratch, against ADRs 0022 and 0023 and with randomly built
+texts. The 199 tests passed and the repository's two automatic reviewers flagged nothing. What follows
+was found by attacking it; everything got a test. What is marked as a proposal comes from the review and
+was not requested.
 
-- **Un texto de consulta podía dejar al servidor ocupado unos diez segundos.** La línea y la
-  columna de cada problema se calculaban releyendo el texto desde el principio. Un texto de
-  100 000 caracteres con un problema en cada uno (solo signos `?`, o solo `{{`) tardaba entre 9
-  y 10 segundos, y mientras tanto el servidor no atiende a nadie más. Lo puede mandar cualquiera
-  que pueda correr una consulta. Ahora se anota una vez dónde empieza cada línea: los mismos
-  textos tardan menos de 200 milisegundos. Con marcas de más (`too_many_references`) se corta
-  antes de armar las partes.
-- **`//` no estaba entre los comentarios de línea.** Hay fuentes que lo leen así. En una fuente
-  sin parámetros, quien deja fuera un filtro con `// and region = {{region}}` habría recibido el
-  valor escrito dentro de ese comentario, y un salto de línea dentro del valor lo termina: lo
-  que sigue se lee como consulta. Ahora es una variante más y se rechaza por ambigua.
-- **`$etiqueta$` solo se reconocía con letras de ASCII.** La etiqueta sigue las reglas de un
-  nombre sin comillas, que admite otras letras: `$año$ ... {{a}} ... $año$` pasaba como si el
-  parámetro estuviera fuera del texto, en cualquier lectura.
-- **Un valor junto a un texto entre comillas** (propuesta). Lo de arriba: en una fuente sin
-  parámetros se rechaza. El armado ya separaba con un espacio un valor pegado a una comilla,
-  pero a una fuente que junta dos textos seguidos el espacio no la detiene.
-- **Dos guiones pegados a una marca** (propuesta). En un dialecto que lee `--` como comentario
-  solo si lo sigue un espacio, `--{{a}}` no era comentario al leer, y el espacio que pone el
-  motor delante de cada valor lo volvía comentario al armar: el resto de la línea quedaba fuera
-  de la consulta, con la marca adentro. Con parámetros aparte la fuente lo rechazaba por
-  recibir más valores que marcas, pero la consulta ya no era la que se escribió. Ahora es
-  `ambiguous_quoting` en cualquier fuente con ese dialecto, también si lo pegado es `[[` o `]]`.
-- **`@P1` pasaba como texto.** Hay fuentes que no distinguen mayúsculas en el nombre de una
-  marca: escrita a mano, habría tomado el valor de `@p1`. Ahora se rechaza igual que `@p1`.
-- **El error de valores no declarados crecía con lo que mandara quien pregunta**: un nombre por
-  cada clave del objeto, sin tope. Ahora nombra los primeros 20, como el del texto.
-- Dos conversiones de tipo forzadas en la lectura de un rango relativo se cambiaron por
-  comprobaciones.
-- **Una prueba con textos armados al azar** (propuesta), con semilla fija: 12 000 textos hechos
-  de comillas, comentarios, marcas y bloques. Lo que el analizador acepta se arma con y sin cada
-  valor y se vuelve a leer con cada lectura posible: cada valor tiene que quedar fuera de
-  comillas y comentarios en todas. Quitando cada arreglo de arriba, falla.
+- **A query text could keep the server busy for about ten seconds.** The line and column of each problem
+  were computed by rereading the text from the start. A text of 100,000 characters with a problem in
+  each one (only `?` signs, or only `{{`) took between 9 and 10 seconds, and meanwhile the server serves
+  nobody else. Anyone who can run a query can send it. Now the start of each line is recorded once: the
+  same texts take under 200 milliseconds. With too many placeholders (`too_many_references`) it stops
+  before building the parts.
+- **`//` was not among the line comments.** Some sources read it as one. In a source without parameters,
+  someone who drops a filter with `// and region = {{region}}` would have had the value written inside
+  that comment, and a line break inside the value ends it: what follows is read as query. Now it is one
+  more variant and is rejected as ambiguous.
+- **`$etiqueta$` was only recognized with ASCII letters.** The tag follows the rules of an unquoted
+  name, which allows other letters: `$año$ ... {{a}} ... $año$` passed as though the parameter were
+  outside the string, in every reading.
+- **A value next to a quoted string** (proposal). The case above: in a source without parameters it is
+  rejected. The building step already separated a value stuck to a quote with a space, but a source that
+  joins two consecutive strings is not stopped by a space.
+- **Two hyphens stuck to a placeholder** (proposal). In a dialect that reads `--` as a comment only when
+  followed by a space, `--{{a}}` was not a comment when read, and the space the engine puts before each
+  value turned it into one when built: the rest of the line fell outside the query, placeholder
+  included. With separate parameters the source rejected it for receiving more values than placeholders,
+  but the query was no longer the one written. Now it is `ambiguous_quoting` in any source with that
+  dialect, also if what is stuck is `[[` or `]]`.
+- **`@P1` passed as text.** Some sources ignore case in a placeholder's name: written by hand, it would
+  have taken the value of `@p1`. Now it is rejected like `@p1`.
+- **The undeclared-values error grew with whatever the requester sent**: one name per key of the object,
+  without limit. Now it names the first 20, like the text one.
+- Two forced type conversions in the reading of a relative range were replaced with checks.
+- **A test with randomly built texts** (proposal), with a fixed seed: 12,000 texts made of quotes,
+  comments, placeholders and blocks. What the parser accepts is built with and without each value and
+  read again with every possible reading: each value has to end up outside quotes and comments in all of
+  them. Removing any of the fixes above makes it fail.
 
-Revisado y sin cambios:
+Reviewed and without changes:
 
-- Las variables de contexto no se pueden pisar: un valor llamado `user`, `user.email` o `now`
-  corta por no declarado; un parámetro declarado con esos nombres no se puede escribir en el
-  texto (`{{now}}` es siempre la del servidor); y los valores se leen solo de las claves
-  propias de un objeto llano.
-- `{{x.from}}` y `{{x.to}}` solo valen en un rango, que solo acepta dos fechas que existen.
-- `literal` recibe solo valores que pasaron `isCommonValue` con su tipo, y lo que devuelve se
-  revisa. El analizador no escribe nombres: cuando la tarea 9 escriba alguno, va con
-  `quoteIdentifier`. Los nombres citados se leen con el `identifierEscape` del dialecto.
-- `core` no importa a nadie, y `@mixto/query` declara los dos paquetes que usa.
+- Context variables cannot be overwritten: a value named `user`, `user.email` or `now` stops the query
+  as undeclared; a parameter declared with those names cannot be written in the text (`{{now}}` is
+  always the server's); and values are read only from a plain object's own keys.
+- `{{x.from}}` and `{{x.to}}` are only valid on a range, which only accepts two existing dates.
+- `literal` receives only values that passed `isCommonValue` with their type, and what it returns is
+  checked. The parser writes no names: when task 9 writes one, it goes through `quoteIdentifier`. Quoted
+  names are read with the dialect's `identifierEscape`.
+- `core` imports nothing, and `@mixto/query` declares the two packages it uses.
 
-Anotado, sin cambio:
+Noted, without change:
 
-- **El dialecto no dice cómo se leen los textos entre comillas simples.** El analizador lo
-  deduce: lee la barra invertida como escape si `identifierEscape` es `backslash`. Hay fuentes
-  donde los nombres se escapan repitiendo la comilla y los textos llevan barra invertida. Con
-  parámetros aparte no hay riesgo de que un valor cambie la consulta, pero ahí una consulta
-  correcta con `'O\'Brien'` antes de una marca se rechaza con `parameter_in_quotes`. Propuesta
-  para cuando llegue un conector así: que el dialecto declare el escape de los textos. Cambia
-  el contrato del conector (ADR 0022), así que lo decide el equipo.
-- Con parámetros aparte, la lectura es solo la del dialecto. Si esa lectura se equivoca y quien
-  escribe la consulta pone a mano una marca de la fuente dentro de lo que el analizador cree
-  que es un texto, esa marca toma el valor de un parámetro. Lo puede armar solo quien escribe
-  la consulta, que ya decide qué se consulta; quien manda los valores no.
+- **The dialect does not say how single-quoted strings are read.** The parser infers it: it reads a
+  backslash as an escape if `identifierEscape` is `backslash`. Some sources escape names by doubling the
+  quote and strings with a backslash. With separate parameters there is no risk of a value changing the
+  query, but there a correct query with `'O\'Brien'` before a placeholder is rejected with
+  `parameter_in_quotes`. Proposal for when such a connector arrives: have the dialect declare how
+  strings are escaped. It changes the connector contract (ADR 0022), so the team decides.
+- With separate parameters, only the dialect's reading applies. If that reading is wrong and the query's
+  author puts a source placeholder by hand inside what the parser takes to be a string, that placeholder
+  takes a parameter's value. Only the query's author can build this, and they already decide what is
+  queried; whoever sends the values cannot.
 
-## Lo que cuesta
+## What it costs
 
-- **La lectura con variantes rechaza consultas que la fuente entendería bien.** Una barra
-  invertida dentro de un texto, un `#` o un `$$` en una fuente sin parámetros pueden bastar. El
-  error dice dónde, y casi siempre se arregla escribiendo distinto esa parte. Es el precio de
-  escribir valores en el texto; con parámetros propios no pasa.
-- En una fuente sin parámetros, una consulta larga que trae muchas de esas marcas pasa el tope
-  de trabajo y se rechaza (`too_complex`), aunque no sea ambigua.
-- **La lista de variantes no es completa.** Cubre las diferencias conocidas entre fuentes. La
-  primera defensa sigue siendo `literal`, que la suite de conformidad prueba en cada conector.
-- En un dialecto que cita nombres con corchetes, un nombre que empieza con `[` (`[[x]`) no se
-  puede escribir: el analizador lo lee como un bloque.
-- En cualquier dialecto, dos corchetes seguidos fuera de comillas son un bloque: una lista
-  dentro de otra (`[[1, 2], [3, 4]]`) o un índice dentro de otro (`a[b[1]]`) se escriben con un
-  espacio al medio (`[ [1, 2], [3, 4] ]`, `a[b[1] ]`).
-- En una fuente sin parámetros, un valor no puede ir junto a un texto entre comillas, aunque la
-  fuente los junte bien: se escribe con el operador de unir textos.
-- En un dialecto con marcas con nombre, `@p1` y sus hermanos quedan reservados para el motor.
-- Los espacios que suma el motor cambian un poco el texto final. Si la fuente da un error con
-  posición, la posición es del texto final, no del que escribió la persona.
-- `{{now}}` cambia a cada segundo: una consulta que lo usa casi nunca se encuentra en caché.
+- **Reading with variants rejects queries the source would understand fine.** A backslash inside a
+  string, or a `#` or `$$` in a source without parameters, can be enough. The error says where, and it
+  is almost always fixed by writing that part differently. That is the price of writing values into the
+  text; with native parameters it does not happen.
+- In a source without parameters, a long query with many of those marks exceeds the work cap and is
+  rejected (`too_complex`), even if it is not ambiguous.
+- **The list of variants is not complete.** It covers the known differences between sources. The first
+  defense is still `literal`, which the conformance suite tests on every connector.
+- In a dialect that quotes names with brackets, a name starting with `[` (`[[x]`) cannot be written: the
+  parser reads it as a block.
+- In any dialect, two consecutive brackets outside quotes are a block: a list inside another
+  (`[[1, 2], [3, 4]]`) or an index inside another (`a[b[1]]`) are written with a space in between
+  (`[ [1, 2], [3, 4] ]`, `a[b[1] ]`).
+- In a source without parameters, a value cannot go next to a quoted string, even if the source would
+  join them correctly: it is written with the string concatenation operator.
+- In a dialect with named placeholders, `@p1` and its siblings are reserved for the engine.
+- The spaces the engine adds change the final text slightly. If the source reports an error with a
+  position, the position is in the final text, not in what the person wrote.
+- `{{now}}` changes every second: a query that uses it is almost never found in the cache.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Tarea 9 (motor).** Usa `prepareQuery`. El contexto lo arma el servidor en cada consulta:
-  el correo de quien pregunta, los nombres de sus grupos en el espacio, la zona horaria y el
-  primer día de la semana del espacio, y el instante. La huella del historial sale de
-  `normalized`, nunca de los valores. Una fuente `inline` entrega `literal` en su conector.
-- **Tarea 10 (caché).** La llave junta la consulta, `normalized` y `context` (las variables
-  usadas, con su valor). Con `{{user.email}}` la llave es por persona.
-- **Tareas 12 y 13 (conjuntos de datos y editor).** La declaración es la de
-  `dataset-definition`; `@mixto/query` usa ese tipo, sin copia. Lo que un
-  esquema llano no revisa de la declaración (nombres repetidos, mínimo sobre máximo) se revisa
-  al guardar. Un parámetro declarado que el texto no usa no es un error.
-- **Cada conector sin parámetros.** `literal` devuelve un solo valor completo: nada que se
-  pueda leer como dos cosas, ni que dependa de lo que tenga al lado.
+- **Task 9 (engine).** It uses `prepareQuery`. The server builds the context for each query: the
+  requester's email, the names of their groups in the space, the space's time zone and first day of the
+  week, and the instant. The history fingerprint comes from `normalized`, never from the values. An
+  `inline` source provides `literal` in its connector.
+- **Task 10 (cache).** The key combines the query, `normalized` and `context` (the variables used, with
+  their values). With `{{user.email}}` the key is per person.
+- **Tasks 12 and 13 (datasets and editor).** The declaration is the one in `dataset-definition`;
+  `@mixto/query` uses that type, without a copy. Whatever a plain schema does not check in the
+  declaration (repeated names, minimum greater than maximum) is checked on save. A declared parameter
+  the text does not use is not an error.
+- **Each connector without parameters.** `literal` returns a single complete value: nothing that could
+  be read as two things, or that depends on what is next to it.
 
-## Cómo se prueba
+## How it is tested
 
-- `malicious.test.ts` (146 pruebas), la lista de entradas maliciosas: 32 textos hostiles
-  (comillas, barras invertidas, comentarios, marcas de parámetro y de bloque, separadores de
-  línea Unicode, comillas de ancho completo, textos largos) corren contra las dos fuentes de
-  mentira, la que recibe los valores aparte y la que los recibe escritos en el texto, y solo
-  traen las filas que se llaman exactamente así. Además: textos con carácter nulo o Unicode
-  roto, números y fechas que no lo son, listas enormes, variables de contexto mandadas como
-  valor, nombres de objeto (`__proto__`, `constructor`), 21 consultas que una fuente sin
-  parámetros podría leer de otra forma, el tope de trabajo, que lo que el motor pone o quita
-  no forme otra cosa con el texto vecino en ninguna lectura, y los textos armados al azar.
-- `template.test.ts` (15), `compile.test.ts` (20), `parameters.test.ts` (20),
-  `dates.test.ts` (14) y `context.test.ts` (5): la lectura, el armado en cada dialecto, cada
-  tipo de valor, las fechas relativas con zonas horarias y cambios de hora, y el contexto.
+- `malicious.test.ts` (146 tests), the list of malicious inputs: 32 hostile texts (quotes, backslashes,
+  comments, placeholder and block marks, Unicode line separators, full-width quotes, long texts) run
+  against the two fake sources, the one that receives values separately and the one that receives them
+  written into the text, and return only rows with exactly that name. Also: texts with a null character
+  or broken Unicode, numbers and dates that are not, huge lists, context variables sent as values,
+  object names (`__proto__`, `constructor`), 21 queries a source without parameters could read
+  differently, the work cap, that what the engine adds or removes does not form something else with the
+  neighboring text in any reading, and the randomly built texts.
+- `template.test.ts` (15), `compile.test.ts` (20), `parameters.test.ts` (20), `dates.test.ts` (14) and
+  `context.test.ts` (5): reading, building in each dialect, each type of value, relative dates with time
+  zones and clock changes, and the context.
 
-## Cambio de la tarea 26 (ADR 0066, 2026-11-20)
+## Change of task 26 (ADR 0066, 2026-11-20)
 
-Lo que "Anotado, sin cambio" dejó para el equipo quedó cerrado: el dialecto declara cómo se escapan
-los textos entre comillas simples (`stringEscape`), aparte de los nombres. El analizador lee los
-textos con eso y los nombres citados con `identifierEscape`. Para los dialectos que escapan igual
-textos y nombres nada cambia. El detalle, en el
-[ADR 0066](0066-second-round-of-the-connector-contract.md).
+What "Noted, without change" left for the team was closed: the dialect declares how single-quoted
+strings are escaped (`stringEscape`), separately from names. The parser reads strings with that and
+quoted names with `identifierEscape`. Nothing changes for dialects that escape strings and names the
+same way. Details in [ADR 0066](0066-second-round-of-the-connector-contract.md).

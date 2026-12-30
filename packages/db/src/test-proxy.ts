@@ -1,34 +1,36 @@
 /**
- * Un intermediario TCP de prueba entre un pool y Postgres, en la misma máquina, que puede dejar de
- * pasar bytes sin cerrar nada: como una red que se cortó sin aviso (ADR 0088). Las conexiones
- * trabadas no responden nunca, así que lo único que puede terminarlas es quien las usa.
+ * A test TCP middleman between a pool and Postgres, on the same machine, that can stop passing
+ * bytes without closing anything: like a network cut without notice (ADR 0088). The stuck
+ * connections never respond, so the only one that can end them is whoever uses them.
  *
- * - `stall()` traba las conexiones abiertas en ese momento; las que se abren después pasan.
- *   Lo que llega a una trabada se guarda.
- * - `deliver()` entrega lo guardado y las destraba: la red volvió, y lo que estaba en camino llega
- *   tarde. Solo a las que siguen abiertas.
- * - `cut()` corta de golpe las conexiones abiertas, como una base que se reinicia.
- * - `counts()` dice cuántas hay abiertas y cuántas cerró el lado del pool.
+ * - `stall()` gets stuck the connections open at that moment; those opened later pass.
+ *   What arrives at a stuck one is kept.
+ * - `deliver()` delivers what was kept and unsticks them: the network came back, and what was on
+ *   the way arrives
+ *   late. Only to those still open.
+ * - `cut()` abruptly cuts the open connections, like a database that restarts.
+ * - `counts()` says how many are open and how many the pool side closed.
  *
- * Con `{ keepServerOpen: true }` (ADR 0134), el cierre que hace el lado del pool no le llega a la
- * base: su lado queda abierto, como cuando la red murió y la base no se entera de que el cliente
- * se fue. Esa conexión a la base la termina la base (sus plazos de sesión) o `close()`. Sin la
- * opción, todo es como antes: el cierre del pool cierra el lado de la base.
+ * With `{ keepServerOpen: true }` (ADR 0134), the close the pool side makes does not reach the
+ * database: its side stays open, as when the network died and the database does not find out the
+ * client left. That connection to the database is ended by the database (its session deadlines) or
+ * `close()`. Without the option, everything is as before: the pool's close closes the database
+ * side.
  */
 import { connect, createServer, type Server, type Socket } from "node:net";
 
 export interface StallingProxyOptions {
-  /** El cierre del lado del pool no le llega a la base. Por defecto, sí le llega. */
+  /** The close from the pool side does not reach the database. By default, it does. */
   readonly keepServerOpen?: boolean;
 }
 
 export interface StallingProxy {
-  /** La dirección de la base, pasando por el intermediario. */
+  /** The database address, going through the middleman. */
   readonly url: string;
   stall(): void;
   deliver(): void;
   cut(): void;
-  /** Cuántas conexiones abiertas tiene, y cuántas cerró el lado del pool desde que partió. */
+  /** How many open connections it has, and how many the pool side closed since it started. */
   counts(): { open: number; closedByClient: number };
   close(): Promise<void>;
 }
@@ -46,7 +48,7 @@ export async function startStallingProxy(
 ): Promise<StallingProxy> {
   const target = new URL(databaseUrl);
   const pipes = new Set<Pipe>();
-  /** El lado de la base de las conexiones que el pool cerró, si su cierre no le llega. */
+  /** The database side of the connections the pool closed, if its close does not reach it. */
   const keptOpen = new Set<Socket>();
   let closedByClient = 0;
 

@@ -1,7 +1,7 @@
 /**
- * La consulta que envuelve a la de un dataset (ADR 0226). Lo que da contra una fuente de verdad se
- * prueba en la app (`query-pushdown.test.ts`); aquí, lo que se le quita a la consulta del autor y
- * lo que nunca se escribe en el texto.
+ * The query that wraps a dataset's (ADR 0226). What it gives against a real source is tested in the
+ * app (`query-pushdown.test.ts`); here, what is removed from the author's query and what is never
+ * written in the text.
  */
 import { isAppError } from "@mixto/core";
 import { describe, expect, it } from "vitest";
@@ -133,7 +133,7 @@ describe("el orden de la consulta del autor", () => {
     "select row_number() over (order by a) from t",
     "select * from t -- order by a",
     "select * from t order by a = $1",
-    // Una función en el orden puede multiplicar las filas.
+    // A function in the order can multiply the rows.
     "select * from t order by unnest(array[1, 2]), a",
     "select * from t order by lower(a)",
   ])("se deja: %s", (sql) => {
@@ -279,7 +279,7 @@ describe("lo que se escribe", () => {
     );
     expect(out.sql.match(/LEFT JOIN/g)).toHaveLength(2);
     expect(out.sql).toContain("q0.c0 IS NULL AND q1.c0 IS NULL");
-    // Una subconsulta que mira la fila de afuera da cifras malas en MariaDB (ADR 0267).
+    // A subquery that looks at the outer row gives bad figures in MariaDB (ADR 0267).
     expect(out.sql).not.toContain("EXISTS");
     expect(out.sql).not.toContain(" OR ");
     expect(out.params.map((param) => param.value)).toEqual(["a", "b", "d", "e", "c"]);
@@ -426,7 +426,7 @@ describe("las políticas de fila en la primera lectura", () => {
     expect(rowPrefilter(source, losing, access([zona]) as never)).toBeNull();
     const unordered = { ...source, sql: "select * from t" };
     expect(rowPrefilter(unordered, losing, access([zona]) as never)).not.toBeNull();
-    // Perder el orden al numerar las filas no es perderlo al filtrar.
+    // Losing the order on numbering the rows is not losing it on filtering.
     const numbering = { ...DIALECT, grouping: { ...GROUPING, losesQueryOrder: true } };
     expect(rowPrefilter(source, numbering, access([zona]) as never)).not.toBeNull();
   });

@@ -1,6 +1,6 @@
 /**
- * Un agente de prueba: una llave de verdad de una persona, y sus llamadas a la puerta tal como
- * llegan de afuera. Lo que se mira es el texto de la respuesta: es todo lo que el agente recibe.
+ * A test agent: a real key of a person, and its calls to the door as they arrive from outside. What
+ * is looked at is the response text: it is all the agent receives.
  */
 import type { Actor } from "@mixto/core";
 import { type Database, saveAgentSettings, session } from "@mixto/db";
@@ -22,7 +22,7 @@ export interface AgentReply<Data> {
     readonly message: string;
     readonly hint?: string;
   };
-  /** La respuesta tal como sale. */
+  /** The response as it comes out. */
   readonly text: string;
 }
 
@@ -32,14 +32,14 @@ export interface TestAgent<Data> {
   call(name: string, args?: object): Promise<AgentReply<Data>>;
 }
 
-/** El agente de `actor`, con una llave de ese ámbito. */
+/** The agent of `actor`, with a key of that scope. */
 export async function connectAgent<Data>(
   deps: AgentDoorDeps,
   db: Database,
   actor: Actor,
   scope: ToolScope,
 ): Promise<TestAgent<Data>> {
-  // La puerta nace apagada en cada espacio (ADR 0281): un agente de prueba la enciende antes.
+  // The door is born off in each workspace (ADR 0281): a test agent turns it on first.
   await saveAgentSettings(db, {
     workspaceId: actor.workspaceId,
     userId: actor.userId,
@@ -72,7 +72,7 @@ export async function connectAgent<Data>(
       deps,
     );
     const text = await response.text();
-    // La respuesta puede venir como JSON o como un evento con el JSON adentro.
+    // The response can come as JSON or as an event with the JSON inside.
     const json = text.startsWith("{") ? text : (text.match(/^data: (.*)$/m)?.[1] ?? text);
     return JSON.parse(json).result;
   };

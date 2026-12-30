@@ -1,4 +1,4 @@
-/** Política de caché (tarea 10 de F1, ADR 0041): la forma, las columnas y qué política rige. */
+/** Cache policy (task 10 of F1, ADR 0041): the shape, the columns and which policy rules. */
 import { describe, expect, it } from "vitest";
 import {
   CACHE_DURATION_MAX_SECONDS,

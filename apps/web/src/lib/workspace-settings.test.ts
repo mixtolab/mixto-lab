@@ -1,6 +1,6 @@
 /**
- * La zona horaria de los ajustes de un espacio (ADR 0187): se acepta la que el lector de zonas de
- * `@mixto/core` puede leer después, y ninguna otra. Las zonas son datos de la prueba.
+ * The time zone of a workspace's settings (ADR 0187): the one the zone reader of `@mixto/core` can
+ * read afterwards is accepted, and no other. The zones are test data.
  */
 import { isKnownTimeZone, zoneClock } from "@mixto/core";
 import { describe, expect, it } from "vitest";
@@ -68,7 +68,7 @@ describe("el formato regional de un espacio", () => {
 
   it("acepta un idioma con país, con escritura o solo", () => {
     const tags = ["es-CL", "de-DE", "en-IN", "es-419", "es"];
-    // Los demás campos tienen que valer para que haya algo que leer.
+    // The other fields have to be valid for there to be something to read.
     const rest = { ...valid, timezone: "Etc/UTC", currency: "EUR" };
     const kept = tags.map(
       (formatLocale) => workspaceSettingsSchema.parse({ ...rest, formatLocale }).formatLocale,

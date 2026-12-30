@@ -1,7 +1,7 @@
 /**
- * La fuente simulada de la carpeta en la nube responde como la interfaz pública en lo que se usa:
- * el cambio del pedido firmado, qué ve cada cuenta, la búsqueda por nombre dentro de una carpeta,
- * el contenido con `Range` y los permisos de la ficha.
+ * The simulated source of the cloud folder answers like the public interface in what is used: the
+ * exchange of the signed request, what each account sees, the search by name inside a folder, the
+ * content with `Range` and the token permissions.
  */
 import { parseCredentials, signAssertion } from "@mixto/source-kit/service-account";
 import { afterEach, describe, expect, it } from "vitest";
@@ -61,7 +61,7 @@ describe("la carpeta en la nube simulada", () => {
       scope: DRIVE_READ_ONLY_SCOPE,
       nowSeconds: Math.floor(Date.now() / 1000),
     });
-    // El pedido de una cuenta, firmado con la llave de otra.
+    // The request of one account, signed with another's key.
     const [head = "", , signature = ""] = assertion.split(".");
     const claims = Buffer.from(
       JSON.stringify({
@@ -114,7 +114,7 @@ describe("la carpeta en la nube simulada", () => {
       headers: { authorization: `Bearer ${String(body.access_token)}` },
     });
     expect(hidden.status).toBe(404);
-    // Una cuenta que ve el archivo, con una ficha que solo tiene el permiso de los datos.
+    // An account that sees the file, with a token that only has the data permission.
     const viewer = drive.addAccount("solo-datos");
     drive.share(file, viewer, "reader");
     const { body: metadata } = await tokenFor(drive, viewer, DRIVE_METADATA_SCOPE);

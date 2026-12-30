@@ -1,206 +1,206 @@
-# 0188. Las pruebas del hueco frenan la escritura de `pg_type`, no su lectura
+# 0188. The gap tests brake the writing of `pg_type`, not its reading
 
-Fecha: 2026-11-27. Estado: aceptada, revisada. Arreglo. La técnica vive en
-`packages/db/src/test-catalog-gap.ts` (`raceInTheGap`, exportada por `@mixto/db/testing`), y la
-usan las dos pruebas del ADR 0180: «una instancia que crea el diario mientras otra lo confirma
-entre medio…» (`packages/db/src/migrate.test.ts`) y «una instancia que crea las tablas mientras
+Date: 2026-11-27. Status: accepted, reviewed. Fix. The technique lives in
+`packages/db/src/test-catalog-gap.ts` (`raceInTheGap`, exported by `@mixto/db/testing`), and it is
+used by the two tests of ADR 0180: «una instancia que crea el diario mientras otra lo confirma
+entre medio…» (`packages/db/src/migrate.test.ts`) and «una instancia que crea las tablas mientras
 otra las confirma entre medio…» (`packages/platform/src/materialization/store-tables.test.ts`).
-Suma una nota al ADR 0180, «Cómo se prueba». Solo cambian pruebas: el código de las migraciones y
-del almacén queda igual.
+It adds a note to ADR 0180, "How it is tested". Only tests change: the code of the migrations and
+of the store stays the same.
 
-## Qué pasaba
+## What was happening
 
-Las dos pruebas provocan la carrera: otra creación de la misma tabla se confirma entre
-que la instancia mira si el nombre de la tabla está libre y mira si lo está el de su tipo de fila.
-La base contesta entonces «type already exists» (42710). Para abrir ese hueco, una sesión de la
-prueba tomaba `pg_type` entero (`access exclusive`), y la instancia, con su única conexión
-«calentada» antes, se quedaba esperando leer `pg_type` justo al mirar el tipo.
+The two tests provoke the race: another creation of the same table is committed between
+the instance looking whether the table name is free and looking whether that of its row type is.
+The database then answers "type already exists" (42710). To open that gap, a session of the
+test took `pg_type` whole (`access exclusive`), and the instance, with its single connection
+"warmed up" beforehand, was left waiting to read `pg_type` right when looking at the type.
 
-Cayeron dos veces con la máquina cargada: `migrate.test.ts` venció esperando a que la instancia
-llegara al hueco (control), y `store-tables.test.ts` recibió 42P07 en lugar de 42710
-(compuerta de otro cambio). Aisladas pasaban siempre.
+They failed twice with the machine loaded: `migrate.test.ts` timed out waiting for the instance to
+reach the gap (control), and `store-tables.test.ts` received 42P07 instead of 42710
+(gate of another change). Isolated they always passed.
 
-## La causa, con evidencia
+## The cause, with evidence
 
-**La instancia esperaba `pg_type` antes del hueco, porque su caché del catálogo se había vaciado.**
-Crear una tabla busca muchas cosas en `pg_type` antes de mirar el tipo de la tabla: el tipo de cada
-columna, y si los nombres de la secuencia del `SERIAL` están libres. Si la conexión ya las tiene en
-su caché, no lee `pg_type`. Para eso se calentaba. Si la caché está vacía, las lee, y con
-`pg_type` tomado entero se queda esperando ahí, antes de mirar el nombre de la tabla. Al confirmar
-la otra creación, la instancia ve la tabla y contesta 42P07. Si la prueba esperaba ver la
-secuencia creada (`migrate.test.ts`), no la ve nunca y vence.
+**The instance waited for `pg_type` before the gap, because its catalog cache had been emptied.**
+Creating a table looks up many things in `pg_type` before looking at the table's type: the type of each
+column, and whether the names of the `SERIAL` sequence are free. If the connection already has them in
+its cache, it does not read `pg_type`. That is why it was warmed up. If the cache is empty, it reads them, and with
+`pg_type` taken whole it is left waiting there, before looking at the table name. When the
+other creation is committed, the instance sees the table and answers 42P07. If the test expected to see the
+sequence created (`migrate.test.ts`), it never sees it and times out.
 
-**Cómo se vacía la caché sin que nadie la toque.** Cada cambio del catálogo, en cualquier base del
-servidor, deja avisos en una cola que comparten todas las conexiones. Cada conexión los lee al
-tomar un candado, al empezar una sentencia o cuando el servidor le avisa que se está atrasando, si
-está desocupada. La cola tiene un tamaño fijo (`MAXNUMMESSAGES` en
-`src/backend/storage/ipc/sinvaladt.c` de Postgres). Si una conexión no lee y se queda atrás más de
-lo que cabe, el servidor la marca, y al volver a leer vacía su caché entera. Pasa cuando otras
-pruebas hacen mucho DDL en el mismo Postgres y la conexión está esperando un candado o no le toca
-la CPU.
+**How the cache is emptied without anyone touching it.** Each catalog change, in any database of the
+server, leaves notices in a queue shared by all the connections. Each connection reads them on
+taking a lock, on starting a statement or when the server warns it that it is falling behind, if
+it is idle. The queue has a fixed size (`MAXNUMMESSAGES` in
+`src/backend/storage/ipc/sinvaladt.c` of Postgres). If a connection does not read and falls behind more than
+what fits, the server marks it, and on reading again it empties its whole cache. It happens when other
+tests do a lot of DDL in the same Postgres and the connection is waiting for a lock or does not get
+the CPU.
 
-**Lo que se midió.** Con `node brake.mjs <url> <freno> <warm|cold> <journal|store>` (en el PR, con
-su texto): una conexión hace la misma creación que cada prueba, con el freno de antes o el de
-ahora, con la caché caliente o vaciada a propósito. Para vaciarla, la conexión espera un candado
-de la prueba mientras otra base confirma 400 veces crear y borrar una tabla; después se suelta el
-candado. La prueba de la técnica hace lo mismo con una tabla temporal, que deja los mismos avisos
-sin cargar el disco. Lo que mostraba `pg_locks` para esa conexión al quedar frenada, y lo que contestó, en
-Postgres 16 y en 17 (igual en los dos):
+**What was measured.** With `node brake.mjs <url> <freno> <warm|cold> <journal|store>` (in the PR, with
+its text): a connection does the same creation as each test, with the brake of before or that of
+now, with the cache hot or emptied on purpose. To empty it, the connection waits for a lock
+of the test while another database commits 400 times creating and dropping a table; afterwards the
+lock is released. The test of the technique does the same with a temporary table, which leaves the same notices
+without loading the disk. What `pg_locks` showed for that connection on being braked, and what it answered, in
+Postgres 16 and 17 (the same in both):
 
-| Freno                      | Caché    | Lo que esperaba                                                | Contestó |
-| -------------------------- | -------- | -------------------------------------------------------------- | -------- |
-| `access exclusive` (antes) | caliente | leer `pg_type`; tenía `pg_class` y, en el diario, la secuencia | 42710    |
-| `access exclusive` (antes) | vaciada  | leer `pg_type`; no tenía nada más                              | 42P07    |
-| `share` (ahora)            | caliente | escribir `pg_type`; tenía `pg_class` (y la secuencia)          | 42710    |
-| `share` (ahora)            | vaciada  | escribir `pg_type`; tenía `pg_class` (y la secuencia)          | 42710    |
+| Brake                       | Cache   | What it was waiting for                                                | It answered |
+| --------------------------- | ------- | ---------------------------------------------------------------------- | ----------- |
+| `access exclusive` (before) | hot     | reading `pg_type`; it had `pg_class` and, in the journal, the sequence | 42710       |
+| `access exclusive` (before) | emptied | reading `pg_type`; it had nothing else                                 | 42P07       |
+| `share` (now)               | hot     | writing `pg_type`; it had `pg_class` (and the sequence)                | 42710       |
+| `share` (now)               | emptied | writing `pg_type`; it had `pg_class` (and the sequence)                | 42710       |
 
-La fila «antes, vaciada» son las dos fallas de los controles: la del diario vence porque nunca ve
-la secuencia, y la del almacén, que solo miraba la espera, deja pasar el 42P07.
+The row "before, emptied" is the two failures of the controls: that of the journal times out because it never sees
+the sequence, and that of the store, which only looked at the wait, lets the 42P07 through.
 
-Lo que no se reprodujo con carga natural está en «La serie».
+What was not reproduced with natural load is in "The series".
 
-## Decisión
+## Decision
 
-1. **El freno no deja escribir `pg_type`, pero sí leerlo:** `lock table pg_catalog.pg_type in
-   share mode`. La instancia hace todas sus búsquedas, en la caché o leyendo `pg_type`. Ya miró el
-   nombre de la tabla y el de su tipo, sin ver la otra creación, que no se confirmó. Se queda
-   esperando para escribir el tipo de su tabla. Ahí se confirma la otra y se suelta el freno. Al
-   escribir, la base encuentra el tipo de la otra y contesta 42710 desde `TypeCreate`
-   (`pg_type.c`, lo dice el error que llega). Es la misma carrera: la otra creación se confirma
-   después de que la instancia miró el nombre. No depende de la caché.
-2. **La señal de que llegó es una sola, la misma para las dos pruebas:** un proceso de la base
-   espera `RowExclusiveLock` sobre `pg_type`. Ya no hace falta ver la secuencia, comparar la
-   sentencia ni calentar la conexión, y las pruebas ya no lo hacen.
-3. **Un solo lugar.** `raceInTheGap({ db, monitor, instance, theirs, run })` abre la otra creación
-   sin confirmar, pone el freno, corre lo de la instancia, espera a que llegue, confirma, suelta y
-   devuelve cómo terminó. Anota los errores de las sentencias de la instancia, tanto las de
-   `pool.query` como las de las conexiones que presta el pool.
-4. **No da por buena una corrida que no pasó por el hueco.** Falla, con lo que mostraban
-   `pg_stat_activity` y `pg_locks` para cada proceso de la base de la prueba, si la instancia:
-   - no llega al freno en 25 s (lo corta `vi.waitFor`),
-   - termina sin llegar,
-   - o llega y no choca con 42710.
+1. **The brake does not let `pg_type` be written, but does let it be read:** `lock table pg_catalog.pg_type in
+   share mode`. The instance does all its lookups, in the cache or reading `pg_type`. It already looked at the
+   table name and that of its type, without seeing the other creation, which was not committed. It is left
+   waiting to write the type of its table. There the other is committed and the brake released. On
+   writing, the database finds the type of the other and answers 42710 from `TypeCreate`
+   (`pg_type.c`, the error that arrives says so). It is the same race: the other creation is committed
+   after the instance looked at the name. It does not depend on the cache.
+2. **The signal that it arrived is a single one, the same for the two tests:** a process of the database
+   waits for `RowExclusiveLock` on `pg_type`. It is no longer necessary to see the sequence, compare the
+   statement or warm up the connection, and the tests no longer do so.
+3. **A single place.** `raceInTheGap({ db, monitor, instance, theirs, run })` opens the other creation
+   without committing, puts the brake, runs the instance's thing, waits for it to arrive, commits, releases and
+   returns how it ended. It notes the errors of the instance's statements, both those of
+   `pool.query` and those of the connections the pool lends.
+4. **It does not accept a run that did not go through the gap.** It fails, with what
+   `pg_stat_activity` and `pg_locks` showed for each process of the test database, if the instance:
+   - does not reach the brake in 25 s (`vi.waitFor` cuts it),
+   - ends without arriving,
+   - or arrives and does not collide with 42710.
 
-   Si falla con la instancia todavía corriendo, corta sus procesos antes de soltar el freno (ver
-   «Cambios de la revisión»).
+   If it fails with the instance still running, it cuts its processes before releasing the brake (see
+   "Changes from the review").
 
-   Antes, la del diario podía pasar con un 42P07 si la instancia se frenaba después de crear la
-   secuencia y antes del hueco.
+   Before, that of the journal could pass with a 42P07 if the instance was braked after creating the
+   sequence and before the gap.
 
-## Lo que se supone
+## What is assumed
 
-- **Que la primera escritura de `pg_type` de la sentencia es la del tipo de la tabla.** Las
-  secuencias no tienen tipo de fila, y el error lo confirma: nombra el tipo de la tabla. Si una
-  versión de Postgres escribiera antes otro tipo, la instancia se frenaría ahí: se le confirma la
-  otra creación antes de tiempo, contesta otra cosa, y `raceInTheGap` falla diciendo que no chocó.
-  No queda verde sin probar nada.
-- **Que la cola de avisos y su vaciado son como se describen.** Lo comprueba la prueba de la propia
-  técnica: la conexión vaciada espera `pg_type` al nombrar un tipo que antes conocía. Si dejara de
-  vaciarse, esa prueba falla diciendo que la caché no se vació.
-- **Que el montaje de la prueba y los 25 s de `raceInTheGap` caben en el plazo de la prueba** (60 s
-  las dos del ADR 0180). Si no caben, vitest da la prueba por vencida y el texto de la falla no
-  llega. Con carga 73, la del diario falló a los 49 s y la del almacén a los 40 s, con su texto
-  (revisión): el margen que quedó fue de 11 s. No se midió el montaje aparte.
+- **That the first write of `pg_type` of the statement is that of the table's type.** The
+  sequences have no row type, and the error confirms it: it names the table's type. If a
+  version of Postgres wrote another type first, the instance would brake there: the
+  other creation is committed to it too early, it answers something else, and `raceInTheGap` fails saying it did not collide.
+  It does not stay green without testing anything.
+- **That the notice queue and its emptying are as described.** The test of the
+  technique itself checks it: the emptied connection waits for `pg_type` on naming a type it knew before. If it stopped
+  being emptied, that test fails saying the cache was not emptied.
+- **That the setup of the test and the 25 s of `raceInTheGap` fit in the test deadline** (60 s
+  the two of ADR 0180). If they do not fit, vitest declares the test timed out and the text of the failure does not
+  arrive. With load 73, that of the journal failed at 49 s and that of the store at 40 s, with its text
+  (review): the margin left was 11 s. The setup was not measured apart.
 
-## Cómo se prueba
+## How it is tested
 
-En `packages/db/src/test-catalog-gap.test.ts`:
+In `packages/db/src/test-catalog-gap.test.ts`:
 
 - «con la caché del catálogo de la instancia vacía, la creación llega al hueco y choca con 42710».
-  Vacía la caché de la conexión como en el experimento. Comprueba que se vació: con `pg_type`
-  tomado entero, nombrar un tipo que la conexión conocía la hace esperar. Después corre la carrera.
-  Con el freno de antes da rojo: la instancia espera leer `pg_type` sin haber creado nada, y la
-  falla lo dice.
+  It empties the connection's cache as in the experiment. It checks that it was emptied: with `pg_type`
+  taken whole, naming a type the connection knew makes it wait. Afterwards it runs the race.
+  With the brake of before it gives red: the instance waits to read `pg_type` without having created anything, and the
+  failure says so.
 - «si la instancia espera otra cosa antes del hueco, la falla dice qué esperaba cada proceso»,
-  «si la instancia termina sin escribir pg_type…» y «si la instancia llega al freno y no choca…».
-  Sin la comprobación del 42710, la última da rojo.
+  «si la instancia termina sin escribir pg_type…» and «si la instancia llega al freno y no choca…».
+  Without the check of the 42710, the last one gives red.
 
-Las dos pruebas del ADR 0180 usan `raceInTheGap` y comprueban el texto del 42710. Con el
-`migrate.ts` y el `postgres.ts` de antes (`f4c2e799^1`), las dos dan rojo porque la
-instancia termina con ese 42710.
+The two tests of ADR 0180 use `raceInTheGap` and check the text of the 42710. With the
+`migrate.ts` and the `postgres.ts` of before (`f4c2e799^1`), both give red because the
+instance ends with that 42710.
 
-### La serie
+### The series
 
-Con `serie.sh <etiqueta> 1 10 <antes|despues> 2` (en el PR, con su texto). Cada corrida pasa por el
-turno y tiene la carga de la compuerta (`arrancarCarga`, 12 procesos). Dos sesiones, cada una en su
-base del mismo Postgres, crean y borran tablas temporales sin parar. Corren a la vez un vitest de
-`@mixto/db` y otro de `@mixto/platform`. «Antes» son las pruebas de main con una línea más, que
-guarda lo que mostraba `pg_locks` para la instancia al vencer o al soltarla (`DIAG701`).
+With `serie.sh <etiqueta> 1 10 <antes|despues> 2` (in the PR, with its text). Each run goes through the
+turn and has the load of the gate (`arrancarCarga`, 12 processes). Two sessions, each in its own
+database of the same Postgres, create and drop temporary tables without stopping. A vitest of
+`@mixto/db` and another of `@mixto/platform` run at once. "Before" are the tests of main with one more line, which
+keeps what `pg_locks` showed for the instance on timing out or on releasing it (`DIAG701`).
 
-| Serie                   | Corridas | Carga al final (1 min) | Diario    | Almacén   | `test-catalog-gap` |
-| ----------------------- | -------- | ---------------------- | --------- | --------- | ------------------ |
-| «antes» (freno de main) | 10       | de 24 a 56             | 7 en rojo | 9 en rojo | (no existe)        |
-| «después» (`bad76068`)  | 10       | de 20 a 39             | 10 de 10  | 10 de 10  | 10 de 10 (4 cada)  |
+| Series                  | Runs | Load at the end (1 min) | Journal  | Store    | `test-catalog-gap` |
+| ----------------------- | ---- | ----------------------- | -------- | -------- | ------------------ |
+| "before" (main's brake) | 10   | 24 to 56                | 7 in red | 9 in red | (does not exist)   |
+| "after" (`bad76068`)    | 10   | 20 to 39                | 10 of 10 | 10 of 10 | 10 of 10 (4 each)  |
 
-Las 16 fallas de «antes» muestran lo mismo: la instancia espera leer `pg_type` (`AccessShareLock`)
-sin otra relación tomada. La del diario vence; la del almacén vence o recibe 42P07. Es la carga
-natural, sin vaciar la caché a propósito. Con cuatro sesiones de DDL en tablas comunes y sin la
-carga de la compuerta, el autor del issue no la reprodujo (15 de 15). Con ocho sesiones en tablas
-comunes, crear y borrar las bases de prueba esperó tanto al disco que las pruebas vencieron antes de
-llegar a la carrera: esa intensidad se descartó.
+The 16 failures of "before" show the same: the instance waits to read `pg_type` (`AccessShareLock`)
+without another relation taken. That of the journal times out; that of the store times out or receives 42P07. It is the natural
+load, without emptying the cache on purpose. With four DDL sessions on ordinary tables and without the
+load of the gate, the author of the issue did not reproduce it (15 of 15). With eight sessions on ordinary
+tables, creating and dropping the test databases waited so much for the disk that the tests timed out before
+getting to the race: that intensity was discarded.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Una prueba que necesite frenar una sesión dentro de una sentencia del servidor frena una
-  **escritura** que la sentencia hace siempre, no una lectura que la caché puede ahorrar.
-- Si otra creación fuera de candado necesita su prueba de carrera (ADR 0180, «Para las tareas que
-  siguen»), usa `raceInTheGap`. Sirve para cualquier `create table` cuyo tipo de fila choque.
-- Un hueco que no pase por escribir `pg_type` (un índice, un esquema) necesita su propio freno. La
-  misma idea vale: el freno se pone sobre la escritura.
+- A test that needs to brake a session inside a server statement brakes a
+  **write** the statement always makes, not a read the cache may spare.
+- If another creation outside a lock needs its race test (ADR 0180, "For the tasks that
+  follow"), it uses `raceInTheGap`. It serves for any `create table` whose row type collides.
+- A gap that does not go through writing `pg_type` (an index, a schema) needs its own brake. The
+  same idea holds: the brake is put on the write.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión del 27-nov-2026 (PR de revisión sobre `claude/arreglo-701`). Un grave, arreglado.
+Review of 27-Nov-2026 (review PR over `claude/arreglo-701`). One serious finding, fixed.
 
-**Grave: cuando la instancia no llegaba al freno, la del diario podía vencer sin decir por qué.**
-Pasaba con la máquina cargada, que es justo lo que pide otro cambio. Al fallar, `raceInTheGap` deshacía
-la otra creación y soltaba el freno, pero no paraba a la instancia. La del diario seguía y migraba
-entera. El `closeDatabase` de la prueba esperaba a que terminara, porque `pool.end()` de `pg-pool`
-espera las conexiones prestadas. El comentario decía lo contrario («la corta quien cierra su
-pool»). Con carga, esa migración pasaba los 60 s de la prueba, y vitest se quedaba con su «Test
-timed out in 60000ms», sin `pg_locks` ni `pg_stat_activity`.
+**Serious: when the instance did not reach the brake, that of the journal could time out without saying why.**
+It happened with the machine loaded, which is exactly what another change asks. On failing, `raceInTheGap` undid
+the other creation and released the brake, but did not stop the instance. That of the journal went on and migrated
+whole. The `closeDatabase` of the test waited for it to finish, because `pool.end()` of `pg-pool`
+waits for the lent connections. The comment said the opposite ("it is cut by whoever closes its
+pool"). Under load, that migration went past the 60 s of the test, and vitest was left with its "Test
+timed out in 60000ms", without `pg_locks` or `pg_stat_activity`.
 
-Cómo se vio:
+How it was seen:
 
-- con el freno de antes puesto a propósito en `raceInTheGap` y la carga de la serie (carga 52), la
-  del diario dio «Test timed out in 60000ms»;
-- sin carga, la misma falla llegó a los 25,8 s con su texto, porque migrar ahí toma menos de 1 s.
+- with the brake of before put on purpose in `raceInTheGap` and the load of the series (load 52), that
+  of the journal gave "Test timed out in 60000ms";
+- without load, the same failure arrived at 25.8 s with its text, because migrating there takes less than 1 s.
 
-**El arreglo.** Si `raceInTheGap` falla antes de que termine `run`, corta los procesos de la
-instancia con `pg_terminate_backend` antes de soltar el freno y la otra creación (`stopInstance`).
+**The fix.** If `raceInTheGap` fails before `run` ends, it cuts the processes of the
+instance with `pg_terminate_backend` before releasing the brake and the other creation (`stopInstance`).
 
-- Son de la instancia:
-  - los procesos de las conexiones que su pool le prestó;
-  - los que aparecieron en la base de la prueba después de empezar `run`. Así entra también una
-    conexión que todavía se está abriendo (en el volcado, la instancia esperaba en el `set_config`
-    de `TimedPool`).
-- `pg-pool` le quita su escucha de errores a la conexión que presta. Por eso, antes de cortarla, se
-  le pone una: el corte no deja un error sin dueño.
-- Si alguno sigue vivo, la falla lo dice.
-- En el texto de la falla, esos procesos salen como «the instance», no como «another session».
+- They are of the instance:
+  - the processes of the connections its pool lent it;
+  - those that appeared in the test database after `run` started. That way also comes in a
+    connection that is still opening (in the dump, the instance waited in the `set_config`
+    of `TimedPool`).
+- `pg-pool` removes its error listener from the connection it lends. That is why, before cutting it, one is
+  put on it: the cut does not leave an error without an owner.
+- If any stays alive, the failure says so.
+- In the text of the failure, those processes come out as «the instance», not as «another session».
 
-La prueba nueva es «si la instancia no llega al freno, la falla la corta y lo que tenía pendiente
-no sigue» (`test-catalog-gap.test.ts`). La instancia queda esperando un candado de la prueba y
-tiene algo pendiente después. Sin el corte da rojo, porque la instancia sigue esperando el
-candado. Con el freno de antes y carga 73, la del diario ahora falla a los 49 s con su texto y
-nombra a la instancia.
+The new test is «si la instancia no llega al freno, la falla la corta y lo que tenía pendiente
+no sigue» (`test-catalog-gap.test.ts`). The instance is left waiting for a lock of the test and
+has something pending afterwards. Without the cut it gives red, because the instance keeps waiting for the
+lock. With the brake of before and load 73, that of the journal now fails at 49 s with its text and
+names the instance.
 
-Lo demás se comprobó y se sostiene:
+The rest was checked and holds:
 
-- El freno en `share mode`, en Postgres 16 y 17, con la caché caliente y vaciada, en las formas del
-  diario, del almacén y con `identity`: la instancia espera `RowExclusiveLock` sobre `pg_type` con
-  su secuencia ya creada, y contesta 42710.
-- La otra creación no retiene candados de catálogo hasta confirmar, así que poner el freno no
-  espera.
-- Con el `migrate.ts` y el `postgres.ts` de antes, las dos dan rojo por el 42710 de
+- The brake in `share mode`, in Postgres 16 and 17, with the cache hot and emptied, in the shapes of the
+  journal, of the store and with `identity`: the instance waits for `RowExclusiveLock` on `pg_type` with
+  its sequence already created, and answers 42710.
+- The other creation holds no catalog locks until committing, so putting the brake does not
+  wait.
+- With the `migrate.ts` and the `postgres.ts` of before, both give red because of the 42710 of
   `TypeCreate`.
-- Serie de la revisión, con la carga de la compuerta y cuatro sesiones de DDL en otras bases:
-  - el freno de main dio 3 de 3 en rojo las dos pruebas (carga de 28 a 57);
-  - el del PR dio 6 de 6 en verde las seis (carga de 37 a 60).
-- Sin la comprobación del 42710, «llega al freno y no choca» da rojo.
+- Series of the review, with the load of the gate and four DDL sessions in other databases:
+  - main's brake gave 3 of 3 in red for the two tests (load 28 to 57);
+  - that of the PR gave 6 of 6 in green for all six (load 37 to 60).
+- Without the check of the 42710, «llega al freno y no choca» gives red.
 
-Una precisión de «Lo que se supone»: `raceInTheGap` acepta cualquier 42710. Si la sentencia
-escribiera antes otro tipo que también choca, la falla no la daría `raceInTheGap` sino la
-aserción de cada prueba sobre el texto, que nombra el tipo de la tabla. Pasaría con una versión
-que le diera tipo de fila a la secuencia del `SERIAL`. En 16 y 17 no lo tiene; otras versiones no
-se probaron.
+A precision of "What is assumed": `raceInTheGap` accepts any 42710. If the statement
+wrote another type first that also collides, the failure would not be given by `raceInTheGap` but by the
+assertion of each test on the text, which names the table's type. It would happen with a version
+that gave a row type to the `SERIAL` sequence. In 16 and 17 it does not have one; other versions were not
+tested.

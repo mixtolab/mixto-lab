@@ -1,12 +1,12 @@
 /**
- * La receta de la guía para pasar la plantilla a la familia `sql` (sección 5 de
- * `docs/connectors/guide.md`), hecha aquí paso a paso y medida con la suite. Antes era una
- * medición a mano; ahora, si la suite cambia y la receta deja de alcanzar, esta prueba falla.
- * Esta carpeta (`verificacion/`) no se copia a un conector nuevo.
+ * The guide's recipe to move the template to the `sql` family (section 5 of
+ * `docs/connectors/guide.md`), done here step by step and measured with the suite. Before it was a
+ * manual measurement; now, if the suite changes and the recipe stops being enough, this test fails.
+ * This folder (`verificacion/`) is not copied into a new connector.
  *
- * Dos variantes: con la credencial y la red de la plantilla, y como una fuente local, sin red ni
- * credencial. La fuente de mentira no escribe su propio lector de consultas: usa
- * `planMemoryQuery`, de `@mixto/connectors/testing`, que entiende justo las consultas de la suite.
+ * Two variants: with the template's credential and network, and as a local source, without network
+ * or credential. The fake source does not write its own query reader: it uses `planMemoryQuery`,
+ * from `@mixto/connectors/testing`, which understands just the suite's queries.
  */
 import {
   type AnyConnector,
@@ -37,9 +37,9 @@ import { describe, expect, it } from "vitest";
 import { PLANTILLA_CONNECTION_FIELDS, PLANTILLA_MANIFEST } from "../src/manifest";
 import { missingChecks } from "../src/testing/required-checks";
 
-// ── Cambio 1: el manifiesto. Familia `sql`, sin `resource`, con su dialecto ───────────────
+// ── Change 1: the manifest. `sql` family, without `resource`, with its dialect ────────────
 
-/** El dialecto de una fuente que recibe los valores como texto, como el de la fuente en memoria. */
+/** The dialect of a source that receives values as text, like that of the in-memory source. */
 const DIALECT: SqlDialect = {
   name: "mi-sql",
   identifierQuote: "double_quote",
@@ -69,7 +69,7 @@ const SQL_MANIFEST: ConnectorManifest = {
   dialect: DIALECT,
 };
 
-/** La misma, como fuente local: un archivo del servidor, sin red ni credencial. */
+/** The same one, as a local source: a file on the server, without network or credential. */
 const LOCAL_MANIFEST: ConnectorManifest = {
   ...SQL_MANIFEST,
   id: "plantilla-sql-local",
@@ -79,7 +79,7 @@ const LOCAL_MANIFEST: ConnectorManifest = {
   requirements: ["local_files"],
 };
 
-// ── Cambios 2 y 4: la costura (`scan` pasa a `execute`) y la fuente de mentira ───────────
+// ── Changes 2 and 4: the seam (`scan` becomes `execute`) and the fake source ──────────────
 
 interface Account {
   readonly user: string;
@@ -131,7 +131,7 @@ function linkOf(source: Source, account: Account | undefined): Link {
       return writes ? "detected" : "not_detected";
     },
     execute(request, call) {
-      // Una consulta mal escrita, o una tabla o columna que no existe, sale como `syntax`.
+      // A badly written query, or a table or column that does not exist, comes out as `syntax`.
       const { table, rows: raws } = planMemoryQuery(
         (path) => source.tables.find((t) => t.path.join("\u0000") === path.join("\u0000")),
         request,
@@ -155,7 +155,7 @@ function linkOf(source: Source, account: Account | undefined): Link {
   };
 }
 
-// ── Cambio 3: el conector. En la sesión, `read` pasa a `execute` ─────────────────────────
+// ── Change 3: the connector. In the session, `read` becomes `execute` ─────────────────────
 
 const HOST = "datos.ejemplo.test";
 const ADDRESS = "10.20.30.40";
@@ -164,7 +164,7 @@ const FILE = "datos-inventados.db";
 
 function sqlConnector(manifest: ConnectorManifest, sources: readonly Source[]): AnyConnector {
   const local = !manifest.requirements.includes("outbound_network");
-  /** Llega a la fuente. Una local no tiene servidor que encontrar: no pide la red. */
+  /** Reaches the source. A local one has no server to find: it does not ask for the network. */
   const reach = async (
     config: Readonly<Record<string, unknown>>,
     network: { endpoint(target: { host: string; port: number }): Promise<{ host: string }> },
@@ -214,7 +214,7 @@ function sqlConnector(manifest: ConnectorManifest, sources: readonly Source[]): 
         passed("write_check");
         return testReport(steps, { writeAccess });
       } catch (error) {
-        // El paso que falló es el primero que no llegó a pasar.
+        // The step that failed is the first that did not get to pass.
         const failed = ORDER.find((step) => !steps.some((done) => done.step === step));
         steps.push(failedStep(failed ?? "read", error));
         return testReport(steps);
@@ -235,7 +235,7 @@ function sqlConnector(manifest: ConnectorManifest, sources: readonly Source[]): 
             truncated: source.tables.length > request.maxResources,
           };
         },
-        // Ya no hay `firstRows`: los límites los trae la petición.
+        // There is no `firstRows` any more: the request brings the limits.
         async execute(request, call) {
           link.checkRead();
           const { table, rows } = link.execute(request, call);
@@ -262,7 +262,7 @@ function sqlConnector(manifest: ConnectorManifest, sources: readonly Source[]): 
   };
 }
 
-// ── Cambio 5: el arnés. Sin `read`, y con una consulta lenta ─────────────────────────────
+// ── Change 5: the harness. Without `read`, and with a slow query ──────────────────────────
 
 const PASSWORD = "clave-de-prueba-7f3a";
 const NAMESPACE = "conformidad";
@@ -318,8 +318,8 @@ function sqlHarness(manifest: ConnectorManifest): ConformanceHarness {
         },
       };
       if (local) {
-        // Sin credencial no hay una equivocada, ni una cuenta sin permiso; sin red no hay un
-        // servidor al que no se llegue. La suite lo salta, diciéndolo.
+        // Without a credential there is no wrong one, nor an account without permission; without
+        // network there is no server one cannot reach. The suite skips it, saying so.
         return { ...common, network: createTestContext().network, config: { file: FILE } };
       }
       const config = { host: HOST, port: PORT, user: "lectora", password: PASSWORD };
@@ -339,7 +339,7 @@ function sqlHarness(manifest: ConnectorManifest): ConformanceHarness {
   };
 }
 
-// ── Lo que mide ──────────────────────────────────────────────────────────────────────────
+// ── What it measures ─────────────────────────────────────────────────────────────────────
 
 const idsOf = (report: Awaited<ReturnType<typeof runConformance>>, status: string) =>
   report.checks.filter((check) => check.status === status).map((check) => check.id);
@@ -361,7 +361,7 @@ describe("la plantilla convertida a la familia sql", () => {
       "read_only_session",
     ]);
     expect(idsOf(report, "passed")).toHaveLength(23);
-    // El mínimo que exige `conformance.test.ts` sale del manifiesto: no hubo que tocarlo.
+    // The minimum `conformance.test.ts` demands comes from the manifest: it did not need touching.
     expect(missingChecks(harness.connector.manifest, report)).toEqual([]);
   }, 120_000);
 
@@ -382,7 +382,8 @@ describe("la plantilla convertida a la familia sql", () => {
     ]);
     expect(idsOf(report, "passed")).toHaveLength(19);
     expect(missingChecks(harness.connector.manifest, report)).toEqual([]);
-    // No pidió la red ni una vez: por eso pasa `requirements` sin declarar `outbound_network`.
+    // It did not ask for the network once: that is why it passes `requirements` without declaring
+    // `outbound_network`.
     expect(idsOf(report, "passed")).toContain("requirements");
   }, 120_000);
 

@@ -1,8 +1,8 @@
 /**
- * Una fila `query_run.pruned` por día y por espacio, también cuando una corrida trae la hora de
- * ayer (ADR 0135). Parte del recorrido del informe de la frontera F1-3 (grave 2) y suma las
- * pruebas del candado, de la señal de corte y de dos corridas vivas a la vez. Los espacios y las
- * cantidades son inventados; la hora de la base se maneja con un reloj de prueba.
+ * One `query_run.pruned` row per day and per workspace, also when a run carries yesterday's time
+ * (ADR 0135). It starts from the walkthrough of the report of frontier F1-3 (serious 2) and adds
+ * the tests of the lock, of the cut signal and of two live runs at once. The workspaces and amounts
+ * are made up; the database time is handled with a test clock.
  */
 import { createLogger, uuidv7 } from "@mixto/core";
 import {
@@ -20,8 +20,8 @@ import { closePruneDays, lockPruneDays, pruneQueryRuns } from "./query-run-prune
 
 const DAY = 24 * 3600_000;
 const RETENTION = 90 * DAY;
-const nowX = new Date("2030-03-10T23:59:50.000Z"); // la corrida X se tomó el día D
-const nowY = new Date("2030-03-11T00:05:00.000Z"); // la corrida Y, el día D+1
+const nowX = new Date("2030-03-10T23:59:50.000Z"); // run X took place on day D
+const nowY = new Date("2030-03-11T00:05:00.000Z"); // run Y, on day D+1
 
 let t: TestDatabase;
 let db: Database;
@@ -58,7 +58,7 @@ async function insertOld(workspaceId: string, count: number, now: Date): Promise
     from generate_series(1, ${count})`);
 }
 
-/** Un reloj de la base que la prueba mueve a mano: la base "ya está en" la hora que se le dé. */
+/** A database clock the test moves by hand: the database "is already at" the time given to it. */
 function testClock(initial: Date) {
   const state = { at: initial };
   return { state, read: async (_tx: DatabaseExecutor): Promise<Date> => state.at };
@@ -73,7 +73,7 @@ async function closedDays(workspaceId: string): Promise<{ day: string; runs: num
   return rows.map((row) => row.after as { day: string; runs: number });
 }
 
-/** Cuántas conexiones esperan el turno de un espacio (`for no key update` sobre su fila). */
+/** How many connections wait for a workspace's turn (`for no key update` on its row). */
 async function waitingOnTurn(): Promise<number> {
   const rows = await db.execute<{ n: number }>(
     sql`select count(*)::int as n from pg_stat_activity
@@ -96,20 +96,20 @@ describe("una fila por día y por espacio con una corrida que trae la hora de ay
   it("la suma tardía de X no reabre el día que Y ya cerró", async () => {
     const id = await newWorkspace();
     const clock = testClock(nowX);
-    // 1. X borra su primer lote: suma 30 al día D.
+    // 1. X deletes its first batch: it adds 30 to day D.
     await insertOld(id, 30, nowX);
     expect(await pruneQueryRuns(db, nowX, RETENTION, { clock: clock.read })).toBe(30);
-    // 2. Y corre entera y cierra el día D con 30. La base ya está en D+1.
+    // 2. Y runs whole and closes day D with 30. The database is already at D+1.
     clock.state.at = nowY;
     await pruneQueryRuns(db, nowY, RETENTION, { clock: clock.read });
     expect(await closePruneDays(db, nowY)).toBe(1);
-    // 3. X sigue con su hora del día D y borra más historial vencido: va al día abierto.
+    // 3. X goes on with its day D time and deletes more expired history: it goes to the open day.
     await insertOld(id, 20, nowX);
     expect(await pruneQueryRuns(db, nowX, RETENTION, { clock: clock.read })).toBe(20);
     expect(await db.select().from(queryRunPruneDay)).toMatchObject([
       { day: "2030-03-11", runs: 20 },
     ]);
-    // 4. Los cierres siguientes cierran cada día una sola vez.
+    // 4. The following closes close each day only once.
     expect(await closePruneDays(db, new Date("2030-03-11T01:05:00.000Z"))).toBe(0);
     expect(await closePruneDays(db, new Date("2030-03-12T01:05:00.000Z"))).toBe(1);
 
@@ -138,7 +138,7 @@ describe("el candado entre la suma y el cierre", () => {
     const isHeld = new Promise<void>((resolve) => {
       held = resolve;
     });
-    // Quien tiene el candado (un cierre) lo suelta cuando ya pasó la medianoche.
+    // Whoever has the lock (a close) releases it when midnight has already passed.
     const holder = db.transaction(async (tx) => {
       await lockPruneDays(tx, id);
       held();
@@ -151,7 +151,7 @@ describe("el candado entre la suma y el cierre", () => {
       return n;
     });
     await untilWaitingOnTurn(() => done);
-    clock.state.at = nowY; // pasa la medianoche mientras la suma espera
+    clock.state.at = nowY; // midnight passes while the sum waits
     released();
     await holder;
     expect(await prune).toBe(4);
@@ -164,7 +164,7 @@ describe("el candado entre la suma y el cierre", () => {
     const id = await newWorkspace();
     const clock = testClock(nowX);
     await insertOld(id, 6, nowX);
-    await pruneQueryRuns(db, nowX, RETENTION, { clock: clock.read }); // día D con 6
+    await pruneQueryRuns(db, nowX, RETENTION, { clock: clock.read }); // day D with 6
     let released!: () => void;
     const hold = new Promise<void>((resolve) => {
       released = resolve;
@@ -173,7 +173,7 @@ describe("el candado entre la suma y el cierre", () => {
     const isHeld = new Promise<void>((resolve) => {
       held = resolve;
     });
-    // Una suma en curso: tiene el candado y suma 5 más al día D antes de soltarlo.
+    // A sum in progress: it has the lock and adds 5 more to day D before releasing it.
     const adder = db.transaction(async (tx) => {
       await lockPruneDays(tx, id);
       held();
@@ -213,8 +213,8 @@ describe("el turno es la fila del espacio, no un número suelto", () => {
       held = resolve;
     });
     const advisory: number[] = [];
-    // Los candados de aviso de esta conexión (el semáforo de las pruebas ya trae los suyos): tomar
-    // el turno no suma ninguno.
+    // The advisory locks of this connection (the test semaphore already brings its own): taking the
+    // turn adds none.
     const countAdvisory = async (tx: DatabaseExecutor): Promise<number> => {
       const rows = await tx.execute<{ n: number }>(
         sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and pid = pg_backend_pid()`,
@@ -230,7 +230,8 @@ describe("el turno es la fila del espacio, no un número suelto", () => {
     });
     await isHeld;
     try {
-      // Otro espacio suma y cierra sin esperar; el historial del espacio tomado se puede insertar.
+      // Another workspace adds and closes without waiting; the history of the taken workspace can
+      // be inserted.
       expect(await pruneQueryRuns(db, nowX, RETENTION)).toBe(3);
       expect(await closePruneDays(db, nowY)).toBe(1);
       await insertOld(a, 2, nowX);
@@ -248,7 +249,7 @@ describe("la señal de corte", () => {
     const id = await newWorkspace();
     await insertOld(id, 25, nowX);
     const controller = new AbortController();
-    // El reloj corre dentro del primer lote: ahí el programador da la tarea por fallida.
+    // The clock moves within the first batch: there the scheduler gives the task up as failed.
     const clock = async (_tx: DatabaseExecutor): Promise<Date> => {
       controller.abort();
       return nowX;
@@ -289,16 +290,16 @@ describe("dos corridas vivas a la vez, una con la hora de ayer", () => {
     const lateRun = async (): Promise<void> => {
       for (let i = 0; i < rounds; i += 1) {
         await insertOld(id, perRound, nowX);
-        // La corrida atrasada conserva la hora de ayer.
+        // The delayed run keeps yesterday's time.
         await pruneQueryRuns(db, nowX, RETENTION, { clock: clock.read, batchSize: 3 });
         if (i === 3) midnight = true;
       }
     };
     const freshRun = async (): Promise<void> => {
       for (let i = 0; i < rounds; i += 1) {
-        // Una sola lectura por vuelta, y el reloj avanza antes de usar esa hora: el `now` del
-        // cierre nunca va por delante de la hora de la base (ADR 0135, "Lo que se supone"). Si la
-        // medianoche pasa a mitad de vuelta, la toma la vuelta siguiente.
+        // A single read per round, and the clock moves forward before using that time: the `now` of
+        // the close never runs ahead of the database time (ADR 0135, "What is assumed, and what happens if it fails"). If
+        // midnight passes mid-round, the next round takes it.
         const now = midnight ? nowY : nowX;
         clock.state.at = now;
         await pruneQueryRuns(db, now, RETENTION, { clock: clock.read, batchSize: 3 });
@@ -306,7 +307,7 @@ describe("dos corridas vivas a la vez, una con la hora de ayer", () => {
       }
     };
     await Promise.all([lateRun(), freshRun()]);
-    // Lo que quede, también al día siguiente de todo.
+    // Whatever remains, also the day after everything.
     clock.state.at = new Date("2030-03-13T00:00:00.000Z");
     await pruneQueryRuns(db, clock.state.at, RETENTION, { clock: clock.read });
     clock.state.at = new Date("2030-03-14T00:00:00.000Z");

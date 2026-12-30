@@ -1,237 +1,237 @@
-# 0183. La ruta de datos en lote
+# 0183. The batch data route
 
-Fecha: 2026-11-27. Estado: aceptada, revisada. Tarea 8 de F2. Toca el motor
-(`query-run.ts`) y la entrada de formas: lleva revisión propia. Lo marcado como propuesta no lo
-pedía el plan.
+Date: 2026-11-27. Status: accepted, reviewed. F2 task 8. It touches the engine
+(`query-run.ts`) and the shape entry: it carries its own review. What is marked as a proposal was not
+asked for by the plan.
 
-## Contexto
+## Context
 
-El visor (ADR 0166) pide los datos de todos los widgets de una página en una sola petición
-(`POST /api/w/[slug]/pages/[pageId]/data`) y dibuja cada uno apenas llega su parte. La puerta
-(`openPageData`, `servePageData`) ya estaba; faltaba quien la sirviera. El plan pide que diez
-widgets que piden lo mismo sean una consulta y un pedido en el grupo de hilos (ADR 0175), también
-con dos instancias de la app, que un widget que falla no tire a los demás y que una persona con una
-página pesada no deje sin datos a otra.
+The viewer (ADR 0166) asks for the data of all the widgets of a page in a single request
+(`POST /api/w/[slug]/pages/[pageId]/data`) and draws each one as soon as its part arrives. The door
+(`openPageData`, `servePageData`) was already there; what was missing was who serves it. The plan asks that ten
+widgets asking for the same be one query and one request in the thread group (ADR 0175), also
+with two instances of the app, that a widget that fails not bring down the others and that a person with a
+heavy page not leave another without data.
 
-Al probarlo con una persona que solo ve páginas apareció lo que faltaba en el motor: `runQuery`
-autorizaba solo con `query.edit` (ADR 0031, paso 3, que ya dejaba anotado «las páginas (F2) suman
-la suya con `page.view`»). Sin eso, quien solo mira recibía `forbidden` en cada widget.
+On testing it with a person who only views pages, what was missing in the engine appeared: `runQuery`
+authorized only with `query.edit` (ADR 0031, step 3, which already left noted "pages (F2) add
+theirs with `page.view`"). Without that, whoever only looks received `forbidden` in each widget.
 
-## Qué se decidió
+## What was decided
 
-**1. Una junta por dataset y parámetros, una llamada al motor por junta** (`server/page-data.ts`).
-Los widgets se juntan por el dataset que nombran y los valores ya resueltos de sus parámetros
-(`canonical`, un texto con las claves ordenadas). Cada junta es una llamada a `runShapedQuery`: una
-consulta a la fuente (o una lectura de la caché) y un solo pedido en el `ShapeRunner` con todas sus
-formas, con quien pide como dueño. Dos widgets con la misma forma la piden una vez (la llave de la
-forma también es `canonical`).
+**1. One join by dataset and parameters, one call to the engine per join** (`server/page-data.ts`).
+Widgets are joined by the dataset they name and the already resolved values of its parameters
+(`canonical`, a text with the keys sorted). Each join is a call to `runShapedQuery`: one
+query to the source (or one cache read) and a single request in the `ShapeRunner` with all its
+shapes, with the requester as owner. Two widgets with the same shape ask for it once (the key of the
+shape is also `canonical`).
 
-**2. Entre instancias la une la caché de resultados, no una memoria propia.** Dos peticiones
-iguales llegan a `runQuery` con la misma llave (ADR 0041): una gana el reclamo y va a la fuente; la
-otra espera lo que deje. Aquí no hay ningún mapa de «lo que está en curso», que valdría solo dentro
-de un proceso. Por eso la unión entre instancias pide la caché del dataset encendida: sin ella cada
-petición va a la fuente, que es lo que pide quien la apaga. Dentro de una petición, la junta une
-igual, con caché o sin ella.
+**2. Between instances the result cache unites them, not a memory of its own.** Two equal
+requests reach `runQuery` with the same key (ADR 0041): one wins the claim and goes to the source; the
+other waits for what it leaves. Here there is no map of "what is in progress", which would hold only inside
+one process. That is why the union between instances asks for the dataset cache to be on: without it each
+request goes to the source, which is what whoever turns it off asks for. Within one request, the join unites
+all the same, with cache or without it.
 
-**3. Quien solo ve la página corre sus datasets por ella** (`authorize` en `query-run.ts`).
-`QueryRunRequest.page` nombra la página publicada desde la que se mira. Con ella, a quien no tiene
-`query.edit` le alcanza `page.view` sobre esa página si, a la vez:
+**3. Whoever only views the page runs its datasets through it** (`authorize` in `query-run.ts`).
+`QueryRunRequest.page` names the published page from which it is viewed. With it, whoever does not have
+`query.edit` is satisfied with `page.view` on that page if, at once:
 
-- el objetivo es la **versión publicada** de un dataset (un borrador pide además ser su editor en
-  `resolveDataset`, así que queda doblemente cerrado);
-- la **versión publicada** de la página, en ese espacio, declara el dataset
-  (`page_version.dataset_ids`, la misma columna que «dónde se usa un dataset»). Lo que declara un
-  borrador de la página no cuenta.
+- the target is the **published version** of a dataset (a draft also asks to be its editor in
+  `resolveDataset`, so it is doubly closed);
+- the **published version** of the page, in that workspace, declares the dataset
+  (`page_version.dataset_ids`, the same column as "where a dataset is used"). What a
+  draft of the page declares does not count.
 
-El motor lo comprueba en la misma llamada: no lo cree de quien llama. El acceso por fila y columna
-de la persona vale igual (ADR 0032), y el mensaje de la fuente sigue yendo solo a quien tiene
-`query.edit` (`canSeeSource`, sin cambios). La ruta pasa siempre la página; quien tiene `query.edit`
-sigue autorizado como antes.
+The engine checks it in the same call: it does not take it from the caller. The person's row and column
+access holds all the same (ADR 0032), and the source's message still goes only to whoever has
+`query.edit` (`canSeeSource`, unchanged). The route always passes the page; whoever has `query.edit`
+is still authorized as before.
 
-**Declarar un dataset en una página pide poder leerlo** (segunda ronda, `pages.ts`). Con lo de
-arriba, declarar un dataset es darle sus datos a quien vea la página: alguien con `page.edit` y sin
-`query.edit` podía armar una página que declarara cualquier dataset del espacio, publicarla y leerlo
-por ella. Por eso crear, guardar y publicar (también volver a una versión vieja) piden `query.edit`
-sobre cada dataset que declara la versión, lo mismo que el motor pide para correrlo. Al guardar se
-mira el documento revisado; al publicar, la columna guardada `page_version.dataset_ids`, que es la
-que lee el motor (una sola función la arma, `declaredDatasetIds`). Se comprueba en el servicio,
-dentro de su transacción y con quien pide recién leído de la base: la interfaz no decide nada. La
-declaración de permisos de las rutas (`app/api/permisos.ts`) lo dice para publicar, `page.edit` y
-`query.edit` juntos, porque la versión de su receta declara un dataset. Hoy
-ningún rol de fábrica tiene `page.edit` sin `query.edit`; los roles a medida llegan en F4, y la
-prueba fabrica uno.
+**Declaring a dataset on a page asks to be able to read it** (second round, `pages.ts`). With the
+above, declaring a dataset is giving its data to whoever views the page: someone with `page.edit` and without
+`query.edit` could build a page that declared any dataset of the workspace, publish it and read it
+through it. That is why creating, saving and publishing (also going back to an old version) ask for `query.edit`
+on each dataset the version declares, the same as the engine asks to run it. On saving, the
+checked document is looked at; on publishing, the saved column `page_version.dataset_ids`, which is the
+one the engine reads (a single function builds it, `declaredDatasetIds`). It is checked in the service,
+inside its transaction and with the requester freshly read from the database: the interface decides nothing. The
+permission declaration of the routes (`app/api/permisos.ts`) says it for publishing, `page.edit` and
+`query.edit` together, because the version of its recipe declares a dataset. Today
+no factory role has `page.edit` without `query.edit`; custom roles arrive in F4, and the
+test builds one.
 
-**Si después le quitan ese permiso a quien publicó, la página sigue entregando lo que publicó.**
-La publicación es de la página, no de quien la hizo: quien administra cierra el acceso
-despublicando o cambiando la página, o con el acceso por fila y columna, que vale siempre para quien
-mira. La otra opción, volver a mirar al correr el permiso de quien publicó, haría que una página
-dejara de andar para todos cuando esa persona se va del espacio, que es el caso común, y además
-pide saber quién publicó la versión vigente: `page` no lo guarda (está solo en la auditoría, que no
-es para decidir) y guardarlo pide una migración. Con los roles de fábrica, perder `query.edit` es
-perder también `page.edit`, así que esa persona ya no puede volver a publicar nada.
+**If later that permission is taken from whoever published, the page keeps delivering what it published.**
+The publication belongs to the page, not to whoever made it: whoever administers closes access by
+unpublishing or changing the page, or with row and column access, which always holds for whoever
+views. The other option, looking again when running at the permission of whoever published, would make a page
+stop working for everyone when that person leaves the workspace, which is the common case, and besides
+asks to know who published the version in force: `page` does not keep it (it is only in the audit, which is not
+for deciding) and keeping it asks for a migration. With the factory roles, losing `query.edit` is
+also losing `page.edit`, so that person can no longer publish anything again.
 
-**4. La respuesta por partes** (`route.ts`). NDJSON (`encodePart`), una línea por widget apenas su
-junta termina, en el orden en que terminan. Mientras no sale nada, una línea vacía cada **15 s**: el
-visor corta a los 120 s sin ningún byte (ADR 0166) y una consulta puede esperar su turno más que
-eso. Quién corta: la señal de la petición (quien se va de la página) y el `cancel` del cuerpo cortan
-las consultas y los hilos; el intervalo se limpia al terminar por cualquier camino.
+**4. The response by parts** (`route.ts`). NDJSON (`encodePart`), one line per widget as soon as its
+join ends, in the order they end. While nothing comes out, an empty line every **15 s**: the
+viewer cuts at 120 s without any byte (ADR 0166) and a query can wait its turn more than
+that. Who cuts: the request signal (whoever leaves the page) and the `cancel` of the body cut
+the queries and the threads; the interval is cleared on ending by any path.
 
-**5. Cuántas juntas a la vez.** A lo más `QUERY_MAX_PER_PERSON` (6 de fábrica): el mismo tope de
-consultas por persona, así una página con muchos datasets no se rechaza a sí misma llenando la cola
-de su conexión. Las que esperan son a lo más las juntas de la página (una por widget como mucho,
-`PAGE_MAX_WIDGETS`), así que esa lista tiene tope.
+**5. How many joins at once.** At most `QUERY_MAX_PER_PERSON` (6 by default): the same cap of
+queries per person, so a page with many datasets does not reject itself by filling the queue
+of its connection. Those waiting are at most the joins of the page (one per widget at most,
+`PAGE_MAX_WIDGETS`), so that list has a cap.
 
-**6. Un widget que falla no tira a los demás.** El error de una junta (la fuente, el permiso) es de
-sus widgets; el de una forma, de su widget. Un widget dibuja todas sus formas o ninguna: si falla
-una adicional, sale con error entero (una fila de totales que falta engañaría). `forbidden` sale
-como parte dentro de un 200 y queda en el registro de seguridad.
+**6. A widget that fails does not bring down the others.** The error of a join (the source, the permission) belongs
+to its widgets; that of a shape, to its widget. A widget draws all its shapes or none: if
+an additional one fails, it comes out with an error whole (a missing totals row would deceive). `forbidden` comes out
+as a part inside a 200 and stays in the security log.
 
-**7. El formato de cada columna** (ADR 0166, «Formato (tarea 8)»). `runQuery` le avisa a quien
-lo pide con `onColumnSettings` (no en su respuesta; ver «Cambios de la revisión») el `format` y los
-`decimals` de cada columna del resultado que los tiene en la versión publicada que corrió, solo de
-las columnas que vienen en el resultado (una oculta no se nombra). `runShapedQuery` los devuelve
-como `columnSettings`. La ruta los pasa a cada `WidgetColumn` cuando la columna conserva el significado
-(`columnFormats`): la columna misma (sin agrupar, en `groupBy` o en `keep`), su suma, promedio,
-mínimo o máximo, y el acumulado de una de esas. Un conteo, una participación o una razón no.
+**7. The format of each column** (ADR 0166, "Format (task 8)"). `runQuery` tells whoever
+asks for it with `onColumnSettings` (not in its response; see "Changes from the review") the `format` and the
+`decimals` of each column of the result that has them in the published version that ran, only of
+the columns that come in the result (a hidden one is not named). `runShapedQuery` returns them
+as `columnSettings`. The route passes them to each `WidgetColumn` when the column keeps the meaning
+(`columnFormats`): the column itself (without grouping, in `groupBy` or in `keep`), its sum, average,
+minimum or maximum, and the running total of one of those. A count, a share or a ratio no.
 
-**8. Las variables.** Mientras la tarea 10 no estaba, la ruta rechazaba `variables` no vacías
-(`variables_not_supported`) y daba forma con los valores por defecto. Desde la tercera ronda, con la
-tarea 10 en main, la ruta usa los valores de la vista y rechaza la variable que la página no
-declara o el valor que no calza, diciendo cuál: ver el ADR 0185. Una fecha relativa se resuelve una
-vez, con el día de hoy en la zona del espacio, y la misma viaja a la forma y al parámetro.
+**8. The variables.** While task 10 was not there, the route rejected non-empty `variables`
+(`variables_not_supported`) and shaped with the default values. Since the third round, with
+task 10 in main, the route uses the view values and rejects the variable the page does not
+declare or the value that does not fit, saying which: see ADR 0185. A relative date is resolved once,
+with today's day in the zone of the workspace, and the same one travels to the shape and to the parameter.
 
-**9. La comparación de período no se entrega.** `WidgetData` (`packages/widgets/src/view.ts`) tiene
-`main` y `extra` y ningún lugar para lo comparado, y ningún tipo instalado la admite: una forma con
-`compare` sale sin comparación. Para que llegue hace falta sumar ese lugar al contrato de widget
-(ruta sensible, `packages/widgets/src/`), que `page-data.ts` llame a `runComparedQuery` (y se sume
-a `COMPARED_CALLERS` con su prueba de filas y columnas) y un widget que la dibuje: le toca a la
-primera tarea que dibuje una comparación, la 12 (indicadores) o la 14 (series y comparación).
+**9. The period comparison is not delivered.** `WidgetData` (`packages/widgets/src/view.ts`) has
+`main` and `extra` and no place for what is compared, and no installed type admits it: a shape with
+`compare` comes out without a comparison. For it to arrive, that place has to be added to the widget contract
+(sensitive path, `packages/widgets/src/`), `page-data.ts` has to call `runComparedQuery` (and be added
+to `COMPARED_CALLERS` with its row and column test) and a widget has to draw it: it falls to the
+first task that draws a comparison, 12 (indicators) or 14 (series and comparison).
 
-**10. El refresco de lo vencido se autoriza como la lectura: por la página** (segunda ronda).
-Quien solo ve recibía lo vencido por la página, pero su refresco se pedía sin ella: `enqueue`
-autorizaba con `query.edit`, fallaba, y salía `unavailable` sin trabajo; lo vencido no se
-refrescaba nunca. Ahora el motor, cuando autorizó por la página, le pasa la página al refresco
-(`RefreshInput.page`), `enqueue` la usa al revisar (`checkRunRequest`) y la guarda en la solicitud
-sellada, que sube a la **forma 5** (`QUERY_JOB_REQUEST_VERSION`; una de la forma 4 se lee sin
-página, lo más cerrado). Al correr, la cola se la vuelve a dar al motor, que comprueba otra vez con
-la página de ese momento: si su versión publicada ya no declara el dataset, el trabajo termina
-`forbidden` sin ir a la fuente ni guardar. Una instancia vieja no toma un trabajo de la forma 5
-(toma solo las formas que sabe leer, ADR 0034), así que durante un despliegue con instancias mezcladas
-no se pierde ni se lee mal nada: espera a una nueva. La ruta de consultas largas no acepta `page`:
-solo la pone el refresco.
+**10. The refresh of what expired is authorized like the reading: through the page** (second round).
+Whoever only views received what had expired through the page, but its refresh was asked without it: `enqueue`
+authorized with `query.edit`, failed, and `unavailable` came out without a job; what had expired was never
+refreshed. Now the engine, when it authorized through the page, passes the page to the refresh
+(`RefreshInput.page`), `enqueue` uses it on checking (`checkRunRequest`) and saves it in the
+sealed request, which goes up to **shape 5** (`QUERY_JOB_REQUEST_VERSION`; one of shape 4 is read without
+a page, the most closed). On running, the queue gives it back to the engine, which checks again with
+the page of that moment: if its published version no longer declares the dataset, the job ends
+`forbidden` without going to the source or saving. An old instance does not take a job of shape 5
+(it takes only the shapes it knows how to read, ADR 0034), so during a deployment with mixed instances
+nothing is lost or misread: it waits for a new one. The long query route does not accept `page`:
+only the refresh puts it.
 
-**11. En una conexión con umbral de aviso (ADR 0090), publicar la página es la confirmación**
-(segunda ronda). Quien mira una página no tiene cómo confirmar, y antes sus widgets salían con
-error. Ahora lo que corre por una página publicada que declara el dataset (`viaPage` en
-`authorize`, también para quien tiene `query.edit`) no pregunta: corre como el precalentado y el
-refresco (`unattended`), y queda marcado en el historial (`readUnconfirmed`) y en la auditoría
-(`query_run.read_unconfirmed`, con `origin: "page"` y el `pageId`), a nombre de quien miró. Lo que
-no cambia: fuera de la página quien ejecuta sigue confirmando, una página que no declara el dataset
-no hace de confirmación, y el tope de bytes leídos (`maxBytesRead`) sigue cortando: el umbral es un
-aviso, el tope es el límite.
+**11. On a connection with a warning threshold (ADR 0090), publishing the page is the confirmation**
+(second round). Whoever views a page has no way to confirm, and before their widgets came out with
+an error. Now what runs through a published page that declares the dataset (`viaPage` in
+`authorize`, also for whoever has `query.edit`) does not ask: it runs like the preheating and the
+refresh (`unattended`), and is marked in the history (`readUnconfirmed`) and in the audit
+(`query_run.read_unconfirmed`, with `origin: "page"` and the `pageId`), in the name of whoever looked. What
+does not change: outside the page whoever executes still confirms, a page that does not declare the dataset
+does not act as confirmation, and the cap of bytes read (`maxBytesRead`) still cuts: the threshold is a
+warning, the cap is the limit.
 
-El orquestador recomendaba además que, si el costo cambia mucho después de publicar, la página lo
-dijera en vez de fallar. Eso no entra aquí, y es a propósito: para saber que «cambió mucho» hace
-falta guardar al publicar lo que se estimó (con qué valores de las variables, por dataset), y eso
-pide una migración, que esta tarea no puede sumar; y para decirlo hace falta un lugar en el
-protocolo del visor y en la pantalla. Mientras tanto, cada lectura sobre el umbral queda en la
-auditoría con su página, y el tope de bytes sigue siendo el freno. Ver «Para las tareas que
-siguen».
+The orchestrator also recommended that, if the cost changes a lot after publishing, the page
+say so instead of failing. That does not come in here, and on purpose: to know that it "changed a lot"
+it is necessary to save on publishing what was estimated (with which variable values, per dataset), and that
+asks for a migration, which this task cannot add; and to say it there needs to be a place in the
+viewer protocol and on screen. Meanwhile, each reading over the threshold stays in the
+audit with its page, and the byte cap is still the brake. See "For the tasks that
+follow".
 
-## Supuestos, y qué pasa si fallan
+## Assumptions, and what happens if they fail
 
-- **La página se republica entre que se abre la petición y corre una junta.** La puerta comprobó la
-  versión al abrir; el motor mira la publicada al correr. Si la nueva ya no declara el dataset, esa
-  junta sale `forbidden` (nunca entrega de más) y la siguiente petición recibe el `409` de versión.
-- **El grupo de hilos se reparte por persona** (ADR 0175, segunda y cuarta ronda). La ruta no
-  suma ningún camino que lo salte: todo lo que da forma pasa por `runShapedQuery`
-  (`connection-boundary.test.ts` lo exige). Si dos pestañas de la misma persona piden a la vez, son
-  sus propios pedidos y se turnan entre sí como cualquier pedido de esa persona.
+- **The page is republished between the request opening and a join running.** The door checked the
+  version on opening; the engine looks at the published one on running. If the new one no longer declares the dataset, that
+  join comes out `forbidden` (it never delivers too much) and the next request receives the version `409`.
+- **The thread group is shared by person** (ADR 0175, second and fourth round). The route
+  adds no path that skips it: everything that shapes goes through `runShapedQuery`
+  (`connection-boundary.test.ts` demands it). If two tabs of the same person ask at once, they are
+  their own requests and take turns among themselves like any request of that person.
 
-## Cómo se prueba
+## How it is tested
 
-`apps/web/src/server/page-data.test.ts` (19 pruebas desde la segunda ronda; `pnpm --filter
+`apps/web/src/server/page-data.test.ts` (19 tests since the second round; `pnpm --filter
 @mixto/web exec vitest run src/server/page-data.test.ts`):
 
-- diez widgets sobre un dataset: una consulta en la fuente y un pedido en el grupo de hilos (con
-  cuatro formas distintas); con dos instancias a la vez, una consulta;
-- un dataset y una forma que fallan no tiran al resto; la junta rápida sale antes que la lenta;
-- **dos personas por el grupo de hilos:** Ana abre una página de 24 widgets pesados sobre 100.000
-  filas (dos datasets, dos pedidos, con los valores de fábrica de la talla chica: un hilo); con el
-  hilo ocupado por ella, la página chica de Beto sale entera antes que la de Ana;
-- quien solo ve: corre por la página publicada que declara el dataset; sin página, con una que no
-  lo declara, con una que no existe, con un id malformado, con el borrador del dataset, con lo que
-  declara solo un borrador de la página o desde otro espacio, `forbidden`;
-- el acceso por fila vale por la ruta: Beto ve solo el norte;
-- el formato llega en la columna de la suma y no en la del conteo;
-- quien pierde el permiso después de abrir la petición recibe `forbidden` en cada widget, sin
-  consulta a la fuente, y queda anotado una vez por junta (`registerDenied` es obligatorio en el
-  proveedor: ningún llamador puede dejar un 403 sin anotar);
-- **segunda ronda:** quien edita páginas y no consultas (un rol a medida que la prueba fabrica) no
-  crea, no guarda ni publica una versión que declara un dataset, tampoco volviendo a una vieja, y
-  nada corre por esa página; si a quien publicó le quitan `query.edit`, la página sigue
-  entregando; en una conexión con umbral, quien solo ve recibe sus datos y la lectura queda marcada
-  con la página, y una página que no declara el dataset no hace de confirmación; el acceso por
-  columna vale por la ruta (una sensible llega vacía y marcada, una oculta no llega y lo que la
-  nombra sale con error, sin ningún valor suyo).
+- ten widgets over one dataset: one query in the source and one request in the thread group (with
+  four different shapes); with two instances at once, one query;
+- a dataset and a shape that fail do not bring down the rest; the fast join comes out before the slow one;
+- **two people through the thread group:** Ana opens a page of 24 heavy widgets over 100,000
+  rows (two datasets, two requests, with the factory values of the small size: one thread); with the
+  thread busy with her, Beto's small page comes out whole before Ana's;
+- whoever only views: runs through the published page that declares the dataset; without a page, with one that does not
+  declare it, with one that does not exist, with a malformed id, with the dataset draft, with what
+  only a page draft declares or from another workspace, `forbidden`;
+- row access holds through the route: Beto sees only the north;
+- the format arrives in the column of the sum and not in that of the count;
+- whoever loses the permission after opening the request receives `forbidden` in each widget, without
+  a query to the source, and it is noted once per join (`registerDenied` is mandatory in the
+  provider: no caller can leave a 403 without noting);
+- **second round:** whoever edits pages and not queries (a custom role the test builds) does not
+  create, save or publish a version that declares a dataset, not even going back to an old one, and
+  nothing runs through that page; if `query.edit` is taken from whoever published, the page keeps
+  delivering; on a connection with a threshold, whoever only views receives their data and the reading is marked
+  with the page, and a page that does not declare the dataset does not act as confirmation; column
+  access holds through the route (a sensitive one arrives empty and marked, a hidden one does not arrive and what
+  names it comes out with an error, without any value of its own).
 
-`apps/web/src/server/query-cache-stale.test.ts`, con los tres adaptadores (Postgres, memoria y
-Redis): quien solo ve recibe lo vencido por la página, su refresco queda en la cola a su nombre y
-el siguiente lector lo recibe vigente; si antes de correr la página se publica sin el dataset, el
-trabajo termina `forbidden`, sin ir a la fuente ni guardar. `query-jobs.test.ts`: la forma 5 con
-su página, la 4 leída sin ella, y la 4 no admite el campo.
+`apps/web/src/server/query-cache-stale.test.ts`, with the three adapters (Postgres, memory and
+Redis): whoever only views receives what expired through the page, their refresh stays in the queue in their name and
+the next reader receives it current; if before running the page is published without the dataset, the
+job ends `forbidden`, without going to the source or saving. `query-jobs.test.ts`: shape 5 with
+its page, 4 read without it, and 4 does not admit the field.
 
-Lo que da rojo sin cada guarda: con el dueño del pedido fijo para todos (`"todos"` en vez de
-`actor.userId` en `query-shape.ts`), la prueba de dos personas y la del pedido en la fuente fallan;
-sin la rama de `page.view` del motor fallan cuatro (la de dos personas, que usa a un lector, y tres
-de «quien solo ve»); mirando cualquier versión de la página en vez de la publicada falla la del
-borrador. Segunda ronda: sin `assertReadsDatasets` en `pages.ts` falla la de quien edita páginas y
-no consultas; sin `|| viaPage` en el umbral falla la de la conexión con umbral; sin la página en
-el pedido del refresco fallan las dos de `query-cache-stale` en los tres adaptadores (6), y sin la
-página en la solicitud que corre la cola, la primera en los tres (3).
+What gives red without each guard: with the request owner fixed for all (`"todos"` instead of
+`actor.userId` in `query-shape.ts`), the test of two people and that of the request in the source fail;
+without the `page.view` branch of the engine four fail (that of two people, which uses a reader, and three
+of "whoever only views"); looking at any version of the page instead of the published one, that of the
+draft fails. Second round: without `assertReadsDatasets` in `pages.ts`, that of whoever edits pages and
+not queries fails; without `|| viaPage` in the threshold that of the connection with a threshold fails; without the page in
+the refresh request the two of `query-cache-stale` fail in the three adapters (6), and without the
+page in the request the queue runs, the first in all three (3).
 
-Los recorridos `visor-por-partes.spec.ts` y `visor-por-partes-telefono.spec.ts` (`apps/web/e2e/`, lo común en `visor-por-partes.ts`): un lector abre una
-página con dos datasets, uno retenido en la fuente por un candado que toma la prueba; el rápido se
-dibuja mientras el lento sigue cargando, en una sola petición, y el lento aparece al soltar el
-candado. La barrera es el candado, no una espera.
+The walks `visor-por-partes.spec.ts` and `visor-por-partes-telefono.spec.ts` (`apps/web/e2e/`, what is common in `visor-por-partes.ts`): a reader opens a
+page with two datasets, one held in the source by a lock the test takes; the fast one is
+drawn while the slow one keeps loading, in a single request, and the slow one appears on releasing the
+lock. The barrier is the lock, not a wait.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Tarea 10 (variables):** hecho en la tercera ronda de esta tarea (ADR 0185).
-- **La comparación:** ver el punto 9.
-- **F4 (roles a medida y permisos por objeto):** el punto 3 pide `query.edit` sobre cada dataset al
-  declararlo; cuando el permiso sea por objeto, esa misma llamada ya pregunta por ese dataset. Lo
-  que queda por decidir ahí es qué pasa con las páginas ya publicadas cuando un dataset se cierra a
-  un grupo después: hoy siguen entregando a quien las ve (con su acceso por fila y columna).
-- **Propuesta (umbral, punto 11):** guardar al publicar lo que estimó cada dataset de la página
-  con los valores por defecto, y que una parte diga «esta lectura cuesta mucho más que al publicar»
-  cuando la estimación de hoy lo pase por un factor; pide una migración y un campo en el protocolo
-  del visor.
-- **Propuesta:** las juntas ya listas salen en el orden en que terminan; si un día se quisiera
-  priorizar lo que está en pantalla, el visor ya pide solo lo cercano (ADR 0166) y bastaría con
-  ordenar `waiting` por la posición del primer widget de cada junta.
+- **Task 10 (variables):** done in the third round of this task (ADR 0185).
+- **The comparison:** see point 9.
+- **F4 (custom roles and per-object permissions):** point 3 asks for `query.edit` on each dataset on
+  declaring it; when the permission is per object, that same call already asks about that dataset. What
+  is left to decide there is what happens with already published pages when a dataset is closed to
+  a group afterwards: today they keep delivering to whoever views them (with their row and column access).
+- **Proposal (threshold, point 11):** save on publishing what each dataset of the page estimated
+  with the default values, and have a part say "this reading costs much more than on publishing"
+  when today's estimate passes it by a factor; it asks for a migration and a field in the
+  viewer protocol.
+- **Proposal:** the joins already ready come out in the order they end; if one day one wanted to
+  prioritize what is on screen, the viewer already asks only for what is near (ADR 0166) and it would be enough to
+  order `waiting` by the position of the first widget of each join.
 
-## Cambios de la revisión (27-nov-2026)
+## Changes from the review (27-Nov-2026)
 
-Revisó: Opus, esfuerzo alto. PR de revisión sobre `claude/f2-t8`.
+Reviewed by: Opus, high effort. Review PR over `claude/f2-t8`.
 
-- **Grave, arreglado: `columnSettings` en la respuesta de `runQuery` rompía dos caminos que ya
-  andaban.** `/queries/run` responde lo que devuelve `runQuery` con `runResultSchema`, que es
-  estricto: con un dataset publicado que tiene formato o decimales en una columna, la ruta lanzaba
-  `unrecognized_keys` en cada ejecución (un 500 en el editor). La cola de consultas largas guardaba
-  el campo en el resultado y después no lo podía leer (`storedResultSchema`, también estricto):
-  `unreadable_result`. El PR suponía que el esquema lo descartaba. Ahora el ajuste no va en
-  `QueryRunResponse`: `runQuery` lo entrega por `QueryRunRequest.onColumnSettings` (como
-  `onAccess`), solo al correr la versión publicada, y `runShapedQuery` lo devuelve aparte. La
-  respuesta de `runQuery` y el resultado guardado quedan como en main; nada guardado cambia de
-  forma (este campo no llegó a main, así que no hay archivos que convertir).
-- **La regla que lo ataja:** en `page-data.test.ts`, `SameKeys<QueryRunResponse, z.input<typeof
-  runResultSchema>>` tiene que ser `true`, o `pnpm typecheck` da rojo: un campo nuevo en la
-  respuesta del motor pide sumarlo al esquema de la ruta en el mismo cambio. Las pruebas «con un
+- **Serious, fixed: `columnSettings` in the response of `runQuery` broke two paths that already
+  worked.** `/queries/run` answers what `runQuery` returns with `runResultSchema`, which is
+  strict: with a published dataset that has format or decimals in a column, the route threw
+  `unrecognized_keys` on each execution (a 500 in the editor). The long query queue saved
+  the field in the result and afterwards could not read it (`storedResultSchema`, also strict):
+  `unreadable_result`. The PR assumed the schema discarded it. Now the setting does not go in
+  `QueryRunResponse`: `runQuery` delivers it through `QueryRunRequest.onColumnSettings` (like
+  `onAccess`), only on running the published version, and `runShapedQuery` returns it apart. The
+  response of `runQuery` and the saved result stay as in main; nothing saved changes
+  shape (this field did not reach main, so there are no files to convert).
+- **The rule that catches it:** in `page-data.test.ts`, `SameKeys<QueryRunResponse, z.input<typeof
+  runResultSchema>>` has to be `true`, or `pnpm typecheck` gives red: a new field in the
+  engine response asks to be added to the route schema in the same change. The tests «con un
   dataset que tiene formato, la respuesta pasa por el esquema de `/queries/run`» (`page-data.test.ts`)
-  y «el resultado de un dataset con formato en sus columnas se puede leer» (`query-jobs.test.ts`)
-  dan rojo con el código de antes de la revisión.
-- **Lo que dejó la revisión, arreglado en la segunda ronda:** la escalada de quien tiene
-  `page.edit` y no `query.edit` (punto 3); el refresco de lo vencido de quien solo ve (punto 10);
-  la conexión con umbral de aviso (punto 11); y la prueba de columnas que pide
-  `connection-boundary.test.ts` para `page-data.ts`, que ahora está.
+  and «el resultado de un dataset con formato en sus columnas se puede leer» (`query-jobs.test.ts`)
+  give red with the code from before the review.
+- **What the review left, fixed in the second round:** the escalation of whoever has
+  `page.edit` and not `query.edit` (point 3); the refresh of what expired for whoever only views (point 10);
+  the connection with a warning threshold (point 11); and the column test asked for by
+  `connection-boundary.test.ts` for `page-data.ts`, which is now there.

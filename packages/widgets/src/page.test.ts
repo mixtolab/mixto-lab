@@ -22,7 +22,7 @@ const fixture = (name: string): Json =>
     readFileSync(new URL(`../../core/fixtures/page/${name}.json`, import.meta.url), "utf8"),
   );
 
-/** El ejemplo con un cambio en su copia. */
+/** The example with a change in its copy. */
 function edited(name: string, edit: (page: Json & { widgets: Json[] }) => void): unknown {
   const page = structuredClone(fixture(name)) as Json & { widgets: Json[] };
   edit(page);
@@ -52,7 +52,7 @@ const replaced = (...definitions: WidgetDefinition[]) =>
     ...definitions,
   );
 
-/** La versión 1 de un tipo con cambios. */
+/** Version 1 of a type with changes. */
 function withV1(definition: WidgetDefinition, patch: Partial<WidgetVersion>): WidgetDefinition {
   const v1 = definition.versions[1];
   if (!v1) throw new Error(`${definition.manifest.type} has version 1`);
@@ -64,7 +64,7 @@ const dataV1 = (definition: WidgetDefinition): DataDeclaration => {
   return data;
 };
 
-/** Un tipo con una versión 2 igual a la 1 y la conversión que se le dé. */
+/** A type with a version 2 equal to 1 and whatever conversion is given. */
 function twoVersions(definition: WidgetDefinition, upgrade: WidgetUpgrade): WidgetDefinition {
   const v1 = definition.versions[1];
   if (!v1) throw new Error(`${definition.manifest.type} has version 1`);
@@ -522,7 +522,7 @@ describe("la página contra los tipos de widget", () => {
         },
       ],
     },
-    // Reglas que no tenían caso (observación de la revisión).
+    // Rules that had no case (review observation).
     {
       rule: "too_few",
       name: "menos campos que el mínimo de la ranura",
@@ -596,7 +596,7 @@ describe("la página contra los tipos de widget", () => {
         },
       ],
     },
-    // Menor 3: la culpa es de la conversión que rompe, no de todos los que suben.
+    // Minor 3: the fault belongs to the conversion that breaks, not to all that go up.
     {
       rule: "type_upgrade_failed",
       name: "dos tipos que suben y una sola conversión rota",
@@ -730,9 +730,9 @@ describe("la página contra los tipos de widget", () => {
   ] as const)(
     "un esquema de opciones sin topes no hace caer la validación (%s)",
     (_name, bounded, wrap) => {
-      // El autor del tipo olvidó los topes. El documento los pone (listas de hasta 500, 1 MiB), y
-      // 500 × 500 números caben bajo un solo elemento: 250.000 problemas que Zod junta con
-      // `push(...lista)`, y eso lanza RangeError (ADR 0151, «Segunda revisión»).
+      // The type author forgot the caps. The document sets them (lists of up to 500, 1 MiB), and
+      // 500 × 500 numbers fit under a single element: 250,000 problems that Zod gathers with
+      // `push(...lista)`, and that throws RangeError (ADR 0151, «Second review»).
       const v1 = kpiCard.versions[1];
       if (!v1) throw new Error("kpi-card has version 1");
       const registry = replaced({

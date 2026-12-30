@@ -1,10 +1,10 @@
 /**
- * Las páginas por API (tarea 5 de F2, ADR 0159): crear, validar, publicar y volver, lo que una
- * referencia rota impide, lo que recibe cada quien y dos cambios a la vez.
+ * Pages through the API (task 5 of F2, ADR 0159): create, validate, publish and go back, what a
+ * broken reference prevents, what each one receives and two changes at once.
  *
- * Se llama a las rutas de verdad, con una base de prueba. Se sustituyen la sesión, la
- * configuración, la base y el registro de tipos de widget (los de mentira del contrato: el
- * producto todavía no tiene ninguno).
+ * The real routes are called, with a test database. The session, the configuration, the database
+ * and the widget type registry are replaced (the fake ones of the contract: the product has none
+ * yet).
  */
 
 import { randomBytes } from "node:crypto";
@@ -64,7 +64,7 @@ import { ShapeRunner } from "./shape-runner";
 import { addMember, insertUser, insertWorkspace } from "./test-helpers";
 import { compiledWorker, SHAPE_WORKER } from "./testing/compiled-worker";
 
-// Las formas corren en un hilo: aquí arranca ya compilado (ADR 0263).
+// The shapes run in a thread: here it starts already compiled (ADR 0263).
 const COMPILED = await compiledWorker(SHAPE_WORKER);
 
 const state = vi.hoisted(
@@ -72,7 +72,7 @@ const state = vi.hoisted(
     userId: string | null;
     db: Database | null;
     config: AppConfig | null;
-    /** Si no es `null`, la revisión que usan las rutas en vez del grupo de la prueba. */
+    /** If not `null`, the check the routes use instead of the test group. */
     reviewer: PageDeps["reviewer"] | null;
   } => ({
     userId: null,
@@ -133,7 +133,7 @@ let editor: Actor;
 let viewer: Actor;
 let datasetId: string;
 
-/** El grupo de hilos de verdad, ya compilado: aquí no pasa por Next. */
+/** The real thread group, already compiled: here it does not go through Next. */
 const reviewer = new ShapeRunner({
   size: 1,
   memoryMb: 512,
@@ -218,7 +218,7 @@ interface DocumentChange {
   variable?: string;
 }
 
-/** Una tarjeta sobre el dataset, con un filtro por una variable. */
+/** A card over the dataset, with a filter by a variable. */
 function document({ title = "Ventas", column = "venta", ...change }: DocumentChange = {}) {
   return {
     schemaVersion: 1,
@@ -302,7 +302,7 @@ describe("las páginas por API", () => {
     expect(created.json.page).toMatchObject({ slug: "tablero", published: null, latestNumber: 1 });
     const pageId: string = created.json.page.id;
     const first: string = created.json.version.id;
-    // Sin publicar, quien solo mira no la ve.
+    // Unpublished, whoever only looks does not see it.
     expect((await call(viewer, pageRoute.GET, { pageId })).status).toBe(404);
 
     expect((await publish(editor, pageId, first)).json).toMatchObject({
@@ -319,7 +319,7 @@ describe("las páginas por API", () => {
       },
     );
     expect(second.status).toBe(201);
-    // Guardar no cambia lo publicado.
+    // Saving does not change what is published.
     expect((await call(viewer, pageRoute.GET, { pageId })).json.document.title).toBe("Primera");
     await publish(editor, pageId, second.json.version.id);
     expect((await call(viewer, pageRoute.GET, { pageId })).json.document.title).toBe("Segunda");
@@ -337,7 +337,7 @@ describe("las páginas por API", () => {
     ]);
     expect(await auditOf(pageId, "page.created")).toHaveLength(1);
     expect(await auditOf(pageId, "page.version_saved")).toHaveLength(1);
-    // Las dos versiones siguen enteras.
+    // Both versions are still whole.
     const list = await call(editor, versionsRoute.GET, { pageId });
     expect(list.json.map((v: { number: number }) => v.number)).toEqual([2, 1]);
     const old = await call(editor, versionRoute.GET, { pageId, versionId: second.json.version.id });
@@ -449,7 +449,8 @@ describe("las páginas por API", () => {
       {},
       { document: { ...doc, widgets: [widget] } },
     );
-    // Sin `unknown_target_variable`: eso diría qué variables tiene la página del otro espacio.
+    // Without `unknown_target_variable`: that would say which variables the other workspace's page
+    // has.
     expect(checked.json.problems.map((p: { reason: string }) => p.reason)).toEqual([
       "unknown_group",
       "unknown_page",
@@ -622,7 +623,7 @@ describe("las páginas por API", () => {
     ).rejects.toMatchObject({ details: { reason: "stale_page", latestNumber: 2 } });
     const [row] = await db.select().from(page).where(eq(page.id, pageId));
     expect(row?.publishedVersionId).toBeNull();
-    // Volver a una versión vieja, elegida de la lista, va sin número y sigue valiendo.
+    // Going back to an old version, chosen from the list, goes without a number and is still valid.
     await expect(publishPageVersion(deps(), editor, target)).resolves.toMatchObject({ number: 1 });
   });
 
@@ -681,12 +682,12 @@ describe("las páginas por API", () => {
   });
 });
 
-// ── A la vez ───────────────────────────────────────────────────────────────────────────
+// ── At once ────────────────────────────────────────────────────────────────────────────
 
 /**
- * La barrera: otra transacción toma `take` y no confirma. Se lanzan las operaciones, se espera a
- * que la base diga que `waiting` sesiones esperan un candado, y recién entonces se suelta (con
- * `onRelease` antes de confirmar).
+ * The barrier: another transaction takes `take` and does not commit. The operations are launched,
+ * it is waited until the database says `waiting` sessions wait for a lock, and only then is it
+ * released (with `onRelease` before committing).
  */
 async function atOnce<T>(
   take: (tx: Parameters<Parameters<Database["transaction"]>[0]>[0]) => Promise<unknown>,
@@ -748,7 +749,7 @@ async function pageWithVersions(count: number) {
 const holdPage = (pageId: string) => (tx: Parameters<Parameters<Database["transaction"]>[0]>[0]) =>
   tx.select().from(page).where(eq(page.id, pageId)).for("update");
 
-/** Cada publicación parte de donde dejó la anterior, y la última es la que quedó. */
+/** Each publication starts from where the previous one left off, and the last is what stayed. */
 async function expectChain(pageId: string, ids: readonly string[], count: number) {
   const rows = await auditOf(pageId, "page.published");
   expect(rows).toHaveLength(count);
@@ -830,7 +831,7 @@ describe("dos cambios a la vez", () => {
   it("publicar mientras se borra su dataset no publica una referencia rota", async () => {
     const { pageId, ids } = await pageWithVersions(1);
     const results = await atOnce(
-      // Lo que hace borrar un dataset, sin confirmar todavía.
+      // What deleting a dataset does, without committing yet.
       (tx) => tx.delete(dataset).where(eq(dataset.id, datasetId)),
       [() => publishPageVersion(deps(), editor, { workspaceId, pageId, versionId: ids[0] ?? "" })],
     );
@@ -864,7 +865,7 @@ describe("dos cambios a la vez", () => {
   });
 });
 
-/** El revisor de verdad, con algo que pasa mientras revisa, como lo haría otra sesión. */
+/** The real checker, with something happening while it checks, as another session would do. */
 function reviewingWhile(during: (call: number) => Promise<unknown>) {
   const owners: string[] = [];
   const pageDeps: PageDeps = {
@@ -882,7 +883,10 @@ function reviewingWhile(during: (call: number) => Promise<unknown>) {
   return { pageDeps, owners };
 }
 
-/** Publica otra versión del dataset, con `venta` de ese tipo: otra sesión que lo cambia. */
+/**
+ * Publishes another version of the dataset, with `venta` of that type: another session that changes
+ * it.
+ */
 async function retype(type: "decimal" | "text") {
   const target = { workspaceId, datasetId };
   const draft = await openDraft(datasetDeps(), owner, target);
@@ -906,7 +910,7 @@ const publishedOf = async (pageId: string) =>
 describe("la revisión corre fuera de la transacción", () => {
   it("se pide a nombre de la persona, y mientras corre nadie queda esperando la página", async () => {
     const { pageId, ids } = await pageWithVersions(2);
-    // Mientras se revisa para publicar, otra sesión toma la fila de la página y guarda.
+    // While it is being checked to publish, another session takes the page row and saves.
     const { pageDeps, owners } = reviewingWhile(async (call) => {
       if (call > 1) return;
       await savePageVersion(deps(), editor, {
@@ -928,7 +932,7 @@ describe("la revisión corre fuera de la transacción", () => {
       if (call === 1) await retype("text");
     });
     const target = { workspaceId, pageId, versionId: ids[0] ?? "" };
-    // La primera revisión vio `venta` decimal y no tenía problemas; la suma ya no sirve.
+    // The first check saw `venta` as decimal and had no problems; the sum no longer serves.
     await expect(publishPageVersion(pageDeps, editor, target)).rejects.toMatchObject({
       details: {
         reason: "page_not_publishable",
@@ -979,9 +983,10 @@ describe("la revisión corre fuera de la transacción", () => {
   });
 });
 
-// ── Guardar sin hilos y cortar la petición (ADR 0177, «Queda abierto» de la primera vuelta) ──
+// ── Saving without threads and cutting the request (ADR 0177, «What remains open» of the first round)
+// ──
 
-/** Un grupo propio de la prueba, que se cierra al terminar. */
+/** A group of the test's own, which is closed at the end. */
 async function withRunner<T>(
   options: Partial<ConstructorParameters<typeof ShapeRunner>[0]>,
   use: (runner: ShapeRunner) => Promise<T>,
@@ -1002,7 +1007,7 @@ async function withRunner<T>(
 
 const COLUMNS_WIDE = Array.from({ length: 1000 }, (_, i) => `c${i}`);
 
-/** Un dataset publicado de 1.000 columnas (el tope), para una revisión que tarda. */
+/** A published dataset of 1,000 columns (the cap), for a check that takes long. */
 async function wideDataset(): Promise<string> {
   const [c] = await db
     .insert(connection)
@@ -1031,7 +1036,7 @@ async function wideDataset(): Promise<string> {
   return created.id;
 }
 
-/** 200 widgets (el tope) de 11 formas ordenadas por una variable de campo de 50: segundos. */
+/** 200 widgets (the cap) of 11 shapes ordered by a field variable of 50: seconds. */
 function wideDocument(wide: string) {
   const result = {
     shape: { sort: [{ field: { kind: "variable", name: "m" }, direction: "asc" }] },
@@ -1099,7 +1104,7 @@ describe("guardar no se niega por falta de hilos (ADR 0159, punto 2)", () => {
         expect(saved.check).toMatchObject({ publishable: false, problems: [incomplete] });
         expect(await versionsOf(created.page.id)).toHaveLength(2);
 
-        // Validar dice que no pudo revisar; publicar no publica sin revisión completa.
+        // Validating says it could not check; publishing does not publish without a complete check.
         await expect(
           validatePageDraft(broken, editor, { workspaceId, document: document() }),
         ).rejects.toMatchObject(workerDown);
@@ -1107,7 +1112,7 @@ describe("guardar no se niega por falta de hilos (ADR 0159, punto 2)", () => {
         await expect(publishPageVersion(broken, editor, target)).rejects.toMatchObject(workerDown);
         expect(await publishedOf(created.page.id)).toBeNull();
 
-        // Con el grupo sano, publicar revisa de nuevo y publica lo guardado.
+        // With the group healthy, publishing checks again and publishes what is saved.
         await publishPageVersion(deps(), editor, target);
         expect(await publishedOf(created.page.id)).toBe(saved.version.id);
       },
@@ -1118,7 +1123,7 @@ describe("guardar no se niega por falta de hilos (ADR 0159, punto 2)", () => {
     const wide = await wideDataset();
     await withRunner({ queueMax: 0 }, async (busy) => {
       const full: PageDeps = { db, widgets: registry, reviewer: busy };
-      // Otra persona ocupa el único hilo con una revisión larga.
+      // Another person occupies the only thread with a long check.
       const stop = new AbortController();
       const long = validatePageDraft(full, owner, {
         workspaceId,
@@ -1153,11 +1158,12 @@ describe("guardar no se niega por falta de hilos (ADR 0159, punto 2)", () => {
       });
       expect(await publishedOf(created.page.id)).toBeNull();
 
-      // La revisión larga seguía corriendo: si hubiera terminado antes, esto no probaría nada.
+      // The long check was still running: if it had finished earlier, this would prove nothing.
       stop.abort();
       expect(await long).toMatchObject({ code: "conflict", details: { reason: "cancelled" } });
-      // El hilo cortado no se reutiliza: sigue vivo hasta salir y cuenta para el tope (ADR 0175).
-      // Con `queueMax: 0` nadie puede esperarlo, así que se espera el hecho: que salió.
+      // The cut thread is not reused: it stays alive until it exits and counts for the cap (ADR
+      // 0175). With `queueMax: 0` nobody can wait for it, so the fact is waited for: that it
+      // exited.
       await vi.waitFor(() => expect(busy.stats()).toEqual({ live: 0, busy: 0, queued: 0 }), {
         timeout: 20_000,
       });
@@ -1168,7 +1174,9 @@ describe("guardar no se niega por falta de hilos (ADR 0159, punto 2)", () => {
 });
 
 describe("cortar la petición corta la revisión (ADR 0175)", () => {
-  /** Una revisión que corta la petición en cuanto empieza y sigue con la señal que le llegó. */
+  /**
+   * A check that cuts the request as soon as it starts and goes on with the signal that reached it.
+   */
   function cuttingReviewer(stop: AbortController): PageDeps["reviewer"] {
     return {
       review: (job, who, signal) => {
@@ -1252,8 +1260,9 @@ describe("cortar la petición corta la revisión (ADR 0175)", () => {
       await vi.waitFor(() => expect(runner.stats().busy).toBe(1), { timeout: 20_000 });
       stop.abort();
       expect(await saving).toMatchObject({ code: "conflict", details: { reason: "cancelled" } });
-      // Soltar el lugar es del grupo (ADR 0175): aquí se mira que la revisión lo recibe.
-      // Soltado del todo: el hilo cortado también salió (sigue vivo hasta salir, ADR 0175).
+      // Releasing the slot belongs to the group (ADR 0175): here it is looked at that the check
+      // receives it. Fully released: the cut thread also exited (it stays alive until it exits, ADR
+      // 0175).
       await vi.waitFor(() => expect(runner.stats()).toEqual({ live: 0, busy: 0, queued: 0 }), {
         timeout: 20_000,
       });
@@ -1309,7 +1318,7 @@ describe("cambiar el nombre y la carpeta (ADR 0252)", () => {
     };
     expect(await rename(null)).toEqual({ retitled: false });
     expect(await rename("Finanzas")).toEqual({ retitled: false });
-    // Sin cambios no deja rastro.
+    // Without changes it leaves no trace.
     expect(await rename("Finanzas")).toEqual({ retitled: false });
     expect(await rowOf(pageId)).toMatchObject({ name: "Cierre", folder: "Finanzas" });
     expect(await titlesOf(pageId)).toEqual(["Informe del mes"]);
@@ -1339,7 +1348,7 @@ describe("cambiar el nombre y la carpeta (ADR 0252)", () => {
       const from = { name: "Tablero", folder: null };
       await renamePage(deps(), owner, { workspaceId, pageId, ...theirs, from });
       const versions = await titlesOf(pageId);
-      // Quien no refrescó solo quiso cambiar la carpeta.
+      // Whoever did not refresh only wanted to change the folder.
       await expect(
         renamePage(deps(), editor, { workspaceId, pageId, name: "Tablero", folder: "Otra", from }),
       ).rejects.toMatchObject({ code: "conflict", details: { reason: "stale_page" } });
@@ -1387,7 +1396,7 @@ describe("borrar y restaurar una página (ADR 0252)", () => {
       pageFolder: "",
     } as unknown as Ids;
     const dir = fileURLToPath(new URL(`../app/${PAGE_ROUTE}`, import.meta.url));
-    // Cada ruta y método que hay en disco: una nueva entra sola a esta vuelta.
+    // Each route and method on disk: a new one enters this round by itself.
     const calls = (await discoverRoutes(dir)).flatMap(({ route, methods }) => {
       const key = route === "" ? PAGE_ROUTE : `${PAGE_ROUTE}/${route}`;
       return [...methods].flatMap(([method, handler]) =>
@@ -1423,7 +1432,7 @@ describe("borrar y restaurar una página (ADR 0252)", () => {
     expect(await versionsOf(pageId)).toHaveLength(2);
     expect(await auditOf(pageId, "page.deleted")).toHaveLength(1);
     expect(await auditOf(pageId, "page.restored")).toHaveLength(1);
-    // Restaurar de nuevo no hace nada.
+    // Restoring again does nothing.
     await restorePage(store(), editor, { workspaceId, pageId });
     expect(await auditOf(pageId, "page.restored")).toHaveLength(1);
   });

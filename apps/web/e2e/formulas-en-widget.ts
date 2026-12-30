@@ -1,9 +1,9 @@
 /**
- * Lo común del recorrido de las fórmulas en un widget (ADR 0274), en escritorio y en teléfono. Un lector
- * abre una página con dos widgets que calculan con fórmulas. La tabla tiene más filas que las que admite la
- * instalación de los recorridos, así que los resúmenes los hace la fuente. El widget muestra las cifras y dice con
- * qué fórmulas se calculan, salvo la que apagó quien armó la página; una variable sin elegir se dice por
- * su etiqueta. Nada de la ruta de datos se reemplaza. Todo es inventado.
+ * What is common to the walkthrough of formulas in a widget (ADR 0274), on desktop and on a phone. A viewer
+ * opens a page with two widgets that calculate with formulas. The table has more rows than the walkthroughs
+ * installation admits, so the summaries are made by the source. The widget shows the figures and says with
+ * which formulas they are calculated, except the one whoever built the page turned off; an unchosen variable
+ * is told by its label. Nothing of the data route is replaced. Everything is made up.
  */
 import { plainColumn } from "@mixto/core";
 import { parseFormula } from "@mixto/core/formula";
@@ -19,7 +19,9 @@ const API = `/api/w/${ESPACIO.direccion}`;
 const FUENTE: Fuente = { nombre: "formulas_widget", clave: "clave-inventada-formulas-1" };
 const SLUG = "margen-por-tienda";
 
-/** Sesenta filas, veinte por tienda: Norte vende 200 y gasta 120; Sur, 400 y 300; Este, 600 y 300. */
+/**
+ * Sixty rows, twenty per store: Norte sells 200 and spends 120; Sur, 400 and 300; Este, 600 and 300.
+ */
 const VENTAS = `select (array['Norte','Sur','Este'])[1 + n % 3] as tienda,
   (array[10, 20, 30])[1 + n % 3] as venta, (array[6, 15, 15])[1 + n % 3] as costo
   from generate_series(1, 60) as n`;
@@ -147,16 +149,17 @@ export async function recorrerFormulas(
 
   const margen = celda(beto, "Margen");
   await margen.scrollIntoViewIfNeeded();
-  // En teléfono la tabla se dibuja como tarjetas: cada tienda es un elemento de la lista.
+  // On a phone the table is drawn as cards: each store is an item of the list.
   const tienda = (nombre: string) =>
     margen.getByRole("row").or(margen.getByRole("listitem")).filter({ hasText: nombre });
-  // Este: (600 - 300) / 600, 600 de 1200 y el doble de 600.
+  // Este: (600 - 300) / 600, 600 of 1200 and double 600.
   await expect(tienda("Este")).toContainText("0,5");
   await expect(tienda("Este")).toContainText("1200");
   await expect(tienda("Norte")).toContainText("0,4");
   await expect(tienda("Sur")).toContainText("0,25");
 
-  // Las fórmulas están cerradas hasta que se piden. La apagada no está, ni en lo que llegó.
+  // The formulas are closed until asked for. The turned-off one is not there, not even in what
+  // arrived.
   const comoSeCalcula = margen.getByText(es.viewer.formulas, { exact: true });
   await expect(margen.getByText(MARGEN, { exact: true })).toBeHidden();
   await comoSeCalcula.click();
@@ -165,7 +168,8 @@ export async function recorrerFormulas(
   await expect(margen.getByText("[venta] * 2", { exact: true })).toHaveCount(0);
   await sinDesbordeHorizontal(beto, "las fórmulas abiertas");
 
-  // Sin meta, la cuenta va vacía y se dice cuál falta. Al elegirla, el aviso se va.
+  // Without a goal, the calculation goes empty and which one is missing is said. On choosing it,
+  // the notice goes.
   const avance = celda(beto, "Avance");
   await avance.scrollIntoViewIfNeeded();
   const falta = es.viewer.emptyVariables.replace("{names}", "Meta del mes");

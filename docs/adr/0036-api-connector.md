@@ -1,349 +1,336 @@
-# 0036. Conector de API
+# 0036. API connector
 
-Fecha: 2026-11-18. Estado: propuesta del constructor, revisada en otra sesión el mismo día (ver
-"Cambios de la revisión", al final). Tarea 18 de F1. Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-18. Status: the builder's proposal, reviewed in another session on the same day (see
+"Changes from the review", at the end). Task 18 of F1. Anything marked as a proposal was not requested.
 
-Lo pedido: la implementación de referencia de la familia API, un servicio HTTP genérico que
-responde JSON. Pone a prueba la autenticación por cabecera, la paginación y el aplanado de
-respuestas. Queda terminada cuando pasa la suite de conformidad contra un servidor simulado, con
-paginación y límite de peticiones, y cuando ningún destino interno ni de metadatos se alcanza
-(con la validación de la tarea 4).
+The request: the reference implementation of the API family, a generic HTTP service that answers JSON.
+It tests header authentication, pagination and response flattening. It is done when it passes the
+conformance suite against a simulated server, with pagination and a request limit, and when no internal
+or metadata destination is reached (with task 4's validation).
 
-## Decisión
+## Decision
 
-**Un paquete propio, `@mixto/connector-api`** (`packages/connector-api`, id `http-json`). Se anota
-en el registro con `createApiConnector()`, en un solo lugar de la app (`server/connectors.ts`).
-No trae dependencias de terceros: habla con el servicio solo por `context.network.fetch`.
+**A package of its own, `@mixto/connector-api`** (`packages/connector-api`, id `http-json`). It is added
+to the registry with `createApiConnector()`, in a single place in the app (`server/connectors.ts`). It
+brings no third-party dependencies: it talks to the service only through `context.network.fetch`.
 
-**Qué declara el manifiesto.** Familia `api`, `settingsVersion` 1.
+**What the manifest declares.** `api` family, `settingsVersion` 1.
 
-| Parte       | Valor                                                                                     |
-| ----------- | ----------------------------------------------------------------------------------------- |
-| Conexión    | `baseUrl`, `authType`, `headerName`, `token` (secreto), `testPath`, `allowPlainHttp`      |
-| Recurso     | `path`, `query`, `recordsPath`, `pagination` y sus parámetros, `maxPages`, `flattenDepth` |
-| Capacidades | `cancel`, `streaming`                                                                     |
-| Requisitos  | `outbound_network`                                                                        |
-| No declara  | `catalog`: un servicio HTTP genérico no dice qué rutas tiene                              |
+| Part             | Value                                                                                       |
+| ---------------- | ------------------------------------------------------------------------------------------- |
+| Connection       | `baseUrl`, `authType`, `headerName`, `token` (secret), `testPath`, `allowPlainHttp`         |
+| Resource         | `path`, `query`, `recordsPath`, `pagination` and its parameters, `maxPages`, `flattenDepth` |
+| Capabilities     | `cancel`, `streaming`                                                                       |
+| Requirements     | `outbound_network`                                                                          |
+| Does not declare | `catalog`: a generic HTTP service does not say which paths it has                           |
 
-La conexión es el servicio (su dirección y su credencial). Qué se lee lo dicen las opciones de
-cada recurso, que el manifiesto declara como campos: el formulario sale de ahí.
+The connection is the service (its address and its credential). What is read is set by each resource's
+options, which the manifest declares as fields: the form is built from them.
 
-**La credencial va en una cabecera, nunca en la dirección.** Tres modos: `Authorization: Bearer`,
-una cabecera con el nombre que elija la persona, o ninguna. Una cabecera propia no puede ser una
-de las que maneja la conexión (`Host`, `Content-Length`, `Cookie`...). La dirección del servicio
-no puede traer usuario, parámetros ni fragmento, y `http` solo se acepta con
-`allowPlainHttp` encendido (como `sslMode` en Postgres: lo seguro es el valor por defecto).
+**The credential goes in a header, never in the address.** Three modes: `Authorization: Bearer`, a
+header whose name the person chooses, or none. A custom header cannot be one of those the connection
+manages (`Host`, `Content-Length`, `Cookie`...). The service address cannot include a user, parameters
+or a fragment, and `http` is only accepted with `allowPlainHttp` turned on (like `sslMode` in Postgres:
+the safe option is the default).
 
-**Una ruta siempre cuelga del servicio.** `path` empieza con una barra, no trae parámetros (van
-en `query`) ni sube de carpeta. Una ruta que cambia de servidor (`//otro`, una dirección
-completa, `/../`) se rechaza antes de pedir nada.
+**A path always hangs from the service.** `path` starts with a slash, has no parameters (they go in
+`query`) and does not go up a folder. A path that changes server (`//otro`, a full address, `/../`) is
+rejected before anything is requested.
 
-> **Nota (2026-11-25, [ADR 0156](0156-encoded-paths-in-the-api-connector.md)).** «No sube de
-> carpeta» se juzga sobre la ruta decodificada y sin blancos del todo, partida por `/` y `\`:
-> `/..%2Fadmin`, `/%5C..%5Cadmin`, `/%252E%252E%252F` o `/%2%20e%2%20e/` se rechazan. Una barra
-> codificada que no deja un segmento de puntos (`/archivos/a%2Fb`) se pide como se escribió.
+> **Note (2026-11-25, [ADR 0156](0156-encoded-paths-in-the-api-connector.md)).** "Does not go up a
+> folder" is judged on the path decoded and fully without blanks, split by `/` and `\`:
+> `/..%2Fadmin`, `/%5C..%5Cadmin`, `/%252E%252E%252F` or `/%2%20e%2%20e/` are rejected. An encoded
+> slash that leaves no segment of dots (`/archivos/a%2Fb`) is requested as written.
 
-**Paginación, cuatro estilos y uno sin paginar.**
+**Pagination, four styles and one without paginating.**
 
-| Estilo     | Cómo pide la siguiente                                                              |
-| ---------- | ----------------------------------------------------------------------------------- |
-| `none`     | Una sola petición.                                                                  |
-| `page`     | Número de página, desde `firstPage`. Termina en una página vacía.                   |
-| `offset`   | Desplazamiento, sumando lo que llegó (no lo que se pidió). Termina en una vacía.    |
-| `cursor`   | El cursor que dio la página anterior (`nextPath`). Termina cuando falta o es vacío. |
-| `next_url` | El enlace que dio la página anterior, solo si es del mismo origen que el servicio.  |
+| Style      | How it asks for the next page                                                     |
+| ---------- | --------------------------------------------------------------------------------- |
+| `none`     | A single request.                                                                 |
+| `page`     | Page number, starting from `firstPage`. Ends on an empty page.                    |
+| `offset`   | Offset, adding what arrived (not what was asked for). Ends on an empty one.       |
+| `cursor`   | The cursor the previous page gave (`nextPath`). Ends when it is missing or empty. |
+| `next_url` | The link the previous page gave, only if it has the same origin as the service.   |
 
-La primera página se pide al abrir la lectura, porque de ella salen las columnas. Las demás se
-piden a medida que quien lee pide lotes: no se guarda más de una página a la vez, y al llegar al
-tope de filas (o al cerrar el resultado) no se pide ninguna más.
+The first page is requested when the read is opened, because the columns come from it. The rest are
+requested as the reader asks for batches: no more than one page is held at a time, and once the row cap
+is reached (or the result is closed) no more are requested.
 
-**Límite de peticiones, en dos partes.**
+**Request limit, in two parts.**
 
-- _Por lectura_ (`maxPages`, 100 por defecto): una lectura que necesita más peticiones se detiene
-  con un error `limit_exceeded`, en vez de pedir sin fin. Si el servicio repite la página
-  anterior, o da un cursor o un enlace que ya se pidió (un servicio que ignora la paginación o
-  da vueltas), la lectura se detiene antes, con un error `configuration`.
-- _Del servicio_: ante un 429, o un 503 con `Retry-After`, espera lo que dice (hasta 10 segundos,
-  hasta 3 reintentos, y cortando si se cancela). Si sigue pidiendo esperar, o pide más de 10
-  segundos, la lectura se detiene con `limit_exceeded`.
+- _Per read_ (`maxPages`, 100 by default): a read that needs more requests stops with a `limit_exceeded`
+  error instead of requesting endlessly. If the service repeats the previous page, or gives a cursor or
+  link already requested (a service that ignores pagination or goes in circles), the read stops earlier,
+  with a `configuration` error.
+- _The service's_: on a 429, or a 503 with `Retry-After`, it waits as long as it says (up to 10 seconds,
+  up to 3 retries, stopping if canceled). If the service keeps asking to wait, or asks for more than 10
+  seconds, the read stops with `limit_exceeded`.
 
-**Aplanado y tipos.** Cada registro tiene que ser un objeto. Los objetos anidados se aplanan
-hasta `flattenDepth` niveles (3 por defecto) con el nombre unido por puntos (`cliente.dir.ciudad`);
-las listas y lo que pasa de ese nivel quedan como una columna JSON. Las columnas y sus tipos
-salen de los registros de la primera página: entero, flotante, booleano, fecha y fecha y hora
-(si todos los valores tienen la forma ISO; una fecha que no existe, como `0000-00-00`, llega nula
-en una columna de fechas y hace texto de cualquier otra), texto y JSON; si los valores se
-mezclan, texto (o JSON, si hay objetos o listas). Un objeto que en algún registro viene nulo o
-vacío no suma una columna aparte. Un campo que cambia de forma en una página posterior (un
-objeto que pasa a ser un valor suelto) es un error que nombra el campo; un valor suelto que pasa
-a ser un objeto se lee con el tipo de su columna. Lo que el JSON no distingue (decimales, horas,
-binarios, un entero guardado como texto, un documento que no debe aplanarse) lo corrige la
-persona con los tipos corregidos de la lectura (`typeOverrides`); una columna corregida se lee
-entera. Un entero que no cabe exacto en un número (como un identificador de 19 dígitos) llega
-con todos sus dígitos.
+**Flattening and types.** Each record has to be an object. Nested objects are flattened up to
+`flattenDepth` levels (3 by default) with the names joined by dots (`cliente.dir.ciudad`); lists and
+anything deeper remain as a JSON column. Columns and their types come from the first page's records:
+integer, float, boolean, date and date-time (if all values are in ISO form; a date that does not exist,
+such as `0000-00-00`, arrives as null in a date column and turns any other into text), text and JSON; if
+values are mixed, text (or JSON, if there are objects or lists). An object that is null or empty in some
+record does not add a column of its own. A field that changes shape on a later page (an object that
+becomes a plain value) is an error that names the field; a plain value that becomes an object is read
+with its column's type. What JSON does not distinguish (decimals, times, binaries, an integer stored as
+text, a document that must not be flattened) is fixed by the person with the read's type corrections
+(`typeOverrides`); a corrected column is read whole. An integer that does not fit exactly in a number
+(such as a 19-digit identifier) arrives with all its digits.
 
-**Los errores caen en las siete clases** por el estado de la respuesta: 401 `authentication`, 403
-`permission`, 404 y los demás 4xx `configuration`, 408 y 504 `timeout`, 429 `limit_exceeded`, 5xx
-`unavailable`. El mensaje fijo no trae la ruta ni nada de lo que respondió el servicio; el de la
-fuente trae el estado y la ruta que escribió la persona (con el número de página, si no es la
-primera), nunca una dirección que dio el servicio. Nunca se copia el cuerpo de una respuesta.
+**Errors fall into the seven classes** by response status: 401 `authentication`, 403 `permission`, 404
+and the other 4xx `configuration`, 408 and 504 `timeout`, 429 `limit_exceeded`, 5xx `unavailable`. The
+fixed message contains neither the path nor anything the service answered; the source's one contains the
+status and the path the person wrote (with the page number, if it is not the first), never an address
+the service gave. A response body is never copied.
 
-**Destinos de red.** Toda petición sale por `context.network.fetch`, que revisa el destino de
-cada salto. Además, el conector no deja que el servicio elija otro servidor: sigue una
-redirección solo si es del mismo origen que la dirección del servicio (de a una, hasta 5, cada
-salto otra vez por la puerta), y rechaza sin pedirlo el enlace de la página siguiente que
-apunta a otro origen. Así la petición no llega a un servidor interno que la instalación deja
-alcanzar pero nadie escribió, ni pasa a `http` cuando la conexión pide cifrado, y la credencial,
-en la cabecera que sea, no sale del origen del servicio.
+**Network destinations.** Every request goes out through `context.network.fetch`, which checks the
+destination of each hop. In addition, the connector does not let the service choose another server: it
+follows a redirect only if it has the same origin as the service address (one at a time, up to 5, each
+hop through the door again), and rejects without requesting it a next-page link that points to another
+origin. That way a request never reaches an internal server that the installation allows but nobody
+wrote down, or drops to `http` when the connection requires encryption, and the credential, whatever
+header it is in, never leaves the service's origin.
 
-**Abrir una sesión pide una vez la ruta de prueba**, igual que la prueba de conexión. Así una
-credencial mala, un permiso que falta o un servicio caído se ven al abrir, que es lo que exige la
-suite, y no en la primera lectura.
+**Opening a session requests the test path once**, like the connection test. That way a bad credential,
+a missing permission or a service that is down show up on open, which is what the suite requires, and
+not on the first read.
 
-## Propuestas (no estaban pedidas)
+## Proposals (not requested)
 
-- **El nombre del paquete, el id `http-json` y los tres modos de credencial.** El plan decía solo
-  "autenticación por cabecera".
-- **`allowPlainHttp`**, apagado por defecto: con `http` la credencial viaja sin cifrar.
-- **Cuatro estilos de paginación y los campos que cada uno pide.** El plan decía "paginación".
-- **Parar en una página vacía** (`page`, `offset`) en vez de en una más corta que lo pedido: un
-  servicio que acota el tamaño de página da menos de lo pedido y aún tiene más. Cuesta una
-  petición más.
-- **El límite de peticiones por lectura y la espera ante 429 / `Retry-After`**, con los topes de
-  3 reintentos y 10 segundos.
-- **Cortar al repetirse una página, un cursor o un enlace.**
-- **`write_check` con `OPTIONS` y `Allow`.** Nunca se manda una petición que escriba. Si la
-  ruta de prueba anuncia métodos de escritura, el diagnóstico dice `detected`. Que no los anuncie
-  no prueba nada, así que nunca dice `not_detected`: queda `unknown`. Es una señal débil y la
-  pantalla no debe presentarla como garantía.
-- **Los tipos se infieren de la primera página**, con fechas ISO reconocidas; una columna que
-  aparece en una página posterior no entra (salvo que la persona la corrija a un tipo), y un valor
-  posterior que no cabe en el tipo de su columna es un error `configuration` que nombra la
-  columna y no el valor, en vez de un nulo.
-- **Enteros grandes sin perder dígitos** al leer la respuesta (`JSON.parse` con el texto original
-  del número).
-- **Tope de 16 MiB por respuesta y de 500 columnas.** Una respuesta más grande no se corta a
-  medias: es un error de límite, porque el JSON cortado no se puede leer. La revisión sumó un
-  tope de un millón de valores por respuesta (ver "Cambios de la revisión").
-- **Sin catálogo.** Una lectura con `resource` o con `upload` se rechaza con un error de
-  configuración; el recurso lo definen las opciones.
-- **El servicio simulado** vivía en un archivo con `.test.` en el nombre, para pasar la regla 5
-  de `scripts/check-deps.mjs`. La revisión lo cambió: ahora es `src/testing/simulated-service.ts`
-  y la regla exceptúa las ayudas de prueba de los conectores (ver "Cambios de la revisión").
+- **The package name, the id `http-json` and the three credential modes.** The plan only said "header
+  authentication".
+- **`allowPlainHttp`**, off by default: over `http` the credential travels unencrypted.
+- **Four pagination styles and the fields each asks for.** The plan said "pagination".
+- **Stopping on an empty page** (`page`, `offset`) rather than on one shorter than requested: a service
+  that caps page size returns less than asked and still has more. It costs one extra request.
+- **The per-read request limit and the wait on 429 / `Retry-After`**, with caps of 3 retries and 10
+  seconds.
+- **Cutting off on a repeated page, cursor or link.**
+- **`write_check` with `OPTIONS` and `Allow`.** A request that writes is never sent. If the test path
+  announces write methods, the diagnosis says `detected`. That it does not announce them proves nothing,
+  so it never says `not_detected`: it stays `unknown`. It is a weak signal and the screen must not
+  present it as a guarantee.
+- **Types are inferred from the first page**, recognizing ISO dates; a column that appears on a later
+  page is not included (unless the person corrects it to a type), and a later value that does not fit
+  its column's type is a `configuration` error that names the column, not the value, instead of a null.
+- **Large integers without losing digits** when reading the response (`JSON.parse` with the number's
+  original text).
+- **A cap of 16 MiB per response and of 500 columns.** A larger response is not cut halfway: it is a
+  limit error, because truncated JSON cannot be read. The review added a cap of one million values per
+  response (see "Changes from the review").
+- **No catalog.** A read with `resource` or `upload` is rejected with a configuration error; the
+  resource is defined by the options.
+- **The simulated service** lived in a file with `.test.` in its name, to get past rule 5 of
+  `scripts/check-deps.mjs`. The review changed this: it is now `src/testing/simulated-service.ts` and
+  the rule exempts the connectors' test helpers (see "Changes from the review").
 
-## Lo que cuesta
+## What it costs
 
-- **Sin catálogo no hay explorador.** La persona escribe la ruta. Descubrir rutas (un archivo
-  OpenAPI, por ejemplo) sería otra capacidad o una familia nueva.
-- **Las columnas son las de la primera página.** Una columna que solo trae alguna página se pierde
-  en silencio, salvo que se corrija. Un servicio con registros muy desparejos necesita esa
-  corrección.
-- **Un entero en la primera página y un decimal en la tercera** es un error: el JSON no distingue
-  `10` de `10.0`. La persona corrige la columna a flotante.
-- **Las fechas en número** (segundos desde 1970) no se leen: no están entre las formas que
-  `toCommonValue` acepta para `datetime`. Se leen como entero y se convierten en la consulta.
-- **`page` y `offset` piden una página de más** (la vacía que confirma el final), y esa cuenta
-  entra en `maxPages`.
-- **Solo GET.** Un servicio que se consulta con `POST` (GraphQL, por ejemplo) no cabe todavía.
-- **La ruta de prueba por defecto es `/`.** Muchos servicios no responden ahí. Como abrir una
-  sesión la pide, una ruta de prueba que da 404 impide leer: por eso el campo está a la vista y
-  no plegado, y la persona la cambia a una ruta que sí responda y pida la credencial.
-- **Sin espaciar las peticiones por su cuenta.** Solo reacciona a un 429: un límite por segundo
-  del servicio se descubre chocando con él.
-- **Las respuestas no se descomprimen** (la puerta a la red no lo hace) y no se pide `gzip`.
-- `cancel` aquí significa cortar la petición en curso y no pedir más: lo que el servicio ya
-  empezó a hacer para esa petición depende de él.
-- **Un servicio que entrega desde otro servidor no se puede leer.** Una redirección a otro origen
-  (otro dominio, otro puerto, o `http` en vez de `https`) es un error. La persona escribe en la
-  conexión la dirección a la que redirige el servicio.
-- **Una respuesta con más de un millón de valores no se lee**, aunque pese menos de 16 MiB. Pasa
-  con un servicio que entrega todo en una sola página; con paginación no se llega.
+- **Without a catalog there is no explorer.** The person writes the path. Discovering paths (from an
+  OpenAPI file, for example) would be another capability or a new family.
+- **The columns are those of the first page.** A column that only some page includes is silently lost
+  unless corrected. A service with very uneven records needs that correction.
+- **An integer on the first page and a decimal on the third** is an error: JSON does not distinguish
+  `10` from `10.0`. The person corrects the column to float.
+- **Dates as numbers** (seconds since 1970) are not read: they are not among the forms `toCommonValue`
+  accepts for `datetime`. They are read as integers and converted in the query.
+- **`page` and `offset` make one request too many** (the empty page that confirms the end), and it
+  counts toward `maxPages`.
+- **GET only.** A service queried with `POST` (GraphQL, for example) does not fit yet.
+- **The default test path is `/`.** Many services do not answer there. Since opening a session requests
+  it, a test path that returns 404 prevents reading: that is why the field is visible rather than
+  folded, and the person changes it to a path that does answer and provides the credential.
+- **It does not space out requests on its own.** It only reacts to a 429: a service's per-second limit
+  is discovered by hitting it.
+- **Responses are not decompressed** (the network door does not) and `gzip` is not requested.
+- `cancel` here means cutting the request in flight and requesting no more: what the service had already
+  started doing for that request is up to the service.
+- **A service that delivers from another server cannot be read.** A redirect to another origin (another
+  domain, another port, or `http` instead of `https`) is an error. The person writes into the connection
+  the address the service redirects to.
+- **A response with more than one million values is not read**, even if it weighs less than 16 MiB. This
+  happens with a service that delivers everything on a single page; with pagination it is not reached.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Tarea 16 y 17 (materialización).** Quien lee este conector pasa `options` y, casi siempre,
-  `typeOverrides`. Un conector sin catálogo no se puede explorar: el formulario del dataset debe
-  pedir la ruta y mostrar las columnas que salen de una lectura corta (con `maxRows` bajo).
-- **Tarea 20 (guía).** Dos huecos del contrato que este conector encontró (no se cambian aquí,
-  los cambios al contrato son del equipo):
-  - La suite salta `error_classes` y `error_messages` para un conector que define su recurso por
-    opciones: solo provoca "un recurso que no existe" si la lectura trae `resource`. El arnés no
-    tiene cómo dar una lectura que falle. Se cubre con las pruebas propias del paquete
-    (`connector.test.ts`, "cada estado cae en su clase").
-  - El envoltorio de `checkConnector` valida los datos de la conexión pero no las opciones del
-    recurso, y `ResourceOptionsOf` las tipa con sus valores por defecto ya puestos. Quien llama a
-    `read` tiene que escribir todo, y el conector revisa otra vez con `parseFieldValues`. Lo
-    natural es que el envoltorio las valide y complete, como hace con la conexión.
-- **Tarea 19 (retención, auditoría).** El mensaje de la fuente trae el estado y la ruta que
-  escribió la persona, sin parámetros.
-- **Tarea 22 y 23.** Comparten con este conector la regla de que el servicio no elige otro
-  servidor: una redirección o un enlace se siguen solo dentro del origen que escribió la persona.
-  Con la regla de la instalación por defecto, la puerta a la red deja llegar a esta máquina y a
-  la red privada, así que seguir una redirección a otro origen lleva a donde nadie eligió.
+- **Tasks 16 and 17 (materialization).** Whoever reads this connector passes `options` and, almost
+  always, `typeOverrides`. A connector without a catalog cannot be explored: the dataset form must ask
+  for the path and show the columns that come out of a short read (with a low `maxRows`).
+- **Task 20 (guide).** Two gaps in the contract this connector found (they are not changed here;
+  contract changes belong to the team):
+  - The suite skips `error_classes` and `error_messages` for a connector that defines its resource by
+    options: it only provokes "a nonexistent resource" if the read includes `resource`. The harness has
+    no way to give a failing read. It is covered by the package's own tests (`connector.test.ts`, "cada
+    estado cae en su clase").
+  - `checkConnector`'s wrapper validates the connection data but not the resource options, and
+    `ResourceOptionsOf` types them with their defaults already filled in. Whoever calls `read` has to
+    write everything, and the connector checks again with `parseFieldValues`. The natural thing would be
+    for the wrapper to validate and complete them, as it does for the connection.
+- **Task 19 (retention, audit).** The source's message contains the status and the path the person
+  wrote, without parameters.
+- **Tasks 22 and 23.** They share with this connector the rule that the service does not choose another
+  server: a redirect or link is followed only within the origin the person wrote. Under the
+  installation's default rule, the network door allows this machine and the private network, so
+  following a redirect to another origin leads where nobody chose.
 
-## Cómo se prueba
+## How it is tested
 
-- **La condición de la tarea**, en `conformance.test.ts`: la suite pasa 13 de 22 contra el
-  servicio simulado, y se saltan 9 con su motivo a la vista:
-  `catalog`, `estimate`, `async_jobs` y `read_only_session` (no los declara); `parameters`,
-  `malicious_values` e `identifier_names` (solo la familia `sql` ejecuta consultas); y
-  `error_classes` y `error_messages` (ver arriba). La prueba comprueba que la suite pasó por
-  varias páginas con el cursor que dio el servicio, que el servicio limitó (429) y el conector
-  esperó, que no hubo ninguna petición de escritura y que no quedó nada en curso en el servicio.
-- **El servicio simulado** (`testing/simulated-service.ts`) escucha en un puerto que pide el
-  sistema, con datos inventados: una credencial en cabecera con tres cuentas, una tabla por
-  estilo de paginación, límite de peticiones y una ruta lenta.
-- **Propias del conector** (`connector.test.ts`, 44): cada paso de la prueba de conexión, cada
-  estilo de paginación (qué pidió, en qué orden), los topes de filas y de bytes, el límite de
-  peticiones y el 429, la cancelación en medio, durante una espera y mientras se busca el nombre del servidor, cerrar un resultado o la sesión con una página en camino (corta en el acto y deja el servicio sin trabajo), cada estado a su clase y que
-  el mensaje no repite la ruta ni el cuerpo, que la credencial no sale en ningún error,
-  informe ni registro aunque el servicio la repita, y los destinos: metadatos (como dirección,
-  por un nombre, tras una redirección y como enlace de la siguiente página), redes privadas
-  cerradas, una ruta o un enlace que cambia de servidor, y una redirección a otro servidor. Cada
-  una de estas pruebas falla si se quita la regla que cuida (se comprobó quitándola).
-- `records.test.ts` (17): aplanar, tipos, valores y enteros grandes.
-- Tras la revisión: 77 pruebas en el paquete (antes 62): 54 en `connector.test.ts`, 22 en
-  `records.test.ts` y la de la suite. Detalle abajo.
+- **The task's condition**, in `conformance.test.ts`: the suite passes 13 of 22 against the simulated
+  service, and 9 are skipped with their reason shown: `catalog`, `estimate`, `async_jobs` and
+  `read_only_session` (not declared); `parameters`, `malicious_values` and `identifier_names` (only the
+  `sql` family runs queries); and `error_classes` and `error_messages` (see above). The test checks that
+  the suite went through several pages with the cursor the service gave, that the service rate-limited
+  (429) and the connector waited, that there was no write request and that nothing was left in flight at
+  the service.
+- **The simulated service** (`testing/simulated-service.ts`) listens on a port assigned by the system,
+  with made-up data: a credential in a header with three accounts, a table for each pagination style, a
+  request limit and a slow path.
+- **The connector's own tests** (`connector.test.ts`, 44): each step of the connection test, each
+  pagination style (what it asked for, in what order), the row and byte caps, the request limit and the
+  429, cancellation midway, during a wait and while the server's name is being looked up, closing a
+  result or the session with a page in flight (it cuts off at once and leaves the service with no work),
+  each status to its class and that the message does not repeat the path or the body, that the
+  credential does not come out in any error, report or log even if the service repeats it, and the
+  destinations: metadata (as an address, via a name, after a redirect and as the next page's link),
+  closed private networks, a path or link that changes server, and a redirect to another server. Each of
+  these tests fails if the rule it guards is removed (this was checked by removing it).
+- `records.test.ts` (17): flattening, types, values and large integers.
+- After the review: 77 tests in the package (before 62): 54 in `connector.test.ts`, 22 in
+  `records.test.ts` and that of the suite. Detail below.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión en frío del 2026-11-18, en otra sesión, con el modelo revisor del plan. La condición de
-la tarea se cumplía: la suite pasa 13 de 22 contra el servicio simulado (por comando y en
-`conformance.test.ts`), con paginación y con el límite de peticiones de verdad. La revisión buscó
-por dónde una petición podía llegar a otro lado, qué límite no acotaba lo que decía y dónde un
-dato se perdía en silencio. Cada arreglo tiene su prueba, y cada prueba nueva falla con el código
-de antes.
+Cold review of 2026-11-18, in another session, with the plan's reviewer model. The task's condition was
+met: the suite passes 13 of 22 against the simulated service (by command and in `conformance.test.ts`),
+with pagination and a real request limit. The review looked for places where a request could go
+elsewhere, limits that did not bound what they claimed and data lost silently. Each fix has its test,
+and each new test fails with the previous code.
 
-**Graves, cerrados**
+**Serious, closed**
 
-- **El servicio elegía a qué servidor iba la petición.** Con credencial `bearer` o sin
-  credencial, una redirección se seguía a cualquier origen que la regla de la instalación
-  dejara alcanzar. Con la regla por defecto eso incluye esta máquina y la red privada: un
-  servicio de afuera que redirige a `http://10.0.0.5/...` hacía que la app pidiera ahí y
-  devolviera esas filas. También lo lograba un editor, sin poder crear conexiones, si el
-  servicio tenía una ruta que redirige a donde se le pida (`path` y `query` los escribe quien
-  arma el dataset). Por el mismo camino, una redirección a `http` se seguía aunque la conexión no
-  permitiera `http`. Ahora el conector pide con `redirect: "manual"` y sigue una redirección solo
-  si es del mismo origen que la dirección del servicio, de a una y hasta 5, cada salto otra vez
-  por la puerta a la red. Una a otro origen es un error `configuration` que no nombra la
-  dirección. Como la credencial ya no sale del origen, tampoco hace falta que una cabecera propia
-  impida toda redirección: ahora una redirección dentro del servicio funciona con cualquier
-  credencial.
-- **El tope de 16 MiB no acotaba la memoria.** Una respuesta de 15 MB hecha de objetos vacíos
-  ocupaba más de 1,2 GB mientras se leía y bloqueaba el proceso 2,6 segundos (medido). La
-  memoria depende de cuántos valores trae la respuesta, no de sus bytes, y el `reviver` que
-  guarda los enteros grandes la triplicaba. Ahora se cuentan los valores antes de leer (una
-  pasada por el texto, sin contar lo que va dentro de un texto): con más de un millón, la lectura
-  se detiene con `limit_exceeded`. Y el `reviver` corre solo si la respuesta trae una corrida de
-  16 cifras, que es lo mínimo para un entero que no cabe exacto en un número.
+- **The service chose which server the request went to.** With a `bearer` credential or none, a redirect
+  was followed to any origin the installation's rule allowed. Under the default rule that includes this
+  machine and the private network: an outside service redirecting to `http://10.0.0.5/...` made the app
+  request from there and return those rows. An editor could also achieve this, without being able to
+  create connections, if the service had a path that redirects wherever asked (`path` and `query` are
+  written by whoever builds the dataset). By the same route, a redirect to `http` was followed even if
+  the connection did not allow `http`. Now the connector requests with `redirect: "manual"` and follows
+  a redirect only if it has the same origin as the service address, one at a time and up to 5, each hop
+  through the network door again. One to another origin is a `configuration` error that does not name
+  the address. Since the credential no longer leaves the origin, a custom header no longer needs to
+  block every redirect: a redirect within the service now works with any credential.
+- **The 16 MiB cap did not bound memory.** A 15 MB response made of empty objects took over 1.2 GB while
+  being read and blocked the process for 2.6 seconds (measured). Memory depends on how many values the
+  response contains, not on its bytes, and the `reviver` that keeps large integers tripled it. Now the
+  values are counted before reading (one pass over the text, not counting what is inside a string):
+  above one million, the read stops with `limit_exceeded`. And the `reviver` only runs if the response
+  contains a run of 16 digits, the minimum for an integer that does not fit exactly in a number.
 
-**Menores, cerrados**
+**Minor, closed**
 
-- **Un cursor que daba vueltas entregaba filas repetidas.** Solo se cortaba si el mismo cursor
-  venía dos veces seguidas: con A, B, A, B... la lectura entregaba las mismas filas hasta el
-  tope de filas o de peticiones. Ahora se recuerdan todos los cursores y enlaces pedidos (su
-  huella, no el texto) y uno repetido corta con `configuration`. La página anterior también se
-  compara por su huella, sin guardar su texto.
-- **Un campo que cambiaba de forma después de la primera página quedaba nulo en silencio**, contra
-  lo que este ADR prometía. Un número que pasaba a objeto, o un objeto aplanado en columnas que
-  pasaba a número, daban columnas nulas. Ahora un objeto que deja de serlo es un error que nombra
-  el campo; un valor suelto que pasa a objeto se lee con el tipo de su columna (texto o JSON lo
-  reciben, un número no y es un error); y nulo, `{}` o `[]` siguen siendo nulos.
-- **Un cursor numérico de 19 cifras** llegaba como entero grande y se rechazaba ("no es texto ni
-  número"). Ahora viaja con todas sus cifras.
-- **Una fecha que no existe hacía de una columna una fecha con todo nulo.** `0000-00-00` o
-  `2031-02-30` en la primera página daban una columna `date` cuyos valores llegaban nulos. Ahora
-  una fecha que no existe solo llega nula en una columna con otras fechas de su misma forma (como
-  todo lo que el tipo no puede representar); en cualquier otra columna, la vuelve texto y
-  conserva su valor. Un primer arreglo de la revisión la descartaba sin más, y una columna con
-  `5` y `0000-00-00` pasaba a entero y fallaba: se vio antes de fusionar y tiene su prueba.
-- **Un objeto que a veces viene nulo sumaba una columna vacía.** Con `{ "a": { "b": 1 } }` y
-  `{ "a": null }` salían `a.b` y una columna `a` de texto, siempre nula; y como `a` era columna,
-  un `a` que después llegaba como número no se notaba. Ahora un objeto que en la primera página
-  viene a veces nulo, `{}` o `[]` no suma columna, y sigue contando como objeto.
-- **El mensaje de la fuente traía la ruta entera de la dirección**, también la de un enlace que
-  dio el servicio, que puede traer una firma o una clave en la ruta (el ADR 0025 no escribe rutas
-  en ningún error). Ahora trae la ruta que escribió la persona y, si no es la primera, el número
-  de página: `HTTP 500 on GET /pedidos (page 3)`.
-- **Cerrar la sesión no cortaba una lectura que esperaba su primera página**: seguía hasta que
-  respondiera el servicio y después entregaba un resultado de una sesión cerrada. Ahora la corta
-  en el acto.
-- **Los topes de 16 MiB por respuesta y de 500 columnas no tenían prueba.** Ahora la tienen (con
-  y sin tamaño anunciado), y fallan si se quita el tope.
+- **A cursor going in circles delivered repeated rows.** It was only cut off if the same cursor came
+  twice in a row: with A, B, A, B... the read delivered the same rows up to the row or request cap. Now
+  every requested cursor and link is remembered (their fingerprint, not the text) and a repeat cuts off
+  with `configuration`. The previous page is also compared by its fingerprint, without keeping its text.
+- **A field that changed shape after the first page was silently left null**, against what this ADR
+  promised. A number that became an object, or an object flattened into columns that became a number,
+  produced null columns. Now an object that stops being one is an error that names the field; a plain
+  value that becomes an object is read with its column's type (text or JSON accept it, a number does not
+  and it is an error); and null, `{}` or `[]` are still null.
+- **A 19-digit numeric cursor** arrived as a large integer and was rejected ("is neither text nor
+  number"). Now it travels with all its digits.
+- **A nonexistent date turned a column into an all-null date column.** `0000-00-00` or `2031-02-30` on
+  the first page produced a `date` column whose values arrived null. Now a nonexistent date only arrives
+  as null in a column that has other dates of the same shape (like anything the type cannot represent);
+  in any other column, it turns it into text and keeps its value. A first fix in the review simply
+  discarded it, and a column with `5` and `0000-00-00` became integer and failed: this was caught before
+  merging and has its test.
+- **An object that is sometimes null added an empty column.** With `{ "a": { "b": 1 } }` and
+  `{ "a": null }`, out came `a.b` and a text column `a`, always null; and since `a` was a column, an `a`
+  that later arrived as a number went unnoticed. Now an object that is sometimes null, `{}` or `[]` on
+  the first page adds no column, and still counts as an object.
+- **The source's message included the address's whole path**, even that of a link given by the service,
+  which may carry a signature or key in the path (ADR 0025 writes no paths in any error). Now it
+  contains the path the person wrote and, if it is not the first, the page number:
+  `HTTP 500 on GET /pedidos (page 3)`.
+- **Closing the session did not stop a read waiting for its first page**: it went on until the service
+  answered and then delivered a result for a closed session. Now it stops at once.
+- **The caps of 16 MiB per response and of 500 columns had no test.** Now they do (with and without a
+  declared size), and the tests fail if the cap is removed.
 
-**La regla 5 de `check-deps` y el servicio simulado.** El constructor dejó el servicio simulado en
-un archivo con `.test.` en el nombre, excluido de vitest, para que pudiera abrir un servidor. La
-revisión lo cambió: el servicio no es una prueba sino una ayuda que usan la suite por comando y
-los recorridos, y el nombre abría un hueco en la regla (cualquier archivo llamado así la salta,
-y este lo exporta el paquete). Ahora `src/testing/` de un paquete `@mixto/connector-*` queda
-fuera de la regla 5, porque sus ayudas levantan servidores de mentira en la propia máquina, y
-una regla nueva impide que el resto del conector importe esas ayudas (por ruta relativa o por
-`<paquete>/testing`). Esto cambia lo que decidió la revisión de la tarea 5 (ADR 0026: "las
-ayudas de prueba siguen bajo la regla") solo para los paquetes de conectores; las de
-`@mixto/connectors` siguen bajo ella. Sirve también a las tareas 17, 22 y 23, que necesitarán un
-servidor de mentira. El servicio quedó en `src/testing/simulated-service.ts`.
+**Rule 5 of `check-deps` and the simulated service.** The builder left the simulated service in a file
+with `.test.` in its name, excluded from vitest, so that it could open a server. The review changed
+this: the service is not a test but a helper used by the suite command and the walkthroughs, and the
+name opened a gap in the rule (any file with such a name skips it, and the package exports this one).
+Now the `src/testing/` folder of a `@mixto/connector-*` package is outside rule 5, because its helpers
+start fake servers on the machine itself, and a new rule prevents the rest of the connector from
+importing those helpers (by relative path or via `<paquete>/testing`). This changes what task 5's review
+decided (ADR 0026: "test helpers remain under the rule") only for connector packages; those of
+`@mixto/connectors` remain under it. It also serves tasks 17, 22 and 23, which will need a fake server.
+The service ended up in `src/testing/simulated-service.ts`.
 
-**Propuestas de la revisión** (no estaban pedidas, van por defecto): seguir redirecciones solo
-dentro del origen del servicio; el tope de un millón de valores por respuesta; que una fecha que
-no existe llegue nula entre fechas y vuelva texto cualquier otra columna; que un objeto a veces
-nulo no sume columna; el número de página en el mensaje de la fuente; y la excepción de
-`src/testing/` en la regla 5 con su regla contra importar las ayudas.
+**The review's proposals** (not requested, in effect by default): following redirects only within the
+service's origin; the cap of one million values per response; a nonexistent date arriving as null among
+dates and turning any other column into text; a sometimes-null object adding no column; the page number
+in the source's message; and the `src/testing/` exception in rule 5 with its rule against importing the
+helpers.
 
-**Revisado y sin cambios**: toda petición sale por `context.network.fetch` y no hay otra salida
-a la red; una ruta, la de prueba y la dirección del servicio no se escapan del servicio (puntos,
-`//`, barras invertidas, espacios, `%2e`); el enlace de la página siguiente vale solo en el mismo
-origen; la credencial va solo en una cabecera, no puede ir en una que maneja la conexión, y un
-valor con saltos de línea se rechaza sin repetirlo; la credencial no aparece en errores,
-informes ni registros aunque el servicio la repita; la espera ante 429 tiene tope de 3
-reintentos y 10 segundos y se corta al cancelar; solo se piden `GET` y `OPTIONS`, y
-`write_check` nunca dice `not_detected`; el contrato del conector (ADR 0022) no se tocó.
+**Reviewed with no changes**: every request goes out through `context.network.fetch` and there is no
+other way to the network; a path, the test path and the service address do not escape the service (dots,
+`//`, backslashes, spaces, `%2e`); the next-page link is only valid within the same origin; the
+credential only goes in a header, cannot go in one the connection manages, and a value with line breaks
+is rejected without repeating it; the credential does not appear in errors, reports or logs even if the
+service repeats it; the wait on 429 is capped at 3 retries and 10 seconds and stops on cancel; only
+`GET` and `OPTIONS` are requested, and `write_check` never says `not_detected`; the connector contract
+(ADR 0022) was not touched.
 
-**Los dos huecos del contrato, confirmados** (no se cambiaron, son del equipo):
+**The two gaps of the contract, confirmed** (they were not changed, they are the team's):
 
-- La suite no puede provocar "un recurso que no existe" en un conector cuyo recurso lo definen las
-  opciones: `provokeErrors` (`conformance/checks.ts`) solo lo intenta si la lectura del arnés trae
-  `resource`. Por eso `error_classes` y `error_messages` se saltan aquí. Lo cubren las pruebas
-  propias del paquete. Para cerrarlo, el arnés podría entregar una lectura que debe fallar.
-- `checkConnector` envuelve `test` y `open` con `assertFieldValues`, pero devuelve la sesión tal
-  cual: `read` recibe `options` sin validar, aunque `ReadRequest.options` dice "ya validadas" y
-  `ResourceOptionsOf` las tipa con los valores por defecto puestos. El conector las revisa otra
-  vez con `parseFieldValues`.
+- The suite cannot provoke "a nonexistent resource" in a connector whose resource is defined by options:
+  `provokeErrors` (`conformance/checks.ts`) only tries it if the harness's read includes `resource`.
+  That is why `error_classes` and `error_messages` are skipped here. The package's own tests cover them.
+  To close this, the harness could supply a read that must fail.
+- `checkConnector` wraps `test` and `open` with `assertFieldValues`, but returns the session as is:
+  `read` receives `options` unvalidated, although `ReadRequest.options` says "already validated" and
+  `ResourceOptionsOf` types them with the defaults filled in. The connector checks them again with
+  `parseFieldValues`.
 
-**Queda abierto**
+**Left open**
 
-- Agregar este conector tocó tres archivos de la app (`server/connectors.ts`, `package.json`,
-  `next.config.ts`), el lockfile, el CI y los recorridos (`conexiones.spec.ts` cambió porque con
-  dos conectores aparece la galería). Es lo mínimo con la forma en que la app anota los
-  conectores hoy (ADR 0027), pero el criterio de F1 "agregar un conector no modifica ningún
-  archivo fuera de su carpeta" no se cumple al pie de la letra. Queda para la tarea 20 o 21.
-- La regla nueva impide que el código del conector importe sus ayudas de prueba, pero no que lo
-  haga el código de la app que no es prueba.
-- Una clave vacía en un registro (`""`) sale como una columna sin nombre: el almacén de la
-  materialización (tareas 16 y 17) tendrá que darle uno.
-- Un entero grande dentro de una columna JSON pierde cifras: el tipo JSON lleva números.
-- Un entero en la primera página y un decimal en otra sigue siendo un error (ver "Lo que cuesta").
-- Las esperas ante 429 pueden sumar 30 segundos por página. Lo que acota la lectura entera es el
-  plazo que pone el motor.
+- Adding this connector touched three app files (`server/connectors.ts`, `package.json`,
+  `next.config.ts`), the lockfile, CI and the walkthroughs (`conexiones.spec.ts` changed because with
+  two connectors the gallery appears). It is the minimum given how the app registers connectors today
+  (ADR 0027), but F1's criterion "adding a connector does not modify any file outside its folder" is not
+  met to the letter. It is left for task 20 or 21.
+- The new rule prevents the connector's code from importing its test helpers, but not the app's non-test
+  code from doing so.
+- An empty key in a record (`""`) comes out as a column without a name: the materialization store (tasks
+  16 and 17) will have to give it one.
+- A large integer inside a JSON column loses digits: the JSON type carries numbers.
+- An integer on the first page and a decimal on another is still an error (see "What it costs").
+- The waits on 429 can add up to 30 seconds per page. What bounds the whole read is the deadline the
+  engine sets.
 
-## Cambio de la tarea 26 (ADR 0066, 2026-11-20)
+## Change of task 26 (ADR 0066, 2026-11-20)
 
-Los dos huecos del contrato que este conector encontró quedaron cerrados en el
-[ADR 0066](0066-second-round-of-the-connector-contract.md): el arnés entrega una lectura que
-tiene que fallar (`missingRead`: una ruta que el servicio no tiene), así que `error_classes` y
-`error_messages` ya no se saltan; y las opciones de `read` las valida y completa el contrato
-antes de llamar al conector. La suite pasa 16 comprobaciones y salta 10.
+The two gaps in the contract this connector found were closed in [ADR
+0066](0066-second-round-of-the-connector-contract.md): the harness supplies a read that has to fail
+(`missingRead`: a path the service does not have), so `error_classes` and `error_messages` are no longer
+skipped; and `read`'s options are validated and completed by the contract before calling the connector.
+The suite passes 16 checks and skips 10.
 
-## Cambio del arreglo (ADR 0072, 2026-11-20)
+## Change of the fix (ADR 0072, 2026-11-20)
 
-Dos cosas de este ADR quedaron mejor dichas en el
-[ADR 0072](0072-body-budget-and-503-in-the-api-connector.md). El tope de bytes de una
-lectura se hace cumplir al leer cada cuerpo, con el menor entre el tope de una respuesta y lo que
-queda del presupuesto, y no después. Y un 503 con `Retry-After`, igual que un 429, es
-`limit_exceeded` cuando se agotan los reintentos: la lista de clases de más arriba ("5xx
-`unavailable`") vale para un 5xx sin `Retry-After`.
+Two things of this ADR were better said in
+[ADR 0072](0072-body-budget-and-503-in-the-api-connector.md). A read's byte cap is
+enforced as each body is read, with the lower of the per-response cap and what is left of the budget,
+not afterwards. And a 503 with `Retry-After`, like a 429, is `limit_exceeded` once retries are
+exhausted: the list of classes above ("5xx `unavailable`") applies to a 5xx without `Retry-After`.
 
-## Nota del 2026-11-25
+## Note of 2026-11-25
 
-Cómo se une la dirección del servicio con una ruta, y qué pasa con una `//` en la dirección, lo
-dice el [ADR 0155](0155-a-single-slash-between-service-address-and-path.md): una
-dirección sin ruta armaba `//ruta`.
+How the service address is joined with a path, and what happens with a `//` in the address, is covered
+by [ADR 0155](0155-a-single-slash-between-service-address-and-path.md): an address without a path built
+`//ruta`.

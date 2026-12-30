@@ -62,7 +62,7 @@ const execute = async (): Promise<ResultCursor> => {
 };
 const open = async () => ({ execute, close: async () => {} });
 
-/** Los problemas con que se rechaza un conector. Vacío si se acepta. */
+/** The problems with which a connector is rejected. Empty if accepted. */
 function problemsOf(definition: unknown): readonly string[] {
   try {
     checkConnector(definition);
@@ -109,7 +109,7 @@ describe("declarar un conector", () => {
         upload: { extensions: ["csv"], text: [{ extension: "csv", encodings: [] }] },
       },
     };
-    // Lo demás es el conector de mentira, que cumple: falla solo por la subida.
+    // The rest is the fake connector, which complies: it fails only because of the upload.
     const base = createMemoryRowsConnector([]);
     const definition = { manifest, test: base.test, open: base.open };
     const rejected = expect.objectContaining({
@@ -119,7 +119,7 @@ describe("declarar un conector", () => {
       ),
       details: expect.objectContaining({ reason: "invalid_manifest" }),
     });
-    // El compilador no ve que la lista está vacía: lo dice la revisión, en las dos entradas.
+    // The compiler does not see that the list is empty: the check says so, in the two entries.
     expect(() => defineConnector(definition)).toThrow(rejected);
     expect(() => checkConnector(definition)).toThrow(rejected);
   });
@@ -165,7 +165,7 @@ describe("declarar un conector", () => {
     expect(problemsOf({ manifest, test, open, upgrades: { 1: { config: same } } })).toEqual([
       "missing upgrade from settings version 2 to 3",
     ]);
-    // Un paso puede no cambiar nada: se declara vacío, pero se declara.
+    // A step may change nothing: it is declared empty, but it is declared.
     expect(problemsOf({ manifest, test, open, upgrades: { 1: { config: same }, 2: {} } })).toEqual(
       [],
     );
@@ -224,7 +224,7 @@ describe("declarar un conector", () => {
     expect(checkConnector(connector)).toBe(connector);
     const defined = defineConnector({ manifest: BASE, test, open });
     expect(checkConnector(defined)).toBe(defined);
-    // Una copia no es lo revisado: pasa por la revisión entera otra vez.
+    // A copy is not what was reviewed: it goes through the whole check again.
     expect(checkConnector({ ...connector })).not.toBe(connector);
     expect(problemsOf({ ...connector, open: "no" })).toEqual(['"open" must be a function']);
   });
@@ -238,7 +238,7 @@ describe("lo que el conector revisado hace cumplir en cada llamado", () => {
   ] as const;
   const manifest = { ...BASE, config: { fields: FIELDS } } as const;
 
-  /** Un conector que anota con qué datos lo llamaron. */
+  /** A connector that notes with what data it was called. */
   function recording() {
     const received: unknown[] = [];
     const connector = checkConnector({
@@ -274,7 +274,7 @@ describe("lo que el conector revisado hace cumplir en cada llamado", () => {
     ];
     for (const config of bad) {
       for (const method of ["test", "open"] as const) {
-        // Lo que llega de afuera puede no tener la forma que el tipo promete.
+        // What arrives from outside may not have the shape the type promises.
         const failure = await connector[method](
           config as unknown as FieldValues,
           createTestContext(),
@@ -324,7 +324,7 @@ describe("lo que el conector revisado hace cumplir en cada llamado", () => {
       code: "internal",
       details: { missing: ["close"] },
     });
-    // Si cerrar la sesión rota también falla, igual sale el error de la sesión.
+    // If closing the broken session also fails, the session error still comes out.
     const failing = {
       close: async () => {
         throw new Error("no cierra");
@@ -368,7 +368,7 @@ describe("lo que el conector revisado hace cumplir en cada llamado", () => {
     const limits = { maxRows: 10, maxBatchRows: 10, timeoutMs: 1000 };
     const call = { signal: new AbortController().signal };
 
-    /** Un conector que anota con qué pedido llamaron a su `read`, y no revisa nada. */
+    /** A connector that notes with what request its `read` was called, and checks nothing. */
     async function reading(extra: object = {}) {
       const received: ReadRequest[] = [];
       const connector = checkConnector({
@@ -415,7 +415,7 @@ describe("lo que el conector revisado hace cumplir en cada llamado", () => {
     it("con opciones que no calzan no se llama al conector", async () => {
       const { read, received } = await reading();
       const bad: readonly (readonly [unknown, string, string])[] = [
-        // Lo que otro pendiente dejó pasar: un entero de 1 o más.
+        // What another pending item let pass: an integer of 1 or more.
         [{ sheet: "x", firstRows: 0 }, "firstRows", "too_small"],
         [{ sheet: "x", firstRows: 1.5 }, "firstRows", "invalid_type"],
         [{ sheet: "x", firstRows: "3" }, "firstRows", "invalid_type"],
@@ -428,7 +428,7 @@ describe("lo que el conector revisado hace cumplir en cada llamado", () => {
         [["sheet"], "", "invalid_type"],
       ];
       for (const [options, field, problem] of bad) {
-        // Lo que llega de afuera puede no tener la forma que el tipo promete.
+        // What arrives from outside may not have the shape the type promises.
         const failure = await read({ options: options as FieldValues, limits }, call).catch(
           (error: unknown) => error,
         );
@@ -452,7 +452,7 @@ describe("lo que el conector revisado hace cumplir en cada llamado", () => {
 
     it("la sesión sigue trayendo lo que traía, también un método de más", async () => {
       const { session } = await reading({ estimate: async () => ({ rows: 1 }) });
-      // Que una sesión traiga métodos que no declara lo sigue viendo la suite de conformidad.
+      // That a session brings methods it does not declare is still seen by the conformance suite.
       expect(typeof session.estimate).toBe("function");
       expect(typeof session.close).toBe("function");
       expect(session.execute).toBeUndefined();
@@ -484,8 +484,8 @@ describe("lo que el conector revisado hace cumplir en cada llamado", () => {
     });
 
     it("un conector sql no lee recursos: lo que no trae límites pasa tal cual, con su `this`", async () => {
-      // Antes la sesión de un conector sql pasaba sin envolver. Ahora se envuelve para
-      // revisar los límites de `execute`; lo demás sigue llegando tal cual a la sesión propia.
+      // Before, the session of a sql connector passed unwrapped. Now it is wrapped to check the
+      // `execute` limits; the rest still arrives at the own session as it is.
       class Session {
         readonly seen: string[] = [];
         async execute(request: ExecuteRequest) {
@@ -530,7 +530,7 @@ describe("lo que el conector revisado hace cumplir en cada llamado", () => {
     const call = { signal: new AbortController().signal };
     const ticket = { job: "trabajo-1" };
 
-    /** Un conector que anota cada llamado que le llega, con su pedido, y no revisa nada. */
+    /** A connector that notes each call that reaches it, with its request, and checks nothing. */
     async function recording(manifest: ConnectorManifest, extra: object = {}) {
       const received: { method: string; args: unknown[] }[] = [];
       const note =
@@ -560,13 +560,13 @@ describe("lo que el conector revisado hace cumplir en cada llamado", () => {
       return { session, received, logged: context.logged };
     }
 
-    /** El método de la sesión, que tiene que estar. */
+    /** The session method, which has to be there. */
     function need<T>(method: T | undefined, name: string): T {
       if (method === undefined) throw new Error(`la sesión no trae ${name}`);
       return method;
     }
 
-    /** Cada forma de llamar a un método con límites, con el pedido que se le pasa. */
+    /** Each way of calling a method with limits, with the request passed to it. */
     function calls(session: ConnectorSession) {
       return {
         execute: (limits: unknown) =>
@@ -597,7 +597,7 @@ describe("lo que el conector revisado hace cumplir en cada llamado", () => {
       } as const;
     }
 
-    // Cada límite que no es un número finito y mayor que 0, con el problema que se espera.
+    // Each limit that is not a finite number greater than 0, with the problem expected.
     const BAD: readonly (readonly [string, unknown, string])[] = [
       ["NaN", Number.NaN, "nan"],
       ["infinito", Number.POSITIVE_INFINITY, "infinite"],
@@ -657,7 +657,7 @@ describe("lo que el conector revisado hace cumplir en cada llamado", () => {
           details: { reason: "invalid_limits", problems: [{ limit, problem }] },
         });
       }
-      // Sin pedido, o con algo que no es un pedido, faltan los límites.
+      // Without a request, or with something that is not a request, the limits are missing.
       for (const request of [undefined, null, "select 1"]) {
         await expect(
           session.execute?.(request as unknown as ExecuteRequest, call),
@@ -703,16 +703,16 @@ describe("lo que el conector revisado hace cumplir en cada llamado", () => {
       expect(limitsOf(first, 0)).toEqual({ ...good, maxBytesRead: 4096 });
       expect(limitsOf(first, 0)).not.toBe(given);
       expect(Object.isFrozen(limitsOf(first, 0))).toBe(true);
-      // Sin presupuesto de bytes, no aparece uno.
+      // Without a byte budget, none appears.
       expect(Object.keys(limitsOf(second, 0) as object)).toEqual([
         "maxRows",
         "maxBatchRows",
         "timeoutMs",
       ]);
-      // `collect` recibe el comprobante tal cual, y los límites en su pedido.
+      // `collect` receives the receipt as is, and the limits in its request.
       expect(third?.args[0]).toBe(ticket);
       expect(limitsOf(third, 1)).toEqual({ ...good, maxBytesRead: 1 });
-      // Lo demás del pedido llega tal cual.
+      // The rest of the request arrives as is.
       expect(first?.args[0]).toMatchObject({ sql: "select 1", params: [] });
       expect(first?.args[1]).toBe(call);
     });
@@ -734,7 +734,7 @@ describe("lo que el conector revisado hace cumplir en cada llamado", () => {
     });
 
     it("también se revisan en un método que el manifiesto no declara", async () => {
-      // Quien llama pregunta por el método y lo usa: el motor llama a `execute` si existe.
+      // The caller asks about the method and uses it: the engine calls `execute` if it exists.
       const sql = await recording(BASE);
       const rows = await recording(ROWS_MANIFEST);
       for (const run of [
@@ -818,7 +818,7 @@ describe("lo que el conector revisado hace cumplir en cada llamado", () => {
         test,
         open: async () => ({ execute, close: async () => {} }),
       });
-      // Como lo llama la app: el conector revisado, envuelto para quitar los secretos.
+      // As the app calls it: the reviewed connector, wrapped to remove secrets.
       for (const connector of [plain, guardConnector(plain, [config.password])]) {
         const session = await connector.open(config, createTestContext());
         const failure = await calls(session)
@@ -834,8 +834,9 @@ describe("lo que el conector revisado hace cumplir en cada llamado", () => {
     });
 
     it("cada rechazo deja una línea en el registro, con el conector, el método y cada problema", async () => {
-      // El error es interno: quien pide ve "Internal error" y nada más, y quien llama puede
-      // cambiarlo por otro o no anotarlo. Lo que pasó tiene que quedar en el registro igual.
+      // The error is internal: whoever asks sees "Internal error" and nothing else, and the caller
+      // can change it for another or not note it. What happened has to stay in the log all the
+      // same.
       const CATALOG = { ...JOBS, capabilities: ["async_jobs", "catalog"] } as const;
       const sql = await recording(CATALOG, {
         introspect: async () => ({ resources: [], truncated: false }),
@@ -897,7 +898,7 @@ describe("lo que el conector revisado hace cumplir en cada llamado", () => {
           },
         },
       ]);
-      // Una línea por rechazo, y ninguna repite un texto de quien llamó.
+      // One line per rejection, and none repeats a text of the caller.
       expect(sql.logged).toHaveLength(4);
       expect(JSON.stringify(sql.logged)).not.toContain("valor-que-no-debe-salir");
     });
@@ -916,7 +917,7 @@ describe("lo que el conector revisado hace cumplir en cada llamado", () => {
       await expect(
         session.read?.({ options: {}, limits: good } as unknown as ReadRequest, call),
       ).rejects.toMatchObject({ details: { reason: "invalid_fields" } });
-      // El conector falla por su cuenta con el mismo motivo: no es un rechazo del contrato.
+      // The connector fails on its own with the same reason: it is not a rejection of the contract.
       await expect(run.execute(good)).rejects.toBe(own);
       expect(logged).toEqual([]);
     });
@@ -932,7 +933,7 @@ describe("lo que el conector revisado hace cumplir en cada llamado", () => {
         test,
         open: async () => ({ execute, close: async () => {} }),
       });
-      // Como lo llama la app: el conector revisado, envuelto para quitar los secretos.
+      // As the app calls it: the reviewed connector, wrapped to remove secrets.
       for (const connector of [plain, guardConnector(plain, [config.password])]) {
         const context = createTestContext();
         const session = await connector.open(config, context);
@@ -1045,11 +1046,11 @@ describe("diagnóstico de una prueba de conexión", () => {
     const strict = { requiresReadOnlyCredential: true } as const;
     const passed = (writeAccess: WriteAccess) => testReport([], { writeAccess });
     expect(refusesQueries(strict, passed("detected"))).toBe(true);
-    // Sin poder comprobarlo tampoco se consulta.
+    // Without being able to check it, it is not queried either.
     expect(refusesQueries(strict, passed("unknown"))).toBe(true);
     expect(refusesQueries(strict, passed("not_detected"))).toBe(false);
     expect(refusesQueries({}, passed("detected"))).toBe(false);
-    // La que falló ya dice por qué.
+    // The one that failed already says why.
     expect(refusesQueries(strict, { ok: false, writeAccess: "unknown" })).toBe(false);
   });
 

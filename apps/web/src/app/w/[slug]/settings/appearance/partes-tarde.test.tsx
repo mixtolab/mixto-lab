@@ -1,14 +1,14 @@
 /**
- * Las páginas de apariencia no escriben estilos en línea, lleguen cuando lleguen sus partes
- * (ADR 0147).
+ * The appearance pages do not write inline styles, whenever their parts arrive (ADR 0147).
  *
- * React manda la página en partes: lo que un componente de servidor escribe puede viajar aparte
- * (pasados 3200 caracteres en una fila) y no estar cuando el servidor arma el HTML. Si lo que falta
- * va dentro de un `<svg>` y lo que lo rodea ya salió, React lo manda después en un
- * `<svg aria-hidden="true" style="display:none">`, y la política de contenido bloquea ese estilo
- * (ADR 0058). En la app depende de cómo caigan los pedazos por el camino; aquí se provoca siempre:
- * todo lo que sale de un componente de servidor llega tarde, de a una tanda, con lo de afuera ya
- * enviado. Lo de un componente de cliente no viaja en partes: se dibuja entero.
+ * React sends the page in parts: what a server component writes can travel apart (past 3200
+ * characters in a row) and not be there when the server builds the HTML. If what is missing goes
+ * inside an `<svg>` and what surrounds it already went out, React sends it afterwards in an
+ * `<svg aria-hidden="true" style="display:none">`, and the content policy blocks that style (ADR
+ * 0058). In the app it depends on how the pieces fall along the way; here it is always provoked:
+ * everything that comes out of a server component arrives late, one batch at a time, with the outer
+ * part already sent. What belongs to a client component does not travel in parts: it is drawn
+ * whole.
  */
 
 import { PassThrough } from "node:stream";
@@ -39,7 +39,7 @@ vi.mock("@/server/access", () => ({
   }),
 }));
 vi.mock("@/server/db", () => ({ getDb: () => ({}) }));
-// Con un tema de fábrica por aceptar: su aviso también lleva muestras de color.
+// With a factory theme to accept: its notice also carries color swatches.
 vi.mock("@/server/theme", () => ({
   workspaceTheme: async () => factoryTheme,
   factoryThemeOffer: async () => ({
@@ -62,13 +62,13 @@ vi.mock("next-intl/server", () => ({
   getTimeZone: async () => "Etc/UTC",
 }));
 
-/** Los componentes de cliente de estas páginas: al navegador y al HTML llegan enteros. */
+/** The client components of these pages: they arrive whole at the browser and at the HTML. */
 const DE_CLIENTE: ReadonlySet<unknown> = new Set([Link, ColorSwatch, FactoryThemeOffer]);
 
-/** Lo que falta por llegar. */
+/** What has yet to arrive. */
 type Pendientes = Array<() => void>;
 
-/** Una parte que no está hasta que alguien la entrega. */
+/** A part that is not there until someone delivers it. */
 function tarde(node: ReactNode, pendientes: Pendientes, key?: string | null): ReactElement {
   const Parte = lazy(
     () =>
@@ -81,13 +81,13 @@ function tarde(node: ReactNode, pendientes: Pendientes, key?: string | null): Re
 
 type Props = Record<string, unknown> & { children?: ReactNode };
 
-/** El árbol de un componente de servidor, con cada uno de sus elementos entregado tarde. */
+/** The tree of a server component, with each of its elements delivered late. */
 function enPartes(node: ReactNode, pendientes: Pendientes): ReactNode {
   if (Array.isArray(node)) return node.map((child: ReactNode) => enPartes(child, pendientes));
   if (!isValidElement<Props>(node)) return node;
   const { type, props } = node;
   if (typeof type === "function" && !DE_CLIENTE.has(type)) {
-    // Otro componente de servidor: corre en el servidor y lo que viaja es lo que devuelve.
+    // Another server component: it runs on the server and what travels is what it returns.
     const render = type as (given: Props) => ReactNode;
     return enPartes(render(props), pendientes);
   }
@@ -100,7 +100,7 @@ function enPartes(node: ReactNode, pendientes: Pendientes): ReactNode {
 
 const unaVuelta = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-/** El HTML que sale cuando cada tanda llega después de haber enviado todo lo anterior. */
+/** The HTML that comes out when each batch arrives after all the previous has been sent. */
 async function htmlConTodoTarde(page: ReactNode): Promise<string> {
   const pendientes: Pendientes = [];
   const salida = new PassThrough();
@@ -108,7 +108,7 @@ async function htmlConTodoTarde(page: ReactNode): Promise<string> {
   const arbol = enPartes(page, pendientes);
   await new Promise<void>((resolve, reject) => {
     const stream = renderToPipeableStream(
-      // El límite es el de `w/[slug]/loading.tsx`.
+      // The limit is that of `w/[slug]/loading.tsx`.
       <main>
         <Suspense fallback={<p>cargando</p>}>{arbol}</Suspense>
       </main>,
@@ -122,7 +122,7 @@ async function htmlConTodoTarde(page: ReactNode): Promise<string> {
       },
     );
   });
-  // El tope corta un árbol que no termine de llegar; el de estas páginas tiene unos diez niveles.
+  // The cap cuts a tree that never finishes arriving; that of these pages has some ten levels.
   for (let tanda = 0; tanda < 100; tanda += 1) {
     await unaVuelta();
     await unaVuelta();
@@ -154,7 +154,7 @@ describe("con cada parte llegando tarde", () => {
   ] as const) {
     it(`${nombre}: ningún estilo en línea, y las muestras llegan con su color`, async () => {
       const html = await htmlConTodoTarde(await pagina({ params }));
-      // Las partes llegaron tarde de verdad.
+      // The parts did arrive late.
       expect(html).toContain('<div hidden id="');
       expect(html.match(ESTILO_EN_LINEA)).toBeNull();
       expect(html).toContain(`fill="${factoryTheme.light.primary}"`);

@@ -10,7 +10,7 @@ recorridosDeComponentes(
   "",
   {
     normal: (page) => page.setViewportSize({ width: 1280, height: 720 }),
-    // Alta: ninguna sección llega a llenarla, y las barras fijas no caen encima.
+    // Height: no section gets to fill it, and the fixed bars do not fall on top.
     alta: (page) => page.setViewportSize({ width: 1280, height: ALTO_DE_CAPTURA }),
   },
   async () => {},

@@ -1,11 +1,11 @@
 /**
- * Servidor de prueba que habla lo justo del protocolo S3 (guardar, leer, borrar y listar por
- * páginas), con los objetos en memoria. Sirve para probar el adaptador sin un servicio real.
+ * A test server that speaks just enough of the S3 protocol (save, read, delete and list by pages),
+ * with the objects in memory. It serves to test the adapter without a real service.
  *
- * Revisa cada petición como lo haría un servicio: arma de nuevo la firma a partir de lo que
- * llegó por la red y la compara, y comprueba la huella del cuerpo. Como la firma la calcula el
- * mismo código del adaptador, esto detecta que lo enviado no calce con lo firmado, no un error
- * del cálculo; eso lo prueban los vectores publicados y la corrida contra un servicio real.
+ * It checks each request as a service would: it builds the signature again from what arrived over
+ * the network and compares it, and verifies the body hash. Since the signature is computed by the
+ * adapter's own code, this detects that what was sent does not match what was signed, not an error
+ * in the computation; that is tested by the published vectors and the run against a real service.
  */
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -17,7 +17,7 @@ export interface FakeS3Server {
   region: string;
   accessKeyId: string;
   secretAccessKey: string;
-  /** Peticiones rechazadas por firma o huella, para que la prueba las vea. */
+  /** Requests rejected by signature or hash, for the test to see. */
   rejected: string[];
   close(): Promise<void>;
 }

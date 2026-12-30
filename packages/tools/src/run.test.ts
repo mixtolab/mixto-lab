@@ -43,7 +43,7 @@ const numbers: Run = async ({ count }) => ({
   total: count,
 });
 
-/** Una herramienta de muestra con otro `run` o con otro manifiesto. */
+/** A sample tool with another `run` or another manifest. */
 const sample = (run: Run = numbers, change: Partial<ToolManifest> = {}) =>
   defineTool<null>()({ manifest: { ...manifest, ...change }, input, output, run });
 
@@ -162,7 +162,7 @@ describe("la respuesta nunca pasa de su tope ni se corta en silencio", () => {
         if (!reply.ok) throw new Error("no debía fallar");
         const { items } = output.parse(reply.data);
         expect(items.length).toBeGreaterThan(0);
-        // Entera, o con aviso.
+        // Whole, or with a warning.
         expect(reply.cut?.shown ?? 90).toBe(items.length);
       }
     }
@@ -217,7 +217,7 @@ describe("lo que corta una llamada antes de ejecutarla", () => {
     expect((await call()).reply.ok).toBe(true);
     valid = false;
     expect(await errorOf(call())).toMatchObject({ code: "unauthenticated" });
-    // Sin nadie a quien anotarla: queda en el registro de quien atiende la puerta.
+    // With nobody to note it to: it stays in the log of whoever answers the door.
     expect(starts).toHaveLength(1);
   });
 
@@ -252,7 +252,7 @@ describe("lo que corta una llamada antes de ejecutarla", () => {
       ["sample", 10],
       [null, null],
     ]);
-    // Va a la cuenta. Una nota por llamada dejaría escribir sin tope a un agente en bucle.
+    // It goes to the account. One note per call would let an agent in a loop write without a cap.
     const who = { userId: "user-1", workspaceId: "space-1", grantId: "grant-1" };
     expect(limited).toEqual([
       { tool: "sample", effect: "read_structure", ...who },
@@ -281,7 +281,7 @@ describe("lo que corta una llamada antes de ejecutarla", () => {
       suggestions: ["sample"],
     });
     expect(starts[0]).toMatchObject({ tool: null, effect: null });
-    // El nombre lo escribió el agente: no se anota.
+    // The name was written by the agent: it is not noted.
     expect(JSON.stringify([starts, ends])).not.toContain("sampel");
     const narrow = bench(writer(never), {
       caller: async () => ({
@@ -357,7 +357,7 @@ describe("una falla no cuenta nada de adentro", () => {
         cause: new Error("causa"),
       });
     };
-    // El mensaje y la pista de un servicio pueden traer un nombre: sale el texto fijo del código.
+    // A service's message and hint may carry a name: the code's fixed text comes out.
     expect(await errorOf(bench(sample(run)).call())).toEqual({
       code: "conflict",
       reason: "stale",
@@ -396,7 +396,7 @@ describe("una falla no cuenta nada de adentro", () => {
   });
 
   it("un rechazo enorme se recorta, ocupe lo que ocupe cada letra", async () => {
-    // Una letra de control ocupa seis bytes en JSON: es la que más.
+    // A control letter takes six bytes in JSON: it is the one that takes most.
     for (const letter of ["a", "ñ", "界", "𝄞", "\u0001"]) {
       for (const size of [100, 50_000]) {
         const long = letter.repeat(size);
@@ -530,7 +530,7 @@ describe("una respuesta que quien atiende retiene", () => {
         uncertain: false,
       }),
     ]);
-    // Anotar salió bien: no es una falla de la nota.
+    // Noting went well: it is not a failure of the note.
     expect(lines.join("\n")).not.toContain("tool.not_recorded");
   });
 
@@ -552,7 +552,7 @@ describe("una respuesta que quien atiende retiene", () => {
 });
 
 describe("una llamada que no termina", () => {
-  /** Un `run` que avisa cuando empieza y no hace caso de la señal. */
+  /** A `run` that warns when it starts and ignores the signal. */
   const stuck = () => {
     let begin = () => {};
     const began = new Promise<void>((resolve) => {
@@ -605,7 +605,7 @@ describe("una llamada que no termina", () => {
       const { call, ends, lines } = bench(slow, change);
       const error = await errorOf(call());
       expect(error).toMatchObject({ reason: "timeout" });
-      // No alcanzó a empezar: no hay borrador que revisar, ni nota que cerrar.
+      // It did not get to start: there is no draft to review, nor a note to close.
       expect(error?.hint).not.toContain("may have been saved");
       expect(ends).toEqual([]);
       expect(lines.join()).toContain("tool.interrupted_before_start");

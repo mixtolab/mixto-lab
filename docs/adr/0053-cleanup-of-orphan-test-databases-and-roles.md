@@ -1,271 +1,269 @@
-# 0053. Limpieza de bases y roles de prueba huérfanos
+# 0053. Cleanup of orphan test databases and roles
 
-Fecha: 2026-11-19. Estado: aceptada, revisada. Arreglo (limpieza tras otro cambio).
-Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-19. Status: accepted, reviewed. Fix (cleanup after another change). Anything marked as a
+proposal was not requested.
 
-## Qué pasaba
+## What was happening
 
-Una corrida de pruebas que se corta a la mitad (Ctrl-C, un proceso muerto, una máquina que se
-apaga) deja en el Postgres de prueba las bases `mixto_test_*` de sus archivos y los roles
-`mixto_reader_*` que el almacén creó. Los roles son del servidor entero, no de una base: borrar la
-base no se los lleva. Con el tiempo, el servidor de prueba junta cientos de ellos.
+A test run cut off midway (Ctrl-C, a dead process, a machine that turns off) leaves in the test Postgres
+the `mixto_test_*` databases of its files and the `mixto_reader_*` roles the store created. Roles belong
+to the whole server, not to a database: dropping the database does not take them with it. Over time, the
+test server accumulates hundreds of them.
 
-Limpiarlos parece fácil, pero todo está compartido. `pnpm test` corre varios paquetes a la vez y
-Vitest varios archivos a la vez, todos contra el mismo servidor, y `mixto_reader_` es también el
-prefijo de los roles de lectura de verdad de la app (ADR 0033). Borrar una base o un rol que otra
-corrida está usando la rompe.
+Cleaning them up seems easy, but everything is shared. `pnpm test` runs several packages at once and
+Vitest several files at once, all against the same server, and `mixto_reader_` is also the prefix of the
+app's real read roles (ADR 0033). Deleting a database or a role another run is using breaks it.
 
-## Decisión
+## Decision
 
-**Quién lleva la cuenta de qué está en uso es Postgres**, no un número de proceso ni el nombre de
-la máquina. Un número de proceso se reusa, y las pruebas pueden correr en un contenedor distinto
-del que tiene el Postgres: el número no dice nada de allá.
+**Who keeps track of what is in use is Postgres**, not a process number or the machine's name. A process
+number is reused, and tests may run in a different container from the one running Postgres: the number
+means nothing there.
 
-### Bases: un candado de sesión del dueño
+### Databases: a session lock of the owner
 
-- Cada proceso de pruebas abre una conexión propia a la base de administración (la de
-  `TEST_DATABASE_URL`) y la mantiene mientras tenga bases (`test-database-owner.ts`).
-- **Antes** de `create database`, toma en ella un candado de sesión por la base
-  (`pg_try_advisory_lock`, con una llave que sale del nombre). Así no hay un instante en que la
-  base exista sin dueño. Lo suelta después de borrarla.
-- La limpieza (`test-database-cleanup.ts`), con **otra** conexión, borra una base solo si logra
-  tomar su candado. Si el dueño murió, Postgres soltó el candado solo, en cualquier forma de morir.
-  La limpieza nunca corre por la conexión de un dueño: un candado de sesión se puede volver a tomar
-  desde la misma sesión, y borraría las bases vivas del propio proceso.
-- Las bases nuevas llevan una marca en el nombre (`mixto_test_owned_<hora>_<aleatorio>`). Dicen
-  que su dueño tomó el candado antes de crearlas. Las de antes de este cambio
-  (`mixto_test_<hora>_<número>`) no tienen candado, y de ellas no se sabe si están en uso: **se
-  borran solo si la hora de su nombre tiene más de 24 horas**, sin `force` y solo si nadie está
-  conectado a ellas. Es un parche con fecha (ver "Cambios de la revisión"). Una base
-  `mixto_test_*` con otro formato no se toca.
+- Each test process opens a connection of its own to the administration database (that of
+  `TEST_DATABASE_URL`) and keeps it while it has databases (`test-database-owner.ts`).
+- **Before** `create database`, it takes a session lock for the database on that connection
+  (`pg_try_advisory_lock`, with a key that comes from the name). So there is no instant in which the
+  database exists without an owner. It releases it after deleting it.
+- The cleanup (`test-database-cleanup.ts`), with **another** connection, deletes a database only if it
+  manages to take its lock. If the owner died, Postgres released the lock by itself, however it died.
+  The cleanup never runs on an owner's connection: a session lock can be taken again from the same
+  session, and it would delete the process's own live databases.
+- New databases carry a mark in the name (`mixto_test_owned_<hora>_<aleatorio>`). It says that its owner
+  took the lock before creating them. Those from before this change (`mixto_test_<hora>_<número>`) have
+  no lock, and there is no way to know whether they are in use: **they are deleted only if the time in
+  their name is more than 24 hours old**, without `force` and only if nobody is connected to them. It is
+  a patch with a date (see "Changes from the review"). A `mixto_test_*` database with another format is
+  not touched.
 
-### Qué pasa si dos nombres caen en la misma llave
+### What happens if two names fall on the same key
 
-La llave son dos enteros de 32 bits (uno fijo, el otro sale de un hash del nombre), así que dos
-nombres pueden coincidir. El error siempre queda del lado seguro:
+The key is two 32-bit integers (one fixed, the other comes from a hash of the name), so two
+names may coincide. The error is always on the safe side:
 
-- **La limpieza** no logra tomar la llave y se salta la base. Se queda sin borrar hasta que el otro
-  nombre se suelte.
-- **Quien crea** una base y no logra tomar la llave de un nombre nuevo (porque otro la tiene) usa
-  `try` y no espera: elige otro nombre, hasta 5 veces. **Propuesta, un cambio sobre el encargo**,
-  que decía `pg_advisory_lock`: esperar dejaría a un archivo de pruebas colgado hasta su plazo
-  detrás de otro que no tiene nada que ver. Lo único que se pierde es un nombre.
+- **The cleanup** does not manage to take the key and skips the database. It stays undeleted until the other
+  name is released.
+- **Whoever creates** a database and does not manage to take the key of a new name (because someone else
+  holds it) uses `try` and does not wait: it chooses another name, up to 5 times. **Proposal, a change
+  over the task**, which said `pg_advisory_lock`: waiting would leave a test file hung until its
+  deadline behind another that has nothing to do with it. The only thing lost is a name.
 
-### Roles: lo que el servidor sabe de sus permisos
+### Roles: what the server knows of their permissions
 
-Un rol `mixto_reader_*` está huérfano cuando no tiene ninguna fila suya en `pg_shdepend` (ni
-permisos, ni dueño de nada, ni pertenencias) en ninguna base. La limpieza lo lee con una sola
-consulta que junta `pg_roles` y `pg_shdepend`, así que ve el rol y sus filas con la misma foto del
-catálogo, y lo borra con `drop role`. Si entre la lectura y el borrado el rol ganó permisos, el
-propio servidor rechaza el borrado (`2BP01`) y la limpieza lo deja en paz. Solo los roles con ese
-prefijo se tocan.
+A `mixto_reader_*` role is orphaned when it has no row of its own in `pg_shdepend` (no permissions, not
+owner of anything, no memberships) in any database. The cleanup reads it with a single query that joins
+`pg_roles` and `pg_shdepend`, so it sees the role and its rows with the same snapshot of the catalog,
+and deletes it with `drop role`. If between the read and the deletion the role gained permissions, the
+server itself rejects the deletion (`2BP01`) and the cleanup leaves it alone. Only roles with that
+prefix are touched.
 
-Esto vale mientras **todo el que crea un rol `mixto_reader_*` le da algo suyo en la misma
-transacción, y nadie lo deja sin nada estando vivo**. El almacén ya lo hace (`prepare` crea el rol,
-el esquema, el permiso de uso y, si hace falta, el de conexión en una transacción). Dos pruebas
-rompían la regla, y se cambiaron (son pruebas cambiadas en `packages/platform/src/materialization/`,
-una ruta sensible; no aflojan ninguna comprobación):
+This holds as long as **everyone who creates a `mixto_reader_*` role gives it something of its own in
+the same transaction, and nobody leaves it with nothing while it is alive**. The store already does so
+(`prepare` creates the role, the schema, the usage permission and, if needed, the connect one in one
+transaction). Two tests broke the rule, and were changed (they are changed tests in
+`packages/platform/src/materialization/`, a sensitive route; they loosen no check):
 
-- `reader-pool.test.ts` creaba el rol pelado y se lo daba al pool. Un rol así tiene 0 filas en
-  `pg_shdepend`, así que la limpieza de otro archivo de pruebas, corriendo a la vez, lo habría
-  borrado en plena prueba. Ahora lo crea con su permiso de conexión, en una sola sentencia.
-- `postgres.test.ts`, "vuelve a dar los permisos que pierde una restauración", le quita al rol sus
-  permisos sobre el esquema a propósito y después vuelve a preparar el espacio. En medio, el rol
-  queda sin nada suyo, porque el permiso de conexión viene de `public` y el almacén no lo da. Ahora
-  la prueba le da explícitamente el permiso de conexión antes de quitar los otros, que no es lo que
-  la prueba prueba.
+- `reader-pool.test.ts` created the bare role and gave it to the pool. Such a role has 0 rows in
+  `pg_shdepend`, so the cleanup of another test file, running at the same time, would have deleted it in
+  the middle of the test. Now it creates it with its connect permission, in a single statement.
+- `postgres.test.ts`, "vuelve a dar los permisos que pierde una restauración", deliberately strips the
+  role of its permissions on the schema and then prepares the space again. In between, the role is left
+  with nothing of its own, because the connect permission comes from `public` and the store does not
+  give it. Now the test explicitly gives it the connect permission before removing the others, which is
+  not what the test is about.
 
-Si un día alguien crea o deja un rol de ese prefijo sin nada suyo, la limpieza puede borrárselo.
+If one day someone creates or leaves a role of that prefix with nothing of its own, the cleanup may delete it.
 
-### Una carrera de Postgres que hubo que cerrar
+### A Postgres race that had to be closed
 
-Medido: dos `drop role if exists` sobre el mismo rol a la vez, desde dos conexiones, hacen que el
-segundo falle con `XX000 could not find tuple for role` (300 de 300 rondas), aunque el rol exista
-solo una vez. Cuatro archivos de pruebas hacían `test.drop()` y después `drop role if exists` de
-sus roles. En ese hueco el rol ya es huérfano, y la limpieza de otro archivo podía ganar el borrado
-y hacer fallar el `afterAll` ajeno. Se cerró por tres lados:
+Measured: two `drop role if exists` on the same role at once, from two connections, make the second fail
+with `XX000 could not find tuple for role` (300 of 300 rounds), even though the role exists only once.
+Four test files did `test.drop()` and then `drop role if exists` for their roles. In that gap the role
+is already orphaned, and another file's cleanup could drop it first and make someone else's `afterAll`
+fail. It was closed on three sides:
 
-1. **`drop()` borra los roles de lectura que tenían algo en su base**, justo después de borrarla.
-   Los `drop role if exists` que siguen en esas pruebas ya no encuentran nada. (**Propuesta**: no
-   estaba pedido, pero quita el origen de los roles huérfanos, no solo su limpieza.) Un rol que
-   todavía tiene algo en otra base se queda (`2BP01`).
-2. `dropRoleIfExists` aguanta la carrera: si falla con `XX000` y el rol ya no existe, cuenta como
-   borrado. Lo usan `drop()` y la limpieza.
-3. Entre dos limpiezas, cada rol se toma con su propio candado (`pg_try_advisory_lock`): una sola
-   lo borra y las demás lo saltan.
+1. **`drop()` deletes the read roles that had something in its database**, right after deleting it. The
+   `drop role if exists` that follow in those tests no longer find anything. (**Proposal**: not
+   requested, but it removes the source of orphaned roles rather than only cleaning them up.) A role
+   that still has something in another database stays (`2BP01`).
+2. `dropRoleIfExists` tolerates the race: if it fails with `XX000` and the role no longer exists, it
+   counts as deleted. `drop()` and the cleanup use it.
+3. Between two cleanups, each role is taken with its own lock (`pg_try_advisory_lock`): only one
+   deletes it and the others skip it.
 
-### Una limpieza por proceso, sin fallar pruebas
+### One cleanup per process, without failing tests
 
-Corre una vez por proceso y por servidor, antes de crear la primera base. Lo que ya no existe o
-ganó algo nuevo se salta sin fallar (`drop ... if exists`, `2BP01`). Lo que no puede borrar se
-anota como aviso en la salida de error; la limpieza es higiene, no una prueba. Solo se usa desde
-`createTestDatabase`, por el mismo camino de `TEST_DATABASE_URL`, nunca contra la base de la app.
+It runs once per process and per server, before creating the first database. What no longer exists or
+gained something new is skipped without failing (`drop ... if exists`, `2BP01`). What it cannot delete
+is logged as a warning on the error output; cleanup is hygiene, not a test. It is only used from
+`createTestDatabase`, through the same `TEST_DATABASE_URL` path, never against the app's database.
 
-Tampoco espera sin tope por nadie: su sesión lleva `lock_timeout` de 1 s, y lo que otra sesión
-tiene tomado se salta y queda para la limpieza siguiente (ver "Cambios de la revisión").
+Nor does it wait indefinitely for anyone: its session carries a `lock_timeout` of 1 s, and what another
+session has taken is skipped and left for the next cleanup (see "Changes from the review").
 
-### Lo que se supone, y qué pasa si falla
+### What is assumed, and what happens if it fails
 
-- **Todos los procesos que comparten un servidor usan la misma base de administración**, porque los
-  candados de sesión son por base. Si una corrida usa otra, la limpieza de la primera no vería sus
-  candados. La limpieza lo detecta (reconoce las conexiones de los dueños por su nombre de
-  aplicación, `mixto-test-owner`, que estén en otra base) y no toca bases. No lo detecta si el
-  usuario no ve las conexiones de otros (sin superusuario). Lo peor que pasa: se borra una base de
-  prueba viva y esa prueba falla con un error claro. Nunca se toca la base de la app.
-- **La conexión del dueño se puede perder** (corte de red, un `pg_terminate_backend`). Entonces
-  Postgres suelta sus candados. El dueño las vuelve a tomar al volver a usar la conexión
-  (`ensureOwner`), y la conexión tiene `keepAlive` para que un corte entre contenedores se note. En
-  el hueco, una limpieza ajena podría borrar una base viva: la prueba falla con un error claro; no
-  se pierde ni se corrompe ningún dato de nadie, porque son bases de prueba.
-- **Un rol de lectura sin ningún permiso en una base viva.** El almacén no lo deja así (el rol y
-  sus permisos se crean en una transacción, y `dropWorkspace` borra el rol junto con el esquema),
-  pero si alguien le quita el esquema a mano, el rol se ve huérfano. Si el servidor de prueba
-  fuera también el de una app, y esa app preparara el espacio justo mientras corre una limpieza, su
-  `alter role` fallaría y esa preparación devolvería `cannot_prepare`; la siguiente encontraría el
-  rol ya borrado y lo crearía de nuevo. No se pierde ningún dato: el rol de lectura no guarda
-  datos, solo permisos.
+- **All the processes that share a server use the same administration database**, because
+  session locks are per database. If a run uses another, the first one's cleanup would not see its
+  locks. The cleanup detects it (it recognizes the owners' connections by their application
+  name, `mixto-test-owner`, that are in another database) and touches no databases. It does not detect it if the
+  user cannot see others' connections (without superuser). The worst that happens: a live test
+  database is deleted and that test fails with a clear error. The app's database is never touched.
+- **The owner's connection can be lost** (network cut, a `pg_terminate_backend`). Then Postgres releases
+  its locks. The owner takes them again the next time it uses the connection (`ensureOwner`), and the
+  connection has `keepAlive` so a cut between containers is noticed. In the gap, someone else's cleanup
+  could delete a live database: the test fails with a clear error; no data of anyone is lost or
+  corrupted, because they are test databases.
+- **A read role without any permission on a live database.** The store does not leave it that way (the
+  role and its permissions are created in one transaction, and `dropWorkspace` deletes the role along
+  with the schema), but if someone removes its schema by hand, the role is seen as orphan. If the test
+  server were also an app's, and that app prepared the space right while a cleanup runs, its
+  `alter role` would fail and that preparation would return `cannot_prepare`; the next would find the
+  role already deleted and create it again. No data is lost: the read role saves no data, only
+  permissions.
 
-## Conexiones
+## Connections
 
-La conexión del dueño es una más por proceso de pruebas con bases, y cuenta contra el tope del ADR
-0045 (100 conexiones, 3 reservadas). Reemplaza a las que `create` y `drop` abrían un instante cada
-vez, y se cierra cuando el proceso suelta su última base. La limpieza abre otra conexión durante
-unos milisegundos, una vez por proceso. El pico medido con este cambio está en la tabla del ADR
-0045.
+The owner's connection is one more per test process with databases, and counts against the cap of ADR
+0045 (100 connections, 3 reserved). It replaces the ones `create` and `drop` opened for an instant each
+time, and closes when the process releases its last database. The cleanup opens another connection for
+a few milliseconds, once per process. The peak measured with this change is in ADR
+0045's table.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Todo código (de producto o de prueba) que cree un rol `mixto_reader_*` debe darle algo suyo en la
-  misma transacción. Un rol pelado se ve como huérfano.
-- Quien borre roles `mixto_reader_*` en una prueba debe usar `dropRoleIfExists` (de
-  `@mixto/db/testing`), no un `drop role if exists` pelado: dos borrados a
-  la vez fallan con `XX000`. Hoy `drop()` los borra antes y los que quedan en las pruebas no hacen
-  nada.
-- Las bases de prueba se crean con `createTestDatabase`, que toma el candado antes de crearlas. Una
-  base `mixto_test_*` hecha a mano, sin candado, se ve como huérfana si su nombre lleva la marca
-  `owned`, y si no la lleva se borra pasadas 24 horas. Si una prueba necesita una base propia, que
-  use otro prefijo.
-- Cuando ya no quede ninguna base de nombre viejo en ningún servidor de prueba (24 horas después de
-  entrar este cambio), se quita la regla de las 24 horas y la expresión del formato viejo. Es un
-  parche con fecha y necesita su issue (ver "Cambios de la revisión").
+- All code (product or test) that creates a `mixto_reader_*` role must give it something of its own in the
+  same transaction. A bare role is seen as orphan.
+- Whoever deletes `mixto_reader_*` roles in a test must use `dropRoleIfExists` (from
+  `@mixto/db/testing`), not a bare `drop role if exists`: two deletions at
+  once fail with `XX000`. Today `drop()` deletes them earlier and those left in the tests do
+  nothing.
+- Test databases are created with `createTestDatabase`, which takes the lock before creating them. A
+  `mixto_test_*` database made by hand, without a lock, is seen as orphan if its name carries the mark
+  `owned`, and if it does not it is deleted after 24 hours. If a test needs a database of its own, let it
+  use another prefix.
+- When no database with the old name is left on any test server (24 hours after this change goes in),
+  the 24-hour rule and the expression of the old format are removed. It is a dated patch and needs its
+  own issue (see "Changes from the review").
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión en otra sesión, con Fable 5.2 y esfuerzo alto, el 2026-11-19, antes de entrar a main: el
-PR toca dos pruebas de una ruta sensible (`packages/platform/src/materialization/`). Los arreglos
-van en el PR "Arreglo, revisión", sobre la rama de la tarea. No se tocó
-`test-database.ts`.
+Reviewed in another session, with Fable 5.2 and high effort, on 2026-11-19, before going into main: the
+PR touches two tests of a sensitive route (`packages/platform/src/materialization/`). The fixes
+go in the PR "Fix, review", on the task's branch.
+`test-database.ts` was not touched.
 
-### Lo que se confirmó
+### What was confirmed
 
-- **Una base viva nunca se ve sin dueño.** Una sonda que no borra nada tomó, en bucle, el candado
-  de cada base `mixto_test_owned_*` durante las 945 pruebas de `apps/web`: en 226 570 lecturas no
-  hubo ninguna base que existiera con su candado libre. El candado se toma antes de `create
-  database` y se suelta después de `drop database`.
-- **Un rol vivo nunca se ve sin permisos.** El almacén crea el rol y le da el uso de su esquema en
-  una sola transacción, y lo borra junto con el esquema en otra. Un vigía que no borra nada miró
-  sin pausa los roles `mixto_reader_*` durante las pruebas de `@mixto/platform` (248) y de
-  `apps/web` (945), anotando en qué base tenía permisos cada uno. Vio 150 roles sin ninguna fila
-  en `pg_shdepend` (108 y 42), y los 150 con su base ya borrada: ninguno nació sin permisos ni se
-  quedó sin ellos con su base viva. En otra pasada, ninguno volvió a tener permisos ni tuvo una
-  sesión abierta. Con una limpieza ajena corriendo en bucle al lado (1942 y 6472 rondas), las
-  dos suites pasan enteras.
-- **Quien de verdad protege un rol con permisos es el servidor.** Aunque la limpieza intentara
-  borrar todos los roles del prefijo, `drop role` rechaza (`2BP01`) al que tiene algo, y una
-  transacción a medias que le está dando un permiso lo retiene hasta terminar. El filtro por
-  `pg_shdepend` de la consulta evita el intento; no es lo que da la garantía.
-- **Las dos pruebas de la ruta sensible no aflojan nada.** `reader-pool.test.ts` y
-  `postgres.test.ts` solo le dan al rol el permiso de conexión que ya tenía por `public`. Ninguna
-  prueba de esos archivos quita ese permiso ni depende de que falte.
-- **Dos `drop role` a la vez y una limpieza que falla.** `dropRoleIfExists` solo aguanta el `XX000`
-  si el rol ya no existe. Una limpieza que no puede conectar o que falla a medias deja un aviso y
-  `createTestDatabase` sigue.
-- **El pico de conexiones.** Tres corridas de `TURBO_FORCE=true pnpm test` con los arreglos de la
-  revisión, las tres en verde: pico de 48, 58 y 58 conexiones de clientes, con 17 a 19 de dueños.
-  Queda a 39 o más del límite de 97. La conexión de la limpieza se cierra antes de abrir la del
-  dueño, así que no suma al pico.
-- `poolMax` ya no está en `createTestDatabase`, y el ADR 0045 dice lo que cambió `dbfb65e`
-  (contrastado con el commit).
+- **A live database is never seen without an owner.** A probe that deletes nothing took, in a loop, the lock
+  of each `mixto_test_owned_*` database during the 945 tests of `apps/web`: in 226,570 reads there
+  was no database that existed with its lock free. The lock is taken before `create
+  database` and released after `drop database`.
+- **A live role is never seen without permissions.** The store creates the role and gives it usage of its schema in
+  a single transaction, and deletes it along with the schema in another. A watcher that deletes nothing looked
+  nonstop at the `mixto_reader_*` roles during the tests of `@mixto/platform` (248) and of
+  `apps/web` (945), noting in which database each had permissions. It saw 150 roles without any row
+  in `pg_shdepend` (108 and 42), and all 150 with their database already deleted: none was born without permissions or
+  was left without them with its database alive. In another pass, none got permissions again or had an
+  open session. With someone else's cleanup running in a loop alongside (1942 and 6472 rounds), both
+  suites pass whole.
+- **What truly protects a role with permissions is the server.** Even if the cleanup tried
+  to delete all the roles of the prefix, `drop role` rejects (`2BP01`) the one that has something, and a
+  half-finished transaction that is giving it a permission holds it until it ends. The query's filter by
+  `pg_shdepend` avoids the attempt; it is not what gives the guarantee.
+- **The two tests of the sensitive route loosen nothing.** `reader-pool.test.ts` and
+  `postgres.test.ts` only give the role the connect permission it already had through `public`. No
+  test of those files removes that permission or depends on its being missing.
+- **Two `drop role` at once and a cleanup that fails.** `dropRoleIfExists` only withstands the `XX000`
+  if the role no longer exists. A cleanup that cannot connect or fails halfway leaves a warning and
+  `createTestDatabase` goes on.
+- **The connection peak.** Three runs of `TURBO_FORCE=true pnpm test` with the review's fixes, all three
+  green: a peak of 48, 58 and 58 client connections, with 17 to 19 of owners. It stays at least 39 below
+  the limit of 97. The cleanup's connection closes before opening the owner's, so it does not add to the
+  peak.
+- `poolMax` is no longer in `createTestDatabase`, and ADR 0045 says what `dbfb65e` changed
+  (checked against the commit).
 
-### Graves, arreglados
+### Serious ones, fixed
 
-Cada uno con una prueba en `test-database-cleanup.test.ts` que falla sin el arreglo. Dos ramas
-nuevas no tienen prueba propia: el tope de tres esperas vencidas y el rechazo `55006` del
-servidor (la prueba de la base vieja en uso pasa por la consulta previa, no por el rechazo).
+Each with a test in `test-database-cleanup.test.ts` that fails without the fix. Two new
+branches have no test of their own: the cap of three expired waits and the server's `55006`
+rejection (the test of the old database in use goes through the prior query, not the rejection).
 
-1. **Ninguna prueba demostraba la condición de terminada.** "La corrida siguiente los borra" se
-   probaba llamando a la limpieza a mano. Quitando la llamada a la limpieza de
-   `createTestDatabase`, las 101 pruebas de `@mixto/db` seguían en verde. Prueba nueva: un proceso
-   deja una base y un rol huérfanos y otro proceso, que solo crea su base y la borra (modo `next`
-   del hijo de pruebas), los borra. Nadie llama a la limpieza por su cuenta.
-2. **La limpieza podía quedarse esperando sin tope**, y con ella el archivo de pruebas que la
-   llamó. Un rol `mixto_reader_*` sin permisos y la transacción abierta de otra sesión sobre él
-   (`alter role`, o un `grant` sin terminar) dejaban al `drop role` de la limpieza esperando el
-   candado mientras durara esa transacción, dentro de un `beforeAll` con plazo de 30 s. Ahora la
-   sesión de la limpieza lleva `lock_timeout` de 1 s: lo que está tomado se salta (`55P03`) y
-   queda para la siguiente. Después de tres esperas vencidas, esa limpieza deja de intentar, así
-   que lo más que suma son unos 3 s. Si el plazo vence de más con la máquina cargada, lo único que
-   pasa es que un huérfano espera a la limpieza siguiente.
-3. **La regla de las 24 horas podía borrar una base en uso.** Una base de nombre viejo con más de
-   24 horas se borraba con `force`, que corta las conexiones abiertas. Provocado: con una
-   conexión abierta a ella, la base se borró y la conexión murió. Ahora esas bases se borran sin
-   `force` y solo si nadie está conectado: la limpieza lo mira antes, y si alguien entra entre
-   esa consulta y el borrado, el servidor lo rechaza (`55006`, después de esperar 5 s) y la base
-   se queda. **Sigue siendo un parche con fecha:** una base vieja sin nadie conectado en ese
-   instante se borra igual, porque de ella no hay candado que consultar. Lo robusto (el candado)
-   ya vale para todas las bases nuevas. Se retira cuando no quede ninguna base de nombre viejo en
-   ningún servidor de prueba, 24 horas después de que este cambio entre a main: issue por abrir.
-4. **Una prueba fallaba cuando otra limpieza corría a la vez**, que es lo normal en `pnpm test`.
-   "Si otra sesión tiene la llave del nombre…" creaba la base con la marca `owned` antes de
-   tomar su candado. En ese hueco la limpieza de otro archivo la veía huérfana y la borraba: con
-   una limpieza ajena en bucle falló 3 de 5 corridas. Ahora toma el candado antes de crear la
-   base, como el dueño de verdad. Con el mismo bucle, 20 de 20 en verde.
+1. **No test demonstrated the done criterion.** "The next run deletes them" was tested by calling the
+   cleanup by hand. Removing the call to the cleanup from `createTestDatabase`, the 101 tests of
+   `@mixto/db` stayed green. New test: a process leaves an orphan database and role and another process,
+   which only creates its database and deletes it (mode `next` of the test child), deletes them. Nobody
+   calls the cleanup on their own.
+2. **The cleanup could end up waiting indefinitely**, and with it the test file that called it. A
+   `mixto_reader_*` role without permissions and another session's open transaction on it (`alter role`,
+   or an unfinished `grant`) left the cleanup's `drop role` waiting for the lock as long as that
+   transaction lasted, inside a `beforeAll` with a 30 s deadline. Now the cleanup's session carries a
+   `lock_timeout` of 1 s: what is taken is skipped (`55P03`) and left for the next. After three expired
+   waits, that cleanup stops trying, so the most it adds is some 3 s. If the deadline expires needlessly
+   with the machine loaded, the only thing that happens is that an orphan waits for the next cleanup.
+3. **The 24-hour rule could delete a database in use.** A database with the old name more than 24 hours
+   old was deleted with `force`, which cuts open connections. Reproduced: with a connection open to it,
+   the database was deleted and the connection died. Now those databases are deleted without `force` and
+   only if nobody is connected: the cleanup looks first, and if someone comes in between that query and
+   the deletion, the server rejects it (`55006`, after waiting 5 s) and the database stays. **It is
+   still a dated patch:** an old database with nobody connected at that instant is deleted anyway,
+   because there is no lock to consult about it. The robust way (the lock) already holds for all new
+   databases. It is retired when no database with the old name is left on any test server, 24 hours
+   after this change goes into main: issue yet to be opened.
+4. **A test failed when another cleanup ran at the same time**, which is normal in `pnpm test`. "Si otra
+   sesión tiene la llave del nombre…" created the database with the `owned` mark before taking its lock.
+   In that gap another file's cleanup saw it orphan and deleted it: with someone else's cleanup in a
+   loop it failed 3 of 5 runs. Now it takes the lock before creating the database, like the real owner.
+   With the same loop, 20 of 20 green.
 
-### Grave sin código que arreglar: una afirmación del PR que no se reproduce en la punta
+### Serious without code to fix: a PR claim that does not reproduce at the head
 
-Por la tabla de la revisión cuenta como grave. El PR dice que sin mirar los permisos del rol fallan dos pruebas. Quitando de la consulta de
-`cleanRoles` el filtro por `pg_shdepend`, las 16 pruebas del archivo pasan: el `2BP01` del
-servidor hace que la limpieza se salte el rol. No hay nada que arreglar en el código, porque la
-protección es la del servidor; el filtro no tiene una prueba propia y no la necesita. Las otras
-dos mutaciones sí hacen fallar pruebas (6 sin la limpieza y 5 sin mirar el candado, contra las 7 y
-6 que dice el PR).
+By the review's table it counts as serious. The PR says that without looking at the role's permissions two tests fail. Removing from the query of
+`cleanRoles` the filter by `pg_shdepend`, the file's 16 tests pass: the server's `2BP01`
+makes the cleanup skip the role. There is nothing to fix in the code, because the
+protection is the server's; the filter has no test of its own and does not need it. The other
+two mutations do make tests fail (6 without the cleanup and 5 without looking at the lock, against the 7 and
+6 the PR says).
 
-### Menores, sin arreglar aquí
+### Minor ones, not fixed here
 
-- El informe de la limpieza cuenta como borrada una base que su dueño borró entre la lectura y el
-  candado (el `drop … if exists` no hizo nada). Solo afecta al informe.
-- Cuando la conexión del dueño se pierde, los candados se vuelven a tomar recién al usarla de
-  nuevo, que puede ser al final del archivo. Reconectar apenas se nota el corte achicaría el hueco
-  que este ADR ya declara.
-- Nueve lugares de las pruebas siguen con `drop role if exists` pelado después de `drop()`, contra
-  lo que este ADR pide en "Para las tareas que siguen". Hoy no hacen nada, porque `drop()` ya
-  borró el rol.
-- Borrar una base huérfana toma unos 110 ms (60 bases, 6,7 s), dentro del `beforeAll` de quien
-  llama. Con unas 250 acumuladas vencería el plazo de 30 s. Hoy ningún servidor de prueba tiene
-  restos.
-- En el ADR 0045, las dos filas nuevas de la tabla de la revisión quedaron fuera de la tabla, sin
-  la sangría de su lista, y el párrafo siguiente perdió la suya.
+- The cleanup's report counts as deleted a database its owner deleted between the read and the
+  lock (the `drop … if exists` did nothing). It only affects the report.
+- When the owner's connection is lost, the locks are taken again only on using it
+  again, which may be at the end of the file. Reconnecting as soon as the cut is noticed would shrink the gap
+  this ADR already declares.
+- Nine places in the tests still have a bare `drop role if exists` after `drop()`, against
+  what this ADR asks in "For the tasks that follow". Today they do nothing, because `drop()` already
+  deleted the role.
+- Deleting an orphan database takes some 110 ms (60 databases, 6.7 s), inside the `beforeAll` of the
+  caller. With some 250 accumulated the 30 s deadline would expire. Today no test server has
+  leftovers.
+- In ADR 0045, the two new rows of the review's table ended up outside the table, without
+  their list's indentation, and the following paragraph lost its own.
 
-## Cambios
+## Changes
 
-### 2026-11-20: se quitó la regla de las 24 horas y el nombre viejo
+### 2026-11-20: the 24-hour rule and the old name were removed
 
-Lo decidido arriba no cambia. Se quitó de `test-database-cleanup.ts`:
+What was decided above does not change. Removed from `test-database-cleanup.ts`:
 
-- La regla de las 24 horas (`LEGACY_MAX_AGE_MS`) y toda lectura de la hora del nombre.
-- La expresión del formato viejo (`mixto_test_<hora>_<número>`), el borrado sin `force` para esas
-  bases y la opción `now` de `cleanOrphanTestResources`, que solo servía para medir esa edad.
+- The 24-hour rule (`LEGACY_MAX_AGE_MS`) and all reading of the time in the name.
+- The expression of the old format (`mixto_test_<hora>_<número>`), the deletion without `force` for those
+  databases and the option `now` of `cleanOrphanTestResources`, which only served to measure that age.
 
-**Por qué ya se puede.** El cambio al candado entró a main el 19-nov-2026, y el plazo que
-este ADR fijó eran 24 horas. Desde entonces toda base nueva lleva la marca `owned` y su candado,
-así que ninguna corrida con el código anterior puede estar viva.
+**Why it can be done now.** The change to the lock went into main on 19-Nov-2026, and the deadline
+this ADR set was 24 hours. Since then every new database carries the `owned` mark and its lock,
+so no run with the previous code can be alive.
 
-**Qué pasa con una base de nombre viejo que aparezca.** La limpieza la ignora: no la borra, no la
-cuenta como saltada y no falla por ella. Puede salir de un Postgres de prueba restaurado de una
-copia vieja. Se quita a mano: `drop database "mixto_test_<hora>_<número>" with (force)`, solo
-si se sabe que nadie la usa.
+**What happens with a database with the old name that appears.** The cleanup ignores it: it does not delete it, does not
+count it as skipped and does not fail because of it. It may come from a test Postgres restored from an
+old copy. It is removed by hand: `drop database "mixto_test_<hora>_<número>" with (force)`, only
+if it is known that nobody uses it.
 
-### Para las tareas que siguen (de este cambio)
+### For the tasks that follow (from this change)
 
-- Una base `mixto_test_*` sin la marca `owned` no es de esta limpieza. No se vuelve a añadir una
-  regla de tiempo: si hace falta otro formato, tiene que traer su candado.
+- A `mixto_test_*` database without the `owned` mark is not this cleanup's. A time rule is not
+  added again: if another format is needed, it has to bring its lock.

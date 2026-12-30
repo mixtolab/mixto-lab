@@ -1,6 +1,6 @@
 /**
- * Con caras de mentira y un reloj de mentira: cuándo se dibuja y con qué lista de letras. En el
- * navegador, con un archivo de letra de verdad, lo prueba `apps/web/e2e/graficos.spec.ts`.
+ * With fake faces and a fake clock: when it is drawn and with which list of fonts. In the browser,
+ * with a real font file, `apps/web/e2e/graficos.spec.ts` tests it.
  */
 import { type ChartTheme, chartTheme, factoryTheme } from "@mixto/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,7 +17,7 @@ import { ChartOptionError } from "./option";
 import { FIXTURES } from "./testing/fixtures";
 import { MARKED } from "./testing/marked-values";
 
-/** Una cara que llega o falla cuando la prueba lo dice. */
+/** A face that arrives or fails when the test says so. */
 function face(family: string, status = "unloaded") {
   let done: () => void = () => {};
   let fail: () => void = () => {};
@@ -52,7 +52,7 @@ const themed = (family: string, text = base.text): ChartTheme => ({
 });
 const LIST = "Prueba, monospace";
 
-/** Un gráfico que anota lo que se le pide dibujar. */
+/** A chart that notes what it is asked to draw. */
 function recorded(faces: FontFaceLike[], theme = themed(LIST)) {
   const log: string[] = [];
   const open = (settings: ChartSettings): ChartHandle => {
@@ -165,7 +165,7 @@ describe("un gráfico que espera su letra", () => {
     expect(log).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
     expect(log).toEqual([drawn("monospace", base.grid)]);
-    // Pasado el plazo, un cambio de modo se ve al instante.
+    // Past the deadline, a mode change is seen at once.
     handle.setTheme(themed(LIST, base.axis));
     expect(log.at(-1)).toBe(`tema monospace ${base.axis}`);
   });

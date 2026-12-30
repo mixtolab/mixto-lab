@@ -1,6 +1,6 @@
 /**
- * Qué hace un evento de un widget (ADR 0195): qué variable escribe, cuál vuelve al valor de la
- * página y qué página abre, y cómo queda la dirección.
+ * What a widget event does (ADR 0195): which variable it writes, which goes back to the page value
+ * and which page it opens, and how the address is left.
  */
 import type { PageVariableValue } from "@mixto/core";
 import type { WidgetResult } from "@mixto/widgets";
@@ -247,7 +247,7 @@ describe("changeSearch", () => {
   const long = "x".repeat(60);
   const a = { name: "a", value: long, default: null };
   const b = { name: "b", value: "corto", default: null };
-  // Caben las dos como están; no cabe `b` más larga junto a `a`.
+  // Both fit as they are; a longer `b` does not fit next to `a`.
   const max = variableSearch([a, b]).search.length + 10;
 
   it("aplica un cambio que cabe", () => {
@@ -256,7 +256,8 @@ describe("changeSearch", () => {
   });
 
   it("no deja crecer: un cambio que sacaría a otra variable de la dirección no se aplica", () => {
-    // `b` crece y sigue siendo más corta que `a`: sin la guarda, la que se cae es `a`, sin aviso.
+    // `b` grows and is still shorter than `a`: without the guard, the one that falls off is `a`,
+    // without warning.
     const grown = "y".repeat(40);
     expect(variableSearch([a, { ...b, value: grown }], "", max).omitted).toEqual(["a"]);
     expect(changeSearch([a, b], new Map([["b", grown]]), "", max)).toEqual({ ok: false });

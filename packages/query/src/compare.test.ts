@@ -1,6 +1,6 @@
 /**
- * El alineado de dos resultados con el motor de forma de verdad. Las ventas y las tiendas son
- * inventadas, las zonas son datos de la prueba y las cifras están calculadas a mano.
+ * The alignment of two results with the real shape engine. The sales and stores are made up, the
+ * zones are test data and the figures are calculated by hand.
  */
 import type { CommonType, Row } from "@mixto/connectors";
 import { isAppError, type PageShape } from "@mixto/core";
@@ -21,9 +21,9 @@ import type { DateRange } from "./dates";
 import type { ShapeRequest } from "./shape";
 
 const PATH = "/widgets/0/data/compare";
-/** Adelanta a las 02:00. */
+/** It springs forward at 02:00. */
 const NORTH = "Europe/Madrid";
-/** Adelanta a la medianoche. */
+/** It springs forward at midnight. */
 const SOUTH = "America/Santiago";
 
 const raw = (columns: [string, CommonType][], rows: Row[], truncated = false) => ({
@@ -60,7 +60,7 @@ const input = (
   context: { timezone: over.timezone ?? NORTH, locale: "es", variables: {}, ...over.context },
   datasetMeasures: new Set(["venta"]),
   path: PATH,
-  // El rango de estas pruebas filtra por `fecha`, salvo donde la prueba dice otra.
+  // The range of these tests filters by `fecha`, except where the test says otherwise.
   rangeColumn: over.rangeColumn === undefined ? "fecha" : over.rangeColumn,
   ...(over.datasetMeasures === undefined ? {} : { datasetMeasures: over.datasetMeasures }),
 });
@@ -73,7 +73,7 @@ const yearBefore = (range: DateRange) =>
 const daysBefore = (amount: number, range: DateRange) =>
   planShift({ kind: "shift", amount, unit: "day" }, range);
 
-/** `[valor, comparación, razón, estado]` de la primera medida. */
+/** `[value, comparison, ratio, state]` of the first measure. */
 const brief = (v: ComparedValue | undefined) => [
   v?.value,
   v?.comparison,
@@ -81,7 +81,7 @@ const brief = (v: ComparedValue | undefined) => [
   v?.variation.status,
 ];
 
-/** Una línea por fila: fecha, con cuál se comparó y la primera medida. */
+/** One line per row: date, with which it was compared and the first measure. */
 const series = (result: ComparedResult) =>
   result.rows.map((row, i) => [
     result.current.rows[i]?.[0],
@@ -154,12 +154,12 @@ describe("una serie por día", () => {
   it("un hueco en cualquiera de las dos no corre a los demás días", () => {
     const result = comparePeriod(
       input(daily),
-      // Falta el 9.
+      // The 9th is missing.
       sales([
         ["2031-06-08", "a", "10"],
         ["2031-06-10", "a", "30"],
       ]),
-      // Falta el 1.
+      // The 1st is missing.
       sales([
         ["2031-06-02", "a", "20"],
         ["2031-06-03", "a", "15"],
@@ -202,7 +202,7 @@ describe("una serie por día", () => {
     ]);
     const plan = monthBefore(range);
     expect(plan.fetch).toEqual(span("2031-10-01", "2031-10-31"));
-    // El total es el mes anterior entero, con su día 31.
+    // The total is the whole previous month, with its 31st day.
     const whole = comparePeriod(input(total), current, previous, plan);
     expect(brief(whole.rows[0]?.values[0])).toEqual(["50", "50", 0, "ok"]);
     const byDay = comparePeriod(input(daily), current, previous, plan);
@@ -249,7 +249,7 @@ describe("cambios de hora", () => {
     ]);
 
   it("el día que adelanta (norte): las 03:00 se comparan con las 03:00 y las 02:00 quedan sueltas", () => {
-    // El 30 de marzo la zona pasa de las 02:00 a las 03:00. En UTC: +1 antes, +2 después.
+    // On March 30 the zone goes from 02:00 to 03:00. In UTC: +1 before, +2 after.
     const result = compareHours(
       NORTH,
       "2031-03-30",
@@ -288,7 +288,7 @@ describe("cambios de hora", () => {
         ["2031-10-25T01:00:00Z", 6],
       ],
     );
-    // 02:00 primera con 02:00; la segunda, hueco; las 03:00 con las 03:00 (01:00Z de la víspera).
+    // First 02:00 with 02:00; the second, a gap; 03:00 with 03:00 (01:00Z of the eve).
     expect(pairs(result)).toEqual([
       ["2031-10-26T00:00:00Z", 5, "ok"],
       ["2031-10-26T01:00:00Z", null, "no_comparison"],
@@ -297,7 +297,7 @@ describe("cambios de hora", () => {
   });
 
   it("días que son instantes, en una zona que adelanta a la medianoche (sur)", () => {
-    // El 7 de septiembre parte a la 01:00 locales (04:00Z); los demás, a las 00:00.
+    // September 7 starts at 01:00 local (04:00Z); the others, at 00:00.
     const result = compareHours(
       SOUTH,
       "2031-09-07",
@@ -390,7 +390,7 @@ describe("tablas y totales", () => {
         ["2031-03-02", "b", "40"],
         ["2031-03-02", "c", "10"],
       ]),
-      // En el período anterior mandaba b: no por eso entra al primer lugar.
+      // In the previous period b ruled: that does not make it enter first place.
       sales([
         ["2031-02-02", "a", "60"],
         ["2031-02-02", "b", "300"],
@@ -401,7 +401,7 @@ describe("tablas y totales", () => {
     );
     expect(result.current.restRow).toBe(1);
     expect(result.measures).toEqual(["venta_total", "parte"]);
-    // Resto actual: 40 + 10 = 50. Anterior, todo menos a: 300 + 20 + 5 = 325.
+    // Current rest: 40 + 10 = 50. Previous, everything except a: 300 + 20 + 5 = 325.
     expect(result.rows.map((r) => brief(r.values[0]))).toEqual([
       ["100", "60", 0.6666666666666666, "ok"],
       ["50", "325", -0.8461538461538461, "ok"],
@@ -474,11 +474,11 @@ describe("tablas y totales", () => {
         [100, 60, "ok"],
         [expect.closeTo(100 / 150), expect.closeTo(60 / 390), "ok"],
       ]);
-      // Resto actual: 40 + 10 en dos ventas. Anterior, todo menos a: 300 + 20 + 10 en tres.
+      // Current rest: 40 + 10 in two sales. Previous, everything except a: 300 + 20 + 10 in three.
       expect(figures(1)).toEqual([
         [50, 330, "ok"],
         [25, 110, "ok"],
-        // Mira toda la respuesta: de las filas que quedaron fuera no se saca.
+        // It looks at the whole response: it is not drawn from the rows that were left out.
         [expect.closeTo(50 / 150), null, "not_comparable"],
       ]);
     },
@@ -496,7 +496,7 @@ describe("tablas y totales", () => {
     );
     expect(result.rows[0]?.values.map(brief)).toEqual([
       ["30", null, null, "no_comparison"],
-      // Contar no da nulo: cero filas es un dato, y la razón sobre cero no existe.
+      // Counting does not give null: zero rows is a value, and the ratio over zero does not exist.
       [1, 0, null, "zero_base"],
     ]);
   });
@@ -523,7 +523,7 @@ describe("tablas y totales", () => {
 });
 
 describe("con un calendario propio", () => {
-  /** La semana de ofertas: dos días de abril contra dos salteados del año anterior. */
+  /** The sale week: two days of April against two scattered ones of the previous year. */
   function moved(): PeriodPlan {
     const range = span("2031-04-07", "2031-04-08");
     const check = checkCalendar(
@@ -541,7 +541,7 @@ describe("con un calendario propio", () => {
     ["2031-04-07", "a", "10"],
     ["2031-04-08", "a", "30"],
   ]);
-  // La fuente entrega todo el rango pedido, también el 23, que no es pareja de nadie.
+  // The source delivers the whole requested range, also the 23rd, which is nobody's pair.
   const then = sales([
     ["2030-04-22", "a", "5"],
     ["2030-04-23", "a", "1000"],
@@ -568,7 +568,7 @@ describe("con un calendario propio", () => {
       then,
       moved(),
     );
-    // 5 / 20 y 15 / 20; con el día 23 habrían sido 5 / 1020.
+    // 5 / 20 and 15 / 20; with the 23rd they would have been 5 / 1020.
     expect(result.rows.map((r) => r.values[1]?.comparison)).toEqual([0.25, 0.75]);
   });
 
@@ -577,7 +577,7 @@ describe("con un calendario propio", () => {
     expect(failure(() => comparePeriod(input(total), aggregated, aggregated, moved()))).toBe(
       "calendar_not_contiguous",
     );
-    // Con la fecha agrupada fuera de la forma tampoco: habría que adivinar la columna.
+    // With the date grouped outside the shape neither: the column would have to be guessed.
     expect(failure(() => comparePeriod(input(total), now, then, moved()))).toBe(
       "calendar_not_contiguous",
     );
@@ -585,7 +585,7 @@ describe("con un calendario propio", () => {
 });
 
 describe("las fechas difíciles, con un calendario propio", () => {
-  /** Un calendario de la prueba: cada fecha del rango, en orden, con la pareja que se le da. */
+  /** A test calendar: each date of the range, in order, with the pair it is given. */
   function calendar(range: DateRange, pairs: readonly [string, string][]): PeriodPlan {
     const check = checkCalendar(
       pairs.map(([date, compareTo]) => ({ date, compareTo })),
@@ -622,7 +622,7 @@ describe("las fechas difíciles, con un calendario propio", () => {
       ["2032-02-29", "2031-02-28", "11", "22", -0.5, "ok"],
       ["2032-03-01", "2031-03-01", "12", "6", 1, "ok"],
     ]);
-    // Dejar fuera el 29 no lo deja sin pareja: es un calendario al que le falta una fecha.
+    // Leaving out the 29th does not leave it without a pair: it is a calendar missing a date.
     expect(
       checkCalendar(
         [
@@ -655,7 +655,7 @@ describe("las fechas difíciles, con un calendario propio", () => {
         rows,
       );
     for (const [zone, day, pair, now, then, expected] of [
-      // Norte: el 30 de marzo no tiene 02:00 locales.
+      // North: March 30 has no local 02:00.
       [
         NORTH,
         "2031-03-30",
@@ -664,7 +664,7 @@ describe("las fechas difíciles, con un calendario propio", () => {
         ["2031-03-23T00:00:00Z", "2031-03-23T01:00:00Z", "2031-03-23T02:00:00Z"],
         { compared: [1, 3], loose: ["2031-03-23T01:00:00Z"] },
       ],
-      // Sur: el 7 de septiembre parte a la 01:00 locales y las 00:00 del otro día quedan sueltas.
+      // South: September 7 starts at 01:00 local and the other day's 00:00 is left loose.
       [
         SOUTH,
         "2031-09-07",
@@ -719,7 +719,7 @@ describe("las fechas difíciles, con un calendario propio", () => {
       return [`2031-11-${day}`, `2031-10-${day}`];
     });
     const plan = calendar(range, pairs);
-    // El 31 de octubre no es pareja de nadie: ni se pide.
+    // October 31 is nobody's pair: it is not even requested.
     expect(plan.fetch).toEqual(span("2031-10-01", "2031-10-30"));
     const whole = comparePeriod(
       input(total),
@@ -731,7 +731,7 @@ describe("las fechas difíciles, con un calendario propio", () => {
       plan,
     );
     expect(brief(whole.rows[0]?.values[0])).toEqual(["50", "50", 0, "ok"]);
-    // Uno que llega solo hasta hoy no alcanza: faltan los días que quedan del mes.
+    // One that only reaches today is not enough: the remaining days of the month are missing.
     const short = checkCalendar(
       pairs.slice(0, 29).map(([date, compareTo]) => ({ date, compareTo })),
       range,
@@ -803,7 +803,7 @@ describe("lo que no se compara es un error con su razón", () => {
   });
 
   it("una dimensión de fecha que no es la del rango no se desplaza", () => {
-    // El rango es marzo; agrupado por otra fecha, hay puntos de otros meses.
+    // The range is March; grouped by another date, there are points of other months.
     const afterRange = sales([["2031-04-02", "a", "1"]]);
     const longBefore = sales([
       ["2029-07-01", "a", "1"],
@@ -819,7 +819,7 @@ describe("lo que no se compara es un error con su razón", () => {
 
   describe("instantes de una fuente que no corta los días en la zona del espacio", () => {
     const hourly: PageShape = { ...daily, groupBy: ["momento"], sort: [] };
-    /** Lo que entrega una fuente que filtra por día UTC y tiene un dato cada hora. */
+    /** What a source delivers that filters by UTC day and has one value per hour. */
     const utcDay = (day: string) =>
       raw(
         [
@@ -846,13 +846,13 @@ describe("lo que no se compara es un error con su razón", () => {
     });
 
     it("en una zona atrasada trae horas de la víspera, aunque sean un solo día", () => {
-      // Entre las dos semanas cambia la hora: aceptarlo dejaba «sin dato» las 20:00 de la víspera,
-      // que la fuente tiene y no entrega para el rango desplazado.
+      // Between the two weeks the time changes: accepting it left 20:00 of the eve «without data»,
+      // which the source has and does not deliver for the shifted range.
       expect(week(SOUTH, "2031-04-10", "2031-04-03")).toBe("date_dimension_other_zone");
     });
 
     it("un tramo que se cortó en la zona del espacio sí puede empezar antes del rango", () => {
-      // El lunes 9 de junio de 2031 a las 00:00 en la zona del norte.
+      // Monday June 9, 2031 at 00:00 in the northern zone.
       const weekly = (monday: string) =>
         raw(
           [
@@ -1023,8 +1023,8 @@ describe("la variación", () => {
 });
 
 describe("la fecha que filtra el rango la dice el dataset (ADR 0176)", () => {
-  // El rango del dataset filtra por la fecha de compra. Las altas de quien compra caen también
-  // dentro de cada rango: agrupar por ellas pasaba la revisión de fechas y comparaba al revés.
+  // The dataset range filters by the purchase date. The sign-ups of those who buy also fall within
+  // each range: grouping by them passed the date check and compared backwards.
   const purchases = (rows: Row[]) =>
     raw(
       [
@@ -1050,7 +1050,7 @@ describe("la fecha que filtra el rango la dice el dataset (ADR 0176)", () => {
     measures: [SUM],
     sort: [{ field, direction: "asc" }],
   });
-  /** El primer problema entero: ruta, razón y datos. */
+  /** The first problem whole: path, reason and values. */
   const problem = (run: () => unknown): unknown => {
     try {
       run();
@@ -1083,7 +1083,7 @@ describe("la fecha que filtra el rango la dice el dataset (ADR 0176)", () => {
 
   it("sin la columna dicha, un total sí se compara", () => {
     const whole = comparePeriod(input(total, { rangeColumn: null }), now, then, march);
-    // 10 + 7 + 9 = 26 contra 4 + 6 + 3 = 13: el doble.
+    // 10 + 7 + 9 = 26 against 4 + 6 + 3 = 13: double.
     expect(whole.rows.map((row) => row.values[0])).toEqual([
       { value: "26", comparison: "13", variation: { delta: "13", ratio: 1, status: "ok" } },
     ]);
@@ -1098,9 +1098,9 @@ describe("la fecha que filtra el rango la dice el dataset (ADR 0176)", () => {
       march,
     );
     expect(result.dateDimension).toBe("fecha_compra");
-    // Un mes atrás: el 5 con el 5 (10 contra 4), el 10 con el 10 de febrero, que no tiene
-    // ventas, y el 20 con el 20 (9 contra 6). El 25 de febrero queda suelto: su pareja sería el
-    // 25 de marzo, sin ventas.
+    // A month back: the 5th with the 5th (10 against 4), the 10th with February 10, which has no
+    // sales, and the 20th with the 20th (9 against 6). February 25 is left loose: its pair would be
+    // March 25, without sales.
     expect(series(result)).toEqual([
       ["2031-03-05", "2031-02-05", "10", "4", 1.5, "ok"],
       ["2031-03-10", "2031-02-10", "7", null, null, "no_comparison"],

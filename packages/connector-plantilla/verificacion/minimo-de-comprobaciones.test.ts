@@ -1,9 +1,9 @@
 /**
- * El mínimo de comprobaciones que `conformance.test.ts` exige (`src/testing/required-checks.ts`).
- * Esta carpeta (`verificacion/`) no se copia a un conector nuevo: aquí se prueba la plantilla.
+ * The minimum of checks `conformance.test.ts` demands (`src/testing/required-checks.ts`). This
+ * folder (`verificacion/`) is not copied into a new connector: here the template is tested.
  *
- * Lo que importa de un mínimo es que muerda: una comprobación que el manifiesto exige y que se
- * saltó sin una razón aceptada tiene que aparecer como faltante.
+ * What matters of a minimum is that it bites: a check the manifest demands and that was skipped
+ * without an accepted reason has to show up as missing.
  */
 import { type ConnectorManifest, POSTGRES_FORMULAS } from "@mixto/connectors";
 import type { ConformanceReport } from "@mixto/connectors/conformance";
@@ -13,7 +13,7 @@ import { missingChecks, requiredChecks } from "../src/testing/required-checks";
 
 type Status = "passed" | "failed" | "skipped";
 
-/** Un informe con las comprobaciones dadas; las que no se nombran, pasadas. */
+/** A report with the given checks; those not named, passed. */
 function reportOf(
   manifest: ConnectorManifest,
   over: Readonly<Record<string, { status: Status; detail?: string }>>,
@@ -47,7 +47,7 @@ const SQL_SIN_CREDENCIAL: ConnectorManifest = {
     rowLimit: "limit",
   },
   capabilities: ["catalog", "streaming"],
-  // Lee un archivo del servidor: no sale a la red.
+  // It reads a file on the server: it does not go out to the network.
   requirements: ["local_files"],
 };
 
@@ -90,7 +90,7 @@ describe("el mínimo de comprobaciones sale del manifiesto", () => {
     ]) {
       expect(required).toContain(id);
     }
-    // No lee recursos: no tiene opciones de lectura que validar.
+    // It does not read resources: it has no read options to validate.
     for (const id of ["wrong_credential", "secrets", "unreachable", "abort", "read_options"]) {
       expect(required).not.toContain(id);
     }
@@ -116,7 +116,8 @@ describe("el mínimo de comprobaciones sale del manifiesto", () => {
     expect(required).toContain("error_classes");
     expect(required).toContain("error_messages");
     expect(required).not.toContain("catalog");
-    // Si el arnés no entrega la lectura que tiene que fallar, la suite falla y aquí falta.
+    // If the harness does not deliver the read that has to fail, the suite fails and here it is
+    // missing.
     const sinLectura = reportOf(sinCatalogo, { error_classes: { status: "failed" } });
     expect(missingChecks(sinCatalogo, sinLectura)).toEqual(["error_classes"]);
   });

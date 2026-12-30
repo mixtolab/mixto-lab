@@ -7,8 +7,8 @@ import { borrarFuente, conectarFuente, crearFuente } from "./fuente";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
 
 /**
- * Cancelar y ejecutar en segundo plano desde el editor de datasets (tarea 11 de F1). El dataset
- * se arma por la API para ir directo a lo que se prueba. Los datos son inventados.
+ * Canceling and running in the background from the dataset editor (task 11 of F1). The dataset is
+ * built through the API to go straight to what is tested. The data is made up.
  */
 const FUENTE = { nombre: "recorrido_largas_ui", clave: "clave-inventada-de-largas-ui-5521" };
 const API = `/api/w/${ESPACIO.direccion}`;
@@ -76,7 +76,7 @@ test("el editor ejecuta en segundo plano y muestra el resultado", async ({ page 
   await page.getByRole("button", { name: "Ejecutar en segundo plano" }).click();
   await expect(page.getByRole("button", { name: "Ejecutando en segundo plano…" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Cancelar" })).toBeVisible();
-  // Termina por la cola y el resultado aparece en la grilla.
+  // It finishes through the queue and the result appears in the grid.
   await expect(page.getByRole("button", { name: "Ejecutar en segundo plano" })).toBeVisible({
     timeout: 30_000,
   });
@@ -98,7 +98,7 @@ test("el botón cancelar corta la consulta en la fuente, directa o en segundo pl
   await expect(page.getByText("La ejecución se canceló.")).toBeVisible();
   await hasta(async () => (await activas(directa)) === 0, 8000);
 
-  // En segundo plano: se pide cancelar a la cola, que corta la consulta en la fuente.
+  // In the background: the queue is asked to cancel, which cuts the query at the source.
   const larga = "marca_editor_larga";
   await page.getByRole("textbox", { name: "Texto de la consulta" }).click();
   await page.keyboard.press("ControlOrMeta+a");

@@ -1,7 +1,7 @@
 /**
- * Un modelo con datasets que leen de otros y con resúmenes guardados (F5a tarea 7, ADR 0286), contra un
- * Postgres de verdad, con copias de verdad y los datos de referencia (inventados). La vara es el mismo
- * modelo sobre los datasets de siempre: las cifras tienen que ser las mismas.
+ * A model with datasets that read from others and with saved summaries (F5a task 7, ADR 0286), against
+ * a real Postgres, with real copies and the reference data (made up). The yardstick is the same model
+ * over the usual datasets: the figures have to be the same.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -83,16 +83,16 @@ let workspaceId: string;
 let role: string;
 let ana: Actor;
 let beto: Actor;
-/** Lectora: pregunta al modelo, pero no abre datasets. */
+/** Viewer: asks the model, but does not open datasets. */
 let carla: Actor;
 const ids = new Map<Source, string>();
-/** Las líneas de venta, leídas de la copia de las líneas por un dataset que lee de otros. */
+/** The sales lines, read from the copy of the lines by a dataset that reads from others. */
 let chained: string;
-/** Las líneas resumidas por día, tienda, marca y canal. */
+/** The lines summarized by day, store, brand and channel. */
 let byDay: string;
-/** Las mismas, por mes. */
+/** The same, by month. */
 let byMonth: string;
-/** El modelo de siempre, y el mismo con las líneas del encadenado. */
+/** The usual model, and the same with the lines of the chained one. */
 let plainModel: string;
 let chainModel: string;
 
@@ -125,7 +125,7 @@ const countRules = (): DatasetSummaryOf["columns"] => [
   { kind: "max", column: "mayor", source: "importe_neto" },
 ];
 
-/** Un dataset que lee de otros, publicado. */
+/** A dataset that reads from others, published. */
 async function derived(
   name: string,
   sources: Record<string, string>,
@@ -356,12 +356,12 @@ const reasonOf = async (promise: Promise<unknown>) => {
   return "no falló";
 };
 
-/** Cada pregunta da lo mismo en el modelo de siempre y en el del encadenado. */
+/** Each question gives the same on the usual model and on the chained one. */
 async function sameIn(question: Question) {
   const plain = await ask(ana, plainModel, question);
   const viaChain = await ask(ana, chainModel, question);
   expect(viaChain.answer, JSON.stringify(question)).toEqual(plain.answer);
-  // Las líneas del encadenado no tienen resúmenes: nunca se usa uno.
+  // The lines of the chained one have no summaries: one is never used.
   expect(viaChain.summaries).toEqual([]);
   return { plain, viaChain };
 }
@@ -422,13 +422,13 @@ describe("un resumen al día", () => {
     expect(plain.summaries).toEqual([{ id: byMonth, name: "Líneas por mes", tables: ["lineas"] }]);
     const monthly = await sameIn(BY_MONTH);
     expect(monthly.plain.summaries.map((one) => one.id)).toEqual([byMonth]);
-    // Por día, el mensual no alcanza: responde el diario.
+    // By day, the monthly one is not enough: the daily answers.
     const daily = await sameIn({ measures: ["venta"], by: [{ dimension: "fecha", level: "day" }] });
     expect(daily.plain.summaries.map((one) => one.id)).toEqual([byDay]);
-    // Lo que no se suma sale del detalle.
+    // What does not add up comes from the detail.
     const distinct = await sameIn({ measures: ["boletas"], by: [{ dimension: "marca" }] });
     expect(distinct.plain.summaries).toEqual([]);
-    // Y el historial dice qué leyó cada sentencia: el resumen, no el detalle.
+    // And the history says what each statement read: the summary, not the detail.
     expect(plain.saved).toMatchObject({ late: false });
   });
 
@@ -443,7 +443,7 @@ describe("un resumen al día", () => {
   });
 
   it("quien no puede abrir el resumen recibe la cifra, sin su nombre", async () => {
-    // Carla llega por una página publicada que declara el modelo: no abre sus datasets.
+    // Carla arrives through a published page that declares the model: does not open its datasets.
     const pages = { db, widgets: mockRegistry(), reviewer: runner };
     const place = { x: 0, y: 0, w: 4, h: 3 };
     const made = await createPage(pages, ana, {
@@ -515,10 +515,11 @@ describe("quien no ve entero el detalle", () => {
       rows: [{ column: "canal_id", attributeId: attribute.id }],
       columns: [],
     });
-    // Ana lo ve entero: sigue el resumen.
+    // Ana sees it whole: the summary is followed.
     const whole = await ask(ana, plainModel, BY_BRAND);
     expect(whole.summaries.map((one) => one.id)).toEqual([byMonth]);
-    // Beto ve un canal: su cifra sale del detalle, con su filtro, y es la del canal 1.
+    // Beto sees one channel: their figure comes from the detail, with their filter, and is that of
+    // channel 1.
     const own = await ask(beto, plainModel, BY_BRAND);
     expect(own.summaries).toEqual([]);
     const canal = await ask(ana, plainModel, {
@@ -526,7 +527,7 @@ describe("quien no ve entero el detalle", () => {
       filters: [{ field: "canal", op: "eq", value: 1 }],
     });
     expect(own.answer.rows).toEqual(canal.answer.rows);
-    // Del encadenado no recibe ninguna fila, y la respuesta dice por qué.
+    // From the chained one they receive no row, and the response says why.
     const viaChain = await ask(beto, chainModel, BY_BRAND);
     expect(viaChain.answer.rows).toEqual([]);
     expect(viaChain.answer.notices).toEqual(
@@ -536,7 +537,7 @@ describe("quien no ve entero el detalle", () => {
       ]),
     );
     expect(viaChain.summaries).toEqual([]);
-    // Ana, que sí lo ve entero, recibe del encadenado lo mismo que del detalle.
+    // Ana, who does see it whole, receives from the chained one the same as from the detail.
     expect((await ask(ana, chainModel, BY_BRAND)).answer).toEqual(whole.answer);
   });
 });

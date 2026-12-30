@@ -1,6 +1,7 @@
 /**
- * La comparación del diario con los archivos (ADR 0061), sin base: cada caso con lo que leyó
- * drizzle y lo que anotó la base. Las pruebas con una base de verdad están en `migrate.test.ts`.
+ * The comparison of the journal with the files (ADR 0061), without database: each case with what
+ * drizzle read and what the database noted. The tests with a real database are in
+ * `migrate.test.ts`.
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -155,7 +156,7 @@ describe("MigrationJournalError", () => {
     );
     expect(error.message).toContain("restore the backup");
     expect(error.message).toContain("docs/deployment/restore.md");
-    // Las dos guías: la vuelta atrás del modo servidor y la de serverless.
+    // The two guides: the server mode rollback and the serverless one.
     expect(error.message).toContain("docs/deployment/serverless.md");
   });
 
@@ -181,21 +182,21 @@ describe("MigrationJournalError", () => {
 });
 
 /**
- * La huella sale de los bytes del archivo: los mismos en toda máquina, o una base buena deja de
- * calzar. Un clon que convierte fines de línea (`core.autocrlf`) dejaría cada `.sql` con CRLF y
- * otra huella; `.gitattributes` lo impide (ADR 0061, "Cambios de la revisión").
+ * The fingerprint comes from the file bytes: the same on every machine, or a good database stops
+ * matching. A clone that converts line endings (`core.autocrlf`) would leave each `.sql` with CRLF
+ * and another fingerprint; `.gitattributes` prevents it (ADR 0061, "Changes from the review").
  */
 describe("los bytes de las migraciones", () => {
   const sqlFiles = readdirSync(MIGRATIONS_DIR).filter((file) => file.endsWith(".sql"));
 
   it("git saca cada migración con fin de línea LF, tenga la máquina la conversión que tenga", () => {
     expect(sqlFiles.length).toBeGreaterThan(0);
-    // Lo contesta git con las reglas de esta copia: `eol: lf` le gana a `core.autocrlf`.
+    // Git answers it with the rules of this copy: `eol: lf` beats `core.autocrlf`.
     const answer = execFileSync("git", ["check-attr", "-z", "eol", "--", ...sqlFiles], {
       cwd: MIGRATIONS_DIR,
       encoding: "utf8",
     });
-    // Con `-z`, cada respuesta son tres campos: archivo, atributo y valor.
+    // With `-z`, each answer is three fields: file, attribute and value.
     const fields = answer.split("\0").slice(0, -1);
     const eolOf = new Map<string, string>();
     for (let i = 0; i < fields.length; i += 3) {

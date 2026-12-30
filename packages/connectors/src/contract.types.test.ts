@@ -1,7 +1,7 @@
 /**
- * Lo que el contrato exige al compilar y también hace al ejecutar. Cada `@ts-expect-error` de este
- * archivo es una prueba: si esa línea dejara de fallar, `pnpm typecheck` se pone en rojo. Las
- * comprobaciones que solo mira `tsc` y no ejecutan nada están en `contract.types.check.ts`.
+ * What the contract demands at compile time and also does at run time. Each `@ts-expect-error` of
+ * this file is a test: if that line stopped failing, `pnpm typecheck` goes red. The checks only
+ * `tsc` looks at and that run nothing are in `contract.types.check.ts`.
  */
 import { describe, expect, it } from "vitest";
 import { defineConnector, type QueryParam, type ResultCursor, testReport } from "./connector";
@@ -47,7 +47,7 @@ describe("lo que no compila", () => {
     const connector = defineConnector({
       manifest,
       test,
-      // @ts-expect-error El manifiesto declara `catalog` y la sesión no tiene `introspect`.
+      // @ts-expect-error The manifest declares `catalog` and the session has no `introspect`.
       open: async () => ({ execute, close }),
     });
     expect(connector.manifest.capabilities).toEqual(["catalog"]);
@@ -59,9 +59,9 @@ describe("lo que no compila", () => {
       dialect: { ...BASE.dialect, parameters: { style: "inline" } },
     } as const;
     const open = async () => ({ execute, close });
-    // También se revisa al declarar, para lo que no pasó por el compilador.
+    // It is also checked on declaring, for what did not go through the compiler.
     expect(() =>
-      // @ts-expect-error Falta `literal`.
+      // @ts-expect-error `literal` is missing.
       defineConnector({ manifest, test, open }),
     ).toThrow(expect.objectContaining({ code: "validation_failed" }));
     const literal = (param: QueryParam) => String(param.value);
@@ -75,26 +75,26 @@ describe("lo que no compila", () => {
         manifest: BASE,
         test,
         open: async () => ({ execute, close }),
-        // @ts-expect-error `literal` es solo para el estilo `inline`.
+        // @ts-expect-error `literal` is only for the `inline` style.
         literal,
       }),
     ).toThrow(expect.objectContaining({ code: "validation_failed" }));
   });
 
   it("un manifiesto con una capacidad, una familia o un campo que el contrato no conoce", () => {
-    // @ts-expect-error `teleport` no es una capacidad.
+    // @ts-expect-error `teleport` is not a capability.
     const capability: ConnectorManifest = { ...BASE, capabilities: ["teleport"] };
-    // @ts-expect-error `grafo` no es una familia.
+    // @ts-expect-error `grafo` is not a family.
     const family: ConnectorManifest = { ...BASE, family: "grafo" };
-    // @ts-expect-error Un conector sql declara su dialecto.
+    // @ts-expect-error A sql connector declares its dialect.
     const dialect: ConnectorManifest = { ...BASE, dialect: undefined };
-    // @ts-expect-error El contrato es la versión 2.
+    // @ts-expect-error The contract is version 2.
     const contract: ConnectorManifest = { ...BASE, contract: 1 };
     const { stringEscape: _texts, ...withoutTexts } = BASE.dialect;
-    // @ts-expect-error Un dialecto declara cómo escapa los textos.
+    // @ts-expect-error A dialect declares how it escapes texts.
     const texts: ConnectorManifest = { ...BASE, dialect: withoutTexts };
     const { statementSeparator: _separator, ...withoutSeparator } = BASE.dialect;
-    // @ts-expect-error Un dialecto declara qué separa dos sentencias.
+    // @ts-expect-error A dialect declares what separates two statements.
     const separator: ConnectorManifest = { ...BASE, dialect: withoutSeparator };
     expect([texts, separator]).toHaveLength(2);
     expect([capability, family, dialect, contract]).toHaveLength(4);
@@ -102,9 +102,9 @@ describe("lo que no compila", () => {
 
   it("un parámetro cuyo valor no es de su tipo", () => {
     const good: QueryParam = { name: "p1", type: "decimal", value: "12.50" };
-    // @ts-expect-error Un decimal viaja como texto.
+    // @ts-expect-error A decimal travels as text.
     const decimal: QueryParam = { name: "p1", type: "decimal", value: 12.5 };
-    // @ts-expect-error Un parámetro no puede ser json.
+    // @ts-expect-error A parameter cannot be json.
     const json: QueryParam = { name: "p1", type: "json", value: {} };
     expect([good, decimal, json]).toHaveLength(3);
   });

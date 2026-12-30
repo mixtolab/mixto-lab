@@ -1,5 +1,5 @@
 /**
- * Dialectos de prueba, uno por cada forma de recibir los valores. Solo para pruebas.
+ * Test dialects, one for each way of receiving the values. Only for tests.
  */
 import type { SqlDialect } from "@mixto/connectors";
 
@@ -31,8 +31,8 @@ export const NAMED: SqlDialect = {
   rowLimit: "top",
 };
 /**
- * Una fuente que repite la comilla en los nombres y lee la barra invertida en los textos: el
- * escape de los textos no es el de los nombres.
+ * A source that repeats the quote in names and reads the backslash in texts: the escaping of texts
+ * is not that of names.
  */
 export const TEXT_BACKSLASH: SqlDialect = {
   name: "textos-con-barra",
@@ -43,7 +43,7 @@ export const TEXT_BACKSLASH: SqlDialect = {
   parameters: { style: "numbered", prefix: "$" },
   rowLimit: "limit",
 };
-/** Al revés: barra invertida en los nombres, comilla repetida en los textos. */
+/** The other way round: backslash in names, repeated quote in texts. */
 export const NAME_BACKSLASH: SqlDialect = {
   name: "nombres-con-barra",
   identifierQuote: "backtick",
@@ -53,7 +53,7 @@ export const NAME_BACKSLASH: SqlDialect = {
   parameters: { style: "positional" },
   rowLimit: "limit",
 };
-/** Una fuente donde dos sentencias se separan sin punto y coma. */
+/** A source where two statements are separated without a semicolon. */
 export const NO_SEMICOLON: SqlDialect = {
   name: "sin-punto-y-coma",
   identifierQuote: "bracket",
@@ -63,7 +63,7 @@ export const NO_SEMICOLON: SqlDialect = {
   parameters: { style: "named", prefix: "@" },
   rowLimit: "top",
 };
-/** Una fuente que recibe los valores como texto: declara cómo se llama cada tipo. */
+/** A source that receives the values as text: it declares what each type is called. */
 export const TYPED: SqlDialect = {
   name: "con-tipos",
   identifierQuote: "double_quote",

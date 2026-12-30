@@ -1,53 +1,53 @@
-# 0219. La venta en el exterior y más destinos en los datos de referencia
+# 0219. Sales abroad and more destinations in the reference data
 
-Fecha: 2026-12-26. Estado: aceptada, revisada. Amplía el [0152](0152-reference-data.md).
+Date: 2026-12-26. Status: accepted, reviewed. It extends [0152](0152-reference-data.md).
 
-## Contexto
+## Context
 
-Para probar el motor y el modelo de datos, el equipo pidió un conjunto inventado que se cargue en cada
-tipo de fuente. El del ADR 0152 ya traía casi todo, menos varias monedas, varias zonas horarias,
-los destinos Excel y JSON, y la comprobación de que todas las fuentes respondan lo mismo.
+To test the engine and the data model, the team asked for an invented set to be loaded into each
+type of source. That of ADR 0152 already brought almost everything, except several currencies, several time zones,
+the Excel and JSON destinations, and the check that all sources answer the same.
 
-## Decisión
+## Decision
 
-1. **Tablas nuevas, sin tocar las que había.** `monedas`, `sucursales_exterior`, `tipos_cambio` y
-   `pedidos_exterior`. Las 24 tablas anteriores salen byte a byte iguales (hay prueba contra un
-   manifiesto guardado), así que la paridad de la tarea 23 no cambia.
-2. **Todo inventado.** Los códigos de moneda son de la serie X, que no es de ningún país. Las
-   reglas de hora de cada sucursal van escritas en el generador, como sus nombres: no se usa la
-   base de zonas del equipo.
-3. **Una sola regla de conversión**, escrita en `international-totals.ts` y repetida en SQL en
-   `postgres.test.ts`: último tipo de cambio con fecha igual o anterior al día local, redondeado a
-   los decimales de la base.
-4. **Respuestas comprobables desde cualquier fuente.** `InternationalTally` recalcula los totales
-   desde las filas que una fuente entrega, con memoria que no crece con los pedidos. Cada conector
-   que se puede simular tiene una prueba que los compara: Postgres, archivos (CSV y Excel) y API en
-   la app; archivo remoto (S3 y carpeta en la nube) y planilla en línea en su propio paquete, que
-   declara `@mixto/reference-data` como dependencia de desarrollo (la app no puede importar las
-   ayudas de prueba de un conector sin nombrarlo).
-5. **El manifiesto pasa a la versión 2** y se lee también la 1, con las tablas nuevas en cero. La
-   configuración sigue en la 1.
-6. **Destinos nuevos.** `xlsx` (un libro por tabla, por trozos, con `fflate`, que ya estaba en el
-   repo) y `json` (una fila por línea, con el esquema al lado en la forma de `bq load`).
-7. **BigQuery no se simula.** El emulador comunitario se cae en el ensayo que el conector hace antes
-   de cada consulta. Detalle y cuadro de todas las fuentes en
+1. **New tables, without touching those there were.** `monedas`, `sucursales_exterior`, `tipos_cambio` and
+   `pedidos_exterior`. The previous 24 tables come out byte for byte equal (there is a test against a
+   saved manifest), so the parity of task 23 does not change.
+2. **All invented.** The currency codes are of the X series, which belongs to no country. The
+   time rules of each branch are written in the generator, like their names: the
+   machine's zone database is not used.
+3. **A single conversion rule**, written in `international-totals.ts` and repeated in SQL in
+   `postgres.test.ts`: the last exchange rate with a date equal to or earlier than the local day, rounded to
+   the decimals of the base.
+4. **Answers checkable from any source.** `InternationalTally` recomputes the totals
+   from the rows a source delivers, with memory that does not grow with the orders. Each connector
+   that can be simulated has a test that compares them: Postgres, files (CSV and Excel) and API in
+   the app; remote file (S3 and cloud folder) and online spreadsheet in their own package, which
+   declares `@mixto/reference-data` as a development dependency (the app cannot import the
+   test helpers of a connector without naming it).
+5. **The manifest moves to version 2** and 1 is also read, with the new tables at zero. The
+   configuration stays at 1.
+6. **New destinations.** `xlsx` (one workbook per table, in chunks, with `fflate`, which was already in the
+   repo) and `json` (one row per line, with the schema beside it in the shape of `bq load`).
+7. **BigQuery is not simulated.** The community emulator crashes on the dry run the connector does before
+   each query. Detail and table of all the sources in
    [test-data.md](../test-data.md).
 
-## Supuestos, y qué pasa si fallan
+## Assumptions, and what happens if they fail
 
-- Los simuladores de S3, Drive y planillas reflejan la documentación pública. Si el servicio real
-  difiere, la prueba pasa y el conector puede fallar al usarlo: falla la lectura, no se pierde
-  nada. Se cierra con una prueba contra cada servicio real.
-- El paseo del tipo de cambio puede alejarse mucho del valor inicial en historias largas. Solo
-  cambia las cifras: el total anunciado se calcula con los tipos que salen.
+- The S3, Drive and spreadsheet simulators reflect the public documentation. If the real service
+  differs, the test passes and the connector may fail on use: the read fails, nothing
+  is lost. It is closed with a test against each real service.
+- The walk of the exchange rate can move far from the initial value in long histories. It only
+  changes the figures: the announced total is computed with the rates that come out.
 
-## Cambios de la revisión
+## Changes from the review
 
-- Las zonas horarias, las monedas y las uniones con sucursales y productos solo las cuidaba la suma
-  de control, que se actualiza a mano con cada cambio del generador. Ahora hay pruebas que miran
-  lo que las tablas dicen de sí mismas: día y hora local contra el desfase de la sucursal, moneda,
-  decimales, signo y precio contra el producto, el total calculado en SQL y las filas del JSON.
-- Qué demuestra cada comparación: solo Postgres calcula las respuestas por un camino propio (SQL).
-  CSV, Excel, API, S3, Drive y planilla usan la misma cuenta del generador: prueban que los datos
-  llegan enteros por cada conector, no que la cuenta esté bien. Ninguna pasa todavía por el motor
-  de consultas ni por el de forma.
+- The time zones, the currencies and the joins with branches and products were only guarded by the
+  checksum, which is updated by hand with each change of the generator. Now there are tests that look at
+  what the tables say of themselves: local day and time against the offset of the branch, currency,
+  decimals, sign and price against the product, the total computed in SQL and the rows of the JSON.
+- What each comparison shows: only Postgres computes the answers through a path of its own (SQL).
+  CSV, Excel, API, S3, Drive and spreadsheet use the same calculation of the generator: they test that the data
+  arrives whole through each connector, not that the calculation is right. None goes through the query
+  engine or the shape one yet.

@@ -1,9 +1,10 @@
 /**
- * La tarea de la cola que deja atrás el formato anterior del almacén (ADR 0064), con la base y el
- * almacén de verdad: pasa las tablas de un espacio a la conexión que las cargó, avisa una sola vez
- * de los datasets que nombran tablas de otra conexión, no borra ni cambia ninguno, y la pantalla
- * recibe el motivo de la falla. Si una instancia con el código anterior reaparece en un espacio
- * ya retirado, la tarea termina con error y no toca nada. Las cifras y los nombres son inventados.
+ * The queue task that leaves behind the previous store format (ADR 0064), with the real database
+ * and store: it moves the tables of a workspace to the connection that loaded them, warns only once
+ * of the datasets that name tables of another connection, does not delete or change any, and the
+ * screen receives the reason for the failure. If an instance with the previous code reappears in an
+ * already retired workspace, the task ends with error and touches nothing. The figures and names
+ * are made up.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -92,12 +93,12 @@ describe("si una consulta nombra una tabla", () => {
     expect(namesTable("select * from x join ventas_2024 on true", "ventas")).toBe(false);
     expect(namesTable("select ventas_total from x", "ventas")).toBe(false);
     expect(namesTable('select * from "Ventas 2024"', "Ventas 2024")).toBe(true);
-    // Un nombre con mayúsculas o espacios solo se escribe entre comillas.
+    // A name with upper case or spaces is only written between quotes.
     expect(namesTable("select * from ventas 2024", "Ventas 2024")).toBe(false);
     expect(namesTable('select * from "di""cho"', 'di"cho')).toBe(true);
     expect(namesTable("select * from a$b", "a$b")).toBe(true);
     expect(namesTable("select * from ab", "a$b")).toBe(false);
-    // Fuera de ASCII también se escribe sin comillas: la base solo baja las letras ASCII.
+    // Outside ASCII it is also written without quotes: the database only lowers ASCII letters.
     expect(namesTable("select * from años", "años")).toBe(true);
     expect(namesTable("select * from AÑOS", "aÑos")).toBe(true);
     expect(namesTable("select * from añosx join xaños on true", "años")).toBe(false);
@@ -136,7 +137,7 @@ describe("la tarea que deja atrás el formato anterior", () => {
     for (const connectionId of [a, b]) {
       roles.add((await store.placeOf({ workspaceId, connectionId })).role);
     }
-    // El lugar del espacio, como lo dejó la app antes del ADR 0064.
+    // The workspace place, as the app left it before ADR 0064.
     roles.add(
       await buildLegacyLayout(db, store, workspaceId, [
         { name: "ventas", owner: { workspaceId, connectionId: a }, rows: 3 },
@@ -156,7 +157,7 @@ describe("la tarea que deja atrás el formato anterior", () => {
       ).id;
     const publish = (datasetId: string) =>
       saveVersion({ db }, ana, { workspaceId, datasetId, publish: true });
-    // En A: uno que junta su tabla con la de B, y otro que lee solo lo suyo.
+    // In A: one that joins its table with B's, and another that reads only its own.
     const joined = await newDataset(
       a,
       "Ventas contra metas",
@@ -165,13 +166,13 @@ describe("la tarea que deja atrás el formato anterior", () => {
     await publish(joined);
     const own = await newDataset(a, "Ventas", "select n from ventas order by n");
     await publish(own);
-    // En B: lo publicado lee lo suyo, pero un borrador nombra la tabla de A.
+    // In B: the published one reads its own, but a draft names A's table.
     const drafted = await newDataset(b, "Metas", "select n from metas");
     await publish(drafted);
     await db.execute(
       sql`update dataset_draft set query_text = 'select n from ventas' where dataset_id = ${drafted}`,
     );
-    // En la conexión de SQL, el mismo nombre es una tabla de su base: no cuenta.
+    // On the SQL connection, the same name is a table of its database: it does not count.
     const elsewhere = await newDataset(tienda, "Metas de la tienda", "select * from metas");
 
     expect(
@@ -205,14 +206,14 @@ describe("la tarea que deja atrás el formato anterior", () => {
       ),
     ).toMatchObject({ workspaceId, connectionId: a, otherConnections: 1 });
 
-    // Otra vuelta: ya no queda nada del formato anterior, y no se avisa de nuevo.
+    // Another turn: nothing is left of the previous format, and it does not warn again.
     expect(await convertSharedStore({ db, legacy, registry, logger })).toMatchObject({
       workspaces: 0,
       splitDatasets: 0,
     });
     expect(warned()).toEqual([joined, drafted].sort());
 
-    // Ningún dataset se borró ni cambió de conexión.
+    // No dataset was deleted or changed connection.
     const kept = await db
       .select({ id: dataset.id, connectionId: dataset.connectionId })
       .from(dataset)
@@ -220,7 +221,7 @@ describe("la tarea que deja atrás el formato anterior", () => {
     expect(kept).toHaveLength(4);
     expect(kept.find((row) => row.id === joined)?.connectionId).toBe(a);
 
-    // El que lee lo suyo corre con sus filas; el partido falla con su motivo.
+    // The one that reads its own runs with its rows; the split one fails with its reason.
     const queryDeps: QueryRunDeps = {
       ...deps,
       limits: {
@@ -244,7 +245,7 @@ describe("la tarea que deja atrás el formato anterior", () => {
       (error: unknown) => error,
     );
     expect(isAppError(failure) && failure.details.reason).toBe("table_not_in_connection");
-    // La fila de la cuenta de cada tabla sigue diciendo de qué conexión es.
+    // The audit row of each table still says which connection it belongs to.
     const owners = await db.execute(
       sql`select table_name, connection_id from materialization where workspace_id = ${workspaceId} order by 1`,
     );
@@ -322,17 +323,17 @@ describe("la tarea que deja atrás el formato anterior", () => {
     const rowsIn = async (schema: string) =>
       (await db.execute(sql.raw(`select count(*)::int as n from "${schema}"."ventas"`))).rows[0];
 
-    // La primera vuelta convierte y retira, sin error.
+    // The first turn converts and retires, without error.
     await runJob();
     expect(logged("materialization.convert_swept")).toMatchObject([
       { moved: 1, retired: 1, reappeared: 0, failed: 0 },
     ]);
 
-    // Una instancia con el código anterior, que no se detuvo, vuelve a cargar "ventas".
+    // An instance with the previous code, which did not stop, loads "ventas" again.
     roles.add(await loadWithLegacyFormat(db, store, owner, "ventas", 5));
 
-    // La tarea termina con error, con el motivo: la cola deja la corrida fallida y la anota
-    // (`jobs.run_failed`). En el registro queda el espacio y lo que se vio.
+    // The task ends with error, with the reason: the queue leaves the run failed and notes it
+    // (`jobs.run_failed`). The log keeps the workspace and what was seen.
     const failure = await runJob().then(
       () => null,
       (error: unknown) => error,
@@ -344,7 +345,7 @@ describe("la tarea que deja atrás el formato anterior", () => {
     expect(logged("materialization.legacy_reappeared")).toMatchObject([
       { workspaceId, role: true, tables: 1 },
     ]);
-    // Ninguna de las dos copias se tocó, y la tarea lo sigue diciendo en cada vuelta.
+    // Neither of the two copies was touched, and the task keeps saying so on each turn.
     expect(await rowsIn(legacy.schema)).toEqual({ n: 5 });
     expect(await rowsIn(place.schema)).toEqual({ n: 3 });
     await expect(runJob()).rejects.toMatchObject({ details: { reason: "legacy_reappeared" } });

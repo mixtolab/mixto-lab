@@ -1,6 +1,7 @@
 /**
- * El SQL de una fórmula (ADR 0228, punto 9), sin base: qué viaja como parámetro, en qué orden, y qué
- * se niega. Que dé lo mismo que el servidor lo prueba la conformidad de cada conector.
+ * The SQL of a formula (ADR 0228, point 9), without a database: what travels as a parameter, in what
+ * order, and what is refused. That it gives the same as the server is tested by the conformance of
+ * each connector.
  */
 import { isAppError, zoneClock } from "@mixto/core";
 import { checkFormula, type FormulaType, parseFormula } from "@mixto/core/formula";
@@ -206,7 +207,7 @@ describe("una fuente con tope de cifras (ADR 0266)", () => {
     expect(textOf("[cantidad] + 1 - -([cantidad] + 2) + [cantidad] * 3")).toBe(
       'CABE((((E(f."cantidad") + ?) - (- (E(f."cantidad") + ?))) + CABE(POR(E(f."cantidad"), ?))))',
     );
-    // Lo que no es una suma la recibe ya mirada.
+    // What is not a sum receives it already looked at.
     expect(textOf("ABS([cantidad] + 1) + 2")).toBe('CABE((ABS(CABE((E(f."cantidad") + ?))) + ?))');
   });
 
@@ -217,7 +218,7 @@ describe("una fuente con tope de cifras (ADR 0266)", () => {
       ...limited,
       formulas: {
         ...POSTGRES_FORMULAS,
-        // El hueco queda bajo dos, y un texto entre comillas no cuenta.
+        // The gap stays under two, and a text between quotes does not count.
         round: "(SELECT ROUND(x.v, {1}) FROM (select {0} AS v, '(SELECT (' AS t) AS x)",
       },
     };
@@ -234,7 +235,7 @@ describe("una fuente con tope de cifras (ADR 0266)", () => {
   it("compara un aproximado por sus 15 cifras, sin pasarlo a exacto si no hace falta", () => {
     expect(textOf("[peso] = [peso] / 3")).toContain('(CORTO(f."peso") = CORTO(');
     expect(textOf("[peso] < 0.1")).toContain("CASE WHEN ");
-    // Uno por uno: `IN` no sabe desempatar.
+    // One by one: `IN` does not know how to break ties.
     expect(textOf("IN([peso], 1, 2)")).not.toContain(" IN (");
     expect(textOf("[precio] < 0.1")).toBe('(CABE(f."precio") < ?)');
   });
@@ -299,7 +300,7 @@ describe("una fuente donde una condición no es un valor (ADR 0291)", () => {
   const sqlOf = (text: string) => written(fragmentOf(text, { dialect: flags })).text;
 
   it.each([
-    // Una columna es un valor; una comparación, una condición.
+    // A column is a value; a comparison, a condition.
     ["[activa]", 'f."activa"'],
     ["ISEMPTY([alta])", 'flag((f."alta" IS NULL))'],
     ["NOT([activa])", 'flag((NOT (f."activa" is 1)))'],
@@ -309,7 +310,7 @@ describe("una fuente donde una condición no es un valor (ADR 0291)", () => {
       "IF([alta] = [alta], [activa], TRUE)",
       'CASE WHEN (f."alta" = f."alta") THEN f."activa" ELSE ? END',
     ],
-    // Dos lógicos se comparan como valores, y un `IF` que da uno, también.
+    // Two booleans are compared as values, and an `IF` that gives one, too.
     ["[activa] = ISEMPTY([alta])", 'flag((f."activa" = flag((f."alta" IS NULL))))'],
     [
       "NOT(IF([activa], [activa], FALSE))",
@@ -330,7 +331,7 @@ describe("una fuente donde una condición no es un valor (ADR 0291)", () => {
     const text = sqlOf('CONTAINS([nombre] & "a", [nombre] & "b")');
     expect(text).toMatch(/^\(SELECT /);
     expect(text).toContain("SELECT flag((POSITION(");
-    // Donde va una condición, el valor se vuelve a preguntar.
+    // Where a condition goes, the value is asked again.
     expect(sqlOf('IF(CONTAINS([nombre] & "a", "b"), 1, 0)')).toMatch(
       /^CASE WHEN \(\(SELECT flag\(.* is 1\) THEN/s,
     );

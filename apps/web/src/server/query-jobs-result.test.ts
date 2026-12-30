@@ -1,4 +1,4 @@
-/** Un resultado guardado de una consulta larga se lee en cualquiera de sus formas (ADR 0269). */
+/** A saved result of a long query is read in any of its forms (ADR 0269). */
 import { describe, expect, it } from "vitest";
 import { readStoredResult } from "./query-jobs";
 

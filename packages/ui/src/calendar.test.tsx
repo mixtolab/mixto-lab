@@ -1,6 +1,6 @@
 /**
- * La hoja del mes y el selector propios (ADR 0292): cuentas de días sin zona horaria, la semana que
- * empieza donde dice el espacio, y el control del navegador que sigue debajo para el formulario.
+ * The own month sheet and picker (ADR 0292): day counts without a time zone, the week that starts
+ * where the workspace says, and the browser control that stays underneath for the form.
  */
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -31,7 +31,7 @@ describe("las cuentas de días", () => {
   it("suman días y meses sin pasar por la zona del navegador", () => {
     expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
     expect(addDays("2026-03-01", -1)).toBe("2026-02-28");
-    // El 31 de enero más un mes es el último día de febrero.
+    // January 31 plus one month is the last day of February.
     expect(addMonths("2026-01-31", 1)).toBe("2026-02-28");
     expect(addMonths("2026-12-15", -12)).toBe("2025-12-15");
   });
@@ -84,7 +84,7 @@ describe("la hoja del mes", () => {
     expect(pressed).toEqual(["2026-12-14", "2026-12-15", "2026-12-16"]);
     expect(out).toMatch(/data-day="2026-12-28"[^>]*aria-current="date"/);
     expect(out).toMatch(/data-day="2026-12-01"[^>]*disabled=""/);
-    // Solo un día recibe el foco con Tab: el elegido.
+    // Only one day receives focus with Tab: the chosen one.
     expect(out.match(/tabindex="0"/g)).toHaveLength(1);
     expect(out).toMatch(/data-day="2026-12-14" tabindex="0"/);
   });
@@ -152,16 +152,17 @@ describe("el número de la semana", () => {
   it("con la semana que empieza el lunes es el de ISO 8601", () => {
     expect(weekNumber("2026-12-14", 1)).toBe(51);
     expect(weekNumber("2026-12-20", 1)).toBe(51);
-    // 2026 tiene 53 semanas, y los primeros días de 2027 caen en la última de ellas.
+    // 2026 has 53 weeks, and the first days of 2027 fall in the last of them.
     expect(weekNumber("2026-12-28", 1)).toBe(53);
     expect(weekNumber("2027-01-03", 1)).toBe(53);
     expect(weekNumber("2027-01-04", 1)).toBe(1);
   });
 
   it("sigue al día en que empieza la semana del espacio", () => {
-    // Con semanas de domingo a sábado, la del 3 al 9 de enero de 2027 es la primera del año.
+    // With Sunday-to-Saturday weeks, that of January 3 to 9, 2027 is the first of the year.
     expect(weekNumber("2027-01-03", 7)).toBe(1);
-    // La anterior empieza el 27 de diciembre: su cuarto día es de 2026, y es la última de ese año.
+    // The previous one starts on December 27: its fourth day is from 2026, and it is the last of
+    // that year.
     expect(weekNumber("2027-01-02", 7)).toBe(52);
   });
 });

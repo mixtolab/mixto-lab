@@ -24,7 +24,7 @@ const fixture = (name: string): Json =>
     readFileSync(fileURLToPath(new URL(`../fixtures/page/${name}.json`, import.meta.url)), "utf8"),
   );
 
-/** Un widget enlazado a las medidas de un modelo, con su alias declarado. */
+/** A widget linked to a model's measures, with its declared alias. */
 function withModel(d: Json, change: (data: Json) => void = () => {}): void {
   const modelData: Json = {
     model: "ventas",
@@ -44,14 +44,14 @@ function withModel(d: Json, change: (data: Json) => void = () => {}): void {
   w.modelData = modelData;
 }
 
-/** Una copia del ejemplo de cinco widgets, cambiada por `change`. */
+/** A copy of the five-widget example, changed by `change`. */
 function page(change: (doc: Json) => void = () => {}): Json {
   const doc = structuredClone(fixture("v1-five-widgets"));
   change(doc);
   return doc;
 }
 
-// Accesos tipados a la copia, sin `any` ni `!`.
+// Typed accessors to the copy, without `any` or `!`.
 function obj(value: unknown): Json {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("expected an object");
@@ -75,14 +75,14 @@ function problems(raw: unknown): readonly PageProblem[] {
 
 const pathAndReason = (raw: unknown) => problems(raw).map((p) => [p.path, p.reason]);
 
-/** `levels` objetos anidados, uno dentro de otro, con un texto al fondo. */
+/** `levels` nested objects, one inside another, with a text at the bottom. */
 function nest(levels: number): unknown {
   let node: unknown = "fin";
   for (let i = 0; i < levels; i += 1) node = { a: node };
   return node;
 }
 
-/** Una variable de campo (el selector de métrica) entre dos medidas de la tabla por tienda. */
+/** A field variable (the metric selector) between two measures of the table by store. */
 function withMetric(d: Json): void {
   obj(d.variables).metrica = {
     type: "field",
@@ -97,23 +97,23 @@ function withMetric(d: Json): void {
 }
 const metric = { kind: "variable", name: "metrica" };
 
-// Fórmulas (ADR 0274).
+// Formulas (ADR 0274).
 const call = (fn: string, ...args: unknown[]) => ({ kind: "call", fn, args });
 const column = (name: string) => ({ kind: "column", name });
 const field = (name: string) => ({ kind: "measure", name });
-/** El ejemplo es de la versión 1, y las fórmulas son de la 3. */
+/** The example is from version 1, and formulas are from 3. */
 function toCurrent(d: Json): void {
   d.schemaVersion = 3;
   d.models = {};
 }
-/** La tabla por tienda con un calculado por fórmula. */
+/** The table by store with a formula calculated field. */
 const withFormula =
   (formula: unknown, more: Json = {}) =>
   (d: Json) => {
     toCurrent(d);
     shape(d, 1).calculated = [{ name: "cuenta", op: "formula", formula, ...more }];
   };
-/** Una suma de `parts` partes: anida dos niveles de JSON por cada una. */
+/** A sum of `parts` parts: it nests two JSON levels for each one. */
 function longSum(parts: number): unknown {
   let sum: unknown = call("sum", column("venta"));
   for (let i = 1; i < parts; i += 1)
@@ -124,17 +124,18 @@ const FORMULA_AT = "/widgets/1/data/shape/calculated/0/formula";
 const otherPage = "0195f3a0-7c1e-7a12-a4e5-f60718293a4b";
 
 describe("documentos válidos", () => {
-  // Las páginas de la versión 1 ya guardadas: valen, y convertidas son iguales a su ejemplo de la 3.
+  // The version 1 pages already saved: they are valid, and converted they are equal to their 3
+  // example.
   it.each(["v1-five-widgets", "v1-all-parts", "v1-empty"])("%s valida", (name) => {
     const result = validatePage(fixture(name));
     expect(result.ok && result.upgradedFrom).toBe(1);
-    // La página ya leída no lleva la versión: se compara con su ejemplo sin ella.
+    // The page already read does not carry the version: it is compared with its example without it.
     const { schemaVersion, ...converted } = fixture(name.replace("v1", "v3"));
     expect(schemaVersion).toBe(3);
     expect(result.ok && result.page).toEqual(converted);
   });
 
-  // Lo guardado en la 2 no cambia en nada: solo sube el número.
+  // What was saved in 2 does not change at all: only the number goes up.
   it.each(["v2-five-widgets", "v2-all-parts", "v2-empty", "v2-model-metrics"])(
     "%s valida y queda igual",
     (name) => {
@@ -208,7 +209,7 @@ describe("una fórmula en un widget", () => {
       data(d, 1).compare = { against: { kind: "variable", name: "contra" } };
     });
     expect(validatePage(switched).ok).toBe(true);
-    // Contra otra medida no hay otro período.
+    // Against another measure there is no other period.
     expect(pathAndReason(comparedTo({ kind: "measure", field: "unidades" }))).toContainEqual([
       FORMULA_AT,
       "formula_not_in_widget",
@@ -251,11 +252,11 @@ describe("lo que parece un error y no lo es", () => {
 });
 
 /**
- * Un documento inválido por cada regla, con la ruta y la razón exactas. Cada caso cambia una
- * sola cosa del ejemplo de cinco widgets, así que es el único problema.
+ * An invalid document for each rule, with the exact path and reason. Each case changes a single
+ * thing of the five-widget example, so it is the only problem.
  */
 const CASES: [string, (doc: Json) => void, string, string, Record<string, unknown>?][] = [
-  // Estructura.
+  // Structure.
   ["falta un campo", (d) => delete d.title, "/title", "required"],
   [
     "tipo equivocado",
@@ -332,7 +333,7 @@ const CASES: [string, (doc: Json) => void, string, string, Record<string, unknow
     "/widgets/0/layout/phone",
     "required",
   ],
-  // Reglas cruzadas.
+  // Cross rules.
   ["identificador repetido", (d) => (widget(d, 1).id = "w1"), "/widgets/1/id", "duplicate_id"],
   [
     "dataset no declarado",
@@ -557,7 +558,7 @@ const CASES: [string, (doc: Json) => void, string, string, Record<string, unknow
     "/widgets/1/data/shape/calculated/0/field",
     "unknown_field",
   ],
-  // Las formas que el motor de forma no puede aplicar con ningún dataset (ADR 0163).
+  // The shapes the shape engine cannot apply with any dataset (ADR 0163).
   [
     "calculado que nombra a uno declarado después",
     (d) =>
@@ -618,7 +619,7 @@ const CASES: [string, (doc: Json) => void, string, string, Record<string, unknow
     "unknown_field",
     { name: "acum" },
   ],
-  // La cuarta forma, de la revisión: el campo de un filtro es una columna del dataset.
+  // The fourth shape, from the review: a filter's field is a dataset column.
   [
     "sin groupBy ni measures, calculado con el nombre del campo de un filtro",
     (d) =>
@@ -663,7 +664,7 @@ const CASES: [string, (doc: Json) => void, string, string, Record<string, unknow
     "duplicate_name",
     { name: "acum" },
   ],
-  // Una fórmula por fila nombra columnas del dataset: ese nombre ya está tomado.
+  // A per-row formula names dataset columns: that name is already taken.
   [
     "sin groupBy ni measures, calculado con el nombre de una columna que usa una fórmula",
     (d) => {
@@ -925,7 +926,7 @@ const CASES: [string, (doc: Json) => void, string, string, Record<string, unknow
     "/widgets/1/title",
     "control_character",
   ],
-  // De la revisión (ADR 0151, «Cambios de la revisión»).
+  // From the review (ADR 0151, «Changes from the review»).
   [
     "lista de números con un texto: la ruta es la del elemento que no calza",
     (d) => (obj(d.variables).tiendas = { type: "list", itemType: "number", default: [1, "a"] }),
@@ -1003,8 +1004,8 @@ const CASES: [string, (doc: Json) => void, string, string, Record<string, unknow
     "/widgets/0/options/nota",
     "unstorable_text",
   ],
-  // La reserva del resumen (ADR 0151, «Cambios después de la revisión (reserva)»).
-  // 1. Otra forma del mismo dataset.
+  // The reserve of the summary (ADR 0151, «Changes after the review (reservation)»):
+  // 1. Another shape of the same dataset.
   [
     "un total que nombra un campo que su forma no entrega",
     (d) =>
@@ -1052,7 +1053,7 @@ const CASES: [string, (doc: Json) => void, string, string, Record<string, unknow
     "too_many",
     { maximum: 10 },
   ],
-  // 2. Contar filas.
+  // 2. Counting rows.
   [
     "contar filas no lleva columna",
     (d) => (shape(d, 1).measures = [{ name: "venta_neta", agg: "count_rows", field: "venta" }]),
@@ -1065,7 +1066,7 @@ const CASES: [string, (doc: Json) => void, string, string, Record<string, unknow
     "/widgets/1/data/shape/measures/0/field",
     "required",
   ],
-  // 3. Una variable en el lugar de un campo.
+  // 3. A variable in the place of a field.
   [
     "un candidato de la variable de campo que la forma no entrega",
     (d) => {
@@ -1133,7 +1134,7 @@ const CASES: [string, (doc: Json) => void, string, string, Record<string, unknow
     "/variables/metrica/choices/0/label",
     "control_character",
   ],
-  // 4. El punto elegido.
+  // 4. The chosen point.
   [
     "pasar un campo del punto que la forma no entrega",
     (d) =>
@@ -1188,7 +1189,7 @@ const CASES: [string, (doc: Json) => void, string, string, Record<string, unknow
     "not_allowed",
     { allowed: ["variable", "value"] },
   ],
-  // 5. Niveles de `options`.
+  // 5. Levels of `options`.
   [
     "un nivel más que el tope de options",
     (d) => (widget(d, 3).options = { a: nest(PAGE_OPTIONS_MAX_DEPTH) }),
@@ -1196,7 +1197,7 @@ const CASES: [string, (doc: Json) => void, string, string, Record<string, unknow
     "too_deep",
     { maximum: PAGE_OPTIONS_MAX_DEPTH },
   ],
-  // Menores del informe de la revisión.
+  // Minor items from the review report.
   [
     "K10: una fecha del año 0",
     (d) =>
@@ -1242,7 +1243,7 @@ const CASES: [string, (doc: Json) => void, string, string, Record<string, unknow
     "wrong_type",
     { expected: ["number"], received: "non_finite_number" },
   ],
-  // El enlace con un modelo (versión 2).
+  // The link with a model (version 2).
   [
     "modelo que no se declaró",
     (d) =>
@@ -1309,8 +1310,8 @@ describe("un documento inválido devuelve la ruta y la razón de cada error", ()
 
   it("cada razón propia de la página tiene su caso", () => {
     const covered = new Set(CASES.map((c) => c[3]));
-    // Estas se prueban aparte, con documentos que no salen del ejemplo.
-    // `code_not_allowed` es un aviso: se prueba en «el detector avisa y no rechaza».
+    // These are tested apart, with documents that do not come from the example. `code_not_allowed`
+    // is a warning: it is tested in «el detector avisa y no rechaza».
     for (const reason of ["document_too_large", "too_deep", "not_json", "code_not_allowed"]) {
       covered.add(reason);
     }
@@ -1331,7 +1332,7 @@ describe("un documento inválido devuelve la ruta y la razón de cada error", ()
     expect(validatePage(doc).ok).toBe(true);
   });
 
-  // `JSON.parse` crea `__proto__` como clave propia, y un mapa de Zod la descarta sin avisar.
+  // `JSON.parse` creates `__proto__` as an own key, and a Zod map discards it without warning.
   it.each([
     ["en un mapa (variables)", '"variables":{', "/variables/__proto__"],
     ["en las opciones", '"options":{', "/widgets/0/options/__proto__"],
@@ -1428,7 +1429,7 @@ describe("tamaño y forma del JSON", () => {
     ]);
   });
 
-  // Fuera de `options`, que tiene su propio tope (más corto): una clave que el esquema no conoce.
+  // Outside `options`, which has its own (shorter) cap: a key the schema does not know.
   it("un documento que anida demasiado se corta en la profundidad máxima", () => {
     const found = problems(page((d) => (widget(d, 0).extra = nest(PAGE_MAX_DEPTH + 5))));
     expect(found.map((p) => [p.path.split("/").length - 1, p.reason, p.params])).toEqual([
@@ -1496,7 +1497,7 @@ describe("sin código ni SQL", () => {
       expect(result.ok && result.warnings).toEqual([]);
     });
 
-    // Textos corrientes que el detector marca. Ninguno puede impedir guardar una página.
+    // Ordinary texts the detector marks. None may prevent saving a page.
     it.each([
       "Ventas => Margen (%)",
       "Ventas (netas) => Margen",
@@ -1555,8 +1556,8 @@ describe("sin código ni SQL", () => {
     expect(codeKindOf(text)).toBe(kind);
   });
 
-  // Sin juntar los espacios, "function" seguido de 5.000 espacios tardaba 22 s: sin el arreglo,
-  // estas pruebas caen por el plazo del corredor.
+  // Without collapsing the spaces, "function" followed by 5,000 spaces took 22 s: without the fix,
+  // these tests fall by the runner's deadline.
   it.each([
     ["select", "select".padEnd(19_996)],
     ["import", "import".padEnd(19_996)],
@@ -1592,9 +1593,9 @@ describe("sin código ni SQL", () => {
 });
 
 /**
- * La reserva del resumen aprobado (ADR 0151, «Cambios después de la revisión (reserva)»): lo que
- * las dos primeras tandas piden y la v1 tiene que dejar nombrar. Cada una tiene aquí su documento
- * válido; los inválidos, con su ruta y su razón, están en `CASES`.
+ * The reserve of the approved summary (ADR 0151, «Changes after the review (reservation)»): what
+ * the first two batches ask and v1 has to leave nameable. Each has here its valid document; the
+ * invalid ones, with their path and reason, are in `CASES`.
  */
 describe("la reserva: lo que la v1 deja nombrar", () => {
   const valid = (change: (d: Json) => void) => {
@@ -1692,7 +1693,7 @@ describe("la reserva: lo que la v1 deja nombrar", () => {
   it("5. options con el tope justo de niveles, con objetos y listas", () => {
     valid((d) => {
       widget(d, 3).options = { a: nest(PAGE_OPTIONS_MAX_DEPTH - 1) };
-      // options, layers, capa, encoding, y, axis, format: siete niveles, uno de ellos una lista.
+      // options, layers, capa, encoding, y, axis, format: seven levels, one of them a list.
       widget(d, 4).options = {
         layers: [{ encoding: { y: { axis: { format: { style: "currency" } } } } }],
       };
@@ -1701,7 +1702,7 @@ describe("la reserva: lo que la v1 deja nombrar", () => {
 
   it("5. una lista de más en el borde de options es el mismo too_deep", () => {
     const doc = page((d) => (widget(d, 3).options = { a: nest(PAGE_OPTIONS_MAX_DEPTH - 1) }));
-    // Al fondo (el nivel 16), en vez del texto, una lista: el nivel 17.
+    // At the bottom (level 16), instead of the text, a list: level 17.
     let node = obj(obj(widget(doc, 3).options).a);
     for (let i = 0; i < PAGE_OPTIONS_MAX_DEPTH - 2; i += 1) node = obj(node.a);
     node.a = ["x"];
@@ -1715,7 +1716,7 @@ describe("la reserva: lo que la v1 deja nombrar", () => {
   });
 
   describe("6. dos widgets en la misma caja con visibilidad opuesta", () => {
-    /** w3 en la caja de escritorio de w2, cada uno con sus condiciones. */
+    /** w3 in w2's desktop box, each with its conditions. */
     const sameBox = (d: Json, second: unknown[], third: unknown[]) => {
       obj(d.variables).tienda = { type: "choice", default: null };
       obj(d.variables).marcas = { type: "list", itemType: "text", default: null };
@@ -1767,7 +1768,7 @@ describe("la reserva: lo que la v1 deja nombrar", () => {
       expect(validatePage(page((d) => sameBox(d, second, third))).ok).toBe(true);
     });
 
-    // Lo que no se sabe sin evaluar se trata como si pudieran verse juntos.
+    // What is not known without evaluating is treated as if they could be seen together.
     it.each<[string, unknown[], unknown[]]>([
       [
         "dos listas con un valor en común",
@@ -1847,8 +1848,8 @@ describe("menores del informe de la revisión", () => {
 });
 
 describe("las opciones se revisan igual que el esquema", () => {
-  // `optionProblems` revisa a mano, por costo, lo mismo que dice el esquema de `options`. Valor por
-  // valor, los dos aceptan y rechazan lo mismo.
+  // `optionProblems` checks by hand, for cost, the same as what the `options` schema says. Value by
+  // value, both accept and reject the same.
   const schema = pageWidgetSchema.shape.options;
   const long = (n: number) => "x".repeat(n);
   const list = (n: number) => Array.from({ length: n }, () => 1);
@@ -1859,7 +1860,7 @@ describe("las opciones se revisan igual que el esquema", () => {
   };
   const bare = Object.create(null) as Record<string, unknown>;
   bare.a = 1;
-  // Cada valor va en `options.v`: `options` es el primer nivel.
+  // Each value goes in `options.v`: `options` is the first level.
   it.each<[string, unknown, boolean]>([
     ["texto", "x", true],
     ["texto en el tope", long(PAGE_OPTION_TEXT_MAX), true],
@@ -1892,7 +1893,7 @@ describe("las opciones se revisan igual que el esquema", () => {
     const byHand = optionProblems({ widgets: [{ options }] });
     expect(schema.safeParse(options).success).toBe(valid);
     expect(!byHand.rejected.has(0)).toBe(valid);
-    // Lo que se aparta dice por qué: `validatePage` no devuelve nunca opciones vaciadas.
+    // What is set aside says why: `validatePage` never returns emptied options.
     expect(byHand.problems.length > 0).toBe(!valid);
   });
 
@@ -1904,8 +1905,8 @@ describe("las opciones se revisan igual que el esquema", () => {
     ]);
   });
 
-  // 125.000 objetos con una clave inválida caben en 1 MiB. Antes, Zod juntaba un problema por cada
-  // uno y `push(...lista)` pasaba el tope de argumentos: la validación caía con RangeError.
+  // 125,000 objects with an invalid key fit in 1 MiB. Before, Zod gathered one problem for each and
+  // `push(...list)` passed the argument cap: validation failed with RangeError.
   it("125.000 claves inválidas no hacen caer la validación y paran en el tope", () => {
     const rows = Array.from({ length: 250 }, () => Array.from({ length: 500 }, () => ({ "1": 1 })));
     const found = problems(page((d) => (widget(d, 0).options = { t: rows })));
@@ -1931,9 +1932,9 @@ describe("las opciones se revisan igual que el esquema", () => {
 });
 
 describe("muchos problemas en una sola parte no hacen caer la validación", () => {
-  // Zod agrega los problemas de cada parte con `push(...lista)`: con más de unos 125.000 en una
-  // sola parte lanzaba RangeError. Los mapas no tienen tope en el esquema, y la lista por defecto
-  // de una variable no lo tenía: los dos se acotan antes de que el esquema mire adentro.
+  // Zod adds each part's problems with `push(...list)`: with more than some 125,000 in a single
+  // part it threw RangeError. Maps have no cap in the schema, and the default list of a variable
+  // did not have one: both are bounded before the schema looks inside.
   const many = <T>(n: number, value: T): T[] => Array.from({ length: n }, () => value);
 
   it("un widget con 9.000 ranuras de 50 campos malos dice el tope de ranuras", () => {
@@ -1997,7 +1998,7 @@ describe("muchos problemas en una sola parte no hacen caer la validación", () =
         change(d);
         d.title = "";
       });
-      // Las reglas cruzadas esperan: con el mapa vacío inventarían problemas (un dataset que falta).
+      // The cross rules wait: with the empty map they would invent problems (a missing dataset).
       expect(problems(doc)).toEqual([
         { path: "/title", reason: "too_short", params: { minimum: 1, inclusive: true } },
         { path, reason: "too_many", params: { maximum } },

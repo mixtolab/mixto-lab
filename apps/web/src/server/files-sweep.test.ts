@@ -1,24 +1,25 @@
 /**
- * Limpieza de subidas vencidas, trozos inmutables y ausencia de candados durante E/S
- * (`apps/web/src/server/files.ts`, otro pendiente, ADR 0052):
- * 1. Análisis previo de una carga y vista previa: una subida que vence mientras se lee no pierde
- *    sus trozos; lecturas concurrentes se protegen entre sí; una marca vencida no traba la
- *    limpieza; si la limpieza ganó antes, la lectura falla limpio con `not_found`.
- * 2. Trozos inmutables y carrera del trozo: cada `putPart` escribe a una clave nueva que nunca se
- *    pisa; `completeUpload` cierra solo si la lista en `file_upload_part` no cambió; un trozo
- *    tardío con otros bytes nunca altera la huella ni los datos de una subida `stored`; un trozo en
- *    vuelo cuando la limpieza o el descarte quitan la subida no deja restos; un proceso caído
- *    entre guardar y anotar se recoge por `file_upload_gc`.
- * 3. Conversión de subidas `stored` previas a la migración 0026: tras migrar, `previewUpload` y
- *    `loadUpload` leen sus trozos desde `file_upload_part`.
- * 4. Sin transacciones ni candados de Postgres abiertos durante el trabajo con el almacén:
- *    mientras `putPart`, `completeUpload` o `sweepStaleUploads` están detenidos en `files`, otra
- *    conexión toma la misma fila con `SELECT ... FOR UPDATE NOWAIT` sin error.
- * 5. Cola que no avanza: más de 200 subidas vencidas cuyas primeras fallan siempre al borrar no
- *    frenan las siguientes, con espera exponencial y aviso `error` en el registro.
+ * Cleanup of expired uploads, immutable chunks and absence of locks during I/O
+ * (`apps/web/src/server/files.ts`, another pending item, ADR 0052):
+ * 1. Previous analysis of a load and preview: an upload that expires while being read does not lose
+ *    its chunks; concurrent reads protect each other; an expired mark does not block the
+ *    cleanup; if the cleanup won before, the read fails cleanly with `not_found`.
+ * 2. Immutable chunks and the chunk race: each `putPart` writes to a new key that is never
+ *    overwritten; `completeUpload` closes only if the list in `file_upload_part` did not change; a late
+ *    chunk with other bytes never alters the fingerprint or the data of a `stored` upload; a chunk in
+ *    flight when the cleanup or the discard remove the upload leaves no remains; a process that fell
+ *    between saving and noting is collected through `file_upload_gc`.
+ * 3. Conversion of `stored` uploads prior to migration 0026: after migrating, `previewUpload` and
+ *    `loadUpload` read their chunks from `file_upload_part`.
+ * 4. No Postgres transactions or locks open during the work with the store:
+ *    while `putPart`, `completeUpload` or `sweepStaleUploads` are stopped in `files`, another
+ *    connection takes the same row with `SELECT ... FOR UPDATE NOWAIT` without error.
+ * 5. Queue that does not advance: more than 200 expired uploads whose first ones always fail to
+ *    delete
+ *    do not hold back the following ones, with exponential wait and an `error` warning in the log.
  *
- * Todo corre contra Postgres y el almacén de archivos en disco de verdad, sin simular el orden de
- * las llamadas.
+ * Everything runs against Postgres and the real disk file store, without simulating the order of
+ * the calls.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -100,7 +101,7 @@ interface Gate {
   enter: () => Promise<void>;
 }
 
-/** Compuerta simple para detener una operación real de disco en un punto exacto. */
+/** A simple gate to stop a real disk operation at an exact point. */
 function createGate(): Gate {
   let markEntered = () => {};
   let release = () => {};
@@ -120,7 +121,7 @@ function createGate(): Gate {
   };
 }
 
-/** Envuelve el almacén real en disco para intercalar una compuerta o una falla real en un método. */
+/** Wraps the real disk store to slip a gate or a real failure into a method. */
 function wrapStore(
   inner: FileStore,
   hooks: Partial<{
@@ -160,8 +161,8 @@ const roles = new Set<string>();
 beforeAll(async () => {
   t = await createTestDatabase();
   db = t.db;
-  // Conexión independiente para comprobar que ninguna operación mantiene bloqueada la fila en
-  // Postgres mientras habla con el almacén de archivos.
+  // Independent connection to check that no operation keeps the row locked in Postgres while it
+  // talks to the file store.
   otherDb = createDatabase(t.url, { poolMax: 1 });
   store = createPostgresMaterializationStore({
     pool: db.$client,
@@ -221,7 +222,7 @@ beforeEach(async () => {
       config: {},
     })
   ).id;
-  // El rol de lectura de cada conexión es del servidor entero: se borra al final.
+  // The read role of each connection belongs to the whole server: it is dropped at the end.
   for (const id of [connectionId])
     roles.add((await store.placeOf({ workspaceId, connectionId: id })).role);
 });
@@ -267,7 +268,7 @@ async function appFailure(run: Promise<unknown>) {
   throw new Error("expected AppError");
 }
 
-/** Recalcula el sha256 leyendo exactamente los trozos vigentes de `file_upload_part`. */
+/** Recalculates the sha256 by reading exactly the current chunks of `file_upload_part`. */
 async function recomputeStoredHash(uploadId: string, storeToRead = files): Promise<string> {
   const parts = await db
     .select({ storageKey: fileUploadPart.storageKey })
@@ -284,8 +285,8 @@ async function recomputeStoredHash(uploadId: string, storeToRead = files): Promi
 }
 
 /**
- * Comprueba desde otra conexión de Postgres que la fila `file_upload` no tiene ningún candado
- * abierto (`SELECT ... FOR UPDATE NOWAIT` falla con 55P03 si otra transacción la retiene).
+ * Checks from another Postgres connection that the `file_upload` row has no lock open
+ * (`SELECT ... FOR UPDATE NOWAIT` fails with 55P03 if another transaction holds it).
  */
 async function assertRowUnlocked(uploadId: string) {
   const locked = await otherDb.transaction(async (tx) =>
@@ -331,7 +332,7 @@ describe("caso 1: análisis previo de una carga y vista previa", () => {
 
     try {
       await gate.entered;
-      // Todavía estamos en el análisis previo: no existe ninguna fila `materialization` en `loading`.
+      // We are still in the previous analysis: there is no `materialization` row in `loading`.
       const mats = await db
         .select()
         .from(materialization)
@@ -342,7 +343,7 @@ describe("caso 1: análisis previo de una carga y vista previa", () => {
       expect(swept).toEqual({ removed: 0, failed: 0 });
       expect(await files.list(`uploads/${workspaceId}/${stored.id}/`)).toHaveLength(1);
 
-      // Tampoco se puede descartar a mano mientras está siendo leída.
+      // Nor can it be discarded by hand while it is being read.
       const discardErr = await appFailure(
         discardUpload(deps, owner, { workspaceId, connectionId, uploadId: stored.id }),
       );
@@ -411,7 +412,7 @@ describe("caso 1: análisis previo de una carga y vista previa", () => {
       [2, "dos"],
     ]);
 
-    // Al terminar la vista previa, la subida vencida vuelve a quedar limpiable.
+    // When the preview ends, the expired upload can be cleaned again.
     expect(await sweepStaleUploads({ db, files, logger: deps.logger })).toEqual({
       removed: 1,
       failed: 0,
@@ -446,7 +447,7 @@ describe("caso 1: análisis previo de una carga y vista previa", () => {
 
     try {
       await loadGate.entered;
-      // Mientras `loadUpload` sigue pausado en análisis, una vista previa entra y termina entera.
+      // While `loadUpload` is still paused in analysis, a preview gets in and finishes whole.
       const preview = await previewUpload(deps, owner, {
         workspaceId,
         connectionId,
@@ -455,7 +456,7 @@ describe("caso 1: análisis previo de una carga y vista previa", () => {
       });
       expect(preview.rows).toHaveLength(2);
 
-      // Al terminar la vista previa, `loadUpload` sigue protegido porque su marca sigue viva.
+      // When the preview ends, `loadUpload` is still protected because its mark is still alive.
       expect(await sweepStaleUploads({ db, files, logger: deps.logger })).toEqual({
         removed: 0,
         failed: 0,
@@ -473,7 +474,7 @@ describe("caso 1: análisis previo de una carga y vista previa", () => {
     const stored = await uploadCsv("id,monto\n1,diez\n");
     await ageUpload(stored.id, UPLOAD_STALE_MS + 60_000);
 
-    // Falla por conversión de tipo: su `finally` suelta la marca.
+    // Fails on type conversion: its `finally` releases the mark.
     const err = await loadUpload(deps, owner, {
       workspaceId,
       connectionId,
@@ -488,7 +489,8 @@ describe("caso 1: análisis previo de una carga y vista previa", () => {
     expect(afterFail?.leaseCount).toBe(0);
     expect(afterFail?.leaseUntil).toBeNull();
 
-    // Si la limpieza ya marcó `discarding_at`, vista previa y carga fallan limpio con `not_found`.
+    // If the cleanup already marked `discarding_at`, preview and load fail cleanly with
+    // `not_found`.
     const gate = createGate();
     const gatedSweepFiles = wrapStore(files, {
       delete: async (_key, next) => {
@@ -502,7 +504,7 @@ describe("caso 1: análisis previo de una carga y vista previa", () => {
       .set({ leaseCount: 1, leaseUntil: new Date(t0 + MATERIALIZATION_MAX_LOAD_MS) })
       .where(eq(fileUpload.id, stored.id));
 
-    // Antes del vencimiento sigue protegida.
+    // Before expiry it is still protected.
     expect(
       await sweepStaleUploads({
         db,
@@ -512,7 +514,7 @@ describe("caso 1: análisis previo de una carga y vista previa", () => {
       }),
     ).toEqual({ removed: 0, failed: 0 });
 
-    // Pasado `MATERIALIZATION_MAX_LOAD_MS`, la limpieza marca `discarding_at` y gana.
+    // Past `MATERIALIZATION_MAX_LOAD_MS`, the cleanup marks `discarding_at` and wins.
     const sweeping = sweepStaleUploads({
       db,
       files: gatedSweepFiles,
@@ -582,8 +584,8 @@ describe("caso 2: trozos inmutables, carrera del trozo y recolección de huérfa
     });
     try {
       await gate.entered;
-      // Mientras `completeUpload` calculaba la huella sobre el primer trozo, entra una nueva
-      // escritura del trozo 0 en una clave nueva y reemplaza `file_upload_part`.
+      // While `completeUpload` was calculating the fingerprint over the first chunk, a new write of
+      // chunk 0 arrives on a new key and replaces `file_upload_part`.
       await putPart(deps, owner, { ...target, uploadId: upload.id, index: 0, body: secondBody });
     } finally {
       gate.release();
@@ -593,13 +595,14 @@ describe("caso 2: trozos inmutables, carrera del trozo y recolección de huérfa
     expect(err.code).toBe("conflict");
     expect(err.details.reason).toBe("upload_changed");
 
-    // Al reintentar `completeUpload`, cierra con el trozo nuevo y su huella calza al recalcularla.
+    // On retrying `completeUpload`, it closes with the new chunk and its fingerprint matches on
+    // recalculating it.
     const retried = await completeUpload(deps, owner, { ...target, uploadId: upload.id });
     expect(retried.upload.status).toBe("stored");
     const [row] = await db.select().from(fileUpload).where(eq(fileUpload.id, upload.id));
     expect(row?.sha256).toBe(createHash("sha256").update(secondBody).digest("hex"));
     expect(await recomputeStoredHash(upload.id)).toBe(row?.sha256);
-    // El objeto reemplazado se borró: en disco queda solo el trozo vigente.
+    // The replaced object was deleted: only the current chunk is left on disk.
     expect(await files.list(`uploads/${workspaceId}/${upload.id}/`)).toHaveLength(1);
   });
 
@@ -614,8 +617,8 @@ describe("caso 2: trozos inmutables, carrera del trozo y recolección de huérfa
     });
     await putPart(deps, owner, { ...target, uploadId: upload.id, index: 0, body: initial });
 
-    // Un `putPart` lento (del mismo tamaño, con otros bytes) pasa la comprobación inicial
-    // mientras la subida aún está abierta y queda detenido escribiendo en el almacén.
+    // A slow `putPart` (of the same size, with other bytes) passes the initial check while the
+    // upload is still open and is left stopped writing to the store.
     const gate = createGate();
     const slowPutFiles = wrapStore(files, {
       put: async (_key, _body, next) => {
@@ -634,21 +637,21 @@ describe("caso 2: trozos inmutables, carrera del trozo y recolección de huérfa
 
     try {
       await gate.entered;
-      // La subida se cierra con los bytes iniciales mientras el `putPart` lento sigue en vuelo.
+      // The upload closes with the initial bytes while the slow `putPart` is still in flight.
       const completed = await completeUpload(deps, owner, { ...target, uploadId: upload.id });
       expect(completed.upload.status).toBe("stored");
     } finally {
       gate.release();
     }
 
-    // Al terminar de escribir, el `putPart` tardío ve que la subida ya cerró, borra su propia
-    // clave nueva y responde conflicto.
+    // On finishing writing, the late `putPart` sees the upload already closed, deletes its own new
+    // key and responds conflict.
     const err = await latePut;
     expect(err.code).toBe("conflict");
     expect(err.details.reason).toBe("upload_complete");
 
-    // La huella guardada sigue calzando exactamente con lo que hay en disco, y la vista previa
-    // lee `1` (nunca `9`).
+    // The saved fingerprint still matches exactly what is on disk, and the preview reads `1` (never
+    // `9`).
     const [row] = await db.select().from(fileUpload).where(eq(fileUpload.id, upload.id));
     expect(row?.sha256).toBe(createHash("sha256").update(initial).digest("hex"));
     expect(await recomputeStoredHash(upload.id)).toBe(row?.sha256);
@@ -664,7 +667,7 @@ describe("caso 2: trozos inmutables, carrera del trozo y recolección de huérfa
 
   it("un trozo que llega mientras la limpieza descarta su subida no queda huérfano en el almacén (ambos órdenes)", async () => {
     const target = { workspaceId, connectionId };
-    // Orden 1: la limpieza marca `discarding_at` y está borrando objetos cuando llega `putPart`.
+    // Order 1: the cleanup marks `discarding_at` and is deleting objects when `putPart` arrives.
     const { upload: u1 } = await startUpload(deps, owner, {
       ...target,
       fileName: "dos-trozos-1.csv",
@@ -704,7 +707,8 @@ describe("caso 2: trozos inmutables, carrera del trozo y recolección de huérfa
     expect(await db.select().from(fileUpload).where(eq(fileUpload.id, u1.id))).toEqual([]);
     expect(await files.list(`uploads/${workspaceId}/${u1.id}/`)).toEqual([]);
 
-    // Orden 2: `putPart` está en pleno `files.put` cuando la limpieza descarta y borra la subida.
+    // Order 2: `putPart` is in the middle of `files.put` when the cleanup discards and deletes the
+    // upload.
     const { upload: u2 } = await startUpload(deps, owner, {
       ...target,
       fileName: "dos-trozos-2.csv",
@@ -735,7 +739,8 @@ describe("caso 2: trozos inmutables, carrera del trozo y recolección de huérfa
     );
     try {
       await putGate.entered;
-      // La limpieza descarta y borra la subida entera mientras `putPart` sigue detenido en `put`.
+      // The cleanup discards and deletes the whole upload while `putPart` is still stopped in
+      // `put`.
       expect(await sweepStaleUploads({ db, files, logger: deps.logger })).toEqual({
         removed: 1,
         failed: 0,
@@ -744,8 +749,8 @@ describe("caso 2: trozos inmutables, carrera del trozo y recolección de huérfa
       putGate.release();
     }
 
-    // Al terminar de escribir su objeto nuevo, `putPart` ve que la subida ya no existe, borra su
-    // propio objeto y responde `not_found`: no queda nada en el almacén.
+    // On finishing writing its new object, `putPart` sees the upload no longer exists, deletes its
+    // own object and responds `not_found`: nothing is left in the store.
     expect((await putting2).code).toBe("not_found");
     expect(await db.select().from(fileUpload).where(eq(fileUpload.id, u2.id))).toEqual([]);
     expect(await files.list(`uploads/${workspaceId}/${u2.id}/`)).toEqual([]);
@@ -775,7 +780,7 @@ describe("caso 2: trozos inmutables, carrera del trozo y recolección de huérfa
     });
     try {
       await gate.entered;
-      // Mientras el trozo 0 sigue pausado dentro de `putPart`, el trozo 1 termina sin esperar.
+      // While chunk 0 is still paused inside `putPart`, chunk 1 finishes without waiting.
       await putPart(deps, owner, {
         ...target,
         uploadId: upload.id,
@@ -802,13 +807,13 @@ describe("caso 2: trozos inmutables, carrera del trozo y recolección de huérfa
     });
     await putPart(nowDeps, owner, { ...target, uploadId: upload.id, index: 0, body });
 
-    // Caso A: objeto dejado en la carpeta de la subida sin fila en `file_upload_part` ni en
-    // `file_upload_gc` (simula un proceso caído entre guardar y anotar).
+    // Case A: an object left in the upload folder without a row in `file_upload_part` or in
+    // `file_upload_gc` (simulates a process that fell between saving and noting).
     const strayKey = `uploads/${workspaceId}/${upload.id}/part-000000-huerfano01.bin`;
     await files.put(strayKey, new Uint8Array([7, 7, 7]));
 
-    // Caso B: objeto anotado en `file_upload_gc` (`kind = 'object'`) cuyo `putPart` murió antes de
-    // anotarlo en `file_upload_part`.
+    // Case B: an object noted in `file_upload_gc` (`kind = 'object'`) whose `putPart` died before
+    // noting it in `file_upload_part`.
     const crashedKey = `uploads/${workspaceId}/${upload.id}/part-000000-caido02.bin`;
     await files.put(crashedKey, new Uint8Array([8, 8, 8]));
     await db.insert(fileUploadGc).values({
@@ -819,11 +824,11 @@ describe("caso 2: trozos inmutables, carrera del trozo y recolección de huérfa
       runAfter: new Date(t0 + UPLOAD_ORPHAN_GRACE_MS),
     });
 
-    // La subida se cierra con su trozo bueno: ahora tiene 3 archivos en disco (1 vigente + 2 restos).
+    // The upload closes with its good chunk: now it has 3 files on disk (1 current + 2 remains).
     await completeUpload(nowDeps, owner, { ...target, uploadId: upload.id });
     expect(await files.list(`uploads/${workspaceId}/${upload.id}/`)).toHaveLength(3);
 
-    // Antes de vencer el plazo de gracia, todavía no se recogen.
+    // Before the grace period expires, they are not collected yet.
     await sweepStaleUploads({
       db,
       files,
@@ -832,8 +837,8 @@ describe("caso 2: trozos inmutables, carrera del trozo y recolección de huérfa
     });
     expect(await files.list(`uploads/${workspaceId}/${upload.id}/`)).toHaveLength(3);
 
-    // Pasado `UPLOAD_ORPHAN_GRACE_MS`, la limpieza procesa `file_upload_gc` (tanto el `object`
-    // pendiente como la revisión puntual de `folder` de esta subida) y deja solo el trozo vigente.
+    // Past `UPLOAD_ORPHAN_GRACE_MS`, the cleanup processes `file_upload_gc` (both the pending
+    // `object` and the one-off check of `folder` of this upload) and leaves only the current chunk.
     await sweepStaleUploads({
       db,
       files,
@@ -843,7 +848,7 @@ describe("caso 2: trozos inmutables, carrera del trozo y recolección de huérfa
     expect(await files.get(strayKey)).toBeUndefined();
     expect(await files.get(crashedKey)).toBeUndefined();
     expect(await files.list(`uploads/${workspaceId}/${upload.id}/`)).toHaveLength(1);
-    // El archivo cerrado sigue intacto y legible.
+    // The closed file is still intact and readable.
     const preview = await previewUpload(deps, owner, {
       ...target,
       uploadId: upload.id,
@@ -862,10 +867,11 @@ describe("caso 2: trozos inmutables, carrera del trozo y recolección de huérfa
       size: body.byteLength,
     });
     await putPart(deps, owner, { ...target, uploadId: upload.id, index: 0, body });
-    // Objeto extra sin fila en la carpeta: la limpieza debe borrar toda la carpeta.
+    // Extra object without a row in the folder: the cleanup must delete the whole folder.
     await files.put(`uploads/${workspaceId}/${upload.id}/part-000000-extra.bin`, body);
 
-    // Simulamos un `discardUpload` (o barrido) que marcó `discarding_at` + `claim_until` y murió.
+    // We simulate a `discardUpload` (or sweep) that marked `discarding_at` + `claim_until` and
+    // died.
     await db
       .update(fileUpload)
       .set({
@@ -875,8 +881,8 @@ describe("caso 2: trozos inmutables, carrera del trozo y recolección de huérfa
       })
       .where(eq(fileUpload.id, upload.id));
 
-    // Mientras el reclamo sigue vigente, otra pasada no la pisa; al vencer, la retoma aunque
-    // la subida no tenga 24 horas y borra toda la carpeta y la fila.
+    // While the claim is still current, another pass does not overwrite it; on expiry, it takes it
+    // up again even though the upload is not 24 hours old and deletes the whole folder and the row.
     expect(
       await sweepStaleUploads({
         db,
@@ -947,7 +953,7 @@ describe("conversión de subidas guardadas antes de la migración 0026", () => {
     const journal: { entries: { idx: number; tag: string }[] } = JSON.parse(
       readFileSync(join(MIGRATIONS_DIR, "meta", "_journal.json"), "utf8"),
     );
-    // Las migraciones posteriores a la 0026 tampoco se aplican: se parte de una base sin ella.
+    // The migrations after 0026 are not applied either: it starts from a database without it.
     const cut = journal.entries.findIndex((entry) => entry.tag === "0026_file_upload_sweep");
     const before0026 = journal.entries.slice(0, cut);
     for (const entry of before0026) {
@@ -973,8 +979,8 @@ describe("conversión de subidas guardadas antes de la migración 0026", () => {
     try {
       await runMigrations(migDb.db, migrationsFolder);
 
-      // El espacio y la conexión se escriben a mano: las funciones de hoy usan columnas de
-      // migraciones posteriores a la 0026, que esta base todavía no tiene.
+      // The workspace and the connection are written by hand: today's functions use columns of
+      // migrations after 0026, which this database does not have yet.
       const ws = uuidv7();
       await migDb.db.execute(sql`
         insert into workspace (id, slug, name, timezone, locale, currency, week_start)
@@ -993,7 +999,7 @@ describe("conversión de subidas guardadas antes de la migración 0026", () => {
         values (${conn}, ${ws}, 'Archivos previos', 'files', 1, '{}'::jsonb, ${actor.userId})`);
       migRole = (await migStore.placeOf({ workspaceId: ws, connectionId: conn })).role;
 
-      // Subida de dos trozos guardada con el formato previo a la migración 0026 (`part-NNNNNN.bin`).
+      // Upload of two chunks saved with the format prior to migration 0026 (`part-NNNNNN.bin`).
       const part0 = new TextEncoder().encode("id,nombre\n1,uno\n");
       const part1 = new TextEncoder().encode("2,dos\n3,tres\n");
       const full = new Uint8Array(part0.byteLength + part1.byteLength);
@@ -1008,10 +1014,10 @@ describe("conversión de subidas guardadas antes de la migración 0026", () => {
       await migFiles.put(`uploads/${ws}/${uploadId}/part-000000.bin`, part0);
       await migFiles.put(`uploads/${ws}/${uploadId}/part-000001.bin`, part1);
 
-      // Aplicamos la migración 0026 sobre la base con datos ya guardados.
+      // We apply migration 0026 on the database with already saved data.
       await runMigrations(migDb.db);
 
-      // Vista previa y carga leen ambos trozos desde `file_upload_part`.
+      // Preview and load read both chunks from `file_upload_part`.
       const preview = await previewUpload(migDeps, actor, {
         workspaceId: ws,
         connectionId: conn,
@@ -1178,10 +1184,10 @@ describe("caso 3: la cola que no avanza", () => {
 
   it("con más subidas vencidas que un lote, cuyas primeras fallan siempre al borrar, la limpieza llega a las siguientes", async () => {
     const baseNow = Date.now();
-    // Más vencidas que un lote, pero con un lote chico: lo que se prueba es que la cola llega a
-    // las que siguen sin quedar detrás de las que siempre fallan, y eso no depende de que el lote
-    // sea de 200 (con 200, cada vuelta eran cientos de idas y vueltas a la base y al almacén, y
-    // con la máquina cargada la prueba pasaba de sus 30 s; ver ADR 0092).
+    // More expired than one batch, but with a small batch: what is tested is that the queue reaches
+    // the following ones without being left behind those that always fail, and that does not depend
+    // on the batch being 200 (with 200, each round was hundreds of round trips to the database and
+    // the store, and with the machine loaded the test passed its 30 s; see ADR 0092).
     const batch = 5;
     const total = batch + 3;
     const rowsToInsert = Array.from({ length: total }, (_, index) => ({
@@ -1193,7 +1199,7 @@ describe("caso 3: la cola que no avanza", () => {
       partSize: UPLOAD_PART_BYTES,
       partCount: 1,
       status: "uploading" as const,
-      // Orden claro: las más viejas (un lote) son las que van a fallar siempre.
+      // Clear order: the oldest (one batch) are the ones that will always fail.
       createdAt: new Date(baseNow - UPLOAD_STALE_MS - (total - index + 10) * 1000),
     }));
     await db.insert(fileUpload).values(rowsToInsert);
@@ -1237,10 +1243,11 @@ describe("caso 3: la cola que no avanza", () => {
       );
     };
 
-    // Primera vuelta: intenta las más viejas de un lote y todas fallan.
+    // First round: it tries the oldest of a batch and all fail.
     expect(await sweepAt(baseNow)).toEqual({ removed: 0, failed: batch });
 
-    // Siguiente vuelta (una hora después, como corre la cola): llega a las 3 siguientes y las limpia.
+    // Next round (one hour later, as the queue runs): it reaches the 3 following ones and cleans
+    // them.
     expect(await sweepAt(baseNow + HOUR)).toEqual({ removed: 3, failed: 0 });
 
     const remainingHealthy = await db
@@ -1255,19 +1262,19 @@ describe("caso 3: la cola que no avanza", () => {
     const expiredAudit = await listAudit(db, { workspaceId, action: "file_upload.expired" });
     expect(expiredAudit.rows.map((row) => row.entityId).sort()).toEqual([...healthyIds].sort());
 
-    // Las fallas repetidas esperan cada vez más y quedan a la vista como `error` en el registro.
+    // The repeated failures wait longer each time and are left in sight as `error` in the log.
     entries.length = 0;
-    // A las 2 horas vence la primera espera: segundo fallo (sigue en warn, attempts: 2).
+    // At 2 hours the first wait expires: second failure (stays at warn, attempts: 2).
     expect(await sweepAt(baseNow + 2 * HOUR)).toEqual({ removed: 0, failed: batch });
     expect(
       entries.filter((e) => e.level === "warn" && e.msg === "file_upload.cleanup_failed"),
     ).toHaveLength(batch);
     expect(entries[0]).toMatchObject({ attempts: 2 });
 
-    // A las 4 horas todavía siguen en espera (el segundo fallo esperó 4h, hasta t0 + 6h).
+    // At 4 hours they are still waiting (the second failure waited 4h, until t0 + 6h).
     expect(await sweepAt(baseNow + 4 * HOUR)).toEqual({ removed: 0, failed: 0 });
 
-    // A las 6 horas vence la segunda espera: tercer fallo -> sube a `error` en el registro.
+    // At 6 hours the second wait expires: third failure -> rises to `error` in the log.
     entries.length = 0;
     expect(await sweepAt(baseNow + 6 * HOUR)).toEqual({ removed: 0, failed: batch });
     const errors = entries.filter(
@@ -1276,8 +1283,8 @@ describe("caso 3: la cola que no avanza", () => {
     expect(errors).toHaveLength(batch);
     expect(errors[0]).toMatchObject({ attempts: 3 });
 
-    // Incluso cuando la espera de las fallidas ya venció (t0 + 14h), una subida vencida nueva
-    // que nunca falló entra primero y se limpia sin quedar atrás de las rotas.
+    // Even when the wait of the failed ones has already expired (t0 + 14h), a new expired upload
+    // that never failed goes in first and is cleaned without being left behind the broken ones.
     const lateFreshId = uuidv7();
     await db.insert(fileUpload).values({
       id: lateFreshId,
@@ -1303,13 +1310,13 @@ describe("caso 3: la cola que no avanza", () => {
   }, 30_000);
 
   it("sin pedir otro lote, una vuelta toma a lo más UPLOAD_SWEEP_BATCH subidas: es el tope de producción", async () => {
-    // La prueba de arriba fija un lote chico (`batchSize`), así que no mira el de verdad: el que
-    // usan la cola de cada hora y cada subida nueva, que no piden ninguno. Sin esta prueba, una
-    // vuelta de producción sin tope pasaba en verde. Para no repetir el trabajo de cientos de
-    // subidas (ADR 0092), la base responde la consulta de la vuelta y, al reclamar cada subida,
-    // dice que ya no está para tomarla (lo mismo que cuando otra pasada la tiene): se cuenta
-    // cuántas tomó la vuelta sin una sola ida y vuelta por cada una.
-    // El tope es 200 (ADR 0043). Cambiarlo es una decisión: esta línea obliga a decirlo.
+    // The test above sets a small batch (`batchSize`), so it does not look at the real one: the one
+    // used by the hourly queue and each new upload, which ask for none. Without this test, a
+    // production round without a cap passed green. So as not to repeat the work of hundreds of
+    // uploads (ADR 0092), the database answers the round query and, on claiming each upload, says
+    // it is no longer there to take (the same as when another pass has it): it is counted how many
+    // the round took without a single round trip for each. The cap is 200 (ADR 0043). Changing it
+    // is a decision: this line forces saying it.
     expect(UPLOAD_SWEEP_BATCH).toBe(200);
     const baseNow = Date.now();
     const total = UPLOAD_SWEEP_BATCH + 1;
@@ -1351,7 +1358,7 @@ describe("caso 3: la cola que no avanza", () => {
     );
     expect(swept).toEqual({ removed: 0, failed: 0 });
     expect(claims).toBe(UPLOAD_SWEEP_BATCH);
-    // Nada se tocó: las vencidas siguen todas, para la vuelta que las pueda tomar.
+    // Nothing was touched: the expired are all still there, for the round that can take them.
     const left = await db
       .select({ n: sql<number>`count(*)::int` })
       .from(fileUpload)

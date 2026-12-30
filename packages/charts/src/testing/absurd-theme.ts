@@ -1,7 +1,7 @@
 /**
- * Un tema de colores, letra y tamaño que no se parecen a nada: cada token distinto, también los
- * que siguen a otro, y ningún color repetido entre claro y oscuro. Así, algo pintado que no
- * venga del token del modo activo se ve.
+ * A theme of colors, font and size that resemble nothing: each token different, also those that
+ * follow another, and no color repeated between light and dark. That way, something painted that
+ * does not come from the active mode's token is seen.
  */
 import {
   resolveTheme,
@@ -11,7 +11,7 @@ import {
   type ThemeTokens,
 } from "@mixto/core";
 
-/** Lejos del de fábrica (12), para que un tamaño que la librería ponga por su cuenta se vea. */
+/** Far from the factory one (12), so that a size the library puts on its own is seen. */
 export const ABSURD_FONT_SIZE = 21;
 export const ABSURD_FONT = "Absurda, cursive";
 
@@ -24,8 +24,8 @@ function paint(mode: ThemeMode): ThemeColors {
       return [token, `#${hex(n * 47 + 13)}${hex(n * 91 + 101)}${hex(n * 29 + 211)}`];
     }),
   ) as ThemeColors;
-  // Dos colores en `oklch()`, que la librería no entiende: una serie y un paso de la escala que
-  // ella tiene que mezclar.
+  // Two colors in `oklch()`, which the library does not understand: a series and a step of the
+  // scale it has to mix.
   colors.chart1 = mode === "light" ? "oklch(62% 0.19 31)" : "oklch(71% 0.17 143)";
   colors.chartSequential2 = mode === "light" ? "oklch(55% 0.2 301)" : "oklch(80% 0.12 207)";
   return colors;

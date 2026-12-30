@@ -1,7 +1,7 @@
 /**
- * El parche del controlador (`patches/tedious@20.6.0.patch`): `decimal`, `numeric`, `money` y
- * `smallmoney` salen como texto exacto. Se le dan los bytes como los manda el servidor, sin
- * servidor. Si el parche no está puesto, salen como número y estas pruebas fallan.
+ * The driver patch (`patches/tedious@20.6.0.patch`): `decimal`, `numeric`, `money` and `smallmoney`
+ * come out as exact text. It is given the bytes as the server sends them, without a server. If the
+ * patch is not applied, they come out as a number and these tests fail.
  */
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
@@ -18,7 +18,9 @@ function readValue(
   return Reflect.get(Object(result), "value");
 }
 
-/** Un `decimal` como viaja: largo, signo (1 es positivo) y el entero sin escala, al revés. */
+/**
+ * A `decimal` as it travels: length, sign (1 is positive) and the integer without scale, backwards.
+ */
 function decimalBytes(units: bigint, size: 4 | 8 | 12 | 16): Buffer {
   const bytes = Buffer.alloc(size + 2);
   bytes.writeUInt8(size + 1, 0);
@@ -31,7 +33,7 @@ function decimalBytes(units: bigint, size: 4 | 8 | 12 | 16): Buffer {
   return bytes;
 }
 
-/** Un `money` como viaja: primero la mitad alta. */
+/** A `money` as it travels: first the high half. */
 function moneyBytes(units: bigint): Buffer {
   const bytes = Buffer.alloc(9);
   bytes.writeUInt8(8, 0);

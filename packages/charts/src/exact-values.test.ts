@@ -1,7 +1,7 @@
 /**
- * El texto exacto de un gráfico con la función de verdad. Los textos están escritos a mano y valen
- * para la versión de Node que fija el ADR 0164. La zona del espacio de estas pruebas tiene media
- * hora de diferencia (+05:30): el instante de cada dato no se escribe con la hora del proceso.
+ * The exact text of a chart with the real function. The texts are written by hand and hold for the
+ * Node version ADR 0164 fixes. The zone of the workspace of these tests has half an hour of
+ * difference (+05:30): the instant of each datum is not written with the process time.
  */
 import { chartTheme, createFormatter, factoryTheme, type ValueFormat } from "@mixto/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -59,7 +59,10 @@ describe("una forma corta sobre una escala (ADR 0261)", () => {
     series: [{ type: "scatter", name: "Norte", symbolSize: 20, data: y.map((v, i) => [i, v]) }],
     ...extra,
   });
-  /** Las marcas del eje vertical de un dibujo en reposo: las cifras con coma o de los miles. */
+  /**
+   * The marks of the vertical axis of a drawing at rest: the figures with a decimal comma or
+   * thousands.
+   */
   const ticks = (option: ChartOption, pattern: RegExp) =>
     [...drawFrames(theme, option, values("es")).rest.matchAll(/<text\b[^>]*>([^<]*)<\/text>/g)]
       .map(([, text = ""]) => text)
@@ -153,12 +156,12 @@ describe("un gráfico escrito en español", () => {
     const drawn = draw(bars());
     const long = loose(drawn).filter((t) => /,\d{3,}/.test(t));
     expect(long).toEqual([]);
-    // El puntero horizontal dice un valor entre marcas, con a lo más dos decimales más.
+    // The horizontal pointer says a value between marks, with at most two more decimals.
     expect(drawn.size).toBeGreaterThan(draw(bars({ tooltip: undefined })).size);
   });
 
   it("una línea de valor fijo que sale de una cuenta se redondea como el puntero", () => {
-    // El promedio de 1, 2 y 7: la marca no escribe sus dieciséis decimales.
+    // The average of 1, 2 and 7: the mark does not write its sixteen decimals.
     const average = (1 + 2 + 7) / 3;
     const drawn = draw({
       xAxis: { type: "value" },
@@ -206,7 +209,7 @@ describe("un gráfico escrito en español", () => {
         data: [value],
       })),
     });
-    // 9.996 de 10.000 es 99,96 %: no se lee «100,0 %» al lado de un tramo que no es cero.
+    // 9,996 of 10,000 is 99.96 %: it does not read «100,0 %» next to a segment that is not zero.
     const drawn = loose(draw(stacked([9996, 4])));
     expect(drawn).toContain("99,9_%");
     expect(drawn).toContain("0,0_%");
@@ -244,7 +247,7 @@ describe("un gráfico escrito en español", () => {
     expect(ends).toContain("1.000.000");
     const inMoney = [...draw(heatmap({ valueFormat: money }))];
     expect(inMoney.filter((t) => t.includes("12.000") && t.includes("€"))).toHaveLength(1);
-    // Con tiradores las cifras son las de ellos: las puntas no van dos veces.
+    // With handles the figures are theirs: the ends do not go twice.
     const rest = drawFrames(theme, heatmap({ calculable: true }), values("es")).rest;
     expect(rest.match(/>12\.000</g)).toHaveLength(1);
   });
@@ -284,7 +287,7 @@ describe("un eje de tiempo", () => {
     expect(drawn).toContain("5/3/26, 17:30");
     expect(drawn).toContain("6/3/26, 17:30");
     expect([...drawn].filter((t) => t === "invalid")).toEqual([]);
-    // Las marcas caen donde diga la hora del proceso, pero cada una dice la hora del espacio.
+    // The marks fall where the process time says, but each one says the workspace time.
     const ticks = [...texts([drawFrames(theme, timed, values("es")).rest])].filter((t) =>
       t.includes("/"),
     );
@@ -293,12 +296,12 @@ describe("un eje de tiempo", () => {
   });
 });
 
-/** La librería lleva una línea al medio píxel, para que se dibuje nítida. */
+/** The library takes a line to the half pixel, so it is drawn crisp. */
 const PIXEL = 1;
 const gap = (drawn: number | undefined, at: number | undefined) =>
   Math.abs((drawn ?? Number.NaN) - (at ?? Number.NaN));
 
-/** Una dispersión de tasas con sus líneas, en el formato de porcentaje de una columna. */
+/** A scatter of rates with its lines, in the percentage format of a column. */
 const rates = (points: [number, number][], markLine: Record<string, unknown>): ChartOption => ({
   xAxis: { type: "value", scale: true },
   yAxis: {
@@ -310,8 +313,8 @@ const rates = (points: [number, number][], markLine: Record<string, unknown>): C
 });
 
 /**
- * Dónde se dibuja cada línea horizontal de referencia (su alto en el dibujo) y dónde quedaría un
- * valor sobre el eje vertical: lo que mira la prueba es la posición, no el texto.
+ * Where each horizontal reference line is drawn (its height in the drawing) and where a value on
+ * the vertical axis would fall: what the test looks at is the position, not the text.
  */
 function drawnLines(option: ChartOption, at: readonly number[]) {
   const settings = { theme, option, values: values("es"), language: "es", motion: false } as const;
@@ -349,7 +352,7 @@ describe("una línea de referencia se dibuja en su valor exacto", () => {
       const [exact = Number.NaN, below = Number.NaN, above = Number.NaN] = expected;
       expect(heights).toHaveLength(1);
       expect(gap(heights[0], exact)).toBeLessThanOrEqual(PIXEL);
-      // Entre sus dos marcas vecinas (en el dibujo, lo de arriba tiene menos alto).
+      // Between its two neighboring marks (in the drawing, what is above has less height).
       expect(heights[0] ?? Number.NaN).toBeLessThan(below);
       expect(heights[0] ?? Number.NaN).toBeGreaterThan(above);
       expect(loose(label)).toContain("1,533_%");
@@ -427,13 +430,13 @@ describe("una línea de referencia se dibuja en su valor exacto", () => {
       ],
     });
     expect(byHand).toContain("Meta 2,125");
-    // Las marcas van de 1 en 1: dos decimales más que ellas.
+    // The marks go by 1: two more decimals than them.
     expect(byHand).toContain("Promedio 1,67");
     expect([...byHand].filter((t) => /\d,\d{4,}/.test(t))).toEqual([]);
   });
 
   it("lo que decide cómo se escribe es lo que declara la marca, no el largo del valor", () => {
-    // El mismo número, puesto por una persona y salido de una cuenta.
+    // The same number, set by a person and coming from a sum.
     const said = (valueIs: "entered" | "computed") =>
       draw({
         xAxis: { type: "value" },
@@ -451,7 +454,7 @@ describe("una línea de referencia se dibuja en su valor exacto", () => {
         ],
       });
     expect(said("entered")).toContain("Meta 1,234567");
-    // Las marcas van de 1 en 1: dos decimales más que ellas, como el puntero.
+    // The marks go by 1: two more decimals than them, like the pointer.
     expect(said("computed")).toContain("Meta 1,23");
     expect(said("computed")).not.toContain("Meta 1,234567");
   });

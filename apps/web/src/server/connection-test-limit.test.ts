@@ -1,8 +1,7 @@
 /**
- * El límite de las pruebas de conexión (ADR 0125) y de los cambios de destino o secreto
- * (ADR 0244). Cada regla se prueba contando llamadas a
- * una fuente de mentira, no tiempo: pasado el tope, la fuente no recibe ni una llamada más.
- * Las fuentes, claves y personas son inventadas.
+ * The limit of the connection tests (ADR 0125) and of destination or secret changes (ADR 0244).
+ * Each rule is tested by counting calls to a fake source, not time: past the cap, the source
+ * receives not one more call. The sources, keys and people are made up.
  */
 import { randomBytes } from "node:crypto";
 import {
@@ -49,7 +48,7 @@ import { addMember, insertUser, insertWorkspace } from "./test-helpers";
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
-/** Topes chicos para poder agotarlos, con lo compartido por encima de lo personal. */
+/** Small caps to be able to use them up, with the shared one above the personal one. */
 const LIMITS: ConnectionTestLimits = {
   perPerson: 6,
   perPersonAndConnection: 3,
@@ -67,16 +66,16 @@ const config = { host: "fuente.ejemplo.test", user: "lectora", password: "clave-
 let t: TestDatabase;
 let db: Database;
 let deps: ConnectionTestDeps;
-/** Cuántas veces llegó una prueba a la fuente de mentira. */
+/** How many times a test reached the fake source. */
 let sourceCalls = 0;
-/** Que la fuente de mentira falle: una prueba que falla también gasta cupo. */
+/** That the fake source fails: a failing test also spends quota. */
 let sourceFails = false;
 let clock = new Date("2031-05-06T10:00:00Z");
 let securityLines: Record<string, unknown>[] = [];
-/** Cada destino y clave con los que se abrió la fuente de mentira. */
+/** Each destination and key with which the fake source was opened. */
 let opened: string[] = [];
 
-/** Para armar el escenario de una prueba sin gastar el cupo que se va a medir. */
+/** To build a test's scenario without spending the quota that is going to be measured. */
 const free: ConnectionTestGuard = {
   async admitSaved() {},
   async admitDraft() {},
@@ -84,7 +83,7 @@ const free: ConnectionTestGuard = {
   async admitChange() {},
 };
 
-/** Una fuente con catálogo: leerlo la abre, sin pasar por "Probar conexión". */
+/** A source with a catalog: reading it opens it, without going through "Test connection". */
 const catalogConnector = (): AnyConnector =>
   defineConnector({
     manifest: {
@@ -181,7 +180,7 @@ async function newAdmin(workspaceId: string, name: string, role = OWNER_ROLE): P
   return addMember(db, workspaceId, person.id, role);
 }
 
-/** La misma persona como miembro de otro espacio. */
+/** The same person as a member of another workspace. */
 async function alsoIn(workspaceId: string, actor: Actor): Promise<Actor> {
   return addMember(db, workspaceId, actor.userId, OWNER_ROLE);
 }
@@ -226,7 +225,7 @@ describe("probar una conexión guardada", () => {
     const failure = await testConnection(deps, ana, target).catch((e: unknown) => e);
 
     expect(isRateLimited(failure)).toBe(true);
-    // Ni una llamada más a la fuente, ni una fila de auditoría, ni cambio en la última prueba.
+    // Not one more call to the source, nor an audit row, nor a change in the last test.
     expect(sourceCalls).toBe(3);
     expect(await testedRows(workspaceId)).toHaveLength(rows);
     const [after] = await db
@@ -266,7 +265,7 @@ describe("probar una conexión guardada", () => {
       (e: unknown) => sourceErrorClass(e) !== undefined,
     );
     sourceFails = false;
-    // Tres pruebas hechas, dos malas y una buena en medio: la cuarta no cabe.
+    // Three tests done, two bad and one good in between: the fourth does not fit.
     await expect(testConnection(deps, ana, target)).rejects.toSatisfy(isRateLimited);
     expect(sourceCalls).toBe(3);
   });
@@ -289,7 +288,7 @@ describe("probar una conexión guardada", () => {
     for (let i = 0; i < 10; i += 1)
       targets.push(await newConnection(workspaceId, ana, `Fuente ${i}`));
     let rejected = 0;
-    // Dos rondas por las diez: cada conexión recibe a lo más dos, bajo su tope por conexión.
+    // Two rounds over the ten: each connection receives at most two, under its per-connection cap.
     for (const target of [...targets, ...targets]) {
       try {
         await testConnection(deps, ana, target);
@@ -310,7 +309,7 @@ describe("probar una conexión guardada", () => {
     await testConnection(deps, ana, target);
     await testConnection(deps, ana, target);
     expect(sourceCalls).toBe(6);
-    // Seis hechas entre las dos: ni una guardada ni un borrador más.
+    // Six done between the two: not one more saved connection or draft.
     await expect(testConnection(deps, ana, target)).rejects.toSatisfy(isRateLimited);
     await expect(testConnectionDraft(deps, ana, draft(workspaceId))).rejects.toSatisfy(
       isRateLimited,
@@ -326,11 +325,11 @@ describe("probar una conexión guardada", () => {
     const target = await newConnection(workspaceId, ana);
     for (let i = 0; i < 3; i += 1) await testConnection(deps, ana, target);
     await expect(testConnection(deps, ana, target)).rejects.toSatisfy(isRateLimited);
-    // Ana agotó lo suyo y a Beto todavía le caben sus tres... pero la conexión admite cinco.
+    // Ana used up her own and Beto still has room for his three... but the connection admits five.
     await testConnection(deps, beto, target);
     await testConnection(deps, beto, target);
     expect(sourceCalls).toBe(5);
-    // Se agotó la llave de todos: Carla no llega a la fuente, y no gastó nada suyo.
+    // The everyone key was used up: Carla does not reach the source, and spent nothing of her own.
     await expect(testConnection(deps, carla, target)).rejects.toSatisfy(isRateLimited);
     expect(sourceCalls).toBe(5);
     const other = await newConnection(workspaceId, carla, "Otra fuente");
@@ -373,7 +372,7 @@ describe("probar una conexión guardada", () => {
     expect(sourceCalls).toBe(0);
     const keys = (await db.select().from(authThrottle)).map((row) => row.key);
     expect(keys.some((key) => key.includes(alien.connectionId))).toBe(false);
-    // La conexión ajena conserva todo su cupo.
+    // The other connection keeps all its quota.
     for (let i = 0; i < 3; i += 1) await testConnection(deps, beto, alien);
     expect(sourceCalls).toBe(3);
   });
@@ -405,7 +404,7 @@ describe("probar datos que no se guardan", () => {
       isRateLimited,
     );
     expect(sourceCalls).toBe(4);
-    // Un borrador no deja fila de auditoría, rechazado o no.
+    // A draft leaves no audit row, rejected or not.
     expect(await testedRows(workspaceId)).toEqual([]);
   });
 
@@ -435,14 +434,14 @@ describe("probar datos que no se guardan", () => {
     await expect(testConnectionDraft(deps, ana, draft(workspaceId))).rejects.toSatisfy(
       isRateLimited,
     );
-    // Ana sola no agotó el espacio: Beto todavía prueba.
+    // Ana alone did not use up the workspace: Beto still tests.
     for (let i = 0; i < 3; i += 1) await testConnectionDraft(deps, beto, draft(workspaceId));
     expect(sourceCalls).toBe(7);
     await expect(testConnectionDraft(deps, carla, draft(workspaceId))).rejects.toSatisfy(
       isRateLimited,
     );
     expect(sourceCalls).toBe(7);
-    // Carla no gastó nada suyo: en otro espacio le caben sus cuatro, y una conexión guardada también.
+    // Carla spent nothing of her own: in another workspace her four fit, and a saved connection too.
     const other = await newWorkspace();
     const carlaThere = await alsoIn(other, carla);
     for (let i = 0; i < 4; i += 1) await testConnectionDraft(deps, carlaThere, draft(other));
@@ -543,7 +542,7 @@ describe("cambiar a dónde o con qué clave se conecta", () => {
     }
     expect(opened).toHaveLength(LIMITS.perPersonAndConnection);
     expect(rejected).toBe(25 - LIMITS.perPersonAndConnection);
-    // Lo que se rechazó no quedó guardado: abrir de nuevo usa la última clave admitida.
+    // What was rejected was not saved: opening again uses the last admitted key.
     await refreshCatalog(catalogDeps(), ana, target);
     expect(opened.at(-1)).toBe(`${config.host}|intento-${LIMITS.perPersonAndConnection - 1}`);
   });
@@ -556,7 +555,7 @@ describe("cambiar a dónde o con qué clave se conecta", () => {
       await updateConnection(deps, ana, { ...target, config });
     }
     const before = await secretsOf(target.connectionId);
-    // La correcta y una equivocada reciben lo mismo.
+    // The right one and a wrong one receive the same.
     for (const password of [config.password, "otra-clave"]) {
       await expect(
         updateConnection(deps, ana, { ...target, config: { ...config, password } }),
@@ -573,7 +572,7 @@ describe("cambiar a dónde o con qué clave se conecta", () => {
     for (let i = 0; i < 20; i += 1) {
       await updateConnection(deps, ana, { ...target, name: `Nombre ${i}` });
       await updateConnection(deps, ana, { ...target, queryLimits: { maxRows: 100 + i } });
-      // Lo que envía el formulario al guardar sin escribir la clave.
+      // What the form sends on saving without writing the key.
       await updateConnection(deps, ana, { ...target, config: { ...legible, password: "" } });
     }
     const keys = (await db.select().from(authThrottle)).map((row) => row.key);
@@ -595,7 +594,7 @@ describe("cambiar a dónde o con qué clave se conecta", () => {
     await expect(
       updateConnection(deps, ana, { ...target, clearSecrets: ["password"] }),
     ).rejects.toSatisfy(changeLimited);
-    // Abrir lo que ya está guardado sigue: lo que se cuenta es escribirlo.
+    // Opening what is already saved continues: what is counted is writing it.
     await refreshCatalog(catalogDeps(), ana, target);
     expect(opened).toEqual([`dos.test|${config.password}`]);
     expect(securityLines).toContainEqual(
@@ -657,7 +656,7 @@ describe("lo que queda en el registro de seguridad", () => {
     for (let i = 0; i < LIMITS.draftPerPerson; i += 1) {
       await testConnectionDraft(deps, ana, draft(workspaceId));
     }
-    // Un borrador sobre una guardada lleva su número. El de verdad queda anotado.
+    // A draft over a saved one carries its number. The real one is noted.
     await expect(
       testConnectionDraft(deps, ana, { ...draft(workspaceId), connectionId: saved.connectionId }),
     ).rejects.toSatisfy(isRateLimited);
@@ -665,8 +664,8 @@ describe("lo que queda en el registro de seguridad", () => {
       expect.objectContaining({ scope: "connection_draft", connectionId: saved.connectionId }),
     ]);
 
-    // El campo es de quien pide: puede traer cualquier texto, y largo. Otra persona, para que la
-    // línea no la tape el tope de una por sujeto.
+    // The field belongs to whoever asks: it may bring any text, and long. Another person, so the
+    // one-per-subject cap does not hide the line.
     const beto = await newAdmin(workspaceId, "beto");
     for (let i = 0; i < LIMITS.draftPerWorkspace - LIMITS.draftPerPerson; i += 1) {
       await testConnectionDraft(deps, beto, draft(workspaceId));

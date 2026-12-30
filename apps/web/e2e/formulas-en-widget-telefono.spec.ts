@@ -1,4 +1,4 @@
-/** Las fórmulas en un widget (ADR 0274), en teléfono. Lo que hace está en `formulas-en-widget.ts`. */
+/** Formulas in a widget (ADR 0274), on a phone. What it does is in `formulas-en-widget.ts`. */
 import { resetInstallation } from "./db";
 import { test } from "./fixtures";
 import { recorrerFormulas } from "./formulas-en-widget";

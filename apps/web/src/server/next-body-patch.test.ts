@@ -1,8 +1,8 @@
 /**
- * Next copia el cuerpo de cada petición para que la puerta (`proxy.ts`) pueda leerlo, también el
- * de quien no tiene sesión. Sin el parche guardaba cada trozo tal como llegaba, y unos MiB de a un
- * byte ocupaban gigas (ADR 0231). Estas pruebas caen si el parche se pierde, por ejemplo al subir
- * de versión.
+ * Next copies the body of each request so the door (`proxy.ts`) can read it, also that of whoever
+ * has no session. Without the patch it kept each chunk as it arrived, and a few MiB one byte at a
+ * time took up gigabytes (ADR 0231). These tests fail if the patch is lost, for example on
+ * upgrading the version.
  */
 import type { IncomingMessage } from "node:http";
 import { Readable } from "node:stream";
@@ -10,8 +10,8 @@ import { getCloneableBody } from "next/dist/server/body-streams";
 import { describe, expect, it, vi } from "vitest";
 
 /**
- * Lo que recibe la copia cuando `bytes` llega en trozos de `size`, todos en el mismo arreglo: quien
- * guarda los trozos en vez de copiarlos ve el último repetido.
+ * What the copy receives when `bytes` arrives in chunks of `size`, all in the same array: whoever
+ * keeps the chunks instead of copying them sees the last one repeated.
  */
 async function cloned(bytes: Uint8Array, size: number, limit?: number): Promise<Buffer> {
   const input = new Readable({ read() {} });

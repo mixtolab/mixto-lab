@@ -1,8 +1,8 @@
 /**
- * Un texto de un autor o de los datos no le cambia nada a la página (ADR 0218). Cada texto
- * de cada gráfico de muestra pasa a ser cada clave de `Object.prototype` (como nombre de serie,
- * pila, categoría, nombre de dato, de eje, de marca y de nodo): el dibujo no falla, no quita ni
- * pone piezas, no toca ningún objeto global y no deja nada que cambie el dibujo siguiente.
+ * A text from an author or from the data changes nothing on the page (ADR 0218). Each text of each
+ * sample chart becomes each key of `Object.prototype` (as name of series, stack, category, datum,
+ * axis, mark and node): the drawing does not fail, does not remove or add pieces, touches no global
+ * object and leaves nothing that changes the next drawing.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -24,12 +24,12 @@ import {
 } from "./testing/hostile-text";
 import { MARKED } from "./testing/marked-values";
 
-/** Lo que se lee del modelo de la librería: el color de una serie, lo elegido y la leyenda. */
+/** What is read from the library model: the color of a series, what is chosen and the legend. */
 interface Models {
   getSeriesByIndex(index: number): {
     getData(): {
       getVisual(key: "style"): { stroke?: unknown; fill?: unknown };
-      /** Con qué se pinta la marca: una línea, con su trazo; una barra, con su relleno. */
+      /** What the mark is painted with: a line, with its stroke; a bar, with its fill. */
       getVisual(key: "drawType"): "stroke" | "fill";
     };
     isSelected(dataIndex: number): boolean;
@@ -45,10 +45,13 @@ beforeAll(() => {
 afterAll(() => restore());
 
 const theme = chartTheme(factoryTheme, "light");
-/** Antes de dibujar nada: una prueba que contamina no esconde la contaminación de otra. */
+/** Before drawing anything: a test that contaminates does not hide another's contamination. */
 const CLEAN = globalsSnapshot();
 
-/** Se abre con `from` y se redibuja con `to` por la capa (`handle.setOption`), como al filtrar. */
+/**
+ * It is opened with `from` and redrawn with `to` through the layer (`handle.setOption`), as on
+ * filtering.
+ */
 function redrawn(from: ChartOption, to: ChartOption): string {
   const settings = { theme, option: from, values: MARKED, language: "es", motion: false } as const;
   const { chart, handle } = openChart(null, settings, SVG_SURFACE);
@@ -60,7 +63,7 @@ function redrawn(from: ChartOption, to: ChartOption): string {
   }
 }
 
-/** En reposo, y con el primer dato resaltado y su aviso abierto. */
+/** At rest, and with the first datum highlighted and its tooltip open. */
 function draw(option: ChartOption): { rest: string; tip: string } {
   const settings = { theme, option, values: MARKED, language: "es", motion: false } as const;
   const { chart } = openChart(null, settings, SVG_SURFACE);
@@ -75,8 +78,8 @@ function draw(option: ChartOption): { rest: string; tip: string } {
 }
 
 /**
- * Lo que sale mal en un caso: el texto hostil contra su control, al dibujar de cero y al redibujar
- * sobre un gráfico abierto con los textos comunes. Cada caso dibuja el caso y su control.
+ * What goes wrong in a case: the hostile text against its control, on drawing from zero and on
+ * redrawing over a chart open with the common texts. Each case draws the case and its control.
  */
 function problemsOf(option: ChartOption, one: HostileCase): string[] {
   const problems: string[] = [];
@@ -102,15 +105,15 @@ function problemsOf(option: ChartOption, one: HostileCase): string[] {
   } else if (placesOf(picture(drawn.rest)) !== control.places) {
     problems.push(`${one.label}: una pieza queda en otro lugar`);
   }
-  // Lo que el control escribe, el caso también: el texto llega a dibujarse.
+  // What the control writes, the case too: the text gets drawn.
   const shown = `${drawn.rest}${drawn.tip}`;
   for (const [common, hostile] of one.pairs) {
     if (control.shown.includes(`>${common}<`) && !shown.includes(`>${hostile}<`)) {
       problems.push(`${one.label}: no se ve «${hostile}»`);
     }
   }
-  // El mismo caso al redibujar sobre un gráfico abierto con textos comunes: la librería mezcla
-  // y compara lo nuevo con lo que ya tenía, otro camino que el primer dibujo.
+  // The same case on redrawing over a chart open with common texts: the library mixes and compares
+  // the new with what it already had, another path than the first drawing.
   let again: string;
   try {
     again = redrawn(option, one.hostile);
@@ -146,8 +149,8 @@ describe("un texto que se llama como una clave de Object.prototype", () => {
     expect(HOSTILE_TEXTS).toHaveLength(Object.getOwnPropertyNames(Object.prototype).length);
   });
 
-  // Un grupo por gráfico de muestra y una prueba por caso: los casos de un gráfico juntos
-  // pasan los 2 s de puro cálculo, y con la máquina cargada se comían los 5 s de una sola prueba.
+  // One group per sample chart and one test per case: the cases of a chart together pass the 2 s of
+  // pure calculation, and with the machine loaded they ate up the 5 s of a single test.
   describe.each(SAMPLE_CHARTS)("%s: se dibuja igual, sin tocar nada global", (label, option) => {
     let before: string;
     beforeAll(() => {
@@ -159,8 +162,8 @@ describe("un texto que se llama como una clave de Object.prototype", () => {
       expect(problemsOf(option, one)).toEqual([]);
     });
 
-    // Va después de todos los casos: lo que la librería guarda entre un dibujo y otro (el ancho de
-    // cada texto) quedó entero.
+    // It goes after all the cases: what the library keeps between one drawing and another (the
+    // width of each text) stayed whole.
     it("después de sus casos se dibuja como al principio", () => {
       expect(picture(draw(option).rest)).toBe(before);
     });
@@ -168,13 +171,14 @@ describe("un texto que se llama como una clave de Object.prototype", () => {
 });
 
 describe("dos series con el mismo nombre", () => {
-  /** El color que la librería le dio a cada serie, en orden. */
+  /** The color the library gave each series, in order. */
   function seriesColors(option: ChartOption): string[] {
     const settings = { theme, option, values: MARKED, language: "es", motion: false } as const;
     const { chart } = openChart(null, settings, SVG_SURFACE);
     const model = (chart as unknown as { getModel(): Models }).getModel();
     const colors = option.series.map((_, index) => {
-      // No «el trazo si hay»: el trazo de una barra es su borde, del color del fondo (ADR 0215).
+      // Not "the stroke if there is one": the stroke of a bar is its border, of the background
+      // color (ADR 0215).
       const data = model.getSeriesByIndex(index).getData();
       return String(data.getVisual("style")[data.getVisual("drawType")]);
     });
@@ -208,7 +212,7 @@ describe("dos series con el mismo nombre", () => {
   });
 });
 
-/** Abre un gráfico por la capa y entrega también el modelo de la librería. */
+/** Opens a chart through the layer and also delivers the library model. */
 function opened(option: ChartOption) {
   const settings = { theme, option, values: MARKED, language: "es", motion: false } as const;
   const { chart } = openChart(null, settings, SVG_SURFACE);
@@ -216,7 +220,7 @@ function opened(option: ChartOption) {
   return { chart, model };
 }
 
-/** El color que la librería le dio a cada serie, en orden; también a las apagadas. */
+/** The color the library gave each series, in order; also to the switched-off ones. */
 function colorsOf(model: Models, count: number): string[] {
   return Array.from({ length: count }, (_, index) => {
     const style = model.getSeriesByIndex(index).getData().getVisual("style");
@@ -235,7 +239,7 @@ describe("una serie apagada en la leyenda desde el primer dibujo", () => {
       line(names[2], [2, 2, 4, 5, 7]),
     ],
   });
-  /** Los colores de tres series que se ven todas y se llaman distinto. */
+  /** The colors of three series that are all seen and have different names. */
   const reference = (): string[] => {
     const { chart, model } = opened(three(["Alfa", "Beta", "Gama"]));
     const colors = colorsOf(model, 3);
@@ -243,9 +247,9 @@ describe("una serie apagada en la leyenda desde el primer dibujo", () => {
     return colors;
   };
 
-  // La librería pide el color de todas las series; la capa las tiene que tomar a todas. Una serie
-  // apagada que pidiera por su nombre se mezclaría con las claves de lugar (`serie 0`) o con otra
-  // serie del mismo nombre, y la que se ve cambiaría de color al prender la apagada.
+  // The library asks for the color of all series; the layer has to take them all. A switched-off
+  // series that asked by its name would mix with the place keys (`serie 0`) or with another series
+  // of the same name, and the one in view would change color on switching on the off one.
   it.each([
     ["se llama como la clave de lugar de otra serie", ["Alfa", "serie 0", "Gama"], "serie 0"],
     ["se llama como otra serie apagada", ["Norte", "Norte", "Sur"], "Norte"],
@@ -258,7 +262,7 @@ describe("una serie apagada en la leyenda desde el primer dibujo", () => {
     try {
       expect(model.getComponent("legend").isSelected(hidden)).toBe(false);
       expect(colorsOf(model, 3)).toEqual(expected);
-      // Prenderla con un clic no le cambia el color a ninguna.
+      // Switching it on with a click changes no color.
       chart.dispatchAction({ type: "legendToggleSelect", name: hidden });
       expect(model.getComponent("legend").isSelected(hidden)).toBe(true);
       expect(colorsOf(model, 3)).toEqual(expected);
@@ -269,7 +273,7 @@ describe("una serie apagada en la leyenda desde el primer dibujo", () => {
 });
 
 describe("acciones sobre un texto que se llama como una clave de Object.prototype", () => {
-  // Elegir un dato por su nombre: la librería guarda lo elegido con el nombre como clave.
+  // Choose a datum by its name: the library keeps what is chosen with the name as key.
   it.each(HOSTILE_TEXTS)("elegir y soltar el dato «%s»", (text) => {
     const pie = FIXTURES.pie.series[0];
     const option: ChartOption = {
@@ -290,7 +294,7 @@ describe("acciones sobre un texto que se llama como una clave de Object.prototyp
     const { chart, model } = opened(option);
     const series = () => model.getSeriesByIndex(0);
     try {
-      // Nada elegido al abrir: un nombre heredado (`toString`) no cuenta como elegido.
+      // Nothing chosen on opening: an inherited name (`toString`) does not count as chosen.
       expect([0, 1, 2].map((i) => series().isSelected(i))).toEqual([false, false, false]);
       chart.dispatchAction({ type: "select", seriesIndex: 0, name: text });
       expect([0, 1, 2].map((i) => series().isSelected(i))).toEqual([false, true, false]);
@@ -306,8 +310,8 @@ describe("acciones sobre un texto que se llama como una clave de Object.prototyp
     }
   });
 
-  // Tocar la leyenda por nombre: la leyenda guarda qué está prendido con el nombre como clave, y
-  // el aviso de que cambió lleva un mapa por nombre.
+  // Touch the legend by name: the legend keeps what is switched on with the name as key, and the
+  // notice that it changed carries a map by name.
   it.each(HOSTILE_TEXTS)("apagar y prender en la leyenda la serie «%s»", (text) => {
     const option: ChartOption = {
       ...FIXTURES.line,
@@ -319,7 +323,7 @@ describe("acciones sobre un texto que se llama como una clave de Object.prototyp
     };
     const { chart, model } = opened(option);
     const seen: Array<{ own: boolean; value: unknown }> = [];
-    // Cada acción avisa con su propio evento; todos llevan el mapa por nombre.
+    // Each action notifies with its own event; all carry the map by name.
     const events = [
       "legendselectchanged",
       "legendselected",
@@ -350,7 +354,7 @@ describe("acciones sobre un texto que se llama como una clave de Object.prototyp
       expect(model.getComponent("legend").isSelected("Norte")).toBe(false);
       chart.dispatchAction({ type: "legendAllSelect" });
       expect(shown()).toBe(true);
-      // Cada aviso dice, como clave propia, en qué quedó la serie.
+      // Each notice says, as an own key, how the series ended up.
       expect(seen).toEqual(
         [false, true, false, true, false, true].map((value) => ({ own: true, value })),
       );
@@ -362,9 +366,9 @@ describe("acciones sobre un texto que se llama como una clave de Object.prototyp
 });
 
 describe("la regla de la librería: ningún objeto puede pisar hasOwnProperty", () => {
-  // La carpeta de un paquete instalado, sin pasar por lo que exporta.
+  // The folder of an installed package, without going through what it exports.
   const require = createRequire(import.meta.url);
-  // `dist/` tiene su propio `package.json`: se sube hasta el que lleva el nombre del paquete.
+  // `dist/` has its own `package.json`: one goes up to the one carrying the package name.
   const packageDir = (name: string, from?: string): string => {
     let dir = dirname(require.resolve(name, from === undefined ? undefined : { paths: [from] }));
     const named = () => {
@@ -385,7 +389,8 @@ describe("la regla de la librería: ningún objeto puede pisar hasOwnProperty", 
     const read: string[] = [];
     for (const root of [echarts, zrender]) {
       for (const file of readdirSync(root, { recursive: true, encoding: "utf8" })) {
-        // `dist/` son los paquetes armados y `src/` el código fuente: nada de la capa los carga.
+        // `dist/` are the built packages and `src/` the source code: nothing of the layer loads
+        // them.
         if (!file.endsWith(".js") || /(^|\/)(dist|src)\//.test(file)) continue;
         read.push(file);
         const text = readFileSync(join(root, file), "utf8");
@@ -394,13 +399,13 @@ describe("la regla de la librería: ningún objeto puede pisar hasOwnProperty", 
         }
       }
     }
-    // Que no pase por no haber leído nada: los dos archivos que la capa carga de verdad.
+    // That it does not pass for not having read anything: the two files the layer really loads.
     expect(read).toEqual(expect.arrayContaining(["lib/util/model.js", "lib/core/LRU.js"]));
     expect(calls).toEqual([]);
   });
 
   it("una etiqueta con una clave que se llama hasOwnProperty se dibuja", () => {
-    // Como llega de un documento guardado: la clave es propia.
+    // As it arrives from a saved document: the key is own.
     const label: unknown = JSON.parse('{"show": true, "hasOwnProperty": 1}');
     const option: ChartOption = {
       ...FIXTURES.line,
@@ -408,7 +413,7 @@ describe("la regla de la librería: ningún objeto puede pisar hasOwnProperty", 
     };
     const { chart } = opened(option);
     try {
-      // Las etiquetas de los datos: el 5 y el 3 no están entre las marcas del eje.
+      // The data labels: 5 and 3 are not among the axis marks.
       expect(svgOf(chart)).toContain(">‹number 5›<");
       expect(svgOf(chart)).toContain(">‹number 3›<");
     } finally {

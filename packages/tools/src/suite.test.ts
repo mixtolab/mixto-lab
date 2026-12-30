@@ -16,7 +16,7 @@ import {
   readNotebookHarness,
 } from "./testing";
 
-/** Qué comprobación falló y por qué, sin repetidos. */
+/** Which check failed and why, without repeats. */
 async function failures<I extends z.ZodType, O extends z.ZodType>(
   tool: ToolDefinition<I, O, MemoryServices>,
   harness: ToolHarness<MemoryServices>,
@@ -168,7 +168,7 @@ describe("una herramienta rota falla donde debe", () => {
   it("la que no mira el espacio de quien pregunta", async () => {
     const tool: typeof readNotebook = {
       ...readNotebook,
-      // Un actor escrito a mano, en vez del de la llamada.
+      // A hand-written actor, instead of the call's.
       run: (input, context) =>
         readNotebook.run(input, {
           ...context,

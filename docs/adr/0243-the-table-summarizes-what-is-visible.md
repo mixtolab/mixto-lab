@@ -1,42 +1,42 @@
-# 0243. La tabla resume lo que se ve y la página elige cómo se lee cada celda
+# 0243. The table summarizes what is seen and the page chooses how each cell is read
 
-Fecha: 27-dic-2026. Estado: vigente.
+Date: 27-Dec-2026. Status: in force.
 
-## Contexto
+## Context
 
-El equipo pidió tablas más completas: filas en bloques con su subtotal, estados y avance dentro de la
-celda y filtros livianos. Con el ADR 0241, al filtrar desaparecían los subtotales y el total seguía
-siendo el de todo.
+The team asked for more complete tables: rows in blocks with their subtotal, states and progress inside the
+cell and light filters. With ADR 0241, on filtering the subtotals disappeared and the total was still
+that of everything.
 
-## Decisión
+## Decision
 
-- **Con un filtro va también el total de lo filtrado** y los subtotales de cada bloque. Los calcula
-  el navegador, pero solo donde da lo mismo que el total del servidor: sumas, conteos, mínimos y
-  máximos. Para eso cada columna de un resultado dice de dónde sale (`WidgetColumn.agg`). En un
-  promedio, un conteo de distintos o una columna tapada dice «—»; si las filas llegaron cortadas,
-  no se calcula ninguno. El total de todo sigue al lado, como «Total sin filtrar».
-- **Versión 3 del widget `table`**, con dos formas de celda que elige quien arma la página:
-  `status` (color e icono por valor, en `marks`) y `progress` (barra y porcentaje contra la medida
-  de comparación o contra `full`). Nada se decide por el nombre de la columna ni por sus valores.
-  Contra una medida en otra moneda o unidad no hay avance (ADR 0223). Las versiones 1 y 2 quedan
-  congeladas y se convierten sin cambiar nada.
-- **Cada filtro es una ficha** que se abre al tocarla y dice lo puesto. Los selectores de las
-  listas (`ListToolbar`) y el orden en el teléfono son botones con menú (`ChoiceMenu`), con un
-  campo oculto para que la lista siga siendo un formulario.
-- **`Popover` en `@mixto/ui`**, sobre `@radix-ui/react-popover`, de la misma familia que los menús
-  que ya se usan.
+- **With a filter the total of what is filtered also goes** and the subtotals of each block. The browser computes
+  them, but only where it gives the same as the server's total: sums, counts, minimums and
+  maximums. For that each column of a result says where it comes from (`WidgetColumn.agg`). On an
+  average, a distinct count or a masked column it says "—"; if the rows arrived cut,
+  none is computed. The total of everything stays beside it, as "Total sin filtrar".
+- **Version 3 of the `table` widget**, with two cell shapes chosen by whoever builds the page:
+  `status` (color and icon per value, in `marks`) and `progress` (bar and percentage against the comparison
+  measure or against `full`). Nothing is decided by the column name or by its values.
+  Against a measure in another currency or unit there is no progress (ADR 0223). Versions 1 and 2 stay
+  frozen and are converted without changing anything.
+- **Each filter is a chip** that opens on touching it and says what is set. The selectors of the
+  lists (`ListToolbar`) and the order on the phone are buttons with a menu (`ChoiceMenu`), with a
+  hidden field so that the list is still a form.
+- **`Popover` in `@mixto/ui`**, on `@radix-ui/react-popover`, of the same family as the menus
+  already used.
 
-## Consecuencias
+## Consequences
 
-La regla de qué se puede sumar vive en dos lados: el motor la dice en `agg` y la tabla la aplica
-(`combineOf`). Una agregación nueva queda como «—» hasta que se agregue ahí: falta un total, pero
-no sale uno mal calculado. Sin JavaScript, un selector de lista no se puede cambiar.
+The rule of what can be added up lives on two sides: the engine says it in `agg` and the table applies it
+(`combineOf`). A new aggregation stays as "—" until it is added there: a total is missing, but
+none comes out wrongly computed. Without JavaScript, a list selector cannot be changed.
 
-## Arreglos de la revisión (27-dic)
+## Fixes from the review (27-Dec)
 
-- Los números de las fichas de filtro se escriben con el formato del espacio, no con el del idioma
+- The numbers of the filter chips are written with the format of the workspace, not with that of the language
   (ADR 0229).
-- Con un tope de filas sin fila del resto no hay total filtrado: las filas que llegan son solo las
-  primeras.
-- Un avance con una comparación elegida que no llega queda como valor: no se toma el 100 % de la
-  columna.
+- With a row cap without a rest row there is no filtered total: the rows that arrive are only the
+  first ones.
+- A progress with a chosen comparison that does not arrive stays as a value: the 100% of the
+  column is not taken.

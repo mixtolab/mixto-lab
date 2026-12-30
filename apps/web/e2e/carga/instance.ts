@@ -1,10 +1,10 @@
 /**
- * Una instancia de la prueba de carga (tarea 24 de F1, ADR 0114): un proceso de Node de verdad con
- * su propio pool de conexiones a la base y el motor de consultas real. La prueba la lanza con `tsx`.
+ * An instance of the load test (task 24 of F1, ADR 0114): a real Node process with its own pool of
+ * connections to the database and the real query engine. The test launches it with `tsx`.
  *
- * Hace lo que dice su plan (`zz_load_plan`) cuando la prueba escribe `go`, anota cada resultado en
- * `zz_load_event` y, cuando la prueba escribe `stop`, anota sus cuentas y sale. Si la prueba muere,
- * el canal de entrada se cierra y la instancia sale sola: nunca queda una suelta.
+ * It does what its plan (`zz_load_plan`) says when the test writes `go`, notes each result in
+ * `zz_load_event` and, when the test writes `stop`, notes its counts and exits. If the test dies,
+ * the input channel closes and the instance exits on its own: none is ever left loose.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { actorFromMember, isAppError } from "@mixto/core";
@@ -25,7 +25,7 @@ const instance = need("LOAD_INSTANCE");
 const url = need("LOAD_DATABASE_URL");
 const poolMax = Number(need("LOAD_POOL_MAX"));
 
-// Si la prueba muere, el canal se cierra y esta instancia también.
+// If the test dies, the channel closes and this instance too.
 process.stdin.on("end", () => process.exit(3));
 process.stdin.on("close", () => process.exit(3));
 process.stdin.resume();
@@ -53,9 +53,10 @@ async function control(key: string): Promise<string | null> {
 }
 
 /**
- * Lo que se anota de un error: la cadena entera (drizzle envuelve el de la base en `cause`), con el
- * código y el `where` de cada uno, y la pila del primero si no es de la app. Un error que no es un
- * rechazo con su razón no se repite a pedido: tiene que dejar con qué explicarlo.
+ * What is noted of an error: the whole chain (drizzle wraps the database one in `cause`), with the
+ * code and the `where` of each, and the stack of the first if it is not the app's. An error that is
+ * not a rejection with its reason does not repeat on demand: it has to leave something to explain
+ * it with.
  */
 function describeError(error: unknown): string | null {
   if (error === undefined) return null;
@@ -127,9 +128,10 @@ async function perform(row: PlanRow): Promise<void> {
       await runQuery(deps, actor, row.workspace_id, { target, params: {}, origin: "editor" });
       await note({ ...who, outcome: "ok" });
     } else if (row.kind === "refresh") {
-      // El refresco de lo vencido, por el mismo camino que lo pide la caché (ADR 0111): con su llave,
-      // la señal escrita en el mismo pedido y el candado de la conexión. Un candado que no se suelta a
-      // tiempo es `busy` (la caché responde `unavailable` y sigue entregando lo vencido), nunca un error.
+      // The refresh of the expired, through the same path the cache asks for it (ADR 0111): with its key,
+      // the signal written in the same request and the connection lock. A lock that is not released in
+      // time is `busy` (the cache responds `unavailable` and keeps delivering the expired), never an
+      // error.
       const queued = await enqueue(
         deps,
         actor,
@@ -158,12 +160,12 @@ async function perform(row: PlanRow): Promise<void> {
   }
 }
 
-/** El que trabaja la cola de consultas largas: llamadas seguidas, como el programador de tareas. */
+/** The one that works the long query queue: consecutive calls, like the task scheduler. */
 let working = true;
 async function worker(): Promise<void> {
   while (working) {
     try {
-      // Una toma por llamada: así el orden en que se toman las consultas largas se ve entero.
+      // One take per call: that way the order in which the long queries are taken is seen whole.
       const done = await runQueryJobs(deps, { maxWhole: 1, maxTotal: 1 });
       if (done.claimed === 0) await new Promise((resolve) => setTimeout(resolve, 20));
     } catch {
@@ -190,9 +192,9 @@ async function main(): Promise<void> {
     sql`select kind, tag, user_id, workspace_id, connection_id, gate, repeat, phase
         from zz_load_plan where instance = ${instance} order by id`,
   );
-  // Todas a la vez: cada fila del plan es una persona pidiendo (o una persona pidiendo `repeat`
-  // veces). Las de la fase n (desde la 2) piden cuando la prueba escribe `go<n>`, sin esperar a que
-  // terminen las de las fases anteriores: así la prueba ordena quién llega antes a una cola.
+  // All at once: each plan row is a person asking (or a person asking `repeat` times). Those of
+  // phase n (from 2 on) ask when the test writes `go<n>`, without waiting for those of earlier
+  // phases to finish: that way the test orders who reaches a queue first.
   const ask = (phase: number) =>
     plan.rows
       .filter((row) => row.phase === phase)
@@ -210,10 +212,11 @@ async function main(): Promise<void> {
       requests.push(...ask(phase));
     }
   })();
-  // Como antes: que falle la espera de una fase no tumba la instancia; lo que se pidió se espera igual.
+  // As before: a failed wait for a phase does not bring down the instance; what was asked is waited for
+  // all the same.
   const requested = Promise.allSettled([later]).then(() => Promise.allSettled(requests));
-  // El que trabaja la cola de consultas largas arranca cuando la prueba lo dice: así la prueba deja
-  // todo pedido antes de que se tome el primero, y mira en qué orden se toman.
+  // The one that works the long query queue starts when the test says so: that way the test leaves
+  // everything asked before the first is taken, and looks at the order they are taken in.
   while ((await control(`work:${instance}`)) === null) {
     if ((await control(`stop:${instance}`)) !== null) break;
     await new Promise((resolve) => setTimeout(resolve, 20));

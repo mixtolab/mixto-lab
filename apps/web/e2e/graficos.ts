@@ -1,7 +1,7 @@
 /**
- * Un gráfico en pantalla se redibuja al cambiar de modo o de tema, sin recargar, y su aviso sale
- * con el tema bajo la política de contenido de la app (tarea 2 de F2). El gráfico va en lienzo:
- * lo que se mira son sus píxeles. La pantalla es la de gráficos de muestra.
+ * A chart on screen is redrawn on changing mode or theme, without reloading, and its tooltip comes
+ * out with the theme under the app's content policy (task 2 of F2). The chart goes on canvas: what
+ * is looked at are its pixels. The screen is the sample charts one.
  */
 import type { ThemeColorToken, ThemeMode, ThemeOverrides } from "@mixto/core";
 import { expect, type Page, test } from "./fixtures";
@@ -10,7 +10,7 @@ import { guardarTema } from "./temas";
 
 type Locator = ReturnType<Page["locator"]>;
 
-/** Colores que no se parecen entre sí ni a ninguno de fábrica, uno por token mirado. */
+/** Colors that look like neither each other nor any factory one, one per token looked at. */
 const PINTADOS = [
   "background",
   "chart1",
@@ -63,8 +63,8 @@ const COLORES: Record<"uno" | "dos", Record<ThemeMode, Record<Pintado, string>>>
 const tema = (nombre: keyof typeof COLORES): ThemeOverrides => COLORES[nombre];
 
 /**
- * De los colores de los dos temas y los dos modos, cuáles tienen píxeles en el gráfico, como
- * `uno.light.chart1`. Solo cuenta un píxel opaco del color exacto.
+ * Of the colors of the two themes and the two modes, which have pixels in the chart, such as
+ * `uno.light.chart1`. Only an opaque pixel of the exact color counts.
  */
 async function pintado(chart: Locator): Promise<string[]> {
   const buscados = Object.entries(COLORES).flatMap(([nombre, modos]) =>
@@ -87,12 +87,12 @@ async function pintado(chart: Locator): Promise<string[]> {
         counts.set(value, (counts.get(value) ?? 0) + 1);
       }
     }
-    // Más que unos pocos: el borde suavizado de una forma puede dar cualquier color suelto.
+    // More than a few: the smoothed edge of a shape can give any stray color.
     return wanted.filter((w) => (counts.get(w.valor) ?? 0) > 20).map((w) => w.quien);
   }, buscados);
 }
 
-/** Los colores que tienen que verse en un gráfico en reposo, y ninguno más de la lista. */
+/** The colors that have to be seen in a chart at rest, and no other of the list. */
 const enReposo = (nombre: keyof typeof COLORES, modo: ThemeMode, tokens: readonly Pintado[]) =>
   tokens.map((token) => `${nombre}.${modo}.${token}`);
 
@@ -110,7 +110,7 @@ export function recorridoDeLosGraficos(donde: string, medir: (page: Page) => Pro
     await page.getByRole("link", { name: "Ver gráficos de muestra" }).click();
     await page.waitForURL(`**/w/${ESPACIO.direccion}/settings/appearance/charts`);
     await expect(page.getByRole("heading", { name: "Gráficos de muestra" })).toBeVisible();
-    // Una recarga borra esta marca.
+    // A reload erases this mark.
     await page.evaluate(() => Reflect.set(window, "__sinRecarga", true));
 
     const barras = page.getByRole("figure", { name: "Dos series por período" });
@@ -123,7 +123,10 @@ export function recorridoDeLosGraficos(donde: string, medir: (page: Page) => Pro
       await page.getByRole("button", { name: "Menú de la cuenta" }).click();
       await page.getByRole("menuitemradio", { name: opcion }).click();
     };
-    /** Con el cursor encima aparece el aviso: su fondo es el del tema, y se va al salir. */
+    /**
+     * With the cursor over it the tooltip appears: its background is the theme's, and it goes on
+     * leaving.
+     */
     const avisoCon = async (nombre: keyof typeof COLORES, modo: ThemeMode) => {
       await barras.locator("[data-chart]").hover();
       await expect.poll(() => pintado(barras)).toContain(`${nombre}.${modo}.chartTooltip`);
@@ -135,12 +138,12 @@ export function recorridoDeLosGraficos(donde: string, medir: (page: Page) => Pro
     await seVe("uno", "light");
     await avisoCon("uno", "light");
 
-    // El modo, desde el menú de la cuenta.
+    // The mode, from the account menu.
     await elegirModo("Oscuro");
     await seVe("uno", "dark");
     await avisoCon("uno", "dark");
 
-    // Según el sistema: cambia solo, sin tocar la página.
+    // According to the system: it changes on its own, without touching the page.
     await elegirModo("Según el sistema");
     await seVe("uno", "light");
     await page.emulateMedia({ colorScheme: "dark" });
@@ -148,15 +151,16 @@ export function recorridoDeLosGraficos(donde: string, medir: (page: Page) => Pro
     await page.emulateMedia({ colorScheme: "light" });
     await seVe("uno", "light");
 
-    // El tema: se escribe en la base y la pantalla se vuelve a pedir sin recargar. Elegir "Claro"
-    // con el sistema en claro no cambia el modo: lo que cambie es del tema.
+    // The theme: it is written in the database and the screen is asked for again without reloading.
+    // Choosing "Claro" with the system in light does not change the mode: whatever changes is the
+    // theme's.
     await guardarTema(ESPACIO.direccion, tema("dos"));
     await elegirModo("Claro");
     await seVe("dos", "light");
     await avisoCon("dos", "light");
 
-    // El gráfico sigue el ancho de su caja, aunque la ventana no cambie. El ancho se pone por la
-    // propiedad del estilo, que la política de contenido deja.
+    // The chart follows the width of its box, even if the window does not change. The width is set
+    // through the style property, which the content policy allows.
     await barras.locator("[data-chart]").evaluate((box) => {
       if (box instanceof HTMLElement) box.style.width = "240px";
     });

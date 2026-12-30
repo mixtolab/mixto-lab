@@ -1,86 +1,86 @@
-# 0265. Las cuentas sobre tablas grandes usan el índice de la fecha
+# 0265. Calculations over large tables use the date index
 
-Fecha: 2026-12-27. Estado: propuesta. Tarea 23 de F3. Sigue al [ADR 0226](0226-large-tables-are-summarized-at-the-source.md)
-(resumir en la fuente) y al [ADR 0237](0237-the-engine-that-computes-with-the-model.md) (motor del modelo).
+Date: 2026-12-27. Status: proposed. Task 23 of F3. Follows [ADR 0226](0226-large-tables-are-summarized-at-the-source.md)
+(summarizing in the source) and [ADR 0237](0237-the-engine-that-computes-with-the-model.md) (model engine).
 
-## Contexto
+## Context
 
-Con cinco millones de filas, una pregunta al modelo tardaba entre 2 y 10 segundos, y la misma cuenta escrita a mano,
-medio. Un índice en la fecha no ayudaba: siempre se leía la tabla entera. Las causas, medidas una por una:
+With five million rows, a question to the model took between 2 and 10 seconds, and the same calculation written by hand,
+half a second. An index on the date did not help: the whole table was always read. The causes, measured one by one:
 
-1. Cada filtro se escribía como `CASE WHEN ... THEN 1 ELSE 0 END = 1`. La fuente no sabe cuántas filas deja pasar eso:
-   esperaba 127 donde había 2,7 millones, y ordenaba en disco lo que se junta en memoria.
-2. La fecha se comparaba envuelta en otra expresión, y así ningún índice sirve.
-3. Antes de cortar por mes se recorría la tabla para saber entre qué días hay datos, aunque la pregunta ya lo dijera.
-4. Cada columna se leía dos veces «como la entrega el conector», una en la consulta de origen y otra al agrupar. La
-   fuente copia una expresión en cada lugar que la nombra, así que una fórmula se calculaba tres veces por fila.
+1. Each filter was written as `CASE WHEN ... THEN 1 ELSE 0 END = 1`. The source does not know how many rows that lets through:
+   it expected 127 where there were 2.7 million, and sorted on disk what is put together in memory.
+2. The date was compared wrapped in another expression, and that way no index serves.
+3. Before cutting by month the table was walked to know between which days there is data, even if the question already said it.
+4. Each column was read twice "as the connector delivers it", once in the source query and again on grouping. The
+   source copies an expression into each place that names it, so a formula was computed three times per row.
 
-## Decisión
+## Decision
 
-1. **Una comparación se escribe tal cual en el `WHERE`**, donde nulo es lo mismo que falso. Solo dentro de un `not` se
-   vuelve cierta o falsa antes de darla vuelta.
-2. **Una fecha se compara sin envolverla.** Lo que el conector entrega vacío (una fecha sin fin, o fuera de los años 0001
-   a 9999) queda afuera con una segunda condición, que también usa el índice. «Después de un día» se escribe como
-   «desde el siguiente», y no como «no hasta ese».
-3. **En el modelo, lo que se le compara a la fecha de la tabla va junto a la tabla**, no afuera de las uniones. De una foto,
-   solo por la fecha de la foto: por cualquier otra columna, buscar llaves repetidas miraría menos filas. Una fecha
-   ya comparada se lee sin volver a mirar sus límites.
-4. **Los días salen de la pregunta si los dice**, son pocos tramos (hasta 400) y están entre los años 100 y 9899: en los
-   bordes del calendario un período puede empezar o terminar en un día que no se escribe. Si no, se pregunta a los
-   datos, como antes, con una consulta que saca el primero y el último del índice. De un momento siempre se pregunta,
-   porque hay que ver un valor para saber si trae zona.
-5. **Una columna ya leída se nombra y nada más** (`SourceColumnRef.clean`). El resultado de una fórmula por fila queda detrás
-   de una segunda barrera del dialecto, para que se calcule una vez y se nombre en todos lados.
-6. **Un número aproximado se escribe y se vuelve a leer una vez, no tres.** Si es finito se mira en el número.
+1. **A comparison is written as is in the `WHERE`**, where null is the same as false. Only inside a `not` is it
+   turned into true or false before flipping it.
+2. **A date is compared without wrapping it.** What the connector delivers empty (a date without end, or outside the years 0001
+   to 9999) is left out with a second condition, which also uses the index. "After a day" is written as
+   "from the next one", and not as "not up to that one".
+3. **In the model, what is compared to the table's date goes next to the table**, not outside the joins. Of a snapshot,
+   only by the date of the snapshot: by any other column, looking for repeated keys would look at fewer rows. A date
+   already compared is read without looking at its limits again.
+4. **The days come out of the question if it says them**, they are few stretches (up to 400) and are between the years 100 and 9899: at the
+   edges of the calendar a period may start or end on a day that is not written. If not, the data is asked,
+   as before, with a query that takes the first and the last from the index. Of a moment it is always asked,
+   because one has to see a value to know whether it brings a zone.
+5. **An already read column is named and nothing else** (`SourceColumnRef.clean`). The result of a formula per row stays behind
+   a second barrier of the dialect, so that it is computed once and named everywhere.
+6. **An approximate number is written and read back once, not three times.** Whether it is finite is looked at in the number.
 
-Vale para todo lo que se resume en la fuente, también los widgets sin modelo (los puntos 1, 2 y 6). El contrato del
-conector no cambia, y una fuente que no declara fórmulas tampoco nota nada.
+It holds for everything that is summarized in the source, also the widgets without a model (points 1, 2 and 6). The connector
+contract does not change, and a source that does not declare formulas notices nothing either.
 
-## Cuánto tarda
+## How long it takes
 
-Postgres 16 local, 5.065.200 filas (579 MB) y 18 meses de ellas (2,7 millones), de punta a punta:
+Local Postgres 16, 5,065,200 rows (579 MB) and 18 months of them (2.7 million), end to end:
 
-| Pregunta                                   | Antes       | Ahora       |
-| ------------------------------------------ | ----------- | ----------- |
-| Venta por mes                              | 5,1 s       | 1,2 a 1,3 s |
-| Venta por día                              | 2,4 s       | 0,9 s       |
-| Unidades por precio, por mes               | 3,7 s       | 1,7 a 2,4 s |
-| Una fórmula con condiciones, por mes       | 5,2 s       | 2,0 s       |
-| Una división por fila, por mes             | 9,6 s       | 1,6 a 2,9 s |
-| Texto dentro de la fórmula, por mes        | 7,0 s       | 2,8 a 4,3 s |
-| Fechas dentro de la fórmula, por mes       | 9,9 s       | 3,3 s       |
-| Acumulado por mes                          | 3,3 s       | 1,0 a 1,2 s |
-| Contra el año anterior, por mes            | 7,1 s       | 2,8 a 3,7 s |
-| Una semana por día, sin índice en la fecha | 0,7 s       | 0,4 a 0,6 s |
-| Una semana por día, con índice en la fecha | 0,7 a 1,0 s | 0,02 s      |
+| Question                                    | Before       | Now          |
+| ------------------------------------------- | ------------ | ------------ |
+| Sales by month                              | 5.1 s        | 1.2 to 1.3 s |
+| Sales by day                                | 2.4 s        | 0.9 s        |
+| Units by price, by month                    | 3.7 s        | 1.7 to 2.4 s |
+| A formula with conditions, by month         | 5.2 s        | 2.0 s        |
+| A division per row, by month                | 9.6 s        | 1.6 to 2.9 s |
+| Text inside the formula, by month           | 7.0 s        | 2.8 to 4.3 s |
+| Dates inside the formula, by month          | 9.9 s        | 3.3 s        |
+| Running total by month                      | 3.3 s        | 1.0 to 1.2 s |
+| Against the previous year, by month         | 7.1 s        | 2.8 to 3.7 s |
+| A week by day, without an index on the date | 0.7 s        | 0.4 to 0.6 s |
+| A week by day, with an index on the date    | 0.7 to 1.0 s | 0.02 s       |
 
-La máquina es compartida: entre una corrida y otra hay hasta un tercio de diferencia.
+The machine is shared: between one run and another there is up to a third of difference.
 
-A mano, la venta por mes tarda 0,5 s porque Postgres la reparte entre varios procesos. Con uno solo tarda cerca de lo
-mismo que ahora el motor.
+By hand, sales by month takes 0.5 s because Postgres spreads it among several processes. With a single one it takes about the
+same as the engine now.
 
-## Lo que queda, y no se hace aquí
+## What remains, and is not done here
 
-**El conector lee con un cursor, y Postgres no reparte entre procesos lo que se lee así.** Es lo que falta para llegar al
-medio segundo. El cursor existe para que un resultado grande no se cargue entero en memoria y para cortar a tiempo.
-Un resumen devuelve pocas filas y podría ir sin él, pero hay que decidir cómo se corta uno que no resultó chico.
-Queda propuesto como una tarea del conector.
+**The connector reads with a cursor, and Postgres does not spread among processes what is read that way.** It is what is missing to get to
+half a second. The cursor exists so that a large result is not loaded whole into memory and so as to cut in time.
+A summary returns few rows and could go without it, but it has to be decided how one that did not turn out small is cut.
+It is left proposed as a task of the connector.
 
-## Supuestos, y qué pasa si fallan
+## Assumptions, and what happens if they fail
 
-- **Una barrera no cambia el resultado.** Es la que ya prueba la conformidad del conector. Si una fuente la ignorara, la
-  fórmula se calcularía de más, con la misma cifra. La primera barrera, la de los permisos, no se tocó.
-- **Comparar fechas no falla nunca**, así que hacerlo antes de mirar los permisos no delata ninguna fila. Solo las
-  fechas se llevan junto a la tabla.
-- **Las sumas de números aproximados pueden cambiar en el último dígito**, porque la fuente junta las filas en otro orden
-  (ya lo decía el ADR 0226).
-- **Si la pregunta dice los días y llegan filas nuevas de otro día**, no cuentan, igual que antes. Si no los dice, la marca de
-  «los datos cambiaron» sigue como estaba.
+- **A barrier does not change the result.** It is the one the connector's conformance suite already tests. If a source ignored it, the
+  formula would be computed more times than needed, with the same figure. The first barrier, that of the permissions, was not touched.
+- **Comparing dates never fails**, so doing it before looking at the permissions gives away no row. Only the
+  dates are taken next to the table.
+- **Sums of approximate numbers may change in the last digit**, because the source puts the rows together in another order
+  (ADR 0226 already said so).
+- **If the question says the days and new rows of another day arrive**, they do not count, the same as before. If it does not say them, the mark of
+  "the data changed" stays as it was.
 
-## Pruebas
+## Tests
 
-- `query-pushdown.test.ts`: los filtros dan lo mismo en la fuente que en la app, ahora también con fechas vacías, sin fin y
-  de antes del año 1, y con 18 filtros más.
-- `model-engine.test.ts`, «tablas grandes»: el plan de la fuente busca por el índice (por cada nivel, con permisos, en otra
-  moneda, comparando y con fotos); una fórmula se calcula exactamente una vez por fila; las fechas raras no cuentan en
-  ningún rango. No depende de cuánto tarda nada.
+- `query-pushdown.test.ts`: the filters give the same in the source as in the app, now also with empty dates, without end and
+  from before year 1, and with 18 more filters.
+- `model-engine.test.ts`, "large tables": the source plan searches by the index (for each level, with permissions, in another
+  currency, comparing and with snapshots); a formula is computed exactly once per row; odd dates do not count in
+  any range. It does not depend on how long anything takes.

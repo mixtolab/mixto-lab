@@ -1,79 +1,76 @@
-# 0107. Las suites de un servicio real no se saltan calladas
+# 0107. Real-service suites are not skipped silently
 
-Fecha: 2026-11-22. Estado: aceptada, revisada (frontera F1-3). Salió de la tarea 29 (Redis, otro pendiente, ADR 0097)
-y vale para toda suite que necesite un servicio de verdad. Decisión nueva, no pedida por el plan;
-lo marcado como propuesta no estaba pedido.
+Date: 2026-11-22. Status: accepted, reviewed (boundary F1-3). It came out of task 29 (Redis, other
+pending, ADR 0097) and applies to every suite that needs a real service. A new decision, not requested
+by the plan; what is marked as a proposal was not asked for.
 
-## Qué pasaba
+## What was happening
 
-Las suites de Redis corren contra un Redis de verdad (`TEST_REDIS_URL`) y, sin la variable, se
-saltan para poder correr todo en una máquina sin Docker. El control local y el CI exportaban la
-variable, pero **turbo la filtraba**: `turbo.json` solo deja pasar `TEST_DATABASE_URL`,
-`TEST_S3_*` y `MIXTO_TEST_*` (`passThroughEnv`). Resultado, medido: con turbo
-`redis.test.ts (3 tests | 1 skipped)` y `result-cache-redis.test.ts (1 test | 1 skipped)`; sin
-turbo, 49 y 1. El control salió verde con 4611 pruebas y la caché sin probar contra ningún Redis,
-y lo mismo habría pasado en GitHub. Un salto callado en el CI es una suite que dejó de probar sin
-que nadie lo vea. Hoy nada lo impedía: Postgres falla fuerte si falta `TEST_DATABASE_URL`, pero
-S3 y Redis se saltan. Los `MIXTO_TEST_*` que había eran solo perillas de la compuerta de
-conexiones.
+The Redis suites run against a real Redis (`TEST_REDIS_URL`) and are skipped without the variable, so
+that everything can run on a machine without Docker. The local control and CI exported the variable, but
+**turbo filtered it out**: `turbo.json` only lets through `TEST_DATABASE_URL`, `TEST_S3_*` and
+`MIXTO_TEST_*` (`passThroughEnv`). Result, measured: with turbo `redis.test.ts (3 tests | 1 skipped)`
+and `result-cache-redis.test.ts (1 test | 1 skipped)`; without turbo, 49 and 1. The control run came out
+green with 4611 tests while the cache was tested against no Redis at all, and the same would have
+happened on GitHub. A silent skip in CI is a suite that stopped testing with nobody noticing. Nothing
+prevented it: Postgres fails loudly if `TEST_DATABASE_URL` is missing, but S3 and Redis are skipped. The
+only `MIXTO_TEST_*` variables were connection-gate knobs.
 
-## Decisión
+## Decision
 
-1. **`turbo.json` deja pasar `TEST_REDIS_URL`**, como las de S3. (Como las otras, no entra en el
-   hash de turbo: una corrida con caché de turbo puede devolver un resultado hecho sin Redis. El
-   control local y el CI corren sin caché.)
+1. **`turbo.json` passes `TEST_REDIS_URL` through**, like the S3 ones. (Like the others, it is not part
+   of turbo's hash: a cached turbo run can return a result produced without Redis. The local control and
+   CI run without cache.)
 
-   **Nota del 26-nov-2026:** la tarea `test` ya no usa la caché de turbo, así que un
-   resultado hecho sin el servicio no se repite ([ADR 0165](0165-tests-run-without-the-turbo-cache.md)).
-2. **`MIXTO_TEST_REQUIRE_SERVICES`** (propuesta): una lista de servicios, separados por comas
-   (`redis`, `s3`), que la corrida **exige**. Si un servicio está en la lista y falta una de sus
-   variables, su suite falla diciendo cuál falta; si no está en la lista, se salta como siempre.
-   Los nombres válidos son una lista cerrada (`KNOWN_TEST_SERVICES`): un nombre que no existe
-   (`rdis`) es un error, no un servicio que nadie exige. Una variable en blanco cuenta como
-   faltante. Pasa por turbo con `MIXTO_TEST_*`.
-3. **Una regla, dos herramientas.** La regla (`checkService`: `ready`, `fail` o `skip`) está en
-   `packages/platform/src/testing/services-env.ts`, que no importa vitest ni Playwright
-   (`@mixto/platform/testing/services`). Para vitest, `serviceSuite(servicio, variables, título,
-   cuerpo)` (`testing/services.ts`) registra el cuerpo, o una prueba que falla, o la suite
-   saltada. Los recorridos de Playwright usan `checkService` y registran su propia prueba que
-   falla (`e2e/arranque-redis.spec.ts`).
-4. **Aplicado a Redis** (`redis.test.ts`, `result-cache-redis.test.ts`, la variante de Redis de
-   `query-cache.test.ts` y el recorrido `arranque-redis`). **Queda listo para S3**
-   (`files.test.ts`, la parte S3 de `result-cache.test.ts` y los recorridos con `FLOWS_S3`), que
-   no se tocó aquí porque otra tarea trabaja en esos archivos; va en un issue aparte.
-5. **`ci.yml`** pone `MIXTO_TEST_REQUIRE_SERVICES: redis` en los trabajos `test` y `flows`, junto a
-   su servicio de Redis. Por ahora solo `redis`.
-6. **El control local** tiene que exportar, para que corran todas las de Redis (también el
-   recorrido): `TEST_REDIS_URL` (sin clave, `redis://localhost:6450` sirve; las pruebas usan un
-   prefijo propio, el recorrido la base 11 y hace `SCRIPT FLUSH`, así que el Redis necesita al
-   menos 12 bases, 16 de fábrica, y no puede restringir `CLIENT LIST`, `KEYS` ni `SCRIPT`) y
-   `MIXTO_TEST_REQUIRE_SERVICES=redis`. Para los recorridos además `FLOWS_ADMIN_DATABASE_URL`, como
-   siempre; el modo serverless del recorrido de Redis pide también `TEST_S3_*` (se salta sin
-   ellas mientras S3 no se exija).
+   **Note of 26-Nov-2026:** the `test` task no longer uses turbo's cache, so a result produced without
+   the service is not replayed ([ADR 0165](0165-tests-run-without-the-turbo-cache.md)).
+2. **`MIXTO_TEST_REQUIRE_SERVICES`** (proposal): a comma-separated list of services (`redis`, `s3`) that
+   the run **requires**. If a listed service is missing one of its variables, its suite fails and says
+   which; if it is not listed, it is skipped as usual. Valid names are a closed list
+   (`KNOWN_TEST_SERVICES`): a nonexistent name (`rdis`) is an error, not a service nobody requires. A
+   blank variable counts as missing. It passes through turbo under `MIXTO_TEST_*`.
+3. **One rule, two tools.** The rule (`checkService`: `ready`, `fail` or `skip`) is in
+   `packages/platform/src/testing/services-env.ts`, which imports neither vitest nor Playwright
+   (`@mixto/platform/testing/services`). For vitest, `serviceSuite(servicio, variables, título, cuerpo)`
+   (`testing/services.ts`) registers the body, or a failing test, or the skipped suite. The Playwright
+   walkthroughs use `checkService` and register their own failing test (`e2e/arranque-redis.spec.ts`).
+4. **Applied to Redis** (`redis.test.ts`, `result-cache-redis.test.ts`, the Redis variant of
+   `query-cache.test.ts` and the `arranque-redis` walkthrough). **S3 is left ready** (`files.test.ts`,
+   the S3 part of `result-cache.test.ts` and the walkthroughs with `FLOWS_S3`); it was not touched here
+   because another task is working on those files; it goes in a separate issue.
+5. **`ci.yml`** sets `MIXTO_TEST_REQUIRE_SERVICES: redis` in the `test` and `flows` jobs, next to their
+   Redis service. Only `redis` for now.
+6. **The local control** has to export the following so that all the Redis suites run (the walkthrough
+   too): `TEST_REDIS_URL` (without a password, `redis://localhost:6450` works; the tests use their own
+   prefix, the walkthrough uses database 11 and runs `SCRIPT FLUSH`, so Redis needs at least 12
+   databases (16 by default) and must not restrict `CLIENT LIST`, `KEYS` or `SCRIPT`) and
+   `MIXTO_TEST_REQUIRE_SERVICES=redis`. For the walkthroughs also `FLOWS_ADMIN_DATABASE_URL`, as always;
+   the Redis walkthrough's serverless mode also requires `TEST_S3_*` (it is skipped without them while
+   S3 is not required).
 
-## Qué supone, y qué pasa si falla
+## What it assumes, and what happens if it fails
 
-- **Que quien pone la variable en la lista tiene su servicio levantado.** Si no, la corrida falla
-  a la vista, nunca pasa en silencio: es el punto. Quien corra en local sin Docker no la pone y
-  se salta como siempre.
-- **Que el nombre del servicio está bien escrito**: la lista cerrada lo comprueba.
-- Una suite que no use el ayudante sigue pudiendo saltarse callada. No hay cómo obligarlo desde
-  fuera; la regla es que toda suite de servicio real lo use (ver abajo).
+- **That whoever lists a service has it running.** If not, the run fails visibly, never silently
+  passing: that is the point. Anyone running locally without Docker does not set it and things are
+  skipped as usual.
+- **That the service name is spelled right**: the closed list checks it.
+- A suite that does not use the helper can still be skipped silently. There is no way to force this from
+  outside; the rule is that every real-service suite uses it (see below).
 
-## Pruebas
+## Tests
 
-`packages/platform/src/testing/services.test.ts`, **sin depender de Docker**: la lectura de la
-lista, el nombre inválido, `ready`/`fail`/`skip`, y `serviceSuite` con un registro de mentira que
-anota qué se registró: con las variables registra la suite; sin ellas y sin exigirlo la salta; sin
-ellas y exigiéndolo registra una prueba cuyo cuerpo lanza diciendo cuál falta. Comprobado además
-corriendo las suites reales: sin la variable y sin exigirla se saltan; sin la variable y exigiéndola
-fallan con `The redis service is required … TEST_REDIS_URL is missing`; con Redis pasan. El
-recorrido de Playwright, igual (los tres casos).
+`packages/platform/src/testing/services.test.ts`, **without depending on Docker**: parsing the list, the
+invalid name, `ready`/`fail`/`skip`, and `serviceSuite` with a fake registrar that records what was
+registered: with the variables it registers the suite; without them and not required, it skips it;
+without them and required, it registers a test whose body throws saying which is missing. Also checked
+by running the real suites: without the variable and not required they are skipped; without the variable
+and required they fail with `The redis service is required … TEST_REDIS_URL is missing`; with Redis they
+pass. Likewise the Playwright walkthrough (all three cases).
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Toda suite nueva que necesite un servicio real** usa `serviceSuite` (vitest) o `checkService`
-  (Playwright), y el servicio se suma a `KNOWN_TEST_SERVICES`.
-- **S3** (issue aparte): aplicar el ayudante a `files.test.ts`, a la parte S3 de
-  `result-cache.test.ts` y a los recorridos con `FLOWS_S3`, y sumar `s3` a la lista del `ci.yml`.
-- Postgres ya falla fuerte sin su variable; no necesita la lista.
+- **Every new suite that needs a real service** uses `serviceSuite` (vitest) or `checkService`
+  (Playwright), and the service is added to `KNOWN_TEST_SERVICES`.
+- **S3** (separate issue): apply the helper to `files.test.ts`, to the S3 part of
+  `result-cache.test.ts` and to the walkthroughs with `FLOWS_S3`, and add `s3` to the list in `ci.yml`.
+- Postgres already fails loudly without its variable; it does not need the list.

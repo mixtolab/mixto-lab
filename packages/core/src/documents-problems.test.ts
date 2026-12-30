@@ -14,7 +14,7 @@ import {
 } from "./documents-problems";
 import { validatePage } from "./page-document";
 
-// Un documento inventado con dos versiones: la 2 cambia el nombre de `nombre` a `titulo`.
+// A made-up document with two versions: 2 changes the name from `nombre` to `titulo`.
 const v1 = z.strictObject({ nombre: z.string().min(1), tags: z.array(z.string()).max(2) });
 const v2 = z.strictObject({ titulo: z.string().min(1), tags: z.array(z.string()).max(2) });
 const nota = defineDocument({
@@ -67,8 +67,8 @@ describe("checkDocumentStructure", () => {
 });
 
 describe("un documento con más problemas de los que el esquema puede juntar", () => {
-  // Una lista sin tope dentro de un mapa: Zod agrega los problemas de la lista con
-  // `push(...lista)`, y con 400.000 pasa el tope de argumentos y lanza RangeError.
+  // An uncapped list inside a map: Zod adds the list's problems with `push(...list)`, and with
+  // 400,000 it passes the argument cap and throws RangeError.
   const filas = z.strictObject({ filas: z.record(z.string(), z.array(z.string())) });
   const ancho = defineDocument({
     kind: "ancho-de-prueba",
@@ -86,7 +86,7 @@ describe("un documento con más problemas de los que el esquema puede juntar", (
   });
 
   it("un error del esquema que no es ese se lanza tal cual", () => {
-    // El error salta dentro del esquema, al leer el valor de una clave del mapa.
+    // The error is thrown inside the schema, on reading the value of a key of the map.
     const raw = {
       schemaVersion: 1,
       filas: {
@@ -100,9 +100,9 @@ describe("un documento con más problemas de los que el esquema puede juntar", (
 });
 
 describe("cada origen de un aviso de tamaño de Zod cae en la razón que le toca", () => {
-  // Cada caso es un esquema real de Zod con un valor que pasa su tope y otro que no llega a su
-  // piso: el origen lo pone la librería, no la prueba. `null`: ninguna razón de la lista lo
-  // describe, así que sale `invalid`.
+  // Each case is a real Zod schema with a value that passes its cap and another that does not reach
+  // its floor: the origin is set by the library, not by the test. `null`: no reason on the list
+  // describes it, so `invalid` comes out.
   type Side = readonly [schema: z.ZodType, value: unknown];
   interface OriginCase {
     readonly big: Side;
@@ -142,8 +142,8 @@ describe("cada origen de un aviso de tamaño de Zod cae en la razón que le toca
       small: [z.file().min(1), new File([], "a")],
       reasons: null,
     },
-    // No está en el tipo de Zod: es lo que dice de un tope de largo sobre algo que no es ni texto
-    // ni lista.
+    // It is not in Zod's type: it is what it says of a length cap on something that is neither text
+    // nor list.
     unknown: {
       big: [z.custom().check(z.maxLength(1)), { length: 2 }],
       small: [z.custom().check(z.minLength(2)), { length: 1 }],
@@ -174,7 +174,7 @@ describe("cada origen de un aviso de tamaño de Zod cae en la razón que le toca
   }
 
   it("un aviso sin origen no se dice como una lista", () => {
-    // Un tope que no es número ni fecha: Zod no pone origen.
+    // A cap that is neither number nor date: Zod sets no origin.
     const issues = z
       .custom()
       .check(z.lte("a" as unknown as number))

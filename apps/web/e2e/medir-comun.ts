@@ -1,10 +1,10 @@
 /**
- * Piezas comunes de las mediciones de la vara de F1 (tarea 21, ADR 0124): `medir-vara-f1.ts` (la app
- * construida, por HTTP y con el navegador) y `medir-motor.ts` (el motor, en proceso). No son pruebas:
- * dicen cuánto tarda algo y no afirman nada sobre el reloj.
+ * Common pieces of the measurements of the F1 bar (task 21, ADR 0124): `medir-vara-f1.ts` (the built
+ * app, over HTTP and with the browser) and `medir-motor.ts` (the engine, in process). They are not
+ * tests: they say how long something takes and assert nothing about the clock.
  *
- * Todo lo que se mide va en su propia base y en su propio puerto, nunca en los de los recorridos
- * (`env.ts`): una medición no puede pisar un recorrido ni a otro hilo.
+ * Everything measured goes on its own database and its own port, never on those of the walkthroughs
+ * (`env.ts`): a measurement cannot step on a walkthrough or on another thread.
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -14,21 +14,21 @@ import { closeDatabase, createDatabase, runMigrations } from "@mixto/db";
 import { sql } from "drizzle-orm";
 import { ADMIN_DATABASE_URL } from "./env";
 
-/** El percentil `p` (1 a 100) por rango más cercano, el mismo de `medir-vara.ts` (F0). */
+/** The percentile `p` (1 to 100) by nearest rank, the same as `medir-vara.ts` (F0). */
 export function percentil(valores: readonly number[], p: number): number {
   const orden = [...valores].sort((a, b) => a - b);
   const indice = Math.min(orden.length - 1, Math.ceil((p / 100) * orden.length) - 1);
   return orden[Math.max(0, indice)] ?? 0;
 }
 
-/** La mediana de varias cifras (la de las corridas se saca de los percentiles 95 de cada una). */
+/** The median of several figures (that of the runs is taken from the 95th percentiles of each). */
 export function mediana(valores: readonly number[]): number {
   return percentil(valores, 50);
 }
 
 export const ms = (n: number): string => `${n.toFixed(1)} ms`;
 
-/** Cuántas veces se repite cada medición completa; la cifra que se anota es la mediana de los p95. */
+/** How many times each whole measurement is repeated; the figure noted is the median of the p95s. */
 export function corridas(): number {
   const pedidas = Number(process.env.MEDIR_CORRIDAS ?? "3");
   return Number.isInteger(pedidas) && pedidas >= 1 ? pedidas : 3;
@@ -41,14 +41,14 @@ export async function esperar(url: string, limiteMs: number): Promise<void> {
       const r = await fetch(url, { redirect: "manual" });
       if (r.status < 500) return;
     } catch {
-      // Todavía no escucha.
+      // Not listening yet.
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   throw new Error(`La app no respondió en ${limiteMs} ms`);
 }
 
-/** Pide una dirección y devuelve cuánto tardó en llegar la respuesta entera, en milisegundos. */
+/** Asks for an address and returns how long the whole response took to arrive, in milliseconds. */
 export async function tiempo(
   url: string,
   cabeceras: Record<string, string>,
@@ -67,7 +67,9 @@ export async function tiempo(
   return performance.now() - inicio;
 }
 
-/** Un puerto libre que pide el sistema: nunca uno fijo, y así dos mediciones a la vez no chocan. */
+/**
+ * A free port asked of the system: never a fixed one, so two measurements at once do not collide.
+ */
 export function puertoLibre(): Promise<number> {
   return new Promise((resolve, reject) => {
     const servidor = createServer();
@@ -80,7 +82,7 @@ export function puertoLibre(): Promise<number> {
   });
 }
 
-/** Un nombre de base o de cuenta que no se repite entre corridas ni entre hilos. */
+/** A database or account name that does not repeat between runs or between threads. */
 export function nombreUnico(prefijo: string): string {
   return `${prefijo}_${process.pid}_${Date.now().toString(36)}`;
 }
@@ -91,7 +93,7 @@ export function direccionDe(base: string): string {
   return url.toString();
 }
 
-/** Crea una base nueva con las migraciones aplicadas. Devuelve su dirección y cómo borrarla. */
+/** Creates a new database with the migrations applied. Returns its address and how to drop it. */
 export async function baseNueva(
   nombre: string,
 ): Promise<{ url: string; borrar: () => Promise<void> }> {
@@ -132,9 +134,9 @@ function git(...args: string[]): string {
 }
 
 /**
- * Un trabajo fijo (resumir 4 MB de texto 8 veces), cronometrado 15 veces: la mediana, en milisegundos,
- * es el índice de la máquina en ese momento. Mide lo que la carga de otros procesos le quita a este: la
- * misma cifra en dos mediciones dice que el equipo rendía igual; el doble, que rendía la mitad.
+ * A fixed job (summarizing 4 MB of text 8 times), timed 15 times: the median, in milliseconds, is the
+ * machine index at that moment. It measures what the load of other processes takes from this one: the
+ * same figure in two measurements says the machine performed the same; double, that it performed half.
  */
 export function indiceDeLaMaquina(): number {
   const bloque = Buffer.alloc(4 * 2 ** 20, "mixto");
@@ -154,9 +156,9 @@ export interface Maquina {
 }
 
 /**
- * Lo que hace falta para repetir o para dudar de una cifra: la máquina, la versión de Node, la
- * revisión de main sobre la que se midió y la carga que tenía el equipo. Una medición hecha con el
- * equipo ocupado vale poco: la carga de un minuto se anota al empezar y al terminar.
+ * What is needed to repeat or to doubt a figure: the machine, the Node version, the revision of
+ * main it was measured on and the load the machine had. A measurement made with the machine busy is
+ * worth little: the one-minute load is noted at the start and at the end.
  */
 export function describirMaquina(): Maquina {
   const procesador = cpus();
@@ -179,9 +181,9 @@ export function describirMaquina(): Maquina {
 }
 
 /**
- * Texto que dice en qué estado estaba el equipo: la carga y el índice de la máquina al terminar. Si la
- * carga pasó de la mitad de los núcleos o el índice cambió más de la mitad entre el comienzo y el final,
- * avisa que las cifras son orientativas: hubo otro trabajo en el equipo y hay que repetirlas.
+ * Text that says what state the machine was in: the load and the machine index at the end. If the load
+ * passed half the cores or the index changed more than half between start and end, it warns that the
+ * figures are indicative: there was other work on the machine and they have to be repeated.
  */
 export function avisoDeCarga(maquina: Maquina): string {
   const nucleos = cpus().length;

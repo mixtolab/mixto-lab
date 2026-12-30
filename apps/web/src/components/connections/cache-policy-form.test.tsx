@@ -1,7 +1,7 @@
 /**
- * La política de caché por defecto de la conexión, vista como HTML del servidor (tarea 31 de F1):
- * antes de leerla dice que está cargando, en los dos idiomas. Lo que pasa al elegir y guardar lo
- * cubre el recorrido `e2e/editor-catalogo-y-cache-conexion.spec.ts`, y el servicio, `cache-settings.test.ts`.
+ * The default cache policy of the connection, seen as server HTML (task 31 of F1): before reading it, it says
+ * it is loading, in both languages. What happens on choosing and saving is covered by the walkthrough
+ * `e2e/editor-catalogo-y-cache-conexion.spec.ts`, and the service, `cache-settings.test.ts`.
  */
 import { NextIntlClientProvider } from "next-intl";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -32,7 +32,7 @@ describe("la política por defecto de la conexión", () => {
     expect(html).toContain("Rige hoy en esta conexión");
     expect(html).toContain("sin caché");
     expect(html).toContain("la de la instalación");
-    // Sin política propia el formulario parte de "usar la de la instalación".
+    // Without its own policy the form starts from "use that of the installation".
     expect(html).toContain(
       '<option value="inherit" selected="">Usar la de la instalación</option>',
     );

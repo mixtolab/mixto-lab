@@ -1,9 +1,9 @@
 /**
- * La migración "query_person_limits" (tarea 24, ADR 0114): `query_slot` pasa a decir de quién es
- * cada lugar y con qué topes se tomó, y nace `query_person_lock`. Los lugares son préstamos con
- * vencimiento: la migración los vacía, y las consultas largas abiertas que apuntaban a uno dejan de
- * apuntarle. Se aplica sobre una base escrita como la escribe main (con lugares vigentes y
- * consultas que los apuntan), dos veces seguidas, y sin errores.
+ * The migration "query_person_limits" (task 24, ADR 0114): `query_slot` now says whose each slot is
+ * and with what caps it was taken, and `query_person_lock` is born. Slots are loans with an expiry:
+ * the migration empties them, and the open long queries that pointed to one stop pointing to it. It
+ * is applied on a database written as main writes it (with current slots and queries that point to
+ * them), twice in a row, and without errors.
  */
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,7 +21,7 @@ interface Journal {
   entries: { idx: number; tag: string; when: number }[];
 }
 
-/** Copia de la carpeta de migraciones con solo las anteriores a esta, buscada por su nombre. */
+/** A copy of the migrations folder with only those before this one, searched by its name. */
 function migrationsBefore(): string {
   const folder = mkdtempSync(join(tmpdir(), "mixto-migrations-"));
   mkdirSync(join(folder, "meta"));
@@ -45,7 +45,7 @@ async function columnsOf(db: Database, table: string): Promise<string[]> {
   return (result.rows as { column_name: string }[]).map((r) => r.column_name);
 }
 
-/** Lo que main escribía: un espacio, una conexión, lugares vigentes y consultas que los apuntan. */
+/** What main wrote: a workspace, a connection, current slots and queries that point to them. */
 async function seed(db: Database, slug: string) {
   const workspaceId = uuidv7();
   const userId = uuidv7();
@@ -119,11 +119,12 @@ describe("migración de los topes por persona", { timeout: 30_000 }, () => {
     await runMigrations(db);
     await runMigrations(db);
 
-    // Los lugares vigentes se vaciaron: cada uno pasa a decir de quién es y no hay a quién atribuir.
+    // The current slots were emptied: each one now says whose it is and there is nobody to attribute
+    // it to.
     const slots = await db.execute(sql`select count(*)::int as n from query_slot`);
     expect(slots.rows[0]).toEqual({ n: 0 });
-    // Las consultas abiertas dejan de apuntar a un lugar que ya no existe: al reclamarlas piden uno
-    // nuevo. La que ya terminó conserva su rastro.
+    // The open queries stop pointing to a slot that no longer exists: on claiming them they ask for
+    // a new one. The one that already finished keeps its trace.
     const rows = await db.execute(sql`
       select id, status, slot_id from query_job where connection_id = ${connectionId}`);
     const byId = new Map(
@@ -153,7 +154,7 @@ describe("migración de los topes por persona", { timeout: 30_000 }, () => {
         insert into query_slot (id, connection_id, user_id, max_concurrent, max_per_person, state, expires_at)
         values (${uuidv7()}, ${connectionId}, ${userId}, 0, 6, 'running', now() + interval '1 hour')`),
     ).rejects.toMatchObject({ cause: { constraint: "query_slot_limits_check" } });
-    // Quitar a la persona se lleva su candado y sus lugares.
+    // Removing the person takes their lock and their slots with it.
     await db.execute(sql`delete from "user" where id = ${userId}`);
     const left = await db.execute(sql`
       select (select count(*) from query_slot)::int as slots,
@@ -171,7 +172,7 @@ describe("una instancia vieja que inserta un lugar en medio de la migración", {
     const db = t.db;
     await runMigrations(db, folder);
     const { connectionId } = await seed(db, "conv-0034-medio");
-    // Las sentencias de la migración, una por una, como las corre el migrador dentro de su transacción.
+    // The migration statements, one by one, as the migrator runs them inside its transaction.
     const text = readFileSync(join(MIGRATIONS_DIR, "0034_query_person_limits.sql"), "utf8");
     const statements = text
       .split("--> statement-breakpoint")
@@ -186,9 +187,9 @@ describe("una instancia vieja que inserta un lugar en medio de la migración", {
     const old = await db.$client.connect();
     try {
       await migrating.query("begin");
-      // Hasta vaciar los lugares, inclusive.
+      // Up to emptying the slots, inclusive.
       for (const statement of statements.slice(0, emptied + 1)) await migrating.query(statement);
-      // La instancia vieja inserta un lugar con la forma de antes, justo en medio.
+      // The old instance inserts a slot in the previous shape, right in between.
       const pid = Number((await old.query("select pg_backend_pid() as pid")).rows[0]?.pid);
       let settled: "waiting" | "inserted" | "rejected" = "waiting";
       const inserting = old
@@ -205,8 +206,8 @@ describe("una instancia vieja que inserta un lugar en medio de la migración", {
             settled = "rejected";
           },
         );
-      // El hecho que se espera: la inserción está esperando un candado (o ya terminó, y eso es lo
-      // que da rojo sin el candado de la migración).
+      // The fact waited for: the insert is waiting for a lock (or already finished, and that is
+      // what gives red without the migration's lock).
       for (;;) {
         const blocked = await db.execute(sql`
           select 1 from pg_stat_activity where pid = ${pid} and wait_event_type = 'Lock'`);
@@ -214,11 +215,11 @@ describe("una instancia vieja que inserta un lugar en medio de la migración", {
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
       expect(settled, "la inserción no esperó a la migración").toBe("waiting");
-      // La migración sigue y confirma sin error.
+      // The migration goes on and commits without error.
       for (const statement of statements.slice(emptied + 1)) await migrating.query(statement);
       await migrating.query("commit");
       await inserting;
-      // La inserción, con la forma vieja, ya no vale: falta la persona. No dejó nada.
+      // The insert, in the old shape, is no longer valid: the person is missing. It left nothing.
       expect(settled).toBe("rejected");
       const left = await db.execute(sql`select count(*)::int as n from query_slot`);
       expect(left.rows[0]).toEqual({ n: 0 });

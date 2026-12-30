@@ -1,13 +1,14 @@
 /**
- * Un hilo de la app, ya compilado, para las pruebas (ADR 0263).
+ * A thread of the app, already compiled, for the tests (ADR 0263).
  *
- * El hilo de las formas es TypeScript. Con el cargador de `tsx`, cada hilo que parte compila todo lo
- * que importa antes de atender: unos 0,8 s con la máquina libre y más de 5 s con la carga de la
- * compuerta, que es el plazo entero de la prueba que lo pagaba. Aquí se compila una vez por archivo
- * de pruebas, como lo entrega Next, y el hilo parte en unos 0,1 s.
+ * The shapes thread is TypeScript. With the `tsx` loader, each thread that starts compiles
+ * everything it imports before serving: some 0.8 s with the machine free and more than 5 s with the
+ * test gate load, which is the whole deadline of the test that paid it. Here it is compiled once per
+ * test file, as Next delivers it, and the thread starts in some 0.1 s.
  *
- * El producto no cambia: sigue pidiendo `new URL("./shape-worker.ts", import.meta.url)`, y lo que se
- * devuelve son los argumentos que hacen que ese hilo cargue lo compilado en vez de la fuente.
+ * The product does not change: it still asks `new URL("./shape-worker.ts", import.meta.url)`, and
+ * what is returned are the arguments that make that thread load the compiled code instead of the
+ * source.
  */
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -15,11 +16,11 @@ import { build } from "esbuild";
 export const SHAPE_WORKER = new URL("../shape-worker.ts", import.meta.url);
 
 /**
- * Compila `source` y devuelve las opciones con que arrancar su hilo. Se llama al cargar el archivo
- * de pruebas, fuera del plazo de cualquier prueba.
+ * Compiles `source` and returns the options to start its thread with. It is called on loading the
+ * test file, outside the deadline of any test.
  *
- * Lo compilado viaja en los argumentos del hilo y no se escribe en disco: no hay nada que borrar,
- * tampoco cuando el archivo se salta o la corrida se corta a medias.
+ * The compiled code travels in the thread arguments and is not written to disk: there is nothing to
+ * delete, not even when the file is skipped or the run is cut halfway.
  */
 export async function compiledWorker(source: URL): Promise<{ execArgv: string[] }> {
   const { outputFiles } = await build({
@@ -29,14 +30,14 @@ export async function compiledWorker(source: URL): Promise<{ execArgv: string[] 
     format: "esm",
     write: false,
     logLevel: "error",
-    // Lo que venga en CommonJS pide `require`, que un módulo no trae.
+    // What comes in CommonJS asks for `require`, which a module does not bring.
     banner: {
       js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);",
     },
   });
   const [bundle] = outputFiles;
   if (bundle === undefined) throw new Error(`esbuild gave no output for ${source.href}`);
-  // Al cargar la fuente del hilo, Node recibe lo compilado en su lugar.
+  // On loading the thread source, Node receives the compiled code instead.
   const hook = `import { registerHooks } from "node:module";
 const source = ${JSON.stringify(bundle.text)};
 registerHooks({

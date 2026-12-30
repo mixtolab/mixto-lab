@@ -1,4 +1,4 @@
-/** De qué depende la cifra de una medida, también si es una fórmula (ADR 0239 y 0250). */
+/** What a measure's figure depends on, also if it is a formula (ADR 0239 and 0250). */
 import { describe, expect, it } from "vitest";
 import { type DataModel, emptyDataModel, validateDataModel } from "./data-model";
 import { dataModelMeasureBasis, dataModelMeasureTables } from "./data-model-versions";
@@ -69,10 +69,10 @@ describe("las tablas de las que depende una medida", () => {
   it.each([
     ["venta", ["locales", "tasas", "ventas"]],
     ["filas", ["locales", "ventas"]],
-    // Las de cada medida que usa, también a través de otra fórmula.
+    // Those of each measure it uses, also through another formula.
     ["margen", ["arriendos", "locales", "tasas", "ventas"]],
     ["tasa_margen", ["arriendos", "locales", "tasas", "ventas"]],
-    // La tabla de donde sale la moneda, aunque la fórmula no la nombre.
+    // The table the currency comes from, even if the formula does not name it.
     ["con_moneda", ["locales", "metas", "tasas"]],
   ])("%s", (name, tables) => {
     expect(dataModelMeasureTables(model, name)).toEqual(tables);
@@ -81,7 +81,7 @@ describe("las tablas de las que depende una medida", () => {
   it("una medida que no está no depende de nada", () => {
     expect(dataModelMeasureTables(model, "nada")).toBeNull();
     expect(dataModelMeasureBasis(model, "nada")).toBeNull();
-    // Un nombre que todo objeto trae no es una medida.
+    // A name every object brings is not a measure.
     expect(dataModelMeasureTables(model, "constructor")).toBeNull();
   });
 });

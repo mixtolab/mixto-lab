@@ -1,9 +1,9 @@
 /**
- * El fin del día y el segundo intercalar, contra un Postgres de verdad (ADR 0089).
+ * The end of the day and the leap second, against a real Postgres (ADR 0089).
  *
- * `time '24:00:00'` es un valor legítimo de Postgres y llegaba nulo; `timestamp '… 24:00:00'` y
- * `timestamptz '… 24:00:00'` los entrega la base como el comienzo del día siguiente, y el conversor
- * los descartaba al leer el texto de la fuente. Estas pruebas fallan con el código anterior.
+ * `time '24:00:00'` is a legitimate Postgres value and arrived null; `timestamp '… 24:00:00'` and
+ * `timestamptz '… 24:00:00'` are delivered by the database as the start of the next day, and the
+ * converter discarded them on reading the source text. These tests fail with the previous code.
  */
 import {
   type AnyConnector,
@@ -54,7 +54,7 @@ async function firstRow(sql: string): Promise<readonly unknown[]> {
   }
 }
 
-/** Todas las filas de una consulta, hasta `maxRows`. */
+/** All the rows of a query, up to `maxRows`. */
 async function allRows(sql: string, maxRows: number): Promise<(readonly unknown[])[]> {
   const { execute } = session;
   if (!execute) throw new Error("the session has no execute");
@@ -88,7 +88,7 @@ describe("el fin del día y el segundo intercalar llegan, nunca nulos", () => {
     expect(b).toBe("24:00:00");
     expect(c).toBe("24:00:00");
     expect(d).toBe("12:01:00");
-    // La base lo redondea a un microsegundo: el borde del día es el fin del día.
+    // The database rounds it to a microsecond: the edge of the day is the end of the day.
     expect(e).toBe("24:00:00");
   });
 
@@ -127,7 +127,7 @@ describe("el fin del día y el segundo intercalar llegan, nunca nulos", () => {
   }
 
   it("un segundo intercalar con fracción llega como lo lee la base, y no nulo", async () => {
-    // El del 31-dic-2016, escrito con la hora de un lugar: en UTC fue a las 23:59:60.
+    // That of 31-Dec-2016, written with the time of a place: in UTC it was at 23:59:60.
     const written = [
       ["time", "time", "12:00:60.5"],
       ["timestamp", "datetime", "2016-06-30 12:00:60.5"],
@@ -137,7 +137,7 @@ describe("el fin del día y el segundo intercalar llegan, nunca nulos", () => {
       `select ${written.map(([type, , text]) => `${type} '${text}'`).join(", ")}`,
     );
     expect(row).toEqual(["12:01:00.5", "2016-06-30T12:01:00.5", "2017-01-01T00:00:00.5Z"]);
-    // El mismo texto, como lo entrega una API o un archivo, da el mismo valor.
+    // The same text, as an API or a file delivers it, gives the same value.
     expect(written.map(([, type, text]) => toCommonValue(type, text))).toEqual(row);
   });
 
@@ -146,7 +146,7 @@ describe("el fin del día y el segundo intercalar llegan, nunca nulos", () => {
     for (const hour of ["00", "12", "23", "24", "25"]) {
       for (const minute of ["00", "58", "59", "60"]) {
         for (const second of ["00", "59", "60", "61"]) {
-          // Hasta seis cifras: la base redondea las que siguen y el conversor las conserva.
+          // Up to six digits: the database rounds those that follow and the converter keeps them.
           for (const fraction of ["", ".000", ".5", ".000001", ".999999"]) {
             clocks.push(`${hour}:${minute}:${second}${fraction}`);
           }
@@ -161,7 +161,7 @@ describe("el fin del día y el segundo intercalar llegan, nunca nulos", () => {
         type: "datetime",
         write: (clock: string) => `2017-01-01T${clock}+09:00`,
       },
-      // El último día del calendario: lo que pasa al día siguiente no cabe, y lo demás sí.
+      // The last day of the calendar: what passes to the next day does not fit, and the rest does.
       { source: "timestamp", type: "datetime", write: (clock: string) => `9999-12-31 ${clock}` },
       { source: "timestamptz", type: "datetime", write: (clock: string) => `9999-12-31T${clock}Z` },
     ] as const;
@@ -180,17 +180,18 @@ describe("el fin del día y el segundo intercalar llegan, nunca nulos", () => {
       for (const [written, read] of rows) {
         const label = `${source} '${String(written)}'`;
         if (typeof read !== "string") {
-          // Lo que la base rechaza es un error, como en ella: nunca un nulo (el equipo, 21-nov-2026).
+          // What the database rejects is an error, as in it: never a null (the team, 21-Nov-2026).
           rejected += 1;
           expect(() => toCommonValue(type, written), label).toThrow();
           continue;
         }
-        // Lo que la base acepta llega como ella lo lee. Si cae en el año 10000, llega nulo.
+        // What the database accepts arrives as it reads it. If it falls in year 10000, it arrives
+        // null.
         const expected = toCommonValue(type, read);
         if (expected !== null) accepted += 1;
         expect(toCommonValue(type, written), label).toBe(expected);
       }
-      // La comparación no es vacía: la base acepta y rechaza muchos de estos textos.
+      // The comparison is not empty: the database accepts and rejects many of these texts.
       expect(accepted, source).toBeGreaterThan(40);
       expect(rejected, source).toBeGreaterThan(200);
     }

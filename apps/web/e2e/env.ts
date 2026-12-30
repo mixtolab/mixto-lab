@@ -1,17 +1,17 @@
 /**
- * Datos del entorno de los recorridos. Todo es inventado y solo sirve para estas pruebas: las
- * bases se crean y se borran solas, y las llaves no abren nada fuera de ellas.
+ * Data of the walkthroughs' environment. Everything is made up and only serves these tests: the
+ * databases create and drop themselves, and the keys open nothing outside them.
  *
- * Hay cinco instalaciones: la de siempre, sin correo; una segunda con correo configurado, para
- * el recorrido de recuperar la contraseña por correo; una tercera cuyo único conector es uno de
- * mentira (`conectores-de-prueba.ts`), para probar el formulario con clases de campo que el
- * conector de Postgres no usa; una cuarta que se cree servida por https, para las cabeceras
- * que solo van con https; y una quinta con un proveedor de identidad, para el recorrido de entrar
- * con proveedor. Con un servicio S3 de pruebas se suman dos en modo serverless: una sin
- * https y otra que se cree servida por https. Lo que cambia entre ellas se decide al arrancar, por
- * eso no alcanza con una sola.
+ * There are five installations: the usual one, without email; a second one with email configured,
+ * for the walkthrough of recovering the password by email; a third whose only connector is a fake
+ * one (`conectores-de-prueba.ts`), to test the form with field classes the Postgres connector does
+ * not use; a fourth that believes itself served over https, for the headers that only go with
+ * https; and a fifth with an identity provider, for the walkthrough of signing in with a provider.
+ * With a test S3 service two more are added in serverless mode: one without https and another that
+ * believes itself served over https. What changes between them is decided on starting, which is why
+ * one alone is not enough.
  *
- * Los puertos no están escritos: cada corrida toma los suyos al arrancar (`puertos.ts`).
+ * The ports are not written: each run takes its own on starting (`puertos.ts`).
  */
 import { puertosDeLaCorrida } from "./puertos.ts";
 
@@ -30,21 +30,21 @@ const PUERTOS = await puertosDeLaCorrida([
 ]);
 
 /**
- * La base de administración de los recorridos. Las de las instalaciones se crean y se borran con
- * su nombre, y aquí mismo van los esquemas de las fuentes. Su usuario no tiene que ser
- * superusuario, pero sí poder crear bases y roles, ser dueño de esta base, ver las consultas de
- * otras cuentas y dar `pg_read_server_files`: `permisos.ts` lo comprueba antes del primer recorrido y dice para qué es cada
- * cosa (ADR 0071).
+ * The administration database of the walkthroughs. Those of the installations are created and dropped by its
+ * name, and the schemas of the sources go right here. Its user does not have to be superuser, but does have
+ * to be able to create databases and roles, be owner of this database, see the queries of other accounts and
+ * grant `pg_read_server_files`: `permisos.ts` checks it before the first walkthrough and says what each thing
+ * is for (ADR 0071).
  */
 export const ADMIN_DATABASE_URL =
   process.env.FLOWS_ADMIN_DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/postgres";
 
-/** Puerto donde el recorrido con correo levanta su servidor de correo de mentira. */
+/** Port where the walkthrough with email brings up its fake mail server. */
 export const FLOWS_SMTP_PORT = PUERTOS.smtp;
 export const FLOWS_MAIL_FROM = "avisos@ejemplo.test";
 /**
- * Puerto del proveedor de identidad de mentira que usa el recorrido de entrar con proveedor. El
- * emisor se nombra por su dirección y la pantalla de entrada por `localhost`: son dos orígenes.
+ * Port of the fake identity provider the sign-in-with-provider walkthrough uses. The issuer is
+ * named by its address and the sign-in screen by `localhost`: they are two origins.
  */
 export const FLOWS_OIDC_PORT = PUERTOS.oidc;
 export const FLOWS_OIDC_ISSUER = `http://127.0.0.1:${FLOWS_OIDC_PORT}`;
@@ -53,46 +53,52 @@ export const FLOWS_OIDC_CLIENT_ID = "mixto-recorridos";
 export const FLOWS_OIDC_CLIENT_SECRET = "recorridos-oidc-secreto-inventado-01";
 
 /**
- * El origen ajeno de las imágenes (ADR 0212): el nombre que escriben los datos y el puerto donde
- * el recorrido lo sirve en este equipo. El nombre es de `.test`, que no existe fuera de una
- * prueba: el navegador no podría llegar aunque lo intentara, y el recorrido mira que no lo intente.
- * Solo la instalación con `testImageOrigin` lo alcanza (`origen-de-imagenes.ts`).
+ * The foreign origin of the images (ADR 0212): the name the data writes and the port where the
+ * walkthrough serves it on this machine. The name is from `.test`, which does not exist outside a
+ * test: the browser could not get there even if it tried, and the walkthrough checks that it does
+ * not try. Only the installation with `testImageOrigin` reaches it (`origen-de-imagenes.ts`).
  */
 export const FLOWS_IMAGE_ORIGIN_HOST = "imagenes.otro-origen.test";
 export const FLOWS_IMAGE_ORIGIN_PORT = PUERTOS.imagenes;
 
 export interface FlowsInstance {
   port: number;
-  /** Donde escucha la instalación en este equipo. */
+  /** Where the installation listens on this machine. */
   url: string;
-  /** La dirección con que se configura (`APP_URL`). Es `url`, salvo en la que se cree https. */
+  /**
+   * The address it is configured with (`APP_URL`). It is `url`, except in the one that believes it
+   * is https.
+   */
   appUrl: string;
   databaseName: string;
-  /** La base numerada de Redis que usa cuando los recorridos corren con esa caché. */
+  /** The numbered Redis database it uses when the walkthroughs run with that cache. */
   redisDatabase: number;
-  /** Si la instalación tiene correo configurado. */
+  /** Whether the installation has email configured. */
   mail: boolean;
-  /** Si la instalación tiene un proveedor de identidad configurado. */
+  /** Whether the installation has an identity provider configured. */
   oidc: boolean;
-  /** Si corre en modo serverless: archivos en un servicio S3 y nada que corra tras responder. */
+  /**
+   * Whether it runs in serverless mode: files in an S3 service and nothing that runs after
+   * responding.
+   */
   serverless: boolean;
-  /** Si arranca con el conector de mentira en lugar de los instalados. */
+  /** Whether it starts with the fake connector instead of the installed ones. */
   testConnectors: boolean;
   /**
-   * Si sus conexiones pueden llegar a la base de la app (`CONNECTOR_INSTALLATION_ALLOW=database`,
-   * ADR 0121). Las fuentes de los recorridos viven en el mismo Postgres que la base de cada
-   * instalación (`fuente.ts`): sin esta salida, la puerta las rechaza como un servicio de la
-   * instalación. Las demás instalaciones quedan con la protección entera.
+   * Whether its connections can reach the app database (`CONNECTOR_INSTALLATION_ALLOW=database`,
+   * ADR 0121). The walkthroughs' sources live in the same Postgres as each installation's database
+   * (`fuente.ts`): without this way out, the gateway rejects them as a service of the installation.
+   * The other installations stay with the whole protection.
    */
   reachDatabase: boolean;
   /**
-   * Si registra los widgets de prueba (`ENABLE_TEST_WIDGETS=1`, ADR 0166). Los usan los
-   * recorridos del visor; las demás instalaciones quedan como de fábrica, sin ellos.
+   * Whether it registers the test widgets (`ENABLE_TEST_WIDGETS=1`, ADR 0166). The viewer
+   * walkthroughs use them; the other installations stay as from the factory, without them.
    */
   testWidgets: boolean;
   /**
-   * Si arranca con la red de imágenes de prueba (`origen-de-imagenes.ts`, ADR 0212), que solo llega
-   * al origen ajeno de los recorridos. Las demás instalaciones quedan con la red de producción.
+   * Whether it starts with the test image network (`origen-de-imagenes.ts`, ADR 0212), which only
+   * reaches the walkthroughs' foreign origin. The other installations keep the production network.
    */
   testImageOrigin: boolean;
 }
@@ -130,8 +136,8 @@ function instance(
 }
 
 /**
- * El servicio S3 de las pruebas, el mismo de `TEST_S3_*` (ADR 0012). Sin él no hay instalación
- * serverless: los recorridos que la usan se saltan.
+ * The tests' S3 service, the same as `TEST_S3_*` (ADR 0012). Without it there is no serverless
+ * installation: the walkthroughs that use it are skipped.
  */
 export const FLOWS_S3 = process.env.TEST_S3_ENDPOINT
   ? {
@@ -147,10 +153,10 @@ const CACHE_DRIVERS = ["memory", "postgres", "redis"] as const;
 type CacheDriver = (typeof CACHE_DRIVERS)[number];
 
 /**
- * El adaptador de caché con que corren los recorridos (`FLOWS_CACHE_DRIVER`, ADR 0124 y 0132): el
- * que usa `scripts/e2e-by-combination.mjs` para medir cada combinación de modo y
- * adaptador. Sin la variable, Postgres, como siempre. Un valor que no es un adaptador se rechaza:
- * caer en Postgres daría un verde que no dice nada de lo pedido.
+ * The cache adapter the walkthroughs run with (`FLOWS_CACHE_DRIVER`, ADR 0124 and 0132): the one
+ * `scripts/e2e-by-combination.mjs` uses to measure each combination of mode and adapter. Without
+ * the variable, Postgres, as always. A value that is not an adapter is rejected: falling back to
+ * Postgres would give a green that says nothing about what was asked.
  */
 function flowsCacheDriver(): CacheDriver {
   const wanted = process.env.FLOWS_CACHE_DRIVER;
@@ -162,10 +168,10 @@ function flowsCacheDriver(): CacheDriver {
 }
 
 /**
- * La caché de una instalación. `memory` no es válido en serverless (la configuración lo rechaza:
- * cada función tendría la suya), así que ahí la combinación no existe y se queda en Postgres.
- * Con Redis, cada instalación usa su propia base numerada de `FLOWS_REDIS_URL` (la 1 para la
- * primera, la 2 para la segunda...), para que dos instalaciones a la vez no compartan llaves.
+ * The cache of an installation. `memory` is not valid in serverless (the configuration rejects it:
+ * each function would have its own), so there the combination does not exist and it stays on
+ * Postgres. With Redis, each installation uses its own numbered database of `FLOWS_REDIS_URL` (1
+ * for the first, 2 for the second...), so that two installations at once do not share keys.
  */
 function cacheEnvironment(which: FlowsInstance): Record<string, string> {
   const driver = flowsCacheDriver();
@@ -180,9 +186,9 @@ function cacheEnvironment(which: FlowsInstance): Record<string, string> {
 }
 
 /**
- * Con qué empiezan las bases de las instalaciones. Solo la cambia la prueba del turno
- * (`src/e2e-turno.test.ts`): el turno vale para todo el servidor, y con el nombre de verdad la
- * prueba esperaría a unos recorridos que corran sobre el mismo Postgres.
+ * What the installations' databases start with. Only the turn test (`src/e2e-turno.test.ts`)
+ * changes it: the turn holds for the whole server, and with the real name the test would wait for
+ * walkthroughs running on the same Postgres.
  */
 const BASE = process.env.FLOWS_DATABASE_PREFIX || "mixto_flows";
 
@@ -192,26 +198,29 @@ export const FLOWS = instance(PUERTOS.flows, BASE, 1, {
   testImageOrigin: true,
 });
 /**
- * La instalación con correo. Sus conexiones no llegan a la base de la app: el recorrido de los
- * servicios de la instalación ve ahí el rechazo, con la protección entera.
+ * The installation with email. Its connections do not reach the app database: the walkthrough of
+ * the installation's services sees the rejection there, with the whole protection.
  */
 export const FLOWS_WITH_MAIL = instance(PUERTOS.correo, `${BASE}_correo`, 2, { mail: true });
 export const FLOWS_WITH_TEST_CONNECTORS = instance(PUERTOS.conectores, `${BASE}_conectores`, 3, {
   testConnectors: true,
 });
-/** La instalación en modo serverless: solo existe si hay servicio S3. */
+/** The installation in serverless mode: it only exists if there is an S3 service. */
 export const FLOWS_SERVERLESS = instance(PUERTOS.serverless, `${BASE}_serverless`, 4, {
   serverless: true,
   reachDatabase: true,
 });
 /**
- * Una instalación configurada con una dirección https y servida por http en este equipo. Es como
- * corre la app en los dos modos: el cifrado lo pone lo que está delante (Caddy o la plataforma) y
- * la app sabe que va por https por su `APP_URL`. Solo se le hacen pedidos directos, nunca con el
- * navegador: un formulario mandado desde `http://` no calza con su origen y se rechaza.
+ * An installation configured with an https address and served over http on this machine. It is how
+ * the app runs in both modes: encryption is put by what is in front (Caddy or the platform) and the
+ * app knows it goes over https by its `APP_URL`. Only direct requests are made to it, never with
+ * the browser: a form sent from `http://` does not match its origin and is rejected.
  */
 export const FLOWS_HTTPS = instance(PUERTOS.https, `${BASE}_https`, 5, { https: true });
-/** La de modo serverless que se cree servida por https: solo existe si hay servicio S3. */
+/**
+ * The serverless-mode one that believes itself served over https: it only exists if there is an S3
+ * service.
+ */
 export const FLOWS_SERVERLESS_HTTPS = instance(
   PUERTOS.serverlessHttps,
   `${BASE}_serverless_https`,
@@ -222,26 +231,26 @@ export const FLOWS_SERVERLESS_HTTPS = instance(
   },
 );
 /**
- * La instalación con un proveedor de identidad configurado, para el recorrido de entrar con
- * proveedor. El proveedor es el de mentira, en `FLOWS_OIDC_PORT`.
+ * The installation with an identity provider configured, for the walkthrough of signing in with a
+ * provider. The provider is the fake one, on `FLOWS_OIDC_PORT`.
  */
 export const FLOWS_WITH_OIDC = instance(PUERTOS.proveedor, `${BASE}_oidc`, 7, { oidc: true });
 
 /**
- * La instalación serverless que el recorrido de las migraciones arranca a mano, una y otra vez, y
- * que a veces no debe arrancar (ADR 0065). No la levanta Playwright: tiene su propia base.
+ * The serverless installation the migrations walkthrough starts by hand, over and over, and which
+ * sometimes must not start (ADR 0065). Playwright does not bring it up: it has its own database.
  */
 export const FLOWS_BOOT = instance(PUERTOS.arranque, `${BASE}_arranque`, 8, {
   serverless: true,
 });
 
-/** Segundos que espera una petición en la instalación serverless: menos que la consulta larga. */
+/** Seconds a request waits in the serverless installation: less than the long query. */
 export const FLOWS_SERVERLESS_REQUEST_SECONDS = 3;
 
-/** El secreto con que se llama al punto de entrada de tareas en los recorridos. */
+/** The secret the tasks entry point is called with in the walkthroughs. */
 export const FLOWS_TICK_SECRET = "recorridos-tick-secreto-inventado-0123456789";
 
-/** El techo de filas de las consultas en los recorridos: chico, para verlo cortar. */
+/** The row ceiling of queries in the walkthroughs: small, to see it cut. */
 export const FLOWS_QUERY_MAX_ROWS = 20;
 
 export const FLOWS_PORT = FLOWS.port;
@@ -253,7 +262,7 @@ export function flowsDatabaseUrl(which: FlowsInstance = FLOWS): string {
   return url.toString();
 }
 
-/** Variables con las que corre la app durante los recorridos. */
+/** Variables the app runs with during the walkthroughs. */
 export function appEnvironment(
   filesDir: string,
   which: FlowsInstance = FLOWS,
@@ -263,15 +272,15 @@ export function appEnvironment(
     APP_URL: which.appUrl,
     AUTH_SECRET: "recorridos-auth-secreto-inventado-0123456789",
     TICK_SECRET: FLOWS_TICK_SECRET,
-    // Llave inventada de 32 bytes en base64 (el texto "mixto-llave-recorridos-000000001").
+    // Made-up 32-byte key in base64 (the text "mixto-llave-recorridos-000000001").
     MASTER_KEY: "recorridos:bWl4dG8tbGxhdmUtcmVjb3JyaWRvcy0wMDAwMDAwMDE=",
     ...(which.serverless && FLOWS_S3
       ? {
-          // Como en una plataforma de funciones: sin disco, con los archivos en un servicio S3.
+          // As on a function platform: without disk, with the files in an S3 service.
           RUN_MODE: "serverless",
-          // Sin la cabecera de la dirección, serverless no arranca (ADR 0133). Una plataforma la
-          // pone en cada petición; aquí nadie la pone, así que cada petición llega sin dirección y
-          // cuenta en la llave compartida de las que no traen ninguna.
+          // Without the address header, serverless does not start (ADR 0133). A platform puts it on
+          // every request; here nobody puts it, so each request arrives without an address and
+          // counts on the shared key of those that bring none.
           CLIENT_IP_HEADER: "x-direccion-de-la-plataforma",
           ...cacheEnvironment(which),
           FILES_DRIVER: "s3",
@@ -281,8 +290,9 @@ export function appEnvironment(
           S3_ACCESS_KEY_ID: FLOWS_S3.accessKeyId,
           S3_SECRET_ACCESS_KEY: FLOWS_S3.secretAccessKey,
           S3_URL_STYLE: "path",
-          // El tiempo de una petición que espera respuesta, corto a propósito: la consulta larga
-          // del recorrido tiene que durar más que esto y terminar igual por la cola (revisión).
+          // The time of a request that waits for a response, short on purpose: the walkthrough's
+          // long query has to last longer than this and finish all the same through the queue
+          // (review).
           QUERY_TIMEOUT_SECONDS: String(FLOWS_SERVERLESS_REQUEST_SECONDS),
         }
       : {
@@ -297,7 +307,7 @@ export function appEnvironment(
     ...(which.testWidgets ? { ENABLE_TEST_WIDGETS: "1" } : {}),
     ...(which.mail
       ? {
-          // El servidor de mentira corre en este mismo equipo y no cifra: solo para la prueba.
+          // The fake server runs on this same machine and does not encrypt: only for the test.
           SMTP_HOST: "127.0.0.1",
           SMTP_PORT: String(FLOWS_SMTP_PORT),
           SMTP_SECURITY: "none",

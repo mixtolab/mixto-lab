@@ -1,6 +1,7 @@
 /**
- * La paridad: los totales que anuncia el generador contra consultas directas a lo cargado. Y el
- * cargador: o queda todo o no queda nada, y nunca escribe sobre un esquema que ya existe.
+ * Parity: the totals the generator announces against direct queries to what was loaded. And the
+ * loader: either everything stays or nothing does, and it never writes over a schema that already
+ * exists.
  */
 import { serviceSuite } from "@mixto/connectors/testing/services";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
@@ -38,7 +39,7 @@ serviceSuite("postgres", ["TEST_DATABASE_URL"], "carga en Postgres", () => {
     await database?.drop();
   });
 
-  /** Los totales de la venta agrupados por una expresión, con las uniones que haga falta. */
+  /** The sales totals grouped by an expression, with whatever joins are needed. */
   async function salesBy(key: string, joins = ""): Promise<Record<string, SalesMeasures>> {
     const result = await client.query(
       `select ${key} as key, ${MEASURES} from venta_lineas l ${joins} group by 1`,
@@ -49,8 +50,8 @@ serviceSuite("postgres", ["TEST_DATABASE_URL"], "carga en Postgres", () => {
   const one = async (query: string): Promise<unknown> => (await client.query(query)).rows[0];
 
   describe("la venta en el exterior, calculada en SQL", () => {
-    // La regla de `international-totals.ts` escrita otra vez, en la base: último tipo de cambio
-    // con fecha igual o anterior al día local, y la sucursal por su código normalizado.
+    // The rule of `international-totals.ts` written again, in the database: last exchange rate with
+    // a date equal to or before the local day, and the branch by its normalized code.
     const CONVERTED = `
       with pedidos as (
         select p.*, coalesce(p.moneda, s.moneda) as moneda_del_pedido, s.sucursal_id,
@@ -280,7 +281,7 @@ serviceSuite("postgres", ["TEST_DATABASE_URL"], "carga en Postgres", () => {
         (error: Error) => error.message,
       );
       try {
-        // La segunda está detenida en un candado de la primera, que todavía no confirma.
+        // The second is stopped at a lock of the first, which has not committed yet.
         await vi.waitFor(
           async () => {
             const waiting = await client.query(

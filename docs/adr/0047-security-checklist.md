@@ -1,77 +1,73 @@
-# 0047. Lista de control de seguridad por fase (S3)
+# 0047. Security control list per phase (S3)
 
-Fecha: 2026-11-19. Estado: aceptada, revisada (frontera F1-1). Arreglo (línea S3 del
-registro interno, detectada como pendiente en el registro interno). Lo marcado
-como propuesta no estaba pedido.
+Date: 2026-11-19. Status: accepted, reviewed (F1-1 boundary). Fix (line S3 of the internal log, detected
+as pending in the internal log). Anything marked as a proposal was not requested.
 
-## Qué pasaba
+## What was happening
 
-El plan de seguridad (el registro interno, línea S3) y la plantilla de cierre de frontera
-(el registro interno) exigen recorrer una lista de control de seguridad al
-cerrar la última frontera de cada fase, basada en un estándar público de verificación de
-aplicaciones web (OWASP ASVS nivel 2) y adaptada a Mixto Lab. Al revisar F0 y F1
-(el registro interno), esa lista no existía todavía, de modo que las comprobaciones
-de seguridad al cierre dependían solo de memoria y de pruebas dispersas.
+The security plan (the internal log, line S3) and the boundary close template (the internal log) require
+going through a security control list when closing the last boundary of each phase, based on a public
+standard of verification of web applications (OWASP ASVS level 2) and adapted to Mixto Lab. When F0 and
+F1 were reviewed (the internal log), that list did not yet exist, so the security checks at close
+depended only on memory and on scattered tests.
 
-## Decisión
+## Decision
 
-1. **Estándar base: OWASP ASVS 5.0.0, nivel 2 (propuesta de versión vigente):**
-   - Se fija **OWASP ASVS 5.0.0** (mayo de 2025, 17 capítulos) en lugar de la versión anterior
-     4.0.3 porque es la edición vigente del estándar y separa mejor autenticación (`V6`), sesiones
-     (`V7`), tokens firmados (`V9`), OAuth/OIDC (`V10`), criptografía (`V11`), archivos (`V5`) y
-     configuración/dependencias (`V13`, `V15`).
-   - El nivel 2 es acumulativo e incluye los requisitos del nivel 1.
-   - Se descartan de forma explícita los requisitos de tecnologías que Mixto Lab no usa (LDAP, XPath,
-     LaTeX, JNDI, GraphQL, WebRTC, SMS/telefonía) para mantener la lista operable en cada cierre.
-2. **Lista viva en `docs/security/checklist.md` (con formato propuesto):**
-   - Agrupa **72 requisitos** redactados en lenguaje llano en diez temas fijos: sesión y acceso
-     (`SA`), permisos (`PE`), entrada y SQL (`ES`), secretos y cifrado (`SC`), salida de datos y
-     registro (`SR`), archivos (`AR`), red saliente (`RS`), cabeceras y navegador (`CN`),
-     dependencias (`DE`) y errores (`ER`).
-   - **Propuesta:** cada requisito lleva un código corto propio de Mixto Lab (`SA-01` a `ER-03`), sus
-     identificadores oficiales de OWASP ASVS 5.0.0 (`V<cap>.<sec>.<req>`) con nivel (`L1`/`L2`) y
-     la fase desde la que aplica (`F0` a `F7`). El código corto facilita referenciar hallazgos en
-     issues, PRs y recorridos sucesivos sin copiar párrafos enteros.
-   - Abre con un procedimiento en cinco pasos para recorrerla al cerrar la última frontera de cada
-     fase, con tres resultados cerrados (`Cumple`, `No cumple`, `No aplica todavía`) y criterio de
-     bloqueo: todo hallazgo **grave** (salta un permiso, cruza datos, deja salir un secreto o
-     pierde datos) bloquea el cierre de la fase hasta quedar arreglado y probado en `main`.
-3. **Informes de recorrido en `docs/security/recorrido-<fase>.md` (propuesta de convención):**
-   - Cada cierre de fase deja su propio informe con fecha, commit de `main` revisado, evidencia
-     verificable (`archivo:línea` o prueba) en cada `Cumple`, escenario e issue (o entrada en
-     «Queda abierto») en cada `No cumple`, y fase de entrada en cada `No aplica todavía`.
-   - El primer informe (el registro interno) cubre F0 y el estado actual de F1 en
-     `main` (`1075e5e`): 32 `Cumple`, 24 `No cumple` (2 graves que ya tienen issue abierto en
-     F1-1b: otros cambios; 7 no graves con issue abierto; 15 no graves consolidados en 13 puntos
-     nuevos de «Queda abierto») y 16 `No aplica todavía`.
+1. **Base standard: OWASP ASVS 5.0.0, level 2 (proposal of the version in force):**
+   - **OWASP ASVS 5.0.0** (May 2025, 17 chapters) is pinned instead of the previous version 4.0.3
+     because it is the current edition of the standard and better separates authentication (`V6`),
+     sessions (`V7`), signed tokens (`V9`), OAuth/OIDC (`V10`), cryptography (`V11`), files (`V5`) and
+     configuration/dependencies (`V13`, `V15`).
+   - Level 2 is cumulative and includes level 1's requirements.
+   - Requirements of technologies Mixto Lab does not use are explicitly discarded (LDAP, XPath,
+     LaTeX, JNDI, GraphQL, WebRTC, SMS/telephony) to keep the list operable at each close.
+2. **A living checklist in `docs/security/checklist.md` (with a proposed format):**
+   - It groups **72 requirements** written in plain language into ten fixed topics: session and access
+     (`SA`), permissions (`PE`), input and SQL (`ES`), secrets and encryption (`SC`), data output and
+     logging (`SR`), files (`AR`), outgoing network (`RS`), headers and browser (`CN`),
+     dependencies (`DE`) and errors (`ER`).
+   - **Proposal:** each requirement carries a short code of Mixto Lab's own (`SA-01` to `ER-03`), its
+     official OWASP ASVS 5.0.0 identifiers (`V<cap>.<sec>.<req>`) with level (`L1`/`L2`) and
+     the phase from which it applies (`F0` to `F7`). The short code makes it easy to reference findings in
+     issues, PRs and successive walks without copying whole paragraphs.
+   - It opens with a five-step procedure for going through it when closing the last boundary of each
+     phase, with three closed results (`Cumple`, `No cumple`, `No aplica todavía`) and a blocking
+     criterion: every **serious** finding (skips a permission, crosses data, lets a secret out or loses
+     data) blocks the phase's close until it is fixed and tested in `main`.
+3. **Walkthrough reports in `docs/security/recorrido-<fase>.md` (proposed convention):**
+   - Each phase close leaves its own report with date, the reviewed commit of `main`, verifiable
+     evidence (`archivo:línea` or test) in each `Cumple`, scenario and issue (or entry in
+     "What remains open") in each `No cumple`, and phase of entry in each `No aplica todavía`.
+   - The first report (the internal log) covers F0 and the current state of F1 in
+     `main` (`1075e5e`): 32 `Cumple`, 24 `No cumple` (2 serious ones that already have an open issue in
+     F1-1b: other changes; 7 non-serious with an open issue; 15 non-serious consolidated into 13 new
+     points of "What remains open") and 16 `No aplica todavía`.
 
-   **Nota del 27-dic-2026:** esas cifras son las de ese primer informe. Los dos hallazgos graves ya están
-   arreglados.
+   **Note of 27-Dec-2026:** those figures are those of that first report. The two serious findings are already
+   fixed.
 
-## Lo que cuesta
+## What it costs
 
-- Mantener la correspondencia con OWASP ASVS 5.0.0 requiere revisar si cada fase nueva introduce
-  superficies que obliguen a añadir filas o adelantar la fase de aplicación de un requisito.
-- Las citas `archivo:línea` de un informe de recorrido son una foto del commit revisado; el
-  recorrido de la fase siguiente las vuelve a verificar sobre el `main` vigente en ese momento.
+- Keeping the correspondence with OWASP ASVS 5.0.0 requires reviewing whether each new phase introduces
+  surfaces that force adding rows or bringing forward the phase of application of a requirement.
+- The `archivo:línea` citations of a walkthrough report are a snapshot of the reviewed commit; the
+  following phase's walk verifies them again on the `main` in force at that moment.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-**Nota del 27-dic-2026:** lo que sigue se escribió al aceptar la lista. Los dos hallazgos graves de F1 que nombra
-ya están arreglados, y la decisión sobre redes privadas está tomada: vienen abiertas, y los
-servicios de la propia instalación quedan bloqueados.
+**Note of 27-Dec-2026:** what follows was written when the list was accepted. The two serious findings
+of F1 it names are already fixed, and the decision on private networks is taken: they are allowed by
+default, while the installation's own services stay blocked.
 
-- **Cierre de F1:** volver a pasar `docs/security/checklist.md` al cerrar la última
-  frontera de F1. F1 no se cierra mientras los dos hallazgos graves ya abiertos (`PE-06` / otro cambio y
-  `AR-01` / otro cambio) sigan sin arreglo en `main`, y conviene revisar el estado de los issues
-  vinculados.
-- **Decisión pendiente para el equipo (`RS-02`):** existe una contradicción entre
-  el registro interno («redes privadas como destino vienen apagados») y el valor por defecto
-  actual `CONNECTOR_PRIVATE_NETWORKS=allow` en `packages/core/src/config.ts` (ADR 0025). Queda
-  abierta para definir si cambia el valor por defecto o si se ajusta el plan de seguridad.
-- **Puntos nuevos del recorrido:** los 13 puntos sin issue abierto del
-  registro interno pasan a «Queda abierto» en el PR para convertirse
-  en issues y priorizarse en fronteras siguientes.
-- **Fases F2 en adelante:** antes de recorrer la lista al cerrar cada fase, revisar junto con S1
-  (modelo de amenazas) si la fase exige agregar requisitos nuevos y guardar el resultado en
+- **F1 close:** run `docs/security/checklist.md` again when closing the last boundary of F1. F1 is not
+  closed while the two serious findings already open (`PE-06` / another change and `AR-01` / another
+  change) are still unfixed in `main`, and it is worth checking the state of the linked issues.
+- **Decision pending for the team (`RS-02`):** there is a contradiction between
+  the internal log ("private networks as destination come turned off") and the current default
+  value `CONNECTOR_PRIVATE_NETWORKS=allow` in `packages/core/src/config.ts` (ADR 0025). It remains
+  open to define whether the default value changes or whether the security plan is adjusted.
+- **New points from the walkthrough:** the 13 points without an open issue of the internal log move to
+  "What remains open" in the PR to become issues and be prioritized at following boundaries.
+- **Phases F2 onwards:** before going through the list when closing each phase, review together with S1
+  (threat model) whether the phase requires adding new requirements and save the result in
   `docs/security/recorrido-<fase>.md`.

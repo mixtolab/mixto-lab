@@ -22,7 +22,7 @@ function isBlank(char: string): boolean {
  * How many characters at the end of `out` are a blank, or 0. Each character is a decoded byte or a
  * character of the path. A Unicode blank may arrive written in UTF-8, in two or three bytes
  * (`%C2%A0`, `%EF%BB%BF`); it also counts loose in one byte (`%A0`), as Latin-1 would read it. The
- * overlong forms of UTF-8 do not count (ADR 0156, "Lo que se supone").
+ * overlong forms of UTF-8 do not count (ADR 0156, "What is assumed").
  */
 function blankAtEnd(out: readonly string[], nulIsBlank: boolean): number {
   const byteAt = (back: number) => out[out.length - back]?.codePointAt(0) ?? -1;

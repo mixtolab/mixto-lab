@@ -195,8 +195,8 @@ describe("consultar", () => {
 });
 
 /**
- * Un UUID de prueba con el número `n` al final, para fijar el orden de los `id`. El identificador
- * es único en toda la tabla, así que cada prueba usa el suyo (`salt` sube antes de cada una).
+ * A test UUID with the number `n` at the end, to fix the order of the `id`s. The identifier is
+ * unique in the whole table, so each test uses its own (`salt` goes up before each one).
  */
 let salt = 0;
 beforeEach(() => {
@@ -205,14 +205,16 @@ beforeEach(() => {
 const fakeId = (n: number) =>
   `00000000-0000-7${String(salt).padStart(3, "0")}-8000-${String(n).padStart(12, "0")}`;
 
-/** Inserta una fila con su `id` y su `at` exactos (con microsegundos), sin pasar por `recordAudit`. */
+/**
+ * Inserts a row with its exact `id` and `at` (with microseconds), without going through `recordAudit`.
+ */
 async function insertAt(workspaceId: string, id: string, at: string): Promise<void> {
   await db.execute(sql`
     insert into audit_log (id, workspace_id, action, entity_type, at)
     values (${id}, ${workspaceId}, 'workspace.updated', 'workspace', ${at}::timestamptz)`);
 }
 
-/** Recorre la lista entera de a `limit` y devuelve los `id` en el orden en que salieron. */
+/** Walks the whole list `limit` at a time and returns the `id`s in the order they came out. */
 async function walk(workspaceId: string, limit: number): Promise<string[]> {
   const seen: string[] = [];
   let after: AuditCursor | undefined;
@@ -228,12 +230,12 @@ async function walk(workspaceId: string, limit: number): Promise<string[]> {
 describe("el orden es la hora de la base, y a igual hora el id", () => {
   it("lista por `at` aunque el `id` vaya al revés", async () => {
     const workspaceId = await newWorkspace();
-    // La fila más vieja tiene el id mayor: un proceso con el reloj adelantado la escribió antes.
+    // The oldest row has the highest id: a process with a fast clock wrote it earlier.
     await insertAt(workspaceId, fakeId(9), "2026-03-01 10:00:00+00");
     await insertAt(workspaceId, fakeId(1), "2026-03-01 10:00:05+00");
     const { rows } = await listAudit(db, { workspaceId });
     expect(rows.map((r) => r.id)).toEqual([fakeId(1), fakeId(9)]);
-    // Con otra mano de `at` el resultado se invierte: manda `at`, no el `id`.
+    // With another hand of `at` the result is reversed: `at` rules, not the `id`.
     const other = await newWorkspace();
     await insertAt(other, fakeId(11), "2026-03-01 10:00:00+00");
     await insertAt(other, fakeId(19), "2026-03-01 10:00:05+00");
@@ -256,8 +258,8 @@ describe("el orden es la hora de la base, y a igual hora el id", () => {
       const [{ now } = { now: "" }] = (await tx.execute(sql`select now()::text as now`)).rows as {
         now: string;
       }[];
-      // Espera un poco: una hora puesta en cada inserción (clock_timestamp) o por el proceso
-      // saldría después del inicio de la transacción.
+      // Waits a little: a time set on each insert (clock_timestamp) or by the process would come
+      // out after the start of the transaction.
       await tx.execute(sql`select pg_sleep(0.05)`);
       for (const n of [1, 2, 3]) {
         await recordAudit(tx, {
@@ -275,16 +277,16 @@ describe("el orden es la hora de la base, y a igual hora el id", () => {
              bool_and(at = ${startedAt}::timestamptz) as todas_al_inicio
       from audit_log where workspace_id = ${workspaceId}`);
     expect(same.rows[0]).toEqual({ distintas: 1, todas_al_inicio: true });
-    // Las tres tienen la misma hora; el desempate por id deja la última escrita primero.
+    // The three have the same time; the tie break by id leaves the last written first.
     const { rows } = await listAudit(db, { workspaceId });
     expect(rows.map((r) => (r.after as { n: number }).n)).toEqual([3, 2, 1]);
   });
 
   it("recorre todo sin repetir ni perder filas con varias a la misma hora y a los microsegundos", async () => {
     const workspaceId = await newWorkspace();
-    // [id, hora]. Tres filas a .123456 (empate), una a .123400 (mismo milisegundo, un poco antes),
-    // dos a .123000 (empate), una a .124000 y una de otro día. Un cursor redondeado a milisegundos
-    // se saltaría la de .123400 al seguir tras las de .123456.
+    // [id, time]. Three rows at .123456 (tie), one at .123400 (same millisecond, a bit earlier),
+    // two at .123000 (tie), one at .124000 and one of another day. A cursor rounded to milliseconds
+    // would skip the .123400 one on continuing after those of .123456.
     const rows: [number, string][] = [
       [5, "2026-03-01 10:00:00.123000+00"],
       [1, "2026-03-01 10:00:00.123456+00"],
@@ -300,7 +302,7 @@ describe("el orden es la hora de la base, y a igual hora el id", () => {
     for (const limit of [1, 2, 3, 4, 100]) {
       expect(await walk(workspaceId, limit)).toEqual(expected);
     }
-    // El cursor lleva la hora con sus seis decimales.
+    // The cursor carries the time with its six decimals.
     const first = await listAudit(db, { workspaceId }, { limit: 4 });
     expect(first.next).toEqual({ at: "2026-03-01T10:00:00.123456Z", id: fakeId(1) });
   });
@@ -338,8 +340,8 @@ describe("el orden es la hora de la base, y a igual hora el id", () => {
     for (let n = 1; n <= 5; n += 1)
       await insertAt(workspaceId, fakeId(n), "2026-03-01 10:00:00+00");
     const plan = await db.transaction(async (tx) => {
-      // Con tablas chicas el planificador prefiere leer todo; se le quita esa opción para ver
-      // qué índice usaría.
+      // With small tables the planner prefers to read everything; that option is taken away to see
+      // which index it would use.
       await tx.execute(sql`set local enable_seqscan = off`);
       await tx.execute(sql`set local enable_bitmapscan = off`);
       const result = await tx.execute(sql`

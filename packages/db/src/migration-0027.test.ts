@@ -1,7 +1,7 @@
 /**
- * La migración 0027 agrega la marca de "en borrado" a `connection` (ADR 0056) sobre una base que
- * ya tiene conexiones, datasets, tablas y subidas: nada de lo que había cambia, y desde ahí la base
- * rechaza lo nuevo sobre una conexión marcada.
+ * Migration 0027 adds the "being deleted" mark to `connection` (ADR 0056) on a database that
+ * already has connections, datasets, tables and uploads: nothing of what there was changes, and
+ * from there on the database rejects the new on a marked connection.
  */
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,7 +17,7 @@ interface Journal {
   entries: { idx: number; tag: string }[];
 }
 
-/** Copia de la carpeta de migraciones con solo las anteriores a la 0027. */
+/** A copy of the migrations folder with only those before 0027. */
 function migrationsBefore0027(): string {
   const folder = mkdtempSync(join(tmpdir(), "mixto-migrations-"));
   mkdirSync(join(folder, "meta"));
@@ -69,7 +69,7 @@ describe("migración 0027 sobre una base con conexiones", { timeout: 30_000 }, (
 
     await runMigrations(db);
 
-    // Lo que había sigue ahí y ninguna conexión quedó marcada.
+    // What there was is still there and no connection ended up marked.
     const rows = await db.select().from(connection).where(eq(connection.workspaceId, workspaceId));
     expect(rows).toHaveLength(2);
     for (const row of rows) {
@@ -77,12 +77,12 @@ describe("migración 0027 sobre una base con conexiones", { timeout: 30_000 }, (
       expect(row.deletingBy).toBeNull();
       expect(row.deletionTriedAt).toBeNull();
     }
-    // Sin marca, se sigue pudiendo colgar cosas de ellas.
+    // Without a mark, things can still be hung from them.
     await db.execute(sql`
       insert into dataset (id, workspace_id, connection_id, name)
       values (${uuidv7()}, ${workspaceId}, ${used}, 'Dos')`);
 
-    // El nombre de una conexión marcada queda libre; el de una viva sigue siendo único.
+    // The name of a marked connection is left free; that of a live one is still unique.
     await db.execute(sql`update connection set deleting_at = now() where id = ${idle}`);
     await db.execute(sql`
       insert into connection (id, workspace_id, name, connector_id, settings_version, config)
@@ -93,13 +93,13 @@ describe("migración 0027 sobre una base con conexiones", { timeout: 30_000 }, (
         values (${uuidv7()}, ${workspaceId}, 'con datos', 'files', 1, '{}'::jsonb)`),
     ).rejects.toThrow();
 
-    // Sobre la marcada, la base rechaza un dataset, una subida y una tabla nuevos.
+    // On the marked one, the database rejects a new dataset, upload and table.
     const rejected = async (statement: ReturnType<typeof sql>) => {
       const error = await db.execute(statement).then(
         () => undefined,
         (e: unknown) => e,
       );
-      // Drizzle envuelve el error del controlador en `cause`.
+      // Drizzle wraps the driver error in `cause`.
       const cause = (error as { cause?: { constraint?: string } } | undefined)?.cause;
       expect(cause?.constraint).toBe("connection_not_deleting");
     };
@@ -113,8 +113,8 @@ describe("migración 0027 sobre una base con conexiones", { timeout: 30_000 }, (
       insert into materialization (id, workspace_id, connection_id, table_name, status, load_id, load_started_at)
       values (${uuidv7()}, ${workspaceId}, ${idle}, 'tarde', 'loading', ${uuidv7()}, now())`);
 
-    // Tampoco se le puede mover lo que ya existía sobre otra conexión: un dataset, una subida o
-    // una tabla.
+    // Neither can what already existed on another connection be moved to it: a dataset, an upload
+    // or a table.
     const moved = uuidv7();
     await db.execute(sql`
       insert into file_upload (id, workspace_id, connection_id, file_name, size_bytes, part_size, part_count, status)
@@ -124,7 +124,7 @@ describe("migración 0027 sobre una base con conexiones", { timeout: 30_000 }, (
     await rejected(
       sql`update materialization set connection_id = ${idle} where connection_id = ${used}`,
     );
-    // Y cambiar otra cosa de esas filas sigue pudiéndose.
+    // And changing something else of those rows can still be done.
     await db.execute(sql`update file_upload set file_name = 'z.csv' where id = ${moved}`);
     await db.execute(
       sql`update materialization set updated_at = now() where connection_id = ${used}`,

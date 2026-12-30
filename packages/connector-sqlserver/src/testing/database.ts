@@ -1,6 +1,6 @@
 /**
- * Una base nueva en el SQL Server de prueba (`TEST_SQLSERVER_URL`) para las pruebas propias del
- * conector, con las cuentas que cada una pida. Al terminar se borra todo.
+ * A new database in the test SQL Server (`TEST_SQLSERVER_URL`) for the connector's own tests, with
+ * the accounts each one asks for. On finishing everything is deleted.
  */
 import { randomBytes } from "node:crypto";
 import type { FieldValues } from "@mixto/connectors";
@@ -20,13 +20,13 @@ export type TestConfig = FieldValues & {
 
 export interface TestDatabase {
   readonly name: string;
-  /** Una sentencia de quien administra, dentro de la base. */
+  /** A statement of whoever administers, inside the database. */
   sql(statement: string): Promise<unknown[][]>;
-  /** Una sentencia de quien administra, en `master`. */
+  /** A statement of whoever administers, in `master`. */
   server(statement: string): Promise<unknown[][]>;
   /**
-   * Crea una cuenta con su usuario en la base y corre lo que se le conceda. `grants` recibe el
-   * nombre, ya citado.
+   * Creates an account with its user in the database and runs what is granted to it. `grants`
+   * receives the name, already quoted.
    */
   account(grants: (user: string) => readonly string[]): Promise<TestConfig>;
   drop(): Promise<void>;
@@ -51,12 +51,12 @@ export async function createTestDatabase(
 
   return {
     name,
-    // Como lote: así una transacción puede quedar abierta entre una sentencia y otra.
+    // As a batch: that way a transaction can stay open between one statement and another.
     sql: (statement) => ownQuery(inside, statement),
     server: (statement) => ownQuery(master, statement),
     async account(grants) {
       const user = `mxt_${randomBytes(5).toString("hex")}`;
-      // Cumple la política de contraseñas del servidor (mayúscula, minúscula, número y signo).
+      // Meets the server's password policy (upper case, lower case, number and sign).
       const password = `Mxs-${randomBytes(12).toString("hex")}`;
       await run(master, `CREATE LOGIN ${ident(user)} WITH PASSWORD = N'${password}'`);
       logins.push(user);
@@ -68,10 +68,10 @@ export async function createTestDatabase(
         database: name,
         user,
         password,
-        // El contenedor de prueba trae un certificado propio.
+        // The test container brings a certificate of its own.
         sslMode: "require",
-        // El servidor de prueba es de todos y una prueba le crea enlaces: las demás cuentas los
-        // aceptan, y quien prueba los enlaces lo apaga.
+        // The test server is everybody's and one test creates links on it: the other accounts
+        // accept them, and whoever tests the links turns it off.
         allowLinkedServers: true,
       };
     },

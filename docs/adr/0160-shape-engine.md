@@ -1,286 +1,263 @@
-# 0160. El motor de forma sobre resultados en caché
+# 0160. The shape engine over cached results
 
-Fecha: 2026-11-26. Estado: aceptada, revisada. Tarea 6 de F2. Lo marcado como propuesta no
-lo pedía el plan.
+Date: 2026-11-26. Status: accepted, reviewed. F2 task 6. Anything marked as a proposal was not
+requested.
 
-## Contexto
+## Context
 
-El porqué de F2 («Enlace de datos») pide que la forma se calcule en el servidor sobre el resultado
-que ya está en la caché de F1: un dataset alimenta muchos widgets con una sola consulta a la
-fuente. El documento de página (ADR 0151) ya dice cómo se nombra una forma, con una lista cerrada
-de operaciones y sin SQL ni fórmulas. Faltaba decir qué hace cada una.
+The F2 rationale ("Data binding") requires shapes computed server side over the F1-cached result: one
+dataset feeds many widgets with one source query. The page document (ADR 0151) already names shapes,
+with a closed operation list and no SQL or formulas. Missing: what each does.
 
-## Qué se decidió
+## What was decided
 
-**1. Dos piezas.**
+**1. Two pieces.**
 
-- El motor, `shapeResult` en `packages/query/src/shape.ts` (y los valores en `shape-values.ts`),
-  es puro: recibe columnas, filas y si venían cortadas, la forma y el contexto. No lee nada y no
-  cambia lo que recibe. No suma dependencias.
-- La entrada, `runShapedQuery` en `apps/web/src/server/query-shape.ts`, corre el dataset
-  publicado con `runQuery` (origen `page`) y aplica cada forma sobre ese único resultado.
+- The engine, `shapeResult` in `packages/query/src/shape.ts` (values in `shape-values.ts`), is pure:
+  takes columns, rows, a truncation flag, the shape and context. Reads nothing, mutates nothing it
+  receives, adds no dependencies.
+- The entry point, `runShapedQuery` in `apps/web/src/server/query-shape.ts`, runs the published dataset
+  via `runQuery` (origin `page`) and applies each shape to that one result.
 
-**2. El aislamiento no es del motor: es del camino.** La entrada no arma llaves, no lee la caché,
-no recibe de quien llama un resultado ni su llave, y no guarda las formas. Los datos de cada pedido
-son lo que `runQuery` le entregó a quien pide, con su permiso, su decisión de acceso y la llave del
-ADR 0041 (espacio, conexión, estado de la conexión, dataset, versión y decisión). La zona y el
-idioma se leen de la fila del espacio, después de `runQuery`.
+**2. Isolation belongs to the path, not the engine.** The entry point builds no keys, reads no cache,
+takes no result or key from callers and saves no shapes. Each request's data is what `runQuery` gave the
+requester, under their permission, access decision and the ADR 0041 key (workspace, connection,
+connection state, dataset, version and decision). Zone and language are read from the workspace row
+after `runQuery`.
 
-**3. El orden.** Filtros; agrupar y agregar; calculados que no miran un acumulado; orden; límite y
-resto; acumulados y lo que sale de ellos; y al final se entregan solo las columnas que usan las
-ranuras, `compare.measure` y `keep` (propuesta: «al navegador solo viaja lo que cada widget
-dibuja»).
+**3. The order.** Filters; group and aggregate; calculated fields not using running totals; sort; limit
+and rest; running totals and derivatives; finally only columns used by slots, `compare.measure` and
+`keep` are delivered (proposal: "only what each widget draws travels to the browser").
 
-**4. Filtros.**
+**4. Filters.**
 
-- Un nulo no cumple ninguna comparación, tampoco `ne` ni `not_in`, como en SQL. Para eso están
-  `is_null` y `not_null`.
-- `between` incluye los dos extremos. Al revés no trae nada.
-- Una fecha sola sobre un `datetime` compara el día entero: «hasta el 31» incluye todo el 31. Un
-  instante (con `Z`) cae en el día que sea en la zona del espacio; una hora de reloj, en el suyo.
-  Con fecha y hora completas se compara por el tiempo, y un instante no se compara con una hora de
-  reloj (`invalid_value`).
-- El texto es igual letra por letra. Para `gt` y `lt` manda el idioma del espacio.
-- Una variable sin elegir (`null`, y como propuesta también el texto o la lista vacíos, el
-  «vacío» de `visibleWhen`) no filtra. Una variable que no llegó es `unknown_variable`: nunca un
-  filtro de menos.
-- La lista de `in` y `not_in` que llega por variable admite hasta 10.000 valores
-  (`SHAPE_LIST_MAX`, propuesta).
+- Null matches no comparison, not even `ne` or `not_in`, as in SQL. That is what `is_null` and
+  `not_null` are for.
+- `between` is inclusive. Reversed, it yields nothing.
+- A plain date against a `datetime` compares whole days: "up to the 31st" includes all the 31st. An
+  instant (with `Z`) falls on its day in the workspace zone; a clock time, on its own. A full date-time
+  compares by time, and instants are not compared with clock times (`invalid_value`).
+- Text equality is exact. `gt` and `lt` use the workspace language.
+- An unchosen variable (`null`, and as a proposal empty text or list, `visibleWhen`'s "empty") does not
+  filter. A missing variable is `unknown_variable`: never one filter fewer.
+- A variable-supplied `in`/`not_in` list admits up to 10,000 values (`SHAPE_LIST_MAX`, proposal).
 
-**5. Números exactos.** `integer` y `decimal` se suman como enteros grandes con escala, nunca como
-número de JavaScript.
+**5. Exact numbers.** `integer` and `decimal` are summed as scaled big integers, never JavaScript
+numbers.
 
-| Operación                               | Tipo que entrega                                                                                                |
-| --------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `sum`                                   | El de la columna. Un `integer` que no cabe exacto viaja como texto                                              |
-| `avg`                                   | `decimal` (o `float` desde `float`): hasta 12 decimales más que la columna, la mitad lejos del cero (propuesta) |
-| `count`, `count_distinct`, `count_rows` | `integer`                                                                                                       |
-| `min`, `max`                            | El de la columna: todo tipo con orden (`json` y `binary` no tienen)                                             |
-| `ratio`, `share`                        | `float`. Entre exactos se divide una sola vez sobre los enteros: `0.3 / 0.1` da 3                               |
-| `cumulative`                            | El de su campo                                                                                                  |
+| Operation                               | Output type                                                                                                 |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `sum`                                   | The column's. An `integer` not exactly representable travels as text                                        |
+| `avg`                                   | `decimal` (or `float` from `float`): up to 12 more decimals than the column, half away from zero (proposal) |
+| `count`, `count_distinct`, `count_rows` | `integer`                                                                                                   |
+| `min`, `max`                            | The column's: any ordered type (`json` and `binary` have none)                                              |
+| `ratio`, `share`                        | `float`. Between exact values it divides once, over the integers: `0.3 / 0.1` gives 3                       |
+| `cumulative`                            | Its field's                                                                                                 |
 
-`float` se suma con compensación (Neumaier). Con divisor cero o nulo, `ratio` y `share` son nulos.
-Como en SQL, la suma, el promedio, el mínimo y el máximo de ningún valor son nulos, y los conteos,
-cero. Sin `groupBy`, un total sin filas es una fila; con `groupBy`, ninguna. El nulo es un grupo.
-Para agrupar y contar distintos, `1.5` y `1.50` son el mismo valor, y dos JSON con las claves en
-otro orden también. El texto no se normaliza.
+`float` uses compensated (Neumaier) summation. With zero or null divisor, `ratio` and `share` are null.
+As in SQL, sum, average, min and max of nothing are null, counts zero. Without `groupBy`, a rowless
+total is one row; with `groupBy`, none. Null is a group. For grouping and distinct counts, `1.5` equals
+`1.50`, as do JSONs differing only in key order. Text is not normalized.
 
-**6. Las medidas que no se suman.** El total de un campo es la medida calculada sobre todas las
-filas que pasaron el filtro, nunca la suma de las filas de la salida. De ahí salen:
+**6. Non-additive measures.** A field's total is the measure over all rows passing the filter, never the
+sum of output rows. Hence:
 
-- `share`: el valor sobre ese total, de antes del límite. Con un conteo distinto o un promedio,
-  las participaciones no suman 1. El total de una razón es la razón de los totales, y el de un
-  acumulado, el total de su campo: `share` de un acumulado es la curva de Pareto.
-- La fila del resto: cada medida se calcula desde las filas del resultado de los grupos que
-  quedaron fuera. Sus columnas de agrupación van en `null`, y `restRow` dice cuál es (un grupo
-  real también puede ser `null`). Su nombre lo pone la pantalla. Sin medidas no hay fila.
-- `cumulative`, en cambio, es lo que dice su nombre: la suma corrida de las filas como quedaron.
-  Sobre un promedio o un conteo distinto suma esos números.
+- `share`: value over that pre-limit total. With distinct counts or averages shares do not sum to 1. A
+  ratio's total is the ratio of totals, a running total's is its field's total: `share` of a running
+  total is the Pareto curve.
+- The rest row: each measure is computed from the result rows of the excluded groups. Its grouping
+  columns are `null`, and `restRow` identifies it (a real group can also be `null`). The screen names
+  it. Without measures there is no row.
+- `cumulative`, by contrast is what it says: the running sum of final rows. Over averages or distinct
+  counts it adds those numbers.
 
-**7. Orden.** El nulo va al final en los dos sentidos (propuesta). El texto se ordena con el idioma
-del espacio, y los códigos desempatan. Un `datetime` se ordena por el tiempo: como texto, `…00.5Z`
-quedaría antes que `…00Z`. Con grupos, un empate se desempata por las columnas de agrupación, de
-menor a mayor (propuesta), para que los N primeros no dependan del orden en que entregó la fuente.
-Sin grupos, lo empatado queda como venía. Sin `sort`, el orden es el del resultado, y `limit` toma
-los primeros.
+**7. Sort.** Nulls go last both directions (proposal). Text sorts by workspace language, code points
+breaking ties. `datetime` sorts by time: as text, `…00.5Z` would precede `…00Z`. With groups, ties break
+by grouping columns ascending (proposal), so top N does not depend on source order. Without groups, ties
+keep arrival order. Without `sort`, result order is kept and `limit` takes the first ones.
 
-**8. Lo que no se calcula.** Cada caso es un error con su razón (`validation_failed`, con
-`details.reason = "shape_not_applicable"` y `details.problem`), sin valores de datos:
+**8. What is not computed.** Each case errors with its reason (`validation_failed`,
+`details.reason = "shape_not_applicable"` and `details.problem`), without data values:
 
-| `problem`             | Cuándo                                                                                                       |
-| --------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `unknown_field`       | El campo no está. Una columna oculta da lo mismo que una que no existe                                       |
-| `ambiguous_field`     | El resultado trae dos columnas con ese nombre y la forma lo nombra                                           |
-| `duplicate_field`     | La salida tendría dos campos con el mismo nombre                                                             |
-| `wrong_type`          | `sum` de un texto, orden o filtro de comparar sobre `json`, y así                                            |
-| `field_masked`        | Un filtro sobre una columna que llega vacía por permisos: daría cero filas y un total falso                  |
-| `unknown_variable`    | Falta una variable que la forma nombra                                                                       |
-| `invalid_value`       | El valor de un filtro o de una variable no es de su tipo, o el selector de métrica pide un campo no ofrecido |
-| `rest_needs_measures` | `limit.rest` sin `groupBy` ni `measures`                                                                     |
-| `sort_by_cumulative`  | `sort` por un acumulado, o por algo que sale de él: el acumulado depende del orden                           |
-| `truncated_input`     | El resultado venía cortado y la forma agrupa, agrega, ordena, limita o calcula una participación             |
+| `problem`             | When                                                                                               |
+| --------------------- | -------------------------------------------------------------------------------------------------- |
+| `unknown_field`       | The field is absent. A hidden column gives the same as a nonexistent one                           |
+| `ambiguous_field`     | The result has two columns with that name and the shape names it                                   |
+| `duplicate_field`     | The output would have two fields of the same name                                                  |
+| `wrong_type`          | `sum` on text, sort or comparison filter on `json`, etc.                                           |
+| `field_masked`        | A filter on a column emptied by permissions: it would give zero rows and a false total             |
+| `unknown_variable`    | A variable the shape names is missing                                                              |
+| `invalid_value`       | A filter or variable value of the wrong type, or the metric selector requesting an unoffered field |
+| `rest_needs_measures` | `limit.rest` without `groupBy` or `measures`                                                       |
+| `sort_by_cumulative`  | `sort` by a running total or derivative: running totals depend on order                            |
+| `truncated_input`     | The result is truncated and the shape groups, aggregates, sorts, limits or computes a share        |
 
-- **Cortado.** Un total, un orden o los N primeros sobre una parte de las filas parecen completos
-  y no lo son, así que no se calculan (propuesta). Los filtros, las razones y el acumulado sin
-  orden sí, y la salida lleva `truncated: true`.
-- **Columnas vacías por permisos** (ADR 0032). Toda medida o calculado que sale de una llega nulo
-  y con `masked`, también `count`: «0» sería un dato falso.
-- **Selector de métrica.** El motor recibe lo elegido y los candidatos de la variable, y solo
-  admite un candidato. Así una dirección web no pone en una ranura otra columna del resultado.
-- En la entrada, una forma que falla no deja sin datos a las demás. Cualquier otro error sí sale.
+- **Truncation.** Totals, sorts or top N over partial rows look complete but are not, so are not
+  computed (proposal). Filters, ratios and unsorted running totals are, with `truncated: true` on the
+  output.
+- **Permission-emptied columns** (ADR 0032). Every measure or calculated field derived from one arrives
+  null with `masked`, `count` too: "0" would be false data.
+- **Metric selector.** The engine receives the choice and the variable's candidates and admits only
+  candidates, so a URL cannot put another result column in a slot.
+- In the entry point, a failing shape does not deprive the others of data. Other errors propagate.
 
-**9. Topes y esperas.**
+**9. Caps and waits.**
 
-- Un pedido admite hasta `SHAPED_RESULTS_MAX` formas (`PAGE_MAX_WIDGETS` por 1 más
-  `PAGE_MAX_EXTRA_RESULTS`: 2.200).
-- El motor es sincrónico y no espera nada. Lo acotan las filas del resultado, que el motor de
-  consultas corta en `QUERY_MAX_ROWS` y `QUERY_MAX_RESULT_MB`, y las operaciones que el esquema
-  deja nombrar (50 filtros, 10 agrupaciones, 50 medidas, 50 calculados, 10 órdenes).
-- Entre una forma y la siguiente la entrada le devuelve el turno al proceso y mira la señal de
-  quien pide: si dejó de esperar, no calcula el resto. Una forma ya empezada no se corta.
-- No hay caché de formas ni lista en memoria que sobreviva al pedido. La memoria de números leídos
-  de una columna y la del día de cada instante viven lo que dura una forma y tienen a lo más una
-  entrada por fila.
+- A request admits up to `SHAPED_RESULTS_MAX` shapes (`PAGE_MAX_WIDGETS` times 1 plus
+  `PAGE_MAX_EXTRA_RESULTS`: 2,200).
+- The engine is synchronous and waits for nothing. It is bounded by result rows, which the query engine
+  truncates at `QUERY_MAX_ROWS` and `QUERY_MAX_RESULT_MB`, and by the operations the schema allows (50
+  filters, 10 groupings, 50 measures, 50 calculated fields, 10 sorts).
+- Between shapes the entry point yields and checks the requester's signal: if they stopped waiting, the
+  rest are not computed. A started shape is not interrupted.
+- No shape cache or in-memory list outlives the request. Per-column parsed-number and per-instant day
+  memos live as long as a shape, at most one entry per row.
 
-## Costo, medido
+## Cost, measured
 
-`pnpm exec tsx packages/query/src/measure/shape-measure.ts Etc/GMT+3` (100.000 filas y 8
-columnas, el tope de filas de fábrica; 8,8 MiB en JSON; Node 24.22.3, en la máquina de
-desarrollo). Mediana de 5 corridas. La última columna es el mismo comando con `1000000` al final.
+`pnpm exec tsx packages/query/src/measure/shape-measure.ts Etc/GMT+3` (100,000 rows and 8 columns, the
+factory row cap; 8.8 MiB in JSON; Node 24.22.3, on the development machine). Median of 5 runs. The last
+column adds `1000000` to the command.
 
-| Caso                                      | 100.000 filas | 1.000.000 filas |
-| ----------------------------------------- | ------------- | --------------- |
-| Sin forma (solo escoger columnas)         | 11 ms         | 154 ms          |
-| Total: suma, promedio y distintos         | 17 ms         | 204 ms          |
-| 200 grupos, orden y 10 primeros con resto | 50 ms         | 669 ms          |
-| Un grupo por fila, con razón y orden      | 169 ms        | 2.279 ms        |
-| Orden por dos textos                      | 138 ms        | 2.185 ms        |
-| Filtro por día sobre instantes            | 271 ms        | 2.934 ms        |
-| 50 filtros decimales que pasan todo       | 522 ms        | 5.258 ms        |
-| 50 sumas decimales por 200 grupos         | 66 ms         | 787 ms          |
-| 50 conteos distintos de texto             | 311 ms        | 2.976 ms        |
+| Case                                 | 100,000 rows | 1,000,000 rows |
+| ------------------------------------ | ------------ | -------------- |
+| No shape (column picking only)       | 11 ms        | 154 ms         |
+| Total: sum, average, distinct        | 17 ms        | 204 ms         |
+| 200 groups, sort, first 10 with rest | 50 ms        | 669 ms         |
+| One group per row, ratio and sort    | 169 ms       | 2,279 ms       |
+| Sort by two texts                    | 138 ms       | 2,185 ms       |
+| Day filter over instants             | 271 ms       | 2,934 ms       |
+| 50 all-pass decimal filters          | 522 ms       | 5,258 ms       |
+| 50 decimal sums over 200 groups      | 66 ms        | 787 ms         |
+| 50 text distinct counts              | 311 ms       | 2,976 ms       |
 
-La tabla no tiene el peor caso: está en «Cambios de la revisión». El tiempo crece con las filas.
-Más de 1.000.000 de filas no se midió, tampoco un resultado de 50 MiB ni decimales de cientos de
-dígitos. Ninguna prueba mide tiempos: dependen de la máquina.
+The worst case is not in the table: see "Changes from the review". Time grows with rows. Not measured:
+over 1,000,000 rows, a 50 MiB result, decimals of hundreds of digits. No test measures time: it depends
+on the machine.
 
-## Consecuencias y supuestos
+## Consequences and assumptions
 
-- **El supuesto de los topes de fábrica no alcanza** (revisión, abajo): con esos topes, una forma
-  que el documento v1 acepta tiene al proceso ocupado casi 4 s. Lo que se pierde es tiempo de
-  respuesta de todo el proceso; los números no cambian.
-- Cada pedido de formas es una ejecución del historial, no una por forma.
-- El orden de texto depende de los datos de idioma de Node (`Intl.Collator`): otra versión de Node
-  podría ordenar distinto dos textos muy parecidos.
+- **The factory-caps assumption is insufficient** (review, below): at those caps a v1-accepted shape
+  keeps the process busy almost 4 s. Lost: whole-process responsiveness; numbers unchanged.
+- Each shapes request is one history run, not one per shape.
+- Text order depends on Node's locale data (`Intl.Collator`): another Node version could order very
+  similar texts differently.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Tarea 8 (ruta en lote).** Juntar las formas por dataset y parámetros y llamar a
-  `runShapedQuery` una vez por cada junta. La forma, las ranuras y `keep` salen de la **página
-  publicada**, nunca de la petición del navegador; del navegador solo llegan valores de variables.
-  Resolver ahí los valores por defecto y relativos (un rango llega como `[desde, hasta]`),
-  revisar cada valor contra el tipo de su variable, y pasar en `fields` los candidatos de la
-  página. En `keep` van los campos del punto elegido (`set_variable.from`, `open_page.pass`) y los
-  que nombran las opciones del widget (ADR 0157). `visibleWhen` por grupo se cumple ahí.
-- **Tarea 7 (comparación).** El resultado desplazado es otra llamada, con otros parámetros; su
-  forma es la misma. `compare.measure` ya viaja.
-- **Tareas 9 y 12 a 15.** `restRow` dice cuál es la fila del resto y la pantalla la nombra con sus
-  claves es y en. `truncated`, `masked` y `shape_not_applicable` tienen que verse como estados del
-  catálogo.
-- **Tarea 5 o 9.** Al guardar o publicar se pueden revisar contra las columnas del dataset los
-  campos y tipos que el documento no conoce, y avisar de `rest_needs_measures` y
-  `sort_by_cumulative` antes de que alguien abra la página.
-- **Tareas 28 y 33** (nivel, tendencia y tramos) entran como pasos de este mismo orden, con la
-  versión 2 del documento.
-- Si se suben los topes, mover el motor a un hilo aparte (`worker_threads`) es la salida; el motor
-  es puro y se puede mover sin cambiarlo.
-- Empujar la forma hasta la fuente sigue siendo posible: el enlace es declarativo.
+- **Task 8 (batch route).** Group shapes by dataset and parameters and call `runShapedQuery` once per
+  group. Shape, slots and `keep` come from the **published page**, never the browser request; the
+  browser supplies only variable values. Resolve defaults and relative values there (a range arrives as
+  `[desde, hasta]`), check values against variable types, and pass the page's candidates in `fields`.
+  `keep` holds chosen-point fields (`set_variable.from`, `open_page.pass`) and those named by widget
+  options (ADR 0157). Group `visibleWhen` is enforced there.
+- **Task 7 (comparison).** The shifted result is another call with other parameters, same shape.
+  `compare.measure` already travels.
+- **Tasks 9 and 12 to 15.** `restRow` identifies the rest row and the screen names it with es and en
+  keys. `truncated`, `masked` and `shape_not_applicable` must appear as catalog states.
+- **Task 5 or 9.** Save or publish can check fields and types unknown to the document against dataset
+  columns, warning of `rest_needs_measures` and `sort_by_cumulative` before anyone opens the page.
+- **Tasks 28 and 33** (level, trend and bands) slot into this order as steps, with document v2.
+- If caps rise, move the engine to a separate thread (`worker_threads`); being pure, it moves unchanged.
+- Pushdown to the source remains possible: the binding is declarative.
 
-> **Nota del 2026-11-26 (ADR 0162, tarea 7).** `runShapedQuery` no compara. Del `compare` de una
-> forma solo usa la columna de `compare.measure`, que viaja; no devuelve ninguna comparación ni
-> avisa que no la hizo. Un resultado que pide comparación pasa por `runComparedQuery`, que está en la
-> misma lista de superficies que leen datos (`connection-boundary.test.ts`), y `shapeResult` se llama
-> en la app desde las dos entradas, no solo desde `query-shape.ts`.
+> **Note of 2026-11-26 (ADR 0162, task 7).** `runShapedQuery` does not compare. From a shape's `compare`
+> it only uses `compare.measure`'s column, which travels; it returns no comparison and does not say so.
+> Comparison requests go through `runComparedQuery`, in the same data-reading surface list
+> (`connection-boundary.test.ts`), and the app calls `shapeResult` from both entry points, not only
+> `query-shape.ts`.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisó Opus 5.5 con esfuerzo alto, el 2026-11-26. Tres graves: uno de mantenimiento, arreglado; otro
-de mantenimiento, abierto, porque pide una decisión de diseño; y uno de la fase, abierto, porque
-cambia el contrato de la tarea 3. Los números del motor coinciden con los calculados
-a mano por la revisión (sumas exactas con enteros que no caben en un número, promedio, conteo
-distinto, mínimo y máximo, participación de un promedio que no suma 1, fila del resto, nulos al
-final, empates, `ne` y `not_in` con nulos, bordes de `between`, y el día de un instante en
-`America/Santiago` en los dos cambios de hora de 2026).
+Reviewed by Opus 5.5 with high effort, on 2026-11-26. Three serious findings: one maintenance-level,
+fixed; one maintenance-level, open pending a design decision; one phase-level, open as it changes task
+3's contract. Engine numbers match the review's hand calculations (exact sums with integers that do not
+fit in a number, average, distinct count, minimum and maximum, share of an average that does not add up
+to 1, rest row, nulls at the end, ties, `ne` and `not_in` with nulls, edges of `between`, and an
+instant's day in `America/Santiago` at both 2026 clock changes).
 
-### Grave arreglado (de mantenimiento): la entrada dejaba pasar una superficie sin su prueba
+### Serious, fixed (of maintenance): the entry point let a surface through without its test
 
-`connection-boundary.test.ts` pide que cada superficie que lee datos llame a `runQuery`, esté en
-`ENGINE_CALLERS` y traiga su prueba de filas y columnas. `runShapedQuery` llama a `runQuery` por
-dentro: la ruta de la tarea 8, que la va a llamar, no aparecía en ninguna lista. Ahora hay una
-lista propia, `SHAPED_CALLERS` (vacía), y `shapeResult` solo se llama desde `server/query-shape.ts`.
-Con un archivo de prueba que llama a `runShapedQuery`, la prueba nueva da rojo; sin ella, verde.
+`connection-boundary.test.ts` requires each data-reading surface to call `runQuery`, be in
+`ENGINE_CALLERS` and bring a row-and-column test. `runShapedQuery` calls `runQuery` internally: task 8's
+route, calling it, would appear in no list. Now there is a `SHAPED_CALLERS` list (empty), and
+`shapeResult` is called only from `server/query-shape.ts`. With a test file calling `runShapedQuery` the
+new test goes red; without it, green.
 
-### Grave abierto (de mantenimiento): una forma que el documento acepta deja al proceso sin atender
+### Serious, open (of maintenance): a shape the document accepts leaves the process unable to answer
 
-**Nota del 27-dic-2026:** ya está arreglado: las formas corren en hilos aparte
-([ADR 0175](0175-shapes-run-in-threads.md)). Lo que sigue describe cómo era entonces.
+**Note of 27-Dec-2026:** now fixed: shapes run in separate threads ([ADR
+0175](0175-shapes-run-in-threads.md)). What follows describes how it was then.
 
-El supuesto de arriba («topes del orden de los de fábrica») no alcanza. Con los topes de fábrica
-(100.000 filas, bajo los 50 MiB) y una forma que `validatePage` acepta, el caso «peor caso» que la
-revisión sumó a `shape-measure.ts` (50 filtros por día, un grupo por fila, 50 conteos distintos y 50
-participaciones, orden por tres campos) tarda **3.798 ms** de mediana. El resto de la tabla se midió
-con un arnés de la revisión que no quedó en el repo: el mismo bucle de la entrada (una forma,
-`await setImmediate()`, la siguiente) con un temporizador de 10 ms que anota cuánto esperó, sobre
-100.000 filas de seis textos (13,5 MiB) y una forma parecida, con orden por siete campos:
+The assumption above ("caps around factory values") is insufficient. At factory caps (100,000 rows,
+under 50 MiB), a `validatePage`-accepted shape, the "worst case" the review added to `shape-measure.ts`
+(50 day filters, one group per row, 50 distinct counts and 50 shares, sort by three fields), takes
+**3,798 ms** median. The rest of the table was measured with a review harness not kept in the repo: the
+entry point's loop (one shape, `await setImmediate()`, next) with a 10 ms timer recording how long it
+waited, over 100,000 rows of six texts (13.5 MiB) and a similar shape, sorting by seven fields:
 
-| Lo medido (Node 24.22.3, máquina de desarrollo)                          | Resultado |
-| ------------------------------------------------------------------------ | --------- |
-| Una forma, en el hilo del proceso                                        | 4.778 ms  |
-| De eso, las 50 participaciones (una división exacta por fila y campo)    | ~3.600 ms |
-| Tres formas en el bucle de la entrada: lo más que esperó otro trabajo    | 9.403 ms  |
-| Doce formas comunes (período sobre un `datetime`, agrupar, sumar, orden) | 3.905 ms  |
-| Copiar las filas a otro hilo (`structuredClone`)                         | 71 ms     |
+| Measured (Node 24.22.3, development machine)                  | Result    |
+| ------------------------------------------------------------- | --------- |
+| One shape, on the process thread                              | 4,778 ms  |
+| Of which the 50 shares (one exact division per row and field) | ~3,600 ms |
+| Three shapes in the entry loop: longest wait by other work    | 9,403 ms  |
+| Twelve common shapes (period on `datetime`, group, sum, sort) | 3,905 ms  |
+| Copying rows to another thread (`structuredClone`)            | 71 ms     |
 
-- **Devolver el turno entre formas no basta**: dentro de una forma no se atiende nada, y entre la
-  primera y la segunda tampoco corren los temporizadores (con dos bloques de 500 ms y
-  `await setImmediate()` entre ellos, un temporizador de 10 ms esperó 1.003 ms).
-- **El caso común sí llega a Velocidad.** Con filas de grano por hora, doce formas de período
-  (agrupar por tienda, sumar y ordenar) tardan 190 ms filtrando por una `date` y 291 ms por un
-  `datetime`. Los 3,9 s de la tabla son con un segundo distinto por fila, el peor caso para la
-  memoria de días. Por eso el grave es de mantenimiento: lo que falla es el peor caso, que deja al
-  proceso sin atender, y su arreglo cambia la entrada, no el motor que usan las tareas 7, 8 y 28.
-- **Camino propuesto**, para decidir antes de que la tarea 8 exponga la entrada a una ruta: la
-  forma corre fuera del hilo del proceso, en un grupo fijo de `worker_threads` con tope de memoria
-  (`resourceLimits`), que se termina si quien pide deja de esperar. Copiar las filas al hilo cuesta
-  71 ms con 13,5 MiB, una vez por dataset. Aparte, el motor puede bajar su costo por fila donde se
-  midió: el filtro por día, comparando el instante contra los bordes del día en la zona, calculados
-  una vez por filtro; y la división exacta de `share` y `ratio`. Un tope de filas propio de la
-  forma sería un parche: con los topes de fábrica ya se llega a casi 4 s.
-- **La memoria de la salida tampoco tiene tope** (menor, abierto): diez formas de tabla sin `limit`
-  sobre un resultado de 100.000 filas (6,8 MiB en JSON) suman 84 MiB de memoria; un pedido admite
-  2.200 formas.
+- **Yielding between shapes is insufficient**: nothing is served within a shape, and timers do not run
+  between the first and second either (two 500 ms blocks with `await setImmediate()` between: a 10 ms
+  timer waited 1,003 ms).
+- **The common case does reach Speed.** With hour-grain rows, twelve period shapes (group by store, sum,
+  sort) take 190 ms filtering by `date` and 291 ms by `datetime`. The table's 3.9 s uses a distinct
+  second per row, the day memo's worst case. Hence maintenance-level: only the worst case fails, leaving
+  the process unresponsive, and its fix changes the entry point, not the engine tasks 7, 8 and 28 use.
+- **Proposed path**, to decide before task 8 exposes the entry point via a route: run shapes off the
+  process thread, in a fixed `worker_threads` pool with a memory cap (`resourceLimits`), terminated if
+  the requester stops waiting. Copying rows to the thread costs 71 ms at 13.5 MiB, once per dataset.
+  Separately, the engine can cut per-row cost where measured: the day filter, comparing instants against
+  the zone's day edges computed once per filter; and `share` and `ratio`'s exact division. A
+  shape-specific row cap would be a patch: factory caps already reach almost 4 s.
+- **Output memory is uncapped too** (minor, open): ten `limit`-less table shapes over 100,000 rows (6.8
+  MiB JSON) total 84 MiB; a request admits 2,200 shapes.
 
-### Grave abierto (de la fase): el documento acepta formas que el motor no puede aplicar
+### Serious, open (of the phase): the document accepts shapes the engine cannot apply
 
-**Nota del 27-dic-2026:** ya está cerrado: al publicar se revisan las columnas reales
-([ADR 0177](0177-publishing-runs-the-shape-engine-over-the-columns.md)).
+**Note of 27-Dec-2026:** now closed: publish checks the real columns ([ADR
+0177](0177-publishing-runs-the-shape-engine-over-the-columns.md)).
 
-«Documento sólido» pide que toda página guardada valide; estas validan y no se pueden ver. Las tres
-se reconocen sin conocer las columnas del dataset, así que el arreglo va en `validatePage`
-(`packages/core/src/page-document.ts`), con ruta y razón, y no en el motor:
+"Solid document" requires every saved page to validate; these validate yet cannot be viewed. All three
+are detectable without dataset columns, so the fix belongs in `validatePage`
+(`packages/core/src/page-document.ts`), with path and reason, not the engine:
 
-- `limit.rest: true` sin `groupBy` ni `measures` (`…/shape/limit/rest`);
-- un `sort` por un `cumulative`, o por un calculado que sale de él (`…/shape/sort/<j>/field`);
-- sin `groupBy` ni `measures`, un calculado que nombra otro calculado declarado después o a sí mismo
-  (`…/shape/calculated/<i>/…`): el motor da `unknown_field` o `duplicate_field`. Este no estaba en
-  «Queda abierto» del PR.
+- `limit.rest: true` without `groupBy` or `measures` (`…/shape/limit/rest`);
+- a `sort` by a `cumulative`, or a calculated field derived from it (`…/shape/sort/<j>/field`);
+- without `groupBy` or `measures`, a calculated field naming itself or a later one
+  (`…/shape/calculated/<i>/…`): the engine gives `unknown_field` or `duplicate_field`. Not in the PR's
+  «Queda abierto».
 
-Es el contrato aprobado de la tarea 3 (ADR 0151): lo decide el equipo. Las tablas de páginas entraron a
-main con la tarea 5 el mismo día: si al ajustarlo ya hay páginas guardadas con alguna de las
-tres formas, ajustar la v1 pide su conversión con prueba; si no hay, no.
+It is task 3's approved contract (ADR 0151): the team decides. Page tables merged with task 5 the same
+day: if saved pages already use any of the three shapes when v1 is adjusted, it needs a tested
+conversion; otherwise not.
 
-### Pruebas que suma la revisión (pasan)
+### Tests the review adds (they pass)
 
-- `query-shape.test.ts`: un resultado cortado que sale de la caché sigue sin total; dos pedidos a
-  la vez sobre el mismo dataset van una vez a la fuente; dos personas con políticas distintas, a la
-  vez y con la caché vacía, reciben cada una lo suyo.
-- `shape-measure.ts` suma el peor caso a su tabla.
-- La prueba del cambio de hora (`shape.test.ts`), que el PR no había probado sin su guarda: con el
-  día calculado con un desfase fijo dan rojo ella y «los bordes del calendario no rompen el
-  filtro».
+- `query-shape.test.ts`: a truncated cached result still has no total; two simultaneous requests on one
+  dataset hit the source once; two users with different policies, simultaneously on an empty cache, each
+  get their own.
+- `shape-measure.ts` adds the worst case to its table.
+- The clock-change test (`shape.test.ts`), unverified without its guard by the PR: computing days with a
+  fixed offset turns it red, as does «los bordes del calendario no rompen el filtro».
 
-> **Nota del 2026-11-26 (ADR 0175, arreglo).** El «grave abierto» de arriba se arregló: las
-> formas corren en un grupo fijo de `worker_threads` con tope de memoria y de tiempo, y el filtro
-> por día y la división de `share` y `ratio` cuestan menos por fila. Lo que dice «Topes y esperas»
-> sobre devolverle el turno al proceso entre una forma y la siguiente ya no es así: ahora el
-> proceso no calcula ninguna. El resultado de cada forma es el mismo.
+> **Note of 2026-11-26 (ADR 0175, fix).** The open serious finding above is fixed: shapes run in a fixed
+> `worker_threads` pool with memory and time caps, and the day filter and `share`/`ratio` division cost
+> less per row. "Caps and waits" on yielding between shapes no longer applies: the process computes
+> none. Each shape's result is unchanged.
 
-> **Nota del 2026-11-26 (ADR 0177).** `shapeResult` tiene un tercer llamador en la app,
-> `server/page-shape-check.ts`: al publicar lo corre sobre las columnas de un dataset, sin filas
-> leídas, para preguntarle qué rechaza.
+> **Note of 2026-11-26 (ADR 0177).** `shapeResult` has a third app caller, `server/page-shape-check.ts`:
+> at publish it runs it over dataset columns, with no rows read, to learn what it rejects.
 
-## Nota del 2026-11-27 (ADR 0189, arreglo)
+## Note of 2026-11-27 (ADR 0189, fix)
 
-El motor trabaja por dentro con una tabla por columnas, sin copiar las filas de origen y soltando
-cada columna después de su último lector. Lo que entrega no cambió; el peor caso tarda 1,5 s en vez
-de 2,2 en su hilo de 384 MiB y necesita 200 MiB en vez de 312 (ADR 0189).
+The engine now works on a columnar table, without copying source rows and releasing each column after
+its last reader. Output is unchanged; the worst case takes 1.5 s instead of 2.2 in its 384 MiB thread
+and needs 200 MiB instead of 312 (ADR 0189).

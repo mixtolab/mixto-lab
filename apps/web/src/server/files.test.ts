@@ -1,6 +1,6 @@
 /**
- * Subir un archivo, cargarlo y consultarlo con SQL (tarea 17 de F1, ADR 0040), con la base y el
- * almacén de verdad. Las ventas, las regiones y las personas son inventadas.
+ * Upload a file, load it and query it with SQL (task 17 of F1, ADR 0040), with the real database
+ * and store. The sales, regions and people are made up.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -70,7 +70,7 @@ import { ShapeRunner, shapePoolOf } from "./shape-runner";
 import { addMember, insertUser, insertWorkspace, roomy } from "./test-helpers";
 import { compiledWorker, SHAPE_WORKER } from "./testing/compiled-worker";
 
-// Las formas corren en un hilo: aquí arranca ya compilado (ADR 0263).
+// The shapes run in a thread: here it starts already compiled (ADR 0263).
 const COMPILED = await compiledWorker(SHAPE_WORKER);
 
 const box = createSecretBox({
@@ -116,7 +116,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await store?.close();
   await t?.drop();
-  // Los roles de lectura son de todo el servidor: se borran después de borrar la base.
+  // The read roles belong to the whole server: they are dropped after dropping the database.
   const admin = createDatabase(testDatabaseAdminUrl(), { poolMax: 1 });
   for (const role of roles) await admin.execute(sql.raw(`drop role if exists "${role}"`));
   await closeDatabase(admin);
@@ -166,16 +166,16 @@ beforeEach(async () => {
     ).id;
   first = await connect("Archivos de ventas");
   second = await connect("Otros archivos");
-  // El rol de lectura de cada conexión es del servidor entero: se borra al final.
+  // The read role of each connection belongs to the whole server: it is dropped at the end.
   for (const id of [first, second])
     roles.add((await store.placeOf({ workspaceId, connectionId: id })).role);
 });
 
-// ── Datos de prueba ────────────────────────────────────────────────────────────────────
+// ── Test data ──────────────────────────────────────────────────────────────────────────
 
 const REGIONS = ["norte", "sur", "centro", "oeste"];
 
-/** Ventas inventadas: id, producto, región, unidades, precio y fecha. */
+/** Made-up sales: id, product, region, units, price and date. */
 function salesCsv(rows: number): string {
   const body: (string | number)[][] = [];
   for (let i = 1; i <= rows; i += 1) {
@@ -191,7 +191,7 @@ function salesCsv(rows: number): string {
   return csvText(["id", "producto", "region", "unidades", "precio", "fecha"], body);
 }
 
-/** Sube un archivo entero, en los trozos que pida la app. */
+/** Uploads a whole file, in the chunks the app asks for. */
 async function upload(
   text: string | Uint8Array,
   options: { connectionId?: string; fileName?: string; actor?: Actor } = {},
@@ -246,7 +246,7 @@ async function appFailure(run: Promise<unknown>) {
   return error;
 }
 
-/** Las filas de cuenta del espacio de la prueba (la base se comparte entre las pruebas). */
+/** The audit rows of the test workspace (the database is shared between the tests). */
 const materializations = () =>
   db.select().from(materialization).where(eq(materialization.workspaceId, workspaceId));
 const uploadRows = () =>
@@ -254,11 +254,11 @@ const uploadRows = () =>
 
 const tables = (connectionId = first) => listFiles(deps, owner, { workspaceId, connectionId });
 
-// ── De punta a punta ───────────────────────────────────────────────────────────────────
+// ── End to end ─────────────────────────────────────────────────────────────────────────
 
 describe("subir, cargar y consultar", () => {
   it("un archivo de varios trozos se sube, se ve de antemano, se carga y se consulta con SQL", async () => {
-    // Más de ocho megabytes: al menos tres trozos.
+    // More than eight megabytes: at least three chunks.
     const rows = 250_000;
     const text = salesCsv(rows);
     expect(text.length).toBeGreaterThan(2 * UPLOAD_PART_BYTES);
@@ -306,7 +306,7 @@ describe("subir, cargar y consultar", () => {
       "numeric",
       "date",
     ]);
-    // El avance cuenta filas y bytes, y termina con todo.
+    // The progress counts rows and bytes, and ends with everything.
     expect(progress.at(-1)).toMatchObject({ phase: "loading", rows });
     expect(progress.every((p) => p.total === text.length)).toBe(true);
     expect(progress.map((p) => p.rows)).toEqual(
@@ -335,7 +335,7 @@ describe("subir, cargar y consultar", () => {
     expect(result.rows).toEqual(expected);
     expect(result.truncated).toBe(false);
 
-    // Lo que queda a la vista: la tabla con su archivo y su cómo se leyó.
+    // What is left in sight: the table with its file and its how it was read.
     const overview = await tables();
     expect(overview.pending).toEqual([]);
     expect(overview.tables).toHaveLength(1);
@@ -348,7 +348,7 @@ describe("subir, cargar y consultar", () => {
         load: { table: "ventas", settingsVersion: 5 },
       },
     });
-    // Las dos acciones quedan en la auditoría, sin una sola fila.
+    // Both actions stay in the audit, without a single row.
     const audit = await listAudit(db, { workspaceId });
     const actions = audit.rows.map((row) => row.action);
     expect(actions).toContain("file_upload.created");
@@ -357,9 +357,9 @@ describe("subir, cargar y consultar", () => {
   }, 120_000);
 
   it("la vista previa recorta los valores muy largos: es una muestra, no el archivo", async () => {
-    // Más de veinte filas de dos valores veinte veces más largos que lo que muestra la vista
-    // previa: lo que se prueba es el recorte, no el tamaño (con 300.000 caracteres por valor eran
-    // 15 MB por prueba, y con la máquina cargada pasaba de los 5 s).
+    // More than twenty rows of two values twenty times longer than what the preview shows: what is
+    // tested is the trimming, not the size (with 300,000 characters per value it was 15 MB per
+    // test, and with the machine loaded it passed 5 s).
     const long = "x".repeat(PREVIEW_CELL_CHARS * 20);
     const lines = ["corto,largo,otro"];
     for (let i = 0; i < 25; i += 1) lines.push(`${i},${long},${long}`);
@@ -375,7 +375,7 @@ describe("subir, cargar y consultar", () => {
     expect(preview.rows[0]?.[0]).toBe(0);
     expect(preview.rows[0]?.[1]).toBe(`${"x".repeat(PREVIEW_CELL_CHARS)}…`);
     expect(JSON.stringify(preview).length).toBeLessThan(100_000);
-    // Al cargar no se recorta nada.
+    // On loading nothing is trimmed.
     await loadUpload(deps, owner, {
       workspaceId,
       connectionId: first,
@@ -419,7 +419,7 @@ describe("subir, cargar y consultar", () => {
       options: {},
       typeOverrides: {},
     });
-    // Como lo dejaba la versión 3 del conector: «punto» puesto y sin orden de fechas.
+    // As version 3 of the connector left it: «punto» set and no date order.
     const [stored] = await uploadRows();
     const old = { ...(stored?.load as Record<string, unknown>), settingsVersion: 3 };
     await db
@@ -446,14 +446,14 @@ describe("subir, cargar y consultar", () => {
     const before = await db.select().from(materialization);
     const two = await upload(csvText(["n"], [[10], [20]]), { fileName: "dos.csv" });
     const again = { workspaceId, connectionId: first, uploadId: two.id, options: {} };
-    // Otro archivo, el mismo nombre de tabla, y la petición no dice que la reemplaza: no sigue,
-    // y dice cuál es la tabla que ya está.
+    // Another file, the same table name, and the request does not say it replaces it: it does not
+    // go on, and says which table is already there.
     const clash = await appFailure(
       loadUpload(deps, owner, { ...again, table: "cifras", typeOverrides: {} }),
     );
     expect(clash.code).toBe("conflict");
     expect(clash.details).toEqual({ reason: "table_exists", tableId: loaded.id });
-    // La tabla, su fila de cuenta y el archivo que la alimenta siguen como estaban.
+    // The table, its audit row and the file that feeds it remain as they were.
     expect(await db.select().from(materialization)).toEqual(before);
     expect(
       (await runQuery(queryDeps, owner, workspaceId, adHoc("select n from cifras order by n")))
@@ -463,7 +463,7 @@ describe("subir, cargar y consultar", () => {
     expect(kept.tables[0]?.upload?.fileName).toBe("uno.csv");
     expect(kept.pending.map((item) => item.id)).toEqual([two.id]);
     expect((await files.list(`uploads/${workspaceId}/${one.id}/`)).length).toBeGreaterThan(0);
-    // Decir que reemplaza otra tabla, o una que no existe, tampoco sirve.
+    // Saying it replaces another table, or one that does not exist, does not serve either.
     const other = await upload(csvText(["n"], [[7]]), { fileName: "tres.csv" });
     const otherTable = await loadUpload(deps, owner, {
       workspaceId,
@@ -545,7 +545,7 @@ describe("subir, cargar y consultar", () => {
     const overview = await tables();
     expect(overview.tables).toHaveLength(1);
     expect(overview.tables[0]?.upload?.fileName).toBe("dos.csv");
-    // El primero ya no existe: ni su cuenta ni sus trozos.
+    // The first no longer exists: neither its count nor its chunks.
     expect(await db.select().from(fileUpload).where(eq(fileUpload.id, one.id))).toEqual([]);
     expect(await files.list(`uploads/${workspaceId}/${one.id}/`)).toEqual([]);
   });
@@ -643,7 +643,7 @@ describe("subir, cargar y consultar", () => {
     });
     const stored = await upload(document, { fileName: "pedidos.json" });
     const common = { workspaceId, connectionId: first, uploadId: stored.id };
-    // Sin decir dónde están las filas, el error dice qué escribir.
+    // Without saying where the rows are, the error says what to write.
     const error = await failure(previewUpload(deps, owner, { ...common, options: {} }));
     expect((error as SourceError).sourceMessage).toContain('such as "datos"');
 
@@ -703,7 +703,7 @@ describe("subir, cargar y consultar", () => {
   });
 });
 
-// ── Subir ──────────────────────────────────────────────────────────────────────────────
+// ── Upload ─────────────────────────────────────────────────────────────────────────────
 
 describe("the preview has a deadline", () => {
   it("past the deadline it fails like a slow source, returning no rows", async () => {
@@ -731,7 +731,7 @@ describe("lo que se rechaza al subir", () => {
     startUpload(deps, owner, { workspaceId, connectionId: first, fileName, size });
 
   it("un archivo de un tipo que no se lee, sin nombre o con un nombre que sale de la carpeta", async () => {
-    // Un libro del formato viejo, que no es un zip de partes XML.
+    // A spreadsheet of the old format, which is not a zip of XML parts.
     expect((await appFailure(start(10, "a.xls"))).details).toMatchObject({
       reason: "unsupported_extension",
       extensions: ["csv", "tsv", "txt", "xlsx", "json", "jsonl", "ndjson"],
@@ -768,7 +768,7 @@ describe("lo que se rechaza al subir", () => {
       );
       expect(error.details.reason, `${index}:${size}`).toBe("invalid_part");
     }
-    // Un número de trozo que no existe se rechaza aunque pese lo que pesa un trozo de verdad.
+    // A chunk number that does not exist is rejected even if it weighs what a real chunk weighs.
     for (const [index, size] of [
       [-1, UPLOAD_PART_BYTES],
       [2, UPLOAD_PART_BYTES],
@@ -788,7 +788,7 @@ describe("lo que se rechaza al subir", () => {
   it("no se cierra una subida a la que le faltan trozos, y no se carga una sin cerrar", async () => {
     const { upload: announced } = await start(UPLOAD_PART_BYTES + 5);
     const target = { workspaceId, connectionId: first, uploadId: announced.id };
-    // Texto de verdad: un trozo de ceros es un binario y ya no se cierra.
+    // Real text: a chunk of zeros is a binary and no longer closes.
     await putPart(deps, owner, {
       ...target,
       index: 0,
@@ -803,10 +803,10 @@ describe("lo que se rechaza al subir", () => {
     for (const attempt of attempts) {
       expect((await appFailure(attempt())).details.reason).toBe("upload_incomplete");
     }
-    // Al terminar el último trozo, cierra.
+    // On finishing the last chunk, it closes.
     await putPart(deps, owner, { ...target, index: 1, body: new Uint8Array(5).fill(0x61) });
     expect((await completeUpload(deps, owner, target)).upload.status).toBe("stored");
-    // Un trozo más después de cerrar no cambia nada.
+    // One more chunk after closing changes nothing.
     expect(
       (await appFailure(putPart(deps, owner, { ...target, index: 1, body: new Uint8Array(5) })))
         .details.reason,
@@ -836,8 +836,8 @@ describe("lo que se rechaza al subir", () => {
       }),
     );
     expect(error.code).toBe("not_found");
-    // Quien administra otro espacio tampoco le pone trozos a una subida a medias, ni la cierra,
-    // ni la descarta, ni la carga, aunque conozca el número de la conexión y el de la subida.
+    // Whoever administers another workspace also cannot put chunks on a half upload, or close it,
+    // or discard it, or load it, even knowing the connection number and the upload number.
     const { upload: open } = await start(5);
     const foreign = { workspaceId: other, connectionId: first };
     const attempts = [
@@ -919,7 +919,7 @@ describe("lo que se rechaza al subir", () => {
       () => removeTable(deps, editor, { ...target, materializationId: loaded.id }),
     ];
     for (const attempt of attempts) expect((await appFailure(attempt())).code).toBe("forbidden");
-    // Nada cambió: el trozo no se guardó y la tabla sigue.
+    // Nothing changed: the chunk was not saved and the table remains.
     expect(await files.list(`uploads/${workspaceId}/${open.id}/`)).toEqual([]);
     expect((await tables()).tables.map((table) => table.table)).toEqual(["cifras"]);
   });
@@ -930,7 +930,7 @@ describe("lo que se rechaza al subir", () => {
       .update(fileUpload)
       .set({ createdAt: new Date(Date.now() - UPLOAD_STALE_MS - 60_000) })
       .where(eq(fileUpload.id, old.id));
-    // Uno igual de viejo que alimenta una tabla se queda: con él se carga de nuevo.
+    // One just as old that feeds a table stays: it is loaded again with it.
     const used = await upload("n\n3\n");
     await loadUpload(deps, owner, {
       workspaceId,
@@ -962,7 +962,7 @@ describe("lo que se rechaza al subir", () => {
   });
 });
 
-// ── Cargar ─────────────────────────────────────────────────────────────────────────────
+// ── Load ───────────────────────────────────────────────────────────────────────────────
 
 describe("lo que pasa cuando la carga no sale", () => {
   const load = (
@@ -991,7 +991,7 @@ describe("lo que pasa cuando la carga no sale", () => {
     );
     expect((await tables()).tables).toEqual([]);
     expect(await materializations()).toEqual([]);
-    // El archivo sigue ahí para volver a intentarlo con otro tipo.
+    // The file is still there to try again with another type.
     expect((await tables()).pending.map((item) => item.id)).toEqual([stored.id]);
     const retried = await load(stored.id, "pagos", { id: "integer", monto: "text" });
     expect(retried.rowCount).toBe(3);
@@ -1019,7 +1019,7 @@ describe("lo que pasa cuando la carga no sale", () => {
       rowCount: 3,
       error: { code: "source_error", errorClass: "configuration" },
     });
-    // La tabla sigue alimentada por el archivo bueno.
+    // The table is still fed by the good file.
     expect(table?.upload?.fileName).toBe("ventas.csv");
   });
 
@@ -1088,14 +1088,15 @@ describe("lo que pasa cuando la carga no sale", () => {
     for (const fileName of [
       "Ventas de mayo.csv",
       "2031 ventas.csv",
-      // Empieza con un número y ya ocupa todo el largo: el prefijo no lo puede pasar del tope.
+      // Starts with a number and already takes the whole length: the prefix cannot take it past the
+      // cap.
       `${"9".repeat(63)}.csv`,
       `${"a".repeat(80)}.csv`,
       `pg_${"a".repeat(62)}.csv`,
       "pg_stat.csv",
       "ÑANDÚ.csv",
       "....csv",
-      // Palabras que SQL reserva: sin comillas no nombran una tabla.
+      // Words SQL reserves: without quotes they do not name a table.
       "user.csv",
       "Order.csv",
       "select.txt",
@@ -1115,7 +1116,7 @@ describe("lo que pasa cuando la carga no sale", () => {
         problems: [{ field: "table", problem: "reserved_name" }],
       });
     }
-    // Todas las que la base del almacén reserva están cubiertas.
+    // All those the store database reserves are covered.
     const reserved = await db.execute<{ word: string }>(
       sql`select word from pg_get_keywords() where catcode in ('R', 'T') order by word`,
     );
@@ -1201,7 +1202,7 @@ describe("lo que pasa cuando la carga no sale", () => {
   });
 });
 
-// ── Quitar ─────────────────────────────────────────────────────────────────────────────
+// ── Remove ─────────────────────────────────────────────────────────────────────────────
 
 describe("quitar lo cargado", () => {
   it("quitar una tabla borra sus filas, su archivo y lo anota", async () => {
@@ -1231,9 +1232,9 @@ describe("quitar lo cargado", () => {
   });
 
   it("cargar o quitar una tabla solo suelta los archivos de su conexión, no el de otra con el mismo nombre", async () => {
-    // Un archivo de la segunda conexión que dice alimentar "cifras" (lo dejó una tabla suya con
-    // ese nombre que ya no está). Las tablas son de cada conexión (ADR 0064): lo que haga la
-    // primera con su "cifras" no lo toca.
+    // A file of the second connection that says it feeds "cifras" (left by a table of its own with
+    // that name that is no longer there). The tables belong to each connection (ADR 0064): what the
+    // first does with its "cifras" does not touch it.
     const theirs = await upload("n\n9\n", { connectionId: second });
     await loadUpload(deps, owner, {
       workspaceId,
@@ -1256,7 +1257,8 @@ describe("quitar lo cargado", () => {
       options: {},
       typeOverrides: {},
     });
-    // Recargar "cifras" con otro archivo suelta el anterior de la primera, no el de la segunda.
+    // Reloading "cifras" with another file releases the first one's previous file, not the
+    // second's.
     const first2 = await upload("n\n2\n");
     const table = await loadUpload(deps, owner, {
       workspaceId,
@@ -1270,7 +1272,7 @@ describe("quitar lo cargado", () => {
     const left = async () =>
       (await uploadRows()).map((row) => row.id).filter((id) => id !== first2.id);
     expect(await left()).toEqual([theirs.id]);
-    // Quitar la tabla se lleva su archivo, y deja el de la segunda conexión.
+    // Removing the table takes its file, and leaves the second connection's.
     await removeTable(deps, owner, {
       workspaceId,
       connectionId: first,
@@ -1291,7 +1293,7 @@ describe("quitar lo cargado", () => {
       typeOverrides: {},
     });
     const keys = await files.list(`uploads/${workspaceId}/${stored.id}/`);
-    // Por la segunda conexión, con el id de la tabla de la primera: no la encuentra.
+    // Through the second connection, with the id of the first one's table: it does not find it.
     const error = await appFailure(
       removeTable(deps, owner, {
         workspaceId,
@@ -1300,9 +1302,9 @@ describe("quitar lo cargado", () => {
       }),
     );
     expect(error.code).toBe("not_found");
-    // El almacén, pedido por la segunda conexión con el mismo nombre, quita en su propio lugar.
+    // The store, asked by the second connection with the same name, removes in its own place.
     await store.dropTable({ workspaceId, connectionId: second }, "cifras");
-    // La de la primera sigue entera: su fila, su archivo y sus filas.
+    // The first one's remains whole: its row, its file and its rows.
     expect((await materializations()).map((row) => [row.id, row.connectionId])).toEqual([
       [table.id, first],
     ]);
@@ -1331,10 +1333,10 @@ describe("quitar lo cargado", () => {
       options: {},
       typeOverrides: {},
     });
-    // Lo que muestra la pantalla de archivos de cada conexión.
+    // What the files screen of each connection shows.
     expect((await tables(first)).tables.map((table) => table.table)).toEqual(["cifras"]);
     expect((await tables(second)).tables.map((table) => table.table)).toEqual(["metas"]);
-    // Y lo que el almacén lista como catálogo de cada una.
+    // And what the store lists as each one's catalog.
     for (const [connectionId, expected] of [
       [first, [["cifras"]]],
       [second, [["metas"]]],
@@ -1371,8 +1373,8 @@ describe("quitar lo cargado", () => {
   });
 
   it("con una tabla cargándose la conexión no se borra, y no se quita nada", async () => {
-    // Tres tablas; la del medio se está cargando. Las tablas se quitan en orden de nombre: sin
-    // comprobar antes, la primera se alcanzaría a quitar.
+    // Three tables; the middle one is loading. Tables are removed in name order: without checking
+    // first, the first would get removed.
     const loaded: { id: string; uploadId: string }[] = [];
     for (const table of ["a_fallida", "m_cargando", "z_lista"]) {
       const stored = await upload("n\n1\n");
@@ -1386,7 +1388,7 @@ describe("quitar lo cargado", () => {
       });
       loaded.push({ id: record.id, uploadId: stored.id });
     }
-    // La primera queda fallida, con sus datos de antes.
+    // The first is left failed, with its previous data.
     const bad = await upload("n\nuno\n");
     await failure(
       loadUpload(deps, owner, {
@@ -1411,7 +1413,7 @@ describe("quitar lo cargado", () => {
     );
     expect(error.code).toBe("conflict");
     expect(error.details.reason).toBe("loading");
-    // Tampoco se quitaron las tablas que no se estaban cargando, ni sus archivos.
+    // The tables that were not loading were not removed either, nor their files.
     expect((await materializations()).map((row) => row.tableName).sort()).toEqual([
       "a_fallida",
       "m_cargando",
@@ -1476,7 +1478,7 @@ describe("quitar lo cargado", () => {
   });
 });
 
-// ── La carga como respuesta que cuenta su avance ───────────────────────────────────────
+// ── The load as a response that reports its progress ───────────────────────────────────
 
 describe("la carga como respuesta con avance", () => {
   const linesOf = async (response: Response) =>
@@ -1486,7 +1488,7 @@ describe("la carga como respuesta con avance", () => {
       .map((line) => parseLoadEvent(line));
 
   it("cuenta el avance, una línea por vez, y termina con la tabla", async () => {
-    // Tres lotes: alcanza para ver avanzar la cuenta.
+    // Three batches: enough to see the count advance.
     const rows = 2 * LOAD_BATCH_ROWS + 1;
     const stored = await upload(salesCsv(rows));
     const response = await loadAsStream(deps, owner, {
@@ -1544,8 +1546,8 @@ describe("la carga como respuesta con avance", () => {
       options: {},
       typeOverrides: { id: "integer", monto: "integer" },
     }).catch((error: unknown) => error);
-    // Los tipos de todas las columnas ya están elegidos: el conector falla al leer las filas, y
-    // eso pasa dentro de la carga, después de que empezó.
+    // The types of all columns are already chosen: the connector fails on reading the rows, and
+    // that happens inside the load, after it started.
     if (!(response instanceof Response)) throw response;
     const events = await linesOf(response);
     const last = events.at(-1);
@@ -1564,7 +1566,7 @@ describe("al completar, el comienzo tiene que ser texto", () => {
   const target = (uploadId: string) => ({ workspaceId, connectionId: first, uploadId });
   const folderOf = (uploadId: string) => `uploads/${workspaceId}/${uploadId}/`;
 
-  /** Anuncia y sube todos los trozos de `bytes`, sin completar. */
+  /** Announces and uploads all the chunks of `bytes`, without completing. */
   async function stage(bytes: Uint8Array, source: FileStore = files) {
     const { upload: announced } = await startUpload(deps, owner, {
       workspaceId,
@@ -1589,7 +1591,7 @@ describe("al completar, el comienzo tiene que ser texto", () => {
     const error = await appFailure(completeUpload(deps, owner, target(id)));
     expect(error.code).toBe("validation_failed");
     expect(error.details).toMatchObject({ reason: "not_text" });
-    // Sin trozos en el disco y sin fila ni trozos anotados.
+    // No chunks on disk and no row or chunks noted.
     expect(await files.list(folderOf(id))).toEqual([]);
     expect((await uploadRows()).filter((row) => row.id === id)).toEqual([]);
     return id;
@@ -1622,11 +1624,11 @@ describe("al completar, el comienzo tiene que ser texto", () => {
   });
 
   it("un carácter de varios bytes partido justo donde termina lo que se mira pasa", async () => {
-    // El euro (3 bytes) empieza en el último byte de la ventana y sigue después.
+    // The euro (3 bytes) starts at the last byte of the window and goes on after.
     const bytes = new Uint8Array(12_000).fill(0x61);
     bytes.set(new TextEncoder().encode("€"), 8 * 1024 - 1);
     expect((await upload(bytes)).status).toBe("stored");
-    // Y con dos bytes dentro y uno fuera.
+    // And with two bytes inside and one outside.
     const other = new Uint8Array(12_000).fill(0x61);
     other.set(new TextEncoder().encode("€"), 8 * 1024 - 2);
     expect((await upload(other)).status).toBe("stored");
@@ -1650,10 +1652,10 @@ describe("al completar, el comienzo tiene que ser texto", () => {
     expect(row?.sha256).toBeNull();
     expect(row?.discardingAt).not.toBeNull();
     expect(row?.claimId).toBeNull();
-    // No se puede cerrar ni usar.
+    // It cannot be closed or used.
     expect((await appFailure(completeUpload(deps, owner, target(id)))).code).toBe("not_found");
     expect((await files.list(folderOf(id))).length).toBeGreaterThan(0);
-    // La limpieza, sin adivinar nada, termina el borrado.
+    // The cleanup, without guessing anything, finishes the deletion.
     const swept = await sweepStaleUploads(deps, { workspaceId, connectionId: first });
     expect(swept.failed).toBe(0);
     expect(await files.list(folderOf(id))).toEqual([]);
@@ -1661,7 +1663,7 @@ describe("al completar, el comienzo tiene que ser texto", () => {
   });
 });
 
-// ── El archivo de una tabla se anota con su carga (ADR 0105) ─────────────────────
+// ── The file of a table is noted with its load (ADR 0105) ────────────────────────
 
 describe("el archivo que alimenta la tabla se anota en la transacción de la carga", () => {
   const died = new Error("el proceso murió");
@@ -1689,7 +1691,7 @@ describe("el archivo que alimenta la tabla se anota en la transacción de la car
       ...(options.replaces === undefined ? {} : { replaces: options.replaces }),
     });
 
-  /** `pedidos` cargada desde `a.csv`, y `b.csv` subido y esperando. */
+  /** `pedidos` loaded from `a.csv`, and `b.csv` uploaded and waiting. */
   const setUp = async () => {
     const a = await upload(PEDIDOS_A, { fileName: "a.csv" });
     const table = await load(a.id);
@@ -1701,9 +1703,9 @@ describe("el archivo que alimenta la tabla se anota en la transacción de la car
     (await runQuery(queryDeps, owner, workspaceId, adHoc("select * from pedidos order by 1"))).rows;
 
   /**
-   * El proceso muere en cuanto la fila queda `ready` con la carga nueva (la de dos filas): desde
-   * ahí, toda transacción nueva de la app falla. Con el código de antes, el archivo se anotaba en
-   * una transacción aparte, y era esa la que no llegaba.
+   * The process dies as soon as the row is `ready` with the new load (the two-row one): from there
+   * on, every new transaction of the app fails. With the previous code, the file was noted in a
+   * separate transaction, and that was the one that did not arrive.
    */
   const diesOnceReady = (): FileDeps => {
     const dying = new Proxy(db, {
@@ -1730,8 +1732,8 @@ describe("el archivo que alimenta la tabla se anota en la transacción de la car
   };
 
   /**
-   * Un almacén igual al de la prueba que corre `then` justo después del paso de la cuenta, dentro
-   * de la transacción en que cambia la tabla: lo que muere ahí, muere antes de confirmar.
+   * A store like the test one that runs `then` right after the audit step, inside the transaction
+   * in which the table changes: what dies there, dies before committing.
    */
   const dyingAfterAccount = (then: (tx: DatabaseExecutor) => Promise<void>): FileDeps => ({
     ...deps,
@@ -1751,7 +1753,7 @@ describe("el archivo que alimenta la tabla se anota en la transacción de la car
     },
   });
 
-  /** El almacén de archivos no responde al borrar: lo que se suelta queda para la cola. */
+  /** The file store does not respond on deleting: what is released is left for the queue. */
   const downOnDelete = (): FileStore => ({
     ...files,
     put: files.put.bind(files),
@@ -1764,12 +1766,12 @@ describe("el archivo que alimenta la tabla se anota en la transacción de la car
 
   it("la tabla de la carga nueva viene del archivo nuevo aunque el proceso muera justo después de dejarla lista", async () => {
     const { a, b, table } = await setUp();
-    // Muere o no (con el código de antes la carga falla; ahora ya no queda nada que pueda fallar
-    // después de confirmar), lo que importa es lo que queda.
+    // Dies or not (with the previous code the load fails; now there is nothing left that can fail
+    // after committing), what matters is what is left.
     await load(b.id, { deps: diesOnceReady(), replaces: table.id }).catch((error) => {
       if (error !== died) throw error;
     });
-    // La tabla es la de b.csv, y la pantalla dice lo mismo.
+    // The table is that of b.csv, and the screen says the same.
     expect(await pedidos()).toEqual([
       ["Termo", 1],
       ["Yerba", 2],
@@ -1778,9 +1780,9 @@ describe("el archivo que alimenta la tabla se anota en la transacción de la car
     expect(overview.tables).toHaveLength(1);
     expect(overview.tables[0]).toMatchObject({ rowCount: 2, status: "ready" });
     expect(overview.tables[0]?.upload).toMatchObject({ id: b.id, fileName: "b.csv" });
-    // b.csv no espera: alimenta una tabla que existe.
+    // b.csv does not wait: it feeds a table that exists.
     expect(overview.pending).toEqual([]);
-    // a.csv se soltó, con la misma carga.
+    // a.csv was released, with the same load.
     expect((await uploadRows()).map((row) => row.id)).toEqual([b.id]);
     expect(await files.list(folderOf(a.id))).toEqual([]);
   });
@@ -1799,7 +1801,7 @@ describe("el archivo que alimenta la tabla se anota en la transacción de la car
     expect(swept).toEqual({ removed: 0, failed: 0 });
     expect((await uploadRows()).map((row) => row.id)).toEqual([b.id]);
     expect((await files.list(folderOf(b.id))).length).toBeGreaterThan(0);
-    // Y con su archivo todavía ahí, la tabla se puede volver a cargar de él.
+    // And with its file still there, the table can be loaded again from it.
     const shown = (await tables()).tables[0];
     const again = await load(shown?.upload?.id ?? "", { replaces: shown?.id ?? "" });
     expect(again).toMatchObject({ id: table.id, rowCount: 2 });
@@ -1819,7 +1821,7 @@ describe("el archivo que alimenta la tabla se anota en la transacción de la car
       table: "pedidos",
       typeOverrides: { unidades: "integer" },
     });
-    // Lo que hace la pantalla: el archivo que dice la tabla, sus opciones y la tabla que reemplaza.
+    // What the screen does: the file the table says, its options and the table it replaces.
     const again = await load(shown?.upload?.id ?? "", {
       replaces: shown?.id ?? "",
       options: shown?.upload?.load?.options,
@@ -1834,26 +1836,27 @@ describe("el archivo que alimenta la tabla se anota en la transacción de la car
 
   it("si el proceso muere con el archivo ya anotado y antes de confirmar, la tabla, su fila y su archivo son los de antes", async () => {
     const { a, b, table } = await setUp();
-    // La muerte cae dentro de la transacción del almacén, después del paso de la cuenta (la fila
-    // `ready` y el archivo ya anotados): todo se deshace junto.
+    // The death falls inside the store transaction, after the audit step (the row `ready` and the
+    // file already noted): everything is undone together.
     const dying = dyingAfterAccount(async (tx) => {
-      // Lo anotado es visible desde adentro...
+      // What was noted is visible from inside...
       const [linked] = await tx.select().from(fileUpload).where(eq(fileUpload.id, b.id));
       expect(linked?.tableName).toBe("pedidos");
       throw died;
     });
     await expect(load(b.id, { deps: dying, replaces: table.id })).rejects.toBe(died);
-    // ...y desde afuera no queda nada: la tabla es la de a.csv, y la pantalla dice lo mismo.
+    // ...and from outside nothing is left: the table is that of a.csv, and the screen says the
+    // same.
     expect(await pedidos()).toEqual([["Mate"]]);
     const overview = await tables();
     expect(overview.tables[0]?.upload).toMatchObject({ id: a.id, fileName: "a.csv" });
     expect(overview.tables[0]?.rowCount).toBe(1);
-    // b.csv sigue siendo un archivo que espera (no alimenta ninguna tabla), y a.csv no se tocó.
+    // b.csv is still a waiting file (it feeds no table), and a.csv was not touched.
     expect(overview.pending.map((item) => item.id)).toEqual([b.id]);
     expect((await files.list(folderOf(a.id))).length).toBeGreaterThan(0);
     const [stillB] = (await uploadRows()).filter((row) => row.id === b.id);
     expect(stillB).toMatchObject({ tableName: null, load: null });
-    // Se puede volver a cargar en seguida, sin esperar la hora de una carga tomada.
+    // It can be loaded again right away, without waiting the hour of a taken load.
     const again = await load(b.id, { replaces: table.id });
     expect(again.rowCount).toBe(2);
     expect((await tables()).tables[0]?.upload?.id).toBe(b.id);
@@ -1861,8 +1864,8 @@ describe("el archivo que alimenta la tabla se anota en la transacción de la car
 
   it("si el archivo ya no se puede anotar, la carga no cambia la tabla", async () => {
     const { a, b, table } = await setUp();
-    // Alguien empezó a descartar b.csv mientras se leía (la subida estaba tomada: no debería
-    // pasar). Anotarlo ya no es posible, y la tabla no puede cambiar sin su archivo.
+    // Someone started discarding b.csv while it was being read (the upload was taken: it should not
+    // happen). Noting it is no longer possible, and the table cannot change without its file.
     const discarding: FileDeps = {
       ...deps,
       store: {
@@ -1890,7 +1893,7 @@ describe("el archivo que alimenta la tabla se anota en la transacción de la car
     });
     expect(loaded.rowCount).toBe(2);
     expect((await tables()).tables[0]?.upload).toMatchObject({ id: b.id });
-    // La fila de a.csv ya no está, pero sus trozos siguen: la cola los tiene anotados.
+    // The row of a.csv is gone, but its chunks remain: the queue has them noted.
     expect((await uploadRows()).map((row) => row.id)).toEqual([b.id]);
     expect((await files.list(folderOf(a.id))).length).toBeGreaterThan(0);
     const swept = await sweepStaleUploads(deps, { workspaceId, connectionId: first });
@@ -1901,9 +1904,9 @@ describe("el archivo que alimenta la tabla se anota en la transacción de la car
 
   it("un archivo que otra carga acaba de pasar a otra tabla no se borra con esta: se espera a esa y ya no cuenta como de la tabla", async () => {
     const { a, b, table } = await setUp();
-    // Una transacción de afuera pasa a.csv a otra tabla justo cuando esta carga va a soltarlo.
-    // Esta se queda esperando su candado hasta que aquella confirma (se mira en `pg_stat_activity`,
-    // no por el tiempo).
+    // An outside transaction passes a.csv to another table just when this load is going to release
+    // it. This one is left waiting for its lock until that one commits (it is looked at in
+    // `pg_stat_activity`, not by time).
     const racing: FileDeps = {
       ...deps,
       store: {
@@ -1948,7 +1951,8 @@ describe("el archivo que alimenta la tabla se anota en la transacción de la car
     };
     const loaded = await load(b.id, { deps: racing, replaces: table.id });
     expect(loaded.rowCount).toBe(2);
-    // a.csv ya era de otra tabla: sigue ahí, con sus trozos, y b.csv alimenta `pedidos`.
+    // a.csv already belonged to another table: it is still there, with its chunks, and b.csv feeds
+    // `pedidos`.
     const rows = await uploadRows();
     expect(rows.find((row) => row.id === a.id)).toMatchObject({ tableName: "otra" });
     expect(rows.find((row) => row.id === b.id)).toMatchObject({ tableName: "pedidos" });
@@ -1961,7 +1965,8 @@ describe("el archivo que alimenta la tabla se anota en la transacción de la car
       throw died;
     });
     await expect(load(a.id, { deps: dying })).rejects.toBe(died);
-    // Ni tabla ni anotación: el archivo sigue esperando, y la tabla que falló no queda a la vista.
+    // Neither table nor note: the file is still waiting, and the table that failed is not left in
+    // sight.
     const overview = await tables();
     expect(overview.tables).toEqual([]);
     expect(overview.pending.map((item) => item.id)).toEqual([a.id]);
@@ -1970,16 +1975,16 @@ describe("el archivo que alimenta la tabla se anota en la transacción de la car
     expect(ok.rowCount).toBe(1);
   });
 
-  // ── De la revisión: lo que el PR dejó en "Queda abierto" ───────────────────────────────
+  // ── From the review: what the PR left in "Queda abierto" ───────────────────────────────
 
   describe("un archivo que ya alimenta una tabla no pasa a otra (revisión)", () => {
     it("cargarlo con otro nombre se rechaza, y la primera tabla sigue con su archivo", async () => {
       const a = await upload(PEDIDOS_A, { fileName: "a.csv" });
       const table = await load(a.id);
-      // Lo que manda la pantalla con "Cargar de nuevo" si la persona cambia el nombre: el mismo
-      // archivo, otra tabla y sin `replaces`. Antes el archivo pasaba a la tabla nueva, `pedidos`
-      // quedaba sin el suyo, y al quitar o reemplazar la nueva se borraba el archivo de una tabla
-      // que existe (ADR 0040).
+      // What the screen sends with "Cargar de nuevo" if the person changes the name: the same file,
+      // another table and without `replaces`. Before, the file passed to the new table, `pedidos`
+      // was left without its own, and on removing or replacing the new one the file of an existing
+      // table was deleted (ADR 0040).
       const error = await appFailure(load(a.id, { table: "otra" }));
       expect(error.code).toBe("conflict");
       expect(error.details).toMatchObject({ reason: "in_use", table: "pedidos" });
@@ -1987,15 +1992,15 @@ describe("el archivo que alimenta la tabla se anota en la transacción de la car
       expect(overview.tables.map((item) => item.table)).toEqual(["pedidos"]);
       expect(overview.tables[0]?.upload).toMatchObject({ id: a.id, fileName: "a.csv" });
       expect((await files.list(folderOf(a.id))).length).toBeGreaterThan(0);
-      // En su tabla se sigue pudiendo cargar de nuevo.
+      // On its table it can still be loaded again.
       const again = await load(a.id, { replaces: table.id });
       expect(again).toMatchObject({ id: table.id, rowCount: 1, status: "ready" });
     });
 
     it("si otra carga lo anota mientras esta lo lee, esta no se lo lleva: se decide dentro de la transacción", async () => {
       const a = await upload(PEDIDOS_A, { fileName: "a.csv" });
-      // Esta carga ya pasó la revisión de entrada: el archivo no alimentaba nada. Antes de que
-      // cambie su tabla, otra termina de cargar el mismo archivo en `pedidos`.
+      // This load already passed the entry check: the file fed nothing. Before its table changes,
+      // another finishes loading the same file into `pedidos`.
       const racing: FileDeps = {
         ...deps,
         store: {
@@ -2009,7 +2014,7 @@ describe("el archivo que alimenta la tabla se anota en la transacción de la car
       const error = await appFailure(load(a.id, { deps: racing, table: "otra" }));
       expect(error.code).toBe("conflict");
       expect(error.details).toMatchObject({ reason: "in_use", table: "pedidos" });
-      // `otra` no quedó a la vista, y `pedidos` sigue con su archivo.
+      // `otra` was not left in sight, and `pedidos` keeps its file.
       const overview = await tables();
       expect(overview.tables.map((item) => item.table)).toEqual(["pedidos"]);
       expect(overview.tables[0]?.upload).toMatchObject({ id: a.id });
@@ -2026,8 +2031,8 @@ describe("el archivo que alimenta la tabla se anota en la transacción de la car
       removeTable(from, owner, { workspaceId, connectionId: first, materializationId });
 
     /**
-     * El proceso muere en cuanto la baja se confirma: desde ahí, toda transacción nueva de la app
-     * falla. Antes, los archivos de la tabla se buscaban y se borraban después, en otro tiempo.
+     * The process dies as soon as the drop commits: from there on, every new transaction of the app
+     * fails. Before, the table files were looked up and deleted afterwards, at another time.
      */
     const diesOnceRemoved = (): FileDeps => {
       let removed = false;
@@ -2054,7 +2059,10 @@ describe("el archivo que alimenta la tabla se anota en la transacción de la car
       };
     };
 
-    /** Lo que queda de un archivo cuya tabla se quitó sin llegar a borrarlo: en descarte, sin tabla. */
+    /**
+     * What is left of a file whose table was removed without getting to delete it: being discarded,
+     * without a table.
+     */
     const expectReleased = async (uploadId: string) => {
       const overview = await tables();
       expect(overview.tables).toEqual([]);
@@ -2070,10 +2078,10 @@ describe("el archivo que alimenta la tabla se anota en la transacción de la car
       const a = await upload(PEDIDOS_A, { fileName: "a.csv" });
       const table = await load(a.id);
       await expect(remove(table.id, diesOnceRemoved())).rejects.toBe(died);
-      // Antes quedaba anotado a una tabla que ya no existe: ni la pantalla lo mostraba, ni se
-      // podía descartar, ni la limpieza lo recogía nunca.
+      // Before, it was left noted to a table that no longer exists: neither did the screen show it,
+      // nor could it be discarded, nor did the cleanup ever collect it.
       await expectReleased(a.id);
-      // La limpieza lo termina en su vuelta siguiente, sin esperar las 24 horas.
+      // The cleanup finishes it on its next round, without waiting the 24 hours.
       const swept = await sweepStaleUploads(deps, { workspaceId, connectionId: first });
       expect(swept).toEqual({ removed: 1, failed: 0 });
       expect(await uploadRows()).toEqual([]);
@@ -2097,9 +2105,9 @@ describe("el archivo que alimenta la tabla se anota en la transacción de la car
       const a = await upload(PEDIDOS_A, { fileName: "a.csv" });
       const table = await load(a.id);
       let raced: Awaited<ReturnType<typeof appFailure>> | undefined;
-      // La tabla y su fila ya no están (confirmado) y el archivo todavía no se borró. Otra
-      // petición carga el mismo archivo como tabla nueva. Antes lo lograba, y la baja seguía y
-      // borraba el archivo de esa tabla nueva.
+      // The table and its row are gone (committed) and the file has not yet been deleted. Another
+      // request loads the same file as a new table. Before it managed to, and the drop went on and
+      // deleted the file of that new table.
       const racing: FileDeps = {
         ...deps,
         store: {
@@ -2120,8 +2128,8 @@ describe("el archivo que alimenta la tabla se anota en la transacción de la car
     it("si la baja se deshace después de soltar el archivo, la tabla y su archivo siguen como estaban", async () => {
       const a = await upload(PEDIDOS_A, { fileName: "a.csv" });
       const table = await load(a.id);
-      // La muerte cae dentro de la transacción de la baja, después del paso de la cuenta (la fila
-      // quitada y el archivo ya suelto): todo se deshace junto.
+      // The death falls inside the drop transaction, after the audit step (the row removed and the
+      // file already released): everything is undone together.
       const dying: FileDeps = {
         ...deps,
         store: {
@@ -2133,7 +2141,7 @@ describe("el archivo que alimenta la tabla se anota en la transacción de la car
               ...options,
               account: async (tx) => {
                 await account(tx);
-                // Lo soltado es visible desde adentro...
+                // What was released is visible from inside...
                 const [released] = await tx
                   .select()
                   .from(fileUpload)
@@ -2147,14 +2155,14 @@ describe("el archivo que alimenta la tabla se anota en la transacción de la car
         },
       };
       await expect(remove(table.id, dying)).rejects.toBe(died);
-      // ...y desde afuera no cambió nada: la tabla se consulta y su archivo la sigue alimentando.
+      // ...and from outside nothing changed: the table is queried and its file keeps feeding it.
       expect(await pedidos()).toEqual([["Mate"]]);
       const overview = await tables();
       expect(overview.tables[0]?.upload).toMatchObject({ id: a.id, fileName: "a.csv" });
       const [still] = await uploadRows();
       expect(still).toMatchObject({ id: a.id, tableName: "pedidos", discardingAt: null });
       expect(still?.load).not.toBeNull();
-      // Se puede cargar de nuevo, y quitar.
+      // It can be loaded again, and removed.
       expect((await load(a.id, { replaces: table.id })).rowCount).toBe(1);
       await remove(table.id);
       expect(await uploadRows()).toEqual([]);

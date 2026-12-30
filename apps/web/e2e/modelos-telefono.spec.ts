@@ -4,7 +4,7 @@ import { borrarFuente } from "./fuente";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
 import { armarModelo, MODELO, publicarVentas } from "./modelos";
 
-/** En teléfono (390×844), ni la lista ni el editor de un modelo ensanchan la página. */
+/** On a phone (390×844), neither the list nor the editor of a model widens the page. */
 const FUENTE = { nombre: "recorrido_modelos_telefono", clave: "clave-inventada-de-modelos-6632" };
 
 test.use({ viewport: { width: 390, height: 844 } });

@@ -1,6 +1,6 @@
 /**
- * Los correos de la recuperación salen de las claves de idioma, en el idioma de la persona, y
- * llevan lo que ella necesita: su nombre, el enlace y cuánto dura. Los datos son inventados.
+ * The recovery emails come from the language keys, in the person's language, and carry what they
+ * need: their name, the link and how long it lasts. The data is made up.
  */
 import { describe, expect, it } from "vitest";
 import en from "../../../messages/en.json";
@@ -27,7 +27,7 @@ describe("correo con el enlace", () => {
       expect(mail.text).toContain(LINK);
       expect(mail.text).toContain("30");
       expect(mail.text).toContain(APP_URL);
-      // Ninguna llave sin llenar: todo lo que el texto pide, se le pasó.
+      // No key left unfilled: everything the text asks for was passed to it.
       expect(`${mail.subject}${mail.text}`).not.toMatch(/[{}]/);
     }
   });

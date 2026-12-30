@@ -1,20 +1,21 @@
 /**
- * Ata el documento de página con el motor de forma (ADR 0163, arreglo).
+ * It ties the page document to the shape engine (ADR 0163, fix).
  *
- * «Documento sólido» pide que toda página guardada valide y se pueda ver. `validatePage` no conoce
- * las columnas del dataset y el motor sí. Esta prueba fija la parte que no depende de ellas: sobre
- * un dataset al que no le falta nada (cada columna que la forma nombra existe una vez, a la vista y
- * con un tipo que sirve a cada uso), `validatePage` acepta una forma si y solo si el motor la
- * aplica.
+ * «Solid document» asks that every saved page validates and can be seen. `validatePage` does not
+ * know the dataset columns and the engine does. This test fixes the part that does not depend on
+ * them: over a dataset that lacks nothing (each column the shape names exists once, in view and
+ * with a type that serves each use), `validatePage` accepts a shape if and only if the engine
+ * applies it.
  *
- * Las formas no se eligen a mano: son el producto de las alternativas de cada parte, armadas desde
- * las listas cerradas de `core`. Una regla nueva del motor que no dependa de las columnas, sin su
- * par en `validatePage`, deja alguna forma aceptada que el motor no aplica, y esta prueba da rojo.
- * Una regla nueva de `validatePage` que el motor no tenga también: la página se podría ver.
+ * The shapes are not chosen by hand: they are the product of the alternatives of each part, built
+ * from the closed lists of `core`. A new engine rule that does not depend on the columns, without
+ * its counterpart in `validatePage`, leaves some accepted shape that the engine does not apply, and
+ * this test goes red. A new `validatePage` rule the engine does not have, too: the page could be
+ * seen.
  *
- * Son dos corpus. El primero cruza las operaciones, con nombres que no chocan y un dataset fijo. El
- * segundo (al final del archivo) cruza los nombres: formas generadas desde una semilla, cada una
- * probada con todos los datasets que puede tener delante.
+ * There are two corpora. The first crosses the operations, with names that do not clash and a fixed
+ * dataset. The second (at the end of the file) crosses the names: shapes generated from a seed,
+ * each tested with all the datasets it may have in front.
  */
 import type { Row } from "@mixto/connectors";
 import {
@@ -37,7 +38,7 @@ type Measure = NonNullable<PageShape["measures"]>[number];
 type Calculated = NonNullable<PageShape["calculated"]>[number];
 type Sort = NonNullable<PageShape["sort"]>[number];
 
-// ── El dataset: ventas inventadas, con una columna de cada tipo que la forma usa ──────
+// ── The dataset: made-up sales, with one column of each type the shape uses ───────────
 
 const COLUMNS: readonly ResultColumn[] = [
   { name: "tienda", type: "text" },
@@ -55,7 +56,7 @@ const ROWS: readonly Row[] = [
   ["C", "2026-03-01", "2026-03-01T00:00:00Z", true, "0.05", 1, -0.5],
 ];
 
-/** Los nombres que el corpus da a sus calculados. Ninguno es una columna del dataset. */
+/** The names the corpus gives its calculated fields. None is a dataset column. */
 const CALCULATED_NAMES = ["c1", "c2", "c3"] as const;
 
 interface World {
@@ -65,10 +66,10 @@ interface World {
 }
 
 /**
- * Los resultados contra los que se prueba cada forma: el dataset, con filas y sin ellas, y el
- * mismo con una columna más por cada nombre de calculado. El segundo existe por la tercera forma
- * de otro cambio: un calculado que nombra a uno declarado después no se arregla con que el dataset traiga
- * una columna con ese nombre.
+ * The results each shape is tested against: the dataset, with rows and without them, and the same with
+ * one more column for each calculated field name. The second exists for the third shape of another
+ * change: a calculated field that names one declared later is not fixed by the dataset bringing a column
+ * with that name.
  */
 const WORLDS: readonly World[] = [COLUMNS, [...COLUMNS, ...extraColumns()]].flatMap((columns) => {
   const rows = ROWS.map((row) => [...row, ...columns.slice(row.length).map(() => 1.5)]);
@@ -81,11 +82,11 @@ function extraColumns(): ResultColumn[] {
   return CALCULATED_NAMES.map((name) => ({ name, type: "float" }));
 }
 
-// ── Las alternativas de cada parte ─────────────────────────────────────────────────────
+// ── The alternatives of each part ──────────────────────────────────────────────────────
 
 const fixed = <T>(value: T) => ({ kind: "value" as const, value });
 
-/** Cada operación de filtro, con un valor del tipo de su columna. En cada lista pasa alguna fila. */
+/** Each filter operation, with a value of its column's type. In each list some row passes. */
 const FILTERS: readonly (Filter[] | undefined)[] = [
   undefined,
   [
@@ -125,25 +126,26 @@ const MEASURES: readonly (Measure[] | undefined)[] = [
   [measure("venta", "sum")],
   [measure("venta", "sum"), measure("filas", "count_rows")],
 ];
-/** Una por cada agregación de la lista cerrada. */
+/** One for each aggregation of the closed list. */
 const MEASURES_BY_AGGREGATION: readonly Measure[][] = AGGREGATIONS.map((agg) => [
   measure("venta", agg),
 ]);
 
 const CALCULATED_OPS = ["ratio", "share", "cumulative", "formula"] as const;
-// Si el documento suma una operación de calculado, esto deja de compilar hasta que entre al corpus.
+// If the document adds a calculated field operation, this stops compiling until it enters the
+// corpus.
 const everyCalculatedOp: Exclude<Calculated["op"], (typeof CALCULATED_OPS)[number]> extends never
   ? true
   : never = true;
 
-/** Una columna del dataset (`column`), o un campo que la forma entrega (`measure`). */
+/** A dataset column (`column`), or a field the shape delivers (`measure`). */
 type NodeOf = (name: string) => FormulaNode;
 const byWorld: NodeOf = (name) => ({
   kind: COLUMNS.some((column) => column.name === name) ? "column" : "measure",
   name,
 });
 
-/** Una fórmula nombra sus dos campos: con `running`, además acumula el primero. */
+/** A formula names its two fields: with `running`, it also accumulates the first. */
 function calculated(
   name: string,
   op: Calculated["op"],
@@ -167,9 +169,8 @@ function calculated(
 }
 
 /**
- * Los calculados sobre `base`, un campo numérico que la forma entrega: sueltos, encadenados, hacia
- * adelante, sobre sí mismos, repetidos, sobre una columna de agrupación y con el nombre de una
- * medida.
+ * The calculated fields over `base`, a numeric field the shape delivers: lone, chained, forward,
+ * over themselves, repeated, over a grouping column and with the name of a measure.
  */
 function calculatedAlternatives(base: string): (Calculated[] | undefined)[] {
   const [c1, c2, c3] = CALCULATED_NAMES;
@@ -199,7 +200,7 @@ function calculatedAlternatives(base: string): (Calculated[] | undefined)[] {
   return out;
 }
 
-/** Unos pocos, para cruzarlos con los filtros y con cada agregación. */
+/** A few, to cross them with the filters and with each aggregation. */
 function someCalculated(base: string): (Calculated[] | undefined)[] {
   const [c1, c2] = CALCULATED_NAMES;
   return [
@@ -209,7 +210,7 @@ function someCalculated(base: string): (Calculated[] | undefined)[] {
   ];
 }
 
-/** Las variables de campo del corpus: nombre → sus candidatos, sobre `base`. */
+/** The corpus field variables: name → its candidates, over `base`. */
 const fieldChoices = (base: string): Readonly<Record<string, readonly string[]>> => ({
   metrica: [base, "c1"],
   metrica_final: [base, "c2"],
@@ -240,22 +241,22 @@ const LIMITS: readonly PageShape["limit"][] = [
   { count: 1, rest: false },
   { count: 1, rest: true },
 ];
-/** Los bordes de `count` que deja el esquema. */
+/** The edges of `count` the schema leaves. */
 const LIMITS_AT_THE_EDGES: readonly PageShape["limit"][] = [
   undefined,
   { count: 1, rest: true },
   { count: 100_000, rest: true },
 ];
 
-// ── El corpus ──────────────────────────────────────────────────────────────────────────
+// ── The corpus ─────────────────────────────────────────────────────────────────────────
 
 interface Case {
-  /** Sin forma, el widget recibe el resultado como llega. */
+  /** Without a shape, the widget receives the result as it arrives. */
   readonly shape?: PageShape;
   readonly slots: Readonly<Record<string, readonly ShapeFieldRef[]>>;
-  /** La medida contra la que se compara, que también tiene que salir de la forma. */
+  /** The measure it is compared against, which also has to come out of the shape. */
   readonly compare?: { readonly against: { readonly kind: "measure"; readonly field: string } };
-  /** Las variables de campo que la forma nombra, con sus candidatos. */
+  /** The field variables the shape names, with their candidates. */
   readonly fields: Readonly<Record<string, readonly string[]>>;
 }
 
@@ -269,18 +270,18 @@ interface Parts {
   readonly calculated: (base: string) => (Calculated[] | undefined)[];
   readonly sorts: (base: string) => (Sort[] | undefined)[];
   readonly limits: readonly PageShape["limit"][];
-  /** Un campo más que nombran una ranura y la comparación, declarado o no por la forma. */
+  /** One more field named by a slot and the comparison, declared or not by the shape. */
   readonly strays: readonly (string | undefined)[];
 }
 
-/** Todas las combinaciones de las alternativas de cada parte. */
+/** All combinations of the alternatives of each part. */
 function* product(parts: Parts): Generator<Case> {
   for (const filters of parts.filters) {
     for (const groupBy of parts.groupBys) {
       for (const measures of parts.measures) {
         const aggregated = groupBy !== undefined || measures !== undefined;
-        // Un campo numérico y uno cualquiera que la forma entrega. Sin agregación son columnas
-        // del dataset: ahí lo que el documento no puede saber es si existen, y existen.
+        // A numeric field and any one the shape delivers. Without aggregation they are dataset
+        // columns: there what the document cannot know is whether they exist, and they exist.
         const base = aggregated ? "venta" : "monto";
         const anchor = measures?.[0]?.name ?? groupBy?.[0] ?? "monto";
         for (const calculatedList of parts.calculated(base)) {
@@ -289,8 +290,8 @@ function* product(parts: Parts): Generator<Case> {
           const names = (sort: Sort): readonly string[] =>
             typeof sort.field === "string" ? [sort.field] : (choices[sort.field.name] ?? []);
           for (const sort of parts.sorts(base)) {
-            // Sin agregación, un nombre que no es de un calculado es una columna del dataset. Las
-            // que el corpus nombra existen, salvo las de los calculados sin declarar.
+            // Without aggregation, a name that is not a calculated field's is a dataset column.
+            // Those the corpus names exist, except those of the undeclared calculated fields.
             const missing = (name: string) =>
               CALCULATED_NAMES.some((c) => c === name) && !declared.has(name);
             if (!aggregated && sort?.some((s) => names(s).some(missing))) continue;
@@ -330,9 +331,9 @@ function* product(parts: Parts): Generator<Case> {
 }
 
 /**
- * Tres productos: la estructura entera (agrupar, medir, calcular, ordenar y limitar, todos contra
- * todos), cada filtro contra cada parte, y cada agregación contra cada parte. Los dos últimos
- * suman una ranura y una comparación que nombran un campo que la forma puede no entregar.
+ * Three products: the whole structure (group, measure, calculate, order and limit, all against
+ * all), each filter against each part, and each aggregation against each part. The last two add a
+ * slot and a comparison that name a field the shape may not deliver.
  */
 const CORPUS: readonly Case[] = [
   ...product({
@@ -364,11 +365,11 @@ const CORPUS: readonly Case[] = [
   }),
 ];
 
-// ── El documento y el motor, sobre la misma forma ──────────────────────────────────────
+// ── The document and the engine, over the same shape ───────────────────────────────────
 
 const BOX = { x: 0, y: 0, w: 12, h: 4 };
 
-/** Una página con un solo widget, que lleva la forma. */
+/** A page with a single widget, carrying the shape. */
 function pageWith({ shape, slots, compare, fields }: Case): unknown {
   return {
     schemaVersion: 3,
@@ -406,12 +407,12 @@ function pageWith({ shape, slots, compare, fields }: Case): unknown {
   };
 }
 
-/** Las razones con que el documento rechaza la forma; vacío si la acepta. */
+/** The reasons with which the document rejects the shape; empty if it accepts it. */
 function documentRejects(one: Case): string[] {
   const result = validatePage(pageWith(one));
   if (result.ok) return [];
   for (const problem of result.problems) {
-    // Si el problema no es de la forma, la página de prueba está mal armada.
+    // If the problem is not the shape's, the test page is badly built.
     if (!problem.path.startsWith("/widgets/0/data/")) {
       throw new Error(`the test page is invalid: ${problem.path} ${problem.reason}`);
     }
@@ -425,7 +426,9 @@ const CONTEXT: Omit<ShapeContext, "fields"> = {
   variables: { tienda_elegida: "A", numero: 1, sin_elegir: null, numeros: [1, 2] },
 };
 
-/** El problema con que el motor rechaza la forma sobre ese resultado, o null si la aplica. */
+/**
+ * The problem with which the engine rejects the shape over that result, or null if it applies it.
+ */
 function engineRejects(
   one: Case,
   world: World,
@@ -449,13 +452,13 @@ function engineRejects(
     );
     return null;
   } catch (error) {
-    // Cualquier otro error no es un rechazo: es una falla del motor, y la prueba cae con él.
+    // Any other error is not a rejection: it is an engine failure, and the test fails with it.
     if (!isAppError(error) || error.details.reason !== "shape_not_applicable") throw error;
     return error.details.problem as ShapeProblem;
   }
 }
 
-/** Cada combinación de lo que la persona puede elegir en las variables de campo. */
+/** Each combination of what the person can choose in the field variables. */
 function choicesOf(fields: Case["fields"]): NonNullable<ShapeContext["fields"]>[] {
   let out: NonNullable<ShapeContext["fields"]>[] = [{}];
   for (const [name, choices] of Object.entries(fields)) {
@@ -467,9 +470,9 @@ function choicesOf(fields: Case["fields"]): NonNullable<ShapeContext["fields"]>[
 }
 
 /**
- * Los problemas con que el motor rechaza la forma; vacío si la aplica. La aplica si hay un
- * resultado con el que no la rechaza, elija lo que elija la persona: una página se ve sobre un
- * dataset, y ahí tiene que servir cada candidato.
+ * The problems with which the engine rejects the shape; empty if it applies it. It applies it if
+ * there is a result with which it does not reject it, whatever the person chooses: a page is seen
+ * over a dataset, and there each candidate has to serve.
  */
 function engineProblems(one: Case, worlds: readonly World[]): ShapeProblem[] {
   const choices = choicesOf(one.fields);
@@ -487,10 +490,10 @@ function engineProblems(one: Case, worlds: readonly World[]): ShapeProblem[] {
 }
 
 /**
- * Cada problema del motor: si puede darse aunque al dataset no le falte nada (y entonces el
- * documento tiene que decirlo antes), o si sale de algo que el documento no conoce: las columnas,
- * el valor de una variable o un resultado cortado. Un problema nuevo del motor no compila hasta
- * que esté aquí.
+ * Each engine problem: whether it can happen even if the dataset lacks nothing (and then the
+ * document has to say it beforehand), or whether it comes from something the document does not
+ * know: the columns, a variable's value or a cut result. A new engine problem does not compile
+ * until it is here.
  */
 const ENGINE_PROBLEMS = {
   unknown_field: "document",
@@ -502,7 +505,7 @@ const ENGINE_PROBLEMS = {
   field_masked: "outside",
   unknown_variable: "outside",
   invalid_value: "outside",
-  // Los tipos y los niveles de una fórmula: el documento no carga el catálogo de funciones (ADR 0274).
+  // The types and levels of a formula: the document does not load the function catalog (ADR 0274).
   invalid_formula: "outside",
   truncated_input: "outside",
 } as const satisfies Record<ShapeProblem, "document" | "outside">;
@@ -520,7 +523,8 @@ describe("el documento de página y el motor de forma dicen lo mismo", () => {
   }));
 
   it("validatePage acepta una forma si y solo si el motor la aplica", () => {
-    // El corpus sale de las listas cerradas del documento: sin eso, lo de abajo afirmaría menos.
+    // The corpus comes from the document's closed lists: without that, what follows would assert
+    // less.
     expect(everyCalculatedOp).toBe(true);
     const aggregations = new Set(CORPUS.flatMap((c) => c.shape?.measures?.map((m) => m.agg) ?? []));
     expect([...aggregations].sort()).toEqual([...AGGREGATIONS].sort());
@@ -528,7 +532,7 @@ describe("el documento de página y el motor de forma dicen lo mismo", () => {
     expect([...ops].sort()).toEqual(
       [...FILTER_SCALAR_OPS, ...FILTER_LIST_OPS, "between", "is_null", "not_null"].sort(),
     );
-    // Hay formas de los dos lados.
+    // There are shapes on both sides.
     const accepted = verdicts.filter((v) => v.document.length === 0).length;
     expect(accepted).toBeGreaterThan(0);
     expect(verdicts.length - accepted).toBeGreaterThan(0);
@@ -552,30 +556,30 @@ describe("el documento de página y el motor de forma dicen lo mismo", () => {
   });
 });
 
-// ── El segundo corpus: formas generadas, con nombres que chocan ────────────────────────
+// ── The second corpus: generated shapes, with clashing names ───────────────────────────
 
 /**
- * El producto de arriba cruza las operaciones, pero sus nombres se eligieron para no chocar: ahí
- * una medida nunca se llama como una columna de agrupación, ni un calculado como el campo de un
- * filtro, ni una ranura nombra dos veces lo mismo. Aquí cada nombre de la forma (columnas, medidas,
- * calculados, orden, ranuras, candidatos de una variable) sale del mismo pozo chico, así que
- * chocan de todas las maneras (revisión, ADR 0163).
+ * The product above crosses the operations, but its names were chosen not to clash: there a measure
+ * is never named like a grouping column, nor a calculated field like a filter's field, nor does a
+ * slot name the same thing twice. Here each name in the shape (columns, measures, calculated
+ * fields, order, slots, variable candidates) comes from the same small pool, so they clash in every
+ * way (review, ADR 0163).
  */
 const POOL = ["a", "b", "c", "d", "e", "f"] as const;
 const GENERATED = 10_000;
 const SEED = 627;
 
 interface Draw {
-  /** Un entero de 0 a `below - 1`. */
+  /** An integer from 0 to `below - 1`. */
   int(below: number): number;
-  /** Verdadero `perCent` veces de cada cien. */
+  /** True `perCent` times out of a hundred. */
   chance(perCent: number): boolean;
   pick<T>(items: readonly T[]): T;
 }
 
 /**
- * Azar con semilla, solo con aritmética de enteros de 32 bits: la misma secuencia en cada corrida
- * y en cada equipo. Sin `Math.random`: el corpus no cambia de una vez a otra.
+ * Seeded random, only with 32-bit integer arithmetic: the same sequence on each run and each
+ * machine. Without `Math.random`: the corpus does not change from one time to another.
  */
 function drawFrom(seed: number): Draw {
   let state = seed >>> 0 || 1;
@@ -598,7 +602,7 @@ function drawFrom(seed: number): Draw {
   };
 }
 
-/** Un filtro sobre una columna numérica: cada clase de operación, con valor fijo o por variable. */
+/** A filter on a numeric column: each kind of operation, with a fixed value or by variable. */
 function filterOn(field: string, draw: Draw): Filter {
   return draw.pick<Filter>([
     { field, op: "not_null" },
@@ -613,9 +617,9 @@ function filterOn(field: string, draw: Draw): Filter {
 }
 
 /**
- * Una forma con sus ranuras, su comparación y sus variables de campo. Uno de cada dos casos se arma
- * casi sin ruido (cada nombre se elige entre los que sirven en ese lugar), para que haya muchas
- * formas válidas con de todo; el resto, con ruido, para que haya de las que no valen.
+ * A shape with its slots, its comparison and its field variables. One of every two cases is built
+ * almost without noise (each name is chosen among those that serve in that place), so there are
+ * many valid shapes with a bit of everything; the rest, with noise, so there are invalid ones.
  */
 function generatedCase(draw: Draw): Case {
   const noise = draw.chance(50) ? 3 : 30;
@@ -628,10 +632,10 @@ function generatedCase(draw: Draw): Case {
     return POOL.filter((name) => !taken.has(name));
   };
 
-  // 0: sin agregar; 1: solo agrupa; 2: solo mide; 3: agrupa y mide.
+  // 0: without aggregating; 1: only groups; 2: only measures; 3: groups and measures.
   const kind = draw.int(4);
   const aggregated = kind > 0;
-  /** Los nombres que la forma usa como columnas del dataset, y los que entrega. */
+  /** The names the shape uses as dataset columns, and those it delivers. */
   const columns = new Set<string>();
   const outputs = new Set<string>();
 
@@ -660,12 +664,12 @@ function generatedCase(draw: Draw): Case {
         })
       : undefined;
 
-  /** Lo que un calculado puede nombrar: las medidas y los calculados anteriores. */
+  /** What a calculated field can name: the measures and the earlier calculated fields. */
   const usable: string[] = measures?.map((m) => m.name) ?? [];
-  /** Los calculados que salen de un acumulado: no se ordena por ellos. */
+  /** The calculated fields that come from a running total: they are not ordered by. */
   const late = new Set<string>();
   const input = (): string => {
-    // Sin agregación, un nombre que no es de un calculado anterior es una columna del dataset.
+    // Without aggregation, a name that is not an earlier calculated field's is a dataset column.
     const name = prefer(aggregated ? usable : [...usable, ...without(outputs)]);
     if (!aggregated && !usable.includes(name)) columns.add(name);
     return name;
@@ -680,7 +684,7 @@ function generatedCase(draw: Draw): Case {
           kind: aggregated || earlier.has(one) ? "measure" : "column",
           name: one,
         });
-        // Sin agrupar no hay qué acumular dentro de una fórmula: va fila por fila.
+        // Without grouping there is nothing to accumulate inside a formula: it goes row by row.
         const running = op === "formula" && aggregated && draw.chance(40);
         const name = prefer(without([...outputs, ...columns]));
         outputs.add(name);
@@ -690,7 +694,7 @@ function generatedCase(draw: Draw): Case {
       })
     : undefined;
 
-  /** Lo que el orden, una ranura o la comparación pueden nombrar. */
+  /** What the order, a slot or the comparison can name. */
   const visible = (): string[] => (aggregated ? [...outputs] : [...POOL]);
   const sortable = (): string[] => visible().filter((name) => !late.has(name));
   const fields: Record<string, string[]> = {};
@@ -741,7 +745,7 @@ const refsOf = (c: Calculated): string[] =>
 const written = (refs: readonly ShapeFieldRef[]): string[] =>
   refs.filter((ref) => typeof ref === "string");
 
-/** Cada nombre que el caso menciona y que puede ser una columna del dataset. */
+/** Each name the case mentions that can be a dataset column. */
 function mentioned({ shape, slots, compare, fields }: Case): string[] {
   return [
     ...new Set([
@@ -758,16 +762,16 @@ function mentioned({ shape, slots, compare, fields }: Case): string[] {
 }
 
 /**
- * Con nombres que chocan no hay un dataset «al que no le falta nada» que se pueda fijar de
- * antemano: que exista o no la columna `a` cambia lo que la forma quiere decir. Por eso aquí se
- * prueba con todos: un dataset por cada subconjunto de los nombres que el caso menciona, con todas
- * sus columnas numéricas (el tipo que sirve a cada uso del corpus). Lo que el motor rechaza en
- * todos, lo rechaza con cualquier dataset.
+ * With clashing names there is no dataset «that lacks nothing» that can be fixed in advance:
+ * whether column `a` exists or not changes what the shape means. That is why here it is tested with
+ * all: one dataset for each subset of the names the case mentions, with all its columns numeric
+ * (the type that serves each use of the corpus). What the engine rejects in all, it rejects with
+ * any dataset.
  */
 function datasetsOf(one: Case): World[] {
   const names = mentioned(one);
   const worlds: World[] = [];
-  // De todos los nombres a ninguno.
+  // From all the names to none.
   for (let mask = (1 << names.length) - 1; mask >= 0; mask -= 1) {
     const present = names.filter((_, i) => (mask & (1 << i)) !== 0);
     worlds.push({
@@ -780,12 +784,12 @@ function datasetsOf(one: Case): World[] {
 }
 
 /**
- * Lo que tiene que haber entre las formas generadas que el documento acepta: son las partes que el
- * producto de arriba deja fijas. Una regla nueva del motor sobre cualquiera de ellas, sin su par en
- * `validatePage`, encuentra aquí una forma aceptada que el motor ya no aplica.
+ * What there has to be among the generated shapes the document accepts: they are the parts the
+ * product above leaves fixed. A new engine rule on any of them, without its counterpart in
+ * `validatePage`, finds here an accepted shape the engine no longer applies.
  */
 const repeats = (names: readonly string[]): boolean => new Set(names).size !== names.length;
-/** Cuántas formas aceptadas de cada clase tiene que haber, como mínimo. */
+/** How many accepted shapes of each kind there have to be, at least. */
 const FEWEST_OF_A_KIND = 20;
 const KINDS_OF_ACCEPTED: Readonly<Record<string, (one: Case) => boolean>> = {
   "sin forma": (one) => one.shape === undefined,
@@ -851,8 +855,9 @@ describe("con nombres que chocan, el documento y el motor siguen diciendo lo mis
   const accepted = verdicts.filter((v) => v.document.length === 0).map((v) => v.one);
 
   it("validatePage acepta una forma generada si y solo si el motor la aplica sobre algún dataset", () => {
-    // Si el generador se degrada, lo de abajo afirmaría menos. Al menos una de cada cuatro formas
-    // vale y al menos una de cada cuatro no, y entre las que valen hay varias de cada clase.
+    // If the generator degrades, what follows would assert less. At least one of every four shapes
+    // is valid and at least one of every four is not, and among the valid ones there are several of
+    // each kind.
     expect(accepted.length).toBeGreaterThan(GENERATED / 4);
     expect(verdicts.length - accepted.length).toBeGreaterThan(GENERATED / 4);
     const scarce = Object.entries(KINDS_OF_ACCEPTED)

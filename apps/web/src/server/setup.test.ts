@@ -1,6 +1,6 @@
 /**
- * Condición de la tarea 6: con base vacía, el primer arranque crea propietario y espacio; con un
- * usuario existente, queda cerrado (la página responde 404).
+ * Condition of task 6: with an empty database, the first start creates owner and workspace; with an
+ * existing user, it stays closed (the page responds 404).
  */
 import { factoryTheme, isAppError, OWNER_ROLE } from "@mixto/core";
 import {
@@ -103,7 +103,7 @@ describe("primer arranque", () => {
   });
 });
 
-/** El número fijo que usaba el candado de antes del ADR 0067. */
+/** The fixed number the lock used before ADR 0067. */
 const OLD_SETUP_LOCK = 7_216_530_915;
 
 const isSetupClosed = (e: unknown): boolean =>
@@ -112,11 +112,11 @@ const isSetupClosed = (e: unknown): boolean =>
 type LockRow = {
   locktype: string;
   mode: string;
-  /** Nombre de la tabla, si el candado es de una tabla. */
+  /** Table name, if the lock is on a table. */
   relation: string | null;
 };
 
-/** Lo que esta conexión tiene tomado ahora, salvo lo que no es un candado de datos. */
+/** What this connection has taken now, except what is not a data lock. */
 async function locksOfThisSession(db: DatabaseExecutor): Promise<LockRow[]> {
   const result = await db.execute<LockRow>(sql`
     select l.locktype, l.mode, c.relname as relation
@@ -127,14 +127,14 @@ async function locksOfThisSession(db: DatabaseExecutor): Promise<LockRow[]> {
 }
 
 /**
- * Otra sesión de la misma base: su propio pool de una sola conexión, así que todo lo que toma a
- * nivel de sesión queda en una conexión que la prueba conoce.
+ * Another session of the same database: its own pool of a single connection, so everything it takes
+ * at session level stays in a connection the test knows.
  */
 function otherSession(): Database {
   return createDatabase(t.url, { poolMax: 1 });
 }
 
-/** El código de Postgres de un error, aunque drizzle lo envuelva en `cause`. */
+/** The Postgres code of an error, even if drizzle wraps it in `cause`. */
 function sqlState(error: unknown): string | undefined {
   let current: unknown = error;
   for (let depth = 0; depth < 4 && typeof current === "object" && current !== null; depth += 1) {
@@ -144,7 +144,7 @@ function sqlState(error: unknown): string | undefined {
   return undefined;
 }
 
-/** Espera a que haya al menos `n` sesiones esperando el turno del primer arranque. */
+/** Waits for at least `n` sessions to be waiting for the first start's turn. */
 async function waitForWaitersOnTurn(n: number, stop: AbortSignal): Promise<void> {
   while (!stop.aborted) {
     const result = await t.db.execute<{ waiting: number }>(sql`
@@ -156,7 +156,7 @@ async function waitForWaitersOnTurn(n: number, stop: AbortSignal): Promise<void>
   }
 }
 
-/** Los mensajes de un error y de sus causas: drizzle deja el de Postgres en `cause`. */
+/** The messages of an error and of its causes: drizzle leaves Postgres's in `cause`. */
 function messageChain(error: unknown): string {
   const messages: string[] = [];
   let current = error;
@@ -168,11 +168,11 @@ function messageChain(error: unknown): string {
 }
 
 /**
- * Espera un hecho que solo puede ocurrir mientras todos los envíos de `sends` siguen en curso. Si
- * alguno termina antes, el hecho ya no va a llegar como la prueba lo supone: falla ahí mismo y
- * dice cuál terminó y con qué causa, en vez de seguir esperando hasta el plazo de la prueba, que
- * solo diría "timed out". La espera la cortan el hecho, el fin de un envío o, si no pasa
- * ninguna de las dos cosas, el plazo de la prueba. `stop` le avisa a un bucle que deje de mirar.
+ * Waits for a fact that can only happen while all the submissions in `sends` are still in progress.
+ * If one ends earlier, the fact is no longer going to arrive as the test assumes: it fails right
+ * there and says which ended and with what cause, instead of waiting on until the test deadline,
+ * which would only say "timed out". The wait is cut by the fact, the end of a submission or, if
+ * neither happens, the test deadline. `stop` tells a loop to stop looking.
  */
 async function whileAllRunning(
   sends: Readonly<Record<string, Promise<unknown>>>,
@@ -202,10 +202,10 @@ async function whileAllRunning(
 }
 
 /**
- * Dos primeros arranques que se cruzan: el segundo llega cuando el primero ya creó a su usuario y
- * tiene el turno sin confirmar, y el primero no sigue hasta que el segundo está esperando ese
- * turno. Devuelve cómo terminó cada uno. Las dos opciones son para las pruebas que provocan la
- * falla de un envío.
+ * Two first starts that cross: the second arrives when the first has already created its user and
+ * holds the turn uncommitted, and the first does not go on until the second is waiting for that
+ * turn. Returns how each ended. The two options are for the tests that provoke the failure of a
+ * submission.
  */
 async function sendTwoAtOnce(
   options: { createFirst?: FirstOwnerInput["createOwner"]; secondDb?: DatabaseExecutor } = {},
@@ -219,7 +219,7 @@ async function sendTwoAtOnce(
   const inside = new Promise<void>((resolve) => {
     firstInside = resolve;
   });
-  // El primero ya creó a su usuario y espera, con el turno tomado y sin confirmar.
+  // The first has already created its user and waits, with the turn taken and uncommitted.
   const first = createFirstOwner(t.db, {
     workspace: settings("uno"),
     createOwner: async (tx) => {
@@ -232,8 +232,8 @@ async function sendTwoAtOnce(
   const sends: Promise<unknown>[] = [first];
   try {
     await whileAllRunning({ "el primer envío": first }, () => inside);
-    // El segundo mira (la base sigue sin usuarios confirmados), entra a su transacción y se
-    // queda esperando el turno: lo comprueba `pg_locks`, no un plazo.
+    // The second looks (the database still has no committed users), enters its transaction and is
+    // left waiting for the turn: `pg_locks` checks it, not a deadline.
     const second = createFirstOwner(options.secondDb ?? t.db, {
       workspace: settings("dos"),
       createOwner: (tx) => insertUser(tx, "dos@ejemplo.test"),
@@ -245,7 +245,8 @@ async function sendTwoAtOnce(
     openGate();
     return await Promise.allSettled([first, second]);
   } finally {
-    // También si algo falló: el primero suelta su transacción, y la base se puede borrar.
+    // Also if something failed: the first releases its transaction, and the database can be
+    // dropped.
     openGate();
     await Promise.allSettled(sends);
   }
@@ -262,8 +263,8 @@ describe("el turno del primer arranque (ADR 0067)", () => {
     const takenOnce = new Promise<void>((resolve) => {
       taken = resolve;
     });
-    // Las dos formas del candado de antes, de la misma sesión: la de sesión y la de transacción,
-    // esta última con la transacción abierta hasta que la prueba termine.
+    // The two forms of the old lock, from the same session: the session one and the transaction
+    // one, the latter with the transaction open until the test ends.
     const holder = other.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_lock(${OLD_SETUP_LOCK})`);
       await tx.execute(sql`select pg_advisory_xact_lock(${OLD_SETUP_LOCK})`);
@@ -284,7 +285,7 @@ describe("el turno del primer arranque (ADR 0067)", () => {
       expect(result.workspaceSlug).toBe("huerto");
       expect(await t.db.select().from(user)).toHaveLength(1);
 
-      // Con el arranque ya cerrado, el mismo número tomado tampoco hace esperar.
+      // With the start already closed, the same number taken does not make one wait either.
       await expect(
         createFirstOwner(t.db, {
           workspace: settings("otro"),
@@ -317,22 +318,23 @@ describe("el turno del primer arranque (ADR 0067)", () => {
   });
 
   it("si el segundo envío de los dos falla, la prueba dice su causa y no espera al plazo", async () => {
-    // Una conexión que ya se cerró: el segundo falla en su primera lectura, sin llegar al turno.
+    // A connection that already closed: the second fails on its first read, without reaching the
+    // turn.
     const closed = otherSession();
     await closeDatabase(closed);
     await expect(sendTwoAtOnce({ secondDb: closed })).rejects.toThrow(
       /^el segundo envío falló .*Cannot use a pool after calling end on the pool/s,
     );
-    // El primero no queda a medias: se le abre el paso y confirma antes de que la prueba termine.
+    // The first is not left halfway: its way is opened and it commits before the test ends.
     expect(await t.db.select().from(user)).toHaveLength(1);
   });
 
   it("con el arranque cerrado no toma ningún candado", async () => {
     await insertUser(t.db, "alguien@ejemplo.test");
-    // Dentro de una transacción abierta, `pg_locks` muestra todo lo que el envío tomó. Se le da
-    // esa transacción como si fuera la base y se mira, por cada transacción que el envío abra,
-    // qué tenía tomado justo antes de terminar (un error la deshace y suelta lo que tomó, así que
-    // mirar después no vería nada).
+    // Inside an open transaction, `pg_locks` shows everything the submission took. It is given that
+    // transaction as if it were the database and, for each transaction the submission opens, it is
+    // looked at what it had taken just before ending (an error undoes it and releases what it took,
+    // so looking afterwards would see nothing).
     const opened: LockRow[][] = [];
     await t.db.transaction(async (outer) => {
       const spy = new Proxy(outer, {
@@ -357,7 +359,8 @@ describe("el turno del primer arranque (ADR 0067)", () => {
           createOwner: (inner) => insertUser(inner, "intruso@ejemplo.test"),
         }),
       ).rejects.toSatisfy(isSetupClosed);
-      // Ni siquiera abre una transacción propia, y de lo que mira solo queda la lectura.
+      // It does not even open a transaction of its own, and of what it looks at only the read is
+      // left.
       expect(opened).toEqual([]);
       const taken = await locksOfThisSession(outer);
       expect(taken.filter((r) => r.mode !== "AccessShareLock")).toEqual([]);
@@ -395,10 +398,11 @@ describe("el turno del primer arranque (ADR 0067)", () => {
   });
 
   it("supuesto: con una versión anterior a la vez, quedan dos propietarios y no se pierde nada", async () => {
-    // El turno de antes (número fijo) y el de ahora (tabla) no se excluyen entre sí, y no se vuelve
-    // a tomar el número (ADR 0054, ADR 0067). Actualizar exige detener antes toda instancia con el
-    // código anterior (ADR 0064): esta prueba mide qué pasa si eso falla, justo en el primer
-    // arranque. Los dos envíos pasan; son dos cuentas con dos espacios, sin perder ni mezclar nada.
+    // The old turn (fixed number) and the current one (table) do not exclude each other, and the
+    // number is not taken again (ADR 0054, ADR 0067). Updating demands stopping first every
+    // instance with the previous code (ADR 0064): this test measures what happens if that fails,
+    // right at the first start. Both submissions pass; they are two accounts with two workspaces,
+    // without losing or mixing anything.
     let openGate: () => void = () => {};
     const gate = new Promise<void>((resolve) => {
       openGate = resolve;
@@ -455,7 +459,8 @@ describe("el turno del primer arranque (ADR 0067)", () => {
           const run = tx.transaction((inner) => inner.execute(sql.raw(attempt)));
           await expect(run).rejects.toSatisfy((e) => sqlState(e) === "42501");
         }
-        // Por su número interno, la tabla sí se alcanza con las funciones de tamaño, y no deja nada.
+        // By its internal number, the table is indeed reached with the size functions, and it leaves
+        // nothing.
         await tx.execute(sql`select pg_relation_size(${turnOid}::oid)`);
         const left = await tx.execute<{ n: number }>(sql`
           select count(*)::int as n from pg_locks
@@ -470,8 +475,9 @@ describe("el turno del primer arranque (ADR 0067)", () => {
   });
 
   it("un rol sin permisos que deja tomada la tabla de usuarios no hace esperar al formulario", async () => {
-    // Medido: con `prepare`, un rol sin permisos toma `row exclusive` o `row share` sobre una tabla
-    // de `public` y la tiene hasta que acaba su transacción. Por eso el turno no va sobre `user`.
+    // Measured: with `prepare`, a role without permissions takes `row exclusive` or `row share` on
+    // a `public` table and holds it until its transaction ends. That is why the turn does not go on
+    // `user`.
     const role = `mixto_sin_permisos_${Date.now().toString(36)}`;
     await t.db.execute(sql.raw(`create role ${role} nologin`));
     const other = otherSession();

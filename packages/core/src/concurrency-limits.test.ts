@@ -4,7 +4,7 @@ import { concurrencyLimitsOf, defaultPoolMaxPerSpace } from "./concurrency-limit
 import { loadConfig } from "./config";
 import { isAppError } from "./errors";
 
-/** Lo mínimo que pide la configuración, con valores inventados. */
+/** The minimum the configuration asks for, with made-up values. */
 const BASE = {
   DATABASE_URL: "postgres://mixto:clave@localhost:5432/mixto",
   APP_URL: "https://bi.ejemplo.test",
@@ -53,7 +53,7 @@ describe("los topes por persona y los del almacén de lectura", () => {
         MATERIALIZATION_POOL_MAX_PER_SPACE: "3",
       }),
     ).toMatchObject({ materializationPoolMax: 4, materializationPoolMaxPerSpace: 3 });
-    // Un tope por espacio mayor que el total no es un error: manda el menor.
+    // A per-workspace cap larger than the total is not an error: the smaller rules.
     expect(
       limits({ MATERIALIZATION_POOL_MAX: "4", MATERIALIZATION_POOL_MAX_PER_SPACE: "50" }),
     ).toMatchObject({ materializationPoolMax: 4, materializationPoolMaxPerSpace: 4 });

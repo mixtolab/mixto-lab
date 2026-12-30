@@ -1,8 +1,8 @@
 /**
- * Un texto de quien escribe la especificación, o de los datos, que se llama como una clave de
- * `Object.prototype` es un texto más. La causa se cerró en la capa de gráficos (ADR 0218) y el
- * dibujo lo prueban la capa y el recorrido; aquí se comprueba que el camino de este widget
- * (esquema, lectura y compilación) lo entrega tal cual y no toca nada global.
+ * A text from whoever writes the specification, or from the data, that is named like a key of
+ * `Object.prototype` is just another text. The cause was closed in the chart layer (ADR 0218) and
+ * the drawing is tested by the layer and the walkthrough; here it is checked that this widget's
+ * path (schema, reading and compilation) delivers it as is and touches nothing global.
  */
 import { PAGE_NAME_PATTERN } from "@mixto/core";
 import type { WidgetResult } from "@mixto/widgets";
@@ -48,7 +48,7 @@ function compiled(text: string, column: string, name: string) {
 describe("declarative-chart: textos que se llaman como claves de Object.prototype", () => {
   it.each(HOSTILE)("%s, como nombre, pila, marca, columna y categoría", (text) => {
     const before = globals();
-    // Con nombre escrito, y sin él: ahí la capa toma el de la columna.
+    // With a written name, and without it: there the layer takes the column's.
     for (const [column, name] of [
       ["venta", text],
       [text, ""],

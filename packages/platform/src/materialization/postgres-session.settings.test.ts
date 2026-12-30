@@ -1,25 +1,25 @@
 /**
- * Una consulta sobre el almacén que cambia `client_encoding` o `extra_float_digits`: contra
- * un Postgres de verdad, con cada codificación que el servidor acepta del lado del cliente.
+ * A query on the store that changes `client_encoding` or `extra_float_digits`: against a real
+ * Postgres, with each encoding the server accepts on the client side.
  *
- * La librería lee siempre UTF-8 y la sesión promete los decimales de punto flotante completos. El
- * servidor escribe las filas de un `fetch` recién cuando lo terminó, con los ajustes que haya
- * entonces: la sesión los fija antes de cada tanda y los lee después, en el mismo pedido (ADR
- * 0080, que sigue la forma del ADR 0059). Lo que entrega es lo bueno o es un error: nunca un texto
- * mal decodificado ni un número redondeado.
+ * The library always reads UTF-8 and the session promises full floating point decimals. The server
+ * writes the rows of a `fetch` only once it finished, with the settings there are then: the session
+ * fixes them before each batch and reads them after, in the same request (ADR 0080, which follows
+ * the shape of ADR 0059). What it delivers is the right thing or is an error: never a badly decoded
+ * text or a rounded number.
  *
- * Cómo leer las pruebas:
- * - las que cambian un ajuste y lo dejan fallan con el código anterior al arreglo (entregan los
- *   textos mal leídos o los números redondeados). Con UTF8 no cambia nada. Con SQL_ASCII el
- *   servidor no convierte y los bytes de UTF-8 llegaban bien, y con 1 y 2 de `extra_float_digits`
- *   el servidor escribe lo mismo que con 3: ahí no había un dato malo, y la sesión rechaza el
- *   cambio de todos modos (rechazar es seguro), por eso esas pruebas piden el error y también
- *   fallan con el código anterior;
- * - las que lo cambian y lo devuelven dentro de una misma tanda NO fallan con el código anterior:
- *   son la guarda del supuesto en que se apoya el arreglo (el servidor corre el `fetch` entero
- *   antes de escribir la primera fila). Si un servidor lo hiciera distinto, esas pruebas fallan.
+ * How to read the tests:
+ * - those that change a setting and leave it fail with the code before the fix (they deliver the
+ *   badly read texts or the rounded numbers). With UTF8 nothing changes. With SQL_ASCII the
+ *   server does not convert and the UTF-8 bytes arrived fine, and with 1 and 2 of `extra_float_digits`
+ *   the server writes the same as with 3: there was no bad value there, and the session rejects the
+ *   change anyway (rejecting is safe), which is why those tests ask for the error and also
+ *   fail with the previous code;
+ * - those that change it and give it back within the same batch do NOT fail with the previous code:
+ *   they are the guard of the assumption the fix rests on (the server runs the whole `fetch`
+ *   before writing the first row). If a server did it differently, those tests fail.
  *
- * Los datos son inventados.
+ * The data is made up.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { type Row, SourceError, sourceErrorClass } from "@mixto/connectors";
@@ -31,16 +31,16 @@ import { createPostgresMaterializationStore, type PostgresMaterializationStore }
 import { batchOf, fetchPlan } from "./postgres-session";
 import type { StoreOwner, StoreSession } from "./types";
 
-/** Lo que la librería entrega para una sentencia, como lo espera `batchOf`. */
+/** What the library delivers for a statement, as `batchOf` expects it. */
 type Fetched = QueryArrayResult<(string | null)[]>;
 
 const silent = createLogger({ sink: () => {} });
 const LIMITS = { maxRows: 100_000, maxBatchRows: 1000, timeoutMs: 60_000 };
 
 /**
- * Un almacén sobre la misma base. Las pruebas de este archivo corren de a una y cada una usa una
- * sola sesión, así que su tope de conexiones de lectura es 1: abrir más sería quitarle conexiones
- * a las demás pruebas de la corrida, que comparten el Postgres (ADR 0045).
+ * A store on the same database. The tests of this file run one at a time and each uses a single
+ * session, so its read connection cap is 1: opening more would be taking connections away from the
+ * other tests of the run, which share the Postgres (ADR 0045).
  */
 function newStore(): PostgresMaterializationStore {
   const created = createPostgresMaterializationStore({
@@ -55,9 +55,9 @@ function newStore(): PostgresMaterializationStore {
 }
 
 /**
- * Una sesión de un almacén nuevo, para lo que solo vale con conexiones que se abren de nuevo (una
- * cuenta con otro valor por defecto). Al terminar cierra la sesión y el almacén, y con ellos su
- * conexión: no la deja abierta hasta el final del archivo.
+ * A session of a new store, for what is only valid with connections that are opened anew (an
+ * account with another default value). On finishing it closes the session and the store, and with
+ * them its connection: it does not leave it open until the end of the file.
  */
 async function withFreshSession<T>(work: (session: StoreSession) => Promise<T>): Promise<T> {
   const fresh = newStore();
@@ -79,10 +79,10 @@ let ws: StoreOwner;
 let schema: string;
 let role: string;
 /**
- * El dueño de la base de prueba: crea funciones en el esquema de la conexión y mira la actividad.
- * Va por el pool de la base de prueba (hasta 4 conexiones, las que el archivo ya tiene) y no por
- * una conexión propia: la corrida entera comparte las 97 conexiones del Postgres de prueba (ADR
- * 0045).
+ * The owner of the test database: it creates functions in the connection's schema and looks at the
+ * activity. It goes through the test database pool (up to 4 connections, those the file already
+ * has) and not through a connection of its own: the whole run shares the 97 connections of the test
+ * Postgres (ADR 0045).
  */
 const owner = {
   query: <R extends QueryResultRow = QueryResultRow>(text: string, values?: unknown[]) =>
@@ -96,8 +96,8 @@ beforeAll(async () => {
   const place = await store.placeOf(ws);
   schema = place.schema;
   role = place.role;
-  // Una tabla de la conexión con un texto y un decimal: lo que se lee de ella, y no de la propia
-  // consulta, es lo que delata un valor mal escrito.
+  // A table of the connection with a text and a decimal: what is read from it, and not from the
+  // query itself, is what gives away a badly written value.
   await store.replaceTable({
     ...ws,
     table: "muestra",
@@ -130,7 +130,10 @@ afterAll(async () => {
 
 const open = (): Promise<StoreSession> => store.openSession(ws);
 
-/** Lee un resultado hasta el final o hasta que falla; devuelve lo que llegó y el error, si hubo. */
+/**
+ * Reads a result to the end or until it fails; returns what arrived and the error, if there was
+ * one.
+ */
 async function run(session: StoreSession, sql: string, limits: Partial<typeof LIMITS> = {}) {
   const rows: Row[] = [];
   let error: unknown;
@@ -149,7 +152,7 @@ async function run(session: StoreSession, sql: string, limits: Partial<typeof LI
       await cursor.close();
     }
   } catch (caught) {
-    // Falló al abrir el resultado (la primera tanda): no llegó nada.
+    // It failed on opening the result (the first batch): nothing arrived.
     error = caught;
   }
   return { rows, error };
@@ -159,10 +162,10 @@ const isSyntaxError = (error: unknown) =>
   error instanceof SourceError && sourceErrorClass(error) === "syntax";
 
 /**
- * El error de que la consulta dejó cambiado ese ajuste: de la clase `syntax` y con el mensaje de
- * la fuente que nombra el ajuste. La clase sola no basta, también la da cualquier error de la
- * consulta (una función que no existe, un carácter sin conversión), y la prueba pasaría por otra
- * razón.
+ * The error that the query left that setting changed: of the `syntax` class and with the source
+ * message that names the setting. The class alone is not enough, any query error gives it too (a
+ * function that does not exist, a character without conversion), and the test would pass for
+ * another reason.
  */
 const changed = (name: string) => (error: unknown) =>
   isSyntaxError(error) &&
@@ -171,7 +174,7 @@ const changed = (name: string) => (error: unknown) =>
 const encodingChanged = changed("client_encoding");
 const digitsChanged = changed("extra_float_digits");
 
-/** Una función en el esquema de la conexión: la consulta la llama sin nombrar el ajuste. */
+/** A function in the connection's schema: the query calls it without naming the setting. */
 async function withFunction<T>(name: string, definition: string, work: () => Promise<T>) {
   await owner.query(`create function "${schema}".${name} ${definition}`);
   try {
@@ -181,7 +184,7 @@ async function withFunction<T>(name: string, definition: string, work: () => Pro
   }
 }
 
-/** Los tipos de los argumentos de `nombre(arg tipo, …)`, para borrarla. */
+/** The argument types of `nombre(arg tipo, …)`, to delete it. */
 function argsOf(name: string): string {
   const inside = /\((.*)\)/s.exec(name)?.[1] ?? "";
   return inside
@@ -196,8 +199,8 @@ function argsOf(name: string): string {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Las codificaciones del cliente que Postgres 16 y 17 aceptan. La prueba de más abajo compara esta
- * lista con la que acepta el servidor de la corrida: si una versión suma una, esa prueba falla.
+ * The client encodings Postgres 16 and 17 accept. The test further down compares this list with the
+ * one the run's server accepts: if a version adds one, that test fails.
  */
 const ENCODINGS = [
   "BIG5",
@@ -242,22 +245,25 @@ const ENCODINGS = [
   "WIN1257",
   "WIN1258",
 ];
-/** El servidor la nombra, pero no la deja como `client_encoding` (comprobado en 16 y 17). */
+/** The server names it, but does not allow it as `client_encoding` (checked on 16 and 17). */
 const NOT_FOR_CLIENTS = ["MULE_INTERNAL"];
-/** Con UTF8 no cambia nada, y con SQL_ASCII el servidor no convierte: los bytes llegan tal cual. */
+/**
+ * With UTF8 nothing changes, and with SQL_ASCII the server does not convert: the bytes arrive as
+ * they are.
+ */
 const KEEPS_BYTES = new Set(["UTF8", "SQL_ASCII"]);
-/** Caracteres de donde sale, para cada codificación, un texto que ella sabe escribir. */
+/** Characters from which comes, for each encoding, a text it knows how to write. */
 const CANDIDATES = [..."éñüøжωαกאا日本한中řłğёєế€¥"];
 
 const texts = new Map<string, string>();
 let textsLoaded: Promise<void> | undefined;
 
 /**
- * Pregunta al servidor, en un solo viaje, qué caracteres sabe escribir cada codificación y con
- * qué bytes (`convert_to`). Antes eran unas 900 preguntas una tras otra (41 codificaciones por 23
- * caracteres): con la máquina cargada cada ida y vuelta se alargaba y la prueba pasaba de sus 5 s.
- * Un carácter que la codificación no tiene hace fallar a `convert_to`; la función lo atrapa y
- * dice "no" para ese par, que es lo que antes hacía el `catch` de cada pregunta.
+ * Asks the server, in a single trip, which characters each encoding knows how to write and with
+ * which bytes (`convert_to`). Before, it was some 900 questions one after another (41 encodings by
+ * 23 characters): with the machine loaded each round trip got longer and the test passed its 5 s. A
+ * character the encoding does not have makes `convert_to` fail; the function catches it and says
+ * "no" for that pair, which is what the `catch` of each question did before.
  */
 function loadTexts(): Promise<void> {
   textsLoaded ??= (async () => {
@@ -299,27 +305,29 @@ function loadTexts(): Promise<void> {
 }
 
 /**
- * Un texto fuera de ASCII que la codificación sabe escribir y que en ella no son los mismos bytes
- * que en UTF-8. Se lo pregunta al servidor: con un texto que la codificación no tiene, el
- * servidor falla al convertir también sin el arreglo, y la prueba no mostraría nada.
+ * A non-ASCII text the encoding knows how to write and that in it is not the same bytes as in
+ * UTF-8. The server is asked: with a text the encoding does not have, the server fails on
+ * converting also without the fix, and the test would show nothing.
  */
 async function textFor(encoding: string): Promise<string> {
   await loadTexts();
   return texts.get(encoding) ?? "";
 }
 
-/** El texto como lo arma el servidor, sin pasar por la codificación de lo que escribe quien consulta. */
+/**
+ * The text as the server builds it, without going through the encoding of what whoever queries writes.
+ */
 const textSql = (text: string) =>
   `convert_from(decode('${Buffer.from(text, "utf8").toString("hex")}', 'hex'), 'UTF8')`;
 
-/** Cambia la codificación de la transacción (`null`: la vuelve a su valor por defecto). */
+/** Changes the transaction's encoding (`null`: returns it to its default value). */
 const setEncoding = (name: string | null, local = true) =>
   `set_config('client_encoding', ${name === null ? "null" : `'${name}'`}, ${local})`;
 
 /**
- * Una consulta de `rows` filas, cada una con su número y el texto, que en las filas que dice
- * `changes` cambia la codificación a lo que dice. Ejemplo: `{ 1: "SJIS", 3: "UTF8" }` la cambia en
- * la primera fila y la devuelve en la tercera.
+ * A query of `rows` rows, each with its number and the text, which on the rows `changes` says
+ * changes the encoding to what it says. Example: `{ 1: "SJIS", 3: "UTF8" }` changes it on the first
+ * row and gives it back on the third.
  */
 function changingEncoding(text: string, rows: number, changes: Record<number, string | null>) {
   const cases = Object.entries(changes)
@@ -330,11 +338,10 @@ function changingEncoding(text: string, rows: number, changes: Record<number, st
 }
 
 /**
- * Lo que queda de la sesión: la codificación, un texto fuera de ASCII armado en el servidor, el
- * mismo escrito en la consulta y el que guarda la tabla. El escrito en la consulta es el que
- * delata una sesión que quedó en otra codificación: el servidor lo lee al declarar el cursor,
- * antes de que el pedido de la tanda la fije, y con otra saldría distinto (`譌･譛ｬ…` en vez de
- * `日本…`).
+ * What is left of the session: the encoding, a non-ASCII text built on the server, the same written
+ * in the query and the one the table keeps. The one written in the query is what gives away a
+ * session left in another encoding: the server reads it on declaring the cursor, before the batch
+ * request fixes it, and with another it would come out different (`譌･譛ｬ…` instead of `日本…`).
  */
 async function sessionAfter(session: StoreSession) {
   const sql = `select current_setting('client_encoding') as codificacion,
@@ -348,8 +355,8 @@ async function sessionAfter(session: StoreSession) {
 
 describe("las codificaciones que prueba este archivo", () => {
   it("son las que el servidor acepta del lado del cliente", async () => {
-    // Con una conexión aparte, que se descarta al terminar: cambiar la codificación de una que
-    // vuelve al pool estropearía las demás. Sale del mismo pool, así que no suma conexiones.
+    // With a separate connection, discarded on finishing: changing the encoding of one that returns
+    // to the pool would spoil the others. It comes from the same pool, so it adds no connections.
     const probe = await test.db.$client.connect();
     try {
       const { rows } = await probe.query<{ name: string }>(
@@ -405,7 +412,10 @@ describe.each(ENCODINGS)(
   (encoding) => {
     const trivial = KEEPS_BYTES.has(encoding);
 
-    /** Con lo que no se puede leer, falla; con lo que llega, es lo bueno. Nunca un texto mal leído. */
+    /**
+     * With what cannot be read, it fails; with what arrives, it is the right thing. Never a badly read
+     * text.
+     */
     async function neverGarbled(
       sql: string,
       expected: string,
@@ -414,7 +424,7 @@ describe.each(ENCODINGS)(
       const session = await open();
       try {
         const { rows, error } = await run(session, sql, limits);
-        // Lo que llegó es el texto bueno, entero. Esto es lo que se rompía.
+        // What arrived is the right text, whole. This is what broke.
         for (const row of rows) expect(row[1]).toBe(expected);
         await sessionAfter(session);
         return { rows, error };
@@ -425,7 +435,7 @@ describe.each(ENCODINGS)(
 
     it("y se queda en ella: error, o los textos buenos; nunca los textos mal leídos", async () => {
       const text = await textFor(encoding);
-      // Una sola tanda, y una tanda por fila.
+      // A single batch, and one batch per row.
       for (const maxBatchRows of [1000, 1]) {
         const { rows, error } = await neverGarbled(
           changingEncoding(text, 3, { 1: encoding }),
@@ -446,16 +456,16 @@ describe.each(ENCODINGS)(
 
     it("y la devuelve a UTF8 dentro de la misma tanda: los textos salen bien (guarda del supuesto)", async () => {
       const text = await textFor(encoding);
-      // De varias formas de plan: la consulta puede cambiar la codificación en cualquier fila.
+      // In several plan shapes: the query may change the encoding on any row.
       const shapes = [
         changingEncoding(text, 5, { 2: encoding, 4: "UTF8" }),
         `select g, ${textSql(text)} as t, case when g = 2 then ${setEncoding(encoding)} when g = 4 then ${setEncoding(null)} end as x
          from (values (1), (2), (3), (4), (5)) as v(g)`,
-        // Con `order by g desc` la consulta recorre las filas al revés: la cambia en la 4 y la vuelve
-        // a poner en la 2.
+        // With `order by g desc` the query walks the rows backwards: it changes it on the 4th and
+        // sets it back on the 2nd.
         `select g, ${textSql(text)} as t, case when g = 4 then ${setEncoding(encoding)} when g = 2 then ${setEncoding("utf-8")} end as x
          from generate_series(1, 5) as g order by g desc`,
-        // Con un recorrido de la tabla del almacén.
+        // With a scan of the store table.
         `select g, ${textSql(text)} as t, case when g = 2 then ${setEncoding(encoding)} when g = 4 then ${setEncoding("utf8")} end as x
          from (select row_number() over () as g from muestra, generate_series(1, 5) limit 5) as s`,
       ];
@@ -468,7 +478,7 @@ describe.each(ENCODINGS)(
 
     it("en una tanda y la devuelve en la siguiente: falla, y no entrega la tanda mal leída", async () => {
       const text = await textFor(encoding);
-      // Tandas de dos filas: la primera (filas 1 y 2) termina con la codificación cambiada.
+      // Batches of two rows: the first (rows 1 and 2) ends with the encoding changed.
       const { rows, error } = await neverGarbled(
         changingEncoding(text, 6, { 1: encoding, 3: "UTF8" }),
         text,
@@ -485,7 +495,7 @@ describe.each(ENCODINGS)(
 
     it("en una tanda de más adelante: las anteriores llegan bien y la que la cambió falla", async () => {
       const text = await textFor(encoding);
-      // Tandas de dos filas: la segunda (filas 3 y 4) la cambia y ya no la devuelve.
+      // Batches of two rows: the second (rows 3 and 4) changes it and no longer gives it back.
       const { rows, error } = await neverGarbled(changingEncoding(text, 6, { 3: encoding }), text, {
         maxBatchRows: 2,
       });
@@ -494,16 +504,16 @@ describe.each(ENCODINGS)(
         expect(rows).toHaveLength(6);
       } else {
         expect(encodingChanged(error)).toBe(true);
-        // Las dos filas de la primera tanda llegaron antes, y bien.
+        // The two rows of the first batch arrived before, and fine.
         expect(rows.map((row) => row[1])).toEqual([text, text]);
       }
     });
 
-    // Para una codificación que conserva los bytes no hay nada que comprobar: la prueba no se registra.
+    // For an encoding that keeps the bytes there is nothing to check: the test is not registered.
     if (!trivial) {
       it("sin que la consulta lo nombre: una función de la base la cambia", async () => {
         const text = await textFor(encoding);
-        // Una función cuyo cuerpo ejecuta un `set`: nada de eso se ve en el texto de la consulta.
+        // A function whose body runs a `set`: none of that is seen in the query text.
         await withFunction(
           "mixto_cambia_codificacion(nombre text)",
           `returns int language plpgsql as $$
@@ -524,8 +534,8 @@ describe.each(ENCODINGS)(
 
 describe("lo que la sesión hace para que la codificación no se le escape", () => {
   it("fija la codificación antes del fetch: una que la consulta cambió al planificarse no llega a la tanda", async () => {
-    // Una función que dice ser inmutable se ejecuta al planificar (en el `declare`), antes de que
-    // corra ninguna fila. Sin fijar la codificación antes del `fetch`, la tanda sale en SJIS.
+    // A function that claims to be immutable runs at planning time (in the `declare`), before any
+    // row runs. Without fixing the encoding before the `fetch`, the batch comes out in SJIS.
     await withFunction(
       "mixto_cambia_al_planificar()",
       `returns int language plpgsql immutable as $$
@@ -546,8 +556,8 @@ describe("lo que la sesión hace para que la codificación no se le escape", () 
   });
 
   it("lee la codificación con `show`, no con una función que la consulta pueda redirigir", async () => {
-    // Un esquema con una `current_setting` que siempre dice UTF8, y una consulta que lo pone
-    // primero en el `search_path` antes de cambiar la codificación.
+    // A schema with a `current_setting` that always says UTF8, and a query that puts it first in
+    // the `search_path` before changing the encoding.
     await owner.query("create schema mixto_falso_253");
     await owner.query(`
       create function mixto_falso_253.current_setting(text) returns text
@@ -575,13 +585,13 @@ describe("lo que la sesión hace para que la codificación no se le escape", () 
   it("un texto que guarda una tabla del almacén no llega mal leído", async () => {
     const session = await open();
     try {
-      // La tabla `japones` guarda un texto que SJIS sabe escribir: con la consulta cambiada, el
-      // servidor lo escribe en SJIS y la librería lo leería como UTF-8.
+      // The `japones` table keeps a text SJIS knows how to write: with the query changed, the
+      // server writes it in SJIS and the library would read it as UTF-8.
       const sql = `select texto, ${setEncoding("SJIS")} as x from japones`;
       const { rows, error } = await run(session, sql);
       expect(encodingChanged(error)).toBe(true);
       expect(rows).toEqual([]);
-      // Sin el cambio, el mismo texto llega entero.
+      // Without the change, the same text arrives whole.
       expect((await run(session, "select texto from japones")).rows).toEqual([["日本語"]]);
     } finally {
       await session.close();
@@ -603,8 +613,8 @@ describe("lo que la sesión hace para que la codificación no se le escape", () 
   });
 
   it("`UNICODE` lo deja el servidor tal cual, sin llamarlo UTF8: la sesión no lo toma por UTF8 y falla", async () => {
-    // El servidor lo acepta como UTF8 pero `show` dice `UNICODE`. Rechazarlo es seguro; aceptarlo
-    // exigiría comparar nombres en vez de preguntarle al servidor.
+    // The server accepts it as UTF8 but `show` says `UNICODE`. Rejecting it is safe; accepting it
+    // would demand comparing names instead of asking the server.
     const session = await open();
     try {
       const { rows, error } = await run(
@@ -622,8 +632,9 @@ describe("lo que la sesión hace para que la codificación no se le escape", () 
   it("un alias de otra codificación sigue siendo otra: falla", async () => {
     const session = await open();
     try {
-      // Cada una con un texto que sabe escribir: con uno que no, el servidor falla al convertir
-      // por otra razón, y la prueba pasaría sin mirar lo que hace la sesión.
+      // Each with a text it knows how to write: with one it does not, the server fails on
+      // converting for another reason, and the test would pass without looking at what the session
+      // does.
       for (const [alias, text] of [
         ["shift_jis", "日本"],
         ["iso-8859-1", "ñé"],
@@ -659,17 +670,17 @@ describe("lo que la sesión hace para que la codificación no se le escape", () 
   it("una cuenta con otra codificación por defecto igual lee en UTF-8", async () => {
     await owner.query(`alter role "${role}" set client_encoding = 'SJIS'`);
     try {
-      // Lo que se fija con `alter role` solo vale para conexiones nuevas: por eso un almacén nuevo,
-      // y no el de las demás pruebas, cuyo pool ya tiene conexiones abiertas. El testigo de que la
-      // cuenta de verdad quedó con otra codificación es lo que guarda la base.
+      // What is set with `alter role` is only valid for new connections: hence a new store, and not
+      // that of the other tests, whose pool already has open connections. The witness that the
+      // account really ended up with another encoding is what the database keeps.
       const stored = await owner.query<{ setconfig: string[] }>(
         "select setconfig from pg_db_role_setting where setrole = $1::regrole",
         [role],
       );
       expect(stored.rows[0]?.setconfig).toContain("client_encoding=SJIS");
       await withFreshSession(async (session) => {
-        // El escrito en la consulta es el testigo: se lee en el `declare`, con la codificación de
-        // la sesión, antes de que la primera tanda la fije.
+        // The one written in the query is the witness: it is read in the `declare`, with the
+        // session's encoding, before the first batch fixes it.
         const { rows, error } = await run(
           session,
           "select current_setting('client_encoding') as codificacion, '日本' as escrito, texto from muestra",
@@ -701,22 +712,22 @@ describe("lo que la sesión hace para que la codificación no se le escape", () 
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Números que se redondean distinto según el valor, en `float8` y en `float4`, uno que guarda la
- * tabla del almacén y uno dentro de un arreglo, que llega como texto: también lo escribe el
- * servidor al mandar la fila.
+ * Numbers that round differently according to the value, in `float8` and `float4`, one the store
+ * table keeps and one inside an array, which arrives as text: the server also writes it on sending
+ * the row.
  */
 const FLOATS = `(0.1::float8 + 0.2::float8) as suma, 123456.789::float8 as grande,
   1.1::float4 as corto, pi()::float8 as pi, array[0.1::float8 + 0.2::float8] as arreglo,
   (select decimal from muestra) as de_la_tabla`;
-/** Como salen completos. Con 0, la suma llega como 0.3; con -15, el grande como 100000. */
+/** How they come out whole. With 0, the sum arrives as 0.3; with -15, the large one as 100000. */
 const COMPLETE = [0.1 + 0.2, 123456.789, 1.1, Math.PI, "{0.30000000000000004}", 123456.789];
 
 const setDigits = (value: string | null, local = true) =>
   `set_config('extra_float_digits', ${value === null ? "null" : `'${value}'`}, ${local})`;
 
 /**
- * Una consulta de `rows` filas, cada una con su número y los decimales, que en las filas que dice
- * `changes` cambia `extra_float_digits` a lo que dice.
+ * A query of `rows` rows, each with its number and the decimals, which on the rows `changes` says
+ * changes `extra_float_digits` to what it says.
  */
 function changingDigits(rows: number, changes: Record<number, string | null>): string {
   const cases = Object.entries(changes)
@@ -727,7 +738,10 @@ function changingDigits(rows: number, changes: Record<number, string | null>): s
 
 const floatsOf = (rows: readonly Row[]) => rows.map((row) => row.slice(1, 7));
 
-/** Con lo que no llega completo, falla; lo que llega, llega completo. Nunca un número redondeado. */
+/**
+ * With what does not arrive complete, it fails; what arrives, arrives complete. Never a rounded
+ * number.
+ */
 async function neverRounded(sql: string, limits: Partial<typeof LIMITS> = {}) {
   const session = await open();
   try {
@@ -740,14 +754,14 @@ async function neverRounded(sql: string, limits: Partial<typeof LIMITS> = {}) {
   }
 }
 
-/** De 0 para abajo el servidor redondea. Con 1 y 2 escribe lo mismo que con 3. */
+/** From 0 down the server rounds. With 1 and 2 it writes the same as with 3. */
 const ROUNDING = ["-15", "-8", "-1", "0"];
 const SAME_OUTPUT = ["1", "2"];
 
 describe("el testigo de las pruebas de extra_float_digits", () => {
   it("el servidor redondea de verdad con cada valor que se prueba, y no con 1 ni con 2", async () => {
-    // Con una conexión propia, descartada al terminar, y sin pasar por la sesión: lo que el
-    // servidor escribe con cada valor.
+    // With a connection of its own, discarded on finishing, and without going through the session:
+    // what the server writes with each value.
     const probe = await test.db.$client.connect();
     try {
       const text = async (value: string) => {
@@ -761,7 +775,7 @@ describe("el testigo de las pruebas de extra_float_digits", () => {
       for (const value of ROUNDING) {
         const written = await text(value);
         expect(written?.suma, value).toBe("0.3");
-        // Con los más bajos se pierde también la parte entera.
+        // With the lowest ones the integer part is lost too.
         if (value === "-15") expect(written?.grande).toBe("1e+05");
       }
       for (const value of [...SAME_OUTPUT, "3"]) {
@@ -780,7 +794,7 @@ describe.each([...ROUNDING, ...SAME_OUTPUT])(
   "una consulta sobre el almacén que cambia extra_float_digits a %s",
   (value) => {
     it("y lo deja: falla, y no entrega ningún número", async () => {
-      // Una sola tanda, y una tanda por fila.
+      // A single batch, and one batch per row.
       for (const maxBatchRows of [1000, 1]) {
         const { rows, error } = await neverRounded(changingDigits(3, { 1: value }), {
           maxBatchRows,
@@ -793,7 +807,7 @@ describe.each([...ROUNDING, ...SAME_OUTPUT])(
     it("y lo devuelve dentro de la misma tanda: los números salen completos (guarda del supuesto)", async () => {
       const shapes = [
         changingDigits(5, { 2: value, 4: "3" }),
-        // Con `order by g desc` la consulta recorre las filas al revés.
+        // With `order by g desc` the query walks the rows backwards.
         `select g, ${FLOATS}, case when g = 4 then ${setDigits(value)} when g = 2 then ${setDigits("3")} end as x
            from generate_series(1, 5) as g order by g desc`,
       ];
@@ -805,7 +819,7 @@ describe.each([...ROUNDING, ...SAME_OUTPUT])(
     });
 
     it("en una tanda y lo devuelve en la siguiente: falla, y no entrega la tanda redondeada", async () => {
-      // Tandas de dos filas: la primera (filas 1 y 2) termina con el valor cambiado.
+      // Batches of two rows: the first (rows 1 and 2) ends with the value changed.
       const { rows, error } = await neverRounded(changingDigits(6, { 1: value, 3: "3" }), {
         maxBatchRows: 2,
       });
@@ -814,7 +828,7 @@ describe.each([...ROUNDING, ...SAME_OUTPUT])(
     });
 
     it("en una tanda de más adelante: las anteriores llegan completas y la que lo cambió falla", async () => {
-      // Tandas de dos filas: la segunda (filas 3 y 4) lo cambia y ya no lo devuelve.
+      // Batches of two rows: the second (rows 3 and 4) changes it and no longer gives it back.
       const { rows, error } = await neverRounded(changingDigits(6, { 3: value }), {
         maxBatchRows: 2,
       });
@@ -841,8 +855,8 @@ describe("lo que la sesión hace para que los decimales no se le escapen", () =>
   });
 
   it("lo fija antes del fetch: uno que la consulta cambió al planificarse no llega a la tanda", async () => {
-    // Una función que dice ser inmutable se ejecuta al planificar (en el `declare`), antes de que
-    // corra ninguna fila. Sin fijar el valor antes del `fetch`, la tanda entera sale redondeada.
+    // A function that claims to be immutable runs at planning time (in the `declare`), before any
+    // row runs. Without fixing the value before the `fetch`, the whole batch comes out rounded.
     await withFunction(
       "mixto_digitos_al_planificar()",
       `returns int language plpgsql immutable as $$
@@ -941,10 +955,10 @@ describe("lo que la sesión hace para que los decimales no se le escapen", () =>
   });
 
   it("volverlo a su valor por defecto no es volverlo a 3: el de la base es otro, y la sesión falla", async () => {
-    // A diferencia de la codificación, que la librería fija al conectar, los dígitos de la
-    // conexión del almacén son los de la base (`set_config(…, null)` los deja en ellos): no son
-    // los que la sesión fija en cada transacción. Lo que llegó no es incorrecto, pero tampoco es
-    // lo prometido, y rechazar es seguro.
+    // Unlike the encoding, which the library fixes on connecting, the digits of the store
+    // connection are those of the database (`set_config(…, null)` leaves them on those): they are
+    // not those the session fixes in each transaction. What arrived is not incorrect, but it is not
+    // what was promised either, and rejecting is safe.
     const { rows, error } = await neverRounded(changingDigits(5, { 2: "0", 4: null }));
     expect(digitsChanged(error)).toBe(true);
     expect(rows).toEqual([]);
@@ -953,8 +967,8 @@ describe("lo que la sesión hace para que los decimales no se le escapen", () =>
   it("una cuenta con otros dígitos por defecto igual lee los números completos", async () => {
     await owner.query(`alter role "${role}" set extra_float_digits = 0`);
     try {
-      // Un almacén nuevo, por lo mismo que arriba, y con un testigo: el valor al que volvería la
-      // conexión (`reset_val`) tiene que ser el de la cuenta, no el de la base.
+      // A new store, for the same reason as above, and with a witness: the value the connection
+      // would go back to (`reset_val`) has to be the account's, not the database's.
       await withFreshSession(async (session) => {
         const { rows, error } = await run(
           session,
@@ -977,9 +991,9 @@ describe("lo que la sesión hace para que los decimales no se le escapen", () =>
         "select state from pg_stat_activity where usename = $1",
         [role],
       );
-      // La conexión de esta sesión está entre las de su rol. La de un caso anterior puede seguir a
-      // la vista un instante después de cerrarse: por eso no se cuenta cuántas hay, y se pide que
-      // ninguna tenga una transacción abierta.
+      // This session's connection is among those of its role. That of an earlier case may stay in
+      // view an instant after closing: that is why how many there are is not counted, and it is
+      // asked that none has an open transaction.
       const states = rows.map((row) => row.state);
       expect(states.length).toBeGreaterThanOrEqual(1);
       expect(states.filter((state) => state !== "idle")).toEqual([]);
@@ -990,9 +1004,9 @@ describe("lo que la sesión hace para que los decimales no se le escapen", () =>
 });
 
 describe("los otros ajustes que la sesión fija al abrir la transacción", () => {
-  // `beginRead` fija también `DateStyle`, `IntervalStyle`, `bytea_output` y la zona. La consulta
-  // puede cambiarlos, y ninguno entrega un valor distinto en silencio (ADR 0080): o el conversor
-  // falla, o el valor que llega es el mismo. Por eso no están en `PINNED_SETTINGS`.
+  // `beginRead` also fixes `DateStyle`, `IntervalStyle`, `bytea_output` and the zone. The query may
+  // change them, and none delivers a different value silently (ADR 0080): either the converter
+  // fails, or the value that arrives is the same. That is why they are not in `PINNED_SETTINGS`.
   const set = (name: string, value: string) => `set_config('${name}', '${value}', true)`;
 
   it("DateStyle distinto de ISO, YMD: error, nunca una fecha leída al revés", async () => {
@@ -1011,7 +1025,7 @@ describe("los otros ajustes que la sesión fija al abrir la transacción", () =>
           expect(rows).toEqual([]);
         }
       }
-      // Con `ISO, DMY` la escritura es la misma: llega el mismo valor.
+      // With `ISO, DMY` the writing is the same: the same value arrives.
       const same = await run(
         session,
         `select date '2026-03-04' as d, ${set("datestyle", "ISO, DMY")} as x`,
@@ -1086,8 +1100,8 @@ describe("lo que no es una lectura sigue sin correr", () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------------
-// El pedido de la tanda y su lectura
+// --------------------------------------------------------------------------------------------- The
+// batch request and its reading
 // ---------------------------------------------------------------------------------------------
 
 describe("el pedido de cada tanda", () => {
@@ -1106,11 +1120,12 @@ describe("el pedido de cada tanda", () => {
     expect(plan.statements).toBe(8);
     expect(plan.fetch).toBe(4);
     expect(plan.reads).toEqual([5, 6]);
-    // El pedido es de la sesión: todo ASCII, así que no depende de la codificación que haya.
+    // The request belongs to the session: all ASCII, so it does not depend on whatever encoding
+    // there is.
     expect(/^[\x20-\x7e]*$/.test(plan.text)).toBe(true);
   });
 
-  /** Un resultado como lo arma la librería para una sentencia. */
+  /** A result as the library builds it for a statement. */
   const result = (command: string, rows: (string | null)[][] = []): Fetched => ({
     command,
     rows,
@@ -1141,14 +1156,14 @@ describe("el pedido de cada tanda", () => {
       change(all);
       return batchOf(all, fetchPlan(10, 1000));
     };
-    // Una sola respuesta, y no la lista de las sentencias.
+    // A single response, and not the list of statements.
     expect(batchOf(result("FETCH"), fetchPlan(10, 1000))).toBeUndefined();
-    // Faltó una sentencia, o sobró una.
+    // A statement was missing, or one was extra.
     expect(wrong((all) => all.pop())).toBeUndefined();
     expect(wrong((all) => all.push(result("SET")))).toBeUndefined();
-    // El `fetch` no contestó un `FETCH`.
+    // The `fetch` did not answer a `FETCH`.
     expect(wrong((all) => all.splice(4, 1, result("MOVE")))).toBeUndefined();
-    // Una lectura no contestó un `SHOW`, no trajo una fila o trajo más de un valor o un nulo.
+    // A read did not answer a `SHOW`, did not bring a row or brought more than one value or a null.
     expect(wrong((all) => all.splice(5, 1, result("SELECT", [["UTF8"]])))).toBeUndefined();
     expect(wrong((all) => all.splice(6, 1, result("SHOW")))).toBeUndefined();
     expect(wrong((all) => all.splice(6, 1, result("SHOW", [["3"], ["3"]])))).toBeUndefined();

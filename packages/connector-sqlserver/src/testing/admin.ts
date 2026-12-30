@@ -1,6 +1,6 @@
 /**
- * La cuenta que administra el SQL Server de prueba, para crear bases, cuentas y datos. La usan las
- * pruebas de este conector.
+ * The account that administers the test SQL Server, to create databases, accounts and data. The
+ * tests of this connector use it.
  */
 import type { ConnectorContext } from "@mixto/connectors";
 import { createGuardedNetwork, DEFAULT_NETWORK_POLICY } from "@mixto/connectors/network";
@@ -14,7 +14,10 @@ export interface AdminServer {
   readonly password: string;
 }
 
-/** La cuenta que administra, leída de la variable con su URL (`sqlserver://sa:clave@equipo:1433`). */
+/**
+ * The account that administers, read from the variable with its URL
+ * (`sqlserver://sa:clave@equipo:1433`).
+ */
 export function adminServer(urlVariable: string): AdminServer {
   const url = process.env[urlVariable];
   if (!url) {
@@ -41,7 +44,7 @@ export function testContext(signal: AbortSignal = new AbortController().signal):
 }
 
 export function connectAdmin(server: AdminServer, database = "master"): Promise<Connection> {
-  // El contenedor de prueba trae un certificado propio: se cifra sin verificar.
+  // The test container brings a certificate of its own: it is encrypted without verifying.
   const settings: SqlServerSettings = {
     ...server,
     database,
@@ -56,8 +59,8 @@ export function ident(name: string): string {
 }
 
 /**
- * Corre una sentencia de quien administra. Los valores van como parámetros `@p0`, `@p1`, …: texto,
- * o bytes para los binarios.
+ * Runs a statement of whoever administers. The values go as parameters `@p0`, `@p1`, …: text, or
+ * bytes for the binaries.
  */
 export function run(
   connection: Connection,
@@ -74,8 +77,8 @@ export function run(
       rows.push(columns.map((column) => column.value));
     });
     values.forEach((value, index) => {
-      // Al controlador hay que decirle el largo de unos bytes vacíos: declararía `varbinary(0)`,
-      // que el servidor rechaza.
+      // The driver has to be told the length of empty bytes: it would declare `varbinary(0)`, which
+      // the server rejects.
       if (Buffer.isBuffer(value)) {
         const options = { length: Math.max(1, value.length) };
         request.addParameter(`p${index}`, TYPES.VarBinary, value, options);

@@ -31,9 +31,9 @@ describeFileStoreConformance("S3 (servidor de prueba, páginas de 2)", async () 
   };
 });
 
-// Contra un servicio real con protocolo S3. La revisión automática levanta uno; en local se
-// corre si están las variables, y la corrida puede exigirlo (`MIXTO_TEST_REQUIRE_SERVICES=s3`,
-// ADR 0107): sin las variables y exigiéndolo, la suite falla en vez de saltarse.
+// Against a real service with the S3 protocol. The automatic check raises one; locally it runs if
+// the variables are there, and the run can demand it (`MIXTO_TEST_REQUIRE_SERVICES=s3`, ADR 0107):
+// without the variables and demanding it, the suite fails instead of being skipped.
 serviceSuite("s3", S3_TEST_VARIABLES, "archivos S3 (servicio real)", () => {
   const options = {
     endpoint: process.env.TEST_S3_ENDPOINT ?? "",
@@ -44,7 +44,7 @@ serviceSuite("s3", S3_TEST_VARIABLES, "archivos S3 (servicio real)", () => {
   };
   describeFileStoreConformance("S3 (servicio real)", async () => {
     const store = createS3FileStore(options);
-    // Cada prueba parte de un almacén vacío.
+    // Each test starts from an empty store.
     for (const file of await store.list()) await store.delete(file.key);
     return { store, sibling: () => createS3FileStore(options) };
   });
@@ -57,7 +57,7 @@ describe("archivos en disco", () => {
       const store = createDiskFileStore(dir);
       await store.put("a/b.txt", new TextEncoder().encode("x"));
       expect(await readdir(join(dir, ".tmp"))).toEqual([]);
-      // Algo que dejó otra herramienta en la carpeta.
+      // Something another tool left in the folder.
       await writeFile(join(dir, "Ajeno.TXT"), "y");
       await mkdir(join(dir, ".oculta"));
       await writeFile(join(dir, ".oculta", "z.txt"), "z");
@@ -71,10 +71,10 @@ describe("archivos en disco", () => {
     const dir = await mkdtemp(join(tmpdir(), "mixto-archivos-"));
     try {
       const store = createDiskFileStore(dir);
-      // Sin escrituras todavía no hay carpeta de temporales: no es un error.
+      // Without writes yet there is no temporary folder: it is not an error.
       expect(await store.prune?.(new Date())).toBe(0);
       await store.put("informes/enero.csv", new TextEncoder().encode("a,b"));
-      // Lo que deja un proceso que se cayó a mitad de escribir: uno viejo y uno en curso.
+      // What a process that crashed halfway through writing leaves: an old one and one in progress.
       const now = new Date("2030-01-02T00:00:00.000Z");
       const old = new Date("2030-01-01T00:00:00.000Z");
       await writeFile(join(dir, ".tmp", "cortada"), "medio");

@@ -1,10 +1,10 @@
 /**
- * La ruta de las clases de columna (ADR 0273), con la base de verdad: quien administra el acceso
- * marca una columna como sensible u oculta y la desmarca, y lo que cambia es lo que recibe quien
- * lee la versión publicada. Alrededor: lo que la ficha dice antes de guardar, que dos cambios a
- * la vez no se pisan, que las políticas de fila no se tocan, y quién puede entrar.
+ * The route of the column classes (ADR 0273), with the real database: whoever administers access
+ * marks a column as sensitive or hidden and unmarks it, and what changes is what whoever reads the
+ * published version receives. Around it: what the record says before saving, that two changes at
+ * once do not overwrite each other, that row policies are not touched, and who can enter.
  *
- * Las ventas, las personas y los documentos son inventados.
+ * The sales, people and documents are made up.
  */
 import { randomBytes } from "node:crypto";
 import { createConnectorRegistry } from "@mixto/connectors";
@@ -61,7 +61,7 @@ const box = createSecretBox({
   purpose: STORED_SECRETS_PURPOSE,
 });
 
-/** Ventas de una tienda inventada. */
+/** Sales of a made-up store. */
 const COLUMNS = [
   { name: "id", type: "integer" as const },
   { name: "region", type: "text" as const },
@@ -80,7 +80,9 @@ const SALES = {
   ],
 };
 const SALES_SQL = 'select * from "tienda"."ventas"';
-/** Un resumen cuya primera columna la fuente entrega sin nombre, como una cuenta sin alias. */
+/**
+ * A summary whose first column the source delivers without a name, like a count without an alias.
+ */
 const UNNAMED = {
   path: ["tienda", "resumen"],
   kind: "table" as const,
@@ -99,15 +101,15 @@ let t: TestDatabase;
 let db: Database;
 let deps: QueryRunDeps;
 let workspaceId: string;
-/** Propietaria: administra el acceso y ve los datos sensibles. */
+/** Owner: administers access and sees the sensitive data. */
 let ana: Actor;
-/** Editor: ni administra el acceso ni ve los datos sensibles. */
+/** Editor: neither administers access nor sees the sensitive data. */
 let beto: Actor;
-/** Administradora: administra el acceso igual que Ana. */
+/** Administrator: administers access just like Ana. */
 let eva: Actor;
 let shop: string;
 let otherShop: string;
-/** El dataset que se marca: publicado, con sus columnas guardadas. */
+/** The dataset that is marked: published, with its columns saved. */
 let sales: string;
 
 beforeAll(async () => {
@@ -132,7 +134,7 @@ async function newDataset(
     definition: {
       parameters: [],
       columns: (options.columns ?? []).map(({ name, type }) =>
-        // La columna del monto lleva etiqueta, como si alguien la hubiera puesto en el editor.
+        // The amount column has a label, as if someone had set it in the editor.
         name === "monto"
           ? { ...plainColumn(name, type), label: "Monto vendido" }
           : plainColumn(name, type),
@@ -244,12 +246,13 @@ describe("la ficha del acceso de un dataset", () => {
         id: shop,
         name: "Tienda",
         governed: false,
-        // Ni el mismo dataset, ni el que no está publicado, ni el de otra conexión.
+        // Neither the same dataset, nor the unpublished one, nor that of another connection.
         open: { total: 1, datasets: [{ id: summary, name: "Resumen de ventas" }], next: null },
       },
       viewer: { seesSensitive: true },
     });
-    // La forma que sale de la ruta la acepta su esquema: nada de más ni de menos.
+    // The shape that comes out of the route is accepted by its schema: nothing more and nothing
+    // less.
     expect(datasetAccessDto.parse(found)).toEqual(found);
   });
 
@@ -269,7 +272,7 @@ describe("la ficha del acceso de un dataset", () => {
     await newDataset("zeta", shop);
     await newDataset("Beta", shop);
     await newDataset("alfa", shop);
-    // Dos con el mismo nombre en carpetas distintas: el orden no puede saltarse ni repetir uno.
+    // Two with the same name in different folders: the order cannot skip or repeat one.
     const twinA = await newDataset("gamma", shop);
     const twinB = await newDataset("Gamma", shop, { folder: "Archivo" });
     const target = { workspaceId, datasetId: sales, limit: 2 };
@@ -286,7 +289,8 @@ describe("la ficha del acceso de un dataset", () => {
     expect(third.datasets.map((d) => d.name)).toEqual(["zeta"]);
     expect(third.next).toBeNull();
 
-    // Por la ruta: la ficha trae la primera página, y su `next` sirve tal cual para la siguiente.
+    // Through the route: the record brings the first page, and its `next` serves as is for the
+    // next.
     const found = await sheet(ana);
     expect(found.connection?.open).toMatchObject({ total: 5, next: null });
     expect(found.connection?.open.datasets).toHaveLength(5);
@@ -386,7 +390,7 @@ describe("marcar y desmarcar una columna", () => {
     expect(forBeto.rows.map((row) => row[4])).toEqual([null, null, null]);
     expect(forBeto.rows[0]?.slice(0, 4)).toEqual([1, "norte", "Rosa Paz", "100.00"]);
     expect(JSON.stringify(forBeto)).not.toMatch(/DOC-100\d/);
-    // Quien tiene el permiso de ver datos sensibles la sigue viendo.
+    // Whoever has the permission to see sensitive data keeps seeing it.
     expect((await run(ana)).rows[0]).toEqual([1, "norte", "Rosa Paz", "100.00", "DOC-1001"]);
 
     const unmarked = await change(ana, marked.revision, []);
@@ -438,7 +442,8 @@ describe("marcar y desmarcar una columna", () => {
   });
 
   it("marcar por nombre una columna que la versión publicada no trae la deja sin entregar nada", async () => {
-    // Es lo que la pantalla avisa antes de guardar: la ficha la sigue mostrando para poder quitarla.
+    // It is what the screen warns before saving: the record keeps showing it to be able to remove
+    // it.
     const marked = await change(ana, NO_POLICY, [{ column: "sueldo", class: "sensitive" }]);
     expect(marked.columns).toEqual([{ column: "sueldo", class: "sensitive" }]);
     expect(marked.published?.columns?.map((column) => column.name)).not.toContain("sueldo");
@@ -453,9 +458,9 @@ describe("marcar y desmarcar una columna", () => {
   });
 
   it("una columna que la fuente entrega sin nombre no se alcanza con el nombre que le pone el dataset", async () => {
-    // El dataset guarda esa columna con un nombre propio y la política busca el de la fuente
-    // (ADR 0273, "Lo que queda abierto"). Marcarla falla cerrado: nadie recibe nada, y se arregla
-    // desmarcando o dándole un alias en la consulta.
+    // The dataset saves that column with a name of its own and the policy looks for the source's
+    // (ADR 0273, "What remains open"). Marking it fails closed: nobody receives anything, and it
+    // is fixed by unmarking or giving it an alias in the query.
     const saved = normalizeResultColumns(UNNAMED.columns)?.columns ?? [];
     expect(saved.map((column) => column.name)).toEqual([`${UNNAMED_COLUMN_PREFIX}1`, "region"]);
     const created = await createDataset({ db }, ana, {
@@ -544,7 +549,7 @@ describe("las políticas de fila no se tocan", () => {
 describe("dos cambios a la vez no se pisan", () => {
   it("quien guarda con una ficha vieja no entra y no cambia nada", async () => {
     const seenByAna = await sheet(ana);
-    // Eva marca una columna mientras Ana sigue con la ficha que leyó antes.
+    // Eva marks a column while Ana continues with the record she read earlier.
     const byEva = await change(eva, seenByAna.revision, [{ column: "documento", class: "hidden" }]);
 
     const error = await failure(
@@ -559,7 +564,7 @@ describe("dos cambios a la vez no se pisan", () => {
     expect(now.revision).toBe(byEva.revision);
     expect(await policyAudit()).toHaveLength(1);
 
-    // Con la ficha al día, el cambio de Ana entra y conserva el de Eva si ella lo manda.
+    // With the record up to date, Ana's change gets in and keeps Eva's if she sends it.
     const merged = await change(ana, now.revision, [
       { column: "documento", class: "hidden" },
       { column: "monto", class: "sensitive" },

@@ -6,8 +6,8 @@ import { borrarFuente, conectarFuente, crearFuente } from "./fuente";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
 
 /**
- * Una consulta suelta de punta a punta por la API (tarea 9 de F1), contra el Postgres de los
- * recorridos y con el conector de Postgres de verdad. Las ventas y la cuenta son inventadas.
+ * A loose query end to end through the API (task 9 of F1), against the walkthroughs' Postgres and
+ * with the real Postgres connector. The sales and the account are made up.
  */
 const FUENTE = { nombre: "recorrido_consultas", clave: "clave-inventada-de-consultas-5120" };
 const ESQUEMA = FUENTE.nombre;
@@ -60,7 +60,7 @@ test("una consulta suelta corre de punta a punta por la API, con los límites ap
   const correr = (request: APIRequestContext, data: Record<string, unknown>) =>
     request.post(`${API}/queries/run`, { data: { connectionId: conexion, ...data } });
 
-  // Con un parámetro y un tope de filas pedido: llegan las del tope, marcadas como truncadas.
+  // With a parameter and a requested row cap: those of the cap arrive, marked as truncated.
   const pedida = await correr(page.request, {
     text: `select id, cliente, total from ${ESQUEMA}.ventas where id <= {{tope}} order by id`,
     parameters: [TOPE],
@@ -77,7 +77,7 @@ test("una consulta suelta corre de punta a punta por la API, con los límites ap
   expect(cinco.rows).toEqual([1, 2, 3, 4, 5].map((n) => [n, `cliente ${n}`, n * 10]));
   expect(cinco).toMatchObject({ truncated: true, truncatedBy: "rows", origin: "source" });
 
-  // Pedir más que el techo de la instalación no lo sube.
+  // Asking for more than the installation ceiling does not raise it.
   const mucho = await correr(page.request, {
     text: `select id from ${ESQUEMA}.ventas order by id`,
     limits: { maxRows: 100_000 },
@@ -86,7 +86,7 @@ test("una consulta suelta corre de punta a punta por la API, con los límites ap
   expect(techo.rows).toHaveLength(FLOWS_QUERY_MAX_ROWS);
   expect(techo.truncatedBy).toBe("rows");
 
-  // El tiempo corta la consulta y responde con la clase del error.
+  // Time cuts the query and responds with the error class.
   const antes = Date.now();
   const lenta = await correr(page.request, {
     text: "select pg_sleep(10)::text as espera",
@@ -96,26 +96,26 @@ test("una consulta suelta corre de punta a punta por la API, con los límites ap
   expect(((await lenta.json()) as Falla).error.details.errorClass).toBe("timeout");
   expect(Date.now() - antes).toBeLessThan(8000);
 
-  // El tamaño del resultado también corta, y se informa.
+  // The result size also cuts, and it is reported.
   const grande = await correr(page.request, {
     text: `select cliente from ${ESQUEMA}.ventas order by id`,
     limits: { maxResultBytes: 200 },
   });
   expect(((await grande.json()) as Respuesta).truncatedBy).toBe("result_size");
 
-  // Lo que escribe no llega a la fuente.
+  // What writes does not reach the source.
   const borrar = await correr(page.request, { text: `delete from ${ESQUEMA}.ventas` });
   expect(borrar.status()).toBe(400);
   expect(((await borrar.json()) as Falla).error.details.reason).toBe("not_read_only");
 
-  // Un error de la fuente: quien edita la consulta ve el mensaje original.
+  // A source error: whoever edits the query sees the original message.
   const mala = await correr(page.request, { text: "select * from tabla_que_no_existe" });
   expect(mala.status()).toBe(424);
   const falla = ((await mala.json()) as Falla).error.details;
   expect(falla.errorClass).toBe("syntax");
   expect(JSON.stringify(falla.sourceError)).toContain("tabla_que_no_existe");
 
-  // Cada ejecución quedó en el historial, sin los valores.
+  // Each run was left in the history, without the values.
   const historial = await withDatabase(async (db) => {
     const result = await db.execute<{
       status: string;
@@ -157,8 +157,8 @@ test("un parámetro es del tipo que se declaró, sin escribir la conversión en 
   const correr = (data: Record<string, unknown>) =>
     page.request.post(`${API}/queries/run`, { data: { connectionId: conexion, ...data } });
 
-  // Dos parámetros sin columna al lado: se comparan como números. Antes hacía falta escribir
-  // `{{desde}}::int`, porque la base los tomaba por textos y "9" no es menor que "10".
+  // Two parameters without a column beside them: they are compared as numbers. Before one had to
+  // write `{{desde}}::int`, because the database took them for texts and "9" is not less than "10".
   const comparar = async (desde: number, hasta: number) => {
     const response = await correr({
       text: `select id from ${ESQUEMA}.ventas where {{desde}} < {{hasta}} order by id`,
@@ -172,7 +172,7 @@ test("un parámetro es del tipo que se declaró, sin escribir la conversión en 
   expect(await comparar(9, 10)).toEqual([[1], [2], [3]]);
   expect(await comparar(10, 9)).toEqual([]);
 
-  // Un parámetro solo, sin nada que le dé tipo, vuelve como el número que es.
+  // A parameter alone, without anything that gives it a type, comes back as the number it is.
   const solo = await correr({
     text: "select {{n}} as n",
     parameters: [numero("n", true)],
@@ -183,8 +183,8 @@ test("un parámetro es del tipo que se declaró, sin escribir la conversión en 
   expect(uno.columns).toEqual([{ name: "n", type: "integer" }]);
   expect(uno.rows).toEqual([[7]]);
 
-  // Un número contra una columna de texto ya no corre: el error dice con qué tipo viajó el
-  // parámetro, para saber qué declarar, y nunca su valor.
+  // A number against a text column no longer runs: the error says with what type the parameter
+  // travelled, to know what to declare, and never its value.
   const contraTexto = await correr({
     text: `select id from ${ESQUEMA}.ventas where cliente = {{codigo}}`,
     parameters: [numero("codigo", false)],
@@ -197,7 +197,7 @@ test("un parámetro es del tipo que se declaró, sin escribir la conversión en 
   expect(JSON.stringify(falla.sourceError)).toContain("operator does not exist");
   expect(JSON.stringify(falla)).not.toContain("987654");
 
-  // Una lista va sin tipo, como siempre: junto a una columna entera y junto a una de texto.
+  // A list goes without a type, as always: next to an integer column and next to a text one.
   const lista = {
     name: "ids",
     label: null,

@@ -1,8 +1,9 @@
 /**
- * `raceInTheGap` (ADR 0188): lleva la creación al hueco aunque la caché del catálogo de la
- * instancia esté vacía, y cuando no llega, o llega y no choca, lo dice con lo que mostraba la base.
+ * `raceInTheGap` (ADR 0188): it takes the creation to the gap even if the instance's catalog cache
+ * is empty, and when it does not arrive, or arrives and does not collide, it says so with what the
+ * database showed.
  *
- * Los datos son inventados.
+ * The data is made up.
  */
 import { describe, expect, it, vi } from "vitest";
 import { closeDatabase, createDatabase, type Database } from "./client";
@@ -10,11 +11,13 @@ import { createTestDatabase, raceInTheGap, testDatabaseAdminUrl } from "./test-d
 
 const TIMEOUT_MS = 60_000;
 const WAIT = { timeout: 25_000, interval: 50 };
-/** Lo que espera a que una instancia que no llega al freno se dé por vencida, en las de la falla. */
+/**
+ * What waits for an instance that does not reach the brake to be given up on, in the failure ones.
+ */
 const SHORT_REACH_MS = 2_000;
 const CREATE = "create table if not exists s.t (name text primary key)";
 
-/** Cierto si el proceso `pid` espera un candado sobre `relation` (un número de `pg_class`). */
+/** True if process `pid` waits for a lock on `relation` (a number of `pg_class`). */
 async function waitsOn(monitor: Database, pid: number, relation: number): Promise<boolean> {
   const result = await monitor.$client.query<{ found: boolean }>(
     `select exists (select 1 from pg_locks where pid = $1 and relation = $2 and not granted) as found`,
@@ -24,8 +27,8 @@ async function waitsOn(monitor: Database, pid: number, relation: number): Promis
 }
 
 /**
- * Prepara una base con el esquema `s` y una tabla `gate`, la instancia (un pool de una conexión) y
- * una conexión que mira desde otra base. Lo cierra todo al terminar.
+ * Prepares a database with the schema `s` and a table `gate`, the instance (a one-connection pool)
+ * and a connection that looks from another database. It closes everything on finishing.
  */
 async function withInstance(
   work: (setup: {
@@ -49,10 +52,10 @@ async function withInstance(
 }
 
 describe("la carrera en el hueco entre el nombre y el tipo de una tabla", () => {
-  // Lo que rompía el freno de antes: la caché del catálogo de la instancia se vacía cuando
-  // otras sesiones del mismo Postgres confirman muchos cambios de catálogo mientras ella no lee los
-  // avisos (aquí, mientras espera un candado). Con la caché vacía tiene que leer `pg_type` antes de
-  // llegar al hueco; el freno de ahora la deja leer.
+  // What broke the previous brake: the instance's catalog cache is emptied when other sessions of
+  // the same Postgres commit many catalog changes while it does not read the notices (here, while
+  // it waits for a lock). With the cache empty it has to read `pg_type` before reaching the gap;
+  // the current brake lets it read.
   it(
     "con la caché del catálogo de la instancia vacía, la creación llega al hueco y choca con 42710",
     async () => {
@@ -69,14 +72,14 @@ describe("la carrera en el hueco entre el nombre y el tipo de una tabla", () => 
             const pid = (await conn.query<{ pid: number }>("select pg_backend_pid() as pid"))
               .rows[0]?.pid;
             if (pid === undefined) throw new Error("the instance has no server process");
-            // La instancia conoce el tipo `circle`: está en su caché.
+            // The instance knows the `circle` type: it is in its cache.
             await conn.query("select null::circle");
 
-            // Mientras la instancia espera un candado no lee los avisos de cambios del catálogo.
-            // Otra base confirma muchos, más de los que caben en la cola del servidor, y al soltar
-            // el candado la instancia encuentra que se quedó atrás y vacía su caché. Con tablas
-            // temporales y sin esperar al disco al confirmar: los avisos son los mismos y no carga
-            // el disco de las demás pruebas.
+            // While the instance waits for a lock it does not read the catalog change notices.
+            // Another database commits many, more than fit in the server's queue, and on releasing
+            // the lock the instance finds it fell behind and empties its cache. With temporary
+            // tables and without waiting for the disk on committing: the notices are the same and
+            // it does not load the disk of the other tests.
             await session.query("begin");
             await session.query("lock table gate in access exclusive mode");
             const reading = conn.query("select count(*) from gate");
@@ -95,7 +98,7 @@ describe("la carrera en el hueco entre el nombre y el tipo de una tabla", () => 
             await session.query("commit");
             await reading;
 
-            // Ya no conoce `circle`: con `pg_type` tomado entero, nombrarlo la hace esperar.
+            // It no longer knows `circle`: with `pg_type` taken whole, naming it makes it wait.
             await session.query("begin");
             await session.query("lock table pg_catalog.pg_type in access exclusive mode");
             let answered = false;
@@ -164,11 +167,11 @@ describe("la carrera en el hueco entre el nombre y el tipo de una tabla", () => 
     TIMEOUT_MS,
   );
 
-  // Lo que pasaba con la del diario: al fallar se soltaban el freno y la otra
-  // creación, la instancia seguía con lo que tenía pendiente, y cerrar su pool esperaba a que
-  // terminara. Con la máquina cargada eso pasaba el plazo de la prueba y vitest se quedaba con su
-  // «Test timed out», sin el texto de la falla. Aquí la instancia tiene algo pendiente después del
-  // candado que la detiene: si no la cortan, al soltarlo crea `s.despues`.
+  // What happened with the journal one: on failing the brake and the other creation were released,
+  // the instance went on with what it had pending, and closing its pool waited for it to finish.
+  // With the machine loaded that passed the test deadline and vitest kept its «Test timed out»,
+  // without the failure text. Here the instance has something pending after the lock that stops it:
+  // if it is not cut, on releasing it it creates `s.despues`.
   it(
     "si la instancia no llega al freno, la falla la corta y lo que tenía pendiente no sigue",
     async () => {
@@ -192,7 +195,7 @@ describe("la carrera en el hueco entre el nombre y el tipo de una tabla", () => 
           ).rejects.toThrow(
             /Timed out waiting for the instance[\s\S]*\(the instance\) active Lock\/relation «select count\(\*\) from gate»: WAITS FOR AccessShareLock/,
           );
-          // Con el candado todavía tomado, ningún proceso de la base lo espera ya.
+          // With the lock still taken, no database process waits for it any more.
           const waiting = await monitor.$client.query<{ n: number }>(
             `select count(*)::int as n from pg_locks l join pg_stat_activity a on a.pid = l.pid
               where a.datname = $1 and not l.granted`,
@@ -203,8 +206,9 @@ describe("la carrera en el hueco entre el nombre y el tipo de una tabla", () => 
           await holder.query("rollback");
           holder.release();
         }
-        // Soltado el candado, lo pendiente de la instancia no corrió. El pool tiene una sola conexión:
-        // esta sentencia espera a que la instancia la suelte, es decir, a que termine `run`.
+        // The lock released, what the instance had pending did not run. The pool has a single
+        // connection: this statement waits for the instance to release it, that is, for `run` to
+        // finish.
         await instance.$client.query("select 1");
         const after = await t.db.$client.query<{ found: boolean }>(
           "select to_regclass('s.despues') is not null as found",
@@ -244,7 +248,7 @@ describe("la carrera en el hueco entre el nombre y el tipo de una tabla", () => 
             db: t.db,
             monitor,
             instance,
-            // La otra crea otra tabla: al confirmarla no hay nada con que chocar.
+            // The other creates another table: on committing it there is nothing to collide with.
             theirs: (creator) => creator.query("create table s.otra (name text primary key)"),
             run: () => instance.$client.query(CREATE),
           }),

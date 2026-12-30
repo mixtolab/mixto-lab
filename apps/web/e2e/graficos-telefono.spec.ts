@@ -5,7 +5,7 @@ import { recorridoDeLosGraficos } from "./graficos";
 import { recorridoDelAvisoAlRefrescar } from "./graficos-aviso";
 import { recorridoDeLosNumerosDeLosGraficos } from "./graficos-numeros";
 
-/** El mismo recorrido en teléfono (390×844): además, nada ensancha la pantalla. */
+/** The same walkthrough on a phone (390×844): besides, nothing widens the screen. */
 test.use({ viewport: { width: 390, height: 844 } });
 
 test.beforeEach(async () => {

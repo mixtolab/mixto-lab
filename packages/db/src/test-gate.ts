@@ -1,43 +1,45 @@
 /**
- * La compuerta de conexiones de las pruebas (ADR 0086): un tope de conexiones para toda la corrida,
- * puesto por el Postgres de prueba y no por el reparto de cada paquete.
+ * The test connection gate (ADR 0086): a connection cap for the whole run, set by the test Postgres
+ * and not by each package's share.
  *
- * Es un semáforo de `cap` lugares hecho con candados de sesión de Postgres (`pg_try_advisory_lock`):
- * - **Una reserva por archivo de pruebas, todo o nada.** Cada archivo pide su reserva entera
- *   (`size` lugares) antes de empezar y no pide nada más hasta terminar. Quien espera no tiene
- *   lugares tomados, así que nadie puede estar esperando por lo que otro espera: no hay forma de
- *   trabarse entre dos (ver el ADR, "Por qué no se traba").
- * - **Entra de a uno.** Un candado de admisión deja a un solo proceso a la vez mirar y tomar
- *   lugares. Sin él, dos procesos podrían tomar cada uno la mitad de lo que necesitan y soltarlo.
- * - **La admisión se corta sola.** El candado de admisión (y el de "primero") es de transacción, y
- *   la transacción lleva `idle_in_transaction_session_timeout`: si quien la tiene deja de hablar
- *   (detenido, colgado, sin red), la base cierra su conexión, suelta la admisión y el siguiente
- *   entra, sin que nadie mate nada (ADR 0098). Al entrar, el `commit` suelta la admisión y termina
- *   el plazo en un solo paso: la reserva ya no tiene plazo ninguno.
- * - **Los lugares son de la conexión que los toma, y esa conexión es la de la reserva.** Si el
- *   proceso muere o se cae la conexión, Postgres suelta los candados solo, sin número de proceso ni
- *   plazo (como el ADR 0053). Esa conexión ocupa uno de los lugares de la reserva.
- * - **Quien espera no tiene conexión abierta.** Cada intento abre una conexión, mira, y si no hay
- *   lugar la cierra y duerme: esperar no suma conexiones que nadie contó. Un intento dura
- *   milisegundos y es lo único que queda fuera del tope (el "margen" del ADR). Una sola excepción:
- *   la reserva que más lleva esperando pasa al frente de la fila (`probeAsHead`) y espera con su
- *   conexión abierta, una a la vez, para que las chicas que llegan no dejen sin lugar a una grande.
+ * It is a semaphore of `cap` slots made with Postgres session locks (`pg_try_advisory_lock`):
+ * - **One reservation per test file, all or nothing.** Each file asks for its whole reservation
+ *   (`size` slots) before starting and asks for nothing more until finishing. Whoever waits holds no
+ *   slots, so nobody can be waiting for what another waits for: there is no way for
+ *   two to deadlock (see the ADR, "Why it does not deadlock").
+ * - **One gets in at a time.** An admission lock lets only one process at a time look and take
+ *   slots. Without it, two processes could each take half of what they need and release it.
+ * - **Admission cuts itself.** The admission lock (and the "first" one) is a transaction one, and
+ *   the transaction carries `idle_in_transaction_session_timeout`: if whoever holds it stops talking
+ *   (stopped, hung, without network), the database closes its connection, releases admission and the next
+ *   gets in, without anyone killing anything (ADR 0098). On getting in, the `commit` releases admission and ends
+ *   the deadline in a single step: the reservation no longer has any deadline.
+ * - **Slots belong to the connection that takes them, and that connection is the reservation's.** If
+ *   the
+ *   process dies or the connection drops, Postgres releases the locks by itself, without a process number or
+ *   deadline (like ADR 0053). That connection takes one of the reservation's slots.
+ * - **Whoever waits has no open connection.** Each attempt opens a connection, looks, and if there
+ *   is no
+ *   slot closes it and sleeps: waiting does not add connections nobody counted. An attempt lasts
+ *   milliseconds and is the only thing outside the cap (the ADR's "margin"). A single exception:
+ *   the reservation that has waited longest moves to the front of the queue (`probeAsHead`) and waits with its
+ *   connection open, one at a time, so that the small ones arriving do not leave a big one without a slot.
  *
- * Este archivo solo lo usa el código de pruebas. Las llaves de los candados salen de un nombre, no
- * de un número escrito, y viven en un espacio propio (ADR 0067, `scripts/check-advisory-locks.mjs`).
+ * This file is only used by test code. The lock keys come from a name, not from a written number,
+ * and live in a space of their own (ADR 0067, `scripts/check-advisory-locks.mjs`).
  */
 import { createHash } from "node:crypto";
 import { Client } from "pg";
 
-/** El tope de conexiones de clientes de toda la corrida de pruebas, contra un Postgres de fábrica. */
+/** The client connection cap of the whole test run, against a factory Postgres. */
 export const DEFAULT_CONNECTION_CAP = 72;
-/** Cuántos lugares del servidor tienen que quedar fuera del tope, como mínimo (el margen). */
+/** How many server slots have to stay outside the cap, at least (the margin). */
 export const MIN_HEADROOM = 8;
 
-/** Con este nombre de aplicación se reconoce la conexión de una reserva en `pg_stat_activity`. */
+/** With this application name a reservation connection is recognized in `pg_stat_activity`. */
 export const GATE_APPLICATION_NAME = "mixto-test-gate";
 
-/** La base de administración de las pruebas (`TEST_DATABASE_URL`), o un error que lo dice. */
+/** The test administration database (`TEST_DATABASE_URL`), or an error that says so. */
 export function testGateAdminUrl(): string {
   const url = process.env.TEST_DATABASE_URL;
   if (!url)
@@ -50,28 +52,31 @@ export function testGateAdminUrl(): string {
 const DEFAULT_NAMESPACE = "mixto-test-gate";
 const PROBE_MIN_MS = 100;
 const PROBE_MAX_MS = 800;
-/** Si otro proceso está mirando en este momento, se vuelve a intentar pronto: no es falta de lugares. */
+/** If another process is looking right now, try again soon: it is not a lack of slots. */
 const ADMISSION_RETRY_MS = [40, 400] as const;
 /**
- * Cuánto espera una reserva antes de pasar al frente de la fila. Sin esto, las chicas que llegan
- * todo el tiempo se llevan los lugares apenas se sueltan y una grande no entra nunca.
+ * How long a reservation waits before moving to the front of the queue. Without this, the small
+ * ones arriving all the time take the slots as soon as they are released and a big one never gets
+ * in.
  */
 const DEFAULT_STARVE_AFTER_MS = 5000;
-/** Cuánto espera el primero de la fila entre mirada y mirada, con la admisión tomada. */
+/** How long the first of the queue waits between look and look, with admission taken. */
 const HEAD_POLL_MS = [40, 100] as const;
-/** Cuánto se espera por un lugar antes de rendirse con un error que dice quién los tiene. */
+/** How long one waits for a slot before giving up with an error that says who has them. */
 const DEFAULT_WAIT_MS = 15 * 60_000;
 /**
- * Cuánto puede estar callado quien tiene la admisión antes de que la base se la quite. Un intento
- * sano habla cada pocos milisegundos (el primero de la fila, cada 40 a 100 ms), así que esto solo
- * decide cuánto espera el resto cuando alguien se detuvo; no decide si el resultado es correcto
- * (ver "Lo que pasa si se pasa", ADR 0098). Se cambia con `MIXTO_TEST_GATE_STALL_MS`.
+ * How long whoever holds admission can be silent before the database takes it away. A healthy
+ * attempt talks every few milliseconds (the first of the queue, every 40 to 100 ms), so this only
+ * decides how long the rest wait when someone stopped; it does not decide whether the result is
+ * correct (see "What it assumes, and what happens if it fails", ADR 0098). Changed with `MIXTO_TEST_GATE_STALL_MS`.
  */
 export const DEFAULT_STALL_MS = 30_000;
 
-/** `too_many_connections`: el servidor no tiene un lugar para el intento. Es "esperar", no error. */
+/** `too_many_connections`: the server has no slot for the attempt. It is "wait", not an error. */
 const TOO_MANY_CONNECTIONS = "53300";
-/** `idle_in_transaction_session_timeout`: la base cerró la conexión de quien se quedó callado. */
+/**
+ * `idle_in_transaction_session_timeout`: the database closed the connection of whoever went silent.
+ */
 const IDLE_IN_TRANSACTION_TIMEOUT = "25P03";
 
 export class ConnectionGateError extends Error {
@@ -81,7 +86,7 @@ export class ConnectionGateError extends Error {
   }
 }
 
-/** Las dos llaves de un candado: un entero de 32 bits que sale del nombre, y el número del lugar. */
+/** The two keys of a lock: a 32-bit integer that comes from the name, and the slot number. */
 export function gateLockKeys(namespace: string = DEFAULT_NAMESPACE): {
   readonly slot: number;
   readonly admission: number;
@@ -99,41 +104,44 @@ function classId(namespace: string, part: "slot" | "admission" | "head"): number
 }
 
 export interface GateOptions {
-  /** La base de administración del Postgres de prueba (`TEST_DATABASE_URL`). */
+  /** The administration database of the test Postgres (`TEST_DATABASE_URL`). */
   readonly adminUrl: string;
-  /** El tope: cuántos lugares tiene la corrida entera. */
+  /** The cap: how many slots the whole run has. */
   readonly cap?: number;
-  /** El espacio de las llaves. Otro nombre es otro semáforo (las pruebas de la compuerta usan uno). */
+  /** The key space. Another name is another semaphore (the gate tests use one). */
   readonly namespace?: string;
-  /** Quién pide, para el nombre de la conexión y para los mensajes. */
+  /** Who asks, for the connection name and for messages. */
   readonly label: string;
-  /** Cuánto esperar antes de rendirse. */
+  /** How long to wait before giving up. */
   readonly waitMs?: number;
-  /** Se llama cada vez que un intento no entra, con el motivo. */
+  /** Called each time an attempt does not get in, with the reason. */
   readonly onWait?: (reason: string) => void;
-  /** Cuánto espera una reserva antes de pasar al frente de la fila (ver `probeAsHead`). */
+  /** How long a reservation waits before moving to the front of the queue (see `probeAsHead`). */
   readonly starveAfterMs?: number;
-  /** Cuánto puede estar callado quien tiene la admisión antes de que la base se la quite. */
+  /** How long whoever holds admission can be silent before the database takes it away. */
   readonly stallMs?: number;
 }
 
 export interface Lease {
-  /** Cuántos lugares tiene la reserva (incluido el de su propia conexión). */
+  /** How many slots the reservation has (including its own connection's). */
   readonly size: number;
-  /** La conexión que tiene los candados. Es de la reserva: no la use nadie más. */
+  /**
+   * The connection that holds the locks. It belongs to the reservation: nobody else is to use it.
+   */
   readonly client: Client;
-  /** Si la conexión de la reserva se perdió: los lugares ya no son de nadie. */
+  /** If the reservation connection was lost: the slots no longer belong to anyone. */
   readonly lost: boolean;
-  /** Avisa si la conexión de la reserva se pierde. */
+  /** Warns if the reservation connection is lost. */
   onLost(listener: (error: Error) => void): void;
   /**
-   * Suelta los lugares. Si recibe los procesos del servidor que abrió su dueño, espera a que ya no
-   * estén antes de soltar: el lugar vuelve cuando el servidor ya no tiene la conexión (ADR 0045).
+   * Releases the slots. If it receives the server processes its owner opened, it waits for them to
+   * be gone before releasing: the slot comes back when the server no longer has the connection (ADR
+   * 0045).
    */
   release(backendPids?: readonly number[]): Promise<void>;
 }
 
-/** Las conexiones de la compuerta no pasan por el conteo de `test-gate-count.ts`. */
+/** The gate connections do not go through the count of `test-gate-count.ts`. */
 const gateClients = new WeakSet<Client>();
 export function isGateClient(client: Client): boolean {
   return gateClients.has(client);
@@ -145,7 +153,7 @@ function sqlStateOf(error: unknown): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
-/** Lo que se sabe de la conexión de un intento: si la base la cerró o se cayó. */
+/** What is known of an attempt's connection: whether the database closed it or it dropped. */
 const gateConnections = new WeakMap<Client, { failure: Error | null; ended: boolean }>();
 
 function newGateClient(options: GateOptions): Client {
@@ -157,8 +165,9 @@ function newGateClient(options: GateOptions): Client {
     keepAlive: true,
   });
   gateClients.add(client);
-  // Una conexión ociosa que la base cierra emite `error`, y sin oyente tumba al proceso: el que
-  // despierta de una detención se entera de que perdió su turno y vuelve a la fila (ver `lostTurn`).
+  // An idle connection the database closes emits `error`, and without a listener it brings down the
+  // process: the one waking from a stop learns it lost its turn and goes back to the queue (see
+  // `lostTurn`).
   const state = { failure: null as Error | null, ended: false };
   gateConnections.set(client, state);
   client.on("error", (error) => {
@@ -170,7 +179,10 @@ function newGateClient(options: GateOptions): Client {
   return client;
 }
 
-/** Si el error de un intento es porque la base (o la red) cerró su conexión: no es un fallo, perdió el turno. */
+/**
+ * Whether an attempt's error is because the database (or the network) closed its connection: it is not a
+ * failure, it lost the turn.
+ */
 function lostTurn(client: Client, error: unknown): string | null {
   const state = gateConnections.get(client);
   const code = sqlStateOf(error);
@@ -187,7 +199,7 @@ function lostTurn(client: Client, error: unknown): string | null {
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/** Una espera al azar entre `min` y `max`, para que los que esperan no pregunten todos a la vez. */
+/** A random wait between `min` and `max`, so that those waiting do not all ask at once. */
 function jitter(min: number, max: number): number {
   return min + Math.random() * (max - min);
 }
@@ -196,7 +208,7 @@ type Probe =
   | { readonly kind: "taken"; readonly client: Client }
   | { readonly kind: "busy"; readonly reason: string; readonly full: boolean };
 
-/** El plazo de quien se queda callado con la admisión en la mano, ya validado. */
+/** The deadline of whoever goes silent with admission in hand, already validated. */
 function stallMsOf(options: GateOptions): number {
   const stallMs = options.stallMs ?? DEFAULT_STALL_MS;
   if (!Number.isInteger(stallMs) || stallMs < 1) {
@@ -208,10 +220,11 @@ function stallMsOf(options: GateOptions): number {
 }
 
 /**
- * Abre la transacción del turno: lo que se toma dentro con candados de transacción (la admisión y
- * el "primero") lo suelta la base si esta conexión se queda callada más de `stallMs`, o al terminar
- * la transacción, lo que pase antes. `set_config(..., true)` vale solo dentro de la transacción: al
- * `commit` el plazo desaparece sin otro paso, y la conexión queda sin plazo para ser la reserva.
+ * Opens the turn's transaction: what is taken inside with transaction locks (admission and the
+ * "first") is released by the database if this connection stays silent longer than `stallMs`, or
+ * when the transaction ends, whichever comes first. `set_config(..., true)` holds only inside the
+ * transaction: on `commit` the deadline disappears without another step, and the connection is left
+ * without a deadline to be the reservation.
  */
 async function beginTurn(client: Client, options: GateOptions): Promise<void> {
   await client.query("begin");
@@ -221,8 +234,8 @@ async function beginTurn(client: Client, options: GateOptions): Promise<void> {
 }
 
 /**
- * Un intento: abre una conexión, toma la admisión y trata de tomar `size` lugares. Si los toma, la
- * conexión se queda como la de la reserva; si no, se cierra y devuelve por qué.
+ * An attempt: opens a connection, takes admission and tries to take `size` slots. If it takes them,
+ * the connection stays as the reservation's; if not, it closes and returns why.
  */
 async function probe(options: GateOptions, cap: number, size: number): Promise<Probe> {
   const namespace = options.namespace ?? DEFAULT_NAMESPACE;
@@ -253,8 +266,9 @@ async function probe(options: GateOptions, cap: number, size: number): Promise<P
         full: true,
       };
     }
-    // El `commit` suelta la admisión y termina el plazo; solo después de que responde, los lugares
-    // son de esta conexión. Si la base la cerró antes, el `commit` falla y nada quedó tomado.
+    // The `commit` releases admission and ends the deadline; only after it answers do the slots
+    // belong to this connection. If the database closed it earlier, the `commit` fails and nothing
+    // was taken.
     await client.query("commit");
     keep = true;
     return { kind: "taken", client };
@@ -268,9 +282,9 @@ async function probe(options: GateOptions, cap: number, size: number): Promise<P
 }
 
 /**
- * Trata de tomar `size` lugares con la conexión; si no alcanza, suelta los que tocó y devuelve
- * cuántos había. `limit` corta la búsqueda apenas junta `size`: la función solo se llama para los
- * lugares que se miran (`i` es el número del lugar).
+ * Tries to take `size` slots with the connection; if there are not enough, it releases those it
+ * touched and returns how many there were. `limit` cuts the search as soon as it gathers `size`:
+ * the function is only called for the slots looked at (`i` is the slot number).
  */
 async function trySlots(
   client: Client,
@@ -306,7 +320,10 @@ async function openGateClient(options: GateOptions): Promise<Client | "full"> {
   }
 }
 
-/** Toma un candado de transacción: lo suelta el `commit`, o la base si la conexión se cae o se calla. */
+/**
+ * Takes a transaction lock: `commit` releases it, or the database if the connection drops or goes
+ * silent.
+ */
 async function tryXactLock(client: Client, key: number): Promise<boolean> {
   const result = await client.query<{ ok: boolean }>(
     "select pg_try_advisory_xact_lock($1::int4, 0) as ok",
@@ -316,16 +333,17 @@ async function tryXactLock(client: Client, key: number): Promise<boolean> {
 }
 
 /**
- * El primero de la fila: una reserva que lleva esperando más de `starveAfterMs` y logra tomar el
- * candado de "primero" (solo una a la vez). Toma la admisión y **se queda con ella** mientras junta
- * lugares: las demás rebotan en la admisión, así que nada nuevo se lleva los lugares que se van
- * soltando, y la grande entra cuando los que ya están terminan. Quien está dentro nunca pide más,
- * así que esto no puede trabarse: lo único que espera es a procesos que no esperan a nadie.
- * Espera con su conexión abierta, y es una sola a la vez: la del primero (se cuenta en el margen).
+ * The first of the queue: a reservation that has waited more than `starveAfterMs` and manages to
+ * take the "first" lock (only one at a time). It takes admission and **keeps it** while it gathers
+ * slots: the others bounce off admission, so nothing new takes the slots being released, and the
+ * big one gets in when those already there finish. Whoever is inside never asks for more, so this
+ * cannot deadlock: the only thing it waits for are processes that wait for nobody. It waits with
+ * its connection open, and there is only one at a time: the first's (it is counted in the margin).
  *
- * Todo lo que el primero tiene, salvo los lugares, es de la transacción del turno: si se detiene,
- * la base lo suelta a los `stallMs` y el siguiente pasa al frente (ADR 0098). Con los lugares que
- * ya junta no pasa lo mismo, pero no son un riesgo: los lugares que toca los suelta si no alcanzan.
+ * Everything the first has, except the slots, belongs to the turn's transaction: if it stops, the
+ * database releases it after `stallMs` and the next moves to the front (ADR 0098). The slots it
+ * already gathers are not like that, but they are not a risk: it releases the slots it touches if
+ * they are not enough.
  */
 async function probeAsHead(
   options: GateOptions,
@@ -376,7 +394,7 @@ async function probeAsHead(
       }
       await sleep(jitter(...HEAD_POLL_MS));
     }
-    // El `commit` suelta la admisión y el "primero", y termina el plazo, todo junto.
+    // The `commit` releases admission and the "first", and ends the deadline, all together.
     await client.query("commit");
     keep = true;
     return { kind: "taken", client };
@@ -390,9 +408,9 @@ async function probeAsHead(
 }
 
 /**
- * Quién tiene el candado de transacción de `classid` (la admisión o el "primero"), dicho para un
- * mensaje: el nombre de su conexión y cuánto lleva sin hablar. Lo mira con la misma conexión del
- * intento, para no sumar conexiones al margen. Si ya lo soltó, lo dice.
+ * Who holds the transaction lock of `classid` (admission or the "first"), said for a message: the
+ * name of their connection and how long it has been silent. It looks with the same connection of
+ * the attempt, so as not to add connections to the margin. If they already released it, it says so.
  */
 async function holderOf(client: Client, classid: number): Promise<string> {
   try {
@@ -417,18 +435,18 @@ async function holderOf(client: Client, classid: number): Promise<string> {
     }
     return `${name}, trabajando`;
   } catch (error) {
-    // Si la conexión se cayó, es el intento el que lo cuenta; esto es solo el texto del mensaje.
+    // If the connection dropped, it is the attempt that reports it; this is only the message text.
     if (lostTurn(client, error) !== null) throw error;
     return "no se pudo leer";
   }
 }
 
 /**
- * Quién tiene los lugares y quién la admisión ahora, dicho para un mensaje (el error de la espera
- * que se pasa y el aviso de `test-gate-notice.ts`). De cada dueño de lugares dice cuántos tiene y
- * cuánto lleva sin hablar su conexión. Ojo con lo que eso dice: la conexión de una reserva está
- * callada todo el archivo, así que un archivo sano y uno detenido se ven igual desde la base; el
- * dato sirve para saber de quién se trata y desde cuándo, no para cortarlo (ADR 0102).
+ * Who has the slots and who has admission now, said for a message (the error of the wait that is
+ * exceeded and the notice of `test-gate-notice.ts`). Of each slot owner it says how many it has and
+ * how long its connection has been silent. Careful with what that says: a reservation connection is
+ * silent for the whole file, so a healthy file and a stopped one look the same from the database;
+ * the value serves to know who it is and since when, not to cut it (ADR 0102).
  */
 export async function describeGateHolders(options: GateOptions): Promise<string> {
   const namespace = options.namespace ?? DEFAULT_NAMESPACE;
@@ -466,8 +484,8 @@ export async function describeGateHolders(options: GateOptions): Promise<string>
 }
 
 /**
- * Comprueba que el tope cabe en el servidor: tiene que quedar un margen fuera de él para las
- * conexiones que la compuerta no cuenta (los intentos de quien espera, el vigilante de una medición).
+ * Checks that the cap fits in the server: a margin has to be left outside it for the connections the
+ * gate does not count (the attempts of whoever waits, the watcher of a measurement).
  */
 export async function checkCapFits(client: Client, cap: number, label: string): Promise<void> {
   const result = await client.query<{ available: number }>(
@@ -484,8 +502,8 @@ export async function checkCapFits(client: Client, cap: number, label: string): 
 }
 
 /**
- * Pide una reserva de `size` lugares y espera su turno hasta tenerla. No tiene plazo de prueba: se
- * llama antes de que el archivo empiece.
+ * Asks for a reservation of `size` slots and waits its turn until it has it. It has no test
+ * deadline: it is called before the file starts.
  */
 export async function acquireLease(size: number, options: GateOptions): Promise<Lease> {
   const cap = options.cap ?? DEFAULT_CONNECTION_CAP;
@@ -572,7 +590,7 @@ function leaseOf(client: Client, size: number): Lease {
   };
 }
 
-/** Cuánto se espera a que el servidor termine de recoger las conexiones ya cerradas. */
+/** How long one waits for the server to finish collecting the already closed connections. */
 const GONE_POLL_MS = 25;
 const GONE_ATTEMPTS = 120;
 

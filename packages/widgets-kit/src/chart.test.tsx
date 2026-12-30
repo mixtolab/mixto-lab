@@ -20,7 +20,7 @@ const format: WidgetFormat = {
 };
 const option = { series: [{ type: "line" as const, data: [1, 2] }] };
 
-/** Deja en `into` lo que entrega el gancho, para mirarlo fuera del dibujo. */
+/** Leaves in `into` what the hook delivers, to look at it outside the drawing. */
 function ValuesProbe({
   environment,
   into,
@@ -82,7 +82,7 @@ describe("con qué escribe un gráfico sus valores", () => {
   it("con el idioma, la zona y la moneda del espacio, y el día en que empieza su semana", () => {
     const values = read(format.environment);
     const money = values.format.of({ kind: "currency", decimals: 2, compact: false })(1234.5);
-    // Entre la cifra y la moneda va un espacio que no se parte.
+    // Between the figure and the currency goes a non-breaking space.
     expect(money.ok ? money.text.replace(/\s/g, " ") : "").toBe("1234,50 €");
     expect(values.format.timeZone).toBe("UTC");
     expect(values.weekStart).toBe(7);
@@ -110,7 +110,7 @@ describe("el tema de un gráfico", () => {
         <ThemeProbe into={found} />
       </ChartThemeProvider>,
     );
-    // En el servidor no hay documento: el modo es claro, y solo sirve para hidratar.
+    // On the server there is no document: the mode is light, and it only serves to hydrate.
     expect(found).toEqual([chartTheme(factoryTheme, "light").categorical]);
   });
 

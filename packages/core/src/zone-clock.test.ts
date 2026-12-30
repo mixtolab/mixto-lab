@@ -1,8 +1,8 @@
 /**
- * El lector de zonas (ADR 0169). Los cambios de hora salen de Node 24.22.3 (tzdata 2026e):
- * `America/Santiago` pasa de -03 a -04 el 2026-04-05T03:00Z y de -04 a -03 el 2026-09-06T04:00Z,
- * cuando el reloj salta de las 23:59 a la 01:00. `Pacific/Apia` pasó del 29 de diciembre de 2011
- * al 31. Las zonas son datos de prueba.
+ * The zone reader (ADR 0169). The clock changes come from Node 24.22.3 (tzdata 2026e):
+ * `America/Santiago` goes from -03 to -04 on 2026-04-05T03:00Z and from -04 to -03 on
+ * 2026-09-06T04:00Z, when the clock jumps from 23:59 to 01:00. `Pacific/Apia` went from December
+ * 29, 2011 to the 31st. The zones are test data.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppError } from "./errors";
@@ -11,7 +11,7 @@ import { isKnownTimeZone, zoneClock } from "./zone-clock";
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-/** El número de día de una fecha `AAAA-MM-DD`. */
+/** The day number of a date `YYYY-MM-DD`. */
 const day = (date: string) => Date.parse(`${date}T00:00:00Z`) / DAY;
 const iso = (instant: number) => new Date(instant).toISOString();
 
@@ -64,10 +64,10 @@ describe("el lector de zonas", () => {
     const starts = ["2026-04-04", "2026-04-05", "2026-04-06", "2026-09-06", "2026-09-07"];
     expect(starts.map((date) => iso(santiago.startOfDay(day(date))))).toEqual([
       "2026-04-04T03:00:00.000Z",
-      // El 4 de abril duró 25 horas.
+      // April 4 lasted 25 hours.
       "2026-04-05T04:00:00.000Z",
       "2026-04-06T04:00:00.000Z",
-      // A la 01:00: no hubo medianoche. El 6 de septiembre duró 23 horas.
+      // At 01:00: there was no midnight. September 6 lasted 23 hours.
       "2026-09-06T04:00:00.000Z",
       "2026-09-07T03:00:00.000Z",
     ]);
@@ -77,15 +77,15 @@ describe("el lector de zonas", () => {
   });
 
   it("sin medianoche al este de UTC, también es el primer instante del día", () => {
-    // En Beirut el 29 de marzo de 2026 el reloj salta de las 23:59 a la 01:00. Al este de UTC,
-    // restar a la medianoche el adelanto de ese momento daría las 23:00 del día anterior.
+    // In Beirut on March 29, 2026 the clock jumps from 23:59 to 01:00. East of UTC, subtracting
+    // from midnight the offset of that moment would give 23:00 of the previous day.
     expect(iso(zoneClock("Asia/Beirut").startOfDay(day("2026-03-29")))).toBe(
       "2026-03-28T22:00:00.000Z",
     );
   });
 
   it("una medianoche que se repite es la primera", () => {
-    // En La Habana el 1 de noviembre de 2026 el reloj vuelve de la 01:00 a las 00:00.
+    // In Havana on November 1, 2026 the clock goes back from 01:00 to 00:00.
     expect(iso(zoneClock("America/Havana").startOfDay(day("2026-11-01")))).toBe(
       "2026-11-01T04:00:00.000Z",
     );
@@ -109,7 +109,8 @@ describe("el lector de zonas", () => {
     const first = Date.parse("0001-01-01T00:00:00Z");
     const last = Date.parse("9999-12-31T23:00:00Z");
     expect([
-      // Al oeste, ese instante todavía es del año anterior al 1; al este, el último ya es 10000.
+      // To the west, that instant is still of the year before 1; to the east, the last one is
+      // already 10000.
       reasonOf(() => west.at(first)),
       reasonOf(() => east.at(last)),
       reasonOf(() => east.at(9e15)),
@@ -124,13 +125,13 @@ describe("el lector de zonas", () => {
   });
 });
 
-/** Una fecha y hora `AAAA-MM-DDTHH:MM`, como hora de reloj. */
+/** A date and time `YYYY-MM-DDTHH:MM`, as clock time. */
 const wallOf = (text: string) => Date.parse(`${text}:00Z`);
 
 describe("los instantes de una hora de reloj", () => {
   it("en el norte, la hora que se repite da dos y la que no existe, el fin del salto", () => {
-    // En Madrid, el 25 de octubre de 2026 a la 01:00 UTC el reloj vuelve de las 03:00 a las 02:00,
-    // y el 29 de marzo a la 01:00 UTC salta de las 02:00 a las 03:00.
+    // In Madrid, on October 25, 2026 at 01:00 UTC the clock goes back from 03:00 to 02:00, and on
+    // March 29 at 01:00 UTC it jumps from 02:00 to 03:00.
     const madrid = zoneClock("Europe/Madrid");
     expect(madrid.instantsAt(wallOf("2026-10-25T02:30")).map(iso)).toEqual([
       "2026-10-25T00:30:00.000Z",
@@ -246,7 +247,7 @@ describe("el lector de series", () => {
   it("una serie densa pregunta a Intl por hora, no por instante", () => {
     const formatted = vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts");
     const series = zoneClock("America/Santiago", { series: true });
-    // Un instante por minuto durante dos días, con el cambio de hora del 5 de abril adentro.
+    // One instant per minute for two days, with the clock change of April 5 inside.
     const start = Date.parse("2026-04-04T00:00:00Z");
     const count = 2 * 24 * 60;
     for (let minute = 0; minute < count; minute += 1) series.at(start + minute * 60_000);
@@ -255,9 +256,9 @@ describe("el lector de series", () => {
   });
 
   it("recuerda lo que leyó mientras vive: una serie revuelta de más de 10.000 horas no vuelve a preguntar", () => {
-    // Dos años y medio de horas de Santiago, con cinco cambios de hora, en un orden revuelto con
-    // semilla fija: así llega una serie que la consulta no ordena. Por cada instante, lo que pide
-    // la comparación de período (`compare-times.ts`): la hora, sus instantes y el comienzo del día.
+    // Two and a half years of Santiago hours, with five clock changes, in a shuffled order with a
+    // fixed seed: that is how a series the query does not sort arrives. For each instant, what the
+    // period comparison asks (`compare-times.ts`): the hour, its instants and the start of the day.
     const start = Date.parse("2025-01-01T00:00:00Z");
     const count = 22_000;
     const hours = Array.from({ length: count }, (_, hour) => start + hour * HOUR);
@@ -275,12 +276,12 @@ describe("el lector de series", () => {
     };
     const formatted = vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts");
     for (const instant of hours) read(instant);
-    // Cada borde de hora que toca, una vez.
+    // Each hour edge it touches, once.
     expect(formatted.mock.calls.length).toBeLessThan(2 * count);
     formatted.mockClear();
-    // La segunda vuelta solo pregunta dentro de las horas de un cambio, que no se recuerdan: sobre
-    // todo la búsqueda por mitades de la medianoche que no existe (unas 640). Con un tope que
-    // olvida lo más viejo, vuelve a preguntar casi todo (unas 190.000).
+    // The second round only asks inside the hours of a change, which are not remembered: above all
+    // the binary search for the midnight that does not exist (some 640). With a cap that forgets
+    // the oldest, it asks again for almost everything (some 190,000).
     for (const instant of hours) read(instant);
     expect(formatted.mock.calls.length).toBeLessThan(count / 10);
   });
@@ -293,12 +294,12 @@ describe("un instante leído entero (revisión)", () => {
       return { date, time, turn, dayStart };
     };
     expect([
-      // Madrid: las 02:30 del 25 de octubre de 2026, dos veces; el 29 de marzo, de 02:00 a 03:00.
+      // Madrid: 02:30 of October 25, 2026, twice; on March 29, from 02:00 to 03:00.
       point("Europe/Madrid", "2026-10-25T00:30:00Z"),
       point("Europe/Madrid", "2026-10-25T01:30:00Z"),
       point("Europe/Madrid", "2026-03-29T01:00:00Z"),
       point("Europe/Madrid", "2026-03-28T23:00:00Z"),
-      // Santiago: las 23:30 del 4 de abril, dos veces; el 6 de septiembre empieza a la 01:00.
+      // Santiago: 23:30 of April 4, twice; September 6 starts at 01:00.
       point("America/Santiago", "2026-04-05T02:30:00Z"),
       point("America/Santiago", "2026-04-05T03:30:00Z"),
       point("America/Santiago", "2026-09-06T04:00:00Z"),
@@ -336,8 +337,8 @@ describe("un instante leído entero (revisión)", () => {
     ["Asia/Beirut", "2026"],
     ["Pacific/Apia", "2011"],
   ])("la vuelta y el comienzo del día son los de instantsAt y startOfDay en %s", (zone, year) => {
-    // La misma regla vive en dos lugares: `point` mira alrededor del instante, y `instantsAt` y
-    // `startOfDay` buscan desde la hora de reloj. Tienen que decir lo mismo.
+    // The same rule lives in two places: `point` looks around the instant, and `instantsAt` and
+    // `startOfDay` search from the clock time. They have to say the same.
     const series = zoneClock(zone, { series: true });
     const start = Date.parse(`${year}-01-01T00:00:00Z`);
     const end = Date.parse(`${Number(year) + 1}-01-01T00:00:00Z`);

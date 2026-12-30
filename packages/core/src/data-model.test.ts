@@ -26,7 +26,7 @@ const fixture = (name: string, version = dataModelDocument.currentVersion): Json
     ),
   );
 
-/** El documento con un valor cambiado en `path`. `undefined` lo quita. */
+/** The document with a value changed at `path`. `undefined` removes it. */
 function change(raw: Json, path: string, value: unknown): Json {
   const copy = structuredClone(raw);
   const keys = path.split("/").slice(1);
@@ -38,7 +38,7 @@ function change(raw: Json, path: string, value: unknown): Json {
   return copy;
 }
 
-/** Los problemas como `ruta razón`, o `[]` si vale. */
+/** The problems as `path reason`, or `[]` if valid. */
 function problemsOf(raw: unknown): string[] {
   const checked = validateDataModel(raw);
   return checked.ok ? [] : checked.problems.map((p) => `${p.path} ${p.reason}`);
@@ -73,7 +73,7 @@ describe("el documento del modelo", () => {
     const opened = validateDataModel(old);
     expect(opened.ok && opened.upgradedFrom).toBe(1);
     expect(serializeDataModel(valid(old))).toEqual({ ...old, schemaVersion: 2 });
-    // Y uno que dice ser de la 1 no trae callado lo que es de la 2.
+    // And one that says it is from 1 does not bring silently what belongs to 2.
     const formula = { value: { kind: "formula", formula: { kind: "measure", name: "venta" } } };
     expect(problemsOf(change(all, "/measures/doble", formula))).toEqual([]);
     expect(problemsOf(change(old, "/measures/doble", formula)).length).toBeGreaterThan(0);
@@ -430,7 +430,7 @@ describe("topes", () => {
   });
 });
 
-// ── Caminos ────────────────────────────────────────────────────────────────────────────
+// ── Paths ──────────────────────────────────────────────────────────────────────────────
 
 type Edge = { from: string; to: string; default: boolean; oneToOne?: boolean };
 
@@ -464,7 +464,7 @@ describe("cómo se llega de una tabla a otra", () => {
     ]);
     expect(pathText(model, "a", "c")).toBe("r0>r1");
     expect(pathText(model, "a", "a")).toBe("");
-    // De muchos a uno no se vuelve.
+    // From many to one one does not go back.
     expect(pathText(model, "c", "a")).toBe("none");
   });
 
@@ -519,7 +519,7 @@ describe("cómo se llega de una tabla a otra", () => {
         });
       }
       const model = graph(edges);
-      // La definición, a la letra: todos los caminos sin repetir tabla.
+      // The definition, to the letter: all the paths without repeating a table.
       const paths: string[][] = [];
       const walk = (at: string, visited: string[], used: string[]) => {
         if (at === "e") {
@@ -561,7 +561,7 @@ describe("cómo se llega de una tabla a otra", () => {
   });
 
   it("un modelo del tamaño máximo se revisa sin enumerar sus caminos", () => {
-    // 50 rombos seguidos: 2^50 caminos de punta a punta.
+    // 50 diamonds in a row: 2^50 end-to-end paths.
     const edges: Edge[] = [];
     const tables: Json = {};
     const table = { datasetId: "0190bbbb-0000-7000-8000-000000000001", kind: "rows" };
@@ -587,7 +587,7 @@ describe("cómo se llega de una tabla a otra", () => {
   });
 });
 
-// ── Contra los datasets ────────────────────────────────────────────────────────────────
+// ── Against the datasets ───────────────────────────────────────────────────────────────
 
 const id = (n: number) => `0190bbbb-0000-7000-8000-${String(n).padStart(12, "0")}`;
 type Columns = Record<string, DatasetColumnType>;
@@ -708,7 +708,7 @@ describe("el modelo contra sus datasets", () => {
       "/relations/venta_zona/validity/at/column wrong_column_type",
     ]);
     expect(problems(retype(11, "valor", "text"))).toEqual(["/rates/valueColumn wrong_column_type"]);
-    // Entero a decimal sigue sirviendo.
+    // Integer to decimal still serves.
     expect(problems(retype(7, "unidades", "decimal"))).toEqual([]);
   });
 
@@ -723,7 +723,7 @@ describe("el modelo contra sus datasets", () => {
   });
 
   it("una columna con hora no se usa como fecha sin decir si es local o un momento", () => {
-    // Las vigencias y las tasas lo dicen siempre, y así una con hora sirve.
+    // Validity periods and rates always say it, and so one with time serves.
     expect(problems(retype(5, "desde", "datetime"))).toEqual([]);
     expect(problems(retype(11, "dia", "datetime"))).toEqual([]);
     const moment = valid(change(all, "/rates/dateKind", "instant"));
@@ -795,7 +795,7 @@ describe("el modelo contra sus datasets", () => {
     expect(problems(datasets(), loose)).toEqual([
       "/tables/ventas/params/otro unknown_parameter",
       "/tables/ventas/params/solo_cerradas wrong_parameter_type",
-      // `rango` tiene valor por defecto, pero es «los últimos 30 días». `canales` es optativo.
+      // `rango` has a default value, but it is «los últimos 30 días». `canales` is optional.
       "/tables/ventas/params/rango parameter_needs_value",
     ]);
   });

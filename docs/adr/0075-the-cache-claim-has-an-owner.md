@@ -1,278 +1,280 @@
-# 0075. El reclamo de la caché tiene dueño: renovar y soltar solo si es mío
+# 0075. The cache claim has an owner: renew and release only if it is mine
 
-Fecha: 2026-11-20. Estado: aceptada, revisada (ver "Cambios de la revisión", al final). Arreglo (N3, decisión 5 del equipo en otro cambio). Lleva revisión propia por pedido del issue: toca la caché de resultados y el contrato
-de la caché. Ninguna ruta de `docs/templates/sensitive-routes.txt` cambia. Lo marcado como
-propuesta no estaba pedido.
+Date: 2026-11-20. Status: accepted, reviewed (see "Changes from the review", at the end). Fix (N3, team
+decision 5 in another change). It carries a review of its own at the issue's request: it touches the
+result cache and the cache contract. No route of `docs/templates/sensitive-routes.txt` changes. Anything
+marked as a proposal was not requested.
 
-## Qué pasaba
+## What was happening
 
-La caché de resultados (ADR 0041) reclama una consulta con `setIfAbsent`, y quien gana la
-renueva mientras calcula y la suelta al terminar. Renovaba con un `set` sin condición, que además
-cambiaba el valor del reclamo por `"renewed"`, y soltaba con un `delete` sin condición. Si el
-proceso A se quedaba más de 15 segundos sin renovar, su reclamo vencía y B lo tomaba. Al volver, A
-renovaba encima del reclamo de B (y lo dejaba a nombre de nadie) y, al terminar, lo borraba. Un
-tercero C entraba y calculaba lo mismo otra vez. El ADR 0041 lo aceptó ("una consulta de más,
-nunca un resultado ajeno") porque el contrato de la caché no tenía "renovar o borrar si es mío".
+The result cache (ADR 0041) claims a query with `setIfAbsent`, and whoever wins renews the claim while
+computing and releases it when done. It renewed with an unconditional `set`, which also changed the
+claim's value to `"renewed"`, and released with an unconditional `delete`. If process A went more than
+15 seconds without renewing, its claim expired and B took it. When it came back, A renewed on top of B's
+claim (leaving it in nobody's name) and, when done, deleted it. A third process C then got in and
+computed the same thing again. ADR 0041 accepted it ("one query too many, never someone else's result")
+because the cache contract had no "renew or delete if it is mine".
 
-## Decisión
+## Decision
 
-El contrato `Cache` suma dos operaciones. Las dos comparan y escriben en un solo paso atómico,
-igual que `setIfAbsent`:
+The `Cache` contract adds two operations. Both compare and write in a single atomic step,
+the same as `setIfAbsent`:
 
-- `renewIfOwner(key, owner, { ttlMs })`: si la clave existe, está vigente y su valor es `owner`,
-  le da `ttlMs` más desde ahora, **sin cambiarle el valor**, y devuelve `true`. En cualquier otro
-  caso no toca nada y devuelve `false`.
-- `releaseIfOwner(key, owner)`: borra la clave solo si está vigente y su valor es `owner`, y dice
-  si la borró.
+- `renewIfOwner(key, owner, { ttlMs })`: if the key exists, is unexpired and its value is `owner`, it
+  extends it by `ttlMs` from now, **without changing its value**, and returns `true`. Otherwise it
+  touches nothing and returns `false`.
+- `releaseIfOwner(key, owner)`: deletes the key only if it is unexpired and its value is `owner`, and
+  says whether it deleted it.
 
-**El dueño** es un texto que `setIfAbsent` guardó como valor del reclamo. La caché de resultados
-usa un `randomUUID()` por intento de reclamo (ya era así): no se repite entre procesos ni entre
-reclamos del mismo proceso, y no es un número de proceso ni un nombre fijo.
+**The owner** is a text `setIfAbsent` saved as the claim's value. The result cache uses a `randomUUID()`
+per claim attempt (as before): it does not repeat across processes or across claims of the same process,
+and it is not a process number or a fixed name.
 
-**Qué hace la caché de resultados** (`result-cache.ts`):
+**What the result cache does** (`result-cache.ts`):
 
-- Quien gana el reclamo pasa su dueño a `leader`, que renueva y suelta solo con él.
-- Si renovar devuelve `false`, el reclamo venció sin que alcanzara a renovarlo. Hay dos casos
-  (desde la revisión):
-  - **Está libre.** Lo vuelve a reclamar con su mismo dueño, con `setIfAbsent` (atómico: si otro
-    llega a la vez, gana uno solo), lo anota (`result_cache.lease_retaken`) y sigue renovando.
-    Así quien llegue después espera, en vez de calcular lo mismo a la par.
-  - **Otro lo tomó** (ese `setIfAbsent` pierde). No lo toca, lo anota una vez
-    (`result_cache.lease_lost`) y **sigue calculando y guarda el resultado igual**: la llave dice
-    que es la misma consulta. Cada latido vuelve a mirar, y si el reclamo queda libre (el otro
-    terminó o murió) lo retoma. Si al terminar no es suyo, soltar devuelve `false` y no toca
-    nada: lo que hay en la caché es de otro. Qué fecha lleva lo que guarda está en "Cambios de la
-    revisión", punto 3.
-- Si renovar **falla** (error del adaptador), no es haber perdido el reclamo: se anota
-  (`result_cache.renew_failed`) y el siguiente latido lo vuelve a intentar.
-- Las renovaciones **no se esperan entre sí**: una que no termina no frena a las siguientes. Y
-  quien calcula **tampoco las espera al terminar** (cambió con otro cambio, ADR 0083): cierra el latido
-  y suelta, y la renovación que quedó en vuelo suelta ella misma lo que gane. Desde la revisión tienen tope: con tres sin respuesta no se lanza otra hasta que una vuelva (ADR 0083,
-  "Cambios de la revisión", 2).
+- Whoever wins the claim passes its owner to `leader`, which renews and releases only with it.
+- If renewing returns `false`, the claim expired before it could be renewed. There are two cases (since
+  the review):
+  - **It is free.** It claims it again with the same owner, via `setIfAbsent` (atomic: if another
+    arrives at the same moment, only one wins), logs it (`result_cache.lease_retaken`) and keeps
+    renewing. So whoever arrives later waits instead of computing the same thing in parallel.
+  - **Another took it** (that `setIfAbsent` loses). It does not touch it, logs it once
+    (`result_cache.lease_lost`) and **keeps computing and saves the result anyway**: the key says it is
+    the same query. Each heartbeat checks again, and if the claim is left free (the other finished or
+    died) it takes it back. If it is not its own when done, releasing returns `false` and touches
+    nothing: what is in the cache belongs to the other. Which date what it saves carries is in "Changes
+    from the review", point 3.
+- If renewing **fails** (adapter error), that does not mean the claim was lost: it is logged
+  (`result_cache.renew_failed`) and the next heartbeat tries again.
+- Renewals **do not wait for each other**: one that does not finish does not hold back the following
+  ones. And whoever computes **does not wait for them when done either** (this changed in another
+  change, ADR 0083): it stops the heartbeat and releases, and a renewal left in flight releases on its
+  own whatever it wins. Since the review they have a cap: with three unanswered, no new one is launched
+  until one comes back (ADR 0083, "Changes from the review", 2).
 
-## Qué tiene que cumplir un adaptador de la caché (Redis, tarea 29, y los que lleguen)
+## What a cache adapter has to meet (Redis, task 29, and those that come)
 
-La suite de conformidad (`describeCacheConformance`) prueba todo esto con la caché en memoria y la
-de Postgres. Un adaptador nuevo la pasa completa, y además cumple:
+The conformance suite (`describeCacheConformance`) tests all this with the in-memory cache and the
+Postgres one. A new adapter must pass all of it and also meet:
 
-1. **Atómico.** Comparar el dueño y escribir o borrar es una sola operación del servicio. Nunca
-   leer y después escribir: entre las dos, otro pudo tomar el reclamo. En Postgres es una sola
-   sentencia (`update … where key = $ and value = $ and vigente`, y el `delete` igual); si otra
-   llamada cambia la fila a la vez, la base hace esperar a esta hasta que la otra termina y vuelve
-   a evaluar la condición sobre la fila ya cambiada. En memoria no hay nada entre comparar y
-   escribir. **En Redis** va como un script Lua, que Redis corre sin interrupción:
+1. **Atomic.** Comparing the owner and writing or deleting is a single operation on the service. Never
+   read and then write: between the two, another could have taken the claim. In Postgres it is a single
+   statement (`update … where key = $ and value = $ and vigente`, and the `delete` likewise); if another
+   call changes the row at the same time, the database makes this one wait until the other finishes and
+   re-evaluates the condition on the updated row. In memory nothing happens between comparing and
+   writing. **In Redis** it is a Lua script, which Redis runs without interruption:
    `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('pexpire', KEYS[1], ARGV[2]) else return 0 end`
-   para renovar, y el mismo `if` con `del` para soltar. Un `GET` seguido de un `SET` o un `DEL`
-   desde el cliente **no** cumple, y tampoco `WATCH` si se deja sin reintentar.
-2. **Vencido cuenta como ausente.** Renovar o soltar una entrada vencida devuelve `false` y no la
-   revive, aunque el servicio todavía la guarde (en Postgres la fila sigue hasta la limpieza; en
-   Redis ya no existe). Si no, los adaptadores se separarían justo en el reclamo que venció.
-3. **La renovación no cambia el valor**, solo el vencimiento, que cuenta desde ahora (no suma al
-   anterior).
-4. **Igualdad por texto.** El dueño se compara con el valor tal como lo guardó `setIfAbsent`, es
-   decir, el texto JSON de un string (`"abc"`, con comillas). Por eso el dueño es solo un string:
-   no hay orden de claves ni números que comparar. Un valor guardado que no es un string (el
-   número 1) no es de nadie: `"1"` no lo renueva ni lo suelta.
-5. **Valida igual que `set`.** Clave de 1 a 512 caracteres sin control, `ttlMs` entero positivo
-   (en `renewIfOwner` es obligatorio) y dueño de tipo texto; si no, `validation_failed`.
-6. **Devuelve si lo logró.** `true` solo si renovó o borró; `false` sin lanzar si no era suyo.
-   Lanzar queda para fallos del servicio.
+   to renew, and the same `if` with `del` to release. A `GET` followed by a `SET` or a `DEL` from the
+   client does **not** meet it, nor does `WATCH` without retrying.
+2. **Expired counts as absent.** Renewing or releasing an expired entry returns `false` and does not
+   revive it, even if the service still holds it (in Postgres the row stays until cleanup; in Redis it
+   no longer exists). Otherwise, the adapters would differ precisely on the expired claim.
+3. **Renewal does not change the value**, only the expiry, which counts from now (it does not add to the
+   previous one).
+4. **Equality by text.** The owner is compared with the value as `setIfAbsent` saved it, that is, the
+   JSON text of a string (`"abc"`, with quotes). That is why the owner is only a string: there is no key
+   order or numbers to compare. A saved value that is not a string (the number 1) belongs to nobody:
+   `"1"` neither renews nor releases it.
+5. **Validates the same as `set`.** Key of 1 to 512 characters without control ones, `ttlMs` a positive integer
+   (in `renewIfOwner` it is mandatory) and owner of type text; if not, `validation_failed`.
+6. **Returns whether it succeeded.** `true` only if it renewed or deleted; `false` without throwing if
+   it was not its own. Throwing is left for service failures.
 
-## Lo guardado y las versiones
+## What is saved, and versions
 
-- **No hay migración ni cambia la forma de lo guardado.** El valor del reclamo ya era un string
-  en `cache_entry.value`; solo cambia cuál: antes `"renewed"` después de la primera renovación,
-  ahora siempre el dueño.
-- Una caché se puede vaciar sin perder datos: se guardan resultados que se vuelven a calcular.
-- **Una instancia vieja y una nueva no se cruzan** porque, por la decisión del equipo del 20-nov-2026, para actualizar se detienen antes todas las instancias viejas: no se construye
-  convivencia entre versiones sobre la misma base. Si igual pasara, el peor caso es el que el ADR
-  0041 aceptaba: un reclamo con `"renewed"` (de una instancia vieja) no es de ningún dueño nuevo,
-  así que el nuevo ve `lease_lost`, sigue calculando y guarda su resultado; y una instancia vieja
-  puede renovar o borrar el reclamo de una nueva. En los dos casos, una consulta de más, nunca un
-  resultado ajeno, y el reclamo vence solo a los 15 segundos.
+- **There is no migration and the shape of what is saved does not change.** The claim's value was
+  already a string in `cache_entry.value`; only which string changes: previously `"renewed"` after the
+  first renewal, now always the owner.
+- A cache can be emptied without losing data: what it holds are results that can be recomputed.
+- **An old instance and a new one do not overlap** because, by the team's decision of 20-Nov-2026, all
+  old instances are stopped before upgrading: coexistence between versions on the same database is not
+  built. If it happened anyway, the worst case is the one ADR 0041 accepted: a claim with `"renewed"`
+  (of an old instance) belongs to no new owner, so the new one sees `lease_lost`, keeps computing and
+  saves its result; and an old instance may renew or delete a new one's claim. In both cases, one query
+  too many, never someone else's result, and the claim expires on its own after 15 seconds.
 
-## Supuestos
+## Assumptions
 
-- **El dueño no se repite.** `randomUUID()` por reclamo. Si se repitiera (no pasa), dos procesos
-  se creerían dueños del mismo reclamo y el efecto sería el de antes: una consulta de más.
-- **El reclamo sigue venciendo en 15 segundos.** Un proceso detenido más tiempo lo pierde si otro
-  lo tomó entretanto; si está libre cuando vuelve, lo retoma. En ningún caso pierde ni daña el
-  reclamo de otro; lo que pasa con su propio cálculo se dijo arriba. Si falla lo supuesto, lo que
-  pasa es una consulta de más, nunca un dato perdido.
+- **The owner does not repeat.** `randomUUID()` per claim. If it repeated (it does not), two processes
+  would both believe they own the same claim and the effect would be as before: one query too many.
+- **The claim still expires in 15 seconds.** A process paused longer loses it if another took it
+  meanwhile; if it is free when it comes back, it takes it back. In no case does it lose or damage
+  another's claim; what happens to its own computation was described above. If the assumption fails, the
+  result is one query too many, never lost data.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Tarea 29 (Redis).** Implementa `renewIfOwner` y `releaseIfOwner` con scripts Lua como se
-  dice arriba y corre `describeCacheConformance`. La prueba de `cache.test.ts` que fuerza el
-  cruce con conexiones de verdad es solo de Postgres, porque se apoya en el candado de fila de
-  esa base. En Redis la garantía es el script único; la suite comprueba el resultado, y conviene
-  sumar una prueba con dos clientes reales.
-- Quien use `setIfAbsent` para reclamar algo (la cola de consultas, otro servicio) usa un dueño
-  que no se repite y renueva y suelta con estas dos operaciones, nunca con `set` y `delete`.
-- Quien guarde algo en una clave de reclamo con `set` o `delete` pisa al dueño sin preguntar: esas
-  dos siguen existiendo para entradas que no son reclamos.
+- **Task 29 (Redis).** It implements `renewIfOwner` and `releaseIfOwner` with Lua scripts as described
+  above and runs `describeCacheConformance`. The `cache.test.ts` test that forces the race with real
+  connections is Postgres-only, because it relies on that database's row lock. In Redis the guarantee is
+  the single script; the suite checks the result, and adding a test with two real clients is worthwhile.
+- Whoever uses `setIfAbsent` to claim something (the query queue, another service) uses an owner
+  that does not repeat and renews and releases with these two operations, never with `set` and `delete`.
+- Anything that writes a claim key with `set` or `delete` overwrites the owner without asking: those two
+  still exist for entries that are not claims.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión propia (Fable 5.2, esfuerzo alto, 2026-11-20), contra Postgres 16.16. Un
-hallazgo grave, arreglado con sus pruebas, en otro cambio hacia `claude/arreglo-155`. El
-contrato y los dos adaptadores aguantaron; lo que cambió está en la caché de resultados.
+A review of its own (Fable 5.2, high effort, 2026-11-20), against Postgres 16.16. One serious finding,
+fixed with its tests, in another change into `claude/arreglo-155`. The contract and the two adapters
+held up; what changed is in the result cache.
 
-### Lo que aguantó
+### What held up
 
-- **Atómico de verdad en Postgres.** Se forzó el cruce con dos grupos de conexiones y el reloj de
-  la base, sin reloj de prueba. A reclama con un plazo real de 20 a 26 ms. Justo en el borde del
-  vencimiento salen a la vez, en orden rotado: B reclama, A renueva, A suelta y B renueva. Fueron
-  12 000 vueltas en tres corridas. En las dos que se contaron (8000 vueltas), B ganó 3431 y 3567
-  veces y A renovó a tiempo 416 y 319, así que el borde se pisó por los dos lados. Nunca hubo dos
-  dueños: en ninguna vuelta A renovó y B reclamó sin que A soltara entre medio, y cada vez que B
-  reclamó la fila quedó suya y con su plazo. En 9 y 11 vueltas no ganó nadie (B llegó un instante
-  antes del vencimiento y A un instante después): es lo correcto, ninguno se cree dueño.
-- **El vencimiento lo decide el reloj de la base.** La instalación arma la caché sin reloj propio
-  (`createCacheFromConfig`), así que renovar, soltar y reclamar comparan contra `now()` de
-  Postgres. Dos instancias con relojes distintos ven vencer el reclamo en el mismo instante.
-- **Las pruebas del PR, con las piezas quitadas de a una** (19 cambios, sin dejarlos en el repo).
-  Cayeron 16: sin comparar el dueño, sin la condición de vigencia, leyendo y después escribiendo,
-  cambiando el valor al renovar o sumando al plazo anterior, en cada adaptador; y en la caché de
-  resultados, renovar con `set`, soltar con `delete`, un dueño fijo por proceso y no anotar el
-  reclamo perdido. Las tres que sobrevivían eran de la caché de resultados (seguir renovando
-  después de perder, tratar un fallo al renovar como pérdida y no esperar las renovaciones antes
-  de soltar); con el punto 1 ya no sobrevive ninguna.
-- **Ninguna prueba se aflojó.** La del proceso caído rompe ahora `renewIfOwner` en vez de `set`,
-  que es por donde se renueva; lo que comprueba es lo mismo.
+- **Truly atomic in Postgres.** The race was forced with two groups of connections and the database's
+  clock, without a test clock. A claims with a real deadline of 20 to 26 ms. Right at the edge of expiry
+  these are sent at once, in rotating order: B claims, A renews, A releases and B renews. There were
+  12,000 rounds in three runs. In the two that were counted (8000 rounds), B won 3431 and 3567 times and
+  A renewed in time 416 and 319 times, so the edge was hit from both sides. There were never two owners:
+  in no round did A renew and B claim without A releasing in between, and each time B claimed, the row
+  was left as its own with its deadline. In 9 and 11 rounds nobody won (B arrived an instant before
+  expiry and A an instant after): that is correct, neither believes it is the owner.
+- **The database's clock decides expiry.** The installation builds the cache without a clock of its own
+  (`createCacheFromConfig`), so renewing, releasing and claiming compare against Postgres's `now()`. Two
+  instances with different clocks see the claim expire at the same instant.
+- **The PR's tests, with pieces removed one at a time** (19 changes, none left in the repo). 16 failed:
+  without comparing the owner, without the expiry condition, reading and then writing, changing the
+  value on renewal or adding to the previous deadline, in each adapter; and in the result cache,
+  renewing with `set`, releasing with `delete`, a fixed owner per process and not logging the lost
+  claim. The three that survived were in the result cache (keep renewing after losing, treating a
+  renewal failure as a loss and not waiting for renewals before releasing); with point 1 none survives
+  any more.
+- **No test was loosened.** The dead-process test now breaks `renewIfOwner` instead of `set`, which is
+  where renewal happens; what it checks is the same.
 
-### 1. Grave, arreglado: si el reclamo vencía y nadie lo tomaba, quien calculaba lo abandonaba
+### 1. Serious, fixed: if the claim expired and nobody took it, whoever computed abandoned it
 
-El PR dejaba de renovar apenas `renewIfOwner` decía `false`, también cuando el reclamo estaba
-libre. Antes el `set` sin condición lo volvía a poner, así que el arreglo quitó algo que
-funcionaba: en ese caso, quien llegaba después encontraba el reclamo libre y calculaba lo mismo a
-la par. Es lo que el issue pide evitar ("un tercero entra y calcula lo mismo otra vez"), ahora en
-el caso vecino. No cruza ni pierde datos: es una consulta de más que antes no había. Tratarlo
-como grave es criterio del revisor, por ser una regresión en lo mismo que el issue arregla.
+The PR stopped renewing as soon as `renewIfOwner` said `false`, even when the claim was free. Previously
+the unconditional `set` re-established it, so the fix removed something that worked: in that case,
+whoever arrived later found the claim free and computed the same thing in parallel. That is what the
+issue asks to avoid ("a third one gets in and computes the same again"), now in the neighboring case. It
+does not mix up or lose data: it is one query too many that did not happen before. Treating it as
+serious is the reviewer's judgment, because it is a regression in the very thing the issue fixes.
 
-- **Reproducción.** A reclama y sus renovaciones quedan retenidas. Su reclamo vence y nadie lo
-  toma. A vuelve y sigue calculando. Llega D. Con el código de main: D espera y recibe lo de A, un
-  cálculo. Con el PR: A anota `lease_lost`, D reclama y calcula, dos cálculos a la vez.
-- **Arreglo** (`result-cache.ts`, `leader`). Cuando renovar dice `false`, se vuelve a reclamar
-  con el mismo dueño, con `setIfAbsent`. Si gana, sigue de dueño. Si pierde, otro lo tomó: no lo
-  toca y lo anota una vez. No hay nada entre leer y escribir: cada paso es una operación atómica
-  del contrato, y si otro reclama a la vez gana uno solo.
-- **No se decide una sola vez.** El PR dejaba de renovar para siempre al perder. Ahora cada latido
-  vuelve a preguntar: si el otro termina o muere y el reclamo queda libre, lo retoma. Así nada
-  depende de cuánto tarde un paso.
-- **Dos renovaciones tardías a la vez.** Una retoma el reclamo y la otra lo ve ocupado, por su
-  propio dueño. Antes de darlo por ajeno, pregunta otra vez si es suyo. Una primera versión de
-  este arreglo lo resolvía con una renovación a la vez, y se descartó: una renovación que no
-  termina habría frenado a las siguientes y el reclamo habría vencido, que es la misma falla.
-- **La espera antes de soltar ahora importa.** Una renovación que terminara después de soltar
-  vería el reclamo libre y lo retomaría, sin nadie que calcule: quedaría puesto hasta vencer. Ya
-  se esperaba; no tenía prueba, y ahora la tiene. _(Esa espera se quitó en otro cambio: una renovación
-  que nunca responde dejaba a `serve` sin volver. Ver "Cambios de otro cambio".)_
-- **Pruebas** (`result-cache.test.ts`, cinco nuevas). Las que dependen del vencimiento usan un
-  reloj que mueve la prueba: el reclamo vence cuando la prueba lo dice, no por el tiempo real.
-  1. Vencido y libre: dos renovaciones de A vuelven tarde y a la vez; A retoma con su mismo
-     dueño, no anota pérdida, sigue renovando, y D intenta tres veces, no gana y no calcula. Sin
-     el arreglo falla.
-  2. Otro lo tomó: A lo anota una sola vez aunque siga mirando, y lo retoma cuando el otro suelta.
-  3. Una renovación que no termina no frena a las siguientes.
-  4. Una renovación que termina después del cálculo no deja el reclamo puesto.
-  5. Un fallo al renovar se anota y el latido siguiente renueva.
+- **Reproduction.** A claims and its renewals are held back. Its claim expires and nobody takes it. A
+  comes back and keeps computing. D arrives. With main's code: D waits and receives A's result, one
+  computation. With the PR: A logs `lease_lost`, D claims and computes, two computations at once.
+- **Fix** (`result-cache.ts`, `leader`). When renewing says `false`, it claims again with the same
+  owner, with `setIfAbsent`. If it wins, it remains owner. If it loses, another took it: it leaves it
+  alone and logs it once. There is no gap between reading and writing: each step is an atomic operation
+  of the contract, and if another claims at the same time only one wins.
+- **It is not decided just once.** The PR stopped renewing for good after losing. Now each heartbeat
+  asks again: if the other finishes or dies and the claim is left free, it takes it back. So nothing
+  depends on how long any step takes.
+- **Two late renewals at once.** One takes the claim back and the other sees it occupied, by its own
+  owner. Before treating it as someone else's, it checks again whether it is its own. A first version of
+  this fix solved it with one renewal at a time, and was rejected: a renewal that never finishes would
+  have held back the following ones and the claim would have expired, which is the same failure.
+- **The wait before releasing now matters.** A renewal that finished after the release would see the
+  claim free and take it back, with nobody computing: it would stay held until it expired. It was
+  already awaited; it had no test, and now it has one. _(That wait was removed in another change: a
+  renewal that never responded left `serve` without returning. See "Changes from another change".)_
+- **Tests** (`result-cache.test.ts`, five new). Those that depend on expiry use a clock the test
+  advances: the claim expires when the test says, not in real time.
+  1. Expired and free: two of A's renewals come back late and at once; A takes it back with the same
+     owner, logs no loss, keeps renewing, and D tries three times, does not win and does not compute.
+     Without the fix it fails.
+  2. Another took it: A logs it only once even though it keeps checking, and takes it back when the
+     other releases.
+  3. A renewal that never finishes does not hold back the following ones.
+  4. A renewal that finishes after the computation does not leave the claim held.
+  5. A renewal failure is logged and the next heartbeat renews.
 
-  Catorce cambios al `leader`, de a uno y sin dejarlos en el repo, hacen caer alguna prueba.
+  Fourteen changes to `leader`, one at a time and none left in the repo, each make some test fail.
 
-### 2. Para quien escriba el adaptador de Redis (tarea 29)
+### 2. For whoever writes the Redis adapter (task 29)
 
-El contrato se puede cumplir en Redis sin suponer nada de Postgres ni de la memoria. Lo que este
-ADR no decía claro:
+The contract can be met in Redis without assuming anything from Postgres or memory. What this ADR did
+not say clearly:
 
-- **El reloj es el del servicio.** Vencido o vigente lo decide el reloj de Redis (el plazo de la
-  clave), nunca el del proceso que llama. En Postgres es `now()`.
-- **Qué se compara.** `ARGV[1]` es el texto JSON del dueño, con sus comillas (`"abc"`), que es lo
-  que `setIfAbsent` dejó guardado. `ARGV[2]` son milisegundos.
-- **Retomar no pide nada nuevo:** es `setIfAbsent`, que en Redis es `SET clave valor NX PX plazo`.
-- **La suite vence las entradas con `clock.advance`**, desde antes de este PR (todos los casos de
-  vencimiento, no solo los nuevos). Un adaptador que deja el plazo a Redis tiene que resolver
-  cómo corre esos casos. Si para eso guarda el vencimiento junto al valor, el script de arriba
-  cambia: la comparación del dueño y la de la vigencia se hacen sobre lo guardado, dentro del
-  mismo script. Lo que no cambia es la regla: un solo paso, en el servicio.
-- **Un reclamo sin plazo** (`setIfAbsent` sin `ttlMs`): renovarlo le pone plazo y soltarlo lo
-  borra. Se corrió con los dos adaptadores y lo hacen así; la suite no tiene ese caso (lista de
-  menores).
+- **The clock is the service's.** Whether it has expired is decided by Redis's clock (the key's TTL),
+  never the calling process's. In Postgres it is `now()`.
+- **What is compared.** `ARGV[1]` is the JSON text of the owner, with its quotes (`"abc"`), which is what
+  `setIfAbsent` left saved. `ARGV[2]` is milliseconds.
+- **Taking it back requires nothing new:** it is `setIfAbsent`, which in Redis is
+  `SET clave valor NX PX plazo`.
+- **The suite expires entries with `clock.advance`**, since before this PR (all expiry cases, not only
+  the new ones). An adapter that leaves expiry to Redis has to work out how to run those cases. If to do
+  so it stores the expiry next to the value, the script above changes: the owner comparison and the
+  expiry check are done on the stored data, inside the same script. What does not change is the rule: a
+  single step, on the service.
+- **A claim without a deadline** (`setIfAbsent` without `ttlMs`): renewing it gives it a deadline and
+  releasing it deletes it. It was run with both adapters and they do so; the suite does not have that
+  case (list of minor ones).
 
-### 3. Lo que no era de este PR: la fecha de lo que guarda quien calcula
+### 3. Not part of this PR: the date of what the computing process saves
 
-**Nota del 27-dic-2026:** ya está arreglado: el camino directo fecha al empezar a calcular, como `put`.
-Lo que sigue describe cómo era entonces.
+**Note of 27-Dec-2026:** this is now fixed: the direct path dates from when computing starts, like
+`put`. What follows describes how it was then.
 
-Este ADR decía que quien pierde el reclamo guarda su resultado "igual que con `put`". No es
-igual: `put` fecha lo guardado desde que empezó el cálculo, y el camino directo
-(`computeAndStore`) lo fecha al terminar. Reproducción, con política de 60 segundos: A lee la
-fuente en t0 y se detiene 100 s; B toma el reclamo, calcula y guarda lo nuevo; A vuelve y guarda
-encima lo que leyó en t0, fechado después que lo de B. A los 156 s de t0 se entrega desde la caché
-lo que A leyó en t0: un resultado más viejo de lo que permite su política.
+This ADR said that whoever loses the claim saves their result "just like with `put`". It is not the
+same: `put` dates what is saved from when the computation started, while the direct path
+(`computeAndStore`) dates it when it finishes. Reproduction, with a 60-second policy: A reads the source
+at t0 and pauses for 100 s; B takes the claim, computes and saves the new result; A comes back and saves
+on top what it read at t0, dated after B's. At 156 s after t0 what A read at t0 is served from the
+cache: a result older than its policy allows.
 
-- Pasa **igual con el código de main**, y pasa **igual sin perder ningún reclamo** (A sola,
-  detenida el mismo rato). No lo trae ni lo empeora otro cambio: la causa es fechar al terminar.
-- Ya estaba anotado en el ADR 0041 ("El camino directo también fecha al terminar", acotado por el
-  tiempo de la consulta) y es una pregunta abierta para el equipo, sin issue: ¿el camino directo
-  debería fechar al empezar, como `put`?
-- No se arregló aquí. No guardar cuando se perdió el reclamo sería un parche: quien calcula se
-  entera de la pérdida hasta un latido tarde, no cubre el caso sin pérdida, y deja la causa.
-  Lo robusto es fechar al empezar y no guardar lo que ya venció, que es lo que hace `put`.
+- It happens **just the same with main's code**, and **just the same without losing any claim** (A
+  alone, paused for the same time). The other change neither introduces nor worsens it: the cause is
+  dating on finish.
+- It was already noted in ADR 0041 ("The direct path also dates on finishing", bounded by the
+  query's duration) and is an open question for the team, with no issue: should the direct path
+  date from the start, like `put`?
+- It was not fixed here. Not saving when the claim was lost would be a patch: whoever computes learns of
+  the loss up to a heartbeat late, it does not cover the case without loss, and it leaves the cause. The
+  robust way is to date from the start and not save what has already expired, which is what `put` does.
 
-### 4. Lo ya guardado
+### 4. What is already saved
 
-La forma no cambia y no hay conversión. Un reclamo escrito por la versión anterior (con el valor
-`"renewed"`) no es de ningún dueño nuevo: nadie lo renueva ni lo suelta, y vence solo en 15
-segundos o menos. Con la decisión del equipo de otro cambio no hay instancias viejas vivas al arrancar las
-nuevas, así que ese reclamo queda huérfano: quien pida esa misma consulta en esos segundos espera
-a que venza (o su propio plazo, si es más corto) y después calcula. No se pierde nada.
+The shape does not change and there is no conversion. A claim written by the previous version (with the
+value `"renewed"`) belongs to no new owner: nobody renews or releases it, and it expires on its own in
+15 seconds or less. Given the team's decision in another change there are no old instances alive when
+the new ones start, so that claim is orphaned: whoever asks for the same query during those seconds
+waits for it to expire (or for their own deadline, if shorter) and then computes. Nothing is lost.
 
-## Cambios de otro cambio (menores de la revisión)
+## Changes from another change (minor ones of the review)
 
-### Grave, de antes: una renovación que nunca responde dejaba a `serve` sin volver (punto 10)
+### Serious, preexisting: a renewal that never responded left `serve` without returning (point 10)
 
-La revisión lo dejó sin comprobar ("ya era así en main"). Se reprodujo con una caché de prueba
-cuya renovación no responde: `serve` no vuelve, con el resultado ya calculado. Es una espera que
-se cuelga, así que salió de la cola de menores. Se arregla en el [ADR 0083](0083-whoever-computes-does-not-wait-for-stuck-renewals.md):
-quien calcula no espera sus renovaciones; cierra el latido y suelta, y la que quede en vuelo
-suelta ella misma lo que gane, con su dueño. Supone que el reclamo vence en `leaseMs` si la
-respuesta de esa renovación nunca vuelve; lo que sigue abierto (el pool de Postgres sin plazo por
-operación) está en el 0083.
+The review left it unchecked ("it was already so in main"). It was reproduced with a test cache whose
+renewal does not respond: `serve` does not return, even with the result already computed. It is a
+hanging wait, so it was moved out of the minor ones. It is fixed in [ADR
+0083](0083-whoever-computes-does-not-wait-for-stuck-renewals.md): whoever computes does not wait for
+their renewals; it stops the heartbeat and releases, and a renewal left in flight releases on its own,
+with its owner, whatever it wins. It assumes that the claim expires within `leaseMs` if that renewal's
+response never comes back; what is still open (the Postgres pool with no per-operation deadline) is
+in 0083.
 
-### Para la tarea 29 y propuestas
+### For task 29 and proposals
 
-- **Cómo vence un adaptador que deja el plazo a Redis** (punto 6). La suite de conformidad vence
-  las entradas con `clock.advance`, también la de reclamos con dueño (los casos "vence justo",
-  "borde del vencimiento" y "sin plazo" de este PR incluidos). Redis no tiene reloj que mueva la
-  prueba. Tres salidas, a decidir en la tarea 29: (a) que el adaptador guarde el vencimiento junto
-  al valor y compare contra el reloj de la prueba, y corra los scripts sobre eso; (b) que la suite
-  pida al adaptador una función `advance` (Redis: esperar de verdad con plazos de milisegundos, o
-  `DEBUG SLEEP`/un reloj simulado de la prueba); (c) una suite de vencimiento aparte para los
-  adaptadores con plazo del servicio, con plazos reales cortos y sin comprobar el borde exacto.
-  Sea cual sea, el borde (un instante antes gana quien renueva, en el instante gana quien
-  reclama) se tiene que poder comprobar.
-- **El evento `result_cache.lease_retaken` es propuesta, no pedida.** Lo anota quien
-  retoma un reclamo vencido y libre. Si la tarea 29 lo quiere
-  de otro modo o sin él, se cambia sin tocar el contrato `Cache`.
-- **Reclamo sin plazo** (punto 5): ahora está en la suite (renovarlo le pone plazo; soltarlo lo
-  borra). Un adaptador de Redis tiene que cumplirlo: `SET NX` sin `PX` y renovar con `PEXPIRE`.
+- **How an adapter that leaves expiry to Redis expires entries** (point 6). The conformance suite
+  expires entries with `clock.advance`, also that of claims with an owner (the cases "expires right",
+  "expiry edge" and "without a deadline" of this PR included). Redis has no clock the test can move.
+  Three options, to be decided in task 29: (a) the adapter saves the expiry next to the value, compares
+  it against the test clock and runs the scripts on that; (b) the suite asks the adapter for an
+  `advance` function (Redis: really waiting with millisecond deadlines, or `DEBUG SLEEP`/a simulated
+  test clock); (c) a separate expiry suite for adapters with service-side expiry, with short real
+  deadlines and without checking the exact edge. Whichever it is, it must be possible to check the edge
+  (an instant before, whoever renews wins; at the instant, whoever claims wins).
+- **The `result_cache.lease_retaken` event is a proposal, not requested.** Whoever takes back an
+  expired, free claim logs it. If task 29 wants it another way or without it, it can be changed without
+  touching the `Cache` contract.
+- **Claim without a deadline** (point 5): it is now in the suite (renewing it gives it a deadline;
+  releasing it deletes it). A Redis adapter has to meet it: `SET NX` without `PX` and renewing with
+  `PEXPIRE`.
 
-### Las pruebas que no probaban lo que decían (puntos 1 a 5)
+### The tests that did not test what they said (points 1 to 5)
 
-1. "Si A suelta justo cuando B reclama" pasaba aunque `releaseIfOwner` no comparara el dueño:
-   A recibía `false` solo porque su reclamo estaba vencido. Ahora fuerza el cruce con el candado
-   de fila: la suelta de A se evalúa contra la fila de B, que está vigente; lo único que impide
-   que la borre es comparar el dueño. Lo mismo para la renovación.
-2. Las treinta renovaciones a la vez: B nunca era dueño. Ahora B reclama antes de la ráfaga
-   (el reclamo de A venció, con el reloj de la prueba), y las de A dan `false` y las de B `true`,
-   y el plazo final es el de B.
-3. El cruce en el borde del vencimiento está en la suite de conformidad, con los dos adaptadores y
-   el reloj de la prueba: un instante antes gana quien renueva; en el instante, quien reclama; nunca
-   los dos. La reproducción con el reloj de la base (12 000 vueltas, arriba) se hizo a mano y no
-   quedó en el repo: depende de cuánto tarda la base en cada paso, y una prueba así no es
-   determinista.
-4. La prueba usaba `leaseMs: 300` con tiempo real: si los latidos de B se atrasaban más
-   de 300 ms, un tercero reclamaba y la prueba caía. Ahora el vencimiento lo marca el reloj de la
-   prueba.
-5. El reclamo sin plazo está en la suite.
+1. "If A releases right when B claims" passed even if `releaseIfOwner` did not compare the owner: A got
+   `false` only because its claim had expired. Now it forces the race with the row lock: A's release is
+   evaluated against B's row, which is unexpired; the only thing preventing it from deleting it is the
+   owner comparison. The same for renewal.
+2. The thirty simultaneous renewals: B was never owner. Now B claims before the burst (A's claim having
+   expired, with the test clock), A's return `false` and B's `true`, and the final deadline is B's.
+3. The race at the expiry edge is in the conformance suite, with both adapters and the test clock: an
+   instant before, whoever renews wins; at the instant, whoever claims; never both. The reproduction
+   with the database clock (12,000 rounds, above) was done by hand and is not in the repo: it depends on
+   how long the database takes on each step, and such a test is not deterministic.
+4. The test used `leaseMs: 300` with real time: if B's heartbeats were delayed more
+   than 300 ms, a third claimant got in and the test failed. Now the test clock determines expiry.
+5. The claim without a deadline is in the suite.

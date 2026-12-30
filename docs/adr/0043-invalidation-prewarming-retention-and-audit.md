@@ -1,237 +1,232 @@
-# 0043. Invalidación a mano, precalentado, retención del historial y auditoría de F1
+# 0043. Manual invalidation, prewarming, history retention and F1 audit
 
-Fecha: 2026-11-19. Estado: aceptada, revisada. Tarea 19 de F1. Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-19. Status: accepted, reviewed. Task 19 of F1. Anything marked as a proposal was not
+requested.
 
-Lo pedido: invalidar la caché a mano, precalentar, una retención configurable del historial de
-ejecuciones (90 días por defecto) y la lista de acciones de auditoría de F1. Queda terminada
-cuando cada acción aparece en la auditoría y la limpieza corre por la cola.
+The request: manual cache invalidation, prewarming, a configurable retention for the run history (90
+days by default) and the list of F1 audit actions. It is done when each action appears in the audit log
+and the cleanup runs through the queue.
 
-## Decisión
+## Decision
 
-### Invalidar a mano
+### Invalidating by hand
 
-`invalidateQueryCache` (ADR 0041) ya cambiaba la generación de un alcance. Ahora tiene sus
-rutas, su permiso, su auditoría y su pantalla (`cache-invalidation.ts`):
+`invalidateQueryCache` (ADR 0041) already changed a scope's generation. Now it has its routes,
+permission, audit and screen (`cache-invalidation.ts`):
 
-| Alcance         | Ruta                                                   | Permiso               |
+| Scope           | Route                                                  | Permission            |
 | --------------- | ------------------------------------------------------ | --------------------- |
-| Un dataset      | `POST /api/w/[slug]/datasets/[id]/cache/invalidate`    | `query.edit`          |
-| Una conexión    | `POST /api/w/[slug]/connections/[id]/cache/invalidate` | `connection.manage`   |
-| Todo el espacio | `POST /api/w/[slug]/cache/invalidate`                  | `workspace.configure` |
+| A dataset       | `POST /api/w/[slug]/datasets/[id]/cache/invalidate`    | `query.edit`          |
+| A connection    | `POST /api/w/[slug]/connections/[id]/cache/invalidate` | `connection.manage`   |
+| The whole space | `POST /api/w/[slug]/cache/invalidate`                  | `workspace.configure` |
 
-- Se usan permisos que ya existen: ninguno nuevo, así que el contrato del ADR 0006 no cambia.
-  Cada alcance pide lo mismo que pide elegir su política de caché; el espacio entero pide
-  `workspace.configure` (propuesta).
-- El dataset o la conexión tienen que ser del espacio: si no, `not_found` y sin fila de
-  auditoría.
-- **La fila y el cambio van juntos.** Dentro de una transacción: permiso, comprobar el objetivo,
-  `recordAudit` y, al final, cambiar la generación. Si la caché falla, la transacción se deshace
-  y no queda una fila que diga lo que no pasó. (Si la base falla justo después de cambiar la
-  generación, queda invalidado sin fila: es el lado seguro.)
-- Acción de auditoría: `cache.invalidated`, con `entityType` `dataset`, `connection` o
-  `workspace` (para el espacio entero) y `after: { scope }`.
-- Pantalla: un botón en la pestaña Caché del dataset, otro en el detalle de la conexión y otro
-  al pie de la lista de conexiones (el espacio entero, solo para quien tiene
-  `workspace.configure`). Los textos van por las claves `cacheInvalidate.*`.
+- Existing permissions are used: no new one, so the contract of ADR 0006 does not change. Each scope
+  requires the same as choosing its cache policy; the whole space requires `workspace.configure`
+  (proposal).
+- The dataset or connection has to belong to the space: if not, `not_found`, with no audit row.
+- **The row and the change go together.** Inside a transaction: permission, checking the target,
+  `recordAudit` and, last, changing the generation. If the cache fails, the transaction is rolled back
+  and no row is left saying something that did not happen. (If the database fails right after changing
+  the generation, it is left invalidated without a row: that is the safe side.)
+- Audit action: `cache.invalidated`, with `entityType` `dataset`, `connection` or `workspace` (for the
+  whole space) and `after: { scope }`.
+- Screen: a button in the dataset's Cache tab, another in the connection detail and another at the foot
+  of the connections list (the whole space, only for those with `workspace.configure`). The texts go
+  through the `cacheInvalidate.*` keys.
 
-### Precalentado
+### Prewarming
 
-Un dataset puede marcarse para que la cola recalcule su **versión publicada con los valores por
-defecto** apenas vence lo guardado (`prewarm.ts`).
+A dataset can be marked so that the queue recomputes its **published version with the default values**
+as soon as what was saved expires (`prewarm.ts`).
 
-- **No hay un actor del sistema** (ADR 0006), así que corre como una persona: quien lo encendió,
-  que queda guardada en `dataset.prewarm_user_id` (migración 0025). `runQuery` la vuelve a leer en
-  cada corrida. Si ya no es miembro o ya no puede editar consultas, el dataset se salta, se anota
-  en el registro (`query.prewarm.skipped`) y se vuelve a mirar en una hora. La pantalla avisa
-  ("no se está precalentando") y propone volver a encenderlo.
-- **El alcance es el de esa persona.** La llave lleva la decisión de acceso (ADR 0032): con una
-  política de acceso, el precalentado deja listo lo de quien lo encendió, y quien tenga otro
-  alcance sigue yendo a la fuente. Sin política, todos comparten. Hay una prueba de las dos cosas.
-- **Corre igual que el camino directo:** mismos límites de la instalación y de la conexión, sin
-  `background`, para que la llave sea la que pedirá un lector (con otros límites calentaría una
-  llave que nadie pide).
-- **Qué mira y cuándo.** Una tarea de la cola, cada minuto (`query.prewarm`). Toma hasta 10
-  datasets por vuelta (`for update skip locked`: dos instancias a la vez no toman el mismo) y
-  mueve su próximo turno en la misma transacción. Con `cache: "fill"`, `runQuery` calcula solo si
-  no hay nada vigente bajo la llave; si hay, o si la política que rige no guarda nada, lanza
-  `QueryPrewarmSkipped` y **no anota ninguna ejecución**: un minuto sin novedad no llena el
-  historial. Lo que sí calcula queda con `origin: "prewarm"` y pasa por el aviso de cambio de
-  esquema (ADR 0038), que es lo que se pedía: detectarlo antes de que lo vea un lector.
-- **Fallas.** Una consulta que falla queda como ejecución fallida y el dataset espera 15 minutos
-  (un dataset roto no deja 1.440 filas al día). Sin política que guarde: 10 minutos.
-- **Solo la versión publicada**, con los valores por defecto de sus parámetros. Un parámetro sin
-  valor por defecto falla en cada intento (cada 15 minutos) y queda a la vista en el historial.
-- Encender o apagar deja `dataset.prewarm_changed` (antes y después, con quién). Pedirlo es
-  `query.edit`. Cada vez que alguien lo enciende pasa a ser el dueño de la ejecución.
-- Ruta: `PUT /api/w/[slug]/datasets/[id]/cache/prewarm` con `{ "enabled": true }`; la ficha de la
-  caché (`GET .../cache`) trae `prewarm: { enabled, byUserId, active }`.
+- **There is no system actor** (ADR 0006), so it runs as a person: whoever turned it on, stored in
+  `dataset.prewarm_user_id` (migration 0025). `runQuery` reads them again on each run. If they are no
+  longer a member or can no longer edit queries, the dataset is skipped, it is logged
+  (`query.prewarm.skipped`) and checked again in an hour. The screen warns ("is not being prewarmed")
+  and suggests turning it on again.
+- **The scope is that person's.** The key carries the access decision (ADR 0032): with an access policy,
+  prewarming prepares the result for whoever turned it on, and someone with a different scope still goes
+  to the source. Without a policy, everyone shares. There is a test for both.
+- **It runs like the direct path:** the same installation and connection limits, without `background`,
+  so the key is the one a reader will ask for (with other limits it would warm a key nobody asks for).
+- **What it checks and when.** A queue task, every minute (`query.prewarm`). It takes up to 10 datasets
+  per round (`for update skip locked`: two instances at once do not take the same one) and moves their
+  next turn in the same transaction. With `cache: "fill"`, `runQuery` computes only if nothing valid is
+  under the key; if there is, or if the policy in force saves nothing, it throws `QueryPrewarmSkipped`
+  and **records no run**: a minute with nothing new does not fill the history. What it does compute is
+  recorded with `origin: "prewarm"` and goes through the schema change warning (ADR 0038), which is what
+  was asked: detecting it before a reader sees it.
+- **Failures.** A query that fails is recorded as a failed run and the dataset waits 15 minutes (a
+  broken dataset does not leave 1,440 rows a day). With no policy that saves: 10 minutes.
+- **Only the published version**, with its parameters' default values. A parameter without a default
+  value fails on every attempt (every 15 minutes) and stays visible in the history.
+- Turning it on or off leaves `dataset.prewarm_changed` (before and after, with who). Requesting it
+  requires `query.edit`. Each time someone turns it on they become the owner of the execution.
+- Route: `PUT /api/w/[slug]/datasets/[id]/cache/prewarm` with `{ "enabled": true }`; the cache record
+  (`GET .../cache`) includes `prewarm: { enabled, byUserId, active }`.
 
-### Retención del historial
+### History retention
 
-- Variable `QUERY_RUN_RETENTION_DAYS` (90 por defecto, de 1 a 3650). La limpieza horaria
-  (`housekeeping`) borra de `query_run` lo que pasó la retención por `created_at`, en lotes de
-  5.000 y hasta 20 vueltas por corrida: lo que quede lo toma la hora siguiente.
-- **Corre por la cola**: es la tarea `housekeeping` de la instalación, con su corrida en
-  `job_run`. La retención llega por `handleTick` → `tick` → `housekeeping`.
-- Deja `query_run.pruned` por cada espacio y cada lote al que se le borró algo (`{ runs,
-  olderThan, retentionDays }`, sin autor: la hizo la tarea). Con el historial al día es una fila
-  por hora y por espacio; con un atraso grande, hasta 20 en esa hora. Una limpieza que no borra
-  nada no deja fila.
-- Esto acota lo que el ADR 0031 y el 0036 dejaron dicho: el mensaje de la fuente puede repetir un
-  valor, y el historial lo guarda; ahora no lo guarda más de la retención.
+- Variable `QUERY_RUN_RETENTION_DAYS` (90 by default, 1 to 3650). The hourly cleanup (`housekeeping`)
+  deletes from `query_run` what is past retention by `created_at`, in batches of 5,000 and up to 20
+  rounds per execution: what remains is taken by the next hour.
+- **It runs through the queue**: it is the installation's `housekeeping` task, with its execution in
+  `job_run`. The retention arrives via `handleTick` → `tick` → `housekeeping`.
+- It leaves `query_run.pruned` for each space and each batch from which something was deleted
+  (`{ runs, olderThan, retentionDays }`, without an author: the task did it). With the history up to
+  date that is one row per hour per space; with a large backlog, up to 20 in that hour. A cleanup that
+  deletes nothing leaves no row.
+- This bounds what ADRs 0031 and 0036 had flagged: the source's message may repeat a value, and the
+  history keeps it; now it is not kept longer than the retention.
 
-### Subidas viejas por la cola
+### Old uploads through the queue
 
-La limpieza de subidas que no se terminaron o no se cargaron (ADR 0040) pasa de "al subir otro
-archivo a la misma conexión" a una tarea de la cola cada hora (`file_upload.sweep`), en todos los
-espacios, hasta 200 por vuelta. Borra los trozos y la fila, y deja `file_upload.expired` por cada
-una (sin autor). La limpieza al subir sigue, con la misma función, y también deja su fila. No
-quita las subidas de una conexión que tiene una carga en curso (revisión, propuesta: ver "Cambios
-de la revisión").
+The cleanup of uploads that were not finished or not loaded (ADR 0040) moves from "when another file is
+uploaded to the same connection" to an hourly queue task (`file_upload.sweep`), across all spaces, up to
+200 per round. It deletes the parts and the row, and leaves `file_upload.expired` for each (without an
+author). The cleanup on upload remains, with the same function, and also leaves its row. It does not
+remove uploads of a connection with a load in progress (review, proposal: see "Changes from the
+review").
 
-### Tareas de la app en la cola de la instalación
+### The app's tasks in the installation's queue
 
-`tick` conocía solo las tareas de la instalación. Ahora acepta `appJobs` (una definición y su
-programación) y las crea y corre por la misma tabla `job` y `job_run`: toma exclusiva, tiempo
-máximo, fallas y abandono, sin un mecanismo aparte. La app las arma en `appJobsOf` (`tick.ts`),
-con lo que ya trae la cola de consultas largas.
+`tick` only knew the installation's tasks. Now it accepts `appJobs` (a definition and its schedule) and
+creates and executes them through the same `job` and `job_run` tables: exclusive claim, maximum time,
+failures and abandonment, without a separate mechanism. The app assembles them in `appJobsOf`
+(`tick.ts`), with what the long query queue already provides.
 
-### La lista de acciones de auditoría de F1
+### The list of F1 audit actions
 
-La lista cerrada (`AUDIT_ACTIONS`) suma, con su texto en español e inglés:
+The closed list (`AUDIT_ACTIONS`) gains, with its text in Spanish and English:
 
-| Acción                         | Cuándo                                                             |
-| ------------------------------ | ------------------------------------------------------------------ |
-| `cache.invalidated`            | Alguien invalida la caché de un dataset, una conexión o el espacio |
-| `connection.tested`            | Se prueba una conexión guardada (`{ ok }`, sin el diagnóstico)     |
-| `connection.catalog_refreshed` | Se lee el catálogo de una conexión (`{ resources, truncated }`)    |
-| `dataset.prewarm_changed`      | Se enciende o se apaga el precalentado                             |
-| `query_run.pruned`             | La limpieza borra historial vencido                                |
-| `file_upload.expired`          | La limpieza quita una subida vencida                               |
+| Action                         | When                                                                  |
+| ------------------------------ | --------------------------------------------------------------------- |
+| `cache.invalidated`            | Someone invalidates the cache of a dataset, a connection or the space |
+| `connection.tested`            | A saved connection is tested (`{ ok }`, without the diagnosis)        |
+| `connection.catalog_refreshed` | A connection's catalog is read (`{ resources, truncated }`)           |
+| `dataset.prewarm_changed`      | Prewarming is turned on or off                                        |
+| `query_run.pruned`             | The cleanup deletes expired history                                   |
+| `file_upload.expired`          | The cleanup removes an expired upload                                 |
 
-Junto con las de las tareas 3, 5, 12, 13, 14, 16 y 17 (`connection.*`, `dataset.*`,
-`data_access.*`, `materialization.*`, `dataset.schema_changed`, `file_upload.*`), son todas las de
-F1. Las filas nunca llevan secretos, valores de parámetros ni filas de resultados. Una prueba
-comprueba que cada acción de la lista tiene su texto en los dos idiomas.
+Together with those of tasks 3, 5, 12, 13, 14, 16 and 17 (`connection.*`, `dataset.*`, `data_access.*`,
+`materialization.*`, `dataset.schema_changed`, `file_upload.*`), they are all of F1's. Rows never carry
+secrets, parameter values or result rows. A test checks that every action on the list has its text in
+both languages.
 
-Lo que **no** se audita, y por qué (propuesta): leer el catálogo guardado y ejecutar una consulta
-(el historial `query_run` ya es su rastro), y **cancelar una consulta larga**, que el ADR 0034
-dejó a esta tarea: cancelar lo que uno mismo pidió no cambia la configuración, y queda en el
-registro (`query.job.cancel_requested`).
+What is **not** audited, and why (proposal): reading the saved catalog and running a query (the
+`query_run` history is already their trace), and **cancelling a long query**, which ADR 0034 left to
+this task: cancelling what you requested yourself does not change the configuration, and it stays in the
+log (`query.job.cancel_requested`).
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **F2 (páginas):** una página que lea un dataset con precalentado encendido recibe de la caché lo
-  que dejó la cola, si su alcance de acceso es el de quien lo encendió. Si se quiere que el
-  precalentado sirva a todos los alcances, hay que decidir con qué alcance se calienta (hoy, el de
-  una persona).
-- **F4 (refrescos programados):** el precalentado es "recalcular al vencer"; la programación fina
-  (a esta hora, con estos valores) es de F4. Puede reemplazar `prewarm_next_at` por su propio
-  calendario sin cambiar `runQuery` (`cache: "fill"`).
-- **Lectura periódica del catálogo por la cola** (ADR 0037): no se hizo. `appJobs` es el lugar.
-- **Tarea 24 (carga):** medir el costo de la tarea de precalentado con muchos datasets (hoy, 10 por
-  minuto, uno tras otro) y de la limpieza con una instalación que genera más de 100.000
-  ejecuciones al día (el tope es 100.000 por hora).
-- **Otra acción de auditoría nueva:** va a `AUDIT_ACTIONS` con su texto en los dos idiomas.
-- **Cambiar la forma de una columna de `dataset`** que cuente al precalentado exige su migración;
-  no hay documento nuevo guardado, así que no hay versión de esquema que subir (ADR 0005).
+- **F2 (pages):** a page reading a dataset with prewarming on gets from the cache what the queue left,
+  if its access scope is that of whoever turned it on. If prewarming is meant to serve every scope, the
+  scope to warm with has to be decided (today, one person's).
+- **F4 (scheduled refreshes):** prewarming is "recompute on expiry"; fine-grained scheduling (at this
+  time, with these values) belongs to F4. It can replace `prewarm_next_at` with its own schedule without
+  changing `runQuery` (`cache: "fill"`).
+- **Periodic catalog reading through the queue** (ADR 0037): not done. `appJobs` is the place.
+- **Task 24 (load):** measure the cost of the prewarming task with many datasets (today, 10 per minute,
+  one after another) and of the cleanup on an installation generating more than 100,000 runs a day (the
+  cap is 100,000 per hour).
+- **Another new audit action:** it goes into `AUDIT_ACTIONS` with its text in both languages.
+- **Changing the shape of a `dataset` column** that counts for prewarming requires its migration; there
+  is no new saved document, so there is no schema version to raise (ADR 0005).
 
-## Propuestas (no estaban pedidas)
+## Proposals (not requested)
 
-- Permisos de la invalidación (`workspace.configure` para el espacio entero).
-- Precalentar con el alcance de quien lo enciende, sin actor del sistema.
-- Esperas de 1, 10 y 15 minutos, 10 datasets por vuelta, 5.000 filas por lote de limpieza.
-- `connection.tested`, que el registro interno pedía ("prueba") y no existía.
-- No auditar la cancelación de una consulta larga.
-- `QUERY_RUN_RETENTION_DAYS` por instalación, no por espacio.
+- Invalidation permissions (`workspace.configure` for the whole space).
+- Prewarming with the scope of whoever turns it on, without a system actor.
+- Waits of 1, 10 and 15 minutes, 10 datasets per round, 5,000 rows per cleanup batch.
+- `connection.tested`, which the internal log asked for ("test") and did not exist.
+- Not auditing the cancellation of a long query.
+- `QUERY_RUN_RETENTION_DAYS` per installation, not per space.
 
-## Lo que no cubre (queda abierto)
+## What it does not cover (remains open)
 
-- **"Servir y refrescar"** (entregar lo vencido mientras se refresca): no está; el ADR 0041 lo
-  dejaba a esta tarea o a F4. El precalentado cubre el caso de quien lo enciende; no el de un
-  lector que llega justo en el vencimiento.
-- **Un listado del historial** (`query_run`) y quién ve el campo `error`, que puede repetir un
-  valor de la fuente (ADR 0031 y 0036): no hay pantalla ni ruta, así que no hubo qué decidir. Quien
-  las escriba tiene que decidirlo; la retención solo acota cuánto dura.
-- **La carrera del trozo** (ADR 0040): un trozo que llega justo cuando la limpieza descarta su
-  subida puede quedar sin dueña en el almacén de archivos. No se cerró: pide tomar la fila de la
-  subida al guardar cada trozo.
-- **El análisis previo de una carga** (revisión): mientras se lee el archivo para averiguar los
-  tipos todavía no hay fila `loading`, así que una subida que justo cumple las 24 horas puede
-  perder sus trozos en esa ventana. Cerrarlo pide que `loadUpload` deje una marca antes de abrir
-  el archivo.
-- **La lectura periódica del catálogo** (ADR 0037).
-- **El precalentado no distingue "valores por defecto" de "los más usados"**: calienta solo la
-  llave de los valores por defecto.
-- Una limpieza de historial muy grande (más de 100.000 filas vencidas) tarda varias horas en
-  ponerse al día.
+- **"Serve and refresh"** (delivering expired data while it is refreshed): not included; ADR 0041 left
+  it to this task or to F4. Prewarming covers the case of whoever turns it on; not a reader who arrives
+  right at expiry.
+- **A listing of the history** (`query_run`) and who sees the `error` field, which may repeat a value
+  from the source (ADR 0031 and 0036): there is no screen or route, so there was nothing to decide.
+  Whoever writes them has to decide it; retention only bounds how long it lasts.
+- **The part race** (ADR 0040): a part arriving just as the cleanup discards its upload can be left
+  ownerless in the file store. It was not closed: it requires locking the upload's row when saving each
+  part.
+- **The pre-analysis of a load** (review): while the file is read to find out the types there is no
+  `loading` row yet, so an upload that is just turning 24 hours old can lose its parts in that window.
+  Closing it requires `loadUpload` to leave a mark before opening the file.
+- **Periodic catalog reading** (ADR 0037).
+- **Prewarming does not distinguish "default values" from "the most used ones"**: it only warms the key
+  for the default values.
+- A very large history cleanup (more than 100,000 expired rows) takes several hours to catch up.
 
-## Cómo se prueba
+## How it is tested
 
-- `cache-operations.test.ts` (21; eran 18 al entregar), con la base de verdad, la caché de Postgres y una fuente que
-  cuenta consultas: invalidar cada alcance vuelve a la fuente solo en su alcance; cada
-  invalidación deja su fila con su autora; quien no puede (lector, editor sobre una conexión o
-  sobre todo, objetivo de otro espacio) no invalida ni deja fila; si la caché falla, no queda
-  fila. Precalentado: calcula lo vencido y otra persona del mismo alcance lo recibe de la caché
-  sin otra consulta (con el control sin precalentar); no deja filas mientras lo guardado vale; al
-  vencer vuelve a calcular; se recompone tras invalidar; dos instancias a la vez, una consulta;
-  no mira lo no publicado ni lo que no guarda; quien lo encendió ya no es miembro; una falla
-  espera 15 minutos; con una política de acceso, otro alcance no recibe lo calentado. Desde la
-  revisión: quien perdió el permiso espera una hora, sin política que guarde espera diez minutos
-  y una señal cancelada no calcula nada.
-- `retention-and-audit.test.ts` (14; eran 11), por `handleTick`, que es por donde corre la cola: 91 días
-  se va y 89 queda; con 30 días se va lo de 40; por espacio y en más de un lote (5.200 filas);
-  `housekeeping`, `query.prewarm` y `file_upload.sweep` dejan su corrida en `job_run`; la subida
-  vencida y sus trozos se van, la reciente y la ya cargada quedan; probar y leer el catálogo
-  dejan su fila sin datos de la fuente (ni con una prueba que falla); cada acción tiene su texto
-  en los dos idiomas; y, desde la revisión, la limpieza de subidas no toca la de una conexión con
-  una carga en curso (sí la de una carga trabada pasado su plazo, ni la de otra conexión).
-- `connection-boundary.test.ts`: `prewarm.ts` entra a la lista de quienes llaman al motor.
-- `jobs.test.ts`, `dataset-client.test.ts` y `datasets-ui.test.tsx`: el conteo nuevo de la
-  limpieza, las rutas del cliente y el botón en los dos idiomas.
-- `e2e/cache.spec.ts` (+1): desde la pantalla y la API de la app construida, invalidar un dataset,
-  una conexión y todo; un dataset ajeno da 404; encender el precalentado y, con una llamada del
-  programador, el siguiente lector recibe lo calentado de la caché; la auditoría muestra las cuatro
-  invalidaciones y el cambio de precalentado.
+- `cache-operations.test.ts` (21; there were 18 at delivery), with the real database, the Postgres cache
+  and a source that counts queries: invalidating each scope goes back to the source only within that
+  scope; each invalidation leaves its row with its author; whoever lacks permission (a reader, an editor
+  on a connection or on everything, a target from another space) neither invalidates nor leaves a row;
+  if the cache fails, no row is left. Prewarming: it computes what expired and another person of the
+  same scope gets it from the cache without another query (with the control without prewarming); it
+  leaves no rows while what was saved is valid; on expiry it computes again; it recovers after
+  invalidating; two instances at once, one query; it does not look at unpublished datasets or ones that
+  save nothing; whoever turned it on is no longer a member; a failure waits 15 minutes; with an access
+  policy, another scope does not receive what was warmed. Since the review: whoever lost the permission
+  waits an hour, with no policy that saves it waits ten minutes and a cancelled signal computes nothing.
+- `retention-and-audit.test.ts` (14; there were 11), through `handleTick`, which is where the queue
+  runs: 91 days is removed and 89 stays; with 30 days the 40-day one is removed; per space and in more
+  than one batch (5,200 rows); `housekeeping`, `query.prewarm` and `file_upload.sweep` leave their
+  execution in `job_run`; the expired upload and its parts are removed, the recent one and the already
+  loaded one remain; testing and reading the catalog leave their row without source data (not even with
+  a failing test); each action has its text in both languages; and, since the review, the upload cleanup
+  does not touch those of a connection with a load in progress (it does touch those of a load stuck past
+  its deadline, and those of another connection).
+- `connection-boundary.test.ts`: `prewarm.ts` joins the list of those that call the engine.
+- `jobs.test.ts`, `dataset-client.test.ts` and `datasets-ui.test.tsx`: the new cleanup count, the
+  client's routes and the button in both languages.
+- `e2e/cache.spec.ts` (+1): from the screen and the API of the built app, invalidating a dataset, a
+  connection and everything; someone else's dataset gives 404; turning prewarming on and, with a
+  scheduler call, the next reader gets what was warmed from the cache; the audit log shows the four
+  invalidations and the prewarming change.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión en frío, a ciegas, de esta construcción y de otra de la misma tarea que no entra a
-`main` (el piloto de la tarea 19). Nada grave: la condición de terminada se cumple (cada acción
-nueva aparece en la auditoría y la limpieza corre por la cola, por `handleTick`). Lo que sigue
-son menores; lo marcado como propuesta no estaba pedido.
+Cold, blind review of this build and of another build of the same task that does not go into `main`
+(task 19's pilot). Nothing serious: the done criterion is met (each new action appears in the audit log
+and the cleanup runs through the queue, via `handleTick`). What follows are minor items; anything marked
+as a proposal was not requested.
 
-Comprobado sin dejar nada en el repo: se quitó de a una cada fila de auditoría nueva (las seis),
-el paso de la retención y de las tareas de la app por `handleTick`, y 14 defensas del precalentado
-y de la invalidación. Todas hacían fallar alguna prueba salvo cuatro (abajo), que ya la tienen.
+Checked, without leaving anything in the repo: each new audit row was removed one at a time (all six),
+the retention step and the app tasks step through `handleTick`, and 14 defenses of prewarming and
+invalidation. All made some test fail except four (below), which now have one.
 
-1. **La limpieza de subidas no quita las de una conexión con una carga en curso** (propuesta). La
-   subida que se carga no lleva `table_name` hasta el final, así que desde fuera es igual a una
-   abandonada: una que justo cumplía las 24 horas perdía sus trozos y su fila a mitad de la
-   carga. Ahora `sweepStaleUploads` salta las de una conexión con una fila `loading` iniciada
-   hace menos de `MATERIALIZATION_MAX_LOAD_MS`; una fila trabada más allá de ese plazo no frena a
-   nadie. Cubre la carga a la base, no el análisis previo (arriba, "Lo que no cubre"). Prueba
-   escrita antes, que falló sin el arreglo; otras dos fijan que una carga trabada y la de otra
-   conexión no protegen.
-2. **Cuatro defensas del precalentado sin prueba** (propuesta de pruebas, sin cambio de código):
-   la espera de una hora de quien perdió el permiso, la de diez minutos sin política que guarde,
-   la señal cancelada y la comprobación de `query.edit` antes de ejecutar. Quitar cualquiera de
-   las cuatro no hacía fallar nada; ahora cada una tiene su prueba y falla sin su defensa.
-3. **Una clave de texto sin uso** (`cache.prewarm.enabledBy`), quitada de es y en.
-4. **El ADR decía de menos**: eran 18 pruebas en `cache-operations.test.ts`, no 17, y la limpieza
-   del historial deja una fila por espacio **y por lote**, no una por espacio.
+1. **The upload cleanup does not remove those of a connection with a load in progress** (proposal). The
+   upload being loaded does not carry `table_name` until the end, so from outside it looks the same as
+   an abandoned one: one just turning 24 hours old lost its parts and its row in the middle of the load.
+   Now `sweepStaleUploads` skips those of a connection with a `loading` row started less than
+   `MATERIALIZATION_MAX_LOAD_MS` ago; a row stuck past that deadline stops nobody. It covers the load
+   into the database, not the pre-analysis (above, "What it does not cover"). A test written first,
+   which failed without the fix; two more pin down that a stuck load and one of another connection do
+   not protect.
+2. **Four prewarming defenses without a test** (proposal for tests, no code change): the one-hour wait
+   for whoever lost the permission, the ten-minute one with no policy that saves, the cancelled signal
+   and the `query.edit` check before running. Removing any of the four made nothing fail; now each has
+   its test and fails without its defense.
+3. **An unused text key** (`cache.prewarm.enabledBy`), removed from es and en.
+4. **The ADR understated**: there were 18 tests in `cache-operations.test.ts`, not 17, and the history
+   cleanup leaves one row per space **and per batch**, not one per space.
 
-Anotado, sin cambio:
+Noted, without change:
 
-- **`query_run.pruned` es una fila por hora y por espacio, para siempre.** La auditoría no tiene
-  retención y esa fila es de mantención, no de un cambio de nadie: con el tiempo empuja hacia
-  abajo las filas que sí lo son. Se puede filtrar por acción. Si estorba, se puede dejar una por
-  día. Decide el equipo.
-- **Cada prueba de conexión deja una fila**, y se puede probar muy seguido (la prueba tiene su
-  límite de intentos, no el de la auditoría).
-- **Un parámetro sin valor por defecto** falla en cada intento del precalentado (cada 15 minutos).
-  Queda a la vista en el historial, pero la pantalla no lo avisa.
-- Con un entorno de pruebas justo de conexiones (100 en el Postgres de prueba), una de las
-  cuatro corridas completas de `pnpm test` hechas en la revisión falló en
-  `query-cache-files.test.ts` por "remaining connection slots": no toca esta tarea y pasó en las
-  otras tres.
+- **`query_run.pruned` is one row per hour per space, forever.** The audit log has no retention and that
+  row is maintenance, not anyone's change: over time it pushes down the rows that are. It can be
+  filtered by action. If it gets in the way, it can be reduced to one per day. The team decides.
+- **Each connection test leaves a row**, and testing can be done very often (the test has its own
+  attempt limit, not one for the audit log).
+- **A parameter without a default value** fails on every prewarming attempt (every 15 minutes). It stays
+  visible in the history, but the screen does not warn about it.
+- In a test environment tight on connections (100 in the test Postgres), one of the four full
+  `pnpm test` runs done in the review failed in `query-cache-files.test.ts` with "remaining connection
+  slots": it does not touch this task and passed in the other three.

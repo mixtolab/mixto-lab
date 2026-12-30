@@ -1,11 +1,11 @@
 /**
- * La condición de la tarea 17 de F1: un archivo de un millón de filas se carga y se consulta con
- * SQL. El archivo es un CSV inventado de cinco columnas (unos 55 megabytes) que pasa por el camino
- * de verdad: se sube por trozos, se mira de antemano, se carga al almacén de materialización con
- * su rol aislado y se consulta con el motor, con sus límites y su decisión de acceso.
+ * The condition of task 17 of F1: a file of a million rows is loaded and queried with SQL. The file
+ * is a made-up CSV of five columns (some 55 megabytes) that goes through the real path: it is
+ * uploaded in chunks, looked at beforehand, loaded to the materialization store with its isolated
+ * role and queried with the engine, with its limits and its access decision.
  *
- * La prueba afirma cuentas, no tiempos: los tiempos de cada paso se imprimen (prefijo `[millón]`)
- * y van a la bitácora y al PR.
+ * The test asserts counts, not times: the time of each step is printed (prefix `[millón]`) and goes
+ * to the log and the PR.
  */
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -75,14 +75,14 @@ afterAll(async () => {
 const seconds = (from: number) => ((performance.now() - from) / 1000).toFixed(2);
 const say = (line: string) => console.info(`[millón] ${line}`);
 
-/** Cents como se escribe un decimal de dos cifras: `12345.60`. */
+/** Cents as a two-figure decimal is written: `12345.60`. */
 const money = (cents: number) =>
   `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
 
 describe("un archivo de un millón de filas", () => {
   it("se sube, se carga y se consulta con SQL", async () => {
-    // El archivo: id, cliente, región, monto y fecha, con lo que saldrá de cada consulta
-    // calculado a la vez, por fuera de la base.
+    // The file: id, customer, region, amount and date, with what will come out of each query
+    // calculated at once, outside the database.
     const made = performance.now();
     const lines: string[] = ["id,cliente,region,monto,fecha"];
     const centsByRegion = new Array<number>(REGIONS).fill(0);
@@ -117,7 +117,7 @@ describe("un archivo de un millón de filas", () => {
       logger,
       files: createDiskFileStore(folder),
       store,
-      // Los techos de la instalación por defecto.
+      // The default installation ceilings.
       limits: { maxUploadBytes: 200 * 1024 * 1024, maxRows: 5_000_000 },
     };
     const queryDeps: QueryRunDeps = {
@@ -154,7 +154,7 @@ describe("un archivo de un millón de filas", () => {
     const target = { workspaceId, connectionId };
     role = (await store.placeOf(target)).role;
 
-    // 1. Subir, por trozos, como lo hace la pantalla.
+    // 1. Upload, in chunks, as the screen does.
     let started = performance.now();
     const { upload: announced } = await startUpload(deps, owner, {
       ...target,
@@ -176,7 +176,7 @@ describe("un archivo de un millón de filas", () => {
       `subir: ${announced.partCount} trozos de ${announced.partSize / 1024 / 1024} MB en ${seconds(started)} s`,
     );
 
-    // 2. La vista previa: mira las cinco columnas en todo el archivo para saber su tipo.
+    // 2. The preview: looks at the five columns in the whole file to know their type.
     started = performance.now();
     const preview = await previewUpload(deps, owner, {
       ...target,
@@ -193,7 +193,7 @@ describe("un archivo de un millón de filas", () => {
     ]);
     expect(preview.rows).toHaveLength(20);
 
-    // 3. Cargar al almacén, con los tipos que se confirmaron.
+    // 3. Load to the store, with the confirmed types.
     started = performance.now();
     const progress: LoadProgress[] = [];
     const loaded = await loadUpload(deps, owner, {
@@ -211,7 +211,7 @@ describe("un archivo de un millón de filas", () => {
     expect(loaded).toMatchObject({ table: "ventas", status: "ready", rowCount: ROWS });
     expect(progress.at(-1)).toMatchObject({ phase: "loading", rows: ROWS });
 
-    // 4. Consultar con SQL por el motor.
+    // 4. Query with SQL through the engine.
     const adHoc = (text: string): QueryRunRequest => ({
       target: { kind: "ad_hoc", connectionId, text, parameters: [] },
       params: {},
@@ -261,7 +261,7 @@ describe("un archivo de un millón de filas", () => {
       ],
     ]);
 
-    // El tope de filas de la instalación corta una consulta que devuelve de más.
+    // The installation row cap cuts a query that returns too many.
     const wide = await timed("todo el archivo, con el tope de filas", "select * from ventas");
     expect(wide.truncated).toBe(true);
     expect(wide.truncatedBy).toBe("rows");

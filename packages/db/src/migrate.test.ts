@@ -1,10 +1,10 @@
 /**
- * Cómo se ordenan las migraciones (ADR 0054): de a una aunque varias instancias partan a la vez
- * sobre una base vacía, sin nada a medias si quien tiene el turno muere, y con el mismo diario que
- * deja drizzle. Que un rol sin permisos no pueda tomar el turno se prueba con el almacén de
- * verdad, en `@mixto/platform` (`materialization/migration-order.test.ts`).
+ * How migrations are ordered (ADR 0054): one at a time even if several instances start at once on
+ * an empty database, with nothing half done if whoever has the turn dies, and with the same journal
+ * drizzle leaves. That a role without permissions cannot take the turn is tested with the real
+ * store, in `@mixto/platform` (`materialization/migration-order.test.ts`).
  *
- * Cada prueba crea y migra sus propias bases dentro del cuerpo, así que lleva su propio plazo
+ * Each test creates and migrates its own databases inside the body, so it carries its own deadline
  * (ADR 0042).
  */
 import { spawn } from "node:child_process";
@@ -27,11 +27,11 @@ import {
 } from "./test-database";
 
 const DB_TIMEOUT_MS = 30_000;
-/** Las migraciones de verdad, como las lee drizzle. */
+/** The real migrations, as drizzle reads them. */
 const MIGRATIONS = readMigrationFiles({ migrationsFolder: MIGRATIONS_DIR });
-/** Cada migración de la carpeta con su nombre: para editar una en la copia de una prueba. */
+/** Each migration of the folder with its name: to edit one in a test's copy. */
 const EXPECTED = expectedMigrations(MIGRATIONS_DIR, MIGRATIONS);
-/** Una migración pendiente que deja una tabla: si la tabla existe, se aplicó. */
+/** A pending migration that leaves a table: if the table exists, it was applied. */
 const PENDING_TABLE = "mixto_prueba_pendiente";
 const pendingFolder = () =>
   migrationsFolderWith([
@@ -40,7 +40,7 @@ const pendingFolder = () =>
       sql: `CREATE TABLE "${PENDING_TABLE}" (n integer);\n--> statement-breakpoint\nINSERT INTO "${PENDING_TABLE}" VALUES (1);`,
     },
   ]);
-/** Una migración que deja algo hecho y después se queda corriendo: para cortarla a mitad. */
+/** A migration that leaves something done and then keeps running: to cut it halfway. */
 const halfDoneFolder = () =>
   migrationsFolderWith([
     {
@@ -50,8 +50,8 @@ const halfDoneFolder = () =>
   ]);
 
 /**
- * Como migraba la versión anterior (el `runMigrations` que estaba en main): un candado
- * suelto de número fijo y el `migrate` de drizzle, que lee el diario antes de abrir su transacción.
+ * As the previous version migrated (the `runMigrations` that was on main): a loose lock of fixed
+ * number and drizzle's `migrate`, which reads the journal before opening its transaction.
  */
 async function migrateAsBefore90(db: Database, migrationsFolder: string): Promise<void> {
   const client = await db.$client.connect();
@@ -67,11 +67,12 @@ async function migrateAsBefore90(db: Database, migrationsFolder: string): Promis
   }
 }
 
-/** La compuerta de la prueba de las dos versiones: la prueba la toma y la suelta. */
+/** The gate of the two-versions test: the test takes it and releases it. */
 const GATE = 4_190_000_001;
 /**
- * Una migración que solo cambia datos (nada en ella choca con otra igual) y después se queda en
- * la compuerta: así las dos versiones ya la aplicaron, sin confirmar, cuando la prueba las suelta.
+ * A migration that only changes data (nothing in it clashes with an equal one) and then stays at
+ * the gate: that way both versions have already applied it, uncommitted, when the test releases
+ * them.
  */
 const dataOnlyFolder = () =>
   migrationsFolderWith([
@@ -81,7 +82,7 @@ const dataOnlyFolder = () =>
     },
   ]);
 
-/** Los índices únicos y válidos que el diario tiene sobre la fecha sola. */
+/** The unique and valid indexes the journal has on the date alone. */
 async function onceIndexes(db: Database): Promise<number> {
   const result = await db.$client.query<{ n: number }>(
     `select count(*)::int as n
@@ -101,7 +102,7 @@ async function journalOf(db: Database): Promise<{ hash: string; created_at: stri
   return result.rows;
 }
 
-/** Cada migración de la carpeta quedó anotada una vez, en orden, y ninguna más. */
+/** Each migration of the folder was noted once, in order, and no more. */
 async function expectAppliedOnce(db: Database): Promise<void> {
   expect(await journalOf(db)).toEqual(
     MIGRATIONS.map((migration) => ({
@@ -117,9 +118,9 @@ async function tableExists(db: Database, name: string): Promise<boolean> {
 }
 
 /**
- * Espera a que `probe` devuelva algo; si no pasa en el plazo, falla diciendo qué esperaba. El
- * plazo queda cerca del de cada prueba (30 s), para que con el equipo cargado venza la prueba y no
- * esta espera.
+ * Waits for `probe` to return something; if it does not happen within the deadline, it fails saying
+ * what it was waiting for. The deadline stays close to each test's (30 s), so that with the machine
+ * loaded the test expires and not this wait.
  */
 async function waitFor<T>(
   what: string,
@@ -135,7 +136,7 @@ async function waitFor<T>(
   }
 }
 
-/** El proceso del servidor que corre una sentencia como `pattern`, si hay uno. */
+/** The server process running a statement like `pattern`, if there is one. */
 async function runningPid(db: Database, pattern: string): Promise<number | undefined> {
   const result = await db.$client.query<{ pid: number }>(
     `select pid from pg_stat_activity
@@ -146,7 +147,7 @@ async function runningPid(db: Database, pattern: string): Promise<number | undef
   return result.rows[0]?.pid;
 }
 
-/** Cuántos procesos del servidor esperan un candado en una sentencia como `pattern`. */
+/** How many server processes wait for a lock in a statement like `pattern`. */
 async function waitingOn(db: Database, pattern: string): Promise<number> {
   const result = await db.$client.query<{ n: number }>(
     `select count(*)::int as n from pg_stat_activity
@@ -156,14 +157,14 @@ async function waitingOn(db: Database, pattern: string): Promise<number> {
   return result.rows[0]?.n ?? 0;
 }
 
-/** Para `waitFor`: algo cuando ya hay al menos `wanted` esperando. */
+/** For `waitFor`: something when there are already at least `wanted` waiting. */
 async function atLeast(wanted: number, count: Promise<number>): Promise<true | undefined> {
   return (await count) >= wanted ? true : undefined;
 }
 
 /**
- * Lo que hay en el esquema del diario: cada relación con su clase, las columnas del diario y sus
- * índices. Para comparar una base con otra.
+ * What there is in the journal schema: each relation with its class, the journal columns and its
+ * indexes. To compare one database with another.
  */
 async function journalShape(db: Database): Promise<string[]> {
   const result = await db.$client.query<{ line: string }>(
@@ -194,9 +195,9 @@ async function withEmptyDatabase(work: (t: TestDatabase) => Promise<void>): Prom
 }
 
 describe("el turno de las migraciones", () => {
-  // Las tres formas de partir a la vez sobre una base vacía. En las dos últimas, una tercera
-  // conexión crea lo que el turno necesita y no confirma: las dos instancias quedan esperando en
-  // su propia creación y, al confirmar, las dos se encuentran con que otra ya lo creó.
+  // The three ways of starting at once on an empty database. In the last two, a third connection
+  // creates what the turn needs and does not commit: both instances stay waiting in their own
+  // creation and, on committing, both find that another already created it.
   it.each([
     { case: "sin nada en medio", hold: [] },
     {
@@ -247,11 +248,11 @@ describe("el turno de las migraciones", () => {
     DB_TIMEOUT_MS,
   );
 
-  // La carrera del ADR 0180. Crear el diario mira primero si el nombre de la tabla está
-  // tomado y después si lo está el de su tipo de fila. Si la otra creación se confirma justo entre
-  // medio, la base contesta «type already exists» (42710). Con la máquina libre ese hueco dura muy
-  // poco; `raceInTheGap` lo abre con un freno que no depende de la caché del catálogo de la
-  // instancia (ADR 0188) y falla si la instancia no chocó ahí.
+  // The race of ADR 0180. Creating the journal looks first whether the table name is taken and then
+  // whether that of its row type is. If the other creation commits right in between, the database
+  // answers «type already exists» (42710). With the machine free that gap lasts very little;
+  // `raceInTheGap` opens it with a brake that does not depend on the instance's catalog cache (ADR
+  // 0188) and fails if the instance did not collide there.
   it(
     "una instancia que crea el diario mientras otra lo confirma entre medio termina bien y deja lo mismo que si migrara sola",
     async () => {
@@ -273,7 +274,7 @@ describe("el turno de las migraciones", () => {
               ),
             run: () => runMigrations(instance),
           });
-          // Chocó en el hueco (`raceInTheGap` lo comprueba) y siguió por lo que quedó.
+          // It collided in the gap (`raceInTheGap` checks it) and went on with what was left.
           expect(race.failures.map((failure) => failure.message)).toContain(
             'type "__drizzle_migrations" already exists',
           );
@@ -289,8 +290,9 @@ describe("el turno de las migraciones", () => {
     2 * DB_TIMEOUT_MS,
   );
 
-  // Decidir por lo que quedó no tapa una falla de verdad: si crear falla y el diario sigue sin
-  // estar, la falla llega tal cual. Fija una conducta que ya estaba (ADR 0180).
+  // Deciding by what was left does not cover up a real failure: if creating fails and the journal
+  // is still not there, the failure arrives as is. It fixes a behavior that was already there (ADR
+  // 0180).
   it(
     "si crear el diario falla y el diario no está, la falla llega y no se aplica nada",
     async () => {
@@ -313,13 +315,13 @@ describe("el turno de las migraciones", () => {
         const first = createDatabase(t.url, { poolMax: 1 });
         const second = createDatabase(t.url, { poolMax: 1 });
         try {
-          // La primera aplica todas las migraciones y se queda en la última, con el turno.
+          // The first applies all the migrations and stays on the last one, with the turn.
           const cut = runMigrations(first, slow.folder);
           cut.catch(() => {});
           const pid = await waitFor("the first instance to reach the slow migration", () =>
             runningPid(t.db, "%pg_sleep(600)%"),
           );
-          // La segunda espera su turno.
+          // The second waits its turn.
           const after = runMigrations(second);
           after.catch(() => {});
           await waitFor("the second instance to wait for its turn", () =>
@@ -333,7 +335,7 @@ describe("el turno de las migraciones", () => {
           await closeDatabase(second);
           slow.remove();
         }
-        // De lo que hizo la primera no quedó nada: la segunda aplicó todo, una vez.
+        // Nothing of what the first did was left: the second applied everything, once.
         expect(await tableExists(t.db, "mixto_prueba_a_medias")).toBe(false);
         await expectAppliedOnce(t.db);
       });
@@ -341,9 +343,9 @@ describe("el turno de las migraciones", () => {
     DB_TIMEOUT_MS,
   );
 
-  // Arranca un proceso de Node aparte y espera que la base revise la conexión (cada 5 s): pasa
-  // de los 30 s de las demás con el equipo cargado. Sin la revisión, la sentencia en curso
-  // seguiría diez minutos con el turno tomado y la prueba vencería.
+  // It starts a separate Node process and waits for the database to check the connection (every 5
+  // s): it passes the 30 s of the others with the machine loaded. Without the check, the statement
+  // in progress would go on ten minutes with the turn taken and the test would expire.
   it("si el proceso que migra muere, la base suelta su turno sin esperar a que termine la sentencia en curso", async () => {
     const slow = halfDoneFolder();
     await withEmptyDatabase(async (t) => {
@@ -379,7 +381,7 @@ describe("el turno de las migraciones", () => {
           () => runningPid(t.db, "%pg_sleep(600)%"),
           45_000,
         ).catch((error: unknown) => {
-          // Si el proceso hijo no llegó, lo que escribió dice por qué.
+          // If the child process did not arrive, what it wrote says why.
           throw new Error(`${String(error)}; child stderr: ${stderr}`);
         });
         const after = runMigrations(second);
@@ -390,7 +392,7 @@ describe("el turno de las migraciones", () => {
         child.kill("SIGKILL");
         await exited;
         await after;
-        // El proceso del servidor de la que murió ya no está.
+        // The server process of the one that died is no longer there.
         expect(
           (await t.db.$client.query("select 1 from pg_stat_activity where pid = $1", [pid]))
             .rowCount,
@@ -405,8 +407,9 @@ describe("el turno de las migraciones", () => {
     });
   }, 60_000);
 
-  // Con plazos cortos puestos en la base, la segunda instancia espera su turno más que esos plazos
-  // y termina; y la migración corre con los plazos de la base, no con los de la espera.
+  // With short deadlines set on the database, the second instance waits its turn longer than those
+  // deadlines and finishes; and the migration runs with the database deadlines, not with the wait
+  // ones.
   it(
     "la espera por el turno no tiene plazo, y las migraciones corren con los plazos de la base",
     async () => {
@@ -415,7 +418,8 @@ describe("el turno de las migraciones", () => {
           tag: "9000_con_plazos",
           sql: [
             `CREATE TABLE "mixto_prueba_plazos" AS SELECT current_setting('lock_timeout') AS lock_timeout, current_setting('statement_timeout') AS statement_timeout;`,
-            // Tiene el turno unos cinco segundos, con sentencias que caben en el plazo de la base.
+            // It has the turn for some five seconds, with statements that fit within the database
+            // deadline.
             ...Array.from({ length: 10 }, () => "SELECT pg_sleep(0.5);"),
           ].join("\n--> statement-breakpoint\n"),
         },
@@ -454,10 +458,10 @@ describe("el turno de las migraciones", () => {
     DB_TIMEOUT_MS,
   );
 
-  // El turno ordena a quienes lo toman. La versión anterior no lo toma, y la nueva no toma
-  // el número de aquella: sobre una base atrasada respecto de las dos, las dos encuentran
-  // pendiente la misma migración. Lo que impide que quede aplicada dos veces es el diario, que no
-  // admite la misma dos veces (ADR 0054, "Cambios de la revisión").
+  // The turn orders those who take it. The previous version does not take it, and the new one does
+  // not take that one's number: on a database behind both, both find the same migration pending.
+  // What prevents it from being applied twice is the journal, which does not admit the same one
+  // twice (ADR 0054, "Changes from the review").
   it.each([
     { order: "la nueva primero", newFirst: true },
     { order: "la vieja primero", newFirst: false },
@@ -466,7 +470,7 @@ describe("el turno de las migraciones", () => {
     async ({ newFirst }) => {
       const pending = dataOnlyFolder();
       await withEmptyDatabase(async (t) => {
-        // Una base que migró la versión vieja: su diario es el de drizzle, sin nada más.
+        // A database the old version migrated: its journal is drizzle's, with nothing more.
         await migrateAsBefore90(t.db, MIGRATIONS_DIR);
         expect(await onceIndexes(t.db)).toBe(0);
         await t.db.$client.query('CREATE TABLE "mixto_prueba_una_vez" (n integer)');
@@ -490,12 +494,12 @@ describe("el turno de las migraciones", () => {
           await parked(1);
           const second = start(!newFirst);
           await parked(2);
-          // Las dos ya aplicaron la migración, cada una en su transacción. Ahora siguen.
+          // Both already applied the migration, each in its transaction. Now they go on.
           await gate.query("select pg_advisory_unlock($1)", [GATE]);
           const [ofNew, ofOld] = newFirst ? [first, second] : [second, first];
           await ofNew;
-          // La vieja llega a anotar lo que la nueva ya anotó: la base la rechaza y deshace lo
-          // que hizo.
+          // The old one gets to note what the new one already noted: the database rejects it and
+          // undoes what it did.
           await expect(ofOld).rejects.toMatchObject({ cause: { code: "23505" } });
         } finally {
           await gate.query("select pg_advisory_unlock_all()").catch(() => {});
@@ -523,7 +527,7 @@ describe("el turno de las migraciones", () => {
       const ours = await createTestDatabase();
       const repeated = await createTestDatabase({ migrate: false });
       try {
-        // Correrlo otra vez no suma otro índice.
+        // Running it again does not add another index.
         await runMigrations(ours.db);
         expect(await onceIndexes(ours.db)).toBe(1);
         await expect(
@@ -533,7 +537,7 @@ describe("el turno de las migraciones", () => {
           ),
         ).rejects.toMatchObject({ code: "23505" });
 
-        // Un diario que ya trae una migración anotada dos veces: no se sigue sobre él.
+        // A journal that already brings a migration noted twice: one does not go on over it.
         await migrateAsBefore90(repeated.db, MIGRATIONS_DIR);
         await repeated.db.$client.query(
           `insert into drizzle.__drizzle_migrations (hash, created_at)
@@ -567,7 +571,7 @@ describe("el turno de las migraciones", () => {
         await expectAppliedOnce(byDrizzle.db);
         await expectAppliedOnce(ours.db);
 
-        // Sobre lo que dejó el otro, cada uno aplica solo la que falta.
+        // Over what the other left, each one applies only the missing one.
         await runMigrations(byDrizzle.db, extra.folder);
         await drizzleMigrate(drizzle(ours.db.$client), { migrationsFolder: extra.folder });
         const expected = readMigrationFiles({ migrationsFolder: extra.folder }).map(
@@ -577,7 +581,7 @@ describe("el turno de las migraciones", () => {
         expect(await journalOf(ours.db)).toEqual(expected);
         expect(await tableExists(byDrizzle.db, "mixto_prueba_una_mas")).toBe(true);
 
-        // Correrlo otra vez no hace nada.
+        // Running it again does nothing.
         await runMigrations(byDrizzle.db, extra.folder);
         expect(await journalOf(byDrizzle.db)).toEqual(expected);
       } finally {
@@ -590,20 +594,23 @@ describe("el turno de las migraciones", () => {
   );
 });
 
-/** Lo que ve quien opera cuando la base no es la de los archivos (ADR 0061). */
+/** What whoever operates sees when the database is not that of the files (ADR 0061). */
 describe("las huellas de lo ya aplicado", () => {
-  /** La última de las migraciones de verdad, y la primera: los dos extremos de lo aplicado. */
+  /** The last of the real migrations, and the first: the two ends of what was applied. */
   const FIRST = 0;
   const LAST = EXPECTED.length - 1;
 
-  /** Edita en la copia de una carpeta el archivo de una migración, como lo haría quien la cambia. */
+  /** Edits in the copy of a folder the file of a migration, as whoever changes it would. */
   function edit(folder: string, index: number): string {
     const tag = EXPECTED[index]?.tag ?? "";
     appendFileSync(join(folder, `${tag}.sql`), "\n-- editada después de aplicarse\n");
     return tag;
   }
 
-  /** Falló sin aplicar nada: la migración pendiente no está y el diario es el de antes. */
+  /**
+   * It failed without applying anything: the pending migration is not there and the journal is the
+   * previous one.
+   */
   async function expectUntouched(db: Database, before: { hash: string; created_at: string }[]) {
     expect(await tableExists(db, PENDING_TABLE)).toBe(false);
     expect(await journalOf(db)).toEqual(before);
@@ -656,12 +663,13 @@ describe("las huellas de lo ya aplicado", () => {
             foundHash: before[index]?.hash,
           },
         ]);
-        // El error dice qué migración, qué huella esperaba, cuál encontró y qué hacer.
+        // The error says which migration, what fingerprint it expected, which it found and what to
+        // do.
         expect(error.message).toContain(tag);
         expect(error.message).toContain(edited?.hash);
         expect(error.message).toContain(before[index]?.hash);
         expect(error.message).toContain("ADR 0048");
-        // Ni la dirección de la base ni su contraseña, ni el SQL de la migración.
+        // Neither the database address nor its password, nor the migration's SQL.
         const url = new URL(t.url);
         expect(error.message).not.toContain(t.url);
         if (url.password !== "") expect(error.message).not.toContain(url.password);
@@ -692,9 +700,9 @@ describe("las huellas de lo ya aplicado", () => {
     DB_TIMEOUT_MS,
   );
 
-  // Volver a una versión anterior de la app después de migrar: la base trae lo que los archivos no
-  // tienen. Falla y no aplica nada, tenga o no algo pendiente la versión vieja (ADR 0061): en el
-  // primer caso no tiene nada, en los otros dos sí.
+  // Going back to an earlier version of the app after migrating: the database brings what the files
+  // do not have. It fails and applies nothing, whether or not the old version has something pending
+  // (ADR 0061): in the first case it has nothing, in the other two it does.
   it.each([
     {
       case: "la base está más adelante que los archivos (se volvió a una versión anterior)",
@@ -754,7 +762,7 @@ describe("las huellas de lo ya aplicado", () => {
         expect(error.message).toContain("restore the backup");
         expect(error.message).not.toContain(t.url);
         await expectUntouched(t.db, before);
-        // Lo que había hecho la versión nueva queda como estaba: nadie lo tocó.
+        // What the new version had done stays as it was: nobody touched it.
         if (table !== undefined) expect(await tableExists(t.db, table)).toBe(true);
       } finally {
         pending.remove();
@@ -764,8 +772,8 @@ describe("las huellas de lo ya aplicado", () => {
     DB_TIMEOUT_MS,
   );
 
-  // Propuesta (ADR 0061): un archivo con fecha anterior a la última aplicada que la base nunca
-  // anotó, drizzle lo saltaría para siempre sin avisar.
+  // Proposal (ADR 0061): a file with a date earlier than the last applied one that the database
+  // never noted, drizzle would skip forever without warning.
   it(
     "con un archivo más viejo que la última aplicada y sin fila, falla sin aplicar nada y lo nombra",
     async () => {
@@ -801,14 +809,14 @@ describe("las huellas de lo ya aplicado", () => {
     DB_TIMEOUT_MS,
   );
 
-  // La comparación va dentro del turno: si la hiciera antes, la instancia que espera vería el
-  // diario de antes de que la otra anotara, y daría por pendiente lo que la otra ya aplicó con
-  // otro SQL.
+  // The comparison goes inside the turn: if it did it before, the waiting instance would see the
+  // journal from before the other noted, and would take as pending what the other already applied
+  // with another SQL.
   it(
     "la instancia que espera el turno compara con lo que la otra dejó anotado, no con lo de antes",
     async () => {
-      // Las dos traen una migración con la misma fecha y distinto SQL: solo una puede ser la
-      // aplicada. La primera se queda en la compuerta con el turno tomado.
+      // Both bring a migration with the same date and different SQL: only one can be the applied
+      // one. The first stays at the gate with the turn taken.
       const winner = migrationsFolderWith([
         {
           tag: "9000_extra",
@@ -885,12 +893,12 @@ describe("las huellas de lo ya aplicado", () => {
     DB_TIMEOUT_MS,
   );
 
-  // La base puede traer otro nivel de aislamiento por defecto (lo pone quien la opera, por base o
-  // por rol). Con `repeatable read` o `serializable`, una transacción mira la base como estaba en
-  // su primera sentencia: si la de migrar tomara ese nivel, la instancia que espera el turno
-  // leería el diario de antes de que la otra anotara (ADR 0061, "Cambios de la revisión").
+  // The database may bring another default isolation level (whoever operates it sets it, per
+  // database or per role). With `repeatable read` or `serializable`, a transaction looks at the
+  // database as it was at its first statement: if the migrating one took that level, the instance
+  // waiting for the turn would read the journal from before the other noted (ADR 0061, "Changes from the review").
   describe.each(["repeatable read", "serializable"])("con la base en %s por defecto", (level) => {
-    /** Una base de prueba cuyas conexiones nuevas parten con ese nivel de aislamiento. */
+    /** A test database whose new connections start with that isolation level. */
     async function createDatabaseAt(): Promise<TestDatabase> {
       const t = await createTestDatabase();
       const name = new URL(t.url).pathname.slice(1);
@@ -900,8 +908,9 @@ describe("las huellas de lo ya aplicado", () => {
       return t;
     }
 
-    // Volver a la versión anterior mientras la nueva todavía migra: la anterior espera el turno
-    // sin nada pendiente. Tiene que ver lo que la nueva anotó y negarse, no terminar en verde.
+    // Going back to the previous version while the new one is still migrating: the previous one
+    // waits for the turn with nothing pending. It has to see what the new one noted and refuse, not
+    // finish green.
     it(
       "la versión anterior que espera el turno ve lo que la nueva anotó y falla sin aplicar nada",
       async () => {

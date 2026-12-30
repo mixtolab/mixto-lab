@@ -1,8 +1,8 @@
 /**
- * Ningún componente de servidor dibuja un `<svg>` o un `<math>` (ADR 0147): su contenido puede
- * llegar en partes, y React escribe la parte que llega tarde dentro de un contenedor con
- * `style="display:none"`, que la política de contenido bloquea. El dibujo va en un archivo con
- * `"use client"`. La conducta se prueba en `app/w/[slug]/settings/appearance/partes-tarde.test.tsx`.
+ * No server component draws an `<svg>` or a `<math>` (ADR 0147): its content may arrive in parts,
+ * and React writes the part that arrives late inside a container with `style="display:none"`, which
+ * the content policy blocks. The drawing goes in a file with `"use client"`. The behavior is tested
+ * in `app/w/[slug]/settings/appearance/partes-tarde.test.tsx`.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, sep } from "node:path";
@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 
 const SRC = fileURLToPath(new URL(".", import.meta.url));
 
-/** Los que dibujan sin `"use client"`, cada uno con la razón por la que hoy no puede fallar. */
+/** Those that draw without `"use client"`, each with the reason it cannot fail today. */
 const EXCEPCIONES: ReadonlyMap<string, string> = new Map([
   [
     "components/logo.tsx",
@@ -19,7 +19,7 @@ const EXCEPCIONES: ReadonlyMap<string, string> = new Map([
   ],
 ]);
 
-/** El código sin los bloques de comentario ni las líneas que son solo un comentario. */
+/** The code without the comment blocks or the lines that are only a comment. */
 const sinComentarios = (source: string) =>
   source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 
@@ -34,7 +34,7 @@ describe("los dibujos de la app", () => {
     expect(dibujaSinSerDeCliente(dibujo)).toBe(true);
     expect(dibujaSinSerDeCliente("export const M = () => <math />;")).toBe(true);
     expect(dibujaSinSerDeCliente(`// nota\n"use client";\n${dibujo}`)).toBe(false);
-    // Un comentario que lo nombra no dibuja nada.
+    // A comment that names it draws nothing.
     expect(dibujaSinSerDeCliente("// un <svg> en un comentario\nexport {};")).toBe(false);
   });
 
@@ -47,8 +47,8 @@ describe("los dibujos de la app", () => {
   });
 
   it("el layout público sigue sin un límite de carga encima (lo que sostiene la excepción)", () => {
-    // Next solo pone un límite donde hay un `loading.tsx`, y envuelve lo que está debajo del
-    // layout de su carpeta: al layout público, que dibuja el logo, solo lo envolvería este.
+    // Next only sets a boundary where there is a `loading.tsx`, and it wraps what is below its
+    // folder's layout: the public layout, which draws the logo, would only be wrapped by this one.
     expect(existsSync(join(SRC, "app/loading.tsx"))).toBe(false);
     expect(readFileSync(join(SRC, "app/layout.tsx"), "utf8")).not.toContain("Suspense");
   });

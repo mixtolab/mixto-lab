@@ -1,282 +1,270 @@
-# 0119. La compuerta de pruebas desde main
+# 0119. The test gate from main
 
-Fecha: 2026-11-23. Estado: aceptada, revisada. N3, de mantenimiento, paso 2 de
-la propuesta de fondo. Cierra también otro cambio (las suites
-de S3 no se saltan calladas). Pasa por revisión propia: toca rutas sensibles (`ci.yml`, la compuerta
-misma y las pruebas de `packages/connectors/src/`). Lo marcado como propuesta no estaba pedido.
+Date: 2026-11-23. Status: accepted, reviewed. N3, of maintenance, step 2 of the underlying proposal. It
+also closes another change (the S3 suites are not skipped silently). It gets its own review: it touches
+sensitive paths (`ci.yml`, the gate itself and the tests of `packages/connectors/src/`). Anything marked
+as a proposal was not requested.
 
-## Qué pasaba
+## What was happening
 
-14 de 14 PR de la serie medida salieron con graves, y una parte venía de pruebas: aflojadas, que no
-corrían, o con cifras que escribía el agente ("N de M fallan con main") y nadie podía reproducir.
-Medido sobre main (8eaa112) antes de esta decisión:
+14 of 14 PRs in the measured series had serious findings, partly due to tests: loosened ones, ones that
+did not run, or figures the agent wrote ("N of M fail with main") and nobody could reproduce. Measured
+on main (8eaa112) before this decision:
 
-- 30 de 5380 pruebas de vitest no tenían ninguna aserción (8 archivos): 14 de tipos que solo mira
-  `tsc`, 5 que recorrían una lista vacía, y 4 que acababan de entrar con otro cambio.
-- 3 pruebas se saltaban siempre, también en GitHub: las de `transaction_timeout`, que piden Postgres
-  17 mientras todo el entorno usa el 16.
-- Un constructor corría sin `TEST_REDIS_URL` y saltaba, sin que se viera, 3 suites de Redis (unas 130
-  pruebas). Sin S3 se caía una suite entera de archivos y unos 12 recorridos.
-- Nada impedía que un PR cambiara `vitest.config.ts` (excluir archivos, subir plazos), borrara o
-  renombrara una prueba, agregara una marca de salto, o cambiara `biome.json`.
+- 30 of 5380 vitest tests had no assertion at all (8 files): 14 type tests only `tsc` examines, 5 that
+  iterated an empty list, and 4 that had just arrived with another change.
+- 3 tests were always skipped, on GitHub too: the `transaction_timeout` ones, which require Postgres 17
+  while the whole environment uses 16.
+- A builder ran without `TEST_REDIS_URL` and silently skipped 3 Redis suites (about 130 tests). Without
+  S3 a whole file suite and about 12 walkthroughs dropped out.
+- Nothing stopped a PR from changing `vitest.config.ts` (excluding files, raising timeouts), deleting or
+  renaming a test, adding a skip mark, or changing `biome.json`.
 
-## Decisión
+## Decision
 
-**Una compuerta, en `scripts/compuerta/`, que corre desde una copia de main y no desde el árbol del
-PR.** La lanza `~/.mixto/compuerta.sh` (su texto es `scripts/compuerta/lanzador.sh`): saca la carpeta
-`scripts/compuerta` del commit de main con `git archive` y la ejecuta sobre el árbol del PR ya juntado
-con main. Si main todavía no la trae, dice "no corre" (así entró el PR que la trajo); desde que la
-trae, es obligatoria. Lo que un PR cambie de la compuerta vale para el PR siguiente, no para él.
-En `ci.yml` se saca del commit base del PR con `git show`, igual.
+**A gate, in `scripts/compuerta/`, run from a copy of main, not from the PR's tree.**
+`~/.mixto/compuerta.sh` launches it (its text is `scripts/compuerta/lanzador.sh`): it extracts
+`scripts/compuerta` from the main commit with `git archive` and runs it on the PR's tree already merged
+with main. If main lacks it, it says "does not run" (that is how the PR introducing it went in); once
+main has it, it is mandatory. A PR's changes to the gate apply to the next PR, not to itself. `ci.yml`
+takes it from the PR's base commit with `git show`, the same way.
 
-Antes de correr nada comprueba: que `MIXTO_TEST_REQUIRE_SERVICES` traiga `postgres,redis,s3,pg17`;
-que cada servicio responda (Postgres y Postgres 17 por conexión, Redis con `PING`, S3 por HTTP); que
-main sea ancestro de la punta; y que el árbol esté guardado. Cada paquete corre con un tope de
-tiempo holgado (15 minutos) que solo es una red contra un cuelgue, y dice "no terminó: posible
-cuelgue"; la causa de un cuelgue por un servicio caído la cierra la comprobación de arriba.
+Before running anything it checks: that `MIXTO_TEST_REQUIRE_SERVICES` brings `postgres,redis,s3,pg17`;
+that each service answers (Postgres and Postgres 17 by connecting, Redis with `PING`, S3 over HTTP);
+that main is an ancestor of the head; and that the tree is committed. Each package runs under a generous
+time cap (15 minutes), only a safety net against hangs, reporting "did not finish: possible hang"; hangs
+from a down service are prevented by the check above.
 
-Corre, con banderas puestas por el guion y no por la configuración del PR (`--expect.requireAssertions`,
-`--allowOnly=false`, `--retry=0`, sin `--passWithNoTests`):
+It runs with flags set by the script, not the PR's configuration (`--expect.requireAssertions`,
+`--allowOnly=false`, `--retry=0`, no `--passWithNoTests`):
 
-1. **P, las pruebas del PR.** Todas. Una prueba sin aserción, saltada, pendiente o `todo`, por la vía
-   que sea, es rojo y **no se puede declarar**. Una que falla, también. Un error que no es de una
-   prueba (una promesa rechazada sin atrapar, que deja a vitest con código distinto de cero y a todas
-   las pruebas en verde) también es rojo.
-2. **A, las pruebas de main contra el código del PR.** En un árbol aparte, con los archivos del lado
-   de las pruebas (`*.test.*`, `testing/`, `conformance/`, `e2e/`, `test-*`, las configuraciones de
-   vitest, de vite y de Playwright) **como están en main**: la lista de patrones vive en el guion, así que un
-   PR no la puede achicar. Corre lo que el PR toca: los archivos de prueba que cambia, borra o
-   renombra; el paquete entero donde cambia su configuración de vitest (o donde agrega una a un
-   paquete que no la tenía); y, si cambia un ayudante de prueba, su paquete y todos los que dependen
-   de él (el ayudante de `@mixto/db/testing` lo usan otros paquetes). Lo que el PR agrega no se
-   repite: main no lo tiene. Lo que deja idéntico ya corrió en P. En A no se exigen aserciones (eso lo
-   exige P a las pruebas del PR): una de main anterior a la compuerta no es culpa de este PR. Si una
-   prueba de main falla, no carga, falla uno de sus ganchos o se salta con el código del PR, el PR
-   tiene que declarar que ese cambio de conducta es a propósito.
-3. **Ninguna prueba de main desaparece.** La lista de main sale de main puro (su código, su
-   configuración y sus ayudantes, sin nada del PR; ver "Cambios de la revisión") y se compara con lo
-   que corrió en P. Se lista con vitest y un filtro de nombre que nada cumple, que recoge todas las
-   pruebas con su nombre final y no ejecuta ninguna (`vitest list` deja sin expandir los títulos de
-   `it.each`), y con `playwright test --list`; los renombrados se emparejan con
-   `git diff -M`. Una que falta (borrada, renombrada, excluida por la configuración) se declara.
-   Las de `node:test` de los guiones y del despliegue siguen la misma regla; las que son solo de
-   Linux corren en un contenedor Linux si el control corre en otro sistema.
-4. **Texto, sobre el diff.** Una marca que salta, aísla o deja pendiente una prueba en una línea
-   agregada de un archivo de prueba es rojo (no se declara; un ayudante que salte algo lo ve la
-   corrida, que no deja pasar ninguna prueba saltada). Un archivo de prueba con menos aserciones que
-   en main, una supresión de lint o de tipos nueva, o un cambio de `vitest.config.ts` que no sea una
-   reserva de conexiones (una línea con la ruta de un archivo de prueba y un número) o un comentario,
-   se declaran. `biome check` corre con el `biome.json` de main sobre el
-   árbol del PR.
-   _Nota del 2026-12-27:_ al buscar esas marcas no cuenta lo que va en una cadena "…" o
-   '…' de la que no hay duda: un título con «de todo: …» dejaba la compuerta en rojo sin forma de
-   declararlo. Ante la duda se mira la línea entera (un archivo con JSX, una comilla invertida, un
-   cierre de comentario, un fin de línea raro, una línea que continúa la anterior o lo que sigue a
-   una `/` o un `<`), así que un texto en una plantilla, una expresión regular o un comentario sigue
-   en rojo. No se usa el tapado de `codigo.mjs`: no es un analizador, y donde se equivoca escondería
-   una marca que solo esta regla ve (la compuerta no corre los recorridos).
-5. **Las cifras "N de M".** En un tercer árbol (main completo con solo las pruebas nuevas o cambiadas
-   del PR) se corren esas pruebas y la compuerta imprime cuántas fallan con el código de main. Es
-   informativo: las calcula el control y el PR no las escribe, las cita.
-   _Nota del 2026-11-24:_ desde el [ADR 0139](0139-not-being-able-to-look-is-not-green.md) (parte 2, K1) este
-   paso ya no es solo informativo: una prueba nueva o cambiada que pasa con main se declara, y no
-   poder correrlo o leerlo es rojo. Las cifras se siguen citando.
+1. **P, the PR's tests.** All of them. A test without assertions, skipped, pending or `todo`, by any
+   means, is red and **cannot be declared**. So is a failing one. An error not belonging to a test (an
+   unhandled rejection, leaving vitest with a nonzero code and all tests green) is red too.
+2. **A, main's tests against the PR's code.** In a separate tree, with test-side files (`*.test.*`,
+   `testing/`, `conformance/`, `e2e/`, `test-*`, the configurations of vitest, vite and Playwright) **as
+   they are in main**: the pattern list lives in the script, so a PR cannot shrink it. It runs what the
+   PR touches: test files it changes, deletes or renames; the whole package where it changes the vitest
+   configuration (or adds one to a package lacking it); and, if it changes a test helper, that package
+   and all dependents (the helper of `@mixto/db/testing` is used by other packages). What the PR adds is
+   not rerun: main lacks it. What it leaves identical already ran in P. A does not require assertions (P
+   requires them of the PR's tests): a main test predating the gate is not this PR's fault. If a main
+   test fails, does not load, has a failing hook or is skipped with the PR's code, the PR must declare
+   the behavior change intentional.
+3. **No main test disappears.** Main's list comes from pure main (its code, configuration and helpers,
+   nothing from the PR; see "Changes from the review") and is compared with what ran in P. It is listed
+   using vitest with a name filter nothing matches, which collects every test with its final name and
+   runs none (`vitest list` leaves the titles of `it.each` unexpanded), and with
+   `playwright test --list`; renames are paired with `git diff -M`. A missing one (deleted, renamed,
+   excluded by configuration) must be declared. The scripts' and deployment's `node:test` tests follow
+   the same rule; Linux-only ones run in a Linux container when the control runs on another system.
+4. **Text, on the diff.** A mark skipping, isolating or deferring a test on an added line of a test file
+   is red (not declarable; a helper that skips is caught by the run, which lets no skipped test
+   through). A test file with fewer assertions than in main, a new lint or type suppression, or a
+   `vitest.config.ts` change other than a connection reservation (a line with a test file path and a
+   number) or a comment, must be declared. `biome check` runs main's `biome.json` over the PR's tree.
+   _Note of 2026-12-27:_ when searching for those marks, content in an unambiguous "…" or '…' string
+   does not count: a title containing «de todo: …» left the gate red with no way to declare it. When in
+   doubt the whole line is examined (a file with JSX, a backtick, a comment closer, an unusual line
+   ending, a line continuing the previous one, or what follows a `/` or `<`), so text in a template
+   literal, regular expression or comment is still red. `codigo.mjs`'s masking is not used: it is not a
+   parser, and where wrong it would hide a mark only this rule sees (the gate does not run the
+   walkthroughs).
+5. **The "N of M" figures.** In a third tree (complete main with only the PR's new or changed tests)
+   those tests run and the gate prints how many fail with main's code. Informative: the control computes
+   them and the PR quotes rather than writes them. _Note of 2026-11-24:_ since [ADR
+0139](0139-not-being-able-to-look-is-not-green.md) (part 2, K1) this step is no longer merely
+   informative: a new or changed test that passes on main must be declared, and failure to run or read
+   it is red. Figures are still quoted.
 
-**Cómo declara el PR.** En su cuerpo, un bloque `compuerta` con una línea por cada cosa que la
-compuerta imprimió (`cambia-conducta`, `cambia-conducta-archivo`, `quita`, `quita-archivo`,
-`afloja`, `supresion`, `config`), con una razón de por lo menos ocho caracteres. La compuerta
-imprime la línea lista para pegar: el agente copia y escribe solo la razón, sin cifras. Una
-declaración que no corresponde a nada que la compuerta marcó es un error (nada se pre-declara). El
-cuerpo es un dato: se lee con una expresión fija. Declarar no fuerza la revisión propia: el resumen
-dice "DECLARA n" y quien revisa lee las razones (propuesta, el equipo, 23-nov-2026).
+**How the PR declares.** In its body, a `compuerta` block with one line per item the gate printed
+(`cambia-conducta`, `cambia-conducta-archivo`, `quita`, `quita-archivo`, `afloja`, `supresion`,
+`config`), with a reason of at least eight characters. The gate prints ready-to-paste lines: the agent
+copies them and writes only the reason, without figures. A declaration matching nothing flagged is an
+error (nothing is pre-declared). The body is data, parsed with a fixed expression. Declaring does not
+force a separate review: the summary says "DECLARA n" and the reviewer reads the reasons (proposal, the
+team, 23-Nov-2026).
 
-**Servicios (propuesta aprobada).** `MIXTO_TEST_REQUIRE_SERVICES` pasa a incluir `postgres`, `redis`,
-`s3` y `pg17`. Las suites de S3 pasan a `serviceSuite`, los recorridos que saltaban por S3 a un ayudante
-que falla si la corrida exige S3 (`apps/web/e2e/servicios.ts`), y las 3 pruebas de
-`transaction_timeout` a `postgres.transaction-timeout.test.ts`, contra un Postgres 17 aparte
-(`TEST_PG17_URL`; en `ci.yml` y en el control, un contenedor; por hilo, otro). Para que los conectores
-las usen sin depender de la plataforma, `serviceSuite` y las reglas de servicios (`services-env`)
-pasan a `@mixto/connectors/testing/services` (su propia subruta: el índice de `testing` no importa
-vitest); `@mixto/platform/testing/services` las reexporta.
+**Services (approved proposal).** `MIXTO_TEST_REQUIRE_SERVICES` now includes `postgres`, `redis`, `s3`
+and `pg17`. The S3 suites move to `serviceSuite`, the walkthroughs that skipped for lack of S3 to a
+helper failing when the run requires S3 (`apps/web/e2e/servicios.ts`), and the 3 `transaction_timeout`
+tests to `postgres.transaction-timeout.test.ts`, against a separate Postgres 17 (`TEST_PG17_URL`; a
+container in `ci.yml` and in the control; one per thread). So connectors can use them without depending
+on the platform, `serviceSuite` and the service rules (`services-env`) move to
+`@mixto/connectors/testing/services` (its own subpath: the `testing` index does not import vitest);
+`@mixto/platform/testing/services` re-exports them.
 
-**Lo existente se arregla aquí, sin lista de excepciones.** Las 26 pruebas sin aserción de 7 archivos
-(las otras 4, de `query-slots-person.test.ts`, las arregla otro cambio): las que recorrían una lista vacía
-no se registran cuando no hay nada que recorrer, y una prueba nueva fija cuáles son esos tipos; las de
-`client_encoding` no se registran para una codificación que conserva los bytes; la caché compartida
-se declara al registrar la suite (`{ shared: true }`) en vez de salirse sola; la de "dos instancias
-preparan a la vez" ahora comprueba el resultado; y las 14 de tipos pasan a
-`contract.types.check.ts`, que solo mira `tsc`, porque no hay nada que ejecutar.
+**Existing issues are fixed here, with no exception list.** The 26 assertionless tests in 7 files
+(another 4, in `query-slots-person.test.ts`, are fixed by another change): those iterating an empty list
+are not registered when there is nothing to iterate, and a new test pins down which types those are; the
+`client_encoding` ones are not registered for byte-preserving encodings; the shared cache is declared
+when registering the suite (`{ shared: true }`) instead of exiting itself; "two instances prepare at
+once" now checks the result; and the 14 type tests move to `contract.types.check.ts`, examined only by
+`tsc`, since there is nothing to run.
 
-## Medido sobre este mismo PR
+## Measured on this same PR
 
-La compuerta de este PR, corrida sobre su propia rama (con las 4 pruebas de `query-slots-person` de
-otro
-cambio arregladas en una rama temporal, porque aún no están en main): P 5449 pruebas, 0 fallan, 0 sin
-aserción, 0 saltadas; A 4258 pruebas de main en 12 paquetes; desaparecen 41 (todas declaradas, 24
-declaraciones en total, con su razón); 251 s la compuerta entera, sobre unos 7 min del control (+60 %:
-P y A corren casi cada uno lo que `Pruebas`). Una corrida de cuatro sobre la rama tuvo dos plazos de
-5 s vencidos con la máquina cargada, en pruebas que el PR no toca. Si el tiempo pesa, la corrida P
-puede reemplazar al paso `Pruebas` del control (−2 min), a cambio de que `Pruebas` ya no compruebe que
-turbo deje pasar las variables, que fue el error del ADR 0107; no se hace en este PR.
+This PR's gate, run on its own branch (with the other change's fix for the 4 `query-slots-person` tests
+in a temporary branch, not yet in main): P 5449 tests, 0 failures, 0 without assertions, 0 skipped; A
+4258 main tests in 12 packages; 41 disappear (all declared, 24 declarations in total, with reasons); 251
+s for the whole gate, on top of the control's ~7 min (+60%: P and A each run nearly what `Pruebas`
+does). One of four runs on the branch had two 5 s timeouts on a loaded machine, in tests the PR does not
+touch. If time matters, run P can replace the control's `Pruebas` step (−2 min), at the cost of
+`Pruebas` no longer checking that turbo passes the variables through, the ADR 0107 bug; not done in this
+PR.
 
-Sobre los tres casos de la vara, ya revisados (otros cambios como entraron a main): la
-compuerta pidió declarar 2 pruebas que desaparecen en otro cambio y una prueba de main que se salta en otros
-cambios, nada propio. **No marcó lo que aflojó otro cambio en `query-slots`**: cambió márgenes y
-no la cantidad de aserciones. Eso solo lo ve la revisión o la mutación.
+On the three benchmark cases, already reviewed (other changes as merged into main): the gate asked to
+declare 2 tests disappearing in one change and one main test skipped in others, nothing of its own. **It
+did not flag what another change loosened in `query-slots`**: it changed margins, not assertion counts.
+Only review or mutation testing catches that.
 
-## Qué supone, y qué pasa si falla
+## What is assumed, and what happens if it fails
 
-- **Que la lista de patrones del lado de las pruebas está completa.** Un ayudante de prueba fuera de
-  esos patrones (un `foo-helpers.ts` suelto) no se repone de main, y un PR podría debilitarlo. Lo
-  mitigan la revisión y que la lista crezca; el costo es una prueba más floja, nunca un dato perdido.
-- **Que `ci.yml` lo edita un PR.** Un PR puede quitar el paso de la compuerta de su propio `ci.yml`.
-  El guion no lo puede cerrar: `.github/workflows/` pasa a ruta sensible (revisión propia) y, mientras
-  Actions esté parado, el que manda es el control local, que está fuera del repo. Si Actions vuelve,
-  el paso debe ser un check requerido en GitHub.
-- **Que una prueba hecha para engañar existe.** Cambiar una aserción precisa por una vacía con el
-  mismo número de `expect`, o una prueba que decide ejecutarse según el entorno, no las ve esta
-  compuerta; las ve la revisión y, más adelante, la mutación (paso 3).
-- **Una prueba intermitente de main que falla en A** se ve como un cambio de conducta y hay que
-  declararlo; no hay reintentos (`--retry=0`), porque esconder una prueba floja es lo que se quiere
-  evitar. Se arregla la prueba.
+- **That the list of test-side patterns is complete.** A test helper outside
+  those patterns (a loose `foo-helpers.ts`) is not restored from main, and a PR could weaken it. The
+  review and the list growing mitigate it; the cost is a weaker test, never lost data.
+- **A PR editing `ci.yml`.** A PR can remove the gate step from its own `ci.yml`. The script cannot
+  prevent it: `.github/workflows/` becomes a sensitive path (own review) and, while Actions is off, the
+  authority is the local control, outside the repo. If Actions returns, the step must be a required
+  GitHub check.
+- **Deliberately deceptive tests.** Swapping a precise assertion for an empty one with the same number
+  of `expect`s, or a test deciding whether to run based on the environment, escapes this gate; review
+  catches it and, later, mutation testing (step 3).
+- **A flaky main test failing in A** counts as a behavior change and must be declared; there are no
+  retries (`--retry=0`), since hiding flakiness is what one wants to avoid. Fix the test.
 
-## Lo que queda fuera (va a "Queda abierto" del PR)
+## Out of scope (goes to the PR's "What remains open")
 
-- Contar aserciones en `node:test` y en Playwright: no tienen "exigir aserciones". El salto lo
-  frenan el texto, los servicios exigidos y, en `node:test`, la lectura del TAP.
-- Volver a correr en A los recorridos de Playwright que el PR cambia o borra: pide compilar la app,
-  puertos fijos y el turno. Hoy se listan y se comparan; el salto de un recorrido lo frena el texto.
-- La mutación como compuerta (paso 3 de la propuesta): no está decidida.
+- Counting assertions in `node:test` and Playwright: they have no "require assertions". Skipping is
+  blocked by the text rule, required services and, for `node:test`, reading the TAP.
+- Rerunning in A the Playwright walkthroughs the PR changes or deletes: it needs building the app, fixed
+  ports and the turn. Today they are listed and compared; skipping a walkthrough is blocked by the text
+  rule.
+- Mutation testing as a gate (step 3 of the proposal): undecided.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **Una prueba nueva** lleva por lo menos una aserción y ninguna marca de salto. No pide sus propios
-  reintentos, no corre a la vez que otras (`.concurrent`) ni cambia la configuración de vitest en
-  marcha. Una configuración con `test.projects` tiene que fijar en cada proyecto
-  `expect.requireAssertions: true`, `retry: 0` y `allowOnly: false`: las banderas de la compuerta no
-  llegan a los proyectos, y sin eso es rojo. Si necesita un
-  servicio real, usa `serviceSuite` (vitest) o `exigirS3` / `checkService` (recorridos); el servicio
-  se suma a `KNOWN_TEST_SERVICES` y a `SERVICIOS` de `scripts/compuerta/servicios.mjs`.
-- **Un ayudante de prueba nuevo** va en una carpeta `testing/`, `conformance/`, `e2e/` o con nombre
-  `test-*`; si no, la compuerta no lo trata como del lado de las pruebas.
-- **Antes de abrir el PR**, el constructor corre `~/.mixto/compuerta.sh . origin/main` y pega en el
-  cuerpo las declaraciones que ella imprime.
-- **Cambiar la compuerta** pasa por revisión propia y vale desde el PR siguiente. Cada regla tiene su
-  prueba en `scripts/compuerta.test.mjs`; una regla nueva trae la suya.
-- Se vuelve a medir después de los 6 primeros PR construidos con la compuerta: graves por clase y por PR, y rondas
-  de revisión (el registro interno).
+- **A new test** has at least one assertion and no skip mark. It does not request its own retries, does
+  not run concurrently with others (`.concurrent`) and does not change the running vitest configuration.
+  A configuration with `test.projects` must set `expect.requireAssertions: true`, `retry: 0` and
+  `allowOnly: false` in each project: the gate's flags do not reach projects, and without that it is
+  red. A test needing a real service uses `serviceSuite` (vitest) or `exigirS3` / `checkService`
+  (walkthroughs); the service is added to `KNOWN_TEST_SERVICES` and to `SERVICIOS` of
+  `scripts/compuerta/servicios.mjs`.
+- **A new test helper** goes in a `testing/`, `conformance/` or `e2e/` folder or is named `test-*`;
+  otherwise the gate does not treat it as test-side.
+- **Before opening the PR**, the builder runs `~/.mixto/compuerta.sh . origin/main` and pastes the
+  printed declarations into the body.
+- **Changing the gate** goes through its own review and applies from the next PR. Each rule has its test
+  in `scripts/compuerta.test.mjs`; a new rule brings its own.
+- It will be measured again after the first 6 PRs built with the gate: serious findings per class and
+  per PR, and review rounds (the internal log).
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisión propia (Fable 5.2, esfuerzo alto, 2026-11-23). La revisión intentó esquivar la compuerta
-con repos de mentira y con el PR de verdad. Lo que sigue pasaba en verde y ya no. Los puntos 1 a 6
-tienen cada uno su prueba en `scripts/compuerta.test.mjs`, que falla con la compuerta como llegó a
-la revisión. Del punto 7 tienen prueba la espera, el tope y el corte por una señal; el contenedor
-se comprobó a mano en los dos sentidos (con la de antes queda corriendo, con esta se borra), y el
-tope de `gh` y la regla de `sequence.concurrent` en la configuración no tienen prueba.
+Own review (Fable 5.2, high effort, 2026-11-23). The review tried to evade the gate with fake repos and
+the real PR. The following used to pass green and no longer does. Points 1 to 6 each have a test in
+`scripts/compuerta.test.mjs` that fails with the gate as it arrived at review. For point 7, waiting, the
+cap and signal interruption are tested; the container was checked by hand both ways (the old one leaves
+it running, this one removes it), and the `gh` cap and the `sequence.concurrent` configuration rule have
+no test.
 
-1. **La lista de las pruebas de main salía de un árbol con el código del PR.** Bastaba cambiar algo
-   fuera del lado de las pruebas para que una prueba de main se borrara de las dos listas a la vez y
-   nadie la echara de menos: achicar en el código los datos que recorre un `it.each`, o agregar un
-   `vite.config.ts` con `exclude`. Ahora la lista sale de **main puro** (el árbol C antes de ponerle
-   encima las pruebas del PR), sin costo de otra instalación. Para listar no se exige ningún servicio
-   (`MIXTO_TEST_REQUIRE_SERVICES` vale para correr): así main lista aunque todavía no conozca un
-   nombre que el PR estrena. Una prueba de main que no carga en main mismo es rojo.
-2. **Declarar la carpeta de los recorridos apagaba su comparación.** Si los recorridos de main no se
-   podían listar con el código del PR, una sola línea (`cambia-conducta-archivo: apps/web/e2e`) dejaba
-   sin comparar la lista entera, y un recorrido borrado pasaba. Este mismo PR declaraba esa línea.
-   Ahora la comparación usa la lista de main puro y no depende de esa declaración. La promesa de los
-   recorridos no tenía ninguna prueba; ahora tiene una, con Playwright de verdad.
-3. **`vite.config.*` es configuración de vitest.** Vitest la carga si el paquete no tiene
-   `vitest.config.*` (5 paquetes, entre ellos `connectors`, `query` y `core`). No se veía como cambio
-   de configuración ni se reponía de main en A.
-4. **Las banderas no llegaban a los proyectos.** Con `test.projects` en la configuración, vitest no
-   aplica `--expect.requireAssertions`, `--retry` ni `--allowOnly` a los proyectos: una prueba sin
-   aserción pasaba P con solo declarar el cambio de configuración. Y una prueba puede pedir sus
-   propios reintentos (`{ retry: 3 }`), que ganan a la bandera. La compuerta suma un reportero propio
-   (`reportero.mjs`, que vitest carga desde la copia de main): mira la configuración **ya resuelta**
-   de cada proyecto y cada prueba que pasó después de reintentar. Las dos cosas son rojo y no se
-   declaran. Si el reportero no deja nada, la corrida no se da por buena.
-5. **Reglas de texto.** Una línea que empieza con un comentario de bloque cerrado y sigue con código
-   (`/* */ it.skip(`) se tomaba por comentario; en un recorrido, que la compuerta no corre, eso era
-   un salto que nadie veía. Y dos formas de dejar sin efecto "exigir aserciones" desde una prueba o
-   un ayudante pasan a ser rojo: cambiar la configuración de vitest en marcha (`vi.setConfig`) y correr
-   pruebas a la vez (`.concurrent`; vitest cuenta las aserciones de todas juntas).
-6. **Biome.** Solo se reponía el `biome.json` de la raíz: uno anidado del PR (`packages/x/biome.json`)
-   apagaba el lint de su carpeta. Ahora toda configuración de biome sale de main.
-7. **Esperas.** La compuerta esperaba a que se cerrara la salida de cada comando, es decir, a
-   cualquier proceso que una prueba dejara suelto con esa salida abierta: sin plazo si el proceso
-   estaba en otro grupo, y con el turno del control tomado. Además, vencido el tope, mataba un número
-   de grupo que ya podía ser de otro. Ahora la salida va a un archivo, se espera solo al comando, y el
-   tope mata únicamente mientras el comando no terminó. Si a la compuerta la corta una señal, mata lo
-   que lanzó y borra sus árboles (antes seguían corriendo las pruebas y quedaban dos árboles
-   instalados en la carpeta temporal), y el lanzador le pasa la señal en vez de esperar a que termine
-   sola. El contenedor de las pruebas solo de Linux lleva nombre y se borra si se cuelga o si la
-   cortan: matar al cliente de docker lo dejaba corriendo. La lectura del cuerpo con `gh` tiene tope.
-   La carpeta donde guarda las salidas la borra al salir el proceso que la creó.
+1. **Main's test list came from a tree with the PR's code.** Changing something outside the test side
+   was enough to drop a main test from both lists at once, unnoticed: shrinking the code data an
+   `it.each` iterates, or adding a `vite.config.ts` with `exclude`. Now the list comes from **pure
+   main** (tree C before layering the PR's tests), without another install. Listing requires no service
+   (`MIXTO_TEST_REQUIRE_SERVICES` applies to running): main can list even when it does not yet know a
+   name the PR introduces. A main test failing to load on main itself is red.
+2. **Declaring the walkthroughs folder disabled their comparison.** If main's walkthroughs could not be
+   listed with the PR's code, one line (`cambia-conducta-archivo: apps/web/e2e`) left the whole list
+   uncompared, and a deleted walkthrough passed. This PR itself declared that line. Now the comparison
+   uses the pure-main list, independent of that declaration. The walkthroughs' promise had no test; now
+   it does, with real Playwright.
+3. **`vite.config.*` is vitest configuration.** Vitest loads it when a package has no `vitest.config.*`
+   (5 packages, including `connectors`, `query` and `core`). It was neither seen as a configuration
+   change nor restored from main in A.
+4. **Flags did not reach projects.** With `test.projects`, vitest does not apply
+   `--expect.requireAssertions`, `--retry` or `--allowOnly` to them: an assertionless test passed P
+   merely by declaring the configuration change. And a test can request its own retries
+   (`{ retry: 3 }`), which override the flag. The gate adds its own reporter (`reportero.mjs`, loaded by
+   vitest from main's copy): it inspects each project's **resolved** configuration and every test that
+   passed after retrying. Both are red and cannot be declared. If the reporter produces nothing, the run
+   is not accepted.
+5. **Text rules.** A line starting with a closed block comment followed by code (`/* */ it.skip(`) was
+   treated as a comment; in a walkthrough, which the gate does not run, that was an invisible skip. And
+   two ways of undoing "require assertions" from a test or helper are now red: changing the running
+   vitest configuration (`vi.setConfig`) and running tests concurrently (`.concurrent`; vitest counts
+   their assertions together).
+6. **Biome.** Only the root `biome.json` was restored: a nested one in the PR (`packages/x/biome.json`)
+   disabled linting for its folder. Now every biome configuration comes from main.
+7. **Waits.** The gate waited for each command's output to close, i.e. for any process a test left
+   holding it: with no timeout if in another group, while holding the control's turn. And on cap expiry
+   it killed a group id that might already belong to another. Now output goes to a file, only the
+   command is awaited, and the cap kills only while the command is running. A signal interrupting the
+   gate kills what it launched and deletes its trees (before, tests kept running and two installed trees
+   stayed in the temp folder), and the launcher forwards the signal instead of waiting. The Linux-only
+   tests' container is named and removed on hang or interruption: killing the docker client left it
+   running. Reading the body with `gh` has a cap. The output folder is deleted on exit by the process
+   that created it.
 
-**Medido en la revisión**, sobre este PR con las 4 pruebas de `query-slots-person` arregladas en una
-rama temporal que no se sube, dentro del turno y con otros hilos cargando la máquina:
+**Measured in the review**, on this PR with the 4 `query-slots-person` tests fixed in an unpushed
+temporary branch, within the turn, with other threads loading the machine:
 
-- Las cifras de "Medido sobre este mismo PR" no se reproducen con la compuerta como quedó en su
-  último commit: A corre 4 paquetes (3 completos) y 2894 pruebas de main, no 12 paquetes y 4258. Lo
-  demás coincide: P 5449 pruebas, 0 fallan, 0 sin aserción, 0 saltadas; desaparecen 41; 24
-  declaraciones, todas usadas.
-- La compuerta como llegó: 281 s y 296 s, las dos en verde. La revisada: 278 s en verde con carga
-  parecida; 382 s en verde y 390 s en rojo con la máquina mucho más cargada (carga de 16 a 33 sobre 12
-  núcleos). Los arreglos no la encarecen: la lista de main cambió de árbol, no de costo.
-- Con la revisada la lista de main trae 5473 pruebas (antes 5212: los archivos que no cargaban con
-  el código del PR quedaban fuera del inventario) y los recorridos se comparan: 87 en main, 87 en el
-  PR. Las 24 declaraciones del PR siguen calzando y no hace falta ninguna nueva.
-- El rojo de la corrida cargada fue un plazo de 5 s vencido en A
-  (`materialization/postgres.test.ts`, "si la clave del rol cambió por fuera…"), una prueba que el PR
-  no cambia en eso. Es el plazo por defecto de vitest sobre una prueba que hace trabajo de verdad,
-  no un plazo de la compuerta; pero la compuerta la corre dos veces (P y A) y un vencimiento en A
-  pide declararlo o repetir. Fue 1 vencimiento en 5 corridas, en la más cargada (carga de 16 a 19).
-  No se midió con `COMPUERTA_PARALELO=1`.
+- The "Measured on this same PR" figures are not reproduced with the gate as left in its last commit: A
+  runs 4 packages (3 complete) and 2894 main tests, not 12 packages and 4258. The rest matches: P 5449
+  tests, 0 fail, 0 without assertion, 0 skipped; 41 disappear; 24 declarations, all used.
+- The gate as it arrived: 281 s and 296 s, both green. Reviewed version: 278 s green under similar load;
+  382 s green and 390 s red on a much more loaded machine (load 16 to 33 on 12 cores). The fixes add no
+  cost: main's list changed tree, not cost.
+- With the reviewed version main's list has 5473 tests (previously 5212: files failing to load with the
+  PR's code were left out) and walkthroughs are compared: 87 in main, 87 in the PR. The PR's 24
+  declarations still fit; none new needed.
+- The loaded run's red was a 5 s timeout in A (`materialization/postgres.test.ts`, "si la clave del rol
+  cambió por fuera…"), a test the PR does not change there. It is vitest's default timeout on a test
+  doing real work, not a gate timeout; but the gate runs it twice (P and A) and a timeout in A requires
+  declaring or rerunning. 1 timeout in 5 runs, in the most loaded one (load 16 to 19). It was not
+  measured with `COMPUERTA_PARALELO=1`.
 
-**Lo que sigue sin cerrar, con su ejemplo mínimo** (va a issues; ninguno se arregla sin rehacer algo):
+**What remains open, with minimal examples** (goes to issues; none is fixable without redoing
+something):
 
-- **P corre código del PR en el mismo proceso que la regla.** `beforeEach(() => expect(true).toBe(true))`
-  en un archivo o en un `setupFiles` declarado deja pasar cualquier prueba sin aserción; lo mismo una
-  aserción vacía. La regla de texto ve lo que se escribe a la vista, no lo que se arma en marcha
-  (`vi[["set", "Config"].join("")]`). Lo cierra la mutación (paso 3), no esta compuerta.
-- **Lo que otro cambio aflojó no se marca.** La revisión no volvió a correr la compuerta sobre otro cambio
-  (ni sobre otros cambios): lo que dice el PR de los tres casos queda sin reproducir. Que no lo
-  marca se sigue de cómo está hecha: una prueba de main que sigue pasando con el código del PR, con
-  la misma cantidad de aserciones y con otro margen, no dispara ninguna regla. Haría falta la
-  mutación, o una regla que pida declarar toda línea cambiada o quitada de una prueba que ya estaba
-  en main.
-- **Los recorridos no se corren en la compuerta**, así que un salto armado en marcha, o dentro de un
-  ayudante de `e2e/`, no se ve. El control tampoco mira cuántos se saltaron: se propone que su paso
-  de recorridos falle si Playwright informa alguno saltado.
-- **Los pasos previos del `scripts.test` del PR corren con `sh -c` en los árboles**, y el vitest y el
-  `pnpm-lock.yaml` son los del PR. Un PR que quisiera engañar podría hacerlo por ahí; no es lo que
-  hace un agente que busca verde, y lo ve la revisión.
-- **`node:test` fuera de `scripts/` y `deploy/` directos** (`deploy/server/image-connectors.test.mjs`)
-  no entra en el inventario. Y un `*.check.ts` (las comprobaciones que solo mira `tsc`) puede salir
-  del `tsconfig.json` de su paquete sin que nada lo marque; comprobado con
-  `contract.types.check.ts`: `tsc` sí lo mira hoy, y con un `exclude` deja de mirarlo en silencio.
+- **P runs PR code in the same process as the rule.** `beforeEach(() => expect(true).toBe(true))` in a
+  file or declared `setupFiles` lets any assertionless test through, as does an empty assertion. The
+  text rule sees what is written plainly, not what is built at runtime
+  (`vi[["set", "Config"].join("")]`). Mutation testing (step 3) closes this, not the gate.
+- **What another change loosened is not flagged.** The review did not rerun the gate on that change (or
+  others): the PR's claims about the three cases are unreproduced. That it is not flagged follows from
+  the design: a main test still passing with the PR's code, same assertion count, different margin,
+  triggers no rule. It would take mutation testing, or a rule requiring every changed or removed line of
+  an existing main test to be declared.
+- **The gate does not run the walkthroughs**, so a runtime-built skip, or one inside an `e2e/` helper,
+  is unseen. The control does not check the skipped count either: proposal, its walkthrough step should
+  fail if Playwright reports any skipped.
+- **The preliminary steps of the PR's `scripts.test` run with `sh -c` in the trees**, and vitest and
+  `pnpm-lock.yaml` are the PR's. A PR intent on deceiving could use that; it is not what an agent
+  chasing green does, and review sees it.
+- **`node:test` outside direct `scripts/` and `deploy/`** (`deploy/server/image-connectors.test.mjs`) is
+  not in the inventory. And a `*.check.ts` (checks only `tsc` examines) can drop out of its package's
+  `tsconfig.json` unflagged; checked with `contract.types.check.ts`: `tsc` checks it today, and an
+  `exclude` silently stops it.
 
-**Nota (2026-11-24).** El [ADR 0139](0139-not-being-able-to-look-is-not-green.md) cambia dos cosas: una
-lectura que falla (git, biome, las listas, el lanzador) es roja, y la descripción del PR se pide con
-reintentos; si no llega, la compuerta sale con 3 sin juzgar el PR.
+**Note (2026-11-24).** [ADR 0139](0139-not-being-able-to-look-is-not-green.md) changes two things: a
+failing read (git, biome, the lists, the launcher) is red, and the PR description is fetched with
+retries; if it does not arrive, the gate exits 3 without judging the PR.
 
-**Nota (2026-11-26).** El [ADR 0179](0179-the-main-tree-only-receives-tests-main-can-run.md)
-precisa el árbol C: encima de main puro van solo las pruebas del PR que main puede correr. Las de
-un paquete que main no tiene no se copian.
+**Note (2026-11-26).** [ADR 0179](0179-the-main-tree-only-receives-tests-main-can-run.md) specifies tree
+C: only the PR tests main can run go on top of pure main. Those of packages main lacks are not copied.
 
-**Nota (2026-12-27).** El reportero de la compuerta además escribe lo que las pruebas dicen por
-`console`, con el nombre de la prueba delante. Con el informe JSON solo, vitest no lo imprime, así
-que el aviso que una prueba deja al caer se perdía justo dentro de la compuerta. Queda en la
-salida de vitest de cada paquete, que se guarda cuando cae (ADR 0206). Lo mismo con los errores que
-no son de ninguna prueba: salen al final, una línea cada uno y recortada, porque la compuerta muestra
-ese final. Si lo que se lanzó no es un `Error`, la línea dice qué fue.
+**Note (2026-12-27).** The gate's reporter also writes what tests log to `console`, prefixed with the
+test name. With only the JSON report, vitest does not print it, so a failing test's warning was lost
+exactly inside the gate. It stays in each package's vitest output, saved on failure (ADR 0206). Likewise
+errors belonging to no test: they print at the end, one trimmed line each, since the gate shows that
+tail. If what was thrown is not an `Error`, the line says what it was.
 
-**Nota (2026-12-28).** La compuerta exige también `sqlserver` (`TEST_SQLSERVER_URL`), y un servicio
-nuevo entra completo en un solo PR: `SERVICIOS`, `KNOWN_TEST_SERVICES`, la lista y las variables de
-`ci.yml`, y `passThroughEnv` de `turbo.json`. `scripts/test-services.test.mjs` falla si alguno
-queda atrás. Ese PR lo juzga la compuerta de main, que todavía no conoce el servicio: `ci.yml`
-le pasa la lista de ella, y quien la corra a mano tiene que hacer lo mismo (la orden está en
-el registro interno). Una dirección sin puerto y de un protocolo que la compuerta no conoce es rojo;
-antes suponía el puerto de Postgres y podía dar por levantado un servicio que no estaba.
+**Note (2026-12-28).** The gate also requires `sqlserver` (`TEST_SQLSERVER_URL`), and a new service
+lands whole in a single PR: `SERVICIOS`, `KNOWN_TEST_SERVICES`, the list and the variables of `ci.yml`,
+and `passThroughEnv` of `turbo.json`. `scripts/test-services.test.mjs` fails if any is left behind. That
+PR is judged by main's gate, which does not know the service yet: `ci.yml` passes it its list, and
+manual runs must do the same (the command is in the internal log). A URL without a port and with a
+protocol the gate does not know is red; before, it assumed the Postgres port and could consider a down
+service up.

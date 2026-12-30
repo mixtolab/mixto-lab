@@ -1,7 +1,7 @@
 /**
- * La condición de la tarea 17 en el lado del conector: el conector de archivos pasa la suite de
- * conformidad. No tiene credencial ni sale a la red, así que la suite salta lo que no le aplica y
- * lo dice en el informe.
+ * The condition of task 17 on the connector side: the file connector passes the conformance suite.
+ * It has no credential and does not go out to the network, so the suite skips what does not apply
+ * to it and says so in the report.
  */
 import { failedChecks, formatReport, runConformance } from "@mixto/connectors/conformance";
 import { describe, expect, it } from "vitest";
@@ -43,7 +43,7 @@ describe("suite de conformidad", () => {
         "row_limit",
         "limits",
         "read_options",
-        // Sin catálogo, el arnés entrega la lectura que tiene que fallar (`missingRead`).
+        // Without a catalog, the harness delivers the read that has to fail (`missingRead`).
         "error_classes",
         "error_messages",
         "abort",

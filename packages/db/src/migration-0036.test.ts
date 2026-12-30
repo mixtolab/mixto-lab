@@ -1,10 +1,9 @@
 /**
- * La migración "session_identified_at" (ADR 0117): la sesión gana `identified_at`, la hora
- * (de la base) en que esa sesión volvió a identificarse. Nula quiere decir "nunca": las sesiones
- * abiertas antes de la migración siguen valiendo para entrar, pero tienen que volver a
- * identificarse para ver y cerrar sesiones. Se aplica sobre una base escrita como la escribe main,
- * dos veces seguidas, y una instancia vieja que sigue escribiendo sesiones con la forma de antes no
- * pone ni borra la marca.
+ * The migration "session_identified_at" (ADR 0117): the session gains `identified_at`, the
+ * (database) time when that session identified itself again. Null means "never": the sessions open
+ * before the migration are still valid to enter, but they have to identify again to see and close
+ * sessions. It is applied on a database written as main writes it, twice in a row, and an old
+ * instance that keeps writing sessions in the previous shape neither sets nor erases the mark.
  */
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,7 +21,7 @@ interface Journal {
   entries: { idx: number; tag: string; when: number }[];
 }
 
-/** Copia de la carpeta de migraciones con solo las anteriores a esta, buscada por su nombre. */
+/** A copy of the migrations folder with only those before this one, searched by its name. */
 function migrationsBefore(): string {
   const folder = mkdtempSync(join(tmpdir(), "mixto-migrations-"));
   mkdirSync(join(folder, "meta"));
@@ -48,7 +47,7 @@ async function identifiedAtColumn(
   return (result.rows as { is_nullable: string; column_default: string | null }[])[0];
 }
 
-/** Una persona con una sesión abierta, escrita como la escribe main (sin la columna nueva). */
+/** A person with an open session, written as main writes it (without the new column). */
 async function seed(db: Database) {
   const userId = uuidv7();
   const sessionId = uuidv7();
@@ -82,8 +81,8 @@ describe("migración de la marca de volver a identificarse", { timeout: 30_000 }
 
     await runMigrations(db);
     await runMigrations(db);
-    // Sin valor por omisión: una sesión nueva nace sin marca. Si naciera con la hora de su
-    // creación, entrar contaría como volver a identificarse (ADR 0117, punto 2).
+    // Without a default value: a new session is born without a mark. If it were born with its
+    // creation time, signing in would count as identifying again (ADR 0117, point 2).
     expect(await identifiedAtColumn(db)).toEqual({ is_nullable: "YES", column_default: null });
   });
 
@@ -117,8 +116,8 @@ describe("migración de la marca de volver a identificarse", { timeout: 30_000 }
     await db.execute(sql`
       update session set identified_at = now() where id = ${marked.sessionId}`);
 
-    // Lo que hace la instancia vieja después de la migración: entrar (una sesión nueva) y
-    // renovar una abierta, nombrando solo las columnas que conoce.
+    // What the old instance does after the migration: signing in (a new session) and renewing an
+    // open one, naming only the columns it knows.
     const fresh = await seed(db);
     await db.execute(sql`
       update session set expires_at = now() + interval '7 days', updated_at = now()

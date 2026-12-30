@@ -1,104 +1,102 @@
-# 0015. Entrada con un proveedor de identidad (OIDC)
+# 0015. Sign-in with an identity provider (OIDC)
 
-Fecha: 2026-11-17. Estado: aceptada; un punto cambiado por el
-[ADR 0058](0058-security-headers-and-content-policy.md): empezar la entrada es una ruta
-que responde una página de la app, no una acción que redirige. Tarea 13 de F0. Lo marcado como
-propuesta no estaba pedido.
+Date: 2026-11-17. Status: accepted; one point changed by [ADR
+0058](0058-security-headers-and-content-policy.md): starting the sign-in is a route that returns a page
+of the app, not an action that redirects. Task 13 of F0. Anything marked as a proposal was not
+requested.
 
-## Decisión
+## Decision
 
-- **Qué es.** Además de correo y contraseña, la persona puede entrar con el proveedor de
-  identidad que la instalación configure. Se usa el estándar OIDC con el flujo de código: la
-  app manda a la persona al proveedor, el proveedor la devuelve con un código y la app lo
-  canjea, de servidor a servidor, por un token firmado que dice quién es.
-- **Un proveedor, por configuración.** `OIDC_ISSUER`, `OIDC_CLIENT_ID` y `OIDC_CLIENT_SECRET`
-  van los tres o ninguno. `OIDC_NAME` es el nombre del botón y `OIDC_SCOPES` lo que se pide
-  (por defecto `openid email profile`). El emisor va por https; http solo se acepta para un
-  proveedor en la propia máquina. Sin estas variables no hay botón y la ruta de vuelta
-  responde 404. En el proveedor se registra `APP_URL` + `/api/auth/oidc/callback`.
-- **Sirve cualquier proveedor que cumpla el estándar.** La app lee su descripción publicada
-  (`/.well-known/openid-configuration`) y no nombra a ninguno. La descripción se guarda una
-  hora; si la lectura falla, no se guarda y el intento siguiente vuelve a preguntar.
-- **Librería del protocolo.** `openid-client`, fijada en la versión exacta 6.8.9. La
-  comprobación del token no se escribe a mano. La librería de autenticación de la app (ADR
-  0007) sigue a cargo de las sesiones; sus rutas siguen sin publicarse.
-- **Lo que se comprueba en cada entrada.** PKCE (S256), `state` y `nonce` propios de cada
-  flujo; la firma del token contra las llaves que publica el proveedor, aunque el token llegue
-  directo de él; que el token sea de este emisor, para esta app, vigente y con el `nonce` del
-  flujo; y que la respuesta venga del emisor esperado. Si algo no cuadra, no se entra.
-- **Entrar no crea cuentas.** Solo entra quien ya tiene cuenta en la app (creada en el primer
-  arranque o por invitación). Quien no la tiene ve un aviso y no queda nada guardado.
-- **Enlace por correo verificado.** La primera vez, la cuenta se busca por el correo que
-  entrega el proveedor, y solo si el proveedor lo declara verificado con un `true` de verdad
-  (un texto `"true"` o un dato ausente no valen). Si el correo no viene en el token, se le pide
-  al proveedor, que debe responder por la misma persona. Al enlazar, el correo queda también
-  comprobado en la app.
-- **Un correo que se confunde con otro no sirve para enlazar.** Al pasar a minúsculas, la K
-  del signo kelvin queda igual a la k corriente: para el proveedor es otro correo, y aquí se
-  compararía como el de otra persona. Un correo con una letra así se rechaza con su aviso
-  (revisión de la tarea). Quien ya está enlazado entra igual, porque ya no se mira el correo.
-- **Después del enlace manda la identidad, no el correo.** La identidad es el emisor más el
-  `sub` (identificador de la persona en el proveedor). Se guarda en la tabla `account` que ya
-  existía, con `provider_id = oidc:<emisor>`; no hay migración. Si la persona cambia de correo
-  en el proveedor, sigue entrando a su misma cuenta.
+- **What it is.** Besides email and password, the person can sign in with the identity provider the
+  installation configures. It uses the OIDC standard with the authorization code flow: the app sends the
+  person to the provider, the provider sends them back with a code and the app exchanges it, server to
+  server, for a signed token that says who they are.
+- **One provider, set by configuration.** `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` are
+  set all together or not at all. `OIDC_NAME` is the button's name and `OIDC_SCOPES` the requested
+  scopes (by default `openid email profile`). The issuer must use https; http is accepted only for a
+  provider on the same machine. Without these variables there is no button and the callback route
+  returns 404. Register `APP_URL` + `/api/auth/oidc/callback` with the provider.
+- **Any provider that meets the standard works.** The app reads its published description
+  (`/.well-known/openid-configuration`) and hard-codes none. The description is cached for an hour; a
+  failed read is not cached, and the next attempt asks again.
+- **Protocol library.** `openid-client`, pinned to the exact version 6.8.9. Token verification is not
+  written by hand. The app's authentication library (ADR 0007) is still in charge of sessions; its
+  routes are still not published.
+- **What is checked on each sign-in.** PKCE (S256), and a `state` and `nonce` unique to each flow; the
+  token's signature against the keys the provider publishes, even if the token comes directly from it;
+  that the token is from this issuer, for this app, unexpired and carrying the flow's `nonce`; and that
+  the response comes from the expected issuer. If anything does not check out, the person does not get
+  in.
+- **Signing in does not create accounts.** Only people who already have an account in the app (created
+  on first startup or by invitation) get in. Anyone without one sees a notice, and nothing is saved.
+- **Linking by verified email.** The first time, the account is looked up by the email the provider
+  returns, and only if the provider declares it verified with a real `true` (the string `"true"` or a
+  missing value does not count). If the token has no email, the provider is asked for it, and it must
+  answer about the same person. Linking also marks the email as verified in the app.
+- **An email that could be mistaken for another cannot be used to link.** When lowercased, the K of the
+  kelvin sign becomes an ordinary k: the provider treats it as a different email, but here it would be
+  compared as another person's. An email with such a letter is rejected with its own notice (review of
+  the task). People who are already linked still get in, because the email is no longer checked.
+- **Once linked, the identity counts, not the email.** The identity is the issuer plus the `sub` (the
+  person's identifier at the provider). It is saved in the `account` table that already existed, with
+  `provider_id = oidc:<emisor>`; there is no migration. If the person changes email at the provider,
+  they still reach the same account.
 
-## Propuestas (no estaban pedidas)
+## Proposals (they were not asked for)
 
-- **Pedir la contraseña una vez antes de enlazar, en dos casos.** (1) La app nunca comprobó el
-  correo de la cuenta, que hoy es el caso de todas porque todavía no se envían correos. Sin
-  esta prueba, alguien podría crear una cuenta con el correo de otra persona y una contraseña
-  que solo él sabe, esperar a que la dueña del correo entre con el proveedor y quedar los dos
-  dentro de la misma cuenta. (2) La cuenta ya tiene otra identidad de este proveedor: el mismo
-  correo con otro `sub` puede ser otra persona que heredó la casilla. La contraseña se
-  comprueba por la entrada de siempre y cuenta para el mismo límite de intentos. Una cuenta
-  sin contraseña se enlaza directo si nadie pudo usarla todavía, y se rechaza si ya tiene otra
-  identidad del proveedor.
-- **No se guardan los tokens del proveedor.** Solo sirven para saber quién entra; después se
-  descartan. La app no actúa en nombre de la persona en el proveedor, así que no hay nada que
-  cifrar ni que se pueda filtrar.
-- **El emisor va en el nombre con que se guarda la identidad.** Si la instalación cambia de
-  proveedor, un `sub` del nuevo no se confunde con el mismo `sub` del anterior.
-- **Los datos del flujo viajan en una cookie sellada, no en la base.** Dura diez minutos, es
-  solo para el servidor y por https lleva el prefijo `__Host-`. Se sella con la caja del ADR
-  0014 y una llave que sale de `AUTH_SECRET`: cambiar ese secreto invalida los flujos junto
-  con las sesiones. Lo pendiente de confirmar con contraseña viaja igual, en otra cookie.
-- **A la persona se le dice poco y al registro, el motivo.** Cuatro avisos en la pantalla de
-  entrada (no se pudo, correo sin verificar, sin cuenta, cuenta con otra identidad). El motivo
-  exacto queda en el registro (`auth.oidc.rejected`), sin el correo, el token ni el secreto.
+- **Asking for the password once before linking, in two cases.** (1) The app has never verified the
+  account's email, which is currently true of every account because emails are not sent yet. Without
+  this check, someone could create an account with another person's email and a password only they know,
+  wait for the email's owner to sign in with the provider, and both would end up in the same account.
+  (2) The account already has another identity from this provider: the same email with a different `sub`
+  may be another person who inherited the mailbox. The password is checked through the usual sign-in and
+  counts toward the same attempt limit. An account without a password is linked directly if nobody could
+  use it yet, and is rejected if it already has another identity from the provider.
+- **The provider's tokens are not saved.** They are only used to find out who is signing in, and then
+  discarded. The app does not act on the person's behalf at the provider, so there is nothing to encrypt
+  and nothing that can leak.
+- **The issuer is part of the name the identity is saved under.** If the installation changes provider,
+  a `sub` from the new one is not confused with the same `sub` from the previous one.
+- **The flow's data travel in a sealed cookie, not in the database.** It lasts ten minutes, is
+  server-only and over https carries the `__Host-` prefix. It is sealed with the box of ADR 0014 and a
+  key derived from `AUTH_SECRET`: changing that secret invalidates pending flows along with the
+  sessions. Links awaiting password confirmation travel the same way, in another cookie.
+- **The person is told little; the log gets the reason.** Four notices on the sign-in screen (it failed,
+  unverified email, no account, account with another identity). The exact reason goes to the log
+  (`auth.oidc.rejected`), without the email, the token or the secret.
 
-## Lo que cuesta
+## What it costs
 
-- **Un proveedor que no declara el correo como verificado no sirve para enlazar.** Algunos no
-  mandan ese dato. Es a propósito: sin él, cualquiera que controle un correo sin comprobar en
-  el proveedor entraría a la cuenta de otro.
-- **En F0 la primera entrada con proveedor casi siempre pide la contraseña**, porque la app
-  todavía no comprueba correos. Es una sola vez por persona.
-- **Si el proveedor no responde, no se puede entrar con él** (espera hasta 10 segundos). La
-  entrada con contraseña sigue funcionando.
-- **Una dependencia más.** Queda fijada en una versión exacta y se actualiza a mano.
+- **A provider that does not declare the email as verified cannot be used to link.** Some do not send
+  that field. This is deliberate: without it, anyone controlling an unverified email at the provider
+  could get into someone else's account.
+- **In F0 the first sign-in with a provider almost always asks for the password**, because the app does
+  not verify emails yet. This happens only once per person.
+- **If the provider does not respond, you cannot sign in with it** (the app waits up to 10 seconds).
+  Password sign-in keeps working.
+- **One more dependency.** It stays pinned to an exact version and is updated by hand.
 
-## Queda abierto
+## Left open
 
-- **Límite a la ruta de vuelta.** Con un flujo empezado, cada llamada hace una consulta al
-  proveedor. Le corresponde un límite por origen en la línea base web (S2).
-  Hecho con el ADR 0125: por cookie de flujo, por dirección y en total. El inicio del flujo
-  tiene su tope por dirección desde el ADR 0133.
-- **Aceptar una invitación entrando con el proveedor**, sin crear contraseña. Hoy la invitación
-  crea la cuenta con contraseña y después se enlaza.
-- **Pantallas de cuenta**: ver las identidades enlazadas y quitar una.
-- **Proveedores que no declaran `email_verified`**: si aparece uno necesario, se decide caso
-  a caso, por configuración y con su riesgo escrito.
-- **Varios proveedores a la vez** y proveedor por espacio: hoy es uno por instalación.
-- **Cerrar la sesión también en el proveedor.** Salir de la app no cierra la del proveedor.
-- **Auditoría.** Entrar y enlazar quedan en el registro; cuando la auditoría (tarea 10) tenga
-  acciones de autenticación, se anotan también ahí.
+- **Limit on the callback route.** Once a flow has started, every call queries the provider. It should
+  get a per-origin limit in the web baseline (S2). Done with ADR 0125: per flow cookie, per address and
+  in total. The start of the flow has had its per-address cap since ADR 0133.
+- **Accepting an invitation by signing in with the provider**, without creating a password. Today the
+  invitation creates the account with a password and it is linked afterwards.
+- **Account screens**: seeing linked identities and removing one.
+- **Providers that do not declare `email_verified`**: if a necessary one turns up, it is decided case by
+  case, through configuration and with the risk written down.
+- **Several providers at once** and a provider per space: today there is one per installation.
+- **Also signing out at the provider.** Leaving the app does not close the provider's session.
+- **Audit.** Signing in and linking are recorded in the log; once the audit (task 10) has authentication
+  actions, they are recorded there too.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-En `apps/web/src/server/auth`: `oidc.ts` (el flujo y la regla de enlace, `createOidc`),
-`oidc-http.ts` (cookies y direcciones, `finishOidcCallback`), `flow-box.ts` (la caja de los
-datos de paso) y `getOidc()` en `instance.ts`, que es nulo si no hay proveedor configurado.
-Rutas nuevas: `/api/auth/oidc/callback` (la vuelta) y `/login/link` (confirmar con contraseña).
+In `apps/web/src/server/auth`: `oidc.ts` (the flow and the linking rule, `createOidc`),
+`oidc-http.ts` (cookies and addresses, `finishOidcCallback`), `flow-box.ts` (the box of the
+step data) and `getOidc()` in `instance.ts`, which is null if there is no provider configured.
+New routes: `/api/auth/oidc/callback` (the return) and `/login/link` (confirming with a password).
 
-Para probar sin salir de la máquina: `testing/fake-oidc-provider.ts` levanta un proveedor
-inventado que firma sus tokens y se deja torcer (otra llave, otro emisor, token vencido).
+To test without leaving the machine, `testing/fake-oidc-provider.ts` brings up a fake provider that
+signs its tokens and can be made to misbehave (another key, another issuer, expired token).

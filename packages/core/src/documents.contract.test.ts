@@ -1,10 +1,9 @@
 /**
- * Regla automática de versiones de esquema sobre los documentos registrados. Qué exige está
- * escrito en `documents.contract.ts`; la regla misma se prueba en
- * `documents.contract-rule.test.ts`.
+ * Automatic rule of schema versions over the registered documents. What it demands is written in
+ * `documents.contract.ts`; the rule itself is tested in `documents.contract-rule.test.ts`.
  *
- * Para congelar una versión nueva y escribir los pares de ejemplos que falten:
- * UPDATE_SCHEMAS=1 pnpm --filter @mixto/core test. Nunca sobrescribe un archivo existente.
+ * To freeze a new version and write the missing example pairs: UPDATE_SCHEMAS=1 pnpm --filter
+ * @mixto/core test. It never overwrites an existing file.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -16,7 +15,7 @@ import { DOCUMENTS } from "./registry";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const repo = join(root, "..", "..");
 
-/** Archivos de código del producto, sin pruebas. */
+/** Product code files, without tests. */
 function sources(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;

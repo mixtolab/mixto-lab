@@ -1,143 +1,141 @@
-# 0050. Contraste del tema de fábrica
+# 0050. Contrast of the factory theme
 
-Fecha: 2026-11-19. Estado: aceptada, revisada (frontera F1-1). Arreglo (hallazgo 1 del
-registro interno). Lo marcado como propuesta no estaba pedido por el plan.
+Date: 2026-11-19. Status: accepted, reviewed (F1-1 boundary). Fix (finding 1 of the internal log).
+Anything marked as a proposal was not requested by the plan.
 
-## Qué pasaba
+## What was happening
 
-La medición al cierre de F0 (el registro interno) encontró tres pares del tema de
-fábrica (`defaultThemeTokensV1` en `packages/core/src/theme.ts`) por debajo de la razón de contraste
-mínima 4,5 (WCAG AA para texto normal):
+The measurement at the close of F0 (the internal log) found three pairs of the factory
+theme (`defaultThemeTokensV1` in `packages/core/src/theme.ts`) below the minimum contrast ratio
+of 4.5 (WCAG AA for normal text):
 
-- Claro, `mutedForeground` (`#71717a`) sobre `muted` (`#f4f4f5`): **4,40**.
-- Oscuro, `primaryForeground` (`#ffffff`) sobre `primary` (`#3b82f6`): **3,68**.
-- Oscuro, `dangerForeground` (`#ffffff`) sobre `danger` (`#ef4444`): **3,76**.
+- Light, `mutedForeground` (`#71717a`) on `muted` (`#f4f4f5`): **4.40**.
+- Dark, `primaryForeground` (`#ffffff`) on `primary` (`#3b82f6`): **3.68**.
+- Dark, `dangerForeground` (`#ffffff`) on `danger` (`#ef4444`): **3.76**.
 
-Al revisar dónde usa la app cada color del tema como texto en `apps/web/src/`, aparecieron más pares
-bajo 4,5:
+When reviewing where the app uses each theme color as text in `apps/web/src/`, more pairs under 4.5
+appeared:
 
-- `text-warning` y `text-success` se usan como texto sobre `background` y `surface` (por ejemplo en
+- `text-warning` and `text-success` are used as text on `background` and `surface` (for example in
   `connection-form.tsx`, `cache-policy-form.tsx`, `catalog-explorer.tsx`, `loaded-tables.tsx`,
-  `query-limits-form.tsx`, `general-form.tsx`, `files-panel.tsx`, `test-result.tsx` y
-  `connections/[id]/page.tsx`). En modo claro quedaban entre **3,05 y 3,30**.
-- En `apps/web/src/app/w/[slug]/connections/page.tsx` (líneas 54 y 67), el enlace de cada conexión
-  aplica `hover:bg-accent` y contiene `text-success`, `text-danger` y `text-muted-foreground`. Con
-  los valores originales, `danger` sobre `accent` quedaba en **4,39** en claro y **3,96** en oscuro
-  (y `success` sobre `accent` en **3,00** en claro).
-- En cambio, `text-primary` solo se usa sobre `background` y `surface` (`datasets/page.tsx:128` en
-  el cuerpo de la tabla y `nav-links.tsx:57` en la barra inferior de teléfono): en ninguna pantalla
-  va sobre `bg-muted` ni sobre `bg-accent`.
+  `query-limits-form.tsx`, `general-form.tsx`, `files-panel.tsx`, `test-result.tsx` and
+  `connections/[id]/page.tsx`). In light mode they were between **3.05 and 3.30**.
+- In `apps/web/src/app/w/[slug]/connections/page.tsx` (lines 54 and 67), each connection's link
+  applies `hover:bg-accent` and contains `text-success`, `text-danger` and `text-muted-foreground`. With
+  the original values, `danger` on `accent` was at **4.39** in light and **3.96** in dark
+  (and `success` on `accent` at **3.00** in light).
+- On the other hand, `text-primary` is only used on `background` and `surface` (`datasets/page.tsx:128`
+  in the table body and `nav-links.tsx:57` in the phone's bottom bar): no screen puts it on `bg-muted`
+  or on `bg-accent`.
 
-Además, no había ninguna prueba automática que midiera el contraste de los pares del tema de
-fábrica, así que un cambio de color podía volver a romper el umbral sin que el control lo notara.
+Besides, there was no automated test measuring the contrast of the factory theme's pairs,
+so a color change could break the threshold again without the check noticing.
 
-## Decisión
+## Decision
 
-1. **Corregir todos los pares de texto sin tocar el color principal (`primary`).** El principal
-   (`#2563eb` en claro, `#3b82f6` en oscuro) es el color de marca y no se cambia sin decisión de
-   el equipo. Todos los pares que usa la app llegan con margen por encima de 4,5 ajustando el texto de
-   `mutedForeground`, `primaryForeground` y `dangerForeground`, más los colores de estado `danger`,
-   `warning` y `success` dentro de la misma paleta:
-   - Claro, `mutedForeground`: `#71717a` → `#52525b` (7,03 sobre `muted`/`accent`, 7,41 sobre
-     `surface`, 7,73 sobre `background`).
-   - Claro, `danger`: `#dc2626` → `#b91c1c` (6,47 sobre `background` y con `dangerForeground`, 6,20
-     sobre `surface`, 5,89 sobre `accent`).
-   - Claro, `warning`: `#d97706` → `#b45309` (5,02 sobre `background`, 4,81 sobre `surface`; el
-     borde `border-warning` mantiene un ámbar oscuro visible contra ambos fondos).
-   - Claro, `success`: `#16a34a` → `#15803d` (5,02 sobre `background`, 4,81 sobre `surface`, 4,56
-     sobre `accent`).
-   - Oscuro, `primaryForeground`: `#ffffff` → `#09090b` (5,41 sobre `primary` `#3b82f6`, sin tocar
+1. **Fix all the text pairs without touching the main color (`primary`).** The main one (`#2563eb` in
+   light, `#3b82f6` in dark) is the brand color and is not changed without a decision from the team. All
+   the pairs the app uses clear 4.5 with room to spare by adjusting the text of `mutedForeground`,
+   `primaryForeground` and `dangerForeground`, plus the status colors `danger`, `warning` and `success`
+   within the same palette:
+   - Light, `mutedForeground`: `#71717a` → `#52525b` (7.03 on `muted`/`accent`, 7.41 on
+     `surface`, 7.73 on `background`).
+   - Light, `danger`: `#dc2626` → `#b91c1c` (6.47 on `background` and with `dangerForeground`, 6.20
+     on `surface`, 5.89 on `accent`).
+   - Light, `warning`: `#d97706` → `#b45309` (5.02 on `background`, 4.81 on `surface`; the
+     border `border-warning` keeps a dark amber visible against both backgrounds).
+   - Light, `success`: `#16a34a` → `#15803d` (5.02 on `background`, 4.81 on `surface`, 4.56
+     on `accent`).
+   - Dark, `primaryForeground`: `#ffffff` → `#09090b` (5.41 on `primary` `#3b82f6`, without touching
      `primary`).
-   - Oscuro, `danger`: `#ef4444` → `#f87171`, y `dangerForeground`: `#ffffff` → `#09090b` (7,19
-     con `dangerForeground` y sobre `background`, 6,40 sobre `surface`, 5,38 sobre `accent`).
+   - Dark, `danger`: `#ef4444` → `#f87171`, and `dangerForeground`: `#ffffff` → `#09090b` (7.19
+     with `dangerForeground` and on `background`, 6.40 on `surface`, 5.38 on `accent`).
 
-   | Modo   | Par                              | Antes     | Después  |
-   | ------ | -------------------------------- | --------- | -------- |
-   | Claro  | `foreground` sobre `background`  | 17,72     | 17,72    |
-   | Claro  | `foreground` sobre `surface`     | 16,97     | 16,97    |
-   | Claro  | `foreground` sobre `muted`       | 16,12     | 16,12    |
-   | Claro  | `surfaceForeground` / `surface`  | 16,97     | 16,97    |
-   | Claro  | `mutedForeground` / `background` | 4,83      | 7,73     |
-   | Claro  | `mutedForeground` / `surface`    | 4,63      | 7,41     |
-   | Claro  | `mutedForeground` / `muted`      | 4,40 (no) | **7,03** |
-   | Claro  | `mutedForeground` / `accent`     | 4,40 (no) | **7,03** |
-   | Claro  | `primaryForeground` / `primary`  | 5,17      | 5,17     |
-   | Claro  | `accentForeground` / `accent`    | 16,12     | 16,12    |
-   | Claro  | `dangerForeground` / `danger`    | 4,83      | 6,47     |
-   | Claro  | `primary` sobre `background`     | 5,17      | 5,17     |
-   | Claro  | `primary` sobre `surface`        | 4,95      | 4,95     |
-   | Claro  | `danger` sobre `background`      | 4,83      | 6,47     |
-   | Claro  | `danger` sobre `surface`         | 4,63      | 6,20     |
-   | Claro  | `danger` sobre `accent`          | 4,39 (no) | **5,89** |
-   | Claro  | `warning` sobre `background`     | 3,19 (no) | **5,02** |
-   | Claro  | `warning` sobre `surface`        | 3,05 (no) | **4,81** |
-   | Claro  | `success` sobre `background`     | 3,30 (no) | **5,02** |
-   | Claro  | `success` sobre `surface`        | 3,16 (no) | **4,81** |
-   | Claro  | `success` sobre `accent`         | 3,00 (no) | **4,56** |
-   | Oscuro | `foreground` sobre `background`  | 19,06     | 19,06    |
-   | Oscuro | `foreground` sobre `surface`     | 16,97     | 16,97    |
-   | Oscuro | `foreground` sobre `muted`       | 14,27     | 14,27    |
-   | Oscuro | `surfaceForeground` / `surface`  | 16,97     | 16,97    |
-   | Oscuro | `mutedForeground` / `background` | 7,76      | 7,76     |
-   | Oscuro | `mutedForeground` / `surface`    | 6,91      | 6,91     |
-   | Oscuro | `mutedForeground` / `muted`      | 5,81      | 5,81     |
-   | Oscuro | `mutedForeground` / `accent`     | 5,81      | 5,81     |
-   | Oscuro | `primaryForeground` / `primary`  | 3,68 (no) | **5,41** |
-   | Oscuro | `accentForeground` / `accent`    | 14,27     | 14,27    |
-   | Oscuro | `dangerForeground` / `danger`    | 3,76 (no) | **7,19** |
-   | Oscuro | `primary` sobre `background`     | 5,41      | 5,41     |
-   | Oscuro | `primary` sobre `surface`        | 4,82      | 4,82     |
-   | Oscuro | `danger` sobre `background`      | 5,29      | 7,19     |
-   | Oscuro | `danger` sobre `surface`         | 4,71      | 6,40     |
-   | Oscuro | `danger` sobre `accent`          | 3,96 (no) | **5,38** |
-   | Oscuro | `warning` sobre `background`     | 9,26      | 9,26     |
-   | Oscuro | `warning` sobre `surface`        | 8,25      | 8,25     |
-   | Oscuro | `success` sobre `background`     | 8,73      | 8,73     |
-   | Oscuro | `success` sobre `surface`        | 7,78      | 7,78     |
-   | Oscuro | `success` sobre `accent`         | 6,54      | 6,54     |
+   | Mode  | Pair                             | Before    | After    |
+   | ----- | -------------------------------- | --------- | -------- |
+   | Light | `foreground` on `background`     | 17.72     | 17.72    |
+   | Light | `foreground` on `surface`        | 16.97     | 16.97    |
+   | Light | `foreground` on `muted`          | 16.12     | 16.12    |
+   | Light | `surfaceForeground` / `surface`  | 16.97     | 16.97    |
+   | Light | `mutedForeground` / `background` | 4.83      | 7.73     |
+   | Light | `mutedForeground` / `surface`    | 4.63      | 7.41     |
+   | Light | `mutedForeground` / `muted`      | 4.40 (no) | **7.03** |
+   | Light | `mutedForeground` / `accent`     | 4.40 (no) | **7.03** |
+   | Light | `primaryForeground` / `primary`  | 5.17      | 5.17     |
+   | Light | `accentForeground` / `accent`    | 16.12     | 16.12    |
+   | Light | `dangerForeground` / `danger`    | 4.83      | 6.47     |
+   | Light | `primary` on `background`        | 5.17      | 5.17     |
+   | Light | `primary` on `surface`           | 4.95      | 4.95     |
+   | Light | `danger` on `background`         | 4.83      | 6.47     |
+   | Light | `danger` on `surface`            | 4.63      | 6.20     |
+   | Light | `danger` on `accent`             | 4.39 (no) | **5.89** |
+   | Light | `warning` on `background`        | 3.19 (no) | **5.02** |
+   | Light | `warning` on `surface`           | 3.05 (no) | **4.81** |
+   | Light | `success` on `background`        | 3.30 (no) | **5.02** |
+   | Light | `success` on `surface`           | 3.16 (no) | **4.81** |
+   | Light | `success` on `accent`            | 3.00 (no) | **4.56** |
+   | Dark  | `foreground` on `background`     | 19.06     | 19.06    |
+   | Dark  | `foreground` on `surface`        | 16.97     | 16.97    |
+   | Dark  | `foreground` on `muted`          | 14.27     | 14.27    |
+   | Dark  | `surfaceForeground` / `surface`  | 16.97     | 16.97    |
+   | Dark  | `mutedForeground` / `background` | 7.76      | 7.76     |
+   | Dark  | `mutedForeground` / `surface`    | 6.91      | 6.91     |
+   | Dark  | `mutedForeground` / `muted`      | 5.81      | 5.81     |
+   | Dark  | `mutedForeground` / `accent`     | 5.81      | 5.81     |
+   | Dark  | `primaryForeground` / `primary`  | 3.68 (no) | **5.41** |
+   | Dark  | `accentForeground` / `accent`    | 14.27     | 14.27    |
+   | Dark  | `dangerForeground` / `danger`    | 3.76 (no) | **7.19** |
+   | Dark  | `primary` on `background`        | 5.41      | 5.41     |
+   | Dark  | `primary` on `surface`           | 4.82      | 4.82     |
+   | Dark  | `danger` on `background`         | 5.29      | 7.19     |
+   | Dark  | `danger` on `surface`            | 4.71      | 6.40     |
+   | Dark  | `danger` on `accent`             | 3.96 (no) | **5.38** |
+   | Dark  | `warning` on `background`        | 9.26      | 9.26     |
+   | Dark  | `warning` on `surface`           | 8.25      | 8.25     |
+   | Dark  | `success` on `background`        | 8.73      | 8.73     |
+   | Dark  | `success` on `surface`           | 7.78      | 7.78     |
+   | Dark  | `success` on `accent`            | 6.54      | 6.54     |
 
-2. **Prueba de contraste en `@mixto/core` sin dependencias nuevas.** `packages/core/src/theme.test.ts`
-   implementa la fórmula de luminancia relativa sRGB (WCAG 2.1, umbral `0,04045`) y de razón de
-   contraste, la valida contra pares de razón conocida (negro/blanco = 21, igual = 1, `#767676` y
-   `#777777` sobre blanco, rojo y azul puros, y rechazo de colores translúcidos o no hexadecimales),
-   comprueba que cada token `*Foreground` de `THEME_COLOR_TOKENS` esté cubierto sobre su fondo `X`
-   (**propuesta**), y falla si cualquiera de los 42 pares (21 en claro, 21 en oscuro) baja de 4,5.
+2. **Contrast test in `@mixto/core` without new dependencies.** `packages/core/src/theme.test.ts`
+   implements the sRGB relative luminance formula (WCAG 2.1, threshold `0,04045`) and that of the contrast
+   ratio, validates it against pairs of known ratio (black/white = 21, equal = 1, `#767676` and
+   `#777777` on white, pure red and blue, and rejection of translucent or non-hexadecimal colors),
+   checks that each `*Foreground` token of `THEME_COLOR_TOKENS` is covered on its background `X`
+   (**proposal**), and fails if any of the 42 pairs (21 in light, 21 in dark) goes below 4.5.
 
-3. **Sin cambio de versión de esquema ni migración de datos para temas guardados.** El esquema del
-   documento `theme` (`v1`) no cambia; solo cambian los valores por defecto en código.
-   - Al completar el primer arranque (`apps/web/src/server/setup.ts`), la app llama a
-     `ensureDefaultTheme` (`packages/db/src/seed.ts`), que guarda en la tabla `theme` una copia
-     serializada de `defaultThemeTokensV1` para el espacio. Al servir pantallas,
-     `apps/web/src/server/theme.ts` lee esa fila de la base y solo cae a `defaultThemeTokensV1` si
-     no hay fila o no se puede leer.
-   - Por lo tanto, **una instalación que ya hubiera guardado el tema de fábrica anterior en su base
-     conservaría los colores viejos**, porque la app no distingue todavía si esa fila sigue igual al
-     tema de fábrica o si el administrador la personalizó, y sobrescribirla a ciegas pisaría cambios
-     del cliente.
-   - Hoy no hay instalaciones fuera de las pruebas (cada prueba crea una base limpia que siembra el
-     tema nuevo), así que no hace falta una migración de datos ahora.
+3. **No schema version change or data migration for saved themes.** The schema of the
+   `theme` document (`v1`) does not change; only the default values in code change.
+   - When the first start is completed (`apps/web/src/server/setup.ts`), the app calls
+     `ensureDefaultTheme` (`packages/db/src/seed.ts`), which saves in the `theme` table a serialized
+     copy of `defaultThemeTokensV1` for the space. When serving screens, `apps/web/src/server/theme.ts`
+     reads that row from the database and only falls back to `defaultThemeTokensV1` if there is no row
+     or it cannot be read.
+   - Therefore, **an installation that had already saved the previous factory theme in its database
+     would keep the old colors**, because the app does not yet distinguish whether that row is still
+     equal to the factory theme or whether the administrator customized it, and overwriting it blindly
+     would overwrite the customer's changes.
+   - Today there are no installations outside the tests (each test creates a clean database that seeds the
+     new theme), so a data migration is not needed now.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- Cuando existan instalaciones reales y llegue la paleta definitiva de marca y diseño (D1/D2), o
-  antes de cambiar de nuevo el tema de fábrica sobre espacios ya desplegados, definir cómo detectar
-  un tema de fábrica sin modificar (o ofrecer una acción para restablecerlo) para poder actualizarlo
-  sin pisar temas personalizados.
-- Si una pantalla nueva pone `text-primary` sobre `bg-muted` o `bg-accent` en modo oscuro (donde
-  `#3b82f6` sobre `#27272a` da 4,05), deberá usar `bg-surface`/`bg-background` o someter el ajuste
-  del color principal a decisión del equipo, y sumar el par a `TEXT_BACKGROUND_PAIRS` en
-  `packages/core/src/theme.test.ts`.
+- When real installations exist and the definitive brand and design palette arrives (D1/D2), or before
+  changing the factory theme again on already deployed spaces, define how to detect an unmodified
+  factory theme (or offer an action to reset it) so it can be updated without overwriting customized
+  themes.
+- If a new screen puts `text-primary` on `bg-muted` or `bg-accent` in dark mode (where `#3b82f6` on
+  `#27272a` gives 4.05), it must use `bg-surface`/`bg-background` or take the adjustment of the main
+  color to the team, and add the pair to `TEXT_BACKGROUND_PAIRS` in `packages/core/src/theme.test.ts`.
 
-## Nota del 25-nov-2026
+## Note of 25-Nov-2026
 
-Desde la versión 2 del tema, un espacio guarda solo lo que cambia respecto del de fábrica y se
-siembra sin diferencias, así que un cambio del de fábrica llega a los temas que no lo pisaron. El
-de fábrica es ahora `factoryTheme`; `defaultThemeTokensV1` quedó como la foto fija de la versión 1.
-Los pares medidos incluyen los de gráficos. Los colores de este ADR no cambiaron: ADR 0141.
+Since version 2 of the theme, a space saves only what changes relative to the factory one and is seeded
+without differences, so a change of the factory one reaches the themes that did not override it. The
+factory theme is now `factoryTheme`; `defaultThemeTokensV1` was left as the fixed snapshot of version 1.
+The measured pairs include the chart ones. This ADR's colors did not change: ADR 0141.
 
-## Nota del 25-nov-2026
+## Note of 25-Nov-2026
 
-Los colores del tema de fábrica de este ADR ya no son los vigentes: son los de Tinta, en los que
-`primary` es la tinta del texto. La regla de 4,5 y su prueba siguen igual. El par que aquí quedaba
-en 4,05 (`primary` sobre `muted` en oscuro) cambió con ellos. Ver el
-[ADR 0149](0149-tinta-factory-theme.md).
+The factory theme colors of this ADR are no longer in force: they are Tinta's, in which `primary` is the
+text ink. The rule of 4.5 and its test stay the same. The pair that here was at 4.05 (`primary` on
+`muted` in dark) changed with them. See [ADR 0149](0149-tinta-factory-theme.md).

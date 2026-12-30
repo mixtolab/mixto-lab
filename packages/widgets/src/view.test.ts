@@ -16,7 +16,7 @@ const fixture = (name: string): Json & { widgets: Json[] } =>
     readFileSync(new URL(`../../core/fixtures/page/${name}.json`, import.meta.url), "utf8"),
   );
 
-/** El ejemplo de cinco widgets, con un cambio en su copia. */
+/** The five-widget example, with a change in its copy. */
 function page(edit: (p: Json & { widgets: Json[] }) => void = () => {}) {
   const copy = structuredClone(fixture("v1-five-widgets"));
   edit(copy);
@@ -35,7 +35,7 @@ function statuses(result: PreparedPage): Record<string, string> {
   );
 }
 
-/** El registro de mentira con un tipo cambiado. */
+/** The fake registry with a changed type. */
 function registryWith(replaced: WidgetDefinition): WidgetRegistry {
   const registry = createWidgetRegistry();
   for (const d of MOCK_WIDGETS) {
@@ -102,7 +102,7 @@ describe("preparar una página para dibujarla", () => {
   });
 
   it("una conversión que deja la página inválida aísla ese widget", () => {
-    // Convierte con una ranura que no existe: la página convertida no pasa el contrato.
+    // Converts with a slot that does not exist: the converted page does not pass the contract.
     const bad: WidgetUpgrade = (previous) => ({
       ...previous,
       options: { orientation: "diagonal" },

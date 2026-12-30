@@ -1,7 +1,7 @@
 /**
- * Ejecutar con límites y normalizar. Corre contra la fuente SQL de mentira y contra sesiones
- * hechas a mano que no cumplen el contrato: el motor cuenta aunque el conector no lo haga. Los
- * datos son inventados.
+ * Running with limits and normalizing. It runs against the fake SQL source and against hand-made
+ * sessions that do not meet the contract: the engine counts even if the connector does not. The
+ * data is made up.
  */
 import {
   type Capability,
@@ -79,7 +79,7 @@ const run = (
     capabilities: extra.capabilities ?? CAPABILITIES,
     query: { sql, params: extra.params ?? [] },
     limits: narrowLimits(CEILING, limits),
-    // Estas pruebas son del motor sin política; las de la puerta están en `access.test.ts`.
+    // These tests are of the engine without a policy; those of the door are in `access.test.ts`.
     access: null,
     signal: extra.signal,
     elapsedMs: extra.elapsedMs,
@@ -95,16 +95,17 @@ async function failure(promise: Promise<unknown>) {
   throw new Error("expected an error");
 }
 
-/** Una sesión hecha a mano: entrega lo que se le diga y anota lo que pasó. */
+/** A hand-made session: it delivers what it is told and notes what happened. */
 function handMade(options: {
   columns?: readonly ColumnInfo[];
   /**
-   * Los lotes que entrega, uno por llamado. El tipo es el del contrato, pero el motor no se fía:
-   * las pruebas de "normalizar" mandan valores sin su forma y algo que no es una fila.
+   * The batches it delivers, one per call. The type is the contract's, but the engine does not
+   * trust it: the "normalize" tests send values without their shape and something that is not a
+   * row.
    */
   batches?: readonly (readonly Row[])[];
   bytesPerBatch?: number;
-  /** El lote nunca llega y la señal no la escucha. */
+  /** The batch never arrives and the signal is not listened to. */
   stuck?: boolean;
   estimate?: number;
 }) {
@@ -349,7 +350,7 @@ describe("confirmar una lectura grande (umbral de aviso de la conexión, ADR 009
     const grown = confirmed(5001, { thresholdBytes: 1000, accepted: { bytesRead: 5000 } });
     expect((await failure(grown.outcome)).details).toMatchObject({ estimatedBytesRead: 5001 });
     expect(grown.seen.requests).toHaveLength(0);
-    // Bajo el umbral no hay nada que confirmar: no avisa.
+    // Under the threshold there is nothing to confirm: it does not warn.
     const small = confirmed(10, { thresholdBytes: 1000, accepted: { bytesRead: 5000 }, onPassed });
     await small.outcome;
     expect(passed).toHaveLength(1);
@@ -369,7 +370,7 @@ describe("confirmar una lectura grande (umbral de aviso de la conexión, ADR 009
     expect(ask()).toThrow("confirmation");
     expect(ask({ bytesRead: 5000 })).toThrow("confirmation");
     expect(ask({ bytesRead: null })).not.toThrow();
-    // Y aceptar sin número no cubre un número que sí se informó.
+    // And accepting without a number does not cover a number that was reported.
     expect(() =>
       passReadConfirmation({ thresholdBytes: 1000, accepted: { bytesRead: null } }, 2000, false),
     ).toThrow("confirmation");
@@ -416,7 +417,7 @@ describe("confirmar una lectura grande (umbral de aviso de la conexión, ADR 009
       withheld: true,
     });
     expect(blind.seen.requests).toHaveLength(0);
-    // Las dos formas de no recibir todas las filas cuentan; ver todas, o no tener política, no.
+    // Both ways of not receiving all rows count; seeing all, or having no policy, no.
     expect(rowsHeldBack(none)).toBe(true);
     expect(rowsHeldBack({ ...none, rows: { kind: "filtered", filters: [] } })).toBe(true);
     expect(rowsHeldBack({ ...none, rows: { kind: "all" } })).toBe(false);
@@ -516,10 +517,11 @@ describe("tiempo", () => {
   });
 
   it("con tiempo ya gastado, el motor corta en lo que queda aunque el conector no se corte solo, y el error dice el límite entero", async () => {
-    // Quien esperó a otra petición que calculaba lo mismo llega con parte de su tiempo gastado
-    // (ADR 0041). Este conector nunca entrega y no escucha la señal: lo único que lo corta es el
-    // temporizador del motor. `query-cache.test.ts` mira que la espera llegue aquí como
-    // `elapsedMs`; esta, que el corte salga de lo que queda y no del límite entero (revisión, ADR 0168). Los temporizadores son falsos: nada depende de cuánto tarde la máquina.
+    // Whoever waited for another request computing the same arrives with part of its time spent (ADR 0041).
+    // This connector never delivers and does not listen to the signal: the only thing that cuts it is the
+    // engine timer. `query-cache.test.ts` checks that the wait arrives here as `elapsedMs`; this one, that
+    // the cut comes from what is left and not from the whole limit (review, ADR 0168). The timers are fake:
+    // nothing depends on how long the machine takes.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     onTestFinished(() => {
       vi.useRealTimers();
@@ -582,13 +584,13 @@ describe("abrir dentro del tiempo", () => {
   });
 
   it("descuenta lo que ya se gastó del tiempo, y el error dice el límite entero (revisión)", async () => {
-    // Una petición que ya esperó 950 de sus 1000 ms (por ejemplo, a otra que calculaba lo mismo)
-    // tiene 50 ms para abrir, no 1000.
+    // A request that already waited 950 of its 1000 ms (for example, for another computing the
+    // same) has 50 ms to open, not 1000.
     const started = Date.now();
     const error = await failure(withinTime(1000, undefined, never, () => {}, 950));
     expect(error.details).toEqual({ errorClass: "timeout", limit: "time", max: 1000 });
     expect(Date.now() - started).toBeLessThan(500);
-    // Sin nada de tiempo, ni siquiera empieza.
+    // With no time at all, it does not even start.
     let called = false;
     const spent = await failure(
       withinTime(
@@ -649,7 +651,9 @@ describe("cancelar", () => {
   });
 
   it("el llamado en curso se cancela antes de cerrar el resultado, por tiempo o por quien pide", async () => {
-    /** Una sesión cuyo lote nunca llega: anota cuándo le llega el corte y cuándo se cierra. */
+    /**
+     * A session whose batch never arrives: it notes when the cut reaches it and when it is closed.
+     */
     const listening = (events: string[]): ConnectorSession => ({
       async close() {
         events.push("close-session");
@@ -702,8 +706,8 @@ describe("normalizar", () => {
       ],
       [["a"]],
     ],
-    // El único dato que no calza con el tipo de una fila: se fuerza a propósito, para ver que el
-    // motor no se fía del contrato.
+    // The only value that does not fit the type of a row: it is forced on purpose, to see that the
+    // engine does not trust the contract.
     ["algo que no es fila", [{ name: "a", type: "text" }], ["a" as unknown as Row]],
     ["un tipo que no existe", [{ name: "a", type: "money" as "text" }], [["1"]]],
   ];

@@ -1,13 +1,13 @@
 /**
- * El puerto al que conecta el conductor de la base (ADR 0121). La regla de los conectores
- * lo usa para no dejarlos llegar a la base de la app: tiene que ser el que `pg` va a usar, no el
- * que dice el texto de la dirección. Las direcciones y claves son inventadas.
+ * The port the database driver connects to (ADR 0121). The connector rule uses it so as not to let
+ * them reach the app database: it has to be the one `pg` is going to use, not the one the address
+ * text says. The addresses and passwords are made up.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readDatabaseTransport } from "./transport";
 
 beforeEach(() => {
-  // Lo que el conductor lee del entorno: que la máquina que corre la prueba no lo decida.
+  // What the driver reads from the environment: let the machine running the test not decide it.
   for (const name of ["PGSSLMODE", "PGHOST", "PGPORT"]) vi.stubEnv(name, "");
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -26,7 +26,7 @@ describe("a qué puerto conecta el conductor", () => {
     ).toBe(7000);
     vi.stubEnv("PGPORT", "6000");
     expect(readDatabaseTransport("postgres://app:clave@db.ejemplo.test/mixto")?.port).toBe(6000);
-    // La dirección manda sobre el entorno.
+    // The address rules over the environment.
     expect(readDatabaseTransport("postgres://app:clave@db.ejemplo.test:6543/mixto")?.port).toBe(
       6543,
     );

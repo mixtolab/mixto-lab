@@ -1,451 +1,419 @@
-# 0168. Las pruebas que fallaban solas con la máquina cargada
+# 0168. The tests that failed by themselves on a loaded machine
 
-Fecha: 2026-11-26. Estado: aceptada, revisada. Arreglo (N3). Relacionado: otro cambio
-([ADR 0158](0158-the-queue-deadline-only-stops-a-hang.md)), otro cambio
-([ADR 0153](0153-a-deadline-is-measured-with-the-clock-that-counts-it.md)) y el
-[ADR 0130](0130-those-waiting-receive-the-result-they-waited-for.md). Toca rutas sensibles: pruebas
-y, desde el relevo del tren 638-666-672, una opción nueva de la caché de resultados (`waitClock`,
-en `packages/platform/src/result-cache/`). No cambia `pnpm-lock.yaml` ni migraciones.
+Date: 2026-11-26. Status: accepted, reviewed. Fix (N3). Related: another change
+([ADR 0158](0158-the-queue-deadline-only-stops-a-hang.md)), another change
+([ADR 0153](0153-a-deadline-is-measured-with-the-clock-that-counts-it.md)) and
+[ADR 0130](0130-those-waiting-receive-the-result-they-waited-for.md). It touches sensitive paths: tests
+and, since the handover of train 638-666-672, a new option of the result cache (`waitClock`, in
+`packages/platform/src/result-cache/`). It does not change `pnpm-lock.yaml` or migrations.
 
-## Contexto
+## Context
 
-Seis pruebas de main dieron rojo en los controles de PR que no las tocaban (`gh issue view 642
---comments`). La pregunta fue primero si tenían una causa común.
+Six tests of main went red in the controls of PRs that did not touch them
+(`gh issue view 642 --comments`). The first question was whether they had a common cause.
 
-## No se encontró una causa común
+## No common cause was found
 
-- **La espera de conexiones de prueba** (ADR 0086) se hace con un `await` de nivel superior en un
-  `setupFiles` (`packages/db/src/test-gate-setup.ts`): termina antes de que el archivo declare sus
-  pruebas, así que no entra en los 5 s de ninguna.
-- **El arranque de los servicios**: la base de cada archivo se crea en `beforeAll` (plazo de 30 s) y
-  Redis ya está arriba.
-- **El equipo durmiéndose** (`pmset -g log`) cruza solo el segundo control: durmió a las
-  12:01:43, 12:02:35 y 12:03:27, y «Pruebas» había partido hacia las 12:00:40
-  (`pr-638-a2758a0.20261126-121746.log`). No cruza el control ni el tercero de otro cambio
-  (plataforma de 12:24:35 a unas 12:25:51; el reposo siguiente fue a las 12:31:15).
+- **The wait for test connections** (ADR 0086) is done with a top-level `await` in a `setupFiles`
+  (`packages/db/src/test-gate-setup.ts`): it ends before the file declares its tests, so it does not go
+  into the 5 s of any of them.
+- **The startup of the services**: the database of each file is created in `beforeAll` (30 s deadline)
+  and Redis is already up.
+- **The machine going to sleep** (`pmset -g log`) overlaps only the second control: it slept at
+  12:01:43, 12:02:35 and 12:03:27, and "Pruebas" had started around 12:00:40
+  (`pr-638-a2758a0.20261126-121746.log`). It does not overlap the control or the third one of another
+  change (platform from 12:24:35 to about 12:25:51; the next sleep was at 12:31:15).
 
-Son causas distintas. Por eso no se agrega una regla nueva: las pruebas que una rama suma o cambia
-ya corren con la máquina cargada y las líneas de espera ya se marcan (ADR 0139).
+They are different causes. That is why no new rule is added: the tests a branch adds or changes already
+run with the machine loaded, and wait lines are already flagged (ADR 0139).
 
-## Cada prueba, su causa y su arreglo
+## Each test, its cause and its fix
 
-1. **`query-cache`, «esperar a otra petición cuenta en el tiempo de la consulta».** Dormía 50 ms
-   para que una petición ganara el reclamo, la cortaba a los 800 ms contra una fuente de 1000 ms y
-   exigía que la otra acabara antes de 1900 ms. Con carga medía la máquina (2008,9 ms en el control). **Arreglo:** el orden sale de hechos (la primera llegó a la fuente; la segunda perdió
-   el reclamo) y `performance.now`, con que el motor cuenta el tiempo de la consulta, lo mueve la
-   prueba. Afirma dos cosas exactas: quien gasta todo su límite esperando se corta sin ir a la
-   fuente, y quien toma el turno después de esperar 4000 ms pide a la fuente `límite − 4000`.
-2. **`security-events`, «cientos de intentos fallidos…».** Hacía 306 entradas de verdad dentro de
-   los 5 s. Los topes que ese camino toca son de 10 por ventana, así que del intento 11 en adelante
-   todos recorren la misma rama. **Arreglo:** 25 intentos, y el nombre deja de decir «cientos»:
-   ahora es «intentos fallidos muy por encima de los topes…». Los topes de producción no cambian.
-   Lo mismo en **«una rociada no tapa a los demás»** (250 entradas; no estaba en el issue y cayó
-   junto con la 2): el tope global de 200 se llena llamando al registro que usa el servicio, y 10
-   entradas de verdad lo cruzan.
-3. **`security-events`, «una sola cuenta martillada…» (13 líneas en vez de 10). No es un defecto de
-   la app.** Cuando Vitest corta una prueba por plazo no detiene su bucle. La 2 seguía entrando y
-   escribía en `lines`, una lista del módulo que la 3 ya estaba contando. **Arreglo:** cada prueba
-   abre su registro (`openLog`): líneas, reloj y servicio son suyos, y una prueba cortada no tiene
-   cómo escribir en lo de otra. **La duda del atacante lento** quedó en la prueba: entre un intento
-   y el siguiente avanza un segundo el reloj del producto (49 s, dentro de la ventana de un minuto) y
-   las líneas son las mismas. Los topes son **por ventana de tiempo** (ADR 0122): quien va más lento
-   que la ventana deja a lo más sus topes en cada una. Lo que acotan es el ritmo del registro, no el
-   total de la vida de un ataque.
-4. **`result-cache-delivery`, «con una entrega que vive menos…», segunda instancia lenta.** La
-   segunda instancia dormía 30 ms de verdad en cada operación, y esta prueba, con ocho cálculos en
-   fila, gastaba así entre 3113 y 3345 ms de sus 5000 (6 corridas con carga). **Arreglo:** la
-   instancia va atrás 50 vueltas del ciclo de eventos por operación, no 30 ms.
-   **Lo que se pierde:** el ADR 0130 dejó esa variante «para que una pausa nueva falle siempre».
-   Con vueltas ya no pasa. **Lo que lo reemplaza:** una prueba lee la suite y exige que sus líneas
-   con reloj sean solo las declaradas: la función `sleep`, la del plazo de cinco cálculos, una
-   ventana de 60 ms para que pase lo que no debe pasar y la vuelta de una espera por condición (las
-   dos últimas ya estaban en main). Mira el texto de ese archivo: una espera escrita en otro archivo,
-   o con otro nombre, no la ve; a esa la marca la compuerta (ADR 0139).
-5. **`query-jobs`, «con la conexión llena espera su turno…».** Comparaba `run_after`, que pone
-   Postgres con `now() + 3 s`, con `Date.now()` del proceso, después de leer la fila. Son dos
-   relojes (el ADR 0153 midió hasta 102 ms de diferencia, y aquí Postgres corre en una máquina
-   virtual que el reposo del equipo puede atrasar) y además contaba lo que tardara la lectura. No
-   se sabe cuál de las dos cosas pasó en el control. **Arreglo:** un disparador de la prueba anota
-   `run_after − now()` en la misma transacción que aparta la consulta. Tiene que ser exactamente
-   `NO_SLOT_RETRY_MS`, cada vez.
-6. **`result-cache-delivery-redis`, «va a un archivo propio de la entrega…»: sin explicación y sin
-   tocar.** En el tercer control su archivo tardó 6,6 s con esa prueba cortada a los 5 s; en
-   el segundo, 1,8 s entero. En 6 corridas con carga la prueba tardó de 52 a 142 ms. Queda para un
-   issue aparte.
+1. **`query-cache`, «esperar a otra petición cuenta en el tiempo de la consulta».** It slept 50 ms so
+   that one request would win the claim, cut it at 800 ms against a 1000 ms source and required the
+   other to finish before 1900 ms. Under load it measured the machine (2008.9 ms in the control).
+   **Fix:** the order comes from facts (the first one reached the source; the second lost the claim), and
+   the test moves `performance.now`, with which the engine counts the query's time. It asserts two exact
+   things: whoever spends their whole limit waiting is cut without going to the source, and whoever takes
+   the turn after waiting 4000 ms asks the source for `límite − 4000`.
+2. **`security-events`, «cientos de intentos fallidos…».** It made 306 real logins within the 5 s. The
+   caps that path touches are 10 per window, so from attempt 11 onward they all go through the same
+   branch. **Fix:** 25 attempts, and the name stops saying "cientos" (hundreds): it is now «intentos
+   fallidos muy por encima de los topes…». The production caps do not change. Likewise **«una rociada no
+   tapa a los demás»** (250 logins; not in the issue, failed with 2): the global cap of 200 is filled by
+   calling the service's log, and 10 real logins cross it.
+3. **`security-events`, «una sola cuenta martillada…» (13 lines instead of 10). Not an app defect.**
+   When Vitest cuts a test at deadline its loop keeps running. Test 2 kept logging in and writing to
+   `lines`, a module-level list test 3 was already counting. **Fix:** each test opens its own log
+   (`openLog`) with its own lines, clock and service, so a cut test cannot write into another's. **The
+   slow-attacker doubt** went into the test: the product clock advances one second between attempts (49
+   s, within the one-minute window) and the lines are the same. Caps are **per time window** (ADR 0122):
+   slower-than-window attackers leave at most the caps in each. They bound log rate, not total over an
+   attack's life.
+4. **`result-cache-delivery`, «con una entrega que vive menos…», slow second instance.** It slept 30
+   real ms per operation, so this test, with eight consecutive calculations, spent 3113 to 3345 ms of
+   its 5000 (6 loaded runs). **Fix:** the instance lags 50 event loop turns per operation instead of 30
+   ms. **Lost:** ADR 0130 kept that variant "so that a new pause always fails". With turns it no longer
+   does. **Replacement:** a test reads the suite and requires its clock lines to be only declared ones:
+   the `sleep` function, the five-calculation deadline line, a 60 ms window letting the forbidden thing
+   happen, and a condition-wait turn (last two already in main). It reads that file's text: a wait
+   elsewhere or named differently goes unseen; the gate flags those (ADR 0139).
+5. **`query-jobs`, «con la conexión llena espera su turno…».** It compared `run_after`, set by Postgres
+   as `now() + 3 s`, with the process `Date.now()` after reading the row: two clocks (ADR 0153 measured
+   up to 102 ms skew, and Postgres here runs in a VM that computer sleep can set back), plus read
+   latency. Which happened in the control is unknown. **Fix:** a test trigger records
+   `run_after − now()` in the transaction that sets the query aside. It must equal `NO_SLOT_RETRY_MS`
+   exactly, every time.
+6. **`result-cache-delivery-redis`, «va a un archivo propio de la entrega…»: unexplained and
+   untouched.** In the third control its file took 6.6 s, this test cut at 5 s; in the second, 1.8 s
+   total. In 6 loaded runs the test took 52 to 142 ms. Left for a separate issue.
 
-Y una **séptima**, que no estaba en el issue y apareció al medir este arreglo:
+And a **seventh**, not in the issue, found while measuring this fix:
 
-7. **`query-cache`, «sin la espera compartida serían veinte».** Veinte consultas contra la fuente
-   lenta: en tandas de a 3, que es lo que la conexión le deja a una persona (ADR 0114), con 400 ms de
-   pausa cada una. Se cortó a los 5 s en una corrida con carga. **Arreglo:** usa la fuente sin
-   pausa, y que van a la vez lo prueba una barrera: las primeras no pasan hasta que hay en la fuente
-   tantas como `personShareOnConnection` deja. **Es la que queda con menos margen:** sin carga tarda
-   137 ms, y en las 10 corridas con carga Vitest la informó entre 900 y 4473 ms (con la preparación
-   adentro, que no cuenta para el plazo). **No se da por resuelta:** pasó las 10, con menos aire que
-   las demás, y no se midió de qué es lo que le queda. Las veinte consultas pasan de verdad por la
-   cola de lugares; subir el tope de la conexión en la prueba no se hizo.
+7. **`query-cache`, «sin la espera compartida serían veinte».** Twenty queries against the slow source
+   in batches of 3 (the per-person connection share, ADR 0114), each with a 400 ms pause. Cut at 5 s in
+   one loaded run. **Fix:** it uses the source without the pause, and a barrier proves concurrency: the
+   first pass only once the source holds as many as `personShareOnConnection` allows. **It has the least
+   margin:** 137 ms unloaded, 900 to 4473 ms in Vitest over 10 loaded runs (setup included, which does
+   not count toward the deadline). **Not considered solved:** it passed all 10 with less headroom than
+   the others, and where the remaining time goes was not measured. The twenty queries genuinely pass
+   through the slot queue; raising the connection cap in the test was not done.
 
-## Una prueba cortada no deja nada corriendo
+## A cut test leaves nothing running
 
-A una prueba que Vitest corta por plazo **no le corre el `finally`**, y `onTestFinished` sí (se
-comprobó con un archivo temporal de dos pruebas: tras el corte, solo había corrido
-`onTestFinished`). Por eso:
+A test Vitest cuts at deadline **does not run its `finally`**, but does run `onTestFinished` (checked
+with a temporary two-test file: after the cut only `onTestFinished` had run). Hence:
 
-- el reloj falso de la 1 y el disparador de la 5 se quitan en `onTestFinished`;
-- la 1 y la 7, que dejan peticiones esperando algo que solo ellas sueltan, al terminar las sueltan y
-  **esperan a que acaben** (`drainedAtEnd`). Sin esto, con la 1 cortada la prueba siguiente fallaba
-  («expected 1 to be +0»: la petición heredera guardaba en la caché que esa prueba cuenta), y con la
-  7 cortada, «un solo lugar» contaba 21 consultas. Con esto, la 1 cortada a 10, 20 y 35 ms y la 7
-  cortada a 40 y 90 ms fallan solas: las otras 50 del archivo pasan.
+- test 1's fake clock and test 5's trigger are removed in `onTestFinished`;
+- tests 1 and 7, which leave requests waiting on things only they release, release them when finishing
+  and **wait for them to end** (`drainedAtEnd`). Without this, cutting 1 failed the next test ("expected
+  1 to be +0": the heir request was writing to the cache it counts), and cutting 7 made «un solo lugar»
+  count 21 queries. With it, 1 cut at 10, 20 and 35 ms and 7 cut at 40 and 90 ms fail alone: the other
+  50 in the file pass.
 
-## Lo medido
+## What was measured
 
-Todo con la carga de la compuerta (`arrancarCarga`, un proceso por núcleo, `sysctl -n hw.ncpu` = 12),
-un `lockf` por corrida. Las corridas iban con prioridad baja (`ps -o nice=` = 10) y el Postgres de
-la copia con un tope de 2 CPU (`docker inspect -f '{{.HostConfig.NanoCpus}}'` = 2000000000). Los
-guiones están en «Cómo repetir».
+All under gate load (`arrancarCarga`, one process per core, `sysctl -n hw.ncpu` = 12), one `lockf` per
+run. Runs at low priority (`ps -o nice=` = 10), the copy's Postgres capped at 2 CPUs
+(`docker inspect -f '{{.HostConfig.NanoCpus}}'` = 2000000000). Scripts in "How to repeat it".
 
-**Antes** (código de main):
+**Before** (main's code):
 
-| Pruebas                    | Corridas | Rojo                             |
-| -------------------------- | -------- | -------------------------------- |
-| 2, 3 y «una rociada»       | 7        | 4 de 7, las tres juntas cada vez |
-| 1                          | 7        | 0 de 7                           |
-| 4 (3113 a 3345 ms de 5000) | 6        | 0 de 6                           |
-| 5 (283 a 1761 ms)          | 6        | 0 de 6                           |
-| 6 (52 a 142 ms)            | 6        | 0 de 6                           |
+| Tests                       | Runs | Red                                  |
+| --------------------------- | ---- | ------------------------------------ |
+| 2, 3 and «una rociada»      | 7    | 4 of 7, all three together each time |
+| 1                           | 7    | 0 of 7                               |
+| 4 (3113 to 3345 ms of 5000) | 6    | 0 of 6                               |
+| 5 (283 to 1761 ms)          | 6    | 0 of 6                               |
+| 6 (52 to 142 ms)            | 6    | 0 of 6                               |
 
-La primera serie iba a ser de 10 y se cortó en 7 al cumplir una hora, casi toda esperando turno.
+The first series, planned as 10, was stopped at 7 after one hour, mostly lock waiting.
 
-Provocadas sin carga:
+Provoked without load:
 
-- La 3, cortando la 2 a 150, 250 y 400 ms: **la 3 cae 3 de 3**; sin tocar nada, pasa. Con el
-  arreglo, cortando la 2 a 15, 30 y 60 ms, **la 3 pasa 3 de 3**.
-- La 5, con una pausa de 3100 ms antes de la aserción: rojo con el mismo mensaje del control. Con el
-  arreglo, la misma pausa da verde.
+- Test 3, cutting test 2 at 150, 250 and 400 ms: **3 fails 3 of 3**; untouched, it passes. With the fix,
+  cutting 2 at 15, 30 and 60 ms, **3 passes 3 of 3**.
+- Test 5 with a 3100 ms pause before the assertion: red with the control's message. With the fix, green.
 
-La 1 y la 4 no se reprodujeron en estas series: lo que se sabe de su falla es el registro del
-control y lo que dice el código.
+Tests 1 and 4 did not reproduce in these series: their failure is known from the control log and code
+only.
 
-**Después: 10 de 10 en verde**, los archivos enteros de las cinco arregladas y de la 6 en cada
-corrida (170 pruebas de web y 105 de plataforma). Lo que Vitest informó de cada una, con la
-preparación incluida:
+**After: 10 of 10 green**, each run covering the whole files of the five fixed tests and of test 6 (170
+web and 105 platform tests). Vitest's per-test time, setup included:
 
-| Prueba            | 10 corridas con carga | Verdes |
-| ----------------- | --------------------- | ------ |
-| 1                 | de 485 a 2142 ms      | 10     |
-| 2                 | de 460 a 2399 ms      | 10     |
-| 3                 | de 856 a 2054 ms      | 10     |
-| «una rociada»     | de 117 a 666 ms       | 10     |
-| 4                 | de 634 a 1075 ms      | 10     |
-| 5                 | de 300 a 988 ms       | 10     |
-| 7                 | de 900 a 4473 ms      | 10     |
-| la guarda de la 4 | de 6 a 19 ms          | 10     |
-| 6 (sin tocar)     | de 47 a 200 ms        | 10     |
+| Test           | 10 runs under load | Green |
+| -------------- | ------------------ | ----- |
+| 1              | 485 to 2142 ms     | 10    |
+| 2              | 460 to 2399 ms     | 10    |
+| 3              | 856 to 2054 ms     | 10    |
+| «una rociada»  | 117 to 666 ms      | 10    |
+| 4              | 634 to 1075 ms     | 10    |
+| 5              | 300 to 988 ms      | 10    |
+| 7              | 900 to 4473 ms     | 10    |
+| the guard of 4 | 6 to 19 ms         | 10    |
+| 6 (untouched)  | 47 to 200 ms       | 10    |
 
-Esa serie corrió antes de mover las limpiezas a `onTestFinished` y de agregar `drainedAtEnd`, que
-cambian qué pasa al terminar una prueba, así que **se repitió sobre el commit con el código final**
-(`400ba1ea`): **10 de 10 en verde**, las mismas 170 y 105 pruebas por corrida. Ahí Vitest informó la
-1 de 274 a 2292 ms, la 2 de 323 a 1952, la 3 de 365 a 1955, «una rociada» de 200 a 1216, la 4 de
-585 a 915, la 5 de 225 a 1680, la 7 de 722 a 3913 y la 6 de 40 a 92. Las corridas 1 a 5 salieron con
-un `lockf` cada una; la tarea de fondo se cortó a las 2 horas, con el equipo dormido a ratos y la 6
-esperando turno sin haber arrancado. Las 6 a 10 corrieron juntas fuera de la sesión
-(`seis-a-diez.sh`).
+That series ran before moving cleanups to `onTestFinished` and adding `drainedAtEnd`, which change
+end-of-test behavior, so **it was repeated on the final-code commit** (`400ba1ea`): **10 of 10 green**,
+the same 170 and 105 tests per run. Vitest reported: 1, 274 to 2292 ms; 2, 323 to 1952; 3, 365 to 1955;
+«una rociada», 200 to 1216; 4, 585 to 915; 5, 225 to 1680; 7, 722 to 3913; 6, 40 to 92. Runs 1 to 5 used
+one `lockf` each; the background task was killed at 2 hours, the machine sleeping at times and run 6
+still waiting for the lock. Runs 6 to 10 ran together outside the session (`seis-a-diez.sh`).
 
-**La compuerta** (ADR 0119) corrió dos veces sobre `60e52b02`, antes de los cambios de limpieza, con
-la carga de la máquina en 40 a 44 (`uptime`; al empezar la segunda, 40,94): en las dos, las pruebas
-de main pasan contra la rama, los 4 archivos tocados pasan con carga y no quedan residuos. Las dos
-dieron **rojo en «P»** por pruebas cortadas a los 5 s que este arreglo no cambia: tres en la primera
-(de `query-cache`, `query-jobs` y `password-reset`) y **otras cinco** en la segunda (de
-`query-cache-stale`, `query-jobs-access` y `session-lifecycle`). La clase es más ancha que este
-arreglo y quedó en el **otro cambio**. Sobre el commit final la corre el control local.
+**The gate** (ADR 0119) ran twice on `60e52b02`, before the cleanup changes, at load 40 to 44 (`uptime`;
+40.94 when the second began). Both: main's tests pass against the branch, the 4 touched files pass under
+load and no leftovers remain. Both gave **red in "P"** for 5 s cuts in tests this fix does not change:
+three in the first (`query-cache`, `query-jobs`, `password-reset`) and **five others** in the second
+(`query-cache-stale`, `query-jobs-access`, `session-lifecycle`). The class is wider than this fix and
+went to **another change**. Local checks run it on the final commit.
 
-**Una serie anterior no vale.** En ella la guarda de la 4 dio rojo en las 9 corridas que
-terminaron: se agregó sin correrla y no listaba las dos esperas que la suite ya tenía. Esa serie es
-la que mostró la 7. Su corrida 7 salió con 143 (SIGTERM) con el registro vacío; quedó anotada en otro
-cambio y no se cuenta. La serie de la tabla son 10 corridas nuevas.
+**An earlier series does not count.** Test 4's guard went red in all 9 finished runs: added without
+running it, it omitted the two waits the suite already had. That series surfaced test 7. Its run 7
+exited 143 (SIGTERM) with an empty log, noted in another change, not counted. The table's series is 10
+new runs.
 
-## Cada una da rojo si se rompe lo que cuida
+## Each one goes red if what it guards is broken
 
-Cada mutación se aplicó sola, sin commit.
+Each mutation applied alone, uncommitted.
 
-| Prueba    | Mutación                                                                   | Resultado                    |
-| --------- | -------------------------------------------------------------------------- | ---------------------------- |
-| 1         | `serveFromCache` cuenta desde que se toma el turno, no desde que se espera | `[10000]` en vez de `[6000]` |
-| 1         | La caché no corta a quien gastó su plazo esperando                         | rojo (no termina)            |
-| 2         | Sin tope por sujeto                                                        | 30 líneas en vez de 15       |
-| 3         | Sin tope por sujeto                                                        | 40 en vez de 1               |
-| 3         | Cada bloqueo cuenta como otro sujeto                                       | 40 en vez de 1               |
-| 3         | Ventana de 10 s en vez de un minuto (la ve el atacante lento)              | 4 en vez de 1                |
-| «rociada» | Sin tope global                                                            | 205 en vez de 200            |
-| 4         | La entrega vive 60 s aunque se pida 1 ms                                   | rojo en sus cuatro variantes |
-| 5         | La consulta sin lugar se aparta 1 s en vez de 3                            | `[1000]` en vez de `[3000]`  |
-| 7         | Una política «sin caché» pasa igual por la caché                           | rojo (no termina)            |
-| guarda    | Dos esperas de la suite fuera de la lista                                  | rojo (la serie que no vale)  |
+| Test      | Mutation                                                           | Result                               |
+| --------- | ------------------------------------------------------------------ | ------------------------------------ |
+| 1         | `serveFromCache` counts from taking the turn, not from waiting     | `[10000]` instead of `[6000]`        |
+| 1         | The cache does not cut a caller who spent their deadline waiting   | red (does not finish)                |
+| 2         | No cap per subject                                                 | 30 lines instead of 15               |
+| 3         | No cap per subject                                                 | 40 instead of 1                      |
+| 3         | Each block counts as a new subject                                 | 40 instead of 1                      |
+| 3         | A 10 s window instead of one minute (visible to the slow attacker) | 4 instead of 1                       |
+| «rociada» | No global cap                                                      | 205 instead of 200                   |
+| 4         | The delivery lives 60 s even when 1 ms is requested                | red in its four variants             |
+| 5         | A slotless query is set aside 1 s instead of 3                     | `[1000]` instead of `[3000]`         |
+| 7         | A "no cache" policy still uses the cache                           | red (does not finish)                |
+| guard     | Two suite waits missing from the list                              | red (the series that does not count) |
 
-La aserción de antes de la 5 (`run_after > Date.now()`) habría pasado con la última si la lectura
-llegaba en menos de 1 s.
+Test 5's earlier assertion (`run_after > Date.now()`) would have passed that last mutation if the read
+took under 1 s.
 
-## Lo que se supone
+## What is assumed
 
-- **Que la prueba siga cabiendo en los 5 s de Vitest, como cualquiera.** No se subió ningún plazo.
-  Lo que se quitó es lo que cada una sumaba por su cuenta. Si una máquina fuera tan lenta que igual
-  no cupieran, darían rojo; con el estado propio de la 3, una cortada ya no cambia el resultado de
-  las otras de `security-events`. Siguen compartiendo la base.
-- **En la 1, el reloj del motor queda quieto, pero los temporizadores son de verdad.** Los plazos
-  reales que quedan armados son de 6000 ms o más, más largos que el de la prueba.
+- **That tests fit within Vitest's 5 s like any other.** No deadline was raised; each test's
+  self-inflicted cost was removed. On a machine too slow even so, they go red; with test 3 owning its
+  state, a cut test no longer changes others' results in `security-events`. They still share the
+  database.
+- **In test 1 the engine clock is frozen but timers are real.** The real deadlines left armed are 6000
+  ms or more, longer than the test's.
 
-## Para las tareas que siguen
+## For the tasks that follow
 
-- **«P» sigue cortando pruebas con base a los 5 s con la máquina saturada**, cada vez otras. No es de una prueba: conviene mirarlo en conjunto, midiendo en qué gasta el tiempo una de
-  esas cortadas (consultas, preparación, espera de CPU), antes de seguir arreglándolas una a una.
-- Las mutaciones de la 7 y la de «la caché no corta» dan rojo por plazo, no por lo que afirman, que
-  es lo que el ADR 0130 evitó en `crowd`. Un camino para la 7: que la barrera se abra también si una
-  petición pierde un reclamo `qflight/`, y que la cuenta de consultas diga el resto.
-- **Decisión del equipo, si la quiere:** los topes del registro son por ventana. Quien intenta más
-  lento que la ventana deja una línea por intento. Es el diseño del ADR 0122, no un defecto.
-- **Propuestas de este arreglo** (el plan no las pedía): la guarda que cierra la lista de esperas
-  con reloj, llenar el tope de «una rociada» llamando al registro, el nombre nuevo de la 2 y
-  `drainedAtEnd`.
-- En `query-cache`, «la fuente recibe exactamente una consulta…» exige que las veinte terminen en
-  menos de 2500 ms. No ha fallado: en las 10 corridas de la tabla midió de 636 a 1317 ms. Si falla
-  con carga, sobra: que fue una sola consulta ya lo dicen las otras aserciones.
-- Una prueba no compara una hora que escribió la base con `Date.now()`: la cuenta la hace la base.
-- Lo que una prueba lee para afirmar (líneas, contadores, reloj) es suyo, no del módulo. Quedan
-  otros archivos con listas de módulo; en ellos una prueba cortada puede teñir a la siguiente. No se
-  revisaron.
-- En la misma suite de la entrega, «con un plazo de espera de cinco cálculos» medía un plazo real
-  (200 ms de cálculo, 1000 ms de espera). Falló con carga en el tren 638-666-672 y se hizo lo que
-  decía aquí: ver «El rojo del tren 638-666-672».
-- Un plazo corto de prueba (`operationMs`, `fileOperationMs`) vale para todas las operaciones de
-  la instancia. Si la prueba quiere que pase una sola, las demás van a una caché que responda sin
-  el ciclo de eventos (la de memoria), y la prueba afirma con `onError` que solo falló la que quería
-  (ronda 3, «La tercera…»). Quedan otras de la suite con plazos cortos que no se revisaron.
+- **"P" keeps cutting database tests at 5 s on a saturated machine**, different ones each time. Look at
+  them together, measuring where a cut one spends its time (queries, setup, CPU wait), before fixing
+  them one by one.
+- Test 7's mutation and "the cache does not cut" go red by deadline, not assertion, which ADR 0130
+  avoided in `crowd`. One way for 7: the barrier also opens if a request loses a `qflight/` claim, and
+  the query count tells the rest.
+- **A team decision, if wanted:** log caps are per window. Attempts slower than the window leave one
+  line each. That is ADR 0122's design, not a defect.
+- **Proposals of this fix** (not requested): the guard closing the list of clock waits, filling «una
+  rociada»'s cap through the log, test 2's new name and `drainedAtEnd`.
+- In `query-cache`, «la fuente recibe exactamente una consulta…» requires the twenty to finish within
+  2500 ms. It has not failed: 636 to 1317 ms in the table's 10 runs. If it fails under load it is
+  redundant: other assertions already prove a single query.
+- Tests do not compare database-written times with `Date.now()`: the database computes.
+- What a test reads to assert (lines, counters, clock) is its own, not the module's. Other files still
+  have module-level lists, where a cut test can taint the next. Not reviewed.
+- In the same delivery suite, «con un plazo de espera de cinco cálculos» measured a real deadline (200
+  ms calculation, 1000 ms wait). It failed under load in train 638-666-672 and the prescribed fix was
+  applied: see "The red of train 638-666-672".
+- A short test deadline (`operationMs`, `fileOperationMs`) applies to every operation of the instance.
+  If a test wants only one to exceed it, route the others to a cache answering without the event loop
+  (in-memory), and assert via `onError` that only the intended one failed (round 3, "The third…"). Other
+  short-deadline tests in the suite were not reviewed.
 
-## Cómo repetir
+## How to repeat it
 
-Los guiones y sus registros están fuera del repo, en `~/.mixto/relevos/642/`: `serie.sh` (antes, la
-1 a la 3), `otras.sh` (antes, la 4 a la 6), `final.sh` (después), `forzado.sh` y `forzar.py` (el
-arrastre), `rojo5.sh`, `mutar.py` con `mutaciones*.sh`, `post*.sh` (los cortes) y
-`compuerta*.log`. Traen rutas de la copia en que se corrieron.
+Scripts and logs are outside the repo, in `~/.mixto/relevos/642/`: `serie.sh` (before, 1 to 3),
+`otras.sh` (before, 4 to 6), `final.sh` (after), `forzado.sh` and `forzar.py` (carry-over), `rojo5.sh`,
+`mutar.py` with `mutaciones*.sh`, `post*.sh` (cuts) and `compuerta*.log`. They contain the paths of the
+copy they ran in.
 
-La carga: un guion que llama a `arrancarCarga` de `scripts/compuerta/carga.mjs`, corre el comando y
-la detiene. Bajo ella, por corrida y con `lockf -k ~/.mixto/ci-local.turno`:
+Load: a script calling `scripts/compuerta/carga.mjs`'s `arrancarCarga`, running the command and stopping
+it. Under it, per run, with `lockf -k ~/.mixto/ci-local.turno`:
 
 ```sh
 (cd apps/web && pnpm exec vitest run src/server/auth/security-events.test.ts src/server/query-cache.test.ts src/server/query-jobs.test.ts --reporter=verbose --expect.requireAssertions=true --allowOnly=false --retry=0)
 (cd packages/platform && pnpm exec vitest run src/result-cache/result-cache-delivery --reporter=verbose --expect.requireAssertions=true --allowOnly=false --retry=0)
 ```
 
-Antes de arreglar, la serie de la 1, 2 y 3 corrió los dos archivos `query-cache.test.ts` y
-`security-events.test.ts`; la de la 4, 5 y 6, la entrega entera y la 5 sola con `-t`.
+Before fixing, the series for 1, 2 and 3 ran `query-cache.test.ts` and `security-events.test.ts`; for 4,
+5 and 6, the whole delivery suite, and 5 alone with `-t`.
 
-## Cambios de la revisión
+## Changes from the review
 
-Revisó: Opus 5.5, esfuerzo alto (26-nov-2026), sobre `cf2f0ebf`.
+Reviewed by: Opus 5.5, high effort (26-Nov-2026), on `cf2f0ebf`.
 
-**Un grave: la 1 dejó de vigilar el corte del propio motor.** En main, a quien heredaba el turno lo
-cortaba el temporizador de `executeQuery` (`packages/query/src/execute.ts`), armado con lo que le
-quedaba: la fuente lenta no se corta sola, y la prueba exigía el error de tiempo con `max: 1500`. La
-prueba nueva solo mira lo que el motor le pide al conector (`heir.asked`), y la heredera termina
-bien. Dos mutaciones lo muestran, cada una sola: que el temporizador use el límite entero en vez de
-lo que queda, y que el error diga lo que quedaba en vez del límite. **Con las dos, la 1 del PR sigue
-verde y la 1 de main da rojo.** Ninguna otra prueba lo miraba: `execute.test.ts` probaba que el
-conector recibe lo que queda y el caso sin tiempo, pero no el temporizador con tiempo ya gastado.
+**One serious finding: test 1 stopped watching the engine's own cut.** In main the turn heir was cut by
+`executeQuery`'s timer (`packages/query/src/execute.ts`), set to their remaining time: the slow source
+does not cut itself, and the test required the timeout error with `max: 1500`. The new test only checks
+what the engine asks of the connector (`heir.asked`), and the heir finishes fine. Two mutations show it,
+separately: timer using the whole limit instead of the remainder, and error reporting the remainder
+instead of the limit. **With both, the PR's test 1 stays green and main's goes red.** No other test
+covered it: `execute.test.ts` tested the connector receiving the remainder and the no-time case, not the
+timer with time already spent.
 
-**Arreglo:** una prueba en `packages/query/src/execute.test.ts`, «con tiempo ya gastado, el motor
-corta en lo que queda aunque el conector no se corte solo…». Usa un conector que nunca entrega ni
-escucha la señal, y temporizadores falsos: a los 999 ms de 1000 sigue abierta, y al llegar a 1000 se
-corta con `max: 5000`. Las dos mutaciones dan rojo por aserción, en 5 ms. Va ahí, y no en la 1,
-porque el corte del motor es un temporizador real: en la 1 solo daría rojo por plazo. La 1 sigue
-cuidando que la espera llegue al motor como `elapsedMs`.
+**Fix:** a test in `packages/query/src/execute.test.ts`, «con tiempo ya gastado, el motor corta en lo
+que queda aunque el conector no se corte solo…». A connector that never delivers or listens to the
+signal, fake timers: at 999 ms of 1000 it is open, at 1000 cut with `max: 5000`. Both mutations go red
+by assertion in 5 ms. It lives there, not in test 1, since the engine cut is a real timer: in test 1 it
+could only go red by deadline. Test 1 still guards that the wait reaches the engine as `elapsedMs`.
 
-**Lo demás se comprobó y se sostiene** (mutaciones sobre `cf2f0ebf`, cada una sola, con el archivo
-entero):
+**The rest was checked and holds** (mutations on `cf2f0ebf`, one at a time, whole file):
 
-- La 1 da rojo si la espera deja de contar (`fromSource(waiting)`) o si el conector recibe el límite
-  entero. Con «la caché no corta» se corta por plazo (5055 ms) y **las otras 50 del archivo pasan**:
-  `drainedAtEnd` aguanta también un corte después de mover el reloj.
-- La 2, la 3 y «una rociada» dan rojo sin tope por sujeto, sin tope global, con una ventana de
-  10 s, con el registro en el reloj real, con cada bloqueo como otro sujeto y con el sujeto sin la
-  dirección. Si el servicio deja de pasar la dirección, la ataja la primera prueba del archivo.
-- **Las 13 líneas no eran de la app.** Con el archivo de main, cortar la 2 a los 250 ms hace caer la
-  3. Con el del PR, cortada a los 30 ms, la 3 pasa. En el control la 2 se cortó en la misma
-  corrida.
-- La 5 da rojo si se aparta 1 s y también si no se aparta nada. La 4 da rojo en las variantes que
-  usan la entrega si esta vive 60 s, y la guarda da rojo con una pausa nueva en la suite. La 7 da
-  rojo, por plazo, si «sin caché» pasa por la caché.
+- Test 1 goes red if the wait stops counting (`fromSource(waiting)`) or the connector receives the whole
+  limit. With "the cache does not cut" it is cut by deadline (5055 ms) and **the other 50 pass**:
+  `drainedAtEnd` also holds against a cut after moving the clock.
+- Tests 2, 3 and «una rociada» go red without a per-subject cap, without a global cap, with a 10 s
+  window, with the log on the real clock, with each block as a new subject and with the subject lacking
+  the address. If the service stops passing the address, the file's first test catches it.
+- **The 13 lines were not the app's.** With main's file, cutting test 2 at 250 ms fails test 3. With the
+  PR's, cut at 30 ms, 3 passes. In the control, 2 was cut in the same run.
+- Test 5 goes red if set aside 1 s and if nothing is set aside. Test 4 goes red in delivery-using
+  variants if the delivery lives 60 s, and the guard goes red on a new suite pause. Test 7 goes red, by
+  deadline, if "no cache" uses the cache.
 
-**La medida.** Las siete, con sus archivos enteros, 10 veces con la carga de la compuerta y un solo
-turno para la serie, sobre `cf2f0ebf`. La prioridad fue `nice` 15 y el Postgres de la copia sin tope
-de CPU. La carga promedio del último minuto estuvo entre 38 y 110, más que en las series del
-constructor (40 a 44). Salieron **8 de 10 en verde**. De las siete, **seis pasaron 10 de 10**. La 7
-se cortó 1 vez, en la corrida 3, con carga 89: 6415 ms. Sus diez tiempos fueron de 1748 a 6415 ms;
-las demás no pasaron de 2863 ms. Además cayeron, una vez cada una, dos pruebas que este PR no cambia y
-que «Para las tareas que siguen» ya nombraba: «la fuente recibe exactamente una consulta» (2538 ms
-contra su tope de 2500) y «con un plazo de espera de cinco cálculos» en Postgres.
+**Measurement.** All seven, whole files, 10 times under gate load with one lock for the series, on
+`cf2f0ebf`, at `nice` 15, the copy's Postgres uncapped. One-minute load average 38 to 110, above the
+builder's (40 to 44). **8 of 10 green**. **Six of seven passed 10 of 10**. Test 7 was cut once, run 3,
+load 89: 6415 ms. Its ten times ran 1748 to 6415 ms; the others stayed under 2863 ms. Also, two tests
+this PR does not change, already named in "For the tasks that follow", failed once each: «la fuente
+recibe exactamente una consulta» (2538 ms against its cap of 2500) and «con un plazo de espera de cinco
+cálculos» in Postgres.
 
-**El rojo en «P».** «veinte peticiones iguales ocupan un solo lugar» y «si dos llamadas recogen el
-mismo trabajo» están en archivos que el PR toca. La primera usa la fuente lenta una vez y la caché,
-nada de lo que el PR cambió; la segunda no se leyó. En la serie no cayeron: midieron hasta 2229 y
-2494 ms. En los registros de controles anteriores (`~/.mixto/ci-local/`) no aparecen cortadas.
-Quedan en otro cambio.
+**The red in "P".** «veinte peticiones iguales ocupan un solo lugar» and «si dos llamadas recogen el
+mismo trabajo» are in files the PR touches. The first uses the slow source once plus the cache, nothing
+the PR changed; the second was not read. Neither failed in the series: up to 2229 and 2494 ms. Earlier
+control logs (`~/.mixto/ci-local/`) show no cuts. Left to another change.
 
-**La declaración `reloj` de `query-cache.test.ts` no se sostiene.** Con una semilla constante
-(`let queryClock = 1_000_000_000;`), las 51 pruebas del archivo pasan, así que la línea con reloj se
-podía evitar. Queda como menor para la revisión: no cambia lo que la prueba prueba.
+**The `reloj` declaration of `query-cache.test.ts` does not hold.** With a constant seed
+(`let queryClock = 1_000_000_000;`) the file's 51 tests pass, so the clock line was avoidable. Left as a
+minor finding: it does not change what the test proves.
 
-**La 7 cortada no hace falsa la medida del PR.** La condición de terminada nombra las tres
-del cuerpo del issue (la 1, la 2 y la 3). Esas, la 4 y la 5 pasaron 10 de 10 también en esta serie,
-con más carga que la del constructor. La 7 el PR ya la daba por no resuelta. Tampoco es un parche
-donde cabía lo robusto: su pausa propia ya no está, y lo que le queda son veinte consultas de verdad
-por la cola de lugares, con su base. Es la clase de otro cambio, cuya causa no se conoce. El camino que
-nombra «Para las tareas que siguen» (abrir la barrera al perder un reclamo) cambia cómo da rojo su
-mutación, no lo que tarda.
+**A cut test 7 does not falsify the PR's measurement.** The done condition names the issue body's three
+(1, 2 and 3). Those, plus 4 and 5, passed 10 of 10 here too, under more load than the builder's. The PR
+already called 7 unsolved. Nor is it a patch where a robust fix fit: its own pause is gone, leaving
+twenty real queries through the slot queue with their database. It belongs to another change's class,
+cause unknown. The idea in "For the tasks that follow" (opening the barrier on a lost claim) changes how
+its mutation goes red, not how long it takes.
 
-## El rojo del tren 638-666-672
+## The red of train 638-666-672
 
-Fecha: 2026-11-27. La compuerta del tren (`~/.mixto/ci-local/tren-638-666-672-7080307.log`,
-«Motivos del rojo») cortó con carga dos pruebas de archivos que este PR cambia. Las dos medían la
-máquina; ninguna es un defecto de la app.
+Date: 2026-11-27. The train's gate (`~/.mixto/ci-local/tren-638-666-672-7080307.log`, "Motivos del
+rojo") cut two tests under load, in files this PR changes. Both measured the machine; neither is an app
+defect.
 
-**«con un plazo de espera de cinco cálculos, ninguna falla por tiempo»** (suite de la entrega, en
-Postgres). Veinte peticiones esperan un cálculo de 200 ms de verdad con un plazo de 1000 ms de
-verdad. El plazo de cada una empieza al llegar, y el cálculo no termina hasta que las demás ya lo
-esperan (`crowd`): lo que tarda la ráfaga en estar esperando cuenta dentro de ese plazo. Con la
-máquina cargada eso pasa de 800 ms y se cortan casi todas (19 de 20 en el tren y en la corrida 7
-de la serie «antes»). **Arreglo:** la caché de resultados recibe el reloj con que cuenta `waitMs`
-(`waitClock`, por defecto `performance.now`, el reloj monótono del ADR 0153). En esa prueba lo
-mueve el cálculo: 200 ms cada uno. La espera de la ráfaga ya no gasta plazo, y sin la entrega
-sigue fallando siempre: cinco cálculos en fila agotan el plazo. **Una prueba nueva** en
-`result-cache.test.ts` fija la opción: con el reloj a 1 ms del plazo, quien espera sigue esperando
-tres vueltas más; con el reloj en el plazo, se rinde en las vueltas siguientes. Cuenta reclamos
-perdidos, no milisegundos. Las pruebas que miden el plazo real con el reloj por defecto siguen ahí
-(«quien espera tiene su plazo…», «quien espera y se va…»).
+**«con un plazo de espera de cinco cálculos, ninguna falla por tiempo»** (delivery suite, Postgres).
+Twenty requests wait on a real 200 ms calculation under a real 1000 ms deadline. Each deadline starts on
+arrival, and the calculation does not finish until the others are waiting on it (`crowd`): the time for
+the burst to get waiting counts within that deadline. Under load that exceeds 800 ms and nearly all are
+cut (19 of 20 in the train and in run 7 of the "before" series). **Fix:** the result cache accepts the
+clock for `waitMs` (`waitClock`, default `performance.now`, ADR 0153's monotonic clock). In that test
+each calculation advances it 200 ms. Burst wait no longer spends deadline, and without delivery it still
+always fails: five consecutive calculations exhaust it. **A new test** in `result-cache.test.ts` pins
+the option: 1 ms short of the deadline, the waiter waits three more turns; at the deadline, gives up in
+the following turns. It counts lost claims, not milliseconds. Real-deadline tests with the default clock
+remain («quien espera tiene su plazo…», «quien espera y se va…»).
 
 **«muchas consultas enteras en espera no dejan sin turno a las de una fuente que lanza trabajos»**
-(`query-jobs.test.ts`). No hay una espera parada: con tiempos temporales en la prueba, con carga
-(promedio del último minuto de 8 a 15, tres corridas), los 25 pedidos tardaron 475, 555 y 621 ms
-(cada uno de 12 a 114 ms) y la llamada que toma, 67 a 86 ms. Los pedidos son casi todo, y crecen
-parejo con la carga: en la serie «antes» la prueba entera midió de 533 a 5332 ms. **Arreglo:** se
-pide una consulta por la app y se copia 24 veces en una sola inserción. Cada copia va sellada para
-sí: lo que se ejecuta se sella con el espacio y la consulta (`sealContext`, que ahora se exporta
-para no repetir la regla), y una copia con el sello de otra falla como `unreadable_request`.
-Siguen siendo 25, más que los trabajos de una llamada (`JOBS_PER_TICK`, 10), y la prueba lo exige.
+(`query-jobs.test.ts`). No stalled wait: temporary timings under load (one-minute average 8 to 15, three
+runs) showed the 25 requests taking 475, 555 and 621 ms (12 to 114 ms each) and the claiming call 67 to
+86 ms. Requests are nearly all the time, growing evenly with load: the whole test measured 533 to 5332
+ms in "before". **Fix:** one query is requested via the app and copied 24 times in one insert. Each copy
+is sealed individually: what runs is sealed with workspace and query (`sealContext`, now exported to
+avoid repeating the rule), and a copy with another's seal fails as `unreadable_request`. Still 25, more
+than one call's jobs (`JOBS_PER_TICK`, 10), as the test requires.
 
-**Visto al armar las copias:** `run_after` pierde los microsegundos al pasar por un `Date`, así que
-una copia hecha con la fila leída queda antes que la original en la fila. Aquí no importa (las
-copias se pueden correr), pero una prueba que copie filas de la cola y espere un orden tiene que
-fijar ella las horas.
+**Seen while building the copies:** `run_after` loses microseconds through a `Date`, so a copy from the
+read row queues ahead of the original. Harmless here (copies can run), but a test copying queue rows and
+expecting order must set times itself.
 
-**Las dos de «P» que dejó la revisión, en otro cambio.** No tienen la misma causa que estas:
+**The two of "P" that the review left, in another change.** Their causes differ from these:
 
-- «la fuente recibe exactamente una consulta…» exige que veinte consultas enteras terminen en menos
-  de 2500 ms de verdad. No es un plazo de la app que se pueda inyectar: es lo que tardan las veinte
-  con su base. En la serie «antes» no cayó (la prueba entera midió de 1270 a 3469 ms, con la
-  preparación). Lo que cuida (que las diecinueve no esperen de más) es tiempo de verdad; cambiarlo
-  por un conteo pide decidir qué conteo lo dice, y no se hizo.
-- La 7, «sin la espera compartida serían veinte», pasa por la cola de lugares, que mira de nuevo
-  cada 25 a 250 ms (`acquireSlot`), en tandas de tres. En la serie «antes» midió de 1266 a 3939 ms y
-  no cayó. `runQuery` no deja inyectar esa espera. No se midió en qué se le va el tiempo.
+- «la fuente recibe exactamente una consulta…» requires twenty full queries within 2500 real ms. Not an
+  injectable app deadline: it is what twenty take with their database. It did not fail in "before"
+  (whole test 1270 to 3469 ms with setup). What it guards (the nineteen not waiting longer than needed)
+  is real time; replacing it with a count needs choosing which count, not done.
+- Test 7, «sin la espera compartida serían veinte», goes through the slot queue, polling every 25 to 250
+  ms (`acquireSlot`), in batches of three. In "before" it measured 1266 to 3939 ms, no failures.
+  `runQuery` does not allow injecting that wait. Where its time goes was not measured.
 
-### Lo medido en el relevo
+### What was measured in the handover
 
-Con `~/.mixto/relevos/642/tren.sh <etiqueta> 1 10 [copia]`: los cinco archivos de prueba que cambia
-el PR, enteros, un vitest por paquete y los paquetes a la vez, como los corre K2; la carga de la
-compuerta (`arrancarCarga`) y un `lockf` por corrida. Los registros quedan en
-`~/.mixto/relevos/642/tren-*.log` y el resumen en `tren-*.txt`.
+With `~/.mixto/relevos/642/tren.sh <etiqueta> 1 10 [copia]`: the PR's five changed test files, whole,
+one vitest per package with packages in parallel, as K2 runs them; gate load (`arrancarCarga`), one
+`lockf` per run. Logs in `~/.mixto/relevos/642/tren-*.log`, summary in `tren-*.txt`.
 
-| Serie                              | Corridas | Promedio de carga (1 min) | Rojo                                                    |
-| ---------------------------------- | -------- | ------------------------- | ------------------------------------------------------- |
-| «antes» (`f27eadf0`, copia aparte) | 10       | de 5,9 a 72,8             | 1: «cinco cálculos» en Postgres, 19 de 20 rechazadas    |
-| «después» (`95f9138b`)             | 10       | de 2,9 a 57,0             | 1: «una entrega que tarda más que su plazo…», ver abajo |
+| Series                               | Runs | Load average (1 min) | Red                                                     |
+| ------------------------------------ | ---- | -------------------- | ------------------------------------------------------- |
+| "before" (`f27eadf0`, separate copy) | 10   | 5.9 to 72.8          | 1: «cinco cálculos» in Postgres, 19 of 20 rejected      |
+| "after" (`95f9138b`)                 | 10   | 2.9 to 57.0          | 1: «una entrega que tarda más que su plazo…», see below |
 
-En «antes», «muchas consultas enteras» no cayó: midió de 533 a 5332 ms; en «después», de 149 a 1242 ms.
-«cinco cálculos» en Postgres midió de 497 a 1202 ms en «antes» y de 311 a 1455 ms en «después».
+In "before", «muchas consultas enteras» did not fail: 533 to 5332 ms; in "after", 149 to 1242 ms. «cinco
+cálculos» in Postgres: 497 to 1202 ms "before", 311 to 1455 ms "after".
 
-**Cada una da rojo si se rompe lo que cuida** (`~/.mixto/relevos/642/mut.sh`, registros en `mut.txt` y `mut2.txt`; cada mutación sola, deshecha al terminar):
+**Each goes red if what it guards breaks** (`~/.mixto/relevos/642/mut.sh`, logs in `mut.txt` and
+`mut2.txt`; mutations one at a time, undone after):
 
-- Sin entrega (`readDelivery` no devuelve nada): «cinco cálculos» da rojo en las tres variantes, por
-  aserción, 14 rechazadas, en 214 a 366 ms.
-- Con el `result-cache.ts` de main (sin `waitClock`): la prueba nueva da rojo por aserción
-  (`expected 'esperando' to be 'tiempo'`) en 86 ms. «cinco cálculos» pasa con ese código: es una
-  guarda de lo que ya hacía la entrega, y se declara.
-- La toma de las fuentes con trabajos sin su filtro de familia (`familyFilter` devuelve nada para
-  `async`): «muchas consultas enteras» da rojo por aserción (`claimed: 10`) en 131 ms.
+- No delivery (`readDelivery` returns nothing): «cinco cálculos» goes red in all three variants by
+  assertion, 14 rejected, in 214 to 366 ms.
+- With main's `result-cache.ts` (without `waitClock`): the new test goes red by assertion
+  (`expected 'esperando' to be 'tiempo'`) in 86 ms. «cinco cálculos» passes on that code: a guard of
+  existing delivery behavior, declared.
+- Job-source claiming without its family filter (`familyFilter` returns nothing for `async`): «muchas
+  consultas enteras» goes red by assertion (`claimed: 10`) in 131 ms.
 
-En «después» las corridas 7 a 10 se repitieron: a las 02:00:25 Docker terminó el Postgres de la
-copia por memoria (`docker inspect -f '{{.State.OOMKilled}}' mixto-pg-arreglo-642` = `true`, salida
-137), como el 26-nov en otro cambio, y esas corridas salieron con `ECONNREFUSED` sin correr nada. Sus
-registros quedan en `~/.mixto/relevos/642/sin-base/`.
+In "after", runs 7 to 10 were redone: at 02:00:25 Docker killed the copy's Postgres for lack of memory
+(`docker inspect -f '{{.State.OOMKilled}}' mixto-pg-arreglo-642` = `true`, exit 137), as in another
+change on 26-Nov, and those runs exited `ECONNREFUSED` running nothing. Their logs are in
+`~/.mixto/relevos/642/sin-base/`.
 
-**Una tercera de la misma suite cayó en «después»** (corrida 4, cortada a los 5 s): «una entrega
-que tarda más que su plazo en escribirse y llega después se borra al llegar», en Postgres. En
-«antes» no cayó. Se arregló en la ronda 3 (abajo).
+**A third test of the suite failed in "after"** (run 4, cut at 5 s): «una entrega que tarda más que su
+plazo en escribirse y llega después se borra al llegar», in Postgres. It did not fail in "before". Fixed
+in round 3 (below).
 
-### La tercera: la entrega que tarda más que su plazo (ronda 3)
+### The third: the delivery that takes longer than its deadline (round 3)
 
-Fecha: 2026-11-27. La prueba arma una instancia con `operationMs: 50` y retiene la escritura de la
-entrega hasta después de `serve`: esa escritura pasa el plazo siempre, a propósito. Pero el plazo
-vale para **todas** las operaciones de la instancia, y las demás iban al adaptador de verdad.
+Date: 2026-11-27. The test builds an instance with `operationMs: 50` and holds the delivery write until
+after `serve`: that write always exceeds the deadline, on purpose. But the deadline applies to **all**
+instance operations, and the others went to the real adapter.
 
-**Lo medido** (un diagnóstico temporal con el mismo armado, `onError` anotado y la duración de cada
-operación; su copia es `~/.mixto/relevos/642/zz-diag-642.test.ts.txt`, y lo corre
-`~/.mixto/relevos/642/diag.sh <vueltas>` con la carga de la compuerta y, a la vez, las suites de
-`apps/web` y `packages/query`, como K2):
+**What was measured** (a temporary diagnostic with the same setup, recording `onError` and per-operation
+durations; copy at `~/.mixto/relevos/642/zz-diag-642.test.ts.txt`, and
+`~/.mixto/relevos/642/diag.sh <vueltas>` runs it under gate load alongside the `apps/web` and
+`packages/query` suites, like K2):
 
-- Sin carga, 30 de 30 vueltas siguen el camino previsto: solo falla la entrega, llega y se borra en
-  menos de 100 ms.
-- Con carga, sumando las tres series (200, 300 y 400 vueltas, promedio de carga de 16 a 30; la de
-  200, con una versión anterior del guion, sin las otras suites a la vez), el
-  reclamo nunca pasó de 50 ms (0 de 900), pero **soltar el reclamo sí**: en la serie de 400 tardó de
-  51 a 65 ms en 8 vueltas, y en 5 de ellas contó como fallida (`release_failed`). Otra operación de
-  la instancia pasa el plazo con carga, como se suponía; esa no cuelga la prueba.
-- **Lo que la cuelga:** con el reclamo retrasado 60 ms (`DIAG_SLOW_CLAIM=60`), 5 de 5 vueltas dan
-  `claim_failed`. La petición calcula sin coordinar, **sin entrega**, y la prueba espera para siempre
-  `landed`, hasta el corte de vitest a los 5 s, sin aserción. Es la firma de la corrida 4
-  (`Test timed out in 5000ms`, 5073 ms, contra 243 a 321 ms de esa prueba en las otras corridas).
-- Había un segundo cuelgue posible: si el borrado tardío falla, la app lo calla
-  (`.catch(() => undefined)`) y la prueba sondeaba con un tope de `Date.now() + 5000`, igual al corte
-  de vitest: también salía como cuelgue.
-- **Qué operación pasó el plazo en la corrida 4 no quedó registrado.** El reclamo es el único camino
-  medido que cuelga la prueba, pero no se lo vio pasar de 50 ms sin forzarlo.
+- Unloaded, 30 of 30 turns take the expected path: only delivery fails, it arrives and is deleted within
+  100 ms.
+- Under load, across three series (200, 300 and 400 turns, load 16 to 30; the 200 one with an earlier
+  script, without the other suites), claim never exceeded 50 ms (0 of 900), but **claim release did**:
+  in the 400 series 51 to 65 ms in 8 turns, 5 counted as failed (`release_failed`). Another instance
+  operation exceeds the deadline under load, as assumed; it does not hang the test.
+- **What hangs it:** with claim delayed 60 ms (`DIAG_SLOW_CLAIM=60`), 5 of 5 turns give `claim_failed`.
+  The request computes uncoordinated, **without delivery**, and the test waits forever for `landed`
+  until vitest's 5 s cut, with no assertion. That is run 4's signature (`Test timed out in 5000ms`, 5073
+  ms vs 243 to 321 ms in other runs).
+- A second possible hang: if late deletion fails the app silences it (`.catch(() => undefined)`) and the
+  test polled capped at `Date.now() + 5000`, equal to vitest's cut: also a hang.
+- **Which operation exceeded the deadline in run 4 was not recorded.** Claim is the only measured
+  hanging path, but it was never seen over 50 ms unforced.
 
-**`waitClock` no la tocó:** en este caso la petición gana el reclamo a la primera, y `waitClock` se
-lee una sola vez, al empezar; nunca para contar lo que queda (con un espía, 20 de 20 vueltas dan una
-lectura). El cuerpo de la prueba tampoco había cambiado. Que cayera en «después» y no en «antes» (1
-de 10 contra 0 de 10) no muestra que el cambio la volviera más frágil.
+**`waitClock` is not involved:** the request wins the claim first try, and `waitClock` is read once, at
+start, never for time remaining (spy: 20 of 20 turns, one read). The test body was unchanged too.
+Failing in "after" but not "before" (1 of 10 vs 0 of 10) does not show the change made it more fragile.
 
-**Arreglo (solo en la prueba):** al adaptador de verdad va solo la entrega (escribirla, borrarla y
-mirarla). El reclamo, las lecturas y la suelta van a una caché en memoria de la prueba, que responde
-sin pasar por el ciclo de eventos: `withDeadline` limpia su temporizador antes de que pueda vencer,
-cargue lo que cargue la máquina. El plazo de 50 ms queda como una pausa que siempre vence para la
-entrega retenida, no como una carrera. La variante de Postgres sigue probando lo suyo: la escritura
-tardía llega y se borra en Postgres. Y la prueba falla por aserción, no por cuelgue:
+**Fix (test only):** only delivery (write, delete, check) goes to the real adapter. Claim, reads and
+release go to an in-memory test cache that answers without the event loop: `withDeadline` clears its
+timer before it can expire, however loaded the machine. The 50 ms deadline remains a pause that always
+expires for the held delivery, not a race. The Postgres variant still tests its own: the late write
+arrives and is deleted in Postgres. And the test fails by assertion, not by hanging:
 
-- Después de `serve` afirma que el único fallo anotado fue `result_cache.delivery_failed`: si el
-  escenario no ocurrió, da rojo con la lista de lo que falló.
-- En vez de sondear cada 10 ms, el envoltorio anota cada borrado de la entrega. Una vuelta del ciclo
-  de eventos después de que la escritura llega, el borrado ya se pidió (todo lo que lo lanza son
-  microtareas); la prueba lo afirma, espera esa operación y mira que la entrada no está.
-- `await sleep(10);` sale de la lista cerrada de esperas con reloj de la suite
-  (`result-cache-delivery.test.ts`).
+- After `serve` it asserts the only recorded failure was `result_cache.delivery_failed`: if the scenario
+  did not happen, red with the list of failures.
+- Instead of 10 ms polling, the wrapper records each delivery deletion. One event loop turn after the
+  write arrives, deletion is already requested (its triggers are all microtasks); the test asserts it,
+  awaits the operation and checks the entry is gone.
+- `await sleep(10);` leaves the suite's closed list of clock waits (`result-cache-delivery.test.ts`).
 
-No se cambió la app. El otro camino era que `createResultCache` recibiera la función del plazo, como
-recibe `waitClock`: otra costura en una ruta sensible, para un problema que estaba en cómo la prueba
-armaba su instancia.
+The app is unchanged. The alternative was injecting the deadline function into `createResultCache` like
+`waitClock`: another seam in a sensitive path for a test-construction problem.
 
-**Cada mutación, con `~/.mixto/relevos/642/mut-tercera.sh`** (registro en `mut-tercera.log`):
+**Each mutation, with `~/.mixto/relevos/642/mut-tercera.sh`** (log in `mut-tercera.log`):
 
-- Sin el borrado tardío en `deliver`: rojo por aserción en sus tres variantes (`expected [] to deeply
-  equal [ Array(1) ]`). Con la prueba de antes, la misma mutación salía como cuelgue.
-- Con cada operación del adaptador de Postgres 60 ms más lenta (más que el plazo): la prueba nueva
-  pasa (255 ms) y la de antes (`869806f5`) se corta a los 5 s (`Test timed out in 5000ms`). Es la
-  prueba que separa el arreglo: con una tasa natural tan baja, 10 de 10 sin el arreglo saldría la
-  mayoría de las veces.
+- Without late deletion in `deliver`: red by assertion in all three variants
+  (`expected [] to deeply equal [ Array(1) ]`). With the earlier test the same mutation hung.
+- With every Postgres adapter operation 60 ms slower (over the deadline): the new test passes (255 ms),
+  the earlier one (`869806f5`) is cut at 5 s (`Test timed out in 5000ms`). This test discriminates the
+  fix: with such a low natural rate, 10 of 10 would mostly pass without it.
 
-**La serie, con el arreglo** (`~/.mixto/relevos/642/tren.sh ronda3 1 10`, sobre `784f2b36`, los cinco
-archivos de prueba del PR con la carga de la compuerta, como K2; registros en
-`~/.mixto/relevos/642/ronda3-*.log`, resumen en `ronda3.txt`): **10 de 10 en verde**, con un promedio
-de carga de 2,6 a 46,4. En Postgres, «una entrega que tarda más que su plazo…» midió de 93 a 220 ms,
-«cinco cálculos» de 403 a 1044 ms y «muchas consultas enteras» de 184 a 1565 ms.
+**The series, with the fix** (`~/.mixto/relevos/642/tren.sh ronda3 1 10`, on `784f2b36`, the PR's five
+test files under gate load, like K2; logs in `~/.mixto/relevos/642/ronda3-*.log`, summary in
+`ronda3.txt`): **10 of 10 green**, at load 2.6 to 46.4. In Postgres, «una entrega que tarda más que su
+plazo…» measured 93 to 220 ms, «cinco cálculos» 403 to 1044 ms and «muchas consultas enteras» 184 to
+1565 ms.

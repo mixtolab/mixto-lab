@@ -4,7 +4,7 @@
  *
  * The state lives in the database, in rows with expiry (`query_slot`), and is taken and released in short
  * transactions under the lock of the connection row (`for no key update`, and never waiting for it more
- * than a short stretch: ADR 0034, "El candado del reparto"). Nothing depends on the memory of a process or
+ * than a short stretch: ADR 0034, "The allocation lock"). Nothing depends on the memory of a process or
  * on a database connection lasting longer than the transaction: it serves with several instances and with
  * a connection intermediary in transaction mode (ADR 0017). A row expires on its own, so a process that
  * crashed does not leave the connection occupied forever.
@@ -160,7 +160,8 @@ export interface SlotOptions {
   /**
    * It is called inside each step, with its locks taken, after reading the state of the connection
    * and the signal and before deciding. It is for tests: they order two steps with a barrier,
-   * without time waits (ADR 0118, second round, "Lo que se supone"). Nobody else uses it.
+   * without time waits (ADR 0118, second round, "What is assumed, and what happens if it
+   * fails"). Nobody else uses it.
    */
   afterLook?: (() => Promise<void>) | undefined;
 }
@@ -287,8 +288,8 @@ export function isLockTimeout(error: unknown): boolean {
 }
 
 /**
- * True if the database undid the transaction because of a deadlock (40P01, ADR 0118, "El orden de
- * los candados"). As with 55P03, nothing was left written and it can be tried again. Postgres gives
+ * True if the database undid the transaction because of a deadlock (40P01, ADR 0118, "The order
+ * of the locks"). As with 55P03, nothing was left written and it can be tried again. Postgres gives
  * it to whoever checks for the deadlock, and whoever has been waiting `deadlock_timeout` checks: a
  * path that waits less (`LOCK_WAIT_MS`) comes out before with 55P03, except in an installation with
  * a shorter `deadlock_timeout`.
@@ -637,7 +638,7 @@ function addRow(state: ConnectionState, row: LiveSlot): void {
 export function lookStatement(connectionId: string, userId: string): SQL {
   return sql`
     with cleaned as (
-      -- Salta las vencidas que otro tiene tomadas (ADR 0118, "El orden de los candados").
+      -- Salta las vencidas que otro tiene tomadas (ADR 0118, "The order of the locks").
       delete from query_slot where id in (
         select id from query_slot
         where connection_id = ${connectionId} and expires_at < now()
@@ -1094,7 +1095,7 @@ async function attempt(
         .for("no key update");
     }
     // Cleans, reads the signal and the state in a single round trip (ADR 0201). The cleanup skips the
-    // expired rows another has taken (ADR 0118, "El orden de los candados"): the step never waits for a
+    // expired rows another has taken (ADR 0118, "The order of the locks"): the step never waits for a
     // slot row. Whoever gives long queries as lost (`failAbandoned`) also writes them, several, in their
     // order and without the connection; waiting for them here, with the connection taken and in the
     // order of the walk, could cross with it. An expired one counts for nothing (what is read looks only

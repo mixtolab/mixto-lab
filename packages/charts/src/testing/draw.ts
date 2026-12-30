@@ -1,7 +1,7 @@
 /**
- * Dibuja un gráfico de la capa en Node, como dibujo vectorial, y junta lo pintado: en reposo,
- * con cada serie y cada dato resaltados, con el aviso abierto y con el cursor encima de todo lo
- * que le responde.
+ * Draws a chart of the layer in Node, as a vector drawing, and gathers what was painted: at rest,
+ * with each series and each datum highlighted, with the tooltip open and with the cursor over all
+ * that responds to it.
  */
 import type { ChartTheme } from "@mixto/core";
 import { SVGRenderer } from "echarts/renderers";
@@ -18,8 +18,8 @@ const SIZE = { width: 700, height: 460 };
 export const SVG_SURFACE = { renderer: "svg", ssr: true, ...SIZE } as const;
 
 /**
- * En Node la librería no arma el aviso. Se le dice que no está en Node y que tiene una caja: el
- * aviso `richText` se dibuja entero con las piezas del gráfico, sin tocar ningún DOM.
+ * In Node the library does not build the tooltip. It is told it is not in Node and that it has a
+ * box: the `richText` tooltip is drawn whole with the chart pieces, without touching any DOM.
  */
 export function withTooltip(): () => void {
   const probe = init(null, undefined, SVG_SURFACE);
@@ -36,8 +36,8 @@ export function withTooltip(): () => void {
 type Chart = ReturnType<typeof openChart>["chart"];
 
 export function svgOf(chart: Chart): string {
-  // El resaltado se aplica a las piezas en el cuadro siguiente de la animación, y en Node no hay
-  // cuadros: sin esto, ningún resaltado llega al dibujo.
+  // The highlight is applied to the pieces on the next animation frame, and in Node there are no
+  // frames: without this, no highlight reaches the drawing.
   chart.getZr().animation.trigger("frame", 16);
   chart.getZr().flush();
   return chart.renderToSVGString();
@@ -47,7 +47,7 @@ interface Pointer {
   dispatch(name: string, event: object): void;
 }
 
-/** El cursor en el centro de cada pieza que responde a él. */
+/** The cursor at the center of each piece that responds to it. */
 function pointerTargets(chart: Chart): Array<{ zrX: number; zrY: number }> {
   const seen = new Set<string>();
   for (const element of chart.getZr().storage.getDisplayList(true)) {
@@ -66,13 +66,13 @@ function pointerTargets(chart: Chart): Array<{ zrX: number; zrY: number }> {
 
 export interface Frames {
   rest: string;
-  /** Una por cada serie y cada dato resaltados. */
+  /** One per each highlighted series and datum. */
   highlighted: string[];
-  /** Una por cada dato con su aviso abierto. */
+  /** One per each datum with its tooltip open. */
   tooltip: string[];
-  /** Una por cada dato elegido, que además está resaltado. */
+  /** One per each chosen datum, which is also highlighted. */
   selected: string[];
-  /** Una por cada punto donde se puso el cursor. */
+  /** One per each point where the cursor was put. */
   hovered: string[];
 }
 
@@ -99,7 +99,7 @@ export function drawFrames(
       chart.dispatchAction({ type: "highlight", seriesIndex, dataIndex });
       chart.dispatchAction({ type: "showTip", seriesIndex, dataIndex });
       frames.tooltip.push(svgOf(chart));
-      // Elegido: solo cambia algo en una serie que admite elegir.
+      // Chosen: it only changes something in a series that admits choosing.
       chart.dispatchAction({ type: "select", seriesIndex, dataIndex });
       frames.selected.push(svgOf(chart));
       chart.dispatchAction({ type: "unselect", seriesIndex, dataIndex });
@@ -116,12 +116,12 @@ export function drawFrames(
   return frames;
 }
 
-/** El dibujo sin lo que la librería numera de nuevo cada vez: dos iguales se ven iguales. */
+/** The drawing without what the library numbers anew each time: two equal ones look equal. */
 export function picture(svg: string): string {
   return svg.replace(/<style\b[\s\S]*?<\/style>/g, "").replace(/ class="[^"]*"|zr\d+-[\w-]+/g, "");
 }
 
-/** `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()` o `rgba()` como `r,g,b`; nulo si no se ve. */
+/** `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()` or `rgba()` as `r,g,b`; null if not seen. */
 export function rgbOf(color: string): string | null {
   if (color === "none" || color === "transparent") return null;
   const hex = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(color)?.[1];
@@ -137,7 +137,7 @@ export function rgbOf(color: string): string | null {
 
 export interface Painted {
   colors: Set<string>;
-  /** Los pasos de un degradado: la librería mezcla entre los colores que recibe. */
+  /** The steps of a gradient: the library mixes between the colors it receives. */
   stops: Set<string>;
   families: Set<string>;
   sizes: Set<string>;
@@ -149,7 +149,7 @@ const COLOR_ATTRIBUTES = [
   ["flood-color", "flood-opacity"],
 ] as const;
 
-/** Una recta horizontal sola: no tiene área, así que su relleno no pinta nada. */
+/** A lone horizontal line: it has no area, so its fill paints nothing. */
 const FLAT_PATH = /^M\S+ (\S+)L\S+ \1$/;
 
 export function painted(svg: string): Painted {
@@ -159,8 +159,8 @@ export function painted(svg: string): Painted {
     families: new Set(),
     sizes: new Set(),
   };
-  // Los recortes no se pintan; las reglas `:hover` son del dibujo sin navegador: aquí el cursor
-  // encima se prueba de verdad.
+  // Clips are not painted; the `:hover` rules belong to the drawing without a browser: here the
+  // cursor over it is really tested.
   const visible = svg.replace(/<(clipPath|style)\b[\s\S]*?<\/\1\s*>/g, "");
   for (const [, tag = ""] of visible.matchAll(/<([a-zA-Z][^>]*)>/g)) {
     const attributes = new Map(

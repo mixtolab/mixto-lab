@@ -1,6 +1,6 @@
 /**
- * Ayudas de prueba del conector de planilla en línea. Solo para pruebas: nada de aquí se instala
- * en una app de verdad.
+ * Test helpers of the online spreadsheet connector. Only for tests: nothing from here is installed
+ * in a real app.
  */
 export * from "./harness";
 export * from "./simulated-service";

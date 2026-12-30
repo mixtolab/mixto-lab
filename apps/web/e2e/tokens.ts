@@ -1,6 +1,6 @@
 /**
- * El catálogo de tokens en la app, con un tema de colores absurdos: cada token tiene un color
- * propio, así que cualquier color que se pinte y no sea del tema se ve (tarea 24 de F2).
+ * The token catalog in the app, with a theme of absurd colors: each token has a color of its own,
+ * so any color that is painted and is not from the theme is seen (task 24 of F2).
  */
 import {
   colorPrimitives,
@@ -17,7 +17,7 @@ import { expect, type Page, test } from "./fixtures";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
 import { guardarTema, rgb } from "./temas";
 
-/** Un color distinto por token y por modo. */
+/** A distinct color per token and per mode. */
 export function pintar(mode: ThemeMode): ThemeColors {
   const offset = mode === "light" ? 0 : THEME_COLOR_TOKENS.length;
   const hex = (n: number) => (n % 256).toString(16).padStart(2, "0");
@@ -31,11 +31,11 @@ export function pintar(mode: ThemeMode): ThemeColors {
 
 export const ABSURDO = { light: pintar("light"), dark: pintar("dark") };
 
-/** Cómo informa el navegador un `color-mix`, con los decimales justos para compararlo. */
+/** How the browser reports a `color-mix`, with just the decimals to compare it. */
 const enSrgb = (canales: readonly number[]) =>
   `color(srgb ${canales.map((c) => c.toFixed(4)).join(" ")})`;
 
-/** Los colores que el tema mezcla con dos de los suyos (ADR 0292): también son del tema. */
+/** The colors the theme mixes from two of its own (ADR 0292): they belong to the theme too. */
 function mezclados(colores: ThemeColors): string[] {
   const canal = (hex: string, i: number) => Number.parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
   return Object.values(mixedColors).map(({ from, toward, percent }) =>
@@ -55,7 +55,7 @@ export const delModo = (mode: ThemeMode) => [
   ...mezclados(ABSURDO[mode]),
 ];
 
-/** Los colores que se pintan dentro de lo que calce con `selector`, cada uno con quién lo usa. */
+/** The colors painted inside whatever matches `selector`, each with who uses it. */
 export async function coloresPintados(
   page: Page,
   selector: string,
@@ -74,7 +74,7 @@ export async function coloresPintados(
           }
         }
         if (style.outlineStyle !== "none") painted.push(style.outlineColor);
-        // Solo las figuras pintan relleno; en lo demás es un valor heredado que no se ve.
+        // Only shapes paint fill; elsewhere it is an inherited value that is not seen.
         if (element instanceof SVGGeometryElement) painted.push(style.fill, style.stroke);
         painted.push(...(style.boxShadow.match(/rgba?\([^)]*\)/g) ?? []));
         for (const color of painted) {
@@ -127,11 +127,11 @@ export function recorridoDelCatalogo(donde: string, medir: (page: Page) => Promi
             .locator(`${panel} [data-token]`)
             .evaluateAll((rows) => rows.map((r) => r.getAttribute("data-token") ?? "")),
         );
-        // Cada panel pinta solo con los colores de su modo, sea cual sea el de la persona.
+        // Each panel paints only with the colors of its mode, whatever the person's is.
         const pintado = await coloresPintados(page, panel);
         expect(ajenos(pintado, delModo(mode)), `panel ${mode}`).toEqual([]);
         expect(Object.keys(pintado).length).toBeGreaterThan(20);
-        // Las muestras usan las clases de verdad: su color llega por las variables.
+        // The samples use the real classes: their color arrives through the variables.
         const muestra = (nombre: string) => page.locator(`${panel} [data-sample-item="${nombre}"]`);
         await expect(muestra("card")).toHaveCSS("background-color", rgb(ABSURDO[mode].surface));
         await expect(muestra("menu")).toHaveCSS("color", rgb(ABSURDO[mode].surfaceForeground));
@@ -144,7 +144,7 @@ export function recorridoDelCatalogo(donde: string, medir: (page: Page) => Promi
           new RegExp(rgb(ABSURDO[mode].shadow).replace(/[()]/g, "\\$&")),
         );
         await expect(muestra("heading")).toHaveCSS("font-size", `${textScale.title.size}px`);
-        // El tema absurdo solo cambia colores: el radio es el de fábrica.
+        // The absurd theme only changes colors: the radius is the factory one.
         await expect(muestra("radiusLarge")).toHaveCSS(
           "border-top-left-radius",
           `${factoryTheme.radius * radiusScale.large}px`,
@@ -154,12 +154,12 @@ export function recorridoDelCatalogo(donde: string, medir: (page: Page) => Promi
       expect(ids[0]?.length).toBeGreaterThan(150);
       expect(ids[1]).toEqual(ids[0]);
 
-      // El resto de la pantalla (el armazón y las pestañas) usa el modo de la persona.
+      // The rest of the screen (the frame and the tabs) uses the person's mode.
       const fuera = await coloresPintados(page, "body");
       expect(ajenos(fuera, [...delModo("light"), ...delModo("dark")]), "la pantalla").toEqual([]);
     }
 
-    // Las muestras de la escala cruda son datos del código: se comprueban aparte.
+    // The samples of the raw scale are data of the code: they are checked apart.
     const crudas = await page
       .locator("[data-primitive-swatch] rect")
       .evaluateAll((rects) => rects.map((r) => r.getAttribute("fill") ?? ""));

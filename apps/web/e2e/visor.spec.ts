@@ -1,6 +1,6 @@
 /**
- * El visor de una página publicada, en escritorio (tarea 9 de F2, ADR 0166): cada widget en su
- * estado, el código de cada tipo solo cuando hace falta, la carga inicial medida y quién la ve.
+ * The viewer of a published page, on desktop (task 9 of F2, ADR 0166): each widget in its state,
+ * the code of each type only when needed, the initial load measured and who sees it.
  */
 
 import es from "../messages/es.json" with { type: "json" };
@@ -43,7 +43,7 @@ test("cada widget muestra su estado, un widget roto no afecta a los demás y tod
   await expect(page.getByRole("heading", { level: 1, name: "Ventas de prueba" })).toBeVisible();
   await comprobarEstados(page, await textosDe("es"));
 
-  // Una sola petición, con todos los widgets que piden datos y ningún enlace.
+  // A single request, with all the widgets that ask for data and no link.
   const pedidos = await page.evaluate(() => Reflect.get(window, "__pedidosDeDatos"));
   expect(pedidos).toHaveLength(1);
   expect(pedidos).toEqual([
@@ -55,7 +55,7 @@ test("cada widget muestra su estado, un widget roto no afecta a los demás y tod
     },
   ]);
 
-  // En escritorio, los tres primeros van uno al lado del otro.
+  // On desktop, the first three go side by side.
   const cajas = await Promise.all(
     ["Tiendas listas", "Widget roto", "Widget colgado"].map((t) => celda(page, t).boundingBox()),
   );
@@ -64,7 +64,7 @@ test("cada widget muestra su estado, un widget roto no afecta a los demás y tod
   expect(tercera?.y).toBe(primera?.y);
   expect(segunda?.x ?? 0).toBeGreaterThan((primera?.x ?? 0) + (primera?.width ?? 0) - 1);
 
-  // «Intentar de nuevo» de un widget pide solo ese.
+  // A widget's «Intentar de nuevo» asks only for that one.
   await celda(page, "Widget con falla").getByRole("button").click();
   await expect
     .poll(async () => (await page.evaluate(() => Reflect.get(window, "__pedidosDeDatos"))).length)
@@ -72,13 +72,13 @@ test("cada widget muestra su estado, un widget roto no afecta a los demás y tod
   expect(await page.evaluate(() => Reflect.get(window, "__pedidosDeDatos")[1].widgets)).toEqual([
     "falla",
   ]);
-  // El resto sigue igual.
+  // The rest stays the same.
   await comprobarEstados(page, await textosDe("es"));
 
   await context.addCookies([
     { name: cookieName(LOCALE_COOKIE, false), value: "en", url: page.url() },
   ]);
-  // Una navegación nueva y no `reload()`, por lo mismo que en el recorrido del teléfono.
+  // A new navigation and not `reload()`, for the same reason as in the phone walkthrough.
   await page.goto(page.url());
   await comprobarEstados(page, await textosDe("en"));
 });
@@ -88,7 +88,8 @@ test("sin la ruta de datos, cada widget con datos dice su error y los demás se 
 }) => {
   const dataset = await prepararDataset(page);
   await crearPagina(page, dataset, "prueba", WIDGETS.slice(0, 2));
-  // La ruta existe desde la tarea 8 (ADR 0183): aquí se corta en el navegador, como si no llegara.
+  // The route exists since task 8 (ADR 0183): here it is cut in the browser, as if it did not
+  // arrive.
   await page.route(/\/pages\/[0-9a-f-]+\/data$/, (route) => route.abort());
   await page.goto(`/w/${ESPACIO.direccion}/p/prueba`);
   const textos = await textosDe("es");
@@ -119,14 +120,14 @@ test("un widget que se suspende para siempre, lanza en un efecto o dibuja sin fi
   await fuenteDeDatosDePrueba(page);
   await page.goto(`/w/${ESPACIO.direccion}/p/se-rompen`);
   const textos = await textosDe("es");
-  // Cada uno queda en su celda: el suspendido, cargando; el del efecto, con su error.
+  // Each one stays in its cell: the suspended one, loading; the effect one, with its error.
   await expect(celda(page, "Widget en espera").getByRole("status")).toContainText(textos.loading);
   const efecto = celda(page, "Widget que lanza en un efecto");
   await expect(efecto.getByRole("alert")).toContainText(textos.crashed);
-  // El que vuelve a dibujarse desde un efecto no lo corta React: sigue en su celda sin desarmar la
-  // página, que responde.
+  // React does not cut the one that draws itself again from an effect: it stays in its cell without
+  // taking down the page, which responds.
   await expect(celda(page, "Widget sin fin")).toBeVisible();
-  // Y la página sigue entera: su título y el widget sano.
+  // And the page stays whole: its title and the healthy widget.
   await expect(page.getByRole("heading", { level: 1, name: "Ventas de prueba" })).toBeVisible();
   await expect(celda(page, "Tiendas listas").getByRole("cell", { name: "Norte" })).toBeVisible();
   await efecto.getByRole("button").click();
@@ -183,7 +184,7 @@ test("la carga inicial del visor pesa menos de 200 kB comprimidos y no trae ning
   await expect(celda(page, "Tiendas listas").getByRole("cell", { name: "Norte" })).toBeVisible();
   await page.waitForLoadState("networkidle");
   const todos = await guiones();
-  // Lo que la primera respuesta pide: sus `<script src>`. Ni un widget viaja ahí.
+  // What the first response asks for: its `<script src>`. Not one widget travels there.
   const delHtml = new Set(
     [...html.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)].map(
       (m) => new URL(m[1] ?? "", page.url()).href,
@@ -194,7 +195,7 @@ test("la carga inicial del visor pesa menos de 200 kB comprimidos y no trae ning
   expect(
     inicial.filter((g) => g.texto.includes(MARCA_VALOR) || g.texto.includes(MARCA_ROTA)),
   ).toEqual([]);
-  // Todo lo que se descarga hasta que la página está dibujada, sin los trozos de widgets.
+  // Everything downloaded until the page is drawn, without the widget chunks.
   const sinWidgets = todos.filter(
     (g) => !g.texto.includes(MARCA_VALOR) && !g.texto.includes(MARCA_ROTA),
   );
@@ -204,7 +205,7 @@ test("la carga inicial del visor pesa menos de 200 kB comprimidos y no trae ning
       `${kb(comprimidos(sinWidgets))} kB con todo lo que baja hasta dibujar, sin widgets (${sinWidgets.length})`,
   );
   expect(comprimidos(sinWidgets)).toBeLessThan(PRESUPUESTO_BYTES);
-  // El menú de Radix del armazón no baja hasta que alguien lo usa.
+  // The frame's Radix menu does not come down until someone uses it.
   expect(todos.filter((g) => g.texto.includes(MARCA_MENU)).map((g) => g.url)).toEqual([]);
 });
 
@@ -233,7 +234,7 @@ test("el menú de la cuenta baja al usarlo, se maneja con teclado y, si no llega
   await expect(boton).toBeFocused();
   expect((await guiones()).some((g) => g.texto.includes(MARCA_MENU))).toBe(true);
 
-  // Como una pestaña abierta antes de un despliegue: el trozo del menú ya no está.
+  // Like a tab opened before a deployment: the menu chunk is no longer there.
   await page.reload();
   await page.waitForLoadState("networkidle");
   await page.route(/\/_next\/static\/.*\.js/, (route) => route.abort());
@@ -261,13 +262,14 @@ test("un lector ve la página publicada; sin publicar no existe para él, y fuer
 
   await lector.goto(`/w/${ESPACIO.direccion}/p/${publicada.slug}`);
   await expect(lector.getByRole("heading", { level: 1, name: "Ventas de prueba" })).toBeVisible();
-  // Una sin publicar y una que no existe se responden igual. El estado es 200: la respuesta ya se
-  // está transmitiendo bajo `loading.tsx` cuando la página dice que no existe.
+  // An unpublished one and one that does not exist are responded the same. The status is 200: the
+  // response is already streaming under `loading.tsx` when the page says it does not exist.
   const mirar = async (direccion: string) => {
     const respuesta = await lector.goto(`/w/${ESPACIO.direccion}/p/${direccion}`);
     await expect(lector.getByRole("heading", { name: es.states.notFoundTitle })).toBeVisible();
     const cuerpo = (await respuesta?.text()) ?? "";
-    // Ni el título ni el nombre viajan: ni en el HTML, ni en la cabeza, ni en la carga de React.
+    // Neither the title nor the name travel: neither in the HTML, nor in the head, nor in the React
+    // payload.
     expect(cuerpo).not.toContain("Ventas de prueba");
     expect(cuerpo).not.toContain(`Página ${borrador.slug}`);
     await expect(lector.getByText("Ventas de prueba")).toHaveCount(0);
@@ -279,17 +281,18 @@ test("un lector ve la página publicada; sin publicar no existe para él, y fuer
   };
   expect(await mirar(borrador.slug)).toEqual(await mirar("no-existe"));
 
-  // Quien edita la ve como lo que es: sin publicar.
+  // Whoever edits sees it as what it is: unpublished.
   await page.goto(`/w/${ESPACIO.direccion}/p/${borrador.slug}`);
   await expect(page.getByRole("status").filter({ hasText: es.viewer.unpublished })).toBeVisible();
 
-  // Sin sesión, a entrar; nada de la página.
+  // Without a session, to sign-in; nothing of the page.
   const afuera = await browser.newContext({ locale: "es-ES" });
   const anonimo = await afuera.newPage();
   await anonimo.goto(`/w/${ESPACIO.direccion}/p/${publicada.slug}`);
   await expect(anonimo).toHaveURL(/\/login/);
 
-  // Quitada del espacio, la página deja de existir para esa persona, aunque vuelva a entrar.
+  // Removed from the workspace, the page stops existing for that person, even if they sign in
+  // again.
   await page.goto(`/w/${ESPACIO.direccion}/settings/members`);
   await page.getByRole("button", { name: "Quitar" }).click();
   await page.getByRole("button", { name: `Confirmar: quitar a ${INVITADO.nombre}` }).click();

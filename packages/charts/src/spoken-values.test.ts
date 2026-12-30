@@ -1,4 +1,4 @@
-/** Las dos etapas del resumen dejan los datos de cada serie como estaban. */
+/** The two stages of the summary leave the data of each series as they were. */
 import { describe, expect, it } from "vitest";
 import { restoreSpokenValues, type SpokenModels, writeSpokenValues } from "./spoken-values";
 import { SPOKEN, type Spoken } from "./value-format";

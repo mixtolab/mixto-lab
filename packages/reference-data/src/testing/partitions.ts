@@ -1,4 +1,4 @@
-/** Para las pruebas: las partes de la venta de unos días sueltos, en todos los canales. */
+/** For the tests: the parts of the sales of a few scattered days, in all channels. */
 import { type Config, resolveConfig } from "../config";
 import { CHANNELS } from "../dimensions";
 import { createContext as contextOf } from "../generate";

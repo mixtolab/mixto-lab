@@ -1,7 +1,7 @@
 /**
- * Los permisos negados llegan al registro de seguridad por su único punto, venga el 403 de una ruta
- * de la API, de una acción del servidor o de una pantalla (SR-07, ADR 0122). Sin base de datos:
- * la sesión, el acceso y las cabeceras de la petición son de mentira. Los datos son inventados.
+ * Denied permissions reach the security log through its single point, whether the 403 comes from an
+ * API route, a server action or a screen (SR-07, ADR 0122). Without a database: the session, the
+ * access and the request headers are fake. The data is made up.
  */
 import { AppError, createLogger } from "@mixto/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -225,7 +225,7 @@ describe("la pantalla de sin permiso", () => {
     expect(named("authz.denied")).toHaveLength(1);
   });
 
-  // `proxy.ts` conserva el `x-request-id` que mande quien pide: no puede ser la llave de nada.
+  // `proxy.ts` keeps the `x-request-id` whoever asks sends: it cannot be the key to anything.
   const sameId = () =>
     new Headers({
       "x-request-id": "req-repetido-0001",

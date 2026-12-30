@@ -1,6 +1,6 @@
 /**
- * Buscar y paginar en la foto de un catálogo (tarea 7 de F1). Las tablas y columnas son
- * inventadas.
+ * Searching and paginating in the snapshot of a catalog (task 7 of F1). The tables and columns are
+ * made up.
  */
 import type { CatalogResourceEntry, CatalogSnapshot } from "@mixto/core";
 import { describe, expect, it } from "vitest";
@@ -132,7 +132,7 @@ describe("buscar en el catálogo", () => {
     const inGroup = searchCatalog(SMALL, { group: "ventas" });
     expect(inGroup.total).toBe(2);
     expect(inGroup.matched).toBe(5);
-    // Los grupos no se achican por el grupo elegido: se pueden cambiar sin limpiar nada.
+    // The groups do not shrink by the chosen group: they can be changed without clearing anything.
     expect(inGroup.groups).toEqual(all.groups);
     const searched = searchCatalog(SMALL, { q: "pedidos" });
     expect(searched.groups).toEqual([
@@ -186,7 +186,7 @@ describe("paginar", () => {
     searchCatalog(many, { q: "tabla_05" });
     const started = performance.now();
     for (let i = 0; i < 50; i += 1) searchCatalog(many, { q: `tabla_0${i} valor` });
-    // Cada búsqueda es una pasada por mil recursos: cabe de sobra en un cuadro de pantalla.
+    // Each search is one pass over a thousand resources: it easily fits in one screen frame.
     expect((performance.now() - started) / 50).toBeLessThan(16);
   });
 });

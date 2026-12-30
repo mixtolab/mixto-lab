@@ -16,7 +16,7 @@ afterAll(() => restore());
 const theme = chartTheme(factoryTheme, "dark");
 const notice = String(rgbOf(toHex(theme.tooltip.background)));
 const background = String(rgbOf(toHex(theme.background)));
-/** La misma opción armada de nuevo, como al pedir la pantalla otra vez. */
+/** The same option built again, as on asking for the screen again. */
 const again = () => structuredClone(FIXTURES.bar);
 const noticeCount = (svg: string) => svg.split(`fill="${toHex(theme.tooltip.background)}"`).length;
 
@@ -36,7 +36,7 @@ function withOpenNotice() {
 
 describe("dar de nuevo los mismos datos", () => {
   it("deja el aviso abierto", () => {
-    // El aviso tiene un color que en reposo no está.
+    // The tooltip has a color that is not there at rest.
     expect(notice).not.toBe(background);
     const { chart, handle, shown } = withOpenNotice();
     expect(painted(shown).colors).toContain(notice);

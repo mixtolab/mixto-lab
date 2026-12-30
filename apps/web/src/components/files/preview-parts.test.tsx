@@ -1,9 +1,9 @@
 /**
- * Lo que se ofrece cuando el nombre elegido ya es de una tabla cargada (revisión de la tarea 28,
- * ADR 0091), visto como HTML del servidor: reemplazar y elegir otro nombre, con los textos de cada
- * pantalla en los dos idiomas. Lo que pasa al apretarlos lo cubre el recorrido
- * `e2e/recurso-api.spec.ts`, y que el servidor no reemplaza sin que se lo digan, las pruebas de
- * `files.test.ts` y `resource-load.test.ts`.
+ * What is offered when the chosen name already belongs to a loaded table (review of task 28, ADR
+ * 0091), seen as server HTML: replace and choose another name, with the texts of each screen in
+ * both languages. What happens on pressing them is covered by the walkthrough
+ * `e2e/recurso-api.spec.ts`, and that the server does not replace without being told, by the tests
+ * of `files.test.ts` and `resource-load.test.ts`.
  */
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -29,7 +29,7 @@ describe("el choque con una tabla que ya existe", () => {
         expect(html).toContain(texts.replace);
         expect(html).toContain(texts.rename);
       }
-      // El aviso dice que no se reemplazó y qué se pierde si se reemplaza.
+      // The notice says it was not replaced and what is lost if replaced.
       expect(messages.files.errors.table_exists).toBe(messages.resources.errors.table_exists);
     }
     expect(es.resources.errors.table_exists).toContain("no se reemplazó");
