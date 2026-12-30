@@ -63,7 +63,8 @@ widgets is drawn or says what state it is in.
   `@pages.gallery.trend`. Under each one go the options the type asks to be asked (checkboxes and
   lists, with the names the widget gives: "Decir con qué fechas se compara", "Qué variación es buena:
   <column>"). It compares only if the widget carries a measure. If it cannot, the figure
-  comes out all the same and the widget says why (`@widgets.shared.compareFailures.<cause>`). The
+  comes out all the same and the widget says why (with too many rows,
+  `@widgets.shared.compareFailures.too_much_data`). The
   compared widget also says against which dates (`@widgets.shared.comparedPeriod`) or, if the current
   period is not over, `@widgets.shared.comparedInProgress`. With `"until": "same_point"` next to
   `"against"` in `@pages.editor.viewDocument`, `@widgets.shared.comparedSamePoint`. To see it with more
