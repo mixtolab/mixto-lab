@@ -79,6 +79,7 @@ export function WidgetGallery({
   datasets,
   models,
   variables,
+  supplied,
   formatLocale,
   disabled,
   busy,
@@ -89,6 +90,8 @@ export function WidgetGallery({
   models: readonly EditorModel[];
   /** The document variables: they say which parameters already have a value. */
   variables: unknown;
+  /** The parameters of a dataset that a filter of the page already fills. */
+  supplied: (dataset: EditorDataset) => readonly string[];
   /** The regional format of the workspace: written numbers are read with it (ADR 0229). */
   formatLocale: { data: string; space: string };
   /** The text is not JSON: there is no document to add to. */
@@ -131,6 +134,7 @@ export function WidgetGallery({
         datasets={datasets}
         models={models}
         variables={variables}
+        supplied={supplied}
         numbers={numbers}
         local={local}
         busy={busy}
@@ -212,6 +216,7 @@ function WidgetForm({
   datasets,
   models,
   variables,
+  supplied,
   numbers,
   local,
   busy,
@@ -222,6 +227,7 @@ function WidgetForm({
   datasets: readonly EditorDataset[];
   models: readonly EditorModel[];
   variables: unknown;
+  supplied: (dataset: EditorDataset) => readonly string[];
   numbers: WrittenNumbers;
   local: (text: LocalizedName) => string;
   busy: boolean;
@@ -298,7 +304,8 @@ function WidgetForm({
   const needsData = type.data?.required === true;
   // Only needed if the widget is going to read data.
   const usesData = Object.values(asked?.picks ?? fields).some((list) => list.length > 0);
-  const pending = dataset === null || !usesData ? [] : pendingParameters(variables, dataset);
+  const pending =
+    dataset === null || !usesData ? [] : pendingParameters(variables, dataset, supplied(dataset));
   const values = Object.fromEntries(
     pending.map((p) => [p.name, parameterInput(p, written[p.name] ?? "", numbers)]),
   );

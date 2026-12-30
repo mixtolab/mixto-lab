@@ -204,6 +204,8 @@ export async function editorDatasets(
           itemType: p.type === "list" ? p.itemType : null,
           needsValue: p.required && p.default === null,
           hasDefault: p.default !== null,
+          ...(p.default === null ? {} : { default: p.default }),
+          ...(p.type === "date_range" && p.column !== null ? { column: p.column } : {}),
           label: p.label,
           choices: p.type === "choice" ? p.options : [],
         })),

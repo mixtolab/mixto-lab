@@ -1,11 +1,24 @@
 /**
  * The document as editor text: a new one, how it is written and the address proposed from the name.
  */
-import { PAGE_SLUG_MAX_LENGTH, pageDocument } from "@mixto/core";
+import { PAGE_NAME_PATTERN, PAGE_SLUG_MAX_LENGTH, pageDocument } from "@mixto/core";
 import type { DocumentObject } from "./model";
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
+
+/** A valid document name from any text. */
+export function nameFrom(text: string, fallback: string): string {
+  const clean = text
+    .normalize("NFD")
+    .replace(/\p{Mark}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^[^a-z]+/, "")
+    .slice(0, 36)
+    .replace(/_+$/, "");
+  return PAGE_NAME_PATTERN.test(clean) ? clean : fallback;
+}
 
 /** The text as a document, or `null` if it is not a JSON object. */
 export function parseDocument(text: string): DocumentObject | null {

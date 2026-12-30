@@ -15,8 +15,14 @@ import {
   type PageVariableType,
   pageDocument,
 } from "@mixto/core";
-import { isRecord } from "./document";
-import type { DocumentObject, EditorDataset, EditorModel, EditorModelField } from "./model";
+import { isRecord, nameFrom } from "./document";
+import type {
+  DocumentObject,
+  EditorDataset,
+  EditorModel,
+  EditorModelField,
+  EditorParameter,
+} from "./model";
 
 export interface FilterCatalog {
   readonly datasets: readonly EditorDataset[];
@@ -41,6 +47,8 @@ export interface FilterControl {
   readonly binding: FilterBinding | null;
   /** The binding is saved: widgets added afterwards are connected. */
   readonly declared: boolean;
+  /** The id of the dataset of its binding. */
+  readonly ownDataset: string | null;
 }
 
 export interface FilterChoice {
@@ -61,6 +69,8 @@ export interface FilterTarget {
   readonly choices: readonly FilterChoice[];
   /** The one it is filtered by, or the one proposed. */
   readonly column: string | null;
+  /** The parameter of its dataset that the control fills, instead of a column. */
+  readonly param: string | null;
 }
 
 const NUMBERS: readonly DatasetColumnType[] = ["integer", "decimal", "float"];
@@ -97,6 +107,47 @@ export function filtersColumn(
   }
 }
 
+/** The starting value of a variable created so that a parameter has something to be filled with. */
+export function parameterDefault(parameter: EditorParameter): unknown {
+  if (parameter.type === "date_range") {
+    return { kind: "relative", preset: "last_days", days: 30, previous: false };
+  }
+  if (parameter.type === "date") return { kind: "relative", preset: "today" };
+  return null;
+}
+
+const isText = (type: unknown) => type === "text" || type === "choice";
+
+/** Whether the value of a variable can be the value of a parameter. */
+function feeds(variable: Readonly<Record<string, unknown>>, parameter: EditorParameter): boolean {
+  if (isText(variable.type)) return isText(parameter.type);
+  if (variable.type !== parameter.type) return false;
+  return parameter.type !== "list" || variable.itemType === (parameter.itemType ?? "text");
+}
+
+/**
+ * The parameter of a dataset that a control fills: the one called like the column it filters or like
+ * its variable. A period also fills the only period there is. In the control's own dataset, the only
+ * parameter of its type too, unless it is called like another column.
+ */
+function drivenParameter(
+  dataset: EditorDataset,
+  control: FilterControl,
+  variable: Readonly<Record<string, unknown>>,
+): EditorParameter | undefined {
+  const fitting = dataset.parameters.filter((p) => feeds(variable, p));
+  const column = control.binding?.column;
+  const named =
+    fitting.find((p) => column !== undefined && p.column === column) ??
+    fitting.find((p) => p.name === column) ??
+    fitting.find((p) => nameFrom(p.name, "value") === control.variable);
+  if (named || fitting.length !== 1) return named;
+  const [only] = fitting;
+  if (variable.type === "date_range" || variable.type === "date") return only;
+  const own = control.ownDataset === dataset.id;
+  return own && !dataset.columns.some((c) => c.name === only?.name) ? only : undefined;
+}
+
 const operator = (type: unknown) =>
   type === "list" ? "in" : type === "date_range" ? "between" : "eq";
 
@@ -120,6 +171,10 @@ function writtenBy(widget: unknown): string | null {
 const isControl = (widget: unknown) =>
   writtenBy(widget) !== null ||
   list(record(widget).interactions).some((one) => record(one).action === "clear_variables");
+
+/** Whether some control writes the variable. */
+const isWritten = (document: DocumentObject, variable: string) =>
+  list(document.widgets).some((w) => writtenBy(w) === variable);
 
 /** The widgets whose data can be filtered. */
 const figures = (document: DocumentObject) =>
@@ -174,8 +229,28 @@ export function filterControls(document: DocumentObject): readonly FilterControl
               : "other",
         binding: column !== null && dataset !== null ? { dataset, column } : null,
         declared: text(saved.column) !== null,
+        ownDataset:
+          dataset === null
+            ? null
+            : (text(record(record(document.datasets)[dataset]).id)?.toLowerCase() ?? null),
       },
     ];
+  });
+}
+
+/**
+ * The parameters of a dataset that a control of the page already gives a value to: the gallery does
+ * not ask for them again.
+ */
+export function suppliedParameters(
+  document: DocumentObject,
+  dataset: EditorDataset,
+): readonly string[] {
+  return filterControls(document).flatMap((control) => {
+    const variable = record(record(document.variables)[control.variable]);
+    if (control.kind !== "column" || (variable.default ?? null) === null) return [];
+    const parameter = drivenParameter(dataset, control, variable);
+    return parameter ? [parameter.name] : [];
   });
 }
 
@@ -327,10 +402,42 @@ export function filterTargets(
           match: sameComparison(against, startingComparison(document, control.variable)),
           choices: [],
           column: null,
+          param: null,
         },
       ];
     }
     const on = reads(widget.data, control.variable) || reads(widget.modelData, control.variable);
+    const own = isRecord(widget.data)
+      ? datasetOf(document, widget.data.dataset, catalog)
+      : undefined;
+    const parameter =
+      own && control.kind === "column" ? drivenParameter(own, control, variable) : undefined;
+    if (own && parameter) {
+      const bound = record(record(widget.data).params)[parameter.name];
+      const current = record(bound);
+      const readsIt = current.kind === "variable" && current.name === control.variable;
+      // What another control fills, or has a fixed value, is not taken from it on its own.
+      const free =
+        bound === undefined ||
+        readsIt ||
+        (current.kind === "variable" && !isWritten(document, String(current.name)));
+      const shared =
+        variable.type === "date_range" ||
+        variable.type === "date" ||
+        parameter.needsValue ||
+        own.id === control.ownDataset;
+      return [
+        {
+          ...base,
+          on,
+          locked: readsIt && parameter.needsValue,
+          match: free && shared,
+          choices: [],
+          column: null,
+          param: parameter.name,
+        },
+      ];
+    }
     const locked = reads(otherThanRules(widget), control.variable);
     let choices: readonly FilterChoice[] = [];
     let proposed: string | null = null;
@@ -368,6 +475,7 @@ export function filterTargets(
         match: match && !locked,
         choices,
         column: ruleField(widget, control.variable) ?? proposed,
+        param: null,
       },
     ];
   });
@@ -391,6 +499,9 @@ export function connectOperations(
   const variable = control.variable;
   const type = record(record(document.variables)[variable]).type;
   const field = column ?? target.column;
+  if (target.param !== null) {
+    return parameterOperations(document, control, widget, target.param, on, catalog);
+  }
   if (on && control.kind === "column" && field === null) return [];
 
   if (isRecord(widget.modelData)) {
@@ -417,6 +528,69 @@ export function connectOperations(
     return put(result, "shape", Object.keys(changed).length > 0 ? changed : undefined);
   });
   return [{ op: "widget.set", id: widgetId, path: "/data", value: next }];
+}
+
+/** Whether a name appears anywhere inside a node. */
+const mentions = (node: unknown, name: string): boolean =>
+  node === name ||
+  (node !== null && typeof node === "object" && Object.values(node).some((c) => mentions(c, name)));
+
+/**
+ * The operations that make a parameter of a widget's dataset read the control, or stop doing it. The
+ * control's variable starts with what the parameter had, so that no figure changes on connecting.
+ */
+function parameterOperations(
+  document: DocumentObject,
+  control: FilterControl,
+  widget: Record<string, unknown>,
+  name: string,
+  on: boolean,
+  catalog: FilterCatalog,
+): PageOperation[] {
+  const data = record(widget.data);
+  const parameter = datasetOf(document, data.dataset, catalog)?.parameters.find(
+    (p) => p.name === name,
+  );
+  if (!parameter || (!on && parameter.needsValue)) return [];
+  const variables = record(document.variables);
+  const previous = record(record(data.params)[name]);
+  const orphan =
+    previous.kind === "variable" && previous.name !== control.variable
+      ? String(previous.name)
+      : null;
+  const params = put(
+    record(data.params),
+    name,
+    on ? { kind: "variable", name: control.variable } : undefined,
+  );
+  const next = eachResult({ ...data, params }, (result) => {
+    const shape = record(result.shape);
+    const kept = without(shape.filters, control.variable);
+    const changed = put(shape, "filters", kept.length > 0 ? kept : undefined);
+    return put(result, "shape", Object.keys(changed).length > 0 ? changed : undefined);
+  });
+  const id = String(widget.id);
+  const operations: PageOperation[] = [{ op: "widget.set", id, path: "/data", value: next }];
+  if (!on) return operations;
+  const variable = record(variables[control.variable]);
+  const start =
+    (orphan === null ? null : record(variables[orphan]).default) ??
+    (parameter.needsValue ? parameterDefault(parameter) : parameter.default);
+  if ((variable.default ?? null) === null && (start ?? null) !== null) {
+    operations.push({
+      op: "variable.set",
+      name: control.variable,
+      value: { ...variable, default: start },
+    });
+  }
+  // The variable that was only there to fill this parameter goes away with its last reader.
+  const rest = list(document.widgets).map((w) =>
+    record(w).id === id ? { ...record(w), data: next } : w,
+  );
+  if (orphan !== null && !isWritten(document, orphan) && !mentions(rest, orphan)) {
+    operations.push({ op: "variable.remove", name: orphan });
+  }
+  return operations;
 }
 
 /** The operations that save which column a control filters, declaring its dataset if needed. */
@@ -501,13 +675,12 @@ export function connectAdded(
   const isNewControl = controls.some((c) => c.id === added);
   let next = document;
   for (const control of controls) {
-    if (
-      isNewControl ? control.id !== added : !(control.declared || control.kind === "comparison")
-    ) {
-      continue;
-    }
+    if (isNewControl && control.id !== added) continue;
     for (const target of filterTargets(next, control, catalog)) {
       if (!isNewControl && target.id !== added) continue;
+      // A column is only followed if the control says which; a parameter says it by itself.
+      const follows = control.declared || control.kind === "comparison" || target.param !== null;
+      if (!isNewControl && !follows) continue;
       if (!target.match || target.on) continue;
       next = connect(next, control.id, target.id, true, catalog) ?? next;
     }
@@ -545,6 +718,8 @@ export function rebind(
   const control = filterControls(next).find((c) => c.id === controlId);
   if (!control) return next;
   for (const target of filterTargets(next, control, catalog)) {
+    // A parameter does not depend on which column the control filters.
+    if (target.param !== null && target.on) continue;
     const followed = on.some((t) => t.id === target.id);
     if (followed) {
       // One that does not have the new column is left without the filter, not with the old one.

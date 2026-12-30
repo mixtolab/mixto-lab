@@ -161,6 +161,7 @@ describe("la galería", () => {
     expect(dataset.parameters).toEqual([
       {
         name: "periodo",
+        column: "col_date",
         type: "date_range",
         itemType: null,
         needsValue: true,
