@@ -1,4 +1,4 @@
-# The real services the tests use in CI. `scripts/ci-services.sh` starts them (ADR 0315), and
+# The real services the tests use in CI. `scripts/ci-services.sh` starts them (ADR 0316), and
 # `scripts/test-services.test.mjs` checks that they are the ones the tests require.
 # Images are pinned, without "latest" (ADR 0119).
 x-check: &check

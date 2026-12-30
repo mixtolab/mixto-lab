@@ -1,4 +1,4 @@
-// How CI starts the services of the tests (ADR 0315), with a docker that does what each case says.
+// How CI starts the services of the tests (ADR 0316), with a docker that does what each case says.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";

@@ -35,6 +35,7 @@ export {
   type StorePlace,
 } from "./materialization/postgres";
 export { isStoreMissingTable } from "./materialization/postgres-errors";
+export { keepsInstants } from "./materialization/postgres-values";
 export * from "./materialization/service";
 export * from "./materialization/types";
 export * from "./result-cache/result-cache";

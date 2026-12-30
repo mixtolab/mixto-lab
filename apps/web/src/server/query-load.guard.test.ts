@@ -50,7 +50,7 @@ describe("la prueba de carga no puede dejar de correr", () => {
 
   it("ci.yml corre todas las pruebas del repo, la de carga entre ellas", () => {
     const ci = read(join(root, ".github", "workflows", "ci.yml"));
-    // The suite runs in several jobs (ADR 0301), and the app in slices (ADR 0315): all of them, and with
+    // The suite runs in several jobs (ADR 0301), and the app in slices (ADR 0316): all of them, and with
     // no other filter.
     const slices = [...ci.matchAll(/^ {12}command: (.* --filter=@mixto\/web\b.*)$/gm)].map(
       (m) => m[1],
