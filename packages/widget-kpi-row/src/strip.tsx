@@ -6,6 +6,7 @@
  */
 import { deltaDirection, deltaTone, Glyph } from "@mixto/ui";
 import type { WidgetData, WidgetResult } from "@mixto/widgets";
+import { notCompared } from "@mixto/widgets-kit/comparison-note";
 import { PICK_TARGET, type PointSelection } from "@mixto/widgets-kit/control";
 import { type CountUp, countUp } from "@mixto/widgets-kit/entrance";
 import { Figure } from "@mixto/widgets-kit/figure";
@@ -91,6 +92,13 @@ export function Strip({
     const comparison = main.comparison;
     const periods = comparison && !("failed" in comparison) ? comparison.periods : null;
     if (!comparison || "failed" in comparison || !periods) return change;
+    const other = periods.comparison;
+    const versusDates = (range: { readonly from: string; readonly to: string }) => {
+      const day = write.of({ name: "from", type: "date", role: null });
+      return s("versusDates", { change, from: day(range.from), to: day(range.to) });
+    };
+    // Up to the same day (ADR 0312), the other period is not whole: its dates say which part.
+    if (periods.samePoint === true && other) return versusDates(other);
     if (comparison.against.kind === "previous_year") return s("yearBefore", { change });
     if (comparison.against.kind === "previous_period") {
       const { from, to } = periods.current;
@@ -99,13 +107,7 @@ export function Strip({
         ? s("weeksBefore", { change, count: days / 7 })
         : s("daysBefore", { change, count: days });
     }
-    if (!periods.comparison) return change;
-    const day = write.of({ name: "from", type: "date", role: null });
-    return s("versusDates", {
-      change,
-      from: day(periods.comparison.from),
-      to: day(periods.comparison.to),
-    });
+    return other ? versusDates(other) : change;
   };
 
   const seen = new Map<string, number>();
@@ -139,7 +141,7 @@ export function Strip({
       const measureAt = slotIndex(main, "against", position);
       const previous = measureAt < 0 ? comparedValue(main, 0, name) : main.rows[0]?.[measureAt];
       if (previous === undefined) {
-        return comparisonFailed(main) ? { text: shared("compareFailed"), tone: "plain" } : null;
+        return comparisonFailed(main) ? { text: notCompared(main, shared), tone: "plain" } : null;
       }
       const baseColumn = measureAt < 0 ? column : main.columns[measureAt];
       const delta = write.change(column, form, value, previous, baseColumn);

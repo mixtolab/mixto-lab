@@ -30,6 +30,15 @@ export interface ComparisonNoteProps {
   readonly showPeriods?: boolean | undefined;
 }
 
+/** Why it could not be compared; without a known cause, the general text. */
+export function notCompared(
+  { comparison }: WidgetResult,
+  t: (key: "compareFailed" | `compareFailures.${ComparisonFailure}`) => string,
+): string {
+  const cause = comparison && "failed" in comparison ? comparison.cause : undefined;
+  return t(cause === undefined ? "compareFailed" : `compareFailures.${cause}`);
+}
+
 export function ComparisonNote({
   result,
   write,
@@ -40,10 +49,8 @@ export function ComparisonNote({
   const comparison = result.comparison;
   if (comparison === undefined) return null;
   let text: string;
-  if ("failed" in comparison) {
-    const { cause } = comparison;
-    text = t(cause === undefined ? "compareFailed" : `compareFailures.${cause}`);
-  } else {
+  if ("failed" in comparison) text = notCompared(result, t);
+  else {
     if (!showPeriods) return null;
     const range = comparison.periods?.comparison;
     if (range === undefined || range === null) return null;

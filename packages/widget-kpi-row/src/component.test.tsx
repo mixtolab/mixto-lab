@@ -412,6 +412,35 @@ describe("the strip (version 5, ADR 0311)", () => {
     expect(text).toContain("Stores on goal 1 of 3");
   });
 
+  it("says why it could not compare, like the other looks (ADR 0312)", () => {
+    const comparison = { failed: true, cause: "too_much_data" } as const;
+    expect(strip({}, { ...main, comparison })).toContain(
+      "one of the two periods has too much data",
+    );
+  });
+
+  it("up to the same day, says which dates it compares with and not a whole period (ADR 0312)", () => {
+    const text = strip(
+      {},
+      {
+        ...main,
+        comparison: {
+          periods: {
+            current: { from: "2026-12-01", to: "2026-12-31" },
+            comparison: { from: "2026-11-01", to: "2026-11-12" },
+            inProgress: true,
+            samePoint: true,
+          },
+          against: { kind: "previous_period" },
+          measures: ["sales"],
+          values: [["500000"]],
+        },
+      },
+    );
+    expect(text).toMatch(/Sales .*vs 1 nov 2026 . 12 nov 2026/i);
+    expect(text).not.toContain("days before");
+  });
+
   it("does not count what has no goal", () => {
     const none = goals("name", [["South", "120", null]]);
     const text = strip({ members: none, steps });
