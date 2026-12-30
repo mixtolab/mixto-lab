@@ -34,6 +34,7 @@ import {
   emptyDatasetDefinition,
   isAppError,
   OWNER_ROLE,
+  type PageShape,
   plainColumn,
   secretKeyringFrom,
   uuidv7,
@@ -713,6 +714,306 @@ describe("contra otro período", () => {
   });
 });
 
+describe("con más filas que el tope, lo resume la fuente (ADR 0308)", () => {
+  /** The same request with room for every row and with a cap neither period fits under. */
+  async function both(
+    results: Record<string, ComparedShapeRequest>,
+    maxRows: number,
+    over: Partial<ComparedQueryRequest> = {},
+    who: Actor = ana,
+  ) {
+    const compare = async (limit: number) => {
+      const deps = makeDeps();
+      const response = await runComparedQuery(
+        { ...deps, limits: { ...deps.limits, maxRows: limit } },
+        who,
+        workspaceId,
+        {
+          runner,
+          datasetId: main.datasetId,
+          params: { periodo: MARCH },
+          results: new Map(Object.entries(results)),
+          variables: {},
+          pageRules: new Set(["comercial"]),
+          ...over,
+        },
+      );
+      return Object.fromEntries(
+        Object.keys(results).map((name) => [name, summary(response.results.get(name))]),
+      );
+    };
+    return { whole: await compare(LIMITS.maxRows), summarized: await compare(maxRows) };
+  }
+  /** Decimals travel as text: «100.00» and «100» are the same number. */
+  const numbers = (value: unknown): unknown =>
+    JSON.parse(
+      JSON.stringify(value, (_, one) =>
+        typeof one === "string" && /^-?\d+(\.\d+)?$/.test(one) ? Number(one) : one,
+      ),
+    );
+  const compared = (
+    shape: PageShape,
+    value: string[],
+    against: PageCompare["against"] = monthBefore,
+  ): ComparedShapeRequest => ({
+    shape: { shape, slots: { value } },
+    compare: { spec: { against }, path: PATH },
+  });
+
+  /** Stores with sales in both periods, only in one and only in the other, and one without a name. */
+  async function manySales(): Promise<string> {
+    const schema = SCHEMAS.main;
+    await db.$client.query(
+      `create table if not exists ${schema}.muchas as
+         select dia::date as dia,
+                case when n = 7 then null else 'tienda ' || n end as tienda,
+                (n * 10 + extract(day from dia))::numeric(14,2) / 3 as monto,
+                n * 5::numeric(14,2) as meta
+         from generate_series(date '2031-02-01', date '2031-03-31', interval '1 day') as dia,
+              generate_series(1, 12) as n,
+              -- February, with two sales per store and day: only that period goes over some caps.
+              generate_series(1, case when dia < date '2031-03-01' then 2 else 1 end) as venta
+         where not (n = 3 and dia >= date '2031-03-01') and not (n = 11 and dia < date '2031-03-01')`,
+    );
+    return dataset(
+      ana,
+      workspaceId,
+      main.connectionId,
+      `select dia, tienda, monto, meta from ${schema}.muchas
+       where dia between {{periodo.from}} and {{periodo.to}}`,
+      [PERIOD],
+      [
+        plainColumn("dia", "date"),
+        plainColumn("tienda", "text"),
+        plainColumn("monto", "decimal"),
+        plainColumn("meta", "decimal"),
+      ],
+    );
+  }
+  const AVERAGE = { name: "medio", agg: "avg", field: "monto" } as const;
+  const STORES = { name: "tiendas", agg: "count_distinct", field: "tienda" } as const;
+
+  const byStore = (count: number, rest: boolean): PageShape => ({
+    groupBy: ["tienda"],
+    measures: [SUM, AVERAGE],
+    sort: [{ field: "total", direction: "desc" }],
+    limit: { count, rest },
+  });
+  const twoCuts: PageShape = {
+    groupBy: ["dia", "tienda"],
+    measures: [SUM],
+    sort: [
+      { field: "tienda", direction: "asc" },
+      { field: "dia", direction: "asc" },
+    ],
+  };
+  const cutByAmount = (count: number): PageShape => ({
+    ...twoCuts,
+    sort: [{ field: "total", direction: "desc" }],
+    limit: { count, rest: true },
+  });
+  const SHAPES: Record<string, ComparedShapeRequest> = {
+    total: compared({ measures: [SUM, AVERAGE, STORES] }, ["total", "medio", "tiendas"]),
+    tiendas: compared(
+      {
+        groupBy: ["tienda"],
+        measures: [SUM, AVERAGE],
+        sort: [{ field: "tienda", direction: "asc" }],
+      },
+      ["total", "medio"],
+    ),
+    primeras: compared(byStore(3, false), ["total"]),
+    // The store without a name is the sixth: here it stays, and there it is in the rest.
+    resto_con_vacia: compared(byStore(7, true), ["total", "medio"]),
+    resto_sin_vacia: compared(byStore(3, true), ["total", "medio"]),
+    dias: byDay(monthBefore),
+    filtrada: compared(
+      {
+        filters: [{ field: "tienda", op: "ne", value: { kind: "value", value: "tienda 12" } }],
+        measures: [SUM],
+      },
+      ["total"],
+    ),
+    medida: compared({ measures: [SUM, { ...SUM, name: "tope", field: "meta" }] }, ["total"], {
+      kind: "measure",
+      field: "tope",
+    }),
+    nada: compared(
+      {
+        filters: [{ field: "tienda", op: "eq", value: { kind: "value", value: "ninguna" } }],
+        measures: [SUM],
+      },
+      ["total"],
+    ),
+    sin_grupos: compared(
+      {
+        filters: [{ field: "tienda", op: "eq", value: { kind: "value", value: "ninguna" } }],
+        groupBy: ["tienda"],
+        measures: [SUM],
+      },
+      ["total"],
+    ),
+  };
+
+  /** With two cuts, 341 groups in March and 308 in February. */
+  const BY_DAY_AND_STORE: Record<string, ComparedShapeRequest> = {
+    dias_y_tiendas: compared(twoCuts, ["total"]),
+    resto_por_dia: compared(cutByAmount(30), ["total"]),
+  };
+
+  it.each([
+    ["ninguno de los dos períodos cabe", 40, SHAPES],
+    ["solo el otro período no cabe", 400, { ...SHAPES, ...BY_DAY_AND_STORE }],
+  ])(
+    "cada forma da las mismas cifras que con todas sus filas en memoria: %s",
+    async (_, cap, shapes) => {
+      const datasetId = await manySales();
+      const { whole, summarized } = await both(shapes, cap, { datasetId });
+      // And they are figures, not two equal failures.
+      for (const [name, one] of Object.entries(whole)) {
+        expect([name, "compared" in one]).toEqual([name, true]);
+      }
+      expect(numbers(summarized)).toEqual(numbers(whole));
+    },
+  );
+
+  it("contra un período sin una sola fila, cada figura queda sin dato y no en cero", async () => {
+    const datasetId = await manySales();
+    const { whole, summarized } = await both(
+      { total: kpi(monthBefore), primeras: compared(byStore(2, true), ["total"]) },
+      40,
+      { datasetId, params: { periodo: FEBRUARY } },
+    );
+    expect(numbers(summarized)).toEqual(numbers(whole));
+    expect(summarized.total).toMatchObject({ compared: [null] });
+    expect(summarized.primeras).toMatchObject({ compared: [null, null, null] });
+  });
+
+  it("con un calendario de parejas salteadas, solo entran las fechas del calendario", async () => {
+    const datasetId = await manySales();
+    const schema = SCHEMAS.main;
+    // Every day of 1 to 20 March, with 1 to 10 and 15 to 24 February: 11 to 14 stay out.
+    await db.$client.query(
+      `create table if not exists ${schema}.salteado as
+         select (date '2031-03-01' + n) as dia,
+                (date '2031-02-01' + n + case when n >= 10 then 4 else 0 end) as contra
+         from generate_series(0, 19) as n`,
+    );
+    const calendar = await dataset(
+      ana,
+      workspaceId,
+      main.connectionId,
+      `select dia, contra from ${schema}.salteado`,
+      [],
+      [plainColumn("dia", "date"), plainColumn("contra", "date")],
+    );
+    await rule(calendarRule(calendar));
+    const { whole, summarized } = await both(
+      {
+        dias: byDay(COMMERCIAL),
+        dias_y_tiendas: compared(twoCuts, ["total"], COMMERCIAL),
+        resto: compared(cutByAmount(25), ["total"], COMMERCIAL),
+        total: kpi(COMMERCIAL),
+      },
+      // March, 220 rows; from 1 to 24 February, 528, of which 440 are of the calendar.
+      300,
+      {
+        datasetId,
+        params: { periodo: { kind: "fixed", from: "2031-03-01", to: "2031-03-20" } },
+      },
+    );
+    expect(numbers(summarized)).toEqual(numbers(whole));
+    expect(summarized.dias).toHaveProperty("compared");
+    expect(summarized.resto).toHaveProperty("compared");
+    // A total does not say its dates: it is an error in both, not a sum with days left over.
+    expect(summarized.total).toMatchObject({
+      failed: failedWith("validation_failed", PATH, "calendar_not_contiguous"),
+    });
+  });
+
+  it("lo que la fuente no resume dice por qué, y la cifra actual llega igual", async () => {
+    const datasetId = await manySales();
+    const parsed = parseFormula("COMPARED([total])", {
+      kind: "dataset",
+      isMeasure: (name) => name === SUM.name,
+    });
+    if (!parsed.ok) throw new Error(parsed.problem.reason);
+    const { summarized } = await both(
+      {
+        filas: compared({ limit: { count: 2, rest: false } }, ["monto"]),
+        formula: compared(
+          {
+            measures: [SUM],
+            calculated: [{ name: "antes", op: "formula", formula: parsed.formula }],
+          },
+          ["total", "antes"],
+        ),
+        total: kpi(monthBefore),
+        ...BY_DAY_AND_STORE,
+      },
+      40,
+      { datasetId },
+    );
+    // A formula that names the other period needs its rows to order and cut.
+    expect(summarized.formula).toMatchObject({
+      failed: failedWith("validation_failed", PATH, "comparison_truncated"),
+    });
+    // Without grouping, each row would be paired with one of all those of the other period.
+    expect(summarized.filas).toMatchObject({
+      failed: failedWith("validation_failed", PATH, "comparison_truncated"),
+    });
+    // More groups than the cap do not fit either, however they are calculated.
+    expect(summarized.dias_y_tiendas).toMatchObject({ error: { cause: "too_many_groups" } });
+    expect(summarized.resto_por_dia).toMatchObject({
+      failed: failedWith("validation_failed", PATH, "comparison_truncated", {
+        cause: "too_many_groups",
+      }),
+    });
+    expect(summarized.total).toHaveProperty("compared");
+  });
+
+  it("quien ve menos filas compara las suyas, también cuando las suma la fuente", async () => {
+    const datasetId = await manySales();
+    const store = await createUserAttribute({ db }, ana, {
+      workspaceId,
+      key: "tienda",
+      type: "text",
+    });
+    for (const [person, grant] of [
+      [ana, { all: true as const }],
+      [beto, { all: false as const, values: ["tienda 1", "tienda 2"] }],
+    ] as const) {
+      await setAttributeGrant({ db }, ana, {
+        workspaceId,
+        attributeId: store.id,
+        subject: { userId: person.userId },
+        grant,
+      });
+    }
+    await setDatasetAccess({ db }, ana, {
+      workspaceId,
+      datasetId,
+      rows: [{ column: "tienda", attributeId: store.id }],
+      columns: [{ column: "meta", class: "sensitive" }],
+    });
+    const shapes = {
+      total: kpi(monthBefore),
+      meta: compared({ measures: [SUM, { ...SUM, name: "metas", field: "meta" }] }, ["metas"]),
+    };
+    const everyone = await both(shapes, 40, { datasetId });
+    const limited = await both(shapes, 40, { datasetId }, beto);
+    expect(numbers(everyone.summarized)).toEqual(numbers(everyone.whole));
+    expect(numbers(limited.summarized)).toEqual(numbers(limited.whole));
+    // Two stores by hand: (10 + 20) a day plus twice the day of the month, over three. March, 31
+    // days; February, 28 with two sales each. The target is not theirs to see.
+    expect(numbers(limited.summarized)).toEqual({
+      total: { rows: [[(30 * 31 + 2 * 496) / 3]], compared: [(2 * (30 * 28 + 2 * 406)) / 3] },
+      meta: { rows: [[null]], compared: [null] },
+    });
+    expect(everyone.whole.total).not.toEqual(limited.whole.total);
+  });
+});
+
 describe("el rango tiene que llegar a la fuente", () => {
   const ZONE_PARAM: DatasetParameter = {
     name: "zona",
@@ -1280,9 +1581,10 @@ describe("una página compara con los permisos de quien la mira (ADR 0264)", () 
     },
   );
 
-  it("con más filas que el tope, la cifra se calcula igual y solo la comparación falla", async () => {
-    // The total is asked of the source, as without comparing: comparing cannot remove the datum.
-    expect(await read(ana, 2)).toEqual({ rows: [["157.00"]], comparison: { failed: true } });
+  it("con más filas que el tope, la cifra y su comparación se calculan igual", async () => {
+    // Both totals are asked of the source, as that of a widget that does not compare (ADR 0308).
+    expect(await read(ana, 2)).toEqual(await read(ana));
+    expect(await read(ana, 2)).toMatchObject({ rows: [["157.00"]], compared: ["100.00"] });
   });
 
   it("quien solo ve recibe el total y el del otro período, cada uno con sus filas", async () => {

@@ -14,6 +14,7 @@
 import {
   compareMeasure,
   comparePeriod,
+  compareShaped,
   type PeriodPlan,
   planCalendar,
   planShift,
@@ -30,7 +31,7 @@ import type {
 
 type Raw = ShapeJob["input"];
 
-const planOf = (spec: ComparePlanSpec): PeriodPlan =>
+export const planOf = (spec: ComparePlanSpec): PeriodPlan =>
   spec.kind === "calendar"
     ? planCalendar(spec.calendar, spec.current)
     : planShift(spec.alignment, spec.current);
@@ -63,20 +64,45 @@ export function comparerOf(
     const task = compare.tasks.get(name);
     if (task === undefined) return null;
     const input = {
-      request: shape,
+      request: task.kind === "shaped" ? task.request : shape,
       context,
       datasetMeasures: compare.datasetMeasures,
       path: task.path,
-      rangeColumn: task.kind === "period" ? task.rangeColumn : null,
+      rangeColumn: task.kind === "measure" ? null : task.rangeColumn,
     };
-    if (task.kind === "measure") return compareMeasure(input, current(), task.field);
+    if (task.kind === "shaped") {
+      const { against } = task;
+      const { compared, paired } = compareShaped(
+        input,
+        { ...task.current, rows: current().rows },
+        against.kind === "measure"
+          ? against
+          : {
+              kind: "period",
+              plan: planOf(against.plan),
+              other:
+                against.other === null
+                  ? null
+                  : { ...against.other.head, rows: others[against.other.at]?.().rows ?? [] },
+            },
+      );
+      // Whoever asks already has the current rows: they do not travel back.
+      return { ...compared, current: { ...compared.current, rows: [] }, paired };
+    }
+    if (task.kind === "measure") {
+      return { ...compareMeasure(input, current(), task.field), paired: undefined };
+    }
     const other = task.other === null ? null : (others[task.other]?.() ?? null);
-    return comparePeriod(input, current(), other, planOf(task.plan));
+    return { ...comparePeriod(input, current(), other, planOf(task.plan)), paired: undefined };
   };
   return (name, shape) => {
     const done = align(name, shape);
     if (done === null) return null;
     const values = done.rows.map((row) => row.values.map((value) => value.comparison));
-    return { current: done.current, aligned: { measures: done.measures, values } };
+    const { current, measures, paired } = done;
+    return {
+      current,
+      aligned: { measures, values, ...(paired === undefined ? {} : { paired }) },
+    };
   };
 }

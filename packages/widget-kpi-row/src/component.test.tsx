@@ -128,6 +128,15 @@ describe("la fila de indicadores", () => {
     expect(text).toContain("No se pudo comparar.");
   });
 
+  it("dice por qué no se pudo comparar, en el idioma de quien mira", () => {
+    const main = result({
+      slots: { values: ["ventas"] },
+      comparison: { failed: true, cause: "too_much_data" },
+    });
+    expect(plain(render("es", main))).toContain("hay demasiados datos en uno de los dos períodos");
+    expect(plain(render("en", main))).toContain("one of the two periods has too much data");
+  });
+
   it("con la forma de tendencia, cada indicador dibuja la suya", () => {
     const trend = result({
       columns: [

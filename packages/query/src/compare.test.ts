@@ -481,6 +481,9 @@ describe("una serie por semana o por mes", () => {
       calculated: [{ name: "antes", op: "formula", formula: parsed.formula }],
     };
     const context = {
+      timezone: NORTH,
+      locale: "es",
+      variables: {},
       formulas: {
         today: "2026-03-31",
         weekStart: 1,

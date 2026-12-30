@@ -16,6 +16,9 @@
  * A comparison that fails does not leave its shape without current data: it carries its error. It is
  * never replaced by another comparison, or comes out without its calendar.
  *
+ * If the rows of a period do not fit under the row cap, the source summarizes both, as it does for a
+ * widget that does not compare (ADR 0226 and 0308), and only the two summaries are paired.
+ *
  * Here it is only asked and planned. Shaping and aligning the rows is synchronous work, and runs in
  * the shapes thread (ADR 0175 and 0264, `shape-compare.ts`), with its caps, its queue and its
  * sharing per person.
@@ -35,10 +38,14 @@ import {
   type CalendarAlignment,
   calendarDateIn,
   cancelledError,
+  compareInSource,
+  comparesInSource,
   comparisonProblem,
   type DateRange,
+  datetimeKinds,
   type PageCompare,
   type PeriodAlignment,
+  pairedRequest,
   pickRangeParam,
   planCalendar,
   planShift,
@@ -68,8 +75,23 @@ import {
   type QueryRunResponse,
   runQuery,
 } from "./query-run";
-import { SHAPED_RESULTS_MAX, type ShapeOutcome } from "./query-shape";
-import type { AlignedComparison, ComparePlanSpec, CompareTask, ShapeJob } from "./shape-protocol";
+import {
+  needsAllRows,
+  OF_ONE_SHAPE,
+  SHAPED_RESULTS_MAX,
+  type ShapeOutcome,
+  type SummarizedDataset,
+  sourceShaping,
+  summarize,
+} from "./query-shape";
+import { planOf } from "./shape-compare";
+import type {
+  AlignedComparison,
+  ComparePlanSpec,
+  CompareTask,
+  ShapedHead,
+  ShapeJob,
+} from "./shape-protocol";
 import { type ShapeRunner, shapeRunner } from "./shape-runner";
 
 export interface ComparedShapeRequest {
@@ -178,6 +200,79 @@ interface Fetched {
 
 type Pending = ResolvedComparison | null | { readonly failed: AppError };
 
+/** How a shape is compared, without its rows: enough to calculate both periods in the source. */
+interface SourceTask {
+  readonly path: string;
+  readonly rangeColumn: string | null;
+  readonly against:
+    | { readonly kind: "measure"; readonly field: string }
+    | {
+        readonly kind: "period";
+        readonly plan: ComparePlanSpec;
+        /** The range parameter that is shifted, and with which value it is asked for. */
+        readonly param: string;
+        readonly fetch: DateRange | null;
+      };
+}
+
+const headOf = ({ rows: _rows, ...head }: ShapedResult): ShapedHead => head;
+
+/**
+ * Pairs two results the source summarized, in the shapes thread (ADR 0175): up to a hundred thousand
+ * rows per side are the same work as always.
+ */
+async function pairShaped(
+  dataset: SummarizedDataset,
+  datasetMeasures: ReadonlySet<string>,
+  request: ShapeRequest,
+  { path, rangeColumn, against }: SourceTask,
+  current: ShapedResult,
+  other: ShapedResult | null,
+): Promise<AlignedComparison> {
+  const task: CompareTask = {
+    kind: "shaped",
+    request,
+    current: headOf(current),
+    against:
+      against.kind === "measure"
+        ? against
+        : {
+            kind: "period",
+            plan: against.plan,
+            other: other === null ? null : { at: 0, head: headOf(other) },
+          },
+    path,
+    rangeColumn,
+  };
+  const { runner, context, owner, signal } = dataset;
+  const rowsOf = ({ columns, rows }: ShapedResult) => ({ columns, rows, truncated: false });
+  const outcome = (
+    await runner.run(
+      {
+        input: rowsOf(current),
+        shapes: [["pair", { slots: {} }]],
+        context,
+        compare: {
+          datasetMeasures,
+          tasks: new Map([["pair", task]]),
+          others: other === null ? [] : [rowsOf(other)],
+        },
+      },
+      owner,
+      signal,
+    )
+  ).get("pair");
+  if (outcome === undefined) throw new AppError("internal", "The shape did not come back");
+  if (!outcome.ok) throw outcome.error;
+  if (outcome.compared === undefined) throw new AppError("internal", "The shape was not compared");
+  if (!outcome.compared.ok) throw outcome.compared.error;
+  return outcome.compared.aligned;
+}
+
+/** The rows of the two periods did not fit in memory: summarized by the source, they do. */
+const didNotFit = ({ details }: AppError): boolean =>
+  details.reason === "shape_too_heavy" && details.limit !== "time";
+
 /** Why it was denied: the reason of the first problem, or that of the error. */
 function denialReason(error: AppError): string {
   const problems = error.details.problems as readonly { reason?: string }[] | undefined;
@@ -249,12 +344,14 @@ export async function runComparedQuery(
     datasetId: string,
     params: unknown,
     requireParameters?: readonly string[],
+    summary?: Pick<QueryRunRequest, "pushdown" | "pushdownColumns" | "onDialect">,
   ): Promise<Fetched> => {
     const { columns, rows, ...info } = await runQuery(at, actor, workspaceId, {
       target: { kind: "dataset", datasetId, source: "published" },
       params,
       origin: request.agent === true ? "agent" : "page",
       ...(requireParameters === undefined ? {} : { requireParameters }),
+      ...summary,
       ...(request.signal === undefined ? {} : { signal: request.signal }),
       ...(request.limits === undefined ? {} : { limits: request.limits }),
       ...(request.page === undefined ? {} : { page: request.page }),
@@ -389,6 +486,38 @@ export async function runComparedQuery(
   const failures = new Map<string, AppError>();
   const details = new Map<string, Pick<Comparison, "against" | "periods" | "run">>();
   const usedRuns = new Set<string>();
+  /** The shapes that are compared, with what it takes to calculate them in the source. */
+  const sourceTasks = new Map<string, SourceTask>();
+  const requestOf = (name: string): ShapeRequest => {
+    const { shape = { slots: {} } } = request.results.get(name) ?? {};
+    const against = sourceTasks.get(name)?.against;
+    if (against === undefined) return shape;
+    return pairedRequest(shape, against.kind === "measure" ? against.field : undefined);
+  };
+  const shifted = (param: string, wanted: DateRange) => ({
+    ...fixed,
+    [param]: { kind: "fixed", ...wanted },
+  });
+  /** Why the other period could not be asked for, with the path of the comparison. */
+  const otherFailed = (error: unknown, param: string, wanted: DateRange, path: string) => {
+    const failed = outcomeError(error);
+    if (failed.details.reason === "parameter_not_applied") {
+      return comparisonProblem(path, "range_param_not_applied", { name: param });
+    }
+    const problems = failed.details.problems as
+      | readonly { parameter?: string; problem?: string }[]
+      | undefined;
+    const rejected =
+      failed.details.reason === "invalid_parameters"
+        ? problems?.find((p) => p.parameter === param)
+        : undefined;
+    if (rejected === undefined) return failed;
+    return comparisonProblem(path, "comparison_range_rejected", {
+      problem: rejected.problem ?? "",
+      from: wanted.from,
+      to: wanted.to,
+    });
+  };
 
   /**
    * Brings the rows, plans each comparison and hands them to the shapes thread. What it brings does
@@ -396,6 +525,11 @@ export async function runComparedQuery(
    */
   async function launch() {
     const current = await run(request.datasetId, given === null ? request.params : fixed);
+    const { columns, truncated } = current.data;
+    /** Which date and time columns bring instants: a query to the source has to write them. */
+    let kinds = datetimeKinds(columns, current.data.rows);
+    /** The comparisons whose rows do not fit under the cap: the source calculates them. */
+    const inSource = new Set<string>();
 
     // ── The other period and the calendars: one query for each different thing ──
     const memo = <T>(cache: Map<string, Promise<T>>, key: string, make: () => Promise<T>) => {
@@ -426,16 +560,21 @@ export async function runComparedQuery(
         () => accessOf(alignment.datasetId),
       );
 
-    /** How a shape is compared: what is needed of the other period, asked for only once. */
+    /**
+     * How a shape is compared: what is needed of the other period, asked for only once. `null` if
+     * the source calculates it: with the current result cut, the rows of the other are not brought.
+     */
     async function planOne(
       name: string,
       comparison: ResolvedComparison,
       path: string,
-    ): Promise<CompareTask> {
+    ): Promise<CompareTask | null> {
       const picked = rangeParams.get(name);
       if (comparison.kind === "measure") {
         // The query already brings the column: it is neither shifted nor queried again.
         details.set(name, { against: comparison, periods: null, run: null });
+        sourceTasks.set(name, { path, rangeColumn: null, against: comparison });
+        if (truncated) return null;
         return { kind: "measure", field: comparison.field, path };
       }
       const param = picked?.name ?? "";
@@ -452,43 +591,34 @@ export async function runComparedQuery(
         plan = { kind: "shift", alignment, current: range };
         fetch = planShift(alignment, range).fetch;
       }
+      const rangeColumn = picked?.column ?? null;
       let other: Fetched | null = null;
       let at: number | null = null;
-      if (fetch !== null) {
+      if (fetch !== null && !truncated) {
         const wanted = fetch;
         const key = JSON.stringify([param, wanted.from, wanted.to]);
         try {
           other = await memo(otherRuns, key, () =>
             // The range has to reach the source: if not, the two queries are the same and the
             // variation would come out 0 % without being so.
-            run(request.datasetId, { ...fixed, [param]: { kind: "fixed", ...wanted } }, [param]),
+            run(request.datasetId, shifted(param, wanted), [param]),
           );
         } catch (error) {
-          const failed = outcomeError(error);
-          if (failed.details.reason === "parameter_not_applied") {
-            throw comparisonProblem(path, "range_param_not_applied", { name: param });
-          }
-          const problems = failed.details.problems as
-            | readonly { parameter?: string; problem?: string }[]
-            | undefined;
-          const rejected =
-            failed.details.reason === "invalid_parameters"
-              ? problems?.find((p) => p.parameter === param)
-              : undefined;
-          if (rejected === undefined) throw failed;
-          throw comparisonProblem(path, "comparison_range_rejected", {
-            problem: rejected.problem ?? "",
-            from: wanted.from,
-            to: wanted.to,
-          });
+          throw otherFailed(error, param, wanted, path);
         }
         usedRuns.add(other.run.runId);
+        kinds = { ...datetimeKinds(other.data.columns, other.data.rows), ...kinds };
         at = otherAt.get(key) ?? null;
-        if (at === null) {
+        if (at === null && !other.data.truncated) {
           at = others.push(other.data) - 1;
           otherAt.set(key, at);
         }
       }
+      sourceTasks.set(name, {
+        path,
+        rangeColumn,
+        against: { kind: "period", plan, param, fetch },
+      });
       details.set(name, {
         against: alignment,
         periods: {
@@ -498,7 +628,8 @@ export async function runComparedQuery(
         },
         run: other?.run ?? null,
       });
-      return { kind: "period", plan, other: at, path, rangeColumn: picked?.column ?? null };
+      if (truncated || other?.data.truncated === true) return null;
+      return { kind: "period", plan, other: at, path, rangeColumn };
     }
 
     const tasks = new Map<string, CompareTask>();
@@ -511,32 +642,140 @@ export async function runComparedQuery(
         continue;
       }
       try {
-        tasks.set(name, await planOne(name, comparison, compare.path));
+        const task = await planOne(name, comparison, compare.path);
+        if (task === null) inSource.add(name);
+        else tasks.set(name, task);
       } catch (error) {
         failures.set(name, outcomeError(error));
       }
     }
-    const shapes = [...request.results].map(([name, { shape }]) => [name, shape] as const);
+    const shapes = [...request.results.keys()].map((name) => [name, requestOf(name)] as const);
+    // A result that came cut is not enough to group or order: those the source calculates.
+    const here = shapes.filter(([, shape]) => !truncated || !needsAllRows(shape));
+    const context = contextFor(columns);
+    const runner = request.runner ?? shapeRunner();
     // The promise goes inside an object so that this function ends, and releases its rows, without
     // waiting for the thread.
     const shaped: Promise<Map<string, ShapeOutcome>> =
-      shapes.length === 0
+      here.length === 0
         ? Promise.resolve(new Map())
-        : (request.runner ?? shapeRunner()).run(
+        : runner.run(
             {
               input: current.data,
-              shapes,
-              context: contextFor(current.data.columns),
+              shapes: here,
+              context,
               ...(tasks.size === 0 ? {} : { compare: { datasetMeasures, tasks, others } }),
             },
             actor.userId,
             request.signal,
           );
-    return { run: current.run, shaped };
+    const dataset = {
+      columns,
+      kinds,
+      context,
+      runner,
+      owner: actor.userId,
+      signal: request.signal,
+    };
+    return { run: current.run, shaped, dataset, inSource };
   }
 
   const started = await launch();
-  const shaped = await started.shaped;
+  const shaped = new Map(await started.shaped);
+
+  // ── What does not fit under the row cap: the source summarizes each period (ADR 0308) ──
+  /** The dataset with those parameters, for the queries that summarize it. */
+  const summarized = (params: unknown, onRun: (run: RunInfo) => void, require?: string) => ({
+    ...started.dataset,
+    run: async (
+      pushdown: NonNullable<QueryRunRequest["pushdown"]>,
+      onDialect: NonNullable<QueryRunRequest["onDialect"]>,
+    ): Promise<QueryRunResponse> => {
+      const { columns: pushdownColumns } = started.dataset;
+      const required = require === undefined ? undefined : [require];
+      const summary = { pushdown, pushdownColumns, onDialect };
+      const got = await run(request.datasetId, params, required, summary);
+      usedRuns.add(got.run.runId);
+      onRun(got.run);
+      return { ...got.run, ...got.data };
+    },
+  });
+  const currentParams = given === null ? request.params : fixed;
+  for (const name of request.results.keys()) {
+    if (shaped.has(name)) continue;
+    try {
+      const result = await summarize(
+        summarized(currentParams, () => {}),
+        requestOf(name),
+      );
+      shaped.set(name, { ok: true, result });
+    } catch (error) {
+      // The same as without comparing: a shape that cannot be calculated leaves the others alone.
+      if (!isAppError(error) || !OF_ONE_SHAPE.has(error.code)) throw error;
+      shaped.set(name, { ok: false, error });
+    }
+  }
+  /** The comparison of a shape with both periods summarized by the source. */
+  async function compareSummaries(
+    name: string,
+    task: SourceTask,
+    result: ShapedResult,
+  ): Promise<AlignedComparison> {
+    const asked = requestOf(name);
+    const { against, path, rangeColumn } = task;
+    if (against.kind === "measure") {
+      // A shape without grouping is compared row by row, also over the ones that arrived.
+      const current = summarized(currentParams, () => {});
+      return pairShaped(current, datasetMeasures, asked, task, result, null);
+    }
+    const { param, fetch, plan } = against;
+    const wanted = fetch ?? plan.current;
+    const other = summarized(
+      shifted(param, wanted),
+      (run) => {
+        const detail = details.get(name);
+        if (detail?.run === null) details.set(name, { ...detail, run });
+      },
+      param,
+    );
+    const { run: query, shape } = sourceShaping(other);
+    return compareInSource({
+      compare: { request: asked, context: other.context, datasetMeasures, path, rangeColumn },
+      columns: other.columns,
+      datetimeKinds: other.kinds,
+      plan: planOf(plan),
+      current: result,
+      run: (pushdown) =>
+        query(pushdown).catch((error: unknown) => {
+          throw otherFailed(error, param, wanted, path);
+        }),
+      shape,
+      align: async (rows) => {
+        const aligned = await pairShaped(other, datasetMeasures, asked, task, result, rows);
+        const { measures, values, paired } = aligned;
+        if (paired === undefined) throw new AppError("internal", "The pairs did not come back");
+        return { measures, values, paired };
+      },
+    });
+  }
+  for (const [name, task] of sourceTasks) {
+    if (request.signal?.aborted) throw cancelledError();
+    const outcome = shaped.get(name);
+    if (outcome?.ok !== true || failures.has(name)) continue;
+    const { compared } = outcome;
+    const again =
+      compared?.ok === false && didNotFit(compared.error) && comparesInSource(requestOf(name));
+    if (!started.inSource.has(name) && !again) continue;
+    try {
+      const { measures, values } = await compareSummaries(name, task, outcome.result);
+      shaped.set(name, { ...outcome, compared: { ok: true, aligned: { measures, values } } });
+    } catch (error) {
+      // Why it did not fit in memory says more than the second attempt.
+      const failed = outcomeError(error);
+      shaped.set(name, { ...outcome, compared: again ? compared : { ok: false, error: failed } });
+    }
+  }
+
   const results = new Map<string, ComparedOutcome>();
   for (const name of request.results.keys()) {
     const outcome = shaped.get(name);

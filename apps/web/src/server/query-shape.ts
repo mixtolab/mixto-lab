@@ -35,6 +35,7 @@ import {
   type ShapeFormulaContext,
   type ShapeInput,
   type ShapeRequest,
+  type SourceShapeRows,
   shapeInSource,
 } from "@mixto/query";
 import { eq } from "drizzle-orm";
@@ -195,6 +196,58 @@ function shapesOf(
 const askedBy = ({ agent }: ShapedQueryRequest): Pick<QueryRunRequest, "origin" | "agentAnswer"> =>
   agent === undefined ? { origin: "page" } : { origin: "agent", agentAnswer: agent.answer };
 
+/** What a query to the source needs to know of the result it summarizes. */
+export interface SummarizedDataset {
+  readonly columns: QueryRunResponse["columns"];
+  readonly kinds: ReturnType<typeof datetimeKinds>;
+  readonly context: ShapeContext;
+  readonly runner: ShapeRunner;
+  /** Who asks: the threads are shared out between people. */
+  readonly owner: string;
+  readonly signal: AbortSignal | undefined;
+  /** Runs the dataset with something on top, as whoever asks. */
+  readonly run: (
+    pushdown: NonNullable<QueryRunRequest["pushdown"]>,
+    onDialect: NonNullable<QueryRunRequest["onDialect"]>,
+  ) => Promise<QueryRunResponse>;
+}
+
+/** The two things `shapeInSource` asks of the app: a query and a shape in the threads. */
+export function sourceShaping(dataset: SummarizedDataset): {
+  readonly run: (pushdown: NonNullable<QueryRunRequest["pushdown"]>) => Promise<SourceShapeRows>;
+  readonly shape: (input: ShapeInput, shape: ShapeRequest) => Promise<ShapedResult>;
+} {
+  const { context, runner, owner, signal } = dataset;
+  return {
+    run: async (pushdown) => {
+      let exactDecimals: number | undefined;
+      const answer = await dataset.run(pushdown, (dialect) => {
+        exactDecimals = dialect.exactNumbers?.decimals;
+      });
+      return { ...answer, exactDecimals };
+    },
+    shape: async (input, shape) => {
+      const job = { input, shapes: [["source", shape]] as const, context };
+      const outcome = (await runner.run(job, owner, signal)).get("source");
+      if (outcome === undefined) throw new AppError("internal", "The shape did not come back");
+      if (!outcome.ok) throw outcome.error;
+      return outcome.result;
+    },
+  };
+}
+
+/** A shape calculated in the source over the whole dataset, as the engine would with all its rows. */
+export async function summarize(
+  dataset: SummarizedDataset,
+  request: ShapeRequest,
+): Promise<ShapedResult> {
+  const { columns, kinds, context } = dataset;
+  const { run, shape } = sourceShaping(dataset);
+  const asked = { columns, datetimeKinds: kinds, request, context, run, shape };
+  const prepared = await shapeInSource(asked);
+  return shape(prepared.input, prepared.request);
+}
+
 /**
  * With the result cut: the shapes that do not need all the rows run as always; the rest are
  * calculated in the source, one by one (each query occupies a slot in the connection).
@@ -212,49 +265,31 @@ async function shapeTruncated(
   const inSource = shapes.filter(([, shape]) => needsAllRows(shape));
   const local = new Map(shapes.filter(([, shape]) => !needsAllRows(shape)));
   const columns = result.columns;
-  const kinds = datetimeKinds(columns, result.rows);
+  const dataset: SummarizedDataset = {
+    columns,
+    kinds: datetimeKinds(columns, result.rows),
+    context,
+    runner: request.runner ?? shapeRunner(),
+    owner: actor.userId,
+    signal: request.signal,
+    run: (pushdown, onDialect) =>
+      runQuery(deps, actor, workspaceId, {
+        target: { kind: "dataset", datasetId: request.datasetId, source: "published" },
+        params: request.params,
+        ...askedBy(request),
+        pushdown,
+        pushdownColumns: columns,
+        onDialect,
+        ...(request.signal === undefined ? {} : { signal: request.signal }),
+        ...(request.limits === undefined ? {} : { limits: request.limits }),
+        ...(request.page === undefined ? {} : { page: request.page }),
+      }),
+  };
   const response = await shapeAll(request, local, result, context, actor.userId, columnSettings);
   const results = new Map(response.results);
-  const runner = request.runner ?? shapeRunner();
-  const apply = async (input: ShapeInput, shape: ShapeRequest): Promise<ShapedResult> => {
-    const outcome = (
-      await runner.run(
-        { input, shapes: [["source", shape]], context },
-        actor.userId,
-        request.signal,
-      )
-    ).get("source");
-    if (outcome === undefined) throw new AppError("internal", "The shape did not come back");
-    if (!outcome.ok) throw outcome.error;
-    return outcome.result;
-  };
   for (const [name, shape] of inSource) {
     try {
-      const prepared = await shapeInSource({
-        columns,
-        datetimeKinds: kinds,
-        request: shape,
-        context,
-        run: async (pushdown) => {
-          let exactDecimals: number | undefined;
-          const answer = await runQuery(deps, actor, workspaceId, {
-            target: { kind: "dataset", datasetId: request.datasetId, source: "published" },
-            params: request.params,
-            ...askedBy(request),
-            pushdown,
-            pushdownColumns: columns,
-            onDialect: (dialect) => {
-              exactDecimals = dialect.exactNumbers?.decimals;
-            },
-            ...(request.signal === undefined ? {} : { signal: request.signal }),
-            ...(request.limits === undefined ? {} : { limits: request.limits }),
-            ...(request.page === undefined ? {} : { page: request.page }),
-          });
-          return { ...answer, exactDecimals };
-        },
-        shape: apply,
-      });
-      results.set(name, { ok: true, result: await apply(prepared.input, prepared.request) });
+      results.set(name, { ok: true, result: await summarize(dataset, shape) });
     } catch (error) {
       // That one shape cannot be calculated does not leave the others without data. What belongs to
       // the whole request (stopping waiting, losing the permission) comes out as always and is
@@ -270,10 +305,10 @@ async function shapeTruncated(
  * The failures that belong to one shape: that it cannot be calculated, or that the source fails
  * with it.
  */
-const OF_ONE_SHAPE: ReadonlySet<string> = new Set(["validation_failed", "source_error"]);
+export const OF_ONE_SHAPE: ReadonlySet<string> = new Set(["validation_failed", "source_error"]);
 
 /** Whether the shape engine cannot apply it to a part of the rows, or would miss finding some. */
-function needsAllRows({ shape }: ShapeRequest): boolean {
+export function needsAllRows({ shape }: ShapeRequest): boolean {
   if (shape === undefined) return false;
   return (
     shape.groupBy !== undefined ||

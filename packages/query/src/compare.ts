@@ -139,15 +139,20 @@ const isNumeric = (column: ShapedColumn): boolean =>
 
 const isTime = (type: string): boolean => type === "date" || type === "datetime";
 
-/** The current result, with the columns it is paired by even if no slot uses them. */
-function shapeCurrent(
+/**
+ * The request of a shape that is compared, with the columns the comparison looks at even if no slot
+ * uses them: those it is paired by and `field`, the measure it is compared with.
+ */
+export function pairedRequest(request: ShapeRequest, field?: string): ShapeRequest {
+  const keep = [...(request.keep ?? []), ...(request.shape?.groupBy ?? [])];
+  return { ...request, keep: field === undefined ? keep : [...keep, field] };
+}
+
+const shapeCurrent = (
   input: CompareInput,
   current: Raw,
   period?: ShapeComparedPeriod,
-): ShapedResult {
-  const keep = [...(input.request.keep ?? []), ...(input.request.shape?.groupBy ?? [])];
-  return shapeResult(current, { ...input.request, keep }, input.context, period);
-}
+): ShapedResult => shapeResult(current, pairedRequest(input.request), input.context, period);
 
 /**
  * The calculated ones that already look at the period compared with (`COMPARED`, `CHANGE`, ADR 0283),
@@ -162,7 +167,7 @@ export function comparingFields(shape: PageShape | undefined): ReadonlySet<strin
   return names;
 }
 
-interface Layout {
+export interface Layout {
   readonly measures: readonly { name: string; at: number; column: ShapedColumn }[];
   readonly dimensions: readonly { name: string; at: number; column: ShapedColumn }[];
 }
@@ -193,8 +198,11 @@ const cell = (row: Row | undefined, at: number): CommonValue => row?.[at] ?? nul
 /** Compares against a column the query already brings: nothing is shifted or queried. */
 export function compareMeasure(input: CompareInput, current: Raw, field: string): ComparedResult {
   // The column compared against always travels, whether the arriving shape names it or not.
-  const keep = [...(input.request.keep ?? []), field];
-  const shaped = shapeCurrent({ ...input, request: { ...input.request, keep } }, current);
+  const shaped = shapeResult(current, pairedRequest(input.request, field), input.context);
+  return alignMeasure(input, shaped, field);
+}
+
+function alignMeasure(input: CompareInput, shaped: ShapedResult, field: string): ComparedResult {
   const base = shaped.columns.findIndex((column) => column.name === field);
   const against = shaped.columns[base];
   if (against === undefined || !isNumeric(against)) {
@@ -232,7 +240,7 @@ export function compareMeasure(input: CompareInput, current: Raw, field: string)
  * A filter of the shape over a date would leave out, in the other period, just what is meant to be
  * brought: the comparison would come out empty or trimmed and would look like data.
  */
-function assertNoDateFilter(input: CompareInput, columns: Raw["columns"]): void {
+export function assertNoDateFilter(input: CompareInput, columns: Raw["columns"]): void {
   for (const filter of input.request.shape?.filters ?? []) {
     if (!("value" in filter)) continue;
     if (filter.value.kind === "variable") {
@@ -540,13 +548,13 @@ function beforeShaping(
 }
 
 /** The columns of a shaped result by which its rows are paired, already proven for a period. */
-interface Pairing {
+export interface Pairing {
   readonly layout: Layout;
   /** The date dimension that goes through the rule, if there is one. */
   readonly date: Layout["dimensions"][number] | undefined;
 }
 
-function pairingOf(input: CompareInput, shaped: ShapedResult): Pairing {
+export function pairingOf(input: CompareInput, shaped: ShapedResult): Pairing {
   const layout = layoutOf(input, shaped);
   const dates = layout.dimensions.filter((d) => isTime(d.column.type));
   const [date, otherDate] = dates;
@@ -560,7 +568,7 @@ function pairingOf(input: CompareInput, shaped: ShapedResult): Pairing {
 }
 
 /** The request that shapes the other period: the same figures, without cutting any row. */
-function otherRequest(input: CompareInput, shaped: ShapedResult): ShapeRequest {
+export function otherRequest(input: CompareInput, shaped: ShapedResult): ShapeRequest {
   const { limit: _limit, ...unlimited } = input.request.shape ?? {};
   // What already looks at the other period is not calculated in it: it would have nothing to be
   // compared with.
@@ -584,7 +592,7 @@ function otherRequest(input: CompareInput, shaped: ShapedResult): ShapeRequest {
 }
 
 /** What the rest row asks of the rows of the other period that are not of any group in view. */
-function restRequest(
+export function restRequest(
   input: CompareInput,
   { layout }: Pairing,
 ): { readonly request: ShapeRequest; readonly skipped: ReadonlySet<string> } {
@@ -700,6 +708,32 @@ export function comparePeriod(
       return shapeResult({ ...from, rows }, restRequest(input, pairing).request, context);
     },
   }).compared;
+}
+
+/** What two results already shaped are compared by: the rest row of a period is left to the caller. */
+export type ShapedAgainst =
+  | { readonly kind: "measure"; readonly field: string }
+  | { readonly kind: "period"; readonly plan: PeriodPlan; readonly other: ShapedResult | null };
+
+/**
+ * The same comparison over results that already have their shape, when the source summarized them
+ * (`compareInSource`). `paired` are the rows of the other period that a row of this one is compared
+ * with: whoever asks for the rest row leaves them out.
+ */
+export function compareShaped(
+  input: CompareInput,
+  shaped: ShapedResult,
+  against: ShapedAgainst,
+): { readonly compared: ComparedResult; readonly paired: readonly number[] } {
+  if (against.kind === "measure") {
+    return { compared: alignMeasure(input, shaped, against.field), paired: [] };
+  }
+  const { plan, other } = against;
+  return align(input, pairingOf(input, shaped), shaped, other, plan, {
+    ...readersOf(input, plan),
+    series: undefined,
+    restOf: null,
+  });
 }
 
 /** The current result and that of the other period, already shaped, one row against another. */

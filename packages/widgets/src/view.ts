@@ -90,9 +90,45 @@ export interface WidgetResult {
   /**
    * The period comparison or against another measure (ADR 0162), if the shape asked for it.
    * `failed` if it could not be calculated: the current data arrives all the same and the widget
-   * says so. Without the key, it was not compared.
+   * says so, with its cause. Without the key, it was not compared.
    */
-  readonly comparison?: WidgetComparison | { readonly failed: true } | undefined;
+  readonly comparison?: WidgetComparison | FailedComparison | undefined;
+}
+
+/**
+ * Why a comparison could not be calculated, for whoever looks at the page (ADR 0308): what they can
+ * do about it or whom to tell, without naming columns, parameters or datasets.
+ */
+export const COMPARISON_FAILURES = [
+  /** The rows of a period, or its groups, are more than can be read. */
+  "too_much_data",
+  /** Whoever looks cannot read the calendar of the rule, or a column it needs. */
+  "no_access",
+  /** The own calendar does not say what to compare these dates with. */
+  "calendar",
+  /** The rows of the result cannot be told to belong to one date of the other period. */
+  "dates",
+  /** The dataset cannot be asked for with other dates. */
+  "no_range",
+  "range_not_chosen",
+  /** The dataset does not admit the dates of the other period. */
+  "range_rejected",
+  /** The comparison chosen no longer exists, or the page does not offer it. */
+  "rule",
+  "nothing_to_compare",
+  /** The dataset or the access changed between the two queries. */
+  "changed",
+  /** The source failed while answering for the other period. */
+  "source",
+  /** Too many requests at once, or it took too long. */
+  "busy",
+] as const;
+export type ComparisonFailure = (typeof COMPARISON_FAILURES)[number];
+
+export interface FailedComparison {
+  readonly failed: true;
+  /** Without it, nothing more is known: the general text. */
+  readonly cause?: ComparisonFailure | undefined;
 }
 
 /** The comparison of a shape: with which value each cell is compared (ADR 0162 and 0264). */
