@@ -106,16 +106,55 @@ export function columnsFor(slot: EditorSlot, dataset: EditorDataset) {
   );
 }
 
-/** The field proposed for a slot: the first column that serves and is not there yet. */
+type EditorColumn = EditorDataset["columns"][number];
+
+/**
+ * Whether the dataset says the column can be added up (ADR 0326). A whole number with nothing
+ * declared may just as well identify rows, so it is not taken for a measure: its role is `measure`
+ * only because every number starts with it. A number shown without separators is a year or a code.
+ */
+function isDeclaredMeasure(column: EditorColumn): boolean {
+  if (!NUMERIC.includes(column.type)) return false;
+  const { role, format = null, decimals = null, unit = null } = column;
+  if (role === "dimension" || format === "plain") return false;
+  return column.type !== "integer" || format !== null || decimals !== null || unit !== null;
+}
+
+/** The columns that can be proposed for a slot without asking, the preferred first. */
+function proposable(slot: EditorSlot, dataset: EditorDataset): readonly EditorColumn[] {
+  const columns = columnsFor(slot, dataset);
+  const categories = columns.filter((c) => !NUMERIC.includes(c.type));
+  const measures = columns.filter(isDeclaredMeasure);
+  if (!slot.roles.includes("measure")) {
+    // A number groups only if the dataset says it is a dimension, and after what is not a number.
+    return [
+      ...categories,
+      ...columns.filter((c) => NUMERIC.includes(c.type) && c.role === "dimension"),
+    ];
+  }
+  if (!slot.roles.includes("dimension")) return measures;
+  return columns.filter((c) => categories.includes(c) || measures.includes(c));
+}
+
+/**
+ * The field proposed for a slot: the first column that can be proposed and is not there yet. `null`
+ * when the dataset does not say which one serves: then the person is asked.
+ */
 export function nextPick(
   slot: EditorSlot,
   dataset: EditorDataset,
   picks: readonly FieldPick[],
 ): FieldPick | null {
-  const columns = columnsFor(slot, dataset);
+  const columns = proposable(slot, dataset);
   const column = columns.find((c) => !picks.some((p) => p.column === c.name)) ?? columns[0];
-  if (!column) return null;
-  return { column: column.name, agg: aggregationsFor(slot, column.type)[0] ?? null };
+  return column ? pickOf(slot, column) : null;
+}
+
+/** A column as it enters a slot: added up only if the slot or the dataset asks for it. */
+export function pickOf(slot: EditorSlot, column: EditorColumn): FieldPick {
+  const options = aggregationsFor(slot, column.type);
+  const group = options.includes(null) && !isDeclaredMeasure(column);
+  return { column: column.name, agg: group ? null : (options[0] ?? null) };
 }
 
 /**

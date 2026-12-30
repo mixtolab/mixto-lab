@@ -58,6 +58,8 @@ widgets is drawn or says what state it is in.
   single batch, because what is typed does not survive into the next one:
   `V manejar --como ana abrir ruta=/w/espacio-de-prueba/pages + clic rol=link nombre=@pages.list.new + llenar etiqueta=@pages.new.name "valor=Resumen de ventas" + clic rol=button nombre=@pages.new.create + clic rol=button "nombre=@pages.gallery.add{name=Barras}" + elegir rol=combobox nombre=@pages.gallery.dataset "opcion=<dataset>" + clic rol=button nombre=@pages.gallery.confirm + ver "texto=@pages.editor.previewOf{number=2}" parcial=si + clic rol=button nombre=@pages.editor.publish + ver texto=@pages.editor.published + clic rol=link nombre=@pages.editor.open + ver rol=heading "nombre=Resumen de ventas"`
   Second view: `V base "select number from page_version order by number"` gives 1 and 2.
+  Confirm stays disabled if the dataset does not say which column to add up (a whole number with
+  nothing declared, ADR 0326): choose it first in the list named `<slot>: @pages.gallery.addField`.
 - **Compare and sparkline**: with a dataset that has a date range parameter, when adding a widget that
   compares, `@pages.gallery.compare` comes up (preset to the previous period) and, on indicators,
   `@pages.gallery.trend`. Under each one go the options the type asks to be asked (checkboxes and

@@ -2925,6 +2925,7 @@
       "slotRequired": "{label} (required)",
       "column": "Column",
       "addField": "Add field",
+      "chooseColumn": "Choose a column",
       "removeField": "Remove {column}",
       "how": "How it is used",
       "group": "Group by it",

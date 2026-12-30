@@ -194,7 +194,15 @@ export async function editorDatasets(
       {
         id: d.id,
         name: d.name,
-        columns: definition.columns.map(({ name, type, label }) => ({ name, type, label })),
+        columns: definition.columns.map(({ name, type, label, role, format, decimals, unit }) => ({
+          name,
+          type,
+          label,
+          role,
+          format,
+          decimals,
+          unit,
+        })),
         parameters: definition.parameters.map((p) => ({
           name: p.name,
           type: p.type,

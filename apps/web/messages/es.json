@@ -2925,6 +2925,7 @@
       "slotRequired": "{label} (obligatorio)",
       "column": "Columna",
       "addField": "Agregar campo",
+      "chooseColumn": "Elige una columna",
       "removeField": "Quitar {column}",
       "how": "Cómo entra",
       "group": "Agrupar por ella",
