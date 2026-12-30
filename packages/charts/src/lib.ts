@@ -43,6 +43,7 @@ import { LabelLayout } from "echarts/features";
 import langES from "echarts/i18n/langES-obj.js";
 import { CanvasRenderer } from "echarts/renderers";
 import { airBars, type BarAirModels } from "./bar-air";
+import { type PieceModels, shadeBars } from "./bar-pieces";
 import { type BarShapeModels, roundBarEnds } from "./bar-shape";
 import { type LineAreaModels, type LineEndModels, showLineEnds, softenLineAreas } from "./line-end";
 import { keepLineColors, type LineModels } from "./line-highlight";
@@ -117,6 +118,8 @@ registerLayout(PRIORITY.VISUAL.PROGRESSIVE_LAYOUT + 1, (models: unknown) =>
 registerVisual(PRIORITY.VISUAL.COMPONENT, (models: unknown) =>
   roundBarEnds(models as BarShapeModels),
 );
+// How strong each bar measured against something is, once its color is known.
+registerVisual(PRIORITY.VISUAL.COMPONENT, (models: unknown) => shadeBars(models as PieceModels));
 // The fill under a line, on the series that asked for it.
 registerVisual(PRIORITY.VISUAL.COMPONENT, (models: unknown) =>
   softenLineAreas(models as LineAreaModels),
@@ -195,6 +198,27 @@ const under = ({ from, to, y, floor }: Level & { floor: number }, style: Look, z
     z2: 0,
   });
 
+/** A rectangle between two heights, round at the end it goes to. */
+const block = (
+  { left, right, from, to }: Record<"left" | "right" | "from" | "to", number>,
+  style: Look,
+  z: number,
+  round = 0,
+): Loose =>
+  new graphic.Rect({
+    shape: {
+      x: left,
+      y: Math.min(from, to),
+      width: right - left,
+      height: Math.abs(to - from),
+      r: to < from ? [round, round, 0, 0] : [0, 0, round, round],
+    },
+    style,
+    silent: true,
+    z,
+    z2: 0,
+  });
+
 /** A line of text over everything else, cut with an ellipsis where it does not fit. */
 const words = (
   text: string,
@@ -206,4 +230,4 @@ const words = (
     z: 9,
   });
 
-export { cssEasing, dot, drawingOf, env, init, level, textWidth, under, use, words };
+export { block, cssEasing, dot, drawingOf, env, init, level, textWidth, under, use, words };

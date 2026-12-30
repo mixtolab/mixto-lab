@@ -12,6 +12,7 @@ import {
   TIME_STYLES,
   VALUE_FORMAT_KINDS,
 } from "@mixto/core";
+import { type BarPieces, drawPieces, inBarColumns, PIECE_KINDS } from "./bar-pieces";
 import { barsLie } from "./bar-shape";
 import { inColumns, type PlotColumns } from "./columns";
 import { type DeclaredTones, drawDeclared } from "./declared";
@@ -130,6 +131,33 @@ const LABEL_SHOWS_BY_TYPE: Partial<Record<ChartSeriesType, readonly LabelShows[]
 export const MARK_VALUE_IS = ["entered", "computed"] as const;
 export type MarkValueIs = (typeof MARK_VALUE_IS)[number];
 const MARK_VALUE_IS_PATH = /^series\[\d+\]\.(?:markLine|markPoint)\.data\[\d+\]\.valueIs$/;
+/** What the bars of a plot with columns are measured against (`bar-pieces.ts`). */
+const PIECES_PATH = /^series\[\d+\]\.pieces$/;
+const PIECES_KEYS = new Set(["against", "kind", "full", "strength", "quietUnder", "open"]);
+const STRENGTHS = ["soft", "part", "behind"] as const;
+
+function checkPieces(value: unknown, path: string): void {
+  if (!isRecord(value)) throw new ChartOptionError(path, "says what its bars are measured against");
+  for (const key of Object.keys(value)) {
+    if (!PIECES_KEYS.has(key)) throw new ChartOptionError(`${path}.${key}`, "is not of a bar");
+  }
+  const { against, kind, full, strength, quietUnder, open } = value as Record<
+    keyof BarPieces,
+    unknown
+  >;
+  const places = (given: unknown) => Array.isArray(given) && given.every(isRow);
+  const amounts = (given: unknown) =>
+    Array.isArray(given) && given.every((one) => one === null || Number.isFinite(one));
+  const wrong =
+    (against !== undefined && !amounts(against) && "against") ||
+    (kind !== undefined && !among(PIECE_KINDS, kind) && "kind") ||
+    (full !== undefined && full !== true && !places(full) && "full") ||
+    (strength !== undefined && !among(STRENGTHS, strength) && "strength") ||
+    (quietUnder !== undefined && typeof quietUnder !== "boolean" && "quietUnder") ||
+    (open !== undefined && !places(open) && "open");
+  if (wrong) throw new ChartOptionError(`${path}.${wrong}`, "cannot be read");
+}
+
 /** The name a line says on its first stretch, in a plot with columns (`columns.ts`). */
 const LEAD_NAME_PATH = /^series\[\d+\]\.leadName$/;
 /**
@@ -300,6 +328,11 @@ function walk(value: unknown, path: string, depth: number): void {
       if (!isRecord(inner) || !isRow(inner.at) || !among(REST_DRAWN, inner.drawn)) {
         throw new ChartOptionError(here, `is a place (at) and one of ${REST_DRAWN.join(", ")}`);
       }
+      continue;
+    }
+    if (key === "pieces") {
+      if (!PIECES_PATH.test(here)) throw new ChartOptionError(here, "goes on a series");
+      checkPieces(inner, here);
       continue;
     }
     if (key === "leadName") {
@@ -532,7 +565,11 @@ const isRoom = (value: unknown) =>
  */
 function checkColumns(option: ChartOption): void {
   const { columns } = option;
-  if (columns === undefined) return;
+  if (columns === undefined) {
+    const alone = option.series.findIndex(({ pieces }) => pieces !== undefined);
+    if (alone < 0) return;
+    throw new ChartOptionError(`series[${alone}].pieces`, "goes in a plot with columns");
+  }
   if (!isRecord(columns) || !isRoom(columns.start) || !isRoom(columns.inset)) {
     throw new ChartOptionError("columns", "says its room in pixels: start and inset");
   }
@@ -560,6 +597,9 @@ function checkDeclared(series: Series, path: string): void {
     ((series.type !== "line" && series.type !== "bar") || series.projected === true)
   ) {
     throw new ChartOptionError(`${path}.compared`, "only a bar or a line that is not a projection");
+  }
+  if (series.pieces !== undefined && series.type !== "bar") {
+    throw new ChartOptionError(`${path}.pieces`, "only bars are measured this way");
   }
   for (const flag of ["muted", "goalLine", "lastValue", "leadName"] as const) {
     if (series[flag] !== undefined && series[flag] !== false && series.type !== "line") {
@@ -658,13 +698,13 @@ export function drawableOption(
     ...written,
     series: (written.series as Record<string, unknown>[]).map((one) => ({
       ...pace,
-      ...drawDeclared(one, tones, sideways),
+      ...(tones ? drawPieces(drawDeclared(one, tones, sideways), tones) : drawDeclared(one)),
     })),
   };
   const placed =
     columns === undefined || !tones
       ? bound
-      : (inColumns(bound, columns as PlotColumns, tones.ground) as typeof bound);
+      : (inBarColumns(inColumns(bound, columns as PlotColumns, tones.ground)) as typeof bound);
   const tooltip = placed.tooltip as Record<string, unknown> | undefined;
   return {
     ...placed,

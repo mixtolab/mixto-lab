@@ -19,6 +19,8 @@
  *   colors with which the theme says up and down (ADR 0311). `upIs: "bad"` turns them around: what
  *   grows is not always good (ADR 0335).
  * - `xAxis.rest` or `yAxis.rest`: which category gathers the others, and how it is drawn.
+ * - `series[i].pieces`, on bars of a plot with columns: what each one is measured against and how
+ *   strong it goes (`bar-pieces.ts`, ADR 0335).
  * - `series[i].lastValue: true`, on a line: its last value is written at its end.
  * - `series[i].leadName`, on a line of a plot with columns: the name it says on its first stretch,
  *   from the edge to its first point (ADR 0333).
@@ -109,6 +111,8 @@ export interface DeclaredTones {
   readonly down: string;
   /** The background the chart goes on. */
   readonly ground: string;
+  /** The color of the text. */
+  readonly ink: string;
 }
 
 /** Each bar with the color of its side of zero, and its tip rounded on that side. */

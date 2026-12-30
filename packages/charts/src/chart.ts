@@ -2,6 +2,7 @@
  * A chart on screen. Whoever uses it gives it data and the active theme; it never sees the library.
  */
 import type { ChartTheme } from "@mixto/core";
+import { barPieces, type PiecesChart } from "./bar-around";
 import { roundStackEnds } from "./bar-shape";
 import { categoryLabels, withoutNames } from "./category-labels";
 import type { PlotColumns } from "./columns";
@@ -67,6 +68,12 @@ const withoutEnds = ({ grid, series }: EndLabels): EndLabels => ({
 /** The height of a line of text, in letters. */
 const LINE_HEIGHT = 1.2;
 
+/** How the axis of the values writes zero. */
+function zeroOf({ yAxis }: Record<string, unknown>): string {
+  const { axisLabel } = (yAxis ?? {}) as { axisLabel?: { formatter?: (value: number) => string } };
+  return axisLabel?.formatter?.(0) ?? "0";
+}
+
 /** The option as it is delivered to the library, with the tip of each stack of bars. */
 function finished(settings: ChartSettings, option: ChartOption, theme: ChartTheme) {
   return roundStackEnds(
@@ -101,13 +108,22 @@ export function openChart(
     (chart as unknown as { getModel(): LineTipModels & UnfoldModels & StepModels }).getModel();
   const measured = (text: string) => textWidth(text, `${font.size}px ${font.family}`);
   const ends = levelEnds(chart as unknown as ColumnsChart, drawingOf(chart));
-  /** The ends of the lines go with them, frame by frame (`level-ends.ts`). */
-  const syncEnds = () =>
-    ends.sync((drawn.columns as PlotColumns | undefined) ?? null, {
-      font,
-      ink: inkOf(theme),
-      ground: declaredTones(theme).ground,
-    });
+  const around = barPieces(chart as unknown as PiecesChart, drawingOf(chart));
+  /** The ends of the lines and what goes around the bars go with them, frame by frame. */
+  const syncEnds = () => {
+    const columns = (drawn.columns as PlotColumns | undefined) ?? null;
+    const tones = declaredTones(theme);
+    ends.sync(columns, { font, ink: inkOf(theme), ground: tones.ground });
+    around(
+      columns && {
+        ...tones,
+        font,
+        text: tones.ink,
+        start: columns.start,
+        zero: zeroOf(shown),
+      },
+    );
+  };
   let following = false;
   const keepEnds = () => {
     if (!following && drawn.columns !== undefined) {
@@ -179,7 +195,10 @@ export function openChart(
     else fitLabels();
   };
   if (typeof settings.motion === "object") {
-    unfolding = unfold(models, drawingOf(chart), settings.motion);
+    unfolding = unfold(models, drawingOf(chart), {
+      ...settings.motion,
+      across: drawn.columns === undefined ? undefined : chart.getWidth(),
+    });
     const tips = lineTips(models());
     if (tips.length > 0) clearTips = leadLines(drawingOf(chart), tips, settings.motion, arrived);
     else arrived();
