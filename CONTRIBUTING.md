@@ -27,6 +27,8 @@ If the PR changes or deletes a test that exists on `main`, the CI test gate asks
 ([ADR 0119](docs/adr/0119-the-test-gate-from-main.md)). Its message includes the exact
 line to paste into the PR description, inside a `compuerta` block; you only write the reason.
 
+If it finishes, starts or changes the order of something in the [roadmap](docs/roadmap.md), update it in the same pull request.
+
 ## Reference screenshots
 
 Components are compared against screenshots, with one set per system: `*-darwin.png` (macOS) and
