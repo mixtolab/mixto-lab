@@ -302,3 +302,4 @@ closed afterwards: the code rules.
 | 0311 | A page that answers before it is read                           | The team, 29-Dec      |
 | 0312 | A comparison is calculated like the figure it goes with         | The team, 29-Dec      |
 | 0313 | The speed of a page is measured on a reference page             | The team, 30-Dec      |
+| 0315 | A saved copy calculates the shapes, and its rows do not travel  | The team, 30-Dec      |

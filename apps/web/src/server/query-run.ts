@@ -93,16 +93,23 @@ import {
   queryRun,
   recordAudit,
 } from "@mixto/db";
-import { isStoreMissingTable, type MaterializationStore, type SessionOwner } from "@mixto/platform";
+import {
+  isStoreMissingTable,
+  keepsInstants,
+  type MaterializationStore,
+  type SessionOwner,
+} from "@mixto/platform";
 import {
   assertReadOnly,
   CLOSE_GRACE_MS,
   type CompiledQuery,
   closeWithin,
   compileShapeQuery,
+  type DatetimeKind,
   executeQuery,
   type LowerLimits,
   narrowLimits,
+  openAccessGate,
   type PreparedQuery,
   type PushdownQuery,
   parseTemplate,
@@ -148,6 +155,7 @@ import { type QueryCacheDeps, storeStamp } from "./query-cache";
 import { currentConnectionStamp, queryContextOf } from "./query-context";
 import { QueryRefreshSkipped } from "./query-refresh-skipped";
 import {
+  type CachePlan,
   peekCache,
   planCache,
   type RefreshQueue,
@@ -164,6 +172,7 @@ import {
   copyStatement,
   copyTableOf,
   isLate,
+  readsFromCopy,
   type SavedCopy,
   savedBlockedError,
   savedPlaceOf,
@@ -1229,6 +1238,25 @@ function answerError(
   });
 }
 
+/** Whether the source message of a failed run can go to whoever asked for it (`answerError`). */
+async function seesSourceMessage(
+  deps: QueryRunDeps,
+  current: Actor,
+  workspaceId: string,
+  resource: ResourceFor<"query.edit">,
+  { target, origin }: Pick<QueryRunRequest, "target" | "origin">,
+  { access = null, connectionId = null, governed = false }: Progress,
+): Promise<boolean> {
+  if (!can(current, "query.edit", resource)) return false;
+  // What belongs to a model carries the access inside the statement: with a policy, it counts as if
+  // it brought it outside.
+  if (access === null && !(governed && target.kind === "model")) return true;
+  if (connectionId === null) return true;
+  // If it cannot be known, it is not shown.
+  const seen = { workspaceId, connectionId };
+  return hasFullConnectionAccess(deps.db, current, seen, readerOf(origin)).catch(() => false);
+}
+
 /** What is known of a run even if it fails halfway through steps 1 to 4, for the history. */
 interface Progress {
   resolved?: Resolved;
@@ -2006,6 +2034,50 @@ async function runOnCopies(
   };
 }
 
+/**
+ * How a run goes through the cache (ADR 0041), or `null` if it does not: only the published version
+ * of a dataset, with a policy that saves.
+ */
+async function cachePlanOf(
+  deps: QueryRunDeps,
+  workspaceId: string,
+  { resolved, querySource, copy }: Pick<Prepared, "resolved" | "querySource" | "copy">,
+  run: { fingerprint: string; limits: QueryLimits; staleAllowed: boolean },
+): Promise<CachePlan | null> {
+  const { connectionId, dataset: target } = resolved;
+  // A chained dataset does not save in the cache: what it reads changes with each copy of its
+  // origins.
+  if (connectionId === null || target === null) return null;
+  if (target.source !== "published" || target.version === null) return null;
+  return planCache(deps, workspaceId, {
+    ...run,
+    datasetId: target.id,
+    version: target.version,
+    connectionId,
+    // The source that launches jobs and runs in serverless does not save what the queue refreshes
+    // (ADR 0041): the expired is not delivered there. Nor that of a saved copy: reading it again
+    // does not bring it up to date.
+    staleAllowed:
+      run.staleAllowed &&
+      copy === null &&
+      !(
+        querySource.kind === "connector" &&
+        querySource.connector.manifest.capabilities.includes("async_jobs") &&
+        deps.refresh?.asyncSourcesStore !== true
+      ),
+    secretsStamp: () => sealedSecretsStamp(deps.db, { workspaceId, connectionId }),
+    // The tables of a file connection are only its own (ADR 0064): reloading one changes what the
+    // queries of that connection see, not those of another. A saved copy never changes: its number
+    // is enough.
+    storeStamp:
+      copy !== null
+        ? copyStampOf(copy)
+        : querySource.kind === "store"
+          ? () => storeStamp(deps.db, { workspaceId, connectionId })
+          : null,
+  });
+}
+
 async function runOnce(
   deps: QueryRunDeps,
   actor: Actor,
@@ -2183,26 +2255,10 @@ async function runOnce(
     // saves. The access decision is already taken (`prepareRun`) and enters the key through the
     // fingerprint. It goes the same for what runs directly and for what runs through the queue,
     // which decides again on running.
-    const cacheConnection = resolved.connectionId;
-    // A chained dataset does not save in the cache: what it reads changes with each copy of its
-    // origins.
-    const publishedVersion =
-      cacheConnection !== null &&
-      resolved.dataset !== null &&
-      resolved.dataset.source === "published" &&
-      resolved.dataset.version !== null &&
-      request.cache !== "off"
-        ? {
-            datasetId: resolved.dataset.id,
-            version: resolved.dataset.version,
-            connectionId: cacheConnection,
-          }
-        : null;
     const plan =
-      publishedVersion === null
+      request.cache === "off"
         ? null
-        : await planCache(deps, workspaceId, {
-            ...publishedVersion,
+        : await cachePlanOf(deps, workspaceId, ready, {
             // Another query over the same values is another key.
             fingerprint:
               pushdown === undefined
@@ -2210,36 +2266,9 @@ async function runOnce(
                 : pushdownFingerprint(deps.fingerprintKey, hash, pushdown, request.pushdownColumns),
             // The refresh of what expired saves under the key of whoever received it: their limits.
             limits: request.cache === "refresh" ? (request.cacheKeyLimits ?? limits) : limits,
-            // The source that launches jobs and runs in serverless does not save what the queue
-            // refreshes (ADR 0041): the expired is not delivered there. The grouped is not
-            // delivered expired: the background refresh runs the dataset query again, not this one.
-            // Nor that of a saved copy: reading it again does not bring it up to date.
-            staleAllowed:
-              pushdown === undefined &&
-              copy === null &&
-              !(
-                querySource.kind === "connector" &&
-                querySource.connector.manifest.capabilities.includes("async_jobs") &&
-                deps.refresh?.asyncSourcesStore !== true
-              ),
-            secretsStamp: () =>
-              sealedSecretsStamp(deps.db, {
-                workspaceId,
-                connectionId: publishedVersion.connectionId,
-              }),
-            // The tables of a file connection are only its own (ADR 0064): reloading one changes
-            // what the queries of that connection see, not those of another. A saved copy never
-            // changes: its number is enough.
-            storeStamp:
-              copy !== null
-                ? copyStampOf(copy)
-                : querySource.kind === "store"
-                  ? () =>
-                      storeStamp(deps.db, {
-                        workspaceId,
-                        connectionId: publishedVersion.connectionId,
-                      })
-                  : null,
+            // The grouped is not delivered expired: the background refresh runs the dataset query
+            // again, not this one.
+            staleAllowed: pushdown === undefined,
           });
     if (plan === null) {
       if (request.cache === "fill") throw new QueryPrewarmSkipped("no_cache");
@@ -2291,7 +2320,7 @@ async function runOnce(
         // in the way of the answer.
         outcome.stale = {
           refresh: await requestRefresh(deps, current, workspaceId, {
-            datasetId: publishedVersion?.datasetId ?? "",
+            datasetId: resolved.dataset?.id ?? "",
             key: plan.key.digest,
             params: request.params,
             limits,
@@ -2368,22 +2397,9 @@ async function runOnce(
     // sees the whole connection. Without a policy, to whoever edits the query, as always. What the
     // queue answers is saved in the row of the long query: with a policy involved, that does not
     // carry them, not even for whoever sees everything (ADR 0032, like the history).
-    const access = progress.access ?? null;
-    const connectionId = progress.connectionId ?? null;
     const canSeeSource =
       !(background && governed) &&
-      can(current, "query.edit", resource) &&
-      // What belongs to a model carries the access inside the statement: with a policy, it counts
-      // as if it brought it outside.
-      ((access === null && !(governed && request.target.kind === "model")) ||
-        connectionId === null ||
-        // If it cannot be known, it is not shown.
-        (await hasFullConnectionAccess(
-          deps.db,
-          current,
-          { workspaceId, connectionId },
-          readerOf(request.origin),
-        ).catch(() => false)));
+      (await seesSourceMessage(deps, current, workspaceId, resource, request, progress));
     throw answerError(outcome.error, runId, canSeeSource, governed, progress.typed);
   }
   // The columns of a grouped query are not those of the dataset: they say nothing of its schema.
@@ -2400,23 +2416,322 @@ async function runOnce(
   }
   request.onColumnSettings?.(columnSettingsOf(request.target, progress.resolved, result.columns));
   return {
+    ...answerOf(runId, result, outcome, durationMs),
+    saved: savedNote(copy, sources, deps.now?.() ?? new Date()),
+  };
+}
+
+/** What a run answers, without saying whether it came from a copy. */
+function answerOf(
+  runId: string,
+  result: QueryResult,
+  { cached, stale }: Pick<Outcome, "cached" | "stale">,
+  durationMs: number,
+): Omit<QueryRunResponse, "saved"> {
+  return {
     runId,
-    columns: result.columns.map((column) => ({
-      name: column.name,
-      type: column.type,
-      ...(column.masked === true ? { masked: true as const } : {}),
-    })),
+    columns: answeredColumns(result.columns),
     rows: result.rows,
     truncated: result.truncated,
     truncatedBy: result.truncatedBy,
-    origin: outcome.cached ? "cache" : "source",
-    ageSeconds: outcome.cached?.ageSeconds ?? null,
-    expiresAt: outcome.cached?.expiresAt ?? null,
+    origin: cached ? "cache" : "source",
+    ageSeconds: cached?.ageSeconds ?? null,
+    expiresAt: cached?.expiresAt ?? null,
     durationMs,
-    stale: outcome.stale !== undefined,
-    refresh: outcome.stale?.refresh ?? null,
-    saved: savedNote(copy, sources, deps.now?.() ?? new Date()),
+    stale: stale !== undefined,
+    refresh: stale?.refresh ?? null,
   };
+}
+
+const answeredColumns = (columns: QueryResult["columns"]): QueryRunResponse["columns"] =>
+  columns.map(({ name, type, masked }) => ({
+    name,
+    type,
+    ...(masked === true ? { masked } : {}),
+  }));
+
+/** What is asked of the saved copy of a dataset (`withSavedCopy`). */
+export interface CopyReadRequest
+  extends Pick<
+    QueryRunRequest,
+    "params" | "origin" | "agentAnswer" | "page" | "limits" | "signal"
+  > {
+  datasetId: string;
+}
+
+/** The saved copy of a dataset, open for one run: everything asked of it comes from the same rows. */
+export interface CopyReading {
+  /** The columns of the dataset, as whoever asks receives them. */
+  readonly columns: QueryRunResponse["columns"];
+  /** Whether each date and time column brings instants or clock times. */
+  readonly datetimeKinds: Readonly<Record<string, DatetimeKind>>;
+  /** How its columns are shown (`QueryRunRequest.onColumnSettings`). */
+  readonly columnSettings: readonly ColumnSettings[];
+  readonly dialect: SqlDialect;
+  /** False if it is known that its rows go past the row cap: asking for them brings only a part. */
+  readonly fits: boolean;
+  /** Filters, groups and cuts in the copy: only what comes out travels. */
+  readonly group: (pushdown: PushdownQuery) => Promise<QueryRunResponse>;
+  /** Its rows, the same as `runQuery` delivers them. */
+  readonly rows: () => Promise<QueryRunResponse>;
+  /** The run up to now, without rows. */
+  readonly run: () => Omit<QueryRunResponse, "columns" | "rows">;
+}
+
+/**
+ * Hands `use` the saved copy of a dataset, to ask it for several things in a single run (ADR 0315).
+ * `null` if the dataset is not read from a copy: then whoever asks goes on through `runQuery`, and
+ * nothing was noted.
+ *
+ * It is the same path as `runQuery` up to the copy, walked only once: permission, access decision,
+ * output level for agents, limits, cache and history. That way everything `use` asks for comes from
+ * the same copy and with the same decision, even if meanwhile the dataset is refreshed or its
+ * policy changes, and the history has one row.
+ *
+ * If a refresh removes the copy halfway, `use` starts again from the beginning with the new one: it
+ * cannot leave anything done halfway.
+ */
+export async function withSavedCopy<T>(
+  deps: QueryRunDeps,
+  actor: Actor,
+  workspaceId: string,
+  request: CopyReadRequest,
+  use: (copy: CopyReading | null) => Promise<T>,
+): Promise<T> {
+  const { datasetId } = request;
+  const gone = new Set<string>();
+  while (deps.store !== undefined && (await readsFromCopy(deps.db, { workspaceId, datasetId }))) {
+    try {
+      const read = await readCopyOnce(deps, actor, workspaceId, request, use, gone);
+      if (read === null) break;
+      return read.value;
+    } catch (error) {
+      if (!(error instanceof SavedCopyGone)) throw error;
+      for (const copyId of error.copyIds) gone.add(copyId);
+      deps.logger.info("query.run.saved_copy_gone", { workspaceId, copyIds: error.copyIds });
+    }
+  }
+  return use(null);
+}
+
+async function readCopyOnce<T>(
+  deps: QueryRunDeps,
+  actor: Actor,
+  workspaceId: string,
+  request: CopyReadRequest,
+  use: (copy: CopyReading) => Promise<T>,
+  gone: ReadonlySet<string>,
+): Promise<{ readonly value: T } | null> {
+  const started = performance.now();
+  const { datasetId, params, origin, signal } = request;
+  const target = { kind: "dataset", datasetId, source: "published" } as const;
+  const { current, resource } = await authorize(deps, actor, workspaceId, target, request.page);
+  const runId = uuidv7();
+  const progress: Progress = {};
+  const elapsed = () => Math.max(0, Math.round(performance.now() - started));
+  const note = (outcome: Outcome) =>
+    record(
+      deps,
+      {
+        id: runId,
+        actor: current,
+        workspaceId,
+        origin,
+        resolved: progress.resolved ?? null,
+        connectionId: progress.connectionId ?? null,
+        durationMs: elapsed(),
+        governed: progress.governed ?? false,
+      },
+      outcome,
+    );
+  /** The failure as whoever asked receives it. */
+  const answered = async (error: unknown) => {
+    const asked = { target, origin };
+    const sees = await seesSourceMessage(deps, current, workspaceId, resource, asked, progress);
+    return answerError(error, runId, sees, progress.governed ?? false);
+  };
+
+  const open = async () => {
+    const asked = { target, params, origin };
+    const chosen = { mode: "copy", avoid: gone } as const;
+    const ready = await prepareRun(deps, current, workspaceId, asked, progress, chosen);
+    const { copy, access, hash, row, resolved } = ready;
+    if (copy === null) return null;
+    assertAgentOutput(deps, row, request);
+    const limits = runLimits(deps, row, false, request.limits, access);
+    // What the source would say of its columns, the copy already knows.
+    const { described } = copy;
+    const seen = access === null ? described : openAccessGate(access, described).columns;
+    const columns = answeredColumns(seen);
+    const names = new Set(columns.map(({ name }) => name));
+    return {
+      ...ready,
+      copy,
+      limits,
+      columns,
+      columnSettings: columnSettingsOf(target, resolved, seen),
+      datetimeKinds: Object.fromEntries(
+        described.flatMap((column): [string, DatetimeKind][] =>
+          column.type === "datetime" && names.has(column.name)
+            ? [[column.name, keepsInstants(column) ? "instant" : "wall"]]
+            : [],
+        ),
+      ),
+      /** `null`: what is read from this dataset is not saved. */
+      cache: await cachePlanOf(deps, workspaceId, ready, {
+        fingerprint: hash,
+        limits,
+        staleAllowed: false,
+      }),
+    };
+  };
+  let opened: Awaited<ReturnType<typeof open>>;
+  try {
+    opened = await open();
+  } catch (error) {
+    await note({ hash: null, error });
+    throw await answered(error);
+  }
+  if (opened === null) return null;
+
+  const { copy, limits, access, querySource, prepared, hash, columns } = opened;
+  const saved = savedNote(copy, [], deps.now?.() ?? new Date());
+  const { connectionId } = opened.resolved;
+  const bring = async (
+    since: number,
+    execution: Execution,
+    prefilter: ExecuteOptions["prefilter"],
+  ): Promise<QueryResult> => {
+    const { session, capabilities } = await openSource(
+      deps,
+      querySource,
+      { workspaceId, connectionId },
+      { timeoutMs: limits.timeoutMs, signal, elapsedMs: performance.now() - since },
+    );
+    try {
+      const elapsedMs = performance.now() - since;
+      return await execute({ session, capabilities, limits, elapsedMs }, execution, {
+        prefilter,
+        signal,
+      });
+    } finally {
+      await closeWithin(session, CLOSE_GRACE_MS);
+    }
+  };
+
+  /** What the statements of this run brought, added up. */
+  const brought = {
+    rows: 0,
+    bytes: 0,
+    truncatedBy: null as TruncatedBy | null,
+    fromCopy: 0,
+    cached: [] as { ageSeconds: number; expiresAt: Date | null }[],
+  };
+  /** The last failure that left something without an answer: the history notes the original. */
+  let failed: { readonly error: unknown } | null = null;
+  const statement = async (
+    plan: CachePlan | null,
+    fetch: (since: number) => Promise<QueryResult>,
+  ): Promise<QueryRunResponse> => {
+    const since = performance.now();
+    const served =
+      plan === null
+        ? { result: await fetch(since), cached: null }
+        : await serveFromCache(plan, () => fetch(since), { limits, signal });
+    const { result, cached } = served;
+    brought.rows += result.stats.rows;
+    brought.bytes += result.stats.resultBytes;
+    if (cached === null) brought.fromCopy += 1;
+    else brought.cached.push(cached);
+    const took = Math.round(performance.now() - since);
+    return { ...answerOf(runId, result, { ...(cached === null ? {} : { cached }) }, took), saved };
+  };
+  const guarded = async (work: () => Promise<QueryRunResponse>): Promise<QueryRunResponse> => {
+    try {
+      return await work();
+    } catch (error) {
+      if (isStoreMissingTable(error)) throw new SavedCopyGone([copy.id]);
+      failed = { error };
+      throw await answered(error);
+    }
+  };
+  /** From the cache only if everything came from it; as old as the oldest. */
+  const cachedAll = (): Pick<Outcome, "cached"> => {
+    const [first, ...rest] = brought.cached;
+    if (brought.fromCopy > 0 || first === undefined) return {};
+    return {
+      cached: rest.reduce((old, one) => (one.ageSeconds > old.ageSeconds ? one : old), first),
+    };
+  };
+  /** The whole run as one result, for the history and for whoever asks about it. */
+  const sumUp = (): { result: QueryResult } & Pick<Outcome, "cached"> => ({
+    ...cachedAll(),
+    result: {
+      columns: [],
+      rows: [],
+      truncated: brought.truncatedBy !== null,
+      truncatedBy: brought.truncatedBy,
+      stats: {
+        rows: brought.rows,
+        resultBytes: brought.bytes,
+        bytesRead: null,
+        estimatedBytesRead: null,
+        durationMs: elapsed(),
+      },
+    },
+  });
+
+  const reading: CopyReading = {
+    columns,
+    datetimeKinds: opened.datetimeKinds,
+    columnSettings: opened.columnSettings,
+    dialect: querySource.dialect,
+    // With a row policy it is not known how many of them reach whoever asks.
+    fits: copy.rowCount <= limits.maxRows || rowsHeldBack(access),
+    group: (pushdown) =>
+      guarded(async () => {
+        const seen = pushdownColumnsOf({ pushdownColumns: columns }, opened.resolved, access);
+        const query = compileShapeQuery(pushdown, prepared, querySource.dialect, access, seen);
+        const plan =
+          opened.cache === null
+            ? null
+            : await cachePlanOf(deps, workspaceId, opened, {
+                fingerprint: pushdownFingerprint(deps.fingerprintKey, hash, pushdown, columns),
+                limits,
+                staleAllowed: false,
+              });
+        return statement(plan, (since) =>
+          bring(since, { query, access, policy: "statement" }, null),
+        );
+      }),
+    rows: () =>
+      guarded(async () => {
+        const prefilter =
+          access === null ? null : rowPrefilter(prepared, querySource.dialect, access);
+        const all = await statement(opened.cache, (since) =>
+          bring(since, { query: prepared, access, policy: "engine" }, prefilter),
+        );
+        brought.truncatedBy = all.truncatedBy;
+        // Whoever asks for all the rows no longer needs what the copy could not group.
+        if (!all.truncated) failed = null;
+        return all;
+      }),
+    run: () => {
+      const { result, ...how } = sumUp();
+      const { columns: _none, rows: _rows, ...run } = answerOf(runId, result, how, elapsed());
+      return { ...run, saved };
+    },
+  };
+  const close = () => note({ hash, ...(failed === null ? sumUp() : failed) });
+  try {
+    const value = await use(reading);
+    await close();
+    return { value };
+  } catch (error) {
+    // The copy is no longer there: this attempt leaves no trace, the one that follows does.
+    if (!(error instanceof SavedCopyGone)) await close();
+    throw error;
+  }
 }
 
 /** What is going to be copied, for whoever saves it. */

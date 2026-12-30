@@ -21,7 +21,7 @@ import {
   type Row,
   toCommonValue,
 } from "@mixto/connectors";
-import { calculatedInputs, type PageShape, zoneClock } from "@mixto/core";
+import { calculatedInputs, isAppError, type PageShape, zoneClock } from "@mixto/core";
 import {
   type FormulaCallNode,
   type FormulaType,
@@ -112,6 +112,12 @@ export interface SourceShapeInput {
   readonly run: (query: PushdownQuery) => Promise<SourceShapeRows>;
   /** Applies a shape (the shape engine, wherever the caller runs it). */
   readonly shape: (input: ShapeInput, request: ShapeRequest) => Promise<ShapedResult>;
+  /**
+   * Of a limited shape, ask from the start only for the first groups. Without it all are asked for,
+   * and only the first ones if they did not fit. It is for whoever reads a copy of its own (ADR
+   * 0315): there what takes the time is what travels.
+   */
+  readonly cutsFirst?: boolean | undefined;
 }
 
 export type ShapeInput = Parameters<typeof shapeResult>[0];
@@ -687,11 +693,8 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
     const byKeysOnly = sort.length === 0 && request.minimum !== undefined;
     const keepOrder = sort.length === 0 && keys.length > 0 && !byKeysOnly;
     const asked = { filters, select, ...formulasFor({ summaries: ownSummaries }) };
-    let found = await run({ ...asked, keepOrder });
-    let groupCount: number | undefined;
-    let withheld: NonNullable<ShapeRequest["given"]>["withheld"];
-    if (found.truncated) {
-      if (limit === undefined) throw cannotShapeInSource("too_many_groups");
+    /** The order the first groups are cut by. It fails if the source does not order them the same. */
+    const cutOrder = (): SourceOrder[] => {
       const sorted = orderOf((field) => {
         const key = groupBy.indexOf(field);
         if (key !== -1) return { output: "key", index: key };
@@ -728,6 +731,23 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
       // Ordered only by empty columns, or only by the keys, the engine decides by them; if the
       // source does not order them the same (a text), it does not know which are the first.
       if (order.length === 0 && !keepOrder) throw cannotShapeInSource("order_not_in_source");
+      return order;
+    };
+    const cutOrderIfKnown = (): SourceOrder[] | null => {
+      try {
+        return cutOrder();
+      } catch (error) {
+        if (isAppError(error) && error.details.problem === "truncated_input") return null;
+        throw error;
+      }
+    };
+    let order = input.cutsFirst === true && limit !== undefined ? cutOrderIfKnown() : null;
+    let found = order === null ? await run({ ...asked, keepOrder }) : null;
+    let groupCount: number | undefined;
+    let withheld: NonNullable<ShapeRequest["given"]>["withheld"];
+    if (found === null || found.truncated) {
+      if (limit === undefined) throw cannotShapeInSource("too_many_groups");
+      order ??= cutOrder();
       found = await run({ ...asked, order, top: limit.count, keepOrder, minimum });
       if (found.truncated) throw tooMany(found.rows.length);
       groupCount = totalRows(found.rows);
