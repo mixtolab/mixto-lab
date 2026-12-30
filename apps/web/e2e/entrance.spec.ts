@@ -340,17 +340,35 @@ test("with reduced motion nothing travels, grows or counts", async ({ page }) =>
 
 test("on printing, everything is in its place, also what was not seen yet", async ({ page }) => {
   await publish(page);
+  await note(page);
   await page.goto(rutaDe(SLUG));
-  await expect(celda(page, "By region").getByRole("listitem")).toHaveCount(3);
-  const waiting = await page.evaluate(() => {
+  // Their data are in and their entrance is ready: without this there would be nothing to put in place.
+  const below = ["line", "middle", "far"];
+  await expect
+    .poll(async () => {
+      const { moves } = await noted(page);
+      return below.filter((name) => !moves.some(({ cell }) => cell === name));
+    })
+    .toEqual([]);
+  const { before, after } = await page.evaluate(() => {
+    /** The cells with something left to arrive. The shape of one still loading is not an entrance. */
+    const left = () => {
+      const moving = document
+        .getAnimations()
+        .filter(({ playState }) => playState !== "finished")
+        .map(({ effect }) => (effect as KeyframeEffect).target)
+        .filter((target) => target && !target.closest("[role=status]"));
+      const names = [...moving, ...document.querySelectorAll("[data-counting]")].map((one) =>
+        one?.closest("[data-mx-cell]")?.getAttribute("data-mx-cell"),
+      );
+      return [...new Set(names.filter((name) => name))];
+    };
+    const before = left();
     window.dispatchEvent(new Event("beforeprint"));
-    const moving = document.getAnimations().filter(({ effect, playState }) => {
-      const { target } = effect as KeyframeEffect;
-      return target?.closest("[data-mx-cell]") && playState !== "finished";
-    });
-    return moving.length + document.querySelectorAll("[data-counting]").length;
+    return { before, after: left() };
   });
-  expect(waiting).toBe(0);
+  expect(before).toContain("far");
+  expect(after).toEqual([]);
 });
 
 test.describe("on a phone", () => {
