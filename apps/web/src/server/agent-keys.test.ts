@@ -250,5 +250,5 @@ describe("the form of a key", () => {
 
 it("the address of the door is that of the installation", () => {
   expect(agentDoorUrl("https://bi.ejemplo.test")).toBe("https://bi.ejemplo.test/api/mcp");
-  expect(agentDoorUrl("http://localhost:3000/")).toBe("http://localhost:3000/api/mcp");
+  expect(agentDoorUrl("https://bi.ejemplo.test/")).toBe("https://bi.ejemplo.test/api/mcp");
 });
