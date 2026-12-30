@@ -13,7 +13,15 @@ import type {
   WidgetResult,
 } from "@mixto/widgets";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { PageHeader } from "@/components/page-header";
 import { AppDataState } from "@/components/states/app-data-state";
 import { createComponentLoader } from "@/lib/component-loader";
@@ -26,6 +34,7 @@ import { resolveEvent } from "@/lib/viewer/interactions";
 import type { ViewMaxWidth, ViewPage, ViewWidget } from "@/lib/viewer/model";
 import { inReadingOrder } from "@/lib/viewer/reading-order";
 import { WIDGET_LOADERS } from "@/widgets-generated/client";
+import { PreviewNotes } from "./preview-notes";
 import { usePageStatus } from "./use-page-status";
 import { ResetValues, useVariableUrl, VariableBar } from "./variable-bar";
 import { type ViewComponent, WidgetCell } from "./widget-cell";
@@ -86,6 +95,7 @@ export function PageViewer({
   /** What can be done with the published page: it goes in its header. */
   actions?: ReactNode;
 }) {
+  const previewNotes = useContext(PreviewNotes);
   const t = useTranslations("viewer");
   const reasons = useTranslations("format.reasons");
   const { locale, timeZone, currency, weekStart } = environment;
@@ -240,6 +250,7 @@ export function PageViewer({
           {subtitle === null ? null : <p className="text-body text-muted-foreground">{subtitle}</p>}
         </header>
       )}
+      {pagesPath === undefined ? null : previewNotes?.(data, timeZone)}
       <VariableBar page={page} url={url} withReset={status === null} />
       {page.widgets.length === 0 ? (
         <AppDataState kind="empty" body={t("noWidgets")} />

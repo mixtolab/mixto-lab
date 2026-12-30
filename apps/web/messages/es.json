@@ -2882,6 +2882,8 @@
       "checkFailed": "No se pudo revisar la página.",
       "previewLabel": "Vista previa",
       "previewOf": "Vista previa de la versión {number}",
+      "weeklyHint": "Las fechas de {name} parecen semanales. Si cada punto representa una semana, elige Semana y guarda. De lo contrario, se comparan las fechas y horas exactas.",
+      "comparisonUnit": "Unidad de comparación de {name}",
       "previewStale": "Dibujando tus cambios…",
       "previewBroken": "La versión guardada no se puede dibujar. Arregla el código para verla aquí.",
       "saved": "Guardado.",

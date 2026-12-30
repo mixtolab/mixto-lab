@@ -71,6 +71,11 @@ widgets is drawn or says what state it is in.
   period is not over, `@widgets.shared.comparedInProgress`. With `"until": "same_point"` next to
   `"against"` in `@pages.editor.viewDocument`, `@widgets.shared.comparedSamePoint`. To see it with more
   rows than fit, before `V arrancar`: `export QUERY_MAX_ROWS=100`.
+- **A saved weekly series**. With a table titled `Serie`, a comparison against last year and
+  no declared unit, use March 9, 16 and 23 of 2026 with 100 each and March 10, 17 and 24 of 2025
+  with 50 each. The exact dates have no matches. Only the editor suggests Week.
+  `V manejar --como ana abrir ruta=/w/espacio-de-prueba/pages/<id> + ver "texto=@pages.editor.weeklyHint{name=Serie}" + elegir rol=combobox "nombre=@pages.editor.comparisonUnit{name=Serie}" opcion=week + clic rol=button nombre=@pages.editor.save + ver texto=@pages.editor.saved parcial=si + recargar + ver rol=table + no-ver "texto=@pages.editor.weeklyHint{name=Serie}"`
+  Each row now shows a 100% increase. Publish and check the same figures at the page address.
 - **A widget over a model** (model recipe in [models](models.md)):
   `... + clic rol=button "nombre=@pages.gallery.add{name=Barras}" + elegir rol=combobox nombre=@pages.gallery.source opcion=<modelo> + elegir rol=combobox "nombre=Eje: Corte" opcion=<corte> + elegir rol=combobox "nombre=Valores: Métrica" "opcion=<métrica>" + clic rol=button nombre=@pages.gallery.confirm`
   With a published model, the data list is called `@pages.gallery.source`; without any,

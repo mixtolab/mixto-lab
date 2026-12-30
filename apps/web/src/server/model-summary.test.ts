@@ -418,6 +418,23 @@ describe("preguntas al azar", () => {
 describe("cuál responde", () => {
   const model = buildModel(A);
 
+  it("a daily summary preserves the question's declared time level in both periods", async () => {
+    for (const level of ["day", "week", "month"]) {
+      const result = await both(
+        {
+          measures: ["venta"],
+          by: [{ dimension: "fecha", level }],
+          filters: [{ field: "fecha", op: "between", value: ["2026-09-01", "2026-09-30"] }],
+          compare: { kind: "previous_period" },
+        },
+        { model, summaries: [BY_DAY] },
+      );
+      expect(result.plain.rows.length).toBeGreaterThan(0);
+      expect(result.summed).toEqual(result.plain);
+      expect(result.used).toEqual([BY_DAY.id]);
+    }
+  });
+
   it("el de menos filas entre los que responden", async () => {
     const question = { measures: ["venta"], by: [{ dimension: "marca" }] };
     // By brand the daily, monthly and quarterly ones answer; the quarterly is the smallest.

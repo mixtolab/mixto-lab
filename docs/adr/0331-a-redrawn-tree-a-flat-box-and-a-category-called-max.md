@@ -1,4 +1,4 @@
-# 0326. A redrawn tree, a flat box and a category called `max`
+# 0331. A redrawn tree, a flat box and a category called `max`
 
 Date: 2026-12-30. Status: accepted. Fix. It extends the patch of [ADR
 0218](0218-text-is-never-a-key-in-the-chart-library.md). Part of issue #18.

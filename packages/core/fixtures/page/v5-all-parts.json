@@ -1,0 +1,741 @@
+{
+  "schemaVersion": 5,
+  "title": "Resumen comercial",
+  "description": "Ventas, metas y detalle por región. Datos inventados.",
+  "icon": "chart-line",
+  "settings": {
+    "refreshSeconds": 300,
+    "maxWidth": "wide"
+  },
+  "datasets": {
+    "ventas": {
+      "id": "0195f3a0-7c1e-7a10-8b2c-4d5e6f708192"
+    },
+    "regiones": {
+      "id": "0195f3a0-7c1e-7a11-9c3d-5e6f70819203"
+    }
+  },
+  "variables": {
+    "periodo": {
+      "label": "Período",
+      "remember": true,
+      "type": "date_range",
+      "default": {
+        "kind": "relative",
+        "preset": "this_month",
+        "days": null,
+        "previous": false
+      }
+    },
+    "corte": {
+      "type": "date",
+      "default": {
+        "kind": "fixed",
+        "value": "2026-03-31"
+      }
+    },
+    "busqueda": {
+      "type": "text",
+      "default": null
+    },
+    "minimo": {
+      "type": "number",
+      "default": 0
+    },
+    "solo_activas": {
+      "type": "boolean",
+      "default": true
+    },
+    "region": {
+      "type": "choice",
+      "default": null
+    },
+    "marcas": {
+      "type": "list",
+      "itemType": "text",
+      "default": [
+        "Alfa",
+        "Beta"
+      ]
+    },
+    "comparacion": {
+      "type": "comparison",
+      "default": {
+        "kind": "shift",
+        "amount": 4,
+        "unit": "week"
+      }
+    },
+    "grano": {
+      "type": "granularity",
+      "default": "week"
+    },
+    "metrica": {
+      "label": "Métrica",
+      "type": "field",
+      "choices": [
+        {
+          "field": "venta",
+          "label": "Venta"
+        },
+        {
+          "field": "clientes",
+          "label": "Clientes"
+        }
+      ],
+      "default": "venta"
+    }
+  },
+  "widgets": [
+    {
+      "id": "filtro_periodo",
+      "type": "date-range-picker",
+      "typeVersion": 1,
+      "layout": {
+        "phone": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 1
+        },
+        "tablet": {
+          "x": 0,
+          "y": 0,
+          "w": 6,
+          "h": 1
+        },
+        "desktop": {
+          "x": 0,
+          "y": 0,
+          "w": 4,
+          "h": 1
+        }
+      },
+      "options": {
+        "shortcuts": [
+          "this_month",
+          "last_month"
+        ]
+      },
+      "interactions": [
+        {
+          "on": "change",
+          "action": "set_variable",
+          "variable": "periodo"
+        }
+      ]
+    },
+    {
+      "id": "filtro_region",
+      "type": "select",
+      "typeVersion": 1,
+      "layout": {
+        "phone": {
+          "x": 0,
+          "y": 1,
+          "w": 12,
+          "h": 1
+        },
+        "tablet": {
+          "x": 6,
+          "y": 0,
+          "w": 6,
+          "h": 1
+        },
+        "desktop": {
+          "x": 4,
+          "y": 0,
+          "w": 4,
+          "h": 1
+        }
+      },
+      "data": {
+        "dataset": "regiones",
+        "params": {},
+        "slots": {
+          "value": [
+            "codigo"
+          ],
+          "label": [
+            "nombre"
+          ]
+        }
+      },
+      "options": {
+        "search": true
+      },
+      "interactions": [
+        {
+          "on": "change",
+          "action": "set_variable",
+          "variable": "region"
+        },
+        {
+          "on": "reset",
+          "action": "clear_variables",
+          "variables": [
+            "region",
+            "marcas"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pestanas",
+      "type": "tabs",
+      "typeVersion": 1,
+      "title": "Detalle",
+      "layout": {
+        "phone": {
+          "x": 0,
+          "y": 2,
+          "w": 12,
+          "h": 10
+        },
+        "tablet": {
+          "x": 0,
+          "y": 1,
+          "w": 12,
+          "h": 10
+        },
+        "desktop": {
+          "x": 0,
+          "y": 1,
+          "w": 12,
+          "h": 10
+        }
+      },
+      "options": {
+        "tabs": [
+          {
+            "id": "resumen",
+            "label": "Resumen"
+          },
+          {
+            "id": "detalle",
+            "label": "Detalle"
+          }
+        ],
+        "sticky": true
+      }
+    },
+    {
+      "id": "por_region",
+      "type": "bar",
+      "typeVersion": 2,
+      "title": "Venta y meta por región",
+      "layout": {
+        "parent": {
+          "widget": "pestanas",
+          "area": "resumen"
+        },
+        "phone": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 5
+        },
+        "tablet": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 5
+        },
+        "desktop": {
+          "x": 0,
+          "y": 0,
+          "w": 8,
+          "h": 5
+        }
+      },
+      "data": {
+        "dataset": "ventas",
+        "params": {
+          "rango": {
+            "kind": "variable",
+            "name": "periodo"
+          },
+          "canal": {
+            "kind": "value",
+            "value": [
+              "tienda",
+              "web"
+            ]
+          }
+        },
+        "shape": {
+          "filters": [
+            {
+              "field": "region",
+              "op": "eq",
+              "value": {
+                "kind": "variable",
+                "name": "region"
+              }
+            },
+            {
+              "field": "marca",
+              "op": "in",
+              "value": {
+                "kind": "variable",
+                "name": "marcas"
+              }
+            },
+            {
+              "field": "venta",
+              "op": "gte",
+              "value": {
+                "kind": "variable",
+                "name": "minimo"
+              }
+            },
+            {
+              "field": "cierre",
+              "op": "is_null"
+            }
+          ],
+          "groupBy": [
+            "region"
+          ],
+          "measures": [
+            {
+              "name": "venta",
+              "agg": "sum",
+              "field": "venta"
+            },
+            {
+              "name": "meta",
+              "agg": "sum",
+              "field": "meta"
+            },
+            {
+              "name": "clientes",
+              "agg": "count_distinct",
+              "field": "cliente"
+            },
+            {
+              "name": "tickets",
+              "agg": "count_rows"
+            }
+          ],
+          "calculated": [
+            {
+              "name": "cumplimiento",
+              "op": "ratio",
+              "numerator": "venta",
+              "denominator": "meta"
+            },
+            {
+              "name": "participacion",
+              "op": "share",
+              "field": "venta"
+            },
+            {
+              "name": "acumulado",
+              "op": "cumulative",
+              "field": "venta"
+            }
+          ],
+          "sort": [
+            {
+              "field": {
+                "kind": "variable",
+                "name": "metrica"
+              },
+              "direction": "desc"
+            }
+          ],
+          "limit": {
+            "count": 8,
+            "rest": true
+          }
+        },
+        "slots": {
+          "axis": [
+            "region"
+          ],
+          "values": [
+            {
+              "kind": "variable",
+              "name": "metrica"
+            },
+            "meta"
+          ]
+        },
+        "compare": {
+          "against": {
+            "kind": "measure",
+            "field": "meta"
+          }
+        },
+        "extra": {
+          "totals": {
+            "shape": {
+              "filters": [
+                {
+                  "field": "region",
+                  "op": "eq",
+                  "value": {
+                    "kind": "variable",
+                    "name": "region"
+                  }
+                },
+                {
+                  "field": "marca",
+                  "op": "in",
+                  "value": {
+                    "kind": "variable",
+                    "name": "marcas"
+                  }
+                },
+                {
+                  "field": "venta",
+                  "op": "gte",
+                  "value": {
+                    "kind": "variable",
+                    "name": "minimo"
+                  }
+                },
+                {
+                  "field": "cierre",
+                  "op": "is_null"
+                }
+              ],
+              "measures": [
+                {
+                  "name": "venta",
+                  "agg": "sum",
+                  "field": "venta"
+                },
+                {
+                  "name": "meta",
+                  "agg": "sum",
+                  "field": "meta"
+                },
+                {
+                  "name": "clientes",
+                  "agg": "count_distinct",
+                  "field": "cliente"
+                },
+                {
+                  "name": "tickets",
+                  "agg": "count_rows"
+                }
+              ]
+            },
+            "slots": {
+              "values": [
+                "venta",
+                "clientes",
+                "tickets"
+              ]
+            }
+          }
+        }
+      },
+      "options": {
+        "stacked": false,
+        "annotations": [
+          {
+            "at": "Norte",
+            "label": "Abrió tienda nueva"
+          }
+        ]
+      },
+      "visibleWhen": [
+        {
+          "kind": "variable_set",
+          "name": "periodo"
+        },
+        {
+          "kind": "variable_not_in",
+          "name": "grano",
+          "values": [
+            "hour"
+          ]
+        }
+      ],
+      "interactions": [
+        {
+          "on": "select",
+          "action": "set_variable",
+          "variable": "region",
+          "from": {
+            "kind": "point",
+            "field": "region"
+          }
+        },
+        {
+          "on": "open",
+          "action": "open_page",
+          "page": "0195f3a0-7c1e-7a12-a4e5-f60718293a4b",
+          "pass": {
+            "periodo": {
+              "kind": "variable",
+              "name": "periodo"
+            },
+            "origen": {
+              "kind": "value",
+              "value": "resumen"
+            },
+            "region": {
+              "kind": "point",
+              "field": "region"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "tendencia",
+      "type": "line",
+      "typeVersion": 1,
+      "title": "Tendencia contra la comparación elegida",
+      "layout": {
+        "parent": {
+          "widget": "pestanas",
+          "area": "resumen"
+        },
+        "phone": {
+          "x": 0,
+          "y": 5,
+          "w": 12,
+          "h": 4
+        },
+        "tablet": {
+          "x": 0,
+          "y": 5,
+          "w": 12,
+          "h": 4
+        },
+        "desktop": {
+          "x": 8,
+          "y": 0,
+          "w": 4,
+          "h": 5
+        }
+      },
+      "data": {
+        "dataset": "ventas",
+        "params": {
+          "rango": {
+            "kind": "variable",
+            "name": "periodo"
+          }
+        },
+        "slots": {
+          "axis": [
+            "fecha"
+          ],
+          "values": [
+            "venta"
+          ]
+        },
+        "compare": {
+          "against": {
+            "kind": "variable",
+            "name": "comparacion"
+          },
+          "rangeParam": "rango"
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": "solo_gerencia",
+      "type": "text",
+      "typeVersion": 1,
+      "layout": {
+        "parent": {
+          "widget": "pestanas",
+          "area": "detalle"
+        },
+        "phone": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 2
+        },
+        "tablet": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 2
+        },
+        "desktop": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 2
+        }
+      },
+      "options": {
+        "text": "Las metas del trimestre se revisan el primer lunes de cada mes."
+      },
+      "visibleWhen": [
+        {
+          "kind": "group",
+          "groups": [
+            "0195f3a0-7c1e-7a13-b5f6-0718293a4b5c"
+          ]
+        },
+        {
+          "kind": "variable_in",
+          "name": "solo_activas",
+          "values": [
+            true
+          ]
+        }
+      ]
+    },
+    {
+      "id": "capas",
+      "type": "chart-spec",
+      "typeVersion": 1,
+      "title": "Venta diaria de la región",
+      "layout": {
+        "parent": {
+          "widget": "pestanas",
+          "area": "detalle"
+        },
+        "phone": {
+          "x": 0,
+          "y": 2,
+          "w": 12,
+          "h": 6
+        },
+        "tablet": {
+          "x": 0,
+          "y": 2,
+          "w": 12,
+          "h": 6
+        },
+        "desktop": {
+          "x": 0,
+          "y": 2,
+          "w": 12,
+          "h": 6
+        }
+      },
+      "data": {
+        "dataset": "ventas",
+        "params": {
+          "rango": {
+            "kind": "variable",
+            "name": "periodo"
+          }
+        },
+        "shape": {
+          "filters": [
+            {
+              "field": "region",
+              "op": "eq",
+              "value": {
+                "kind": "variable",
+                "name": "region"
+              }
+            }
+          ],
+          "groupBy": [
+            "fecha"
+          ],
+          "measures": [
+            {
+              "name": "venta",
+              "agg": "sum",
+              "field": "venta"
+            }
+          ]
+        },
+        "slots": {
+          "x": [
+            "fecha"
+          ],
+          "y": [
+            "venta"
+          ]
+        }
+      },
+      "options": {
+        "spec": {
+          "layers": [
+            {
+              "mark": {
+                "type": "line"
+              },
+              "encoding": {
+                "y": {
+                  "field": "venta",
+                  "axis": {
+                    "format": {
+                      "style": "currency",
+                      "digits": 0
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "mark": {
+                "type": "rule"
+              },
+              "encoding": {
+                "y": {
+                  "datum": {
+                    "kind": "value",
+                    "value": 0
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "visibleWhen": [
+        {
+          "kind": "variable_set",
+          "name": "region"
+        }
+      ]
+    },
+    {
+      "id": "sin_region",
+      "type": "text",
+      "typeVersion": 1,
+      "layout": {
+        "parent": {
+          "widget": "pestanas",
+          "area": "detalle"
+        },
+        "phone": {
+          "x": 0,
+          "y": 2,
+          "w": 12,
+          "h": 6
+        },
+        "tablet": {
+          "x": 0,
+          "y": 2,
+          "w": 12,
+          "h": 6
+        },
+        "desktop": {
+          "x": 0,
+          "y": 2,
+          "w": 12,
+          "h": 6
+        }
+      },
+      "options": {
+        "text": "Elige una región para ver su venta diaria."
+      },
+      "visibleWhen": [
+        {
+          "kind": "variable_empty",
+          "name": "region"
+        }
+      ]
+    }
+  ],
+  "models": {}
+}

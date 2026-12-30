@@ -17,6 +17,7 @@ import { buttonPrimary, buttonSecondary } from "@/components/forms/classes";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
 import { StatusChip } from "@/components/status-chip";
+import { PreviewNotes } from "@/components/viewer/preview-notes";
 import { leavesPage } from "@/lib/leave-guard";
 import { workspaceHref } from "@/lib/nav";
 import {
@@ -51,6 +52,7 @@ import { addWidget, type WidgetChoice } from "@/lib/page-editor/insert-widget";
 import { rangeOfPointer } from "@/lib/page-editor/json-tree";
 import type { DocumentObject, EditorModel, EditorWidgetType } from "@/lib/page-editor/model";
 import { pageHref } from "@/lib/page-href";
+import { ComparisonNotes } from "./comparison-notes";
 import { type EditorJump, JsonEditor } from "./json-editor";
 import { PagePreview, type SavedPreview, usePagePreview } from "./page-preview";
 import { Segmented } from "./segmented";
@@ -671,16 +673,28 @@ export function PageEditor({
                   {drawn === null ? (
                     <p role="alert">{t("previewBroken")}</p>
                   ) : (
-                    <PagePreview
-                      slug={slug}
-                      pageId={page.id}
-                      client={client}
-                      saved={preview}
-                      shown={drawn}
-                      area={previewArea}
-                      selected={configuring ? selected : null}
-                      onSelect={setSelected}
-                    />
+                    <PreviewNotes.Provider
+                      value={(data, timeZone) => (
+                        <ComparisonNotes
+                          written={text}
+                          data={data}
+                          timeZone={timeZone}
+                          disabled={busy !== null}
+                          edit={edit}
+                        />
+                      )}
+                    >
+                      <PagePreview
+                        slug={slug}
+                        pageId={page.id}
+                        client={client}
+                        saved={preview}
+                        shown={drawn}
+                        area={previewArea}
+                        selected={configuring ? selected : null}
+                        onSelect={setSelected}
+                      />
+                    </PreviewNotes.Provider>
                   )}
                 </div>
               </Panel>
