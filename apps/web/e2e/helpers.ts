@@ -63,7 +63,7 @@ export async function enElInicio(page: Page, persona: Persona): Promise<void> {
   await expect(
     page.getByRole("heading", { level: 1, name: new RegExp(`^Buen[oa]s .+, ${nombre}$`) }),
   ).toBeVisible();
-  await expect(page.getByRole("main").getByText(`· ${ESPACIO.nombre}`)).toBeVisible();
+  await expect(page.getByText(ESPACIO.nombre).filter({ visible: true }).first()).toBeVisible();
 }
 
 /** Signs in through the sign-in screen with email and password. */

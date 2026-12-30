@@ -31,6 +31,8 @@ describe("the first figure of a page", () => {
     expect(leadOf(sample(), widgets)).toMatchObject({
       widget: "indicators",
       count: 4,
+      trend: true,
+      period: "periodo",
       options: { indicators: expect.any(Array) },
     });
   });
@@ -110,7 +112,6 @@ describe("the pages of the home", () => {
     const found = await home(owner, [b]);
     expect(found.shown.all[0]).toBe(b);
     expect(new Set(found.shown.all)).toEqual(new Set([a, b, c]));
-    expect(found.shown.favorites).toEqual([b]);
     expect(new Set(found.shown.unpublished)).toEqual(new Set([b, c]));
     // The figure is that of the published version; without one, there is none.
     expect(new Set(found.leads.keys())).toEqual(new Set([a, b]));
@@ -130,7 +131,7 @@ describe("the pages of the home", () => {
     const a = await newPage("A", { versions: 2 });
     await newPage("C", { published: false });
     const found = await home(viewer);
-    expect(found.shown).toEqual({ all: [a], favorites: [], unpublished: [] });
+    expect(found.shown).toEqual({ all: [a], unpublished: [] });
     expect([...found.leads.keys()]).toEqual([a]);
   });
 });

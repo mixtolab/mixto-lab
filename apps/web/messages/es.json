@@ -82,15 +82,14 @@
       "afternoon": "Buenas tardes, {name}",
       "evening": "Buenas noches, {name}"
     },
-    "today": "{weekday} {date} · {workspace}",
     "invite": "Invitar",
     "connect": "Conectar datos",
     "newPage": "Nueva página",
     "figures": {
       "label": "Cifras de {page}",
-      "missing": "No se pudo leer",
-      "against": "contra lo anterior",
-      "againstPeriod": "contra el período anterior",
+      "dates": "{from} – {to}",
+      "open": "Abrir",
+      "missing": "No se pudieron leer sus cifras. Ábrela para ver por qué.",
       "goal": "{percent} de la meta"
     },
     "done": "Hecho",
@@ -142,55 +141,20 @@
       "invite": "Invita a tu equipo"
     },
     "pages": {
-      "title": "Páginas",
+      "title": "Tus páginas",
       "empty": "Todavía no hay páginas publicadas.",
       "see": "Ver todas",
-      "tabsLabel": "Qué páginas mostrar",
-      "tabs": {
-        "all": "Todas {count}",
-        "favorites": "Favoritas {count}",
-        "unpublished": "Sin publicar {count}"
-      },
-      "page": "Página",
-      "status": "Estado",
-      "figure": "Cifra",
-      "change": "Cambio",
-      "asOf": "Datos al",
-      "team": "Equipo",
+      "open": "Abrir {name}",
       "favorite": "Favorita",
+      "saved": "Guardada {when}",
+      "savedBy": "Guardada {when} por {person}",
       "states": {
         "draft": "Borrador",
-        "published": "Publicada",
-        "changes": "Con cambios"
+        "changes": "Tiene cambios sin publicar"
       }
     },
-    "data": {
-      "title": "Datos",
-      "empty": "Todavía no hay datasets.",
-      "see": "Ver todos",
-      "dataset": "Dataset",
-      "connection": "Conexión",
-      "rows": "Filas",
-      "read": "Actualizado",
-      "failed": "Falló",
-      "late": "Atrasado",
-      "never": "Sin leer",
-      "savedSources": "Datos guardados"
-    },
-    "review": {
-      "title": "Por revisar",
-      "stopped": "Datos detenidos",
-      "unpublished": "Sin publicar",
-      "goals": "Bajo la meta",
-      "failed": "{name} no se pudo leer",
-      "late": "{name} está atrasado",
-      "draft": "{name} es borrador",
-      "changes": "{name} tiene cambios",
-      "belowGoal": "{name}: {percent} de la meta",
-      "nothing": "No hay nada pendiente."
-    },
     "activity": {
-      "title": "Actividad reciente",
+      "title": "Lo último del equipo",
       "see": "Ver toda",
       "someone": "Alguien",
       "other": {
@@ -209,7 +173,44 @@
         "datasetPublished": "<who>Tú</who> actualizaste los datos <what>{target}</what>",
         "connectionCreated": "<who>Tú</who> conectaste <what>{target}</what>"
       }
-    }
+    },
+    "chart": {
+      "date": "Fecha",
+      "current": "Este período",
+      "before": "El período anterior",
+      "was": "antes {value}"
+    },
+    "summary": {
+      "change": "{name}: <b>{change}</b> contra el período anterior.",
+      "points": "{name}: <b>{change} pp</b> contra el período anterior.",
+      "todo": "{count, plural, =0 {No queda nada por resolver.} one {Tienes <b># cosa por resolver</b>.} other {Tienes <b># cosas por resolver</b>.}}"
+    },
+    "todo": {
+      "title": "Por resolver",
+      "failed": "{name} no se pudo leer",
+      "late": "{name} está atrasado",
+      "neverRead": "Todavía no se ha leído",
+      "lastRead": "Última lectura {when}",
+      "seeData": "Ver datos",
+      "retry": "Reintentar",
+      "refresh": "Actualizar",
+      "reading": "Leyendo…",
+      "readFailed": "No se pudo leer. Abre los datos para ver por qué.",
+      "draft": "Termina {name}",
+      "resume": "Seguir",
+      "changes": "{name} tiene cambios sin publicar",
+      "seeChanges": "Ver cambios",
+      "publish": "Publicar",
+      "publishing": "Publicando…",
+      "publishFailed": "No se pudo publicar. Abre la página para ver por qué.",
+      "goal": "{name} va en {percent} de su meta",
+      "openPage": "Abrir página",
+      "clear": "Todo al día",
+      "nothing": "No queda nada por resolver.",
+      "done": "Listo: {title}",
+      "more": "Ver {count} más"
+    },
+    "emptySubtitle": "Conecta tus datos y arma tu primera página."
   },
   "states": {
     "loading": "Cargando…",

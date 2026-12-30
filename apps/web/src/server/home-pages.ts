@@ -3,7 +3,7 @@
  * that asks for data and is seen with the values the page opens with. The figure itself is asked
  * afterwards, by the browser, through the same door as the viewer.
  */
-import type { Actor } from "@mixto/core";
+import type { Actor, Page, PageWidget } from "@mixto/core";
 import { page, pageVersion } from "@mixto/db";
 import { preparePageWidgets, type WidgetRegistry } from "@mixto/widgets";
 import { and, eq, inArray, isNull } from "drizzle-orm";
@@ -17,6 +17,22 @@ export interface PageLead {
   readonly options: unknown;
   /** How many figures it has: its place is held until they arrive. */
   readonly count: number;
+  /** It brings how each figure is coming along: the chart keeps its place until it arrives. */
+  readonly trend: boolean;
+  /** The date variable its data go by: with other dates, it answers for another period. */
+  readonly period: string | null;
+}
+
+/** The variable the compared range comes from, or the only date range its data ask for. */
+function periodOf(data: PageWidget["data"], variables: Page["variables"]): string | null {
+  const named = Object.entries(data?.params ?? {}).flatMap(([param, value]) =>
+    value.kind === "variable" && variables[value.name]?.type === "date_range"
+      ? [{ param, name: value.name }]
+      : [],
+  );
+  const compared = data?.compare?.rangeParam;
+  const found = compared === undefined ? named : named.filter((one) => one.param === compared);
+  return found.length === 1 ? (found[0]?.name ?? null) : null;
 }
 
 /** The first indicator of a document, or `null`. */
@@ -32,7 +48,13 @@ export function leadOf(
     const slots = (one.widget.data ?? one.widget.modelData)?.slots;
     const fields = slots?.values ?? slots?.value;
     if (fields === undefined || fields.length === 0 || !visible.has(one.widget.id)) continue;
-    return { widget: one.widget.id, options: one.options, count: fields.length };
+    return {
+      widget: one.widget.id,
+      options: one.options,
+      count: fields.length,
+      trend: one.widget.data?.extra?.trend !== undefined,
+      period: periodOf(one.widget.data, prepared.page.variables),
+    };
   }
   return null;
 }
@@ -40,10 +62,9 @@ export function leadOf(
 export interface HomePages {
   /** Every page the person may see, as in their list. */
   readonly pages: readonly PageSummary[];
-  /** The ones each tab shows, by id. */
+  /** The ones the list shows, favorites first, and those with something left to publish. */
   readonly shown: {
     readonly all: readonly string[];
-    readonly favorites: readonly string[];
     readonly unpublished: readonly string[];
   };
   readonly leads: ReadonlyMap<string, PageLead>;
@@ -65,7 +86,6 @@ export async function getHomePages(
   const marked = pages.filter((one) => favorites.has(one.id));
   const shown = {
     all: first([...marked, ...pages.filter((one) => !favorites.has(one.id))]),
-    favorites: first(marked),
     unpublished: first(
       pages.filter(
         (one) =>

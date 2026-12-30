@@ -103,14 +103,14 @@ test("portada: los pasos que ya existen llevan a su pantalla, según el permiso 
     },
   });
   expect(pagina.status()).toBe(201);
-  // With the first page the steps go away: the home shows the page and the data, and leads to them.
+  // With the first page the steps go away: the home shows the page and what was done, and leads to them.
   await page.goto(PORTADA);
   await expect(page.locator("li[data-step]")).toHaveCount(0);
-  const paginas = page.getByRole("region", { name: "Páginas", exact: true });
+  const paginas = page.getByRole("region", { name: "Tus páginas", exact: true });
   await expect(paginas.getByText("Borrador")).toBeVisible();
-  const datos = page.getByRole("region", { name: "Datos", exact: true });
+  const datos = page.getByRole("region", { name: "Lo último del equipo", exact: true });
   await expect(datos.getByRole("link", { name: "Ventas de la portada" })).toBeVisible();
-  await expect(datos.getByText("Fuente de la portada")).toBeVisible();
+  await expect(datos.getByRole("link", { name: "Fuente de la portada" })).toBeVisible();
   await paginas.getByRole("link", { name: "Ver todas" }).click();
   await page.waitForURL(`**${PORTADA}/pages`);
   await expect(page.getByRole("link", { name: "Página de la portada", exact: true })).toBeVisible();

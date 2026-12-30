@@ -107,16 +107,18 @@ export async function getHomeCounts(
   return { connections, datasets };
 }
 
-/** What a row of the home says about a page, besides what the list of pages knows. */
+/** The last version of a page: who saved it, when, and which one it is, to publish it. */
 export interface HomePageDetail {
-  updatedAt: Date;
-  /** Who saved its versions, the most recent first. */
-  people: readonly string[];
+  versionId: string;
+  number: number;
+  savedAt: Date;
+  /** `null` if the account no longer exists. */
+  person: string | null;
 }
 
 /**
- * When each page changed and who works on it. Only for whoever edits pages, like the author of a
- * version (`listPageVersions`): the others receive nothing.
+ * The last version of each page. Only for whoever edits pages, like the author of a version
+ * (`listPageVersions`): the others receive nothing.
  */
 export async function getHomePageDetails(
   db: DatabaseExecutor,
@@ -127,28 +129,26 @@ export async function getHomePageDetails(
   if (pageIds.length === 0 || !can(actor, "page.edit", { type: "page", workspaceId })) {
     return new Map();
   }
-  const mine = and(
-    eq(page.workspaceId, workspaceId),
-    inArray(page.id, [...pageIds]),
-    isNull(page.deletedAt),
-  );
-  const [pages, authors] = await Promise.all([
-    db.select({ id: page.id, updatedAt: page.updatedAt }).from(page).where(mine),
-    db
-      .select({ pageId: pageVersion.pageId, name: user.name })
-      .from(pageVersion)
-      .innerJoin(page, eq(page.id, pageVersion.pageId))
-      .innerJoin(user, eq(user.id, pageVersion.authorId))
-      .where(mine)
-      .groupBy(pageVersion.pageId, user.id, user.name)
-      .orderBy(desc(sql`max(${pageVersion.createdAt})`), user.id),
-  ]);
-  return new Map(
-    pages.map(({ id, updatedAt }) => [
-      id,
-      { updatedAt, people: authors.filter((a) => a.pageId === id).map((a) => a.name) },
-    ]),
-  );
+  const rows = await db
+    .selectDistinctOn([pageVersion.pageId], {
+      pageId: pageVersion.pageId,
+      versionId: pageVersion.id,
+      number: pageVersion.number,
+      savedAt: pageVersion.createdAt,
+      person: user.name,
+    })
+    .from(pageVersion)
+    .innerJoin(page, eq(page.id, pageVersion.pageId))
+    .leftJoin(user, eq(user.id, pageVersion.authorId))
+    .where(
+      and(
+        eq(page.workspaceId, workspaceId),
+        inArray(page.id, [...pageIds]),
+        isNull(page.deletedAt),
+      ),
+    )
+    .orderBy(pageVersion.pageId, desc(pageVersion.number));
+  return new Map(rows.map(({ pageId, ...detail }) => [pageId, detail]));
 }
 
 /** The cap of datasets looked at, like that of their list. */
@@ -159,8 +159,8 @@ export interface HomeDataset {
   name: string;
   /** `null` in a dataset that reads from other saved datasets. */
   connection: { name: string; connectorId: string } | null;
-  /** The rows of its saved copy; `null` if it is read live. */
-  rows: number | null;
+  /** It is served from a copy, which can be refreshed from here. */
+  saved: boolean;
   /** When its data were last read from the source; `null` if they never were. */
   readAt: Date | null;
   /** `failed`: the last read did not work. `late`: its copy is older than what is expected of it. */
@@ -196,7 +196,6 @@ export async function getHomeDatasets(
       failedAt: datasetSaved.failedAt,
       expectedSeconds: datasetSaved.expectedSeconds,
       copyAt: datasetCopy.readAt,
-      copyRows: datasetCopy.rowCount,
       liveAt: lastRun(sql`r."status" = 'succeeded' and not r."from_cache"`),
       brokenAt: lastRun(sql`r."status" = 'failed' and r."error_code" = 'source_error'`),
       updatedAt: dataset.updatedAt,
@@ -228,7 +227,7 @@ export async function getHomeDatasets(
           row.connectionName === null || row.connectorId === null
             ? null
             : { name: row.connectionName, connectorId: row.connectorId },
-        rows: saved ? row.copyRows : null,
+        saved,
         readAt,
         state: failed ? "failed" : late ? "late" : "ok",
       } satisfies HomeDataset,

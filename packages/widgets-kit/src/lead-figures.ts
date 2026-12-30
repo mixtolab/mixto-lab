@@ -4,7 +4,7 @@
  * share (`value` or `values`, `against` and `goal`; `goodWhen`, `label` and the shape of the value)
  * and writes them with the same functions, so both places say the same.
  */
-import { resolveFormat } from "@mixto/core/format";
+import { resolveFormat, tolerantFormatter } from "@mixto/core/format";
 import type { WidgetFormat, WidgetResult } from "@mixto/widgets";
 import { choice, flag, formOf, GOOD_WHEN, type GoodWhen, option } from "./choices";
 import { columnLabel } from "./name";
@@ -17,6 +17,7 @@ import {
   type Writers,
   writers,
 } from "./numbers";
+import { trendOf } from "./spark";
 
 export interface LeadFigure {
   /** The name of its field: only to tell one from another. */
@@ -38,6 +39,13 @@ export interface LeadFigure {
   readonly goal: ReturnType<Writers["progress"]> | null;
 }
 
+/** One indicator per value, or one for the whole widget. */
+function optionsAt(options: unknown, position: number) {
+  const each = option(options, "indicators");
+  const own = Array.isArray(each) ? each[position] : options;
+  return { own, form: { ...formOf(own), abbreviate: formOf(options).abbreviate } };
+}
+
 /** In the order of the widget. Empty if it has no row, or its slots are others. */
 export function leadFigures(
   main: WidgetResult,
@@ -49,14 +57,8 @@ export function leadFigures(
   const fields = main.slots[slot] ?? [];
   if (row === undefined) return [];
   const write = writers(format);
-  const each = option(options, "indicators");
   return fields.map((field, position) => {
-    // One indicator per value, or one for the whole widget.
-    const own = Array.isArray(each) ? each[position] : options;
-    const form = {
-      ...formOf(own),
-      abbreviate: formOf(options).abbreviate,
-    };
+    const { own, form } = optionsAt(options, position);
     const at = slotIndex(main, slot, position);
     const column = main.columns[at];
     const value = row[at];
@@ -99,5 +101,41 @@ export function leadFigures(
             },
       goal: goalAt < 0 || progress === null ? null : write.progress(progress),
     };
+  });
+}
+
+export interface LeadPoint {
+  /** Its date, as an axis writes it: without repeating the year. */
+  readonly at: string;
+  readonly value: number;
+  readonly text: string;
+}
+
+/**
+ * How each figure is coming along, in the order of `leadFigures`: the additional `trend` shape the
+ * indicators draw as a sparkline. Empty for a figure that has none.
+ */
+export function leadTrends(
+  history: WidgetResult | undefined,
+  options: unknown,
+  count: number,
+  format: WidgetFormat,
+): (readonly LeadPoint[])[] {
+  const write = writers(format);
+  const formatter = tolerantFormatter(format.environment);
+  return Array.from({ length: count }, (_, position) => {
+    const trend = trendOf(history, position);
+    if (history === undefined || trend === null) return [];
+    const dates = trend.points.map((point) => point.axis);
+    const date = formatter.dateAxis(dates) ?? write.of(history.columns[trend.axisColumn]);
+    const value = write.value(
+      history.columns[trend.valueColumn],
+      optionsAt(options, position).form,
+    );
+    return trend.points.map((point) => ({
+      at: date(point.axis),
+      value: point.value,
+      text: value(point.raw),
+    }));
   });
 }

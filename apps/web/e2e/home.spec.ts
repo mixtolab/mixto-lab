@@ -1,6 +1,6 @@
 /**
- * The home of a workspace that already has pages (ADR 0306): the figure of each one without opening
- * it, what is left to publish and the icon each page is recognized by.
+ * The home of a workspace that already has pages (ADR 0306): the figures of one with its
+ * chart, what is left to do and the icon each page is recognized by.
  */
 import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
@@ -23,46 +23,76 @@ async function withSample(page: Page): Promise<void> {
 const sideways = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
-test("on a computer, the home shows the figures of a page and what is left to publish", async ({
+const sample = (page: Page) => page.getByRole("region", { name: "Cifras de Ventas de ejemplo" });
+const list = (page: Page) => page.getByRole("region", { name: "Tus páginas" });
+const todo = (page: Page) => page.getByRole("region", { name: "Por resolver" });
+
+/** Saves a page through the door the editor uses. */
+async function newPage(page: Page, name: string, slug: string, document: unknown) {
+  const created = await page.request.post(`/api/w/${ESPACIO.direccion}/pages`, {
+    data: { name, slug, icon: "truck", document },
+  });
+  expect(created.status()).toBe(201);
+  const { page: made, version } = (await created.json()) as {
+    page: { id: string };
+    version: { id: string };
+  };
+  return { id: made.id, versionId: version.id };
+}
+const EMPTY = { schemaVersion: 1, title: "A", datasets: {}, variables: {}, widgets: [] };
+
+test("on a computer, a figure of the page in sight chooses what the chart shows", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await withSample(page);
-  const pages = page.getByRole("region", { name: "Páginas", exact: true });
-  const row = pages.getByRole("row").filter({ hasText: "Ventas de ejemplo" });
-  await expect(row.getByText("Publicada")).toBeVisible();
-  await expect(row.getByText(/\d.*CLP/)).toBeVisible();
-  // The strip: the same first figure and the others of the page.
-  const strip = page.getByRole("region", { name: "Cifras de Ventas de ejemplo" });
-  await expect(strip.getByText("Unidades")).toBeVisible();
-  await expect(strip.getByText(/\d.*CLP/).first()).toBeVisible();
+  const lead = sample(page);
+  await expect(lead.getByRole("button", { name: /Venta.*CLP/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  // The chart says its values in a table, for whoever does not see it.
+  await expect(lead.getByRole("table", { name: "Venta", exact: true })).toBeAttached();
+  await lead.getByRole("button", { name: /Unidades/ }).click();
+  await expect(lead.getByRole("table", { name: "Unidades", exact: true })).toBeAttached();
+  await expect(lead.getByRole("table")).toHaveCount(1);
+  await lead.getByRole("link", { name: "Abrir" }).click();
+  await page.waitForURL(`**${HOME}/p/ventas-de-ejemplo`);
+});
 
-  // Another page, not published: it has its place in the tab and among what to review.
-  const created = await page.request.post(`/api/w/${ESPACIO.direccion}/pages`, {
-    data: {
-      name: "A medio hacer",
-      slug: "a-medio-hacer",
-      icon: "truck",
-      document: { schemaVersion: 1, title: "A", datasets: {}, variables: {}, widgets: [] },
-    },
+test("what is left to publish is published from the home", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await withSample(page);
+  await newPage(page, "A medio hacer", "a-medio-hacer", EMPTY);
+  const { id, versionId } = await newPage(page, "Despachos", "despachos", EMPTY);
+  const api = `/api/w/${ESPACIO.direccion}/pages/${id}`;
+  const first = await page.request.post(`${api}/versions/${versionId}/publish`, { data: {} });
+  expect(first.ok()).toBe(true);
+  const second = await page.request.post(`${api}/versions`, {
+    data: { document: EMPTY, baseNumber: 1 },
   });
-  expect(created.status()).toBe(201);
+  expect(second.status()).toBe(201);
   await page.goto(HOME);
-  await expect(
-    page.getByRole("region", { name: "Por revisar" }).getByText("A medio hacer es borrador"),
-  ).toBeVisible();
-  await pages.getByText("Sin publicar 1").click();
-  await expect(pages.getByRole("link", { name: "A medio hacer" })).toBeVisible();
-  await expect(pages.getByRole("link", { name: "Ventas de ejemplo" })).toHaveCount(0);
+  await expect(todo(page).getByText("Termina A medio hacer")).toBeVisible();
+  const row = list(page).getByRole("listitem").filter({ hasText: "Despachos" });
+  await expect(row.getByText("Tiene cambios sin publicar")).toBeVisible();
+  const answer = page.waitForResponse((one) => one.url().endsWith("/publish"));
+  await todo(page).getByRole("button", { name: "Publicar" }).click();
+  expect((await answer).status()).toBe(200);
+  await expect(todo(page).getByRole("listitem").filter({ hasText: "Despachos" })).toHaveCount(0);
+  await expect(row.getByText("Tiene cambios sin publicar")).toHaveCount(0);
+  const after = (await (await page.request.get(api)).json()) as {
+    published: { number: number };
+  };
+  expect(after.published.number).toBe(2);
   expect(await sideways(page)).toBeLessThanOrEqual(0);
 });
 
 test("on a phone, the home fits and each page keeps its figure", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await withSample(page);
-  const pages = page.getByRole("region", { name: "Páginas", exact: true });
-  const row = pages.getByRole("row").filter({ hasText: "Ventas de ejemplo" });
-  await expect(row.getByText(/\d.*CLP/)).toBeVisible();
+  await expect(list(page).getByText(/\d.*CLP/)).toBeVisible();
+  await expect(sample(page).getByText("Unidades")).toBeVisible();
   expect(await sideways(page)).toBeLessThanOrEqual(0);
 });
 

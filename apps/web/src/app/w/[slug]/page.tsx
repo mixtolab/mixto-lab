@@ -1,16 +1,18 @@
+import { tintOf } from "@mixto/widgets-kit/tint";
 import { Database, LayoutDashboard, Plug, Plus, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
+import { ConnectorIcon } from "@/components/connections/connector-icon";
 import { buttonSecondary } from "@/components/forms/classes";
 import { ActivityPanel } from "@/components/home/activity-panel";
-import { DataPanel } from "@/components/home/data-panel";
 import { FiguresProvider } from "@/components/home/figures";
-import { KeyFigures } from "@/components/home/key-figures";
-import { type HomePageRow, PagesPanel } from "@/components/home/pages-panel";
-import { type ReviewItem, ReviewPanel } from "@/components/home/review-panel";
+import { HomeBoard } from "@/components/home/home-board";
+import type { HomePageRow } from "@/components/home/page-list";
 import { SamplePanel } from "@/components/home/sample-panel";
 import { type NextStep, NextSteps, SourcesPanel, StepsPanel } from "@/components/home/start";
+import type { Todo } from "@/components/home/todo";
 import { PageHeader } from "@/components/page-header";
+import { PageTile } from "@/components/page-tile";
 import { Panel } from "@/components/panel";
 import { type Stat, StatStrip } from "@/components/stat-strip";
 import { buttonPrimary } from "@/components/state-panel";
@@ -39,10 +41,8 @@ import { sampleConnectorId } from "@/server/sample/connector";
 
 /** How many rows each list of the home shows. */
 const SHOWN = 6;
-/** And how many of each kind of thing to review. */
-const REVIEWED = 4;
-
-const capital = (text: string) => text.charAt(0).toLocaleUpperCase() + text.slice(1);
+/** And how many things done by the team. */
+const TOLD = 4;
 
 /**
  * Workspace home (ADR 0306): the figures of its pages, what there is to open, what needs someone
@@ -74,11 +74,11 @@ export default async function WorkspaceHome({ params }: { params: Promise<{ slug
         }))
       : null,
     getHomeDatasets(db, actor, workspace.id, now),
-    getHomeActivity(db, actor, workspace.id, SHOWN),
+    getHomeActivity(db, actor, workspace.id, TOLD),
     getAppFormat(workspace),
   ]);
   const pages = home?.pages ?? [];
-  const shown = home?.shown ?? { all: [], favorites: [], unpublished: [] };
+  const shown = home?.shown ?? { all: [], unpublished: [] };
   const byId = new Map(pages.map((page) => [page.id, page]));
   const listed = [...new Set(Object.values(shown).flat())].flatMap((id) => byId.get(id) ?? []);
   const details = await getHomePageDetails(
@@ -92,39 +92,30 @@ export default async function WorkspaceHome({ params }: { params: Promise<{ slug
     page.published === null ? hrefOf(`/pages/${page.id}`) : pageHref(workspace.slug, page.slug);
 
   const firstName = ctx.viewer.name.trim().split(/\s+/)[0] ?? ctx.viewer.name;
-  const header = (
-    <PageHeader
-      title={t(`greeting.${partOfDay(now, workspace.timezone)}`, { name: firstName })}
-      subtitle={t("today", {
-        weekday: capital(format.date(now, "weekday")),
-        date: format.date(now, "long"),
-        workspace: workspace.name,
-      })}
-      actions={
-        <>
-          {canInvite ? (
-            <span className="contents max-sm:hidden">
-              <Link href={hrefOf("/settings/members")} className={buttonSecondary}>
-                <UserPlus aria-hidden className="size-4" />
-                {t("invite")}
-              </Link>
-            </span>
-          ) : null}
-          {canConnect ? (
-            <Link href={hrefOf("/connections/new")} className={buttonSecondary}>
-              <Plug aria-hidden className="size-4" />
-              {t("connect")}
-            </Link>
-          ) : null}
-          {editor && pages.length > 0 ? (
-            <Link href={hrefOf("/pages/new")} className={buttonPrimary}>
-              <Plus aria-hidden className="size-4" />
-              {t("newPage")}
-            </Link>
-          ) : null}
-        </>
-      }
-    />
+  const title = t(`greeting.${partOfDay(now, workspace.timezone)}`, { name: firstName });
+  const actions = (
+    <>
+      {canInvite ? (
+        <span className="contents max-sm:hidden">
+          <Link href={hrefOf("/settings/members")} className={buttonSecondary}>
+            <UserPlus aria-hidden className="size-4" />
+            {t("invite")}
+          </Link>
+        </span>
+      ) : null}
+      {canConnect ? (
+        <Link href={hrefOf("/connections/new")} className={buttonSecondary}>
+          <Plug aria-hidden className="size-4" />
+          {t("connect")}
+        </Link>
+      ) : null}
+      {editor && pages.length > 0 ? (
+        <Link href={hrefOf("/pages/new")} className={buttonPrimary}>
+          <Plus aria-hidden className="size-4" />
+          {t("newPage")}
+        </Link>
+      ) : null}
+    </>
   );
 
   const registry = getConnectorRegistry();
@@ -139,7 +130,11 @@ export default async function WorkspaceHome({ params }: { params: Promise<{ slug
     const offersSample = canConnect && canQuery && editor && upload !== undefined;
     return (
       <div className="flex flex-col gap-4">
-        {header}
+        <PageHeader
+          title={title}
+          subtitle={canConnect || editor ? t("emptySubtitle") : null}
+          actions={actions}
+        />
         <div
           className={`grid items-start gap-4 ${canConnect ? "lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]" : ""}`}
         >
@@ -176,20 +171,35 @@ export default async function WorkspaceHome({ params }: { params: Promise<{ slug
     );
   }
 
-  const rows: HomePageRow[] = listed.map((page) => ({
-    id: page.id,
-    slug: page.slug,
-    name: page.name,
-    icon: page.icon,
-    href: openHref(page),
-    status: pageStatus(page),
-    favorite: home?.favorites.has(page.id) === true,
-    people: details.get(page.id)?.people ?? [],
-  }));
+  const rows: HomePageRow[] = shown.all.flatMap((id) => {
+    const page = byId.get(id);
+    if (page === undefined) return [];
+    const saved = details.get(id);
+    return [
+      {
+        id,
+        slug: page.slug,
+        name: page.name,
+        icon: page.icon,
+        href: openHref(page),
+        status: pageStatus(page),
+        favorite: home?.favorites.has(id) === true,
+        detail:
+          saved === undefined
+            ? page.folder
+            : t(saved.person === null ? "pages.saved" : "pages.savedBy", {
+                when: format.relative(saved.savedAt, now),
+                person: saved.person ?? "",
+              }),
+      },
+    ];
+  });
   const leads = Object.fromEntries(home?.leads ?? []);
-  // The strip is that of the first page of the list that has several figures: a favorite, if any.
-  const main = shown.all.find((id) => (leads[id]?.count ?? 0) > 1);
-  const mainPage = main === undefined ? undefined : byId.get(main);
+  // The page in sight is the first of the list with several figures: a favorite, if any.
+  const first =
+    shown.all.find((id) => (leads[id]?.count ?? 0) > 1) ??
+    shown.all.find((id) => leads[id] !== undefined) ??
+    null;
 
   const small = "size-3.5";
   const stats: Stat[] = [
@@ -209,35 +219,74 @@ export default async function WorkspaceHome({ params }: { params: Promise<{ slug
         ],
   );
 
-  const stopped: ReviewItem[] = datasets
+  const stopped = datasets
     .filter((one) => one.state !== "ok")
-    .slice(0, REVIEWED)
-    .map((one) => ({
-      id: one.id,
-      href: datasetPageHref(workspace.slug, one.id),
-      text: t(one.state === "late" ? "review.late" : "review.failed", { name: one.name }),
-      detail: one.readAt === null ? null : format.relative(one.readAt, now),
-      person: null,
-      tone: one.state === "late" ? "warning" : "danger",
-    }));
-  const unpublished: ReviewItem[] = !editor
-    ? []
-    : shown.unpublished.slice(0, REVIEWED).flatMap((id) => {
-        const page = byId.get(id);
-        const detail = details.get(id);
-        if (page === undefined) return [];
-        const draft = page.published === null;
-        return [
-          {
-            id,
-            href: hrefOf(`/pages/${id}`),
-            text: t(draft ? "review.draft" : "review.changes", { name: page.name }),
-            detail: detail ? format.relative(detail.updatedAt, now) : null,
-            person: detail?.people[0] ?? null,
-            tone: draft ? ("neutral" as const) : ("warning" as const),
-          },
-        ];
-      });
+    .map((one): Todo => {
+      const manifest = one.connection ? registry.get(one.connection.connectorId)?.manifest : null;
+      const failed = one.state === "failed";
+      return {
+        key: `data ${one.id} ${one.readAt?.getTime() ?? 0}`,
+        icon: (
+          <ConnectorIcon
+            svg={manifest?.icon}
+            family={manifest?.family}
+            tint={tintOf(one.connection?.connectorId ?? one.id)}
+          />
+        ),
+        title: t(failed ? "todo.failed" : "todo.late", { name: one.name }),
+        detail:
+          one.readAt === null
+            ? t("todo.neverRead")
+            : t("todo.lastRead", { when: format.relative(one.readAt, now) }),
+        href: datasetPageHref(workspace.slug, one.id),
+        go: t("todo.seeData"),
+        // Only a saved copy is read from here; a live one is read by whoever opens its page.
+        ...(one.saved
+          ? {
+              act: {
+                kind: "refresh" as const,
+                datasetId: one.id,
+                label: t(failed ? "todo.retry" : "todo.refresh"),
+                busy: t("todo.reading"),
+                failed: t("todo.readFailed"),
+              },
+            }
+          : {}),
+      };
+    });
+  const unpublished = shown.unpublished.flatMap((id): Todo[] => {
+    const page = byId.get(id);
+    const saved = details.get(id);
+    if (page === undefined || saved === undefined) return [];
+    const draft = page.published === null;
+    const when = format.relative(saved.savedAt, now);
+    return [
+      {
+        key: `page ${id} ${saved.number}`,
+        icon: <PageTile slug={page.slug} icon={page.icon} large />,
+        title: t(draft ? "todo.draft" : "todo.changes", { name: page.name }),
+        detail: t(saved.person === null ? "pages.saved" : "pages.savedBy", {
+          when,
+          person: saved.person ?? "",
+        }),
+        href: hrefOf(`/pages/${id}`),
+        go: t(draft ? "todo.resume" : "todo.seeChanges"),
+        ...(draft
+          ? {}
+          : {
+              act: {
+                kind: "publish" as const,
+                pageId: id,
+                versionId: saved.versionId,
+                number: saved.number,
+                label: t("todo.publish"),
+                busy: t("todo.publishing"),
+                failed: t("todo.publishFailed"),
+              },
+            }),
+      },
+    ];
+  });
   const next: NextStep[] =
     pages.length > 1
       ? []
@@ -265,68 +314,29 @@ export default async function WorkspaceHome({ params }: { params: Promise<{ slug
         weekStart: workspace.weekStart,
       }}
     >
-      <div className="flex flex-col gap-4">
-        {header}
-        <div className="enter-block">
-          {main !== undefined && mainPage !== undefined ? (
-            <KeyFigures
-              pageId={main}
-              name={mainPage.name}
-              href={openHref(mainPage)}
-              count={leads[main]?.count ?? 0}
-            />
-          ) : (
-            <StatStrip label={t("stats.label")} stats={stats} />
-          )}
-        </div>
-        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
-          <div className="enter-block flex min-w-0 flex-col gap-4">
-            <PagesPanel
-              rows={rows}
-              shown={shown}
-              counts={{
-                all: pages.length,
-                favorites: pages.filter((page) => home?.favorites.has(page.id)).length,
-                unpublished: editor
-                  ? pages.filter((page) => pageStatus(page) !== "published").length
-                  : 0,
-              }}
-              editor={editor}
-              allHref={hrefOf("/pages")}
-            />
-            {canQuery ? (
-              <DataPanel
-                slug={workspace.slug}
-                datasets={datasets.slice(0, SHOWN)}
-                drawingOf={(id) => registry.get(id)?.manifest}
-                format={format}
-                now={now}
-              />
-            ) : null}
-          </div>
-          <div className="enter-block flex min-w-0 flex-col gap-4">
-            {next.length === 0 ? null : <NextSteps steps={next} />}
-            <ReviewPanel
-              stopped={stopped}
-              unpublished={unpublished}
-              pageIds={shown.all}
-              pages={shown.all.flatMap((id) => {
-                const page = byId.get(id);
-                return page === undefined ? [] : [{ id, name: page.name, href: openHref(page) }];
-              })}
-            />
-            {activity.length === 0 ? null : (
-              <ActivityPanel
-                items={activity}
-                hrefOf={targetHref}
-                auditHref={ctx.allowed("audit.view") ? hrefOf("/settings/audit") : null}
-                format={format}
-                now={now}
-              />
-            )}
-          </div>
-        </div>
-      </div>
+      <HomeBoard
+        slug={workspace.slug}
+        title={title}
+        actions={actions}
+        rows={rows}
+        leads={leads}
+        first={first}
+        todos={[...stopped, ...unpublished]}
+        editor={editor}
+        allHref={hrefOf("/pages")}
+        fallback={<StatStrip label={t("stats.label")} stats={stats} />}
+      >
+        {next.length === 0 ? null : <NextSteps steps={next} />}
+        {activity.length === 0 ? null : (
+          <ActivityPanel
+            items={activity}
+            hrefOf={targetHref}
+            auditHref={ctx.allowed("audit.view") ? hrefOf("/settings/audit") : null}
+            format={format}
+            now={now}
+          />
+        )}
+      </HomeBoard>
     </FiguresProvider>
   );
 }

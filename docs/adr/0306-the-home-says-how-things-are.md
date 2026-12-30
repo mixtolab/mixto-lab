@@ -14,20 +14,31 @@ one has to open each thing.
 1. **Recent pages as cards with a small chart each.** It fills the screen and says little: seven lines
    without an axis are not compared with each other.
 2. **A home each person arranges.** It asks for work before giving anything.
-3. **A dense list: each page with its figure, next to what needs someone.**
+3. **Tables of the pages, of the data and of what to review.** It was built and taken out: everything
+   weighed the same, and the data that is well said nothing.
+4. **One page in sight, the others in a list, and what needs someone with the button that solves it.**
 
 ## Decision
 
-Option 3. In this order: the figures of one page, the pages, the data, what to review and what was done
-lately.
+Option 4. The home answers two questions: how is it going, and what do I have to do.
 
-- **The figure of a page is the first of its first indicator widget**, as it opens. Nothing is
-  declared apart. The app knows it by the category of the type and not by its name, and asks for it
-  after drawing the home, through the same door as the viewer: same permission, same cache.
-- **The strip on top is that of the first page with several figures**, favorites first.
-- **Each block has its own permission.** Drafts, who works on a page and the activity are for
-  whoever edits; the data, for whoever queries. Whoever only reads sees the published pages and their
-  figures.
+- **A sentence says both** under the greeting: the change of the first figure and how many things are left.
+- **One page is in sight**, with up to four figures and one chart. Touching a figure changes the chart;
+  touching another page of the list puts it there. It opens with the first page with several figures,
+  favorites first.
+- **The figures are those of the first indicator widget of the page**, as it opens. Nothing is declared
+  apart. The app knows it by the category of the type and not by its name, and asks for it after drawing
+  the home, through the same door as the viewer: same permission, same cache.
+- **The chart is the `trend` shape the widget already brings.** The bars behind are the same page asked
+  for again with the dates it is compared with, and only for the one in sight. They are drawn if both
+  sides have the same number of dates; if not, they would not match.
+- **What is left to do is solved there**: publishing a page and reading a saved copy again happen without
+  leaving the home, through the doors that already existed. What cannot be solved in one click opens its
+  place.
+- **What is well is not listed.** A dataset only shows up when it stopped or is late; the state of a
+  page, when it has something to publish.
+- **Each block has its own permission.** Drafts, who saved a page and the activity are for whoever edits;
+  the data, for whoever queries. Whoever only reads sees the published pages and their figures.
 - **A dataset is «stopped» if its last read from the source failed**, and «late» if its saved copy is
   older than what is expected of it. Attempts of a draft do not count: nobody depends on it.
 - **The activity is read from the audit log**, only what creates, changes or publishes something that
@@ -40,6 +51,8 @@ lately.
 
 ## What is missing
 
+- The bars of the period before need the page to go by one date variable. A page that compares another way
+  is drawn without them.
 - The figure is asked with the values the page opens with, not with those each person last chose.
 - With `QUERY_MAX_ROWS` too low to compare, the figure is shown without its change (as in ADR 0304).
 - The first figure of a page of the declared model (`modelData`) is asked for the same way, and has not

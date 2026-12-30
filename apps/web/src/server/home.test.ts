@@ -180,7 +180,7 @@ const MINUTE = 60_000;
 const NOW = new Date("2026-05-10T12:00:00Z");
 const ago = (minutes: number) => new Date(NOW.getTime() - minutes * MINUTE);
 
-describe("who works on each page of the home", () => {
+describe("the last version of each page of the home", () => {
   const version = (pageId: string, number: number, authorId: string | null, at: Date) =>
     db.insert(pageVersion).values({
       workspaceId,
@@ -193,19 +193,20 @@ describe("who works on each page of the home", () => {
       createdAt: at,
     });
 
-  it("the authors of its versions, the last one first and each one once", async () => {
+  it("its last version, with who saved it and when", async () => {
     const id = await newPage(workspaceId);
     await version(id, 1, admin.userId, ago(30));
     await version(id, 2, editor.userId, ago(20));
-    await version(id, 3, admin.userId, ago(10));
-    const alone = await newPage(workspaceId);
-    const details = await getHomePageDetails(db, editor, workspaceId, [id, alone]);
-    expect(details.get(id)?.people).toEqual(["ada", "eli"]);
-    expect(details.get(alone)?.people).toEqual([]);
+    const orphan = await newPage(workspaceId);
+    await version(orphan, 1, null, ago(5));
+    const details = await getHomePageDetails(db, editor, workspaceId, [id, orphan]);
+    expect(details.get(id)).toMatchObject({ number: 2, person: "eli", savedAt: ago(20) });
+    expect(details.get(orphan)).toMatchObject({ number: 1, person: null });
   });
 
   it("nothing for whoever only reads, nor of a deleted page or of another workspace", async () => {
     const id = await newPage(workspaceId);
+    await version(id, 1, admin.userId, ago(1));
     const elsewhere = await newPage(otherWorkspaceId);
     expect((await getHomePageDetails(db, viewer, workspaceId, [id])).size).toBe(0);
     expect([...(await getHomePageDetails(db, admin, workspaceId, [id, elsewhere])).keys()]).toEqual(
@@ -299,11 +300,11 @@ describe("how the data of the home are", () => {
     await save("Sin plazo", 9000, {});
     await save("Caído", 20, { failedAt: ago(1), error: { code: "source_error" } });
     const list = await getHomeDatasets(db, editor, workspaceId, NOW);
-    expect(list.map(({ name, state, rows }) => [name, state, rows])).toEqual([
-      ["Caído", "failed", 21504],
-      ["Atrasado", "late", 21504],
-      ["Al día", "ok", 21504],
-      ["Sin plazo", "ok", 21504],
+    expect(list.map(({ name, state, saved }) => [name, state, saved])).toEqual([
+      ["Caído", "failed", true],
+      ["Atrasado", "late", true],
+      ["Al día", "ok", true],
+      ["Sin plazo", "ok", true],
     ]);
   });
 

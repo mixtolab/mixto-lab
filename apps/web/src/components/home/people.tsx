@@ -27,21 +27,3 @@ export function Person({ name }: { name: string }) {
     </span>
   );
 }
-
-/** How many people are drawn before the rest becomes a number. */
-const DRAWN = 3;
-
-export function People({ names }: { names: readonly string[] }) {
-  return (
-    <span className="inline-flex items-center -space-x-1.5">
-      {names.slice(0, DRAWN).map((name) => (
-        <Person key={name} name={name} />
-      ))}
-      {names.length > DRAWN ? (
-        <span className="numeric pl-2.5 text-caption text-muted-foreground">
-          +{names.length - DRAWN}
-        </span>
-      ) : null}
-    </span>
-  );
-}

@@ -82,15 +82,14 @@
       "afternoon": "Good afternoon, {name}",
       "evening": "Good evening, {name}"
     },
-    "today": "{weekday}, {date} · {workspace}",
     "invite": "Invite",
     "connect": "Connect data",
     "newPage": "New page",
     "figures": {
       "label": "Figures of {page}",
-      "missing": "It could not be read",
-      "against": "against before",
-      "againstPeriod": "against the period before",
+      "dates": "{from} – {to}",
+      "open": "Open",
+      "missing": "Its figures could not be read. Open it to see why.",
       "goal": "{percent} of the goal"
     },
     "done": "Done",
@@ -142,55 +141,20 @@
       "invite": "Invite your team"
     },
     "pages": {
-      "title": "Pages",
-      "empty": "No published pages yet.",
+      "title": "Your pages",
+      "empty": "There are no published pages yet.",
       "see": "See all",
-      "tabsLabel": "Which pages to show",
-      "tabs": {
-        "all": "All {count}",
-        "favorites": "Favorites {count}",
-        "unpublished": "Unpublished {count}"
-      },
-      "page": "Page",
-      "status": "Status",
-      "figure": "Figure",
-      "change": "Change",
-      "asOf": "Data as of",
-      "team": "Team",
+      "open": "Open {name}",
       "favorite": "Favorite",
+      "saved": "Saved {when}",
+      "savedBy": "Saved {when} by {person}",
       "states": {
         "draft": "Draft",
-        "published": "Published",
-        "changes": "Changed"
+        "changes": "Has unpublished changes"
       }
     },
-    "data": {
-      "title": "Data",
-      "empty": "No datasets yet.",
-      "see": "See all",
-      "dataset": "Dataset",
-      "connection": "Connection",
-      "rows": "Rows",
-      "read": "Updated",
-      "failed": "Failed",
-      "late": "Late",
-      "never": "Not read yet",
-      "savedSources": "Saved data"
-    },
-    "review": {
-      "title": "To review",
-      "stopped": "Stopped data",
-      "unpublished": "Unpublished",
-      "goals": "Below the goal",
-      "failed": "{name} could not be read",
-      "late": "{name} is late",
-      "draft": "{name} is a draft",
-      "changes": "{name} has changes",
-      "belowGoal": "{name}: {percent} of the goal",
-      "nothing": "Nothing pending."
-    },
     "activity": {
-      "title": "Recent activity",
+      "title": "Latest from the team",
       "see": "See all",
       "someone": "Someone",
       "other": {
@@ -209,7 +173,44 @@
         "datasetPublished": "<who>You</who> updated the data <what>{target}</what>",
         "connectionCreated": "<who>You</who> connected <what>{target}</what>"
       }
-    }
+    },
+    "chart": {
+      "date": "Date",
+      "current": "This period",
+      "before": "The period before",
+      "was": "was {value}"
+    },
+    "summary": {
+      "change": "{name}: <b>{change}</b> against the period before.",
+      "points": "{name}: <b>{change} pp</b> against the period before.",
+      "todo": "{count, plural, =0 {Nothing left to do.} one {You have <b># thing to do</b>.} other {You have <b># things to do</b>.}}"
+    },
+    "todo": {
+      "title": "To do",
+      "failed": "{name} could not be read",
+      "late": "{name} is late",
+      "neverRead": "Never read yet",
+      "lastRead": "Last read {when}",
+      "seeData": "See the data",
+      "retry": "Try again",
+      "refresh": "Refresh",
+      "reading": "Reading…",
+      "readFailed": "It could not be read. Open the data to see why.",
+      "draft": "Finish {name}",
+      "resume": "Continue",
+      "changes": "{name} has unpublished changes",
+      "seeChanges": "See changes",
+      "publish": "Publish",
+      "publishing": "Publishing…",
+      "publishFailed": "It could not be published. Open the page to see why.",
+      "goal": "{name} is at {percent} of its goal",
+      "openPage": "Open page",
+      "clear": "All up to date",
+      "nothing": "Nothing left to do.",
+      "done": "Done: {title}",
+      "more": "See {count} more"
+    },
+    "emptySubtitle": "Connect your data and build your first page."
   },
   "states": {
     "loading": "Loading…",

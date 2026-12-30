@@ -1,6 +1,6 @@
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
 import { describe, expect, it } from "vitest";
-import { leadFigures } from "./lead-figures";
+import { leadFigures, leadTrends } from "./lead-figures";
 
 const format = {
   environment: { locale: "es", timeZone: "UTC", currency: "EUR", weekStart: 1 as const },
@@ -109,5 +109,35 @@ describe("the figures of an indicator outside its widget", () => {
       result({ rows: [[null, "0.25", null]], comparison: compared(["1000", "0.27"]) }),
     );
     expect(sales).toMatchObject({ text: "(missing)", change: null });
+  });
+});
+
+describe("how each figure of an indicator is coming along", () => {
+  const history = result({
+    columns: [column("week", { type: "date", role: "dimension" }), column("sales"), column("rate")],
+    rows: [
+      ["2026-01-12", "20", "0.5"],
+      ["2026-01-05", "10", null],
+    ],
+    slots: { axis: ["week"], values: ["sales", "rate"] },
+  });
+
+  it("goes with its own series, from oldest to newest, and is written like the figure", () => {
+    const [sales, rate] = leadTrends(
+      history,
+      { indicators: [{ format: "currency", decimals: 0 }, { format: "percent" }] },
+      2,
+      format,
+    );
+    expect(sales?.map((point) => point.value)).toEqual([10, 20]);
+    expect(flat(sales?.[1]?.text)).toBe("20 €");
+    // A week without a value is not drawn as a zero.
+    expect(rate?.map((point) => point.value)).toEqual([0.5]);
+    expect(new Set(sales?.map((point) => point.at)).size).toBe(2);
+  });
+
+  it("is empty without a series of its own or without any", () => {
+    expect(leadTrends(history, {}, 3, format)[2]).toEqual([]);
+    expect(leadTrends(undefined, {}, 2, format)).toEqual([[], []]);
   });
 });

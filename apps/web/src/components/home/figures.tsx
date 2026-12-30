@@ -6,7 +6,12 @@
  * limits are those. One that fails leaves its place empty; the page says why when it is opened.
  */
 import type { WidgetFormat, WidgetFormatEnvironment } from "@mixto/widgets";
-import { type LeadFigure, leadFigures } from "@mixto/widgets-kit/lead-figures";
+import {
+  type LeadFigure,
+  type LeadPoint,
+  leadFigures,
+  leadTrends,
+} from "@mixto/widgets-kit/lead-figures";
 import { useTranslations } from "next-intl";
 import {
   createContext,
@@ -27,6 +32,13 @@ export interface Lead {
   readonly widget: string;
   readonly options: unknown;
   readonly count: number;
+  readonly trend: boolean;
+  readonly period: string | null;
+}
+
+interface Dates {
+  readonly from: string;
+  readonly to: string;
 }
 
 export type PageFigures =
@@ -35,10 +47,10 @@ export type PageFigures =
   | {
       readonly kind: "ready";
       readonly figures: readonly LeadFigure[];
-      /** The other side of the comparison, if it is between dates. */
-      readonly against: { readonly from: string; readonly to: string } | null;
-      /** When its data were read from their source. */
-      readonly asOf: string | null;
+      /** How each figure is coming along, in the same order. */
+      readonly trends: readonly (readonly LeadPoint[])[];
+      /** The dates of each side of the comparison, if it is between dates. */
+      readonly dates: { readonly current: Dates; readonly against: Dates | null } | null;
     };
 
 const LOADING: PageFigures = { kind: "loading" };
@@ -47,7 +59,13 @@ const NONE: PageFigures = { kind: "none" };
 const Figures = createContext<{
   of: (pageId: string) => PageFigures;
   ask: (pageIds: readonly string[]) => void;
-}>({ of: () => NONE, ask: () => {} });
+  /** The same page over the dates it is compared with. */
+  before: (pageId: string) => PageFigures;
+  askBefore: (pageId: string) => void;
+}>({ of: () => NONE, ask: () => {}, before: () => NONE, askBefore: () => {} });
+
+/** The place of a page over the dates it is compared with. */
+const past = (pageId: string) => `${pageId} before`;
 
 export function FiguresProvider({
   slug,
@@ -88,57 +106,69 @@ export function FiguresProvider({
     };
   }, []);
 
-  const ask = useCallback(
-    (pageIds: readonly string[]) => {
-      for (const id of pageIds) {
-        const lead = leads[id];
-        if (lead === undefined || asked.current.has(id)) continue;
-        const abort = new AbortController();
-        asked.current.set(id, abort);
-        const set = (value: PageFigures) => setFound((now) => ({ ...now, [id]: value }));
-        let arrived = false;
-        void httpDataSource(
-          `/api/w/${encodeURIComponent(slug)}/pages/${encodeURIComponent(id)}/data`,
+  /** Asks for a page once and leaves its figures under `key`. */
+  const load = useCallback(
+    (key: string, id: string, variables: Readonly<Record<string, unknown>>) => {
+      const lead = leads[id];
+      if (lead === undefined || asked.current.has(key)) return;
+      const abort = new AbortController();
+      asked.current.set(key, abort);
+      const set = (value: PageFigures) => setFound((now) => ({ ...now, [key]: value }));
+      let arrived = false;
+      void httpDataSource(`/api/w/${encodeURIComponent(slug)}/pages/${encodeURIComponent(id)}/data`)
+        .load(
+          { protocol: DATA_PROTOCOL, versionId: lead.versionId, variables, widgets: [lead.widget] },
+          (part) => {
+            if (part.status !== "ok") return;
+            const { main, extra } = part.data;
+            const figures = leadFigures(main, lead.options, format);
+            if (figures.length === 0) return;
+            arrived = true;
+            const periods =
+              main.comparison === undefined || "failed" in main.comparison
+                ? null
+                : main.comparison.periods;
+            set({
+              kind: "ready",
+              figures,
+              trends: leadTrends(extra.trend, lead.options, figures.length, format),
+              dates:
+                periods === null ? null : { current: periods.current, against: periods.comparison },
+            });
+          },
+          abort.signal,
         )
-          .load(
-            {
-              protocol: DATA_PROTOCOL,
-              versionId: lead.versionId,
-              variables: {},
-              widgets: [lead.widget],
-            },
-            (part) => {
-              if (part.status !== "ok") return;
-              const figures = leadFigures(part.data.main, lead.options, format);
-              if (figures.length === 0) return;
-              arrived = true;
-              const comparison = part.data.main.comparison;
-              set({
-                kind: "ready",
-                figures,
-                against:
-                  comparison === undefined || "failed" in comparison
-                    ? null
-                    : (comparison.periods?.comparison ?? null),
-                asOf: part.asOf ?? null,
-              });
-            },
-            abort.signal,
-          )
-          .then(() => {
-            if (!arrived && !abort.signal.aborted) set(NONE);
-          });
-      }
+        .then(() => {
+          if (!arrived && !abort.signal.aborted) set(NONE);
+        });
     },
     [leads, slug, format],
+  );
+
+  const ask = useCallback(
+    (pageIds: readonly string[]) => {
+      for (const id of pageIds) load(id, id, {});
+    },
+    [load],
+  );
+  const askBefore = useCallback(
+    (id: string) => {
+      const now = found[id];
+      const period = leads[id]?.period;
+      if (now?.kind !== "ready" || !now.dates?.against || !period || !leads[id]?.trend) return;
+      load(past(id), id, { [period]: { kind: "fixed", ...now.dates.against } });
+    },
+    [found, leads, load],
   );
 
   const value = useMemo(
     () => ({
       of: (id: string) => (leads[id] === undefined ? NONE : (found[id] ?? LOADING)),
       ask,
+      before: (id: string) => found[past(id)] ?? NONE,
+      askBefore,
     }),
-    [leads, found, ask],
+    [leads, found, ask, askBefore],
   );
   return <Figures.Provider value={value}>{children}</Figures.Provider>;
 }
@@ -148,4 +178,13 @@ export function useFigures(pageIds: readonly string[]): (pageId: string) => Page
   const { of, ask } = useContext(Figures);
   useEffect(() => ask(pageIds), [ask, pageIds]);
   return of;
+}
+
+/** The page over the dates it is compared with: asked for only of the one in sight. */
+export function useFiguresBefore(pageId: string | null): PageFigures {
+  const { before, askBefore } = useContext(Figures);
+  useEffect(() => {
+    if (pageId !== null) askBefore(pageId);
+  }, [askBefore, pageId]);
+  return pageId === null ? NONE : before(pageId);
 }

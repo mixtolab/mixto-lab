@@ -95,7 +95,8 @@ test("se arma y publica una página nueva completa sin salir de la app", async (
   await expect(enLaLista).toBeVisible();
 
   await page.goto(RAIZ);
-  await expect(page.getByRole("link", { name: es.home.steps.page.review })).toBeVisible();
+  const recientes = page.getByRole("region", { name: es.home.pages.title });
+  await expect(recientes.getByRole("link", { name: NOMBRE })).toBeVisible();
 
   // Opening a previous version says so, and on saving the drawn page is that one.
   await page.goto(`${RAIZ}/pages`);
