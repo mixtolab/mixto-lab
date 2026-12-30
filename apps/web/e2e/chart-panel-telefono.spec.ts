@@ -19,7 +19,7 @@ test("the chart is seen above its settings while it changes", async ({ page }) =
     {
       id: "line",
       type: "line-chart",
-      typeVersion: 5,
+      typeVersion: 6,
       title: "By store",
       layout: { phone: box, tablet: box, desktop: box },
       options: {},

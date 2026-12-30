@@ -22,14 +22,17 @@ comparison there were two curves and the subtraction was left to whoever looked.
   with its date. A difference counts only the rows where both sides are known.
 - **Figures that do not fit are never cut.** Days are put together by weeks, by two or by four, only
   when each row is one day after the other and the measure adds up. Months are not guessed from the
-  rows (ADR 0330). If they still do not fit, the chart goes back to its axis. An instant always goes
+  rows (ADR 0330). All the groups are as long and the last one ends on the last day; the days left
+  over go first, and without room their column does not tell its figure: added to another it would
+  look like more. If they still do not fit, the chart goes back to its axis. An instant always goes
   on an axis, which says how far one is from another.
 - **A gray or dashed line is what the line before it is compared with** when they are seen one at a
   time. What a goal is the goal of cannot be known from its name or its values; the order is chosen
   by whoever builds the page. In another unit or currency there is no difference to say.
 - **Whoever looks chooses what is drawn**: a row «vs …» puts that comparison behind the line, and a
   measure at the foot takes the place of the one that is seen. It is not saved.
-- **An area starts at zero by default**, so that its height says how much there is.
+- **An area starts at zero by default**, so that its height says how much there is. A stack with a
+  gap in only one of its parts goes straight: a curve would come off the one below.
 - **Version 6 of the type.** One made before keeps its axis and how it was drawn: nothing in a page
   moves on its own.
 

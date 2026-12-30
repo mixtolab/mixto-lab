@@ -535,3 +535,25 @@ describe("el clic en un widget de series (ADR 0205)", () => {
     expect(seriesPick(null, ["venta"])).toBeUndefined();
   });
 });
+
+describe("the curve of a line", () => {
+  const drawn = (a: readonly unknown[], b: readonly unknown[], stack: string | null) => {
+    const both = result("date", DAYS, { a, b }, { values: ["a", "b"] });
+    const series = partsOf(both, "values", [], { ...LINE, stack, area: true });
+    const option = seriesOption(both, plan({ series, smooth: true }));
+    return option.series.map((one) => "smooth" in one);
+  };
+
+  it("is there if it is asked for, also in a stack", () => {
+    expect(drawn(["1", "2", "3", "4"], ["1", "2", "3", "4"], null)).toEqual([true, true]);
+    expect(drawn(["1", "2", "3", "4"], ["1", "2", "3", "4"], "values")).toEqual([true, true]);
+    // All of them end on the same day: each one goes over the one below.
+    expect(drawn(["1", "2", "3", null], ["1", "2", "3", null], "values")).toEqual([true, true]);
+  });
+
+  it("is not in a stack cut in only one of its parts: the fill would come off the one below", () => {
+    expect(drawn(["1", "2", "3", "4"], ["1", null, "3", "4"], "values")).toEqual([false, false]);
+    // Without a stack each one goes on its own.
+    expect(drawn(["1", "2", "3", "4"], ["1", null, "3", "4"], null)).toEqual([true, true]);
+  });
+});

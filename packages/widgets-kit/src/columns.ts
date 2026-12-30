@@ -11,6 +11,8 @@ import { decimalsIn, toDecimals, toNumber } from "./numbers";
 export interface ColumnGroup {
   readonly from: number;
   readonly to: number;
+  /** Its texts do not fit, and are only said to a screen reader and on pointing at its rows. */
+  readonly untold?: true;
 }
 
 const DAY_MS = 86_400_000;
@@ -46,19 +48,23 @@ const ALONE = [1] as const;
 export const sizesOf = (daily: boolean, gathers: boolean): readonly number[] =>
   daily && gathers ? DAYS : ALONE;
 
-const split = (count: number, size: number): ColumnGroup[] =>
-  Array.from({ length: Math.ceil(count / size) }, (_, at) => ({
-    from: at * size,
-    to: Math.min(count, (at + 1) * size) - 1,
+/** Groups of one size up to the last row, so that the latest is whole: what is left goes first. */
+const split = (count: number, size: number): ColumnGroup[] => {
+  const left = count % size;
+  const whole = Array.from({ length: Math.floor(count / size) }, (_, at) => ({
+    from: left + at * size,
+    to: left + (at + 1) * size - 1,
   }));
+  return left === 0 ? whole : [{ from: 0, to: left - 1 }, ...whole];
+};
 
 /** The air at each side of a figure. */
 const AIR = 3;
 
 /**
  * The groups of the smallest size whose texts fit, or `null` if none does: half a figure reads as
- * another. The rows left over at the end go with the last group if they do not fit on their own;
- * each column says its first and its last date.
+ * another. The rows left over are never added to another group, which would look like more than the
+ * rest: without room for its texts, their column stays and does not tell its figure.
  */
 export function fitGroups({
   count,
@@ -82,14 +88,11 @@ export function fitGroups({
   for (const size of sizes) {
     if (size > 1 && size >= count) break;
     const groups = split(count, size);
-    const fits = fit(groups);
-    if (fits.every(Boolean)) return groups;
-    const last = groups.at(-1);
-    const before = groups.at(-2);
-    if (!last || !before || last.to - last.from + 1 === size) continue;
-    if (!fits.slice(0, -1).every(Boolean)) continue;
-    const joined = [...groups.slice(0, -2), { from: before.from, to: last.to }];
-    if (fit(joined).every(Boolean)) return joined;
+    const [first, ...others] = fit(groups);
+    if (!others.every(Boolean)) continue;
+    if (first) return groups;
+    if (count % size === 0) continue;
+    return groups.map((group, at) => (at === 0 ? { ...group, untold: true } : group));
   }
   return null;
 }

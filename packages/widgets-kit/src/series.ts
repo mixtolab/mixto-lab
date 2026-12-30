@@ -368,6 +368,25 @@ export function seriesOption(
     return found;
   };
 
+  /**
+   * The stacks where some part has no value in a row where another does. Its curve bends in another
+   * way than the one below, and the fill between them would come off it: they go straight.
+   */
+  const uneven = new Set(
+    parts.flatMap(({ stack, slot, position }) => {
+      if (stack === null) return [];
+      const own = pointsOf(at(result, slot, position));
+      const others = parts.filter((other) => other.stack === stack);
+      return others.some((other) =>
+        pointsOf(at(result, other.slot, other.position)).some(
+          (value, row) => (value === null) !== (own[row] === null),
+        ),
+      )
+        ? [stack]
+        : [];
+    }),
+  );
+
   const series: DrawnSeries[] = [];
   const firstOnAxis = new Map<0 | 1, number>();
   /**
@@ -389,7 +408,8 @@ export function seriesOption(
       ...(part.tone === "muted" ? { muted: true } : {}),
       ...(part.tone === "target" ? { goalLine: true } : {}),
     };
-    const curved = plan.smooth && part.type === "line" ? CURVE : {};
+    const bends = plan.smooth && part.type === "line" && !uneven.has(part.stack ?? "");
+    const curved = bends ? CURVE : {};
     const base = {
       type: part.type,
       name: part.name,

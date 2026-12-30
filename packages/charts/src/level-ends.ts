@@ -97,7 +97,7 @@ function readLines(chart: ColumnsChart): { stretches: Stretch[]; names: LeadName
     const clip = drawn.parent?.getClipPath()?.shape;
     const seen = clip ? (clip.x ?? 0) + (clip.width ?? 0) : width;
     const last = points.length - 2;
-    if (last > 0 && seen >= (points[last] ?? 0)) add(last, width);
+    if (last >= 0 && seen >= (points[last] ?? 0)) add(last, width);
     const name = series.get(LEAD_NAME);
     const y = points[1];
     if (typeof name === "string" && name !== "" && finite(y)) {
