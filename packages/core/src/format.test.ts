@@ -11,6 +11,7 @@ import {
   calendarWriter,
   createFormatter,
   currencyDecimals,
+  currencySign,
   FORMAT_REASONS,
   type FormatEnvironment,
   type FormatReason,
@@ -1044,4 +1045,19 @@ describe("la hoja de un mes", () => {
 
 it("a currency says how many decimals its amounts are written with", () => {
   expect(["USD", "CLP", "JPY", "KWD"].map(currencyDecimals)).toEqual([2, 0, 0, 3]);
+});
+
+it("the sign of a currency is said on its own as its language writes it", () => {
+  expect([currencySign("USD", "en"), currencySign("USD", "es"), currencySign("EUR", "de")]).toEqual(
+    ["$", "US$", "€"],
+  );
+  // What is not a currency, or not a language, is still said.
+  expect([currencySign("no", "en"), currencySign("EUR", "no es un idioma")]).toEqual(["no", "EUR"]);
+});
+
+it("the months of a period are said without its year, and once if it is only one", () => {
+  const { months } = calendarWriter("en");
+  expect(months("2026-01-05", "2026-01-31")).toBe("Jan");
+  expect(months("2026-01-05", "2026-03-31").replace(/\s/g, " ")).toBe("Jan – Mar");
+  expect(months("Q1", "Q2")).toBe("Q1 – Q2");
 });

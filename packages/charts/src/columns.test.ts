@@ -1,5 +1,5 @@
 /**
- * A plot that shares its columns with a table (ADR 0333): each point falls in the middle of its
+ * A plot that shares its columns with a table (ADR 0335): each point falls in the middle of its
  * column, the lines get to both edges and say their names without meeting. The drawing is looked
  * at, not the option.
  */

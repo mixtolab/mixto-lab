@@ -623,6 +623,9 @@ export function drawableOption(
     typeof motion === "object"
       ? { animationDuration: motion.duration, animationEasing: motion.easing }
       : {};
+  // With its figures in columns, what it is compared with is read and not only felt: it goes in the
+  // gray of what is written, which is seen over the fill.
+  const drawn = tones && columns !== undefined ? { ...tones, muted: tones.guide } : tones;
   const [categories] = [written.yAxis].flat() as unknown[];
   const sideways = isRecord(categories) && categories.type === "category";
   const bound: Record<string, unknown> & { series: Record<string, unknown>[] } = {
@@ -630,7 +633,7 @@ export function drawableOption(
     ...written,
     series: (written.series as Record<string, unknown>[]).map((one) => ({
       ...pace,
-      ...drawDeclared(one, tones, sideways),
+      ...drawDeclared(one, drawn, sideways),
     })),
   };
   const placed =

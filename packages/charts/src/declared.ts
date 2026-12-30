@@ -18,7 +18,7 @@
  *   colors with which the theme says up and down (ADR 0311).
  * - `series[i].lastValue: true`, on a line: its last value is written at its end.
  * - `series[i].leadName`, on a line of a plot with columns: the name it says on its first stretch,
- *   from the edge to its first point (ADR 0333).
+ *   from the edge to its first point (ADR 0335).
  * - `series[i].spacer: true`, on stacked bars and without a name: it only holds up those that go on
  *   top (the base of a waterfall). It is not painted, does not respond to the cursor, does not
  *   appear in the tooltip, in the legend or in the screen reader summary.

@@ -8,10 +8,19 @@ import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import LineChart, { linePlan } from "./component";
-import { readOptions } from "./options";
+import LineChart, { linePlan, planWith } from "./component";
+import { readOptions as readAny } from "./options";
 
 type Language = "es" | "en";
+
+/**
+ * The line with its figures on an axis, as it was before version 6 (ADR 0335): what is tried here
+ * is how it is drawn. In columns nothing is drawn until the box is measured, and `figures.test.ts`
+ * tries what each column says.
+ */
+const ON_AN_AXIS = { area: "none", fromZero: false, figures: "axis", headline: "none" };
+const onAnAxis = (options: unknown) => ({ ...ON_AN_AXIS, ...(options as object) });
+const readOptions = (options: unknown) => readAny(onAnAxis(options));
 
 /** The app texts, the same a person sees: none is copied here. */
 const messages = (language: Language): Record<string, unknown> =>
@@ -51,7 +60,7 @@ function render(
   const props: WidgetViewProps<ReactNode> = {
     id: "a",
     type: "line-chart",
-    options,
+    options: onAnAxis(options),
     data,
     locale: language,
     format: {
@@ -218,6 +227,34 @@ describe("las marcas de la línea (ADR 0194, punto 4)", () => {
     expect(said).not.toContain("valueIs");
     expect(said).toContain("Pico");
     expect(() => checkChartOption(option)).not.toThrow();
+  });
+});
+
+describe("a line looked at on its own (version 6, ADR 0335)", () => {
+  const note = (series: number) => ({ label: `N${series}`, at: "2026-03-02", series });
+  const plan = linePlan(main(true), readOptions({ annotations: [note(0), note(1)] }));
+  const second = plan.series.filter((part) => part.position === 1);
+
+  it("keeps its own annotations, over itself, and leaves those of the others", () => {
+    expect(planWith(plan, second).marks.annotations).toEqual([{ ...note(1), series: 0 }]);
+    expect(planWith(plan, plan.series).marks.annotations).toEqual([note(0), note(1)]);
+  });
+
+  it("sums up what is seen with its dates, and offers the others with their figure", () => {
+    const problems: string[] = [];
+    const chosen = { headline: "total", measures: "single" };
+    const html = render("es", { main: main(false), extra: {} }, chosen, problems);
+    expect(problems).toEqual([]);
+    expect(plain(html)).toContain("venta, 2 mar 20 ");
+    expect([...html.matchAll(/aria-pressed="(\w+)"/g)].map(([, on]) => on)).toEqual([
+      "true",
+      "false",
+    ]);
+  });
+
+  it("draws nothing before knowing whether the figures fit", () => {
+    const html = render("es", { main: main(false), extra: {} }, { figures: "columns" });
+    expect(html).not.toContain("aria-label");
   });
 });
 
