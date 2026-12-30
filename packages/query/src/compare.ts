@@ -12,11 +12,17 @@
 import type { CommonValue, Row } from "@mixto/connectors";
 import { AppError, calculatedInputs, type PageShape } from "@mixto/core";
 import { FORMULA_FUNCTIONS, type FormulaNode } from "@mixto/core/formula";
-import { CALENDAR_MAX_DAYS, type CalendarAlignment, shiftDate, shiftRange } from "./compare-dates";
+import {
+  CALENDAR_MAX_DAYS,
+  type CalendarAlignment,
+  shiftDate,
+  shiftRange,
+  wholeWeeksOf,
+} from "./compare-dates";
 import { comparisonProblem, type PeriodAlignment, shiftOf } from "./compare-rules";
-import { type TimePoint, timeKey, timeReader } from "./compare-times";
+import { clockTurns, type TimePoint, timeKey, timeReader } from "./compare-times";
 import { type ComparedValue, compareValues, uncompared } from "./compare-variation";
-import { addDays, type DateRange, rangeLength } from "./dates";
+import { addDays, type DateRange, dayNumber, rangeLength } from "./dates";
 import type { QueryResult } from "./execute";
 import {
   resolveField,
@@ -48,6 +54,12 @@ export interface PeriodPlan {
    * pairs). `null`: the comparison is the whole `fetch`.
    */
   readonly only: ReadonlySet<string> | null;
+  /**
+   * How many whole weeks back is closest to the shift, for a series of weeks whose shift does not
+   * fall on the start of another week (a year, a month). `null`: the shift is already of whole
+   * weeks, or the pairs come from a calendar.
+   */
+  readonly weeks: number | null;
 }
 
 export function planShift(
@@ -60,6 +72,7 @@ export function planShift(
     fetch: shiftRange(current, rule),
     pairOf: (date) => shiftDate(date, rule),
     only: null,
+    weeks: wholeWeeksOf(current, rule),
   };
 }
 
@@ -69,6 +82,7 @@ export function planCalendar(alignment: CalendarAlignment, current: DateRange): 
     fetch: alignment.range,
     pairOf: (date) => alignment.pairs.get(date) ?? null,
     only: alignment.contiguous ? null : new Set(alignment.pairs.values()),
+    weeks: null,
   };
 }
 
@@ -218,7 +232,7 @@ export function compareMeasure(input: CompareInput, current: Raw, field: string)
  * A filter of the shape over a date would leave out, in the other period, just what is meant to be
  * brought: the comparison would come out empty or trimmed and would look like data.
  */
-function assertNoDateFilter(input: CompareInput, current: Raw): void {
+function assertNoDateFilter(input: CompareInput, columns: Raw["columns"]): void {
   for (const filter of input.request.shape?.filters ?? []) {
     if (!("value" in filter)) continue;
     if (filter.value.kind === "variable") {
@@ -227,7 +241,7 @@ function assertNoDateFilter(input: CompareInput, current: Raw): void {
         continue;
       }
     }
-    const column = current.columns.find((c) => c.name === filter.field);
+    const column = columns.find((c) => c.name === filter.field);
     if (column !== undefined && isTime(column.type)) {
       throw comparisonProblem(input.path, "date_filter_not_comparable", { field: filter.field });
     }
@@ -312,6 +326,95 @@ function assertRangeColumn(input: CompareInput, dateDimension: string | undefine
   }
 }
 
+/** How the points of a date series find their pair, decided over those of both periods. */
+interface Series {
+  /**
+   * Whether the series is by days: every point, on both sides, is the beginning of its day.
+   */
+  readonly byDay: boolean;
+  /** Some point falls before its range: it is the start of a stretch (a week, a month). */
+  readonly stretches: boolean;
+  /** The date a point is compared with, or `null` if it has none. */
+  readonly pairOf: (value: CommonValue, point: TimePoint) => string | null;
+}
+
+const WEEK = 7;
+const weekdayOf = (date: string): number => ((dayNumber(date) % WEEK) + WEEK) % WEEK;
+
+/** Which days of the week that starts on `date` fall in the range, from 0 to 6. */
+const daysInside = (date: string, range: DateRange): string => {
+  const first = Math.max(0, dayNumber(range.from) - dayNumber(date));
+  const last = Math.min(WEEK - 1, dayNumber(range.to) - dayNumber(date));
+  return `${first}-${last}`;
+};
+
+/**
+ * The pairs of a series of weeks when the shift does not fall on the start of another week: 2 March
+ * 2026 is a Monday and 2 March 2025 a Sunday, so no week of one period would find its own in the
+ * other. All go back the same whole number of weeks, the closest to the shift: that way it stays one
+ * to one. `null` if it is not a series of weeks, or if it already pairs as well as it is.
+ *
+ * It is one if every point of both periods falls on the same day of the week and it does not look
+ * like a coincidence: some point falls before its range (only the start of a stretch does), or one
+ * of the periods has at least three. A series of days with sales on a single day of the week passes
+ * for one: it is compared with the closest of those days, which is of the same range.
+ */
+function weeklyPairs(
+  plan: PeriodPlan,
+  pairOf: (day: string) => string | null,
+  current: ReadonlySet<string>,
+  other: ReadonlySet<string>,
+  stretches: boolean,
+): ((day: string) => string | null) | null {
+  const { weeks, fetch } = plan;
+  if (weeks === null || fetch === null || current.size === 0 || other.size === 0) return null;
+  if (new Set([...current, ...other].map(weekdayOf)).size !== 1) return null;
+  if (!stretches && Math.max(current.size, other.size) < 3) return null;
+  const back = (day: string) => addDays(day, -weeks * WEEK);
+  const met = (pair: (day: string) => string | null) =>
+    [...current].filter((day) => other.has(pair(day) ?? "")).length;
+  if (met(back) <= met(pairOf)) return null;
+  return (day) => {
+    const target = back(day);
+    // The week of an edge may bring two days on one side and one on the other: comparing them would
+    // give a false change.
+    return daysInside(day, plan.current) === daysInside(target, fetch) ? target : null;
+  };
+}
+
+function seriesOf(
+  plan: PeriodPlan,
+  timezone: string,
+  pairOf: (day: string) => string | null,
+  current: readonly (TimePoint | null)[],
+  other: readonly (TimePoint | null)[],
+): Series {
+  const daysOf = (points: readonly (TimePoint | null)[]) =>
+    new Set(points.flatMap((point) => (point === null ? [] : [point.date])));
+  const starts = (points: readonly (TimePoint | null)[]) =>
+    points.every((point) => point?.dayStart !== false);
+  const byDay = starts(current) && starts(other);
+  const [here, there] = [daysOf(current), daysOf(other)];
+  const { fetch } = plan;
+  const stretches =
+    [...here].some((day) => day < plan.current.from) ||
+    (fetch !== null && [...there].some((day) => day < fetch.from));
+  const weekly = byDay ? weeklyPairs(plan, pairOf, here, there, stretches) : null;
+  const turns = clockTurns(timezone);
+  return {
+    byDay,
+    stretches,
+    pairOf: (value, point) => {
+      if (weekly !== null) return weekly(point.date);
+      const target = pairOf(point.date);
+      if (target === null || byDay) return target;
+      // The hour that repeats, or the one the clock skips, may not exist on the other day.
+      const instant = typeof value === "string" && value.endsWith("Z");
+      return instant && turns(target, point.time) <= point.turn ? null : target;
+    },
+  };
+}
+
 /** Whether a formula looks at other rows of the response: a `TOTAL` or a running one. */
 const looksOutside = (node: FormulaNode): boolean =>
   node.kind === "call" &&
@@ -355,10 +458,8 @@ interface BeforeShaping {
   readonly period: ShapeComparedPeriod;
   /** The date dimension that goes through the rule, if the shape cuts by one. */
   readonly date: string | undefined;
-  /**
-   * Whether the series is by days: every point of both periods, before cutting, is the beginning of its day.
-   */
-  readonly byDay: boolean;
+  /** How the dates are paired, looking at every point of both periods, before cutting. */
+  readonly series: Series;
   readonly source: Raw | null;
 }
 
@@ -373,6 +474,7 @@ function beforeShaping(
   current: Raw,
   onlyCompared: (date: string | undefined) => Raw | null,
   read: (value: CommonValue) => TimePoint | null,
+  plan: PeriodPlan,
   pairOf: (day: string) => string | null,
 ): BeforeShaping {
   const { path, context } = input;
@@ -398,10 +500,8 @@ function beforeShaping(
       (row) => row[0] ?? null,
     );
   };
-  const dayStarts = (raw: Raw | null) =>
-    raw === null || datesOf(raw).every((value) => read(value)?.dayStart !== false);
-  const byDay =
-    date !== undefined && (typeOf(date) === "date" || (dayStarts(current) && dayStarts(source)));
+  const pointsOf = (raw: Raw | null) => (raw === null ? [] : datesOf(raw).map(read));
+  const series = seriesOf(plan, context.timezone, pairOf, pointsOf(current), pointsOf(source));
 
   const key = (
     values: readonly CommonValue[],
@@ -425,17 +525,116 @@ function beforeShaping(
         parts.push(null);
         continue;
       }
-      const target = pair ? pairOf(point.date) : point.date;
+      const target = pair ? series.pairOf(value, point) : point.date;
       if (target === null) return null;
-      parts.push(timeKey(point, target, byDay));
+      parts.push(timeKey(point, target, series.byDay));
     }
     return JSON.stringify(parts);
   };
   return {
     period: { input: source ?? { columns: current.columns, rows: [] }, key },
     date,
-    byDay,
+    series,
     source,
+  };
+}
+
+/** The columns of a shaped result by which its rows are paired, already proven for a period. */
+interface Pairing {
+  readonly layout: Layout;
+  /** The date dimension that goes through the rule, if there is one. */
+  readonly date: Layout["dimensions"][number] | undefined;
+}
+
+function pairingOf(input: CompareInput, shaped: ShapedResult): Pairing {
+  const layout = layoutOf(input, shaped);
+  const dates = layout.dimensions.filter((d) => isTime(d.column.type));
+  const [date, otherDate] = dates;
+  if (otherDate !== undefined) {
+    throw comparisonProblem(input.path, "date_dimension_ambiguous", {
+      names: dates.map((d) => d.name),
+    });
+  }
+  assertRangeColumn(input, date?.name);
+  return { layout, date };
+}
+
+/** The request that shapes the other period: the same figures, without cutting any row. */
+function otherRequest(input: CompareInput, shaped: ShapedResult): ShapeRequest {
+  const { limit: _limit, ...unlimited } = input.request.shape ?? {};
+  // What already looks at the other period is not calculated in it: it would have nothing to be
+  // compared with.
+  const comparing = comparingFields(input.request.shape);
+  const stays = (ref: ShapeFieldRef) => !comparing.has(resolveField(ref, input.context));
+  const { calculated, sort, ...plain } = unlimited;
+  const kept = {
+    ...plain,
+    ...(calculated === undefined ? {} : { calculated: calculated.filter((c) => stays(c.name)) }),
+    ...(sort === undefined ? {} : { sort: sort.filter((one) => stays(one.field)) }),
+  };
+  return {
+    ...input.request,
+    ...(input.request.shape === undefined ? {} : { shape: kept }),
+    slots: Object.fromEntries(
+      Object.entries(input.request.slots).map(([slot, refs]) => [slot, refs.filter(stays)]),
+    ),
+    // The same columns that came out in the current one, and in the same order.
+    keep: shaped.columns.flatMap((column) => (stays(column.name) ? [column.name] : [])),
+  };
+}
+
+/** What the rest row asks of the rows of the other period that are not of any group in view. */
+function restRequest(
+  input: CompareInput,
+  { layout }: Pairing,
+): { readonly request: ShapeRequest; readonly skipped: ReadonlySet<string> } {
+  const shape = input.request.shape ?? {};
+  const skipped = wholeResultCalculations(shape.calculated ?? []);
+  const calculated = (shape.calculated ?? []).filter((c) => !skipped.has(c.name));
+  return {
+    skipped,
+    request: {
+      shape: {
+        ...(shape.filters === undefined ? {} : { filters: shape.filters }),
+        // A single group with all. It has to be said: only with formulas, without measures, a
+        // shape without grouping goes row by row, and there a summary is no good.
+        groupBy: [],
+        ...(shape.measures === undefined ? {} : { measures: shape.measures }),
+        ...(calculated.length === 0 ? {} : { calculated }),
+      },
+      slots: {},
+      keep: layout.measures.map((m) => m.name).filter((name) => !skipped.has(name)),
+    },
+  };
+}
+/** What the alignment needs of the other period besides its shaped rows. */
+interface OtherSide {
+  readonly read: (value: CommonValue) => TimePoint | null;
+  readonly pairOf: (day: string) => string | null;
+  /** The one already decided, if a formula read the other period before cutting. */
+  readonly series: Series | undefined;
+  /**
+   * The figures of the rest row in the other period, given the keys of the groups that stayed.
+   * `null`: whoever calls asks for them apart.
+   */
+  readonly restOf:
+    | ((isKept: (row: Row, columns: Raw["columns"]) => boolean) => ShapedResult)
+    | null;
+}
+
+/** Each date text and each pair is calculated once: a series repeats its own. */
+function readersOf(input: CompareInput, plan: PeriodPlan): Pick<OtherSide, "read" | "pairOf"> {
+  const known = new Map<string, string | null>();
+  return {
+    read: cachedReader(input.context.timezone),
+    pairOf: (day) => {
+      let pair = known.get(day);
+      if (pair === undefined) {
+        pair = plan.pairOf(day);
+        known.set(day, pair);
+      }
+      return pair;
+    },
   };
 }
 
@@ -450,22 +649,12 @@ export function comparePeriod(
   plan: PeriodPlan,
 ): ComparedResult {
   const { context, path } = input;
-  assertNoDateFilter(input, current);
+  assertNoDateFilter(input, current.columns);
   if (current.truncated || comparison?.truncated === true) {
     // Over a part of the rows, a gap cannot be told from what did not arrive.
     throw comparisonProblem(path, "comparison_truncated");
   }
-  const read = cachedReader(context.timezone);
-  /** The pair of each date is calculated once: a series repeats its own. */
-  const known = new Map<string, string | null>();
-  const pairOf = (day: string): string | null => {
-    let pair = known.get(day);
-    if (pair === undefined) {
-      pair = plan.pairOf(day);
-      known.set(day, pair);
-    }
-    return pair;
-  };
+  const { read, pairOf } = readersOf(input, plan);
   // With scattered pairs, only those dates are the comparison: the source rows are filtered before
   // the shape, so the totals and shares come from them and from nothing else.
   const onlyCompared = (dateName: string | undefined): Raw | null => {
@@ -492,68 +681,66 @@ export function comparePeriod(
   // 0283): the date it is paired by and the rule are decided before the shape.
   const early =
     comparingFields(input.request.shape).size > 0
-      ? beforeShaping(input, current, onlyCompared, read, pairOf)
+      ? beforeShaping(input, current, onlyCompared, read, plan, pairOf)
       : null;
   const shaped = shapeCurrent(input, current, early?.period);
-  const layout = layoutOf(input, shaped);
-  const dates = layout.dimensions.filter((d) => isTime(d.column.type));
-  const [date, otherDate] = dates;
-  if (otherDate !== undefined) {
-    throw comparisonProblem(path, "date_dimension_ambiguous", { names: dates.map((d) => d.name) });
-  }
-  assertRangeColumn(input, date?.name);
-  if (early !== null && early.date !== date?.name) {
+  const pairing = pairingOf(input, shaped);
+  if (early !== null && early.date !== pairing.date?.name) {
     throw new AppError("internal", "The comparison paired by another date");
   }
-  const source = early?.source ?? onlyCompared(date?.name);
+  const source = early?.source ?? onlyCompared(pairing.date?.name);
+  const other = source === null ? null : shapeResult(source, otherRequest(input, shaped), context);
+  return align(input, pairing, shaped, other, plan, {
+    read,
+    pairOf,
+    series: early?.series,
+    restOf: (isKept) => {
+      const from = source ?? { columns: [], rows: [], truncated: false };
+      const rows = from.rows.filter((row) => !isKept(row, from.columns));
+      return shapeResult({ ...from, rows }, restRequest(input, pairing).request, context);
+    },
+  }).compared;
+}
 
+/** The current result and that of the other period, already shaped, one row against another. */
+function align(
+  input: CompareInput,
+  pairing: Pairing,
+  shaped: ShapedResult,
+  other: ShapedResult | null,
+  plan: PeriodPlan,
+  side: OtherSide,
+): { readonly compared: ComparedResult; readonly paired: readonly number[] } {
+  const { path } = input;
+  const { layout, date } = pairing;
+  const { read } = side;
   const cut = shaped.restRow !== null || shaped.rows.length < shaped.rowsBeforeLimit;
-  const { limit: _limit, ...unlimited } = input.request.shape ?? {};
-  // What already looks at the other period is not calculated in it: it would have nothing to be
-  // compared with.
-  const comparing = comparingFields(input.request.shape);
-  const stays = (ref: ShapeFieldRef) => !comparing.has(resolveField(ref, context));
-  const { calculated, sort, ...plain } = unlimited;
-  const kept = {
-    ...plain,
-    ...(calculated === undefined ? {} : { calculated: calculated.filter((c) => stays(c.name)) }),
-    ...(sort === undefined ? {} : { sort: sort.filter((one) => stays(one.field)) }),
-  };
-  const wide: ShapeRequest = {
-    ...input.request,
-    ...(input.request.shape === undefined ? {} : { shape: kept }),
-    slots: Object.fromEntries(
-      Object.entries(input.request.slots).map(([slot, refs]) => [slot, refs.filter(stays)]),
-    ),
-    // The same columns that came out in the current one, and in the same order.
-    keep: shaped.columns.flatMap((column) => (stays(column.name) ? [column.name] : [])),
-  };
-  const other = source === null ? null : shapeResult(source, wide, context);
   const position = new Map(other?.columns.map((column, at) => [column.name, at]));
   const at = (name: string): number => position.get(name) ?? -1;
 
+  const pointsIn = (rows: readonly Row[], column: number) =>
+    rows.map((row) => {
+      const value = cell(row, column);
+      return { value, point: read(value) };
+    });
+  const here = date === undefined ? [] : pointsIn(shaped.rows, date.at);
+  const there = date === undefined ? [] : pointsIn(other?.rows ?? [], at(date.name));
   if (date !== undefined) {
-    const pointsIn = (rows: readonly Row[], column: number) =>
-      rows.map((row) => {
-        const value = cell(row, column);
-        return { value, point: read(value) };
-      });
-    assertDatesOfRange(input, date.name, pointsIn(shaped.rows, date.at), plan.current);
+    assertDatesOfRange(input, date.name, here, plan.current);
     // With scattered pairs, the rows were already left only in the calendar dates.
     if (other !== null && plan.fetch !== null) {
-      assertDatesOfRange(input, date.name, pointsIn(other.rows, at(date.name)), plan.fetch);
+      assertDatesOfRange(input, date.name, there, plan.fetch);
     }
   }
-
-  // Is the series by days? Only if every point, on both sides, is the beginning of its day. With a
-  // formula that already read the other period, what was decided for it.
-  const dayStarts = (rows: readonly Row[], column: number): boolean =>
-    rows.every((row) => read(cell(row, column))?.dayStart !== false);
-  const byDay =
-    early?.byDay ??
-    (date !== undefined &&
-      dayStarts(shaped.rows, date.at) &&
-      (other === null || dayStarts(other.rows, at(date.name))));
+  const series =
+    side.series ??
+    seriesOf(
+      plan,
+      input.context.timezone,
+      side.pairOf,
+      here.map((one) => one.point),
+      there.map((one) => one.point),
+    );
 
   /** The key of a row; with `pair`, the one its pair has to have. `null`: it has none. */
   const keyOf = (
@@ -573,10 +760,10 @@ export function comparePeriod(
         parts.push(null);
         continue;
       }
-      const target = pair ? pairOf(point.date) : point.date;
+      const target = pair ? series.pairOf(value, point) : point.date;
       if (target === null) return null;
       if (pair) comparedWith = target;
-      parts.push(timeKey(point, target, byDay));
+      parts.push(timeKey(point, target, series.byDay));
     }
     return { key: JSON.stringify(parts), comparedWith };
   };
@@ -631,54 +818,42 @@ export function comparePeriod(
     };
   });
 
+  // Stretches that start on different days in each period (months, against so many days back) find
+  // no pair at all: every point would say "no data" of a period that has it.
+  if (series.stretches && other !== null && here.length > 0 && there.length > 0) {
+    const days = new Set(there.map((one) => one.point?.date));
+    if (!rows.some((row) => row.comparedWith !== null && days.has(row.comparedWith))) {
+      throw comparisonProblem(path, "date_stretches_not_aligned", { name: date?.name ?? "" });
+    }
+  }
+
   const restRow = shaped.restRow;
   if (restRow !== null) {
     const row = shaped.rows[restRow] ?? [];
-    rows[restRow] = {
-      comparedWith: null,
-      values:
-        source === null
-          ? layout.measures.map((m) => uncompared(cell(row, m.at), "no_counterpart"))
-          : restValues(row, source),
-    };
-  }
-
-  /** The rest of the other period: its rows that are not in any of the groups that stayed. */
-  function restValues(row: Row, from: Raw): ComparedValue[] {
-    const sources = layout.dimensions.map((d) => from.columns.findIndex((c) => c.name === d.name));
-    const left = from.rows.filter((candidate) => {
-      const own = keyOf(
-        sources.map((index) => cell(candidate, index)),
-        false,
+    let values: readonly ComparedValue[];
+    if (other === null) {
+      values = layout.measures.map((m) => uncompared(cell(row, m.at), "no_counterpart"));
+    } else if (side.restOf === null) {
+      values = layout.measures.map((m) => uncompared(cell(row, m.at), "not_comparable"));
+    } else {
+      // The rest of the other period: its rows that are not in any of the groups that stayed.
+      let places: readonly number[] | undefined;
+      const total = side.restOf((candidate, columns) => {
+        places ??= layout.dimensions.map((d) => columns.findIndex((c) => c.name === d.name));
+        const own = keyOf(
+          places.map((index) => cell(candidate, index)),
+          false,
+        );
+        return own !== null && keptKeys.has(own.key);
+      });
+      values = compareRow(
+        row,
+        total.rows[0],
+        (name) => total.columns.findIndex((c) => c.name === name),
+        restRequest(input, pairing).skipped,
       );
-      return own === null || !keptKeys.has(own.key);
-    });
-    const shape = input.request.shape ?? {};
-    const skipped = wholeResultCalculations(shape.calculated ?? []);
-    const calculated = (shape.calculated ?? []).filter((c) => !skipped.has(c.name));
-    const wanted = layout.measures.map((m) => m.name).filter((name) => !skipped.has(name));
-    const total = shapeResult(
-      { ...from, rows: left },
-      {
-        shape: {
-          ...(shape.filters === undefined ? {} : { filters: shape.filters }),
-          // A single group with all. It has to be said: only with formulas, without measures, a
-          // shape without grouping goes row by row, and there a summary is no good.
-          groupBy: [],
-          ...(shape.measures === undefined ? {} : { measures: shape.measures }),
-          ...(calculated.length === 0 ? {} : { calculated }),
-        },
-        slots: {},
-        keep: wanted,
-      },
-      context,
-    );
-    return compareRow(
-      row,
-      total.rows[0],
-      (name) => total.columns.findIndex((c) => c.name === name),
-      skipped,
-    );
+    }
+    rows[restRow] = { comparedWith: null, values };
   }
 
   const comparisonOnly: ComparisonOnlyRow[] = [];
@@ -706,11 +881,14 @@ export function comparePeriod(
   }
 
   return {
-    current: shaped,
-    measures: layout.measures.map((m) => m.name),
-    dimensions: layout.dimensions.map((d) => d.name),
-    dateDimension: date?.name ?? null,
-    rows,
-    comparisonOnly,
+    compared: {
+      current: shaped,
+      measures: layout.measures.map((m) => m.name),
+      dimensions: layout.dimensions.map((d) => d.name),
+      dateDimension: date?.name ?? null,
+      rows,
+      comparisonOnly,
+    },
+    paired: [...keptKeys].flatMap((key) => comparisonRows.get(key) ?? []),
   };
 }
