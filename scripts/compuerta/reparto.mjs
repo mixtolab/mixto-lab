@@ -115,7 +115,13 @@ const TO_START = { "apps/web": 8, "packages/connector-plantilla": 40 };
 const AT_ONCE = 3;
 /** Seconds of the slow script tests, which run one by one. */
 const SCRIPT_SECONDS = {
-  "scripts/compuerta.test.mjs": 350,
+  "scripts/compuerta.test.mjs": 35,
+  "scripts/compuerta-hung.test.mjs": 25,
+  "scripts/compuerta-packages.test.mjs": 40,
+  "scripts/compuerta-parts.test.mjs": 60,
+  "scripts/compuerta-repeats.test.mjs": 45,
+  "scripts/compuerta-settings.test.mjs": 70,
+  "scripts/compuerta-tests.test.mjs": 65,
   "scripts/independent-connectors.test.mjs": 60,
   "scripts/create-widget.test.mjs": 35,
   "scripts/generate-migration.test.mjs": 26,
