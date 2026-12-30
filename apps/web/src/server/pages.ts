@@ -191,7 +191,7 @@ const declaredModelIds = (doc: Page): string[] =>
  * The same as with datasets, for what a page opens without declaring it by its id:
  * - A model (ADR 0246): declaring one is giving its figures to whoever sees the page, so whoever does
  *   it has to be able to read today each dataset of what is published.
- * - The calendar of a comparison rule (ADR 0310): naming the rule has it read for whoever sees the
+ * - The calendar of a comparison rule (ADR 0312): naming the rule has it read for whoever sees the
  *   page.
  *
  * One that does not exist or is not published opens nothing: publishing the page rejects it.

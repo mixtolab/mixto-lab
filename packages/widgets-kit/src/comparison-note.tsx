@@ -1,7 +1,7 @@
 /**
  * What a widget says of its comparison (ADR 0264): against which dates it is, whether the current
  * period is not over yet, or why it could not be done. A period in progress is compared with the
- * other one whole (ADR 0162), or up to the same day if the page asks for it (ADR 0310): without
+ * other one whole (ADR 0162), or up to the same day if the page asks for it (ADR 0312): without
  * saying it, an even sales figure would be read as a drop.
  *
  * The texts arrive in the person's language, and dates are written like the workspace's. Comparing

@@ -564,7 +564,7 @@ describe("una serie por semana o por mes", () => {
   });
 });
 
-describe("hasta el mismo punto del período (ADR 0310)", () => {
+describe("hasta el mismo punto del período (ADR 0312)", () => {
   const month = { kind: "shift", amount: 1, unit: "month" } as const;
   const year = { kind: "shift", amount: 1, unit: "year" } as const;
 

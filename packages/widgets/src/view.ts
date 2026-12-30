@@ -96,7 +96,7 @@ export interface WidgetResult {
 }
 
 /**
- * Why a comparison could not be calculated, for whoever looks at the page (ADR 0310): what they can
+ * Why a comparison could not be calculated, for whoever looks at the page (ADR 0312): what they can
  * do about it or whom to tell, without naming columns, parameters or datasets.
  */
 export const COMPARISON_FAILURES = [
@@ -146,7 +146,7 @@ export interface WidgetComparison {
     /** The current period is not over yet: the comparison is against whole periods. */
     readonly inProgress: boolean;
     /**
-     * It is not over, and it is compared only up to the day that corresponds to today (ADR 0310).
+     * It is not over, and it is compared only up to the day that corresponds to today (ADR 0312).
      */
     readonly samePoint?: boolean | undefined;
   } | null;

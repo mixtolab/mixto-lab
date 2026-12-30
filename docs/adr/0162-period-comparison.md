@@ -3,7 +3,7 @@
 Date: 2026-11-26. Status: accepted, reviewed. F2 task 7. Anything marked as a proposal was not
 requested.
 
-_Note of 2026-12-29:_ [ADR 0310](0310-a-comparison-is-calculated-like-the-figure.md) adds to the table below. A series of weeks against a shift that is not of
+_Note of 2026-12-29:_ [ADR 0312](0312-a-comparison-is-calculated-like-the-figure.md) adds to the table below. A series of weeks against a shift that is not of
 whole weeks goes back a whole number of them; an hour that does not exist on the other day is `no_counterpart`; the month
 in progress can be cut at the same point; and a result that does not fit is compared in the source.
 

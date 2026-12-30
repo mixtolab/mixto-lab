@@ -1695,7 +1695,7 @@ export async function pagePublishesModel(
 
 /**
  * Whether the published version of the page, in that workspace, uses the dataset: it declares it, or
- * it names a comparison rule that reads it as its calendar (ADR 0310). It is the same reading as
+ * it names a comparison rule that reads it as its calendar (ADR 0312). It is the same reading as
  * «dónde se usa un dataset» (`pageDatasetUsages`, `pages.ts`), only over the published one: a draft
  * gives nobody the data of a dataset. The rule is looked at as it is today, which is how it compares.
  */

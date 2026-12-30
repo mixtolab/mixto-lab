@@ -714,7 +714,7 @@ describe("contra otro período", () => {
   });
 });
 
-describe("con más filas que el tope, lo resume la fuente (ADR 0310)", () => {
+describe("con más filas que el tope, lo resume la fuente (ADR 0312)", () => {
   /** The same request with room for every row and with a cap neither period fits under. */
   async function both(
     results: Record<string, ComparedShapeRequest>,
@@ -1014,7 +1014,7 @@ describe("con más filas que el tope, lo resume la fuente (ADR 0310)", () => {
   });
 });
 
-describe("hasta el mismo punto del período (ADR 0310)", () => {
+describe("hasta el mismo punto del período (ADR 0312)", () => {
   /** 12 March, at midday in the workspace. */
   const TODAY = new Date("2031-03-12T17:00:00Z");
   const table = `${SCHEMAS.main}.avance`;
@@ -1869,12 +1869,12 @@ describe("una página compara con los permisos de quien la mira (ADR 0264)", () 
   );
 
   it("con más filas que el tope, la cifra y su comparación se calculan igual", async () => {
-    // Both totals are asked of the source, as that of a widget that does not compare (ADR 0310).
+    // Both totals are asked of the source, as that of a widget that does not compare (ADR 0312).
     expect(await read(ana, 2)).toEqual(await read(ana));
     expect(await read(ana, 2)).toMatchObject({ rows: [["157.00"]], compared: ["100.00"] });
   });
 
-  describe("con una regla de calendario propio (ADR 0310)", () => {
+  describe("con una regla de calendario propio (ADR 0312)", () => {
     const person = async (name: string, role: string) =>
       addMember(
         db,

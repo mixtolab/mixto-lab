@@ -295,4 +295,4 @@ closed afterwards: the code rules.
 | 0304 | A page with sample data                                         | The team, 29-Dec      |
 | 0306 | The home says how things are                                    | The team, 29-Dec      |
 | 0308 | The desktop app keeps itself up to date                         | The team, 29-Dec      |
-| 0310 | A comparison is calculated like the figure it goes with         | The team, 29-Dec      |
+| 0312 | A comparison is calculated like the figure it goes with         | The team, 29-Dec      |

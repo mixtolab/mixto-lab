@@ -180,7 +180,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, Partial<Record<HttpMetho
 
   // ── Comparison rules ────────────────────────────────────────────────────────────── They belong
   // to whoever builds pages: whoever looks does not read them, the server applies them for them.
-  // Saving one with an own calendar also asks for reading its dataset (`query.edit`, ADR 0310): those
+  // Saving one with an own calendar also asks for reading its dataset (`query.edit`, ADR 0312): those
   // of the recipe only shift dates.
   "api/w/[slug]/comparison-rules": { GET: needs("page.edit"), POST: needs("page.edit") },
   "api/w/[slug]/comparison-rules/[ruleId]": {

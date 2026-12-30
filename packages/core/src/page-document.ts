@@ -428,7 +428,7 @@ const compareV1Schema = z.strictObject({
 });
 const compareSchema = compareV1Schema.extend({
   /**
-   * How far the other period goes while the current one has not ended (ADR 0310). Without it, whole:
+   * How far the other period goes while the current one has not ended (ADR 0312). Without it, whole:
    * twelve days of March against all of February. `same_point`: up to the day that corresponds to
    * today, twelve days of each.
    */

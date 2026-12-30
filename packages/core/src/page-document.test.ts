@@ -169,7 +169,7 @@ describe("documentos válidos", () => {
   });
 });
 
-describe("hasta dónde llega el otro período (ADR 0310)", () => {
+describe("hasta dónde llega el otro período (ADR 0312)", () => {
   const comparing = (compare: Json, version = 4) =>
     page((d) => {
       toCurrent(d);

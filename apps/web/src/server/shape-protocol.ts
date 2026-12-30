@@ -31,7 +31,7 @@ export interface ShapeJob {
  */
 export type ComparePlanSpec = {
   readonly current: DateRange;
-  /** Up to the same point (ADR 0310): the last current day that is compared. */
+  /** Up to the same point (ADR 0312): the last current day that is compared. */
   readonly until?: string | undefined;
 } & (
   | {
@@ -58,7 +58,7 @@ export type CompareTask =
     }
   | {
       /**
-       * Two results the source already summarized (ADR 0310): they are not shaped again, only
+       * Two results the source already summarized (ADR 0312): they are not shaped again, only
        * paired. The rows of the current one are the `input` of the job.
        */
       readonly kind: "shaped";

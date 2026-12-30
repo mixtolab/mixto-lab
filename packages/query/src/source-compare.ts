@@ -1,5 +1,5 @@
 /**
- * The period comparison of a shape whose rows do not fit under the row cap (ADR 0310). The figure of
+ * The period comparison of a shape whose rows do not fit under the row cap (ADR 0312). The figure of
  * each period is calculated in the source, as that of a widget that does not compare
  * (`shapeInSource`, ADR 0226), and the two results are paired with the same rule as always
  * (`compareShaped`).

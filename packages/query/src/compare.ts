@@ -65,7 +65,7 @@ export interface PeriodPlan {
 }
 
 /**
- * With `until`, only up to that day of the range (ADR 0310). The rule is still that of the whole
+ * With `until`, only up to that day of the range (ADR 0312). The rule is still that of the whole
  * range: the twelve days of March elapsed go against the first twelve of February, not against the
  * twelve before.
  */
@@ -192,7 +192,7 @@ export function comparingFields(shape: PageShape | undefined): ReadonlySet<strin
 }
 
 /**
- * Whether the figures that are compared are the same with the range cut at `until` (ADR 0310): a
+ * Whether the figures that are compared are the same with the range cut at `until` (ADR 0312): a
  * plan loaded for the whole month, or orders with a future date, would be counted on one side only.
  * `cut` is the same shape over that shorter range, and not a filter on a date column: the query may
  * filter by day and only show the week. In a series, the points after that day are left out: they

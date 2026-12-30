@@ -1,5 +1,5 @@
 /**
- * What a page says when a comparison could not be made (ADR 0310). The error brings a path, a reason
+ * What a page says when a comparison could not be made (ADR 0312). The error brings a path, a reason
  * and names of parameters and columns: that is for whoever builds the page. Whoever looks at it
  * receives one of a few causes, each with its text.
  */
