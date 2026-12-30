@@ -2485,7 +2485,9 @@
         "stale_page_version": "The page changed. Reload it.",
         "failed": "Could not ask. Try again."
       }
-    }
+    },
+    "configure": "Configure {name}",
+    "configureUntitled": "Configure this widget"
   },
   "widgets": {
     "shared": {
@@ -2876,8 +2878,8 @@
       "checkFailed": "The page could not be checked.",
       "previewLabel": "Preview",
       "previewOf": "Preview of version {number}",
-      "previewStale": "Save to see your changes.",
-      "previewBroken": "The saved version cannot be drawn. Fix the code and save.",
+      "previewStale": "Drawing your changes…",
+      "previewBroken": "The saved version cannot be drawn. Fix the code to see it here.",
       "saved": "Saved.",
       "published": "Published. Anyone who can view the page now sees this version.",
       "conflict": "Someone saved another version while you were editing. What you wrote is kept: reload to continue.",
@@ -2905,7 +2907,15 @@
       },
       "toCheck": "To check",
       "opened": "Version {number} opened.",
-      "openedUnsaved": "Version {number} opened. Save to see it on the page."
+      "openedUnsaved": "Version {number} open, not saved.",
+      "undo": "Undo",
+      "redo": "Redo",
+      "previewLive": "With your changes",
+      "behind": {
+        "invalid": "Something is missing in your last change. The page stays as it was.",
+        "forbidden": "You cannot read all the data your last change asks for. The page stays as it was.",
+        "failed": "Your last change could not be drawn. The page stays as it was."
+      }
     },
     "side": {
       "label": "Tools",
@@ -3199,6 +3209,29 @@
         "map-pin": "Place",
         "globe": "World"
       }
+    },
+    "panel": {
+      "label": "{name} settings",
+      "close": "Close",
+      "title": "Title",
+      "data": "Data",
+      "column": "Column",
+      "metric": "Metric",
+      "calculation": "Calculation",
+      "calculationOf": "{calculation} of {column}",
+      "level": "Group by",
+      "formula": "Formula",
+      "fromCode": "{label}: {name}. It comes from the code of the page and is changed there.",
+      "compare": "Compare with the previous period",
+      "against": "Against what",
+      "otherComparison": "What the code says",
+      "noPeriod": "To compare, this chart needs figures and a dataset with a period parameter.",
+      "automatic": "Automatic",
+      "remove": "Remove",
+      "incomplete": "It is drawn once you fill in: {fields}.",
+      "codeOnly": "This widget is still configured in the code.",
+      "seeCode": "See its code",
+      "notReadable": "The data of this chart are not among those you can use, so they cannot be changed here. The rest can."
     }
   },
   "models": {

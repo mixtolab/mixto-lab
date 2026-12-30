@@ -12,6 +12,7 @@ export {
   type WidgetPageProblem,
   type WidgetPageProblemReason,
 } from "./page";
+export * from "./panel";
 export * from "./registry";
 export * from "./suite";
 export * from "./view";

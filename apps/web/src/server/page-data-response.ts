@@ -2,6 +2,7 @@
  * The response in parts of the data of a page (ADR 0183): the route of the published page and that
  * of the editor preview use it (ADR 0236). Only which door opens the data changes.
  */
+import type { z } from "zod";
 import { DATA_CONTENT_TYPE, encodePart, type WidgetDataPart } from "@/lib/viewer/protocol";
 import { type ApiContext, NO_STORE, readBody } from "./api";
 import { addressOfRequest, getSecurityLog } from "./auth/instance";
@@ -17,6 +18,8 @@ import { getQueryRunDeps } from "./query-run-deps";
  */
 const KEEP_ALIVE_MS = 15_000;
 
+type OpenData = (ask: DataAsk, provide: PageDataProvider) => Promise<AsyncIterable<WidgetDataPart>>;
+
 /**
  * Reads the request, opens the data with `open` and responds the parts as soon as they come out.
  */
@@ -24,9 +27,19 @@ export async function pageDataResponse(
   request: Request,
   ctx: ApiContext,
   pageId: string,
-  open: (ask: DataAsk, provide: PageDataProvider) => Promise<AsyncIterable<WidgetDataPart>>,
+  open: OpenData,
 ): Promise<Response> {
-  const body = await readBody(request, pageDataRequestSchema);
+  return pageDataParts(request, ctx, pageId, await readBody(request, pageDataRequestSchema), open);
+}
+
+/** The response to a request that was already read: that of a draft also carries its document. */
+export async function pageDataParts(
+  request: Request,
+  ctx: ApiContext,
+  pageId: string,
+  body: Pick<z.output<typeof pageDataRequestSchema>, "versionId" | "widgets" | "variables">,
+  open: OpenData,
+): Promise<Response> {
   // The signal cuts the queries and threads of this request: whoever asks closes it (leaves the
   // page) or the body that stops being read does.
   const stop = new AbortController();

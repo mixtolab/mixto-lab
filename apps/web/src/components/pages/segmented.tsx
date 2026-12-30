@@ -6,21 +6,26 @@ export function Segmented<Value extends string>({
   options,
   value,
   onChange,
+  wide = false,
 }: {
   label: string;
   options: readonly { readonly value: Value; readonly label: string }[];
   value: Value;
   onChange: (value: Value) => void;
+  /** It takes the whole width, with its options sharing it. */
+  wide?: boolean;
 }) {
   return (
-    <fieldset className="inline-flex shrink-0 gap-0.5 rounded-theme bg-muted p-0.5">
+    <fieldset
+      className={`${wide ? "flex w-full" : "inline-flex shrink-0"} gap-0.5 rounded-theme bg-muted p-0.5`}
+    >
       <legend className="sr-only">{label}</legend>
       {options.map((option) => (
         <button
           key={option.value}
           type="button"
           aria-pressed={value === option.value}
-          className={`h-control rounded-theme px-2.5 text-caption font-emphasis motion-colors md:h-7 ${
+          className={`${wide ? "min-w-0 flex-1" : ""} h-control rounded-theme px-2.5 text-caption font-emphasis motion-colors md:h-7 ${
             value === option.value
               ? "bg-surface text-surface-foreground shadow-raised"
               : "text-muted-foreground hover:text-foreground"

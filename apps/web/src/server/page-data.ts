@@ -31,6 +31,7 @@
  *   them and brings them back when there is room (`ShapeRunner.inTurn`). And the ones already known
  *   not to fit together are not asked for at once: that way the source does not answer twice.
  */
+import { createHash } from "node:crypto";
 import {
   type Actor,
   AppError,
@@ -42,6 +43,7 @@ import {
   type PageWidget,
   pageComparisonRuleNames,
   pageVariableSchema,
+  widgetDataVariables,
 } from "@mixto/core";
 import { type DataModel, type DataModelAnswer, measureDivides } from "@mixto/core/data-model";
 import { formulaDivides } from "@mixto/core/formula";
@@ -300,6 +302,23 @@ export function optionFields(options: unknown): string[] {
   };
   visit(options);
   return out;
+}
+
+/**
+ * What the data of a widget depend on, besides the values of its variables: two drafts with the same
+ * one ask for the same, and moving a widget or renaming it does not read its data again (ADR 0329).
+ */
+export function dataFingerprint(page: Page, widget: PageWidget): string {
+  const { data, modelData } = widget;
+  const asked = canonical([
+    data,
+    data && page.datasets[data.dataset],
+    modelData,
+    modelData && page.models[modelData.model],
+    widgetDataVariables(widget).map((name) => page.variables[name]),
+    [...pointFields(widget), ...optionFields(widget.options)].sort(),
+  ]);
+  return createHash("sha256").update(asked).digest("base64url");
 }
 
 /** The fields of the chosen point that the widget interactions use. */

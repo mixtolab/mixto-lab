@@ -38,6 +38,7 @@ export function linePlan(
     series: tellApart(main, parts, withCalculation).map((part) => ({
       ...part,
       tone: chosen.styles[part.position],
+      color: chosen.colors[part.position],
       projection: part.position < projections ? "projection" : part.projection,
     })),
     valueAxes: [{ slot: "values", form: chosen.form }],
@@ -104,7 +105,11 @@ export default function LineChart({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
       {chosen.showLegend && names.length > 1 ? (
-        <ChartLegend names={names} lines={plan.series.map((part) => part.tone)} />
+        <ChartLegend
+          names={names}
+          lines={plan.series.map((part) => part.tone)}
+          colors={plan.series.map((part) => part.color)}
+        />
       ) : null}
       {plan.series.some((part) => part.projection !== null) ? (
         <p className="m-0 text-caption text-muted-foreground">{t("projected")}</p>

@@ -171,6 +171,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, Partial<Record<HttpMetho
   "api/w/[slug]/pages/[pageId]/versions/[versionId]": { GET: needs("page.edit") },
   // The editor preview (ADR 0236). The data, also, with the permission of each dataset.
   "api/w/[slug]/pages/[pageId]/versions/[versionId]/data": { POST: needs("page.edit") },
+  // What is written and not saved (ADR 0329). With what it declares, the same permission as saving it.
+  "api/w/[slug]/pages/[pageId]/draft": { POST: needs("page.edit") },
+  "api/w/[slug]/pages/[pageId]/draft/data": { POST: needs("page.edit") },
   // Publishing a version that declares datasets also asks for reading them (ADR 0183, point 3):
   // that of the recipe declares one. A version without datasets is published with `page.edit`
   // alone.

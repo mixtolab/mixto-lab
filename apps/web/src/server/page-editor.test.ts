@@ -40,8 +40,14 @@ import {
   modelFields,
   pageJsonSchema,
 } from "./page-editor";
-import { loadDraftPage, openDraftData } from "./page-viewer";
-import { createPage, type PageDeps, pageDatasetUsages, validatePageDraft } from "./pages";
+import { loadDraftPage, loadWrittenPage, openDraftData, openWrittenData } from "./page-viewer";
+import {
+  createPage,
+  listPageVersions,
+  type PageDeps,
+  pageDatasetUsages,
+  validatePageDraft,
+} from "./pages";
 import { ShapeRunner } from "./shape-runner";
 import { addMember, insertUser, insertWorkspace } from "./test-helpers";
 import { compiledWorker, SHAPE_WORKER } from "./testing/compiled-worker";
@@ -483,5 +489,92 @@ describe("la vista previa de un borrador", () => {
     await expect(
       openDraftData(pageDeps(), owner, target, { ...ask, versionId: uuidv7() }),
     ).rejects.toMatchObject({ code: "conflict" });
+  });
+});
+
+describe("what is written and not saved (ADR 0329)", () => {
+  type Widget = Record<string, unknown> & { id: string; layout: unknown };
+
+  async function written() {
+    const { types, dataset } = await editorContext();
+    const line = types.find((type) => type.type === "line-chart");
+    if (!line) throw new Error("no line chart");
+    const document = addWidget(emptyPageDocument("Written"), line, choose(line, dataset));
+    const [widget] = document.widgets as Widget[];
+    if (!widget) throw new Error("no widget");
+    const { page } = await createPage(pageDeps(), owner, {
+      workspaceId,
+      name: "Saved",
+      slug: "saved",
+      document: emptyPageDocument("Saved"),
+    });
+    const target = { workspaceId, pageId: page.id };
+    const change = (patch: Record<string, unknown>) => ({
+      ...document,
+      widgets: [{ ...widget, ...patch }],
+    });
+    const draw = async (one: unknown) => {
+      const drawn = await loadWrittenPage(pageDeps(), owner, { ...target, document: one });
+      if (drawn.kind !== "published") throw new Error(drawn.kind);
+      return drawn.view;
+    };
+    return { target, document, widget, change, draw };
+  }
+
+  it("is drawn and gives its data without saving anything", async () => {
+    const { target, document, widget, draw } = await written();
+    const view = await draw(document);
+    expect(view.title).toBe("Written");
+    expect(view.widgets).toMatchObject([{ id: widget.id, status: "ready", hasData: true }]);
+    const open = await openWrittenData(
+      pageDeps(),
+      owner,
+      { ...target, document },
+      { widgets: [widget.id], variables: {}, strict: true },
+    );
+    expect(open.widgets.map((w) => w.id)).toEqual([widget.id]);
+    const versions = await listPageVersions(pageDeps(), owner, target);
+    expect(versions.map((v) => v.number)).toEqual([1]);
+  });
+
+  it("asks for its data again only when what it asks for changes", async () => {
+    const { widget, document, change, draw } = await written();
+    const asks = async (one: unknown) => (await draw(one)).widgets[0]?.asks;
+    const before = await asks(document);
+    expect(before).toEqual(expect.any(String));
+    expect(await asks(change({ title: "Another", options: { fromZero: true } }))).toBe(before);
+    const data = widget.data as Record<string, unknown>;
+    // Another calculation is another question to the source.
+    const shape = data.shape as { measures: { name: string }[] };
+    const measures = shape.measures.map((m) => ({ ...m, agg: "count" }));
+    expect(await asks(change({ data: { ...data, shape: { ...shape, measures } } }))).not.toBe(
+      before,
+    );
+  });
+
+  it("brings today's parts of a widget written with an earlier version of its type", async () => {
+    const { widget, document, change, draw } = await written();
+    expect((await draw(document)).widgets[0]).not.toHaveProperty("converted");
+    // Version 3 of the line chart filled under its lines: it keeps doing so on being converted.
+    const old = (await draw(change({ typeVersion: 3, options: {} }))).widgets[0];
+    expect(old?.converted).toMatchObject({
+      typeVersion: widget.typeVersion,
+      options: { area: "filled" },
+      data: widget.data,
+    });
+  });
+
+  it("asks for the same as saving it", async () => {
+    const { target, document, change } = await written();
+    const draw = (actor: Actor, one: unknown) =>
+      loadWrittenPage(pageDeps(), actor, { ...target, document: one });
+    await expect(draw(viewer, document)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(draw(owner, change({ id: "Not a name" }))).rejects.toMatchObject({
+      code: "validation_failed",
+      details: { reason: "invalid_page" },
+    });
+    await expect(
+      loadWrittenPage(pageDeps(), owner, { ...target, pageId: uuidv7(), document }),
+    ).rejects.toMatchObject({ code: "not_found" });
   });
 });

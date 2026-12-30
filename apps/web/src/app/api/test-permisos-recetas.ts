@@ -610,6 +610,18 @@ export const RECIPES: Readonly<Record<string, Partial<Record<HttpMethod, Recipes
       body: { protocol: 1, versionId: ids.unpublishedPageVersionId, variables: {}, widgets: [] },
     })),
   },
+  "api/w/[slug]/pages/[pageId]/draft": {
+    POST: plain200("Responde solo sobre el documento que trae el pedido.", (ids) => ({
+      params: { pageId: ids.pageId },
+      body: { document: emptyPage, search: "" },
+    })),
+  },
+  "api/w/[slug]/pages/[pageId]/draft/data": {
+    POST: plain200("El documento no tiene widgets: la respuesta por partes sale vacía.", (ids) => ({
+      params: { pageId: ids.pageId },
+      body: { protocol: 1, document: emptyPage, variables: {}, widgets: [] },
+    })),
+  },
   "api/w/[slug]/pages/[pageId]/versions/[versionId]/publish": {
     POST: ok200((ids) => ({
       params: { pageId: ids.pageId, versionId: ids.unpublishedPageVersionId },

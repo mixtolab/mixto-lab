@@ -7,6 +7,7 @@ import { z } from "zod";
 import {
   createdPageDto,
   type pageCheckDto,
+  pageDraftDto,
   pageRenamedDto,
   pageRestoredDto,
   pageValidationDto,
@@ -89,6 +90,18 @@ export function createPageClient(slug: string) {
         body: { pageId, document },
         signal,
       }),
+    /** How what is written looks, without saving it (ADR 0329). */
+    draw: (pageId: string, document: unknown, search: string, signal: AbortSignal) =>
+      request(pageDraftDto, `${base}/${pageId}/draft`, {
+        method: "POST",
+        body: { document, search },
+        signal,
+      }),
+    /** Where the data of what is written are asked for, and those of a saved version. */
+    dataUrl: (pageId: string, versionId: string | null) =>
+      versionId === null
+        ? `${base}/${pageId}/draft/data`
+        : `${base}/${pageId}/versions/${versionId}/data`,
     save: (pageId: string, document: unknown, baseNumber: number) =>
       request(savedPageVersionDto, `${base}/${pageId}/versions`, {
         method: "POST",

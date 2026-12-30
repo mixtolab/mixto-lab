@@ -156,7 +156,7 @@ export function missingSlots(type: EditorWidgetType, choice: WidgetChoice): read
 const record = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {});
 
 /** A valid document name from any text. */
-function nameFrom(text: string, fallback: string): string {
+export function nameFrom(text: string, fallback: string): string {
   const clean = text
     .normalize("NFD")
     .replace(/\p{Mark}/gu, "")
@@ -168,7 +168,7 @@ function nameFrom(text: string, fallback: string): string {
   return PAGE_NAME_PATTERN.test(clean) ? clean : fallback;
 }
 
-function unused(base: string, taken: ReadonlySet<string>): string {
+export function unused(base: string, taken: ReadonlySet<string>): string {
   if (!taken.has(base)) return base;
   for (let n = 2; ; n += 1) {
     const next = `${base.slice(0, 36)}_${n}`;
@@ -372,6 +372,34 @@ export function listSeparator(parameter: EditorParameter, numbers: WrittenNumber
 }
 
 /**
+ * The page variable a parameter reads, which is created if there is none. Without `value`, it starts
+ * with the usual one of its type.
+ */
+export function parameterVariable(
+  variables: Record<string, unknown>,
+  parameter: EditorParameter,
+  value?: unknown,
+): string {
+  const found = variableFor(variables, parameter);
+  if (found === undefined) {
+    const name = unused(nameFrom(parameter.name, "value"), new Set(Object.keys(variables)));
+    variables[name] = {
+      type: parameter.type,
+      ...(parameter.type === "list" ? { itemType: parameter.itemType ?? "text" } : {}),
+      default: value ?? parameterDefault(parameter),
+    };
+    return name;
+  }
+  if (value !== undefined) {
+    const known = record(variables[found]);
+    if (known.default === null || known.default === undefined) {
+      variables[found] = { ...known, default: value };
+    }
+  }
+  return found;
+}
+
+/**
  * The parameters the dataset requires: each one reads a page variable, which is created if missing.
  * The period being compared too, if the dataset brings none: without a period there is nothing to
  * compare against.
@@ -385,21 +413,7 @@ function parameterValues(
   const out: Record<string, unknown> = {};
   for (const parameter of dataset.parameters) {
     if (!parameter.needsValue && !(parameter.name === compared && !parameter.hasDefault)) continue;
-    const value = given[parameter.name];
-    let name = variableFor(variables, parameter);
-    if (name === undefined) {
-      name = unused(nameFrom(parameter.name, "value"), new Set(Object.keys(variables)));
-      variables[name] = {
-        type: parameter.type,
-        ...(parameter.type === "list" ? { itemType: parameter.itemType ?? "text" } : {}),
-        default: value ?? parameterDefault(parameter),
-      };
-    } else if (value !== undefined) {
-      const known = record(variables[name]);
-      if (known.default === null || known.default === undefined) {
-        variables[name] = { ...known, default: value };
-      }
-    }
+    const name = parameterVariable(variables, parameter, given[parameter.name]);
     out[parameter.name] = { kind: "variable", name };
   }
   return out;
@@ -429,6 +443,13 @@ function controlVariable(
   return name;
 }
 
+/** What a new measure is called. A sum, like its column: that name is what some widgets show. */
+export const newMeasureName = (
+  column: string,
+  agg: Aggregation,
+  taken: ReadonlySet<string>,
+): string => unused(nameFrom(agg === "sum" ? column : `${agg}_${column}`, agg), taken);
+
 function dataFor(
   type: EditorWidgetType,
   choice: WidgetChoice,
@@ -444,8 +465,7 @@ function dataFor(
   const measureName = (column: string, agg: Aggregation) => {
     const known = measures.find((m) => m.field === column && m.agg === agg);
     if (known) return known.name;
-    // A sum is called like its column: that name is what some widgets show.
-    const name = unused(nameFrom(agg === "sum" ? column : `${agg}_${column}`, agg), taken);
+    const name = newMeasureName(column, agg, taken);
     taken.add(name);
     measures.push({ name, agg, field: column });
     return name;

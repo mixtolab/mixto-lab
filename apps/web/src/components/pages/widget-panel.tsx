@@ -1,0 +1,841 @@
+"use client";
+
+import { type WrittenNumbers, writtenNumbers } from "@mixto/core/format";
+/**
+ * What can be changed of the chosen widget without writing its code (ADR 0329). It is drawn from
+ * what the type declares and names none: which options go together comes from its panel, and each
+ * control from its schema. Each change is a change of the document, like any other of the editor.
+ */
+import { iconButtonClass } from "@mixto/ui";
+import { ACCENTS } from "@mixto/widgets-kit/choices";
+import { paletteFill } from "@mixto/widgets-kit/legend";
+import { ChevronDown, Plus, X } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { buttonSecondary } from "@/components/forms/classes";
+import { engineLocale } from "@/lib/engine-locale";
+import {
+  type BoundField,
+  type Comparison,
+  comparedPeriod,
+  comparisonOf,
+  fieldsOf,
+  isGrouped,
+  levelIn,
+  modelChoiceOf,
+  nextField,
+  nextModelPick,
+  optionOf,
+  placeValue,
+  removeSeries,
+  setComparison,
+  setField,
+  setModelField,
+  setOption,
+  setPlaceValue,
+  setTitle,
+  widgetIn,
+} from "@/lib/page-editor/edit-widget";
+import {
+  type Aggregation,
+  aggregationsFor,
+  columnsFor,
+  GALLERY_COMPARISONS,
+  periodParameters,
+} from "@/lib/page-editor/insert-widget";
+import type {
+  DocumentObject,
+  EditorDataset,
+  EditorModel,
+  EditorPanelField,
+  EditorPanelOption,
+  EditorSlot,
+  EditorWidgetType,
+  LocalizedName,
+} from "@/lib/page-editor/model";
+import {
+  levelsFor,
+  type ModelChoice,
+  modelFieldsFor,
+  rawFits,
+} from "@/lib/page-editor/model-widget";
+import { categoryLook } from "./category-look";
+import { type Local, PanelSelect, PanelSwitch, PanelText, PanelValue } from "./panel-fields";
+
+type Dict = Readonly<Record<string, unknown>>;
+const isDict = (value: unknown): value is Dict =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+/** Leaves the document changed. `about`: what is being written, so that undoing goes by whole words. */
+type Change = (next: DocumentObject, about?: string) => void;
+
+interface Editing {
+  readonly document: DocumentObject;
+  readonly id: string;
+  readonly widget: Dict;
+  readonly type: EditorWidgetType;
+  readonly dataset: EditorDataset | null;
+  readonly choice: ModelChoice | null;
+  readonly numbers: WrittenNumbers;
+  readonly local: Local;
+  readonly change: Change;
+}
+
+export function WidgetPanel({
+  document,
+  id,
+  type,
+  datasets,
+  models,
+  formatLocale,
+  onChange,
+  onClose,
+  onCode,
+}: {
+  /** With the widget in today's version of its type. */
+  document: DocumentObject;
+  id: string;
+  /** `null`: its type is not installed. */
+  type: EditorWidgetType | null;
+  datasets: readonly EditorDataset[];
+  models: readonly EditorModel[];
+  formatLocale: { data: string; space: string };
+  onChange: Change;
+  onClose: () => void;
+  /** Goes to where the widget is written. */
+  onCode: () => void;
+}) {
+  const t = useTranslations("pages.panel");
+  const locale = useLocale();
+  const local = (text: LocalizedName) => (locale.startsWith("es") ? text.es : text.en);
+  const numbers = useMemo(
+    () => writtenNumbers(engineLocale(formatLocale.data, formatLocale.space)),
+    [formatLocale.data, formatLocale.space],
+  );
+  // Whoever opens it with the keyboard goes on from here.
+  const heading = useRef<HTMLHeadingElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: choosing another widget opens another panel
+  useEffect(() => heading.current?.focus({ preventScroll: true }), [id]);
+
+  const widget = widgetIn(document, id);
+  if (widget === null) return null;
+  const { Icon, tint } = categoryLook(type?.category ?? "");
+  const name = type === null ? String(widget.type) : local(type.name);
+  const editing: Editing | null = type && {
+    document,
+    id,
+    widget,
+    type,
+    dataset: datasetOf(document, widget, datasets),
+    choice: modelChoiceOf(widget, modelOf(document, widget, models)),
+    numbers,
+    local,
+    change: onChange,
+  };
+  return (
+    <section
+      aria-label={t("label", { name })}
+      className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-theme-large border bg-card text-card-foreground max-lg:fixed max-lg:inset-x-0 md:max-lg:left-16 max-lg:bottom-0 max-lg:h-[52dvh] max-lg:layer-overlay max-lg:rounded-b-none max-lg:shadow-floating"
+    >
+      <div className="flex min-h-12 items-center gap-2 px-4 py-2">
+        <Icon aria-hidden className={`size-5 shrink-0 ${tint.replace("bg-muted ", "")}`} />
+        <h2
+          ref={heading}
+          tabIndex={-1}
+          className="min-w-0 flex-1 text-body font-strong outline-none"
+        >
+          {name}
+        </h2>
+        <button
+          type="button"
+          aria-label={t("close")}
+          title={t("close")}
+          className={iconButtonClass("ghost", "small")}
+          onClick={onClose}
+        >
+          <X aria-hidden className="size-4" />
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 divide-y overflow-y-auto overscroll-contain border-t text-body lg:max-h-[calc(100dvh-9rem)]">
+        <Section>
+          <PanelText
+            label={t("title")}
+            value={typeof widget.title === "string" ? widget.title : ""}
+            maximum={200}
+            onChange={(title) => onChange(setTitle(document, id, title), "title")}
+          />
+        </Section>
+        {editing?.type.panel ? (
+          <PanelSections editing={editing} />
+        ) : (
+          <Section>
+            <p className="text-muted-foreground">{t("codeOnly")}</p>
+            <button type="button" className={`self-start ${buttonSecondary}`} onClick={onCode}>
+              {t("seeCode")}
+            </button>
+          </Section>
+        )}
+      </div>
+    </section>
+  );
+}
+
+const sourceOf = <Source extends { readonly id: string }>(
+  declared: unknown,
+  alias: unknown,
+  sources: readonly Source[],
+): Source | null => {
+  const found = isDict(declared) && typeof alias === "string" ? declared[alias] : undefined;
+  const id = isDict(found) ? String(found.id).toLowerCase() : "";
+  return sources.find((source) => source.id.toLowerCase() === id) ?? null;
+};
+const datasetOf = (document: DocumentObject, widget: Dict, all: readonly EditorDataset[]) =>
+  isDict(widget.data) ? sourceOf(document.datasets, widget.data.dataset, all) : null;
+const modelOf = (document: DocumentObject, widget: Dict, all: readonly EditorModel[]) =>
+  isDict(widget.modelData) ? sourceOf(document.models, widget.modelData.model, all) : null;
+
+function Section({ title, children }: { title?: string; children: ReactNode }) {
+  const id = useId();
+  if (title === undefined) return <div className="flex flex-col gap-3 p-4">{children}</div>;
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-3 p-4">
+      <h3 id={id} className="text-body font-strong">
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+function PanelSections({ editing }: { editing: Editing }) {
+  const { type, local } = editing;
+  const { panel } = type;
+  if (!panel) return null;
+  return (
+    <>
+      {type.data === null ? null : <DataSection editing={editing} />}
+      {panel.sections.map((section) => (
+        <Section key={section.label.en} title={local(section.label)}>
+          {section.options.map((option) => (
+            <OptionField key={option.option} editing={editing} option={option} />
+          ))}
+        </Section>
+      ))}
+    </>
+  );
+}
+
+// ── The data ───────────────────────────────────────────────────────────────────────────
+
+function DataSection({ editing }: { editing: Editing }) {
+  const { type, widget, dataset, choice, local } = editing;
+  const t = useTranslations("pages.panel");
+  const series = type.panel?.series ?? null;
+  const readable = dataset !== null || choice !== null;
+  const bound = isDict(widget.data) || isDict(widget.modelData);
+  const others = (type.data?.slots ?? []).filter(
+    (slot) => slot.name !== series?.slot && !series?.paired.includes(slot.name),
+  );
+  return (
+    <Section title={t("data")}>
+      {bound && !readable ? <p className="text-muted-foreground">{t("notReadable")}</p> : null}
+      {others.map((slot) =>
+        fieldsOf(widget, slot.name).map((field, index) => (
+          <FieldChoice
+            // The place in the slot is the identity of the field.
+            // biome-ignore lint/suspicious/noArrayIndexKey: see above
+            key={`${slot.name}:${index}`}
+            editing={editing}
+            slot={slot}
+            index={index}
+            field={field}
+            label={local(slot.label)}
+          />
+        )),
+      )}
+      {series === null ? null : <SeriesList editing={editing} series={series} />}
+      <ComparisonFields editing={editing} />
+    </Section>
+  );
+}
+
+/** Which column goes in a place and how it is calculated, or which metric of the model. */
+function FieldChoice({
+  editing,
+  slot,
+  index,
+  field,
+  label,
+}: {
+  editing: Editing;
+  slot: EditorSlot;
+  index: number;
+  field: BoundField;
+  /** What the column is called here; that of a line is just «Column». */
+  label: string;
+}) {
+  const { document, id, type, widget, dataset, choice, change, local: _local } = editing;
+  const t = useTranslations("pages.panel");
+  const gallery = useTranslations("pages.gallery");
+  if (field.kind === "fixed") {
+    return (
+      <p className="text-caption text-muted-foreground">
+        {t("fromCode", { label, name: field.name })}
+      </p>
+    );
+  }
+  if (field.kind === "model") {
+    if (choice === null) return null;
+    const chosen = choice.model.fields.find((one) => one.name === field.name);
+    const levels = chosen === undefined ? [] : levelsFor(slot, chosen);
+    const set = (name: string, level?: string) =>
+      change(setModelField(document, id, type, choice, slot.name, index, name, level));
+    return (
+      <div className={levels.length > 0 ? "grid grid-cols-2 gap-2" : "grid"}>
+        <PanelSelect
+          label={label}
+          value={field.name}
+          options={modelFieldsFor(slot, choice.model).map((one) => ({
+            value: one.name,
+            label: one.label,
+          }))}
+          onChange={(name) => set(name)}
+        />
+        {chosen === undefined || levels.length === 0 ? null : (
+          <PanelSelect
+            label={t("level")}
+            value={levelIn(slot, choice, field.name)}
+            options={[
+              ...(rawFits(slot, chosen) ? [{ value: "", label: gallery("levels.raw") }] : []),
+              ...levels.map((level) => ({
+                value: level.name,
+                label: level.label ?? gallery(`levels.${level.name}` as "levels.day"),
+              })),
+            ]}
+            onChange={(level) => set(field.name, level)}
+          />
+        )}
+      </div>
+    );
+  }
+  if (dataset === null) return null;
+  const columns = columnsFor(slot, dataset);
+  const grouped = isGrouped(widget);
+  const options = (name: string) => {
+    const column = columns.find((one) => one.name === name);
+    return column === undefined ? [] : aggregationsFor(slot, column.type);
+  };
+  const calculations = grouped ? options(field.column) : [];
+  const set = (column: string, agg: Aggregation | null) =>
+    change(setField(document, id, slot.name, index, { column, agg }));
+  // A column that left the dataset is still said, so that it is seen what has to be changed.
+  const known = columns.some((column) => column.name === field.column);
+  return (
+    <div className={calculations.length > 1 ? "grid grid-cols-2 gap-2" : "grid"}>
+      <PanelSelect
+        label={label}
+        value={field.column}
+        options={[
+          ...(known ? [] : [{ value: field.column, label: field.column }]),
+          ...columns.map((column) => ({ value: column.name, label: column.label ?? column.name })),
+        ]}
+        onChange={(column) => {
+          const fits = options(column);
+          set(column, !grouped || fits.includes(field.agg) ? field.agg : (fits[0] ?? null));
+        }}
+      />
+      {calculations.length > 1 ? (
+        <PanelSelect
+          label={t("calculation")}
+          value={field.agg ?? ""}
+          options={calculations.map((agg) => ({
+            value: agg ?? "",
+            label: agg === null ? gallery("group") : gallery(`agg.${agg}`),
+          }))}
+          onChange={(agg) => set(field.column, agg === "" ? null : (agg as Aggregation))}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** What each field of a slot is called, and which calculation it is. */
+function useFieldNames({ dataset, choice }: Pick<Editing, "dataset" | "choice">) {
+  const t = useTranslations("pages.panel");
+  const gallery = useTranslations("pages.gallery");
+  const columnName = (column: string) =>
+    dataset?.columns.find((one) => one.name === column)?.label ?? column;
+  return (fields: readonly BoundField[]) =>
+    fields.map((field) => {
+      if (field.kind === "fixed") return { name: field.name, detail: t("formula") };
+      if (field.kind === "model") {
+        const known = choice?.model.fields.find((one) => one.name === field.name);
+        return { name: known?.label ?? field.name, detail: null };
+      }
+      const column = columnName(field.column);
+      if (field.agg === null) return { name: column, detail: null };
+      const calculation = gallery(`agg.${field.agg}`);
+      // Two of the same column are told apart by their calculation, as in the chart.
+      const repeated =
+        fields.filter((one) => one.kind === "column" && one.column === field.column).length > 1;
+      return {
+        name: repeated ? `${column} (${calculation.toLocaleLowerCase()})` : column,
+        detail: t("calculationOf", { calculation, column }),
+      };
+    });
+}
+
+function SeriesList({
+  editing,
+  series,
+}: {
+  editing: Editing;
+  series: NonNullable<NonNullable<EditorWidgetType["panel"]>["series"]>;
+}) {
+  const { document, id, type, widget, dataset, choice, numbers, local, change } = editing;
+  const t = useTranslations("pages.panel");
+  const [open, setOpen] = useState<number | null>(null);
+  const body = useId();
+  const names = useFieldNames(editing);
+  const slot = type.data?.slots.find((one) => one.name === series.slot);
+  if (slot === undefined) return null;
+  const fields = fieldsOf(widget, slot.name);
+  const said = names(fields);
+  const next = dataset === null ? null : nextField(slot, dataset, fields, isGrouped(widget));
+  const nextMetric =
+    choice === null || fields.length >= slot.max ? null : nextModelPick(slot, choice);
+  const add = () => {
+    if (next) change(setField(document, id, slot.name, fields.length, next));
+    else if (choice && nextMetric) {
+      change(setModelField(document, id, type, choice, slot.name, fields.length, nextMetric));
+    } else return;
+    setOpen(fields.length);
+  };
+  const canRemove = fields.length > slot.min;
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-caption text-muted-foreground">{local(series.name)}</span>
+      <ul className="divide-y rounded-theme border">
+        {fields.map((field, index) => {
+          const { name, detail } = said[index] ?? { name: "", detail: null };
+          const isOpen = open === index;
+          const values = series.options.map((option) => ({
+            option,
+            value:
+              option.control.kind === "values"
+                ? placeValue(widget, option.option, index, option.control.item)
+                : null,
+          }));
+          const applies = ({ when }: EditorPanelOption) =>
+            when === null ||
+            values.find((one) => one.option.option === when.option)?.value === when.is;
+          // The name a person gave is a text; what they left empty is that of its column.
+          const own = values.find(
+            ({ option, value }) =>
+              option.control.kind === "values" &&
+              option.control.item.kind === "text" &&
+              value !== "",
+          )?.value;
+          return (
+            // The place in the slot is the identity of the field: the column may repeat.
+            // biome-ignore lint/suspicious/noArrayIndexKey: see above
+            <li key={index}>
+              <button
+                type="button"
+                aria-expanded={isOpen}
+                aria-controls={isOpen ? `${body}-${index}` : undefined}
+                className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-accent hover:text-accent-foreground focus-visible:-outline-offset-2"
+                onClick={() => setOpen(isOpen ? null : index)}
+              >
+                <SeriesMark place={index} values={values} applies={applies} />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate font-emphasis">
+                    {typeof own === "string" ? own : name}
+                  </span>
+                  {detail === null ? null : (
+                    <span className="truncate text-caption text-muted-foreground">{detail}</span>
+                  )}
+                </span>
+                <ChevronDown
+                  aria-hidden
+                  className={`size-4 shrink-0 motion-colors ${isOpen ? "rotate-180" : ""}`}
+                />
+              </button>
+              {isOpen ? (
+                <div id={`${body}-${index}`} className="flex flex-col gap-3 px-3 pt-1 pb-3">
+                  <FieldChoice
+                    editing={editing}
+                    slot={slot}
+                    index={index}
+                    field={field}
+                    label={t(field.kind === "model" ? "metric" : "column")}
+                  />
+                  {values.map(({ option, value }) => {
+                    const { control } = option;
+                    if (control.kind !== "values" || !applies(option)) return null;
+                    return (
+                      <PanelValue
+                        key={option.option}
+                        label={local(option.label)}
+                        control={control.item}
+                        value={value}
+                        valueLabels={option.valueLabels}
+                        place={index}
+                        placeholder={name}
+                        numbers={numbers}
+                        local={local}
+                        onChange={(chosen) =>
+                          change(
+                            setPlaceValue(document, id, option.option, index, chosen, control.item),
+                            control.item.kind === "text" ? `${option.option}:${index}` : undefined,
+                          )
+                        }
+                      />
+                    );
+                  })}
+                  {canRemove ? (
+                    <button
+                      type="button"
+                      className="min-h-control self-start font-emphasis text-danger underline-offset-4 hover:underline md:min-h-6"
+                      onClick={() => {
+                        setOpen(null);
+                        change(removeSeries(document, id, series, index));
+                      }}
+                    >
+                      {local(series.remove)}
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      {next === null && nextMetric === null ? null : (
+        <AddButton label={local(series.add)} onClick={add} />
+      )}
+    </div>
+  );
+}
+
+function AddButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      className="inline-flex min-h-control items-center gap-1.5 self-start font-emphasis text-primary underline-offset-4 hover:underline md:min-h-8"
+      onClick={onClick}
+    >
+      <Plus aria-hidden className="size-4" />
+      {label}
+    </button>
+  );
+}
+
+/** The stroke of each one in the list, in the color it has in the chart. */
+function SeriesMark({
+  place,
+  values,
+  applies,
+}: {
+  place: number;
+  values: readonly { readonly option: EditorPanelOption; readonly value: unknown }[];
+  applies: (option: EditorPanelOption) => boolean;
+}) {
+  const color = values.find(
+    ({ option }) =>
+      option.control.kind === "values" &&
+      option.control.item.kind === "choice" &&
+      ACCENTS.every((accent) =>
+        option.control.kind === "values" && option.control.item.kind === "choice"
+          ? option.control.item.values.includes(accent)
+          : false,
+      ),
+  );
+  if (color === undefined) return null;
+  const chosen = ACCENTS.findIndex((accent) => accent === color.value);
+  const fill = applies(color.option)
+    ? paletteFill(chosen === -1 ? place : chosen)
+    : "bg-muted-foreground";
+  return <span aria-hidden className={`h-0.75 w-4 shrink-0 rounded-pill ${fill}`} />;
+}
+
+function ComparisonFields({ editing }: { editing: Editing }) {
+  const { document, id, type, widget, dataset, change } = editing;
+  const t = useTranslations("pages.panel");
+  const gallery = useTranslations("pages.gallery");
+  const comparison = comparisonOf(widget);
+  const period = comparedPeriod(type, widget, dataset);
+  if (type.data?.compare !== true || dataset === null) return null;
+  if (period === null) {
+    return <p className="text-caption text-muted-foreground">{t("noPeriod")}</p>;
+  }
+  const set = (against: Comparison | null, range = period) =>
+    change(setComparison(document, id, dataset, against, range));
+  const periods = periodParameters(dataset);
+  return (
+    <>
+      <PanelSwitch
+        label={t("compare")}
+        checked={comparison !== null}
+        onChange={(on) => set(on ? "previous_period" : null)}
+      />
+      {comparison === null ? null : (
+        <>
+          <PanelSelect
+            label={t("against")}
+            value={comparison}
+            options={[
+              ...(comparison === "other" ? [{ value: "other", label: t("otherComparison") }] : []),
+              ...GALLERY_COMPARISONS.map((kind) => ({
+                value: kind,
+                label: gallery(`comparison.${kind}`),
+              })),
+            ]}
+            onChange={(kind) => {
+              if (kind !== "other") set(kind as Comparison);
+            }}
+          />
+          {periods.length > 1 && comparison !== "other" ? (
+            <PanelSelect
+              label={gallery("comparePeriod")}
+              value={period}
+              options={periods.map((one) => ({ value: one.name, label: one.label ?? one.name }))}
+              onChange={(range) => set(comparison, range)}
+            />
+          ) : null}
+          {type.panel?.compare.map((option) => (
+            <OptionField key={option.option} editing={editing} option={option} />
+          ))}
+        </>
+      )}
+    </>
+  );
+}
+
+// ── The options ────────────────────────────────────────────────────────────────────────
+
+function OptionField({ editing, option }: { editing: Editing; option: EditorPanelOption }) {
+  const { document, id, widget, numbers, local, change } = editing;
+  const { control, when } = option;
+  if (control.kind === "values") return null;
+  if (control.kind === "items") return <ItemsField editing={editing} option={option} />;
+  if (when !== null && optionOf(widget, when.option) !== when.is) return null;
+  return (
+    <PanelValue
+      label={local(option.label)}
+      control={control}
+      value={optionOf(widget, option.option) ?? control.fallback}
+      valueLabels={option.valueLabels}
+      numbers={numbers}
+      local={local}
+      onChange={(value) =>
+        change(
+          setOption(document, id, option.option, value, control.fallback),
+          control.kind === "text" || control.kind === "number" ? option.option : undefined,
+        )
+      }
+    />
+  );
+}
+
+/** What is left without a value of its own has to be filled in for the item to be drawn. */
+const lacking = (fields: readonly EditorPanelField[], item: Dict) =>
+  fields.filter(
+    ({ key, control }) => control.required && (item[key] === undefined || item[key] === ""),
+  );
+
+/** What is being written of an item, and the item of the document it comes from (`null`: a new one). */
+interface ItemDraft {
+  readonly base: string | null;
+  readonly item: Dict;
+}
+
+/**
+ * A list where each one has several values. What is still incomplete stays here, without going to
+ * the document: half a band cannot be drawn, and it would leave the whole page without drawing.
+ */
+function ItemsField({ editing, option }: { editing: Editing; option: EditorPanelOption }) {
+  const { document, id, widget, local, change } = editing;
+  const t = useTranslations("pages.panel");
+  /** By the place in the list; that of a new one goes after the last. */
+  const [drafts, setDrafts] = useState<Readonly<Record<number, ItemDraft>>>({});
+  if (option.control.kind !== "items") return null;
+  const { maximum } = option.control;
+  const { fields } = option;
+  const given = optionOf(widget, option.option);
+  const items = Array.isArray(given) ? given.filter(isDict) : [];
+  const store = (next: readonly Dict[], about?: string) =>
+    change(setOption(document, id, option.option, next, []), about);
+  // What was being written of an item that changed from outside (undoing) is worth nothing.
+  const baseOf = (index: number) => (index < items.length ? JSON.stringify(items[index]) : null);
+  const draftOf = (index: number) => {
+    const draft = drafts[index];
+    return draft !== undefined && draft.base === baseOf(index) ? draft.item : null;
+  };
+  const added = draftOf(items.length);
+  const rows = [
+    ...items.map((item, index) => draftOf(index) ?? item),
+    ...(added === null ? [] : [added]),
+  ];
+  const write = (index: number, next: Dict, key: string) => {
+    const { [index]: _done, ...others } = drafts;
+    if (lacking(fields, next).length > 0) {
+      setDrafts({ ...others, [index]: { base: baseOf(index), item: next } });
+      return;
+    }
+    setDrafts(others);
+    store(
+      index < items.length ? items.with(index, next) : [...items, next],
+      `${option.option}:${index}:${key}`,
+    );
+  };
+  const remove = (index: number) => {
+    // The ones after it go up one place, with what was being written of them.
+    setDrafts(
+      Object.fromEntries(
+        Object.entries(drafts).flatMap(([place, draft]) => {
+          const at = Number(place);
+          return at === index ? [] : [[at > index ? at - 1 : at, draft]];
+        }),
+      ),
+    );
+    if (index < items.length) store(items.toSpliced(index, 1));
+  };
+  const full = maximum !== null && rows.length >= maximum;
+  return (
+    <div className="flex flex-col gap-2">
+      {rows.map((item, index) => {
+        const missing = lacking(fields, item);
+        return (
+          <ItemFields
+            // The place in the list is the identity of the item: two may say the same.
+            // biome-ignore lint/suspicious/noArrayIndexKey: see above
+            key={index}
+            editing={editing}
+            option={option}
+            item={item}
+            note={
+              missing.length === 0
+                ? null
+                : t("incomplete", { fields: missing.map((one) => local(one.label)).join(", ") })
+            }
+            onChange={(next, key) => write(index, next, key)}
+            onRemove={() => remove(index)}
+          />
+        );
+      })}
+      {full || added !== null || option.add === null ? null : (
+        <AddButton
+          label={local(option.add)}
+          onClick={() => {
+            if (lacking(fields, {}).length === 0) store([...items, {}]);
+            else setDrafts({ ...drafts, [items.length]: { base: null, item: {} } });
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function ItemFields({
+  editing,
+  option,
+  item,
+  note,
+  onChange,
+  onRemove,
+}: {
+  editing: Editing;
+  option: EditorPanelOption;
+  item: Dict;
+  note: string | null;
+  onChange: (item: Dict, key: string) => void;
+  onRemove: () => void;
+}) {
+  const { type, widget, dataset, choice, numbers, local } = editing;
+  const t = useTranslations("pages.panel");
+  const names = useFieldNames(editing);
+  const worth = (field: EditorPanelField) => item[field.key] ?? field.control.fallback;
+  const series = type.panel?.series;
+  const shown = option.fields.filter(({ when }) => {
+    if (when === null) return true;
+    const other = option.fields.find((one) => when.option.endsWith(`.${one.key}`));
+    return other === undefined || worth(other) === when.is;
+  });
+  return (
+    <fieldset className="flex min-w-0 flex-col gap-3 rounded-theme border p-2">
+      <legend className="sr-only">{local(option.label)}</legend>
+      <div className="grid grid-cols-2 gap-x-2 gap-y-3">
+        {shown.map((field) => {
+          const set = (value: unknown) => onChange({ ...item, [field.key]: value }, field.key);
+          const label = local(field.label);
+          // The text that names it takes the whole width; the rest goes in pairs.
+          const alone = field.control.kind === "text" && field.slot === null;
+          return (
+            <div key={field.key} className={alone ? "col-span-2" : "min-w-0"}>
+              {field.place && series ? (
+                <PanelSelect
+                  label={label}
+                  value={String(worth(field) ?? 0)}
+                  options={names(fieldsOf(widget, series.slot)).map(({ name }, index) => ({
+                    value: String(index),
+                    label: name,
+                  }))}
+                  onChange={(value) => set(Number(value))}
+                />
+              ) : field.slot !== null ? (
+                <PanelText
+                  label={label}
+                  type={axisIsDate(widget, field.slot, dataset, choice, type) ? "date" : "text"}
+                  value={String(worth(field) ?? "")}
+                  onChange={set}
+                />
+              ) : (
+                <PanelValue
+                  label={label}
+                  control={field.control}
+                  value={field.control.required ? item[field.key] : worth(field)}
+                  valueLabels={field.valueLabels}
+                  numbers={numbers}
+                  local={local}
+                  onChange={set}
+                />
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {note === null ? null : (
+        <p role="status" className="text-caption text-muted-foreground">
+          {note}
+        </p>
+      )}
+      <button
+        type="button"
+        className="min-h-control self-start text-caption font-emphasis text-danger underline-offset-4 hover:underline md:min-h-6"
+        onClick={onRemove}
+      >
+        {t("remove")}
+      </button>
+    </fieldset>
+  );
+}
+
+/** Whether the points of a slot are dates: then they are chosen on a calendar. */
+function axisIsDate(
+  widget: Dict,
+  slotName: string,
+  dataset: EditorDataset | null,
+  choice: ModelChoice | null,
+  type: EditorWidgetType,
+): boolean {
+  const [field] = fieldsOf(widget, slotName);
+  if (field?.kind === "column") {
+    return dataset?.columns.find((one) => one.name === field.column)?.type === "date";
+  }
+  const slot = type.data?.slots.find((one) => one.name === slotName);
+  if (field?.kind !== "model" || choice === null || slot === undefined) return false;
+  const chosen = choice.model.fields.find((one) => one.name === field.name);
+  const level = chosen?.levels.find((one) => one.name === levelIn(slot, choice, field.name));
+  return (level ?? chosen)?.type === "date";
+}

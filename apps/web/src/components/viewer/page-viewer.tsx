@@ -19,7 +19,7 @@ import { AppDataState } from "@/components/states/app-data-state";
 import { createComponentLoader } from "@/lib/component-loader";
 import { engineLocale } from "@/lib/engine-locale";
 import { createDataController, type DataController } from "@/lib/viewer/data-controller";
-import { httpDataSource } from "@/lib/viewer/data-source";
+import { httpDataSource, type WidgetDataSource } from "@/lib/viewer/data-source";
 import type { PageDataState } from "@/lib/viewer/data-state";
 import { imageSourceOf } from "@/lib/viewer/image-source";
 import { resolveEvent } from "@/lib/viewer/interactions";
@@ -43,9 +43,22 @@ const MAX_NESTING = 10;
 
 const loader = createComponentLoader<ViewComponent>(WIDGET_LOADERS);
 
+/** How long a widget keeps what it shows while its new data arrive, in the editor (ADR 0329). */
+const QUIET_MS = 400;
+
+/** What the page editor adds to the page it is drawing (ADR 0329). */
+export interface ViewerEditing {
+  /** Where the data come from: what is drawn may not be saved. It is the same object always. */
+  readonly source: WidgetDataSource;
+  /** The widget whose settings are open. */
+  readonly selected: string | null;
+  readonly onSelect: (widget: string) => void;
+}
+
 export function PageViewer({
   page,
-  dataUrl,
+  dataUrl = "",
+  editing,
   imagesUrl,
   stateUrl,
   environment,
@@ -54,7 +67,10 @@ export function PageViewer({
   actions,
 }: {
   page: ViewPage;
-  dataUrl: string;
+  /** Where the data of a published page are asked for. */
+  dataUrl?: string | undefined;
+  /** Only in the editor. */
+  editing?: ViewerEditing | undefined;
   /** The route of the page images (ADR 0212). Without it, widgets show no images. */
   imagesUrl?: string | undefined;
   /** Where the preference of whoever looks is saved; `null` in the editor preview. */
@@ -100,16 +116,21 @@ export function PageViewer({
     [imagesUrl, page.versionId, variables],
   );
 
+  // In the editor the page changes with each thing that is written, and it is still the same one: its
+  // widgets keep their data and ask again only if they ask for something else.
+  const source = editing?.source;
+  const versionId = source === undefined ? page.versionId : page.id;
   useEffect(() => {
     const next = createDataController({
-      source: httpDataSource(dataUrl),
-      versionId: page.versionId,
+      source: source ?? httpDataSource(dataUrl),
+      versionId,
       variables: {},
       onChange: setData,
+      quietMs: source === undefined ? 0 : QUIET_MS,
     });
     controller.current = next;
     return () => next.stop();
-  }, [dataUrl, page.versionId]);
+  }, [source, dataUrl, versionId]);
 
   // It goes after the effect that creates the controller: React runs them in this order. That
   // effect only repeats if the page changes, and then `page.widgets` changes too.
@@ -194,6 +215,8 @@ export function PageViewer({
             onEmit={emit}
             imageSource={imageSource}
             period={page.period ?? null}
+            onSelect={editing?.onSelect}
+            selected={editing?.selected === widget.id}
             areas={areas}
             orphans={
               inside.length === 0

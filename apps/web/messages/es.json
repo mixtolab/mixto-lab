@@ -2485,7 +2485,9 @@
         "stale_page_version": "La página cambió. Vuelve a cargarla.",
         "failed": "No se pudo preguntar. Intenta de nuevo."
       }
-    }
+    },
+    "configure": "Configurar {name}",
+    "configureUntitled": "Configurar este widget"
   },
   "widgets": {
     "shared": {
@@ -2876,8 +2878,8 @@
       "checkFailed": "No se pudo revisar la página.",
       "previewLabel": "Vista previa",
       "previewOf": "Vista previa de la versión {number}",
-      "previewStale": "Guarda para ver tus cambios.",
-      "previewBroken": "La versión guardada no se puede dibujar. Arregla el código y guarda.",
+      "previewStale": "Dibujando tus cambios…",
+      "previewBroken": "La versión guardada no se puede dibujar. Arregla el código para verla aquí.",
       "saved": "Guardado.",
       "published": "Publicada. Quien puede ver la página ya ve esta versión.",
       "conflict": "Alguien guardó otra versión mientras editabas. Lo que escribiste se conserva: recarga para seguir.",
@@ -2905,7 +2907,15 @@
       },
       "toCheck": "Por revisar",
       "opened": "Versión {number} abierta.",
-      "openedUnsaved": "Versión {number} abierta. Guarda para verla en la página."
+      "openedUnsaved": "Versión {number} abierta, sin guardar.",
+      "undo": "Deshacer",
+      "redo": "Rehacer",
+      "previewLive": "Con tus cambios",
+      "behind": {
+        "invalid": "A lo último que cambiaste le falta algo. La página sigue como estaba.",
+        "forbidden": "No puedes leer todos los datos que pide lo que cambiaste. La página sigue como estaba.",
+        "failed": "No se pudo dibujar lo último que cambiaste. La página sigue como estaba."
+      }
     },
     "side": {
       "label": "Herramientas",
@@ -3199,6 +3209,29 @@
         "map-pin": "Lugar",
         "globe": "Mundo"
       }
+    },
+    "panel": {
+      "label": "Configuración de {name}",
+      "close": "Cerrar",
+      "title": "Título",
+      "data": "Datos",
+      "column": "Columna",
+      "metric": "Métrica",
+      "calculation": "Cálculo",
+      "calculationOf": "{calculation} de {column}",
+      "level": "Agrupar por",
+      "formula": "Fórmula",
+      "fromCode": "{label}: {name}. Viene del código de la página y se cambia ahí.",
+      "compare": "Comparar con el período anterior",
+      "against": "Contra qué",
+      "otherComparison": "Lo que dice el código",
+      "noPeriod": "Para comparar, este gráfico necesita cifras y un dataset con un parámetro de período.",
+      "automatic": "Automático",
+      "remove": "Quitar",
+      "incomplete": "Se dibuja cuando completes: {fields}.",
+      "codeOnly": "Este widget todavía se configura en el código.",
+      "seeCode": "Ver su código",
+      "notReadable": "Los datos de este gráfico no están entre los que puedes usar, así que aquí no se pueden cambiar. Lo demás sí."
     }
   },
   "models": {

@@ -2,10 +2,18 @@
  * The line options, read in the browser without Zod. The lists are the same ones the schema of
  * `index.ts` uses; `options.test.ts` checks that both give the same.
  */
-import { choice, flag, formOf, option, type ValueForm } from "@mixto/widgets-kit/choices";
+import {
+  type Accent,
+  choice,
+  flag,
+  formOf,
+  option,
+  type ValueForm,
+} from "@mixto/widgets-kit/choices";
 import {
   MAX_SERIES,
   type Marks,
+  readColors,
   readMarks,
   readNames,
   SERIES_TONES,
@@ -31,6 +39,8 @@ export interface LineOptions {
   readonly marks: Marks;
   /** How each series is told apart, in the order of the values; `undefined`, its color. */
   readonly styles: readonly (SeriesTone | undefined)[];
+  /** The color of the palette each series asks for, in the same order; `undefined`, its place's. */
+  readonly colors: readonly (Accent | undefined)[];
   /** Write each line's last value at its end. */
   readonly endValues: boolean;
   readonly fromZero: boolean;
@@ -55,6 +65,7 @@ export function readOptions(options: unknown): LineOptions {
     form: formOf(options),
     marks: readMarks(options),
     styles: readStyles(options),
+    colors: readColors(options, "colors"),
     endValues: flag(option(options, "endValues"), true),
     fromZero: flag(option(options, "fromZero"), false),
   };

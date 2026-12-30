@@ -2,15 +2,17 @@
 
 /**
  * The editor of a page (F2 task 21, ADR 0236): the widget gallery and the versions on one side and
- * the drawn page on the other; the document, in the code tab. It saves and publishes through the
- * same routes as any other client; the server draws the preview with the saved version and it
- * arrives as `preview`.
+ * the drawn page on the other; the document, in the code tab. Clicking a widget of the page puts its
+ * settings where the gallery is, and what is changed is seen without saving it (ADR 0329). It saves
+ * and publishes through the same routes as any other client.
  */
-import { Notice } from "@mixto/ui";
+import { breakpointScale } from "@mixto/core";
+import { iconButtonClass, Notice } from "@mixto/ui";
+import { Redo2, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buttonPrimary, buttonSecondary } from "@/components/forms/classes";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
@@ -33,15 +35,19 @@ import {
   removeSavedDrafts,
   writeDraft,
 } from "@/lib/page-editor/drafts";
+import { convert, widgetIn } from "@/lib/page-editor/edit-widget";
+import { NO_HISTORY, record, redo, undo } from "@/lib/page-editor/history";
 import { addWidget, type WidgetChoice } from "@/lib/page-editor/insert-widget";
 import { rangeOfPointer } from "@/lib/page-editor/json-tree";
 import type { DocumentObject, EditorModel, EditorWidgetType } from "@/lib/page-editor/model";
 import { pageHref } from "@/lib/page-href";
 import { type EditorJump, JsonEditor } from "./json-editor";
+import { PagePreview, type SavedPreview, usePagePreview } from "./page-preview";
 import { Segmented } from "./segmented";
 import { type VersionItem, VersionList } from "./version-list";
 import { WidgetFormulasPanel } from "./widget-formulas-panel";
 import { WidgetGallery } from "./widget-gallery";
+import { WidgetPanel } from "./widget-panel";
 
 /** The drawn page goes first: whoever builds it has no reason to see its document. */
 const VIEWS = ["preview", "document"] as const;
@@ -101,8 +107,9 @@ export function PageEditor({
   models: readonly EditorModel[];
   /** The regional format of the workspace data, and the language that replaces it if missing. */
   formatLocale: { data: string; space: string };
+  /** The number of the version `preview` draws: after saving, the new one takes a moment to arrive. */
   previewNumber: number;
-  preview: ReactNode;
+  preview: SavedPreview;
 }) {
   const t = useTranslations("pages.editor");
   const side = useTranslations("pages.side");
@@ -124,8 +131,11 @@ export function PageEditor({
   const restored = useRef(false);
   /** What is written now, also for what finishes saving while writing goes on. */
   const current = useRef(initial.text);
-  /** The just added widget, until the preview of that version shows it. */
-  const [reveal, setReveal] = useState<{ widget: string; number: number } | null>(null);
+  /** The just added widget, until the page shows it. */
+  const [reveal, setReveal] = useState<string | null>(null);
+  /** The widget whose settings are open. */
+  const [selected, setSelected] = useState<string | null>(null);
+  const [history, setHistory] = useState(NO_HISTORY);
   const previewArea = useRef<HTMLDivElement>(null);
   const noticeArea = useRef<HTMLDivElement>(null);
   /** The draft of this open editor. */
@@ -159,7 +169,37 @@ export function PageEditor({
     },
     [owner, page.id, ownDraft],
   );
-  const edit = useCallback((next: string) => keep(next, saved), [keep, saved]);
+  /** Changes what is written, and it can be undone. `about`: what is being typed, if it is. */
+  const edit = useCallback(
+    (next: string, about: string | null = null) => {
+      const before = current.current;
+      if (next !== before) setHistory((steps) => record(steps, before, about, Date.now()));
+      return keep(next, saved);
+    },
+    [keep, saved],
+  );
+  const step = useCallback(
+    (to: typeof undo) => {
+      const found = to(history, current.current);
+      if (found === null) return;
+      setHistory(found.history);
+      keep(found.text, saved);
+    },
+    [history, keep, saved],
+  );
+  // The same keys as anywhere. In a text field and in the code, theirs: they undo what was typed there.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== "z" || !(event.metaKey || event.ctrlKey) || event.altKey) {
+        return;
+      }
+      if (event.defaultPrevented || writesText(event.target)) return;
+      event.preventDefault();
+      step(event.shiftKey ? redo : undo);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [step]);
 
   // On opening, what was left unsaved.
   useEffect(() => {
@@ -299,7 +339,7 @@ export function PageEditor({
 
   /** Saves that document as a new version and reports with `done`. */
   const store = useCallback(
-    (next: DocumentObject, written: string, done: string, added?: string) => {
+    (next: DocumentObject, written: string, done: string) => {
       void run("save", async () => {
         const response = await client.save(page.id, next, saved.number);
         if (!response.ok) {
@@ -315,7 +355,6 @@ export function PageEditor({
         keep(current.current, stored);
         setOthers((list) => list.filter((draft) => !sameDocument(draft.text, written)));
         setNotice({ tone: "status", text: done, about: written });
-        if (added !== undefined) setReveal({ widget: added, number: version.number });
         router.refresh();
       });
     },
@@ -326,14 +365,59 @@ export function PageEditor({
     store(document, text, t("saved"));
   }, [document, dirty, store, text, t]);
 
-  // The version with the new widget is already drawn: it is brought into view.
+  // After saving, the page goes on with what is written until the new version arrives drawn.
+  const { shown: drawn, problem } = usePagePreview({
+    client,
+    pageId: page.id,
+    saved: preview,
+    document,
+    live: dirty || previewNumber < saved.number,
+  });
+
+  // The new widget is already drawn: it is brought into view.
   useEffect(() => {
-    if (reveal === null || previewNumber < reveal.number) return;
-    previewArea.current
-      ?.querySelector(`[data-mx-cell="${CSS.escape(reveal.widget)}"]`)
-      ?.scrollIntoView({ block: "center" });
+    if (reveal === null || !drawn?.view.widgets.some((widget) => widget.id === reveal)) return;
+    cellOf(previewArea.current, reveal)?.scrollIntoView({ block: "center" });
     setReveal(null);
-  }, [reveal, previewNumber]);
+  }, [reveal, drawn]);
+
+  const savedDocument = useMemo(() => parseDocument(saved.text), [saved.text]);
+  const chosen = selected === null ? null : widgetIn(document, selected);
+  const chosenType = sources.widgets.find((type) => type.type === chosen?.type) ?? null;
+  /** The document with the chosen widget in today's version of its type; `null` while it arrives. */
+  const configurable = useMemo(() => {
+    if (document === null || selected === null || chosen === null) return null;
+    if (chosenType === null || chosen.typeVersion === chosenType.version) return document;
+    // The server converts it, and only what it converted from this same widget is good.
+    const { converted } = drawn?.view.widgets.find((widget) => widget.id === selected) ?? {};
+    const from = widgetIn(drawn?.document ?? savedDocument, selected);
+    if (!converted || JSON.stringify(from) !== JSON.stringify(chosen)) return null;
+    return convert(document, selected, converted);
+  }, [document, selected, chosen, chosenType, drawn, savedDocument]);
+  const configuring = view === "preview" && selected !== null && configurable !== null;
+
+  const closeSettings = useCallback(() => {
+    setSelected(null);
+    if (selected === null) return;
+    // Whoever goes with the keyboard goes on from the widget they were in.
+    cellOf(previewArea.current, selected)
+      ?.querySelector<HTMLElement>("[data-mx-select]")
+      ?.focus({ preventScroll: true });
+  }, [selected]);
+  useEffect(() => {
+    if (!configuring) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) closeSettings();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [configuring, closeSettings]);
+  // Where the settings come up from below, the widget goes to the part that is still seen.
+  useEffect(() => {
+    if (!configuring || selected === null) return;
+    if (window.matchMedia(`(min-width: ${breakpointScale.lg}px)`).matches) return;
+    cellOf(previewArea.current, selected)?.scrollIntoView({ block: "start" });
+  }, [configuring, selected]);
 
   // A failure is said at the top: whoever is further down the page has to see it.
   useEffect(() => {
@@ -368,8 +452,6 @@ export function PageEditor({
       }
       const written = writeDocument(response.value.document);
       edit(written);
-      // The drawn page is the saved one: without saying so, opening an earlier one seems to do
-      // nothing.
       const key = sameDocument(written, saved.text) ? "opened" : "openedUnsaved";
       setNotice({
         tone: "status",
@@ -387,12 +469,16 @@ export function PageEditor({
     const next = addWidget(document, type, choice, sources.widgets);
     const written = writeDocument(next);
     edit(written);
+    setReveal(lastWidgetId(next) ?? null);
     const name = choice.title.trim() === "" ? choice.typeName : choice.title.trim();
-    store(next, written, gallery("addedSaved", { name }), lastWidgetId(next));
+    store(next, written, gallery("addedSaved", { name }));
   };
   const shown = notice?.about === undefined || notice.about === text ? notice : null;
   // Someone saved after what this editor has: the preview already shows theirs.
   const latest = versions[0]?.number ?? saved.number;
+
+  /** Why the page does not show the last thing written. */
+  const behind = document === null ? "invalid" : problem;
 
   const showDocument = view === "document";
   const problems =
@@ -426,6 +512,26 @@ export function PageEditor({
                 {t("open")}
               </Link>
             )}
+            <span className="flex">
+              {(
+                [
+                  ["undo", Undo2, undo, history.past],
+                  ["redo", Redo2, redo, history.future],
+                ] as const
+              ).map(([name, Icon, to, steps]) => (
+                <button
+                  key={name}
+                  type="button"
+                  aria-label={t(name)}
+                  title={t(name)}
+                  className={iconButtonClass("ghost")}
+                  disabled={steps.length === 0}
+                  onClick={() => step(to)}
+                >
+                  <Icon aria-hidden className="size-4" />
+                </button>
+              ))}
+            </span>
             <button
               type="button"
               className={`${buttonSecondary} shadow-raised`}
@@ -502,7 +608,9 @@ export function PageEditor({
         />
       </div>
 
-      <div className="grid items-start gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
+      <div
+        className={`grid items-start gap-4 lg:grid-cols-[19rem_minmax(0,1fr)] ${configuring ? "max-lg:pb-[52dvh]" : ""}`}
+      >
         <div className="grid min-w-0 items-start gap-4">
           {/* The editor stays mounted even if hidden: it keeps the cursor and undo. */}
           <div hidden={!showDocument} className="min-w-0">
@@ -510,7 +618,7 @@ export function PageEditor({
               <div className="border-t [&>div>p]:border-t [&>div>p]:px-4 [&>div>p]:py-2">
                 <JsonEditor
                   value={text}
-                  onChange={edit}
+                  onChange={(next) => edit(next, "code")}
                   onSave={save}
                   sources={sources}
                   jump={jump}
@@ -530,12 +638,32 @@ export function PageEditor({
                 actions={
                   <p className="text-caption text-muted-foreground">
                     {t("previewOf", { number: previewNumber })}
-                    {dirty ? ` · ${t("previewStale")}` : ""}
+                    {dirty && behind === null
+                      ? ` · ${t(drawn?.document === document ? "previewLive" : "previewStale")}`
+                      : ""}
                   </p>
                 }
               >
-                <div ref={previewArea} className="border-t bg-background p-3">
-                  {preview}
+                {behind === null ? null : (
+                  <p role="status" className="border-t px-4 py-2 text-caption text-warning">
+                    {t(`behind.${behind}`)}
+                  </p>
+                )}
+                <div className="border-t bg-background p-3">
+                  {drawn === null ? (
+                    <p role="alert">{t("previewBroken")}</p>
+                  ) : (
+                    <PagePreview
+                      slug={slug}
+                      pageId={page.id}
+                      client={client}
+                      saved={preview}
+                      shown={drawn}
+                      area={previewArea}
+                      selected={configuring ? selected : null}
+                      onSelect={setSelected}
+                    />
+                  )}
                 </div>
               </Panel>
               {problems ? (
@@ -552,59 +680,94 @@ export function PageEditor({
         {/* It goes after the page, which is how it is read on a phone. On a wide screen it stays on
             the left and in view, and the list, which is long, scrolls inside. */}
         <div className="min-w-0 lg:sticky lg:top-16 lg:order-first">
-          <Panel
-            title={side("label")}
-            actions={
-              <Segmented
-                label={side("label")}
-                options={(["gallery", "formulas", "versions"] as const).map((each) => ({
-                  value: each,
-                  label: side(each),
-                }))}
-                value={panel}
-                onChange={setPanel}
-              />
-            }
-          >
-            <div className="border-t lg:max-h-[calc(100dvh-9rem)] lg:overflow-y-auto">
-              {panel === "gallery" ? (
-                <WidgetGallery
-                  widgets={sources.widgets}
-                  datasets={sources.datasets}
-                  models={models}
-                  variables={document?.variables}
-                  formatLocale={formatLocale}
-                  disabled={document === null}
-                  busy={busy !== null}
-                  onAdd={add}
+          {configuring ? (
+            <WidgetPanel
+              key={selected}
+              document={configurable}
+              id={selected}
+              type={chosenType}
+              datasets={sources.datasets}
+              models={models}
+              formatLocale={formatLocale}
+              onChange={(next, about) =>
+                edit(writeDocument(next), about === undefined ? null : `${selected}:${about}`)
+              }
+              onClose={closeSettings}
+              onCode={() => showProblem(`/widgets/${indexOfWidget(document, selected)}`)}
+            />
+          ) : null}
+          {/* What was being filled in to add a widget is still there on closing the settings. */}
+          <div hidden={configuring}>
+            <Panel
+              title={side("label")}
+              actions={
+                <Segmented
+                  label={side("label")}
+                  options={(["gallery", "formulas", "versions"] as const).map((each) => ({
+                    value: each,
+                    label: side(each),
+                  }))}
+                  value={panel}
+                  onChange={setPanel}
                 />
-              ) : panel === "formulas" ? (
-                <WidgetFormulasPanel
-                  document={document}
-                  datasets={sources.datasets}
-                  review={
-                    review.kind === "checked"
-                      ? [...review.check.problems, ...review.check.warnings]
-                      : null
-                  }
-                  disabled={busy !== null}
-                  onApply={(next) => edit(writeDocument(next))}
-                />
-              ) : (
-                <VersionList
-                  versions={versions}
-                  busy={busy !== null}
-                  onOpen={open}
-                  onPublish={(version) => publish(version.id)}
-                />
-              )}
-            </div>
-          </Panel>
+              }
+            >
+              <div className="border-t lg:max-h-[calc(100dvh-9rem)] lg:overflow-y-auto">
+                {panel === "gallery" ? (
+                  <WidgetGallery
+                    widgets={sources.widgets}
+                    datasets={sources.datasets}
+                    models={models}
+                    variables={document?.variables}
+                    formatLocale={formatLocale}
+                    disabled={document === null}
+                    busy={busy !== null}
+                    onAdd={add}
+                  />
+                ) : panel === "formulas" ? (
+                  <WidgetFormulasPanel
+                    document={document}
+                    datasets={sources.datasets}
+                    review={
+                      review.kind === "checked"
+                        ? [...review.check.problems, ...review.check.warnings]
+                        : null
+                    }
+                    disabled={busy !== null}
+                    onApply={(next) => edit(writeDocument(next))}
+                  />
+                ) : (
+                  <VersionList
+                    versions={versions}
+                    busy={busy !== null}
+                    onOpen={open}
+                    onPublish={(version) => publish(version.id)}
+                  />
+                )}
+              </div>
+            </Panel>
+          </div>
         </div>
       </div>
     </div>
   );
 }
+
+/** Where one types: there the keys to undo are those of the field itself. */
+function writesText(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target instanceof HTMLInputElement) return !["checkbox", "radio"].includes(target.type);
+  return target instanceof HTMLTextAreaElement || target.isContentEditable;
+}
+
+/** The cell of a widget in the drawn page. */
+const cellOf = (area: HTMLElement | null, widget: string): HTMLElement | null =>
+  area?.querySelector<HTMLElement>(`[data-mx-cell="${CSS.escape(widget)}"]`) ?? null;
+
+const indexOfWidget = (document: DocumentObject | null, id: string): number =>
+  Array.isArray(document?.widgets)
+    ? document.widgets.findIndex((widget: { id?: unknown } | null) => widget?.id === id)
+    : -1;
 
 /** The widget `addWidget` just put: the last of the document. */
 function lastWidgetId(document: DocumentObject): string | undefined {
