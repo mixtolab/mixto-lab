@@ -4,6 +4,7 @@ import type { EngineCatalog } from "@mixto/agent";
 import { useTranslations } from "next-intl";
 import { useActionState, useState } from "react";
 import { describedBy, Field, FormError, inputClass } from "@/components/forms/field";
+import { KeptSelect } from "@/components/forms/kept-select";
 import { buttonPrimary, buttonSecondary } from "@/components/state-panel";
 import type { FormState } from "../actions";
 
@@ -36,7 +37,7 @@ export function AnalystForm({
       <form action={formAction} className="flex flex-col gap-6" noValidate>
         <FormError error={state.errors.form} />
         <Field id="analyst-provider" label={t("provider")} error={state.errors.provider}>
-          <select
+          <KeptSelect
             id="analyst-provider"
             name="provider"
             value={provider}
@@ -48,10 +49,10 @@ export function AnalystForm({
                 {one.name}
               </option>
             ))}
-          </select>
+          </KeptSelect>
         </Field>
         <Field id="analyst-model" label={t("model")} error={state.errors.model}>
-          <select
+          <KeptSelect
             id="analyst-model"
             name="model"
             value={chosen}
@@ -65,7 +66,7 @@ export function AnalystForm({
                 {one.name}
               </option>
             ))}
-          </select>
+          </KeptSelect>
         </Field>
         <Field id="analyst-key" label={t("apiKey")} hint={keyHint} error={state.errors.apiKey}>
           <input

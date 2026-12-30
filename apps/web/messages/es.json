@@ -3137,8 +3137,6 @@
       "deleteHint": "«{name}» deja de verse y los enlaces que otras páginas tengan hacia ella dejan de funcionar. La puedes restaurar cuando quieras.",
       "delete": "Borrar",
       "deleting": "Borrando…",
-      "deleted": "Se borró «{name}».",
-      "undo": "Deshacer",
       "restoreNeedsData": "No puedes restaurarla: su versión publicada usa datos que no puedes consultar."
     },
     "formulas": {
