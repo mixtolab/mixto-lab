@@ -11,6 +11,7 @@ import { useCurrencyOptions } from "@/lib/use-currency-options";
 import { useAppFormat } from "@/lib/use-format";
 import { type FieldErrors, slugify } from "@/lib/workspace-settings";
 import { describedBy, Field, inputClass } from "./field";
+import { KeptSelect } from "./kept-select";
 
 export interface WorkspaceFieldValues {
   name: string;
@@ -66,6 +67,7 @@ export function WorkspaceFields({
   const [slugTouched, setSlugTouched] = useState(initial.slug !== "");
   const [timezone, setTimezone] = useState(initial.timezone);
   const [weekStart, setWeekStart] = useState(initial.weekStart);
+  const [locale, setLocale] = useState(initial.locale || uiLocale);
   const [formatLocale, setFormatLocale] = useState(initial.formatLocale);
   const [currency, setCurrency] = useState(initial.currency);
   // The lists of zones and currencies depend on the language data of each engine: the server and
@@ -189,7 +191,7 @@ export function WorkspaceFields({
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field id="ws-timezone" label={t("timezone")} error={timezoneError}>
-          <select
+          <KeptSelect
             id="ws-timezone"
             name="timezone"
             required
@@ -204,14 +206,15 @@ export function WorkspaceFields({
                 {tz}
               </option>
             ))}
-          </select>
+          </KeptSelect>
         </Field>
         <Field id="ws-locale" label={t("locale")} error={errors.locale}>
-          <select
+          <KeptSelect
             id="ws-locale"
             name="locale"
             required
-            defaultValue={initial.locale || uiLocale}
+            value={locale}
+            onChange={(e) => setLocale(e.target.value)}
             className={inputClass}
             {...describedBy("ws-locale", errors.locale)}
           >
@@ -220,7 +223,7 @@ export function WorkspaceFields({
                 {l.label}
               </option>
             ))}
-          </select>
+          </KeptSelect>
         </Field>
         <Field
           id="ws-format-locale"
@@ -228,7 +231,7 @@ export function WorkspaceFields({
           hint={formatHint}
           error={errors.formatLocale}
         >
-          <select
+          <KeptSelect
             id="ws-format-locale"
             name="formatLocale"
             value={formatLocale}
@@ -242,10 +245,10 @@ export function WorkspaceFields({
                 {r.label}
               </option>
             ))}
-          </select>
+          </KeptSelect>
         </Field>
         <Field id="ws-currency" label={t("currency")} error={errors.currency}>
-          <select
+          <KeptSelect
             id="ws-currency"
             name="currency"
             required
@@ -262,10 +265,10 @@ export function WorkspaceFields({
                 {c.label}
               </option>
             ))}
-          </select>
+          </KeptSelect>
         </Field>
         <Field id="ws-week" label={t("weekStart")} error={errors.weekStart}>
-          <select
+          <KeptSelect
             id="ws-week"
             name="weekStart"
             required
@@ -280,7 +283,7 @@ export function WorkspaceFields({
                 {d.label}
               </option>
             ))}
-          </select>
+          </KeptSelect>
         </Field>
       </div>
     </div>
