@@ -1,5 +1,7 @@
 # 0135. The day of a cleanup sum cannot be one already closed
 
+Phase and task: F1
+
 Date: 2026-11-24. Status: in main, not reviewed. Fix (N3), serious finding 2 of boundary F1-3. It
 follows [ADR 0116](0116-one-row-per-day-and-no-prewarming-without-a-value.md). It does not touch
 sensitive paths.

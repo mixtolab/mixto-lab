@@ -1,5 +1,7 @@
 # 0134. The deadline cut reaches the server
 
+Phase and task: F1
+
 Date: 2026-11-24. Status: accepted, reviewed (see "Changes from the review"). Fix (N4, separately
 reviewed), arising from the review of [ADR 0088](0088-the-database-pool-cuts-what-does-not-answer.md)
 ("Changes from the review", serious finding 2). It touches the app-wide pool (`packages/db/src/pool.ts`

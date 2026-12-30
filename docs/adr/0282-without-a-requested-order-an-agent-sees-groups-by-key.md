@@ -1,5 +1,7 @@
 # 0282. Without a requested order, an agent sees groups by key
 
+Phase and task: -
+
 Date: 2026-12-28. Status: proposed, not reviewed. Changes an assumption of
 [ADR 0271](0271-what-an-agent-receives-from-the-data.md).
 

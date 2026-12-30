@@ -1,5 +1,7 @@
 # 0319. A newer version is announced inside the app
 
+Phase and task: The team, 30-Dec
+
 - State: accepted
 - Date: 2026-12-30
 - Changes one point of [ADR 0308](0308-the-desktop-app-keeps-itself-up-to-date.md): how the notice is given.

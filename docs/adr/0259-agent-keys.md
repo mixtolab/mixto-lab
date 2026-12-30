@@ -1,5 +1,7 @@
 # 0259. The agents' keys: create, expire and revoke
 
+Phase and task: F2b · 2
+
 Date: 27-Dec-2026. Status: in force. Task 2 of F2b. Touches the sensitive path
 `apps/web/src/server/auth/` (`agent-grants.ts`, new) and adds migration 0046. What is marked as a
 proposal was not asked for by the plan.

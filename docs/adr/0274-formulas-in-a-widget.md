@@ -1,5 +1,7 @@
 # 0274. A formula written in a widget
 
+Phase and task: F3 · 23
+
 Date: 2026-12-27. Status: approved (the team, 27-Dec-2026 22:58 UTC). Task 23 of F3. It connects the formula language ([ADR 0228](0228-formula-language-contract.md))
 with the widgets that read a dataset without a data model ([ADR 0151](0151-page-document-v1.md),
 [ADR 0160](0160-shape-engine.md)).

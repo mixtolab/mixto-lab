@@ -1,5 +1,7 @@
 # 0098. The gate automatically releases the admission held by a stalled process
 
+Phase and task: F1
+
 Date: 2026-11-22. Status: in main, not reviewed. Fix (N3, from the review of boundary F1-2). It is test
 maintenance: it touches `packages/db/src/test-gate*.ts`, which is not in [the list of sensitive
 routes](../templates/sensitive-routes.md). It corrects a sentence of [ADR

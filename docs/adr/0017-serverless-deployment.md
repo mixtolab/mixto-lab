@@ -1,5 +1,7 @@
 # 0017. Deployment in serverless mode
 
+Phase and task: F0 · 15
+
 Date: 2026-11-17. Status: accepted. Task 15 of F0.
 
 ## Decision

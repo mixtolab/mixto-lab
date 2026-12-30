@@ -1,5 +1,7 @@
 # 0193. Composition and relationship widgets: what each one reads, its caps and what it does not draw
 
+Phase and task: F2 · 15
+
 Date: 2026-11-27. Status: proposed, in another change. F2 task 15 (N3). It touches three sensitive
 paths: `packages/widgets/src/view.ts`, `apps/web/src/server/query-run.ts` and
 `apps/web/src/server/page-data.ts`. The three only add the label of columns that are already in the

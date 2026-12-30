@@ -1,5 +1,7 @@
 # 0294. A connector icon that uses `currentColor` is painted by the theme
 
+Phase and task: F1 · 6
+
 Date: 2026-12-28. Status: proposed.
 
 ## Context

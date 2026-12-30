@@ -1,5 +1,7 @@
 # 0088. The database pool cuts off whatever does not respond
 
+Phase and task: F1
+
 Date: 2026-11-21. Status: accepted, reviewed (see "Changes from the review"). Fix
 (level N4), which came out of the review (ADR 0083, "Changes from the review", 3). It touches two
 sensitive routes, `packages/db/src/migrate.ts` and `packages/platform/src/materialization/postgres.ts`,

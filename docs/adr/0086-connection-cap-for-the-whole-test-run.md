@@ -1,5 +1,7 @@
 # 0086. A connection cap for the whole test run
 
+Phase and task: F1
+
 Date: 2026-11-21. Status: accepted, reviewed (boundary F1-2). Fix (N3). It is maintenance of the
 tests: it does not touch `packages/platform/src/materialization/` or any sensitive route. It extends
 [ADR 0045](0045-shared-connection-cap-for-the-store-and-tests.md) ("How the run's cap is

@@ -1,5 +1,7 @@
 # 0255. Comparing periods in the data model
 
+Phase and task: F5a · 4
+
 Date: 2026-12-27. Status: built, not reviewed. F5a task 4, the engine part, and F3 task 23. It takes the
 comparison of [ADR 0162](0162-period-comparison.md) to the engine of
 [ADR 0237](0237-the-engine-that-computes-with-the-model.md), and with it `COMPARED` and `CHANGE` of

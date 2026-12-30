@@ -1,5 +1,7 @@
 # 0232. The time zone of a workspace goes by its name
 
+Phase and task: Review
+
 Date: 2026-12-26. Status: accepted.
 
 ## Context

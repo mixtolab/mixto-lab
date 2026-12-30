@@ -1,5 +1,7 @@
 # 0128. Spreadsheet dates are read from the cell format, not its display
 
+Phase and task: F1
+
 Date: 2026-11-23. Status: accepted, reviewed. F1 fix, N3. It touches sensitive paths
 (`packages/connector-*/src/`) and had its own review: four serious findings, fixed (see "Changes from
 the review"). Anything marked as a proposal was not requested. Decision (a) below was made by the

@@ -1,5 +1,7 @@
 # 0120. TLS on the installation's connections
 
+Phase and task: F1
+
 Date: 2026-11-23. Status: accepted, reviewed (boundary F1-5). Fix (N3, boundary F1-5), which comes from
 the security control list (SC-07, the internal log). It touches no path in
 `docs/templates/sensitive-routes.md`. Anything marked as a proposal was not requested.

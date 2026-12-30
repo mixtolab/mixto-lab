@@ -1,5 +1,7 @@
 # 0316. Each test machine does only its own work
 
+Phase and task: The team, 30-Dec
+
 - State: accepted
 - Date: 2026-12-30
 - Changes: 0301 (into how many jobs the tests are split) and 0310 (what `agnostic` runs)

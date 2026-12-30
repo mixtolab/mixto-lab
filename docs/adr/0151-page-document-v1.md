@@ -1,5 +1,7 @@
 # 0151. The page document, version 1
 
+Phase and task: F2 task 3
+
 Date: 2026-11-25. Status: accepted, reviewed (boundary F2-1). F2 task 3, a one-off contract. Its summary
 is approved by its separate review (the team, 25-Nov-2026): the second review approved it with changes,
 reservation covered ("Second review", at the end).

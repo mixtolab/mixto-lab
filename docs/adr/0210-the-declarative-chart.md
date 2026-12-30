@@ -1,5 +1,7 @@
 # 0210. The declarative chart: a closed grammar that compiles to the layer
 
+Phase and task: F2 · 16
+
 Date: 2026-11-29. Status: accepted, reviewed (26-Dec-2026). The team confirmed on 26-Dec-2026 the
 own grammar, without Vega-Lite. F2 task 16. It does not
 change the chart layer (`packages/charts`), or the widget contract, or the page

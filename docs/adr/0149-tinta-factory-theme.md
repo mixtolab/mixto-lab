@@ -1,5 +1,7 @@
 # 0149. The factory theme takes the values of Tinta
 
+Phase and task: Fix
+
 Date: 2026-11-25. Status: accepted, reviewed (boundary F2-1). Fix (level N3). The mockup review chose
 the direction, by the team's decision (ADR 0146, "Chosen direction"). No sensitive paths: the theme
 schema is unchanged.

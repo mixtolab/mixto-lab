@@ -1,5 +1,7 @@
 # 0073. The async driver's deadline and the change notice with everything hidden
 
+Phase and task: F1
+
 Date: 2026-11-20. Status: accepted, reviewed.
 
 Another pending item (two Codex findings: other changes). It touches a sensitive route

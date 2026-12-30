@@ -1,5 +1,7 @@
 # 0080. `client_encoding` and `extra_float_digits` on every batch in the store
 
+Phase and task: F1
+
 Date: 2026-11-20. Status: accepted, reviewed (see "Changes from the review"). Fix (N3). It touches
 `packages/platform/src/materialization/`, a sensitive route: it carries a review of its own. It follows
 the shape of [ADR 0059](0059-deadline-of-each-batch-in-the-postgres-connector.md) ("Changes to the fix"

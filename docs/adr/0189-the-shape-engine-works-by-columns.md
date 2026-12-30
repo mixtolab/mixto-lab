@@ -1,5 +1,7 @@
 # 0189. The shape engine works by columns
 
+Phase and task: Fix
+
 Date: 2026-11-27. Status: accepted, reviewed. Fix (another change left it written, ADR
 0175, "Fourth round"). What is marked as a proposal was not asked for by the issue.
 

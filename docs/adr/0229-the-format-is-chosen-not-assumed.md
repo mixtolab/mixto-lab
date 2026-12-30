@@ -1,5 +1,7 @@
 # 0229. The format of numbers and dates is chosen, not assumed
 
+Phase and task: The team, 26-Dec
+
 Date: 2026-12-26. Status: in PR. Request of the team.
 
 ## Context

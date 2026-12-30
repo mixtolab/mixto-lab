@@ -1,5 +1,7 @@
 # 0212. Images from another origin go through the app
 
+Phase and task: Fix
+
 Date: 2026-11-29. Status: accepted, reviewed (fixed in another change, see "Changes from the second
 review"). Sensitive path: it carries its own review.
 

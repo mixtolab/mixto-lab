@@ -1,5 +1,7 @@
 # 0281. The switch, the limits and the activity of agents
 
+Phase and task: F2b · 12
+
 Date: 28-Dec-2026. Status: proposed, not reviewed. Task 12 of F2b and another pending item. Touches sensitive paths
 (`packages/db/src/schema.ts`, `server/agent-door/`, `server/auth/`) and adds migration 0050. What is
 marked as a proposal was not asked for by the plan.

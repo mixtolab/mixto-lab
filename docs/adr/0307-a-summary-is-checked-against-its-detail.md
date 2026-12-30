@@ -1,5 +1,7 @@
 # 0307. A summary is checked against its detail
 
+Phase and task: The team, 29-Dec
+
 - State: accepted
 - Date: 2026-12-29
 - Completes: ADR 0289 (its «Proposal»). Changes the document `saved-copy-inputs` of ADR 0275.

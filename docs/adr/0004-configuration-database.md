@@ -1,5 +1,7 @@
 # 0004. Configuration database
 
+Phase and task: F0 · 4
+
 Date: 2026-11-17. Status: accepted.
 
 ## Decision

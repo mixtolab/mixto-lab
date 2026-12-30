@@ -1,5 +1,7 @@
 # 0206. The gate keeps the output of a failing test
 
+Phase and task: Fix
+
 Date: 2026-11-29. Status: accepted. It touches the test gate (ADR 0119): `scripts/compuerta/`.
 
 ## What was missing

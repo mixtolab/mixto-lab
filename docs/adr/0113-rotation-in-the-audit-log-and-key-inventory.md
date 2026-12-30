@@ -1,5 +1,7 @@
 # 0113. Key rotation in the audit log, and a key inventory
 
+Phase and task: F1
+
 Date: 2026-11-22. Status: accepted, reviewed. Fix (N3, F1-5), requirement SC-05 of the control list and
 line S14 of the plan. It touches a sensitive path (`packages/platform/src/secrets/`) and has its own
 review. No migration or new dependencies. It changes `packages/core/src/config.ts`: marking secrets,

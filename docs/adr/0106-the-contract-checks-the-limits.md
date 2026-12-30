@@ -1,5 +1,7 @@
 # 0106. The contract checks the limits before they reach the connector
 
+Phase and task: F1
+
 Date: 2026-11-22. Status: accepted, reviewed. N4, contract the team approves, with the team's decision
 of 22-Nov-2026: **the contract rejects them** (way out 1 of the issue). It changes the connector
 contract ([ADR 0022](0022-connector-contract.md)) as point 4 of the second round ([ADR

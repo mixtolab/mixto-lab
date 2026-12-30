@@ -1,5 +1,7 @@
 # 0222. The design system: factory values
 
+Phase and task: Design
+
 Date: 2026-12-26. Status: accepted. It changes the values of
 [ADR 0198](0198-redesign-of-the-page-and-its-widgets.md) and the type of
 [ADR 0213](0213-the-factory-theme-moves-to-the-new-base.md). It changes a saved schema: the theme

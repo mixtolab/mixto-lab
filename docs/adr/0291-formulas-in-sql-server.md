@@ -1,5 +1,7 @@
 # 0291. Formulas are computed in SQL Server
 
+Phase and task: F1b · 3
+
 Date: 2026-12-28. Status: the two new contract operations are approved; how they are used is proposed.
 Follows [ADR 0228](0228-formula-language-contract.md) (the formula language), [ADR
 0266](0266-formulas-in-mysql.md) (what does not fit fails) and [ADR

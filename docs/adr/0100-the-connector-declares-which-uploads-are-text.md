@@ -1,5 +1,7 @@
 # 0100. The connector declares which uploads are text
 
+Phase and task: F1
+
 Date: 2026-11-22. Status: accepted, reviewed (see "Changes from the review", at the end). Other pending
 (N4, a contract the team approves, approved on 2026-11-22 with the recommended options), with the team's
 decision of 22-Nov-2026: **the connector declares it**. It changes the connector contract ([ADR

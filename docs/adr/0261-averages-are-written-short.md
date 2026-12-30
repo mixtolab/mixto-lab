@@ -1,5 +1,7 @@
 # 0261. A figure that comes out of a division is written short
 
+Phase and task: Formats
+
 Date: 2026-12-27. Status: proposed. It refines ADR 0164 for averages and ratios.
 
 ## Context

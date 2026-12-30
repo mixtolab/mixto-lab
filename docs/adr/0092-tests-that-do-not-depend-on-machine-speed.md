@@ -1,5 +1,7 @@
 # 0092. Tests that do not depend on how fast the machine is
 
+Phase and task: F1
+
 Date: 2026-11-21. Status: accepted, reviewed (see "Changes from the review", at the end). Fix (N2). It touches a sensitive
 route, but only its tests: `packages/platform/src/materialization/postgres.test.ts` and
 `postgres-session.settings.test.ts`, and that is why it carries its own review. It also changes a product

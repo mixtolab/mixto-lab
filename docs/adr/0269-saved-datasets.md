@@ -1,5 +1,7 @@
 # 0269. Saved datasets: a copy that changes all at once
 
+Phase and task: F4 · 3
+
 Date: 2026-12-27. Status: proposed. Task 3 of F4. It uses the store of ADR
 [0033](0033-materialization-store.md) and 0064, the engine of ADR 0031 and the data access of ADR 0032.
 What is marked **proposal** the team did not ask for: it is a choice of this task.

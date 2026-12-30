@@ -1,5 +1,7 @@
 # 0121. The installation's services are off limits to connections
 
+Phase and task: F1
+
 Date: 2026-11-23. Status: accepted, reviewed. Fix (N4, boundary F1-5). It touches two sensitive paths:
 `packages/connectors/src/network/` and `apps/web/src/server/connector-network.ts`. Anything marked as a
 proposal was not requested.

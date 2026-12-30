@@ -1,5 +1,7 @@
 # 0164. The single format function
 
+Phase and task: F2 · 11
+
 Date: 2026-11-26. Status: in main, not reviewed. F2 task 11. Anything marked as a proposal was not
 requested by the plan.
 

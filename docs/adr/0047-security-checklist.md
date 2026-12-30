@@ -1,5 +1,7 @@
 # 0047. Security control list per phase (S3)
 
+Phase and task: F1
+
 Date: 2026-11-19. Status: accepted, reviewed (F1-1 boundary). Fix (line S3 of the internal log, detected
 as pending in the internal log). Anything marked as a proposal was not requested.
 

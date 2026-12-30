@@ -1,5 +1,7 @@
 # 0032. Data access contract: user attributes, row policies and column classes
 
+Phase and task: F1 · 25
+
 Date: 2026-11-18. Status: approved by the team on 18-Nov-2026, after the cold review (see "Changes from
 the review", at the end). Proposed by the builder (a one-time contract). Task 25 of F1. Anything marked
 as a proposal was not requested.

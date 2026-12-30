@@ -1,5 +1,7 @@
 # 0191. The table widgets: the table and the ranking list
 
+Phase and task: F2 · 13
+
 Date: 2026-11-27. Status: in main, not reviewed. F2 task 13 (N3), first batch of
 Tables (the internal record, "Objects"): the complete table and the ranking list. The pivot table
 goes in a second PR, which closes another change. It touches no sensitive paths and adds no migrations. Outside

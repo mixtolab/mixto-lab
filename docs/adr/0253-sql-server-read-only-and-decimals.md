@@ -1,5 +1,7 @@
 # 0253. SQL Server: read only by permissions, and the driver with a patch
 
+Phase and task: F1b · 3
+
 Date: 2026-12-27. Task 3 of F1b. Status: **proposed**. That the connector only
 work with accounts that cannot write was decided by the coordination on 27-Dec; the team has not
 approved it.

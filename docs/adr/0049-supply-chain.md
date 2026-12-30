@@ -1,5 +1,7 @@
 # 0049. Dependency chain in the check (S4)
 
+Phase and task: F1
+
 Date: 2026-11-19. Status: accepted, reviewed (F1-1 boundary). Fix (line S4 of the internal log and
 requirement `DE-01` of `docs/security/checklist.md`). Anything marked as a proposal was not requested by
 the plan.

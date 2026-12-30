@@ -1,5 +1,7 @@
 # 0299. Favorite pages are marks of each person
 
+Phase and task: The team, 28-Dec
+
 Date: 2026-12-28. Status: proposed. Asked by el equipo with the five features of the approved sample. It is the first part of F3, task 38; recent pages and a home page of one's own are
 not in it.
 

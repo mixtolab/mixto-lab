@@ -1,5 +1,7 @@
 # 0180. Creating the migrations journal is decided by what was left
 
+Phase and task: Fix
+
 Date: 2026-11-26. Status: accepted, reviewed. Fix. The rule lives in
 `packages/db/src/migrate-create.ts` (`createUnlessPresent`), and it is used by `ensureJournal` in
 `packages/db/src/migrate.ts` and `createStoreTables` in

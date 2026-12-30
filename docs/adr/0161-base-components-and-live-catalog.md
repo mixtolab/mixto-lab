@@ -1,5 +1,7 @@
 # 0161. Base components live in `@mixto/ui`, with a live catalog and reference screenshots
 
+Phase and task: F2 · 25
+
 Date: 2026-11-26. Status: in main, not reviewed. F2 task 25 (N3). No sensitive paths
 (`docs/templates/sensitive-routes.md`'s command prints nothing).
 

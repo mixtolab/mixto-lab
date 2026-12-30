@@ -1,5 +1,7 @@
 # 0031. Query engine: the nine steps, limits, normalization and history
 
+Phase and task: F1 · 9
+
 Date: 2026-11-18. Status: accepted, reviewed. It was reviewed on the same day by another session with
 the plan's reviewer model ("Changes from the review"), and the fix passed its own review on 2026-11-19
 ("Changes from the review of the fix"). Task 9 of F1. Anything marked as a proposal was not requested.
