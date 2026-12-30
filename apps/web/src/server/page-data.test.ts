@@ -970,6 +970,29 @@ describe("cada columna lleva el formato de la columna del dataset si conserva su
     });
   });
 
+  it("una columna agrupada por un nivel conserva su rótulo y no su formato (ADR 0330)", () => {
+    const formats = columnFormats(
+      {
+        shape: {
+          groupBy: [{ field: "monto", level: "month" }],
+          measures: [{ name: "filas", agg: "count_rows" }],
+        },
+        slots: {},
+      },
+      settings,
+    );
+    expect(Object.fromEntries(formats)).toEqual({
+      monto: {
+        name: "monto",
+        label: "Monto",
+        format: null,
+        decimals: null,
+        currency: null,
+        unit: null,
+      },
+    });
+  });
+
   it("sin agrupar, cada columna es la del dataset; con `keep`, la que viaja también", () => {
     expect(Object.fromEntries(columnFormats({ slots: {} }, settings))).toEqual({
       monto: settings[0],

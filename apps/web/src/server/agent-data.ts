@@ -23,6 +23,7 @@ import {
   type AgentSummaryRule,
   AppError,
   datasetDefinitionDocument,
+  groupField,
   isUuid,
   type PageShape,
 } from "@mixto/core";
@@ -231,7 +232,7 @@ function guardOf(original: ShapeRequest, minRows: number): Guard {
   const { shape = {} } = original;
   const measures = shape.measures ?? [];
   const taken = new Set([
-    ...(shape.groupBy ?? []),
+    ...(shape.groupBy?.map(groupField) ?? []),
     ...measures.map((measure) => measure.name),
     ...(shape.calculated ?? []).map((calculated) => calculated.name),
   ]);

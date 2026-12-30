@@ -5,6 +5,8 @@
  * text order, the ties, the decimals of an average and the calculated ones come from it.
  *
  * What it asks, by the shape:
+ * - With a date grouped by a level (ADR 0330): first its first and last value, to write the edges of
+ *   the periods.
  * - With `groupBy` or `measures`: one row per group. If the groups pass the cap and the shape has
  *   `limit`, the first ones (with their ties), ordered at the source.
  * - Without them: the rows that pass the filters; with `limit`, the first ones.
@@ -24,8 +26,11 @@ import {
 import {
   calculatedInputs,
   filterOperand,
+  groupField,
+  groupLevel,
   isAppError,
   type PageShape,
+  type PeriodLevel,
   zoneClock,
 } from "@mixto/core";
 import {
@@ -38,6 +43,7 @@ import {
 } from "@mixto/core/formula";
 import type { ResultColumn } from "./access";
 import { hasTooManyValues } from "./compile";
+import { needsRange, type PlacedDates, sourcePeriod } from "./date-levels";
 import { addDays, dayNumber, isCalendarDate } from "./dates";
 import {
   cannotShapeInSource,
@@ -124,6 +130,14 @@ export interface SourceShapeInput {
    * 0315): there what takes the time is what travels.
    */
   readonly cutsFirst?: boolean | undefined;
+  /** For the other period of a comparison of a shape that groups its date by a level. */
+  readonly placed?: PlacedPeriods | undefined;
+}
+
+export interface PlacedPeriods extends PlacedDates {
+  readonly level: PeriodLevel;
+  /** Looks at the first and last value of the date, before anything is grouped. */
+  readonly check: (values: readonly CommonValue[]) => void;
 }
 
 export type ShapeInput = Parameters<typeof shapeResult>[0];
@@ -132,6 +146,8 @@ export interface SourceShapeOutput {
   /** What the shape engine receives instead of the whole result. */
   readonly input: ShapeInput;
   readonly request: ShapeRequest;
+  /** How each grouping column was read at the source, to name its values again. */
+  readonly keys?: readonly SourceColumnRef[] | undefined;
 }
 
 // ── Filters ────────────────────────────────────────────────────────────────────────────
@@ -394,7 +410,7 @@ function validate(input: SourceShapeInput) {
   const { request, columns, context } = input;
   const shape = request.shape ?? {};
   const names = [
-    ...(shape.groupBy ?? []),
+    ...(shape.groupBy ?? []).map(groupField),
     ...(shape.measures ?? []).map((m) => m.name),
     ...(shape.calculated ?? []).flatMap((c) => (c.op === "formula" ? [c.name] : [])),
   ];
@@ -525,7 +541,84 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
   if (shape.groupBy === undefined && shape.measures === undefined) {
     return shapeRows();
   }
-  return shapeGroups(shape.groupBy ?? [], shape.measures ?? []);
+  return shapeGroups((shape.groupBy ?? []).map(groupField), shape.measures ?? []);
+
+  /**
+   * The columns read by their period, by name: those the shape groups by with a level, and the one
+   * of the other period of a comparison, also when nothing groups by it.
+   */
+  async function periodColumns(): Promise<ReadonlyMap<string, SourceColumnRef>> {
+    const { placed } = input;
+    const levels = new Map<string, PeriodLevel>();
+    for (const entry of shape.groupBy ?? []) {
+      const level = groupLevel(entry);
+      if (level !== null) levels.set(groupField(entry), level);
+    }
+    if (placed !== undefined) levels.set(placed.field, placed.level);
+    const found = new Map<string, SourceColumnRef>();
+    const asked = [...levels].flatMap(([name, level]) => {
+      const column = sourceColumn(name);
+      found.set(name, { name, type: "date" });
+      // One that arrives empty is not read: there is no period to write.
+      if (column.masked === true) return [];
+      // Without any value among the rows that arrived, the class of a date and time is not known.
+      const from = column.type === "date" ? ("date" as const) : input.datetimeKinds[name];
+      const own = placed?.field === name ? placed.day : undefined;
+      return [{ name, level, from, placed: own }];
+    });
+    const ranged = asked.filter(
+      ({ level, from, placed: own }) =>
+        from === undefined || needsRange({ level, from, placed: own }),
+    );
+    const bounds =
+      ranged.length === 0
+        ? []
+        : ((
+            await run({
+              filters: [...filters],
+              select: {
+                kind: "groups",
+                keys: [],
+                measures: ranged.flatMap(({ name }): SourceMeasure[] => [
+                  { agg: "min", column: ref(name) },
+                  { agg: "max", column: ref(name) },
+                ]),
+              },
+              keepOrder: false,
+            })
+          ).rows[0] ?? []);
+    for (const one of asked) {
+      const at = ranged.indexOf(one);
+      const range =
+        at === -1
+          ? null
+          : ([
+              (bounds[2 * at] ?? null) as CommonValue,
+              (bounds[2 * at + 1] ?? null) as CommonValue,
+            ] as const);
+      const from = one.from ?? (String(range?.[0] ?? "").endsWith("Z") ? "instant" : "wall");
+      if (range !== null && placed?.field === one.name) placed.check(range);
+      const period = sourcePeriod({
+        level: one.level,
+        from,
+        range,
+        calendar: context,
+        placed: one.placed,
+      });
+      found.set(one.name, { name: one.name, type: "date", ...(period === null ? {} : { period }) });
+    }
+    return found;
+  }
+
+  /** A date that arrived after its range was asked for is in no stretch: nothing is answered. */
+  function assertCovered(rows: readonly Row[], keys: readonly SourceColumnRef[]): void {
+    keys.forEach((key, at) => {
+      const outside = key.period?.stretches?.outside;
+      if (outside !== undefined && rows.some((row) => row[at] === outside)) {
+        throw cannotShapeInSource("source_changed");
+      }
+    });
+  }
 
   // ── Without grouping ──────────────────────────────────────────────────────────────────────
 
@@ -632,7 +725,13 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
     groupBy: readonly string[],
     measures: readonly PageMeasure[],
   ): Promise<SourceShapeOutput> {
-    const keys = groupBy.map(ref);
+    const periods = await periodColumns();
+    // The other period only counts the days that are compared with some.
+    const paired = input.placed === undefined ? undefined : periods.get(input.placed.field);
+    if (paired !== undefined && sourceColumn(paired.name).masked !== true) {
+      filters.push(present(paired));
+    }
+    const keys = groupBy.map((name) => periods.get(name) ?? ref(name));
     const masked = (name: string) => outputs.get(name)?.masked === true;
     for (const key of keys) {
       if (key.type === "json" && !masked(key.name)) {
@@ -764,6 +863,7 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
         };
       }
     }
+    assertCovered(found.rows, keys);
     const rows = found.rows.map((row) => rowOf(row.slice(0, width)));
     const wantsRest =
       limit?.rest === true &&
@@ -836,6 +936,10 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
         ...formulasFor({ summaries }),
       });
       if (there.truncated) throw cannotShapeInSource("too_many_groups");
+      assertCovered(
+        there.rows,
+        cuts.flatMap((at) => keys[at] ?? []),
+      );
       const own = asked.reduce((sum, m) => sum + widthOf(m), cuts.length);
       const typesThere = wanted.map((at) => types[at] ?? "integer");
       byCuts.set(
@@ -884,6 +988,8 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
     const { filters: _applied, ...kept } = shape;
     const rewritten: PageShape = {
       ...kept,
+      // What comes back already has its periods: the engine groups by them as they are.
+      ...(shape.groupBy === undefined ? {} : { groupBy: [...groupBy] }),
       ...(shape.measures === undefined
         ? {}
         : {
@@ -935,6 +1041,7 @@ export async function shapeInSource(input: SourceShapeInput): Promise<SourceShap
     return {
       input: shaped,
       request: { ...request, shape: rewritten, given: known },
+      keys,
     };
 
     /** The measures of what is left outside the first ones. */

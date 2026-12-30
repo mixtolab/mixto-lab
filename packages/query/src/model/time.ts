@@ -9,7 +9,7 @@
  * whoever asks.
  */
 import type { SqlDialect } from "@mixto/connectors";
-import { AppError, zoneClock } from "@mixto/core";
+import { AppError, PERIOD_LEVELS, type PeriodLevel, zoneClock } from "@mixto/core";
 import type { DataModel, DataModelDateKind } from "@mixto/core/data-model";
 import { addDays, dayNumber, isCalendarDate, isoWeekday } from "../dates";
 
@@ -23,8 +23,7 @@ export interface ModelCalendarRules {
 /** How many edges fit in a statement. More days or periods are not written. */
 export const MODEL_MAX_PERIODS = 40_000;
 
-const PERIOD_LEVELS = ["day", "week", "month", "quarter", "year"] as const;
-export type PeriodLevel = (typeof PERIOD_LEVELS)[number];
+export type { PeriodLevel };
 
 export function isPeriodLevel(level: string): level is PeriodLevel {
   return (PERIOD_LEVELS as readonly string[]).includes(level);
@@ -132,13 +131,30 @@ export function localDayOf(value: string, kind: DataModelDateKind, zone: string)
 }
 
 /**
+ * How many `CASE` the tree of stretches nests at most. SQL Server admits ten, and what reads the value
+ * adds up to two more around it (ADR 0330).
+ */
+const TREE_DEPTH = 8;
+
+/**
  * Each stretch with its own: one more than the edges that separate them, and the first and last have no end.
+ * Each node takes the branches it needs to stay within `TREE_DEPTH`: two up to 256 stretches.
  */
 export function labelTree(x: string, bounds: readonly string[], labels: readonly string[]): string {
+  let branches = 2;
+  while (branches ** TREE_DEPTH < labels.length) branches += 1;
   const node = (from: number, to: number): string => {
     if (to - from === 1) return labels[from] ?? "NULL";
-    const middle = (from + to) >> 1;
-    return `CASE WHEN ${x} < ${bounds[middle - 1]} THEN ${node(from, middle)} ELSE ${node(middle, to)} END`;
+    // Where each part starts; with fewer stretches than branches, the empty parts are left out.
+    const starts = Array.from(
+      { length: branches },
+      (_, i) => from + Math.floor((i * (to - from)) / branches),
+    );
+    const cuts = [...new Set(starts)];
+    const whens = cuts
+      .slice(1)
+      .map((end, i) => `WHEN ${x} < ${bounds[end - 1]} THEN ${node(cuts[i] ?? from, end)}`);
+    return `CASE ${whens.join(" ")} ELSE ${node(cuts.at(-1) ?? from, to)} END`;
   };
   return node(0, labels.length);
 }

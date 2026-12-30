@@ -10,7 +10,14 @@
  * access.
  */
 import type { CommonValue, Row } from "@mixto/connectors";
-import { AppError, calculatedInputs, type PageShape } from "@mixto/core";
+import {
+  AppError,
+  calculatedInputs,
+  groupField,
+  groupLevel,
+  type PageShape,
+  type PeriodLevel,
+} from "@mixto/core";
 import { FORMULA_FUNCTIONS, type FormulaNode } from "@mixto/core/formula";
 import {
   CALENDAR_MAX_DAYS,
@@ -22,8 +29,10 @@ import {
 import { comparisonProblem, type PeriodAlignment, shiftOf } from "./compare-rules";
 import { clockTurns, type TimePoint, timeKey, timeReader } from "./compare-times";
 import { type ComparedValue, compareValues, uncompared } from "./compare-variation";
+import { type PlacedDates, periodReader } from "./date-levels";
 import { addDays, type DateRange, dayNumber, rangeLength } from "./dates";
 import type { QueryResult } from "./execute";
+import { daysBetween } from "./model/time";
 import {
   resolveField,
   type ShapeComparedPeriod,
@@ -110,6 +119,92 @@ export function planCalendar(
   };
 }
 
+/** The levels made of whole months: there a month is compared whole, however many days it has. */
+export const ofWholeMonths = (level: PeriodLevel): boolean =>
+  level === "month" || level === "quarter" || level === "year";
+
+/**
+ * With which day of the current period each day of the other one goes. `exact` has the pairs of the
+ * rule; `near` also places on the last day of a month those left over at its end, for the cuts made
+ * of whole months. `days` are those of the current range.
+ */
+export function pairedDays(
+  days: readonly string[],
+  plan: Pick<PeriodPlan, "fetch" | "pairOf" | "only"> | null,
+): {
+  readonly exact: ReadonlyMap<string, string>;
+  readonly near: ReadonlyMap<string, string>;
+  /** Days of the range with nothing to be compared with. */
+  readonly alone: readonly string[];
+  /** Days of the other period that are not the pair of any. */
+  readonly left: readonly string[];
+} {
+  const exact = new Map<string, string>();
+  const alone: string[] = [];
+  for (const day of days) {
+    const pair = plan?.pairOf(day) ?? null;
+    if (pair === null) alone.push(day);
+    else exact.set(pair, day);
+  }
+  const near = new Map(exact);
+  const left: string[] = [];
+  let last: string | null = null;
+  const fetch = plan?.fetch ?? null;
+  for (const day of fetch === null ? [] : daysBetween(fetch.from, fetch.to)) {
+    const pair = exact.get(day);
+    if (pair !== undefined) {
+      last = pair;
+      continue;
+    }
+    // With scattered pairs, the days in between are not part of the comparison.
+    if (plan?.only !== null) continue;
+    left.push(day);
+    // On shifting by months days are only left over at the end of one, after those that do have a
+    // pair.
+    if (last !== null) near.set(day, last);
+  }
+  return { exact, near, alone, left };
+}
+
+/** The level the shape groups that column by, or `null`: by the whole column, or not at all. */
+export function levelOf(shape: PageShape | undefined, field: string): PeriodLevel | null {
+  const entry = shape?.groupBy?.find((one) => groupField(one) === field);
+  return entry === undefined ? null : groupLevel(entry);
+}
+
+/**
+ * How a shape that groups its date by a level is compared (ADR 0330). As in a model (ADR 0255), each
+ * date of the other period is read as the day of this one it is compared with, and grouped from
+ * there: both sides then cut by the same periods.
+ */
+export interface LeveledPairs {
+  readonly level: PeriodLevel;
+  readonly placed: PlacedDates;
+  /** For each period with some day to be compared with, the first of those days. */
+  readonly first: ReadonlyMap<string, string>;
+}
+
+export function leveledPairs(
+  input: Pick<CompareInput, "request" | "context">,
+  date: string | undefined,
+  plan: PeriodPlan,
+): LeveledPairs | null {
+  if (date === undefined) return null;
+  const level = levelOf(input.request.shape, date);
+  if (level === null) return null;
+  const { exact, near } = pairedDays(daysBetween(plan.current.from, plan.current.to), plan);
+  const pairs = ofWholeMonths(level) ? near : exact;
+  const periodOf = periodReader(level, input.context);
+  const first = new Map<string, string>();
+  for (const [other, current] of pairs) {
+    const period = periodOf(current);
+    if (period === null) continue;
+    const known = first.get(period);
+    if (known === undefined || other < known) first.set(period, other);
+  }
+  return { level, placed: { field: date, day: (day) => pairs.get(day) ?? null }, first };
+}
+
 // ── What comes out ────────────────────────────────────────────────────────────────────────
 
 export interface ComparedRow {
@@ -168,7 +263,7 @@ const isTime = (type: string): boolean => type === "date" || type === "datetime"
  * uses them: those it is paired by and `field`, the measure it is compared with.
  */
 export function pairedRequest(request: ShapeRequest, field?: string): ShapeRequest {
-  const keep = [...(request.keep ?? []), ...(request.shape?.groupBy ?? [])];
+  const keep = [...(request.keep ?? []), ...(request.shape?.groupBy?.map(groupField) ?? [])];
   return { ...request, keep: field === undefined ? keep : [...keep, field] };
 }
 
@@ -383,6 +478,8 @@ function assertDatesOfRange(
   name: string,
   points: readonly { value: CommonValue; point: TimePoint | null }[],
   range: DateRange,
+  /** Whether one stretch already begun before the range is good. */
+  begun = true,
 ): void {
   const before = new Set<string>();
   const reject = (reason: "date_dimension_outside_range" | "date_dimension_other_zone") =>
@@ -397,9 +494,56 @@ function assertDatesOfRange(
       throw reject(nextDoor ? "date_dimension_other_zone" : "date_dimension_outside_range");
     }
     if (early) before.add(day);
-    if (!early || before.size > 1) throw reject("date_dimension_outside_range");
+    if (!early || !begun || before.size > 1) throw reject("date_dimension_outside_range");
   }
 }
+
+/**
+ * The same look, at the first and last date the source has for the other period: between them are all
+ * the others.
+ */
+export function assertRawDates(
+  input: CompareInput,
+  name: string,
+  values: readonly CommonValue[],
+  range: DateRange,
+): void {
+  const read = cachedReader(input.context.timezone);
+  const points = values.map((value) => ({ value, point: read(value) }));
+  assertDatesOfRange(input, name, points, range, false);
+}
+
+/**
+ * The rows of the other period that go in some period of a shape that groups by a level. Its keys will
+ * be periods of the current calendar, so its dates are looked at here, as the source brought them:
+ * all of them in the range that was asked for.
+ */
+function placedRows(
+  input: CompareInput,
+  { placed }: LeveledPairs,
+  source: Raw,
+  read: (value: CommonValue) => TimePoint | null,
+  range: DateRange,
+): Raw {
+  const at = source.columns.findIndex((column) => column.name === placed.field);
+  const points = source.rows.map((row) => {
+    const value = cell(row, at);
+    return { value, point: read(value) };
+  });
+  assertDatesOfRange(input, placed.field, points, range, false);
+  const rows = source.rows.filter((_, index) => {
+    const point = points[index]?.point ?? null;
+    return point !== null && placed.day(point.date) !== null;
+  });
+  return { ...source, rows };
+}
+
+/** The periods of both sides are of the current calendar: a period is compared with itself. */
+const leveledSeries = ({ first }: LeveledPairs): Series => ({
+  byDay: true,
+  stretches: false,
+  pairOf: (_value, point) => (first.has(point.date) ? point.date : null),
+});
 
 /**
  * The date dimension is the one that is shifted: it has to be the date the range filters, and that
@@ -561,6 +705,7 @@ interface BeforeShaping {
   readonly date: string | undefined;
   /** How the dates are paired, looking at every point of both periods, before cutting. */
   readonly series: Series;
+  /** The rows of the other period that are compared. */
   readonly source: Raw | null;
 }
 
@@ -573,13 +718,13 @@ interface BeforeShaping {
 function beforeShaping(
   input: CompareInput,
   current: Raw,
-  onlyCompared: (date: string | undefined) => Raw | null,
+  comparedRows: (date: string | undefined, leveled: LeveledPairs | null) => Raw | null,
   read: (value: CommonValue) => TimePoint | null,
   plan: PeriodPlan,
   pairOf: (day: string) => string | null,
 ): BeforeShaping {
   const { path, context } = input;
-  const groupBy = input.request.shape?.groupBy ?? [];
+  const groupBy = input.request.shape?.groupBy?.map(groupField) ?? [];
   const typeOf = (name: string) => current.columns.find((c) => c.name === name)?.type;
   const times = groupBy.filter((name) => {
     const type = typeOf(name);
@@ -590,7 +735,8 @@ function beforeShaping(
     throw comparisonProblem(path, "date_dimension_ambiguous", { names: times });
   }
   assertRangeColumn(input, date);
-  const source = onlyCompared(date);
+  const leveled = leveledPairs(input, date, plan);
+  const source = comparedRows(date, leveled);
 
   /** The dates of the groups of a period, before cutting. */
   const datesOf = (raw: Raw): readonly CommonValue[] => {
@@ -602,7 +748,13 @@ function beforeShaping(
     );
   };
   const pointsOf = (raw: Raw | null) => (raw === null ? [] : datesOf(raw).map(read));
-  const series = seriesOf(plan, context.timezone, pairOf, pointsOf(current), pointsOf(source));
+  const series =
+    leveled === null
+      ? seriesOf(plan, context.timezone, pairOf, pointsOf(current), pointsOf(source))
+      : leveledSeries(leveled);
+  // With a level, the cut of the date reads the period of each row, in both.
+  const cutType = (name: string) =>
+    leveled !== null && name === date ? ("date" as const) : typeOf(name);
 
   const key = (
     values: readonly CommonValue[],
@@ -615,7 +767,7 @@ function beforeShaping(
     for (const [i, at] of cuts.entries()) {
       const name = groupBy[at] ?? "";
       const value = values[i] ?? null;
-      const type = typeOf(name);
+      const type = cutType(name);
       if (type === undefined) throw new AppError("internal", "The cut is not in the result");
       if (name !== date) {
         parts.push(valueKey(type, value));
@@ -633,7 +785,11 @@ function beforeShaping(
     return JSON.stringify(parts);
   };
   return {
-    period: { input: source ?? { columns: current.columns, rows: [] }, key },
+    period: {
+      input: source ?? { columns: current.columns, rows: [] },
+      key,
+      ...(leveled === null ? {} : { placed: leveled.placed }),
+    },
     date,
     series,
     source,
@@ -778,19 +934,30 @@ export function comparePeriod(
     };
   };
 
+  const comparedRows = (date: string | undefined, leveled: LeveledPairs | null): Raw | null => {
+    const source = onlyCompared(date);
+    return source === null || leveled === null || plan.fetch === null
+      ? source
+      : placedRows(input, leveled, source, read, plan.fetch);
+  };
+
   // A formula with `COMPARED` or `CHANGE` reads the other period before ordering and cutting this one (ADR
   // 0283): the date it is paired by and the rule are decided before the shape.
   const early =
     comparingFields(input.request.shape).size > 0
-      ? beforeShaping(input, current, onlyCompared, read, plan, pairOf)
+      ? beforeShaping(input, current, comparedRows, read, plan, pairOf)
       : null;
   const shaped = shapeCurrent(input, current, early?.period);
   const pairing = pairingOf(input, shaped);
   if (early !== null && early.date !== pairing.date?.name) {
     throw new AppError("internal", "The comparison paired by another date");
   }
-  const source = early?.source ?? onlyCompared(pairing.date?.name);
-  const other = source === null ? null : shapeResult(source, otherRequest(input, shaped), context);
+  const leveled = leveledPairs(input, pairing.date?.name, plan);
+  const source = early === null ? comparedRows(pairing.date?.name, leveled) : early.source;
+  const other =
+    source === null
+      ? null
+      : shapeResult(source, otherRequest(input, shaped), context, undefined, leveled?.placed);
   return align(input, pairing, shaped, other, plan, {
     read,
     pairOf,
@@ -844,6 +1011,7 @@ function align(
   const cut = shaped.restRow !== null || shaped.rows.length < shaped.rowsBeforeLimit;
   const position = new Map(other?.columns.map((column, at) => [column.name, at]));
   const at = (name: string): number => position.get(name) ?? -1;
+  const leveled = leveledPairs(input, date?.name, plan);
 
   const pointsIn = (rows: readonly Row[], column: number) =>
     rows.map((row) => {
@@ -854,20 +1022,23 @@ function align(
   const there = date === undefined ? [] : pointsIn(other?.rows ?? [], at(date.name));
   if (date !== undefined) {
     assertDatesOfRange(input, date.name, here, plan.current);
-    // With scattered pairs, the rows were already left only in the calendar dates.
-    if (other !== null && plan.fetch !== null) {
+    // With scattered pairs, the rows were already left only in the calendar dates. With a level,
+    // the keys of the other side are periods of this one: its dates were looked at before grouping.
+    if (other !== null && plan.fetch !== null && leveled === null) {
       assertDatesOfRange(input, date.name, there, plan.fetch);
     }
   }
   const series =
-    side.series ??
-    seriesOf(
-      plan,
-      input.context.timezone,
-      side.pairOf,
-      here.map((one) => one.point),
-      there.map((one) => one.point),
-    );
+    leveled !== null
+      ? leveledSeries(leveled)
+      : (side.series ??
+        seriesOf(
+          plan,
+          input.context.timezone,
+          side.pairOf,
+          here.map((one) => one.point),
+          there.map((one) => one.point),
+        ));
 
   /** The key of a row; with `pair`, the one its pair has to have. `null`: it has none. */
   const keyOf = (
@@ -889,7 +1060,8 @@ function align(
       }
       const target = pair ? series.pairOf(value, point) : point.date;
       if (target === null) return null;
-      if (pair) comparedWith = target;
+      // A period is compared with itself: what is said is the first day it was compared with.
+      if (pair) comparedWith = leveled === null ? target : (leveled.first.get(target) ?? null);
       parts.push(timeKey(point, target, series.byDay));
     }
     return { key: JSON.stringify(parts), comparedWith };
@@ -965,10 +1137,16 @@ function align(
     } else {
       // The rest of the other period: its rows that are not in any of the groups that stayed.
       let places: readonly number[] | undefined;
+      // The candidates are rows, not groups: with a level, their date is read as its period.
+      const periodOf =
+        leveled === null ? null : periodReader(leveled.level, input.context, leveled.placed.day);
       const total = side.restOf((candidate, columns) => {
         places ??= layout.dimensions.map((d) => columns.findIndex((c) => c.name === d.name));
         const own = keyOf(
-          places.map((index) => cell(candidate, index)),
+          places.map((index, i) => {
+            const value = cell(candidate, index);
+            return layout.dimensions[i] === date && periodOf !== null ? periodOf(value) : value;
+          }),
           false,
         );
         return own !== null && keptKeys.has(own.key);
@@ -994,7 +1172,8 @@ function align(
       const point = dateAt === -1 ? null : read(keys[dateAt] ?? null);
       comparisonOnly.push({
         keys,
-        currentDate: point === null ? null : currentDateOf(point.date),
+        currentDate:
+          point === null ? null : leveled === null ? currentDateOf(point.date) : point.date,
         values: layout.measures.map((measure) =>
           measure.column.masked === true
             ? uncompared(null, "masked")

@@ -17,6 +17,7 @@ import {
   type DatasetColumnType,
   type DatasetParameter,
   GRANULARITIES,
+  groupLevel,
   isAppError,
   type Page,
   type PageVariable,
@@ -243,9 +244,11 @@ export function checkShape(
   const unchosen = Object.fromEntries(
     formulas.flatMap((c) => namesIn(c.formula).variables.map(({ name }) => [name, null] as const)),
   );
-  const settings: Pick<ShapeContext, "locale" | "timezone" | "formulas"> = {
+  const settings: Pick<ShapeContext, "locale" | "timezone" | "weekStart" | "formulas"> = {
     locale: space.locale,
     timezone: space.timezone,
+    // Without rows, the day a week starts on does not change what is checked.
+    weekStart: 1,
     // A dataset may bring a thousand columns and a page, thousands of shapes: it is only built if
     // needed.
     ...(formulas.length === 0
@@ -549,6 +552,13 @@ export function checkShape(
   /** Where what the engine rejected is: the shape, in parts and in their order. */
   function locate(failure: Failure, fields: NonNullable<ShapeContext["fields"]>): void {
     const found = problems.length;
+    // A level over a column that is not a date: it says which entry (ADR 0330).
+    rest.groupBy?.forEach((entry, i) => {
+      if (groupLevel(entry) === null) return;
+      const outcome = run({ shape: { groupBy: [entry] }, slots: {} });
+      if (!outcome.ok) report([...shapeAt, "groupBy", i], outcome);
+    });
+    if (problems.length > found) return;
     // The measures do not depend on each other: all those that fail come out.
     rest.measures?.forEach((measure, i) => {
       const outcome = run({ shape: { measures: [measure] }, slots: {} });

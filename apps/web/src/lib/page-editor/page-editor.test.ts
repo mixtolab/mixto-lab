@@ -111,6 +111,17 @@ describe("lo que se ofrece al escribir", () => {
     );
     expect(found).toEqual(["region"]);
   });
+
+  it("las columnas también en una entrada con nivel, y su nombre en los espacios (ADR 0330)", () => {
+    const widget = (rest: string) =>
+      '{ "datasets": { "v": { "id": "0197a000-0000-7000-8000-000000000001" } },' +
+      ` "widgets": [ { "data": { "dataset": "v", ${rest} } } ] }`;
+    expect(suggestions(widget('"shape": { "groupBy": [{ "field": "|" }] }'))).toEqual(["region"]);
+    const level = '"shape": { "groupBy": [{ "field": "region", "level": "|" }] }';
+    expect(suggestions(widget(level))).toContain("month");
+    const slot = '"shape": { "groupBy": [{ "field": "region", "level": "month" }] },';
+    expect(suggestions(widget(`${slot} "slots": { "x": ["|"] }`))).toEqual(["region"]);
+  });
 });
 
 describe("lo que propone la galería", () => {

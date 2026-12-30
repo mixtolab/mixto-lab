@@ -18,6 +18,7 @@ import {
   type Actor,
   createLogger,
   createSecretBox,
+  groupField,
   OWNER_ROLE,
   type PageShape,
   plainColumn,
@@ -283,7 +284,7 @@ async function shaped(actor: Actor, datasetId: string, shape: PageShape) {
         {
           shape,
           slots: {
-            x: [...(shape.groupBy ?? [])],
+            x: [...(shape.groupBy?.map(groupField) ?? [])],
             y: (shape.measures ?? []).map((measure) => measure.name),
           },
         },

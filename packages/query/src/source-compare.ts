@@ -5,6 +5,8 @@
  * (`compareShaped`).
  *
  * What it asks of the other period:
+ * - With its date grouped by a level (ADR 0330), each of its days read as the period of the day it
+ *   is compared with, and only those compared with some.
  * - The same shape without its limit: one row per group. If the current one was cut, only the groups
  *   that stayed in view, so that a «first ten» of a million customers does not bring the million.
  * - With an own calendar of scattered pairs, only the dates of the calendar.
@@ -18,8 +20,10 @@ import { isAppError, orderDependentFields } from "@mixto/core";
 import type { ResultColumn } from "./access";
 import {
   assertNoDateFilter,
+  assertRawDates,
   type CompareInput,
   comparingFields,
+  leveledPairs,
   otherRequest,
   type Pairing,
   type PeriodPlan,
@@ -163,14 +167,30 @@ export async function compareInSource(
   }
   if (plan.fetch === null) return input.align(null);
 
+  const { fetch } = plan;
+  const leveled = leveledPairs(compare, date?.name, plan);
+  const placed =
+    leveled === null
+      ? undefined
+      : {
+          ...leveled.placed,
+          level: leveled.level,
+          check: (values: readonly CommonValue[]) =>
+            assertRawDates(compare, leveled.placed.field, values, fetch),
+        };
+  // With a level, the days that are compared are already those of the calendar.
   const dates =
-    plan.only === null || date === undefined
+    plan.only === null || date === undefined || leveled !== null
       ? []
       : [onlyDates(plan.only, { name: date.name, type: date.column.type }, input)];
+  interface Shaped {
+    readonly result: ShapedResult;
+    readonly keys: readonly SourceColumnRef[];
+  }
   const shaped = async (
     wanted: ShapeRequest,
     narrow: (query: PushdownQuery) => PushdownQuery,
-  ): Promise<ShapedResult> => {
+  ): Promise<Shaped> => {
     const prepared = await shapeInSource({
       columns,
       datetimeKinds: input.datetimeKinds,
@@ -181,6 +201,7 @@ export async function compareInSource(
         return input.run({ ...asked, filters: [...asked.filters, ...dates] });
       },
       shape: input.shape,
+      ...(placed === undefined ? {} : { placed }),
     }).catch((error: unknown) => {
       // It does not fit there either (more groups than the cap, an order the source does not
       // respect): the current one did, and the comparison says which one is missing.
@@ -195,7 +216,7 @@ export async function compareInSource(
     const result = await input.shape(prepared.input, prepared.request);
     // Over a part of the rows, a gap cannot be told from what did not arrive.
     if (result.truncated) throw comparisonProblem(path, "comparison_truncated");
-    return result;
+    return { result, keys: prepared.keys ?? [] };
   };
 
   const wide = otherRequest(compare, current);
@@ -215,12 +236,16 @@ export async function compareInSource(
           if (!hasTooManyValues(error)) throw error;
           return everything();
         });
-  const { measures, values, paired } = await input.align(other);
+  const { measures, values, paired } = await input.align(other.result);
   const { restRow } = current;
   if (restRow === null) return { measures, values };
 
   // The rest of the other period: what is not in any group in view.
-  const cuts = cutsOf(pairing, other);
+  // Named as they were grouped: a date with a level is compared by its period.
+  const cuts = cutsOf(pairing, other.result).map(({ column, at }) => ({
+    column: other.keys.find((key) => key.name === column.name) ?? column,
+    at,
+  }));
   if (
     paired.length * cuts.length > REST_MAX_KEY_VALUES ||
     cuts.some(({ column }) => column.type === "float" || column.type === "binary")
@@ -231,13 +256,13 @@ export async function compareInSource(
     keys: cuts.map(({ column }) => column),
     values: paired.map((index) =>
       cuts.map(({ column, at }): SourceValue => {
-        const value = (other.rows[index]?.[at] ?? null) as CommonValue;
+        const value = (other.result.rows[index]?.[at] ?? null) as CommonValue;
         return { type: column.type, value };
       }),
     ),
   };
   const { request: wanted, skipped } = restRequest(compare, pairing);
-  const total = await shaped(wanted, (query) =>
+  const { result: total } = await shaped(wanted, (query) =>
     exclude.values.length === 0 ? query : { ...query, exclude },
   ).catch((error: unknown) => {
     throw hasTooManyValues(error) ? cannotShapeInSource("rest_not_in_source") : error;

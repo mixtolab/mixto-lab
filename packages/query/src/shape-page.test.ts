@@ -23,6 +23,7 @@ import {
   calculatedInputs,
   FILTER_LIST_OPS,
   FILTER_SCALAR_OPS,
+  groupField,
   isAppError,
   orderDependentFields,
   type PageShape,
@@ -750,7 +751,7 @@ function mentioned({ shape, slots, compare, fields }: Case): string[] {
   return [
     ...new Set([
       ...(shape?.filters?.map((f) => f.field) ?? []),
-      ...(shape?.groupBy ?? []),
+      ...(shape?.groupBy?.map(groupField) ?? []),
       ...(shape?.measures?.flatMap((m) => ("field" in m ? [m.field] : [])) ?? []),
       ...(shape?.calculated?.flatMap((c) => [c.name, ...refsOf(c)]) ?? []),
       ...written(shape?.sort?.map((s) => s.field) ?? []),

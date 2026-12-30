@@ -124,6 +124,9 @@ export const PAGE_VARIABLE_TYPES = [
 export type PageVariableType = (typeof PAGE_VARIABLE_TYPES)[number];
 
 export const GRANULARITIES = ["hour", "day", "week", "month", "quarter", "year"] as const;
+/** The levels a date is grouped by (ADR 0330). There is no cutting by hour, as in a model. */
+export const PERIOD_LEVELS = ["day", "week", "month", "quarter", "year"] as const;
+export type PeriodLevel = (typeof PERIOD_LEVELS)[number];
 export const SHIFT_UNITS = ["day", "week", "month", "year"] as const;
 
 export const dateDefaultSchema = z.discriminatedUnion("kind", [
@@ -417,11 +420,21 @@ type MissingCalculatedOp = Exclude<CalculatedOp, (typeof CALCULATED_OPS)[number]
 const everyCalculatedOp: [MissingCalculatedOp] extends [never] ? true : MissingCalculatedOp = true;
 void everyCalculatedOp;
 
+/** A date column grouped by the period of `level` it falls in (ADR 0330). */
+const leveledFieldSchema = z.strictObject({ field: fieldSchema, level: z.enum(PERIOD_LEVELS) });
+/** A column to group by: as it is, or, from page version 5 on, a date by one of its levels. */
+const groupEntrySchema = z.union([fieldSchema, leveledFieldSchema]);
+export type GroupEntry = z.output<typeof groupEntrySchema>;
+export const groupField = (entry: GroupEntry): string =>
+  typeof entry === "string" ? entry : entry.field;
+export const groupLevel = (entry: GroupEntry): PeriodLevel | null =>
+  typeof entry === "string" ? null : entry.level;
+
 /** The shape: what is done with the cached result before giving it to the widget (task 6). */
-const shapeWith = <T extends z.ZodType>(calculated: T) =>
+const shapeWith = <T extends z.ZodType, G extends z.ZodType>(calculated: T, grouped: G) =>
   z.strictObject({
     filters: z.array(filterSchema).max(50).optional(),
-    groupBy: z.array(fieldSchema).min(1).max(10).optional(),
+    groupBy: z.array(grouped).min(1).max(10).optional(),
     measures: z.array(measureSchema).min(1).max(50).optional(),
     calculated: z.array(calculated).min(1).max(MAX_CALCULATED).optional(),
     sort: z
@@ -434,8 +447,9 @@ const shapeWith = <T extends z.ZodType>(calculated: T) =>
       .strictObject({ count: z.number().int().min(1).max(100_000), rest: z.boolean() })
       .optional(),
   });
-const shapeV1Schema = shapeWith(calculatedV1Schema);
-const shapeSchema = shapeWith(calculatedSchema);
+const shapeV1Schema = shapeWith(calculatedV1Schema, fieldSchema);
+const shapeV3Schema = shapeWith(calculatedSchema, fieldSchema);
+const shapeSchema = shapeWith(calculatedSchema, groupEntrySchema);
 
 const compareV1Schema = z.strictObject({
   against: z.discriminatedUnion("kind", [
@@ -635,10 +649,14 @@ const pageWidgetV2Schema = pageWidgetV1Schema.extend({
 });
 const pageWidgetV3Schema = pageWidgetV2Schema.extend({
   /** From 3 on, a calculated field can be a formula. */
-  data: dataWith(shapeSchema, compareV1Schema).optional(),
+  data: dataWith(shapeV3Schema, compareV1Schema).optional(),
 });
-export const pageWidgetSchema = pageWidgetV3Schema.extend({
+const pageWidgetV4Schema = pageWidgetV3Schema.extend({
   /** From 4 on, a comparison says how far the other period goes. */
+  data: dataWith(shapeV3Schema, compareSchema).optional(),
+});
+export const pageWidgetSchema = pageWidgetV4Schema.extend({
+  /** From 5 on, a date can be grouped by a level. */
   data: dataWith(shapeSchema, compareSchema).optional(),
 });
 export type PageWidget = z.output<typeof pageWidgetSchema>;
@@ -669,21 +687,32 @@ export const pageV3Schema = pageV2Schema.extend({
   widgets: z.array(pageWidgetV3Schema).max(PAGE_MAX_WIDGETS),
 });
 export const pageV4Schema = pageV3Schema.extend({
+  widgets: z.array(pageWidgetV4Schema).max(PAGE_MAX_WIDGETS),
+});
+export const pageV5Schema = pageV4Schema.extend({
   widgets: z.array(pageWidgetSchema).max(PAGE_MAX_WIDGETS),
 });
-export type Page = z.output<typeof pageV4Schema>;
+export type Page = z.output<typeof pageV5Schema>;
 
 export const pageDocument = defineDocument({
   kind: "page",
-  versions: { 1: pageV1Schema, 2: pageV2Schema, 3: pageV3Schema, 4: pageV4Schema },
-  current: pageV4Schema,
+  versions: {
+    1: pageV1Schema,
+    2: pageV2Schema,
+    3: pageV3Schema,
+    4: pageV4Schema,
+    5: pageV5Schema,
+  },
+  current: pageV5Schema,
   // A version 1 page names no models. The rest of what is new in 2 is optional. 3 only adds one
-  // class of calculated field and 4 one optional key: what was saved before is valid as is, and it
-  // keeps comparing against the whole period.
+  // class of calculated field, 4 one optional key and 5 one way of writing a grouping column: what
+  // was saved before is valid as is, it keeps comparing against the whole period and it keeps
+  // grouping by the whole column.
   upgrades: {
     1: (previous) => ({ ...(previous as z.output<typeof pageV1Schema>), models: {} }),
     2: (previous) => previous,
     3: (previous) => previous,
+    4: (previous) => previous,
   },
 });
 
@@ -1315,8 +1344,8 @@ function shapeOutputs(
     // With a repeated name the first one counts: the document is no longer valid.
     if (!fields.has(name)) fields.set(name, role);
   };
-  shape.groupBy?.forEach((f, i) => {
-    add(f, [...at, "groupBy", i], "dimension");
+  shape.groupBy?.forEach((entry, i) => {
+    add(groupField(entry), [...at, "groupBy", i], "dimension");
   });
   const usable = new Set<string>();
   shape.measures?.forEach((m, i) => {

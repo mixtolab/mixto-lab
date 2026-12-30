@@ -13,7 +13,8 @@
  *
  * Each value is read as the connector would deliver it: a `NaN`, an infinity, a JSON `null` or a
  * date outside years 0001 to 9999 is null, and text is compared letter by letter
- * (`dialect.grouping`).
+ * (`dialect.grouping`). A date grouped by a level is read as the first day of its period, from edges
+ * the engine wrote (`SourcePeriod`, ADR 0330).
  */
 import {
   type ColumnInfo,
@@ -31,6 +32,8 @@ import {
 import { type AccessDecision, AppError } from "@mixto/core";
 import { COMPARABLE } from "./access";
 import { assertParamCount, type CompiledQuery, maxParamsOf } from "./compile";
+import type { SourcePeriod } from "./date-levels";
+import { dateLiteral, dayStartLiteral, labelTree } from "./model/time";
 import { type SourceShapeCause, shapeError } from "./shape";
 import type { PushdownFormulas } from "./source-formulas";
 import { dialectProfile, lex } from "./template";
@@ -45,6 +48,8 @@ export interface SourceColumnRef {
    * paid per row.
    */
   readonly clean?: true;
+  /** A date read as its period: `type` is then the one of the period, a date. */
+  readonly period?: SourcePeriod | undefined;
 }
 
 /** A value with the type it travels to the source with. */
@@ -433,12 +438,44 @@ class Writer {
 
   /** The value of the column as the connector would deliver it. It does not look at permissions. */
   private read(column: SourceColumnRef): string {
+    if (column.period !== undefined) return this.period(column, column.period);
     const quoted = this.quoted(column);
     return column.clean === true ? quoted : columnValueSql(this.dialect, column.type, quoted);
   }
 
   private quoted(column: SourceColumnRef): string {
     return `${this.source}.${quoteIdentifier(this.dialect, column.name)}`;
+  }
+
+  /**
+   * The period of a date, as its first day. The column is compared as it is, and a date the connector
+   * would deliver as null is null here too.
+   */
+  private period(column: SourceColumnRef, { from, zone, stretches }: SourcePeriod): string {
+    const quoted = this.quoted(column);
+    const empty = [`${quoted} IS NULL`];
+    if (column.clean !== true && this.dialect.grouping?.plainValues !== true) {
+      const { first, last } = dateBoundsSql(this.dialect, from === "date" ? "date" : "datetime");
+      empty.push(`${quoted} < ${first}`, `${quoted} > ${last}`);
+    }
+    const none = `CASE WHEN ${empty.join(" OR ")} THEN NULL`;
+    const named = this.dialect.parameterTypes?.date ?? "date";
+    const x = from === "wall" ? `CAST(${quoted} AS ${named})` : quoted;
+    if (stretches === undefined) return `${none} ELSE ${x} END`;
+    const day = (value: string) => dateLiteral(this.dialect, value);
+    const edges = stretches.edges.map((edge) =>
+      from === "instant" ? dayStartLiteral(this.dialect, edge, "instant", zone) : day(edge),
+    );
+    const [first] = edges;
+    const last = edges.at(-1);
+    // Without any value when the range was asked for, whatever arrives now was left out.
+    if (first === undefined || last === undefined)
+      return `${none} ELSE ${day(stretches.outside)} END`;
+    const labels = stretches.labels.map((label) =>
+      label === null ? `CAST(NULL AS ${named})` : day(label),
+    );
+    const beyond = `WHEN ${x} < ${first} OR ${x} >= ${last} THEN ${day(stretches.outside)}`;
+    return `${none} ${beyond} ELSE ${labelTree(x, edges.slice(1, -1), labels)} END`;
   }
 
   /**
@@ -518,8 +555,8 @@ class Writer {
   private plainDate(
     column: SourceColumnRef,
   ): { readonly quoted: string; readonly first: string; readonly last: string } | null {
-    if (column.clean === true || (column.type !== "date" && column.type !== "datetime"))
-      return null;
+    if (column.period !== undefined || column.clean === true) return null;
+    if (column.type !== "date" && column.type !== "datetime") return null;
     if (this.isMasked(column)) throw shapeError("field_masked", { field: column.name });
     return { quoted: this.quoted(column), ...dateBoundsSql(this.dialect, column.type) };
   }

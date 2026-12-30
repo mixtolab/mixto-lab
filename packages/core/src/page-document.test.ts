@@ -176,13 +176,29 @@ describe("documentos válidos", () => {
     expect(result.ok && result.page).toEqual(same);
   });
 
+  // Nor what was saved in 4: it keeps grouping by whole columns.
   it.each(["v4-five-widgets", "v4-all-parts", "v4-empty", "v4-formulas", "v4-same-point"])(
     "%s valida",
     (name) => {
       const result = validatePage(fixture(name));
-      expect(result.ok && result.upgradedFrom).toBe(null);
+      expect(result.ok && result.upgradedFrom).toBe(4);
+      const { schemaVersion, ...same } = fixture(name);
+      expect(schemaVersion).toBe(4);
+      expect(result.ok && result.page).toEqual(same);
     },
   );
+
+  it.each([
+    "v5-five-widgets",
+    "v5-all-parts",
+    "v5-empty",
+    "v5-formulas",
+    "v5-same-point",
+    "v5-date-level",
+  ])("%s valida", (name) => {
+    const result = validatePage(fixture(name));
+    expect(result.ok && result.upgradedFrom).toBe(null);
+  });
 
   it("un widget enlazado a un modelo valida", () => {
     expect(validatePage(page((d) => withModel(d))).ok).toBe(true);
@@ -212,6 +228,44 @@ describe("hasta dónde llega el otro período (ADR 0312)", () => {
       "/widgets/1/data/compare/until",
     );
     expect(validatePage(comparing({ against, until: "same_point" }, 3)).ok).toBe(false);
+  });
+});
+
+describe("a date grouped by a level (ADR 0330)", () => {
+  const monthly = { field: "vendida_el", level: "month" };
+  const grouping = (groupBy: unknown[], version = 5) =>
+    page((d) => {
+      toCurrent(d);
+      d.schemaVersion = version;
+      shape(d, 1).groupBy = groupBy;
+      shape(d, 1).sort = [{ field: "vendida_el", direction: "asc" }];
+      data(d, 1).slots = { columns: ["vendida_el", "venta_neta"] };
+      delete widget(d, 1).interactions;
+      widget(d, 1).options = {};
+    });
+
+  it("keeps the level and delivers the field with its own name", () => {
+    const result = validatePage(grouping([monthly, "tienda"]));
+    expect(result.ok && result.page.widgets[1]?.data?.shape?.groupBy).toEqual([monthly, "tienda"]);
+  });
+
+  it("cannot group twice by a column, with a level or without it", () => {
+    expect(pathAndReason(grouping([monthly, "vendida_el"]))).toContainEqual([
+      "/widgets/1/data/shape/groupBy/1",
+      "duplicate_name",
+    ]);
+  });
+
+  it("takes day, week, month, quarter and year, and nothing else", () => {
+    for (const level of ["day", "week", "month", "quarter", "year"]) {
+      expect(validatePage(grouping([{ field: "vendida_el", level }])).ok).toBe(true);
+    }
+    expect(validatePage(grouping([{ field: "vendida_el", level: "hour" }])).ok).toBe(false);
+    expect(validatePage(grouping([{ field: "vendida_el" }])).ok).toBe(false);
+  });
+
+  it("did not exist before version 5", () => {
+    expect(validatePage(grouping([monthly], 4)).ok).toBe(false);
   });
 });
 
@@ -1457,11 +1511,11 @@ describe("un documento inválido devuelve la ruta y la razón de cada error", ()
 
 describe("versión del esquema", () => {
   it("una versión más nueva que la app no se acepta, y se dice", () => {
-    expect(problems(page((d) => (d.schemaVersion = 5)))).toEqual([
+    expect(problems(page((d) => (d.schemaVersion = 6)))).toEqual([
       {
         path: "/schemaVersion",
         reason: "newer_version",
-        params: { schemaVersion: 5, currentVersion: 4 },
+        params: { schemaVersion: 6, currentVersion: 5 },
       },
     ]);
   });

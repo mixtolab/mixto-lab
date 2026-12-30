@@ -18,6 +18,7 @@ import {
   type DatasetDefinition,
   type DocumentProblem,
   formulaPieces,
+  groupField,
   jsonPointer,
   type Page,
   type PageShape,
@@ -266,7 +267,7 @@ function widgetFields(
 /** The names the shape delivers: its own if it groups or measures; if not, the columns. */
 function outputNames(shape: PageShape | undefined, columns: Columns): ReadonlySet<string> {
   const own = knowsFields(shape)
-    ? [...(shape?.groupBy ?? []), ...(shape?.measures?.map((m) => m.name) ?? [])]
+    ? [...(shape?.groupBy?.map(groupField) ?? []), ...(shape?.measures?.map((m) => m.name) ?? [])]
     : [...columns.byName.keys()];
   return new Set([...own, ...(shape?.calculated?.map((c) => c.name) ?? [])]);
 }
@@ -283,8 +284,9 @@ function checkResultColumns(
   shape?.filters?.forEach((f, i) => {
     column(f.field, [...at, "shape", "filters", i, "field"]);
   });
-  shape?.groupBy?.forEach((name, i) => {
-    column(name, [...at, "shape", "groupBy", i]);
+  shape?.groupBy?.forEach((entry, i) => {
+    const own = typeof entry === "string" ? [] : ["field"];
+    column(groupField(entry), [...at, "shape", "groupBy", i, ...own]);
   });
   shape?.measures?.forEach((m, i) => {
     if (m.agg !== "count_rows") column(m.field, [...at, "shape", "measures", i, "field"]);
