@@ -1,5 +1,7 @@
 # 0052. Upload cleanup: immutable parts, prior analysis and waiting after failures
 
+Phase and task: F1
+
 Date: 2026-11-19. Status: accepted, reviewed (F1-1 boundary). Fix (pending items of ADR 0040, of ADR
 0043 and of Codex's finding in another change). **It replaces what ADR 0040 proposed** in "What it
 costs" ("it is fixed by taking the upload's row while the part is saved"): that ADR is not edited.

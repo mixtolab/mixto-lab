@@ -1,5 +1,7 @@
 # 0223. Each column says its currency or its unit
 
+Phase and task: The team, 26-Dec
+
 Date: 2026-12-26. Status: in PR. Approved by the team.
 
 ## Context

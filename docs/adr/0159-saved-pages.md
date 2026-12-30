@@ -1,5 +1,7 @@
 # 0159. Saved pages: versions, publishing and references
 
+Phase and task: F2 · 5
+
 Date: 2026-11-26. Status: in main, not reviewed. F2 task 5.
 
 ## Context

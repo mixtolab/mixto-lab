@@ -1,5 +1,7 @@
 # 0170. A test hang is cut by notice, and a death without a report is named
 
+Phase and task: Fix
+
 Date: 2026-11-26. Status: accepted, reviewed. Maintenance fix, part of another change (class
 K2). It touches a sensitive path (`scripts/compuerta/` and its test): it carries its own review. It follows
 ADRs [0119](0119-the-test-gate-from-main.md),

@@ -1,5 +1,7 @@
 # 0233. MySQL and compatibles: the connector and what read only guarantees
 
+Phase and task: F1b · 2
+
 Date: 2026-12-26. Status: built and reviewed. F1b task 2 (N3). What is marked as
 proposal was not asked for.
 

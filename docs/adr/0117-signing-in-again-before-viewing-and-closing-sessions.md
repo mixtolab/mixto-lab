@@ -1,5 +1,7 @@
 # 0117. Reauthenticating before viewing and closing sessions
 
+Phase and task: F1
+
 Date: 2026-11-23. Status: accepted, reviewed. Fix (SA-15 of the [control
 list](../security/checklist.md)). It touches sensitive paths: `apps/web/src/server/auth/` (`account.ts`,
 `oidc.ts`, `oidc-http.ts`, `policy.ts`, `throttle.ts`, `users.ts` and the test provider

@@ -1,5 +1,7 @@
 # 0246. Widgets ask the model
 
+Phase and task: F5a · 6
+
 Date: 2026-12-27. Status: proposed. It builds F5a task 6 on ADR 0225, 0237 and 0239. It changes
 the page document (version 2), which is a contract: it is marked as **proposal** until it is
 approved.

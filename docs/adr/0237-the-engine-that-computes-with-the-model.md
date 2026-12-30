@@ -1,5 +1,7 @@
 # 0237. The engine that computes with the data model
 
+Phase and task: F5a · 2
+
 Date: 2026-12-27. Status: built and reviewed cold. F5a task 2. It applies ADR
 [0225](0225-data-model-contract.md) (contract, approved by the team),
 [0226](0226-large-tables-are-summarized-at-the-source.md) and

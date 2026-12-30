@@ -1,5 +1,7 @@
 # 0195. The events of a widget, the controls and navigation with context
 
+Phase and task: F2 · 17
+
 Date: 2026-11-27. Status: accepted, reviewed (F2 task 17, another change, first batch). It touches two sensitive
 paths: `packages/widgets/src/` (`view.ts`, what the component receives) and
 `apps/web/src/server/page-viewer.ts` (what the server delivers to the viewer).

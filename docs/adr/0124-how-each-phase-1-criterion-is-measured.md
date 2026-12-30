@@ -1,5 +1,7 @@
 # 0124. How each F1 acceptance criterion is measured
 
+Phase and task: F1
+
 Date: 2026-11-23. Status: in main, not reviewed. F1 task 21, in preparation mode (N2). It does not close
 another change: it provides the tools and provisional figures; the measurement that counts happens at
 the end, on finished code. It touches no sensitive paths. Anything marked as a proposal was not

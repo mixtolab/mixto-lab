@@ -1,5 +1,7 @@
 # 0002. License
 
+Phase and task: F0 · 1
+
 Date: 2026-11-17. Status: accepted. Changed on 2026-12-26 by decision of the team.
 
 ## Decision

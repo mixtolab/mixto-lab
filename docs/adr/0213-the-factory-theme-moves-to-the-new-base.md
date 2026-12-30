@@ -1,5 +1,7 @@
 # 0213. The factory theme moves to the new base
 
+Phase and task: -
+
 Date: 2026-11-29. Status: accepted. It applies
 [ADR 0198](0198-redesign-of-the-page-and-its-widgets.md). It changes a saved schema: the theme goes up to
 version 3.

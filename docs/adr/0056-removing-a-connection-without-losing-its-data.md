@@ -1,5 +1,7 @@
 # 0056. Removing a connection without losing its data
 
+Phase and task: F1
+
 Date: 2026-11-19. Status: accepted, reviewed (see "Changes from the review"). Fix (Codex's P1 finding in
 another change). It builds on ADR 0052 (the upload discard of another change) without undoing it. It touches a
 sensitive route (`apps/web/src/server/connections.ts`, and `connection-vault.ts` and `query-run.ts`, which

@@ -1,5 +1,7 @@
 # 0296. The published page looks like the approved sample
 
+Phase and task: The team, 28-Dec
+
 Date: 2026-12-28. Status: proposed.
 
 ## Context

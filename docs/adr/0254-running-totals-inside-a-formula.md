@@ -1,5 +1,7 @@
 # 0254. The running total inside a formula
 
+Phase and task: F3 · 23
+
 Date: 2026-12-27. Status: built, not reviewed. F3 task 23. It applies `RUNNING` of
 [ADR 0228](0228-formula-language-contract.md) (points 6 and 7) in the engine of
 [ADR 0251](0251-the-engine-computes-formula-measures.md), with the running total rule of the charts

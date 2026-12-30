@@ -1,5 +1,7 @@
 # 0030. Query parser: parameters, optional blocks and context variables
 
+Phase and task: F1 · 8
+
 Date: 2026-11-18. Status: built and reviewed cold in another session on the same day, with the plan's
 reviewer model; what the review changed is in "Changes from the review". Task 8 of F1. Anything marked
 as a proposal was not requested.

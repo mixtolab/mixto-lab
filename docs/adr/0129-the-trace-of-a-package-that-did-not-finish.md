@@ -1,5 +1,7 @@
 # 0129. The trace of a package that did not finish
 
+Phase and task: F1
+
 Date: 2026-11-23. Status: accepted, reviewed. Fix, N3, of maintenance. It touches sensitive paths
 (`scripts/compuerta/` and `.github/workflows/ci.yml`): it gets its own review. It follows [ADR
 0119](0119-the-test-gate-from-main.md) (the gate) and [ADR

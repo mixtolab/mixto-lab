@@ -1,5 +1,7 @@
 # 0166. The page viewer: widgets from the installation, states, isolation and data in parts
 
+Phase and task: F2 · 9
+
 Date: 2026-11-26. Status: accepted, reviewed. F2 task 9 (N3). Touches sensitive paths
 (`packages/widgets/src/`, `.pnpmfile.cjs`, `scripts/connectors-installed.cjs`,
 `scripts/generate-connectors.mjs`): own review before merging.

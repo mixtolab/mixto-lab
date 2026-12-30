@@ -1,5 +1,7 @@
 # 0089. End of day and leap seconds arrive, and the store's edge does not come back as null
 
+Phase and task: F1
+
 Date: 2026-11-21. Status: accepted, reviewed (boundary F1-2; see "Changes from the review" and "Team decisions
 after the review", at the end). Another pending item
 (level N2, boundary F1-2). It changes the connector contract (ADR 0066, point 10) by

@@ -1,5 +1,7 @@
 # 0202. `activeWork()` of the Postgres harness counts only what the connector runs
 
+Phase and task: -
+
 Date: 2026-11-29. Status: proposed. It touches only the test harness of `connector-postgres`.
 
 ## Context

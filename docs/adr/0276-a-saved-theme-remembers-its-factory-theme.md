@@ -1,5 +1,7 @@
 # 0276. A saved theme remembers on which factory theme it was made
 
+Phase and task: -
+
 Date: 2026-12-28. Status: accepted. Another pending item; the option ("freeze the base") was chosen by the team on
 27-Dec-2026. Changes points 2 and 3 of [ADR 0141](0141-design-system-and-theme-loading.md) and
 point 2 of [ADR 0213](0213-the-factory-theme-moves-to-the-new-base.md). Changes a saved

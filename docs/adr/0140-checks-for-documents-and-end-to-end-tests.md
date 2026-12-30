@@ -1,5 +1,7 @@
 # 0140. Checks of the documents and the walks
 
+Phase and task: Pass
+
 Date: 2026-11-24. Status: in main, not reviewed. Another pending item, track (b) of the F1–F2
 maintenance pass. The issue asks for it; anything marked as a proposal was not requested.
 

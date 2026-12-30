@@ -1,5 +1,7 @@
 # 0029. Dataset editor and its routes
 
+Phase and task: F1 · 13
+
 Date: 2026-11-18. Status: the builder's proposal, reviewed on the same day by another session with
 the plan's reviewer model (see "Review" at the end). Task 13 of F1. What is marked as a proposal
 was not asked for.

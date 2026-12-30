@@ -1,5 +1,7 @@
 # 0048. A migration already in main is not edited
 
+Phase and task: Maintenance
+
 Date: 2026-11-19. Status: accepted, reviewed (F1-1 boundary). The team decided it on 19-Nov-2026, from the
 check of Codex's findings (threads 4 and 5, another change; see
 the internal log).

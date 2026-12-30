@@ -1,5 +1,7 @@
 # 0010. Members, invitations and space settings
 
+Phase and task: F0 · 9
+
 Date: 2026-11-17. Status: accepted. Task 9 of F0.
 
 ## Decision

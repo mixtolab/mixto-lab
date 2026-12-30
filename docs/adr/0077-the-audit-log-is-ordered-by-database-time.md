@@ -1,5 +1,7 @@
 # 0077. The audit log is ordered and paginated by database time
 
+Phase and task: F1
+
 Date: 2026-11-20. Status: accepted, reviewed. Fix (N3; a Codex P2 finding
 in another change). Anything marked as a proposal was not requested.
 

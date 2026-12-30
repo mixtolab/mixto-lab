@@ -1,5 +1,7 @@
 # 0021. Console command to recover a password
 
+Phase and task: F0 · 21
+
 Date: 2026-11-18. Status: accepted. Task 21 of F0, requested by the team based on what ADR 0020 left
 open. Anything marked as a proposal was not requested.
 

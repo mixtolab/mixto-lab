@@ -1,5 +1,7 @@
 # 0051. `esbuild` without the flaw under `drizzle-kit`
 
+Phase and task: F1
+
 Date: 2026-11-19. Status: accepted, reviewed (F1-1 boundary). Fix. It follows the dependency policy of
 ADR 0049. Anything marked as a proposal was not requested by the plan.
 

@@ -1,5 +1,7 @@
 # 0091. Queryable API connector: loading a resource into the store, querying it and refreshing it by hand
 
+Phase and task: F1
+
 Date: 2026-11-21. Status: accepted, reviewed. Task 28 of F1 (N3). It touches sensitive
 routes (`apps/web/src/server/query-run.ts`, `packages/platform/src/materialization/service.ts` and
 its test, and `packages/core/schemas/`, with the new frozen schema) and carries its own review.

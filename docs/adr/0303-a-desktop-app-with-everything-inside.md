@@ -1,5 +1,7 @@
 # 0303. A desktop app with everything inside
 
+Phase and task: The team, 29-Dec
+
 - State: accepted
 - Date: 2026-12-29
 

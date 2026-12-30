@@ -1,5 +1,7 @@
 # 0081. The app discovers installed connectors by itself
 
+Phase and task: F1
+
 Date: 2026-11-20. Status: accepted, reviewed (boundary F1-2; see "Changes from the review", at the end).
 
 Task 27 of F1. **The team approved on 2026-11-20** way out A of "What clashes", which

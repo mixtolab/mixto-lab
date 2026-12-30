@@ -1,5 +1,7 @@
 # 0188. The gap tests brake the writing of `pg_type`, not its reading
 
+Phase and task: Fix
+
 Date: 2026-11-27. Status: accepted, reviewed. Fix. The technique lives in
 `packages/db/src/test-catalog-gap.ts` (`raceInTheGap`, exported by `@mixto/db/testing`), and it is
 used by the two tests of ADR 0180: «una instancia que crea el diario mientras otra lo confirma

@@ -1,5 +1,7 @@
 # 0287. Each source says how many values a query accepts
 
+Phase and task: F1b · 3
+
 Date: 2026-12-28. Status: the contract field is approved; the rest is proposed. Completes [ADR
 0030](0030-query-parser.md).
 

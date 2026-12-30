@@ -1,5 +1,7 @@
 # 0162. Period comparison and its two alignment rules
 
+Phase and task: F2 · 7
+
 Date: 2026-11-26. Status: accepted, reviewed. F2 task 7. Anything marked as a proposal was not
 requested.
 

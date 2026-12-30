@@ -1,5 +1,7 @@
 # 0054. The turn of migrations
 
+Phase and task: F1
+
 Date: 2026-11-19. Status: accepted, reviewed. Fix (N4). Anything marked as a proposal was not requested.
 
 ## What was happening

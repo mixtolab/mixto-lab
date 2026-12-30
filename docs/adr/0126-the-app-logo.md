@@ -1,5 +1,7 @@
 # 0126. The app logo: one component, and tab icons
 
+Phase and task: F1
+
 Date: 2026-11-23. Status: in main, not reviewed. Fix, N2, outside the F1 plan by team decision
 (23-Nov-2026). It touches no sensitive paths.
 

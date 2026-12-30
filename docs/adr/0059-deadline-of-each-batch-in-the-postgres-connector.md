@@ -1,5 +1,7 @@
 # 0059. The deadline of each batch in the Postgres connector
 
+Phase and task: F1
+
 Date: 2026-11-19. Status: accepted, reviewed (see "Changes from the review"). Fix (N4). It changes how the Postgres connector reads ([ADR 0026](0026-postgres-connector.md)). Anything marked as a proposal was not requested.
 
 On 2026-11-20 the fix (`client_encoding`) was added, at the end: "Changes from the fix". That part is also reviewed: "Changes from the review of the fix".

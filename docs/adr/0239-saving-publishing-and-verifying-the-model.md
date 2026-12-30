@@ -1,5 +1,7 @@
 # 0239. Saving, publishing and verifying the data model
 
+Phase and task: F5a · 3
+
 Date: 2026-12-27. Status: proposed. It builds F5a task 3 on the contract of ADR 0225. What is
 marked as **proposal** was not asked for.
 

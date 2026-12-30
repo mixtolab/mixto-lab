@@ -1,5 +1,7 @@
 # 0218. A text is never the key of an ordinary object in the chart library
 
+Phase and task: Fix
+
 Date: 2026-11-30. Status: accepted, reviewed. Fix (security). It extends ADR 0142 ("The chart
 layer") and 0076 ("Watched override in the workspace").
 

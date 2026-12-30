@@ -1,5 +1,7 @@
 # 0297. Comparing is one switch that names the year
 
+Phase and task: The team, 28-Dec
+
 Date: 2026-12-28. Status: proposed. Asked by el equipo with the five features of the approved sample.
 
 ## Context

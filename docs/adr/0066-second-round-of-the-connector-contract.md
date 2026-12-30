@@ -1,5 +1,7 @@
 # 0066. Second round of the connector contract
 
+Phase and task: F1 · 26
+
 Date: 2026-11-20. Status: accepted, reviewed (boundary F1-2; see "Changes from the review"). **Approved
 by the team on 2026-11-20**, in two answers on the same day: first the ten decisions of "For the team"
 (0 to 9), with the recommended option for each (A in point 2); then, on a case the proposal did not

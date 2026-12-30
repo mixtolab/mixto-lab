@@ -1,5 +1,7 @@
 # 0050. Contrast of the factory theme
 
+Phase and task: F1
+
 Date: 2026-11-19. Status: accepted, reviewed (F1-1 boundary). Fix (finding 1 of the internal log).
 Anything marked as a proposal was not requested by the plan.
 

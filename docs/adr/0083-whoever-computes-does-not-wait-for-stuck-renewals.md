@@ -1,5 +1,7 @@
 # 0083. Whoever computes does not wait for unresponsive renewals
 
+Phase and task: F1
+
 Date: 2026-11-20. Status: accepted, reviewed (see "Changes from the review", at the end). Another
 pending item, point 10 (serious, pre-existing: it was already this way in main). It touches
 `packages/platform/src/result-cache/result-cache.ts`, which is not a sensitive route. It carries a

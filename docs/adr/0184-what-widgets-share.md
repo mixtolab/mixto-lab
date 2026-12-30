@@ -1,5 +1,7 @@
 # 0184. What widgets share, in one package: `@mixto/widgets-kit`
 
+Phase and task: Fix
+
 Date: 2026-11-27. Status: accepted, reviewed. Fix (N3), before task 13.
 It changes the mold of ADR 0173. It touches no sensitive paths: the change is in `packages/widgets-kit/`
 (new), `packages/widget-*/src/`, `packages/core/src/format.ts` (one new function),

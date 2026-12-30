@@ -1,5 +1,7 @@
 # 0266. Formulas are computed in MySQL, and a calculation that does not fit fails
 
+Phase and task: F3 · 23
+
 Date: 2026-12-27. Status: the contract was approved by the team on 27-Dec-2026. Task 23 of F3. Follows
 [ADR 0228](0228-formula-language-contract.md) (the formula language) and
 [ADR 0233](0233-mysql-and-compatible-databases.md) (the MySQL connector).

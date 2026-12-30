@@ -1,5 +1,7 @@
 # 0277. No commit goes out with the wrong email
 
+Phase and task: Publishing
+
 Date: 2026-12-28. Status: proposed, not reviewed.
 
 ## Context

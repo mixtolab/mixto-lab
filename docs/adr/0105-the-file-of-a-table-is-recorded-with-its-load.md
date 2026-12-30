@@ -1,5 +1,7 @@
 # 0105. A table's file is recorded with its load
 
+Phase and task: F1
+
 Date: 2026-11-22. Status: accepted, reviewed (see "Changes from the review", at the end). Fix (N3),
 which came out of an independent review. It touches a sensitive route,
 `packages/platform/src/materialization/`: it goes with its own review. It completes [ADR

@@ -1,5 +1,7 @@
 # 0108. Remote file: a link, a cloud folder or an object store, read like an uploaded file
 
+Phase and task: F1
+
 Date: 2026-11-22. Status: accepted, reviewed. Task 22 of F1 (N4). It touches sensitive routes
 (`packages/connector-*/src/` and `packages/source-kit/src/`: it opens connections, stores credentials
 and signs requests) and went through its own review: four serious findings, all fixed, three of them in

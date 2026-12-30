@@ -1,5 +1,7 @@
 # 0270. Formulas are computed in MariaDB
 
+Phase and task: F3 · 23
+
 Date: 2026-12-27. Status: approved. Task 23 of F3. Follows [ADR 0266](0266-formulas-in-mysql.md) (formulas in
 MySQL) and [ADR 0267](0267-mariadb-summarizes-at-the-source.md) (MariaDB summarizes in the source). The new field of the contract
 was approved by the team on 27-Dec-2026.

@@ -1,5 +1,7 @@
 # 0179. The main tree of the gate only receives the tests main can run
 
+Phase and task: Fix
+
 Date: 2026-11-26. Status: accepted, reviewed. Fix. It touches a sensitive path
 (`scripts/compuerta/` and its test): it carries its own review. It follows ADRs
 [0119](0119-the-test-gate-from-main.md) and [0139](0139-not-being-able-to-look-is-not-green.md).

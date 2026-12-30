@@ -1,5 +1,7 @@
 # 0285. The SQL Server account must see its permissions to be used
 
+Phase and task: F1b · 3
+
 Date: 2026-12-28. Status: accepted by the team on 28-Dec-2026. F1b task 3, pending items. Completes
 point 2 of [ADR 0253](0253-sql-server-read-only-and-decimals.md).
 

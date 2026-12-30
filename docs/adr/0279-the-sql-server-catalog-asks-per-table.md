@@ -1,5 +1,7 @@
 # 0279. The SQL Server catalog asks per table
 
+Phase and task: F1b · 3
+
 Date: 2026-12-28. Status: proposed, not reviewed. F1b task 3, pending items. Changes
 point 7 of [ADR 0253](0253-sql-server-read-only-and-decimals.md).
 

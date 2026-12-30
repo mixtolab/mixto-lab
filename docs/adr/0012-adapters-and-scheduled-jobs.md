@@ -1,5 +1,7 @@
 # 0012. Cache, files and scheduled tasks
 
+Phase and task: F0 · 12
+
 Date: 2026-11-17. Status: accepted. Task 12 of F0.
 
 ## Decision

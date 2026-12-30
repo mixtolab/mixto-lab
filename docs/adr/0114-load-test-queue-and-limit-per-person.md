@@ -1,5 +1,7 @@
 # 0114. Load test, queue and limit per person
 
+Phase and task: F1
+
 Date: 2026-11-22. Status: accepted, reviewed. Task 24 of F1 (N3). It carries a review of its own: it
 touches `apps/web/src/server/query-run.ts` (the engine) and `packages/platform/src/materialization/`
 (the store with an isolated role), two paths of `docs/templates/sensitive-routes.md`. Anything marked as

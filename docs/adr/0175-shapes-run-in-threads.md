@@ -1,5 +1,7 @@
 # 0175. Shapes run in separate threads
 
+Phase and task: Fix
+
 Date: 2026-11-26. Status: accepted, reviewed. Fix, serious one of maintenance that the
 review of task 6 found (ADR 0160, "Changes from the review"). What is marked as a proposal was not
 asked for by the issue.

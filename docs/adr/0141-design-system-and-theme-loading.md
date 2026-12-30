@@ -1,5 +1,7 @@
 # 0141. Design system: three levels of tokens, theme as differences and cached compilation
 
+Phase and task: F2 · 24
+
 Date: 2026-11-25. Status: accepted, reviewed (boundary F2-1). F2 task 24. It touches sensitive paths:
 `packages/core/schemas/theme.v2.json` (saved document).
 

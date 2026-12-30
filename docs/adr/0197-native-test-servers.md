@@ -1,5 +1,7 @@
 # 0197. The test servers on the Mac are native, not containers
 
+Phase and task: -
+
 Date: 2026-11-29. Status: accepted. The team approved the change of environment "on the two Macs" on
 28-Nov-2026, on the condition of validating it first. It does not touch product code: it changes how
 the tests run on the Mac where orchestration happens (`~/.mixto`, outside the repo).
