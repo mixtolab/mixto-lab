@@ -122,6 +122,33 @@ test("la puerta nace apagada, se enciende desde la pantalla, deja su actividad y
   ).toHaveCount(3);
 });
 
+test("the analyst has its own tab: its key is saved, is not shown again and is removed (ADR 0318)", async ({
+  page,
+}) => {
+  await completarPrimerArranque(page);
+  await page.goto(SCREEN);
+  await page
+    .getByRole("navigation", { name: "Secciones de ajustes" })
+    .getByRole("link", { name: "Analista", exact: true })
+    .click();
+  await page.waitForURL(`**/w/${ESPACIO.direccion}/settings/analyst`);
+  const off = page.getByText("Sin una clave guardada, las páginas no muestran el analista.");
+  await expect(off).toBeVisible();
+
+  // Made up: saving it calls no provider.
+  const secret = "made-up-provider-key";
+  await page.getByLabel("Modelo", { exact: true }).selectOption({ index: 1 });
+  await page.getByLabel("Clave", { exact: true }).fill(secret);
+  await page.getByRole("button", { name: "Guardar", exact: true }).click();
+  await expect(page.getByText("Las páginas publicadas muestran el analista.")).toBeVisible();
+  await page.goto(`/w/${ESPACIO.direccion}/settings/analyst`);
+  await expect(page.getByLabel("Clave", { exact: true })).toHaveValue("");
+  expect(await page.content()).not.toContain(secret);
+
+  await page.getByRole("button", { name: "Quitar la clave" }).click();
+  await expect(off).toBeVisible();
+});
+
 test.describe("en teléfono", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 

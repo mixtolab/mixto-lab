@@ -240,10 +240,12 @@ describe("what each grant did", () => {
     ]);
     expect(seen(two)).toEqual([["list_pages", "read_structure", 1, 1, 0]]);
     expect(use).toHaveLength(3);
-    expect(use.every((row) => Date.now() - row.firstAt.getTime() < 60_000)).toBe(true);
 
     const data = await listAgentCalls(db, { workspaceId, grantId: one, effect: "read_data" });
     expect(data.rows.map((row) => row.tool)).toEqual(["query_dataset", "query_dataset"]);
+    // The list goes from the newest to the oldest: the first call is its last row.
+    const queried = use.find((row) => row.grantId === one && row.tool === "query_dataset");
+    expect(queried?.firstAt).toEqual(data.rows.at(-1)?.startedAt);
   });
 });
 
