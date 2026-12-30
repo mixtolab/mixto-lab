@@ -417,7 +417,7 @@ async function addCondition(
     // A period of the summary is a date: it is compared with days, without a zone.
     if (cell.type !== "datetime") kind = null;
   }
-  const value = "value" in filter ? { kind: "literal" as const, value: filter.value } : undefined;
+  const value = "value" in filter ? { kind: "value" as const, value: filter.value } : undefined;
   const page = { field: cell.alias, op: filter.op, ...(value === undefined ? {} : { value }) };
   return filterCondition(page as Parameters<typeof filterCondition>[0], cellRef(cell), {
     context: {

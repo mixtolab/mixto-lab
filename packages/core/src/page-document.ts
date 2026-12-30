@@ -282,6 +282,28 @@ const filterValue = <T extends z.ZodType>(value: T) =>
     z.strictObject({ kind: z.literal("value"), value }),
   ]);
 
+/** A variable with nothing chosen: null, the empty text or the empty list. */
+export function isEmptyChoice(value: unknown): boolean {
+  return value === null || value === "" || (Array.isArray(value) && value.length === 0);
+}
+
+/**
+ * What a filter compares against, or `null` if it is not applied. It is the one place that says it,
+ * for every path that reads a filter of a page.
+ *
+ * A written value is compared as it is, the empty text too. Only a variable with nothing chosen (or
+ * that was not given) leaves the filter out. Null is never a value: `is_null` and `not_null` ask for
+ * it, and take no value.
+ */
+export function filterOperand(
+  value: { kind: "variable"; name: string } | { kind: "value"; value: unknown },
+  variables: Readonly<Record<string, unknown>>,
+): { readonly value: unknown } | null {
+  if (value.kind === "value") return { value: value.value };
+  const chosen = Object.hasOwn(variables, value.name) ? variables[value.name] : null;
+  return chosen === undefined || isEmptyChoice(chosen) ? null : { value: chosen };
+}
+
 export const FILTER_SCALAR_OPS = ["eq", "ne", "gt", "gte", "lt", "lte"] as const;
 export const FILTER_LIST_OPS = ["in", "not_in"] as const;
 /** Those that ask for a `[from, to]` pair. */

@@ -426,6 +426,11 @@ export interface DataModelAnswer {
   readonly rows: readonly (readonly unknown[])[];
   /** Which row is the rest one, or `null`: its cuts are null and are not «without data». */
   readonly restRow: number | null;
+  /**
+   * How many rows there were before `limit`, without the rest one. More than the rows delivered
+   * means the limit cut the answer.
+   */
+  readonly rowsBeforeLimit: number;
   /** `null` if the question does not compare. */
   readonly comparison: DataModelAnswerComparison | null;
   readonly notices: readonly DataModelNotice[];
