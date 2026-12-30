@@ -156,7 +156,7 @@ export function summaryOf(
     addsUp(result.columns[slotIndex(result, slot)]),
   );
   // With one moment each and at most one besides the worst, every gap said is that of one row.
-  if (!additive && (found.length > 2 || found.some((steps) => steps.length > 1))) {
+  if (!additive && found.some((steps) => steps.length > 1)) {
     return "not_additive";
   }
   const members = found.map((steps) => ({
