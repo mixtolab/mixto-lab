@@ -35,6 +35,7 @@ import { createHash } from "node:crypto";
 import {
   type Actor,
   AppError,
+  filterOperand,
   isAppError,
   PAGE_MAX_VARIABLES,
   PAGE_MAX_WIDGETS,
@@ -563,8 +564,8 @@ export interface ModelGroup {
 }
 
 /**
- * The question of a widget with the values of its variables. A filter whose variable has nothing
- * chosen is not applied, as in the shape of a dataset.
+ * The question of a widget with the values of its variables. Which filters apply is decided as in
+ * the shape of a dataset (`filterOperand`).
  */
 function questionOf(
   data: ModelBinding,
@@ -572,14 +573,8 @@ function questionOf(
 ): Readonly<Record<string, unknown>> {
   const filters = (data.filters ?? []).flatMap((filter): Record<string, unknown>[] => {
     if (!("value" in filter)) return [{ field: filter.field, op: filter.op }];
-    const value =
-      filter.value.kind === "variable" ? variables[filter.value.name] : filter.value.value;
-    const empty =
-      value === null ||
-      value === undefined ||
-      value === "" ||
-      (Array.isArray(value) && value.length === 0);
-    return empty ? [] : [{ field: filter.field, op: filter.op, value }];
+    const chosen = filterOperand(filter.value, variables);
+    return chosen === null ? [] : [{ field: filter.field, op: filter.op, value: chosen.value }];
   });
   // Whatever does not fit the contract (a value of another type) the engine says on asking.
   return {
@@ -664,7 +659,7 @@ export function modelResult(
     rows: answer.rows,
     slots,
     restRow: answer.restRow,
-    rowsBeforeLimit: answer.rows.length,
+    rowsBeforeLimit: answer.rowsBeforeLimit,
     truncated: answer.notices.some((notice) => notice.code === "truncated"),
   };
 }
