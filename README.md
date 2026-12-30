@@ -132,8 +132,10 @@ Mixto Lab is under construction and has no published releases yet.
   create their keys comes next.
 - **Later** come your own theme edited from the app, and alerts when a number moves.
 
-The project started in Spanish. The decision records, the code comments and some file names are still in
-Spanish while they are being translated.
+The [roadmap](docs/roadmap.md) says what works, what is missing and in which order it comes.
+
+The project started in Spanish. The names of many tests are still in Spanish while they are being
+translated.
 
 ## Developing
 
