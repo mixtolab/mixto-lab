@@ -38,6 +38,7 @@ import {
   parameterInput,
   pendingParameters,
   periodParameters,
+  pickOf,
   trendColumns,
   type WidgetChoice,
 } from "@/lib/page-editor/insert-widget";
@@ -685,7 +686,8 @@ function SlotFields({
 }) {
   const t = useTranslations("pages.gallery");
   const columns = columnsFor(slot, dataset);
-  const next = picks.length < slot.max ? nextPick(slot, dataset, picks) : null;
+  const room = picks.length < slot.max;
+  const next = room ? nextPick(slot, dataset, picks) : null;
   const columnLabel = (name: string) => columns.find((c) => c.name === name)?.label ?? name;
   return (
     <fieldset className="flex flex-col gap-2">
@@ -752,6 +754,24 @@ function SlotFields({
         >
           {t("addField")}
         </button>
+      ) : room && columns.length > 0 ? (
+        // The dataset does not say which column serves: the person chooses it.
+        <select
+          className={inputClass}
+          aria-label={`${label}: ${t("addField")}`}
+          value=""
+          onChange={(event) => {
+            const picked = columns.find((c) => c.name === event.target.value);
+            if (picked) onChange([...picks, pickOf(slot, picked)]);
+          }}
+        >
+          <option value="">{t("chooseColumn")}</option>
+          {columns.map((c) => (
+            <option key={c.name} value={c.name}>
+              {c.label ?? c.name}
+            </option>
+          ))}
+        </select>
       ) : null}
     </fieldset>
   );

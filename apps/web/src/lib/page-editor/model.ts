@@ -2,7 +2,13 @@
  * What the page editor receives from the server (F2 task 21, ADR 0236): the installed widget types,
  * and the published datasets and models the person can use. Plain data: they cross to the browser.
  */
-import type { DatasetColumnType, PageFieldRole, PageVariableType } from "@mixto/core";
+import type {
+  DatasetColumnFormat,
+  DatasetColumnRole,
+  DatasetColumnType,
+  PageFieldRole,
+  PageVariableType,
+} from "@mixto/core";
 import type { AskedOption } from "@mixto/widgets";
 
 export interface LocalizedName {
@@ -108,6 +114,11 @@ export interface EditorDataset {
     readonly name: string;
     readonly type: DatasetColumnType;
     readonly label: string | null;
+    /** What the dataset declares about the column (ADR 0326); absent, nothing is declared. */
+    readonly role?: DatasetColumnRole;
+    readonly format?: DatasetColumnFormat | null;
+    readonly decimals?: number | null;
+    readonly unit?: string | null;
   }[];
   readonly parameters: readonly EditorParameter[];
 }
