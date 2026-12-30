@@ -13,8 +13,38 @@ permissions:
   contents: read
 
 jobs:
+  # On a push to main: did a pull request already pass every check with exactly this code (ADR 0310)?
+  # If it did, only what main looks at differently runs: the private list of words, which a pull
+  # request from a fork does not receive, and the migrations, compared with the ones main had.
+  #
+  # On a pull request this job is skipped and says nothing, so everything runs. If it fails, too.
+  reviewed:
+    name: Already reviewed
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      same: ${{ steps.look.outputs.same }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - id: look
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: echo "same=$(node scripts/already-reviewed.mjs)" >> "$GITHUB_OUTPUT"
+
   agnostic:
     name: Regla de agnosticismo
+    needs: reviewed
+    # Always, also on a push whose code already passed: see `reviewed`.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # The tests of `scripts/` include the one for the trace of a hung package of the gate
@@ -48,6 +78,7 @@ jobs:
       # dependencies installed (ADR 0062).
       - run: pnpm install --frozen-lockfile
       - run: node --test scripts/*.test.mjs deploy/*.test.mjs
+        if: needs.reviewed.outputs.same != 'yes'
       - run: node scripts/check-agnostic.mjs
         env:
           # The private list of banned words (ADR 0216). A PR from a fork does not receive it.
@@ -65,6 +96,8 @@ jobs:
 
   lint:
     name: Lint y formato
+    needs: reviewed
+    if: ${{ !cancelled() && needs.reviewed.outputs.same != 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -81,6 +114,8 @@ jobs:
 
   supply:
     name: Cadena de dependencias
+    needs: reviewed
+    if: ${{ !cancelled() && needs.reviewed.outputs.same != 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -98,6 +133,8 @@ jobs:
 
   typecheck:
     name: Tipos
+    needs: reviewed
+    if: ${{ !cancelled() && needs.reviewed.outputs.same != 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -116,6 +153,8 @@ jobs:
   # requires: it is green only if every one of these is.
   suite:
     name: "Suite: ${{ matrix.part }}"
+    needs: reviewed
+    if: ${{ !cancelled() && needs.reviewed.outputs.same != 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -404,9 +443,9 @@ jobs:
 
   test:
     name: Pruebas
-    needs: [suite, gate-part, gate]
-    # Always: a job that is skipped counts as passed for the rule that protects main.
-    if: always()
+    needs: [reviewed, suite, gate-part, gate]
+    # Always on a pull request: a job that is skipped counts as passed for the rule that protects main.
+    if: ${{ always() && needs.reviewed.outputs.same != 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -423,6 +462,8 @@ jobs:
 
   build:
     name: Build
+    needs: reviewed
+    if: ${{ !cancelled() && needs.reviewed.outputs.same != 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -492,6 +533,8 @@ jobs:
 
   image:
     name: Imagen del servidor
+    needs: reviewed
+    if: ${{ !cancelled() && needs.reviewed.outputs.same != 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -534,6 +577,8 @@ jobs:
   # installation. `Flujos`, at the end, is the check that main requires.
   flows-part:
     name: "Flujos: parte ${{ matrix.part }}"
+    needs: reviewed
+    if: ${{ !cancelled() && needs.reviewed.outputs.same != 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -622,9 +667,9 @@ jobs:
 
   flows:
     name: Flujos
-    needs: flows-part
-    # Always: a job that is skipped counts as passed for the rule that protects main.
-    if: always()
+    needs: [reviewed, flows-part]
+    # Always on a pull request: a job that is skipped counts as passed for the rule that protects main.
+    if: ${{ always() && needs.reviewed.outputs.same != 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -634,3 +679,47 @@ jobs:
         run: |
           echo "flows: $FLOWS"
           [ "$FLOWS" = "success" ]
+
+  # The proof that `reviewed` looks for on main: the name of the tree that every job above checked out.
+  # The conditions are written out because a skipped job (`reviewed`, here) skips by itself whoever
+  # comes after it.
+  tested:
+    name: Everything passed
+    needs:
+      - agnostic
+      - lint
+      - supply
+      - typecheck
+      - suite
+      - gate-part
+      - gate
+      - test
+      - build
+      - migrations
+      - image
+      - flows-part
+      - flows
+    if: >-
+      ${{ always() && github.event_name == 'pull_request'
+      && !contains(needs.*.result, 'failure')
+      && !contains(needs.*.result, 'cancelled')
+      && !contains(needs.*.result, 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - id: tree
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          echo "$tree" > "$RUNNER_TEMP/tree.txt"
+          echo "name=$tree" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: tested-${{ steps.tree.outputs.name }}
+          path: ${{ runner.temp }}/tree.txt
+          # If it is gone by the time the pull request enters, main runs everything.
+          retention-days: 30
+          # When only what failed is run again, the tree is the same one.
+          overwrite: true
