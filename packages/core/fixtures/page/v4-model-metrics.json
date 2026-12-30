@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 4,
+  "title": "Cifras del modelo",
+  "datasets": {},
+  "variables": {
+    "region": {
+      "type": "text",
+      "default": null
+    }
+  },
+  "widgets": [
+    {
+      "id": "w1",
+      "type": "table",
+      "typeVersion": 1,
+      "layout": {
+        "phone": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 6
+        },
+        "tablet": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 6
+        },
+        "desktop": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 6
+        }
+      },
+      "options": {},
+      "modelData": {
+        "model": "ventas",
+        "measures": [
+          "venta",
+          "unidades"
+        ],
+        "by": [
+          {
+            "dimension": "fecha",
+            "level": "month"
+          }
+        ],
+        "filters": [
+          {
+            "field": "region",
+            "op": "eq",
+            "value": {
+              "kind": "variable",
+              "name": "region"
+            }
+          }
+        ],
+        "sort": [
+          {
+            "field": "venta",
+            "direction": "desc"
+          }
+        ],
+        "limit": {
+          "count": 10,
+          "rest": true
+        },
+        "slots": {
+          "columns": [
+            "fecha",
+            "venta",
+            "unidades"
+          ]
+        }
+      }
+    }
+  ],
+  "models": {
+    "ventas": {
+      "id": "0195f3a0-7c1e-7a10-8b2c-4d5e6f708192"
+    }
+  }
+}

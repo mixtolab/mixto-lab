@@ -44,6 +44,8 @@ const OF_REASON: Readonly<Record<ComparisonProblemReason, ComparisonFailure>> = 
   date_stretches_not_aligned: "dates",
   duplicate_key: "dates",
   comparison_truncated: "too_much_data",
+  data_after_today: "after_today",
+  same_point_unproven: "after_today",
   dataset_changed: "changed",
   access_changed: "changed",
 };

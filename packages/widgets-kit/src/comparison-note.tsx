@@ -1,7 +1,8 @@
 /**
  * What a widget says of its comparison (ADR 0264): against which dates it is, whether the current
  * period is not over yet, or why it could not be done. A period in progress is compared with the
- * other one whole (ADR 0162): without saying it, an even sales figure would be read as a drop.
+ * other one whole (ADR 0162), or up to the same day if the page asks for it (ADR 0308): without
+ * saying it, an even sales figure would be read as a drop.
  *
  * The texts arrive in the person's language, and dates are written like the workspace's. Comparing
  * against another measure has no periods: there is nothing to say.
@@ -18,7 +19,8 @@ export interface ComparisonNoteProps {
       | "compareFailed"
       | `compareFailures.${ComparisonFailure}`
       | "comparedPeriod"
-      | "comparedInProgress",
+      | "comparedInProgress"
+      | "comparedSamePoint",
     values?: { readonly from: string; readonly to: string },
   ) => string;
   readonly className?: string | undefined;
@@ -46,7 +48,10 @@ export function ComparisonNote({
     const range = comparison.periods?.comparison;
     if (range === undefined || range === null) return null;
     const writeDay = write.of({ name: "from", type: "date", role: null });
-    text = t(comparison.periods?.inProgress ? "comparedInProgress" : "comparedPeriod", {
+    let key: "comparedSamePoint" | "comparedInProgress" | "comparedPeriod" = "comparedPeriod";
+    if (comparison.periods?.samePoint === true) key = "comparedSamePoint";
+    else if (comparison.periods?.inProgress === true) key = "comparedInProgress";
+    text = t(key, {
       from: writeDay(range.from),
       to: writeDay(range.to),
     });

@@ -47,8 +47,6 @@ import {
   type PeriodAlignment,
   pairedRequest,
   pickRangeParam,
-  planCalendar,
-  planShift,
   type QueryContext,
   type RangeParam,
   type ResolvedComparison,
@@ -60,6 +58,8 @@ import {
   type ShapedResult,
   type ShapeFormulaContext,
   type ShapeRequest,
+  sameUpTo,
+  upToRequest,
 } from "@mixto/query";
 import { and, eq, inArray } from "drizzle-orm";
 import type { RequestInfo, SecurityLog } from "./auth/security-log";
@@ -150,6 +150,8 @@ export interface Comparison extends AlignedComparison {
     readonly comparison: DateRange | null;
     /** The current period has not ended yet: the comparison is against whole periods. */
     readonly inProgress: boolean;
+    /** Or, if whoever builds the page chose it, only up to the day that corresponds to today. */
+    readonly samePoint?: true | undefined;
   } | null;
   /**
    * Where the data of the other period came from and how old they are. `null` without another
@@ -488,12 +490,21 @@ export async function runComparedQuery(
   const usedRuns = new Set<string>();
   /** The shapes that are compared, with what it takes to calculate them in the source. */
   const sourceTasks = new Map<string, SourceTask>();
+  /**
+   * Up to the same point (ADR 0308), the shape of each comparison without what comes after today: if
+   * its figures are not the same, the current ones count days the other period does not have.
+   */
+  const upTo = new Map<string, { readonly name: string; readonly request: ShapeRequest }>();
   const requestOf = (name: string): ShapeRequest => {
+    const probe = upTo.get(name);
+    if (probe !== undefined) return probe.request;
     const { shape = { slots: {} } } = request.results.get(name) ?? {};
     const against = sourceTasks.get(name)?.against;
     if (against === undefined) return shape;
     return pairedRequest(shape, against.kind === "measure" ? against.field : undefined);
   };
+  /** The shapes of the request and, after them, those that prove a comparison. */
+  const shapeNames = () => [...request.results.keys(), ...upTo.keys()];
   const shifted = (param: string, wanted: DateRange) => ({
     ...fixed,
     [param]: { kind: "fixed", ...wanted },
@@ -581,17 +592,34 @@ export async function runComparedQuery(
       const range = ranges.get(param) ?? null;
       if (range === null) throw comparisonProblem(path, "range_not_chosen", { name: param });
       const { alignment } = comparison;
-      let plan: ComparePlanSpec;
-      let fetch: DateRange | null;
-      if (alignment.kind === "calendar") {
-        const calendar = await calendarOf(alignment, range, path);
-        plan = { kind: "calendar", calendar, current: range };
-        fetch = planCalendar(calendar, range).fetch;
-      } else {
-        plan = { kind: "shift", alignment, current: range };
-        fetch = planShift(alignment, range).fetch;
-      }
       const rangeColumn = picked?.column ?? null;
+      const inProgress = range.from <= today && today <= range.to;
+      const samePoint =
+        request.results.get(name)?.compare?.spec.until === "same_point" && today <= range.to;
+      const until = samePoint && today < range.to ? { until: today } : {};
+      let plan: ComparePlanSpec;
+      if (samePoint && today < range.from) {
+        // It has not started: no day has anything to be compared with, whatever the rule.
+        plan = { kind: "shift", alignment: { kind: "previous_period" }, current: range, ...until };
+      } else if (alignment.kind === "calendar") {
+        // The calendar only has to bring the days that are compared.
+        const days = { ...range, ...(samePoint ? { to: today } : {}) };
+        const calendar = await calendarOf(alignment, days, path);
+        plan = { kind: "calendar", calendar, current: range, ...until };
+      } else {
+        plan = { kind: "shift", alignment, current: range, ...until };
+      }
+      const { fetch } = planOf(plan);
+      if (until.until !== undefined && fetch !== null) {
+        if (rangeColumn === null) {
+          throw comparisonProblem(path, "same_point_unproven", { name: param });
+        }
+        const asked = pairedRequest(request.results.get(name)?.shape ?? { slots: {} });
+        upTo.set(`${name}\u0000${today}`, {
+          name,
+          request: upToRequest(asked, rangeColumn, today),
+        });
+      }
       let other: Fetched | null = null;
       let at: number | null = null;
       if (fetch !== null && !truncated) {
@@ -624,7 +652,8 @@ export async function runComparedQuery(
         periods: {
           current: range,
           comparison: fetch,
-          inProgress: range.from <= today && today <= range.to,
+          inProgress,
+          ...(samePoint && inProgress ? { samePoint: true } : {}),
         },
         run: other?.run ?? null,
       });
@@ -649,7 +678,7 @@ export async function runComparedQuery(
         failures.set(name, outcomeError(error));
       }
     }
-    const shapes = [...request.results.keys()].map((name) => [name, requestOf(name)] as const);
+    const shapes = shapeNames().map((name) => [name, requestOf(name)] as const);
     // A result that came cut is not enough to group or order: those the source calculates.
     const here = shapes.filter(([, shape]) => !truncated || !needsAllRows(shape));
     const context = contextFor(columns);
@@ -701,8 +730,8 @@ export async function runComparedQuery(
     },
   });
   const currentParams = given === null ? request.params : fixed;
-  for (const name of request.results.keys()) {
-    if (shaped.has(name)) continue;
+  for (const name of shapeNames()) {
+    if (shaped.has(name) || failures.has(upTo.get(name)?.name ?? "")) continue;
     try {
       const result = await summarize(
         summarized(currentParams, () => {}),
@@ -713,6 +742,24 @@ export async function runComparedQuery(
       // The same as without comparing: a shape that cannot be calculated leaves the others alone.
       if (!isAppError(error) || !OF_ONE_SHAPE.has(error.code)) throw error;
       shaped.set(name, { ok: false, error });
+    }
+  }
+  for (const [key, { name }] of upTo) {
+    const current = shaped.get(name);
+    const task = sourceTasks.get(name);
+    if (current?.ok !== true || task === undefined || failures.has(name)) continue;
+    const without = shaped.get(key);
+    const same =
+      without?.ok === true &&
+      sameUpTo(requestOf(name), current.result, without.result, {
+        datasetMeasures,
+        rangeColumn: task.rangeColumn,
+        until: today,
+        timezone: settings.timezone,
+      });
+    if (!same) {
+      const reason = without?.ok === true ? "data_after_today" : "same_point_unproven";
+      failures.set(name, comparisonProblem(task.path, reason, { date: today }));
     }
   }
   /** The comparison of a shape with both periods summarized by the source. */

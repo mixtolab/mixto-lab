@@ -29,18 +29,21 @@ export interface ShapeJob {
  * Where the plan of a comparison comes from: the thread builds it, because a function does not
  * cross.
  */
-export type ComparePlanSpec =
+export type ComparePlanSpec = {
+  readonly current: DateRange;
+  /** Up to the same point (ADR 0308): the last current day that is compared. */
+  readonly until?: string | undefined;
+} & (
   | {
       readonly kind: "shift";
       readonly alignment: Exclude<PeriodAlignment, { kind: "calendar" }>;
-      readonly current: DateRange;
     }
   | {
       readonly kind: "calendar";
       /** The calendar of the rule, already read with the permissions of whoever asks. */
       readonly calendar: CalendarAlignment;
-      readonly current: DateRange;
-    };
+    }
+);
 
 /** How a shape is compared. `path` is the path of `compare` in the document. */
 export type CompareTask =

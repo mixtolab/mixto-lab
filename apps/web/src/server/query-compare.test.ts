@@ -1014,6 +1014,216 @@ describe("con más filas que el tope, lo resume la fuente (ADR 0308)", () => {
   });
 });
 
+describe("hasta el mismo punto del período (ADR 0308)", () => {
+  /** 12 March, at midday in the workspace. */
+  const TODAY = new Date("2031-03-12T17:00:00Z");
+  const table = `${SCHEMAS.main}.avance`;
+
+  /**
+   * Sales up to 12 March and a goal for every day of both months: the usual table of a month in
+   * progress.
+   */
+  async function inProgress(column: string | null = "dia"): Promise<string> {
+    await db.$client.query(
+      `create table if not exists ${table} as
+         select dia::date as dia, 'tienda ' || n as tienda,
+                case when dia <= date '2031-03-12'
+                     then (n * 100 + extract(day from dia))::numeric(14,2) / 4 end as monto,
+                (n * 90)::numeric(14,2) as meta
+         from generate_series(date '2031-02-01', date '2031-03-31', interval '1 day') as dia,
+              generate_series(1, 4) as n`,
+    );
+    return dataset(
+      ana,
+      workspaceId,
+      main.connectionId,
+      `select dia, tienda, monto, meta from ${table}
+       where dia between {{periodo.from}} and {{periodo.to}}`,
+      [{ ...PERIOD, column }],
+      [
+        plainColumn("dia", "date"),
+        plainColumn("tienda", "text"),
+        plainColumn("monto", "decimal"),
+        plainColumn("meta", "decimal"),
+      ],
+    );
+  }
+  const upToToday = (
+    { shape }: ComparedShapeRequest,
+    against: PageCompare["against"] = { kind: "previous_period" },
+  ): ComparedShapeRequest => ({
+    shape,
+    compare: { spec: { against, until: "same_point" }, path: PATH },
+  });
+  const goal: ComparedShapeRequest = {
+    shape: { shape: { measures: [{ ...SUM, field: "meta" }] }, slots: { value: ["total"] } },
+  };
+  const byStore: ComparedShapeRequest = {
+    shape: {
+      shape: {
+        groupBy: ["tienda"],
+        measures: [SUM],
+        sort: [{ field: "total", direction: "desc" }],
+        limit: { count: 2, rest: true },
+      },
+      slots: { x: ["tienda"], y: ["total"] },
+    },
+  };
+  const askToday = (
+    results: Record<string, ComparedShapeRequest>,
+    datasetId: string,
+    maxRows: number = LIMITS.maxRows,
+    params: object = { periodo: MARCH },
+  ) => {
+    const deps = makeDeps();
+    return runComparedQuery(
+      { ...deps, now: () => TODAY, limits: { ...deps.limits, maxRows } },
+      ana,
+      workspaceId,
+      {
+        runner,
+        datasetId,
+        params,
+        results: new Map(Object.entries(results)),
+        variables: {},
+        pageRules: new Set(["comercial"]),
+      },
+    );
+  };
+  /** The sum of a stretch, written by hand. */
+  const sumOf = async (from: string, to: string, more = "") =>
+    Number(
+      (
+        await db.$client.query(
+          `select sum(monto) as total from ${table} where dia between '${from}' and '${to}' ${more}`,
+        )
+      ).rows[0]?.total,
+    );
+
+  it.each([
+    ["con las filas en memoria", LIMITS.maxRows],
+    ["resumido por la fuente", 30],
+  ])("doce días de marzo contra los primeros doce de febrero: %s", async (_, maxRows) => {
+    const datasetId = await inProgress();
+    const response = await askToday(
+      { total: upToToday(kpi()), tiendas: upToToday(byStore), entero: kpi(monthBefore) },
+      datasetId,
+      maxRows,
+    );
+    const read = (name: string) => {
+      const got = summary(response.results.get(name));
+      return "compared" in got ? got.compared?.map(Number) : got;
+    };
+    const wanted = await sumOf("2031-02-01", "2031-02-12");
+    expect(read("total")).toEqual([wanted]);
+    expect(read("tiendas")).toEqual([
+      await sumOf("2031-02-01", "2031-02-12", "and tienda = 'tienda 4'"),
+      await sumOf("2031-02-01", "2031-02-12", "and tienda = 'tienda 3'"),
+      await sumOf("2031-02-01", "2031-02-12", "and tienda in ('tienda 1', 'tienda 2')"),
+    ]);
+    // Without choosing it, it is still the whole month.
+    expect(read("entero")).toEqual([await sumOf("2031-02-01", "2031-02-28")]);
+    expect(await sumOf("2031-02-01", "2031-02-28")).toBeGreaterThan(wanted * 2);
+    const outcome = response.results.get("total");
+    expect(outcome?.ok && outcome.comparison?.ok && outcome.comparison.comparison.periods).toEqual({
+      current: { from: "2031-03-01", to: "2031-03-31" },
+      comparison: { from: "2031-02-01", to: "2031-02-12" },
+      inProgress: true,
+      samePoint: true,
+    });
+    // Nothing else comes out than what was asked for.
+    expect([...response.results.keys()]).toEqual(["total", "tiendas", "entero"]);
+  });
+
+  it.each([
+    ["con las filas en memoria", LIMITS.maxRows],
+    ["resumido por la fuente", 40],
+  ])("una serie se compara día por día y lo que falta queda sin pareja: %s", async (_, maxRows) => {
+    const datasetId = await inProgress();
+    const response = await askToday({ dias: upToToday(byDay(monthBefore)) }, datasetId, maxRows);
+    const got = summary(response.results.get("dias"));
+    if (!("compared" in got)) throw new Error(JSON.stringify(got));
+    expect(got.rows).toHaveLength(31);
+    expect(got.compared?.slice(12)).toEqual(Array(19).fill(null));
+    expect(got.compared?.slice(0, 12).map(Number)).toEqual(
+      await Promise.all(
+        Array.from({ length: 12 }, (_one, day) => {
+          const date = `2031-02-${String(day + 1).padStart(2, "0")}`;
+          return sumOf(date, date);
+        }),
+      ),
+    );
+  });
+
+  it.each([
+    ["con las filas en memoria", LIMITS.maxRows],
+    ["resumido por la fuente", 30],
+  ])("una meta ya cargada para todo el mes no se compara con doce días: %s", async (_, maxRows) => {
+    const datasetId = await inProgress();
+    const response = await askToday({ meta: upToToday(goal) }, datasetId, maxRows);
+    const got = summary(response.results.get("meta"));
+    // The figure arrives the same: 31 days of 90 + 180 + 270 + 360.
+    expect("rows" in got && got.rows.map((row) => Number(row[0]))).toEqual([31 * 900]);
+    expect(got).toMatchObject({
+      failed: failedWith("validation_failed", PATH, "data_after_today", { date: "2031-03-12" }),
+    });
+  });
+
+  it("si el dataset no dice cuál es su fecha, no se puede probar y se dice", async () => {
+    const datasetId = await inProgress(null);
+    const response = await askToday(
+      { total: upToToday(kpi()), entero: kpi(monthBefore) },
+      datasetId,
+    );
+    expect(summary(response.results.get("total"))).toMatchObject({
+      failed: failedWith("validation_failed", PATH, "same_point_unproven", { name: "periodo" }),
+    });
+    expect(summary(response.results.get("entero"))).toHaveProperty("compared");
+  });
+
+  it("un período terminado se compara entero, y uno que no empieza no tiene con qué", async () => {
+    const datasetId = await inProgress();
+    const february = await askToday({ total: upToToday(kpi()) }, datasetId, LIMITS.maxRows, {
+      periodo: { kind: "fixed", from: "2031-02-10", to: "2031-02-19" },
+    });
+    expect(summary(february.results.get("total"))).toMatchObject({
+      compared: [String((await sumOf("2031-02-01", "2031-02-09")).toFixed(16))],
+    });
+    const future = await askToday({ total: upToToday(kpi()) }, datasetId, LIMITS.maxRows, {
+      periodo: { kind: "fixed", from: "2031-03-20", to: "2031-03-25" },
+    });
+    expect(summary(future.results.get("total"))).toEqual({ rows: [[null]], compared: [null] });
+  });
+
+  it("con un calendario propio solo hacen falta las fechas hasta hoy", async () => {
+    const datasetId = await inProgress();
+    // The calendar only reaches 15 March: for the whole month it would lack dates.
+    await db.$client.query(
+      `create table if not exists ${SCHEMAS.main}.corto as
+         select (date '2031-03-01' + n) as dia, (date '2031-02-03' + n) as contra
+         from generate_series(0, 14) as n`,
+    );
+    const calendar = await dataset(
+      ana,
+      workspaceId,
+      main.connectionId,
+      `select dia, contra from ${SCHEMAS.main}.corto`,
+      [],
+      [plainColumn("dia", "date"), plainColumn("contra", "date")],
+    );
+    await rule(calendarRule(calendar));
+    const response = await askToday(
+      { total: upToToday(kpi(), COMMERCIAL), entero: kpi(COMMERCIAL) },
+      datasetId,
+    );
+    const got = summary(response.results.get("total"));
+    expect("compared" in got && got.compared?.map(Number)).toEqual([
+      await sumOf("2031-02-03", "2031-02-14"),
+    ]);
+    expect(summary(response.results.get("entero"))).toHaveProperty("failed");
+  });
+});
+
 describe("el rango tiene que llegar a la fuente", () => {
   const ZONE_PARAM: DatasetParameter = {
     name: "zona",

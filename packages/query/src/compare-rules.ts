@@ -92,6 +92,13 @@ export type ComparisonProblemReason =
   /** The dataset does not admit the shifted range. `params.problem` says why. */
   | "comparison_range_rejected"
   /**
+   * Up to the same point (ADR 0308): the current figures already count something after today, which
+   * the other period would not have.
+   */
+  | "data_after_today"
+  /** The same, and it cannot be told: the dataset does not say which column brings the date. */
+  | "same_point_unproven"
+  /**
    * Between the two queries another version of the dataset was published or its connection changed.
    */
   | "dataset_changed"

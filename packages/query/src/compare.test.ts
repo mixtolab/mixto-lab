@@ -12,13 +12,16 @@ import {
   compareMeasure,
   comparePeriod,
   type PeriodPlan,
+  pairedRequest,
   planCalendar,
   planShift,
+  sameUpTo,
+  upToRequest,
 } from "./compare";
 import { checkCalendar } from "./compare-dates";
 import { type ComparedValue, compareValues } from "./compare-variation";
 import { addDays, type DateRange, dayNumber } from "./dates";
-import type { ShapeRequest } from "./shape";
+import { type ShapeRequest, shapeResult } from "./shape";
 
 const PATH = "/widgets/0/data/compare";
 /** It springs forward at 02:00. */
@@ -559,6 +562,150 @@ describe("una serie por semana o por mes", () => {
     expect(none.rows).toEqual([]);
     const before = comparePeriod(input(daily), cutBy(monday, range), sales([]), plan);
     expect(new Set(before.rows.map((row) => row.values[0]?.comparison))).toEqual(new Set([null]));
+  });
+});
+
+describe("hasta el mismo punto del período (ADR 0308)", () => {
+  const month = { kind: "shift", amount: 1, unit: "month" } as const;
+  const year = { kind: "shift", amount: 1, unit: "year" } as const;
+
+  it.each([
+    // The rule is that of the whole range: March goes against February, not against the 12 days before.
+    [
+      "el mes en curso",
+      { kind: "previous_period" },
+      "2031-03-01",
+      "2031-03-31",
+      "2031-03-12",
+      "2031-02-01",
+      "2031-02-12",
+    ],
+    [
+      "un día que el otro mes no tiene",
+      month,
+      "2031-03-01",
+      "2031-03-31",
+      "2031-03-30",
+      "2031-02-01",
+      "2031-02-28",
+    ],
+    [
+      "28 de febrero, a mitad del trimestre",
+      { kind: "shift", amount: 3, unit: "month" },
+      "2031-01-01",
+      "2031-03-31",
+      "2031-02-28",
+      "2030-10-01",
+      "2030-11-28",
+    ],
+    ["un año fiscal", year, "2030-07-01", "2031-06-30", "2031-01-15", "2029-07-01", "2030-01-15"],
+    [
+      "29 de febrero contra un año sin él",
+      year,
+      "2032-01-01",
+      "2032-12-31",
+      "2032-02-29",
+      "2031-01-01",
+      "2031-02-28",
+    ],
+    [
+      "28 de febrero contra un año que tiene 29",
+      year,
+      "2033-01-01",
+      "2033-12-31",
+      "2033-02-28",
+      "2032-01-01",
+      "2032-02-28",
+    ],
+    ["el primer día", month, "2031-03-01", "2031-03-31", "2031-03-01", "2031-02-01", "2031-02-01"],
+    // The last day is already the whole period.
+    ["el último día", month, "2031-03-01", "2031-03-31", "2031-03-31", "2031-02-01", "2031-02-28"],
+    [
+      "un período ya terminado",
+      month,
+      "2031-03-01",
+      "2031-03-31",
+      "2031-05-10",
+      "2031-02-01",
+      "2031-02-28",
+    ],
+  ] as const)("%s", (_, rule, from, to, today, wantedFrom, wantedTo) => {
+    const plan = planShift(rule, span(from, to), today);
+    expect(plan.fetch).toEqual(span(wantedFrom, wantedTo));
+    expect(plan.current).toEqual(span(from, to));
+  });
+
+  it("un período que no ha empezado no tiene con qué compararse", () => {
+    const plan = planShift(month, span("2031-03-01", "2031-03-31"), "2031-02-20");
+    expect(plan.fetch).toBeNull();
+    expect(plan.pairOf("2031-03-01")).toBeNull();
+  });
+
+  it("los días que faltan no tienen pareja, y ningún día de más entra al total", () => {
+    const plan = planShift(month, span("2031-03-01", "2031-03-31"), "2031-03-02");
+    const current = sales([
+      ["2031-03-01", "a", "10"],
+      ["2031-03-02", "a", "20"],
+      ["2031-03-03", "a", null],
+    ]);
+    const other = sales([
+      ["2031-02-01", "a", "5"],
+      ["2031-02-02", "a", "10"],
+    ]);
+    expect(series(comparePeriod(input(daily), current, other, plan))).toEqual([
+      ["2031-03-01", "2031-02-01", "10", "5", 1, "ok"],
+      ["2031-03-02", "2031-02-02", "20", "10", 1, "ok"],
+      ["2031-03-03", null, null, null, null, "no_counterpart"],
+    ]);
+  });
+
+  describe("la cifra actual no puede contar lo que viene después de hoy", () => {
+    const same = (shape: PageShape, rows: Row[]) => {
+      const timezone = NORTH;
+      const value = (shape.measures ?? []).map((measure) => measure.name);
+      const asked = pairedRequest(input(shape, { slots: { value } }).request);
+      const context = { timezone, locale: "es", variables: {} };
+      return sameUpTo(
+        asked,
+        shapeResult(sales(rows), asked, context),
+        shapeResult(sales(rows), upToRequest(asked, "fecha", "2031-03-02"), context),
+        {
+          datasetMeasures: new Set(["venta"]),
+          rangeColumn: "fecha",
+          until: "2031-03-02",
+          timezone,
+        },
+      );
+    };
+    const past: Row[] = [
+      ["2031-03-01", "a", "10.10"],
+      ["2031-03-02", "b", "20"],
+    ];
+    const byStore: PageShape = { groupBy: ["tienda"], measures: [SUM] };
+
+    it("sin filas futuras, o con filas futuras que no suman nada, es la misma", () => {
+      expect(same(total, past)).toBe(true);
+      expect(same(total, [])).toBe(true);
+      expect(same(total, [...past, ["2031-03-09", "a", null]])).toBe(true);
+      expect(same(byStore, [...past, ["2031-03-09", "a", "0"]])).toBe(true);
+      // In a daily series, the days that have not arrived are seen apart.
+      expect(same(daily, [...past, ["2031-03-09", "a", "30"]])).toBe(true);
+    });
+
+    it("con una venta futura no lo es: en el total, en su tienda ni en la participación", () => {
+      const future: Row[] = [...past, ["2031-03-09", "a", "30"]];
+      expect(same(total, future)).toBe(false);
+      expect(same(byStore, future)).toBe(false);
+      // A count sees the row even if it is worth nothing.
+      expect(
+        same({ measures: [SUM, { name: "filas", agg: "count_rows" }] }, [
+          ...past,
+          ["2031-03-09", "a", null],
+        ]),
+      ).toBe(false);
+      // A store that only sells later on is one more group.
+      expect(same(byStore, [...past, ["2031-03-09", "c", null]])).toBe(false);
+    });
   });
 });
 

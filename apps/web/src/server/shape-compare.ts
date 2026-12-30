@@ -33,8 +33,8 @@ type Raw = ShapeJob["input"];
 
 export const planOf = (spec: ComparePlanSpec): PeriodPlan =>
   spec.kind === "calendar"
-    ? planCalendar(spec.calendar, spec.current)
-    : planShift(spec.alignment, spec.current);
+    ? planCalendar(spec.calendar, spec.current, spec.until)
+    : planShift(spec.alignment, spec.current, spec.until);
 
 const once = <T>(make: () => T): (() => T) => {
   let made: { value: T } | undefined;

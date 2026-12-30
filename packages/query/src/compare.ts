@@ -60,24 +60,48 @@ export interface PeriodPlan {
    * weeks, or the pairs come from a calendar.
    */
   readonly weeks: number | null;
+  /** The last current day that is compared: the end of the range or, up to the same point, today. */
+  readonly until: string;
 }
 
+/**
+ * With `until`, only up to that day of the range (ADR 0308). The rule is still that of the whole
+ * range: the twelve days of March elapsed go against the first twelve of February, not against the
+ * twelve before.
+ */
 export function planShift(
   alignment: Exclude<PeriodAlignment, { kind: "calendar" }>,
   current: DateRange,
+  until: string = current.to,
 ): PeriodPlan {
   const rule = shiftOf(alignment, current);
+  const pairOf = (date: string) => shiftDate(date, rule);
+  const whole = shiftRange(current, rule);
+  const plan = { current, only: null, weeks: wholeWeeksOf(current, rule) };
+  if (until >= current.to) return { ...plan, fetch: whole, pairOf, until: current.to };
+  // The last day with a pair: 30 March against February goes up to the 28th.
+  let last: string | null = null;
+  for (let offset = 0; offset < 4 && last === null; offset += 1) {
+    const day = addDays(until, -offset);
+    if (day < current.from) break;
+    last = pairOf(day);
+  }
   return {
-    current,
-    fetch: shiftRange(current, rule),
-    pairOf: (date) => shiftDate(date, rule),
-    only: null,
-    weeks: wholeWeeksOf(current, rule),
+    ...plan,
+    fetch: whole === null || last === null || last < whole.from ? null : { ...whole, to: last },
+    pairOf: (date) => (date > until ? null : pairOf(date)),
+    until,
   };
 }
 
-export function planCalendar(alignment: CalendarAlignment, current: DateRange): PeriodPlan {
+/** The calendar was already read only up to `until`: the days after it have no pair. */
+export function planCalendar(
+  alignment: CalendarAlignment,
+  current: DateRange,
+  until: string = current.to,
+): PeriodPlan {
   return {
+    until: until < current.to ? until : current.to,
     current,
     fetch: alignment.range,
     pairOf: (date) => alignment.pairs.get(date) ?? null,
@@ -165,6 +189,64 @@ export function comparingFields(shape: PageShape | undefined): ReadonlySet<strin
     if (own || calculatedInputs(c).some((ref) => names.has(ref))) names.add(c.name);
   }
   return names;
+}
+
+/**
+ * The shape that proves that nothing after `until` is in the current figures (ADR 0308): the same
+ * one, only with what goes up to that day. A formula that already looks at the other period is not
+ * calculated apart, so for that one it counts the rows left: there have to be none.
+ */
+export function upToRequest(request: ShapeRequest, column: string, until: string): ShapeRequest {
+  const { shape } = request;
+  const only = (op: "lte" | "gt") => [
+    ...(shape?.filters ?? []),
+    { field: column, op, value: { kind: "value" as const, value: until } },
+  ];
+  if (comparingFields(shape).size > 0) {
+    const rows = { name: "rows", agg: "count_rows" as const };
+    return { shape: { filters: only("gt"), measures: [rows] }, slots: { value: [rows.name] } };
+  }
+  return { ...request, shape: { ...shape, filters: only("lte") } };
+}
+
+/**
+ * Whether the figures that are compared are the same without what comes after `until`: a plan
+ * loaded for the whole month, or orders with a future date, would be counted on one side only. In a
+ * series, the points after that day are left out: they have nothing to be compared with, and it is
+ * said in each one.
+ */
+export function sameUpTo(
+  request: ShapeRequest,
+  current: ShapedResult,
+  upTo: ShapedResult,
+  input: Pick<CompareInput, "datasetMeasures" | "rangeColumn"> & {
+    readonly until: string;
+    readonly timezone: string;
+  },
+): boolean {
+  if (comparingFields(request.shape).size > 0) return Number(upTo.rows[0]?.[0] ?? 0) === 0;
+  const { layout } = pairingOf(
+    {
+      ...input,
+      request,
+      path: "",
+      context: { timezone: input.timezone, locale: "", variables: {} },
+    },
+    current,
+  );
+  const read = cachedReader(input.timezone);
+  const names = [...layout.dimensions, ...layout.measures].map(({ name }) => name);
+  const written = (shaped: ShapedResult): string[] => {
+    const places = names.map((name) => shaped.columns.findIndex((c) => c.name === name));
+    const date = names.indexOf(input.rangeColumn ?? "");
+    return shaped.rows.flatMap((row, index) => {
+      const values = places.map((at) => cell(row, at));
+      const day = index === shaped.restRow || date === -1 ? null : read(values[date] ?? null);
+      return day !== null && day.date > input.until ? [] : [JSON.stringify(values)];
+    });
+  };
+  const [whole, without] = [written(current), written(upTo)];
+  return whole.length === without.length && whole.every((row, index) => row === without[index]);
 }
 
 export interface Layout {
@@ -386,7 +468,8 @@ function weeklyPairs(
     const target = back(day);
     // The week of an edge may bring two days on one side and one on the other: comparing them would
     // give a false change.
-    return daysInside(day, plan.current) === daysInside(target, fetch) ? target : null;
+    const elapsed = { from: plan.current.from, to: plan.until };
+    return daysInside(day, elapsed) === daysInside(target, fetch) ? target : null;
   };
 }
 

@@ -116,6 +116,8 @@ export const COMPARISON_FAILURES = [
   /** The comparison chosen no longer exists, or the page does not offer it. */
   "rule",
   "nothing_to_compare",
+  /** Up to the same point, and the figure counts, or may count, dates that have not arrived. */
+  "after_today",
   /** The dataset or the access changed between the two queries. */
   "changed",
   /** The source failed while answering for the other period. */
@@ -143,6 +145,10 @@ export interface WidgetComparison {
     readonly comparison: { readonly from: string; readonly to: string } | null;
     /** The current period is not over yet: the comparison is against whole periods. */
     readonly inProgress: boolean;
+    /**
+     * It is not over, and it is compared only up to the day that corresponds to today (ADR 0308).
+     */
+    readonly samePoint?: boolean | undefined;
   } | null;
   /**
    * What it is compared against, to name it: the previous period, the previous year, another
