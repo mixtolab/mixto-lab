@@ -1,4 +1,4 @@
-import { Icon, segmentClass, segmentedClass, useSlidingMark } from "@mixto/ui";
+import { Icon, segmentClass, segmentedClass } from "@mixto/ui";
 import { type KeyboardEvent, type ReactNode, useId } from "react";
 
 /** An option of a group, already written for the person. */
@@ -96,10 +96,6 @@ export function ChoiceGroup({
   // opening, focus reaches the chosen one, and Tab leaves the list instead of going through each
   // option.
   const stop = items.find((item) => item.checked)?.key ?? items[0]?.key;
-  // With several at once there is no single mark to follow.
-  const rail = useSlidingMark<HTMLDivElement>(
-    segments && !multiple ? items.find((item) => item.checked)?.key : null,
-  );
   const button = (item: ChoiceItem) => (
     <button
       key={item.key}
@@ -120,7 +116,6 @@ export function ChoiceGroup({
   const option = (item: ChoiceItem) => (
     <label
       key={item.key}
-      data-chosen={segments && item.checked ? "true" : undefined}
       className={
         segments ? `relative cursor-pointer ${segmentClass(item.checked, "default")}` : ROW
       }
@@ -155,9 +150,7 @@ export function ChoiceGroup({
         >
           {legend}
         </legend>
-        <div ref={rail} className={segmentedClass("default")}>
-          {items.map(option)}
-        </div>
+        <div className={segmentedClass("default")}>{items.map(option)}</div>
         {after ? <div className="clear-left pt-1">{after}</div> : null}
       </fieldset>
     );

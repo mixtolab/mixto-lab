@@ -8,7 +8,7 @@ import { inputClass } from "@/components/forms/field";
 import { PageHeader } from "@/components/page-header";
 import { buttonPrimary, buttonSecondary } from "@/components/state-panel";
 import { StatusChip } from "@/components/status-chip";
-import { tabItemClass, useSlidingMark } from "@/components/tabs";
+import { tabItemClass } from "@/components/tabs";
 import type { Messages } from "@/i18n/messages";
 import { createCatalogLookup } from "@/lib/catalog-client";
 import { createDataAccessClient } from "@/lib/data-access-client";
@@ -142,7 +142,6 @@ export function DatasetEditor({
   const [tab, setTab] = useState<EditorTab>(
     derived && initial.draft.definition.references.length === 0 ? "sources" : "results",
   );
-  const tabBar = useSlidingMark<HTMLDivElement>(tab);
   /** How many times the person chose a tab (see `resultsUnlessMoved`). */
   const tabChoices = useRef(0);
   const tabs: readonly EditorTab[] = (canManageAccess ? TABS_WITH_ACCESS : TABS).filter((id) =>
@@ -909,7 +908,6 @@ export function DatasetEditor({
       <div className="flex flex-col gap-4">
         <div ref={tabScroller} className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
           <div
-            ref={tabBar}
             role="tablist"
             aria-label={t("tabs.label")}
             className="flex min-w-max gap-1 border-b"

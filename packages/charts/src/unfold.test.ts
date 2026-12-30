@@ -5,10 +5,11 @@
 import { chartTheme, factoryTheme } from "@mixto/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openChart } from "./chart";
+import { drawingOf } from "./lib";
 import type { ChartOption } from "./option";
 import { SVG_SURFACE } from "./testing/draw";
 import { MARKED } from "./testing/marked-values";
-import { curveOf, type PartElement, type UnfoldModels } from "./unfold";
+import { curveOf, type PartElement, type UnfoldModels, unfold } from "./unfold";
 
 const PACE = { duration: 800, easing: "cubic-bezier(0.23,1,0.32,1)" };
 const START = 1_000_000;
@@ -90,13 +91,13 @@ describe("bars", () => {
     const { chart, parts, run } = open(bars(lying, [8, 8, 8, 8]));
     run(0);
     expect(parts()[0]?.map((one) => size(one, key))).toEqual([0, 0, 0, 0]);
-    run(160, 20);
+    run(80, 20);
     const early = parts()[0]?.map((one) => size(one, key)) ?? [];
     // The first is well ahead of the last, that has not started.
     expect(early).toEqual([...early].sort((a, b) => b - a));
     expect(early[0]).toBeGreaterThan(0);
     expect(early[3]).toBe(0);
-    run(820, 180);
+    run(920, 100);
     const end = parts()[0]?.map((one) => size(one, key)) ?? [];
     expect(new Set(end.map(Math.round)).size).toBe(1);
     expect(end[0]).toBeGreaterThan(50);
@@ -110,7 +111,7 @@ describe("bars", () => {
       ?.slice(0, 2)
       .map((one) => Math.sign(one.shape?.height ?? 0));
     expect(new Set(signs).size).toBe(2);
-    run(820, 220);
+    run(920, 220);
     expect(size(parts()[0]?.[0], "height")).toBeCloseTo(size(parts()[0]?.[1], "height"), 0);
     chart.dispose();
   });
@@ -118,7 +119,7 @@ describe("bars", () => {
   it("a stack opens as one bar: a part starts when the one before it is whole", () => {
     const { chart, parts, run } = open(bars(true, [5, 5, 5, 5], [5, 5, 5, 5]));
     const seen: [number, number][] = [];
-    for (let ms = 0; ms <= 820; ms += 20) {
+    for (let ms = 0; ms <= 920; ms += 20) {
       run(ms, ms);
       const [below, above] = parts().map((one) => size(one[0], "width"));
       seen.push([below ?? Number.NaN, above ?? Number.NaN]);
@@ -131,6 +132,52 @@ describe("bars", () => {
   });
 });
 
+describe("drawn again in the middle", () => {
+  it("the parts are whole at the end, even if drawing moves the clocks, as in a browser", () => {
+    const { chart, parts, run } = open(bars(false, [4, 8, 6, 2]));
+    run(1000);
+    const whole = parts()[0]?.map((one) => size(one, "height"));
+    expect(Math.min(...(whole ?? []))).toBeGreaterThan(0);
+    vi.setSystemTime(START);
+    const { getModel } = chart as unknown as { getModel(): UnfoldModels };
+    const again = unfold(() => getModel.call(chart), drawingOf(chart), PACE);
+    again?.redraw(() => chart.getZr().animation.update(true));
+    expect(parts()[0]?.map((one) => size(one, "height"))).toEqual([0, 0, 0, 0]);
+    run(1000);
+    expect(parts()[0]?.map((one) => size(one, "height"))).toEqual(whole);
+    chart.dispose();
+  });
+});
+
+describe("the cells of a heat map", () => {
+  it("rise and appear, column by column", () => {
+    const names = { type: "category", data: ["a", "b"] };
+    const { chart, parts, run } = open({
+      xAxis: names,
+      yAxis: names,
+      visualMap: { min: 0, max: 9, show: false },
+      series: [
+        {
+          type: "heatmap",
+          data: [
+            [0, 0, 3],
+            [1, 0, 6],
+            [0, 1, 9],
+          ],
+        },
+      ],
+    });
+    const seen = () => parts()[0]?.map((one) => one.style?.opacity ?? 1) ?? [];
+    run(20);
+    const [first = 0, second = 0, third = 0] = seen();
+    expect(first).toBeGreaterThan(0);
+    expect([second, third]).toEqual([0, first]);
+    run(920, 40);
+    expect(seen()).toEqual([1, 1, 1]);
+    chart.dispose();
+  });
+});
+
 describe("a ring", () => {
   it("closes in one turn: a part starts when the one before it is whole", () => {
     const { chart, parts, run } = open(ring(50, 30, 20));
@@ -139,7 +186,7 @@ describe("a ring", () => {
     const [first, second, third] = parts()[0] ?? [];
     expect(turn(first)).toBeGreaterThan(0);
     expect([turn(second), turn(third)]).toEqual([0, 0]);
-    run(820, 80);
+    run(920, 80);
     expect((parts()[0] ?? []).map((one) => turn(one) / (2 * Math.PI))).toEqual([
       expect.closeTo(0.5, 5),
       expect.closeTo(0.3, 5),
@@ -151,7 +198,7 @@ describe("a ring", () => {
   it("also with a single part and with parts of nothing", () => {
     for (const data of [[7], [0, 7, 0], [0]]) {
       const { chart, parts, run } = open(ring(...data));
-      run(820);
+      run(920);
       for (const one of parts()[0] ?? []) expect(Number.isFinite(turn(one))).toBe(true);
       chart.dispose();
     }

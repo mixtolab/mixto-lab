@@ -588,6 +588,8 @@ export function recorridoDeComposicion(donde: string, medir: (page: Page) => Pro
   test(`composición y relación${donde}: los cinco se dibujan con sus números y dicen lo que leen`, async ({
     page,
   }) => {
+    // It measures where things end up, not how they arrive (ADR 0305).
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await anotarTextos(page);
     await anotarDibujo(page);
     const dataset = await prepararComposicion(page);

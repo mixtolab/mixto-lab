@@ -55,7 +55,6 @@ export {
   type SelectInputProps,
   type SelectOption,
 } from "./select-input";
-export { useSlidingMark } from "./sliding-mark";
 export {
   type SortDirection,
   Table,

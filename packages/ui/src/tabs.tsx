@@ -8,7 +8,6 @@
 import { type ReactNode, useId, useRef, useState } from "react";
 import { tabItemClass } from "./classes";
 import { cn } from "./cn";
-import { useSlidingMark } from "./sliding-mark";
 import { nextTab } from "./tabs-keys";
 
 export interface TabItem {
@@ -43,8 +42,6 @@ export function Tabs({
     items.find((item) => item.id === wanted && !item.disabled) ??
     items.find((item) => !item.disabled);
 
-  const bar = useSlidingMark<HTMLDivElement>(selected?.id);
-
   const choose = (id: string) => {
     setOwn(id);
     onValueChange?.(id);
@@ -53,7 +50,6 @@ export function Tabs({
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <div
-        ref={bar}
         role="tablist"
         aria-label={label}
         className={cn(

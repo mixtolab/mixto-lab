@@ -5,12 +5,12 @@
  *
  * - `panel`: a block of a screen: it rises and appears. The first ones, one after the other.
  * - `figure`: counts up to its value without moving what is beside it.
- * - `column`: what has a place across the cell; it arrives when the uncovering line passes by. With
- *   `data-enter-at` (0 to 1) it says its place itself: that of its part in a ring, for example.
+ * - `column`: one of the pieces side by side in a cell: they rise one after the other. With
+ *   `data-enter-at` (0 to 1) it goes with a drawing, and arrives when that one gets to its place.
  * - `line`: a drawing that is uncovered from left to right.
  * - `tip`: the point at the end of a line; it bounces once, when the line gets there.
  * - `bar`: grows from the left.
- * - `row`: one line of a list, one after the other.
+ * - `row`: one line of a list. The first four, one after the other; the rest, with the fourth.
  *
  * It is done with the browser's own animations, never with a `style` attribute (the content policy
  * blocks it, ADR 0058): on finishing, nothing is left on the element. The final value is in the page
@@ -25,36 +25,29 @@ export type EntranceKind = "open" | "data";
 
 /** Brakes on arriving. The chart layer uses the same one for its lines. */
 export const ENTRANCE_EASING = `cubic-bezier(${easingScale.arrive.join(",")})`;
-/** Goes past its place and comes back. Only for the point at the end of a line. */
-const BOUNCE_EASING = "cubic-bezier(0.34,1.56,0.64,1)";
+const SPRING = `cubic-bezier(${easingScale.spring.join(",")})`;
 
 /** How long the uncovering of a line lasts, in milliseconds. */
-const DRAW: Readonly<Record<EntranceKind, number>> = { open: 800, data: 600 };
+const DRAW: Readonly<Record<EntranceKind, number>> = {
+  open: durationScale.grow,
+  data: 600,
+};
 const RISE = { opacity: 0, transform: "translateY(8px)" };
 /** Of the rows that scroll: they are placed by their height, so none is ever out of its place. */
 const APPEAR = { opacity: 0 };
 const RISE_MS = 320;
-const PANEL_MS = durationScale.panel;
 const COUNT_MS = 520;
 /** A small line inside a column: it has the rest of the second for itself. */
 const SPARK_MS = 520;
-const TIP_MS = 300;
 /** Nothing moves any more after this, however late its turn comes. */
 const LIMIT_MS = 980;
-/** What a column waits for being at the bottom of the cell and not at the top. */
-const LINE_BELOW_MS = 90;
 /** With reduced motion, only a short fade. */
 const FADE_MS = 120;
-/** The wait of the first cells of the page; from the fourth on, that of the fourth. */
-const CELL_DELAYS = [0, 35, 70, 100] as const;
-/**
- * The turns of a list share this time: a long one does not take longer, and in a short one it is
- * seen that they go one after the other.
- */
-const ROWS_MS: Readonly<Record<EntranceKind, number>> = { open: 320, data: 180 };
-const LONGEST_ROW_STEP: Readonly<Record<EntranceKind, number>> = { open: 45, data: 24 };
-/** From this row on, all of them arrive together. */
-const LAST_ROW_STEP = 20;
+/** The wait of the first blocks, cells or columns; from the fourth on, that of the fourth. */
+const TURNS = [0, 35, 70, 100] as const;
+const ROW_TURNS = [0, 30, 60, 90] as const;
+/** A bar starts to grow when what is around it is already seen. */
+const BAR_WAIT_MS = 120;
 /** Beyond this one, a row is simply there: nobody sees it arrive. */
 const MAX_ROWS = 60;
 /** How much of a cell, or of the screen if the cell is taller, has to be in view to start. */
@@ -79,11 +72,9 @@ export function arrival(place: number): number {
   return 3 * (1 - s) ** 2 * s * 0.23 + 3 * (1 - s) * s * s * 0.32 + s ** 3;
 }
 
-/** What a row waits, in a list of `rows`. */
-export function rowDelay(at: number, rows: number, kind: EntranceKind): number {
-  const steps = Math.min(Math.max(rows - 1, 1), LAST_ROW_STEP);
-  return Math.min(at, LAST_ROW_STEP) * Math.min(ROWS_MS[kind] / steps, LONGEST_ROW_STEP[kind]);
-}
+/** What each one waits, by its place among those that arrive together. */
+export const turnAt = (at: number): number => TURNS[Math.min(at, TURNS.length - 1)] ?? 0;
+export const rowTurnAt = (at: number): number => ROW_TURNS[Math.min(at, ROW_TURNS.length - 1)] ?? 0;
 
 /** The wait of a movement that ends in time. */
 export const inTime = (delay: number, duration: number): number =>
@@ -257,16 +248,19 @@ export function enterScreen(screen: HTMLElement, isNew: (panel: Element) => bool
     const { top, height } = one.getBoundingClientRect();
     return height > 0 && top < window.innerHeight;
   };
-  const panels = [...screen.querySelectorAll<HTMLElement>('[data-enter="panel"]')].filter(
-    (one) => !one.parentElement?.closest('[data-enter="panel"]') && isNew(one) && onScreen(one),
+  const all = [...screen.querySelectorAll<HTMLElement>('[data-enter="panel"]')].filter(
+    (one) => !one.parentElement?.closest('[data-enter="panel"]') && onScreen(one),
   );
+  const panels = all.filter(isNew);
+  // Something stays: it is a tab of the same screen, and it answers sooner.
+  const duration = panels.length < all.length ? durationScale.tab : durationScale.rise;
   const still = reduced();
   const turns = new Map<Element, number>();
   const animations = panels.map((one, at) => {
     if (still) return held(one, [{ opacity: 0, offset: 0 }], FADE_MS, 0);
-    const delay = CELL_DELAYS[Math.min(at, CELL_DELAYS.length - 1)] ?? 0;
+    const delay = turnAt(at);
     turns.set(one, delay);
-    return held(one, [{ ...RISE, offset: 0 }], PANEL_MS, delay);
+    return held(one, [{ ...RISE, offset: 0 }], duration, delay);
   });
   const inside = still ? [] : panels.map((one) => prepare(one, "open", turns.get(one) ?? 0, turns));
   animations.push(...inside.flatMap((one) => one.animations));
@@ -356,16 +350,13 @@ function prepare(
   };
 
   const columns = opening ? marked(root, "column") : [];
-  for (const one of columns) {
-    const box = root.getBoundingClientRect();
-    const own = one.getBoundingClientRect();
-    const said = one.dataset.enterAt;
-    const across = said === undefined ? (own.left - box.left) / (box.width || 1) : Number(said);
-    const down = said === undefined ? Math.max(0, own.top - box.top) / (box.height || 1) : 0;
-    const delay = turnOf(one) + arrival(across) * DRAW.open + down * LINE_BELOW_MS;
+  columns.forEach((one, at) => {
+    const place = one.dataset.enterAt;
+    const wait = place === undefined ? turnAt(at) : arrival(Number(place)) * DRAW.open;
+    const delay = turnOf(one) + wait;
     turns.set(one, delay);
     animations.push(held(one, [{ ...RISE, offset: 0 }], RISE_MS, delay));
-  }
+  });
 
   const rows = marked(root, "row");
   const lists = new Map<Element | null, HTMLElement[]>();
@@ -383,7 +374,7 @@ function prepare(
         beyond.add(one);
         return;
       }
-      const delay = turnOf(one) + rowDelay(at, list.length, kind);
+      const delay = turnOf(one) + rowTurnAt(at);
       turns.set(one, delay);
       animations.push(held(one, [{ ...from, offset: 0 }], RISE_MS, delay));
     });
@@ -417,15 +408,18 @@ function prepare(
     // As thick as it is drawn: its size is that of its stroke.
     const size = Number.parseFloat(getComputedStyle(one).strokeWidth) || 0;
     const frames = [
-      { opacity: 0, strokeWidth: `${size * 0.55}px`, offset: 0 },
-      { opacity: 1, strokeWidth: `${size * 1.5}px`, offset: 0.55 },
+      { opacity: 0, strokeWidth: `${size * 0.55}px`, offset: 0, easing: SPRING },
+      { opacity: 1, strokeWidth: `${size * 1.2}px`, offset: 0.55, easing: SPRING },
     ];
     const line = one.closest('[data-enter="line"]') ?? one;
     const delay = turnOf(line) + arrival(0.98) * drawing(line);
-    animations.push(held(one, frames, TIP_MS, delay, BOUNCE_EASING));
+    animations.push(held(one, frames, durationScale.pop, delay, "linear"));
   }
   for (const one of seenOnes("bar")) {
-    animations.push(held(one, [{ transform: "scaleX(0)", offset: 0 }], drawing(one), turnOf(one)));
+    const wait = opening ? BAR_WAIT_MS : 0;
+    animations.push(
+      held(one, [{ transform: "scaleX(0)", offset: 0 }], DRAW[kind], turnOf(one) + wait),
+    );
   }
 
   const figures = (opening ? marked(root, "figure") : []).flatMap((element): Counted[] => {
@@ -441,7 +435,7 @@ function prepare(
 function cellDelay(cell: HTMLElement, box: DOMRect): number {
   if (box.top >= window.innerHeight) return 0;
   const all = [...document.querySelectorAll('[data-mx-cell]:not([data-mx-frame="bare"])')];
-  return CELL_DELAYS[Math.min(all.indexOf(cell), CELL_DELAYS.length - 1)] ?? 0;
+  return turnAt(all.indexOf(cell));
 }
 
 /** The box of the cell where a row can scroll, if there is one. */

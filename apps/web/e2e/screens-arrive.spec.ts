@@ -1,7 +1,7 @@
 /**
  * The screens of the app arrive and the interface answers (ADR 0305): the blocks of a screen and the
- * lines of its lists come once on opening it, never on searching in it; the mark of what is chosen
- * slides; and a menu is born from its button. Nothing of that for whoever asked for less motion.
+ * lines of its lists come once on opening it, never on searching in it; and a tab brings only its
+ * content, while the line under its name grows. Nothing of that for whoever asked for less motion.
  *
  * As in `entrance.spec.ts`, the page itself notes what moves, from before it loads.
  */
@@ -13,7 +13,7 @@ import { prepararSeries } from "./series";
 import { crearPagina } from "./visor";
 
 interface Move {
-  /** Its mark, or the piece of itself that moves (`::before`). */
+  /** Its mark, or the name of the animation if the style sheet moves it. */
   readonly what: string;
   readonly ends: number;
 }
@@ -26,12 +26,15 @@ async function note(page: Page): Promise<void> {
     Element.prototype.animate = function (frames, options) {
       if (typeof options === "object") {
         moves.push({
-          what: options.pseudoElement ?? this.getAttribute("data-enter") ?? "other",
+          what: this.getAttribute("data-enter") ?? "other",
           ends: Number(options.duration) + (options.delay ?? 0),
         });
       }
       return animate.call(this, frames, options);
     };
+    document.addEventListener("animationstart", ({ animationName }) => {
+      if (animationName === "underlines") moves.push({ what: animationName, ends: 0 });
+    });
   });
 }
 
@@ -73,17 +76,36 @@ test("a screen arrives once on opening it, and searching in it moves nothing", a
   expect(await page.locator("main [data-enter][style]").count()).toBe(0);
 });
 
-test("the mark of the chosen section slides from the one before", async ({ page }) => {
+test("a tab brings its content and its line, and the title of the screen stays", async ({
+  page,
+}) => {
   await open(page);
   await page.goto(`/w/${ESPACIO.direccion}`);
-  await go(page, es.nav.pages);
-  await expect(page).toHaveURL(/pages$/);
+  await go(page, es.nav.settings);
+  const tabs = page.locator("main nav a");
+  await expect(tabs.nth(1)).toBeVisible();
+  await expect.poll(async () => (await movesOf(page)).length).toBeGreaterThan(0);
+  const title = page.locator('main [data-enter="panel"]').first();
+  await title.evaluate((one) => {
+    const { animate } = one;
+    one.animate = (...what) => {
+      Reflect.set(window, "__title", true);
+      return animate.apply(one, what);
+    };
+  });
+
+  await forget(page);
+  await tabs.nth(1).click();
   await expect
-    .poll(async () => (await movesOf(page)).filter(({ what }) => what === "::before").length)
-    .toBe(1);
+    .poll(async () => (await movesOf(page)).map(({ what }) => what))
+    .toEqual(expect.arrayContaining(["panel", "underlines"]));
+  const moves = await movesOf(page);
+  expect(moves.filter(({ what }) => what === "underlines")).toHaveLength(1);
+  expect(Math.max(...moves.map(({ ends }) => ends))).toBeLessThan(500);
+  expect(await page.evaluate(() => Reflect.get(window, "__title"))).toBeUndefined();
 });
 
-test("with reduced motion nothing slides and a screen only fades in", async ({ page }) => {
+test("with reduced motion nothing moves and a screen only fades in", async ({ page }) => {
   await open(page);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(`/w/${ESPACIO.direccion}`);

@@ -5,17 +5,32 @@
  */
 
 /**
- * Durations in milliseconds. With reduced motion they are all zero. How the interface answers (ADR
- * 0305): `fast` takes away a dialog, `base` opens a menu and changes a color, `slide` moves the mark
- * of what is chosen and `panel` brings in a large surface.
+ * Durations in milliseconds. With reduced motion they are all zero. `base` changes a color. From
+ * `tip` on, each one is of a single movement (ADR 0305).
  */
 export const durationScale = {
   fast: 100,
   base: 150,
-  slide: 240,
   slow: 300,
-  panel: 340,
   pulse: 2000,
+  /** A help text appears, or a checkbox gives while it is pressed. */
+  tip: 120,
+  menu: 160,
+  /** What dims the page behind a dialog. */
+  veil: 180,
+  /** A card rises under the pointer. */
+  lift: 200,
+  /** The content of a tab and the line under its name. */
+  tab: 260,
+  dialog: 260,
+  switch: 280,
+  sheet: 340,
+  /** The blocks of a screen. */
+  rise: 360,
+  /** A point that pops. */
+  pop: 420,
+  /** A bar grows. */
+  grow: 800,
 } as const;
 
 /** Curves, as the four points of a cubic Bézier. */
@@ -26,6 +41,8 @@ export const easingScale = {
   /** Starts fast and brakes: whatever comes to its place. */
   arrive: [0.23, 1, 0.32, 1],
   /** A large surface brakes for longer. */
-  panel: [0.32, 0.72, 0, 1],
+  sheet: [0.32, 0.72, 0, 1],
+  /** Goes past its place and comes back. */
+  spring: [0.34, 1.56, 0.64, 1],
   pulse: [0.4, 0, 0.6, 1],
 } as const;

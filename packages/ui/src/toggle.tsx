@@ -52,7 +52,7 @@ export function Checkbox({
               onChange?.(event);
               queueMicrotask(apply);
             }}
-            className="peer size-full cursor-[inherit] appearance-none rounded-theme-small border border-input-border bg-background checked:border-primary checked:bg-primary indeterminate:border-primary indeterminate:bg-primary aria-[invalid=true]:border-danger"
+            className="peer motion-check size-full cursor-[inherit] appearance-none rounded-theme-small border border-input-border bg-background checked:border-primary checked:bg-primary indeterminate:border-primary indeterminate:bg-primary aria-[invalid=true]:border-danger"
           />
           <span className="pointer-events-none invisible absolute inset-0 flex items-center justify-center text-primary-foreground peer-checked:visible peer-indeterminate:invisible">
             <Icon name="check" />
@@ -97,7 +97,7 @@ export function Switch({
             }}
             className="peer size-full cursor-[inherit] appearance-none rounded-pill border border-input-border bg-muted checked:border-primary checked:bg-primary aria-[invalid=true]:border-danger"
           />
-          <span className="pointer-events-none absolute top-1 left-1 size-4 rounded-pill bg-muted-foreground transition-transform peer-checked:translate-x-4 peer-checked:bg-primary-foreground" />
+          <span className="pointer-events-none absolute top-1 left-1 size-4 rounded-pill bg-muted-foreground motion-switch peer-checked:translate-x-4 peer-checked:bg-primary-foreground" />
         </span>
         {label}
         {loading ? <Spinner /> : null}

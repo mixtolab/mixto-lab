@@ -5,6 +5,7 @@
  * place to the real one.
  */
 import { chartScale } from "@mixto/core";
+import { durationScale } from "@mixto/core/motion";
 import { cssEasing, type Drawing, dot } from "./lib";
 
 /** The look of a point, as the library keeps it. */
@@ -94,7 +95,7 @@ export function bringPoints(models: LineTipModels): void {
   );
 }
 
-const BOUNCE_MS = 320;
+const BOUNCE_MS = durationScale.pop;
 /** The curve brakes so much that the last pixel takes long: from here on, it has arrived. */
 const ARRIVED = 1;
 
@@ -137,7 +138,7 @@ export function leadLines(
       point.attr({ ...end, ignore: false });
       point
         .animate("", false)
-        .when(BOUNCE_MS * 0.4, { scaleX: 1.6, scaleY: 1.6 }, "cubicOut")
+        .when(BOUNCE_MS * 0.55, { scaleX: 1.2, scaleY: 1.2 }, "cubicOut")
         .when(BOUNCE_MS, { scaleX: 1, scaleY: 1 }, "cubicInOut")
         // The library brings the real point in its own time, up to the end of the drawing. This one
         // stays until then, and goes: two points on top of each other have a thicker edge.

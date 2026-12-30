@@ -1,10 +1,10 @@
 /**
  * How the parts of a chart arrive (ADR 0302 and 0305), each kind along the axis it is read by:
  *
- * - **bars** open from their base toward their tip, one after the other: from left to right if they
- *   stand, from top to bottom if they lie. A stack opens as one bar, not each part on its own.
+ * - **bars** grow from their base toward their tip, the first ones one after the other: from left to
+ *   right if they stand, from top to bottom if they lie. A stack grows as one bar.
  * - **a ring** closes clockwise in a single turn, so that the parts are read in their order.
- * - **the cells of a heat map** come from left to right.
+ * - **the cells of a heat map** rise and appear, column by column.
  *
  * The library moves every part at once and each at its own pace. Here they are left as they end up,
  * and one clock says how much of each is seen. What a part has written on it comes with it.
@@ -57,15 +57,29 @@ export interface UnfoldMotion {
 }
 
 const KINDS = ["bar", "pie", "heatmap"];
-/** Of the whole time, how much goes in waiting for the turn; the rest is each part's own. */
-const WAIT = 0.35;
+/** What the first bars wait, in milliseconds; from the fourth on, the same as the fourth. */
+const BAR_TURNS = [0, 35, 70, 100] as const;
+/** The same for the columns of a heat map. */
+const CELL_TURNS = [0, 30, 60, 90] as const;
+const LONGEST_TURN = 100;
+const CELL_MS = 320;
+/** What a cell rises, in pixels. */
+const CELL_RISE = 8;
 /** What is written on a part begins to be seen when this much of the part is. */
 const WRITTEN_FROM = 0.6;
 
+/** The wait of each one by its place among the different ones, in reading order. */
+function turnsOf(places: readonly number[], waits: readonly number[]): (place: number) => number {
+  const order = [...new Set(places.map(Math.round))].sort((a, b) => a - b);
+  return (place) => waits[Math.min(order.indexOf(Math.round(place)), waits.length - 1)] ?? 0;
+}
+
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
 
+type Curve = (time: number) => number;
+
 /** The curve of a CSS `cubic-bezier(…)`; another text goes straight. */
-export function curveOf(easing: string): (time: number) => number {
+export function curveOf(easing: string): Curve {
   const [x1, y1, x2, y2] = (easing.match(/-?[\d.]+/g) ?? []).map(Number);
   if (x1 === undefined || y1 === undefined || x2 === undefined || y2 === undefined) return clamp;
   const at = (a: number, b: number, s: number) =>
@@ -83,9 +97,8 @@ export function curveOf(easing: string): (time: number) => number {
   };
 }
 
-/** A part that knows how to be seen up to a moment (0 to 1 of the whole time). */
+/** A part that knows how to be seen at a moment, in milliseconds. */
 interface Part {
-  readonly element: PartElement;
   show(time: number): void;
   /** As the library left it. */
   restore(): void;
@@ -119,26 +132,26 @@ interface Bar {
   readonly place: number;
 }
 
-function barParts(bars: readonly Bar[], curve: (time: number) => number): Part[] {
+function barParts(bars: readonly Bar[], curve: Curve, duration: number): Part[] {
   const wholes = new Map<string, { from: number; to: number }>();
-  let [first, last] = [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
-  for (const { whole, from, size, place } of bars) {
+  const turnOf = turnsOf(
+    bars.map(({ place }) => place),
+    BAR_TURNS,
+  );
+  for (const { whole, from, size } of bars) {
     const known = wholes.get(whole) ?? { from, to: from };
     const nearer = size < 0 ? Math.max(known.from, from) : Math.min(known.from, from);
     const further = size < 0 ? Math.min(known.to, from + size) : Math.max(known.to, from + size);
     wholes.set(whole, { from: nearer, to: further });
-    first = Math.min(first, place);
-    last = Math.max(last, place);
   }
   return bars.map(({ element, whole, lying, from, size, place }) => {
     const { from: base = from, to: tip = from + size } = wholes.get(whole) ?? {};
-    const turn = last > first ? ((place - first) / (last - first)) * WAIT : 0;
+    const turn = turnOf(place);
     const text = writtenOn(element);
     const draw = (now: number) => element.attr({ shape: lying ? { width: now } : { height: now } });
     return {
-      element,
       show: (time) => {
-        const edge = base + (tip - base) * curve(clamp((time - turn) / (1 - WAIT)));
+        const edge = base + (tip - base) * curve(clamp((time - turn) / duration));
         const share = size === 0 ? 1 : clamp((edge - from) / size);
         draw(size * share);
         text.show(share);
@@ -151,7 +164,7 @@ function barParts(bars: readonly Bar[], curve: (time: number) => number): Part[]
   });
 }
 
-function ringParts(elements: readonly PartElement[], curve: (time: number) => number): Part[] {
+function ringParts(elements: readonly PartElement[], curve: Curve, duration: number): Part[] {
   const turns = elements.map(({ shape }) =>
     Math.abs((shape?.endAngle ?? 0) - (shape?.startAngle ?? 0)),
   );
@@ -165,9 +178,8 @@ function ringParts(elements: readonly PartElement[], curve: (time: number) => nu
     const to = element.shape?.endAngle ?? 0;
     const text = writtenOn(element);
     return {
-      element,
       show: (time) => {
-        const share = own === 0 ? 1 : clamp((whole * curve(time) - start) / own);
+        const share = own === 0 ? 1 : clamp((whole * curve(clamp(time / duration)) - start) / own);
         element.attr({ ignore: share === 0, shape: { endAngle: from + (to - from) * share } });
         text.show(share);
       },
@@ -179,38 +191,36 @@ function ringParts(elements: readonly PartElement[], curve: (time: number) => nu
   });
 }
 
-function cellParts(elements: readonly PartElement[]): Part[] {
+function cellParts(elements: readonly PartElement[], curve: Curve): Part[] {
   const places = elements.map(({ shape }) => shape?.x ?? 0);
-  const first = Math.min(...places);
-  const wide = Math.max(...places) - first;
+  const turnOf = turnsOf(places, CELL_TURNS);
   return elements.map((element, index) => {
-    const turn = wide > 0 ? (((places[index] ?? first) - first) / wide) * (1 - WAIT) : 0;
+    const turn = turnOf(places[index] ?? 0);
     const before = element.style?.opacity;
     const text = writtenOn(element);
     return {
-      element,
       show: (time) => {
-        const share = clamp((time - turn) / WAIT);
-        element.attr({ style: { opacity: (before ?? 1) * share } });
+        const share = curve(clamp((time - turn) / CELL_MS));
+        element.attr({ y: CELL_RISE * (1 - share), style: { opacity: (before ?? 1) * share } });
         text.show(share);
       },
       restore: () => {
-        element.attr({ style: { opacity: before } });
+        element.attr({ y: 0, style: { opacity: before } });
         text.restore();
       },
     };
   });
 }
 
-function partsOf(models: UnfoldModels, curve: (time: number) => number): Part[] {
+function partsOf(models: UnfoldModels, curve: Curve, duration: number): Part[] {
   const bars: Bar[] = [];
   const others: Part[] = [];
   models.eachSeries((series) => {
     if (!KINDS.includes(series.subType)) return;
     const elements = elementsOf(series.getData());
     for (const element of elements) element.stopAnimation(undefined, true);
-    if (series.subType === "pie") others.push(...ringParts(elements, curve));
-    if (series.subType === "heatmap") others.push(...cellParts(elements));
+    if (series.subType === "pie") others.push(...ringParts(elements, curve, duration));
+    if (series.subType === "heatmap") others.push(...cellParts(elements, curve));
     if (series.subType !== "bar") return;
     const lying = series.getBaseAxis?.()?.isHorizontal() === false;
     const stack = series.get("stack");
@@ -226,30 +236,35 @@ function partsOf(models: UnfoldModels, curve: (time: number) => number): Part[] 
       bars.push({ element, whole, lying, from, size, place });
     }
   });
-  return [...barParts(bars, curve), ...others];
+  return [...barParts(bars, curve, duration), ...others];
 }
 
 export interface Unfolding {
-  /** The library drew again in the middle: its parts go back to where the clock goes. */
-  again(): void;
+  /**
+   * Draws again in the middle. The library has to find its parts whole, and may put others in their
+   * place (those of a heat map, always): they are looked for again and go on from where they were.
+   */
+  redraw(draw: () => void): void;
   /** Leaves every part as it ends up. */
   finish(): void;
 }
 
 /** `null` if the chart has no part that arrives this way. */
 export function unfold(
-  models: UnfoldModels,
+  models: () => UnfoldModels,
   drawing: Drawing,
   motion: UnfoldMotion,
 ): Unfolding | null {
   const curve = curveOf(motion.easing);
-  const parts = partsOf(models, curve);
+  let parts = partsOf(models(), curve, motion.duration);
   if (parts.length === 0) return null;
   let going = true;
+  let redrawing = false;
   // A point that is never seen carries the clock of the drawing: it stops with the chart.
   const clock = dot(0, {});
   clock.attr({ x: 0, ignore: true });
   const show = () => {
+    if (redrawing) return;
     for (const part of parts) part.show(clock.x);
   };
   const finish = () => {
@@ -261,14 +276,17 @@ export function unfold(
   };
   drawing.add(clock);
   show();
-  clock.animateTo(
-    { x: 1 },
-    { duration: motion.duration, easing: "linear", during: show, done: finish },
-  );
+  const total = motion.duration + LONGEST_TURN;
+  clock.animateTo({ x: total }, { duration: total, easing: "linear", during: show, done: finish });
   return {
-    again: () => {
+    redraw: (draw) => {
+      if (going) for (const part of parts) part.restore();
+      // In a browser, drawing also moves the clocks: a part would be read where this one left it.
+      redrawing = true;
+      draw();
+      redrawing = false;
       if (!going) return;
-      for (const { element } of parts) element.stopAnimation(undefined, true);
+      parts = partsOf(models(), curve, motion.duration);
       show();
     },
     finish,

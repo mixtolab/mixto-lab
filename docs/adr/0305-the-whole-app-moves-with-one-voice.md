@@ -15,36 +15,39 @@ ADR 0302 brought in the content of a cell. Two things were left:
 
 ## Decision
 
-- **Each chart opens along the axis it is read by.** Standing bars, from left to right; lying ones,
-  from top to bottom; each from its base. A stack opens as one bar. A ring closes in a single turn
-  and each line of its list arrives when the turn gets to its part. A heat map, from left to right.
-- **A chart is not measured again if its size is the same.** This is the cause of the first point,
-  and it holds for every chart.
+- **Short and quiet, and always the same few movements.** A block rises 8 px and appears (360 ms),
+  the first four one after the other (0, 35, 70 and 100 ms) and the rest with the fourth. A tab
+  brings its content in 260 ms. A bar grows from its base in 800 ms. A point pops in 420 ms.
+- **Each chart opens along the axis it is read by.** Standing bars grow upward from their base, lying
+  ones to the right; the first ones, one after the other. A stack grows as one bar. The cells of a
+  heat map rise column by column. A ring closes in a single turn and each line of its list arrives
+  when the turn gets to its part.
+- **A chart is not measured again if its size is the same.** This is the cause of the first point of
+  the context, and it holds for every chart.
+- **If the library draws again in the middle, its parts are looked for again.** It may have put
+  others in their place, and those would be seen at once.
 - **The point that leads a line reads how far the line is** and has no clock of its own: that one
   started a frame later, and the point trailed behind.
 - **A screen marks its blocks with `data-enter="panel"`** and the lines of its lists with `row`.
-  `ScreenEntrance`, once in the shell, brings them in: 8 px up, the first four one after the other.
-  It plays once per address, and what stays from one to another, as the tabs of Settings, does not
-  repeat. Searching, sorting, filtering or changing page in a list moves nothing.
+  `ScreenEntrance`, once in the shell, brings them in. It plays once per address, and what stays from
+  one to another, as the tabs of Settings, does not repeat. Searching, sorting, filtering or changing
+  page in a list moves nothing.
 - **The first screen is moved by the style sheet.** It comes drawn from the server: hiding it from a
   script to bring it in would be a blink.
 - **The waiting shape waits.** A screen that is there at once does not show it: grey blocks for an
   instant are a blink.
-- **The mark of what is chosen slides** from the former option to the new one, in tabs, segments and
-  the sidebar. It is the `::before` of the chosen option, drawn where it ends up.
-- **A menu is born from its button and closes at once.** While it went away it would keep the focus,
-  and the next one opened in that time would close on its own. A dialog and a side panel, that comes
-  from its edge, do leave with a short movement. A pressed button gives a little.
+- **The line under the chosen tab grows in its place.** Segments and the sidebar only change color.
+- **What opens over the page comes in short and closes at once:** a menu from its button (160 ms), a
+  dialog (260 ms), a side panel from its edge (340 ms). While it went away it would keep the focus,
+  and the next one opened in that time would close on its own.
+- **What is touched answers:** a pressed button gives to 0.97 and a checkbox to 0.88; the knob of a
+  switch goes a bit past its place; a card that takes somewhere rises 2 px under the pointer.
 - **The ring of the focus never has a transition:** it is there at once.
-- **The sidebar changes width in one go and glides.** The page is laid out once: charts and tables
-  are not measured on every frame.
-- **Every time is written once.** How long the interface takes to answer is in the theme
-  (`durationScale`, `easingScale`), with all of it at zero with reduced motion (ADR 0141). When each
-  piece of an entrance has its turn is in `packages/widgets-kit/src/entrance.ts`, which takes its
-  curve from the theme.
+- **Every time is written once.** How long each movement takes is in the theme (`durationScale`,
+  `easingScale`), with all of it at zero with reduced motion (ADR 0141). When each piece of an
+  entrance has its turn is in `packages/widgets-kit/src/entrance.ts`.
 - **Everything ends before a second,** however late its turn: a turn that would end later comes
-  sooner. The rows of a list share the same time, so a short list is seen arriving one by one and a
-  long one does not take longer.
+  sooner.
 
 ## Consequences
 

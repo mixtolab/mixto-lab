@@ -126,11 +126,11 @@ export function openChart(
   };
   const arrived = () => {
     leading = false;
-    fitLabels();
-    unfolding?.again();
+    if (unfolding) unfolding.redraw(fitLabels);
+    else fitLabels();
   };
   if (typeof settings.motion === "object") {
-    unfolding = unfold(models(), drawingOf(chart), settings.motion);
+    unfolding = unfold(models, drawingOf(chart), settings.motion);
     const tips = lineTips(models());
     if (tips.length > 0) clearTips = leadLines(drawingOf(chart), tips, settings.motion, arrived);
     else arrived();
