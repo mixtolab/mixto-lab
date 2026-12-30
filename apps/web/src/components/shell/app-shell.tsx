@@ -1,6 +1,6 @@
 "use client";
 
-import { durationScale, easingScale } from "@mixto/core";
+import { durationScale, easingScale } from "@mixto/core/motion";
 import { ScreenEntrance } from "@mixto/widgets-kit/entrance-stage";
 import { PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
 import { usePathname } from "next/navigation";

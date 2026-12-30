@@ -6,7 +6,7 @@
  * only the way there is moved, with the browser's own animations and no `style` attribute (ADR
  * 0058). With reduced motion it is simply in its place.
  */
-import { durationScale, easingScale } from "@mixto/core";
+import { durationScale, easingScale } from "@mixto/core/motion";
 import { type RefObject, useLayoutEffect, useRef } from "react";
 
 const CHOSEN =

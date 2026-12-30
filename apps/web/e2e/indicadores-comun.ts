@@ -162,7 +162,7 @@ export async function comprobarVineta(page: Page, titulo: string): Promise<void>
 /** La caja justa del texto de la cifra que va dentro del arco del medidor, sin el aire de su línea. */
 export const cifraDelMedidor = (page: Page, titulo: string) =>
   celda(page, titulo)
-    .locator("svg + p > span")
+    .locator("svg ~ p > span")
     .evaluate((cifra) => {
       const rango = document.createRange();
       rango.selectNodeContents(cifra);

@@ -16,7 +16,7 @@
  * blocks it, ADR 0058): on finishing, nothing is left on the element. The final value is in the page
  * from the start; the count is drawn over it.
  */
-import { durationScale, easingScale } from "@mixto/core";
+import { durationScale, easingScale } from "@mixto/core/motion";
 import { createContext } from "react";
 import { toNumber } from "./numbers";
 
