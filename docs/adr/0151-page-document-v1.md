@@ -141,6 +141,8 @@ pass. The test «las reglas cruzadas esperan a que la estructura pase» pins it 
     of the workspace), `measure` (another measure of the same result) or `variable` (a variable of type
     `comparison`).
   - `rangeParam` says which parameter is shifted.
+  - `until: "same_point"` (version 4, [ADR 0308](0308-a-comparison-is-calculated-like-the-figure.md)) compares a period in progress only up to
+    the day that corresponds to today.
 
 **9. Variables, visibility and interaction.**
 
