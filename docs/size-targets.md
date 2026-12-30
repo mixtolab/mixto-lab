@@ -4,8 +4,8 @@ F0, task 17. Date: 2026-11-17. Status: hypothesis.
 
 Mixto Lab is installed on each customer's servers, and not all customers are the same
 size. These three sizes set what scale is measured against in every phase. They are
-**hypotheses**: nobody has measured them yet. Each phase measures against them at its close and
-corrects them with what it measured.
+**hypotheses**: with a whole page, only the rows per query of the small one have been measured. Each
+phase measures against them at its close and corrects them with what it measured.
 
 They are not limits. The app does not refuse to go past them; the caps that cut a query (rows,
 bytes, time) are configuration of each installation. A target says "with this it has to run
@@ -118,7 +118,16 @@ Which phase measures each measure first:
 
 ## Measurement log
 
-Each row is a real measurement, with the date and where it was measured. Empty until the close of F1.
+Each row is a real measurement, with the date and where it was measured.
 
-| Date | Phase | Size | Measure | Target | Measured | Notes |
-| ---- | ----- | ---- | ------- | ------ | -------- | ----- |
+The speed of a page is measured on the reference page: twelve widgets and 89,120 lines of sales, with one person. Each time is the
+median of the 95th percentiles of three rounds. How it is measured, where the time goes and what was not measured are in
+[ADR 0313](adr/0313-the-speed-of-a-page-is-measured-on-a-reference-page.md).
+
+| Date       | Phase | Size  | Measure                                | Target   | Measured | Notes                                                         |
+| ---------- | ----- | ----- | -------------------------------------- | -------- | -------- | ------------------------------------------------------------- |
+| 2026-12-30 | F2    | Small | Opening a page, from a saved copy      | 1,500 ms | 962 ms   | Mac M4 Pro, 24 GB. Meets it                                   |
+| 2026-12-30 | F2    | Small | Opening a page, from the cache         | 1,500 ms | 691 ms   | The same. Meets it                                            |
+| 2026-12-30 | F2    | Small | Changing a filter, from a saved copy   | 300 ms   | 640 ms   | The same. **Misses it**: it reads all the rows again          |
+| 2026-12-30 | F2    | Small | Changing a filter, from the cache      | 300 ms   | 355 ms   | The same. **Misses it** on going back to all; 277 on choosing |
+| 2026-12-30 | F2    | Small | Initial load of the viewer, compressed | 200 kB   | 198.7 kB | GitHub, at c38556a. Meets it by 1.3 kB                        |

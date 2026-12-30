@@ -291,11 +291,32 @@ describe("the results of a page that do not fit together", () => {
     const runner = runnerOf();
     const all = { ...figures(2), w2: [[null]], w3: [["0.00"]] };
     expect(await look(page, runner)).toEqual(all);
-    // The second time the two large ones go in turns: the light ones come out before the second.
+    // The second time the two large ones go in turns. The first is held until the light ones come
+    // out: they do not wait for it, however long it takes, and the second has not started.
+    let release = () => {};
+    const lightOnesOut = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const run = runner.run.bind(runner);
+    let started = 0;
+    vi.spyOn(runner, "run").mockImplementation(async (job, ...rest) => {
+      if (job.input.rows.length === LARGE.rows.length) {
+        started += 1;
+        await lightOnesOut;
+      }
+      return run(job, ...rest);
+    });
+    const before = source.activity.queries;
     const order: string[] = [];
-    for await (const { widget } of partsOf(page, runner)) order.push(widget);
-    expect(order.at(-1)).toBe("w1");
-    expect(order.toSorted()).toEqual(["w0", "w1", "w2", "w3"]);
+    for await (const { widget } of partsOf(page, runner)) {
+      order.push(widget);
+      if (order.length < 2) continue;
+      if (order.length === 2) expect(started).toBeLessThan(2);
+      release();
+    }
+    expect(order.slice(0, 2).toSorted()).toEqual(["w2", "w3"]);
+    expect(order.slice(2)).toEqual(["w0", "w1"]);
+    expect(source.activity.queries - before).toBe(4);
   });
 
   it("are also compared, each when it is its turn", async () => {

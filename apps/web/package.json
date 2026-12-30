@@ -16,6 +16,7 @@
     "reset-link": "tsx src/ops/reset-link-main.ts",
     "medir": "tsx e2e/medir-vara.ts",
     "medir:motor": "tsx e2e/medir-motor.ts",
+    "measure:page": "tsx e2e/measure-page.ts",
     "medir:vara": "tsx e2e/medir-vara-f1.ts",
     "medir:f1": "tsx e2e/medir-motor.ts && tsx e2e/medir-vara-f1.ts"
   },

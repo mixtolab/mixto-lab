@@ -32,6 +32,9 @@ Some of that time was spent on things nobody needed:
   20 seconds, and in one run the download of its system packages took 353: that run lasted 20 minutes.
 - Each suite checked the types of the packages it uses, which `Tipos` checks whole.
 
+- GitHub's `services:` brings the eight images one after another, 52 to 81 seconds, and holds the job
+  until they all answer. Only then does it install the repo and the browser, 40 to 50 more.
+
 The parts of the gate are well handed out: with the times of six runs, the longest one would take 420
 seconds, and 375 in a perfect split. What moves them is how fast the machine of the day is. Measuring the
 weights again would not help.
@@ -57,6 +60,11 @@ Option 4.
 - Only the suite of the packages and the parts of the gate install the browser, without the whole Chrome
   that nobody opens. If the test moves to another job, it fails there: it is not skipped.
 
+- `scripts/ci-services.sh` starts the services, all at once and in the background, while the job installs.
+  They are in `.github/test-services.yaml`. The job waits for them before its tests, and fails if they do
+  not answer.
+- `Compuerta` starts them only while the gate in main asks for them.
+
 Nothing stops being checked: `scripts/ci-test-jobs.test.mjs` asks turbo which packages each job runs, and
 fails if one is missing or repeated, or if a slice is.
 
@@ -66,6 +74,5 @@ fails if one is missing or repeated, or if a slice is.
   the last two wait little. The minutes of machine stay about the same: what the new jobs take to prepare
   is what was removed.
 - The longest test of `scripts/` is a single file of almost five minutes. No split goes below it.
-- `Compuerta` still starts the services, because the gate in main asks for them before anything. It runs
-  no test, so it does not use them. Removing them takes about a minute, and two pull requests: first the
-  gate has to stop asking.
+- `Compuerta` still starts the services until the gate in main says that joining uses none: it is a line in
+  `scripts/compuerta/servicios.mjs`, and it comes in its own pull request.
