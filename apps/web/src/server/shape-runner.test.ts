@@ -17,8 +17,14 @@ import { isAppError, loadConfig, type PageShape, SIZE_MACHINES, SIZE_NAMES } fro
 import { resultMemoryBytes, type ShapeContext, type ShapeRequest, shapeResult } from "@mixto/query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ShapeJob } from "./shape-protocol";
-import { ShapeRunner, type ShapeRunnerOptions, shapePoolOf } from "./shape-runner";
+import {
+  SHAPE_ATTEMPTS_MAX,
+  ShapeRunner,
+  type ShapeRunnerOptions,
+  shapePoolOf,
+} from "./shape-runner";
 import { compiledWorker, SHAPE_WORKER } from "./testing/compiled-worker";
+import { RoomFull } from "./worker-pool";
 
 const LOADER = { workerOptions: await compiledWorker(SHAPE_WORKER) };
 /**
@@ -535,6 +541,125 @@ describe("las filas de los pedidos en curso tienen tope", () => {
   });
 });
 
+describe("a request that can bring its rows again waits its turn (ADR 0309)", () => {
+  const count: ShapeRequest = {
+    shape: { measures: [{ name: "n", agg: "count_rows" }] },
+    slots: { campos: ["n"] },
+  };
+  /** 2,500 rows: only one fits in 1 MiB. */
+  const medium = () => jobOf(2_500, [["cuenta", count]]);
+  it("brings them again with the room already reserved, and says what they weighed", async () => {
+    const runner = runnerOf({ size: 1, rowsMb: 1 });
+    const weight = resultMemoryBytes(medium().input);
+    const seen: { reserved: number; waited: boolean }[] = [];
+    const ask = (key: string) =>
+      runner.inTurn({ owner: OWNER, key }, (place) => {
+        seen.push({ reserved: runner.reservedBytes(), waited: place.ticket !== undefined });
+        return runner.run(medium(), OWNER, undefined, place);
+      });
+    const both = await Promise.all([ask("uno"), ask("dos")]);
+    for (const outcomes of both) {
+      expect(outcomes.get("cuenta")).toMatchObject({ ok: true, result: { rows: [[2500]] } });
+    }
+    // Two attempts without knowing, and the one that did not fit again, with its room.
+    expect(seen.map(({ waited }) => waited)).toEqual([false, false, true]);
+    expect(seen[2]?.reserved).toBeGreaterThanOrEqual(weight);
+    expect(runner.reservedBytes()).toBe(0);
+    expect(runner.expectedWeight("uno")).toBeGreaterThanOrEqual(weight);
+    expect(runner.expectedWeight("otro")).toBe(0);
+    expect(runner.fitTogether(0, weight)).toBe(true);
+    expect(runner.fitTogether(weight, weight)).toBe(false);
+  });
+
+  it("does not remember what is light, and forgets the one that stopped being heavy", async () => {
+    const runner = runnerOf({ size: 1, rowsMb: 1 });
+    const ask = (rows: number) =>
+      runner.inTurn({ owner: OWNER, key: "ventas" }, (place) =>
+        runner.run(jobOf(rows, [["cuenta", count]]), OWNER, undefined, place),
+      );
+    await ask(2_500);
+    expect(runner.expectedWeight("ventas")).toBeGreaterThan(0);
+    await ask(2);
+    expect(runner.expectedWeight("ventas")).toBe(0);
+  });
+
+  it("several requests of one attempt use its room, one after another", async () => {
+    const runner = runnerOf({ size: 1, rowsMb: 1 });
+    let attempts = 0;
+    const several = () =>
+      runner.inTurn({ owner: OWNER }, async (place) => {
+        attempts += 1;
+        const rows: unknown[] = [];
+        for (const size of [1_000, 2_500, 10]) {
+          const job = jobOf(size, [["cuenta", count]]);
+          const outcome = (await runner.run(job, OWNER, undefined, place)).get("cuenta");
+          rows.push(outcome?.ok === true ? outcome.result.rows : outcome?.error.details);
+        }
+        return rows;
+      });
+    const expected = [[[1000]], [[2500]], [[10]]];
+    expect(await Promise.all([several(), several(), several()])).toEqual([
+      expected,
+      expected,
+      expected,
+    ]);
+    expect(attempts).toBeGreaterThan(3);
+    expect(runner.reservedBytes()).toBe(0);
+  });
+
+  it("what fails for another reason fails at once, and leaves nothing reserved", async () => {
+    const runner = runnerOf({ size: 1, rowsMb: 1 });
+    let attempts = 0;
+    const failing = runner.inTurn({ owner: OWNER }, async () => {
+      attempts += 1;
+      throw new Error("the source fell");
+    });
+    await expect(failing).rejects.toThrow("the source fell");
+    expect(attempts).toBe(1);
+    // Also when it fails the second time, with the room it had waited for.
+    const first = runner.run(medium(), OWNER);
+    const second = runner.inTurn({ owner: OWNER }, async (place) => {
+      if (place.ticket !== undefined) throw new Error("the source fell");
+      return runner.run(medium(), OWNER, undefined, place);
+    });
+    await expect(second).rejects.toThrow("the source fell");
+    await first;
+    expect(runner.reservedBytes()).toBe(0);
+  });
+
+  it("one that weighs more each time ends by failing, instead of asking the source forever", async () => {
+    const runner = runnerOf({ size: 1, rowsMb: 1 });
+    let attempts = 0;
+    const growing = runner.inTurn({ owner: OWNER }, async (place) => {
+      attempts += 1;
+      throw new RoomFull("shape_rows_full", (place.ticket?.bytes ?? 0) + 1_000, { max: 1 });
+    });
+    await expect(growing).rejects.toMatchObject({
+      code: "rate_limited",
+      details: { reason: "shape_rows_full" },
+    });
+    expect(attempts).toBe(SHAPE_ATTEMPTS_MAX);
+    expect(runner.reservedBytes()).toBe(0);
+  });
+
+  it("the deadline runs from the first turn: waiting behind one's own work does not use it up", async () => {
+    const runner = runnerOf({ size: 1, deadlineMs: 1_500 });
+    // The first one lasts longer than the deadline, which cuts it: by then the second one, which
+    // arrived with it and takes milliseconds, has waited its whole deadline. It has as many rows, so
+    // that its table is not ready first and it does not pass ahead.
+    const shapes = Array.from({ length: 80 }, (_, i): [string, ShapeRequest] => [`p${i}`, heavy]);
+    // Both are made before asking: they arrive at the same moment.
+    const jobs = [jobOf(30_000, shapes), jobOf(30_000, [["cuenta", count]])] as const;
+    const long = runner.run(jobs[0], OWNER);
+    const short = runner.run(jobs[1], OWNER);
+    expect((await long).get("p79")).toMatchObject({
+      ok: false,
+      error: { details: { max: 1_500 } },
+    });
+    expect((await short).get("cuenta")).toMatchObject({ ok: true });
+  }, 60_000);
+});
+
 describe("las filas de un pedido (ADR 0189)", () => {
   /** The garbage collector, to see what stays alive. */
   function collector(): () => void {
@@ -601,4 +726,35 @@ describe("las filas de un pedido (ADR 0189)", () => {
     for (const stop of stops) stop.abort();
     await Promise.allSettled([busy, ended]);
   }, 60_000);
+
+  it("nor while it waits for room: they are released before waiting (ADR 0309)", async () => {
+    const gc = collector();
+    const runner = runnerOf({ size: 1, rowsMb: 1 });
+    const stop = new AbortController();
+    // Another person fills the room until it is cut.
+    const shapes = Array.from({ length: 40 }, (_, i): [string, ShapeRequest] => [`p${i}`, heavy]);
+    const busy = runner.run(jobOf(2_500, shapes), "persona-b", stop.signal);
+    const reserved = runner.reservedBytes();
+    let rows: WeakRef<object> | undefined;
+    let attempts = 0;
+    const pending = runner.inTurn({ owner: OWNER }, (place) => {
+      attempts += 1;
+      const job = jobOf(2_500, [["pesada", heavy]]);
+      rows = new WeakRef(job.input.rows);
+      return runner.run(job, OWNER, stop.signal, place);
+    });
+    await expect
+      .poll(
+        () => {
+          gc();
+          return rows?.deref() !== undefined;
+        },
+        { timeout: 4_000 },
+      )
+      .toBe(false);
+    expect({ attempts, reserved: runner.reservedBytes() }).toEqual({ attempts: 1, reserved });
+    stop.abort();
+    await Promise.allSettled([busy, pending]);
+    expect(runner.reservedBytes()).toBe(0);
+  });
 });

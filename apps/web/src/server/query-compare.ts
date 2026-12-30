@@ -68,9 +68,9 @@ import {
   type QueryRunResponse,
   runQuery,
 } from "./query-run";
-import { SHAPED_RESULTS_MAX, type ShapeOutcome } from "./query-shape";
+import { resultKey, SHAPED_RESULTS_MAX, type ShapeOutcome } from "./query-shape";
 import type { AlignedComparison, ComparePlanSpec, CompareTask, ShapeJob } from "./shape-protocol";
-import { type ShapeRunner, shapeRunner } from "./shape-runner";
+import { type ShapePlace, type ShapeRunner, shapeRunner } from "./shape-runner";
 
 export interface ComparedShapeRequest {
   readonly shape: ShapeRequest;
@@ -228,6 +228,10 @@ export async function readRuleCalendar(
   }
 }
 
+/**
+ * Runs a dataset and compares its shapes. If its rows do not fit in memory now, it releases them,
+ * waits its turn and starts again from the beginning (`ShapeRunner.inTurn`, ADR 0309).
+ */
 export async function runComparedQuery(
   deps: ComparedQueryDeps,
   actor: Actor,
@@ -239,6 +243,23 @@ export async function runComparedQuery(
       details: { reason: "too_many_shapes", max: SHAPED_RESULTS_MAX },
     });
   }
+  const turn = {
+    owner: actor.userId,
+    key: resultKey(request.datasetId, request.params),
+    signal: request.signal,
+  };
+  return (request.runner ?? shapeRunner()).inTurn(turn, (place) =>
+    compareRows(deps, actor, workspaceId, request, place),
+  );
+}
+
+async function compareRows(
+  deps: ComparedQueryDeps,
+  actor: Actor,
+  workspaceId: string,
+  request: ComparedQueryRequest,
+  place: ShapePlace,
+): Promise<ComparedQueryResponse> {
   // The same instant for the two queries: «today» is a single one.
   const now = deps.now?.() ?? new Date();
   const at: QueryRunDeps = { ...deps, now: () => now };
@@ -531,6 +552,7 @@ export async function runComparedQuery(
             },
             actor.userId,
             request.signal,
+            place,
           );
     return { run: current.run, shaped };
   }

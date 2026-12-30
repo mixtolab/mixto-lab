@@ -8,7 +8,9 @@
  * nothing. That is why a shape cannot see data from another workspace, another connection or
  * another person: it only sees what `runQuery` delivered to whoever asks, in this same call.
  *
- * Several shapes of the same request come from a single result: at most one query to the source.
+ * Several shapes of the same request come from a single result: one query to the source. It is asked
+ * again only if its rows did not fit in memory: they are released and brought back when it is its
+ * turn (ADR 0309).
  *
  * A result that goes past the row cap is not enough to group, sort or cut. The shapes that need it
  * are calculated in the source (`shapeInSource`, ADR 0226): more queries, each through `runQuery`
@@ -18,6 +20,7 @@
  * anyone. They run in a fixed group of threads (`shape-runner.ts`, ADR 0175) with a cap on memory
  * and time, and are cut if whoever asks stops waiting.
  */
+import { createHash } from "node:crypto";
 import {
   type Actor,
   type AgentAnswer,
@@ -47,7 +50,7 @@ import {
   runQuery,
 } from "./query-run";
 import type { AlignedComparison } from "./shape-protocol";
-import { type ShapeRunner, shapeRunner } from "./shape-runner";
+import { type ShapePlace, type ShapeRunner, shapeRunner } from "./shape-runner";
 
 /**
  * How many shapes fit in a request: all the widgets of a page, each with its main shape and its
@@ -118,6 +121,37 @@ export interface ShapedQueryResponse {
   columnSettings: readonly ColumnSettings[];
 }
 
+/**
+ * What the result of a dataset with those parameters is called, to remember what it weighs
+ * (`ShapeRunner.expectedWeight`). It does not say whose it is: it is only a hint, and two people with
+ * different access to the rows can share it.
+ */
+export function resultKey(datasetId: string, params: unknown): string {
+  return createHash("sha256")
+    .update(JSON.stringify([datasetId, params ?? null]))
+    .digest("base64url");
+}
+
+/**
+ * What the results of a page weighed the last time, for whoever decides which ones to ask for at once
+ * (ADR 0309). It only says weights: the thread group is still used only from here.
+ */
+export function resultWeights(runner: ShapeRunner = shapeRunner()): {
+  /** In bytes; 0 if it is not known or was light. */
+  readonly of: (datasetId: string, params: unknown) => number;
+  /** Whether one person can have both in progress. */
+  readonly fitTogether: (inProgress: number, weight: number) => boolean;
+} {
+  return {
+    of: (datasetId, params) => runner.expectedWeight(resultKey(datasetId, params)),
+    fitTogether: (inProgress, weight) => runner.fitTogether(inProgress, weight),
+  };
+}
+
+/**
+ * Runs a dataset and applies the shapes to its rows. If the rows do not fit in memory now, it
+ * releases them, waits its turn and runs the dataset again (`ShapeRunner.inTurn`, ADR 0309).
+ */
 export async function runShapedQuery(
   deps: QueryRunDeps,
   actor: Actor,
@@ -125,6 +159,37 @@ export async function runShapedQuery(
   request: ShapedQueryRequest,
 ): Promise<ShapedQueryResponse> {
   if (typeof request.results !== "function") assertShapeCount(request.results);
+  const turn = {
+    owner: actor.userId,
+    key: resultKey(request.datasetId, request.params),
+    signal: request.signal,
+  };
+  const { shaped, truncated } = await (request.runner ?? shapeRunner()).inTurn(turn, (place) =>
+    shapeRows(deps, actor, workspaceId, request, place),
+  );
+  if (truncated === null) return shaped;
+  return shapeTruncated(deps, actor, workspaceId, request, shaped, truncated);
+}
+
+/** What is left to calculate in the source when the result came cut. */
+interface Truncated {
+  readonly columns: QueryRunResponse["columns"];
+  readonly kinds: ReturnType<typeof datetimeKinds>;
+  readonly inSource: readonly (readonly [string, ShapeRequest])[];
+  readonly context: ShapeContext;
+}
+
+/**
+ * The shapes that come from the rows of the query. What it returns does not name the rows, and
+ * waits for the shapes without keeping them (ADR 0189).
+ */
+async function shapeRows(
+  deps: QueryRunDeps,
+  actor: Actor,
+  workspaceId: string,
+  request: ShapedQueryRequest,
+  place: ShapePlace,
+): Promise<{ readonly shaped: ShapedQueryResponse; readonly truncated: Truncated | null }> {
   let columnSettings: readonly ColumnSettings[] = [];
   const result = await runQuery(deps, actor, workspaceId, {
     target: { kind: "dataset", datasetId: request.datasetId, source: "published" },
@@ -160,18 +225,24 @@ export async function runShapedQuery(
     },
     ...(request.fields === undefined ? {} : { fields: request.fields }),
   };
-  if (!result.truncated) {
-    // Without `await`: the rows do not stay in this function while the shapes run (ADR 0189).
-    return shapeAll(
-      request,
-      shapesOf(request, result),
-      result,
-      context,
-      actor.userId,
-      columnSettings,
-    );
-  }
-  return shapeTruncated(deps, actor, workspaceId, request, result, context, columnSettings);
+  const shapes = [...shapesOf(request, result)];
+  // With the result cut, the shapes that do not need all the rows run as always; the rest are
+  // calculated in the source.
+  const waits = ([, shape]: readonly [string, ShapeRequest]) =>
+    result.truncated && needsAllRows(shape);
+  const here = new Map(shapes.filter((shape) => !waits(shape)));
+  const truncated: Truncated | null = !result.truncated
+    ? null
+    : {
+        columns: result.columns,
+        kinds: datetimeKinds(result.columns, result.rows),
+        inSource: shapes.filter(waits),
+        context,
+      };
+  // Without `await`: the rows do not stay in this function while the shapes run (ADR 0189).
+  return shapeAll(request, here, result, context, actor.userId, columnSettings, place).then(
+    (shaped) => ({ shaped, truncated }),
+  );
 }
 
 function assertShapeCount(shapes: ReadonlyMap<string, ShapeRequest>): void {
@@ -196,65 +267,64 @@ const askedBy = ({ agent }: ShapedQueryRequest): Pick<QueryRunRequest, "origin" 
   agent === undefined ? { origin: "page" } : { origin: "agent", agentAnswer: agent.answer };
 
 /**
- * With the result cut: the shapes that do not need all the rows run as always; the rest are
- * calculated in the source, one by one (each query occupies a slot in the connection).
+ * With the result cut, the shapes that need all the rows: they are calculated in the source, one by
+ * one (each query occupies a slot in the connection), and each one waits its turn on its own.
  */
 async function shapeTruncated(
   deps: QueryRunDeps,
   actor: Actor,
   workspaceId: string,
   request: ShapedQueryRequest,
-  result: QueryRunResponse,
-  context: ShapeContext,
-  columnSettings: readonly ColumnSettings[],
+  response: ShapedQueryResponse,
+  { columns, kinds, inSource, context }: Truncated,
 ): Promise<ShapedQueryResponse> {
-  const shapes = [...shapesOf(request, result)];
-  const inSource = shapes.filter(([, shape]) => needsAllRows(shape));
-  const local = new Map(shapes.filter(([, shape]) => !needsAllRows(shape)));
-  const columns = result.columns;
-  const kinds = datetimeKinds(columns, result.rows);
-  const response = await shapeAll(request, local, result, context, actor.userId, columnSettings);
   const results = new Map(response.results);
   const runner = request.runner ?? shapeRunner();
-  const apply = async (input: ShapeInput, shape: ShapeRequest): Promise<ShapedResult> => {
-    const outcome = (
-      await runner.run(
-        { input, shapes: [["source", shape]], context },
-        actor.userId,
-        request.signal,
-      )
-    ).get("source");
-    if (outcome === undefined) throw new AppError("internal", "The shape did not come back");
-    if (!outcome.ok) throw outcome.error;
-    return outcome.result;
+  const summarize = async (shape: ShapeRequest, place: ShapePlace): Promise<ShapedResult> => {
+    const apply = async (input: ShapeInput, source: ShapeRequest): Promise<ShapedResult> => {
+      const outcome = (
+        await runner.run(
+          { input, shapes: [["source", source]], context },
+          actor.userId,
+          request.signal,
+          place,
+        )
+      ).get("source");
+      if (outcome === undefined) throw new AppError("internal", "The shape did not come back");
+      if (!outcome.ok) throw outcome.error;
+      return outcome.result;
+    };
+    const prepared = await shapeInSource({
+      columns,
+      datetimeKinds: kinds,
+      request: shape,
+      context,
+      run: async (pushdown) => {
+        let exactDecimals: number | undefined;
+        const answer = await runQuery(deps, actor, workspaceId, {
+          target: { kind: "dataset", datasetId: request.datasetId, source: "published" },
+          params: request.params,
+          ...askedBy(request),
+          pushdown,
+          pushdownColumns: columns,
+          onDialect: (dialect) => {
+            exactDecimals = dialect.exactNumbers?.decimals;
+          },
+          ...(request.signal === undefined ? {} : { signal: request.signal }),
+          ...(request.limits === undefined ? {} : { limits: request.limits }),
+          ...(request.page === undefined ? {} : { page: request.page }),
+        });
+        return { ...answer, exactDecimals };
+      },
+      shape: apply,
+    });
+    return apply(prepared.input, prepared.request);
   };
+  const turn = { owner: actor.userId, signal: request.signal };
   for (const [name, shape] of inSource) {
     try {
-      const prepared = await shapeInSource({
-        columns,
-        datetimeKinds: kinds,
-        request: shape,
-        context,
-        run: async (pushdown) => {
-          let exactDecimals: number | undefined;
-          const answer = await runQuery(deps, actor, workspaceId, {
-            target: { kind: "dataset", datasetId: request.datasetId, source: "published" },
-            params: request.params,
-            ...askedBy(request),
-            pushdown,
-            pushdownColumns: columns,
-            onDialect: (dialect) => {
-              exactDecimals = dialect.exactNumbers?.decimals;
-            },
-            ...(request.signal === undefined ? {} : { signal: request.signal }),
-            ...(request.limits === undefined ? {} : { limits: request.limits }),
-            ...(request.page === undefined ? {} : { page: request.page }),
-          });
-          return { ...answer, exactDecimals };
-        },
-        shape: apply,
-      });
-      results.set(name, { ok: true, result: await apply(prepared.input, prepared.request) });
+      const result = await runner.inTurn(turn, (place) => summarize(shape, place));
+      results.set(name, { ok: true, result });
     } catch (error) {
       // That one shape cannot be calculated does not leave the others without data. What belongs to
       // the whole request (stopping waiting, losing the permission) comes out as always and is
@@ -303,6 +373,7 @@ function shapeAll(
   context: ShapeContext,
   owner: string,
   columnSettings: readonly ColumnSettings[],
+  place: ShapePlace,
 ): Promise<ShapedQueryResponse> {
   if (shapes.size === 0) {
     return Promise.resolve({ run, results: new Map(), columnSettings });
@@ -315,6 +386,7 @@ function shapeAll(
     },
     owner,
     request.signal,
+    place,
   );
   return results.then((shaped) => ({ run, results: shaped, columnSettings }));
 }

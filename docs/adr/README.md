@@ -295,3 +295,4 @@ closed afterwards: the code rules.
 | 0304 | A page with sample data                                         | The team, 29-Dec      |
 | 0306 | The home says how things are                                    | The team, 29-Dec      |
 | 0308 | The desktop app keeps itself up to date                         | The team, 29-Dec      |
+| 0309 | The datasets of a page wait their turn                          | The team, 29-Dec      |

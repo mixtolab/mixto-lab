@@ -2,7 +2,13 @@ import { Worker } from "node:worker_threads";
 import { AppError } from "@mixto/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { compiledWorker } from "./testing/compiled-worker";
-import { TurnRequest, WorkerFailed, WorkerPool, type WorkerPoolOptions } from "./worker-pool";
+import {
+  RoomFull,
+  TurnRequest,
+  WorkerFailed,
+  WorkerPool,
+  type WorkerPoolOptions,
+} from "./worker-pool";
 
 const FILE = new URL("./testing/pool-worker.ts", import.meta.url);
 // The test thread is TypeScript (uses `serveJobs`): it runs compiled, as in `shape-runner.test.ts`.
@@ -36,6 +42,8 @@ function poolOf(options: Partial<WorkerPoolOptions> = {}, census?: Census): Work
     stepMs: 30_000,
     sliceMs: 0,
     bytesMax: MIB,
+    roomWaitMs: 30_000,
+    roomPatienceMs: 30_000,
     ...options,
   });
   pools.push(pool);
@@ -677,6 +685,181 @@ describe("lo que pesan los trabajos abiertos", () => {
     expect(turns).toBeGreaterThan(1);
     pool.release(job);
     expect(pool.reservedBytes()).toBe(0);
+  });
+});
+
+describe("waiting for room before having anything in memory (ADR 0309)", () => {
+  /** Who got in, in order: each entry is noted when its promise is fulfilled. */
+  function line(pool: WorkerPool) {
+    const order: string[] = [];
+    const enter = async (name: string, owner: string, bytes: number, signal?: AbortSignal) => {
+      const job = await pool.enter(owner, bytes, signal);
+      order.push(name);
+      return job;
+    };
+    return { order, enter };
+  }
+  /** Lets the already fulfilled promises run. */
+  const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+  it("gets in when the one in progress leaves, and weighs from then on", async () => {
+    const pool = poolOf({});
+    const { order, enter } = line(pool);
+    const first = pool.open(A.owner, 0.9 * MIB);
+    const next = enter("a2", A.owner, 0.8 * MIB);
+    await settle();
+    expect(order).toEqual([]);
+    expect(pool.reservedBytes()).toBe(0.9 * MIB);
+    pool.release(first);
+    // The room is reserved in the same act: nobody gets ahead between one and the other.
+    expect(pool.reservedBytes()).toBe(0.8 * MIB);
+    pool.release(await next);
+    expect(pool.reservedBytes()).toBe(0);
+  });
+
+  it("what fits gets in without waiting, and what would never fit fails at once", async () => {
+    const pool = poolOf({});
+    const job = await pool.enter(A.owner, MIB);
+    expect(pool.reservedBytes()).toBe(MIB);
+    await expect(pool.enter(B.owner, MIB + 1)).rejects.toMatchObject({
+      code: "validation_failed",
+      details: { reason: "shape_rows_too_big" },
+    });
+    pool.release(job);
+  });
+
+  it("another person gets in before the second one of whoever just left", async () => {
+    const pool = poolOf({});
+    const { order, enter } = line(pool);
+    const first = pool.open(A.owner, 0.9 * MIB);
+    const waiting = [
+      enter("a2", A.owner, 0.9 * MIB),
+      enter("a3", A.owner, 0.9 * MIB),
+      enter("b1", B.owner, 0.9 * MIB),
+      enter("b2", B.owner, 0.9 * MIB),
+    ];
+    pool.release(first);
+    await settle();
+    expect(order).toEqual(["b1"]);
+    // And from there they take turns.
+    for (const index of [2, 0, 3, 1]) {
+      const job = await waiting[index];
+      if (job !== undefined) pool.release(job);
+      await settle();
+    }
+    expect(order).toEqual(["b1", "a2", "b2", "a3"]);
+  });
+
+  it("a small one passes ahead of a large one, until the large one has waited its share", async () => {
+    const pool = poolOf({ roomPatienceMs: 40 });
+    const { order, enter } = line(pool);
+    const others = pool.open("persona-c", 0.4 * MIB);
+    const large = enter("large", A.owner, 0.9 * MIB);
+    pool.release(pool.open(B.owner, 0.1 * MIB));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    // From here on the room that is freed is for the large one: the small ones wait behind it.
+    expect(() => pool.open(B.owner, 0.1 * MIB)).toThrow(RoomFull);
+    const small = enter("small", B.owner, 0.1 * MIB);
+    await settle();
+    expect(order).toEqual([]);
+    pool.release(others);
+    await Promise.all([large, small]);
+    expect(order.toSorted()).toEqual(["large", "small"]);
+    expect(pool.reservedBytes()).toBeCloseTo(MIB, 0);
+  });
+
+  it("whoever waits behind their own work holds nobody back", async () => {
+    const pool = poolOf({ roomPatienceMs: 0 });
+    const { enter } = line(pool);
+    const mine = pool.open(A.owner, 0.6 * MIB);
+    const next = enter("a2", A.owner, 0.6 * MIB);
+    const theirs = pool.open(B.owner, 0.3 * MIB);
+    expect(pool.reservedBytes()).toBeCloseTo(0.9 * MIB, 0);
+    for (const job of [mine, theirs]) pool.release(job);
+    pool.release(await next);
+  });
+
+  it("the wait behind others runs out; the one behind one's own work does not", async () => {
+    const pool = poolOf({ roomWaitMs: 40 });
+    const { order, enter } = line(pool);
+    const mine = pool.open(A.owner, 0.9 * MIB);
+    const own = enter("a2", A.owner, 0.9 * MIB);
+    const refused = await rejection(pool.enter(B.owner, 0.9 * MIB));
+    expect(refused).toMatchObject({
+      code: "rate_limited",
+      details: { reason: "shape_rows_full", max: 1, waitMs: 40 },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(order).toEqual([]);
+    pool.release(mine);
+    pool.release(await own);
+    expect(order).toEqual(["a2"]);
+  });
+
+  it("whoever stops waiting leaves the line, and lets in those it was holding back", async () => {
+    const pool = poolOf({ roomPatienceMs: 0 });
+    const { order, enter } = line(pool);
+    const others = pool.open("persona-c", 0.4 * MIB);
+    const stop = new AbortController();
+    const large = rejection(enter("large", A.owner, 0.9 * MIB, stop.signal));
+    const small = enter("small", B.owner, 0.1 * MIB);
+    await settle();
+    expect(order).toEqual([]);
+    stop.abort();
+    expect(await large).toMatchObject({ code: "conflict", details: { reason: "cancelled" } });
+    for (const job of [await small, others]) pool.release(job);
+    expect(pool.reservedBytes()).toBe(0);
+    await expect(pool.enter(A.owner, 1, stop.signal)).rejects.toMatchObject({
+      details: { reason: "cancelled" },
+    });
+  });
+
+  it("the line has a cap, of everyone and of each person", async () => {
+    const pool = poolOf({ queueMax: 3, queuePerOwnerMax: 2 });
+    const mine = pool.open(A.owner, MIB);
+    const waiting = [A, A, B].map(({ owner }) => rejection(pool.enter(owner, MIB)));
+    // The third of the same person looks first at the cap of everyone, which is already full.
+    expect(await rejection(pool.enter(B.owner, MIB))).toMatchObject({
+      details: { reason: "shape_queue_full", max: 3 },
+    });
+    await pool.close();
+    for (const error of await Promise.all(waiting)) {
+      expect(error).toMatchObject({ details: { reason: "cancelled" } });
+    }
+    pool.release(mine);
+    const other = poolOf({ queueMax: 3, queuePerOwnerMax: 1 });
+    other.open(A.owner, MIB);
+    const first = rejection(other.enter(A.owner, MIB));
+    expect(await rejection(other.enter(A.owner, MIB))).toMatchObject({
+      details: { reason: "shape_person_queue_full", max: 1 },
+    });
+    await other.close();
+    await first;
+  });
+});
+
+describe("waiting for the thread that one's own work occupies (ADR 0309)", () => {
+  it("does not run out with `ownTurn`; behind another person it does", async () => {
+    const pool = poolOf({ size: 1, waitMs: 40 });
+    const door = gate();
+    const running = hold(pool, door);
+    await running.begun;
+    const parts: unknown[] = [];
+    const echo = (owner: string) =>
+      pool.run({ do: "echo", values: [owner] }, (value) => parts.push(value), {
+        owner,
+        ownTurn: true,
+      });
+    const mine = echo(A.owner);
+    expect(await rejection(echo(B.owner))).toMatchObject({
+      code: "rate_limited",
+      details: { reason: "shape_queue_timeout", waitMs: 40 },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(parts).toEqual([]);
+    door.open();
+    await Promise.all([running.finished, mine]);
+    expect(parts).toEqual([A.owner]);
   });
 });
 

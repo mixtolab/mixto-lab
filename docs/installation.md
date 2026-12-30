@@ -128,7 +128,7 @@ All three have to be different from each other. Optional ones, with their defaul
 | `QUERY_JOB_RESULT_HOURS`                                                              | 24                                                         | How many hours the result of a long query is kept before it is deleted                                                                                                                                                                                                                                                                                                                   |
 | `INSTALLATION_SIZE`                                                                   | `small`                                                    | The installation's size: `small`, `medium` or `large` ([size targets](size-targets.md)). It determines the default values of the three below                                                                                                                                                                                                                                             |
 | `SHAPE_WORKERS`, `SHAPE_WORKER_MEMORY_MB`                                             | the size's: 1 and 256 for small, 2 and 1024 for the others | Threads that compute the pages' shapes at the same time, in each instance, and the memory cap of each one in MiB (minimum 128). More threads, or more memory per thread, need more memory on the machine: with the size's values, the heaviest shape fits in what the size leaves for the app ([ADR 0175](adr/0175-shapes-run-in-threads.md))                                            |
-| `SHAPE_ROWS_MB`                                                                       | the size's: 96 for small, 768 for the others               | What the rows of the shape requests that are waiting or running can take up, added together, in MiB. A request that does not fit gets `rate_limited` immediately; one that would not fit even on its own returns its shapes as `shape_too_heavy`. If you raise `QUERY_MAX_ROWS` or `QUERY_MAX_RESULT_MB`, raise this one too and measure ([ADR 0175](adr/0175-shapes-run-in-threads.md)) |
+| `SHAPE_ROWS_MB`                                                                       | the size's: 96 for small, 768 for the others               | What the rows of the shape requests that are waiting or running can take up, added together, in MiB. A request that does not fit queues until it fits (ADR 0309); one that would not fit even on its own returns its shapes as `shape_too_heavy`. If you raise `QUERY_MAX_ROWS` or `QUERY_MAX_RESULT_MB`, raise this one too and measure ([ADR 0175](adr/0175-shapes-run-in-threads.md)) |
 
 **In the small size, not every result within the default limits can have shapes.** The query limits
 (`QUERY_MAX_ROWS` 100,000, `QUERY_MAX_RESULT_MB` 50) let through results whose rows take up more of
@@ -140,6 +140,12 @@ without being computed, and the page shows that error in those widgets. In the s
 63,000 rows of that width fit; 100,000 rows of about 8 mixed columns, even if they reach 50 MiB, do
 fit (they weigh 90). For all of them to fit, use the medium size or raise `SHAPE_ROWS_MB`, measuring
 first (ADR 0175 and [ADR 0189](adr/0189-the-shape-engine-works-by-columns.md)).
+
+**A page with several large datasets shows its figures in turns.** Those that do not fit together in
+`SHAPE_ROWS_MB` go one after another ([ADR 0309](adr/0309-the-datasets-of-a-page-wait-their-turn.md)).
+The one that has to wait is read again when its turn comes: from the saved copy, or from the source if the
+dataset has none. On an installation of the small size, a saved copy in the large datasets avoids those
+extra queries.
 
 **All instances with the same concurrency configuration.** Each instance applies the limits above
 (`QUERY_MAX_CONCURRENT`, `QUERY_MAX_PER_PERSON` and the queue) with the values it has. If two

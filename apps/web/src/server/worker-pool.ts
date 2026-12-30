@@ -25,9 +25,18 @@
  *   (`#execute`), not on waiting. The open jobs weigh at most `bytesMax`, added up, and an owner
  *   does not open a new one if they already have the half: a person does not leave the memory
  *   without room for others.
+ * - Whoever has nothing in memory yet can wait for room (`enter`, ADR 0309): it gets in as soon as
+ *   its weight fits. First the owner with less weight open; if they tie, the one who has gone
+ *   longest without getting in; and among those of one same owner, the one that arrived first. The
+ *   one that fits passes ahead of one that does not, until that one has waited `roomPatienceMs`:
+ *   from then on nobody passes ahead of it, so many small ones do not leave a big one out forever.
  *
  * Who cuts each wait, and in how long:
- * - A new job waiting for its turn: whoever asked (their signal) or, at most, `waitMs`.
+ * - A new job waiting for its turn: whoever asked (their signal) or, at most, `waitMs`. With
+ *   `ownTurn`, the time its owner has another job of theirs running does not count: waiting behind
+ *   one's own work is one's turn, not a full machine.
+ * - One waiting for room (`enter`): whoever asked or, at most, `roomWaitMs` without its owner having
+ *   any weight open.
  * - A job that continues (one opened with `open` that already had a thread): its signal, which is
  *   mandatory. Whoever continues a job puts its total deadline on it (`shape-runner.ts`).
  * - A job that runs: whoever asked (their signal, and the thread is terminated) or, if the thread
@@ -79,6 +88,10 @@ export interface WorkerPoolOptions {
   readonly sliceMs: number;
   /** The most the open jobs (`open`) weigh, added up, in bytes. */
   readonly bytesMax: number;
+  /** The most one waits for room (`enter`) while its owner has no weight open, in ms. */
+  readonly roomWaitMs: number;
+  /** How long others that fit pass ahead of one waiting for room, in ms. */
+  readonly roomPatienceMs: number;
 }
 
 /**
@@ -90,7 +103,12 @@ export interface WorkerJob {
   readonly bytes: number;
 }
 
-export type WorkerRunOptions =
+export type WorkerRunOptions = {
+  /** The time its owner has another job running does not count for `waitMs`. */
+  readonly ownTurn?: boolean | undefined;
+  /** It is given a thread: on each turn. */
+  readonly onTurn?: (() => void) | undefined;
+} & (
   | {
       /**
        * Whose the job is: the sharing looks at how many threads each owner has. A job of a single
@@ -110,7 +128,30 @@ export type WorkerRunOptions =
        * Whoever continues a job does not go through `waitMs`: their signal is what cuts the wait.
        */
       readonly signal: AbortSignal;
-    };
+    }
+);
+
+/**
+ * There is no room now for the weight of a job. `needed` is what it asked for: whoever releases its
+ * data can wait for that much with `WorkerPool.enter`.
+ */
+export class RoomFull extends AppError {
+  readonly needed: number;
+  constructor(
+    reason: "shape_rows_full" | "shape_person_rows_full",
+    needed: number,
+    details: { readonly max: number; readonly waitMs?: number },
+  ) {
+    super(
+      "rate_limited",
+      reason === "shape_rows_full"
+        ? "The shape jobs in progress fill the shape memory"
+        : "This person has too many shape jobs in progress",
+      { details: { reason, ...details } },
+    );
+    this.needed = needed;
+  }
+}
 
 /** Why a thread ended without finishing its job. */
 export type WorkerFailure =
@@ -214,6 +255,20 @@ interface Waiter {
   readonly resumed: boolean;
   readonly grant: (slot: Slot) => void;
   readonly refuse: (error: unknown) => void;
+  /** Its deadline starts again: a job of its same owner just left a thread. */
+  readonly restart: () => void;
+}
+
+/** Someone waiting for room (`enter`): it has nothing in memory yet. */
+interface Entrant {
+  readonly owner: string;
+  readonly bytes: number;
+  readonly seq: number;
+  readonly since: number;
+  readonly grant: (job: OpenJob) => void;
+  readonly refuse: (error: unknown) => void;
+  /** Its deadline starts again: its owner just released weight. */
+  readonly restart: () => void;
 }
 
 const MIB = 1024 * 1024;
@@ -257,6 +312,14 @@ export class WorkerPool {
    */
   #spared = 0;
   readonly #reservedBy = new Map<string, number>();
+  /** Those waiting for room, in arrival order. */
+  readonly #entrants: Entrant[] = [];
+  /**
+   * When each owner got in, in order (`#entries` grows on each one): the tie-break between those who
+   * wait. It only keeps the owners who have weight open or are waiting.
+   */
+  readonly #entered = new Map<string, number>();
+  #entries = 0;
 
   constructor(options: WorkerPoolOptions) {
     this.#options = options;
@@ -275,10 +338,11 @@ export class WorkerPool {
 
   /**
    * Opens a job of `bytes`: from now and until `release`, that weight counts for `bytesMax`. Throws
-   * `rate_limited` if it does not fit now (`shape_rows_full`), or if its owner already has the half
-   * open (`shape_person_rows_full`): what it asks is already in the process memory, and waiting does
-   * not free it; rejecting it does. Throws `validation_failed` (`shape_rows_too_big`) if it weighs
-   * more than `bytesMax` alone. It waits for nothing: it decides at once.
+   * `RoomFull` (`rate_limited`) if it does not fit now (`shape_rows_full`), or if its owner already
+   * has the half open (`shape_person_rows_full`): what it asks is already in the process memory, and
+   * waiting does not free it; rejecting it does. Whoever releases it can wait with `enter`. Throws
+   * `validation_failed` (`shape_rows_too_big`) if it weighs more than `bytesMax` alone. It waits for
+   * nothing: it decides at once.
    */
   open(owner: string, bytes: number): WorkerJob {
     return this.#admit(owner, bytes);
@@ -293,25 +357,162 @@ export class WorkerPool {
         details: { reason: "shape_rows_too_big", max: maxMb },
       });
     }
-    if (this.#reserved + bytes > max) {
-      throw new AppError("rate_limited", "The shape jobs in progress fill the shape memory", {
-        details: { reason: "shape_rows_full", max: maxMb },
-      });
-    }
+    const lacks =
+      this.#lacks(owner, bytes) ??
+      (bytes > 0 && this.#entrants.some((entrant) => this.#holdsDoor(entrant))
+        ? "shape_rows_full"
+        : undefined);
+    if (lacks !== undefined) throw new RoomFull(lacks, bytes, { max: maxMb });
+    return this.#place(owner, bytes);
+  }
+
+  /** Why a new job of `bytes` does not get in now, or nothing if it fits. */
+  #lacks(owner: string, bytes: number): "shape_rows_full" | "shape_person_rows_full" | undefined {
+    const max = this.#options.bytesMax;
+    if (this.#reserved + bytes > max) return "shape_rows_full";
     // The half is looked at before adding the new one: the first job of an owner gets in even if it
     // weighs more than the half (if not, a big one would never get in), and an owner does not add
     // another if they already have it.
-    if ((this.#reservedBy.get(owner) ?? 0) * 2 >= max && bytes > 0) {
-      throw new AppError("rate_limited", "This person has too many shape jobs in progress", {
-        details: { reason: "shape_person_rows_full", max: maxMb },
-      });
-    }
+    if (bytes > 0 && this.#weightOf(owner) * 2 >= max) return "shape_person_rows_full";
+    return undefined;
+  }
+
+  #weightOf(owner: string): number {
+    return this.#reservedBy.get(owner) ?? 0;
+  }
+
+  /** Adds an open job that is already known to fit. */
+  #place(owner: string, bytes: number): OpenJob {
     const job = new OpenJob(owner, bytes, this.#seq++);
     this.#open.add(job);
     this.#reserved += bytes;
-    this.#reservedBy.set(owner, (this.#reservedBy.get(owner) ?? 0) + bytes);
+    if (bytes > 0) {
+      this.#reservedBy.set(owner, this.#weightOf(owner) + bytes);
+      this.#entered.set(owner, ++this.#entries);
+    }
     this.#makeRoom();
     return job;
+  }
+
+  /**
+   * Opens a job of `bytes` as soon as it fits: now, or when those in progress leave room. It is for
+   * whoever has nothing in memory yet (or released it): waiting with the data in hand would not free
+   * anything, and that is why `open` does not wait. Its weight counts from when it gets in, before
+   * the data arrives: what it was told fits is still true when it brings it.
+   *
+   * It fails like `open` if it weighs more than `bytesMax` alone, with `rate_limited` if there are too
+   * many waiting or if `roomWaitMs` go by without its owner having any weight open, and with
+   * `cancelled` if whoever asks stops waiting. Behind work of its same owner it waits for as long as
+   * that work lasts, which has its own deadline.
+   */
+  enter(owner: string, bytes: number, signal?: AbortSignal): Promise<WorkerJob> {
+    if (signal?.aborted) return Promise.reject(cancelled());
+    let full: RoomFull;
+    try {
+      return Promise.resolve(this.#admit(owner, bytes));
+    } catch (error) {
+      if (!(error instanceof RoomFull)) return Promise.reject(error);
+      full = error;
+    }
+    const mine = this.#entrants.filter((entrant) => entrant.owner === owner).length;
+    const refused = this.#queueFull(this.#entrants.length, mine);
+    if (refused !== undefined) return Promise.reject(refused);
+    const { roomWaitMs } = this.#options;
+    return new Promise<WorkerJob>((resolve, reject) => {
+      let timer: NodeJS.Timeout | undefined;
+      const leave = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+        const at = this.#entrants.indexOf(entrant);
+        if (at >= 0) this.#entrants.splice(at, 1);
+      };
+      const arm = () => {
+        clearTimeout(timer);
+        timer = setTimeout(expire, roomWaitMs);
+      };
+      const refuse = (error: unknown) => {
+        leave();
+        reject(error);
+        this.#forgetEntry(owner);
+        // It may have been holding the door for others that do fit.
+        this.#letIn();
+      };
+      const expire = () => {
+        if (this.#weightOf(owner) > 0) arm();
+        else {
+          const reason =
+            full.details.reason === "shape_person_rows_full"
+              ? full.details.reason
+              : "shape_rows_full";
+          refuse(
+            new RoomFull(reason, bytes, {
+              max: Math.floor(this.#options.bytesMax / MIB),
+              waitMs: roomWaitMs,
+            }),
+          );
+        }
+      };
+      const onAbort = () => refuse(cancelled());
+      const entrant: Entrant = {
+        owner,
+        bytes,
+        seq: this.#seq++,
+        since: performance.now(),
+        grant: (job) => {
+          leave();
+          resolve(job);
+        },
+        refuse,
+        restart: arm,
+      };
+      arm();
+      signal?.addEventListener("abort", onAbort, { once: true });
+      this.#entrants.push(entrant);
+    });
+  }
+
+  /**
+   * Whether nobody passes ahead of one that waits: it has waited long, and it is the others who do
+   * not leave it room. Behind work of its same owner it holds nobody: it has its share already.
+   */
+  #holdsDoor({ owner, bytes, since }: Entrant): boolean {
+    const own = this.#weightOf(owner);
+    const max = this.#options.bytesMax;
+    if (own + bytes > max || own * 2 >= max) return false;
+    return performance.now() - since >= this.#options.roomPatienceMs;
+  }
+
+  /** Lets in, in order, all those waiting for room that now fit. */
+  #letIn(): void {
+    for (;;) {
+      const next = this.#nextIn();
+      if (next === undefined) return;
+      next.grant(this.#place(next.owner, next.bytes));
+    }
+  }
+
+  #nextIn(): Entrant | undefined {
+    const line = this.#entrants
+      .map((entrant) => ({
+        entrant,
+        weight: this.#weightOf(entrant.owner),
+        entered: this.#entered.get(entrant.owner) ?? 0,
+      }))
+      .sort(
+        (a, b) => a.weight - b.weight || a.entered - b.entered || a.entrant.seq - b.entrant.seq,
+      );
+    for (const { entrant } of line) {
+      if (this.#lacks(entrant.owner, entrant.bytes) === undefined) return entrant;
+      if (this.#holdsDoor(entrant)) return undefined;
+    }
+    return undefined;
+  }
+
+  /** Forgets when an owner got in, if they no longer have weight open or wait for room. */
+  #forgetEntry(owner: string): void {
+    if (this.#reservedBy.has(owner)) return;
+    if (this.#entrants.some((entrant) => entrant.owner === owner)) return;
+    this.#entered.delete(owner);
   }
 
   /**
@@ -337,13 +538,11 @@ export class WorkerPool {
     }
     const more = bytes - job.bytes;
     if (this.#reserved + more > max) {
-      throw new AppError("rate_limited", "The shape jobs in progress fill the shape memory", {
-        details: { reason: "shape_rows_full", max: maxMb },
-      });
+      throw new RoomFull("shape_rows_full", bytes, { max: maxMb });
     }
     job.bytes = bytes;
     this.#reserved += more;
-    this.#reservedBy.set(job.owner, (this.#reservedBy.get(job.owner) ?? 0) + more);
+    this.#reservedBy.set(job.owner, this.#weightOf(job.owner) + more);
     this.#makeRoom();
   }
 
@@ -391,9 +590,13 @@ export class WorkerPool {
     this.#spared -= job.spare;
     job.spare = 0;
     job.evict = undefined;
-    const left = (this.#reservedBy.get(job.owner) ?? 0) - job.bytes;
+    if (job.bytes === 0) return;
+    const left = this.#weightOf(job.owner) - job.bytes;
     if (left > 0) this.#reservedBy.set(job.owner, left);
     else this.#reservedBy.delete(job.owner);
+    for (const entrant of this.#entrants) if (entrant.owner === job.owner) entrant.restart();
+    this.#letIn();
+    this.#forgetEntry(job.owner);
   }
 
   /**
@@ -415,12 +618,12 @@ export class WorkerPool {
       if (!(job instanceof OpenJob) || !this.#open.has(job) || job.turning) {
         throw new Error("The job is not open in this pool, or it already has a turn");
       }
-      await this.#turn(job, request, onPart, signal);
+      await this.#turn(job, request, onPart, options);
       return;
     }
     const job = this.#admit(options.owner, 0);
     try {
-      await this.#turn(job, request, onPart, signal);
+      await this.#turn(job, request, onPart, options);
     } finally {
       this.release(job);
     }
@@ -430,21 +633,23 @@ export class WorkerPool {
     job: OpenJob,
     request: unknown,
     onPart: (value: unknown) => void,
-    signal: AbortSignal | undefined,
+    { signal, ownTurn = false, onTurn }: WorkerRunOptions,
   ): Promise<void> {
     job.turning = true;
     try {
-      const slot = await this.#take(job, signal);
+      const slot = await this.#take(job, signal, ownTurn);
       job.started = true;
       try {
         // The signal may have been cut between the thread being given and now: nothing is sent to
         // it.
         if (signal?.aborted) throw cancelled();
+        onTurn?.();
         await this.#execute(slot, request, onPart, signal);
       } finally {
         // A thread that no longer serves (it ended, fell or we cut it) leaves its place when it
         // exits.
         if (this.#slots.has(slot)) slot.owner = undefined;
+        for (const waiter of this.#queue) if (waiter.owner === job.owner) waiter.restart();
         this.#dispatch();
       }
     } finally {
@@ -459,7 +664,8 @@ export class WorkerPool {
     this.#reserved = 0;
     this.#spared = 0;
     this.#reservedBy.clear();
-    const waiting = this.#queue.splice(0);
+    this.#entered.clear();
+    const waiting = [...this.#queue.splice(0), ...this.#entrants.splice(0)];
     for (const waiter of waiting) waiter.refuse(cancelled());
     const slots = [...this.#slots];
     this.#slots.clear();
@@ -512,8 +718,24 @@ export class WorkerPool {
     return slot;
   }
 
+  /** The failure of one more that waits, if there are already too many, of everyone or of its owner. */
+  #queueFull(waiting: number, mine: number): AppError | undefined {
+    const { queueMax, queuePerOwnerMax } = this.#options;
+    if (waiting >= queueMax) {
+      return new AppError("rate_limited", "Too many shape jobs are waiting", {
+        details: { reason: "shape_queue_full", max: queueMax },
+      });
+    }
+    if (mine >= queuePerOwnerMax) {
+      return new AppError("rate_limited", "This person has too many shape jobs waiting", {
+        details: { reason: "shape_person_queue_full", max: queuePerOwnerMax },
+      });
+    }
+    return undefined;
+  }
+
   /** A free thread, a new one if there is room, or a place in the queue. */
-  #take(job: OpenJob, signal: AbortSignal | undefined): Promise<Slot> {
+  #take(job: OpenJob, signal: AbortSignal | undefined, ownTurn: boolean): Promise<Slot> {
     const { owner } = job;
     const resumed = job.started;
     // With someone waiting there is no free thread or place (`#dispatch` shares them out at once),
@@ -531,22 +753,10 @@ export class WorkerPool {
       }
     }
     if (!resumed) {
-      const fresh = this.#queue.filter((waiter) => !waiter.resumed).length;
-      if (fresh >= this.#options.queueMax) {
-        return Promise.reject(
-          new AppError("rate_limited", "Too many shape jobs are waiting", {
-            details: { reason: "shape_queue_full", max: this.#options.queueMax },
-          }),
-        );
-      }
-      const mine = this.#queue.filter((waiter) => !waiter.resumed && waiter.owner === owner).length;
-      if (mine >= this.#options.queuePerOwnerMax) {
-        return Promise.reject(
-          new AppError("rate_limited", "This person has too many shape jobs waiting", {
-            details: { reason: "shape_person_queue_full", max: this.#options.queuePerOwnerMax },
-          }),
-        );
-      }
+      const fresh = this.#queue.filter((waiter) => !waiter.resumed);
+      const mine = fresh.filter((waiter) => waiter.owner === owner).length;
+      const refused = this.#queueFull(fresh.length, mine);
+      if (refused !== undefined) return Promise.reject(refused);
     }
     return new Promise<Slot>((resolve, reject) => {
       let timer: NodeJS.Timeout | undefined;
@@ -556,6 +766,20 @@ export class WorkerPool {
         const at = this.#queue.indexOf(waiter);
         if (at >= 0) this.#queue.splice(at, 1);
         this.#askTurns();
+      };
+      const arm = () => {
+        clearTimeout(timer);
+        timer = setTimeout(expire, this.#options.waitMs);
+      };
+      const expire = () => {
+        if (ownTurn && this.#busyOf(owner) > 0) arm();
+        else {
+          waiter.refuse(
+            new AppError("rate_limited", "A shape job waited too long for a free worker", {
+              details: { reason: "shape_queue_timeout", waitMs: this.#options.waitMs },
+            }),
+          );
+        }
       };
       const waiter: Waiter = {
         owner,
@@ -569,19 +793,12 @@ export class WorkerPool {
           leave();
           reject(error);
         },
+        restart: () => {
+          if (!resumed && ownTurn) arm();
+        },
       };
       const onAbort = () => waiter.refuse(cancelled());
-      if (!resumed) {
-        timer = setTimeout(
-          () =>
-            waiter.refuse(
-              new AppError("rate_limited", "A shape job waited too long for a free worker", {
-                details: { reason: "shape_queue_timeout", waitMs: this.#options.waitMs },
-              }),
-            ),
-          this.#options.waitMs,
-        );
-      }
+      if (!resumed) arm();
       signal?.addEventListener("abort", onAbort, { once: true });
       this.#queue.push(waiter);
       this.#askTurns();

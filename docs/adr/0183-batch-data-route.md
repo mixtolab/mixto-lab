@@ -81,6 +81,9 @@ queries per person, so a page with many datasets does not reject itself by filli
 of its connection. Those waiting are at most the joins of the page (one per widget at most,
 `PAGE_MAX_WIDGETS`), so that list has a cap.
 
+_Note of 2026-12-29:_ by [ADR 0309](0309-the-datasets-of-a-page-wait-their-turn.md), the joins already
+known not to fit together in memory are not asked for at once, and the one that does not fit waits its turn.
+
 **6. A widget that fails does not bring down the others.** The error of a join (the source, the permission) belongs
 to its widgets; that of a shape, to its widget. A widget draws all its shapes or none: if
 an additional one fails, it comes out with an error whole (a missing totals row would deceive). `forbidden` comes out

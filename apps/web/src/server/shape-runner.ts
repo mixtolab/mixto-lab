@@ -8,8 +8,8 @@
  * shape it is doing (when the slice has already taken `SHAPE_SLICE_MS`), it is that person's turn, and
  * what is left of the request goes back to the queue. Between the requests of one same person there
  * are no turns: the first goes on until it finishes. Each request has a total deadline,
- * `SHAPE_DEADLINE_MS`: past it, the shapes that are missing come out with `shape_too_heavy` and
- * `skipped: true`, and those that already came out stay.
+ * `SHAPE_DEADLINE_MS` from its first turn: past it, the shapes that are missing come out with
+ * `shape_too_heavy` and `skipped: true`, and those that already came out stay.
  *
  * A request does not keep its rows: on arriving it passes them to a column table (ADR 0189), and from
  * there only the table lives in the process memory while the request is in progress, whether waiting
@@ -19,6 +19,12 @@
  * (`shape_rows_full`, or `shape_person_rows_full` if its person already has the half) at once, and its
  * rows are freed. One that would not fit even alone comes out with its shapes in `shape_too_heavy`
  * (`limit: "rows"`, `skipped: true`).
+ *
+ * Whoever knows how to bring its rows again does not have to fail (`inTurn`, ADR 0309): it releases
+ * them, waits for room for what they weighed, and brings them with that room already reserved. That
+ * is how the datasets of a page wait for each other. The wait behind work of the same person has no
+ * deadline of its own, neither for room nor for a thread: that work has its own, and each request
+ * counts `SHAPE_DEADLINE_MS` from its first turn.
  *
  * The shapes that are compared (ADR 0264) also carry the results of their other periods. The
  * comparison never leaves a shape without its current data, neither of this request nor of another:
@@ -67,6 +73,7 @@ import {
   type ShapeJob,
 } from "./shape-protocol";
 import {
+  RoomFull,
   TurnRequest,
   WorkerFailed,
   type WorkerJob,
@@ -83,8 +90,26 @@ export const SHAPE_QUEUE_PER_PERSON = PAGE_MAX_DATASETS;
  * New requests waiting for a thread, adding up everyone: one person does not occupy more than half.
  */
 export const SHAPE_QUEUE_MAX = 2 * SHAPE_QUEUE_PER_PERSON;
-/** The most a new request waits for its first turn, in ms. */
+/** The most a new request waits for its first turn while its person has none running, in ms. */
 export const SHAPE_WAIT_MS = 15_000;
+/**
+ * The most a request waits for room for its rows while its person has none in progress, in ms
+ * (`inTurn`). What takes up the room is others' work, and each one lasts at most
+ * `SHAPE_DEADLINE_MS` once it runs.
+ */
+export const SHAPE_ROOM_WAIT_MS = 60_000;
+/** How long smaller requests pass ahead of one that waits for room, in ms. */
+export const SHAPE_ROOM_PATIENCE_MS = 5_000;
+/**
+ * How many times one same request brings its rows before giving up. Two are enough if what it brings
+ * weighs the same both times; the others are for a result that grows meanwhile, or that is made of
+ * several requests.
+ */
+export const SHAPE_ATTEMPTS_MAX = 5;
+/** How many results it is remembered what they weighed (`expectedWeight`). */
+const WEIGHTS_MAX = 500;
+/** A result is remembered if it takes up at least this part of `rowsMb`: the others always fit. */
+const HEAVY_PART = 1 / 8;
 /** The most a shape takes, in ms. */
 export const SHAPE_STEP_MS = 30_000;
 /**
@@ -95,7 +120,7 @@ export const SHAPE_STEP_MS = 30_000;
  */
 export const SHAPE_SLICE_MS = 1_000;
 /**
- * The most a whole request lasts, from when it arrives, in ms. Past it, the shapes that are missing
+ * The most a whole request lasts, from its first turn, in ms. Past it, the shapes that are missing
  * come out with `shape_too_heavy` (`limit: "time"`, `skipped: true`) and those that already came
  * out stay.
  */
@@ -106,9 +131,17 @@ export const SHAPE_RESTARTS_MAX = 3;
 export interface ShapeRunnerOptions
   extends Pick<
     WorkerPoolOptions,
-    "size" | "memoryMb" | "queueMax" | "queuePerOwnerMax" | "waitMs" | "stepMs" | "sliceMs"
+    | "size"
+    | "memoryMb"
+    | "queueMax"
+    | "queuePerOwnerMax"
+    | "waitMs"
+    | "stepMs"
+    | "sliceMs"
+    | "roomWaitMs"
+    | "roomPatienceMs"
   > {
-  /** The most a whole request lasts, in ms. */
+  /** The most a whole request lasts, from its first turn, in ms. */
   readonly deadlineMs: number;
   /**
    * The most the rows of the requests in progress take up, added up, in MiB (`resultMemoryBytes`).
@@ -149,6 +182,8 @@ const DEFAULTS = {
   waitMs: SHAPE_WAIT_MS,
   stepMs: SHAPE_STEP_MS,
   sliceMs: SHAPE_SLICE_MS,
+  roomWaitMs: SHAPE_ROOM_WAIT_MS,
+  roomPatienceMs: SHAPE_ROOM_PATIENCE_MS,
   deadlineMs: SHAPE_DEADLINE_MS,
 } as const;
 
@@ -230,6 +265,57 @@ function uncompared(
   return done;
 }
 
+/** Who asks for a turn (`ShapeRunner.inTurn`). */
+export interface ShapeTurn {
+  readonly owner: string;
+  /** What the result is called to remember what it weighs; without it, it is not remembered. */
+  readonly key?: string | undefined;
+  readonly signal?: AbortSignal | undefined;
+}
+
+/**
+ * One attempt of `ShapeRunner.inTurn`: with it, its requests use the room it waited for. They run one
+ * after another, as those of one attempt do; at once, their weights add up.
+ */
+export class ShapePlace {
+  /** The room it waited for; the first attempt has none, and each request opens its own. */
+  readonly ticket: WorkerJob | undefined;
+  /** What its requests in progress take up of that room. */
+  used = 0;
+  /** The most they took up at once. */
+  most = 0;
+  constructor(ticket: WorkerJob | undefined) {
+    this.ticket = ticket;
+  }
+}
+
+/** The room of one request: its job in the group, and what it takes up of its place. */
+interface Room {
+  readonly job: WorkerJob;
+  readonly place: ShapePlace | undefined;
+  bytes: number;
+}
+
+/** The total deadline of a request: it runs from `start`, and starting it again restarts it. */
+class Deadline {
+  readonly #ms: number;
+  readonly #abort = new AbortController();
+  #timer: NodeJS.Timeout | undefined;
+  constructor(ms: number) {
+    this.#ms = ms;
+  }
+  get signal(): AbortSignal {
+    return this.#abort.signal;
+  }
+  start(): void {
+    this.stop();
+    this.#timer = setTimeout(() => this.#abort.abort(), this.#ms);
+  }
+  stop(): void {
+    clearTimeout(this.#timer);
+  }
+}
+
 /** The review of a page: each widget with data, or the cap that did not let it finish. */
 export type ReviewOutcome =
   | { readonly ok: true; readonly widgets: ReadonlyMap<number, WidgetDataCheck> }
@@ -238,6 +324,8 @@ export type ReviewOutcome =
 export class ShapeRunner {
   readonly #options: ShapeRunnerOptions;
   readonly #pool: WorkerPool;
+  /** What each heavy result weighed the last time, the most recent at the end. */
+  readonly #weights = new Map<string, number>();
 
   /**
    * `size`, `memoryMb` and `rowsMb` come from the installation (`shapePoolOf`): there is no factory value
@@ -260,8 +348,14 @@ export class ShapeRunner {
       waitMs: this.#options.waitMs,
       stepMs: this.#options.stepMs,
       sliceMs: this.#options.sliceMs,
-      bytesMax: this.#options.rowsMb * 1024 * 1024,
+      bytesMax: this.#bytesMax,
+      roomWaitMs: this.#options.roomWaitMs,
+      roomPatienceMs: this.#options.roomPatienceMs,
     });
+  }
+
+  get #bytesMax(): number {
+    return this.#options.rowsMb * 1024 * 1024;
   }
 
   /** What the rows of the requests in progress take up, added up, in bytes. */
@@ -275,6 +369,60 @@ export class ShapeRunner {
 
   close(): Promise<void> {
     return this.#pool.close();
+  }
+
+  /**
+   * What the result with that name weighed the last time, in bytes, or 0 if it is not known or was
+   * light. It is only a hint, to not ask at once for what will not fit together.
+   */
+  expectedWeight(key: string): number {
+    return this.#weights.get(key) ?? 0;
+  }
+
+  /** Whether one same person can have both weights in progress at once (`WorkerPool.open`). */
+  fitTogether(inProgress: number, weight: number): boolean {
+    const max = this.#bytesMax;
+    return inProgress === 0 || (inProgress * 2 < max && inProgress + weight <= max);
+  }
+
+  #remember(key: string, weight: number): void {
+    this.#weights.delete(key);
+    if (weight < this.#bytesMax * HEAVY_PART) return;
+    this.#weights.set(key, weight);
+    const [oldest] = this.#weights.keys();
+    if (this.#weights.size > WEIGHTS_MAX && oldest !== undefined) this.#weights.delete(oldest);
+  }
+
+  /**
+   * Brings rows and applies shapes to them (`attempt`), waiting for its turn if they do not fit among
+   * those of the requests in progress (ADR 0309). The first time it brings them without asking: what
+   * they weigh is not known until they are here. If they do not fit, `run` rejects them, `attempt`
+   * ends and its rows are freed; then it waits for that room, which is reserved for it before
+   * bringing them again. Nothing waits with its rows in hand.
+   *
+   * `attempt` passes its `place` to each `run`, one after another, and does not keep the rows. It can
+   * run more than once: it cannot leave anything done halfway. It fails like `attempt`; and with
+   * `rate_limited` if the room does not come (`SHAPE_ROOM_WAIT_MS`).
+   */
+  async inTurn<T>(
+    { owner, key, signal }: ShapeTurn,
+    attempt: (place: ShapePlace) => Promise<T>,
+  ): Promise<T> {
+    let needed = 0;
+    for (let left = SHAPE_ATTEMPTS_MAX - 1; ; left -= 1) {
+      const ticket = needed === 0 ? undefined : await this.#pool.enter(owner, needed, signal);
+      const place = new ShapePlace(ticket);
+      try {
+        const result = await attempt(place);
+        if (key !== undefined) this.#remember(key, place.most);
+        return result;
+      } catch (error) {
+        if (!(error instanceof RoomFull) || left === 0) throw error;
+        needed = Math.max(needed, place.most, error.needed);
+      } finally {
+        if (ticket !== undefined) this.#pool.release(ticket);
+      }
+    }
   }
 
   /**
@@ -339,7 +487,8 @@ export class ShapeRunner {
    * group shares the threads between owners. It is cut by the signal of whoever asks (it fails with
    * `cancelled`) and the total deadline of the request (the missing shapes come out with
    * `shape_too_heavy`). If its rows do not fit now among those of the requests in progress, it fails
-   * with `rate_limited` without waiting.
+   * with `rate_limited` without waiting: whoever can bring them again asks inside `inTurn`, and
+   * passes its `place`.
    *
    * The request is opened with the weight of its rows before returning the promise (that way
    * `rate_limited` comes out at once), and the rows are passed to a column table in batches that
@@ -348,23 +497,24 @@ export class ShapeRunner {
    * only keeps the table: whoever asks can release the rows as soon as they call (`runShapedQuery`
    * does not keep them while it waits), and nothing here keeps them after building it. On each
    * slice, the thread receives a copy of the table that is transferred without going through
-   * structured clone and that it detaches on finishing. The total deadline runs from when the
-   * request is opened: it also cuts the building.
+   * structured clone and that it detaches on finishing. The total deadline cuts the building, and
+   * starts again with the first turn: what it waits for a thread does not count, because the group
+   * already bounds it (`waitMs`, and the deadline of whoever goes ahead).
    */
   run(
     job: ShapeJob,
     owner: string,
     signal?: AbortSignal | undefined,
+    place?: ShapePlace | undefined,
   ): Promise<Map<string, ShapeOutcome>> {
     try {
       if (signal?.aborted) throw cancelledError();
       const rowsBytes = resultMemoryBytes(job.input);
-      const max = this.#options.rowsMb * 1024 * 1024;
       // What would not fit even alone is not built: it comes out as `shape_rows_too_big` without
       // passing to the table.
-      if (rowsBytes > max) return Promise.resolve(this.#tooBig(job.shapes));
+      if (rowsBytes > this.#bytesMax) return Promise.resolve(this.#tooBig(job.shapes));
       const { shapes, context } = job;
-      const opened = this.#open(owner, shapes, rowsBytes);
+      const opened = this.#open(owner, shapes, rowsBytes, place);
       if (opened instanceof Map) return Promise.resolve(opened);
       const comparing = job.compare === undefined ? undefined : new Comparing(job.compare);
       const full = () => heavyError("rows", this.#options.rowsMb, true);
@@ -373,15 +523,15 @@ export class ShapeRunner {
       const spare = (bytes: number) => {
         if (comparing === undefined || comparing.tasks.size === 0) return;
         const drop = () => comparing.drop(full);
-        if (!this.#pool.spare(opened, bytes, drop)) {
+        if (!this.#pool.spare(opened.job, bytes, drop)) {
           drop();
-          this.#pool.spare(opened, 0, drop);
+          this.#pool.spare(opened.job, 0, drop);
         }
       };
       spare(comparing?.rowsBytes() ?? 0);
       const { deadlineMs } = this.#options;
-      const deadline = new AbortController();
-      const timer = setTimeout(() => deadline.abort(), deadlineMs);
+      const deadline = new Deadline(deadlineMs);
+      deadline.start();
       const cut =
         signal === undefined ? deadline.signal : AbortSignal.any([signal, deadline.signal]);
       // No function from here on names `job`: what waits does not keep the rows.
@@ -392,8 +542,8 @@ export class ShapeRunner {
       return packing.then(
         (packed) => {
           const release = () => {
-            clearTimeout(timer);
-            this.#pool.release(opened);
+            deadline.stop();
+            this.#release(opened);
             releasePacked(packed);
             comparing?.drop(full);
           };
@@ -410,12 +560,13 @@ export class ShapeRunner {
             release();
             return grown;
           }
-          const turn = { shapes, context, signal, deadline, timer, cut };
+          deadline.stop();
+          const turn = { shapes, context, signal, deadline, cut };
           return this.#runPacked(packed, comparing, opened, turn);
         },
         (error: unknown) => {
-          clearTimeout(timer);
-          this.#pool.release(opened);
+          deadline.stop();
+          this.#release(opened);
           if (signal?.aborted) throw cancelledError();
           if (deadline.signal.aborted) {
             const late = new Map<string, ShapeOutcome>();
@@ -438,12 +589,17 @@ export class ShapeRunner {
    * `rate_limited`. If it fits, returns nothing.
    */
   #grow(
-    ticket: WorkerJob,
+    room: Room,
     shapes: ShapeJob["shapes"],
     bytes: number,
   ): Map<string, ShapeOutcome> | undefined {
+    const more = bytes - room.bytes;
+    if (more <= 0) return undefined;
     try {
-      this.#pool.grow(ticket, bytes);
+      const { place } = room;
+      if (place?.ticket === undefined) this.#pool.grow(room.job, bytes);
+      else this.#pool.grow(place.ticket, place.used + more);
+      this.#count(room, more);
       return undefined;
     } catch (error) {
       if (!(error instanceof AppError) || error.details.reason !== "shape_rows_too_big")
@@ -452,17 +608,43 @@ export class ShapeRunner {
     }
   }
 
+  /** Notes what a request takes up, in its place too. */
+  #count(room: Room, bytes: number): void {
+    room.bytes += bytes;
+    const { place } = room;
+    if (place === undefined) return;
+    place.used += bytes;
+    place.most = Math.max(place.most, place.used);
+  }
+
+  /** Ends a request: its weight stops counting, unless it is of the room its attempt waited for. */
+  #release(room: Room): void {
+    this.#pool.release(room.job);
+    if (room.place !== undefined) room.place.used -= room.bytes;
+    room.bytes = 0;
+  }
+
   /**
-   * Opens the job with its weight. If it would not fit even alone, no shape runs and each one says
+   * Opens the job with its weight, or without it if it fits in the room its attempt waited for. If it
+   * would not fit even alone, no shape runs and each one says
    * so (it is the map it returns). The rest (does not fit now) is `rate_limited` for whoever asks.
    */
   #open(
     owner: string,
     shapes: ShapeJob["shapes"],
     bytes: number,
-  ): WorkerJob | Map<string, ShapeOutcome> {
+    place: ShapePlace | undefined,
+  ): Room | Map<string, ShapeOutcome> {
     try {
-      return this.#pool.open(owner, bytes);
+      const ticket = place?.ticket;
+      if (ticket !== undefined) this.#pool.grow(ticket, (place?.used ?? 0) + bytes);
+      const room = {
+        job: this.#pool.open(owner, ticket === undefined ? bytes : 0),
+        place,
+        bytes: 0,
+      };
+      this.#count(room, bytes);
+      return room;
     } catch (error) {
       if (!(error instanceof AppError) || error.details.reason !== "shape_rows_too_big")
         throw error;
@@ -482,18 +664,17 @@ export class ShapeRunner {
   async #runPacked(
     packed: PackedRows,
     comparing: Comparing | undefined,
-    ticket: WorkerJob,
+    room: Room,
     turn: {
       readonly shapes: ShapeJob["shapes"];
       readonly context: ShapeJob["context"];
       readonly signal: AbortSignal | undefined;
-      /** The total deadline, which runs from when the request was opened, and who cuts it. */
-      readonly deadline: AbortController;
-      readonly timer: ReturnType<typeof setTimeout>;
+      /** The total deadline, which starts with the first turn, and who cuts it. */
+      readonly deadline: Deadline;
       readonly cut: AbortSignal;
     },
   ): Promise<Map<string, ShapeOutcome>> {
-    const { shapes, context, signal, deadline, timer, cut } = turn;
+    const { shapes, context, signal, deadline, cut } = turn;
     const done = new Map<string, ShapeOutcome>();
     // The comparisons that went in the running slice: they can be released while it runs.
     let sent: ReadonlySet<string> = new Set();
@@ -506,6 +687,11 @@ export class ShapeRunner {
       }
     };
     let restarts = 0;
+    let turns = 0;
+    const onTurn = () => {
+      if (turns === 0) deadline.start();
+      turns += 1;
+    };
     try {
       for (;;) {
         const remaining = shapes.filter(([name]) => !done.has(name));
@@ -569,7 +755,7 @@ export class ShapeRunner {
                     }),
               });
             },
-            { job: ticket, signal: cut },
+            { job: room.job, signal: cut, ownTurn: true, onTurn },
           );
         } catch (error) {
           if (signal?.aborted) throw cancelledError();
@@ -620,8 +806,8 @@ export class ShapeRunner {
         }
       }
     } finally {
-      clearTimeout(timer);
-      this.#pool.release(ticket);
+      deadline.stop();
+      this.#release(room);
       releasePacked(packed);
       for (const table of comparing?.tables ?? []) releasePacked(table);
     }

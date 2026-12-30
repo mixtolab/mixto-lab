@@ -632,6 +632,13 @@ save and publish pages are the first routes of the app that start a thread of th
 pass it their `request.signal`: whoever cuts the request releases their place (`pages.test.ts`, «cortar la
 petición corta la revisión»).
 
+## Note of 2026-12-29 (ADR 0309)
+
+A request that does not fit in `SHAPE_ROWS_MB` still releases its rows at once, but it no longer fails: it
+waits for room and brings them again ([ADR 0309](0309-the-datasets-of-a-page-wait-their-turn.md)). The wait
+behind work of the same person does not count for the 15 s of the first turn, and the total deadline runs
+from that first turn and not from the arrival.
+
 ## Note of 2026-11-27 (ADR 0189, fix)
 
 The shape engine now works by columns: the worst case needs a thread of 200 MiB instead of

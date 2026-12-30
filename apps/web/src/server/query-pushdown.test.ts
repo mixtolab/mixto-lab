@@ -31,7 +31,7 @@ import { parseFormula } from "@mixto/core/formula";
 import { connection, type Database, workspace } from "@mixto/db";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import { createDiskFileStore, createPostgresCache, createResultCache } from "@mixto/platform";
-import type { ShapeRequest } from "@mixto/query";
+import { resultMemoryBytes, type ShapeRequest } from "@mixto/query";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { runAgentShapes } from "./agent-data";
@@ -596,6 +596,48 @@ describe("la fuente da lo mismo que el motor sobre todas las filas", () => {
     });
     expect(source.truncated).toBe(true);
     expect(source.rows).toEqual(engine.rows.slice(0, SMALL));
+  });
+});
+
+describe("when the result does not fit in memory with the others (ADR 0309)", () => {
+  it("what comes cut and what the source calculates wait their turn, and give the same", async () => {
+    const every = grouped({ groupBy: ["zona"], measures: EVERY_MEASURE });
+    const rowsAsTheyCome = grouped({ groupBy: undefined });
+    const results = new Map([
+      ["rows", rowsAsTheyCome],
+      ["zones", every],
+      ["skus", grouped({ ...BY_SKU, limit: { count: 5, rest: true } })],
+    ]);
+    const request = { datasetId, params: {}, results, variables: {}, limits: { maxRows: SMALL } };
+    const ask = async (actor: Actor, threads: ShapeRunner) =>
+      (await runShapedQuery(makeDeps(), actor, workspaceId, { ...request, runner: threads }))
+        .results;
+    const calm = await ask(ana, runner);
+    expect([...calm.values()].map(({ ok }) => ok)).toEqual([true, true, true]);
+    // Room for the cut rows of one request and nothing else, with four at once from two people:
+    // what the source calculates does not fit either while those rows are in progress.
+    const { rows } = await runQuery(makeDeps(), ana, workspaceId, {
+      target: { kind: "dataset", datasetId, source: "published" },
+      params: {},
+      origin: "page",
+      limits: { maxRows: SMALL },
+    });
+    const rowsMb = (resultMemoryBytes({ rows }) + 1024) / (1024 * 1024);
+    const tight = new ShapeRunner({
+      ...shapePoolOf({ INSTALLATION_SIZE: "small" }),
+      rowsMb,
+      workerOptions: COMPILED,
+    });
+    try {
+      const all = await Promise.all([ana, ana, beto, beto].map((actor) => ask(actor, tight)));
+      for (const [at, seen] of all.entries()) {
+        if (at < 2) expect(seen).toEqual(calm);
+        expect([...seen.values()].map(({ ok }) => ok)).toEqual([true, true, true]);
+      }
+      expect(tight.reservedBytes()).toBe(0);
+    } finally {
+      await tight.close();
+    }
   });
 });
 

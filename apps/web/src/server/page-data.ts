@@ -25,6 +25,9 @@
  * - **What cuts:** the signal of whoever asks (closing the screen cuts the query and the thread).
  *   The groups run `parallel` at a time, the cap of queries of one person: a page with many datasets
  *   does not reject itself for filling the queue of its connection.
+ * - **What does not fit in memory waits its turn** (ADR 0309). A group whose rows do not fit releases
+ *   them and brings them back when there is room (`ShapeRunner.inTurn`). And the ones already known
+ *   not to fit together are not asked for at once: that way the source does not answer twice.
  */
 import {
   type Actor,
@@ -68,7 +71,7 @@ import { askDataModel } from "./model-query";
 import type { OpenPageData, PageDataProvider } from "./page-viewer";
 import { type ComparisonOutcome, runComparedQuery } from "./query-compare";
 import type { ColumnSettings, QueryRunDeps } from "./query-run";
-import { runShapedQuery, type ShapeOutcome } from "./query-shape";
+import { resultWeights, runShapedQuery, type ShapeOutcome } from "./query-shape";
 import type { ShapeRunner } from "./shape-runner";
 import { widgetFormulas } from "./widget-formulas";
 
@@ -992,28 +995,47 @@ async function* serve(
     }
   };
 
-  // `parallel` groups at a time; each one delivers its parts as soon as it finishes.
+  // `parallel` groups at a time; each one delivers its parts as soon as it finishes. What each
+  // result weighed the last time says which ones would only release each other's rows.
+  const weights = groups.length === 0 ? null : resultWeights(options.runner);
   const waiting = [
-    ...groups.map((group) => () => runGroup(group)),
-    ...modelGroups.map((group) => () => runModelGroup(group)),
+    ...groups.map((group) => ({
+      run: () => runGroup(group),
+      weight: () => weights?.of(group.datasetId, group.params) ?? 0,
+    })),
+    ...modelGroups.map((group) => ({ run: () => runModelGroup(group), weight: () => 0 })),
   ];
-  const running = new Map<number, Promise<{ id: number; parts: WidgetDataPart[] }>>();
+  const running = new Map<
+    number,
+    { readonly weight: number; readonly parts: Promise<{ id: number; parts: WidgetDataPart[] }> }
+  >();
   let next = 0;
+  /** The first one that can start now: a light one does not wait for the heavy ones ahead. */
+  const startable = () => {
+    const inProgress = [...running.values()].reduce((sum, { weight }) => sum + weight, 0);
+    for (const [at, group] of waiting.entries()) {
+      const weight = group.weight();
+      if (weight > 0 && weights?.fitTogether(inProgress, weight) === false) continue;
+      waiting.splice(at, 1);
+      return { run: group.run, weight };
+    }
+    return undefined;
+  };
   const launch = () => {
-    while (running.size < Math.max(1, options.parallel) && waiting.length > 0) {
-      const run = waiting.shift();
-      if (run === undefined) break;
+    while (running.size < Math.max(1, options.parallel)) {
+      const group = startable();
+      if (group === undefined) break;
       const id = next++;
-      running.set(
-        id,
-        run().then((parts) => ({ id, parts })),
-      );
+      running.set(id, {
+        weight: group.weight,
+        parts: group.run().then((parts) => ({ id, parts })),
+      });
     }
   };
   try {
     launch();
     while (running.size > 0) {
-      const { id, parts } = await Promise.race(running.values());
+      const { id, parts } = await Promise.race([...running.values()].map((group) => group.parts));
       running.delete(id);
       launch();
       yield* parts;
@@ -1022,6 +1044,6 @@ async function* serve(
     // If whoever reads left (or a group threw because of cancellation), those still in course
     // finish on their own with the signal: here it is only avoided that their rejection is left
     // unhandled.
-    for (const pending of running.values()) pending.catch(() => {});
+    for (const pending of running.values()) pending.parts.catch(() => {});
   }
 }
