@@ -21,6 +21,7 @@ import {
   aceptarInvitacion,
   completarPrimerArranque,
   ESPACIO,
+  enElInicio,
   entrar,
   INVITADO,
   invitar,
@@ -182,9 +183,7 @@ export async function recorrerCuenta(
   await otraPagina.goto(`/w/${ESPACIO.direccion}`);
   await expect(otraPagina).toHaveURL(/\/login/);
   await page.goto(`/w/${ESPACIO.direccion}`);
-  await expect(
-    page.getByRole("heading", { name: `Te damos la bienvenida a ${ESPACIO.nombre}` }),
-  ).toBeVisible();
+  await enElInicio(page, PROPIETARIO);
 
   // This session got a new token on changing the password (ADR 0112): the cookie copied before the
   // change, put in a separate browser, no longer gets in.
@@ -250,9 +249,7 @@ export async function cerrarSesionesDeUnMiembro(
   await expect(paginaInvitada).toHaveURL(/\/login/);
   await entrar(paginaInvitada, INVITADO);
   await paginaInvitada.waitForURL(`**/w/${ESPACIO.direccion}`);
-  await expect(
-    paginaInvitada.getByRole("heading", { name: `Te damos la bienvenida a ${ESPACIO.nombre}` }),
-  ).toBeVisible();
+  await enElInicio(paginaInvitada, INVITADO);
   // An editor does not administer members: does not see the screen to close anyone's sessions.
   await paginaInvitada.goto(`/w/${ESPACIO.direccion}/settings/members`);
   await expect(

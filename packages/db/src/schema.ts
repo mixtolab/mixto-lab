@@ -1084,6 +1084,8 @@ export const page = pgTable(
     /** The short address, unique in the workspace. */
     slug: text("slug").notNull(),
     folder: text("folder"),
+    /** One of `PAGE_ICONS`; empty, the common one. */
+    icon: text("icon"),
     publishedVersionId: uuid("published_version_id"),
     createdBy: uuid("created_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: createdAt(),
@@ -1118,6 +1120,7 @@ export const page = pgTable(
       "page_folder_check",
       sql`${t.folder} is null or char_length(${t.folder}) between 1 and ${sql.raw(String(PAGE_FOLDER_MAX_LENGTH))}`,
     ),
+    check("page_icon_check", sql`${t.icon} is null or ${t.icon} ~ '^[a-z][a-z-]{0,39}$'`),
   ],
 );
 

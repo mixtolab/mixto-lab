@@ -1,8 +1,10 @@
 "use client";
 
+import { Icon } from "@mixto/ui";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
+import { Panel } from "@/components/panel";
 import { buttonPrimary } from "@/components/state-panel";
 import { toLocale } from "@/i18n/locales";
 import { callApi } from "@/lib/api-client";
@@ -33,31 +35,26 @@ export function SamplePanel({ slug }: { slug: string }) {
   }
 
   return (
-    <section
-      aria-labelledby="home-sample"
-      className="flex flex-col gap-3 rounded-theme-large border bg-card p-4 text-card-foreground shadow-raised sm:flex-row sm:items-center sm:justify-between sm:gap-6"
-    >
-      <div className="flex min-w-0 flex-col gap-1">
-        <h2 id="home-sample" className="text-body font-strong">
-          {t("title")}
-        </h2>
+    <Panel title={t("title")}>
+      <div className="flex flex-col gap-3 px-4 pb-4">
         <p className="text-body text-muted-foreground">{t("body")}</p>
+        <button
+          type="button"
+          aria-disabled={busy}
+          onClick={() => {
+            if (!busy) void create();
+          }}
+          className={`${buttonPrimary} w-full`}
+        >
+          <Icon name="sparkles" />
+          <span aria-live="polite">{t(busy ? "creating" : "action")}</span>
+        </button>
         {state === "failed" ? (
           <p role="alert" className="text-body text-danger">
             {t("failed")}
           </p>
         ) : null}
       </div>
-      <button
-        type="button"
-        aria-disabled={busy}
-        onClick={() => {
-          if (!busy) void create();
-        }}
-        className={`${buttonPrimary} shrink-0`}
-      >
-        <span aria-live="polite">{t(busy ? "creating" : "action")}</span>
-      </button>
-    </section>
+    </Panel>
   );
 }

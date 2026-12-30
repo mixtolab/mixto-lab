@@ -70,7 +70,7 @@ export default async function NewConnectionPage({
                   href={`${base}/new?connector=${encodeURIComponent(d.connectorId)}`}
                   className="flex h-full items-start gap-3 rounded-theme-large border bg-card p-4 text-card-foreground motion-lift hover:bg-accent hover:text-accent-foreground"
                 >
-                  <ConnectorIcon svg={manifest?.icon} />
+                  <ConnectorIcon svg={manifest?.icon} family={manifest?.family} />
                   <span className="min-w-0">
                     <span className="block font-emphasis">{d.name}</span>
                     {d.description ? (

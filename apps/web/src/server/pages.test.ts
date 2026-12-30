@@ -18,6 +18,7 @@ import {
   loadConfig,
   OWNER_ROLE,
   PAGE_SLUG_PATTERN,
+  type PageIcon,
   plainColumn,
   uuidv7,
 } from "@mixto/core";
@@ -51,6 +52,7 @@ import {
   createPage,
   deletePage,
   listDeletedPages,
+  listPages,
   type PageDeps,
   PUBLISH_REVIEW_ATTEMPTS,
   pageDatasetUsages,
@@ -1323,6 +1325,45 @@ describe("cambiar el nombre y la carpeta (ADR 0252)", () => {
     expect(await rowOf(pageId)).toMatchObject({ name: "Cierre", folder: "Finanzas" });
     expect(await titlesOf(pageId)).toEqual(["Informe del mes"]);
     expect(await auditOf(pageId, "page.renamed")).toHaveLength(2);
+  });
+
+  it("el ícono se elige al crear, se cambia y se quita; sin nombrarlo, queda el que tenía", async () => {
+    const created = await createPage(deps(), editor, {
+      workspaceId,
+      name: "Tablero",
+      slug: `pagina-${uuidv7()}`,
+      icon: "store",
+      document: document({ title: "Tablero" }),
+    });
+    const pageId = created.page.id;
+    expect(created.page.icon).toBe("store");
+    const rename = (icon?: PageIcon | null) =>
+      renamePage(deps(), editor, {
+        workspaceId,
+        pageId,
+        name: "Tablero",
+        from: { name: "Tablero", folder: null },
+        ...(icon === undefined ? {} : { icon }),
+      });
+    await rename();
+    expect(await rowOf(pageId)).toMatchObject({ icon: "store" });
+    await rename("truck");
+    const listed = await listPages({ db }, editor, workspaceId);
+    expect(listed.find((one) => one.id === pageId)?.icon).toBe("truck");
+    await rename(null);
+    expect(await rowOf(pageId)).toMatchObject({ icon: null });
+    const trail = await auditOf(pageId, "page.renamed");
+    expect(trail.map((one) => [one.before, one.after])).toEqual(
+      expect.arrayContaining([
+        [expect.objectContaining({ icon: "store" }), expect.objectContaining({ icon: "truck" })],
+        [expect.objectContaining({ icon: "truck" }), expect.objectContaining({ icon: null })],
+      ]),
+    );
+    expect(trail).toHaveLength(2);
+    // One that a later version of the app no longer has reads as none.
+    await db.update(page).set({ icon: "gone-one" }).where(eq(page.id, pageId));
+    const later = await listPages({ db }, editor, workspaceId);
+    expect(later.find((one) => one.id === pageId)).not.toHaveProperty("icon");
   });
 
   it("quien solo mira no puede", async () => {

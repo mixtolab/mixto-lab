@@ -1,5 +1,6 @@
 "use client";
 
+import type { PageIcon } from "@mixto/core";
 import { Database, Ellipsis, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -17,8 +18,11 @@ import type { SectionsMenuPanelProps } from "./shell-menus";
 export interface ShellPage {
   slug: string;
   name: string;
+  icon?: PageIcon | undefined;
   /** The person marked it (ADR 0299). */
   favorite?: boolean;
+  /** It has changes that are not published. Only whoever edits pages receives it. */
+  changed?: boolean;
 }
 
 /** Which part of the sidebar each section goes in. */
@@ -45,23 +49,32 @@ function SideLink({
   active,
   labels,
   icon,
+  note,
 }: {
   href: string;
   label: string;
   active: boolean;
   labels: LabelMode;
   icon: ReactNode;
+  /** What the dot at the end of the row says; without it, there is no dot. */
+  note?: string | undefined;
 }) {
   return (
     <li>
       <Link
         href={href}
         aria-current={active ? "page" : undefined}
-        title={label}
+        title={note === undefined ? label : `${label}. ${note}`}
         className={itemClass(active)}
       >
         {icon}
         <span className={labelClass(labels, "truncate")}>{label}</span>
+        {note === undefined ? null : (
+          <span
+            aria-hidden
+            className={labelClass(labels, "ml-auto size-1.5 shrink-0 rounded-pill bg-warning")}
+          />
+        )}
       </Link>
     </li>
   );
@@ -153,7 +166,8 @@ export function SideNav({
                   label={page.name}
                   active={pathname === href}
                   labels={labels}
-                  icon={<PageTile slug={page.slug} />}
+                  icon={<PageTile slug={page.slug} icon={page.icon} />}
+                  note={page.changed === true ? t("pageChanged") : undefined}
                 />
               );
             })}

@@ -33,6 +33,7 @@
       "pages": "Publicadas",
       "favorites": "Favoritas"
     },
+    "pageChanged": "Tiene cambios sin publicar",
     "create": {
       "label": "Nuevo",
       "page": "Nueva página",
@@ -76,10 +77,23 @@
   },
   "home": {
     "title": "Inicio",
-    "welcome": "Te damos la bienvenida a {workspace}",
-    "intro": "Estos son los pasos para dejar este espacio listo.",
+    "greeting": {
+      "morning": "Buenos días, {name}",
+      "afternoon": "Buenas tardes, {name}",
+      "evening": "Buenas noches, {name}"
+    },
+    "invite": "Invitar",
+    "connect": "Conectar datos",
+    "newPage": "Nueva página",
+    "figures": {
+      "dates": "{from} – {to}",
+      "open": "Abrir",
+      "missing": "No se pudieron leer sus cifras. Ábrela para ver por qué.",
+      "goal": "{percent} de la meta"
+    },
     "done": "Hecho",
     "restricted": "Esto lo hace quien administra este espacio.",
+    "stepsTitle": "Primeros pasos",
     "steps": {
       "connect": {
         "title": "Conectar una fuente de datos",
@@ -100,12 +114,6 @@
         "review": "Ver las páginas"
       }
     },
-    "stats": {
-      "label": "Cifras del espacio",
-      "connections": "Conexiones",
-      "datasets": "Datasets",
-      "pages": "Páginas publicadas"
-    },
     "sample": {
       "title": "Mira cómo funciona con datos de ejemplo",
       "body": "Crea una página lista, con gráficos, tabla y filtros, sobre ventas inventadas. Puedes cambiarla o borrarla.",
@@ -113,18 +121,66 @@
       "creating": "Preparando…",
       "failed": "No se pudo crear el ejemplo. Intenta de nuevo en un momento."
     },
-    "stepsTitle": "Primeros pasos",
-    "newConnection": "Nueva conexión",
-    "newDataset": "Nuevo dataset",
-    "pages": {
-      "title": "Páginas",
-      "empty": "Todavía no hay páginas publicadas."
+    "sources": {
+      "title": "Conecta tus datos",
+      "fileTitle": "Sube tu Excel o CSV",
+      "fileBody": "Desde tu computador, sin conectar nada.",
+      "fileAction": "Subir archivo"
     },
-    "recent": {
-      "title": "Datasets recientes",
-      "empty": "Todavía no hay datasets.",
-      "savedSources": "Datos guardados de otros datasets"
-    }
+    "next": {
+      "title": "Para seguir",
+      "connect": "Conecta más datos",
+      "page": "Crea tu segunda página",
+      "invite": "Invita a tu equipo"
+    },
+    "pages": {
+      "title": "Tus páginas",
+      "empty": "Todavía no hay páginas publicadas.",
+      "see": "Ver todas",
+      "open": "Abrir {name}",
+      "favorite": "Favorita",
+      "states": {
+        "draft": "Borrador",
+        "changes": "Tiene cambios sin publicar"
+      }
+    },
+    "chart": {
+      "date": "Fecha",
+      "current": "Este período",
+      "before": "El período anterior",
+      "was": "antes {value}"
+    },
+    "summary": {
+      "change": "{name}: <b>{change}</b> contra el período anterior.",
+      "points": "{name}: <b>{change} pp</b> contra el período anterior.",
+      "todo": "{count, plural, one {Tienes <b># cosa por resolver</b>.} other {Tienes <b># cosas por resolver</b>.}}"
+    },
+    "todo": {
+      "title": "Por resolver",
+      "failed": "{name} no se pudo leer",
+      "late": "{name} está atrasado",
+      "neverRead": "Todavía no se ha leído",
+      "lastRead": "Última lectura {when}",
+      "seeData": "Ver datos",
+      "retry": "Reintentar",
+      "refresh": "Actualizar",
+      "reading": "Leyendo…",
+      "readFailed": "No se pudo leer. Abre los datos para ver por qué.",
+      "draft": "Termina {name}",
+      "resume": "Seguir",
+      "changes": "{name} tiene cambios sin publicar",
+      "seeChanges": "Ver cambios",
+      "publish": "Publicar",
+      "publishing": "Publicando…",
+      "publishFailed": "No se pudo publicar. Abre la página para ver por qué.",
+      "goal": "{name} va en {percent} de su meta",
+      "openPage": "Abrir página",
+      "clear": "Todo al día",
+      "done": "Listo: {title}",
+      "more": "Ver {count} más",
+      "saved": "Último cambio {when}"
+    },
+    "emptySubtitle": "Conecta tus datos y arma tu primera página."
   },
   "states": {
     "loading": "Cargando…",
@@ -3010,6 +3066,37 @@
         "ratio": "Se guarda como razón y da lo mismo que esta fórmula.",
         "share": "Se guarda como participación y da lo mismo que esta fórmula.",
         "cumulative": "Se guarda como acumulado y da lo mismo que esta fórmula."
+      }
+    },
+    "icons": {
+      "label": "Ícono",
+      "common": "Página",
+      "names": {
+        "trending-up": "Tendencia",
+        "chart-column": "Barras",
+        "chart-pie": "Torta",
+        "table": "Tabla",
+        "gauge": "Medidor",
+        "target": "Meta",
+        "percent": "Porcentaje",
+        "wallet": "Dinero",
+        "receipt": "Boleta",
+        "tag": "Etiqueta",
+        "shopping-cart": "Carro de compras",
+        "store": "Tienda",
+        "package": "Paquete",
+        "boxes": "Cajas",
+        "truck": "Camión",
+        "factory": "Fábrica",
+        "users": "Personas",
+        "briefcase": "Maletín",
+        "megaphone": "Campaña",
+        "headset": "Atención",
+        "heart": "Corazón",
+        "calendar": "Calendario",
+        "clock": "Reloj",
+        "map-pin": "Lugar",
+        "globe": "Mundo"
       }
     }
   },

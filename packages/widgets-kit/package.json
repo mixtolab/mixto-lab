@@ -26,6 +26,7 @@
     "./figure": "./src/figure.tsx",
     "./goal": "./src/goal.ts",
     "./filter-chip": "./src/filter-chip.tsx",
+    "./lead-figures": "./src/lead-figures.ts",
     "./legend": "./src/legend.tsx",
     "./look": "./src/look.tsx",
     "./name": "./src/name.ts",

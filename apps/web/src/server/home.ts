@@ -1,13 +1,23 @@
 /**
- * What the workspace home page needs to know to mark a step as done.
+ * What the workspace home knows: which first steps are done, what is left to publish and how the
+ * data are.
  *
- * Each piece of data is a single `exists` query, without bringing rows. Only what the person can
+ * Each step is a single `exists` query, without bringing rows. Only what the person can
  * see is counted: whoever does not have the permission of the step receives `null` (it is not
  * known), just as the connection and dataset lists give them "no permission".
  */
 import { type Actor, can } from "@mixto/core";
-import { connection, type DatabaseExecutor, dataset, page } from "@mixto/db";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import {
+  connection,
+  type DatabaseExecutor,
+  dataset,
+  datasetCopy,
+  datasetSaved,
+  page,
+  pageVersion,
+  queryRun,
+} from "@mixto/db";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 
 export interface HomeProgress {
   /** The workspace has at least one connection, or `null` if the person cannot see them. */
@@ -68,29 +78,130 @@ async function anyPage(db: DatabaseExecutor, workspaceId: string): Promise<boole
   return row?.found === true;
 }
 
-export interface HomeCounts {
-  /** How many connections there are, or `null` if the person cannot see them. */
-  connections: number | null;
-  /** How many datasets there are, or `null` if the person cannot see them. */
-  datasets: number | null;
+/** The last version of a page: when it was saved and which one it is, to publish it. */
+export interface HomePageDetail {
+  versionId: string;
+  number: number;
+  savedAt: Date;
 }
 
-/** The figures at the top of the home page, with the same permission rules as the steps. */
-export async function getHomeCounts(
+/**
+ * The last version of each page. Only for whoever edits pages: the others receive
+ * nothing.
+ */
+export async function getHomePageDetails(
   db: DatabaseExecutor,
   actor: Actor,
   workspaceId: string,
-): Promise<HomeCounts> {
-  const canSeeConnections = can(actor, "connection.manage", { type: "connection", workspaceId });
-  const canSeeDatasets = can(actor, "query.edit", { type: "query", workspaceId });
-  const [connections, datasets] = await Promise.all([
-    canSeeConnections
-      ? db.$count(
-          connection,
-          and(eq(connection.workspaceId, workspaceId), isNull(connection.deletingAt)),
-        )
-      : null,
-    canSeeDatasets ? db.$count(dataset, eq(dataset.workspaceId, workspaceId)) : null,
-  ]);
-  return { connections, datasets };
+  pageIds: readonly string[],
+): Promise<ReadonlyMap<string, HomePageDetail>> {
+  if (pageIds.length === 0 || !can(actor, "page.edit", { type: "page", workspaceId })) {
+    return new Map();
+  }
+  const rows = await db
+    .selectDistinctOn([pageVersion.pageId], {
+      pageId: pageVersion.pageId,
+      versionId: pageVersion.id,
+      number: pageVersion.number,
+      savedAt: pageVersion.createdAt,
+    })
+    .from(pageVersion)
+    .innerJoin(page, eq(page.id, pageVersion.pageId))
+    .where(
+      and(
+        eq(page.workspaceId, workspaceId),
+        inArray(page.id, [...pageIds]),
+        isNull(page.deletedAt),
+      ),
+    )
+    .orderBy(pageVersion.pageId, desc(pageVersion.number));
+  return new Map(rows.map(({ pageId, ...detail }) => [pageId, detail]));
+}
+
+/** The cap of datasets looked at, like that of their list. */
+const MAX_DATASETS = 500;
+
+export interface HomeDataset {
+  id: string;
+  name: string;
+  /** `null` in a dataset that reads from other saved datasets. */
+  connection: { name: string; connectorId: string } | null;
+  /** It is served from a copy, which can be refreshed from here. */
+  saved: boolean;
+  /** When its data were last read from the source; `null` if they never were. */
+  readAt: Date | null;
+  /** `failed`: the last read did not work. `late`: its copy is older than what is expected of it. */
+  state: "ok" | "failed" | "late";
+}
+
+/** The date of the last run of the published version, looked up by its index. */
+const lastRun = (condition: ReturnType<typeof sql>) =>
+  sql<Date | null>`(
+    select ${sql.raw('r."created_at"')} from ${queryRun} r
+    where r."dataset_id" = ${dataset.id} and r."dataset_version" is not null and ${condition}
+    order by r."created_at" desc limit 1
+  )`.mapWith((value: string | Date) => new Date(value));
+
+/**
+ * How the data of the datasets are: first the ones that need someone, then the last read. The runs
+ * of a draft do not count: a query being written fails many times.
+ */
+export async function getHomeDatasets(
+  db: DatabaseExecutor,
+  actor: Actor,
+  workspaceId: string,
+  now: Date,
+): Promise<HomeDataset[]> {
+  if (!can(actor, "query.edit", { type: "query", workspaceId })) return [];
+  const rows = await db
+    .select({
+      id: dataset.id,
+      name: dataset.name,
+      connectionName: connection.name,
+      connectorId: connection.connectorId,
+      saved: datasetSaved.enabled,
+      failedAt: datasetSaved.failedAt,
+      expectedSeconds: datasetSaved.expectedSeconds,
+      copyAt: datasetCopy.readAt,
+      liveAt: lastRun(sql`r."status" = 'succeeded' and not r."from_cache"`),
+      brokenAt: lastRun(sql`r."status" = 'failed' and r."error_code" = 'source_error'`),
+      updatedAt: dataset.updatedAt,
+    })
+    .from(dataset)
+    .leftJoin(connection, eq(connection.id, dataset.connectionId))
+    .leftJoin(datasetSaved, eq(datasetSaved.datasetId, dataset.id))
+    .leftJoin(datasetCopy, eq(datasetCopy.id, datasetSaved.copyId))
+    .where(eq(dataset.workspaceId, workspaceId))
+    .orderBy(desc(dataset.updatedAt), dataset.id)
+    .limit(MAX_DATASETS);
+  const list = rows.map((row) => {
+    const saved = row.saved === true;
+    const readAt = saved ? row.copyAt : row.liveAt;
+    const failed = saved
+      ? row.failedAt !== null
+      : row.brokenAt !== null && (readAt === null || row.brokenAt > readAt);
+    const late =
+      saved &&
+      readAt !== null &&
+      row.expectedSeconds !== null &&
+      now.getTime() - readAt.getTime() > row.expectedSeconds * 1000;
+    return {
+      at: (readAt ?? row.updatedAt).getTime(),
+      dataset: {
+        id: row.id,
+        name: row.name,
+        connection:
+          row.connectionName === null || row.connectorId === null
+            ? null
+            : { name: row.connectionName, connectorId: row.connectorId },
+        saved,
+        readAt,
+        state: failed ? "failed" : late ? "late" : "ok",
+      } satisfies HomeDataset,
+    };
+  });
+  const order = { failed: 0, late: 1, ok: 2 } as const;
+  return list
+    .sort((a, b) => order[a.dataset.state] - order[b.dataset.state] || b.at - a.at)
+    .map((one) => one.dataset);
 }

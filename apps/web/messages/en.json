@@ -33,6 +33,7 @@
       "pages": "Published",
       "favorites": "Favorites"
     },
+    "pageChanged": "It has unpublished changes",
     "create": {
       "label": "New",
       "page": "New page",
@@ -76,10 +77,23 @@
   },
   "home": {
     "title": "Home",
-    "welcome": "Welcome to {workspace}",
-    "intro": "Here are the steps to get this workspace ready.",
+    "greeting": {
+      "morning": "Good morning, {name}",
+      "afternoon": "Good afternoon, {name}",
+      "evening": "Good evening, {name}"
+    },
+    "invite": "Invite",
+    "connect": "Connect data",
+    "newPage": "New page",
+    "figures": {
+      "dates": "{from} – {to}",
+      "open": "Open",
+      "missing": "Its figures could not be read. Open it to see why.",
+      "goal": "{percent} of the goal"
+    },
     "done": "Done",
     "restricted": "This is done by whoever administers this workspace.",
+    "stepsTitle": "First steps",
     "steps": {
       "connect": {
         "title": "Connect a data source",
@@ -100,12 +114,6 @@
         "review": "See the pages"
       }
     },
-    "stats": {
-      "label": "Workspace figures",
-      "connections": "Connections",
-      "datasets": "Datasets",
-      "pages": "Published pages"
-    },
     "sample": {
       "title": "See how it works with sample data",
       "body": "Creates a ready page, with charts, a table and filters, over made-up sales. You can change it or delete it.",
@@ -113,18 +121,66 @@
       "creating": "Getting it ready…",
       "failed": "The sample could not be created. Try again in a moment."
     },
-    "stepsTitle": "First steps",
-    "newConnection": "New connection",
-    "newDataset": "New dataset",
-    "pages": {
-      "title": "Pages",
-      "empty": "No published pages yet."
+    "sources": {
+      "title": "Connect your data",
+      "fileTitle": "Upload your Excel or CSV",
+      "fileBody": "From your computer, without connecting anything.",
+      "fileAction": "Upload file"
     },
-    "recent": {
-      "title": "Recent datasets",
-      "empty": "No datasets yet.",
-      "savedSources": "Saved data from other datasets"
-    }
+    "next": {
+      "title": "What comes next",
+      "connect": "Connect more data",
+      "page": "Create your second page",
+      "invite": "Invite your team"
+    },
+    "pages": {
+      "title": "Your pages",
+      "empty": "There are no published pages yet.",
+      "see": "See all",
+      "open": "Open {name}",
+      "favorite": "Favorite",
+      "states": {
+        "draft": "Draft",
+        "changes": "Has unpublished changes"
+      }
+    },
+    "chart": {
+      "date": "Date",
+      "current": "This period",
+      "before": "The period before",
+      "was": "was {value}"
+    },
+    "summary": {
+      "change": "{name}: <b>{change}</b> against the period before.",
+      "points": "{name}: <b>{change} pp</b> against the period before.",
+      "todo": "{count, plural, one {You have <b># thing to do</b>.} other {You have <b># things to do</b>.}}"
+    },
+    "todo": {
+      "title": "To do",
+      "failed": "{name} could not be read",
+      "late": "{name} is late",
+      "neverRead": "Never read yet",
+      "lastRead": "Last read {when}",
+      "seeData": "See the data",
+      "retry": "Try again",
+      "refresh": "Refresh",
+      "reading": "Reading…",
+      "readFailed": "It could not be read. Open the data to see why.",
+      "draft": "Finish {name}",
+      "resume": "Continue",
+      "changes": "{name} has unpublished changes",
+      "seeChanges": "See changes",
+      "publish": "Publish",
+      "publishing": "Publishing…",
+      "publishFailed": "It could not be published. Open the page to see why.",
+      "goal": "{name} is at {percent} of its goal",
+      "openPage": "Open page",
+      "clear": "All up to date",
+      "done": "Done: {title}",
+      "more": "See {count} more",
+      "saved": "Last change {when}"
+    },
+    "emptySubtitle": "Connect your data and build your first page."
   },
   "states": {
     "loading": "Loading…",
@@ -3010,6 +3066,37 @@
         "ratio": "Saved as a ratio, and gives the same as this formula.",
         "share": "Saved as a share, and gives the same as this formula.",
         "cumulative": "Saved as a running total, and gives the same as this formula."
+      }
+    },
+    "icons": {
+      "label": "Icon",
+      "common": "Page",
+      "names": {
+        "trending-up": "Trend",
+        "chart-column": "Bars",
+        "chart-pie": "Pie",
+        "table": "Table",
+        "gauge": "Gauge",
+        "target": "Goal",
+        "percent": "Percentage",
+        "wallet": "Money",
+        "receipt": "Receipt",
+        "tag": "Label",
+        "shopping-cart": "Shopping cart",
+        "store": "Store",
+        "package": "Package",
+        "boxes": "Boxes",
+        "truck": "Truck",
+        "factory": "Factory",
+        "users": "People",
+        "briefcase": "Briefcase",
+        "megaphone": "Campaign",
+        "headset": "Support",
+        "heart": "Heart",
+        "calendar": "Calendar",
+        "clock": "Clock",
+        "map-pin": "Place",
+        "globe": "World"
       }
     }
   },

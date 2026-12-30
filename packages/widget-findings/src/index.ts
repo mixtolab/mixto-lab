@@ -31,7 +31,7 @@ export const widget: WidgetDefinition = {
       "What is worth saying of several with a goal, in words: who reached it, who did not and since when.",
     ),
     icon: "list-checks",
-    category: "indicators",
+    category: "analysis",
     exports: [],
   },
   versions: {

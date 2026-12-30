@@ -1,245 +1,281 @@
-import { Database, LayoutDashboard, Plug, Table2 } from "lucide-react";
+import { tintOf } from "@mixto/widgets-kit/tint";
+import { Plug, Plus, UserPlus } from "lucide-react";
 import Link from "next/link";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
+import { ConnectorIcon } from "@/components/connections/connector-icon";
 import { buttonSecondary } from "@/components/forms/classes";
+import { FiguresProvider } from "@/components/home/figures";
+import { HomeBoard } from "@/components/home/home-board";
+import type { HomePageRow } from "@/components/home/page-list";
 import { SamplePanel } from "@/components/home/sample-panel";
+import { type NextStep, NextSteps, SourcesPanel, StepsPanel } from "@/components/home/start";
+import type { Todo } from "@/components/home/todo";
 import { PageHeader } from "@/components/page-header";
 import { PageTile } from "@/components/page-tile";
 import { Panel } from "@/components/panel";
-import { StatStrip } from "@/components/stat-strip";
 import { buttonPrimary } from "@/components/state-panel";
 import { datasetPageHref } from "@/lib/dataset-client";
+import { dataLocale } from "@/lib/format";
+import { partOfDay } from "@/lib/greeting";
 import { workspaceHref } from "@/lib/nav";
 import { pageHref } from "@/lib/page-href";
+import { pageStatus } from "@/lib/page-status";
 import { getAppFormat } from "@/lib/server-format";
 import { getWorkspaceContext } from "@/server/access";
+import { toFormDefinition } from "@/server/connector-form";
 import { getConnectorRegistry } from "@/server/connectors";
-import { datasetList, getDatasetDeps } from "@/server/dataset-api";
-import { getDb } from "@/server/db";
-import { getHomeCounts, getHomeProgress } from "@/server/home";
-import { listPages } from "@/server/pages";
+import { getHomeDatasets, getHomePageDetails, getHomeProgress } from "@/server/home";
+import { getHomePages } from "@/server/home-pages";
+import { getPageDeps } from "@/server/page-api";
+import { favoritePageIds } from "@/server/page-favorites";
 import { sampleConnectorId } from "@/server/sample/connector";
 
-const STEPS = [
-  { key: "connect", Icon: Plug, path: "/connections" },
-  { key: "query", Icon: Table2, path: "/datasets" },
-  { key: "page", Icon: LayoutDashboard, path: "/pages" },
-] as const;
-
-/** How many rows each card of the home shows. */
+/** How many rows each list of the home shows. */
 const SHOWN = 6;
 
-const linkClass =
-  "self-start text-body font-emphasis text-primary underline-offset-4 hover:underline focus-visible:underline";
-
-const rowClass =
-  "flex min-h-12 items-center gap-3 border-t px-4 py-2 text-body hover:bg-accent hover:text-accent-foreground";
-
 /**
- * Workspace home: its figures, the steps to leave it ready and what there is to open. Each step
- * leads to its screen if the person can use it; with what is done, it is checked and its link leads
- * to the list.
+ * Workspace home (ADR 0306): how what one follows is, whatever it is about, and what needs someone.
+ * While there is no page, it is where to start.
  */
 export default async function WorkspaceHome({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const [ctx, t] = await Promise.all([getWorkspaceContext(slug), getTranslations("home")]);
-  const db = getDb();
-  const canQuery = ctx.allowed("query.edit");
-  const canView = ctx.allowed("page.view");
-  const [progress, counts, pages, datasets, format] = await Promise.all([
-    getHomeProgress(db, ctx.actor, ctx.workspace.id),
-    getHomeCounts(db, ctx.actor, ctx.workspace.id),
-    canView ? listPages({ db }, ctx.actor, ctx.workspace.id) : [],
-    canQuery
-      ? datasetList(getDatasetDeps(), { actor: ctx.actor, workspaceId: ctx.workspace.id }, {})
-      : null,
-    getAppFormat(ctx.workspace),
+  const [ctx, t, locale] = await Promise.all([
+    getWorkspaceContext(slug),
+    getTranslations("home"),
+    getLocale(),
   ]);
-  const published = pages.filter((page) => page.published !== null);
-  const recent = datasets
-    ?.toSorted((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
-    .slice(0, SHOWN);
-  const states = {
-    connect: {
-      allowed: ctx.allowed("connection.manage"),
-      done: progress.hasConnections === true,
-    },
-    query: { allowed: canQuery, done: progress.hasDatasets === true },
-    page: { allowed: ctx.allowed("page.edit"), done: progress.hasPages === true },
-  } as const;
+  const deps = getPageDeps();
+  const { db } = deps;
+  const { workspace, actor } = ctx;
+  const now = new Date();
+  const editor = ctx.allowed("page.edit");
+  const canView = ctx.allowed("page.view");
+  const canQuery = ctx.allowed("query.edit");
+  const canConnect = ctx.allowed("connection.manage");
+  const canInvite = ctx.allowed("member.manage");
+  const [progress, home, datasets, format] = await Promise.all([
+    getHomeProgress(db, actor, workspace.id),
+    canView
+      ? favoritePageIds(db, actor, workspace.id).then(async (favorites) => ({
+          favorites,
+          ...(await getHomePages(deps, actor, workspace.id, favorites, SHOWN)),
+        }))
+      : null,
+    getHomeDatasets(db, actor, workspace.id, now),
+    getAppFormat(workspace),
+  ]);
+  const pages = home?.pages ?? [];
+  const shown = home?.shown ?? { all: [], unpublished: [] };
+  const byId = new Map(pages.map((page) => [page.id, page]));
+  const listed = [...new Set(Object.values(shown).flat())].flatMap((id) => byId.get(id) ?? []);
+  const details = await getHomePageDetails(
+    db,
+    actor,
+    workspace.id,
+    listed.map((page) => page.id),
+  );
+  const hrefOf = (path: string) => workspaceHref(workspace.slug, path);
+  const openHref = (page: (typeof pages)[number]) =>
+    page.published === null ? hrefOf(`/pages/${page.id}`) : pageHref(workspace.slug, page.slug);
 
-  // Whoever has no page yet and can do the three steps gets them done with invented data (ADR 0304).
-  const offersSample =
-    progress.hasPages === false &&
-    states.connect.allowed &&
-    states.query.allowed &&
-    states.page.allowed &&
-    sampleConnectorId(getConnectorRegistry()) !== undefined;
+  const firstName = ctx.viewer.name.trim().split(/\s+/)[0] ?? ctx.viewer.name;
+  const title = t(`greeting.${partOfDay(now, workspace.timezone)}`, { name: firstName });
+  const actions = (
+    <>
+      {canInvite ? (
+        <span className="contents max-sm:hidden">
+          <Link href={hrefOf("/settings/members")} className={buttonSecondary}>
+            <UserPlus aria-hidden className="size-4" />
+            {t("invite")}
+          </Link>
+        </span>
+      ) : null}
+      {canConnect ? (
+        <Link href={hrefOf("/connections/new")} className={buttonSecondary}>
+          <Plug aria-hidden className="size-4" />
+          {t("connect")}
+        </Link>
+      ) : null}
+      {editor && pages.length > 0 ? (
+        <Link href={hrefOf("/pages/new")} className={buttonPrimary}>
+          <Plus aria-hidden className="size-4" />
+          {t("newPage")}
+        </Link>
+      ) : null}
+    </>
+  );
 
-  const icon = "size-3.5";
-  const stats = [
-    ...(counts.connections === null
-      ? []
-      : [
-          {
-            key: "connections",
-            label: t("stats.connections"),
-            value: format.number(counts.connections),
-            icon: <Plug aria-hidden className={icon} />,
-          },
-        ]),
-    ...(counts.datasets === null
-      ? []
-      : [
-          {
-            key: "datasets",
-            label: t("stats.datasets"),
-            value: format.number(counts.datasets),
-            icon: <Database aria-hidden className={icon} />,
-          },
-        ]),
-    ...(canView
-      ? [
-          {
-            key: "pages",
-            label: t("stats.pages"),
-            value: format.number(published.length),
-            icon: <LayoutDashboard aria-hidden className={icon} />,
-          },
-        ]
-      : []),
-  ];
-
-  return (
-    <div className="flex flex-col gap-4">
-      <PageHeader
-        title={t("welcome", { workspace: ctx.workspace.name })}
-        subtitle={t("intro")}
-        actions={
-          <>
-            {ctx.allowed("connection.manage") ? (
-              <Link
-                href={workspaceHref(ctx.workspace.slug, "/connections/new")}
-                className={`${buttonSecondary} shadow-raised`}
-              >
-                {t("newConnection")}
-              </Link>
+  const registry = getConnectorRegistry();
+  if (pages.length === 0) {
+    const upload = sampleConnectorId(registry);
+    const states = {
+      connect: { allowed: canConnect, done: progress.hasConnections === true },
+      query: { allowed: canQuery, done: progress.hasDatasets === true },
+      page: { allowed: editor, done: progress.hasPages === true },
+    };
+    // Whoever can do the three steps gets them done with invented data (ADR 0304).
+    const offersSample = canConnect && canQuery && editor && upload !== undefined;
+    return (
+      <div className="flex flex-col gap-4">
+        <PageHeader
+          title={title}
+          subtitle={canConnect || editor ? t("emptySubtitle") : null}
+          actions={actions}
+        />
+        <div
+          className={`grid items-start gap-4 ${canConnect ? "lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]" : ""}`}
+        >
+          {canConnect ? (
+            <div className="enter-block">
+              <SourcesPanel
+                slug={workspace.slug}
+                upload={upload}
+                connectors={registry
+                  .list()
+                  .filter((manifest) => manifest.id !== upload)
+                  .map((manifest) => ({
+                    id: manifest.id,
+                    name: toFormDefinition(manifest, locale).name,
+                    icon: manifest.icon,
+                    family: manifest.family,
+                  }))}
+              />
+            </div>
+          ) : null}
+          <div className="enter-block flex min-w-0 flex-col gap-4">
+            {offersSample ? <SamplePanel slug={workspace.slug} /> : null}
+            {canView && !editor ? (
+              <Panel title={t("pages.title")}>
+                <p className="border-t px-4 py-6 text-body text-muted-foreground">
+                  {t("pages.empty")}
+                </p>
+              </Panel>
             ) : null}
-            {canQuery ? (
-              <Link
-                href={workspaceHref(ctx.workspace.slug, "/datasets/new")}
-                className={offersSample ? `${buttonSecondary} shadow-raised` : buttonPrimary}
-              >
-                {t("newDataset")}
-              </Link>
-            ) : null}
-          </>
-        }
-      />
-
-      {offersSample ? <SamplePanel slug={ctx.workspace.slug} /> : null}
-
-      <StatStrip label={t("stats.label")} stats={stats} />
-
-      <Panel title={t("stepsTitle")}>
-        <ol className="grid border-t lg:grid-cols-3">
-          {STEPS.map(({ key, Icon, path }, index) => {
-            const { allowed, done } = states[key];
-            const badge = done ? t("done") : null;
-            return (
-              <li
-                key={key}
-                data-step={key}
-                data-done={done}
-                className="flex flex-col gap-2 border-b px-4 py-3.5 last:border-b-0 lg:border-r lg:border-b-0 lg:last:border-r-0"
-              >
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-theme bg-muted text-muted-foreground">
-                    <Icon aria-hidden className="size-4" />
-                  </span>
-                  <h3 className="min-w-0 flex-1 text-body font-strong">
-                    <span className="text-muted-foreground">{index + 1}. </span>
-                    {t(`steps.${key}.title`)}
-                  </h3>
-                  {badge === null ? null : (
-                    <span className="rounded-theme border px-2 py-0.5 text-caption text-muted-foreground">
-                      {badge}
-                    </span>
-                  )}
-                </div>
-                <p className="text-body text-muted-foreground">{t(`steps.${key}.body`)}</p>
-                {allowed ? (
-                  <Link
-                    href={workspaceHref(ctx.workspace.slug, done ? path : `${path}/new`)}
-                    className={`${linkClass} mt-auto`}
-                  >
-                    {t(done ? `steps.${key}.review` : `steps.${key}.action`)}
-                  </Link>
-                ) : (
-                  <p className="text-body text-muted-foreground">{t("restricted")}</p>
-                )}
-              </li>
-            );
-          })}
-        </ol>
-      </Panel>
-
-      {/* The two cards of a row are the same height (ADR 0240). */}
-      <div className={`grid gap-4 ${canView && recent ? "lg:grid-cols-[1.55fr_1fr]" : ""}`}>
-        {canView ? (
-          <Panel title={t("pages.title")}>
-            {published.length === 0 ? (
-              <p className="border-t px-4 py-6 text-body text-muted-foreground">
-                {t("pages.empty")}
-              </p>
-            ) : (
-              <ul>
-                {published.slice(0, SHOWN).map((page) => (
-                  <li key={page.id}>
-                    <Link href={pageHref(ctx.workspace.slug, page.slug)} className={rowClass}>
-                      <PageTile slug={page.slug} large />
-                      <span className="min-w-0 flex-1 truncate font-emphasis">{page.name}</span>
-                      {page.folder ? (
-                        <span className="shrink-0 text-caption text-muted-foreground">
-                          {page.folder}
-                        </span>
-                      ) : null}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Panel>
-        ) : null}
-
-        {recent ? (
-          <Panel title={t("recent.title")}>
-            {recent.length === 0 ? (
-              <p className="border-t px-4 py-6 text-body text-muted-foreground">
-                {t("recent.empty")}
-              </p>
-            ) : (
-              <ul>
-                {recent.map((dataset) => (
-                  <li key={dataset.id}>
-                    <Link href={datasetPageHref(slug, dataset.id)} className={rowClass}>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate font-emphasis">{dataset.name}</span>
-                        <span className="block truncate text-caption text-muted-foreground">
-                          {dataset.connectionName ?? t("recent.savedSources")}
-                        </span>
-                      </span>
-                      <span className="shrink-0 text-caption text-muted-foreground">
-                        {format.dateTime(new Date(dataset.updatedAt), "medium", "short")}
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Panel>
-        ) : null}
+            <StepsPanel slug={workspace.slug} states={states} />
+          </div>
+        </div>
       </div>
-    </div>
+    );
+  }
+
+  const leads = Object.fromEntries(home?.leads ?? []);
+  const rows: HomePageRow[] = shown.all.flatMap((id) => {
+    const page = byId.get(id);
+    if (page === undefined) return [];
+    return [
+      {
+        id,
+        slug: page.slug,
+        name: page.name,
+        icon: page.icon,
+        href: openHref(page),
+        status: pageStatus(page),
+        favorite: home?.favorites.has(id) === true,
+        folder: page.folder,
+        drawn: Boolean(leads[id]?.drawing),
+      },
+    ];
+  });
+  // The page in sight is the first of the list with something to show: a favorite, if any.
+  const first = shown.all.find((id) => leads[id] !== undefined) ?? null;
+
+  const stopped = datasets
+    .filter((one) => one.state !== "ok")
+    .map((one): Todo => {
+      const manifest = one.connection ? registry.get(one.connection.connectorId)?.manifest : null;
+      const failed = one.state === "failed";
+      return {
+        key: `data ${one.id} ${one.readAt?.getTime() ?? 0}`,
+        icon: (
+          <ConnectorIcon
+            svg={manifest?.icon}
+            family={manifest?.family}
+            tint={tintOf(one.connection?.connectorId ?? one.id)}
+          />
+        ),
+        title: t(failed ? "todo.failed" : "todo.late", { name: one.name }),
+        detail:
+          one.readAt === null
+            ? t("todo.neverRead")
+            : t("todo.lastRead", { when: format.relative(one.readAt, now) }),
+        href: datasetPageHref(workspace.slug, one.id),
+        go: t("todo.seeData"),
+        // Only a saved copy is read from here; a live one is read by whoever opens its page.
+        ...(one.saved
+          ? {
+              act: {
+                kind: "refresh" as const,
+                datasetId: one.id,
+                label: t(failed ? "todo.retry" : "todo.refresh"),
+                busy: t("todo.reading"),
+                failed: t("todo.readFailed"),
+              },
+            }
+          : {}),
+      };
+    });
+  const unpublished = shown.unpublished.flatMap((id): Todo[] => {
+    const page = byId.get(id);
+    const saved = details.get(id);
+    if (page === undefined || saved === undefined) return [];
+    const draft = page.published === null;
+    return [
+      {
+        key: `page ${id} ${saved.number}`,
+        icon: <PageTile slug={page.slug} icon={page.icon} large />,
+        title: t(draft ? "todo.draft" : "todo.changes", { name: page.name }),
+        detail: t("todo.saved", { when: format.relative(saved.savedAt, now) }),
+        href: hrefOf(`/pages/${id}`),
+        go: t(draft ? "todo.resume" : "todo.seeChanges"),
+        ...(draft
+          ? {}
+          : {
+              act: {
+                kind: "publish" as const,
+                pageId: id,
+                versionId: saved.versionId,
+                number: saved.number,
+                label: t("todo.publish"),
+                busy: t("todo.publishing"),
+                failed: t("todo.publishFailed"),
+              },
+            }),
+      },
+    ];
+  });
+  const next: NextStep[] =
+    pages.length > 1
+      ? []
+      : [
+          ...(canConnect ? [{ key: "connect" as const, href: hrefOf("/connections/new") }] : []),
+          ...(editor ? [{ key: "page" as const, href: hrefOf("/pages/new") }] : []),
+          ...(canInvite ? [{ key: "invite" as const, href: hrefOf("/settings/members") }] : []),
+        ];
+  return (
+    <FiguresProvider
+      slug={workspace.slug}
+      leads={leads}
+      fallbackLocale={workspace.locale}
+      environment={{
+        locale: dataLocale(workspace),
+        timeZone: workspace.timezone,
+        currency: workspace.currency,
+        weekStart: workspace.weekStart,
+      }}
+    >
+      <HomeBoard
+        slug={workspace.slug}
+        title={title}
+        actions={actions}
+        rows={rows}
+        leads={leads}
+        first={first}
+        todos={[...stopped, ...unpublished]}
+        editor={editor}
+        allHref={hrefOf("/pages")}
+      >
+        {next.length === 0 ? null : <NextSteps steps={next} />}
+      </HomeBoard>
+    </FiguresProvider>
   );
 }

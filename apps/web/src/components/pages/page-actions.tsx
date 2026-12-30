@@ -4,7 +4,7 @@
  * What is done to a page from the list without opening it (ADR 0252): change the name and folder,
  * duplicate it or delete it.
  */
-import { PAGE_FOLDER_MAX_LENGTH, PAGE_TITLE_NAME_MAX_LENGTH } from "@mixto/core";
+import { PAGE_FOLDER_MAX_LENGTH, PAGE_TITLE_NAME_MAX_LENGTH, type PageIcon } from "@mixto/core";
 import { Button, Dialog, Menu, TextField } from "@mixto/ui";
 import { Ellipsis } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -14,11 +14,13 @@ import { workspaceHref } from "@/lib/nav";
 import { createPageClient, type PageApiFailure } from "@/lib/page-editor/client";
 import { isRecord } from "@/lib/page-editor/document";
 import { duplicatePage } from "@/lib/page-editor/duplicate";
+import { IconPicker } from "./icon-picker";
 
 export interface ActionPage {
   id: string;
   name: string;
   folder: string | null;
+  icon: PageIcon | null;
   published: boolean;
 }
 
@@ -80,6 +82,7 @@ function PageForm({
     action === "rename" ? page.name : t("copyName", { name: page.name }),
   );
   const [folder, setFolder] = useState(page.folder ?? "");
+  const [icon, setIcon] = useState(page.icon);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<PageApiFailure | null>(null);
   /** The name changed, but the published page still has the previous title. */
@@ -122,7 +125,7 @@ function PageForm({
   async function submit() {
     setBusy(true);
     setFailure(null);
-    const values = { name, folder: folder.trim() === "" ? null : folder };
+    const values = { name, folder: folder.trim() === "" ? null : folder, icon };
     if (action === "duplicate") {
       const copy = await duplicatePage(client, page, values);
       if (copy.ok) {
@@ -209,6 +212,7 @@ function PageForm({
             error={field === "folder" ? t("badFolder") : undefined}
             onChange={(event) => setFolder(event.target.value)}
           />
+          <IconPicker value={icon} onChange={setIcon} />
           {problem === null ? null : (
             <p role="alert" className="text-body text-danger">
               {problem}
