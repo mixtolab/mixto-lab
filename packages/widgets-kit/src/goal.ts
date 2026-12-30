@@ -3,8 +3,8 @@
  * times in a row, which week was the lowest. It is counted with the numbers as they come, never with
  * their text, and only with whole rows: a thing without a value or without a goal does not count.
  */
-import type { WidgetResult } from "@mixto/widgets";
-import { goalProgress, slotIndex, toNumber } from "./numbers";
+import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
+import { goalProgress, slotIndex, toNumber, type Writers } from "./numbers";
 
 /** From which share of its goal a thing is close to it. */
 export const CLOSE_FROM = 0.95;
@@ -18,8 +18,39 @@ export interface GoalStep {
   readonly share: number;
 }
 
-/** The rows of a result with a value and a goal, in the order they come. */
-export function goalSteps(result: WidgetResult): readonly GoalStep[] {
+/**
+ * Can the values of this result be set against their goals? Not if the two are in different
+ * currencies or units (ADR 0323): there is no rate here, and the gap would say nothing.
+ */
+export function goalComparable(result: WidgetResult, comparable: Writers["comparable"]): boolean {
+  return comparable(
+    result.columns[slotIndex(result, "value")],
+    result.columns[slotIndex(result, "goal")],
+  );
+}
+
+/** What cannot be added: a figure that is a proportion, or that counts or picks over its rows. */
+const NOT_ADDED: ReadonlySet<string> = new Set(["avg", "count_distinct", "min", "max"]);
+
+/** Does adding two of these figures, or their gaps, give a figure of the same thing? */
+export function addsUp(column: WidgetColumn | undefined): boolean {
+  if (column === undefined) return true;
+  return (
+    column.format !== "percent" &&
+    column.divided !== true &&
+    (column.agg === undefined || !NOT_ADDED.has(column.agg))
+  );
+}
+
+/**
+ * The rows of a result with a value and a goal, in the order they come. None if the two cannot be
+ * compared: whoever draws asks `goalComparable` to say why.
+ */
+export function goalSteps(
+  result: WidgetResult,
+  comparable: Writers["comparable"],
+): readonly GoalStep[] {
+  if (!goalComparable(result, comparable)) return [];
   const valueAt = slotIndex(result, "value");
   const goalAt = slotIndex(result, "goal");
   if (valueAt < 0 || goalAt < 0) return [];

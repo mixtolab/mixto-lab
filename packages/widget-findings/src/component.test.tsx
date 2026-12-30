@@ -144,3 +144,59 @@ describe("what happened, in words", () => {
     expect(render("en", null)).toBe("");
   });
 });
+
+describe("what is not the same thing is not subtracted (ADR 0323)", () => {
+  const priced = (goalCurrency: string, rows: unknown[][]): WidgetResult => {
+    const base = result(rows);
+    return {
+      ...base,
+      columns: base.columns.map((column) =>
+        column.name === "goal" ? { ...column, currency: goalCurrency } : column,
+      ),
+    };
+  };
+
+  it.each(["list", "sentence"])("a goal in another currency gives no figure: %s", (look) => {
+    const main = priced("EUR", [["Coast", "2026-12-20", "100", "90"]]);
+    for (const [language, said] of [
+      ["en", "The goal is in another currency or unit, so they are not compared."],
+      ["es", "La meta está en otra moneda o unidad: no se comparan."],
+    ] as const) {
+      const problems: string[] = [];
+      expect(plain(render(language, main, { look }, problems))).toBe(said);
+      expect(problems).toEqual([]);
+    }
+  });
+
+  it("percentages are not added up into one sentence, and the list still says each one", () => {
+    const base = result([
+      ["Coast", "2026-12-20", "0.90", "0.95"],
+      ["North", "2026-12-20", "0.80", "0.95"],
+      ["South", "2026-12-20", "0.85", "0.95"],
+    ]);
+    const main: WidgetResult = {
+      ...base,
+      columns: base.columns.map((column) =>
+        column.role === "measure" ? { ...column, format: "percent" as const } : column,
+      ),
+    };
+    expect(plain(render("en", main, { look: "sentence" }))).toBe(
+      "Percentages, averages and counts of distinct things cannot be added up, so there is no total to say. The list shows each one.",
+    );
+    expect(lines(render("en", main))).toHaveLength(3);
+  });
+
+  it("a member without a name and one with an empty name are two", () => {
+    const main = result([
+      [null, "2026-12-20", "30", "20"],
+      ["", "2026-12-20", "10", "20"],
+    ]);
+    expect(plain(render("en", main, { look: "sentence" }))).toBe(
+      "(empty text) is $10 short. The other one is $10 over.",
+    );
+    const said = lines(render("es", main));
+    expect(said).toHaveLength(2);
+    expect(said.join(" ")).toContain("(texto vacío)");
+    expect(said.join(" ")).toContain("(missing)");
+  });
+});

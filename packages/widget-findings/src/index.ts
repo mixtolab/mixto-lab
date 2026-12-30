@@ -63,7 +63,7 @@ export const widget: WidgetDefinition = {
             types: ["date", "datetime"],
           },
           value: measure(t("Valor", "Value")),
-          goal: measure(t("Meta", "Goal")),
+          goal: { ...measure(t("Meta", "Goal")), goalOf: { slot: "value" } },
         },
         extra: {},
       },

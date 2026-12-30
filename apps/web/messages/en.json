@@ -2519,6 +2519,9 @@
       "goal": "Goal",
       "goalOf": "{percent} of {goal}",
       "goalProgress": "{percent} of the {goal} goal",
+      "goalNotComparable": "The goal is in another currency or unit, so they are not compared.",
+      "otherUnit": "Other currency or unit",
+      "emptyText": "(empty text)",
       "goalOtherUnit": "The goal, {goal}, is in another currency or unit.",
       "tone": {
         "good": "better",
@@ -2781,6 +2784,7 @@
       "label": "Tabs"
     },
     "findings": {
+      "cannotAdd": "Percentages, averages and counts of distinct things cannot be added up, so there is no total to say. The list shows each one.",
       "empty": "Nothing here has a goal to compare with yet.",
       "sentence": {
         "short": "<b>{name}</b> is <b>{amount} short</b>.",
@@ -3105,6 +3109,7 @@
       "date_dimension_unproven": "The dataset does not say which date its range filters.",
       "date_dimension_not_range": "The grouped date is not the one in the dataset's range.",
       "no_common_value": "The variable filters columns with no values in common.",
+      "goal_other_magnitude": "The goal {name} is in another currency or unit than {against}.",
       "wrong_column_type": "The slot does not accept that column type.",
       "unknown_group": "That group does not exist.",
       "unknown_page": "That page does not exist.",

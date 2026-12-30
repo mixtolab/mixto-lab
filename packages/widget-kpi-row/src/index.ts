@@ -190,10 +190,13 @@ const v4: WidgetVersion = {
     compare: true,
     slots: {
       ...DATA.slots,
-      goal: measures(
-        t("Metas, en el mismo orden que los valores", "Goals, in the same order as the values"),
-        0,
-      ),
+      goal: {
+        ...measures(
+          t("Metas, en el mismo orden que los valores", "Goals, in the same order as the values"),
+          0,
+        ),
+        goalOf: { slot: "values" },
+      },
     },
     extra: v3.data?.extra ?? {},
   },
@@ -214,7 +217,7 @@ const one = (label: LocalizedText, types: SlotDeclaration["types"]): SlotDeclara
 const single = (label: LocalizedText): SlotDeclaration => ({ ...measures(label, 1), max: 1 });
 const REACHED = {
   value: single(t("Valor", "Value")),
-  goal: single(t("Meta", "Goal")),
+  goal: { ...single(t("Meta", "Goal")), goalOf: { slot: "value" } },
 };
 const COUNT = z
   .strictObject({ label: z.string().max(MAX_LABEL_LENGTH).default(""), icon: GLYPH })

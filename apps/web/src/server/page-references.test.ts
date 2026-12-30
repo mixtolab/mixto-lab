@@ -3,7 +3,8 @@
  * take part: the facts are written by hand.
  */
 import { type DatasetDefinition, type Page, plainColumn, uuidv7, validatePage } from "@mixto/core";
-import { validatePageWidgets } from "@mixto/widgets";
+import { widget as kpiCard } from "@mixto/widget-kpi-card";
+import { createWidgetRegistry, validatePageWidgets } from "@mixto/widgets";
 import { mockRegistry } from "@mixto/widgets/testing";
 import { describe, expect, it } from "vitest";
 import { checkPageReferences, type PageFacts } from "./page-references";
@@ -342,5 +343,42 @@ describe("las referencias de una página", () => {
         calendar: p.params.calendar,
       })),
     ).toEqual([{ path: at, calendar: "calendar_not_published" }]);
+  });
+});
+
+describe("a value and its goal have to be in the same thing (ADR 0323)", () => {
+  const money = (name: string, currency: string | null) => ({
+    ...plainColumn(name, "decimal"),
+    format: "currency" as const,
+    currency,
+  });
+  const priced = (goal: string | null) =>
+    facts({ ...definition, columns: [money("venta", "USD"), money("meta", goal)] });
+  // The real card: the test one has no goal slot.
+  const cards = createWidgetRegistry();
+  cards.register(kpiCard, "catalog");
+  const found = (widget: Widget, using: PageFacts) =>
+    checkPageReferences(pageOf(widget), using, cards).map((p) => `${p.reason} ${p.path}`);
+  const widget = kpi({
+    shape: {
+      measures: [
+        { name: "total", agg: "sum", field: "venta" },
+        { name: "objetivo", agg: "sum", field: "meta" },
+      ],
+    },
+    slots: { value: ["total"], goal: ["objetivo"] },
+  });
+
+  it("a page with a goal in another currency is not published", () => {
+    expect(found(widget, priced("EUR"))).toEqual([
+      "goal_other_magnitude /widgets/0/data/slots/goal/0",
+    ]);
+  });
+
+  it("the same currency, or the workspace's by not naming one, publishes", () => {
+    expect(found(widget, priced("USD"))).toEqual([]);
+    expect(
+      found(widget, { ...priced(null), settings: { ...priced(null).settings, currency: "USD" } }),
+    ).toEqual([]);
   });
 });

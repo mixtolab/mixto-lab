@@ -103,6 +103,29 @@ export interface SlotDeclaration {
    * Which column types it accepts. The document does not know them: saving checks them (task 5).
    */
   readonly types: readonly DatasetColumnType[];
+  /**
+   * The fields of this slot are goals of those of another, so the two have to be in the same
+   * currency or unit (ADR 0323). The page check looks at it before publishing and the widget again
+   * before calculating. It is not part of the frozen copy: the document it admits is the same.
+   */
+  readonly goalOf?: GoalOf | undefined;
+}
+
+/**
+ * Which values a goal slot is compared with. Without `chosen`, those of `slot` in the same
+ * position. With it, the pair is chosen in an option: the item `i` of the list `chosen.option`
+ * says, in `chosen.key`, which field of this slot is the goal of the field `i` of `slot`, if the
+ * item has every value of `chosen.where`.
+ */
+export interface GoalOf {
+  readonly slot: string;
+  readonly chosen?:
+    | {
+        readonly option: string;
+        readonly key: string;
+        readonly where: Readonly<Record<string, string>>;
+      }
+    | undefined;
 }
 
 /** An additional shape of the same dataset (`data.extra`) the type knows how to draw. */
@@ -289,6 +312,18 @@ const slotSchema = z.strictObject({
   max: z.number().int().min(1).max(PAGE_SLOT_MAX_FIELDS),
   roles: z.array(z.enum(PAGE_FIELD_ROLES)).min(1).max(PAGE_FIELD_ROLES.length),
   types: z.array(z.enum(DATASET_COLUMN_TYPES)).min(1).max(DATASET_COLUMN_TYPES.length),
+  goalOf: z
+    .strictObject({
+      slot: nameSchema,
+      chosen: z
+        .strictObject({
+          option: nameSchema,
+          key: nameSchema,
+          where: z.record(nameSchema, z.string().max(64)),
+        })
+        .optional(),
+    })
+    .optional(),
 });
 const slotsSchema = z.record(nameSchema, slotSchema);
 

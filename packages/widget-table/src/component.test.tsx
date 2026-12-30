@@ -295,7 +295,7 @@ describe("la tabla", () => {
     );
     expect(html).not.toContain("data-share");
     expect(plain(html)).toContain("1500 €");
-    expect(plain(html)).toContain("Sin comparación");
+    expect(plain(html)).toContain("Otra moneda o unidad");
   });
 
   it("una barra, una variación y una regla se dibujan con el tema y con palabras", () => {
@@ -572,5 +572,91 @@ describe("the quiet look (version 6, ADR 0311)", () => {
     // The largest fills its half; half of it, half; zero keeps a sliver.
     const tall = [...html.matchAll(/M\d+ 12v(-?[\d.]+)h4V12z/g)].map((m) => m[1]);
     expect(tall.slice(-4)).toEqual(["11", "5.5", "-1.5", "-5.5"]);
+  });
+});
+
+describe("a missing value and an empty text on screen (ADR 0323)", () => {
+  const main: WidgetResult = {
+    columns: [
+      { name: "store", type: "text", role: "dimension" },
+      { name: "sales", type: "decimal", role: "measure" },
+    ],
+    rows: [
+      [null, "30"],
+      ["", "10"],
+    ],
+    slots: { columns: ["store", "sales"] },
+    restRow: null,
+    rowsBeforeLimit: 2,
+    truncated: false,
+  };
+  const keyed = (name: string, rows: unknown[][], slots: Record<string, string[]>) => ({
+    ...main,
+    columns: [
+      { name: "store", type: "text" as const, role: "dimension" as const },
+      { name, type: "decimal" as const, role: "measure" as const },
+    ],
+    rows,
+    slots,
+    rowsBeforeLimit: rows.length,
+  });
+
+  it("they are told apart in the cells and are two groups, each with its subtotal", () => {
+    const groups = keyed(
+      "sales",
+      [
+        [null, "30"],
+        ["", "10"],
+      ],
+      { key: ["store"], values: ["sales"] },
+    );
+    const html = render("en", main, { expanded: true }, { groups });
+    expect(html.match(/data-group=/g)).toHaveLength(2);
+    expect(plain(html)).toContain("(empty text)");
+    expect(plain(render("es", main))).toContain("(texto vacío)");
+  });
+
+  it("each one draws its own trend", () => {
+    const trend = {
+      ...main,
+      columns: [
+        { name: "store", type: "text" as const, role: "dimension" as const },
+        { name: "week", type: "date" as const, role: "dimension" as const },
+        { name: "sales", type: "decimal" as const, role: "measure" as const },
+      ],
+      rows: [
+        [null, "2026-12-06", "1"],
+        ["", "2026-12-06", "-1"],
+      ],
+      slots: { key: ["store"], axis: ["week"], values: ["sales"] },
+    };
+    const html = render(
+      "en",
+      { ...main, slots: { columns: ["store", "sales"] } },
+      { columns: [{}, { display: "balance" }] },
+      { trend },
+    );
+    const paths = [...html.matchAll(/<path d="([^"]*)" class="fill-trend-(up|down)"/g)].map(
+      (match) => `${match[2]}:${match[1] === "" ? "none" : "drawn"}`,
+    );
+    // The missing one is over, the empty one is short. The grid draws a hidden copy before them.
+    expect(paths.slice(-4)).toEqual(["up:drawn", "down:none", "up:none", "down:drawn"]);
+  });
+
+  it("a progress against a goal in another currency says so", () => {
+    const priced: WidgetResult = {
+      columns: [
+        { name: "sales", type: "decimal", role: "measure", format: "currency", currency: "USD" },
+        { name: "goal", type: "decimal", role: "measure", format: "currency", currency: "EUR" },
+      ],
+      rows: [["100", "90"]],
+      slots: { columns: ["sales"], against: ["goal"] },
+      restRow: null,
+      rowsBeforeLimit: 1,
+      truncated: false,
+    };
+    const options = { columns: [{ display: "progress", against: 0 }] };
+    expect(plain(render("en", priced, options))).toContain("Other currency or unit");
+    expect(plain(render("es", priced, options))).toContain("Otra moneda o unidad");
   });
 });

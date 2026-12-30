@@ -11,6 +11,7 @@ import {
   oneForm,
   slotIndex,
 } from "@mixto/widgets-kit/numbers";
+import { partKey } from "@mixto/widgets-kit/parts";
 import { MAX_TREND_POINTS } from "@mixto/widgets-kit/spark";
 import { useTranslations } from "next-intl";
 import {
@@ -61,11 +62,17 @@ const DRAWN: ReadonlySet<string> = new Set(["link", "trend", "balance"]);
 const NO_ROWS: readonly (readonly unknown[])[] = [];
 const NONE: ReadonlySet<number> = new Set();
 
+const named =
+  (write: (value: unknown) => string, emptyText: string) =>
+  (value: unknown): string =>
+    value === "" ? emptyText : write(value);
+
 /** The columns of the `columns` slot, with their settings and what is known of their values. */
 function columnsOf(
   data: WidgetData | null,
   chosen: TableOptions,
   write: ReturnType<typeof makeWriters>,
+  emptyText: string,
 ): TableColumn[] {
   if (!data) return [];
   const main = data.main;
@@ -111,15 +118,20 @@ function columnsOf(
         own,
         label: own.label || column.label || name,
         end: own.align === "end" || (own.align === "auto" && asNumber),
-        write: write.value(
-          column,
-          chosen.look === "plain"
-            ? oneForm(
-                form,
-                main.rows.map((row) => row[at]),
-              )
-            : form,
-          own.signed,
+        // An empty text says so, apart from a missing value (ADR 0323): in the cell, the group,
+        // the filter list and the search.
+        write: named(
+          write.value(
+            column,
+            chosen.look === "plain"
+              ? oneForm(
+                  form,
+                  main.rows.map((row) => row[at]),
+                )
+              : form,
+            own.signed,
+          ),
+          emptyText,
         ),
         toneAt,
         stats: columnStats(main.rows, at, isNumeric(column)),
@@ -196,7 +208,7 @@ function trendsOf(data: WidgetData | null): {
   for (const row of ordered) {
     const value = numeric(row[valueAt]);
     if (Number.isNaN(value)) continue;
-    const key = String(row[keyAt] ?? "");
+    const key = partKey(row[keyAt]);
     const list = trends.get(key);
     if (list) list.push(value);
     else trends.set(key, [value]);
@@ -224,7 +236,11 @@ export default function Table({ data, format, options, interactions }: WidgetVie
   const chosen = useMemo(() => readOptions(options), [options]);
   const write = useMemo(() => makeWriters(format), [format]);
   const count = useMemo(() => write.of(COUNT), [write]);
-  const all = useMemo(() => columnsOf(data, chosen, write), [data, chosen, write]);
+  const emptyText = shared("emptyText");
+  const all = useMemo(
+    () => columnsOf(data, chosen, write, emptyText),
+    [data, chosen, write, emptyText],
+  );
   const trend = useMemo(() => trendsOf(data), [data]);
 
   const [sort, setSort] = useState<Sort | null>(null);
@@ -488,6 +504,7 @@ export default function Table({ data, format, options, interactions }: WidgetVie
       },
       trend: (name) => t("trend", { name }),
       balance: (name) => t("balance", { name }),
+      otherUnit: shared("otherUnit"),
     },
     change: write.change,
     progress: write.progress,

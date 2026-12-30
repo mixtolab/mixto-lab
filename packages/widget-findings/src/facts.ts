@@ -4,8 +4,9 @@
  * said is the first that holds, from the rarest to the most common.
  */
 import type { WidgetResult } from "@mixto/widgets";
-import { type GoalStep, goalSteps, inTime, reaches, streak } from "@mixto/widgets-kit/goal";
-import { slotIndex } from "@mixto/widgets-kit/numbers";
+import { addsUp, type GoalStep, goalSteps, inTime, reaches, streak } from "@mixto/widgets-kit/goal";
+import { slotIndex, type Writers } from "@mixto/widgets-kit/numbers";
+import { partKey } from "@mixto/widgets-kit/parts";
 
 /** With fewer moments than this, «the lowest» or «every one» says nothing. */
 const ENOUGH = 3;
@@ -57,11 +58,15 @@ const WEIGHT: Readonly<Record<FactKind, number>> = {
 };
 
 /** The rows of each member, in the order in which each one appears. */
-function byMember(result: WidgetResult): ReadonlyMap<string, readonly GoalStep[]> {
+function byMember(
+  result: WidgetResult,
+  comparable: Writers["comparable"],
+): ReadonlyMap<string, readonly GoalStep[]> {
   const memberAt = slotIndex(result, "member");
   const found = new Map<string, GoalStep[]>();
-  for (const step of inTime(result, goalSteps(result))) {
-    const key = String(result.rows[step.row]?.[memberAt] ?? "");
+  for (const step of inTime(result, goalSteps(result, comparable))) {
+    // With its type (ADR 0323): a missing name and an empty one are two members.
+    const key = partKey(result.rows[step.row]?.[memberAt]);
     const list = found.get(key);
     if (list) list.push(step);
     else found.set(key, [step]);
@@ -106,9 +111,13 @@ function factOf(member: unknown, steps: readonly GoalStep[]): Fact | null {
  * The lines of a list, at most `limit`. The things that did it every time (or never) go together in
  * one line, told by the one that did best (or worst) the last time.
  */
-export function factsOf(result: WidgetResult, limit: number): readonly Fact[] {
+export function factsOf(
+  result: WidgetResult,
+  limit: number,
+  comparable: Writers["comparable"],
+): readonly Fact[] {
   const memberAt = slotIndex(result, "member");
-  const facts = [...byMember(result).values()].flatMap((steps) => {
+  const facts = [...byMember(result, comparable).values()].flatMap((steps) => {
     const row = steps[0]?.row;
     return row === undefined ? [] : (factOf(result.rows[row]?.[memberAt], steps) ?? []);
   });
@@ -133,10 +142,24 @@ export interface Summary {
   readonly count: number;
 }
 
-/** All of them at once, with everything the result brings of each. */
-export function summaryOf(result: WidgetResult): Summary | null {
+/**
+ * All of them at once, with everything the result brings of each. `not_additive`: saying it would
+ * take adding up percentages, averages or distinct counts (ADR 0323), and no sum is made.
+ */
+export function summaryOf(
+  result: WidgetResult,
+  comparable: Writers["comparable"],
+): Summary | "not_additive" | null {
   const memberAt = slotIndex(result, "member");
-  const members = [...byMember(result).values()].map((steps) => ({
+  const found = [...byMember(result, comparable).values()];
+  const additive = ["value", "goal"].every((slot) =>
+    addsUp(result.columns[slotIndex(result, slot)]),
+  );
+  // With one moment each and at most one besides the worst, every gap said is that of one row.
+  if (!additive && (found.length > 2 || found.some((steps) => steps.length > 1))) {
+    return "not_additive";
+  }
+  const members = found.map((steps) => ({
     member: result.rows[steps[0]?.row ?? -1]?.[memberAt],
     gap: steps.reduce((sum, step) => sum + step.value - step.goal, 0),
   }));
@@ -144,6 +167,7 @@ export function summaryOf(result: WidgetResult): Summary | null {
   const lowest = members.reduce((least, one) => (one.gap < least.gap ? one : least));
   const worst = lowest.gap < 0 ? lowest : null;
   const others = members.filter((one) => one !== worst);
+  if (!additive && others.length > 1) return "not_additive";
   return {
     worst,
     rest: { gap: others.reduce((sum, one) => sum + one.gap, 0), count: others.length },

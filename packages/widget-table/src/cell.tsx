@@ -11,6 +11,7 @@ import { Delta } from "@mixto/widgets-kit/delta";
 import { LookGlyph, LookSquare, LookTile } from "@mixto/widgets-kit/look";
 import { lookOf } from "@mixto/widgets-kit/names";
 import { goalProgress, toNumber, type Writers } from "@mixto/widgets-kit/numbers";
+import { partKey } from "@mixto/widgets-kit/parts";
 import { sparkPath } from "@mixto/widgets-kit/spark";
 import { NameMark } from "@mixto/widgets-kit/tint";
 import type { ReactNode } from "react";
@@ -49,6 +50,8 @@ export interface CellTexts {
   readonly rule: Readonly<Record<RuleTone, string>>;
   readonly trend: (name: string) => string;
   readonly balance: (name: string) => string;
+  /** Why there is no progress: the goal is in another currency or unit. */
+  readonly otherUnit: string;
 }
 
 export interface CellContext {
@@ -260,7 +263,7 @@ function Drawn({
         return (
           <span className="inline-flex items-center gap-2 align-middle">
             <Value col={col} value={value} judged={judged} texts={texts} />
-            <span className="text-muted-foreground">{texts.delta.missing}</span>
+            <span className="text-muted-foreground">{texts.otherUnit}</span>
           </span>
         );
       // Against its comparison measure; without it, against the 100 % the column says. A chosen
@@ -339,7 +342,7 @@ function Drawn({
     }
     case "trend": {
       const key = context.trendKeyAt < 0 ? undefined : row[context.trendKeyAt];
-      const values = context.trends?.get(String(key ?? "")) ?? [];
+      const values = context.trends?.get(partKey(key)) ?? [];
       const path = sparkPath(values);
       if (path === "") return <span className="text-muted-foreground">{col.write(null)}</span>;
       return (
@@ -361,7 +364,7 @@ function Drawn({
     }
     case "balance": {
       const key = context.trendKeyAt < 0 ? undefined : row[context.trendKeyAt];
-      const values = context.trends?.get(String(key ?? "")) ?? [];
+      const values = context.trends?.get(partKey(key)) ?? [];
       if (values.length === 0) {
         return <span className="text-muted-foreground">{col.write(null)}</span>;
       }

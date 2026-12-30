@@ -52,7 +52,7 @@ export const widget: WidgetDefinition = {
         compare: false,
         slots: {
           value: measures(t("Valor", "Value"), 1, 1),
-          goal: measures(t("Meta", "Goal"), 0, 1),
+          goal: { ...measures(t("Meta", "Goal"), 0, 1), goalOf: { slot: "value" } },
           ranges: measures(
             t("Límites de los rangos, de menor a mayor", "Range limits, from low to high"),
             0,
