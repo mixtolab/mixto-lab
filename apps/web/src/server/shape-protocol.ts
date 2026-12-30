@@ -29,18 +29,21 @@ export interface ShapeJob {
  * Where the plan of a comparison comes from: the thread builds it, because a function does not
  * cross.
  */
-export type ComparePlanSpec =
+export type ComparePlanSpec = {
+  readonly current: DateRange;
+  /** Up to the same point (ADR 0312): the last current day that is compared. */
+  readonly until?: string | undefined;
+} & (
   | {
       readonly kind: "shift";
       readonly alignment: Exclude<PeriodAlignment, { kind: "calendar" }>;
-      readonly current: DateRange;
     }
   | {
       readonly kind: "calendar";
       /** The calendar of the rule, already read with the permissions of whoever asks. */
       readonly calendar: CalendarAlignment;
-      readonly current: DateRange;
-    };
+    }
+);
 
 /** How a shape is compared. `path` is the path of `compare` in the document. */
 export type CompareTask =
@@ -52,7 +55,30 @@ export type CompareTask =
       readonly other: number | null;
       readonly path: string;
       readonly rangeColumn: string | null;
+    }
+  | {
+      /**
+       * Two results the source already summarized (ADR 0312): they are not shaped again, only
+       * paired. The rows of the current one are the `input` of the job.
+       */
+      readonly kind: "shaped";
+      /** The shape both come from: the one of the job only lets the rows through. */
+      readonly request: ShapeRequest;
+      readonly current: ShapedHead;
+      readonly against:
+        | { readonly kind: "measure"; readonly field: string }
+        | {
+            readonly kind: "period";
+            readonly plan: ComparePlanSpec;
+            /** Which of `CompareJob.others` has its rows; `null` if the plan asks for nothing. */
+            readonly other: { readonly at: number; readonly head: ShapedHead } | null;
+          };
+      readonly path: string;
+      readonly rangeColumn: string | null;
     };
+
+/** A shaped result without its rows, which travel in a table. */
+export type ShapedHead = Omit<ShapedResult, "rows">;
 
 export interface CompareJob {
   /** The dataset columns that are measures. */
@@ -69,6 +95,8 @@ export interface AlignedComparison {
   readonly measures: readonly string[];
   /** For each row of the result, in its order, the value each of `measures` is compared with. */
   readonly values: readonly (readonly CommonValue[])[];
+  /** Only between two results of the source: the rows of the other one that were paired. */
+  readonly paired?: readonly number[] | undefined;
 }
 
 /**

@@ -154,6 +154,25 @@ export function previousPeriodRule(range: DateRange): ShiftRule {
   return { kind: "shift", amount: rangeLength(range), unit: "day" };
 }
 
+/**
+ * How many whole weeks back is closest to a shift, measured on the first date of the range that has
+ * a pair. A year is 52 weeks and one or two days; a month, 4 and up to three. `null` if the shift is
+ * of whole weeks (there is nothing to approximate), if it is of less than half a week (the closest
+ * would be the same week) or if no date of the range has a pair.
+ */
+export function wholeWeeksOf(range: DateRange, rule: ShiftRule): number | null {
+  if (rule.unit === "week" || (rule.unit === "day" && rule.amount % 7 === 0)) return null;
+  // Four days are enough: in months and years, only 29 to 31 can be without a pair.
+  for (let offset = 0; offset < Math.min(rangeLength(range), 4); offset += 1) {
+    const date = addDays(range.from, offset);
+    const pair = shiftDate(date, rule);
+    if (pair === null) continue;
+    const weeks = Math.round((dayNumber(date) - dayNumber(pair)) / 7);
+    return weeks === 0 ? null : weeks;
+  }
+  return null;
+}
+
 // ── Own calendar ──────────────────────────────────────────────────────────────────
 
 export type CalendarProblemReason =

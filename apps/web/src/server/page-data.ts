@@ -65,6 +65,7 @@ import {
   type WithheldFromAgent,
 } from "@/lib/viewer/protocol";
 import { type AgentShapeOutcome, agentOutputOf, isSummary, runAgentShapes } from "./agent-data";
+import { comparisonFailure } from "./comparison-failure";
 import { older, runAsOf } from "./data-as-of";
 import { variableTypesOf } from "./formula-context";
 import { askDataModel } from "./model-query";
@@ -685,7 +686,10 @@ export function errorPart(widget: string, error: AppError): WidgetDataPart {
 
 /** The comparison as a widget receives it: without what only serves the engine. */
 function widgetComparison(outcome: ComparisonOutcome): NonNullable<WidgetResult["comparison"]> {
-  if (!outcome.ok) return { failed: true };
+  if (!outcome.ok) {
+    const cause = comparisonFailure(outcome.error);
+    return { failed: true, ...(cause === undefined ? {} : { cause }) };
+  }
   const { against, measures, values, periods } = outcome.comparison;
   // The engine delivers the previous year as a one-year shift: it is named for what it is, whether
   // the page or a saved rule asked for it that way.
@@ -898,9 +902,15 @@ async function* serve(
           if (outcome.comparison !== null) comparisons.set(key, outcome.comparison);
           continue;
         }
-        // The current data could not be assembled with the rows fetched (more than the cap, for
-        // example): it is asked as without comparing, which knows how to calculate in the source,
-        // and only the comparison is left failed.
+        // It was already asked of the source, and it does not fit there either: asking for it as
+        // without comparing would be the same query with the same answer.
+        if (outcome.error.details.problem === "truncated_input") {
+          results.set(key, outcome);
+          continue;
+        }
+        // The current data could not be assembled along with the other period (both do not fit in
+        // memory, for example): it is asked as without comparing, and only the comparison is left
+        // failed.
         const shape = group.shapes.get(key);
         if (shape !== undefined) plain.set(key, shape);
         comparisons.set(key, { ok: false, error: outcome.error });

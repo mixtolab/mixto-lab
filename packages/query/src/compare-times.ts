@@ -12,7 +12,7 @@
  * has no pair.
  */
 import { type ZoneClock, zoneClock } from "@mixto/core";
-import { isCalendarDate } from "./dates";
+import { dayNumber, isCalendarDate } from "./dates";
 
 export interface TimePoint {
   readonly date: string;
@@ -69,4 +69,30 @@ export function timeReader(timezone: string): (value: string) => TimePoint | nul
  */
 export function timeKey(point: TimePoint, date: string, byDay: boolean): string {
   return byDay ? date : `${date} ${point.time} ${point.turn}`;
+}
+
+const DAY = 86_400_000;
+
+/**
+ * How many times the clock of the zone reads a time on a day: one almost always, two if it repeats
+ * (the clock went back) and none if it was skipped. Only a day that does not last 24 hours can give
+ * something other than one.
+ */
+export function clockTurns(timezone: string): (date: string, time: string) => number {
+  let clock: ZoneClock | undefined;
+  const whole = new Map<string, boolean>();
+  return (date, time) => {
+    clock ??= zoneClock(timezone, { series: true });
+    const day = dayNumber(date);
+    let plain = whole.get(date);
+    if (plain === undefined) {
+      // The last day of the calendar has no next one to measure it with.
+      plain = date >= "9999-12-31" || clock.startOfDay(day + 1) - clock.startOfDay(day) === DAY;
+      whole.set(date, plain);
+    }
+    if (plain) return 1;
+    const wall = day * DAY + Date.parse(`1970-01-01T${time.slice(0, 8)}Z`);
+    const { at } = clock;
+    return clock.instantsAt(wall).filter((instant) => at(instant).wall === wall).length;
+  };
 }

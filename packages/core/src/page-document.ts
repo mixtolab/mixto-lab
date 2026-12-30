@@ -415,7 +415,7 @@ const shapeWith = <T extends z.ZodType>(calculated: T) =>
 const shapeV1Schema = shapeWith(calculatedV1Schema);
 const shapeSchema = shapeWith(calculatedSchema);
 
-const compareSchema = z.strictObject({
+const compareV1Schema = z.strictObject({
   against: z.discriminatedUnion("kind", [
     ...periodComparisons,
     /** Another measure of the same result: a goal, a budget. */
@@ -425,6 +425,14 @@ const compareSchema = z.strictObject({
   ]),
   /** The date range parameter that is shifted, if the dataset has more than one. */
   rangeParam: nameSchema.optional(),
+});
+const compareSchema = compareV1Schema.extend({
+  /**
+   * How far the other period goes while the current one has not ended (ADR 0312). Without it, whole:
+   * twelve days of March against all of February. `same_point`: up to the day that corresponds to
+   * today, twelve days of each.
+   */
+  until: z.literal("same_point").optional(),
 });
 
 /** Which fields go to each slot of the widget. The slots are declared by its type (task 4). */
@@ -441,23 +449,23 @@ const slotsSchema = z.record(
  * count, a ratio). It is complete and inherits nothing from the main one: a totals row repeats its
  * filters. Which names each type accepts, and with which slots, is said by its manifest (task 4).
  */
-const extraResultWith = <T extends z.ZodType>(shape: T) =>
+const extraResultWith = <T extends z.ZodType, C extends z.ZodType>(shape: T, compare: C) =>
   z.strictObject({
     shape,
     slots: slotsSchema,
-    compare: compareSchema.optional(),
+    compare: compare.optional(),
   });
 
-const dataWith = <T extends z.ZodType>(shape: T) =>
+const dataWith = <T extends z.ZodType, C extends z.ZodType>(shape: T, compare: C) =>
   z.strictObject({
     /** Alias declared in `datasets`. */
     dataset: nameSchema,
     params: z.record(nameSchema, valueSchema),
     shape: shape.optional(),
     slots: slotsSchema,
-    compare: compareSchema.optional(),
+    compare: compare.optional(),
     /** Name → another shape of the same dataset. It is computed over the same cached result. */
-    extra: z.record(nameSchema, extraResultWith(shape)).optional(),
+    extra: z.record(nameSchema, extraResultWith(shape, compare)).optional(),
   });
 
 /**
@@ -592,7 +600,7 @@ const pageWidgetV1Schema = z.strictObject({
   typeVersion: z.number().int().min(1).max(1000),
   title: lineText(200).optional(),
   layout: layoutSchema,
-  data: dataWith(shapeV1Schema).optional(),
+  data: dataWith(shapeV1Schema, compareV1Schema).optional(),
   /** The type's options schema validates them (task 4). Here only plain JSON is required. */
   options: z.record(z.string().regex(OPTION_KEY_PATTERN), optionValueSchema),
   /** It is shown only if all of them hold. */
@@ -603,9 +611,13 @@ const pageWidgetV2Schema = pageWidgetV1Schema.extend({
   /** The data comes from a model instead of a dataset: a widget uses `data` or this, not both. */
   modelData: modelDataSchema.optional(),
 });
-export const pageWidgetSchema = pageWidgetV2Schema.extend({
+const pageWidgetV3Schema = pageWidgetV2Schema.extend({
   /** From 3 on, a calculated field can be a formula. */
-  data: dataWith(shapeSchema).optional(),
+  data: dataWith(shapeSchema, compareV1Schema).optional(),
+});
+export const pageWidgetSchema = pageWidgetV3Schema.extend({
+  /** From 4 on, a comparison says how far the other period goes. */
+  data: dataWith(shapeSchema, compareSchema).optional(),
 });
 export type PageWidget = z.output<typeof pageWidgetSchema>;
 
@@ -632,19 +644,24 @@ export const pageV2Schema = pageV1Schema.extend({
   widgets: z.array(pageWidgetV2Schema).max(PAGE_MAX_WIDGETS),
 });
 export const pageV3Schema = pageV2Schema.extend({
+  widgets: z.array(pageWidgetV3Schema).max(PAGE_MAX_WIDGETS),
+});
+export const pageV4Schema = pageV3Schema.extend({
   widgets: z.array(pageWidgetSchema).max(PAGE_MAX_WIDGETS),
 });
-export type Page = z.output<typeof pageV3Schema>;
+export type Page = z.output<typeof pageV4Schema>;
 
 export const pageDocument = defineDocument({
   kind: "page",
-  versions: { 1: pageV1Schema, 2: pageV2Schema, 3: pageV3Schema },
-  current: pageV3Schema,
+  versions: { 1: pageV1Schema, 2: pageV2Schema, 3: pageV3Schema, 4: pageV4Schema },
+  current: pageV4Schema,
   // A version 1 page names no models. The rest of what is new in 2 is optional. 3 only adds one
-  // class of calculated field: the one of 2 is valid as is.
+  // class of calculated field and 4 one optional key: what was saved before is valid as is, and it
+  // keeps comparing against the whole period.
   upgrades: {
     1: (previous) => ({ ...(previous as z.output<typeof pageV1Schema>), models: {} }),
     2: (previous) => previous,
+    3: (previous) => previous,
   },
 });
 

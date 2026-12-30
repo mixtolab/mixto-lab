@@ -22,6 +22,7 @@ export * from "./pushdown";
 export * from "./read-only";
 export * from "./result-memory";
 export * from "./shape";
+export * from "./source-compare";
 export * from "./source-formulas";
 export * from "./source-shape";
 export * from "./stream";

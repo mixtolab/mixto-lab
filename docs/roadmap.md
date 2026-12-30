@@ -8,18 +8,16 @@ There are no dates: this is the order, and it can change. Each thing to fix or t
 
 ## Now
 
-| What                                                                                                           | Where                                                  |
-| -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| A summary table is checked against its detail before a figure comes out of it                                  | [#33](https://github.com/mixtolab/mixto-lab/issues/33) |
-| A comparison with another period no longer fails when the rows do not fit, and says why when it cannot be done | [#16](https://github.com/mixtolab/mixto-lab/issues/16) |
+| What                                                                   | Where                                                  |
+| ---------------------------------------------------------------------- | ------------------------------------------------------ |
+| The speed of a page is measured from end to end and it is written down | [#27](https://github.com/mixtolab/mixto-lab/issues/27) |
 
 ## Next, in this order
 
 Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), with its issues.
 
 1. **Pages that always load.** The large datasets of a page already wait their turn instead of leaving a figure out. What is
-   missing is using less memory for each one ([#15](https://github.com/mixtolab/mixto-lab/issues/15)), and measuring the speed
-   from end to end and writing it down ([#27](https://github.com/mixtolab/mixto-lab/issues/27)).
+   missing is using less memory for each one ([#15](https://github.com/mixtolab/mixto-lab/issues/15)).
 2. **Connecting your own agent.** The tools work, but the screen to create its key is missing
    ([#29](https://github.com/mixtolab/mixto-lab/issues/29)).
 3. **A visual editor of pages.** Today a page is built from a gallery and by editing its document. What is missing is moving, resizing
@@ -51,7 +49,7 @@ Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), wit
 ### The data model
 
 - **Works:** relations between tables, measures with a name, formulas, comparing periods, verified measures, versions, and summary tables that
-  the model picks by itself.
+  the model picks by itself, checked against their detail on each refresh.
 - **Missing:** the parts that can only be edited outside the screen ([#32](https://github.com/mixtolab/mixto-lab/issues/32)), a glossary, and
   seeing what uses each measure.
 - **To fix:** clearer errors in the formula editor ([#34](https://github.com/mixtolab/mixto-lab/issues/34) and

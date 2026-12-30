@@ -3,7 +3,7 @@
  * (F5a task 5). It only offers what can be saved afterwards: with a published version, over
  * connections the person sees whole and without a filter by who asks (ADR 0225, point 1). One that
  * reads from other datasets (ADR 0275) gets in if the person sees whole the connections of all its
- * origins (ADR 0286).
+ * origins (ADR 0289).
  */
 import type { Actor } from "@mixto/core";
 import { AppError, assertCan, can, datasetDefinitionDocument } from "@mixto/core";

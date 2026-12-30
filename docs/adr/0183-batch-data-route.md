@@ -48,6 +48,9 @@ access holds all the same (ADR 0032), and the source's message still goes only t
 `query.edit` (`canSeeSource`, unchanged). The route always passes the page; whoever has `query.edit`
 is still authorized as before.
 
+_Note of 2026-12-29:_ by [ADR 0312](0312-a-comparison-is-calculated-like-the-figure.md), the published version also opens the calendar of the comparison
+rules it names, and naming one asks for the same as declaring a dataset.
+
 **Declaring a dataset on a page asks to be able to read it** (second round, `pages.ts`). With the
 above, declaring a dataset is giving its data to whoever views the page: someone with `page.edit` and without
 `query.edit` could build a page that declared any dataset of the workspace, publish it and read it

@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const TURBO = join(ROOT, "node_modules", ".bin", "turbo");
@@ -19,6 +20,9 @@ function job(name) {
   const next = ci.slice(start + 1).search(/\n {2}[\w-]+:\n/);
   return next < 0 ? ci.slice(start) : ci.slice(start, start + 1 + next);
 }
+
+/** It always runs, except on a push to main whose code already passed (ADR 0310). */
+const ALWAYS = /^ {4}if: \$\{\{ always\(\) && needs\.reviewed\.outputs\.same != 'yes' \}\}$/m;
 
 /** The script of the only `run: |` of a job. */
 const scriptOf = (text) =>
@@ -83,8 +87,8 @@ describe("the walks run in parts", () => {
   it("`Flujos` waits for all of them and is green only if they are", () => {
     const text = job("flows");
     assert.match(text, /^ {4}name: Flujos$/m);
-    assert.match(text, /^ {4}needs: flows-part$/m);
-    assert.match(text, /^ {4}if: always\(\)$/m);
+    assert.match(text, /^ {4}needs: \[reviewed, flows-part\]$/m);
+    assert.match(text, ALWAYS);
     const run = (FLOWS) =>
       spawnSync("bash", ["-e", "-c", scriptOf(text)], { env: { PATH: process.env.PATH, FLOWS } })
         .status;
@@ -109,8 +113,8 @@ describe("`Pruebas` is green only if everything is", () => {
 
   it("it waits for all of them, and always runs", () => {
     assert.match(text, /^ {4}name: Pruebas$/m);
-    assert.match(text, /^ {4}needs: \[suite, gate-part, gate\]$/m);
-    assert.match(text, /^ {4}if: always\(\)$/m);
+    assert.match(text, /^ {4}needs: \[reviewed, suite, gate-part, gate\]$/m);
+    assert.match(text, ALWAYS);
   });
 
   it("anything that is not green makes it red", () => {
@@ -126,5 +130,101 @@ describe("`Pruebas` is green only if everything is", () => {
     const push = { ...green, GATE_PART: "skipped", GATE: "skipped", GATE_EXPECTED: "skipped" };
     assert.equal(run(push), 0);
     assert.notEqual(run({ ...push, SUITE: "failure" }), 0);
+  });
+});
+
+// ADR 0310: what enters main with the code that a pull request already tested is not tested again.
+describe("which jobs run", () => {
+  const names = [...ci.slice(ci.indexOf("\njobs:\n")).matchAll(/^ {2}([\w-]+):$/gm)].map(
+    (m) => m[1],
+  );
+  const conditionOf = (name) => {
+    const text = job(name);
+    const folded = /^ {4}if: >-\n((?: {6}.+\n)+)/m.exec(text)?.[1].replace(/\s+/g, " ");
+    return (folded ?? /^ {4}if: (.+)$/m.exec(text)?.[1] ?? "").trim().replace(/^\$\{\{|\}\}$/g, "");
+  };
+
+  /** The jobs whose condition holds. `same` is what `reviewed` answered; `ended`, how some others ended. */
+  const running = ({ event, same, ended = {} }) =>
+    names.filter((name) => {
+      const condition = conditionOf(name);
+      if (!condition) return true;
+      // The names of the jobs carry dashes, which JavaScript would read as a subtraction.
+      return runInNewContext(condition.replace(/needs\.([\w-]+)/g, 'needs["$1"]'), {
+        always: () => true,
+        cancelled: () => false,
+        github: { event_name: event },
+        needs: {
+          ...Object.fromEntries(names.map((n) => [n, { result: ended[n] ?? "success" }])),
+          reviewed: { outputs: { same } },
+        },
+      });
+    });
+
+  it("on a pull request, all of them: there `reviewed` never answers", () => {
+    assert.deepEqual(
+      running({ event: "pull_request" }),
+      names.filter((n) => n !== "reviewed"),
+    );
+  });
+
+  it("on main, all but the ones that judge a pull request", () => {
+    const judges = ["gate-part", "gate", "tested"];
+    // `gate` has no condition: it is skipped because `gate-part`, which it needs, is.
+    const expected = names.filter((n) => !judges.includes(n) || n === "gate");
+    for (const same of ["no", "", undefined]) {
+      assert.deepEqual(running({ event: "push", same }), expected, `same=${same}`);
+    }
+  });
+
+  it("on main with code that already passed, only what main looks at differently", () => {
+    assert.deepEqual(running({ event: "push", same: "yes" }), [
+      "reviewed",
+      "agnostic",
+      "gate",
+      "migrations",
+    ]);
+    const agnostic = job("agnostic");
+    const spared = [...agnostic.matchAll(/^ {6}- run: (.+)\n {8}if: (.+)$/gm)];
+    assert.deepEqual(
+      spared.map((m) => m.slice(1)),
+      [
+        [
+          "node --test scripts/*.test.mjs deploy/*.test.mjs",
+          "needs.reviewed.outputs.same != 'yes'",
+        ],
+      ],
+    );
+  });
+
+  it("who asks for the answer waits for it", () => {
+    const asking = names.filter((name) => conditionOf(name).includes("needs.reviewed"));
+    assert.ok(asking.includes("suite") && asking.includes("flows-part"));
+    for (const name of asking) {
+      assert.match(job(name), /^ {4}needs: (reviewed$|\[reviewed, )/m, name);
+    }
+  });
+
+  it("the proof waits for every other job, and exists only if all are green", () => {
+    const needs = /^ {4}needs:\n((?: {6}- .+\n)+)/m.exec(job("tested"))?.[1] ?? "";
+    const others = names.filter((n) => n !== "reviewed" && n !== "tested");
+    assert.deepEqual(
+      [...needs.matchAll(/- (.+)/g)].map((m) => m[1]),
+      others,
+    );
+    for (const name of others) {
+      for (const result of ["failure", "cancelled", "skipped"]) {
+        const ran = running({ event: "pull_request", ended: { [name]: result } });
+        assert.ok(!ran.includes("tested"), `${name}=${result}`);
+      }
+    }
+    // In the condition of a job, GitHub counts in `needs.*` the jobs that come before those of the list.
+    assert.doesNotMatch(ci, /^ {4,6}(if:|&&).*needs\.\*/m);
+  });
+
+  it("the proof has the name that is looked for", async () => {
+    const { proofOf } = await import("./already-reviewed.mjs");
+    assert.match(job("tested"), /^ {10}name: tested-\$\{\{ steps\.tree\.outputs\.name \}\}$/m);
+    assert.equal(proofOf("x"), "tested-x");
   });
 });

@@ -62,6 +62,10 @@ chosen on adding it.
 
 ## Limits
 
+_Note of 2026-12-29:_ [ADR 0312](0312-a-comparison-is-calculated-like-the-figure.md) closes the first, the second and the fourth: a page can ask for the
+same point of the period, the source calculates the comparison when the rows do not fit, and the calendar of a rule is read
+through the page. The widget also says why it could not be compared.
+
 - With the period running it is compared against the other whole period. Cutting it "to the same day", as
   an option of whoever builds the page, is another pending item.
 - Comparing needs the rows of the period to fit under the installation's cap

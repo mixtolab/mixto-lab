@@ -103,7 +103,7 @@ const column = (name: string) => ({ kind: "column", name });
 const field = (name: string) => ({ kind: "measure", name });
 /** The example is from version 1, and formulas are from 3. */
 function toCurrent(d: Json): void {
-  d.schemaVersion = 3;
+  d.schemaVersion = 4;
   d.models = {};
 }
 /** The table by store with a formula calculated field. */
@@ -124,14 +124,14 @@ const FORMULA_AT = "/widgets/1/data/shape/calculated/0/formula";
 const otherPage = "0195f3a0-7c1e-7a12-a4e5-f60718293a4b";
 
 describe("documentos válidos", () => {
-  // The version 1 pages already saved: they are valid, and converted they are equal to their 3
+  // The version 1 pages already saved: they are valid, and converted they are equal to their 4
   // example.
   it.each(["v1-five-widgets", "v1-all-parts", "v1-empty"])("%s valida", (name) => {
     const result = validatePage(fixture(name));
     expect(result.ok && result.upgradedFrom).toBe(1);
     // The page already read does not carry the version: it is compared with its example without it.
-    const { schemaVersion, ...converted } = fixture(name.replace("v1", "v3"));
-    expect(schemaVersion).toBe(3);
+    const { schemaVersion, ...converted } = fixture(name.replace("v1", "v4"));
+    expect(schemaVersion).toBe(4);
     expect(result.ok && result.page).toEqual(converted);
   });
 
@@ -147,13 +147,51 @@ describe("documentos válidos", () => {
     },
   );
 
+  // And neither does what was saved in 3: it keeps comparing against the whole period.
   it.each(["v3-five-widgets", "v3-all-parts", "v3-empty", "v3-formulas"])("%s valida", (name) => {
     const result = validatePage(fixture(name));
-    expect(result.ok && result.upgradedFrom).toBe(null);
+    expect(result.ok && result.upgradedFrom).toBe(3);
+    const { schemaVersion, ...same } = fixture(name);
+    expect(schemaVersion).toBe(3);
+    expect(result.ok && result.page).toEqual(same);
   });
+
+  it.each(["v4-five-widgets", "v4-all-parts", "v4-empty", "v4-formulas", "v4-same-point"])(
+    "%s valida",
+    (name) => {
+      const result = validatePage(fixture(name));
+      expect(result.ok && result.upgradedFrom).toBe(null);
+    },
+  );
 
   it("un widget enlazado a un modelo valida", () => {
     expect(validatePage(page((d) => withModel(d))).ok).toBe(true);
+  });
+});
+
+describe("hasta dónde llega el otro período (ADR 0312)", () => {
+  const comparing = (compare: Json, version = 4) =>
+    page((d) => {
+      toCurrent(d);
+      d.schemaVersion = version;
+      data(d, 1).compare = compare;
+    });
+  const against = { kind: "previous_period" };
+
+  it("sin decirlo es entero, y se puede pedir hasta el mismo punto", () => {
+    expect(validatePage(comparing({ against })).ok).toBe(true);
+    const result = validatePage(comparing({ against, until: "same_point" }));
+    expect(result.ok && result.page.widgets[1]?.data?.compare).toEqual({
+      against,
+      until: "same_point",
+    });
+  });
+
+  it("no acepta otro valor, y no existía antes de la versión 4", () => {
+    expect(problems(comparing({ against, until: "ayer" }))[0]?.path).toBe(
+      "/widgets/1/data/compare/until",
+    );
+    expect(validatePage(comparing({ against, until: "same_point" }, 3)).ok).toBe(false);
   });
 });
 
@@ -1399,11 +1437,11 @@ describe("un documento inválido devuelve la ruta y la razón de cada error", ()
 
 describe("versión del esquema", () => {
   it("una versión más nueva que la app no se acepta, y se dice", () => {
-    expect(problems(page((d) => (d.schemaVersion = 4)))).toEqual([
+    expect(problems(page((d) => (d.schemaVersion = 5)))).toEqual([
       {
         path: "/schemaVersion",
         reason: "newer_version",
-        params: { schemaVersion: 4, currentVersion: 3 },
+        params: { schemaVersion: 5, currentVersion: 4 },
       },
     ]);
   });

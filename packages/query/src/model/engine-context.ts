@@ -217,7 +217,7 @@ export class Engine {
   }
 
   /**
-   * The query of a summary between parentheses, instead of that of its detail (ADR 0286). It is read
+   * The query of a summary between parentheses, instead of that of its detail (ADR 0289). It is read
    * in the same place as the detail: `chooseSummary` already looked at it.
    */
   embedSummary(pick: SummaryPick, detail: string, params: QueryParam[]): string {

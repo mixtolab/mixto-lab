@@ -34,6 +34,7 @@ import {
   emptyDatasetDefinition,
   isAppError,
   OWNER_ROLE,
+  type PageShape,
   plainColumn,
   secretKeyringFrom,
   uuidv7,
@@ -713,6 +714,593 @@ describe("contra otro período", () => {
   });
 });
 
+describe("con más filas que el tope, lo resume la fuente (ADR 0312)", () => {
+  /** The same request with room for every row and with a cap neither period fits under. */
+  async function both(
+    results: Record<string, ComparedShapeRequest>,
+    maxRows: number,
+    over: Partial<ComparedQueryRequest> = {},
+    who: Actor = ana,
+  ) {
+    const compare = async (limit: number) => {
+      const deps = makeDeps();
+      const response = await runComparedQuery(
+        { ...deps, limits: { ...deps.limits, maxRows: limit } },
+        who,
+        workspaceId,
+        {
+          runner,
+          datasetId: main.datasetId,
+          params: { periodo: MARCH },
+          results: new Map(Object.entries(results)),
+          variables: {},
+          pageRules: new Set(["comercial"]),
+          ...over,
+        },
+      );
+      return Object.fromEntries(
+        Object.keys(results).map((name) => [name, summary(response.results.get(name))]),
+      );
+    };
+    return { whole: await compare(LIMITS.maxRows), summarized: await compare(maxRows) };
+  }
+  /** Decimals travel as text: «100.00» and «100» are the same number. */
+  const numbers = (value: unknown): unknown =>
+    JSON.parse(
+      JSON.stringify(value, (_, one) =>
+        typeof one === "string" && /^-?\d+(\.\d+)?$/.test(one) ? Number(one) : one,
+      ),
+    );
+  const compared = (
+    shape: PageShape,
+    value: string[],
+    against: PageCompare["against"] = monthBefore,
+  ): ComparedShapeRequest => ({
+    shape: { shape, slots: { value } },
+    compare: { spec: { against }, path: PATH },
+  });
+
+  /** Stores with sales in both periods, only in one and only in the other, and one without a name. */
+  async function manySales(): Promise<string> {
+    const schema = SCHEMAS.main;
+    await db.$client.query(
+      `create table if not exists ${schema}.muchas as
+         select dia::date as dia,
+                case when n = 7 then null else 'tienda ' || n end as tienda,
+                (n * 10 + extract(day from dia))::numeric(14,2) / 3 as monto,
+                n * 5::numeric(14,2) as meta
+         from generate_series(date '2031-02-01', date '2031-03-31', interval '1 day') as dia,
+              generate_series(1, 12) as n,
+              -- February, with two sales per store and day: only that period goes over some caps.
+              generate_series(1, case when dia < date '2031-03-01' then 2 else 1 end) as venta
+         where not (n = 3 and dia >= date '2031-03-01') and not (n = 11 and dia < date '2031-03-01')`,
+    );
+    return dataset(
+      ana,
+      workspaceId,
+      main.connectionId,
+      `select dia, tienda, monto, meta from ${schema}.muchas
+       where dia between {{periodo.from}} and {{periodo.to}}`,
+      [PERIOD],
+      [
+        plainColumn("dia", "date"),
+        plainColumn("tienda", "text"),
+        plainColumn("monto", "decimal"),
+        plainColumn("meta", "decimal"),
+      ],
+    );
+  }
+  const AVERAGE = { name: "medio", agg: "avg", field: "monto" } as const;
+  const STORES = { name: "tiendas", agg: "count_distinct", field: "tienda" } as const;
+
+  const byStore = (count: number, rest: boolean): PageShape => ({
+    groupBy: ["tienda"],
+    measures: [SUM, AVERAGE],
+    sort: [{ field: "total", direction: "desc" }],
+    limit: { count, rest },
+  });
+  const twoCuts: PageShape = {
+    groupBy: ["dia", "tienda"],
+    measures: [SUM],
+    sort: [
+      { field: "tienda", direction: "asc" },
+      { field: "dia", direction: "asc" },
+    ],
+  };
+  const cutByAmount = (count: number): PageShape => ({
+    ...twoCuts,
+    sort: [{ field: "total", direction: "desc" }],
+    limit: { count, rest: true },
+  });
+  const SHAPES: Record<string, ComparedShapeRequest> = {
+    total: compared({ measures: [SUM, AVERAGE, STORES] }, ["total", "medio", "tiendas"]),
+    tiendas: compared(
+      {
+        groupBy: ["tienda"],
+        measures: [SUM, AVERAGE],
+        sort: [{ field: "tienda", direction: "asc" }],
+      },
+      ["total", "medio"],
+    ),
+    primeras: compared(byStore(3, false), ["total"]),
+    // The store without a name is the sixth: here it stays, and there it is in the rest.
+    resto_con_vacia: compared(byStore(7, true), ["total", "medio"]),
+    resto_sin_vacia: compared(byStore(3, true), ["total", "medio"]),
+    dias: byDay(monthBefore),
+    filtrada: compared(
+      {
+        filters: [{ field: "tienda", op: "ne", value: { kind: "value", value: "tienda 12" } }],
+        measures: [SUM],
+      },
+      ["total"],
+    ),
+    medida: compared({ measures: [SUM, { ...SUM, name: "tope", field: "meta" }] }, ["total"], {
+      kind: "measure",
+      field: "tope",
+    }),
+    nada: compared(
+      {
+        filters: [{ field: "tienda", op: "eq", value: { kind: "value", value: "ninguna" } }],
+        measures: [SUM],
+      },
+      ["total"],
+    ),
+    sin_grupos: compared(
+      {
+        filters: [{ field: "tienda", op: "eq", value: { kind: "value", value: "ninguna" } }],
+        groupBy: ["tienda"],
+        measures: [SUM],
+      },
+      ["total"],
+    ),
+  };
+
+  /** With two cuts, 341 groups in March and 308 in February. */
+  const BY_DAY_AND_STORE: Record<string, ComparedShapeRequest> = {
+    dias_y_tiendas: compared(twoCuts, ["total"]),
+    resto_por_dia: compared(cutByAmount(30), ["total"]),
+  };
+
+  it.each([
+    ["ninguno de los dos períodos cabe", 40, SHAPES],
+    ["solo el otro período no cabe", 400, { ...SHAPES, ...BY_DAY_AND_STORE }],
+  ])(
+    "cada forma da las mismas cifras que con todas sus filas en memoria: %s",
+    async (_, cap, shapes) => {
+      const datasetId = await manySales();
+      const { whole, summarized } = await both(shapes, cap, { datasetId });
+      // And they are figures, not two equal failures.
+      for (const [name, one] of Object.entries(whole)) {
+        expect([name, "compared" in one]).toEqual([name, true]);
+      }
+      expect(numbers(summarized)).toEqual(numbers(whole));
+    },
+  );
+
+  it("contra un período sin una sola fila, cada figura queda sin dato y no en cero", async () => {
+    const datasetId = await manySales();
+    const { whole, summarized } = await both(
+      { total: kpi(monthBefore), primeras: compared(byStore(2, true), ["total"]) },
+      40,
+      { datasetId, params: { periodo: FEBRUARY } },
+    );
+    expect(numbers(summarized)).toEqual(numbers(whole));
+    expect(summarized.total).toMatchObject({ compared: [null] });
+    expect(summarized.primeras).toMatchObject({ compared: [null, null, null] });
+  });
+
+  it("con un calendario de parejas salteadas, solo entran las fechas del calendario", async () => {
+    const datasetId = await manySales();
+    const schema = SCHEMAS.main;
+    // Every day of 1 to 20 March, with 1 to 10 and 15 to 24 February: 11 to 14 stay out.
+    await db.$client.query(
+      `create table if not exists ${schema}.salteado as
+         select (date '2031-03-01' + n) as dia,
+                (date '2031-02-01' + n + case when n >= 10 then 4 else 0 end) as contra
+         from generate_series(0, 19) as n`,
+    );
+    const calendar = await dataset(
+      ana,
+      workspaceId,
+      main.connectionId,
+      `select dia, contra from ${schema}.salteado`,
+      [],
+      [plainColumn("dia", "date"), plainColumn("contra", "date")],
+    );
+    await rule(calendarRule(calendar));
+    const { whole, summarized } = await both(
+      {
+        dias: byDay(COMMERCIAL),
+        dias_y_tiendas: compared(twoCuts, ["total"], COMMERCIAL),
+        resto: compared(cutByAmount(25), ["total"], COMMERCIAL),
+        total: kpi(COMMERCIAL),
+      },
+      // March, 220 rows; from 1 to 24 February, 528, of which 440 are of the calendar.
+      300,
+      {
+        datasetId,
+        params: { periodo: { kind: "fixed", from: "2031-03-01", to: "2031-03-20" } },
+      },
+    );
+    expect(numbers(summarized)).toEqual(numbers(whole));
+    expect(summarized.dias).toHaveProperty("compared");
+    expect(summarized.resto).toHaveProperty("compared");
+    // A total does not say its dates: it is an error in both, not a sum with days left over.
+    expect(summarized.total).toMatchObject({
+      failed: failedWith("validation_failed", PATH, "calendar_not_contiguous"),
+    });
+  });
+
+  it("lo que la fuente no resume dice por qué, y la cifra actual llega igual", async () => {
+    const datasetId = await manySales();
+    const parsed = parseFormula("COMPARED([total])", {
+      kind: "dataset",
+      isMeasure: (name) => name === SUM.name,
+    });
+    if (!parsed.ok) throw new Error(parsed.problem.reason);
+    const { summarized } = await both(
+      {
+        filas: compared({ limit: { count: 2, rest: false } }, ["monto"]),
+        formula: compared(
+          {
+            measures: [SUM],
+            calculated: [{ name: "antes", op: "formula", formula: parsed.formula }],
+          },
+          ["total", "antes"],
+        ),
+        total: kpi(monthBefore),
+        ...BY_DAY_AND_STORE,
+      },
+      40,
+      { datasetId },
+    );
+    // A formula that names the other period needs its rows to order and cut.
+    expect(summarized.formula).toMatchObject({
+      failed: failedWith("validation_failed", PATH, "comparison_truncated"),
+    });
+    // Without grouping, each row would be paired with one of all those of the other period.
+    expect(summarized.filas).toMatchObject({
+      failed: failedWith("validation_failed", PATH, "comparison_truncated"),
+    });
+    // More groups than the cap do not fit either, however they are calculated.
+    expect(summarized.dias_y_tiendas).toMatchObject({ error: { cause: "too_many_groups" } });
+    expect(summarized.resto_por_dia).toMatchObject({
+      failed: failedWith("validation_failed", PATH, "comparison_truncated", {
+        cause: "too_many_groups",
+      }),
+    });
+    expect(summarized.total).toHaveProperty("compared");
+  });
+
+  it("quien ve menos filas compara las suyas, también cuando las suma la fuente", async () => {
+    const datasetId = await manySales();
+    const store = await createUserAttribute({ db }, ana, {
+      workspaceId,
+      key: "tienda",
+      type: "text",
+    });
+    for (const [person, grant] of [
+      [ana, { all: true as const }],
+      [beto, { all: false as const, values: ["tienda 1", "tienda 2"] }],
+    ] as const) {
+      await setAttributeGrant({ db }, ana, {
+        workspaceId,
+        attributeId: store.id,
+        subject: { userId: person.userId },
+        grant,
+      });
+    }
+    await setDatasetAccess({ db }, ana, {
+      workspaceId,
+      datasetId,
+      rows: [{ column: "tienda", attributeId: store.id }],
+      columns: [{ column: "meta", class: "sensitive" }],
+    });
+    const shapes = {
+      total: kpi(monthBefore),
+      meta: compared({ measures: [SUM, { ...SUM, name: "metas", field: "meta" }] }, ["metas"]),
+    };
+    const everyone = await both(shapes, 40, { datasetId });
+    const limited = await both(shapes, 40, { datasetId }, beto);
+    expect(numbers(everyone.summarized)).toEqual(numbers(everyone.whole));
+    expect(numbers(limited.summarized)).toEqual(numbers(limited.whole));
+    // Two stores by hand: (10 + 20) a day plus twice the day of the month, over three. March, 31
+    // days; February, 28 with two sales each. The target is not theirs to see.
+    expect(numbers(limited.summarized)).toEqual({
+      total: { rows: [[(30 * 31 + 2 * 496) / 3]], compared: [(2 * (30 * 28 + 2 * 406)) / 3] },
+      meta: { rows: [[null]], compared: [null] },
+    });
+    expect(everyone.whole.total).not.toEqual(limited.whole.total);
+  });
+});
+
+describe("hasta el mismo punto del período (ADR 0312)", () => {
+  /** 12 March, at midday in the workspace. */
+  const TODAY = new Date("2031-03-12T17:00:00Z");
+  const table = `${SCHEMAS.main}.avance`;
+
+  /**
+   * Sales up to 12 March and a goal for every day of both months: the usual table of a month in
+   * progress.
+   */
+  async function inProgress(column: string | null = "dia"): Promise<string> {
+    await db.$client.query(
+      `create table if not exists ${table} as
+         select dia::date as dia, 'tienda ' || n as tienda,
+                case when dia <= date '2031-03-12'
+                     then (n * 100 + extract(day from dia))::numeric(14,2) / 4 end as monto,
+                (n * 90)::numeric(14,2) as meta
+         from generate_series(date '2031-02-01', date '2031-03-31', interval '1 day') as dia,
+              generate_series(1, 4) as n`,
+    );
+    return dataset(
+      ana,
+      workspaceId,
+      main.connectionId,
+      `select dia, tienda, monto, meta from ${table}
+       where dia between {{periodo.from}} and {{periodo.to}}`,
+      [{ ...PERIOD, column }],
+      [
+        plainColumn("dia", "date"),
+        plainColumn("tienda", "text"),
+        plainColumn("monto", "decimal"),
+        plainColumn("meta", "decimal"),
+      ],
+    );
+  }
+  const upToToday = (
+    { shape }: ComparedShapeRequest,
+    against: PageCompare["against"] = { kind: "previous_period" },
+  ): ComparedShapeRequest => ({
+    shape,
+    compare: { spec: { against, until: "same_point" }, path: PATH },
+  });
+  const goal: ComparedShapeRequest = {
+    shape: { shape: { measures: [{ ...SUM, field: "meta" }] }, slots: { value: ["total"] } },
+  };
+  const byStore: ComparedShapeRequest = {
+    shape: {
+      shape: {
+        groupBy: ["tienda"],
+        measures: [SUM],
+        sort: [{ field: "total", direction: "desc" }],
+        limit: { count: 2, rest: true },
+      },
+      slots: { x: ["tienda"], y: ["total"] },
+    },
+  };
+  const askToday = (
+    results: Record<string, ComparedShapeRequest>,
+    datasetId: string,
+    maxRows: number = LIMITS.maxRows,
+    params: object = { periodo: MARCH },
+  ) => {
+    const deps = makeDeps();
+    return runComparedQuery(
+      { ...deps, now: () => TODAY, limits: { ...deps.limits, maxRows } },
+      ana,
+      workspaceId,
+      {
+        runner,
+        datasetId,
+        params,
+        results: new Map(Object.entries(results)),
+        variables: {},
+        pageRules: new Set(["comercial"]),
+      },
+    );
+  };
+  /** The sum of a stretch, written by hand. */
+  const sumOf = async (from: string, to: string, more = "") =>
+    Number(
+      (
+        await db.$client.query(
+          `select sum(monto) as total from ${table} where dia between '${from}' and '${to}' ${more}`,
+        )
+      ).rows[0]?.total,
+    );
+
+  it.each([
+    ["con las filas en memoria", LIMITS.maxRows],
+    ["resumido por la fuente", 30],
+  ])("doce días de marzo contra los primeros doce de febrero: %s", async (_, maxRows) => {
+    const datasetId = await inProgress();
+    const response = await askToday(
+      { total: upToToday(kpi()), tiendas: upToToday(byStore), entero: kpi(monthBefore) },
+      datasetId,
+      maxRows,
+    );
+    const read = (name: string) => {
+      const got = summary(response.results.get(name));
+      return "compared" in got ? got.compared?.map(Number) : got;
+    };
+    const wanted = await sumOf("2031-02-01", "2031-02-12");
+    expect(read("total")).toEqual([wanted]);
+    expect(read("tiendas")).toEqual([
+      await sumOf("2031-02-01", "2031-02-12", "and tienda = 'tienda 4'"),
+      await sumOf("2031-02-01", "2031-02-12", "and tienda = 'tienda 3'"),
+      await sumOf("2031-02-01", "2031-02-12", "and tienda in ('tienda 1', 'tienda 2')"),
+    ]);
+    // Without choosing it, it is still the whole month.
+    expect(read("entero")).toEqual([await sumOf("2031-02-01", "2031-02-28")]);
+    expect(await sumOf("2031-02-01", "2031-02-28")).toBeGreaterThan(wanted * 2);
+    const outcome = response.results.get("total");
+    expect(outcome?.ok && outcome.comparison?.ok && outcome.comparison.comparison.periods).toEqual({
+      current: { from: "2031-03-01", to: "2031-03-31" },
+      comparison: { from: "2031-02-01", to: "2031-02-12" },
+      inProgress: true,
+      samePoint: true,
+    });
+    // Nothing else comes out than what was asked for.
+    expect([...response.results.keys()]).toEqual(["total", "tiendas", "entero"]);
+  });
+
+  it.each([
+    ["con las filas en memoria", LIMITS.maxRows],
+    ["resumido por la fuente", 40],
+  ])("una serie se compara día por día y lo que falta queda sin pareja: %s", async (_, maxRows) => {
+    const datasetId = await inProgress();
+    const response = await askToday({ dias: upToToday(byDay(monthBefore)) }, datasetId, maxRows);
+    const got = summary(response.results.get("dias"));
+    if (!("compared" in got)) throw new Error(JSON.stringify(got));
+    expect(got.rows).toHaveLength(31);
+    expect(got.compared?.slice(12)).toEqual(Array(19).fill(null));
+    expect(got.compared?.slice(0, 12).map(Number)).toEqual(
+      await Promise.all(
+        Array.from({ length: 12 }, (_one, day) => {
+          const date = `2031-02-${String(day + 1).padStart(2, "0")}`;
+          return sumOf(date, date);
+        }),
+      ),
+    );
+  });
+
+  it.each([
+    ["con las filas en memoria", LIMITS.maxRows],
+    ["resumido por la fuente", 30],
+  ])("una meta ya cargada para todo el mes no se compara con doce días: %s", async (_, maxRows) => {
+    const datasetId = await inProgress();
+    const response = await askToday({ meta: upToToday(goal) }, datasetId, maxRows);
+    const got = summary(response.results.get("meta"));
+    // The figure arrives the same: 31 days of 90 + 180 + 270 + 360.
+    expect("rows" in got && got.rows.map((row) => Number(row[0]))).toEqual([31 * 900]);
+    expect(got).toMatchObject({
+      failed: failedWith("validation_failed", PATH, "data_after_today", { date: "2031-03-12" }),
+    });
+  });
+
+  // The query filters by day and the column that says its date is the week: what is loaded for the
+  // rest of this week has a date that is not after today.
+  it.each([
+    ["con las filas en memoria", LIMITS.maxRows],
+    ["resumido por la fuente", 30],
+  ])("lo cargado para el resto de la semana tampoco se cuela: %s", async (_, maxRows) => {
+    await inProgress();
+    await db.$client.query(
+      `create table if not exists ${SCHEMAS.main}.semanas as
+         select dia, date_trunc('week', dia)::date as semana, tienda, monto,
+                case when dia <= date '2031-03-14' then meta end as meta
+         from ${table}`,
+    );
+    const datasetId = await dataset(
+      ana,
+      workspaceId,
+      main.connectionId,
+      `select semana, tienda, monto, meta from ${SCHEMAS.main}.semanas
+       where dia between {{periodo.from}} and {{periodo.to}}`,
+      [{ ...PERIOD, column: "semana" }],
+      [
+        plainColumn("semana", "date"),
+        plainColumn("tienda", "text"),
+        plainColumn("monto", "decimal"),
+        plainColumn("meta", "decimal"),
+      ],
+    );
+    const response = await askToday(
+      { meta: upToToday(goal), total: upToToday(kpi()) },
+      datasetId,
+      maxRows,
+    );
+    // 14 days of goal are loaded, and today is the 12th.
+    expect(summary(response.results.get("meta"))).toMatchObject({
+      failed: failedWith("validation_failed", PATH, "data_after_today", { date: "2031-03-12" }),
+    });
+    const total = summary(response.results.get("total"));
+    expect("compared" in total && total.compared?.map(Number)).toEqual([
+      await sumOf("2031-02-01", "2031-02-12"),
+    ]);
+  });
+
+  it("no hace falta que el dataset diga cuál es su fecha: manda el filtro de su consulta", async () => {
+    const datasetId = await inProgress(null);
+    const response = await askToday({ total: upToToday(kpi()), meta: upToToday(goal) }, datasetId);
+    const total = summary(response.results.get("total"));
+    expect("compared" in total && total.compared?.map(Number)).toEqual([
+      await sumOf("2031-02-01", "2031-02-12"),
+    ]);
+    expect(summary(response.results.get("meta"))).toMatchObject({
+      failed: failedWith("validation_failed", PATH, "data_after_today", { date: "2031-03-12" }),
+    });
+  });
+
+  it("una fórmula con CHANGE se compara igual, y si no se puede llega vacía", async () => {
+    const datasetId = await inProgress();
+    const change = (field: string): ComparedShapeRequest => {
+      const parsed = parseFormula(`CHANGE(SUM([${field}]))`, {
+        kind: "dataset",
+        isMeasure: () => false,
+      });
+      if (!parsed.ok) throw new Error(parsed.problem.reason);
+      const cambio = { name: "cambio", op: "formula" as const, formula: parsed.formula };
+      return {
+        shape: {
+          shape: { measures: [{ ...SUM, field }], calculated: [cambio] },
+          slots: { value: ["total", "cambio"] },
+        },
+      };
+    };
+    const response = await askToday(
+      { venta: upToToday(change("monto")), meta: upToToday(change("meta")) },
+      datasetId,
+    );
+    const [now, before] = [
+      await sumOf("2031-03-01", "2031-03-12"),
+      await sumOf("2031-02-01", "2031-02-12"),
+    ];
+    const sales = summary(response.results.get("venta"));
+    if (!("compared" in sales)) throw new Error(JSON.stringify(sales));
+    expect(Number(sales.rows[0]?.[1])).toBeCloseTo((now - before) / before, 12);
+    // 31 days of goal against 12 would say that it grew.
+    const meta = summary(response.results.get("meta"));
+    expect("rows" in meta && meta.rows.map(([value, ratio]) => [Number(value), ratio])).toEqual([
+      [31 * 900, null],
+    ]);
+    expect(meta).toHaveProperty("failed");
+  });
+
+  it("un período terminado se compara entero, y uno que no empieza no tiene con qué", async () => {
+    const datasetId = await inProgress();
+    const february = await askToday({ total: upToToday(kpi()) }, datasetId, LIMITS.maxRows, {
+      periodo: { kind: "fixed", from: "2031-02-10", to: "2031-02-19" },
+    });
+    expect(summary(february.results.get("total"))).toMatchObject({
+      compared: [String((await sumOf("2031-02-01", "2031-02-09")).toFixed(16))],
+    });
+    const future = await askToday({ total: upToToday(kpi()) }, datasetId, LIMITS.maxRows, {
+      periodo: { kind: "fixed", from: "2031-03-20", to: "2031-03-25" },
+    });
+    expect(summary(future.results.get("total"))).toEqual({ rows: [[null]], compared: [null] });
+  });
+
+  it("con un calendario propio solo hacen falta las fechas hasta hoy", async () => {
+    const datasetId = await inProgress();
+    // The calendar only reaches 15 March: for the whole month it would lack dates.
+    await db.$client.query(
+      `create table if not exists ${SCHEMAS.main}.corto as
+         select (date '2031-03-01' + n) as dia, (date '2031-02-03' + n) as contra
+         from generate_series(0, 14) as n`,
+    );
+    const calendar = await dataset(
+      ana,
+      workspaceId,
+      main.connectionId,
+      `select dia, contra from ${SCHEMAS.main}.corto`,
+      [],
+      [plainColumn("dia", "date"), plainColumn("contra", "date")],
+    );
+    await rule(calendarRule(calendar));
+    const response = await askToday(
+      { total: upToToday(kpi(), COMMERCIAL), entero: kpi(COMMERCIAL) },
+      datasetId,
+    );
+    const got = summary(response.results.get("total"));
+    expect("compared" in got && got.compared?.map(Number)).toEqual([
+      await sumOf("2031-02-03", "2031-02-14"),
+    ]);
+    expect(summary(response.results.get("entero"))).toHaveProperty("failed");
+  });
+});
+
 describe("el rango tiene que llegar a la fuente", () => {
   const ZONE_PARAM: DatasetParameter = {
     name: "zona",
@@ -1280,9 +1868,139 @@ describe("una página compara con los permisos de quien la mira (ADR 0264)", () 
     },
   );
 
-  it("con más filas que el tope, la cifra se calcula igual y solo la comparación falla", async () => {
-    // The total is asked of the source, as without comparing: comparing cannot remove the datum.
-    expect(await read(ana, 2)).toEqual({ rows: [["157.00"]], comparison: { failed: true } });
+  it("con más filas que el tope, la cifra y su comparación se calculan igual", async () => {
+    // Both totals are asked of the source, as that of a widget that does not compare (ADR 0312).
+    expect(await read(ana, 2)).toEqual(await read(ana));
+    expect(await read(ana, 2)).toMatchObject({ rows: [["157.00"]], compared: ["100.00"] });
+  });
+
+  describe("con una regla de calendario propio (ADR 0312)", () => {
+    const person = async (name: string, role: string) =>
+      addMember(
+        db,
+        workspaceId,
+        (await insertUser(db, `${name}-${uuidv7()}@ejemplo.test`)).id,
+        role,
+      );
+    /** Each day of March with the one 31 days before: 29 January to 28 February. */
+    async function wholeMarch(): Promise<string> {
+      const schema = SCHEMAS.main;
+      await db.$client.query(
+        `create table if not exists ${schema}.marzo as
+           select (date '2031-03-01' + n) as dia, (date '2031-01-29' + n) as contra,
+                  case when n < 20 then 'norte' else 'sur' end as region
+           from generate_series(0, 30) as n`,
+      );
+      return dataset(
+        ana,
+        workspaceId,
+        main.connectionId,
+        `select dia, contra, region from ${schema}.marzo`,
+        [],
+        calendarColumns(),
+      );
+    }
+    const byRule = { ...total, data: { ...total.data, compare: { against: COMMERCIAL } } };
+    const compare = async (who: Actor, maxRows?: number) => {
+      const got = await received(who, byRule, maxRows);
+      if (typeof got === "string") return got;
+      const { rows, comparison } = got;
+      return comparison === undefined || "failed" in comparison
+        ? { rows, comparison }
+        : { rows, compared: comparison.values.map((row) => row[0]) };
+    };
+
+    it("quien solo ve la página recibe la comparación, igual que quien la armó", async () => {
+      await rule(calendarRule(await wholeMarch()));
+      const viewer = await person("vera", "viewer");
+      // 31 January, 5; 1 February, 80; the 28th, 20.
+      const expected = { rows: [["157.00"]], compared: ["105.00"] };
+      expect(await compare(ana)).toEqual(expected);
+      expect(await compare(viewer)).toEqual(expected);
+      // And also when the source summarizes the periods.
+      expect(await compare(viewer, 40)).toEqual(expected);
+    });
+
+    it("la página no abre el calendario para nada más: ni sin ella, ni por otra que no lo nombra", async () => {
+      const calendar = await wholeMarch();
+      await rule(calendarRule(calendar));
+      const viewer = await person("vera", "viewer");
+      const deps = { db, widgets: mockRegistry(), reviewer: runner };
+      const publish = async (widget: object, name: string) => {
+        const made = await createPage(deps, ana, {
+          workspaceId,
+          name,
+          slug: `tablero-${uuidv7().slice(-12)}`,
+          document: {
+            schemaVersion: 1,
+            title: name,
+            datasets: { ventas: { id: main.datasetId } },
+            variables: {},
+            widgets: [widget],
+          },
+        });
+        const target = { workspaceId, pageId: made.page.id };
+        return { ...target, versionId: made.version.id };
+      };
+      const named = await publish(byRule, "Con la regla");
+      const other = await publish(total, "Sin la regla");
+      await publishPageVersion(deps, ana, other);
+      const code = async (pageId?: string) => {
+        try {
+          await runQuery(makeDeps(), viewer, workspaceId, {
+            target: { kind: "dataset", datasetId: calendar, source: "published" },
+            params: {},
+            origin: "page",
+            ...(pageId === undefined ? {} : { page: { pageId } }),
+          });
+          return "ok";
+        } catch (error) {
+          if (!isAppError(error)) throw error;
+          return error.code;
+        }
+      };
+      expect(await code()).toBe("forbidden");
+      expect(await code(other.pageId)).toBe("forbidden");
+      // A draft gives nobody the data.
+      expect(await code(named.pageId)).toBe("forbidden");
+      await publishPageVersion(deps, ana, named);
+      expect(await code(named.pageId)).toBe("ok");
+    });
+
+    it("quien no puede ver parte del calendario recibe la cifra, y por qué no se compara", async () => {
+      const calendar = await wholeMarch();
+      await rule(calendarRule(calendar));
+      const viewer = await person("vera", "viewer");
+      const region = await createUserAttribute({ db }, ana, {
+        workspaceId,
+        key: "region",
+        type: "text",
+      });
+      await setAttributeGrant({ db }, ana, {
+        workspaceId,
+        attributeId: region.id,
+        subject: { userId: viewer.userId },
+        grant: { all: false, values: ["norte"] },
+      });
+      await setDatasetAccess({ db }, ana, {
+        workspaceId,
+        datasetId: calendar,
+        rows: [{ column: "region", attributeId: region.id }],
+        columns: [],
+      });
+      expect(await compare(viewer)).toEqual({
+        rows: [["157.00"]],
+        comparison: { failed: true, cause: "no_access" },
+      });
+    });
+
+    it("un calendario que no trae todas las fechas lo dice", async () => {
+      await rule(calendarRule(await calendarDataset(ana, workspaceId, main.connectionId)));
+      expect(await compare(await person("vera", "viewer"))).toEqual({
+        rows: [["157.00"]],
+        comparison: { failed: true, cause: "calendar" },
+      });
+    });
   });
 
   it("quien solo ve recibe el total y el del otro período, cada uno con sus filas", async () => {

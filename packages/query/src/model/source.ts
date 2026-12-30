@@ -79,7 +79,7 @@ export interface Flag {
 
 export type Root =
   /**
-   * The rows of a table or, with `summary`, those of a summary of it (ADR 0286): each column of the
+   * The rows of a table or, with `summary`, those of a summary of it (ADR 0289): each column of the
    * detail the summary brings goes with its name, and what it does not bring cannot be read.
    */
   | { readonly kind: "table"; readonly table: string; readonly summary?: SummaryPick | null }

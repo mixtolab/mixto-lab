@@ -62,10 +62,13 @@ widgets is drawn or says what state it is in.
   compares, `@pages.gallery.compare` comes up (preset to the previous period) and, on indicators,
   `@pages.gallery.trend`. Under each one go the options the type asks to be asked (checkboxes and
   lists, with the names the widget gives: "Decir con qué fechas se compara", "Qué variación es buena:
-  <column>"). It compares only if the widget carries a measure and the rows fit within the
-  installation's cap; if not, the figure comes out all the same and says it could not be compared. The
+  <column>"). It compares only if the widget carries a measure. If it cannot, the figure
+  comes out all the same and the widget says why (with too many rows,
+  `@widgets.shared.compareFailures.too_much_data`). The
   compared widget also says against which dates (`@widgets.shared.comparedPeriod`) or, if the current
-  period is not over, `@widgets.shared.comparedInProgress`.
+  period is not over, `@widgets.shared.comparedInProgress`. With `"until": "same_point"` next to
+  `"against"` in `@pages.editor.viewDocument`, `@widgets.shared.comparedSamePoint`. To see it with more
+  rows than fit, before `V arrancar`: `export QUERY_MAX_ROWS=100`.
 - **A widget over a model** (model recipe in [models](models.md)):
   `... + clic rol=button "nombre=@pages.gallery.add{name=Barras}" + elegir rol=combobox nombre=@pages.gallery.source opcion=<modelo> + elegir rol=combobox "nombre=Eje: Corte" opcion=<corte> + elegir rol=combobox "nombre=Valores: Métrica" "opcion=<métrica>" + clic rol=button nombre=@pages.gallery.confirm`
   With a published model, the data list is called `@pages.gallery.source`; without any,

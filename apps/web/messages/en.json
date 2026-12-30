@@ -1159,7 +1159,7 @@
       "chain_long_query": "A dataset that reads from others does not run in the background.",
       "references_with_connection": "A dataset on a connection cannot read from other datasets.",
       "summary_detail_missing": "The dataset it summarizes is not available or has no published version.",
-      "summary_mismatch": "The summary does not match the columns of the dataset it summarizes. Check “Summary of”."
+      "summary_mismatch": "The summary does not match the dataset it summarizes, in its columns or in its figures. Check “Summary of” and the query."
     },
     "problems": {
       "title": "Details",
@@ -2413,8 +2413,24 @@
       "versus": "vs {value}",
       "points": "{value} pp",
       "compareFailed": "Couldn’t compare.",
+      "compareFailures": {
+        "too_much_data": "Couldn’t compare: one of the two periods has too much data.",
+        "no_access": "Couldn’t compare: you don’t have access to the comparison data.",
+        "calendar": "Couldn’t compare: the calendar doesn’t say which dates to compare these with.",
+        "dates": "Couldn’t compare: the rows don’t line up with those of the other period.",
+        "no_range": "Couldn’t compare: this data can’t be requested for other dates.",
+        "range_not_chosen": "Couldn’t compare: choose the dates first.",
+        "range_rejected": "Couldn’t compare: the other period is outside the dates this data allows.",
+        "rule": "Couldn’t compare: the chosen comparison is no longer available.",
+        "nothing_to_compare": "Couldn’t compare: there’s no figure to compare.",
+        "after_today": "Couldn’t compare up to the same day: this figure may include dates that haven’t arrived yet.",
+        "changed": "Couldn’t compare: the data changed while it was being calculated. Reload the page.",
+        "source": "Couldn’t compare: the source didn’t return the data for the other period.",
+        "busy": "Couldn’t compare: too many queries at once. Try again in a while."
+      },
       "comparedPeriod": "Compared with {from} to {to}",
       "comparedInProgress": "Period still in progress: compared with all of {from} to {to}",
+      "comparedSamePoint": "Period still in progress: compared up to the same day, {from} to {to}",
       "goal": "Goal",
       "goalOf": "{percent} of {goal}",
       "goalProgress": "{percent} of the {goal} goal",

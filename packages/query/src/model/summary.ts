@@ -1,5 +1,5 @@
 /**
- * Answering a statement with a summary instead of its detail (F5a task 7, ADR 0286).
+ * Answering a statement with a summary instead of its detail (F5a task 7, ADR 0289).
  *
  * A summary declares which dataset it comes from, by which columns it groups and which count each
  * column brings (ADR 0275, point 7). The caller only offers it if it is up to date: if it came from
@@ -12,15 +12,19 @@
  * - Each count comes from another: a sum, from the sum of its sums; a count, from the sum of its
  *   counts; the minimum and maximum, from the minimum and maximum; the average, from its sum and
  *   its count. What is not added (the distinct values of a column it does not group by) does not
- *   come out of a summary.
+ *   come out of a summary. Nor does the sum of a floating point column: it depends on the order it
+ *   is added in, so adding sums gives another figure (ADR 0307).
  * - The summary takes nothing from whoever asks: its policy leaves them all the rows and columns.
+ *
+ * That what it declares is true was checked on saving its copy (`summary-check.ts`), with the same
+ * reading of the declaration as here: what this module lets answer is what is compared there.
  *
  * What does not fit leaves the statement on the detail. If something not looked at before shows up
  * on building it, the building says so with `SummaryMiss` and the statement is built again with the
  * detail, before running anything with the summary.
  */
 import type { CommonType } from "@mixto/connectors";
-import { type DatasetSummaryCut, decideAccess } from "@mixto/core";
+import { type DatasetColumn, type DatasetSummaryCut, decideAccess } from "@mixto/core";
 import { isCalendarDate } from "../dates";
 import type { SourceMeasure } from "../pushdown";
 import type { Engine } from "./engine-context";
@@ -70,7 +74,7 @@ export interface SummaryPick {
   readonly governed: boolean;
 }
 
-const countKey = (agg: string, source: string | null) => JSON.stringify([agg, source]);
+export const countKey = (agg: string, source: string | null) => JSON.stringify([agg, source]);
 
 /** The column of the summary that counts the detail rows of each group. */
 export const rowsColumn = (pick: Pick<SummaryPick, "counts">): string | undefined =>
@@ -78,8 +82,14 @@ export const rowsColumn = (pick: Pick<SummaryPick, "counts">): string | undefine
 
 const EXACT: ReadonlySet<CommonType> = new Set(["integer", "decimal"]);
 
-/** What the summary declares, read against its own columns. `null` if it cannot be used. */
-function readSummary(summary: ModelSummary): Omit<SummaryPick, "governed"> | null {
+/**
+ * What a summary declares, read against its own published columns. `null` if it cannot be used.
+ */
+export function readDeclaration(
+  summary: Pick<ModelSummary, "summaryOf"> & {
+    readonly columns: readonly Pick<DatasetColumn, "name" | "type">[];
+  },
+): Pick<SummaryPick, "columns" | "counts"> | null {
   const types = new Map<string, CommonType>();
   for (const column of summary.columns) {
     if (types.has(column.name)) return null;
@@ -102,14 +112,14 @@ function readSummary(summary: ModelSummary): Omit<SummaryPick, "governed"> | nul
     const key = countKey(rule.kind, rule.source);
     if (!counts.has(key)) counts.set(key, rule.column);
   }
-  return { summary, columns, counts };
+  return { columns, counts };
 }
 
 /**
  * The same columns, with the types of the summary: that way it is known whether the count comes out
  * the same.
  */
-function countFits(
+export function countFits(
   agg: SourceMeasure["agg"],
   detail: CommonType,
   own: CommonType | undefined,
@@ -117,8 +127,8 @@ function countFits(
   if (own === undefined) return false;
   switch (agg) {
     case "sum":
-      // An exact sum comes from exact sums; an approximate one, from approximate ones.
-      return detail === "float" ? own === "float" : EXACT.has(detail) && EXACT.has(own);
+      // An exact sum comes from exact sums. An approximate one is not the same added in another order.
+      return EXACT.has(detail) && EXACT.has(own);
     case "count":
     case "count_rows":
       return own === "integer";
@@ -150,7 +160,7 @@ export function fitsLevel(
 }
 
 /** The calendar it was cut with: that of the cut, not that of the model. */
-function cutRules(cut: SummaryColumn & { kind: "periods" }): ModelCalendarRules {
+export function cutRules(cut: SummaryColumn & { kind: "periods" }): ModelCalendarRules {
   const { cut: by } = cut;
   return {
     weekStart: by.grain === "week" ? by.weekStart : 1,
@@ -345,8 +355,10 @@ export function chooseSummary(engine: Engine, request: GroupRequest): SummaryPic
     if (summary.place.location !== location) continue;
     const sight = seesWhole(engine, summary);
     if (sight === false) continue;
-    const read = readSummary(summary);
-    if (read === null || !answers(engine, read, request)) continue;
+    const declared = readDeclaration(summary);
+    if (declared === null) continue;
+    const read = { ...declared, summary };
+    if (!answers(engine, read, request)) continue;
     fitting.push({ ...read, governed: sight === "governed" });
   }
   const byId = (a: SummaryPick, b: SummaryPick) =>

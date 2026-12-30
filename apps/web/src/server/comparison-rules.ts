@@ -4,8 +4,9 @@
  * - Everything asks for `page.edit`: the rules belong to whoever builds pages. Whoever looks does
  *   not read them; the server applies them for them.
  * - The name is the key a page names the rule with: it does not change.
- * - A calendar rule is saved only if its dataset is published in the workspace and brings the two
- *   columns as dates. If it is deleted or changed afterwards, the rule stays and comparing with it
+ * - A calendar rule also asks for `query.edit` on its dataset: a page that names the rule has it read
+ *   for whoever sees the page (ADR 0312), like the datasets it declares (ADR 0183, point 3).
+ * - It is saved only if its dataset is published in the workspace and brings the two columns as dates. If it is deleted or changed afterwards, the rule stays and comparing with it
  *   gives an error with its path.
  *
  * Two changes at once: creating takes the workspace row (so the cap is counted one at a time);
@@ -67,9 +68,15 @@ type Row = typeof comparisonRule.$inferSelect;
 
 const notFound = () => new AppError("not_found", "Comparison rule not found");
 
-async function assertRules(db: DatabaseExecutor, actor: Actor, workspaceId: string): Promise<void> {
+/** Whoever asks, just read from the database, if they can touch the rules. */
+async function assertRules(
+  db: DatabaseExecutor,
+  actor: Actor,
+  workspaceId: string,
+): Promise<Actor | null> {
   const current = await findActor(db, { userId: actor.userId, workspaceId: actor.workspaceId });
   assertCan(current, "page.edit", { type: "page", workspaceId });
+  return current;
 }
 
 /** What is saved, in today's schema version. One newer than the app is rejected. */
@@ -235,12 +242,17 @@ function invalidCalendar(problems: readonly CalendarProblem[]): AppError {
   });
 }
 
-/** The calendar has to serve today. It takes its dataset with `for share`. */
+/**
+ * The calendar has to serve today, and whoever saves the rule has to be able to read it. It takes its
+ * dataset with `for share`.
+ */
 async function checkCalendarAlignment(
   db: DatabaseExecutor,
+  current: Actor | null,
   workspaceId: string,
   alignment: CalendarAlignmentRule,
 ): Promise<void> {
+  assertCan(current, "query.edit", { type: "query", workspaceId, id: alignment.datasetId });
   const [row] = await db
     .select({ publishedVersionId: dataset.publishedVersionId })
     .from(dataset)
@@ -280,7 +292,7 @@ export async function createComparisonRule(
   const { stored, schemaVersion } = documentOf(input.alignment);
   try {
     return await deps.db.transaction(async (tx) => {
-      await assertRules(tx, actor, input.workspaceId);
+      const current = await assertRules(tx, actor, input.workspaceId);
       // `no key update` does not disturb whoever inserts workspace rows: only another who creates
       // rules or changes the workspace.
       await tx
@@ -298,7 +310,7 @@ export async function createComparisonRule(
         });
       }
       if (input.alignment.kind === "calendar") {
-        await checkCalendarAlignment(tx, input.workspaceId, input.alignment);
+        await checkCalendarAlignment(tx, current, input.workspaceId, input.alignment);
       }
       const [row] = await tx
         .insert(comparisonRule)
@@ -341,7 +353,7 @@ export async function updateComparisonRule(
 ): Promise<StoredComparisonRule> {
   const { stored, schemaVersion } = documentOf(input.alignment);
   return deps.db.transaction(async (tx) => {
-    await assertRules(tx, actor, input.workspaceId);
+    const current = await assertRules(tx, actor, input.workspaceId);
     const row = await findRow(tx, input, true);
     if (row.revision !== input.baseRevision) {
       throw new AppError("conflict", "The rule changed since it was loaded", {
@@ -349,7 +361,7 @@ export async function updateComparisonRule(
       });
     }
     if (input.alignment.kind === "calendar") {
-      await checkCalendarAlignment(tx, input.workspaceId, input.alignment);
+      await checkCalendarAlignment(tx, current, input.workspaceId, input.alignment);
     }
     const [saved] = await tx
       .update(comparisonRule)

@@ -78,6 +78,11 @@ export type ComparisonProblemReason =
   | "date_dimension_outside_range"
   /** Instants of the day next to it: the source does not cut days in the workspace's zone. */
   | "date_dimension_other_zone"
+  /**
+   * The stretches of the two periods (weeks, months) start on different days and none finds its
+   * pair: months against so many days back.
+   */
+  | "date_stretches_not_aligned"
   /** Two rows with the same dimensions: it is not known which is compared with which. */
   | "duplicate_key"
   /** One of the two results arrived cut. */
@@ -86,6 +91,11 @@ export type ComparisonProblemReason =
   | "calendar_not_contiguous"
   /** The dataset does not admit the shifted range. `params.problem` says why. */
   | "comparison_range_rejected"
+  /**
+   * Up to the same point (ADR 0312): the current figures already count something after today, which
+   * the other period would not have.
+   */
+  | "data_after_today"
   /**
    * Between the two queries another version of the dataset was published or its connection changed.
    */

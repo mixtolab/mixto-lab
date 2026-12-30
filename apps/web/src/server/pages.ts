@@ -188,11 +188,15 @@ const declaredModelIds = (doc: Page): string[] =>
   Object.values(doc.models).map((m) => m.id.toLowerCase());
 
 /**
- * The same as with datasets, for models (ADR 0246): declaring one is giving its figures to whoever
- * sees the page, so whoever does it has to be able to read today each dataset of what is published.
+ * The same as with datasets, for what a page opens without declaring it by its id:
+ * - A model (ADR 0246): declaring one is giving its figures to whoever sees the page, so whoever does
+ *   it has to be able to read today each dataset of what is published.
+ * - The calendar of a comparison rule (ADR 0312): naming the rule has it read for whoever sees the
+ *   page.
+ *
  * One that does not exist or is not published opens nothing: publishing the page rejects it.
  */
-async function assertReadsModels(
+async function assertReadsReferences(
   db: DatabaseExecutor,
   current: Actor,
   workspaceId: string,
@@ -201,6 +205,12 @@ async function assertReadsModels(
   const models = await publishedDataModels(db, workspaceId, declaredModelIds(doc));
   for (const model of models.values()) {
     if (model) assertReadsDatasets(current, workspaceId, dataModelDatasetIds(model));
+  }
+  const rules = await loadComparisonRules(db, workspaceId, pageComparisonRuleNames(doc));
+  for (const { alignment } of rules.values()) {
+    if (alignment.kind === "calendar") {
+      assertReadsDatasets(current, workspaceId, [alignment.datasetId.toLowerCase()]);
+    }
   }
 }
 
@@ -852,7 +862,7 @@ export async function createPage(
       const current = await assertPage(tx, actor, "page.edit", input.workspaceId);
       // Declaring a dataset is giving its data to whoever sees the page (ADR 0183, point 3).
       assertReadsDatasets(current, input.workspaceId, declaredDatasetIds(result.doc));
-      await assertReadsModels(tx, current, input.workspaceId, result.doc);
+      await assertReadsReferences(tx, current, input.workspaceId, result.doc);
       const [row] = await tx
         .insert(page)
         .values({
@@ -942,7 +952,7 @@ export async function savePageVersion(
     const latest = await assertBase(tx, row.id, input.baseNumber);
     assertValid(result);
     assertReadsDatasets(current, row.workspaceId, declaredDatasetIds(result.doc));
-    await assertReadsModels(tx, current, row.workspaceId, result.doc);
+    await assertReadsReferences(tx, current, row.workspaceId, result.doc);
     const version = await insertVersion(
       tx,
       actor,
@@ -1030,7 +1040,7 @@ export async function renamePage(
       assertValid(result);
       // Every new version asks the same for its datasets (ADR 0183, point 3).
       assertReadsDatasets(current, row.workspaceId, declaredDatasetIds(result.doc));
-      await assertReadsModels(tx, current, row.workspaceId, result.doc);
+      await assertReadsReferences(tx, current, row.workspaceId, result.doc);
       versionId = (await insertVersion(tx, actor, row, base + 1, document, result.doc, null)).id;
     }
     await tx
@@ -1140,7 +1150,7 @@ async function restoreRow(
     const published = await versionRow(tx, row.id, row.publishedVersionId);
     assertReadsDatasets(current, row.workspaceId, published.datasetIds);
     const { value } = pageDocument.parse(published.document);
-    await assertReadsModels(tx, current, row.workspaceId, value);
+    await assertReadsReferences(tx, current, row.workspaceId, value);
   }
   const live = await tx
     .select({ slug: page.slug })
@@ -1262,7 +1272,12 @@ async function publishReviewed(
   // old version) has to be able to read each dataset that version opens to whoever sees it (ADR
   // 0183, point 3). With the page lock taken and whoever asks just read.
   assertReadsDatasets(current, row.workspaceId, version.datasetIds);
-  await assertReadsModels(tx, current, row.workspaceId, pageDocument.parse(version.document).value);
+  await assertReadsReferences(
+    tx,
+    current,
+    row.workspaceId,
+    pageDocument.parse(version.document).value,
+  );
   // It was the published one when it was looked at and no longer is: it remains to be checked.
   if (reviewed === null) return null;
   assertValid(reviewed);

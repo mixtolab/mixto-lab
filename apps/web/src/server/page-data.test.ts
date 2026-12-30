@@ -69,6 +69,7 @@ import { askAnalyst } from "./analyst";
 import { getAnalystSettings, removeAnalystSettings, saveAnalystSettings } from "./analyst-settings";
 import { readBody } from "./api";
 import { setDatasetCachePolicy } from "./cache-settings";
+import { createComparisonRule, updateComparisonRule } from "./comparison-rules";
 import { createConnection, updateConnection } from "./connections";
 import { createUserAttribute, setAttributeGrant, setDatasetAccess } from "./data-access";
 import { createDataset, openDraft, saveDraft, saveVersion } from "./datasets";
@@ -1178,6 +1179,72 @@ describe("declarar un dataset en una página pide poder leerlo (ADR 0183, revisi
     expect(
       await codeOf(publishPageVersion(pages(), maqui, { ...target, versionId: byAna.version.id })),
     ).toBe("forbidden");
+  });
+
+  it("el calendario de una regla pide lo mismo: ni la regla ni la página que la nombra lo abren sin poder leerlo", async () => {
+    const calendar = await newDataset(
+      SAMPLE_PORT,
+      "select date '2031-03-01' as dia, date '2030-03-02' as contra",
+      false,
+      [plainColumn("dia", "date"), plainColumn("contra", "date")],
+    );
+    const maqui = await person("maqui", LAYOUT_ROLE.key);
+    const byCalendar = {
+      kind: "calendar",
+      datasetId: calendar,
+      dateColumn: "dia",
+      compareColumn: "contra",
+    } as const;
+    const byYear = { kind: "shift", amount: 1, unit: "year" } as const;
+    // Whoever only edits pages keeps the rules that shift dates, and does not point one at a dataset.
+    expect(
+      await codeOf(
+        createComparisonRule({ db }, maqui, {
+          workspaceId,
+          name: "propia",
+          alignment: byCalendar,
+        }),
+      ),
+    ).toBe("forbidden");
+    const own = await createComparisonRule({ db }, maqui, {
+      workspaceId,
+      name: "propia",
+      alignment: byYear,
+    });
+    const change = { workspaceId, ruleId: own.id, baseRevision: own.revision };
+    expect(
+      await codeOf(updateComparisonRule({ db }, maqui, { ...change, alignment: byCalendar })),
+    ).toBe("forbidden");
+
+    await createComparisonRule({ db }, ana, {
+      workspaceId,
+      name: "feriados",
+      alignment: byCalendar,
+    });
+    const naming = (name: string) => ({
+      ...documentWith({}, []),
+      variables: { contra: { type: "comparison", default: { kind: "rule", name } } },
+    });
+    const create = (who: Actor, name: string) =>
+      createPage(pages(), who, {
+        workspaceId,
+        name: "Tablero propio",
+        slug: `propio-${uuidv7().slice(-12)}`,
+        document: naming(name),
+      });
+    expect(await codeOf(create(maqui, "feriados"))).toBe("forbidden");
+    const made = await create(maqui, "propia");
+    const target = { workspaceId, pageId: made.page.id };
+    const next = { ...target, baseNumber: 1, document: naming("feriados") };
+    expect(await codeOf(savePageVersion(pages(), maqui, next))).toBe("forbidden");
+    const byAna = await savePageVersion(pages(), ana, next);
+    const publish = { ...target, versionId: byAna.version.id };
+    expect(await codeOf(publishPageVersion(pages(), maqui, publish))).toBe("forbidden");
+    expect(await codeOf(publishPageVersion(pages(), ana, publish))).toBe("ok");
+    // Bringing it back once deleted is publishing it again.
+    await deletePage(pages(), ana, target);
+    expect(await codeOf(restorePage(pages(), maqui, target))).toBe("forbidden");
+    expect(await codeOf(restorePage(pages(), ana, target))).toBe("ok");
   });
 
   it("restaurar una página publicada pide leer sus datasets; una sin publicar, no", async () => {
