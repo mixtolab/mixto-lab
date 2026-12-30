@@ -110,7 +110,7 @@ export default async function AgentsSettings({
     ) : (
       <>
         {title}{" "}
-        <code className="font-mono text-caption font-normal text-muted-foreground">{name}</code>
+        <code className="font-mono font-regular text-caption text-muted-foreground">{name}</code>
       </>
     );
   };

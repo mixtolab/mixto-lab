@@ -267,11 +267,35 @@ describe("empezar a volver a identificarse con el proveedor (ADR 0117)", () => {
     expect(response.headers.get("refresh")).toBe(`0;url=${TARGET}`);
     expect(state.beginOptions).toEqual([
       {
-        reauth: { userId: "persona-1", sessionId: "sesion-1" },
+        reauth: { userId: "persona-1", sessionId: "sesion-1", returnTo: "/w/huerto" },
         request: expect.objectContaining({ address: null }),
       },
     ]);
     expect(state.cookies.map((c) => c.value)).toEqual(["flujo-sellado"]);
+  });
+
+  it("vuelve a la pantalla que lo pidió (ADR 0317): a la cuenta si no la dice, y nunca afuera", async () => {
+    await send({ purpose: "reauth" });
+    await send({ purpose: "reauth", next: "https://otro.ejemplo.test/robo" });
+    expect(state.beginOptions).toMatchObject([
+      { reauth: { returnTo: "/account" } },
+      { reauth: { returnTo: "/" } },
+    ]);
+  });
+
+  it("si no se puede empezar, vuelve a la pantalla que lo pidió con el aviso (ADR 0317)", async () => {
+    const next = "/w/huerto/settings/agents";
+    for (const error of [new OidcRateLimitedError(60), new Error("el proveedor no contesta")]) {
+      state.begin = () => Promise.reject(error);
+      const response = await send({ purpose: "reauth", next });
+      expect(response.headers.get("location")).toBe(`https://bi.ejemplo.test${next}?reauth=failed`);
+    }
+    state.session = null;
+    const response = await send({ purpose: "reauth", next });
+    expect(response.headers.get("location")).toBe(
+      `https://bi.ejemplo.test/login?next=${encodeURIComponent(next)}`,
+    );
+    expect(state.cookies).toEqual([]);
   });
 
   it("sin sesión no empieza nada: manda a entrar y después a la cuenta", async () => {
