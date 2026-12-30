@@ -1,7 +1,7 @@
 /**
- * Connecting an agent by following only the screen (ADR 0317), against the built app and over the
+ * Connecting an agent by following only the screen (ADR 0317 and 0318), against the built app and over the
  * network: the key is created, what the screen says to paste is what the protocol's reference client
- * is given, the call is seen with its readable name, and revoking leaves the agent out. The tools
+ * is given, the screen says by itself when it got in, and revoking leaves the agent out. The tools
  * are the two test ones (`herramientas-de-prueba.ts`) and the data is made up.
  */
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -11,7 +11,7 @@ import { FLOWS_WITH_TEST_CONNECTORS } from "./env";
 import { expect, type Page, test } from "./fixtures";
 import { completarPrimerArranque, ESPACIO, PROPIETARIO } from "./helpers";
 
-test.use({ baseURL: FLOWS_WITH_TEST_CONNECTORS.url });
+test.use({ baseURL: FLOWS_WITH_TEST_CONNECTORS.url, viewport: { width: 1440, height: 900 } });
 
 const SCREEN = `/w/${ESPACIO.direccion}/settings/agents`;
 const NAME = "Asistente del recorrido";
@@ -24,9 +24,9 @@ test.beforeEach(async () => {
 async function createKey(page: Page): Promise<string> {
   await page.getByLabel("Tu contraseña", { exact: true }).fill(PROPIETARIO.clave);
   await page.getByRole("button", { name: "Confirmar que soy yo" }).click();
-  await page.getByLabel("Nombre de la clave").fill(NAME);
+  await page.getByLabel("Nombre", { exact: true }).fill(NAME);
   await page.getByRole("button", { name: "Crear clave" }).click();
-  await expect(page.getByText("no se volverá a mostrar")).toBeVisible();
+  await expect(page.getByText("La clave se ve solo ahora")).toBeVisible();
   return page.getByLabel("Configuración", { exact: true }).inputValue();
 }
 
@@ -40,27 +40,20 @@ async function connect(config: string): Promise<Client> {
   return client;
 }
 
-test("connects an agent with what the screen says, sees its call and revokes it", async ({
+test("connects an agent with what the screen says, sees it get in and revokes it", async ({
   page,
 }) => {
   await completarPrimerArranque(page);
   await page.goto(SCREEN);
+  const headline = page.getByTestId("agents-headline");
+  await expect(headline).toHaveText("Todavía no entra ningún agente");
   // Before confirming who one is there is no form.
   await expect(page.getByRole("button", { name: "Crear clave" })).toHaveCount(0);
-  await expect(page.getByTestId("agents-off-warning")).toContainText("no funcionará hasta que");
 
   const config = await createKey(page);
-  const row = page.getByTestId("agent-keys").getByRole("listitem");
-  await expect(row).toContainText("sin usar");
-  const key = await page.getByLabel("Clave del agente", { exact: true }).inputValue();
+  const { url, headers } = JSON.parse(config).mcpServers.mixto;
+  const key = headers.Authorization.replace("Bearer ", "");
   expect(key).toMatch(/^mixto_key_[A-Za-z0-9_-]{43}$/);
-  expect(config).toContain(key);
-  await expect(page.getByLabel("Valor del encabezado Authorization", { exact: true })).toHaveValue(
-    `Bearer ${key}`,
-  );
-  expect(JSON.parse(config).mcpServers.mixto.url).toBe(
-    await page.getByLabel("Dirección", { exact: true }).inputValue(),
-  );
 
   // The block to paste is seen whole, not only its first line.
   const hidden = await page
@@ -68,45 +61,52 @@ test("connects an agent with what the screen says, sees its call and revokes it"
     .evaluate((box) => box.scrollHeight - box.clientHeight);
   expect(hidden).toBeLessThanOrEqual(0);
 
-  // Agents are off: the agent does not get in, and the screen says why.
+  // Field by field, the same two things.
+  await page.getByRole("button", { name: "Campo por campo" }).click();
+  await expect(page.getByLabel("Dirección", { exact: true })).toHaveValue(url);
+  await expect(page.getByLabel("Valor del encabezado Authorization", { exact: true })).toHaveValue(
+    `Bearer ${key}`,
+  );
+
+  // Agents are off: the agent does not get in, and the screen says why before anyone tries.
+  const arrival = page.getByTestId("agent-arrival");
+  await expect(arrival).toContainText("Los agentes están apagados");
   await expect(connect(config)).rejects.toThrow();
-  await page.reload();
-  await expect(page.getByText(`${NAME} · no llegó a ninguna herramienta`)).toBeVisible();
-  await expect(page.getByText("Rechazada: los agentes estaban apagados")).toBeVisible();
-  await expect(page.getByText("Herramienta que no existe")).toHaveCount(0);
-
-  // After reloading, the key is nowhere: neither on screen nor in what the server sends.
-  expect(await page.content()).not.toContain(key.slice(-43));
-  expect(await (await page.request.get(SCREEN)).text()).not.toContain(key.slice(-43));
-  await expect(row).toHaveCount(1);
-  await expect(row).toContainText(`termina en ${key.slice(-4)}`);
-  await expect(row).toContainText("Armar páginas");
-
-  await page.getByRole("switch", { name: "Dejar entrar a los agentes" }).check();
-  await page
-    .getByRole("region", { name: "Interruptor y límites" })
-    .getByRole("button", { name: "Guardar" })
-    .click();
-  await expect(page.getByTestId("agents-state")).toContainText("Los agentes pueden entrar");
-  await expect(page.getByTestId("agents-off-warning")).toHaveCount(0);
+  await page.getByRole("switch", { name: "Dejar entrar agentes" }).check();
+  await expect(arrival).toHaveText("Esperando su primera llamada");
+  await expect(headline).toContainText("Un agente puede entrar");
 
   const client = await connect(config);
+  const agent = page.getByRole("region", { name: NAME, exact: true });
   try {
     const answer = await client.callTool({ name: "describe_space", arguments: {} });
     expect(answer.structuredContent).toMatchObject({ ok: true, data: { name: ESPACIO.nombre } });
-    await page.reload();
-    const call = page.getByTestId("agents-activity").getByRole("listitem");
-    await expect(call).toHaveCount(1);
-    await expect(call).toContainText("Ver el espacio describe_space");
-    await expect(row).toContainText("último uso");
+    // Without reloading: the panel says it, and the list behind it too.
+    await expect(arrival).toHaveText("Entró: Ver el espacio", { timeout: 15_000 });
+    await expect(
+      page.getByLabel("Valor del encabezado Authorization", { exact: true }),
+    ).toHaveValue(/mixto_key_/);
+    await page.getByRole("button", { name: "Listo", exact: true }).click();
+    await expect(agent.getByTestId("agent-calls").getByRole("listitem")).toHaveCount(1);
+    await expect(agent).toContainText("Ver el espacio");
+    await expect(agent).toContainText("1 intento con los agentes apagados");
+    await expect(agent).toContainText(`termina en ${key.slice(-4)}`);
+
+    // The key is nowhere any more: neither on screen nor in what the server sends.
+    expect(await page.content()).not.toContain(key.slice(-43));
+    expect(await (await page.request.get(SCREEN)).text()).not.toContain(key.slice(-43));
 
     await page.getByRole("button", { name: `Revocar la clave ${NAME}` }).click();
+    await expect(page.getByText("Deja de entrar de inmediato")).toBeVisible();
     await page.getByRole("button", { name: `Sí, revocar la clave ${NAME}` }).click();
     await expect(page.getByText("No hay claves vigentes.")).toBeVisible();
-    await page.getByText("Vencidas o revocadas (1)").click();
+    await expect(headline).toContainText("Ningún agente puede entrar");
     await expect(page.getByTestId("agent-keys-ended").getByRole("listitem")).toContainText(
       "Revocada",
     );
+    // What it did is still there.
+    await expect(agent).toContainText("fue revocada");
+    await expect(agent.getByTestId("agent-calls").getByRole("listitem")).toHaveCount(1);
     await expect(client.callTool({ name: "describe_space", arguments: {} })).rejects.toThrow();
   } finally {
     await client.close().catch(() => undefined);
@@ -129,9 +129,13 @@ test.describe("on a phone", () => {
     await sinDesbordeHorizontal(page, "agentes antes de confirmar");
     await createKey(page);
     await sinDesbordeHorizontal(page, "agentes con la clave a la vista");
-    await page.getByRole("button", { name: "Ya la copié, ocultarla" }).click();
-    await expect(page.getByLabel("Clave del agente", { exact: true })).toHaveCount(0);
-    await expect(page.getByLabel("Configuración", { exact: true })).toHaveValue(/Bearer TU_CLAVE/);
+    await page.getByRole("button", { name: "Campo por campo" }).click();
+    await sinDesbordeHorizontal(page, "agentes con la clave campo por campo");
+    await page.getByRole("button", { name: "Cerrar «Conectar un agente»" }).click();
+    await expect(page.getByRole("region", { name: NAME, exact: true })).toContainText(
+      "Esta clave nunca se usó.",
+    );
+    await expect(page.getByText("La clave se ve solo ahora")).toHaveCount(0);
     await sinDesbordeHorizontal(page, "agentes con una clave en la lista");
   });
 });

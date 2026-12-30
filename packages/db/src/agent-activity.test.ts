@@ -10,6 +10,7 @@ import {
   recordAgentCallEnd,
   recordAgentCallStart,
   saveAgentSettings,
+  summarizeAgentUse,
   summarizeLimitedCalls,
   takeDailyCall,
 } from "./agent-activity";
@@ -194,6 +195,55 @@ describe("la nota de una llamada", () => {
     expect((await listAgentCalls(db, { workspaceId, outcome: "ok" })).rows).toHaveLength(1);
     expect((await listAgentCalls(db, { workspaceId, outcome: "unfinished" })).rows).toHaveLength(1);
     expect(await listAgentCallGrants(db, workspaceId)).toEqual([]);
+  });
+});
+
+describe("what each grant did", () => {
+  it("adds up by grant and tool inside the window, and only of that workspace", async () => {
+    const workspaceId = await newWorkspace();
+    const userId = await newUser();
+    const [one, two] = [uuidv7(), uuidv7()];
+    const call = async (grantId: string, tool: string, effect: string, ended = {}) => {
+      const id = uuidv7();
+      await recordAgentCallStart(db, {
+        id,
+        workspaceId,
+        userId,
+        grantId,
+        tool,
+        effect,
+        inputFingerprint: FINGERPRINT,
+      });
+      await recordAgentCallEnd(db, { id, ...END, sources: [], ...ended });
+      return id;
+    };
+    await call(one, "query_dataset", "read_data", { rows: 2_000_000_000 });
+    await call(one, "query_dataset", "read_data", { rows: 2_000_000_000 });
+    await call(one, "create_page", "write_draft", { outcome: "failed" });
+    await call(two, "list_pages", "read_structure");
+    const old = await call(two, "list_pages", "read_structure");
+    await db.execute(
+      sql`update agent_call set started_at = now() - interval '31 days' where id = ${old}`,
+    );
+    await note(await newWorkspace(), userId);
+
+    const use = await summarizeAgentUse(db, workspaceId, 30);
+    const seen = (grantId: string) =>
+      use
+        .filter((row) => row.grantId === grantId)
+        .map((row) => [row.tool, row.effect, row.calls, row.succeeded, row.rows])
+        .sort();
+    // The rows go past what an integer holds: they are added up without breaking.
+    expect(seen(one)).toEqual([
+      ["create_page", "write_draft", 1, 0, 0],
+      ["query_dataset", "read_data", 2, 2, 4_000_000_000],
+    ]);
+    expect(seen(two)).toEqual([["list_pages", "read_structure", 1, 1, 0]]);
+    expect(use).toHaveLength(3);
+    expect(use.every((row) => Date.now() - row.firstAt.getTime() < 60_000)).toBe(true);
+
+    const data = await listAgentCalls(db, { workspaceId, grantId: one, effect: "read_data" });
+    expect(data.rows.map((row) => row.tool)).toEqual(["query_dataset", "query_dataset"]);
   });
 });
 

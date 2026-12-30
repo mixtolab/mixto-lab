@@ -83,6 +83,16 @@ describe("el interruptor de los agentes", () => {
     });
   });
 
+  it("changing one thing leaves the rest as it is", async () => {
+    await updateAgentSettings(db, owner, workspaceId, { retentionDays: 45 });
+    const { before, after } = await updateAgentSettings(db, owner, workspaceId, { enabled: false });
+    expect(before).toEqual({ enabled: true, callsPerDay: 100, retentionDays: 45 });
+    expect(after).toEqual({ enabled: false, callsPerDay: 100, retentionDays: 45 });
+    expect(await getAgentSettings(db, workspaceId)).toEqual(after);
+    expect((await db.select().from(auditLog)).at(-1)).toMatchObject({ before, after });
+    await updateAgentSettings(db, owner, workspaceId, { enabled: true, retentionDays: null });
+  });
+
   it("quien administra un espacio no mueve el interruptor de otro", async () => {
     const other = await insertWorkspace(db, "vivero", "XTS");
     await expect(
@@ -112,6 +122,8 @@ describe("el interruptor de los agentes", () => {
       callsPerDay: null,
       retentionDays: null,
     });
+    // What does not arrive is not changed; null does change it, to the factory value.
+    expect(parseAgentSettings({ callsPerDay: null })).toEqual({ callsPerDay: null });
     for (const callsPerDay of [0, 1.5, -3, 1_000_001, "5", Number.NaN]) {
       expect(() =>
         parseAgentSettings({ enabled: true, callsPerDay, retentionDays: null }),

@@ -4,13 +4,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { tabItemClass } from "@/components/tabs";
+import type { SettingsTab } from "@/lib/nav";
 
 /** Settings tabs. On a phone they slide sideways instead of stacking. */
-export function SettingsTabs({
-  tabs,
-}: {
-  tabs: { id: "general" | "members" | "appearance" | "agents" | "audit"; href: string }[];
-}) {
+export function SettingsTabs({ tabs }: { tabs: { id: SettingsTab["id"]; href: string }[] }) {
   const t = useTranslations("settings");
   const pathname = usePathname();
   return (

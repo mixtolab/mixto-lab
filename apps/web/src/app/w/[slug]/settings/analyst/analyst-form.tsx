@@ -21,7 +21,7 @@ export function AnalystForm({
   initial: { provider: string; model: string; questionsPerDay: number | null } | null;
   defaultPerDay: string;
 }) {
-  const t = useTranslations("settings.agents.analyst");
+  const t = useTranslations("settings.analyst");
   const tf = useTranslations("forms");
   const [state, formAction, pending] = useActionState(action, { errors: {} });
   const [provider, setProvider] = useState(initial?.provider ?? providers[0]?.id ?? "");

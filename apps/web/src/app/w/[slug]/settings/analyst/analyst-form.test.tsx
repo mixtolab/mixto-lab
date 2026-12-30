@@ -29,7 +29,7 @@ describe("the model of the analyst", () => {
   it("comes with none chosen, with a provider or another", () => {
     const html = render(null);
     expect(chosen(html)).toBe("");
-    expect(html).toContain(en.settings.agents.analyst.choose);
+    expect(html).toContain(en.settings.analyst.choose);
     for (const { id } of providers) {
       // A stored model the provider does not offer does not turn into another one.
       expect(chosen(render({ provider: id, model: "gone", questionsPerDay: null })), id).toBe("");
@@ -41,6 +41,6 @@ describe("the model of the analyst", () => {
     const model = providers[0]?.models[1]?.id ?? "";
     const html = render({ provider, model, questionsPerDay: null });
     expect(chosen(html)).toBe(model);
-    expect(html).not.toContain(en.settings.agents.analyst.choose);
+    expect(html).not.toContain(en.settings.analyst.choose);
   });
 });

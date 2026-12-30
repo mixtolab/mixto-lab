@@ -288,14 +288,16 @@ test("confirming with the provider to create an agent's key goes back to that sc
     authenticatedAt: Math.floor(Date.now() / 1000) - 11 * 60,
   });
   await page.getByRole("button", { name: CONFIRMAR_CON_EL_PROVEEDOR }).click();
-  await page.waitForURL((url) => url.pathname === agents && url.search === "?reauth=failed");
+  await page.waitForURL(
+    (url) => url.pathname === agents && url.search === "?connect=1&reauth=failed",
+  );
   await expect(page.getByText("Tu proveedor de identidad no confirmó que eres tú.")).toBeVisible();
   await expect(create).toHaveCount(0);
   delete proveedor.tamper.ignoreReauth;
 
   await page.getByRole("button", { name: CONFIRMAR_CON_EL_PROVEEDOR }).click();
-  await page.waitForURL((url) => url.pathname === agents && url.search === "");
-  await page.getByLabel("Nombre de la clave").fill("Asistente de Ana");
+  await page.waitForURL((url) => url.pathname === agents && url.search === "?connect=1");
+  await page.getByLabel("Nombre", { exact: true }).fill("Asistente de Ana");
   await create.click();
-  await expect(page.getByLabel("Clave del agente", { exact: true })).toHaveValue(/^mixto_key_/);
+  await expect(page.getByLabel("Configuración", { exact: true })).toHaveValue(/Bearer mixto_key_/);
 });
