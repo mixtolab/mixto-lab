@@ -1,9 +1,18 @@
-import { mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { choosePort, freePort, readSettings, saveSettings } from "./start.mjs";
+import { choosePort, freePort, keepCopy, readSettings, saveSettings } from "./start.mjs";
 
 let data;
 beforeEach(() => {
@@ -58,5 +67,45 @@ describe("The address on this computer", () => {
     } finally {
       await new Promise((done) => other.close(done));
     }
+  });
+});
+
+describe("The copy of the database before an update changes it", () => {
+  const database = () => join(data, "database");
+  const write = (text) => {
+    mkdirSync(join(database(), "base"), { recursive: true });
+    writeFileSync(join(database(), "base", "1"), text);
+  };
+  const read = (copy) => readFileSync(join(copy, "base", "1"), "utf8");
+
+  test("has what there was, and what comes later does not reach it", () => {
+    write("before");
+    const copy = keepCopy(data, "0002_two");
+    write("after");
+    expect(read(copy)).toBe("before");
+  });
+
+  test("is not replaced when the same change is tried again", () => {
+    write("good");
+    keepCopy(data, "0002_two");
+    write("left halfway");
+    expect(read(keepCopy(data, "0002_two"))).toBe("good");
+  });
+
+  test("a cut in the middle of making it does not leave half a copy as good", () => {
+    write("whole");
+    mkdirSync(join(data, "backups", "before-0002_two.new"), { recursive: true });
+    expect(read(keepCopy(data, "0002_two"))).toBe("whole");
+    expect(readdirSync(join(data, "backups"))).toEqual(["before-0002_two"]);
+  });
+
+  test("the last two are kept", () => {
+    write("x");
+    for (const change of ["0009_nine", "0010_ten", "0011_eleven"]) keepCopy(data, change);
+    expect(readdirSync(join(data, "backups")).sort()).toEqual([
+      "before-0010_ten",
+      "before-0011_eleven",
+    ]);
+    expect(existsSync(database())).toBe(true);
   });
 });

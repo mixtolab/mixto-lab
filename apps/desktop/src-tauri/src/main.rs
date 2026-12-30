@@ -6,6 +6,9 @@
 // command of this program is within their reach (there is no capability for them).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod menu;
+mod updates;
+
 use std::{
     env,
     io::{BufRead, BufReader},
@@ -136,21 +139,30 @@ fn failed(app: &AppHandle, reason: &str) {
     );
 }
 
+/// The language of the computer, for what the program says itself: Spanish, or English for any other.
+fn in_spanish() -> bool {
+    sys_locale::get_locale().is_some_and(|locale| locale.to_lowercase().starts_with("es"))
+}
+
+/// Where everything of this installation lives. `MIXTO_DESKTOP_DATA` and `MIXTO_DESKTOP_RUNTIME` are for
+/// trying the app without touching the data of whoever uses it.
+fn data_folder(app: &AppHandle) -> Result<PathBuf, String> {
+    match env::var_os("MIXTO_DESKTOP_DATA") {
+        Some(folder) => Ok(PathBuf::from(folder)),
+        None => app.path().app_data_dir().map_err(|e| e.to_string()),
+    }
+}
+
 fn launch(app: &AppHandle) -> Result<(), String> {
-    let paths = app.path();
-    // `MIXTO_DESKTOP_DATA` and `MIXTO_DESKTOP_RUNTIME` are for trying the app without touching the
-    // data of whoever uses it.
     let resources = match env::var_os("MIXTO_DESKTOP_RUNTIME") {
         Some(folder) => PathBuf::from(folder),
-        None => paths
+        None => app
+            .path()
             .resource_dir()
             .map_err(|e| e.to_string())?
             .join("runtime"),
     };
-    let data = match env::var_os("MIXTO_DESKTOP_DATA") {
-        Some(folder) => PathBuf::from(folder),
-        None => paths.app_data_dir().map_err(|e| e.to_string())?,
-    };
+    let data = data_folder(app)?;
     let node =
         resources
             .join("node")
@@ -250,10 +262,16 @@ fn main() {
             }
         }))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .menu(menu::build)
+        .on_menu_event(|app, event| menu::chosen(app, event.id().as_ref()))
         .manage(Installation::default())
         .manage(Address::default())
+        .manage(updates::Updates::default())
         .setup(|app| {
             open_window(app.handle())?;
+            updates::keep_looking(app.handle());
             let app = app.handle().clone();
             thread::spawn(move || {
                 // The page has to be there to be told how it is going.
@@ -269,6 +287,7 @@ fn main() {
         .run(|app, event| {
             if let RunEvent::Exit = event {
                 stop(app);
+                updates::install(app);
             }
         });
 }
