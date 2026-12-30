@@ -80,7 +80,7 @@ equal ones, narrow it: `dentro-rol=form dentro-nombre=…` or
 `dentro-rol=listitem dentro-texto=…`. There are no coordinates and no "the second one in the list".
 
 **The app's texts are asked for by their language key**: `@connections.new`, and with parameters
-`@home.welcome{workspace=Espacio de prueba}`. The keys are in `apps/web/messages/es.json`: look for
+`@pages.list.more{name=Tablero}`. The keys are in `apps/web/messages/es.json`: look for
 them there (`grep -n "text you see" apps/web/messages/es.json`), do not guess them. The labels of a
 connector's fields are declared by the connector and are written out. Quote every `key=value` with
 spaces or braces: `"valor=Ana Prueba"`.

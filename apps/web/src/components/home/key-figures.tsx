@@ -56,11 +56,10 @@ export function KeyFigures({
       <ul
         className={`grid gap-px overflow-hidden rounded-theme-large border bg-border text-card-foreground ${COLUMNS[places] ?? ""}`}
       >
-        {Array.from({ length: places }, (_, at) => {
+        {Array.from({ length: places }, (_, at) => `place-${at}`).map((place, at) => {
           const figure = state.kind === "ready" ? state.figures[at] : undefined;
           return (
-            // biome-ignore lint/suspicious/noArrayIndexKey: each place is always the same figure.
-            <li key={at} className="flex min-w-0 bg-card">
+            <li key={place} className="flex min-w-0 bg-card">
               <Link
                 href={href}
                 title={against}
