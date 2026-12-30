@@ -14,6 +14,7 @@ import {
   seriesFields,
   seriesOption,
   seriesPick,
+  tellApart,
 } from "./series";
 import { MARK_OPTIONS, NAMES } from "./series-schema";
 
@@ -132,6 +133,44 @@ describe("el gráfico de un widget de series", () => {
     });
     expect(real?.projected).toBeUndefined();
     expect(() => checkChartOption(option)).not.toThrow();
+  });
+
+  describe("the name of a series", () => {
+    const labelled = (...columns: { name: string; label?: string; agg?: "min" | "max" }[]) => ({
+      ...sales,
+      columns: columns.map((column) => ({
+        type: "decimal" as const,
+        role: "measure" as const,
+        ...column,
+      })),
+      slots: { values: columns.map((column) => column.name) },
+    });
+    const word = (name: string, agg: string) => `${name} (${agg})`;
+    const namesOf = (main: WidgetResult, given: string[] = []) =>
+      tellApart(main, partsOf(main, "values", given, LINE), word).map((part) => part.name);
+
+    it("is the label of its column, not its technical name", () => {
+      expect(namesOf(labelled({ name: "temp_c", label: "Temperature" }))).toEqual(["Temperature"]);
+      expect(namesOf(labelled({ name: "temp_c" }))).toEqual(["temp_c"]);
+    });
+
+    it("says the calculation when two come from the same column", () => {
+      const both = labelled(
+        { name: "lo", label: "Temperature", agg: "min" },
+        { name: "hi", label: "Temperature", agg: "max" },
+      );
+      expect(namesOf(both)).toEqual(["Temperature (min)", "Temperature (max)"]);
+      // The one a person named is left as they wrote it, and there is nothing left to tell apart.
+      expect(namesOf(both, ["Night"])).toEqual(["Night", "Temperature"]);
+    });
+
+    it("keeps the technical name if the calculation does not tell them apart either", () => {
+      const twins = labelled(
+        { name: "north", label: "Temperature", agg: "max" },
+        { name: "south", label: "Temperature", agg: "max" },
+      );
+      expect(namesOf(twins)).toEqual(["north", "south"]);
+    });
   });
 
   it("el nombre de la persona gana al de la columna; vacío, queda el de la columna", () => {
