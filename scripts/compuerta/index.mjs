@@ -49,6 +49,7 @@ import { crossCheck, readDeclarations, useUnderLoadOnes } from "./declaracion.mj
 import { readDescription, UnreadableDescription } from "./descripcion.mjs";
 import {
   dependentsOf,
+  inParallel,
   killAll,
   listVitest,
   PARALLEL,
@@ -673,10 +674,13 @@ async function execute() {
     let tipIds = new Set(testsP.map((p) => p.id));
     // What the short check did not run is listed, so that a test that disappears is still seen.
     if (short) {
-      const lists = await Promise.all(
-        tipPackages.map((pkg) =>
-          listVitest({ tree, pkg, outputFolder: join(tmp, "listas-cabeza"), env: listEnv }),
+      // As many at a time as any other step: all the packages at once would starve one another.
+      const lists = await inParallel(
+        tipPackages.map(
+          (pkg) => () =>
+            listVitest({ tree, pkg, outputFolder: join(tmp, "listas-cabeza"), env: listEnv }),
         ),
+        PARALLEL,
       );
       tipIds = new Set(lists.flatMap((list) => [...list.ids]));
       lists.forEach((list) => {
