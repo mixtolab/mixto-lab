@@ -24,7 +24,7 @@ import {
   secretKeyringFrom,
   uuidv7,
 } from "@mixto/core";
-import { closeDatabase, createDatabase, type Database, workspace } from "@mixto/db";
+import { closeDatabase, createDatabase, type Database, queryRun, workspace } from "@mixto/db";
 import { createTestDatabase, type TestDatabase, testDatabaseAdminUrl } from "@mixto/db/testing";
 import {
   createDiskFileStore,
@@ -34,7 +34,7 @@ import {
   type PostgresMaterializationStore,
 } from "@mixto/platform";
 import { mockRegistry } from "@mixto/widgets/testing";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { WidgetDataPart } from "@/lib/viewer/protocol";
 import { createConnection } from "./connections";
@@ -90,6 +90,7 @@ let beto: Actor;
 /** The same text twice: one is queried live and the other saved. */
 let live: string;
 let saved: string;
+let make: (name: string, query: string) => Promise<string>;
 let role: string;
 
 beforeAll(async () => {
@@ -205,12 +206,12 @@ beforeAll(async () => {
       sslMode: "disable",
     },
   });
-  const make = async (name: string) => {
+  make = async (name, query) => {
     const created = await createDataset({ db }, ana, {
       workspaceId,
       connectionId: connection.id,
       name,
-      query: "select * from fuente.ventas order by sku desc, id -- con orden propio",
+      query,
       // A page is only published over columns the version already knows.
       definition: {
         parameters: [],
@@ -222,8 +223,9 @@ beforeAll(async () => {
     await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
     return created.id;
   };
-  live = await make("En vivo");
-  saved = await make("Guardado");
+  const query = "select * from fuente.ventas order by sku desc, id -- con orden propio";
+  live = await make("En vivo", query);
+  saved = await make("Guardado", query);
   await setSavedDataset(
     deps,
     ana,
@@ -271,7 +273,7 @@ const ask = (actor: Actor, datasetId: string) =>
     origin: "page",
   });
 
-async function shaped(actor: Actor, datasetId: string, shape: PageShape, maxRows?: number) {
+async function shaped(actor: Actor, datasetId: string, shape: PageShape) {
   const response = await runShapedQuery(deps, actor, workspaceId, {
     datasetId,
     params: {},
@@ -289,12 +291,13 @@ async function shaped(actor: Actor, datasetId: string, shape: PageShape, maxRows
     ]),
     variables: {},
     runner,
-    ...(maxRows === undefined ? {} : { limits: { maxRows } }),
   });
   const outcome = response.results.get("r");
   if (outcome === undefined) throw new Error("Sin resultado");
   if (!outcome.ok) throw outcome.error;
-  return { result: outcome.result, truncated: response.run.truncated };
+  const { runId, saved: from, truncated } = response.run;
+  const [noted] = await db.select().from(queryRun).where(eq(queryRun.id, runId));
+  return { result: outcome.result, truncated, copied: from !== null, came: noted?.rowCount };
 }
 
 const SHAPES: readonly [string, PageShape][] = [
@@ -345,11 +348,14 @@ describe("la copia responde lo mismo que la fuente", () => {
   it.each(SHAPES)("%s: resume el almacén y da la misma cifra", async (_name, shape) => {
     for (const actor of [ana, beto]) {
       const whole = await shaped(actor, live, shape);
-      const pushed = await shaped(actor, saved, shape, SMALL);
-      // Without the cut, the count would have been done by the shape engine and this would prove
-      // nothing.
-      expect([whole.truncated, pushed.truncated]).toEqual([false, true]);
+      const pushed = await shaped(actor, saved, shape);
+      expect([whole.truncated, pushed.truncated]).toEqual([false, false]);
+      expect([whole.copied, pushed.copied]).toEqual([false, true]);
       expect(pushed.result).toEqual(whole.result);
+      // If all the rows had come, the count would have been done by the shape engine and this would
+      // prove nothing.
+      expect(whole.came).toBeGreaterThan(SMALL);
+      expect(pushed.came).toBeLessThan(SMALL);
     }
   });
 });
@@ -360,6 +366,16 @@ describe("en una página", () => {
    * What a widget that adds up the amounts of the saved dataset receives, with the clock where told.
    */
   async function part(now?: Date, extra: object = {}): Promise<WidgetDataPart | undefined> {
+    const clock = now === undefined ? {} : { now: () => now };
+    return (await parts(saved, { total: extra }, { ...deps, ...clock }))[0];
+  }
+
+  /** The same for several widgets, by their id. */
+  async function parts(
+    datasetId: string,
+    widgets: Readonly<Record<string, object>>,
+    from: SavedDatasetDeps,
+  ): Promise<WidgetDataPart[]> {
     const pages = { db, widgets: mockRegistry(), reviewer: runner };
     const made = await createPage(pages, ana, {
       workspaceId,
@@ -368,14 +384,15 @@ describe("en una página", () => {
       document: {
         schemaVersion: 1,
         title: "Ventas",
-        datasets: { ventas: { id: saved } },
+        datasets: { ventas: { id: datasetId } },
         variables: {},
-        widgets: [
-          {
-            id: "total",
+        widgets: Object.entries(widgets).map(([id, extra], at) => {
+          const box = { ...box3, y: at * box3.h };
+          return {
+            id,
             type: "kpi-card",
             typeVersion: 1,
-            layout: { phone: box3, tablet: box3, desktop: box3 },
+            layout: { phone: box, tablet: box, desktop: box },
             options: {},
             data: {
               dataset: "ventas",
@@ -384,24 +401,24 @@ describe("en una página", () => {
               slots: { value: ["venta"] },
               ...extra,
             },
-          },
-        ],
+          };
+        }),
       },
     });
     const target = { workspaceId, pageId: made.page.id };
     await publishPageVersion(pages, ana, { ...target, versionId: made.version.id });
     const open = await openPageData(pages, ana, target, {
       versionId: made.version.id,
-      widgets: ["total"],
+      widgets: Object.keys(widgets),
     });
-    const provider = pageDataProvider(
-      { ...deps, ...(now === undefined ? {} : { now: () => now }) },
-      ana,
-      workspaceId,
-      { parallel: 2, registerDenied: () => {}, runner },
-    );
-    for await (const one of provider(open)) return one;
-    return undefined;
+    const provider = pageDataProvider(from, ana, workspaceId, {
+      parallel: 2,
+      registerDenied: () => {},
+      runner,
+    });
+    const found: WidgetDataPart[] = [];
+    for await (const one of provider(open)) found.push(one);
+    return found;
   }
 
   it("una copia al día va sin marca, y una atrasada se entrega marcada", async () => {
@@ -444,6 +461,59 @@ describe("en una página", () => {
     });
     expect(compared ?? {}).not.toHaveProperty("stale");
     expect(await part(after(120), compare)).toMatchObject({ status: "ok", stale: true });
+  });
+
+  it("a refresh halfway: the figures and the compared ones are of the same copy (ADR 0315)", async () => {
+    await db.$client.query(
+      "create table fuente.corta (unidades integer); insert into fuente.corta values (1), (2)",
+    );
+    const datasetId = await make("Corta", "select unidades from fuente.corta");
+    const target = { workspaceId, datasetId };
+    await setSavedDataset(deps, ana, target, { ...DEFAULT_SAVED, enabled: true });
+    await refreshSavedDataset(deps, ana, target);
+    const compared = {
+      shape: {
+        measures: [
+          { name: "venta", agg: "sum", field: "unidades" },
+          { name: "meta", agg: "max", field: "unidades" },
+        ],
+      },
+      compare: { against: { kind: "measure", field: "meta" } },
+    };
+    const smallest = {
+      shape: { measures: [{ name: "venta", agg: "min", field: "unidades" }] },
+    };
+    // Between the first statement and the second, the dataset changes and is refreshed.
+    let opened = 0;
+    const halfway: SavedDatasetDeps = {
+      ...deps,
+      store: {
+        ...store,
+        dialect: store.dialect,
+        capabilities: store.capabilities,
+        dropTable: store.dropTable.bind(store),
+        replaceTable: store.replaceTable.bind(store),
+        openSession: async (...call) => {
+          opened += 1;
+          if (opened === 2) {
+            await db.$client.query("update fuente.corta set unidades = unidades * 100");
+            await refreshSavedDataset(deps, ana, target);
+          }
+          return store.openSession(...call);
+        },
+      },
+    };
+    const found = await parts(datasetId, { total: {}, smallest, compared }, halfway);
+    const rows = Object.fromEntries(
+      found.map((one) => [one.widget, one.status === "ok" ? one.data.main.rows : one]),
+    );
+    expect(rows).toEqual({ total: [[300]], smallest: [[100]], compared: [[300, 200]] });
+    expect(new Set(found.map((one) => (one.status === "ok" ? one.asOf : one))).size).toBe(1);
+    const noted = await db
+      .select()
+      .from(queryRun)
+      .where(and(eq(queryRun.datasetId, datasetId), eq(queryRun.origin, "page")));
+    expect(noted).toMatchObject([{ status: "succeeded", rowCount: 3 }]);
   });
 
   it("sin copia que valga, y con «no mostrar datos», dice por qué", async () => {

@@ -41,7 +41,10 @@ export interface StoreColumn {
 
 /** A column as it was left in the store. */
 export interface StoredColumn extends StoreColumn {
-  /** The type the store gave it, only to show: `bigint`, `timestamp with time zone`. */
+  /**
+   * The type the store gave it: `bigint`, `timestamp with time zone`. It is to show it, and to know
+   * whether dates and times are instants (`keepsInstants`).
+   */
   readonly sourceType: string;
 }
 

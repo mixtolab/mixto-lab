@@ -122,12 +122,17 @@ Each row is a real measurement, with the date and where it was measured.
 
 The speed of a page is measured on the reference page: twelve widgets and 89,120 lines of sales, with one person. Each time is the
 median of the 95th percentiles of three rounds. How it is measured, where the time goes and what was not measured are in
-[ADR 0313](adr/0313-the-speed-of-a-page-is-measured-on-a-reference-page.md).
+[ADR 0313](adr/0313-the-speed-of-a-page-is-measured-on-a-reference-page.md). The rows that say 0315 are after
+[ADR 0315](adr/0315-a-saved-copy-calculates-the-shapes.md), and the medium size has the same page over 980,320 lines.
 
-| Date       | Phase | Size  | Measure                                | Target   | Measured | Notes                                                         |
-| ---------- | ----- | ----- | -------------------------------------- | -------- | -------- | ------------------------------------------------------------- |
-| 2026-12-30 | F2    | Small | Opening a page, from a saved copy      | 1,500 ms | 962 ms   | Mac M4 Pro, 24 GB. Meets it                                   |
-| 2026-12-30 | F2    | Small | Opening a page, from the cache         | 1,500 ms | 691 ms   | The same. Meets it                                            |
-| 2026-12-30 | F2    | Small | Changing a filter, from a saved copy   | 300 ms   | 640 ms   | The same. **Misses it**: it reads all the rows again          |
-| 2026-12-30 | F2    | Small | Changing a filter, from the cache      | 300 ms   | 355 ms   | The same. **Misses it** on going back to all; 277 on choosing |
-| 2026-12-30 | F2    | Small | Initial load of the viewer, compressed | 200 kB   | 198.7 kB | GitHub, at c38556a. Meets it by 1.3 kB                        |
+| Date       | Phase | Size   | Measure                                | Target   | Measured | Notes                                                         |
+| ---------- | ----- | ------ | -------------------------------------- | -------- | -------- | ------------------------------------------------------------- |
+| 2026-12-30 | F2    | Small  | Opening a page, from a saved copy      | 1,500 ms | 962 ms   | Mac M4 Pro, 24 GB. Meets it                                   |
+| 2026-12-30 | F2    | Small  | Opening a page, from the cache         | 1,500 ms | 691 ms   | The same. Meets it                                            |
+| 2026-12-30 | F2    | Small  | Changing a filter, from a saved copy   | 300 ms   | 640 ms   | The same. **Misses it**: it reads all the rows again          |
+| 2026-12-30 | F2    | Small  | Changing a filter, from the cache      | 300 ms   | 355 ms   | The same. **Misses it** on going back to all; 277 on choosing |
+| 2026-12-30 | F2    | Small  | Initial load of the viewer, compressed | 200 kB   | 198.7 kB | GitHub, at c38556a. Meets it by 1.3 kB                        |
+| 2026-12-30 | F2    | Small  | Opening a page, from a saved copy      | 1,500 ms | 549 ms   | The same Mac, 0315. Meets it                                  |
+| 2026-12-30 | F2    | Small  | Changing a filter, from a saved copy   | 300 ms   | 162 ms   | The same, 0315. Meets it: the copy does the grouping          |
+| 2026-12-30 | F2    | Medium | Opening a page, from a saved copy      | 1,500 ms | 1,029 ms | The same, 0315. Meets it                                      |
+| 2026-12-30 | F2    | Medium | Changing a filter, from a saved copy   | 300 ms   | 828 ms   | The same, 0315. **Misses it**: it was 2,359                   |

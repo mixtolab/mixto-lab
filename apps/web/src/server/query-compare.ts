@@ -17,7 +17,8 @@
  * never replaced by another comparison, or comes out without its calendar.
  *
  * If the rows of a period do not fit under the row cap, the source summarizes both, as it does for a
- * widget that does not compare (ADR 0226 and 0312), and only the two summaries are paired.
+ * widget that does not compare (ADR 0226 and 0312), and only the two summaries are paired. A dataset
+ * read from a saved copy is always summarized there, whether its rows fit or not (ADR 0315).
  *
  * Here it is only asked and planned. Shaping and aligning the rows is synchronous work, and runs in
  * the shapes thread (ADR 0175 and 0264, `shape-compare.ts`), with its caps, its queue and its
@@ -70,12 +71,18 @@ import { resolveDataset } from "./datasets";
 import { formulaColumns } from "./formula-context";
 import {
   type ColumnSettings,
+  type CopyReading,
   type QueryRunDeps,
   type QueryRunRequest,
   type QueryRunResponse,
   runQuery,
+  withSavedCopy,
 } from "./query-run";
 import {
+  bringsAllRows,
+  COPY_LANES,
+  failedInCopy,
+  inLanes,
   needsAllRows,
   OF_ONE_SHAPE,
   resultKey,
@@ -131,6 +138,8 @@ export interface ComparedQueryRequest {
   requestInfo?: RequestInfo | undefined;
   /** Who runs the shapes. Without it, the thread group of the process; tests pass their own. */
   runner?: ShapeRunner | undefined;
+  /** The saved copy whoever asks already opened, as in `ShapedQueryRequest.copy`. */
+  copy?: CopyReading | null | undefined;
 }
 
 export interface ComparedQueryDeps extends QueryRunDeps {
@@ -204,6 +213,8 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
 interface Fetched {
   readonly run: RunInfo;
   readonly data: Pick<QueryRunResponse, "columns" | "rows" | "truncated">;
+  /** Which date and time columns bring instants, if it does not have to be found in the rows. */
+  readonly kinds?: CopyReading["datetimeKinds"] | undefined;
 }
 
 type Pending = ResolvedComparison | null | { readonly failed: AppError };
@@ -337,7 +348,8 @@ export async function readRuleCalendar(
 
 /**
  * Runs a dataset and compares its shapes. If its rows do not fit in memory now, it releases them,
- * waits its turn and starts again from the beginning (`ShapeRunner.inTurn`, ADR 0309).
+ * waits its turn and starts again from the beginning (`ShapeRunner.inTurn`, ADR 0309). If it is read
+ * from a saved copy, the copy calculates what is compared and the rows do not come (ADR 0315).
  */
 export async function runComparedQuery(
   deps: ComparedQueryDeps,
@@ -355,9 +367,47 @@ export async function runComparedQuery(
     key: resultKey(request.datasetId, request.params),
     signal: request.signal,
   };
-  return (request.runner ?? shapeRunner()).inTurn(turn, (place) =>
-    compareRows(deps, actor, workspaceId, request, place),
+  /** With `summed`, the copy calculates; without it, what is compared comes from the rows. */
+  const compare = (
+    copy: CopyReading | null,
+    summed: boolean,
+    results: ComparedQueryRequest["results"] = request.results,
+  ) =>
+    (request.runner ?? shapeRunner()).inTurn(turn, (place) =>
+      compareRows(deps, actor, workspaceId, { ...request, results }, place, copy, summed),
+    );
+  const from = async (copy: CopyReading | null): Promise<ComparedQueryResponse> => {
+    const shapes = [...request.results.values()].map(({ shape }) => shape);
+    if (copy !== null) request.onColumnSettings?.(copy.columnSettings);
+    if (copy === null || shapes.some(bringsAllRows)) return compare(copy, false);
+    const found = await compare(copy, true);
+    // What the copy cannot do the same comes from all its rows, in this same run.
+    const left = [...request.results].filter(([name]) =>
+      comparedNeedsRows(found.results.get(name)),
+    );
+    if (left.length === 0 || !copy.fits) return found;
+    const whole = await compare(copy, false, new Map(left));
+    return { ...found, results: new Map([...found.results, ...whole.results]) };
+  };
+  if (request.copy !== undefined) return from(request.copy);
+  const { datasetId, params, signal, limits, page } = request;
+  const origin = originOf(request);
+  return withSavedCopy(
+    deps,
+    actor,
+    workspaceId,
+    { datasetId, params, signal, limits, page, origin },
+    from,
   );
+}
+
+const originOf = ({ agent }: ComparedQueryRequest) => (agent === true ? "agent" : "page");
+
+/** Whether the figure or its comparison may come out over the rows and not in the copy. */
+function comparedNeedsRows(outcome: ComparedOutcome | undefined): boolean {
+  if (outcome === undefined) return false;
+  if (!outcome.ok) return failedInCopy(outcome.error);
+  return outcome.comparison?.ok === false && failedInCopy(outcome.comparison.error);
 }
 
 async function compareRows(
@@ -366,6 +416,8 @@ async function compareRows(
   workspaceId: string,
   request: ComparedQueryRequest,
   place: ShapePlace,
+  copy: CopyReading | null,
+  summed: boolean,
 ): Promise<ComparedQueryResponse> {
   // The same instant for the two queries: «today» is a single one.
   const now = deps.now?.() ?? new Date();
@@ -379,10 +431,14 @@ async function compareRows(
     requireParameters?: readonly string[],
     summary?: Pick<QueryRunRequest, "pushdown" | "pushdownColumns" | "onDialect">,
   ): Promise<Fetched> => {
+    // A dataset with a copy has no parameters: nothing of it can be asked with another range.
+    if (copy !== null && datasetId === request.datasetId && requireParameters === undefined) {
+      return readCopied(copy, summary);
+    }
     const { columns, rows, ...info } = await runQuery(at, actor, workspaceId, {
       target: { kind: "dataset", datasetId, source: "published" },
       params,
-      origin: request.agent === true ? "agent" : "page",
+      origin: originOf(request),
       ...(requireParameters === undefined ? {} : { requireParameters }),
       ...summary,
       ...(request.signal === undefined ? {} : { signal: request.signal }),
@@ -400,6 +456,27 @@ async function compareRows(
     if (info.saved?.late === true) late = true;
     asOf = older(asOf, runAsOf(info, now));
     return { run: info, data: { columns, rows, truncated: info.truncated } };
+  };
+  /** The same, asked of the copy that is already open. */
+  const readCopied = async (
+    from: CopyReading,
+    summary?: Pick<QueryRunRequest, "pushdown" | "onDialect">,
+  ): Promise<Fetched> => {
+    const { columns: named, columnSettings: found, datetimeKinds: kinds, dialect } = from;
+    columnSettings = found;
+    const info = from.run();
+    if (info.saved?.late === true) late = true;
+    asOf = older(asOf, runAsOf(info, now));
+    const { pushdown } = summary ?? {};
+    // Without its rows, it is told as one that did not fit: the copy calculates everything.
+    if (pushdown === undefined && summed) {
+      return { run: info, data: { columns: named, rows: [], truncated: true }, kinds };
+    }
+    if (pushdown !== undefined) summary?.onDialect?.(dialect);
+    const { columns, rows, ...run } = await (pushdown === undefined
+      ? from.rows()
+      : from.group(pushdown));
+    return { run, data: { columns, rows, truncated: run.truncated }, kinds };
   };
   const compared = [...request.results.values()].filter((r) => r.compare !== undefined);
 
@@ -567,7 +644,7 @@ async function compareRows(
     const current = await run(request.datasetId, given === null ? request.params : fixed);
     const { columns, truncated } = current.data;
     /** Which date and time columns bring instants: a query to the source has to write them. */
-    let kinds = datetimeKinds(columns, current.data.rows);
+    let kinds = current.kinds ?? datetimeKinds(columns, current.data.rows);
     /** The comparisons whose rows do not fit under the cap: the source calculates them. */
     const inSource = new Set<string>();
 
@@ -736,6 +813,7 @@ async function compareRows(
       owner: actor.userId,
       signal: request.signal,
       place,
+      cutsFirst: copy !== null,
     };
     /** What those formulas need to be calculated again with the range cut at today. */
     const kept =
@@ -764,14 +842,15 @@ async function compareRows(
       const required = require === undefined ? undefined : [require];
       const summary = { pushdown, pushdownColumns, onDialect };
       const got = await run(request.datasetId, params, required, summary);
-      usedRuns.add(got.run.runId);
+      // Of an open copy everything is the same run.
+      if (got.run.runId !== started.run.runId) usedRuns.add(got.run.runId);
       onRun(got.run);
       return { ...got.run, ...got.data };
     },
   });
   const currentParams = given === null ? request.params : fixed;
-  for (const name of request.results.keys()) {
-    if (shaped.has(name)) continue;
+  const missing = [...request.results.keys()].filter((name) => !shaped.has(name));
+  await inLanes(missing, copy === null ? 1 : COPY_LANES, async (name) => {
     try {
       const result = await summarize(
         summarized(currentParams, () => {}),
@@ -783,7 +862,7 @@ async function compareRows(
       if (!isAppError(error) || !OF_ONE_SHAPE.has(error.code)) throw error;
       shaped.set(name, { ok: false, error });
     }
-  }
+  });
 
   // ── Up to the same point: the current figures cannot count anything after today ──
   /** The shapes that share a range, calculated with it cut at today. */

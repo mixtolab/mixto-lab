@@ -71,6 +71,7 @@ import {
   saveDraft,
   saveVersion,
 } from "./datasets";
+import { runComparedQuery } from "./query-compare";
 import {
   checkRunRequest,
   copyDataset,
@@ -80,6 +81,7 @@ import {
   type QueryRunResponse,
   runQuery,
 } from "./query-run";
+import { runShapedQuery } from "./query-shape";
 import { copyTableOf, savedPlaceOf } from "./saved-copy";
 import {
   DEFAULT_SAVED,
@@ -654,6 +656,273 @@ describe("leer la copia", () => {
     const read = await ask();
     expect(ids(read)).toEqual([3, 1, 2]);
     expect(read.saved).toBeNull();
+  });
+});
+
+describe("the shapes of a dataset come out of its copy (ADR 0315)", () => {
+  type Sent = Partial<Parameters<typeof runShapedQuery>[3]>;
+  const SHAPES = new Map([
+    [
+      "regions",
+      {
+        shape: {
+          groupBy: ["region"],
+          measures: [{ name: "n", agg: "count_rows" as const }],
+          sort: [{ field: "n", direction: "desc" as const }],
+        },
+        slots: { x: ["region"], y: ["n"] },
+      },
+    ],
+    [
+      "amount",
+      {
+        shape: { measures: [{ name: "total", agg: "sum" as const, field: "monto" }] },
+        slots: { value: ["total"] },
+      },
+    ],
+    [
+      "rows",
+      {
+        shape: { measures: [{ name: "n", agg: "count_rows" as const }] },
+        slots: { value: ["n"] },
+      },
+    ],
+  ]);
+  /** The rows of each shape, by its name. */
+  async function shapes(actor: Actor = ana, with_: SavedDatasetDeps = deps, extra: Sent = {}) {
+    const response = await runShapedQuery(with_, actor, workspaceId, {
+      datasetId,
+      params: {},
+      results: SHAPES,
+      variables: {},
+      runner,
+      ...extra,
+    });
+    const found = [...response.results].map(([name, outcome]) => {
+      if (!outcome.ok) throw outcome.error;
+      return [name, outcome.result.rows] as const;
+    });
+    return { rows: Object.fromEntries(found), run: response.run };
+  }
+  const FIRST = {
+    regions: [
+      ["norte", 2],
+      ["sur", 1],
+    ],
+    amount: [["60.75"]],
+    rows: [[3]],
+  };
+  const NEXT = {
+    regions: [
+      ["sur", 2],
+      ["centro", 1],
+      ["norte", 1],
+    ],
+    amount: [["10.00"]],
+    rows: [[4]],
+  };
+  /** What the history says of who looks at pages. */
+  const history = () =>
+    db
+      .select()
+      .from(queryRun)
+      .where(and(eq(queryRun.workspaceId, workspaceId), eq(queryRun.origin, "page")));
+  /** The store, doing something else just before opening its session number `at`. */
+  const beforeSession = (at: number, work: () => Promise<unknown>): SavedDatasetDeps => {
+    let opened = 0;
+    return {
+      ...deps,
+      store: {
+        ...store,
+        dialect: store.dialect,
+        capabilities: store.capabilities,
+        dropTable: store.dropTable.bind(store),
+        replaceTable: store.replaceTable.bind(store),
+        openSession: async (...call) => {
+          opened += 1;
+          if (opened === at) await work();
+          return store.openSession(...call);
+        },
+      },
+    };
+  };
+
+  it("only what comes out travels, in a single run, and the source is not asked", async () => {
+    expect((await shapes()).rows).toEqual(FIRST);
+    await db.delete(queryRun);
+    await save();
+    await refresh();
+    const asked = source.activity.queries;
+    const { rows: seen, run } = await shapes();
+    expect(seen).toEqual(FIRST);
+    expect(run).toMatchObject({
+      origin: "source",
+      truncated: false,
+      saved: { readAt: clock.now(), late: false },
+    });
+    expect(source.activity.queries).toBe(asked);
+    // Two regions, an amount and a count, instead of the three rows of the copy for each one.
+    expect(await history()).toMatchObject([
+      { id: run.runId, status: "succeeded", rowCount: 4, fromCache: false, datasetId },
+    ]);
+  });
+
+  it("as many come as fit in a page: the lanes do not lose or repeat any", async () => {
+    await save();
+    await refresh();
+    const one = SHAPES.get("amount");
+    if (one === undefined) throw new Error("no shape");
+    const many = new Map(Array.from({ length: 23 }, (_, at) => [`w${at}`, one]));
+    const { rows: seen } = await shapes(ana, deps, { results: many });
+    expect(Object.keys(seen)).toEqual([...many.keys()]);
+    expect(Object.values(seen)).toEqual(Array.from({ length: 23 }, () => [["60.75"]]));
+    expect(await history()).toMatchObject([{ rowCount: 23 }]);
+  });
+
+  it.each([1, 2, 3])("a refresh before statement %i: all come from the same copy", async (at) => {
+    await save();
+    await refresh();
+    let refreshed = 0;
+    const halfway = beforeSession(at, async () => {
+      refreshed += 1;
+      rows = NEXT_ROWS;
+      clock.advance(60_000);
+      await refresh();
+    });
+    const { rows: seen, run } = await shapes(ana, halfway);
+    expect(refreshed).toBe(1);
+    // The first copy no longer exists: what had come from it does not stay next to the other.
+    expect(await copies()).toHaveLength(1);
+    expect(seen).toEqual(NEXT);
+    expect(run.saved?.readAt).toEqual(clock.now());
+    expect(await history()).toMatchObject([{ id: run.runId, status: "succeeded" }]);
+  });
+
+  it("a policy that changes halfway holds from the next time, not for half of the widgets", async () => {
+    await save();
+    await refresh();
+    const halfway = beforeSession(2, () => limitBeto());
+    expect((await shapes(beto, halfway)).rows).toEqual(FIRST);
+    expect((await shapes(beto)).rows).toEqual({
+      regions: [["norte", 2]],
+      amount: [["50.25"]],
+      rows: [[2]],
+    });
+    expect((await shapes(ana)).rows).toEqual(FIRST);
+  });
+
+  it("with cache, the second time does not touch the store, and it is not delivered to another", async () => {
+    await setDatasetCachePolicy({ db, installation: { kind: "none" } }, ana, target(), {
+      kind: "duration",
+      seconds: 3600,
+    });
+    await save();
+    await refresh();
+    await limitBeto();
+    const closed = beforeSession(1, () => Promise.reject(new Error("the store was opened")));
+    expect((await shapes()).run.origin).toBe("source");
+    clock.advance(5_000);
+    const again = await shapes(ana, closed);
+    expect(again.rows).toEqual(FIRST);
+    expect(again.run).toMatchObject({ origin: "cache", ageSeconds: 5 });
+    expect((await history()).map(({ fromCache }) => fromCache).sort()).toEqual([false, true]);
+    const mine = await shapes(beto);
+    expect(mine.run.origin).toBe("source");
+    expect(mine.rows.amount).toEqual([["50.25"]]);
+    // And a refresh is seen at once.
+    rows = NEXT_ROWS;
+    await refresh();
+    expect((await shapes()).rows).toEqual(NEXT);
+  });
+
+  it("if the store fails, the request fails and the history says it once", async () => {
+    await save();
+    await refresh();
+    const broken = beforeSession(2, () => Promise.reject(new Error("the store is down")));
+    await expect(shapes(ana, broken)).rejects.toThrow("the store is down");
+    expect(await history()).toMatchObject([{ status: "failed", errorCode: "internal" }]);
+  });
+
+  it("whoever stops waiting cuts it, and it stays as cancelled", async () => {
+    await save();
+    await refresh();
+    const leaves = new AbortController();
+    const slow = beforeSession(1, async () => leaves.abort());
+    await expect(shapes(ana, slow, { signal: leaves.signal })).rejects.toMatchObject({
+      details: { reason: "cancelled" },
+    });
+    expect(await history()).toMatchObject([{ status: "cancelled" }]);
+  });
+
+  it("without a copy that holds: live or its reason, as chosen, and noted once", async () => {
+    await save({ fallback: "unavailable" });
+    expect(await failure(shapes())).toEqual({ code: "conflict", reason: "saved_copy_missing" });
+    expect(await history()).toMatchObject([{ status: "failed", errorCode: "conflict" }]);
+    await save({ fallback: "source" });
+    expect((await shapes()).run.saved).toBeNull();
+    expect(await history()).toHaveLength(2);
+  });
+
+  it("whoever cannot see the dataset receives nothing of its copy, and neither does another workspace", async () => {
+    await save();
+    await refresh();
+    const outside = await insertWorkspace(db, `ws-${uuidv7().slice(-8)}`, "XTS");
+    const other = await insertUser(db, `carla-${uuidv7()}@ejemplo.test`);
+    const carla = await addMember(db, outside, other.id, OWNER_ROLE);
+    expect((await failure(shapes(carla))).code).toBe("forbidden");
+    const theirs = runShapedQuery(deps, carla, outside, {
+      datasetId,
+      params: {},
+      results: SHAPES,
+      variables: {},
+      runner,
+    });
+    expect((await failure(theirs)).code).toBe("not_found");
+    const viewer = (await insertUser(db, `vera-${uuidv7()}@ejemplo.test`)).id;
+    const vera = await addMember(db, workspaceId, viewer, "viewer");
+    expect((await failure(shapes(vera))).code).toBe("forbidden");
+  });
+
+  it("compared with another measure, it comes out the same as over the rows and without bringing them", async () => {
+    const results = new Map([
+      [
+        "total",
+        {
+          shape: {
+            shape: {
+              groupBy: ["region"],
+              measures: [
+                { name: "total", agg: "sum" as const, field: "monto" },
+                { name: "goal", agg: "max" as const, field: "id" },
+              ],
+              sort: [{ field: "region", direction: "asc" as const }],
+            },
+            slots: { x: ["region"], y: ["total"] },
+            compare: { against: { kind: "measure" as const, field: "goal" } },
+          },
+          compare: {
+            spec: { against: { kind: "measure" as const, field: "goal" } },
+            path: "/widgets/0/data/compare",
+          },
+        },
+      ],
+    ]);
+    const compare = async () => {
+      const response = await runComparedQuery(
+        { ...deps, securityLog: { registerDenied: () => {} } },
+        ana,
+        workspaceId,
+        { datasetId, params: {}, results, variables: {}, pageRules: new Set(), runner },
+      );
+      return response.results.get("total");
+    };
+    const live = await compare();
+    expect(live).toMatchObject({ ok: true, comparison: { ok: true } });
+    await db.delete(queryRun);
+    await save();
+    await refresh();
+    expect(await compare()).toEqual(live);
+    expect(await history()).toMatchObject([{ status: "succeeded", rowCount: 2 }]);
   });
 });
 

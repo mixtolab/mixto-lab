@@ -143,9 +143,14 @@ first (ADR 0175 and [ADR 0189](adr/0189-the-shape-engine-works-by-columns.md)).
 
 **A page with several large datasets shows its figures in turns.** Those that do not fit together in
 `SHAPE_ROWS_MB` go one after another ([ADR 0309](adr/0309-the-datasets-of-a-page-wait-their-turn.md)).
-The one that has to wait is read again when its turn comes: from the saved copy, or from the source if the
-dataset has none. On an installation of the small size, a saved copy in the large datasets avoids those
-extra queries.
+The one that has to wait is read again from the source when its turn comes.
+
+**On an installation of the small size, save a copy of the large datasets.** The copy calculates each figure
+where it is stored and only the results reach the app
+([ADR 0315](adr/0315-a-saved-copy-calculates-the-shapes.md)): the rows do not take up room in
+`SHAPE_ROWS_MB`, they do not wait for their turn and `QUERY_MAX_ROWS` does not cut them. There are two
+exceptions, which still need the rows to fit: a widget that shows them one by one, without a limit, and what
+the copy cannot calculate the same, such as the smallest of a text.
 
 **All instances with the same concurrency configuration.** Each instance applies the limits above
 (`QUERY_MAX_CONCURRENT`, `QUERY_MAX_PER_PERSON` and the queue) with the values it has. If two

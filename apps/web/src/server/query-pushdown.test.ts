@@ -6,6 +6,10 @@
  * engine does everything. Both have to give the same. Some figures, moreover, are compared with SQL
  * written here against the table.
  *
+ * The same dataset also has a saved copy, and each shape is calculated a third time there, without
+ * any cap that cuts: it gives the same and its rows do not come (ADR 0315). Whoever queries without
+ * a store does not see the copy.
+ *
  * The data is made up: nulls, `NaN`, infinities, decimals, upper and lower case and accents,
  * instants near midnight and column names with quotes.
  */
@@ -28,11 +32,24 @@ import {
   uuidv7,
 } from "@mixto/core";
 import { parseFormula } from "@mixto/core/formula";
-import { connection, type Database, workspace } from "@mixto/db";
-import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
-import { createDiskFileStore, createPostgresCache, createResultCache } from "@mixto/platform";
+import {
+  closeDatabase,
+  connection,
+  createDatabase,
+  type Database,
+  queryRun,
+  workspace,
+} from "@mixto/db";
+import { createTestDatabase, type TestDatabase, testDatabaseAdminUrl } from "@mixto/db/testing";
+import {
+  createDiskFileStore,
+  createPostgresCache,
+  createPostgresMaterializationStore,
+  createResultCache,
+  type PostgresMaterializationStore,
+} from "@mixto/platform";
 import { resultMemoryBytes, type ShapeRequest } from "@mixto/query";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { runAgentShapes } from "./agent-data";
 import { createConnection } from "./connections";
@@ -40,6 +57,8 @@ import { createUserAttribute, setAttributeGrant, setDatasetAccess } from "./data
 import { createDataset, saveVersion } from "./datasets";
 import { fingerprintKey, type QueryRunDeps, runQuery } from "./query-run";
 import { runShapedQuery, type ShapedQueryRequest } from "./query-shape";
+import { savedPlaceOf } from "./saved-copy";
+import { DEFAULT_SAVED, refreshSavedDataset, setSavedDataset } from "./saved-datasets";
 import { STORED_SECRETS_PURPOSE } from "./secrets";
 import { ShapeRunner, shapePoolOf } from "./shape-runner";
 import { addMember, insertUser, insertWorkspace, roomy } from "./test-helpers";
@@ -75,6 +94,8 @@ let ana: Actor;
 let beto: Actor;
 let datasetId: string;
 let connectionId: string;
+let store: PostgresMaterializationStore;
+let storeRole: string;
 
 const runner = new ShapeRunner({
   ...shapePoolOf({ INSTALLATION_SIZE: "small" }),
@@ -143,6 +164,24 @@ function makeDeps(tally: Tally = { rows: 0 }): QueryRunDeps {
   };
 }
 
+/** The same, seeing the saved copies. */
+const withCopies = (): QueryRunDeps => ({ ...makeDeps(), store });
+
+/** Saves a copy of a dataset. Whoever asks for it is told if it does not hold. */
+async function saveCopy(id: string): Promise<void> {
+  const MB = 1024 * 1024;
+  const deps = {
+    ...withCopies(),
+    store,
+    ceilings: { maxRows: ROWS * 2, maxBytes: 200 * MB, workspaceBytes: 400 * MB },
+    refreshTimeoutMs: 60_000,
+  };
+  const target = { workspaceId, datasetId: id };
+  const settings = { ...DEFAULT_SAVED, enabled: true, fallback: "unavailable" as const };
+  await setSavedDataset(deps, ana, target, settings);
+  await refreshSavedDataset(deps, ana, target);
+}
+
 /** The account the connector queries with. */
 let reader: ReaderAccount;
 
@@ -150,6 +189,13 @@ beforeAll(async () => {
   t = await createTestDatabase();
   db = t.db;
   reader = await createReaderAccount(t.url);
+  store = createPostgresMaterializationStore({
+    pool: db.$client,
+    databaseUrl: t.url,
+    roleSecret: new Uint8Array(randomBytes(32)),
+    readerPoolMax: 2,
+    logger: createLogger({ sink: () => {} }),
+  });
   dir = await mkdtemp(join(tmpdir(), "mixto-fuente-"));
   // The `momento` values fall near the zone's midnight: there the day depends on the zone.
   await db.$client.query(
@@ -197,6 +243,7 @@ beforeAll(async () => {
   );
 
   workspaceId = await insertWorkspace(db, `ws-${uuidv7().slice(-8)}`, "XTS");
+  storeRole = (await store.placeOf(savedPlaceOf(workspaceId))).role;
   await db.update(workspace).set({ timezone: ZONE }).where(eq(workspace.id, workspaceId));
   const person = async (name: string, role: string) =>
     addMember(db, workspaceId, (await insertUser(db, `${name}-${uuidv7()}@ejemplo.test`)).id, role);
@@ -228,6 +275,7 @@ beforeAll(async () => {
   await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
   datasetId = created.id;
   connectionId = connection.id;
+  await saveCopy(datasetId);
   // The first shape opens the connection and starts the thread: it goes outside the deadline of a
   // test.
   await both(ana, grouped({ measures: [{ name: "n", agg: "count_rows" }] }));
@@ -235,15 +283,19 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await runner.close();
+  await store?.close();
   await t?.drop();
   await reader?.drop();
+  const admin = createDatabase(testDatabaseAdminUrl(), { poolMax: 1 });
+  await admin.execute(sql.raw(`drop role if exists "${storeRole}"`));
+  await closeDatabase(admin);
   await rm(dir, { recursive: true, force: true });
 });
 
 type Extra = Partial<ShapedQueryRequest>;
 
-async function run(actor: Actor, shape: ShapeRequest, extra: Extra = {}) {
-  const response = await runShapedQuery(makeDeps(), actor, workspaceId, {
+async function run(actor: Actor, shape: ShapeRequest, extra: Extra = {}, deps = makeDeps()) {
+  const response = await runShapedQuery(deps, actor, workspaceId, {
     datasetId,
     params: {},
     results: new Map([["r", shape]]),
@@ -265,12 +317,30 @@ async function both(actor: Actor, shape: ShapeRequest, extra: Extra = {}) {
   expect(engine.run.truncated).toBe(false);
   if (!engine.outcome.ok) throw engine.outcome.error;
   if (!source.outcome.ok) throw source.outcome.error;
-  return { source: source.outcome.result, engine: engine.outcome.result };
+  return { source: source.outcome.result, engine: engine.outcome.result, all: engine.run.runId };
+}
+
+/** How many rows a run brought, according to the history. */
+async function broughtBy(runId: string): Promise<number> {
+  const [noted] = await db.select().from(queryRun).where(eq(queryRun.id, runId));
+  return noted?.rowCount ?? Number.NaN;
+}
+
+/** The shape calculated in the saved copy, and how many rows came from it. */
+async function inCopy(actor: Actor, shape: ShapeRequest, extra: Extra = {}) {
+  const { outcome, run: info } = await run(actor, shape, extra, withCopies());
+  expect(info.saved).not.toBeNull();
+  return { outcome, info, came: await broughtBy(info.runId) };
 }
 
 async function same(actor: Actor, shape: ShapeRequest, extra: Extra = {}) {
-  const { source, engine } = await both(actor, shape, extra);
+  const { source, engine, all } = await both(actor, shape, extra);
   expect(source).toEqual(engine);
+  const { outcome, info, came } = await inCopy(actor, shape, extra);
+  expect(outcome).toEqual({ ok: true, result: engine });
+  expect(info.truncated).toBe(false);
+  // If all its rows had come, the engine would have done it and this would prove nothing.
+  expect(came).toBeLessThan(await broughtBy(all));
   return engine;
 }
 
@@ -731,6 +801,7 @@ describe("las fórmulas de un widget (ADR 0274)", () => {
     });
     await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
     own = created.id;
+    await saveCopy(own);
   });
 
   const SHAPES: Record<string, PageShape> = {
@@ -1456,6 +1527,7 @@ describe("los permisos van antes de agrupar", () => {
           rows: [{ column: "clave", attributeId: attribute.id }],
           columns: [],
         });
+        await saveCopy(odd.id);
         const expected = await allowedIds(one.visible);
         const tally = { rows: 0 };
         const first = await runQuery(makeDeps(tally), beto, workspaceId, {
@@ -1628,6 +1700,68 @@ describe("lo que la fuente no puede hacer igual se dice", () => {
         }),
       ),
     ).toBe("filter_not_in_source");
+  });
+
+  it.each([
+    ["whoever sees every row", () => ana],
+    ["whoever sees some", () => beto],
+  ])(
+    "the saved copy gives it anyway to %s, from its rows and in a single run (ADR 0315)",
+    async (_, who) => {
+      const count = [{ name: "n", agg: "count_rows" as const }];
+      const results = new Map([
+        ["smallest", grouped({ measures: [{ name: "m", agg: "min", field: "zona" }] })],
+        [
+          "range",
+          grouped({ measures: count, filters: [{ field: "zona", op: "gt", value: value("N") }] }),
+        ],
+        ["total", grouped({ measures: count })],
+      ]);
+      // Everything in one request each way: one reading of the rows live, and one of the copy.
+      const shaped = (deps: QueryRunDeps) =>
+        runShapedQuery(deps, who(), workspaceId, {
+          datasetId,
+          params: {},
+          results,
+          variables: {},
+          runner,
+        });
+      const live = await shaped(makeDeps());
+      const copied = await shaped(withCopies());
+      expect([live.run.saved, copied.run.saved]).toEqual([null, expect.anything()]);
+      expect([...live.results.values()].every(({ ok }) => ok)).toBe(true);
+      expect([...copied.results]).toEqual([...live.results]);
+      // The total is the copy's, a single row. The other two share one reading of all of them.
+      const noted = await db.select().from(queryRun).where(eq(queryRun.id, copied.run.runId));
+      const all = await broughtBy(live.run.runId);
+      expect(noted).toMatchObject([{ status: "succeeded", rowCount: all + 1 }]);
+    },
+  );
+
+  it("of the first ones by a text only the groups come, which the engine orders", async () => {
+    const shape = grouped({
+      groupBy: ["sku"],
+      measures: [{ name: "n", agg: "count_rows" }],
+      sort: [{ field: "sku", direction: "asc" }],
+      limit: { count: 5, rest: false },
+    });
+    const copied = await inCopy(ana, shape);
+    expect(copied.outcome).toEqual((await run(ana, shape)).outcome);
+    expect(copied.came).toBe(1499);
+    // By a figure, only the first ones and the total of groups.
+    const best = grouped({ ...BY_SKU, limit: { count: 5, rest: false } });
+    expect((await inCopy(ana, best)).came).toBe(5);
+  });
+
+  it("over a copy that does not fit under the cap, the reason is the same as over the source", async () => {
+    const shape = grouped({ measures: [{ name: "m", agg: "min", field: "zona" }] });
+    const copied = await inCopy(ana, shape, { limits: { maxRows: SMALL } });
+    expect(copied.outcome.ok).toBe(false);
+    if (copied.outcome.ok) return;
+    expect(copied.outcome.error.details).toMatchObject({
+      problem: "truncated_input",
+      cause: "measure_not_in_source",
+    });
   });
 
   it("un valor con comillas es un valor, no SQL", async () => {

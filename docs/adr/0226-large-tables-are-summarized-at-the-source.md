@@ -13,6 +13,7 @@ Bringing all the rows is no way out: with millions they do not fit.
 
 1. **Only when it does not fit.** The dataset is queried as always. If the result arrives cut, the
    shapes that need all the rows are computed at the source. What fits does not change at all.
+   (Changed by [ADR 0315](0315-a-saved-copy-calculates-the-shapes.md): a saved copy computes the shapes whether its rows fit or not.)
 2. **The author's query is wrapped** (`packages/query/src/pushdown.ts`): its marks and values
    stay as they were, and outside it is filtered, grouped, ordered and cut. The only thing that can be
    removed from it is its final `order by`, and only when nothing looks at that order and removing it does not change which rows
