@@ -295,7 +295,7 @@ async function execute() {
   if (dirty(tree)) {
     return finish(["The tree has uncommitted changes: commit what you want to test."]);
   }
-  // Whoever joins the parts runs no test, so it uses no service: each part looked at its own (ADR 0315).
+  // Whoever joins the parts runs no test, so it uses no service: each part looked at its own (ADR 0316).
   const errors =
     options.juntar === undefined || JOINING_NEEDS_SERVICES ? await checkServices(env) : [];
   if (errors.length > 0) return finish(errors);

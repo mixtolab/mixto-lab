@@ -73,7 +73,6 @@ fails if one is missing or repeated, or if a slice is.
 - A pull request uses 22 jobs, and the account runs 20 at a time. Six of them end in about a minute, so
   the last two wait little. The minutes of machine stay about the same: what the new jobs take to prepare
   is what was removed.
-- The longest test of `scripts/` is a single file of almost five minutes. No split goes below it.
 - Joining the parts of the gate asks for no service: it reads their reports and runs no test. The gate says so
   in `scripts/compuerta/servicios.mjs`, and `Compuerta` starts the services only if the gate it takes from
   main does not say it. A part without one of its services is still red.

@@ -26,7 +26,7 @@ export const SERVICIOS = {
 };
 
 /**
- * Whether the services have to answer when the parts of a run are joined (ADR 0315). Joining runs no
+ * Whether the services have to answer when the parts of a run are joined (ADR 0316). Joining runs no
  * test. `ci.yml` reads this line, as it is written, from the gate in main: with it, that job does not
  * start them.
  */

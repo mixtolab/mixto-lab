@@ -1,6 +1,6 @@
 // The test gate (ADR 0119): its pieces, what it looks at before running anything, and what it does when it
 // cannot look. The rules are in the other `compuerta-*.test.mjs`, by topic: a single file took five
-// minutes, and a file is the smallest thing that can be handed to a machine (ADR 0315).
+// minutes, and a file is the smallest thing that can be handed to a machine (ADR 0316).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
