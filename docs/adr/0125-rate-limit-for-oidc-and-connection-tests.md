@@ -1,5 +1,7 @@
 # 0125. Rate limit on the OIDC callback and connection tests
 
+Phase and task: F1
+
 Date: 2026-11-23. Status: accepted, reviewed. Fix (ES-07 of the [control
 list](../security/checklist.md)). It touches sensitive paths: `apps/web/src/server/auth/`
 (`rate-limit.ts` new; `oidc.ts`, `oidc-http.ts`, `policy.ts`, `security-log.ts`, `instance.ts`) and

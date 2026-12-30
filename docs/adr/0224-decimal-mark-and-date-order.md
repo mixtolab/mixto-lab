@@ -1,5 +1,7 @@
 # 0224. The decimal mark and the date order of a file are not assumed
 
+Phase and task: F1b
+
 Date: 2026-12-26. Status: accepted. It follows the rule of not fixing in the code how
 data is written (ADR 0229).
 

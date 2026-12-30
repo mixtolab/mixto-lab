@@ -1,5 +1,7 @@
 # 0176. The dataset says which date the range filters
 
+Phase and task: Fix
+
 Date: 2026-11-26. Status: accepted, reviewed. Fix (serious one of the phase, from the own
 review of task 7). What is marked as a proposal was not asked for by the issue.
 

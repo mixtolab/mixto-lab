@@ -1,5 +1,7 @@
 # 0275. Datasets that read from other saved datasets
 
+Phase and task: F4 · 4
+
 Date: 2026-12-27. Status: proposed. Task 4 of F4. Follows ADR [0269](0269-saved-datasets.md) and the
 data access of ADR [0032](0032-data-access-contract.md). What is marked **proposal** the team did not ask for.
 

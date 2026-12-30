@@ -1,5 +1,7 @@
 # 0144. The factory typeface is Outfit, served from the app
 
+Phase and task: -
+
 Date: 2026-11-25. Status: in main, not reviewed. Fix (level N3). The team decided the typeface on
 25-Nov-2026. It does not touch `packages/core/schemas/`: the saved theme's shape is unchanged.
 

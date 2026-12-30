@@ -1,5 +1,7 @@
 # 0315. A saved copy calculates the shapes, and its rows do not travel
 
+Phase and task: The team, 30-Dec
+
 - State: accepted
 - Date: 2026-12-30
 - Changes: 0226 (its point 1, only for saved copies), 0269 (its point 5 and what the history counts), 0309 and 0312 (a dataset

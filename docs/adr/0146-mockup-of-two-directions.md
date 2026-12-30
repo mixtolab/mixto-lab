@@ -1,5 +1,7 @@
 # 0146. Mockup of the look: two directions, a single source of values and measured contrast
 
+Phase and task: D2
+
 Date: 2026-11-25. Status: replaced in part by [0149](0149-tinta-factory-theme.md). Reviewed. D2 of the
 brand plan. No app code or sensitive paths: everything lives in `docs/brand/mockup/`.
 

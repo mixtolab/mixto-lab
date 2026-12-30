@@ -1,5 +1,7 @@
 # 0035. Cloud warehouse connector with cost per read
 
+Phase and task: F1 · 15
+
 Date: 2026-11-18. Status: the builder's proposal, reviewed in another session on the same day (see
 "Changes from the review", at the end). Task 15 of F1. Anything marked as a proposal was not requested.
 

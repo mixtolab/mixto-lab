@@ -1,5 +1,7 @@
 # 0284. The formula editor
 
+Phase and task: F3 · 27
+
 Date: 2026-12-28. Status: proposed, not reviewed. Task 27 of F3. It is the screen for writing the language of
 [ADR 0228](0228-formula-language-contract.md) in a metric of a data model and in a calculated field of a
 widget ([ADR 0274](0274-formulas-in-a-widget.md)).

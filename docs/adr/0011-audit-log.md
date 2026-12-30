@@ -1,5 +1,7 @@
 # 0011. Audit: a row on each change and a screen to see it
 
+Phase and task: F0 · 10
+
 Date: 2026-11-17. Status: accepted. Task 10 of F0.
 
 ## Decision

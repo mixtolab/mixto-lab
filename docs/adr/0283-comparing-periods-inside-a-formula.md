@@ -1,5 +1,7 @@
 # 0283. Comparing periods inside a widget formula
 
+Phase and task: F3 · 23
+
 Date: 2026-12-28. Status: proposed, not reviewed. Task 23 of F3, third part of
 [ADR 0274](0274-formulas-in-a-widget.md). It takes `COMPARED` and `CHANGE` of
 [ADR 0228](0228-formula-language-contract.md) to the widgets that read a dataset, with the comparison of

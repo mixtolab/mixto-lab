@@ -1,5 +1,7 @@
 # 0194. Charts inside a widget: the theme arrives through the common piece and the layer adds marks and five modules
 
+Phase and task: F2 14 and 15
+
 Date: 2026-11-27. Status: accepted, reviewed. Base PR of F2 tasks 14 and 15,
 asked for by the orchestrator on 27-Nov-2026. It touches no sensitive paths: it changes `packages/charts/src/`,
 `packages/widgets-kit/src/`, four files of `apps/web/src/` (those of the chart theme),

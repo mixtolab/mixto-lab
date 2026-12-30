@@ -1,5 +1,7 @@
 # 0258. The agents' tool contract and its suite
 
+Phase and task: F2b · 1
+
 Date: 27-Dec-2026. Status: in force. Task 1 of F2b. It is not among the contracts that
 the team approves (the internal record, "One-time contracts"). What is marked as a
 proposal was not asked for by the plan.

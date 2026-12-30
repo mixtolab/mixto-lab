@@ -1,5 +1,7 @@
 # 0271. What an agent receives from the data
 
+Phase and task: F2b · 6
+
 Date: 27-Dec-2026. Status: in force. Task 6 of F2b. Touches sensitive paths (`packages/db/src/schema.ts`,
 `server/query-run.ts`, `server/data-access.ts`, `server/connections.ts`, `server/agent-door/`,
 `server/agent-tools/`) and adds to the list `server/agent-data.ts` and `packages/core/src/agent-output`.

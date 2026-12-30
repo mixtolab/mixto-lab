@@ -1,5 +1,7 @@
 # 0040. Reference of the files family, with upload screen
 
+Phase and task: F1 · 17
+
 Date: 2026-11-18. Status: the builder's proposal, reviewed (see "Changes from the review", at the end).
 **The team approved the extension of ADR 0032 on 18-Nov-2026** (see "Data access" and "For the team").
 The rest of "For the team" remains to be decided. Task 17 of F1. Anything marked as a proposal was not

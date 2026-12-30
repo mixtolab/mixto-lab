@@ -1,5 +1,7 @@
 # 0160. The shape engine over cached results
 
+Phase and task: F2 · 6
+
 Date: 2026-11-26. Status: accepted, reviewed. F2 task 6. Anything marked as a proposal was not
 requested.
 

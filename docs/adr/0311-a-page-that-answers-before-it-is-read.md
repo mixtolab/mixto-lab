@@ -1,5 +1,7 @@
 # 0311. A page that answers before it is read
 
+Phase and task: The team, 29-Dec
+
 Date: 2026-12-29. Status: proposed. Asked by the team: the sample page was large, plain and said
 nothing.
 

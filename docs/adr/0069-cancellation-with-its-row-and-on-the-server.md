@@ -1,5 +1,7 @@
 # 0069. Removal with its row, the idle deadline and canceling on the server
 
+Phase and task: F1
+
 Date: 2026-11-20. Status: accepted, reviewed (see "Changes from the review" and, for point 5,
 "Changes from the review"). Fix of another pending item (N4) and another change (N3), in
 a single PR because they touch the same store session. It changes the store contract of task 16

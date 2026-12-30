@@ -1,5 +1,7 @@
 # 0313. The speed of a page is measured on a reference page
 
+Phase and task: The team, 30-Dec
+
 - State: accepted
 - Date: 2026-12-30
 - Changes: nothing. It uses the way of measuring of 0124 and the weight of 0166.

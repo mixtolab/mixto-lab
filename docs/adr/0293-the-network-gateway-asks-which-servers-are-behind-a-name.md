@@ -1,5 +1,7 @@
 # 0293. The network gateway asks which servers are behind a name
 
+Phase and task: F1b · 5
+
 Date: 2026-12-28. Follows ADR 0278. Status: **approved**: accept the `mongodb+srv://` addresses of
 MongoDB Atlas, only with the server name, by widening the common connector contract. What is marked as a proposal was not part of
 that approval.

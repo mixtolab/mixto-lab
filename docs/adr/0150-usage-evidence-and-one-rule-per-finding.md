@@ -1,5 +1,7 @@
 # 0150. Evidence of use in the PR and one automatic rule per finding
 
+Phase and task: Verification
+
 Date: 2026-11-25. Status: accepted. Step 2 of the verification track (follows ADR 0148). Templates only.
 
 ## Context

@@ -1,5 +1,7 @@
 # 0003. Configuration, errors, identifiers and logging
 
+Phase and task: F0 · 3
+
 Date: 2026-11-17. Status: accepted.
 
 ## Decision

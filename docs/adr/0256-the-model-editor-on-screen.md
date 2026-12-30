@@ -1,5 +1,10 @@
 # 0256. The model editor on screen
 
+Phase and task: F5a · 5
+
+Date: 2026-12-27 (first public version; the day it was written was not recorded).
+Status: not recorded when it was written.
+
 ## Context
 
 Task 5 of F5a asks for a screen for building the model (data, joins, breakdowns, metrics and

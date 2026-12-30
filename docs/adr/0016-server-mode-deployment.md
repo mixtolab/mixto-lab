@@ -1,5 +1,7 @@
 # 0016. Deployment in server mode and daily backup
 
+Phase and task: F0 · 14
+
 Date: 2026-11-17. Status: accepted. Task 14 of F0.
 
 ## Decision

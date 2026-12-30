@@ -1,5 +1,7 @@
 # 0122. Security log: sign-ins, sign-outs, failed attempts and denied permissions
 
+Phase and task: F1
+
 Date: 2026-11-23. Status: accepted, reviewed. Fix (SR-07 of the
 [control list](../security/checklist.md)). It touches sensitive paths:
 `apps/web/src/server/auth/` (`service.ts`, `throttle.ts`, `auth.ts`, `instance.ts`, `policy.ts`, and

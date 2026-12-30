@@ -1,5 +1,7 @@
 # 0058. Security headers and content policy
 
+Phase and task: F1
+
 Date: 2026-11-19. Status: accepted, reviewed. Fix (S2: CN-01, plus SR-02, SR-05 and CN-02 of the issue's
 comment). It touches sensitive routes: `apps/web/src/proxy.ts` and `apps/web/src/server/auth/`
 (`auth.ts`, `actions.ts`, `paths.ts`, `instance.ts`, `oidc-http.ts` and the test `auth.test.ts`).

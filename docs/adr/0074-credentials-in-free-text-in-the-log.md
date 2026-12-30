@@ -1,5 +1,7 @@
 # 0074. Credentials in free text in the log
 
+Phase and task: F1
+
 Date: 2026-11-20. Status: accepted, reviewed (see "Changes from the review", at the end). Fix (N4, secrets in the log). It touches a sensitive route
 (`packages/connectors/src/redaction.ts`). Anything marked as a proposal was not requested.
 

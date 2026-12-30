@@ -1,5 +1,7 @@
 # 0024. Connections and their secrets
 
+Phase and task: F1 · 3
+
 Date: 2026-11-18. Status: the builder's proposal, reviewed in another session on the same day
 (see "Changes from the review", at the end). Task 3 of F1. What is marked as a proposal was not
 asked for.

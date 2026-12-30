@@ -1,5 +1,7 @@
 # 0028. Datasets and their versions
 
+Phase and task: F1 · 12
+
 Date: 2026-11-18. Status: the builder's proposal, reviewed in another session on the same day
 (see "Changes from the review"). Task 12 of F1. What is marked as a proposal was not asked for.
 

@@ -1,5 +1,7 @@
 # 0079. When an upload completes, its start has to be text
 
+Phase and task: F1
+
 Date: 2026-11-20. Status: accepted, reviewed (see "Changes from the review", at the end).
 
 Another pending item (requirement AR-02 of the checklist). It touches `apps/web/src/server/files.ts`, which is

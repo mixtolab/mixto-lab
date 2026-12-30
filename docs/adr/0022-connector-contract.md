@@ -1,5 +1,7 @@
 # 0022. Connector contract
 
+Phase and task: F1 · 1
+
 Date: 2026-11-18. Status: approved by the team on 2026-11-18, with all the proposals (a one-time
 contract). Task 1 of F1. Anything marked as a proposal was not requested. Reviewed in a new session on
 the same day: what changed is in "Changes from the review", and the team approved those changes on

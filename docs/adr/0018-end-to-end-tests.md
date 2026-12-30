@@ -1,5 +1,7 @@
 # 0018. End-to-end walks in the automatic check
 
+Phase and task: F0 · 16
+
 Date: 2026-11-17. Status: accepted. Task 16 of F0. Anything marked as a proposal was not requested.
 
 ## Decision

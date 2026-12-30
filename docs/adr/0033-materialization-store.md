@@ -1,5 +1,7 @@
 # 0033. Materialization store with an isolated role
 
+Phase and task: F1 · 16
+
 Date: 2026-11-18. Status: the builder's proposal, reviewed (see "Changes from the review"). Task 16 of
 F1. Anything marked as a proposal was not requested.
 

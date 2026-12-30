@@ -1,5 +1,7 @@
 # 0245. If the session cannot be deleted, the person did not sign out
 
+Phase and task: Fix
+
 Date: 2026-12-27. Status: built and reviewed. Fix (maintenance). Touches
 sensitive paths: `apps/web/src/server/auth/` (`session-lifecycle.ts`, `service.ts`, `paths.ts`) and
 `apps/web/src/app/api/auth/sign-out/route.ts`.

@@ -1,5 +1,7 @@
 # 0236. The page editor: the gallery, the drawn page and its code
 
+Phase and task: Task 21 F2
+
 Date: 2026-12-26. Status: proposed, with F2 task 21.
 
 ## What was missing

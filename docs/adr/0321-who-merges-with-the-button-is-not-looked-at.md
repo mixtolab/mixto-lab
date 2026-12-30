@@ -1,5 +1,7 @@
 # 0321. Who merges with the button of GitHub is not looked at
 
+Phase and task: The team, 30-Dec
+
 Date: 2026-12-30. Status: proposed, not reviewed. It changes one point of
 [ADR 0277](0277-no-commit-goes-out-with-the-wrong-email.md).
 

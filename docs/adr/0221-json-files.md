@@ -1,5 +1,7 @@
 # 0221. JSON files as a source
 
+Phase and task: F1b · 1
+
 Date: 2026-12-26. Status: accepted, reviewed. F1b task 1 (N3). It does not change the
 connector contract. What is marked as proposal was not asked for.
 

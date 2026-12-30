@@ -1,5 +1,7 @@
 # 0302. The content of a cell arrives
 
+Phase and task: The team, 29-Dec
+
 Date: 2026-12-29. Status: proposed. Asked by the team: the page moves in the recording of the front
 page and did not move in the product.
 

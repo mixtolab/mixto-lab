@@ -1,5 +1,7 @@
 # 0260. The GitHub CI, green and ready for a public repo
 
+Phase and task: -
+
 Date: 2026-12-26. Status: proposed, not reviewed. It closes another change. Touches sensitive paths
 (`.github/workflows/`), so it goes through its own review.
 

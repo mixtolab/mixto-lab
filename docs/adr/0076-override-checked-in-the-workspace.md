@@ -1,5 +1,7 @@
 # 0076. Watched `override` in the workspace: `pnpm-workspace.yaml` is read fail-closed
 
+Phase and task: F1
+
 Date: 2026-11-20. Status: accepted, reviewed (boundary F1-1).
 
 Other pending items (serious ones of the review of boundary F1-1). It touches `scripts/check-supply.mjs`, which

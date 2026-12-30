@@ -1,5 +1,7 @@
 # 0119. The test gate from main
 
+Phase and task: F1
+
 Date: 2026-11-23. Status: accepted, reviewed. N3, of maintenance, step 2 of the underlying proposal. It
 also closes another change (the S3 suites are not skipped silently). It gets its own review: it touches
 sensitive paths (`ci.yml`, the gate itself and the tests of `packages/connectors/src/`). Anything marked

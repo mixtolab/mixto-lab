@@ -1,5 +1,7 @@
 # 0231. What arrives over the network is copied on arrival
 
+Phase and task: Fix
+
 Date: 2026-12-26. Status: proposed. It follows the review of ADR 0212.
 
 ## What was happening

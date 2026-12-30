@@ -1,5 +1,7 @@
 # 0243. The table summarizes what is seen and the page chooses how each cell is read
 
+Phase and task: The team, 27-Dec
+
 Date: 27-Dec-2026. Status: in force.
 
 ## Context

@@ -1,5 +1,7 @@
 # 0067. First start takes turns
 
+Phase and task: F1
+
 Date: 2026-11-20. Status: accepted, reviewed (boundary F1-1). Fix (N3). Anything marked as a proposal
 was not requested.
 

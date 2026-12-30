@@ -1,5 +1,7 @@
 # 0156. A path does not go up a folder, not even encoded
 
+Phase and task: Fix
+
 Date: 2026-11-25. Status: accepted, reviewed. Fix (N3). It touches a sensitive path:
 `packages/connector-api/src/`. It makes the rule of ADR 0036 precise; it relies on 0155.
 

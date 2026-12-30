@@ -1,5 +1,7 @@
 # 0219. Sales abroad and more destinations in the reference data
 
+Phase and task: Part of F2 27
+
 Date: 2026-12-26. Status: accepted, reviewed. It extends [0152](0152-reference-data.md).
 
 ## Context

@@ -1,5 +1,7 @@
 # 0041. Result cache: key, policies, shared wait and large results
 
+Phase and task: F1 · 10
+
 Date: 2026-11-18. Status: the builder's proposal, cold-reviewed on 2026-11-18 (see "Changes from the
 review", at the end), pending the team's approval. Task 10 of F1. Anything marked as a proposal was not
 requested.

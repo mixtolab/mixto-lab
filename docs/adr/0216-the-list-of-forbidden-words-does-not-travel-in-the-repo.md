@@ -1,5 +1,7 @@
 # 0216. The list of own forbidden words does not travel in the repo
 
+Phase and task: Publishing
+
 Date: 2026-12-26. Status: in main, not reviewed.
 
 ## Context

@@ -1,5 +1,7 @@
 # 0192. Series widgets: line and area, bars and a dual-axis combo
 
+Phase and task: F2 · 14
+
 Date: 2026-11-27. Status: proposed, not reviewed. F2 task 14, first batch of Series.
 It goes over the base PR of another change (ADR 0194), already in main. It touches no sensitive paths and adds no migrations. It changes
 `pnpm-lock.yaml` (three new packages, and the common piece declares `zod`).

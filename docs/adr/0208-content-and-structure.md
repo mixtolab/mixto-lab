@@ -1,5 +1,7 @@
 # 0208. Content and structure: text as blocks, the section and the tabs
 
+Phase and task: Task 18 F2
+
 Date: 2026-11-29. Status: proposed, pending its own review (sensitive path: what the
 browser draws of what another person wrote). F2 task 18 (N3). It depends on 4
 (0157), 9 (0166) and 25 (0161).

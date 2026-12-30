@@ -1,5 +1,7 @@
 # 0147. SVG drawings are made by a client component
 
+Phase and task: F2
+
 Date: 2026-11-25. Status: in main, not reviewed. Fix.
 
 ## What was happening

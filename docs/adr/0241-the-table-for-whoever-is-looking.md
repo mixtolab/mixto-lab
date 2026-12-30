@@ -1,5 +1,7 @@
 # 0241. Searching, filtering and choosing in the table belongs to whoever looks
 
+Phase and task: The team, 27-Dec
+
 Date: 27-Dec-2026. Status: in force. The total with a filter and the shape of the filters change in 0243.
 
 ## Context

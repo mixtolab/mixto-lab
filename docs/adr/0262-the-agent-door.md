@@ -1,5 +1,7 @@
 # 0262. The agents' door: an MCP server over HTTP
 
+Phase and task: F2b · 3
+
 Date: 27-Dec-2026. Status: in force. Task 3 of F2b. Touches sensitive paths (`packages/tools/src/`,
 `apps/web/src/server/auth/`) and adds to the list `server/agent-door/`, `server/agent-tools/` and
 `app/api/mcp/`. It adds no migrations. What is marked as a proposal was not asked for by the plan.

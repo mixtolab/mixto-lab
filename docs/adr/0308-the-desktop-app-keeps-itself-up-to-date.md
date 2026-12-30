@@ -1,5 +1,7 @@
 # 0308. The desktop app keeps itself up to date
 
+Phase and task: The team, 29-Dec
+
 - State: accepted
 - Date: 2026-12-29
 

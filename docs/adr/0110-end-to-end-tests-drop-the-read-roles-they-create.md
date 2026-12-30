@@ -1,5 +1,7 @@
 # 0110. The walkthroughs drop the read roles they create
 
+Phase and task: F1
+
 Date: 2026-11-22. Status: in main, not reviewed. Fix (from another change's "What remains open", ADR
 0053). Anything marked as a proposal was not requested.
 

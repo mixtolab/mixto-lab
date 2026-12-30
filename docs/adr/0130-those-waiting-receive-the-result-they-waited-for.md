@@ -1,5 +1,7 @@
 # 0130. Those who wait receive the calculation they waited for
 
+Phase and task: F1
+
 Date: 2026-11-23. Status: accepted, reviewed. Fix (N3, serious finding 1 of boundary F1-3), following
 the team's 23-Nov-2026 decision: **those who were waiting receive that calculation**, and nothing
 expired enters the cache for later requests. It corrects a point of [ADR

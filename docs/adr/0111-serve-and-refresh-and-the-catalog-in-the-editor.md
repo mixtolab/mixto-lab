@@ -1,5 +1,7 @@
 # 0111. Stale-while-revalidate, the catalog in the editor and the connection's default policy
 
+Phase and task: F1
+
 Date: 2026-11-22. Status: accepted, reviewed. Task 31 of F1 (N3). It has its own review: it touches
 `apps/web/src/server/query-run.ts` and `query-run-cache.ts` (the engine and data output,
 `docs/templates/sensitive-routes.md`). Anything marked as a proposal was not requested.

@@ -1,5 +1,7 @@
 # 0301. The tests run on several machines at once
 
+Phase and task: The team, 29-Dec
+
 - State: accepted
 - Date: 2026-12-29
 - Changes: 0119 (how the gate runs, not what it judges) and 0260 (one job for all the tests)

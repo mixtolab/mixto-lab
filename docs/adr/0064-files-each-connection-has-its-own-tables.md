@@ -1,5 +1,7 @@
 # 0064. Files: each connection with its own tables
 
+Phase and task: F1
+
 Date: 2026-11-19. Status: accepted, reviewed (see "Changes from the review") and with the decision of
 20-Nov-2026 on previous instances (see "Upgrading requires stopping the previous instances first"). Fix,
 with the team's decision (option 2: a schema and a role per connection inside the store). It changes the

@@ -1,5 +1,7 @@
 # 0137. Visual test of chart libraries: ECharts and Vega-Lite
 
+Phase and task: F2 · 1
+
 Date: 2026-11-24. Status: accepted, reviewed (boundary F2-1). F2 task 1 (N3).
 
 **Library decision: ECharts** for the catalog charts (the team, 24-Nov-2026, on the proposal below). The

@@ -1,5 +1,7 @@
 # 0286. The screen warns when a connection is unencrypted and when it will not be queried
 
+Phase and task: F1b · 3
+
 Date: 2026-12-28. Status: approved. The team approved the two contract fields on 28-Dec-2026 and, a second
 time, what was added while building them: what the suite asks of every connector, the case of not being able to check the account, the
 warning on testing and the two checks of what is declared. F1b task 3, pending items. Completes [ADR 0022](0022-connector-contract.md).

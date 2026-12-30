@@ -1,5 +1,7 @@
 # 0087. The image case travels with the connector, and the test runs when a change affects it
 
+Phase and task: F1
+
 Date: 2026-11-21. Status: accepted, reviewed (boundary F1-2). Fix (level N2, boundary F1-2).
 It touches `deploy/server/image-connectors.test.mjs`, `.github/workflows/ci.yml`, `scripts/new-connector.mjs`
 and each connector's folder (outside `src/`, so it is not a sensitive route).

@@ -1,5 +1,7 @@
 # 0205. The click on a point of a chart
 
+Phase and task: F2 · 17
+
 Date: 2026-11-29. Status: accepted. It touches the chart layer (`packages/charts`, ADR 0142 and 0194)
 and its React piece (`packages/widgets-kit/src/chart.tsx`).
 

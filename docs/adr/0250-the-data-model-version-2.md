@@ -1,5 +1,7 @@
 # 0250. The data model, version 2: formula measures and the date of the rate
 
+Phase and task: F3 · 23
+
 Date: 2026-12-27. Status: built, not reviewed. F3 task 23. It applies ADR
 [0225](0225-data-model-contract.md) and [0228](0228-formula-language-contract.md) (contracts,
 approved by the team) and follows [0227](0227-data-model-schema.md). It changes none of their
