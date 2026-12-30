@@ -118,6 +118,23 @@ export function samplePage(content: SampleContent, dates: SampleDates, datasetId
     showFormula: false,
   } as const;
   const calculated = [share, over];
+  /** What weighs the most comes first, whether the store is short or over. */
+  const weight = {
+    name: "weight",
+    op: "formula",
+    formula: {
+      kind: "call",
+      fn: "abs",
+      args: [
+        {
+          kind: "call",
+          fn: "subtract",
+          args: [measure(columns.sales), measure(columns.goal)],
+        },
+      ],
+    },
+    showFormula: false,
+  } as const;
   const up = (field: string) => ({ field, direction: "asc" }) as const;
   const chosenStore = [
     { field: columns.store, op: "eq", value: { kind: "variable", name: columns.store } },
@@ -158,6 +175,8 @@ export function samplePage(content: SampleContent, dates: SampleDates, datasetId
   /** A table to read, not to work on: what it shows is already chosen. */
   const quiet = {
     look: "plain",
+    // «$25,974» is written whole and «CLP 26M» is not: a long currency fits like a short one.
+    abbreviate: "auto",
     rows: "pages",
     pinFirst: false,
     sortable: false,
@@ -197,7 +216,7 @@ export function samplePage(content: SampleContent, dates: SampleDates, datasetId
         null,
         [box(0, 0, 12, 1), box(0, 0, 12, 1), box(0, 0, 12, 1)],
         {
-          options: { look: "sentence" },
+          options: { look: "sentence", abbreviate: "auto" },
           data: data(against([columns.store], { member: [columns.store] })),
         },
       ),
@@ -210,7 +229,6 @@ export function samplePage(content: SampleContent, dates: SampleDates, datasetId
         {
           options: {
             look: "strip",
-            abbreviate: "never",
             indicators: [
               { label: labels.sales, icon: "money" },
               {
@@ -309,7 +327,6 @@ export function samplePage(content: SampleContent, dates: SampleDates, datasetId
           options: {
             look: "compact",
             limit: NAMED_PRODUCTS,
-            abbreviate: "never",
             decimals: 0,
             signed: true,
             detailFormat: "percent",
@@ -321,8 +338,8 @@ export function samplePage(content: SampleContent, dates: SampleDates, datasetId
               filters: chosenStore,
               groupBy: [columns.product, columns.category],
               measures,
-              calculated,
-              sort: [up(gap)],
+              calculated: [...calculated, weight],
+              sort: [{ field: weight.name, direction: "desc" }],
               limit: { count: NAMED_PRODUCTS, rest: true },
             },
             slots: {
@@ -356,7 +373,7 @@ export function samplePage(content: SampleContent, dates: SampleDates, datasetId
             ...quiet,
             showHeader: false,
             views: [
-              { label: standing.behind, column: 2, when: "below", value: 1 },
+              { label: standing.underGoal, column: 2, when: "below", value: 1 },
               { label: standing.onGoal, column: 2, when: "atLeast", value: 1 },
             ],
             columns: [

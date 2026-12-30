@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openChart } from "./chart";
 import { toHex } from "./color";
 import { type ChartOption, ChartOptionError, checkChartOption, drawableOption } from "./option";
+import { declaredTones } from "./style";
 import { absurdTheme } from "./testing/absurd-theme";
 import { painted, rgbOf, SVG_SURFACE, svgOf, withTooltip } from "./testing/draw";
 import { FIXTURES } from "./testing/fixtures";
@@ -133,6 +134,34 @@ describe("el período de comparación", () => {
     );
     rejects(line({ compared: true, projected: true }), "series[0].compared");
     rejects(line({ compared: "sí" }), "series[0].compared");
+  });
+});
+
+describe("bars that say over or under zero (ADR 0307)", () => {
+  const gaps = (extra: Record<string, unknown> = {}): ChartOption => ({
+    xAxis: { type: "category", data: ["Uno", "Dos"] },
+    yAxis: { type: "value" },
+    series: [{ type: "bar", data: [5, -3], ...extra }],
+  });
+  const fills = (option: ChartOption) =>
+    [...draw(option).svg.matchAll(/<path\b[^>]*ecmeta_series_index="0"[^>]*>/g)].map(([tag]) =>
+      String(rgbOf(/ fill="([^"]*)"/.exec(tag)?.[1] ?? "")),
+    );
+
+  it("take the color of what is over and the color of what is short", () => {
+    const { up, down } = declaredTones(theme);
+    expect(up).not.toBe(down);
+    expect(fills(gaps({ bySign: true }))).toEqual([rgb(up), rgb(down)]);
+  });
+
+  it("without declaring it, both carry the color of the series", () => {
+    const first = rgb(theme.categorical[0] ?? "");
+    expect(fills(gaps())).toEqual([first, first]);
+  });
+
+  it("only bars without a stack take it", () => {
+    rejects(gaps({ bySign: true, stack: "a" }), "series[0].bySign");
+    rejects(line({ bySign: true }), "series[0].bySign");
   });
 });
 

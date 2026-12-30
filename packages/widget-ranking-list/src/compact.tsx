@@ -8,7 +8,7 @@
 import type { WidgetColumn, WidgetData } from "@mixto/widgets";
 import { CellLead } from "@mixto/widgets-kit/cell-head";
 import { LookSquare, LookTile } from "@mixto/widgets-kit/look";
-import { slotIndex, toNumber, type Writers } from "@mixto/widgets-kit/numbers";
+import { oneForm, slotIndex, toNumber, type Writers } from "@mixto/widgets-kit/numbers";
 import { useTranslations } from "next-intl";
 import type { RankingOptions } from "./options";
 
@@ -30,7 +30,11 @@ export function Compact({
   const groupAt = slotIndex(main, "group");
   const detailAt = slotIndex(main, "detail");
   const name = write.of(main.columns[labelAt]);
-  const value = write.value(main.columns[valueAt], chosen, chosen.signed);
+  const form = oneForm(
+    chosen,
+    main.rows.map((row) => row[valueAt]),
+  );
+  const value = write.value(main.columns[valueAt], form, chosen.signed);
   const detail = write.value(main.columns[detailAt], {
     format: chosen.detailFormat,
     decimals: chosen.detailDecimals,
@@ -66,20 +70,20 @@ export function Compact({
             </li>
           );
         })}
+        {left > 0 ? (
+          <li
+            data-rest=""
+            data-enter="row"
+            className="flex items-center gap-2.5 py-1 text-support text-muted-foreground"
+          >
+            <span aria-hidden className="size-2 shrink-0" />
+            <span className="flex-1">{t("left", { text: count(left) })}</span>
+            {rest && ranked.length === shown.length ? (
+              <span className={figure}>{value(rest[valueAt])}</span>
+            ) : null}
+          </li>
+        ) : null}
       </ol>
-      {left > 0 ? (
-        <p
-          data-rest=""
-          data-enter="row"
-          className="m-0 flex items-center gap-2.5 py-1 text-support text-muted-foreground"
-        >
-          <span aria-hidden className="size-2 shrink-0" />
-          <span className="flex-1">{t("left", { text: count(left) })}</span>
-          {rest && ranked.length === shown.length ? (
-            <span className={figure}>{value(rest[valueAt])}</span>
-          ) : null}
-        </p>
-      ) : null}
     </div>
   );
 }
@@ -114,7 +118,11 @@ function About({
       <span
         className={`numeric inline-flex h-5 shrink-0 items-center rounded-theme px-1.5 text-caption font-emphasis ${tone}`}
       >
-        {write.value(about.columns[valueAt], chosen, chosen.signed)(row[valueAt])}
+        {write.value(
+          about.columns[valueAt],
+          oneForm(chosen, [amount]),
+          chosen.signed,
+        )(row[valueAt])}
       </span>
     </CellLead>
   );

@@ -87,6 +87,8 @@ describe("what happened, in words", () => {
     const problems: string[] = [];
     const html = render("en", stores, {}, problems);
     expect(plain(html)).toContain("Dec 20 – 26");
+    // The dates are those of the workspace, like the rest of the page, whatever language it is read in.
+    expect(plain(render("es", stores, {}, problems))).toContain("Dec 20 – 26");
     const said = lines(html);
     expect(said).toHaveLength(3);
     expect(said[0]).toMatch(/Coast had its lowest week of the last 3 72\.0%$/);

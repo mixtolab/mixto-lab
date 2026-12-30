@@ -1,9 +1,13 @@
-import { calendarWriter } from "@mixto/core/format";
 import type { WidgetResult, WidgetViewProps } from "@mixto/widgets";
 import { CellAside } from "@mixto/widgets-kit/cell-head";
 import { stepName } from "@mixto/widgets-kit/goal";
 import { LookTile } from "@mixto/widgets-kit/look";
-import { writers as makeWriters, slotIndex, type Writers } from "@mixto/widgets-kit/numbers";
+import {
+  writers as makeWriters,
+  oneForm,
+  slotIndex,
+  type Writers,
+} from "@mixto/widgets-kit/numbers";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo } from "react";
 import { type Fact, factsOf, lastStep, summaryOf } from "./facts";
@@ -18,14 +22,14 @@ const strong = (chunks: ReactNode) => (
  * ordinary the last time, or one sentence with who is short of its goal and how the others are. Every
  * figure comes from the data and every text from the language keys.
  */
-export default function Findings({ data, format, options, locale }: WidgetViewProps<ReactNode>) {
+export default function Findings({ data, format, options }: WidgetViewProps<ReactNode>) {
   const chosen = useMemo(() => readOptions(options), [options]);
   const write = useMemo(() => makeWriters(format), [format]);
   if (!data) return null;
   return chosen.look === "sentence" ? (
     <Sentence main={data.main} write={write} chosen={chosen} />
   ) : (
-    <List main={data.main} write={write} chosen={chosen} locale={locale} />
+    <List main={data.main} write={write} chosen={chosen} />
   );
 }
 
@@ -46,12 +50,12 @@ function Sentence({ main, write, chosen }: PartProps) {
   const summary = useMemo(() => summaryOf(main), [main]);
   if (summary === null) return <Nothing />;
   const nameOf = write.of(main.columns[slotIndex(main, "member")]);
-  const amount = write.value(main.columns[slotIndex(main, "value")], {
-    format: "auto",
-    decimals: null,
-    abbreviate: chosen.abbreviate,
-  });
   const { worst, rest, count } = summary;
+  const form = { format: "auto", decimals: null, abbreviate: chosen.abbreviate } as const;
+  const amount = write.value(
+    main.columns[slotIndex(main, "value")],
+    oneForm(form, [worst?.gap, rest.gap]),
+  );
   const others = { amount: amount(Math.abs(rest.gap)), count: rest.count };
   return (
     <p data-enter="column" className="numeric m-0 text-body text-muted-foreground">
@@ -69,7 +73,7 @@ function Sentence({ main, write, chosen }: PartProps) {
   );
 }
 
-function List({ main, write, chosen, locale }: PartProps & { locale: string }) {
+function List({ main, write, chosen }: PartProps) {
   const t = useTranslations("widgets.findings");
   const facts = useMemo(() => factsOf(main, chosen.limit), [main, chosen.limit]);
   const dates = useMemo(() => lastStep(main), [main]);
@@ -81,7 +85,6 @@ function List({ main, write, chosen, locale }: PartProps & { locale: string }) {
       latest === null || Date.parse(String(date)) > Date.parse(String(latest)) ? date : latest,
     null,
   );
-  const calendar = calendarWriter(locale);
   const say = (fact: Fact) =>
     t.rich(`facts.${fact.kind}`, {
       name: nameOf(fact.member),
@@ -98,8 +101,8 @@ function List({ main, write, chosen, locale }: PartProps & { locale: string }) {
         <CellAside>
           <span className="numeric text-caption text-muted-foreground">
             {step === "week"
-              ? calendar.range(String(last), weekEnd(String(last)), false)
-              : calendar.date(String(last))}
+              ? write.range(String(last), weekEnd(String(last)))
+              : write.of(main.columns[slotIndex(main, "axis")])(last)}
           </span>
         </CellAside>
       )}

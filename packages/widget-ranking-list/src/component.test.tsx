@@ -248,7 +248,12 @@ describe("the compact look (version 3, ADR 0307)", () => {
   it("writes each one with the color of its group, its second figure and what is left", () => {
     const problems: string[] = [];
     const html = render("en", main, options, problems);
-    expect(items(html)).toEqual(["Drill 75,6 % -4620 €", "Frying pan 79,5 % -2543 €"]);
+    // What is left closes the list: it is read, and enters, after the ones above it.
+    expect(items(html)).toEqual([
+      "Drill 75,6 % -4620 €",
+      "Frying pan 79,5 % -2543 €",
+      "+6 more -9045 €",
+    ]);
     expect([...html.matchAll(/data-mark="square"[^>]*text-chart-(\d)/g)].map((m) => m[1])).toEqual([
       "1",
       "3",

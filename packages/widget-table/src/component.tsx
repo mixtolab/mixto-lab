@@ -8,6 +8,7 @@ import {
   comparedValue,
   comparisonPending,
   writers as makeWriters,
+  oneForm,
   slotIndex,
 } from "@mixto/widgets-kit/numbers";
 import { MAX_TREND_POINTS } from "@mixto/widgets-kit/spark";
@@ -93,6 +94,11 @@ function columnsOf(
         : null;
     const againstAt = own.against === null ? -1 : slotIndex(main, "against", own.against);
     const toneAt = own.toneBy === null ? at : slotIndex(main, "columns", own.toneBy);
+    const form = {
+      format: own.format,
+      decimals: own.decimals,
+      abbreviate: chosen.abbreviate,
+    };
     const asNumber =
       isNumeric(column) &&
       !DRAWN.has(own.display) &&
@@ -107,7 +113,12 @@ function columnsOf(
         end: own.align === "end" || (own.align === "auto" && asNumber),
         write: write.value(
           column,
-          { format: own.format, decimals: own.decimals, abbreviate: chosen.abbreviate },
+          chosen.look === "plain"
+            ? oneForm(
+                form,
+                main.rows.map((row) => row[at]),
+              )
+            : form,
           own.signed,
         ),
         toneAt,

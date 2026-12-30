@@ -1,4 +1,5 @@
 import { resetInstallation } from "./db";
+import { FLOWS_QUERY_MAX_ROWS } from "./env";
 import { expect, type Page, test } from "./fixtures";
 import { borrarFuente, cambiarFuente, conectarFuente, crearFuente } from "./fuente";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
@@ -14,7 +15,7 @@ import { completarPrimerArranque, ESPACIO } from "./helpers";
 const FUENTE = { nombre: "recorrido_umbral", clave: "clave-inventada-de-umbral-5521" };
 const CONEXION = "Fuente con umbral";
 // Without a filter: what the plan calculates does not depend on the table having statistics. The
-// walkthroughs cut the result at 20 rows, and that does not change what the source estimates to
+// walkthroughs cut the result at a few rows, and that does not change what the source estimates to
 // read.
 const GRANDE = "select n, texto from grande";
 const CHICA = "select n from chica";
@@ -127,7 +128,7 @@ test("el umbral de la conexión: confirmar lo que lo alcanza, ejecutar directo l
   await ejecutar.click();
   await expect(confirmacion(page)).toBeVisible();
   await page.getByRole("button", { name: "Ejecutar", exact: true }).last().click();
-  await expect(page.getByText(/^20 filas/)).toBeVisible();
+  await expect(page.getByText(new RegExp(`^${FLOWS_QUERY_MAX_ROWS} filas`))).toBeVisible();
   await expect(confirmacion(page)).toHaveCount(0);
 
   // Under the threshold it executes directly, without asking anything.
@@ -147,7 +148,7 @@ test("el umbral de la conexión: confirmar lo que lo alcanza, ejecutar directo l
   await page.reload();
   await reemplazarConsulta(page, GRANDE);
   await ejecutar.click();
-  await expect(page.getByText(/^20 filas/)).toBeVisible();
+  await expect(page.getByText(new RegExp(`^${FLOWS_QUERY_MAX_ROWS} filas`))).toBeVisible();
   await expect(confirmacion(page)).toHaveCount(0);
 
   // The editor was left open without a threshold. Whoever administers the connection sets it now:

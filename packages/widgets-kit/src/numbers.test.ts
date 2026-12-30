@@ -1,7 +1,7 @@
 import type { WidgetColumn } from "@mixto/widgets";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_FORM } from "./choices";
-import { shownProgress, toNumber, writers } from "./numbers";
+import { oneForm, shownProgress, toNumber, writers } from "./numbers";
 
 const format = {
   environment: { locale: "es", timeZone: "UTC", currency: "EUR", weekStart: 1 as const },
@@ -70,6 +70,23 @@ describe("los números como quedan escritos", () => {
       expect(shown >= 1, `${value}`).toBe(reached);
       expect(reached, `${value}`).toBe(value >= 1);
     }
+  });
+});
+
+describe("the same form for all the figures of a list (ADR 0307)", () => {
+  const column: WidgetColumn = { name: "gap", type: "decimal", role: "measure" };
+  const texts = (values: readonly string[], form = { ...DEFAULT_FORM, decimals: 0 }) =>
+    values.map(write.value(column, oneForm(form, values))).map(flat);
+
+  it("abbreviates them all as soon as one reaches a million, and does not round them to it", () => {
+    expect(texts(["-2733694", "-2542750", "-861881"])).toEqual(["-2,7 M", "-2,5 M", "-861,9 mil"]);
+    expect(texts(["-25974", "999999"])).toEqual(["-25.974", "999.999"]);
+  });
+
+  it("leaves alone what a person already chose, and does without figures", () => {
+    const whole = { ...DEFAULT_FORM, abbreviate: "never" as const };
+    expect(oneForm(whole, ["5000000"])).toBe(whole);
+    expect(oneForm(DEFAULT_FORM, [null, undefined, "x"]).abbreviate).toBe("never");
   });
 });
 

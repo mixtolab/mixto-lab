@@ -121,6 +121,23 @@ export function shownProgress(progress: number): { shown: number; reached: boole
 export const ABBREVIATE_FROM = 1_000_000;
 
 /**
+ * The same form for all the figures of a list or a column (ADR 0307). With `auto`, if the largest
+ * reaches a million they are all abbreviated: «4.6M» over «862K», and not over «861,881». Whoever
+ * fixed the decimals was thinking of the whole number: abbreviated, the rule of the format function
+ * holds, so that «2.7M» and «2.5M» do not both read «3M».
+ */
+export function oneForm(form: ValueForm, values: readonly unknown[]): ValueForm {
+  if (form.abbreviate !== "auto") return form;
+  const largest = values.reduce<number>((max, value) => {
+    const number = toNumber(value);
+    return number === null ? max : Math.max(max, Math.abs(number));
+  }, 0);
+  return largest >= ABBREVIATE_FROM
+    ? { ...form, abbreviate: "always", decimals: null }
+    : { ...form, abbreviate: "never" };
+}
+
+/**
  * Is this value written abbreviated? With `auto`, from a million: below it fits whole in the
  * narrowest card and reads better (`182.430`, not `182,4 mil`). What is not a number is not
  * abbreviated.
@@ -134,6 +151,8 @@ export function abbreviates(form: ValueForm, value: unknown): boolean {
 export interface Writers {
   /** Joins the elements of a list as the workspace language does: «a, b y c». */
   readonly list: (items: readonly string[]) => string;
+  /** A short period of two calendar days, as the workspace writes its dates: «14–20 dic». */
+  readonly range: (from: string, to: string) => string;
   /** Writes a value of this column, with its shape (the dataset setting, and the change on top). */
   readonly of: (
     column: WidgetColumn | undefined,
@@ -234,6 +253,7 @@ export function writers({ environment, reasonText }: WidgetFormat): Writers {
   return {
     comparable,
     list: (items) => formatter.list(items),
+    range: (from, to) => formatter.dateRange(from, to),
     of,
     inShape,
     isPercent: (column, form) => kindOf(column, form) === "percent",

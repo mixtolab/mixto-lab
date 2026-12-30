@@ -26,7 +26,7 @@ import type { ViewMaxWidth, ViewPage, ViewWidget } from "@/lib/viewer/model";
 import { inReadingOrder } from "@/lib/viewer/reading-order";
 import { WIDGET_LOADERS } from "@/widgets-generated/client";
 import { usePageStatus } from "./use-page-status";
-import { useVariableUrl, VariableBar } from "./variable-bar";
+import { ResetValues, useVariableUrl, VariableBar } from "./variable-bar";
 import { type ViewComponent, WidgetCell } from "./widget-cell";
 
 /** The maximum width of the page: a theme size, never a measurement. */
@@ -136,7 +136,10 @@ export function PageViewer({
         {page.description === null ? null : <span className="block">{page.description}</span>}
         {/* On a phone the line takes two, and both are held: the time arrives with the data. */}
         {status === null ? null : (
-          <span className="block min-h-[2lh] sm:min-h-[1lh]">{status}</span>
+          <span className="block min-h-[2lh] sm:min-h-[1lh]">
+            {status}
+            <ResetValues page={page} url={url} />
+          </span>
         )}
       </>
     );
@@ -221,7 +224,7 @@ export function PageViewer({
           {subtitle === null ? null : <p className="text-body text-muted-foreground">{subtitle}</p>}
         </header>
       )}
-      <VariableBar page={page} url={url} />
+      <VariableBar page={page} url={url} withReset={status === null} />
       {page.widgets.length === 0 ? (
         <AppDataState kind="empty" body={t("noWidgets")} />
       ) : (

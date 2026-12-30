@@ -69,8 +69,30 @@ test("choosing a store says what it is missing, product by product", async ({ pa
     name: "Norte",
   });
   await expect(north).toHaveAttribute("aria-pressed", "false");
+  const place = await north.boundingBox();
   await north.click();
   await expect(products).toContainText("Norte");
   await expect(products.getByRole("list")).not.toHaveText(before ?? "");
   await expect(north).toHaveAttribute("aria-pressed", "true");
+  // The way back to the page's values appears without pushing down what was just touched.
+  const back = page.getByRole("button", { name: "Volver a los valores de la página", exact: true });
+  await expect(back).toBeVisible();
+  expect(await north.boundingBox()).toEqual(place);
+
+  // What weighs the most comes first, also in a store that is over its goal.
+  await page
+    .getByRole("region", { name: "Tiendas", exact: true })
+    .getByRole("button", { name: "Sur" })
+    .click();
+  await expect(products).toContainText("Sur");
+  const figures = async () =>
+    (await products.getByRole("listitem").locator("span:last-child").allTextContents())
+      .slice(0, -1)
+      .map((text) => Number(text.replaceAll(/[^\d]/g, "")));
+  await expect
+    .poll(async () => {
+      const list = await figures();
+      return list.length > 1 && list.every((one, at) => at === 0 || one <= (list[at - 1] ?? 0));
+    })
+    .toBe(true);
 });

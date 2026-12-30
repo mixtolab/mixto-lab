@@ -87,6 +87,8 @@ export interface SampleContent {
     readonly close: string;
     readonly ahead: string;
     readonly onGoal: string;
+    /** The view of the list with everything that is under its goal. */
+    readonly underGoal: string;
   };
   readonly stores: readonly SampleStore[];
   readonly channels: readonly SampleChannel[];
@@ -189,7 +191,13 @@ export const SAMPLE_CONTENT: Readonly<Record<Locale, SampleContent>> = {
       weeksNote: "sobre o bajo la meta",
       lastWeek: "Última semana",
     },
-    standing: { behind: "Atrasada", close: "Cerca", ahead: "Adelante", onGoal: "En la meta" },
+    standing: {
+      behind: "Atrasada",
+      close: "Cerca",
+      ahead: "Adelante",
+      onGoal: "En la meta",
+      underGoal: "Bajo la meta",
+    },
     ...company(
       ["Centro", "Norte", "Costa", "Sur"],
       ["Tienda", "En línea", "Teléfono"],
@@ -250,7 +258,13 @@ export const SAMPLE_CONTENT: Readonly<Record<Locale, SampleContent>> = {
       weeksNote: "over or short of goal",
       lastWeek: "Last week",
     },
-    standing: { behind: "Behind", close: "Close", ahead: "Ahead", onGoal: "On goal" },
+    standing: {
+      behind: "Behind",
+      close: "Close",
+      ahead: "Ahead",
+      onGoal: "On goal",
+      underGoal: "Behind",
+    },
     ...company(
       ["Downtown", "North", "Coast", "South"],
       ["In store", "Online", "Phone"],

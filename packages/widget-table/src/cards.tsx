@@ -59,7 +59,10 @@ function Below({
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 text-support text-muted-foreground">
       {cols.map((col) => (
-        <span key={col.id} className={`min-w-0 ${col.end ? "numeric ml-auto" : ""}`}>
+        <span
+          key={col.id}
+          className={`min-w-0 ${col.end || col.own.display === "progress" ? "numeric ml-auto" : ""}`}
+        >
           <span className="sr-only">{col.label} </span>
           <CellContent col={col} row={row} index={index} context={context} />
         </span>

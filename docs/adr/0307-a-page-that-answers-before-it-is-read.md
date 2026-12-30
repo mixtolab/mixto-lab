@@ -53,6 +53,8 @@ without changing.
 ## Consequences
 
 - The figures of the page are whole. The cents are in the file, and the editor can bring them back.
+  From a million they are abbreviated, all those of a list at once, so that a currency with long
+  amounts fits where a short one does.
 - The page lost its filters. Choosing a store changes what it is missing; the rest is always about
   all of them.
 - The colors for more and for less are always beside a sign or a word.

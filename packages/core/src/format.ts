@@ -948,6 +948,8 @@ export interface Formatter {
    * `yearKnown`, dates of a single year do not say it at all: it is already said beside the chart.
    */
   dateAxis(values: readonly unknown[], yearKnown?: boolean): ((value: unknown) => string) | null;
+  /** A short period of two calendar days, without year: «14–20 dic». */
+  dateRange(from: string, to: string): string;
   /** «3 minutes ago», «in 2 days»: from `value` (an instant) relative to `now`. */
   relative(value: unknown, now: Date): FormatResult;
   /** «a, b and c». */
@@ -972,6 +974,7 @@ export function createFormatter(environment: FormatEnvironment): Formatter {
   return {
     timeZone,
     dateAxis: (values, yearKnown = false) => dateAxisLabels(locale, values, yearKnown),
+    dateRange: (from, to) => rangeWriter(locale)(from, to, false),
     of(format) {
       switch (format.kind) {
         case "number":

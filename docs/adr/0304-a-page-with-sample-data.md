@@ -42,4 +42,5 @@ What the page shows was redrawn in ADR 0307; the rest of this decision stands.
 ## What is missing
 
 - The sample does not move forward: months later it still shows the weeks before it was created.
-- With `QUERY_MAX_ROWS` under some 4,000 rows, the page is drawn but it cannot compare periods.
+- With `QUERY_MAX_ROWS` under some 4,000 rows, the page is drawn but it cannot compare periods. Under
+  48 rows, four stores by twelve weeks, its table of stores and its last week are not drawn either.

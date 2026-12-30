@@ -250,8 +250,11 @@ export const FLOWS_SERVERLESS_REQUEST_SECONDS = 3;
 /** The secret the tasks entry point is called with in the walkthroughs. */
 export const FLOWS_TICK_SECRET = "recorridos-tick-secreto-inventado-0123456789";
 
-/** The row ceiling of queries in the walkthroughs: small, to see it cut. */
-export const FLOWS_QUERY_MAX_ROWS = 20;
+/**
+ * The row ceiling of queries in the walkthroughs: small, to see it cut. The sample page fits: four
+ * stores by twelve weeks are 48 rows (ADR 0307).
+ */
+export const FLOWS_QUERY_MAX_ROWS = 50;
 
 export const FLOWS_PORT = FLOWS.port;
 export const FLOWS_URL = FLOWS.url;

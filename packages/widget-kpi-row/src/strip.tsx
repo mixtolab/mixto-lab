@@ -21,6 +21,7 @@ import { columnLabel } from "@mixto/widgets-kit/name";
 import {
   comparedValue,
   comparisonPending,
+  oneForm,
   slotIndex,
   toNumber,
   type Writers,
@@ -111,10 +112,10 @@ export function Strip({
     const times = (seen.get(name) ?? 0) + 1;
     seen.set(name, times);
     const own = chosen.indicators[position] ?? DEFAULT_INDICATOR;
-    const form = { ...own, abbreviate: chosen.abbreviate };
     const at = slotIndex(main, "values", position);
     const column = main.columns[at];
     const value = main.rows[0]?.[at];
+    const form = oneForm({ ...own, abbreviate: chosen.abbreviate }, [value]);
     const writeValue = write.value(column, form);
     const title = own.label || columnLabel(column, name);
 
@@ -122,11 +123,12 @@ export function Strip({
       const gapAt = own.gap === null ? -1 : slotIndex(main, "gap", own.gap);
       const gap = toNumber(main.rows[0]?.[gapAt]);
       if (gap !== null) {
-        const amount = write.value(main.columns[gapAt], {
-          format: "auto",
-          decimals: own.gapDecimals,
-          abbreviate: chosen.abbreviate,
-        })(Math.abs(gap));
+        const amount = write.value(
+          main.columns[gapAt],
+          oneForm({ format: "auto", decimals: own.gapDecimals, abbreviate: chosen.abbreviate }, [
+            gap,
+          ]),
+        )(Math.abs(gap));
         if (gap === 0) return { text: s("even"), tone: "good" };
         return gap < 0
           ? { text: s("short", { amount }), tone: "bad" }

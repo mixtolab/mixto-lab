@@ -214,8 +214,46 @@ export function useVariableUrl(
   return { omitted, blocked, notSaved, notOpened, change, apply, open, reset, latest };
 }
 
-/** The notices about the variables and the return to the page values. */
-export function VariableBar({ page, url }: { page: ViewPage; url: VariableUrl }) {
+/** Whether some variable no longer has the value the page gives it. */
+const isChanged = (page: ViewPage) => page.variables.some((v) => !sameValue(v.value, v.default));
+
+/**
+ * The return to the page values, at the end of the line that says its period: that line is already
+ * there, so choosing something does not push down what was just touched (ADR 0307). On a phone the
+ * line holds two, and this is the second.
+ */
+export function ResetValues({ page, url }: { page: ViewPage; url: VariableUrl }) {
+  const t = useTranslations("viewer.variables");
+  if (!isChanged(page)) return null;
+  return (
+    <>
+      <span aria-hidden className="max-sm:hidden">
+        {" · "}
+      </span>
+      <button
+        type="button"
+        onClick={url.reset}
+        className="relative font-emphasis text-foreground underline-offset-4 after:absolute after:-inset-1 hover:underline max-sm:block"
+      >
+        {t("reset")}
+      </button>
+    </>
+  );
+}
+
+/**
+ * The notices about the variables. `withReset`: also the return to the page values, on a page
+ * without the line that carries it.
+ */
+export function VariableBar({
+  page,
+  url,
+  withReset,
+}: {
+  page: ViewPage;
+  url: VariableUrl;
+  withReset: boolean;
+}) {
   const t = useTranslations("viewer.variables");
   const labels = (names: readonly string[]) =>
     names.map((name) => page.variables.find((v) => v.name === name)?.label ?? name).join(", ");
@@ -227,8 +265,8 @@ export function VariableBar({ page, url }: { page: ViewPage; url: VariableUrl })
     url.notSaved ? t("notSaved") : null,
     url.notOpened ? t("notOpened") : null,
   ].filter((text) => text !== null);
-  const changed = page.variables.filter((v) => !sameValue(v.value, v.default));
-  if (notices.length === 0 && changed.length === 0) return null;
+  const back = withReset && isChanged(page);
+  if (notices.length === 0 && !back) return null;
   return (
     <div data-mx-variables="" className="flex flex-wrap items-center gap-3">
       {notices.length === 0 ? null : (
@@ -241,11 +279,11 @@ export function VariableBar({ page, url }: { page: ViewPage; url: VariableUrl })
           ))}
         </div>
       )}
-      {changed.length === 0 ? null : (
+      {back ? (
         <button type="button" className={buttonSecondary} onClick={url.reset}>
           {t("reset")}
         </button>
-      )}
+      ) : null}
     </div>
   );
 }
