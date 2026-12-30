@@ -1,4 +1,5 @@
 import type { WidgetResult, WidgetViewProps } from "@mixto/widgets";
+import { CellAside } from "@mixto/widgets-kit/cell-head";
 import { WidgetChart } from "@mixto/widgets-kit/chart";
 import { pointSelection } from "@mixto/widgets-kit/control";
 import { ChartLegend } from "@mixto/widgets-kit/legend";
@@ -23,10 +24,12 @@ export function barPlan(main: WidgetResult, chosen: BarOptions): SeriesPlan {
       valueAxis: 0,
       stack: chosen.stacked ? "values" : null,
       area: false,
+      bySign: chosen.bySign,
     }),
     valueAxes: [{ slot: "values", form: chosen.form }],
     horizontal: chosen.horizontal,
     marks: chosen.marks,
+    showValueAxis: chosen.showValueAxis,
   };
 }
 
@@ -64,6 +67,11 @@ export default function BarChart({
   }
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+      {chosen.note === "" ? null : (
+        <CellAside>
+          <span className="text-caption text-muted-foreground">{chosen.note}</span>
+        </CellAside>
+      )}
       {chosen.showLegend && names.length > 1 ? <ChartLegend names={names} /> : null}
       <WidgetChart
         option={option}
@@ -71,6 +79,7 @@ export default function BarChart({
         locale={locale}
         format={format}
         onPick={onPick}
+        low={!chosen.showValueAxis}
       />
     </div>
   );

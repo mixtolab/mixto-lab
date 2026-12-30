@@ -34,12 +34,15 @@ export function ChartLegend({
   details = [],
   list = false,
   lines,
+  arrivals,
 }: {
   names: readonly string[];
   details?: readonly (string | null)[];
   list?: boolean;
   /** For lines: each swatch is a short stroke, drawn as its series is (ADR 0296). */
   lines?: readonly (SeriesTone | undefined)[];
+  /** Where the drawing gets to each part, from 0 to 1: its line arrives with it (ADR 0305). */
+  arrivals?: readonly number[];
 }) {
   // Two series can be called the same: each one's key is its name and how many times it already
   // came up.
@@ -55,14 +58,19 @@ export function ChartLegend({
         : tone === "target"
           ? "w-3 shrink-0 border-t-thick border-dashed border-chart-guide"
           : `h-0.5 w-3 shrink-0 rounded-pill ${tone === "muted" ? "bg-chart-muted" : paletteFill(index)}`;
-    return { key: `${name}\u0000${times}`, name, detail, swatch };
+    return { key: `${name}\u0000${times}`, name, detail, swatch, at: arrivals?.[index] };
   });
   return (
     <ul
       className={`m-0 flex min-w-0 list-none gap-x-3 p-0 ${list ? "flex-col gap-y-2" : "flex-wrap gap-y-1"}`}
     >
       {items.map((item) => (
-        <li key={item.key} className="flex min-w-0 items-center gap-2">
+        <li
+          key={item.key}
+          data-enter={item.at === undefined ? undefined : "column"}
+          data-enter-at={item.at}
+          className="flex min-w-0 items-center gap-2"
+        >
           <span aria-hidden="true" className={item.swatch} />
           <span className={PART_NAME}>{item.name}</span>
           {item.detail === null ? null : (

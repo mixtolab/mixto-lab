@@ -4,6 +4,8 @@
  * editing, not text of the interface: that is why it is not in `messages`. A new language does not
  * compile until its own is here.
  */
+import type { Accent } from "@mixto/widgets-kit/choices";
+import type { GlyphChoice } from "@mixto/widgets-kit/names";
 import type { Locale } from "@/i18n/locales";
 
 /** Where a sale is made, and how many of every ten are made there. */
@@ -23,7 +25,13 @@ export interface SampleProduct {
   readonly pace: number;
 }
 
-export interface SampleStore {
+/** The drawing and the color by which a store or a category is recognized on the page. */
+export interface SampleLook {
+  readonly icon: GlyphChoice;
+  readonly accent: Accent;
+}
+
+export interface SampleStore extends SampleLook {
   readonly name: string;
   /** Its size against the average one. */
   readonly size: number;
@@ -52,37 +60,54 @@ export interface SampleContent {
   readonly datasetDescription: string;
   readonly page: string;
   readonly pageSlug: string;
-  readonly pageDescription: string;
   readonly folder: string;
   /** The table of the file. Its name is unique in the workspace: it must not take a common one. */
   readonly table: string;
   readonly columns: SampleColumns;
   readonly labels: SampleColumns & {
     readonly period: string;
-    readonly price: string;
-    readonly marginShare: string;
+    readonly ofGoal: string;
+    readonly gap: string;
+    readonly storesOnGoal: string;
+    readonly weeksOnGoal: string;
+    readonly status: string;
+    readonly weeks: string;
   };
   readonly titles: {
-    readonly filters: string;
-    readonly indicators: string;
-    readonly trend: string;
     readonly stores: string;
-    readonly channels: string;
-    readonly categories: string;
     readonly products: string;
+    readonly short: string;
+    readonly weeks: string;
+    readonly weeksNote: string;
+    readonly lastWeek: string;
   };
-  readonly all: { readonly stores: string; readonly channels: string; readonly categories: string };
+  /** How a store or a category is doing against its goal. */
+  readonly standing: {
+    readonly behind: string;
+    readonly close: string;
+    readonly ahead: string;
+    readonly onGoal: string;
+    /** The view of the list with everything that is under its goal. */
+    readonly underGoal: string;
+  };
   readonly stores: readonly SampleStore[];
   readonly channels: readonly SampleChannel[];
+  readonly categories: readonly (SampleLook & { readonly name: string })[];
   readonly products: readonly SampleProduct[];
 }
 
 /** The figures of the company, the same in every language. */
 const STORES = [
-  { size: 1.35, growth: 0.22 },
-  { size: 1.05, growth: 0.1 },
-  { size: 0.85, growth: -0.14 },
-  { size: 0.7, growth: 0.32 },
+  { size: 1.35, growth: 0.22, icon: "building", accent: "chart1" },
+  { size: 1.05, growth: 0.1, icon: "mountain", accent: "chart4" },
+  { size: 0.85, growth: -0.14, icon: "waves", accent: "chart2" },
+  { size: 0.7, growth: 0.32, icon: "sun", accent: "chart3" },
+] as const;
+const CATEGORIES = [
+  { icon: "hammer", accent: "chart1" },
+  { icon: "lamp", accent: "chart5" },
+  { icon: "sprout", accent: "chart6" },
+  { icon: "pot", accent: "chart3" },
 ] as const;
 const CHANNELS = [6, 3, 1] as const;
 const PRODUCTS = [
@@ -108,6 +133,7 @@ function company(stores: Four, channels: Three, categories: Four, products: read
   return {
     stores: STORES.map((store, i) => ({ ...store, name: stores[i] ?? "" })),
     channels: CHANNELS.map((weight, i) => ({ weight, name: channels[i] ?? "" })),
+    categories: CATEGORIES.map((look, i) => ({ ...look, name: categories[i] ?? "" })),
     products: PRODUCTS.map((product, i) => ({
       ...product,
       name: names[i] ?? "",
@@ -122,9 +148,8 @@ export const SAMPLE_CONTENT: Readonly<Record<Locale, SampleContent>> = {
     dataset: "Ventas de ejemplo",
     datasetDescription:
       "Ventas inventadas de una empresa que no existe. Sirven para probar; se pueden borrar.",
-    page: "Ventas de ejemplo",
-    pageSlug: "ventas-de-ejemplo",
-    pageDescription: "Ventas inventadas de una empresa que no existe, para probar la aplicación.",
+    page: "Metas del trimestre",
+    pageSlug: "metas-del-trimestre",
     folder: "Ejemplo",
     table: "ventas_ejemplo",
     columns: {
@@ -151,19 +176,28 @@ export const SAMPLE_CONTENT: Readonly<Record<Locale, SampleContent>> = {
       sales: "Venta",
       margin: "Margen",
       goal: "Meta",
-      price: "Precio promedio",
-      marginShare: "Margen sobre venta",
+      ofGoal: "De la meta",
+      gap: "Contra la meta",
+      storesOnGoal: "Tiendas en la meta",
+      weeksOnGoal: "Semanas en la meta",
+      status: "Estado",
+      weeks: "12 semanas",
     },
     titles: {
-      filters: "Filtros",
-      indicators: "Resumen del período",
-      trend: "Venta por semana y su meta",
       stores: "Tiendas",
-      channels: "Venta por canal",
-      categories: "Venta por categoría",
-      products: "Productos",
+      products: "Por producto",
+      short: "Lo que falta",
+      weeks: "Semana a semana",
+      weeksNote: "sobre o bajo la meta",
+      lastWeek: "Última semana",
     },
-    all: { stores: "Todas", channels: "Todos", categories: "Todas" },
+    standing: {
+      behind: "Atrasada",
+      close: "Cerca",
+      ahead: "Adelante",
+      onGoal: "En la meta",
+      underGoal: "Bajo la meta",
+    },
     ...company(
       ["Centro", "Norte", "Costa", "Sur"],
       ["Tienda", "En línea", "Teléfono"],
@@ -181,9 +215,8 @@ export const SAMPLE_CONTENT: Readonly<Record<Locale, SampleContent>> = {
     dataset: "Sample sales",
     datasetDescription:
       "Made-up sales of a company that does not exist. They are for trying things; delete them anytime.",
-    page: "Sample sales",
-    pageSlug: "sample-sales",
-    pageDescription: "Made-up sales of a company that does not exist, to try the app.",
+    page: "Goals this quarter",
+    pageSlug: "goals-this-quarter",
     folder: "Sample",
     table: "sample_sales",
     columns: {
@@ -210,19 +243,28 @@ export const SAMPLE_CONTENT: Readonly<Record<Locale, SampleContent>> = {
       sales: "Sales",
       margin: "Margin",
       goal: "Goal",
-      price: "Average price",
-      marginShare: "Margin on sales",
+      ofGoal: "Of goal",
+      gap: "vs goal",
+      storesOnGoal: "Stores on goal",
+      weeksOnGoal: "Weeks on goal",
+      status: "Status",
+      weeks: "12 weeks",
     },
     titles: {
-      filters: "Filters",
-      indicators: "Summary of the period",
-      trend: "Weekly sales and their goal",
       stores: "Stores",
-      channels: "Sales by channel",
-      categories: "Sales by category",
-      products: "Products",
+      products: "By product",
+      short: "What falls short",
+      weeks: "Week by week",
+      weeksNote: "over or short of goal",
+      lastWeek: "Last week",
     },
-    all: { stores: "All", channels: "All", categories: "All" },
+    standing: {
+      behind: "Behind",
+      close: "Close",
+      ahead: "Ahead",
+      onGoal: "On goal",
+      underGoal: "Behind",
+    },
     ...company(
       ["Downtown", "North", "Coast", "South"],
       ["In store", "Online", "Phone"],

@@ -10,6 +10,7 @@
     "./data-model": "./src/data-model-entry.ts",
     "./exact": "./src/exact.ts",
     "./format": "./src/format.ts",
+    "./motion": "./src/motion.ts",
     "./formula": "./src/formula/index.ts",
     "./formula/random": "./src/formula/random-formulas.ts",
     "./zone-clock": "./src/zone-clock.ts"

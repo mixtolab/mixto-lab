@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
 import type { PageWidget } from "@mixto/core";
-import { checkWidgetContract } from "@mixto/widgets";
+import { checkWidgetContract, type WidgetExample } from "@mixto/widgets";
 import { describe, expect, it } from "vitest";
 import { widget } from "./index";
 import { MAX_INDICATORS } from "./options";
 
 const frozenOf = (version: number): unknown =>
   JSON.parse(readFileSync(new URL(`../schemas/kpi-row.v${version}.json`, import.meta.url), "utf8"));
-const frozen = { 1: frozenOf(1), 2: frozenOf(2), 3: frozenOf(3), 4: frozenOf(4) };
+const frozen = { 1: frozenOf(1), 2: frozenOf(2), 3: frozenOf(3), 4: frozenOf(4), 5: frozenOf(5) };
 
 type Data = NonNullable<PageWidget["data"]>;
 type Examples = Parameters<typeof checkWidgetContract>[1]["examples"];
@@ -24,24 +24,51 @@ const data: Data = {
 /** Version 3 (ADR 0264): the same examples of 2, and one that compares with another period. */
 const withComparison = (examples: Examples): Examples => {
   const three = comparing(examples);
-  return {
-    ...examples,
-    3: three,
-    4: {
-      // The contract wants every example of 3, converted, among those of 4.
-      ...upgraded(three),
-      withGoals: {
-        parts: {
-          options: { highlightFirst: false },
-          data: {
-            ...data,
-            shape: { measures: [sum("ventas"), sum("tickets"), sum("meta")] },
-            slots: { values: ["ventas", "tickets"], goal: ["meta"] },
-          },
+  const four: NonNullable<Examples[4]> = {
+    // The contract wants every example of 3, converted, among those of 4.
+    ...upgraded(three),
+    withGoals: {
+      parts: {
+        options: { highlightFirst: false },
+        data: {
+          ...data,
+          shape: { measures: [sum("ventas"), sum("tickets"), sum("meta")] },
+          slots: { values: ["ventas", "tickets"], goal: ["meta"] },
         },
       },
     },
   };
+  // Version 5 (ADR 0311) takes them as they are, and brings the strip with what it counts.
+  return { ...examples, 3: three, 4: four, 5: { ...four, strip } };
+};
+
+const strip: WidgetExample = {
+  parts: {
+    options: {
+      look: "strip",
+      indicators: [
+        { label: "Venta", icon: "money" },
+        { icon: "target", gap: 0, gapDecimals: 0 },
+      ],
+      members: { label: "Tiendas con meta", icon: "store" },
+      steps: { label: "Semanas con meta", icon: "calendar" },
+    },
+    data: {
+      ...data,
+      shape: { measures: [sum("ventas"), sum("tickets"), sum("falta")] },
+      slots: { values: ["ventas", "tickets"], gap: ["falta"] },
+      extra: {
+        members: {
+          shape: { groupBy: ["tienda"], measures: [sum("ventas"), sum("meta")] },
+          slots: { name: ["tienda"], value: ["ventas"], goal: ["meta"] },
+        },
+        steps: {
+          shape: { groupBy: ["semana"], measures: [sum("ventas"), sum("meta")] },
+          slots: { axis: ["semana"], value: ["ventas"], goal: ["meta"] },
+        },
+      },
+    },
+  },
 };
 
 const upgraded = (examples: NonNullable<Examples[3]>): NonNullable<Examples[4]> =>
@@ -196,6 +223,7 @@ describe("kpi-row", () => {
           2: { basic: example(count) },
           3: { basic: example(count) },
           4: { basic: upgraded({ basic: example(count) }).basic as ReturnType<typeof example> },
+          5: { basic: upgraded({ basic: example(count) }).basic as ReturnType<typeof example> },
         },
       });
     expect(await run(MAX_INDICATORS)).toEqual([]);
@@ -205,6 +233,7 @@ describe("kpi-row", () => {
       "/examples/2/basic/parts/data/slots/values",
       "/examples/3/basic/parts/data/slots/values",
       "/examples/4/basic/parts/data/slots/values",
+      "/examples/5/basic/parts/data/slots/values",
     ]);
   });
 });

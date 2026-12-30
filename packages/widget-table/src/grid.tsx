@@ -6,6 +6,7 @@
  */
 import { Icon, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@mixto/ui";
 import type { WidgetResult } from "@mixto/widgets";
+import type { RowSelection } from "@mixto/widgets-kit/control";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import {
   CellContent,
@@ -72,6 +73,12 @@ export interface GridProps {
   readonly context: CellContext;
   /** `null`: no rows are chosen. */
   readonly selection: Selection | null;
+  /** `null`: touching a row does nothing on the page. */
+  readonly touch: RowSelection | null;
+  /** Only lines between rows, a quiet header and higher rows. */
+  readonly plain: boolean;
+  /** `false`: only a screen reader says the names of the columns. */
+  readonly showHeader: boolean;
   /**
    * Nothing goes below the table and it ends at its total: in a cell it reaches the bottom edge.
    */
@@ -108,9 +115,16 @@ export const NO_SCROLL_ANCHOR = "[overflow-anchor:none]";
 
 const PINNED_BODY = "sticky left-0 bg-card";
 const PINNED_CHOSEN = "sticky left-0 bg-accent";
+/** The row the page shows today: the tint of what is chosen, opaque in the column that stays. */
+const PINNED_SHOWN = "sticky left-0 bg-card bg-linear-to-r from-primary/5 to-primary/5";
+const SHOWN = "bg-primary/5";
 /** A thin line between columns, as in the approved sample (ADR 0296). */
 const COLUMN_LINES =
   "[&_td]:border-r-(length:--mx-border-thin) [&_th]:border-r-(length:--mx-border-thin) [&_td:last-child]:border-r-0 [&_th:last-child]:border-r-0";
+/** The higher rows of the quiet look. */
+const PLAIN_ROWS = "[--mx-table-row-height:calc(var(--spacing)*11.5)]";
+/** Without a header it is a list, and its rows go closer. */
+const PLAIN_LIST = "[--mx-table-row-height:calc(var(--spacing)*10)]";
 const PINNED_HEAD = "sticky left-0 bg-table-header";
 const PINNED_FOOT = "sticky left-0 bg-muted";
 
@@ -180,6 +194,9 @@ export function Grid({
   pinFirst,
   context,
   selection,
+  touch,
+  plain,
+  showHeader,
   flush,
 }: GridProps) {
   const viewport = useRef<HTMLElement | null>(null);
@@ -242,7 +259,13 @@ export function Grid({
     }
     const row = rows[entry];
     if (!row) continue;
+    const shownToday = touch?.isChosen(row) ?? false;
     const chosen = selection?.rows.has(entry) ?? false;
+    const pinned = chosen
+      ? PINNED_CHOSEN
+      : shownToday
+        ? PINNED_SHOWN
+        : `${PINNED_BODY} ${touch ? "group-hover/row:bg-accent" : ""}`;
     body.push(
       <TableRow
         key={entry}
@@ -250,12 +273,19 @@ export function Grid({
         data-row={entry}
         data-enter="row"
         {...(selection ? { selected: chosen } : {})}
+        {...(touch
+          ? {
+              onClick: () => touch.pick(entry),
+              "data-shown": shownToday || undefined,
+              className: `${TOUCHED} ${shownToday ? SHOWN : "hover:bg-accent"}`,
+            }
+          : {})}
       >
         {cols.map((col, c) => (
           <TableCell
             key={col.id}
             numeric={col.end}
-            className={`whitespace-nowrap py-0 ${c === 0 && pinFirst ? (chosen ? PINNED_CHOSEN : PINNED_BODY) : ""}`}
+            className={`whitespace-nowrap py-0 ${c === 0 && pinFirst ? pinned : ""} ${c === 0 && !showHeader ? "w-full" : ""} ${plain ? quiet(col, c, cols.length) : ""}`}
           >
             {c === 0 && selection ? (
               <span className={`flex items-center gap-2 ${groupView ? "pl-5" : ""}`}>
@@ -275,7 +305,9 @@ export function Grid({
                 <CellContent col={col} row={row} index={entry} context={context} />
               </span>
             ) : (
-              <CellContent col={col} row={row} index={entry} context={context} />
+              <Touchable touch={c === 0 ? touch : null} chosen={shownToday}>
+                <CellContent col={col} row={row} index={entry} context={context} />
+              </Touchable>
             )}
           </TableCell>
         ))}
@@ -299,7 +331,7 @@ export function Grid({
           : undefined
       }
       // Inside a cell the table goes edge to edge, like the card that carries it.
-      className={`relative min-w-0 overflow-auto border-y-(length:--mx-border-thin) [&_td:first-child]:pl-card [&_td:last-child]:pr-card [&_th:first-child]:pl-card [&_th:last-child]:pr-card ${
+      className={`relative min-w-0 overflow-auto ${plain && !showHeader ? "border-t-(length:--mx-border-thin)" : plain ? "" : "border-y-(length:--mx-border-thin)"} [&_td:first-child]:pl-card [&_td:last-child]:pr-card [&_th:first-child]:pl-card [&_th:last-child]:pr-card ${
         virtual
           ? `${heightClass} ${NO_SCROLL_ANCHOR} in-data-mx-cell:absolute in-data-mx-cell:inset-x-0 in-data-mx-cell:top-0 in-data-mx-cell:max-h-whole-rows`
           : ""
@@ -313,15 +345,22 @@ export function Grid({
       />
       <table
         aria-rowcount={total + 1 + totals.length}
-        className={`w-full border-collapse text-body ${COLUMN_LINES}`}
+        className={`w-full border-collapse text-body ${plain ? "" : COLUMN_LINES}`}
       >
-        <TableHead className="sticky top-0 layer-sticky">
-          <tr aria-rowindex={1} className="h-(--mx-table-row-height)">
+        <TableHead
+          className={`sticky top-0 layer-sticky ${plain ? "bg-card text-muted-foreground" : ""} ${plain && showHeader ? "border-b-(length:--mx-border-thin)" : ""}`}
+        >
+          <tr
+            aria-rowindex={1}
+            className={showHeader ? (plain ? "h-8" : "h-(--mx-table-row-height)") : ""}
+          >
             {cols.map((col, c) => (
               <TableHeader
                 key={col.id}
                 numeric={col.end}
-                {...(onSort ? { sort: sortOf(col), onSort: () => onSort(col), quiet: true } : {})}
+                {...(onSort && showHeader
+                  ? { sort: sortOf(col), onSort: () => onSort(col), quiet: true }
+                  : {})}
                 {...(c === 0 && selection
                   ? {
                       lead: (
@@ -334,9 +373,11 @@ export function Grid({
                       ),
                     }
                   : {})}
-                className={c === 0 && pinFirst ? PINNED_HEAD : ""}
+                className={`${c === 0 && pinFirst ? (plain ? PINNED_BODY : PINNED_HEAD) : ""} ${plain ? narrow(col) : ""}`}
               >
-                {headerIcons ? (
+                {!showHeader ? (
+                  <span className="sr-only">{col.label}</span>
+                ) : headerIcons ? (
                   <span className="inline-flex items-center gap-1.5">
                     <Icon name={headerIcon(col)} className="size-3.5 text-muted-foreground" />
                     {col.label}
@@ -355,7 +396,7 @@ export function Grid({
                 key={col.id}
                 numeric={col.end}
                 // The first column keeps the place of the checkbox.
-                className={`py-0 ${
+                className={`py-0 ${plain ? narrow(col) : ""} ${
                   c === 0
                     ? selection
                       ? groupView
@@ -434,7 +475,7 @@ export function Grid({
   // which takes up one gap, and the status are always there).
   return (
     <div
-      className={`min-w-0 in-data-mx-cell:-mx-card in-data-mx-under-header:nth-3:-mt-[calc(var(--mx-card-padding)+--spacing(3))] in-data-mx-under-header:nth-3:*:border-t-0 ${flush ? "in-data-mx-cell:-mb-card" : ""} ${
+      className={`min-w-0 in-data-mx-cell:-mx-card in-data-mx-under-header:nth-3:-mt-[calc(var(--mx-card-padding)+--spacing(3))] in-data-mx-under-header:nth-3:*:border-t-0 ${plain ? `@container ${showHeader ? PLAIN_ROWS : PLAIN_LIST}` : ""} ${flush ? "in-data-mx-cell:-mb-card" : ""} ${
         virtual
           ? "in-data-mx-cell:relative in-data-mx-cell:min-h-48 in-data-mx-cell:grow in-data-mx-cell:basis-0"
           : ""
@@ -442,6 +483,43 @@ export function Grid({
     >
       {zone}
     </div>
+  );
+}
+
+/**
+ * In the quiet look only the name and the last figure go in the color of the text; what is between
+ * them is support.
+ */
+const quiet = (col: TableColumn, at: number, count: number) =>
+  `${at > 0 && at < count - 1 ? "text-muted-foreground" : ""} ${narrow(col)}`;
+/** What gives way when the card is narrow, before the table scrolls sideways: the row over time. */
+const narrow = (col: TableColumn) =>
+  col.own.display === "balance" ? "hidden @cell-xl:table-cell" : "";
+
+const TOUCHED = "group/row cursor-pointer motion-colors";
+
+/**
+ * The first cell of a row that can be touched: the whole row answers to the pointer, and this is the
+ * button of whoever uses the keyboard. Its click is that of the row.
+ */
+function Touchable({
+  touch,
+  chosen,
+  children,
+}: {
+  touch: RowSelection | null;
+  chosen: boolean;
+  children: ReactNode;
+}) {
+  if (touch === null) return children;
+  return (
+    <button
+      type="button"
+      aria-pressed={chosen}
+      className="m-0 cursor-pointer appearance-none rounded-theme border-0 bg-transparent p-0 text-left text-inherit"
+    >
+      {children}
+    </button>
   );
 }
 

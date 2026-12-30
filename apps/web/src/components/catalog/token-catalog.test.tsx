@@ -98,10 +98,12 @@ const SCALES: Record<string, (value: unknown) => string[]> = {
 
 describe("catálogo de tokens", () => {
   it("cubre cada escala que exporta el código", () => {
-    const source = readFileSync(
-      fileURLToPath(import.meta.resolve("../../../../../packages/core/src/theme-scales.ts")),
-      "utf8",
-    );
+    const read = (file: string) =>
+      readFileSync(
+        fileURLToPath(import.meta.resolve(`../../../../../packages/core/src/${file}`)),
+        "utf8",
+      );
+    const source = read("theme-scales.ts") + read("motion.ts");
     const exported = [...source.matchAll(/^export const (\w+)/gm)].map((m) => m[1] ?? "");
     expect(exported.length).toBeGreaterThan(0);
     expect(Object.keys(SCALES).sort()).toEqual(exported.sort());

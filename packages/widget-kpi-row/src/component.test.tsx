@@ -342,3 +342,80 @@ describe("the leading indicator and its goal (version 4, ADR 0296)", () => {
     expect(plain(render("es", main)).split("Meta ").length).toBe(2);
   });
 });
+
+describe("the strip (version 5, ADR 0311)", () => {
+  const measure = (name: string) => ({ name, type: "decimal", role: "measure" }) as const;
+  const main: WidgetResult = {
+    columns: [measure("sales"), { ...measure("share"), format: "percent" }, measure("gap")],
+    rows: [["534953", 0.992, "-4081.99"]],
+    slots: { values: ["sales", "share"], gap: ["gap"] },
+    restRow: null,
+    rowsBeforeLimit: 1,
+    truncated: false,
+  };
+  const goals = (slot: string, rows: unknown[][]): WidgetResult => ({
+    columns: [
+      { name: slot, type: slot === "axis" ? "date" : "text", role: "dimension" },
+      measure("value"),
+      measure("goal"),
+    ],
+    rows,
+    slots: { [slot]: [slot], value: ["value"], goal: ["goal"] },
+    restRow: null,
+    rowsBeforeLimit: rows.length,
+    truncated: false,
+  });
+  const members = goals("name", [
+    ["Coast", "77", "100"],
+    ["North", "97", "100"],
+    ["South", "120", "100"],
+  ]);
+  const steps = goals("axis", [
+    ["2026-12-20", "120", "100"],
+    ["2026-12-06", "90", "100"],
+    ["2026-12-13", "100", "100"],
+  ]);
+  const options = {
+    look: "strip",
+    indicators: [
+      { label: "Sales", icon: "money" },
+      { label: "Of goal", gap: 0, gapDecimals: 0 },
+    ],
+    members: { label: "Stores on goal", icon: "store" },
+    steps: { label: "Weeks on goal", icon: "calendar" },
+  };
+  const strip = (extra: Record<string, WidgetResult>, given: WidgetResult = main) => {
+    const problems: string[] = [];
+    const text = plain(render("en", given, options, problems, undefined, extra));
+    expect(problems).toEqual([]);
+    return text;
+  };
+
+  it("says what is short, who is missing and how the last ones went", () => {
+    const text = strip({ members, steps });
+    expect(text).toMatch(/Of goal .*4\D?082 short/);
+    expect(text).toMatch(/Stores on goal 1 of 3 North is close, Coast is not/);
+    // By date, not by the order they come in: the last two reached it.
+    expect(text).toMatch(/Weeks on goal 2 of 3 the last 2 in a row/);
+  });
+
+  it("says it too when all of them reach it, and when it lands right on the goal", () => {
+    const all = goals("name", [["South", "120", "100"]]);
+    const text = strip({ members: all }, { ...main, rows: [["1", 1, "0"]] });
+    expect(text).toContain("all of them");
+    expect(text).toContain("right on goal");
+  });
+
+  it("says it when it could not compare, instead of leaving the line empty", () => {
+    const text = strip({ members }, { ...main, comparison: { failed: true } });
+    expect(text).toMatch(/Sales .*Couldn.t compare.*Of goal/);
+    expect(text).toContain("Stores on goal 1 of 3");
+  });
+
+  it("does not count what has no goal", () => {
+    const none = goals("name", [["South", "120", null]]);
+    const text = strip({ members: none, steps });
+    expect(text).not.toContain("Stores on goal");
+    expect(text).toContain("Weeks on goal 2 of 3");
+  });
+});

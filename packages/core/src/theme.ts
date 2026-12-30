@@ -1422,6 +1422,8 @@ export interface ChartTheme {
   categorical: string[];
   sequential: string[];
   diverging: string[];
+  /** The colors of what is over and under zero, when a chart says it with color (ADR 0311). */
+  trend: { up: string; down: string };
   background: string;
   text: string;
   axis: string;
@@ -1446,6 +1448,7 @@ export function chartTheme(
     categorical: CHART_CATEGORICAL_TOKENS.map((t) => colors[t]),
     sequential: CHART_SEQUENTIAL_TOKENS.map((t) => colors[t]),
     diverging: CHART_DIVERGING_TOKENS.map((t) => colors[t]),
+    trend: { up: colors.trendUp, down: colors.trendDown },
     background: colors[on.background],
     text: colors[on.text],
     axis: colors.chartAxis,

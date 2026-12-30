@@ -51,7 +51,7 @@ export function Tooltip({ content, children }: { content: string; children: Reac
             data-tooltip-content=""
             sideOffset={4}
             collisionPadding={8}
-            className="layer-popover max-w-64 rounded-theme border bg-menu px-2 py-1 text-caption text-menu-foreground shadow-floating"
+            className="motion-tip layer-popover max-w-64 rounded-theme border bg-menu px-2 py-1 text-caption text-menu-foreground shadow-floating"
           >
             {content}
           </Radix.Content>

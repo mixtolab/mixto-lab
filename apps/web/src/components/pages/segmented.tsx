@@ -20,7 +20,7 @@ export function Segmented<Value extends string>({
           key={option.value}
           type="button"
           aria-pressed={value === option.value}
-          className={`h-control rounded-theme px-2.5 text-caption font-emphasis md:h-7 ${
+          className={`h-control rounded-theme px-2.5 text-caption font-emphasis motion-colors md:h-7 ${
             value === option.value
               ? "bg-surface text-surface-foreground shadow-raised"
               : "text-muted-foreground hover:text-foreground"

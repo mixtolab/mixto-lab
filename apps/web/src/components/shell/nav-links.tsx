@@ -36,7 +36,7 @@ const GROUP_OF: Record<NavItem["id"], "main" | "data" | "bottom"> = {
 };
 
 function itemClass(active: boolean): string {
-  return `flex h-7.5 items-center gap-2 rounded-theme px-2 text-body ${
+  return `flex h-7.5 items-center gap-2 rounded-theme px-2 text-body motion-colors ${
     active
       ? "bg-sidebar-active font-emphasis text-surface-foreground shadow-raised ring-1 ring-inset ring-sidebar-active-border"
       : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"

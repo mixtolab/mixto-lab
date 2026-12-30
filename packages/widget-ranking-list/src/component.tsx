@@ -4,6 +4,7 @@ import { Delta } from "@mixto/widgets-kit/delta";
 import { writers as makeWriters, slotIndex, toNumber } from "@mixto/widgets-kit/numbers";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo } from "react";
+import { Compact } from "./compact";
 import { readOptions } from "./options";
 
 /** With which shape the place of a line and the count of those not shown are written: an integer. */
@@ -29,10 +30,11 @@ export default function RankingList({ data, format, options }: WidgetViewProps<R
   if (labelAt < 0 || valueAt < 0) {
     return <p className="m-0 text-body text-muted-foreground">{t("empty")}</p>;
   }
+  if (chosen.look === "compact") return <Compact given={data} chosen={chosen} write={write} />;
   const againstAt = chosen.showChange ? slotIndex(main, "against") : -1;
   const valueColumn = main.columns[valueAt];
   const name = write.of(main.columns[labelAt]);
-  const value = write.value(valueColumn, chosen);
+  const value = write.value(valueColumn, chosen, chosen.signed);
   const count = write.of(COUNT);
 
   const ranked = main.rows.map((row, at) => ({ row, at })).filter(({ at }) => at !== main.restRow);

@@ -188,6 +188,11 @@ export interface WidgetVersion<S extends z.ZodType = z.ZodType> {
    * it does not change what the document may say.
    */
   readonly askOnAdd?: AskOnAdd | undefined;
+  /**
+   * With which value of a closed list the cell goes without a card (ADR 0311): a sentence over the
+   * page, for example. It is about how it looks, so it does not go in the frozen copy.
+   */
+  readonly plainWhen?: { readonly option: string; readonly is: string } | undefined;
 }
 
 export interface AskOnAdd {
@@ -345,6 +350,7 @@ const versionSchema = z.strictObject({
       trend: z.array(optionPathSchema).max(WIDGET_MAX_ASKED).optional(),
     })
     .optional(),
+  plainWhen: z.strictObject({ option: optionPathSchema, is: z.string().max(1000) }).optional(),
 });
 
 // ── Reasons of the contract itself ───────────────────────────────────────────────────────
@@ -414,6 +420,8 @@ export const WIDGET_DEFINITION_REASONS = [
    * yes or no nor a closed list with a default value (ADR 0264).
    */
   "unaskable_option",
+  /** `plainWhen` names an option that is not a closed list, or a value it does not have (ADR 0311). */
+  "unknown_frame_option",
 ] as const;
 export type WidgetDefinitionReason = (typeof WIDGET_DEFINITION_REASONS)[number];
 export type DefinitionProblem = DocumentProblem<string>;
@@ -1522,6 +1530,14 @@ function optionSchemaProblems(
   }
   const valueLabels = isRecord(version.valueLabels) ? version.valueLabels : {};
   const values = optionValues(frozen);
+  if (isRecord(version.plainWhen)) {
+    const { option, is } = version.plainWhen;
+    const listed =
+      typeof option === "string" && Object.hasOwn(values, option) ? values[option] : [];
+    if (!listed?.some((value) => value === is)) {
+      out.push(problem([...at, "plainWhen"], "unknown_frame_option"));
+    }
+  }
   for (const [path, list] of Object.entries(values)) {
     const declared = Object.hasOwn(valueLabels, path) ? valueLabels[path] : undefined;
     for (const value of list) {

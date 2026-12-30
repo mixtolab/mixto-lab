@@ -1,4 +1,9 @@
-import type { WidgetEventDetail, WidgetResult, WidgetVariable } from "@mixto/widgets";
+import type {
+  WidgetEventDetail,
+  WidgetInteractions,
+  WidgetResult,
+  WidgetVariable,
+} from "@mixto/widgets";
 import { describe, expect, it } from "vitest";
 import {
   boundVariable,
@@ -8,6 +13,7 @@ import {
   optionValue,
   pickValue,
   pointSelection,
+  rowSelection,
   sameValue,
   searchOptions,
 } from "./control";
@@ -179,5 +185,39 @@ describe("lo común de los controles", () => {
     expect(sent).toEqual([{ row: 4, value: "tickets" }, { row: 2 }]);
     // Without interactions in `select` there is no listener: the chart does not listen to clicks.
     expect(chartPicks(pointSelection(undefined), (series) => fields[series])).toBeUndefined();
+  });
+});
+
+describe("choosing a row (ADR 0311)", () => {
+  const main = result([["north"], ["south"], [null]]);
+  const events = {
+    writes: [],
+    selects: ["region"],
+    fields: { region: "v" },
+    clears: [],
+    opens: false,
+  };
+  const lent = (value: string, use: object = events) => {
+    const emitted: unknown[] = [];
+    const interactions = {
+      variables: { region: variable({ value }) },
+      events: { select: { ...events, ...use } },
+      emit: (event: string, detail?: WidgetEventDetail) => emitted.push([event, detail]),
+    };
+    return { emitted, interactions: interactions as unknown as WidgetInteractions };
+  };
+
+  it("emits the whole row, and marks the one the variable holds", () => {
+    const { emitted, interactions } = lent("south");
+    const rows = rowSelection(interactions, main);
+    rows?.pick(0);
+    expect(emitted).toEqual([["select", { row: 0 }]]);
+    expect(main.rows.map((row) => rows?.isChosen(row))).toEqual([false, true, false]);
+  });
+
+  it("marks none when the field is not in the result, and is not there without interactions", () => {
+    const other = lent("south", { fields: { region: "city" } });
+    expect(rowSelection(other.interactions, main)?.isChosen(["south"])).toBe(false);
+    expect(rowSelection(undefined, main)).toBeNull();
   });
 });

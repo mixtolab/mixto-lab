@@ -47,6 +47,19 @@ describe("las opciones de la tabla", () => {
           { display: "progress", full: 100 },
         ],
       },
+      {
+        look: "plain",
+        showHeader: false,
+        views: [
+          { label: "Short", column: 1, when: "below", value: 1 },
+          { label: "On goal", column: 1, value: 1 },
+        ],
+        columns: [
+          { display: "glyph", names: [{ value: "Norte", icon: "mountain", accent: "chart4" }] },
+          { display: "progress", upTo: 1.25, signed: true, toneBy: 0 },
+          { rules: [{ when: "below", value: 0.95, tone: "danger", label: "Behind" }] },
+        ],
+      },
       { pageSize: MIN_PAGE_SIZE },
       { pageSize: MAX_PAGE_SIZE },
     ]) {

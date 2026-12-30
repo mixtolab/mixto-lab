@@ -17,9 +17,10 @@ import {
   VALUE_OPTIONS,
 } from "@mixto/widgets-kit/comparison-schema";
 import { SELECT_EVENT, SELECT_EVENT_DECLARATION } from "@mixto/widgets-kit/control";
+import { GLYPH, GLYPH_VALUE_LABELS } from "@mixto/widgets-kit/names-schema";
 import { z } from "zod";
 import { load } from "./client";
-import { MAX_INDICATORS, MAX_LABEL_LENGTH } from "./options";
+import { LOOKS, MAX_INDICATORS, MAX_LABEL_LENGTH } from "./options";
 
 const t = (es: string, en: string): LocalizedText => ({ es, en });
 const NUMERIC = ["integer", "decimal", "float"] as const;
@@ -203,11 +204,112 @@ const v4: WidgetVersion = {
   },
 };
 
+const one = (label: LocalizedText, types: SlotDeclaration["types"]): SlotDeclaration => ({
+  label,
+  min: 1,
+  max: 1,
+  roles: ["dimension"],
+  types,
+});
+const single = (label: LocalizedText): SlotDeclaration => ({ ...measures(label, 1), max: 1 });
+const REACHED = {
+  value: single(t("Valor", "Value")),
+  goal: single(t("Meta", "Goal")),
+};
+const COUNT = z
+  .strictObject({ label: z.string().max(MAX_LABEL_LENGTH).default(""), icon: GLYPH })
+  .default({ label: "", icon: null });
+const LABEL_TEXT = t("Nombre", "Name");
+const ICON_TEXT = t("Ícono (vacío: ninguno)", "Icon (empty: none)");
+
+/**
+ * Version 5 (ADR 0311): the row may be a compact strip, and count how many things and how many
+ * moments reached their goal.
+ */
+const v5: WidgetVersion = {
+  ...v4,
+  data: {
+    required: true,
+    compare: true,
+    slots: {
+      ...v4.data?.slots,
+      gap: measures(
+        t("Cuánto sobra o falta para la meta", "How much is over or short of the goal"),
+        0,
+      ),
+    },
+    extra: {
+      ...v3.data?.extra,
+      members: {
+        label: t("Cuántos llegan a su meta", "How many reach their goal"),
+        required: false,
+        compare: false,
+        slots: { name: one(t("Quién", "Who"), ["text"]), ...REACHED },
+      },
+      steps: {
+        label: t("Cuántas veces se llegó a la meta", "How many times the goal was reached"),
+        required: false,
+        compare: false,
+        slots: { axis: one(t("Eje de fechas", "Date axis"), ["date", "datetime"]), ...REACHED },
+      },
+    },
+  },
+  options: OPTIONS_V3.extend({
+    highlightFirst: z.boolean().default(true),
+    look: z.enum(LOOKS).default("row"),
+    indicators: indicatorsOf(
+      INDICATOR.extend({
+        accent: z.enum(ACCENTS).default("chart1"),
+        icon: GLYPH,
+        gap: z
+          .number()
+          .int()
+          .min(0)
+          .max(MAX_INDICATORS - 1)
+          .nullable()
+          .default(null),
+        gapDecimals: z.number().int().min(0).max(MAX_DECIMALS).nullable().default(null),
+      }),
+    ),
+    members: COUNT,
+    steps: COUNT,
+  }),
+  optionLabels: {
+    ...v4.optionLabels,
+    look: t("Cómo se ve la fila", "How the row looks"),
+    "indicators.*.icon": ICON_TEXT,
+    "indicators.*.gap": t(
+      "Cuánto sobra o falta (su lugar en la ranura; vacío: no se dice)",
+      "How much is over or short (its place in the slot; empty: not said)",
+    ),
+    "indicators.*.gapDecimals": t(
+      "Decimales de lo que sobra o falta (vacío: los de la columna)",
+      "Decimals of how much is over or short (empty: the column's)",
+    ),
+    members: t("Cuántos llegan a su meta", "How many reach their goal"),
+    "members.label": LABEL_TEXT,
+    "members.icon": ICON_TEXT,
+    steps: t("Cuántas veces se llegó a la meta", "How many times the goal was reached"),
+    "steps.label": LABEL_TEXT,
+    "steps.icon": ICON_TEXT,
+  },
+  valueLabels: {
+    ...v4.valueLabels,
+    look: {
+      row: t("Cifras grandes", "Large figures"),
+      strip: t("Franja compacta", "Compact strip"),
+    },
+    "indicators.*.icon": GLYPH_VALUE_LABELS,
+    "members.icon": GLYPH_VALUE_LABELS,
+    "steps.icon": GLYPH_VALUE_LABELS,
+  },
+};
+
 export const widget: WidgetDefinition = {
   manifest: {
     contract: 1,
     type: "kpi-row",
-    version: 4,
+    version: 5,
     name: t("Fila de indicadores", "Indicator row"),
     description: t(
       "Varios valores lado a lado, cada uno con su variación frente a otra medida.",
@@ -224,6 +326,7 @@ export const widget: WidgetDefinition = {
     // Version 3 (ADR 0264) admits comparing with another period and the mini trend of each value.
     3: v3,
     4: v4,
+    5: v5,
   },
   // Nothing of an earlier version stops being valid: the conversion leaves the widget as it was. A
   // row made before version 4 keeps all its indicators the same size.
@@ -234,6 +337,7 @@ export const widget: WidgetDefinition = {
       ...previous,
       options: { highlightFirst: false, ...previous.options },
     }),
+    4: (previous) => previous,
   },
   load,
 };

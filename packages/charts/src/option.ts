@@ -75,12 +75,13 @@ const FORMATTING_KEY = /formatter|precision/i;
 const DECLARATION = /^(?:(?:xAxis|yAxis|visualMap)(?:\[\d+\])?|series\[\d+\])\.valueFormat$/;
 /** What a series declares with a yes or a no, and `declared.ts` draws (ADR 0194). */
 const FLAG =
-  /^series\[\d+\]\.(?:projected|compared|muted|goalLine|lastValue|spacer|shareStack|markArea\.filled)$/;
+  /^series\[\d+\]\.(?:projected|compared|muted|goalLine|bySign|lastValue|spacer|shareStack|markArea\.filled)$/;
 const FLAG_KEYS = new Set([
   "projected",
   "compared",
   "muted",
   "goalLine",
+  "bySign",
   "lastValue",
   "spacer",
   "shareStack",
@@ -267,7 +268,7 @@ function walk(value: unknown, path: string, depth: number): void {
       if (!FLAG.test(here)) {
         throw new ChartOptionError(
           here,
-          "goes on a series (projected, compared, muted, goalLine, lastValue, spacer, shareStack) or on its markArea",
+          "goes on a series (projected, compared, muted, goalLine, bySign, lastValue, spacer, shareStack) or on its markArea",
         );
       }
       if (typeof inner !== "boolean") throw new ChartOptionError(here, "is true or false");
@@ -502,6 +503,9 @@ function checkDeclared(series: Series, path: string): void {
       throw new ChartOptionError(`${path}.${flag}`, "only a line takes this");
     }
   }
+  if (series.bySign === true && (series.type !== "bar" || series.stack !== undefined)) {
+    throw new ChartOptionError(`${path}.bySign`, "only bars without a stack take this");
+  }
   checkLabelShows(series, path);
   checkMarkValues(series, path);
   if (series.spacer === true) {
@@ -578,12 +582,14 @@ export function drawableOption(
     typeof motion === "object"
       ? { animationDuration: motion.duration, animationEasing: motion.easing }
       : {};
+  const [categories] = [written.yAxis].flat() as unknown[];
+  const sideways = isRecord(categories) && categories.type === "category";
   const bound: Record<string, unknown> & { series: Record<string, unknown>[] } = {
     ...pace,
     ...written,
     series: (written.series as Record<string, unknown>[]).map((one) => ({
       ...pace,
-      ...drawDeclared(one, tones),
+      ...drawDeclared(one, tones, sideways),
     })),
   };
   const tooltip = bound.tooltip as Record<string, unknown> | undefined;

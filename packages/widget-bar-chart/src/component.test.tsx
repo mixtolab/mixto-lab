@@ -156,3 +156,31 @@ describe("las marcas de las barras (ADR 0194, punto 4)", () => {
     expect(() => checkChartOption(option)).not.toThrow();
   });
 });
+
+describe("bars by their sign (version 2, ADR 0311)", () => {
+  const gaps: WidgetResult = {
+    ...main,
+    columns: [
+      { name: "week", type: "date", role: "dimension" },
+      { name: "gap", type: "decimal", role: "measure" },
+    ],
+    rows: [
+      ["2026-12-13", "-10"],
+      ["2026-12-20", "5"],
+    ],
+    slots: { axis: ["week"], values: ["gap"] },
+  };
+
+  it("asks for them only when they are not stacked, and hides the axis of the values", () => {
+    const plan = barPlan(gaps, readOptions({ bySign: true, showValueAxis: false }));
+    expect(plan.showValueAxis).toBe(false);
+    expect(plan.series.map((one) => one.bySign)).toEqual([true]);
+    expect(barPlan(gaps, readOptions({})).series[0]?.bySign ?? false).toBe(false);
+  });
+
+  it("writes its note, and nothing without one", () => {
+    const html = render("en", { main: gaps, extra: {} }, { note: "over or short of goal" });
+    expect(plain(html)).toContain("over or short of goal");
+    expect(plain(render("en", { main: gaps, extra: {} }))).not.toContain("over or short");
+  });
+});

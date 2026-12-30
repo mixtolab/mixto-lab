@@ -1,6 +1,8 @@
 "use client";
 
+import { ScreenEntrance } from "@mixto/widgets-kit/entrance-stage";
 import { PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 import { Logo } from "@/components/logo";
@@ -60,6 +62,7 @@ export function AppShell({
   const t = useTranslations("shell");
   const [collapsed, setCollapsed] = useState(initiallyCollapsed);
   const labels = collapsed ? "never" : "wide";
+  const pathname = usePathname();
   const search = useCommandPalette({
     workspaceSlug: workspace.slug,
     items: nav,
@@ -171,7 +174,12 @@ export function AppShell({
           tabIndex={-1}
           className="scroll-mt-14 pb-[calc(var(--mx-nav-bar-height)+env(safe-area-inset-bottom))] [--mx-sticky-top:calc(var(--spacing)*14)] md:scroll-mt-11.5 md:pb-0 md:[--mx-sticky-top:calc(var(--spacing)*11.5)]"
         >
-          <div className="mx-auto w-full max-w-290 px-4 py-6 md:px-7 md:py-7">{children}</div>
+          <ScreenEntrance
+            screen={pathname}
+            className="mx-auto w-full max-w-290 px-4 py-6 md:px-7 md:py-7"
+          >
+            {children}
+          </ScreenEntrance>
         </main>
       </div>
 

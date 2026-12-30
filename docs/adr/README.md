@@ -293,9 +293,11 @@ closed afterwards: the code rules.
 | 0302 | The content of a cell arrives                                   | The team, 29-Dec      |
 | 0303 | A desktop app with everything inside                            | The team, 29-Dec      |
 | 0304 | A page with sample data                                         | The team, 29-Dec      |
+| 0305 | The whole app moves with one voice                              | The team, 29-Dec      |
 | 0306 | The home says how things are                                    | The team, 29-Dec      |
 | 0307 | A summary is checked against its detail                         | The team, 29-Dec      |
 | 0308 | The desktop app keeps itself up to date                         | The team, 29-Dec      |
 | 0309 | The datasets of a page wait their turn                          | The team, 29-Dec      |
 | 0310 | Main does not test the same code twice                          | The team, 29-Dec      |
+| 0311 | A page that answers before it is read                           | The team, 29-Dec      |
 | 0312 | A comparison is calculated like the figure it goes with         | The team, 29-Dec      |

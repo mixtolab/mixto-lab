@@ -834,6 +834,20 @@ describe("los rótulos de un eje de fechas", () => {
     expect(texts(["2025-01-01", "2026-01-01"])).toEqual(["2025", "2026"]);
   });
 
+  it("leaves the year out when it is already said, unless there is more than one (ADR 0311)", () => {
+    const one = ["2026-01-05", "2026-03-09"];
+    expect(one.map(axis(one, true) ?? String)).toEqual(["5 ene", "9 mar"]);
+    const two = ["2025-12-29", "2026-01-05"];
+    expect(two.map(axis(two, true) ?? String)).toEqual(["29 dic 2025", "5 ene 2026"]);
+  });
+
+  it("writes a short period as the workspace writes its dates", () => {
+    const week = (locale: string) =>
+      createFormatter({ locale }).dateRange("2026-12-20", "2026-12-26").replace(/\s/g, " ");
+    expect(week("en")).toBe("Dec 20 – 26");
+    expect(week("es")).toBe("20–26 dic");
+  });
+
   it("de años distintos, dice el año en todos", () => {
     expect(texts(["2025-12-01", "2026-01-01"])).toEqual(["dic 2025", "ene 2026"]);
   });

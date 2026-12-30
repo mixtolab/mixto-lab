@@ -2177,7 +2177,8 @@
       "skeleton": "Loading skeleton",
       "dataState": "Data states",
       "searchField": "Search field",
-      "icon": "Icon"
+      "icon": "Icon",
+      "glyph": "Drawing of a name"
     },
     "variants": {
       "primary": "Primary",
@@ -2458,7 +2459,30 @@
       "pick": "(show {name})"
     },
     "kpiRow": {
-      "empty": "This row has no indicators."
+      "empty": "This row has no indicators.",
+      "strip": {
+        "weeksBefore": "{change} on the {count, plural, one {week} other {# weeks}} before",
+        "daysBefore": "{change} on the {count, plural, one {day} other {# days}} before",
+        "yearBefore": "{change} on the year before",
+        "versus": "{change} vs {value}",
+        "versusDates": "{change} vs {from} – {to}",
+        "short": "{amount} short",
+        "over": "{amount} over",
+        "even": "right on goal",
+        "of": "of {total}",
+        "all": "all of them",
+        "close": "{names} {count, plural, one {is} other {are}} close",
+        "far": "{names} {count, plural, one {is} other {are}} not",
+        "closeAndFar": "{close} {closeCount, plural, one {is} other {are}} close, {far} {farCount, plural, one {is} other {are}} not",
+        "behind": "{text} behind",
+        "lastInRow": "the last {text} in a row",
+        "noneInRow": "none of the last {text}",
+        "everyOne": "every one of them",
+        "lastOne": "the last one, yes",
+        "notLastOne": "not the last one"
+      },
+      "members": "On goal",
+      "steps": "Times on goal"
     },
     "goalGauge": {
       "label": "Progress towards the goal",
@@ -2501,7 +2525,8 @@
       "total": "Total",
       "label": "Ranking",
       "empty": "This list has nothing to rank.",
-      "more": "{count, plural, one {And {text} more not shown.} other {And {text} more not shown.}}"
+      "more": "{count, plural, one {And {text} more not shown.} other {And {text} more not shown.}}",
+      "left": "+{text} more"
     },
     "table": {
       "label": "Data table",
@@ -2560,7 +2585,9 @@
       "showAll": "Show all",
       "clearSelection": "Clear selection",
       "selectRow": "Select {name}",
-      "selectAll": "Select all rows"
+      "selectAll": "Select all rows",
+      "balance": "{name}, step by step",
+      "views": "Which rows to see"
     },
     "controls": {
       "unbound": "This control doesn't write any page variable.",
@@ -2668,6 +2695,25 @@
     },
     "tabs": {
       "label": "Tabs"
+    },
+    "findings": {
+      "empty": "Nothing here has a goal to compare with yet.",
+      "sentence": {
+        "short": "<b>{name}</b> is <b>{amount} short</b>.",
+        "othersOver": "{count, plural, one {The other one is <b>{amount} over</b>.} other {The other #, together, are <b>{amount} over</b>.}}",
+        "othersShort": "{count, plural, one {The other one is <b>{amount} short</b>.} other {The other #, together, are <b>{amount} short</b>.}}",
+        "all": "{count, plural, one {It reached its goal, <b>{amount} over</b>.} other {All # reached their goal, <b>{amount} over</b> together.}}"
+      },
+      "facts": {
+        "lowest": "<b>{name}</b> had its <b>lowest {step, select, day {day} week {week} month {month} quarter {quarter} year {year} other {time}}</b> of the last {total}",
+        "highest": "<b>{name}</b> had its <b>best {step, select, day {day} week {week} month {month} quarter {quarter} year {year} other {time}}</b> of the last {total}",
+        "always": "<b>{name}</b> is <b>{times} for {total}</b>{more, plural, =0 {} one {, and so is {others}} other {, and so are {others}}}",
+        "never": "<b>{name}</b> has <b>not reached its goal</b> in {step, select, day {{total, plural, one {# day} other {# days}}} week {{total, plural, one {# week} other {# weeks}}} month {{total, plural, one {# month} other {# months}}} quarter {{total, plural, one {# quarter} other {# quarters}}} year {{total, plural, one {# year} other {# years}}} other {{total, plural, one {# time} other {# times}}}}{more, plural, =0 {} other {, nor {more, plural, one {has} other {have}} {others}}}",
+        "reaching": "<b>{name}</b> passed its goal <b>{step, select, day {{times, plural, one {# day} other {# days}}} week {{times, plural, one {# week} other {# weeks}}} month {{times, plural, one {# month} other {# months}}} quarter {{times, plural, one {# quarter} other {# quarters}}} year {{times, plural, one {# year} other {# years}}} other {{times, plural, one {# time} other {# times}}}} in a row</b>",
+        "missing": "<b>{name}</b> has been under its goal <b>{step, select, day {{times, plural, one {# day} other {# days}}} week {{times, plural, one {# week} other {# weeks}}} month {{times, plural, one {# month} other {# months}}} quarter {{times, plural, one {# quarter} other {# quarters}}} year {{times, plural, one {# year} other {# years}}} other {{times, plural, one {# time} other {# times}}}} in a row</b>",
+        "reached": "<b>{name}</b> passed its goal, <b>{times, selectordinal, =1 {first} =2 {second} =3 {third} one {#st} two {#nd} few {#rd} other {#th}} time</b> in {step, select, day {{total, plural, one {# day} other {# days}}} week {{total, plural, one {# week} other {# weeks}}} month {{total, plural, one {# month} other {# months}}} quarter {{total, plural, one {# quarter} other {# quarters}}} year {{total, plural, one {# year} other {# years}}} other {{total, plural, one {# time} other {# times}}}}",
+        "missed": "<b>{name}</b> missed its goal after <b>{step, select, day {{times, plural, one {# day} other {# days}}} week {{times, plural, one {# week} other {# weeks}}} month {{times, plural, one {# month} other {# months}}} quarter {{times, plural, one {# quarter} other {# quarters}}} year {{times, plural, one {# year} other {# years}}} other {{times, plural, one {# time} other {# times}}}}</b> reaching it"
+      }
     }
   },
   "pages": {

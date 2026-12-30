@@ -164,7 +164,7 @@ export async function comprobarVineta(page: Page, titulo: string): Promise<void>
  */
 export const cifraDelMedidor = (page: Page, titulo: string) =>
   celda(page, titulo)
-    .locator("svg + p > span")
+    .locator("svg ~ p > span")
     .evaluate((cifra) => {
       const rango = document.createRange();
       rango.selectNodeContents(cifra);

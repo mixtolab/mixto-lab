@@ -11,6 +11,12 @@ import type {
 } from "@mixto/widgets";
 import { ABBREVIATE, ACCENTS, FORMATS, GOOD_WHEN, MAX_DECIMALS } from "@mixto/widgets-kit/choices";
 import { CHANGE_OPTION_LABELS, CHANGE_OPTIONS } from "@mixto/widgets-kit/comparison-schema";
+import { SELECT_EVENT } from "@mixto/widgets-kit/control";
+import {
+  looksLabels,
+  looksValueLabels,
+  LOOKS as NAME_LOOKS,
+} from "@mixto/widgets-kit/names-schema";
 import { z } from "zod";
 import { load } from "./client";
 import {
@@ -19,7 +25,9 @@ import {
   DISPLAYS,
   DISPLAYS_V1,
   DISPLAYS_V3,
+  DISPLAYS_V5,
   HEIGHTS,
+  LOOKS,
   MARK_ICONS,
   MARK_TONES,
   MAX_COLUMNS,
@@ -28,6 +36,8 @@ import {
   MAX_MARKS,
   MAX_PAGE_SIZE,
   MAX_RULES,
+  MAX_UP_TO,
+  MAX_VIEWS,
   MIN_PAGE_SIZE,
   PHONE_MODES,
   ROW_MODES,
@@ -394,7 +404,7 @@ const v5 = {
   ...v4,
   options: v4.options.extend({
     columns: z
-      .array(columnV3.extend({ display: z.enum(DISPLAYS).default("auto") }))
+      .array(columnV3.extend({ display: z.enum(DISPLAYS_V5).default("auto") }))
       .max(MAX_COLUMNS)
       .default([]),
     headerIcons: z.boolean().default(true),
@@ -413,11 +423,114 @@ const v5 = {
   },
 } satisfies WidgetVersion;
 
+const place = z
+  .number()
+  .int()
+  .min(0)
+  .max(MAX_COLUMNS - 1);
+
+/**
+ * Version 6 (ADR 0311): a quieter look, names with the drawing whoever builds the page gives them, a
+ * goal inside the bar, a row over time against zero, views and a row that can be touched.
+ */
+const v6 = {
+  ...v5,
+  events: {
+    [SELECT_EVENT]: { label: t("Al tocar una fila", "On tapping a row"), point: true, value: [] },
+  },
+  options: v5.options.extend({
+    look: z.enum(LOOKS).default("lines"),
+    showHeader: z.boolean().default(true),
+    views: z
+      .array(
+        z.strictObject({
+          label: z.string().min(1).max(MAX_LABEL_LENGTH),
+          column: place,
+          when: z.enum(RULE_WHEN).default("above"),
+          value: z.number(),
+        }),
+      )
+      .max(MAX_VIEWS)
+      .default([]),
+    columns: z
+      .array(
+        columnV3.extend({
+          display: z.enum(DISPLAYS).default("auto"),
+          rules: z
+            .array(
+              z.strictObject({
+                when: z.enum(RULE_WHEN).default("above"),
+                value: z.number(),
+                tone: z.enum(RULE_TONES).default("success"),
+                label: z.string().max(MAX_LABEL_LENGTH).default(""),
+              }),
+            )
+            .max(MAX_RULES)
+            .default([]),
+          names: NAME_LOOKS,
+          signed: z.boolean().default(false),
+          toneBy: place.nullable().default(null),
+          upTo: z.number().min(1).max(MAX_UP_TO).nullable().default(null),
+        }),
+      )
+      .max(MAX_COLUMNS)
+      .default([]),
+  }),
+  optionLabels: {
+    ...v5.optionLabels,
+    look: t("Cómo se ve la tabla", "How the table looks"),
+    showHeader: t("Mostrar los nombres de las columnas", "Show the column names"),
+    views: t(
+      "Vistas: algunas de las filas, con un nombre",
+      "Views: some of the rows, under a name",
+    ),
+    "views.*.label": t("Nombre", "Name"),
+    "views.*.column": t(
+      "Columna que se mira (su lugar en la ranura)",
+      "Column it looks at (its place in the slot)",
+    ),
+    "views.*.when": t("Cuándo entra una fila", "When a row is in"),
+    "views.*.value": t("Valor", "Value"),
+    "columns.*.rules.*.label": t(
+      "Qué dice el estado (vacío: el valor)",
+      "What the state says (empty: the value)",
+    ),
+    ...looksLabels("columns.*.names"),
+    "columns.*.signed": t(
+      "Escribir el signo también si es positivo",
+      "Write the sign also when positive",
+    ),
+    "columns.*.toneBy": t(
+      "Las reglas miran otra columna (su lugar en la ranura; vacío: esta)",
+      "The rules look at another column (its place in the slot; empty: this one)",
+    ),
+    "columns.*.upTo": t(
+      "Avance: hasta cuántas veces la meta llega la barra (vacío: 1)",
+      "Progress: how many times the goal the bar reaches (empty: 1)",
+    ),
+  },
+  valueLabels: {
+    ...v5.valueLabels,
+    look: {
+      lines: t("Con líneas entre columnas", "With lines between columns"),
+      plain: t("Solo líneas entre filas", "Only lines between rows"),
+    },
+    "views.*.when": v1.valueLabels["columns.*.rules.*.when"],
+    ...looksValueLabels("columns.*.names"),
+    "columns.*.display": {
+      ...v5.valueLabels["columns.*.display"],
+      glyph: t("Un nombre con su ícono", "A name with its icon"),
+      square: t("Un nombre con su color", "A name with its color"),
+      balance: t("Columnitas sobre y bajo cero", "Small columns above and below zero"),
+    },
+  },
+} satisfies WidgetVersion;
+
 export const widget: WidgetDefinition = {
   manifest: {
     contract: 1,
     type: "table",
-    version: 5,
+    version: 6,
     name: t("Tabla", "Table"),
     description: t(
       "Las filas de un resultado, con orden, totales, grupos, barras y variaciones.",
@@ -427,7 +540,7 @@ export const widget: WidgetDefinition = {
     category: "tables",
     exports: [],
   },
-  versions: { 1: v1, 2: v2, 3: v3, 4: v4, 5: v5 },
+  versions: { 1: v1, 2: v2, 3: v3, 4: v4, 5: v5, 6: v6 },
   // What is new has a factory value: a table of an earlier version gains it on being converted. A
   // table of version 3 keeps looking the same: without the bar that 4 sets by default.
   upgrades: {
@@ -436,6 +549,7 @@ export const widget: WidgetDefinition = {
     3: (previous) => ({ ...previous, options: { bars: false, ...previous.options } }),
     // A table made before keeps its column names without icons.
     4: (previous) => ({ ...previous, options: { headerIcons: false, ...previous.options } }),
+    5: (previous) => previous,
   },
   load,
 };

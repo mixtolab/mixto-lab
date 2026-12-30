@@ -57,7 +57,7 @@ Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), wit
 
 ### Pages
 
-- **Works:** figures, tables, rankings and charts, filters that move the whole page, going to another page with the context, sections and tabs, phones,
+- **Works:** figures, goals, tables, rankings and charts, what was out of the ordinary in words, filters that move the whole page, going to another page with the context, sections and tabs, phones,
   light and dark, favorites, sharing the address, and versions that are published and restored.
 - **Missing:** a pivot table and other widgets ([#22](https://github.com/mixtolab/mixto-lab/issues/22)); going from a total to its
   detail ([#25](https://github.com/mixtolab/mixto-lab/issues/25)); saved views, full screen, maps and timelines
