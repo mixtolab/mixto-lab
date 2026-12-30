@@ -330,8 +330,7 @@ async function broughtBy(runId: string): Promise<number> {
 async function inCopy(actor: Actor, shape: ShapeRequest, extra: Extra = {}) {
   const { outcome, run: info } = await run(actor, shape, extra, withCopies());
   expect(info.saved).not.toBeNull();
-  const noted = await db.select().from(queryRun).where(eq(queryRun.id, info.runId));
-  return { outcome, info, noted, came: await broughtBy(info.runId) };
+  return { outcome, info, came: await broughtBy(info.runId) };
 }
 
 async function same(actor: Actor, shape: ShapeRequest, extra: Extra = {}) {
@@ -344,14 +343,6 @@ async function same(actor: Actor, shape: ShapeRequest, extra: Extra = {}) {
   expect(came).toBeLessThan(await broughtBy(all));
   return engine;
 }
-
-/** The rows of a dataset for whoever asks, live. */
-const visible = (actor: Actor, id: string) =>
-  runQuery(makeDeps(), actor, workspaceId, {
-    target: { kind: "dataset", datasetId: id, source: "published" },
-    params: {},
-    origin: "page",
-  });
 
 const causeOf = async (actor: Actor, shape: ShapeRequest, extra: Extra = {}) => {
   const { outcome } = await run(actor, shape, { limits: { maxRows: SMALL }, ...extra });
@@ -1711,43 +1702,41 @@ describe("lo que la fuente no puede hacer igual se dice", () => {
     ).toBe("filter_not_in_source");
   });
 
-  it("the saved copy gives it anyway, from all its rows and in a single run (ADR 0315)", async () => {
-    const first = grouped({ measures: [{ name: "m", agg: "min", field: "zona" }] });
-    const shapes = [
-      first,
-      grouped({
-        measures: [{ name: "n", agg: "count_rows" }],
-        filters: [{ field: "zona", op: "gt", value: value("N") }],
-      }),
-    ];
-    const total = grouped({ measures: [{ name: "n", agg: "count_rows" }] });
-    for (const actor of [ana, beto]) {
-      const all = (await visible(actor, datasetId)).rows.length;
-      for (const shape of shapes) {
-        const { outcome } = await run(actor, shape);
-        const copied = await inCopy(actor, shape);
-        expect(outcome.ok).toBe(true);
-        expect(copied.outcome).toEqual(outcome);
-        expect(copied.noted).toMatchObject([{ status: "succeeded", rowCount: all }]);
-      }
-      // Next to one the copy does know how to do, only the other comes from the rows.
-      const { results, run: info } = await runShapedQuery(withCopies(), actor, workspaceId, {
-        datasetId,
-        params: {},
-        results: new Map([
-          ["text", first],
-          ["total", total],
-        ]),
-        variables: {},
-        runner,
-      });
-      expect([...results.keys()]).toEqual(["text", "total"]);
-      expect(results.get("total")).toEqual((await run(actor, total)).outcome);
-      expect(results.get("text")).toEqual((await run(actor, first)).outcome);
-      const noted = await db.select().from(queryRun).where(eq(queryRun.id, info.runId));
+  it.each([
+    ["whoever sees every row", () => ana],
+    ["whoever sees some", () => beto],
+  ])(
+    "the saved copy gives it anyway to %s, from its rows and in a single run (ADR 0315)",
+    async (_, who) => {
+      const count = [{ name: "n", agg: "count_rows" as const }];
+      const results = new Map([
+        ["smallest", grouped({ measures: [{ name: "m", agg: "min", field: "zona" }] })],
+        [
+          "range",
+          grouped({ measures: count, filters: [{ field: "zona", op: "gt", value: value("N") }] }),
+        ],
+        ["total", grouped({ measures: count })],
+      ]);
+      // Everything in one request each way: one reading of the rows live, and one of the copy.
+      const shaped = (deps: QueryRunDeps) =>
+        runShapedQuery(deps, who(), workspaceId, {
+          datasetId,
+          params: {},
+          results,
+          variables: {},
+          runner,
+        });
+      const live = await shaped(makeDeps());
+      const copied = await shaped(withCopies());
+      expect([live.run.saved, copied.run.saved]).toEqual([null, expect.anything()]);
+      expect([...live.results.values()].every(({ ok }) => ok)).toBe(true);
+      expect([...copied.results]).toEqual([...live.results]);
+      // The total is the copy's, a single row. The other two share one reading of all of them.
+      const noted = await db.select().from(queryRun).where(eq(queryRun.id, copied.run.runId));
+      const all = await broughtBy(live.run.runId);
       expect(noted).toMatchObject([{ status: "succeeded", rowCount: all + 1 }]);
-    }
-  });
+    },
+  );
 
   it("of the first ones by a text only the groups come, which the engine orders", async () => {
     const shape = grouped({
