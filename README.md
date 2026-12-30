@@ -105,6 +105,10 @@ document, so you can also edit it as code.
 
 ## Try it
 
+There are two ways to try it on your own computer: with Docker, or as a desktop app for Mac.
+
+### With Docker
+
 You need Docker with 4 GB of memory, to build the image.
 
 ```sh
@@ -121,9 +125,18 @@ guide](docs/deployment/serverless.md).
 When you are done, `docker compose down -v` in that same folder stops the trial and removes its database
 and files. Then delete the `backups` folder and the `.env` file, which holds the secrets of the trial.
 
+### As a desktop app, without Docker
+
+A window with a whole Mixto Lab inside: its own database, the server and the scheduled tasks. Everything
+runs on your computer, only your computer can reach it, and it stops when you close the window.
+
+It is a preview for Macs with an Apple chip and macOS 13 or later. For now you build it yourself from the
+code, because it does not have Apple's signature yet and only opens on the computer that built it. The
+[desktop guide](docs/deployment/desktop.md) has the steps, where your data is kept and how it updates.
+
 ## Where it is going
 
-Mixto Lab is under construction and has no published releases yet.
+Mixto Lab is under construction. The only releases so far are those of the desktop app, which is a preview.
 
 - **The analyst is an early version.** It answers questions about the page you are reading, with the
   provider and key you set, and stays hidden until you set one. So far it has only been tested with a
@@ -166,6 +179,7 @@ how to report a flaw privately.
 
 ```
 apps/web/            Next.js app: screens, API routes, session
+apps/desktop/        Desktop app: the window and the processes it starts
 packages/core/       Contract: schemas, permissions, errors, encryption, configuration
 packages/db/         Configuration database schema, migrations, queries
 packages/platform/   Adapters (cache, files, tasks, log) and their conformance suites
