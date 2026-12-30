@@ -25,6 +25,13 @@ export const SERVICIOS = {
   mongodb: ["TEST_MONGODB_URL"],
 };
 
+/**
+ * Whether the services have to answer when the parts of a run are joined (ADR 0316). Joining runs no
+ * test. `ci.yml` reads this line, as it is written, from the gate in main: with it, that job does not
+ * start them.
+ */
+export const JOINING_NEEDS_SERVICES = false;
+
 /** The port of an address that does not state it, depending on what it starts with. */
 const DEFAULT_PORTS = {
   "postgres:": 5432,

@@ -83,7 +83,7 @@ import {
   weightOfScript,
 } from "./reparto.mjs";
 import { joinLeftovers, watchLeftovers } from "./residuos.mjs";
-import { checkServices, LIST_VARIABLE } from "./servicios.mjs";
+import { checkServices, JOINING_NEEDS_SERVICES, LIST_VARIABLE } from "./servicios.mjs";
 
 const NO_ASSERTION = "expected any number of assertion";
 /** How each step is named in the reason of a package that did not finish. */
@@ -295,7 +295,9 @@ async function execute() {
   if (dirty(tree)) {
     return finish(["The tree has uncommitted changes: commit what you want to test."]);
   }
-  const errors = await checkServices(env);
+  // Whoever joins the parts runs no test, so it uses no service: each part looked at its own (ADR 0316).
+  const errors =
+    options.juntar === undefined || JOINING_NEEDS_SERVICES ? await checkServices(env) : [];
   if (errors.length > 0) return finish(errors);
 
   const ghAbort = new AbortController();

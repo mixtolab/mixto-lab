@@ -51,10 +51,22 @@ function packagesOf(args) {
 describe("the parts of the suite add up to `pnpm test`", () => {
   it("each package runs in exactly one part", () => {
     assert.ok(existsSync(TURBO), "turbo is missing: run `pnpm install` before this test");
-    const turbo = commands.filter((c) => c.startsWith("pnpm exec turbo run test "));
-    assert.equal(turbo.length, 2);
-    const parts = turbo.flatMap((c) =>
-      packagesOf(c.slice("pnpm exec turbo run test ".length).split(" ")),
+    const start = "pnpm exec turbo run test --only ";
+    const turbo = commands.filter((c) => c.includes("turbo"));
+    // What goes after ` -- ` is for vitest: the slices of one package, which have to be all of them.
+    const slices = new Map();
+    for (const command of turbo) {
+      assert.ok(command.startsWith(start), command);
+      const [filters, slice = "--shard=1/1", ...rest] = command.slice(start.length).split(" -- ");
+      assert.deepEqual(rest, []);
+      slices.set(filters, [...(slices.get(filters) ?? []), slice]);
+    }
+    for (const [filters, found] of slices) {
+      const expected = found.map((_, i) => `--shard=${i + 1}/${found.length}`);
+      assert.deepEqual(found, expected, filters);
+    }
+    const parts = [...slices.keys()].flatMap((filters) =>
+      packagesOf(["--only", ...filters.split(" ")]),
     );
     const all = packagesOf([]);
     assert.ok(all.length > 20, "turbo listed too few packages");
@@ -65,7 +77,23 @@ describe("the parts of the suite add up to `pnpm test`", () => {
     const { test } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).scripts;
     const scripts = test.split(" && ")[0];
     assert.equal(test, `${scripts} && turbo run test`);
-    assert.ok(commands.includes(`${scripts} && pnpm conformance:connectors`));
+    const files = scripts.slice("node --test ".length);
+    assert.equal(scripts, `node --test ${files}`);
+    const found = commands.filter((c) => c.startsWith("node --test "));
+    assert.ok(found.length > 1);
+    // The conformance suite goes after one of them, whichever has less to do.
+    assert.deepEqual(
+      found.map((c) => c.replace(/ && pnpm conformance:connectors$/, "")),
+      found.map((_, i) => `node --test --test-shard=${i + 1}/${found.length} ${files}`),
+    );
+    assert.equal(commands.filter((c) => c.includes("conformance:connectors")).length, 1);
+  });
+
+  it("there is no part of another kind, and `Tipos` checks the types that `--only` leaves out", () => {
+    for (const command of commands) assert.match(command, /^(pnpm exec turbo run|node --test) /);
+    assert.match(job("typecheck"), /^ {6}- run: pnpm typecheck$/m);
+    const { typecheck } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).scripts;
+    assert.equal(typecheck, "turbo run typecheck");
   });
 });
 
@@ -184,16 +212,10 @@ describe("which jobs run", () => {
       "gate",
       "migrations",
     ]);
-    const agnostic = job("agnostic");
-    const spared = [...agnostic.matchAll(/^ {6}- run: (.+)\n {8}if: (.+)$/gm)];
+    // It carries only what main looks at differently: no step of it depends on the answer.
     assert.deepEqual(
-      spared.map((m) => m.slice(1)),
-      [
-        [
-          "node --test scripts/*.test.mjs deploy/*.test.mjs",
-          "needs.reviewed.outputs.same != 'yes'",
-        ],
-      ],
+      [...job("agnostic").matchAll(/^ {6}- run: (.+)$/gm)].map((m) => m[1]),
+      ["node scripts/check-agnostic.mjs", 'node scripts/check-commits.mjs "$DESDE" "$HASTA"'],
     );
   });
 
