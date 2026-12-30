@@ -2812,6 +2812,7 @@
       "choose": "Choose one",
       "which": "Pieces it filters",
       "targetColumn": "{name}: by the column",
+      "parameter": "Through the dataset parameter “{name}”.",
       "noColumn": "It has no column that works",
       "locked": "It already uses it through a parameter of its data",
       "noTargets": "There are no pieces it can filter yet.",

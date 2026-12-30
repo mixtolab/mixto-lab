@@ -286,3 +286,180 @@ describe("a filter added from the gallery (issue 84)", () => {
     expect(rulesOf(card(ticked ?? {}), "kpi_card_2")).toEqual([rule("zone", "control_select")]);
   });
 });
+
+const parameter = (
+  name: string,
+  type: "text" | "date_range",
+  value?: unknown,
+): EditorDataset["parameters"][number] => ({
+  name,
+  type,
+  itemType: null,
+  needsValue: value === undefined,
+  hasDefault: value !== undefined,
+  ...(value === undefined ? {} : { default: value }),
+  label: null,
+  choices: [],
+});
+
+const LAST_WEEK = { kind: "relative", preset: "last_days", days: 7, previous: false };
+
+interface Bound extends Widget {
+  readonly data?: Widget["data"] & {
+    readonly params: Record<string, { kind: string; name: string }>;
+  };
+}
+const boundTo = (document: DocumentObject, id: string, name: string) =>
+  (widgets(document) as Bound[]).find((w) => w.id === id)?.data?.params[name]?.name;
+const writtenBy = (document: DocumentObject, id: string) =>
+  String(widgets(document).find((w) => w.id === id)?.interactions?.[0]?.variable);
+const variablesOf = (document: DocumentObject) =>
+  document.variables as Record<string, { default: unknown }>;
+
+/** Adds with the parameterised dataset in the catalogue. */
+function addOver(
+  dataset: EditorDataset,
+  document: DocumentObject,
+  type: string,
+  choice: Partial<WidgetChoice> = {},
+) {
+  return addWidget(
+    document,
+    typeOf(type),
+    { title: "", typeName: type, dataset: null, fields: {}, ...choice },
+    TYPES,
+    { datasets: [dataset], models: [] },
+  );
+}
+
+describe("a filter over a dataset with parameters (issue 84)", () => {
+  const over = (...parameters: EditorDataset["parameters"]) => ({ ...SALES, parameters });
+  const figure = (dataset: EditorDataset, document: DocumentObject, values = {}) =>
+    addOver(dataset, document, "kpi-card", {
+      dataset,
+      fields: { value: [sum("amount")] },
+      values,
+    });
+  const range = (dataset: EditorDataset, document: DocumentObject) =>
+    addOver(dataset, document, "control-date-range", { filters: { dataset, column: "day" } });
+  const chooser = (dataset: EditorDataset, document: DocumentObject) =>
+    addOver(dataset, document, "control-select", { dataset, fields: { value: [by("zone")] } });
+
+  it.each(["before", "after"])("a required period, with the date range added %s", (when) => {
+    const dataset = over(parameter("period", "date_range"));
+    const empty = emptyPageDocument("P");
+    const document =
+      when === "before"
+        ? figure(dataset, range(dataset, empty))
+        : range(dataset, figure(dataset, empty));
+    expectValid(document);
+    const variable = writtenBy(document, "control_date_range");
+    expect(boundTo(document, "kpi_card", "period")).toBe(variable);
+    // It never starts empty: the widget would not load.
+    expect(variablesOf(document)[variable]?.default).toMatchObject({
+      preset: "last_days",
+    });
+    expect(Object.keys(variablesOf(document))).toEqual([variable]);
+    // The parameter does the filtering: a column rule on top would cut twice.
+    expect(rulesOf(document, "kpi_card")).toEqual([]);
+  });
+
+  it.each(["before", "after"])(
+    "a period with a default value keeps its figure, added %s",
+    (when) => {
+      const dataset = over(parameter("period", "date_range", LAST_WEEK));
+      const empty = emptyPageDocument("P");
+      const document =
+        when === "before"
+          ? figure(dataset, range(dataset, empty))
+          : range(dataset, figure(dataset, empty));
+      expectValid(document);
+      const variable = writtenBy(document, "control_date_range");
+      expect(boundTo(document, "kpi_card", "period")).toBe(variable);
+      expect(variablesOf(document)[variable]?.default).toEqual(LAST_WEEK);
+      // Unticking gives the dataset its own default back.
+      const back = connect(document, "control_date_range", "kpi_card", false, {
+        datasets: [dataset],
+        models: [],
+      });
+      expect(boundTo(back ?? {}, "kpi_card", "period")).toBeUndefined();
+    },
+  );
+
+  it.each(["zone", "region"])("a required text parameter called %s, in either order", (name) => {
+    const dataset = over(parameter(name, "text"));
+    const empty = emptyPageDocument("P");
+    const before = figure(dataset, chooser(dataset, empty), { [name]: "North" });
+    const after = chooser(dataset, figure(dataset, empty, { [name]: "North" }));
+    for (const document of [before, after]) {
+      expectValid(document);
+      const variable = boundTo(document, "kpi_card", name) ?? "";
+      const written = widgets(document)
+        .find((w) => w.id === "control_select")
+        ?.interactions?.map((one) => one.variable);
+      expect(written).toEqual([variable]);
+      expect(rulesOf(document, "kpi_card")).toEqual([]);
+    }
+  });
+
+  it("does not give a parameter to the control of another column", () => {
+    const dataset = over(parameter("zone", "text"));
+    const figured = figure(dataset, emptyPageDocument("P"), { zone: "North" });
+    const document = addOver(dataset, figured, "control-select", {
+      dataset,
+      fields: { value: [by("shop")] },
+    });
+    expectValid(document);
+    expect(boundTo(document, "kpi_card", "zone")).toBe("zone");
+    expect(rulesOf(document, "kpi_card")).toEqual([rule("shop", "control_select")]);
+  });
+});
+
+describe("the other controls of the gallery (issue 84)", () => {
+  it("a select inside a filter bar filters, and the active filters return it", () => {
+    let document = add(emptyPageDocument("P"), "filter-bar");
+    document = select(add(card(document), "control-active-filters"));
+    expectValid(document);
+    expect(rulesOf(document, "kpi_card")).toEqual([rule("zone", "control_select")]);
+    const active = widgets(document).find((w) => w.type === "control-active-filters");
+    expect(active?.interactions).toEqual([
+      { on: "clear", action: "clear_variables", variables: ["control_select"] },
+    ]);
+  });
+
+  it.each(["before", "after"])("two selects and a date range together, added %s", (when) => {
+    const controls = (document: DocumentObject) => dates(select(select(document), "shop"));
+    const empty = emptyPageDocument("P");
+    const document = when === "before" ? card(controls(empty)) : controls(card(empty));
+    expectValid(document);
+    expect(rulesOf(document, "kpi_card")).toEqual([
+      rule("zone", "control_select"),
+      rule("shop", "control_select_2"),
+      rule("day", "control_date_range", "between"),
+    ]);
+  });
+});
+
+describe("a dataset with two periods", () => {
+  it("fills the one that says it cuts the filtered column", () => {
+    const dataset: EditorDataset = {
+      ...SALES,
+      parameters: [
+        parameter("sold", "date_range", LAST_WEEK),
+        { ...parameter("valid", "date_range", LAST_WEEK), column: "day" },
+      ],
+    };
+    const document = addOver(
+      dataset,
+      addOver(dataset, emptyPageDocument("P"), "kpi-card", {
+        dataset,
+        fields: { value: [sum("amount")] },
+      }),
+      "control-date-range",
+      { filters: { dataset, column: "day" } },
+    );
+    expectValid(document);
+    expect(boundTo(document, "kpi_card", "valid")).toBe(writtenBy(document, "control_date_range"));
+    expect(boundTo(document, "kpi_card", "sold")).toBeUndefined();
+  });
+});

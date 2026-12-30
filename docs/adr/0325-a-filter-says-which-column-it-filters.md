@@ -36,12 +36,26 @@ data of its own.
 7. **A control that no widget reads is named in the editor before publishing.** It does not block.
 8. **Nothing names a widget type or a column.** A control is whoever writes a variable on change;
    what it can filter comes from the type of the variable and of the column.
+9. **A parameter comes before a column.** A widget whose dataset has a parameter the control can
+   fill reads the variable through it, and gets no rule on top, which would cut twice. It is the
+   parameter that says it cuts the filtered column (ADR 0176), or is called like the column or the
+   variable; a period also fills the only period there is. In the control's own dataset, the only
+   parameter of its type too, unless it is called like another column. A period is one for the whole
+   page, and a required parameter has to be filled, so both are connected in any dataset; an optional
+   one with the same name, only in the control's dataset.
+10. **Connecting does not move a figure.** The variable of the control starts with the value the
+    parameter had: the one typed when adding the widget or the default of the dataset. A variable
+    that was only there to fill that parameter goes away. A required parameter is never left
+    without a value, and its tick cannot be removed.
 
 ## What it does not do
 
+- Two datasets with different default periods share the period of the page: the first one
+  connected gives its default.
 - Saved pages are not changed. Their controls without rules are named in the editor, where they can
   be connected.
 - The options of a control are not filtered by another control.
-- The granularity control writes a variable that no shape can group by: it is named as filtering
-  nothing until a shape can.
+- The granularity control writes a variable that no shape can group by (`groupBy` is a list of
+  columns, without a grain): it is named as filtering nothing. It needs a change of the shape and
+  of the engine, which is another decision.
 - A yes-or-no column is filtered only by a control that writes yes or no.

@@ -232,10 +232,18 @@ function Target({
   const t = useTranslations("pages.filters");
   const [picked, setPicked] = useState<string | null>(null);
   const column = picked ?? target.column ?? "";
-  const impossible = !comparison && !target.locked && target.choices.length === 0;
+  // A parameter or a comparison is ticked as it is: there is no column to choose.
+  const columns = !comparison && target.param === null;
+  const impossible = columns && !target.locked && target.choices.length === 0;
   // Only what is not the same data asks which column: the rest is known.
-  const asks = !comparison && !target.locked && !target.match && target.choices.length > 0;
-  const hint = target.locked ? t("locked") : impossible && !target.on ? t("noColumn") : null;
+  const asks = columns && !target.locked && !target.match && target.choices.length > 0;
+  const hint = target.locked
+    ? t("locked")
+    : target.param !== null
+      ? t("parameter", { name: target.param })
+      : impossible && !target.on
+        ? t("noColumn")
+        : null;
   return (
     <div className="flex flex-col gap-1">
       <label className="flex items-center gap-2">
@@ -243,7 +251,7 @@ function Target({
           type="checkbox"
           className="size-5 shrink-0"
           checked={target.on}
-          disabled={disabled || target.locked || (!target.on && !comparison && column === "")}
+          disabled={disabled || target.locked || (!target.on && columns && column === "")}
           onChange={(event) => onChange(event.target.checked, column === "" ? undefined : column)}
         />
         <span className="min-w-0 break-words">{name}</span>

@@ -33,7 +33,7 @@ import {
   removeSavedDrafts,
   writeDraft,
 } from "@/lib/page-editor/drafts";
-import { idleControls } from "@/lib/page-editor/filters";
+import { idleControls, suppliedParameters } from "@/lib/page-editor/filters";
 import { addWidget, type WidgetChoice } from "@/lib/page-editor/insert-widget";
 import { rangeOfPointer } from "@/lib/page-editor/json-tree";
 import type { DocumentObject, EditorModel, EditorWidgetType } from "@/lib/page-editor/model";
@@ -599,6 +599,7 @@ export function PageEditor({
                   datasets={sources.datasets}
                   models={models}
                   variables={document?.variables}
+                  supplied={(dataset) => (document ? suppliedParameters(document, dataset) : [])}
                   formatLocale={formatLocale}
                   disabled={document === null}
                   busy={busy !== null}

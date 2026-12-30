@@ -26,6 +26,7 @@ const ROWS = [
   { sale: 30, zone: "Sur", shop: "Tres", daysAgo: 2 },
   { sale: 7, zone: "Sur", shop: "Cuatro", daysAgo: 100 },
   { sale: 500, zone: null, shop: "Cinco", daysAgo: 2 },
+  { sale: 3, zone: "Sur", shop: "Seis", daysAgo: 20 },
 ] as const;
 type Row = (typeof ROWS)[number];
 const sumOf = (keep: (row: Row) => boolean) =>
@@ -39,6 +40,7 @@ async function publishDataset(
   name: string,
   query: string,
   columns: readonly ReturnType<typeof plainColumn>[],
+  parameters: readonly object[] = [],
 ) {
   const created = await page.request.post(`${API}/datasets`, { data: { connectionId, name } });
   expect(created.status()).toBe(201);
@@ -46,11 +48,11 @@ async function publishDataset(
   const draft = await page.request.put(`${API}/datasets/${id}/draft`, {
     data: {
       query,
-      definition: { parameters: [], columns, references: [], summaryOf: null },
+      definition: { parameters, columns, references: [], summaryOf: null },
       expectedRevision: 1,
     },
   });
-  expect(draft.status()).toBe(200);
+  expect(draft.status(), await draft.text()).toBe(200);
   const version = await page.request.post(`${API}/datasets/${id}/versions`, {
     data: { publish: true },
   });
@@ -74,6 +76,39 @@ async function prepare(page: Page) {
     plainColumn("tienda", "text"),
     plainColumn("fecha", "date"),
   ]);
+  // The same sales behind parameters: the zone is required and the period has a default.
+  await publishDataset(
+    page,
+    connection,
+    "Ventas por zona",
+    `select venta, zona, tienda, fecha from sales where zona = {{zona}}
+       [[ and fecha between {{periodo.from}} and {{periodo.to}} ]]`,
+    [
+      plainColumn("venta", "integer"),
+      plainColumn("zona", "text"),
+      plainColumn("tienda", "text"),
+      plainColumn("fecha", "date"),
+    ],
+    [
+      {
+        name: "zona",
+        label: null,
+        required: true,
+        type: "text",
+        default: null,
+        validation: { minLength: null, maxLength: null },
+      },
+      {
+        name: "periodo",
+        label: null,
+        required: false,
+        type: "date_range",
+        default: { kind: "relative", preset: "last_days", days: 7, previous: false },
+        validation: { maxDays: null },
+        column: "fecha",
+      },
+    ],
+  );
   await publishDataset(page, connection, "Visitas", "select visitas from visits", [
     plainColumn("visitas", "integer"),
   ]);
@@ -262,4 +297,80 @@ test("a filter that filters nothing is named before publishing, and the panel co
   ).toBeEnabled();
   await total.click();
   await expect(page.getByText(idle)).toHaveCount(0);
+});
+
+for (const order of ["before", "after"] as const) {
+  test(`the filters fill the parameters of the dataset, added ${order} the figures`, async ({
+    page,
+  }) => {
+    await prepare(page);
+    await newPage(page, "Parametros");
+    const controls = async () => {
+      await add(page, "Selector", "Zona", async () => {
+        await dataset(page, "Ventas");
+        await firstColumn(page, "zona");
+      });
+      await add(page, "Rango de fechas", "Fechas", async () => {
+        await page
+          .getByRole("combobox", { name: es.pages.gallery.filterDataset })
+          .selectOption({ label: "Ventas" });
+        await page
+          .getByRole("combobox", { name: es.pages.gallery.filterColumn })
+          .selectOption("fecha");
+      });
+    };
+    const figures = async () => {
+      for (const [widget, title] of [
+        ["Tarjeta de indicador", "Total"],
+        ["Tabla", "Detalle"],
+      ] as const) {
+        await add(page, widget, title, async () => {
+          await dataset(page, "Ventas por zona");
+          // The value is only asked while no filter of the page has one to give.
+          const zone = page.getByRole("textbox", {
+            name: es.pages.gallery.parameter.replace("{name}", "zona"),
+          });
+          if ((await zone.count()) > 0) await zone.fill("Norte");
+        });
+      }
+      await add(page, "Tarjeta de indicador", "Visitas", () => dataset(page, "Visitas"));
+    };
+    for (const step of order === "before" ? [controls, figures] : [figures, controls]) await step();
+
+    await publishAndOpen(page);
+    // Nothing moves on adding the filters: the default period of the dataset is kept.
+    const north = (r: Row) => r.zone === "Norte" && r.daysAgo < 7;
+    await shows(page, sumOf(north), north);
+    await pick(page, "Zona", "Sur");
+    const south = (r: Row) => r.zone === "Sur" && r.daysAgo < 7;
+    await shows(page, sumOf(south), south);
+    await pick(page, "Fechas", es.widgets.controls.range.lastDays.replace("{days}", "30"));
+    const month = (r: Row) => r.zone === "Sur" && r.daysAgo < 30;
+    await shows(page, sumOf(month), month);
+  });
+}
+
+test("the comparison control changes what the figure is compared with", async ({ page }) => {
+  await prepare(page);
+  await newPage(page, "Comparar");
+  await add(page, "Comparación", "Contra");
+  await add(page, "Tarjeta de indicador", "Total", async () => {
+    await dataset(page, "Ventas por zona");
+    await page
+      .getByRole("textbox", { name: es.pages.gallery.parameter.replace("{name}", "zona") })
+      .fill("Sur");
+  });
+  await publishAndOpen(page);
+  const total = cell(page, "Total");
+  await expect(total.getByText("30", { exact: true }).first()).toBeVisible();
+  const note = total.getByText(es.widgets.shared.comparedInProgress.split("{from}")[0] ?? "");
+  await expect(note).toBeVisible();
+  // The switch moves while the card arrives.
+  await expect(async () =>
+    cell(page, "Contra")
+      .getByRole("radio", { name: es.widgets.controls.comparison.none })
+      .check({ timeout: 1000 }),
+  ).toPass();
+  await expect(note).toHaveCount(0);
+  await expect(total.getByText("30", { exact: true }).first()).toBeVisible();
 });

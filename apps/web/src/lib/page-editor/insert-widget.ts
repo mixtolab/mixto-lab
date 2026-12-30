@@ -8,13 +8,12 @@ import {
   type DatasetColumnType,
   FIELD_AGGREGATIONS,
   PAGE_GRID_COLUMNS,
-  PAGE_NAME_PATTERN,
   type PageVariableType,
   pageDocument,
 } from "@mixto/core";
 import type { WrittenNumbers } from "@mixto/core/format";
-import { isRecord } from "./document";
-import { connectAdded, type FilterCatalog, filtersColumn } from "./filters";
+import { isRecord, nameFrom } from "./document";
+import { connectAdded, type FilterCatalog, filtersColumn, parameterDefault } from "./filters";
 import type {
   DocumentObject,
   EditorBox,
@@ -167,19 +166,6 @@ export function missingSlots(type: EditorWidgetType, choice: WidgetChoice): read
 
 const record = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {});
 
-/** A valid document name from any text. */
-function nameFrom(text: string, fallback: string): string {
-  const clean = text
-    .normalize("NFD")
-    .replace(/\p{Mark}/gu, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^[^a-z]+/, "")
-    .slice(0, 36)
-    .replace(/_+$/, "");
-  return PAGE_NAME_PATTERN.test(clean) ? clean : fallback;
-}
-
 function unused(base: string, taken: ReadonlySet<string>): string {
   if (!taken.has(base)) return base;
   for (let n = 2; ; n += 1) {
@@ -297,15 +283,6 @@ function aliasOf(
   return alias;
 }
 
-/** The starting value of a variable created so that a parameter has something to be filled with. */
-function parameterDefault(parameter: EditorParameter): unknown {
-  if (parameter.type === "date_range") {
-    return { kind: "relative", preset: "last_days", days: 30, previous: false };
-  }
-  if (parameter.type === "date") return { kind: "relative", preset: "today" };
-  return null;
-}
-
 const isPeriod = (parameter: EditorParameter) =>
   parameter.type === "date" || parameter.type === "date_range";
 
@@ -338,10 +315,13 @@ function variableFor(
 export function pendingParameters(
   variables: unknown,
   dataset: EditorDataset,
+  /** Those a control of the page already fills (`suppliedParameters`). */
+  supplied: readonly string[] = [],
 ): readonly EditorParameter[] {
   const known = record(variables);
   return dataset.parameters.filter((parameter) => {
     if (!parameter.needsValue || isPeriod(parameter)) return false;
+    if (supplied.includes(parameter.name)) return false;
     const name = variableFor(known, parameter);
     const value = name === undefined ? null : record(known[name]).default;
     return value === null || value === undefined;
@@ -406,10 +386,12 @@ function parameterValues(
         ...(parameter.type === "list" ? { itemType: parameter.itemType ?? "text" } : {}),
         default: value ?? parameterDefault(parameter),
       };
-    } else if (value !== undefined) {
+    } else {
+      // One that a control added earlier writes starts empty: without a value the widget would fail.
       const known = record(variables[name]);
-      if (known.default === null || known.default === undefined) {
-        variables[name] = { ...known, default: value };
+      const start = value ?? parameterDefault(parameter);
+      if (start !== null && (known.default === null || known.default === undefined)) {
+        variables[name] = { ...known, default: start };
       }
     }
     out[parameter.name] = { kind: "variable", name };
@@ -447,7 +429,8 @@ function writtenType(
   const exact = types.find(
     (t) => (t === "number" || t === "boolean") && filtersColumn({ type: t }, column),
   );
-  return exact ?? types[0];
+  // For any other column, plain text: it is also what a text parameter asks for.
+  return exact ?? (types.includes("text") ? "text" : types[0]);
 }
 
 /**
@@ -472,7 +455,14 @@ function controlVariable(
     if (column === undefined || SHARED_TYPES.includes(kind)) return true;
     return name === nameFrom(column.name, "value") && filtersColumn(variable, column.type);
   });
-  if (found !== undefined) return found;
+  if (found !== undefined) {
+    // One created for a parameter has no name for the reader: the control gives it its own.
+    const variable = record(variables[found]);
+    if (label !== "" && variable.label === undefined) {
+      variables[found] = { ...variable, label: label.slice(0, 80) };
+    }
+    return found;
+  }
   if (type === undefined) return null;
   const name = unused(base, new Set(Object.keys(variables)));
   const numeric = column !== undefined && filtersColumn({ type: "number" }, column.type);

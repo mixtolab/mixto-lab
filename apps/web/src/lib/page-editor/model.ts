@@ -98,6 +98,10 @@ export interface EditorParameter {
   readonly needsValue: boolean;
   /** The dataset brings a value for when the page says no other. */
   readonly hasDefault: boolean;
+  /** That value, so that the variable that feeds it can start with it. */
+  readonly default?: unknown;
+  /** The result column a period filters, when the dataset declares it (ADR 0176). */
+  readonly column?: string;
   readonly label: string | null;
   /** The options of an options parameter; empty for the others. */
   readonly choices: readonly { readonly value: string; readonly label: string | null }[];
