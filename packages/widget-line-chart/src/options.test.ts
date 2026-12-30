@@ -6,7 +6,7 @@ import { type LineOptions, MAX_SERIES, readOptions } from "./options";
 
 const schema = widget.versions[widget.manifest.version]?.options;
 const DEFAULTS: LineOptions = {
-  area: "none",
+  area: "filled",
   names: [],
   showLegend: true,
   showPeriods: true,
@@ -16,7 +16,15 @@ const DEFAULTS: LineOptions = {
   styles: [],
   colors: [],
   endValues: true,
-  fromZero: false,
+  fromZero: true,
+  figures: "columns",
+  headline: "total",
+  measures: "together",
+  differences: "both",
+  goodWhen: "neither",
+  judgeOpenPeriod: false,
+  shade: "none",
+  smooth: true,
 };
 
 describe("las opciones de la línea", () => {
@@ -28,6 +36,8 @@ describe("las opciones de la línea", () => {
       { names: ["Venta", ""], references: [{ label: "Meta", value: 10 }] },
       { annotations: [{ label: "Pico", at: "2026-03-02", series: 0 }] },
       { colors: ["auto", "chart5"] },
+      { figures: "axis", headline: "last", measures: "single", differences: "amount" },
+      { goodWhen: "down", judgeOpenPeriod: true, shade: "friday_saturday", smooth: false },
     ]) {
       expect(readOptions(given)).toEqual(readOptions(schema?.parse(given)));
     }

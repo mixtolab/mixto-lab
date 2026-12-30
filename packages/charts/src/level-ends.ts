@@ -1,5 +1,5 @@
 /**
- * The ends of the lines of a plot with columns (ADR 0333). A line is level from the edge of the box
+ * The ends of the lines of a plot with columns (ADR 0335). A line is level from the edge of the box
  * to its first point, and from its last one to the other edge if it gets to the last column. On
  * that first stretch each line says its name (`leadName`), where nothing crosses it.
  */

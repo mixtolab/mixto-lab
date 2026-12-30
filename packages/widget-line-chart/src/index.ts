@@ -8,8 +8,16 @@ import type {
   WidgetDefinition,
   WidgetVersion,
 } from "@mixto/widgets";
-import { PERIOD_OPTION_LABELS, PERIOD_OPTIONS } from "@mixto/widgets-kit/comparison-schema";
+import { GOOD_WHEN } from "@mixto/widgets-kit/choices";
+import { SHADED_DAYS } from "@mixto/widgets-kit/columns";
+import {
+  CHANGE_OPTION_LABELS,
+  CHANGE_OPTIONS,
+  PERIOD_OPTION_LABELS,
+  PERIOD_OPTIONS,
+} from "@mixto/widgets-kit/comparison-schema";
 import { SELECT_EVENT, SELECT_EVENT_DECLARATION } from "@mixto/widgets-kit/control";
+import { GOOD_WHEN_VALUE_LABELS } from "@mixto/widgets-kit/option-labels";
 import { MAX_SERIES, SERIES_TONES } from "@mixto/widgets-kit/series";
 import {
   ABBREVIATE_VALUE_LABELS,
@@ -27,7 +35,7 @@ import {
 } from "@mixto/widgets-kit/series-schema";
 import { z } from "zod";
 import { load } from "./client";
-import { AREAS } from "./options";
+import { AREAS, DIFFERENCES, FIGURES, HEADLINES, MEASURES } from "./options";
 
 const t = (es: string, en: string): LocalizedText => ({ es, en });
 const OPTIONS = z.strictObject({
@@ -228,11 +236,114 @@ const v5: WidgetVersion = {
   },
 };
 
+const V6_FIELDS = {
+  area: z.enum(AREAS).default("filled"),
+  fromZero: z.boolean().default(true),
+  figures: z.enum(FIGURES).default("columns"),
+  headline: z.enum(HEADLINES).default("total"),
+  measures: z.enum(MEASURES).default("together"),
+  differences: z.enum(DIFFERENCES).default("both"),
+  goodWhen: z.enum(GOOD_WHEN).default("neither"),
+  ...CHANGE_OPTIONS,
+  shade: z.enum(SHADED_DAYS).default("none"),
+  smooth: z.boolean().default(true),
+};
+
+/**
+ * Version 6 (ADR 0335): each figure goes over its point, with what it is compared with under it. An
+ * area starts at zero, so that the height of what is filled says how much there is.
+ */
+const v6: WidgetVersion = {
+  ...v5,
+  options: OPTIONS_V2.extend({ ...V3_FIELDS, colors: COLORS, ...V6_FIELDS }),
+  optionLabels: {
+    ...v5.optionLabels,
+    ...CHANGE_OPTION_LABELS,
+    figures: t("Dónde van las cifras", "Where the figures go"),
+    headline: t("Cifra principal", "Main figure"),
+    measures: t("Cuántas líneas se ven a la vez", "How many lines are seen at once"),
+    differences: t(
+      "Diferencia con lo que se compara, en cada columna",
+      "Difference with what it is compared with, in each column",
+    ),
+    goodWhen: t("Qué variación es buena", "Which change is good"),
+    shade: t("Días que se distinguen con un fondo", "Days told apart with a background"),
+    smooth: t("Líneas curvas entre los puntos", "Lines that curve between their points"),
+  },
+  valueLabels: {
+    ...v5.valueLabels,
+    figures: {
+      axis: t("En un eje", "On an axis"),
+      columns: t("Sobre cada punto", "Over each point"),
+    },
+    headline: {
+      none: t("Ninguna", "None"),
+      total: t(
+        "Total, o el último valor si no se suma",
+        "Total, or the last value if not added up",
+      ),
+      last: t("Último valor", "Last value"),
+    },
+    measures: {
+      together: t("Todas", "All"),
+      single: t(
+        "De a una, con las grises y punteadas que le siguen",
+        "One at a time, each with the gray and dashed ones after it",
+      ),
+    },
+    differences: {
+      none: t("No", "No"),
+      amount: t("Cantidad", "Amount"),
+      percent: t("Porcentaje", "Percentage"),
+      both: t("Ambas", "Both"),
+    },
+    goodWhen: GOOD_WHEN_VALUE_LABELS,
+    shade: {
+      none: t("Ninguno", "None"),
+      saturday_sunday: t("Sábado y domingo", "Saturday and Sunday"),
+      friday_saturday: t("Viernes y sábado", "Friday and Saturday"),
+      thursday_friday: t("Jueves y viernes", "Thursday and Friday"),
+      sunday: t("Domingo", "Sunday"),
+      friday: t("Viernes", "Friday"),
+    },
+  },
+  panel: v5.panel && {
+    ...v5.panel,
+    sections: [
+      {
+        label: t("Cifras", "Figures"),
+        options: ["figures", "headline", "measures"],
+      },
+      {
+        label: t("Comparación", "Comparison"),
+        options: ["differences", "goodWhen", "judgeOpenPeriod"],
+      },
+      {
+        label: t("Apariencia", "Appearance"),
+        options: ["area", "smooth", "shade", "showLegend", "endValues"],
+      },
+      ...v5.panel.sections.slice(1),
+    ],
+    labels: {
+      ...v5.panel.labels,
+      measures: t("Líneas a la vez", "Lines at once"),
+      differences: t("Diferencia en cada columna", "Difference in each column"),
+      shade: t("Distinguir días", "Tell days apart"),
+      smooth: t("Líneas curvas", "Curved lines"),
+      judgeOpenPeriod: t("También con el período en curso", "Also while the period is open"),
+    },
+    when: {
+      ...v5.panel.when,
+      shade: { option: "figures", is: "columns" },
+    },
+  },
+};
+
 export const widget: WidgetDefinition = {
   manifest: {
     contract: 1,
     type: "line-chart",
-    version: 5,
+    version: 6,
     name: t("Línea y área", "Line and area"),
     description: t(
       "Una o más medidas a lo largo de un eje de fechas o de categorías, con proyección, referencias, bandas y anotaciones.",
@@ -242,7 +353,7 @@ export const widget: WidgetDefinition = {
     category: "series",
     exports: [],
   },
-  versions: { 1: v1, 2: v2, 3: v3, 4: v4, 5: v5 },
+  versions: { 1: v1, 2: v2, 3: v3, 4: v4, 5: v5, 6: v6 },
   // A line of version 1 without a chosen fill stays without it: in 2 it is filled by default.
   upgrades: {
     1: (previous) => ({
@@ -261,6 +372,19 @@ export const widget: WidgetDefinition = {
     }),
     // Without a chosen color, each line keeps that of its place.
     4: (previous) => previous,
+    // One made before keeps its axis and how it was drawn: nothing in it moves on its own.
+    5: (previous) => ({
+      ...previous,
+      options: {
+        area: "none",
+        fromZero: false,
+        figures: "axis",
+        headline: "none",
+        differences: "none",
+        smooth: false,
+        ...previous.options,
+      },
+    }),
   },
   load,
 };

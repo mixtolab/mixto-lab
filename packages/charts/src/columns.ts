@@ -1,5 +1,5 @@
 /**
- * A plot that shares its columns with what is written over and under it (ADR 0333): a date, its
+ * A plot that shares its columns with what is written over and under it (ADR 0335): a date, its
  * point and its figures go one over another. The chart takes the whole box, without axes or
  * margins: `start` is the room of the names at the left and the rest is split evenly among the
  * categories, as a table with columns of the same width does. The ends of its lines are in
@@ -22,9 +22,18 @@ const TOP = 24;
 /** What it is compared with has its figures under it: it is read, and not only felt. */
 const COMPARED_OPACITY = 0.85;
 
-/** What it is compared with goes behind, wherever the two lines cross. */
-function behind(series: unknown): unknown {
-  const one = series as Dict;
+/**
+ * A series between its columns. Its values are written in them: none goes at the end of the line,
+ * which has no room kept for it. The point of the column pointed at has the ring of the last one.
+ * What it is compared with goes behind, wherever the two lines cross.
+ */
+function between(series: unknown, ground: string): unknown {
+  const { endLabel: _written, labelLayout: _apart, ...given } = series as Dict;
+  const ring = { borderColor: ground, borderWidth: chartScale.endPointRing, opacity: 1 };
+  const one = {
+    ...given,
+    emphasis: { ...(given.emphasis as Dict), itemStyle: ring },
+  } as Dict;
   if (one[FOLLOWS] !== true) return one;
   return { ...one, z: 2, lineStyle: { ...(one.lineStyle as Dict), opacity: COMPARED_OPACITY } };
 }
@@ -53,6 +62,6 @@ export function inColumns(option: Dict, { start }: PlotColumns, ground: string):
       axisPointer: { show: true, type: "line", label: { show: false } },
     },
     yAxis: { ...(option.yAxis as Dict), show: false },
-    series: (option.series as readonly unknown[]).map(behind),
+    series: (option.series as readonly unknown[]).map((one) => between(one, ground)),
   };
 }
