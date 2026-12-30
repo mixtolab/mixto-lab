@@ -71,7 +71,7 @@ Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), wit
 ### Agents and the analyst
 
 - **Works:** 16 tools for an outside agent to read data and build page drafts, with the permissions of a person, limits, a switch and a log of
-  each call. Whoever manages the workspace creates and revokes the keys in Settings → Agents, which also says how to connect. The analyst answers about the page in view with the provider you choose, and leaves out any figure that is not in it.
+  each call. Whoever manages the workspace sees in Settings → Agents which agents can get in, how far and what each one did, and connects or revokes them there. The analyst answers about the page in view with the provider you choose, and leaves out any figure that is not in it.
   It has only been tried with a simulated model.
 - **Missing:** signing in from the agent instead of pasting a key, keys for whoever does not manage the workspace, trying the analyst with a real provider, and knowing how old the data
   is ([#28](https://github.com/mixtolab/mixto-lab/issues/28)).

@@ -13,6 +13,7 @@ import {
   tolerantFormatter,
   type ValueFormat,
 } from "@mixto/core/format";
+import { zoneClock } from "@mixto/core/zone-clock";
 
 /**
  * With which regional format the data of a workspace is written: the one chosen in its settings
@@ -36,6 +37,8 @@ export interface AppFormat {
   dateTime(value: Date | string, dateStyle: DateStyle, timeStyle: TimeStyle): string;
   /** Only the date: of an instant, the day in the zone. */
   date(value: Date | string, dateStyle: DateStyle): string;
+  /** Only the time of an instant, in the zone. */
+  time(value: Date, timeStyle: TimeStyle): string;
   /** "3 minutes ago". */
   relative(value: Date | string, now: Date): string;
   /** A number; without `decimals`, the ones it brings. */
@@ -61,6 +64,13 @@ export function appFormat(
     dateTime: (value, dateStyle, timeStyle) =>
       write({ kind: "datetime", dateStyle, timeStyle }, value),
     date: (value, dateStyle) => write({ kind: "date", dateStyle }, value),
+    time: (value, timeStyle) =>
+      write(
+        { kind: "time", timeStyle },
+        environment.timeZone === undefined
+          ? null
+          : zoneClock(environment.timeZone).point(value.getTime()).time,
+      ),
     relative: (value, now) => text(formatter.relative(value, now)),
     number: (value, decimals) =>
       write({ kind: "number", decimals: decimals ?? null, compact: false }, value),

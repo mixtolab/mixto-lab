@@ -1,8 +1,13 @@
 import { type Actor, OWNER_ROLE, uuidv7 } from "@mixto/core";
-import { countLimitedAgentCall, type Database, recordAgentCallStart } from "@mixto/db";
+import {
+  countLimitedAgentCall,
+  type Database,
+  recordAgentCallStart,
+  saveAgentSettings,
+} from "@mixto/db";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { readAgentActivity } from "./agent-activity";
+import { readAgentCalls, readAgentUse } from "./agent-activity";
 import { addMember, insertUser, insertWorkspace } from "./test-helpers";
 
 let t: TestDatabase;
@@ -54,25 +59,37 @@ afterAll(async () => {
   await t.drop();
 });
 
-describe("lo que ve la pantalla de agentes", () => {
-  it("quien administra ve la actividad de su espacio y nada del otro", async () => {
-    const view = await readAgentActivity(db, owner, huerto, NONE);
-    expect(view.page.rows.map((row) => row.tool)).toEqual(["describe_space"]);
-    expect(view.limited).toEqual([]);
-    const other = await readAgentActivity(db, otherOwner, vivero, NONE);
-    expect(other.page.rows.map((row) => row.tool)).toEqual(["herramienta_del_vivero"]);
+describe("what the agents screen reads", () => {
+  it("whoever administers sees what happened in their workspace and nothing of the other", async () => {
+    const own = await readAgentUse(db, owner, huerto);
+    expect(own.use.map((row) => row.tool)).toEqual(["describe_space"]);
+    expect(own.limited).toEqual([]);
+    expect((await readAgentCalls(db, owner, huerto, NONE)).rows.map((row) => row.tool)).toEqual([
+      "describe_space",
+    ]);
+    const other = await readAgentUse(db, otherOwner, vivero);
+    expect(other.use.map((row) => row.tool)).toEqual(["herramienta_del_vivero"]);
     expect(other.limited.map((row) => row.tool)).toEqual(["herramienta_del_vivero"]);
   });
 
-  it("quien edita páginas no la lee: el permiso se pide dentro de la función", async () => {
-    await expect(readAgentActivity(db, editor, huerto, NONE)).rejects.toMatchObject({
-      code: "forbidden",
-    });
+  it("asks for the permission inside, and for that workspace", async () => {
+    const forbidden = { code: "forbidden" };
+    for (const [actor, workspaceId] of [
+      [editor, huerto],
+      [owner, vivero],
+    ] as const) {
+      await expect(readAgentUse(db, actor, workspaceId)).rejects.toMatchObject(forbidden);
+      await expect(readAgentCalls(db, actor, workspaceId, NONE)).rejects.toMatchObject(forbidden);
+    }
   });
 
-  it("quien administra un espacio no lee la actividad de otro", async () => {
-    await expect(readAgentActivity(db, owner, vivero, NONE)).rejects.toMatchObject({
-      code: "forbidden",
+  it("says how many days it adds up: a workspace that keeps less has less", async () => {
+    expect((await readAgentUse(db, owner, huerto)).days).toBe(30);
+    await saveAgentSettings(db, {
+      workspaceId: huerto,
+      userId: owner.userId,
+      settings: { retentionDays: 7 },
     });
+    expect((await readAgentUse(db, owner, huerto)).days).toBe(7);
   });
 });

@@ -186,6 +186,16 @@
   animation: enter-up var(--mx-duration-slow) var(--mx-ease-enter) backwards;
   animation-delay: calc(var(--mx-duration-slow) * 0.07 * (sibling-index() + 1));
 }
+/* What an agent did opens along its track, one level after the other (ADR 0318). */
+@utility enter-track {
+  animation: track-opens var(--mx-duration-slow) var(--mx-ease-enter) backwards;
+  animation-delay: calc(var(--mx-duration-slow) * 0.25 * (sibling-index() - 1));
+}
+@keyframes track-opens {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+}
 /* A bar grows from its base, one after the other. */
 @utility grow-bar {
   transform-origin: bottom;
