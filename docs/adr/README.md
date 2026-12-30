@@ -308,3 +308,4 @@ closed afterwards: the code rules.
 | 0317 | An agent is connected by following the screen                   | The team, 30-Dec      |
 | 0318 | The agents screen answers who gets in and how far               | The team, 30-Dec      |
 | 0319 | A newer version is announced inside the app                     | The team, 30-Dec      |
+| 0320 | A builder inside the app                                        | Accepted, 30-Dec      |
