@@ -16,7 +16,7 @@ import { DATA_PROTOCOL } from "./protocol";
 export interface DataWidget {
   readonly id: string;
   readonly uses: readonly string[];
-  /** While a page is being edited, what it asks for (`ViewWidget.asks`). */
+  /** While a page is being edited, what it asks for (`ViewWidget.asks`): the editor's reads it. */
   readonly asks?: string | undefined;
 }
 
@@ -24,24 +24,13 @@ export interface DataWidget {
 export const dataKey = (
   uses: readonly string[],
   variables: Readonly<Record<string, unknown>>,
-  asks?: string,
-): string =>
-  JSON.stringify([
-    ...uses.map((name) => [name, variables[name] ?? null]),
-    ...(asks === undefined ? [] : [asks]),
-  ]);
+): string => JSON.stringify(uses.map((name) => [name, variables[name] ?? null]));
 
 export interface DataControllerOptions {
   readonly source: WidgetDataSource;
   readonly versionId: string;
   readonly variables: Readonly<Record<string, unknown>>;
   readonly onChange: (state: PageDataState) => void;
-  /**
-   * How long a widget that already has something keeps it while the new data arrive. While editing,
-   * most answers come sooner than that, and a chart that goes away and comes back with each change
-   * does not let one see what changed (ADR 0329). Past it, it says it is loading, as always.
-   */
-  readonly quietMs?: number | undefined;
 }
 
 export interface DataController {
@@ -62,7 +51,6 @@ export function createDataController({
   versionId,
   variables,
   onChange,
-  quietMs = 0,
 }: DataControllerOptions): DataController {
   let state: PageDataState = {};
   let stopped = false;
@@ -72,8 +60,6 @@ export function createDataController({
   /** The open requests and what each one asked: each is removed on finishing. */
   const open = new Map<AbortController, { turn: number; ids: readonly string[] }>();
   let current = variables;
-  /** The waits before saying that something is loading. */
-  const waiting = new Set<ReturnType<typeof setTimeout>>();
   /** With which values each widget was asked: one entry per widget of the page. */
   const asked = new Map<string, string>();
   const publish = (next: PageDataState) => {
@@ -93,68 +79,41 @@ export function createDataController({
     update(next, widgets) {
       current = next;
       const changed = widgets.filter((w) => {
-        const key = dataKey(w.uses, next, w.asks);
+        const key = dataKey(w.uses, next);
         if (asked.get(w.id) === key) return false;
         asked.set(w.id, key);
         return true;
       });
-      ask(
-        changed.map((w) => w.id),
-        quietMs,
-      );
+      controller.request(changed.map((w) => w.id));
     },
     request(ids) {
-      ask(ids, 0);
+      if (stopped || ids.length === 0) return;
+      const turn = ++turns;
+      for (const id of ids) owner.set(id, turn);
+      const mine = () => new Set(ids.filter((id) => owner.get(id) === turn));
+      dropReplaced();
+      const abort = new AbortController();
+      open.set(abort, { turn, ids });
+      publish(startLoading(state, ids));
+      void source
+        .load(
+          { protocol: DATA_PROTOCOL, versionId, variables: current, widgets: ids },
+          (part) => {
+            if (!stopped) publish(applyPart(state, mine(), part));
+          },
+          abort.signal,
+        )
+        .catch(() => "network" as const)
+        .then((failure) => {
+          open.delete(abort);
+          if (!stopped) publish(finishLoading(state, mine(), failure));
+        });
     },
     stop() {
       stopped = true;
       for (const abort of open.keys()) abort.abort();
       open.clear();
-      for (const timer of waiting) clearTimeout(timer);
-      waiting.clear();
     },
-  };
-  const ask = (ids: readonly string[], quiet: number) => {
-    if (stopped || ids.length === 0) return;
-    const turn = ++turns;
-    /** Those whose part has not arrived yet. */
-    const missing = new Set(ids);
-    const pending = () => ids.filter((id) => missing.has(id) && owner.get(id) === turn);
-    for (const id of ids) owner.set(id, turn);
-    const mine = () => new Set(ids.filter((id) => owner.get(id) === turn));
-    dropReplaced();
-    const abort = new AbortController();
-    open.set(abort, { turn, ids });
-    // What there is nothing of yet says it is loading right away.
-    const kept = (id: string) => quiet > 0 && state[id] !== undefined;
-    publish(
-      startLoading(
-        state,
-        ids.filter((id) => !kept(id)),
-      ),
-    );
-    const timer = ids.some(kept)
-      ? setTimeout(() => publish(startLoading(state, pending())), quiet)
-      : undefined;
-    if (timer !== undefined) waiting.add(timer);
-    void source
-      .load(
-        { protocol: DATA_PROTOCOL, versionId, variables: current, widgets: ids },
-        (part) => {
-          if (stopped) return;
-          missing.delete(part.widget);
-          publish(applyPart(state, mine(), part));
-        },
-        abort.signal,
-      )
-      .catch(() => "network" as const)
-      .then((failure) => {
-        open.delete(abort);
-        clearTimeout(timer);
-        if (timer !== undefined) waiting.delete(timer);
-        // One that was still showing what it had did not get what it asked for either.
-        if (!stopped) publish(finishLoading(startLoading(state, pending()), mine(), failure));
-      });
   };
   return controller;
 }

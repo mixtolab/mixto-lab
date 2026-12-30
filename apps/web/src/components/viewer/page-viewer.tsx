@@ -26,8 +26,12 @@ import { PageHeader } from "@/components/page-header";
 import { AppDataState } from "@/components/states/app-data-state";
 import { createComponentLoader } from "@/lib/component-loader";
 import { engineLocale } from "@/lib/engine-locale";
-import { createDataController, type DataController } from "@/lib/viewer/data-controller";
-import { httpDataSource, type WidgetDataSource } from "@/lib/viewer/data-source";
+import {
+  createDataController,
+  type DataController,
+  type DataControllerOptions,
+} from "@/lib/viewer/data-controller";
+import { httpDataSource } from "@/lib/viewer/data-source";
 import type { PageDataState } from "@/lib/viewer/data-state";
 import { imageSourceOf } from "@/lib/viewer/image-source";
 import { resolveEvent } from "@/lib/viewer/interactions";
@@ -37,7 +41,7 @@ import { WIDGET_LOADERS } from "@/widgets-generated/client";
 import { PreviewNotes } from "./preview-notes";
 import { usePageStatus } from "./use-page-status";
 import { ResetValues, useVariableUrl, VariableBar } from "./variable-bar";
-import { type ViewComponent, WidgetCell } from "./widget-cell";
+import { type CellEditing, type ViewComponent, WidgetCell } from "./widget-cell";
 
 /** The maximum width of the page: a theme size, never a measurement. */
 const MAX_WIDTH: Readonly<Record<ViewMaxWidth, string>> = {
@@ -52,16 +56,15 @@ const MAX_NESTING = 10;
 
 const loader = createComponentLoader<ViewComponent>(WIDGET_LOADERS);
 
-/** How long a widget keeps what it shows while its new data arrive, in the editor (ADR 0329). */
-const QUIET_MS = 400;
-
 /** What the page editor adds to the page it is drawing (ADR 0329). */
 export interface ViewerEditing {
-  /** Where the data come from: what is drawn may not be saved. It is the same object always. */
-  readonly source: WidgetDataSource;
-  /** The widget whose settings are open. */
-  readonly selected: string | null;
-  readonly onSelect: (widget: string) => void;
+  /**
+   * The data controller of the editor: what is drawn may not be saved, and a widget keeps what it
+   * shows while its new data arrive. It is the same function always.
+   */
+  readonly controller: (options: Omit<DataControllerOptions, "source">) => DataController;
+  /** What goes on the cell of each widget: its mark and the way to choose it. */
+  readonly cell: (widget: ViewWidget) => CellEditing;
 }
 
 export function PageViewer({
@@ -128,19 +131,16 @@ export function PageViewer({
 
   // In the editor the page changes with each thing that is written, and it is still the same one: its
   // widgets keep their data and ask again only if they ask for something else.
-  const source = editing?.source;
-  const versionId = source === undefined ? page.versionId : page.id;
+  const edited = editing?.controller;
+  const versionId = edited === undefined ? page.versionId : page.id;
   useEffect(() => {
-    const next = createDataController({
-      source: source ?? httpDataSource(dataUrl),
-      versionId,
-      variables: {},
-      onChange: setData,
-      quietMs: source === undefined ? 0 : QUIET_MS,
-    });
+    const options = { versionId, variables: {}, onChange: setData };
+    const next = edited
+      ? edited(options)
+      : createDataController({ ...options, source: httpDataSource(dataUrl) });
     controller.current = next;
     return () => next.stop();
-  }, [source, dataUrl, versionId]);
+  }, [edited, dataUrl, versionId]);
 
   // It goes after the effect that creates the controller: React runs them in this order. That
   // effect only repeats if the page changes, and then `page.widgets` changes too.
@@ -225,8 +225,7 @@ export function PageViewer({
             onEmit={emit}
             imageSource={imageSource}
             period={page.period ?? null}
-            onSelect={editing?.onSelect}
-            selected={editing?.selected === widget.id}
+            editing={editing?.cell(widget)}
             areas={areas}
             orphans={
               inside.length === 0

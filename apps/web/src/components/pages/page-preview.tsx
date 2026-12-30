@@ -20,6 +20,7 @@ import { GridStyle } from "@/components/viewer/grid-style";
 import { PageViewer, type ViewerEditing } from "@/components/viewer/page-viewer";
 import { workspaceHref } from "@/lib/nav";
 import type { PageClient } from "@/lib/page-editor/client";
+import { editingController } from "@/lib/page-editor/editing-controller";
 import {
   createLiveViewer,
   keepUnchanged,
@@ -31,6 +32,7 @@ import type { DocumentObject } from "@/lib/page-editor/model";
 import { httpDataSource, type WidgetDataSource } from "@/lib/viewer/data-source";
 import { gridCss, PREVIEW_BREAKPOINTS } from "@/lib/viewer/grid-css";
 import type { ViewPage } from "@/lib/viewer/model";
+import { cellEditing } from "./cell-editing";
 
 /** The name of the container the preview decides its layout with. */
 const PREVIEW_CONTAINER = "preview";
@@ -154,12 +156,16 @@ export function PagePreview({
     }),
     [client, pageId],
   );
+  const controller = useMemo(() => editingController(source), [source]);
   const editing = useMemo<ViewerEditing>(
-    () => ({ source, selected, onSelect }),
-    [source, selected, onSelect],
+    () => ({
+      controller,
+      cell: (widget) => cellEditing(widget, widget.id === selected, onSelect),
+    }),
+    [controller, selected, onSelect],
   );
 
-  // The whole cell is clicked, and its button is there for the keyboard (`WidgetCell`).
+  // The whole cell is clicked, and its button is there for the keyboard (`cell-editing.tsx`).
   const choose = useCallback(
     (event: MouseEvent) => {
       if (event.defaultPrevented || !(event.target instanceof Element)) return;
