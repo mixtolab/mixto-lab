@@ -229,9 +229,13 @@ const WIDGET_PREFIX = "widget-";
 const WIDGET_TYPE = /^[a-z][a-z0-9-]{0,39}$/;
 /** What a widget package exports: the definition (server) and its load (browser). */
 const WIDGET_ENTRIES = [".", "./client"];
-/** The `"use client"` directive as the first statement: before it there can only be comments. */
+/**
+ * The `"use client"` directive as the first statement: before it there can only be comments. A block
+ * comment ends at its first closing mark. One that could stretch further took the code after it for
+ * comment, and with many in a row the ways of splitting them doubled with each one.
+ */
 const USE_CLIENT_FIRST =
-  /^﻿?(?:\s|\/\/[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*(["'])use client\1\s*(?:;|\n|$)/;
+  /^﻿?(?:\s|\/\/[^\n]*(?:\n|$)|\/\*(?:(?!\*\/)[\s\S])*\*\/)*(["'])use client\1\s*(?:;|\n|$)/;
 
 function findWidgets(root) {
   const packages = path.join(root, "packages");

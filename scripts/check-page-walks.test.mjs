@@ -124,6 +124,16 @@ test("a support function counts only if the walk calls it, with the width of whe
   assert.deepEqual(missingOnes(["a/"], { "support.ts": support, "a.spec.ts": silent }), ["/a"]);
 });
 
+// A backslash inside a class was read both as an escape and as a plain character: in an argument that
+// does not end as an expression, the two readings were tried in every combination.
+test("an expression with a long class that is not the whole argument is left aside at once", () => {
+  const argument = `/[${"\\".repeat(40)}]/.source`;
+  const start = performance.now();
+  const missing = missingOnes(["a/"], { "a.spec.ts": onPhone(`await page.goto(${argument});`) });
+  assert.ok(performance.now() - start < 2_000);
+  assert.deepEqual(missing, ["/a"]);
+});
+
 test("the phone width counts only where it is set", () => {
   const opens = (walk) => review(["a/"], { "a.spec.ts": walk });
   const missing = ["apps/web/src/app/a/page.tsx:1: no walk opens `/a` at phone width"];

@@ -139,6 +139,20 @@ test('a widget\'s load starts with "use client"; only comments may come before',
   );
 });
 
+// A block comment that could stretch past its closing mark took the code after it for comment, and
+// with many comments in a row the check did not end: the ways of splitting them doubled with each one.
+test("a comment ends at its first closing mark: code written after it is code", () => {
+  const root = repo({ "widget-medidor": {} });
+  const client = join(root, "packages", "widget-medidor", "src/client.ts");
+  const refused = /has to start with the "use client" directive/;
+  writeFileSync(client, '/* a */\nimport "./component";\n/* b */\n"use client";\n');
+  assert.throws(() => findWidgets(root), refused);
+  writeFileSync(client, `${"/**/".repeat(28)}export {};\n`);
+  const start = performance.now();
+  assert.throws(() => findWidgets(root), refused);
+  assert.ok(performance.now() - start < 2_000);
+});
+
 // A `"true"` written as text cannot be read as "it is not a test one": the widget would end up
 // registered as a normal one without `ENABLE_TEST_WIDGETS` (review of ADR 0166).
 test("a mixto.testOnly that is not a boolean stops the registry", () => {
