@@ -47,38 +47,17 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # The tests of `scripts/` include the one for the trace of a hung package of the gate
-    # (ADR 0129), which looks at what a real database is waiting for: it demands `TEST_DATABASE_URL` and fails if
-    # it is missing (ADR 0107). Pinned image, the same one the test job uses.
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
           # With the history: the last step looks at the commits of the PR or of the push.
           fetch-depth: 0
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      # Neither check uses a dependency of the repo, so nothing is installed. The tests of `scripts/`
+      # run in `suite`, once (ADR 0315).
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-          cache: pnpm
-      # The test in scripts/generate-migration.test.mjs runs drizzle-kit for real: it needs the
-      # dependencies installed (ADR 0062).
-      - run: pnpm install --frozen-lockfile
-      - run: node --test scripts/*.test.mjs deploy/*.test.mjs
-        if: needs.reviewed.outputs.same != 'yes'
       - run: node scripts/check-agnostic.mjs
         env:
           # The private list of banned words (ADR 0216). A PR from a fork does not receive it.
@@ -161,17 +140,28 @@ jobs:
       # A failure in one does not hide what the others have to say.
       fail-fast: false
       matrix:
-        # The three together are `pnpm test`. `packages` is everything but the app, so a new package
-        # cannot be left out (scripts/ci-test-jobs.test.mjs).
+        # All together they are `pnpm test`. `packages` is everything but the app and the connectors, so
+        # a new package cannot be left out (scripts/ci-test-jobs.test.mjs).
+        #
+        # `--only`: without the types of the packages each one uses, which `Tipos` checks whole.
         include:
-          - part: app
-            command: pnpm exec turbo run test --filter=@mixto/web
+          - part: app 1 of 2
+            command: pnpm exec turbo run test --only --filter=@mixto/web -- --shard=1/2
+          - part: app 2 of 2
+            command: pnpm exec turbo run test --only --filter=@mixto/web -- --shard=2/2
           - part: packages
-            command: pnpm exec turbo run test --filter=!@mixto/web
+            command: pnpm exec turbo run test --only --filter=!@mixto/web --filter=!./packages/connector-*
+            # The test of the charting layer's hostile texts opens a Chromium (ADR 0218). Without it,
+            # it fails: it is not skipped.
+            browser: true
+          - part: connectors
+            command: pnpm exec turbo run test --only --filter=./packages/connector-*
           # The harnesses of the conformance suite come from the package.json of each connector
           # (ADR 0044): adding one does not touch this file.
-          - part: scripts and connectors
-            command: node --test scripts/*.test.mjs deploy/*.test.mjs && pnpm conformance:connectors
+          - part: scripts 1 of 2 and conformance
+            command: node --test --test-shard=1/2 scripts/*.test.mjs deploy/*.test.mjs && pnpm conformance:connectors
+          - part: scripts 2 of 2
+            command: node --test --test-shard=2/2 scripts/*.test.mjs deploy/*.test.mjs
     services: &test-services
       postgres:
         image: postgres:16
@@ -309,9 +299,9 @@ jobs:
           done
           echo "The S3 service did not answer" >&2
           exit 1
-      # The test of the charting layer's hostile texts opens a Chromium (ADR 0218).
       - name: Install the browser of the chart tests
-        run: pnpm --filter @mixto/charts exec playwright-core install --with-deps chromium
+        if: matrix.browser
+        run: pnpm --filter @mixto/charts exec playwright-core install --with-deps --only-shell chromium
       - run: ${{ matrix.command }}
 
   # The test gate (ADR 0119). It is taken from the PR's base commit with `git show`, not
@@ -320,7 +310,7 @@ jobs:
   # On a push to main there is no body or PR: it does not run.
   #
   # It runs in two steps: each part runs its share of the tests and leaves the results, and `gate`
-  # joins them, runs what is left and judges.
+  # joins them, runs what is left (no test, so it needs no browser) and judges.
   gate-part:
     name: "Compuerta: parte ${{ matrix.part }}"
     if: github.event_name == 'pull_request'
@@ -328,7 +318,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       matrix:
-        part: [1, 2, 3, 4, 5]
+        part: [1, 2, 3, 4, 5, 6]
     services: *test-services
     env: *test-env
     steps:
@@ -351,9 +341,10 @@ jobs:
           done
           echo "The S3 service did not answer" >&2
           exit 1
-      # The test of the charting layer's hostile texts opens a Chromium (ADR 0218).
+      # The test of the charting layer's hostile texts opens a Chromium (ADR 0218), and any part can
+      # be the one that gets it.
       - name: Install the browser of the chart tests
-        run: pnpm --filter @mixto/charts exec playwright-core install --with-deps chromium
+        run: pnpm --filter @mixto/charts exec playwright-core install --with-deps --only-shell chromium
       - name: Run its share (from main's copy)
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
@@ -410,9 +401,6 @@ jobs:
           done
           echo "The S3 service did not answer" >&2
           exit 1
-      # The test of the charting layer's hostile texts opens a Chromium (ADR 0218).
-      - name: Install the browser of the chart tests
-        run: pnpm --filter @mixto/charts exec playwright-core install --with-deps chromium
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: gate-part-*
