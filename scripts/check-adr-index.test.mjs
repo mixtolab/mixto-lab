@@ -120,6 +120,8 @@ test("the ways the decisions already write their date and status are understood"
     const files = { ...BOTH, "docs/adr/0002-another.md": `# 0002. T\n\n${head}\n` };
     assert.deepEqual(problems(files), [], head);
   }
+  const dotted = "# 0002 · T\n\nDate: 2026-01-02. Status: ok.\n";
+  assert.deepEqual(problems({ ...BOTH, "docs/adr/0002-another.md": dotted }), []);
 });
 
 test("a link to a decision that does not exist is named with its line", () => {

@@ -13,7 +13,8 @@ import { calledDirectly } from "../deploy/direct-call.mjs";
 const FOLDER = "docs/adr";
 const README = `${FOLDER}/README.md`;
 const NAME = /^(\d{4})-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/;
-const TITLE = /^# (\d{4})\. +(\S.*)$/;
+// Decisions already write the number with a dot or with a middle dot.
+const TITLE = /^# (\d{4})(?:\.| ·) +(\S.*)$/;
 const DATE = /^(?:- )?Date: +(\d{4}-\d{2}-\d{2}|\d{1,2}-[A-Z][a-z]{2}-\d{4})\b/m;
 const STATUS = /\b(?:Status|State): +\S/;
 const PHASE = /^Phase and task: +(\S.*)$/m;
