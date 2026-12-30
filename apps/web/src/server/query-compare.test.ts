@@ -60,7 +60,7 @@ import {
   saveDraft,
   saveVersion,
 } from "./datasets";
-import { pageDataProvider } from "./page-data";
+import { groupWidgets, pageDataProvider } from "./page-data";
 import { openPageData } from "./page-viewer";
 import { createPage, publishPageVersion } from "./pages";
 import { runBodySchema } from "./query-api";
@@ -759,6 +759,39 @@ describe("con más filas que el tope, lo resume la fuente (ADR 0312)", () => {
   ): ComparedShapeRequest => ({
     shape: { shape, slots: { value } },
     compare: { spec: { against }, path: PATH },
+  });
+
+  it("the declared unit survives source aggregation and the shape thread", async () => {
+    const datasetId = await dataset(
+      ana,
+      workspaceId,
+      main.connectionId,
+      `select dia, monto::numeric(14,2) as monto
+       from (values (date '2026-03-09', 10), (date '2026-03-16', 10), (date '2026-03-23', 10),
+                    (date '2025-03-10', 5), (date '2025-03-17', 5), (date '2025-03-24', 5)) points(dia, monto)
+       cross join generate_series(1, 10)
+       where dia between {{periodo.from}} and {{periodo.to}}`,
+      [PERIOD],
+      [plainColumn("dia", "date"), plainColumn("monto", "decimal")],
+    );
+    const series = (unit?: PageCompare["unit"]): ComparedShapeRequest => ({
+      shape: {
+        shape: { groupBy: ["dia"], measures: [SUM], sort: [{ field: "dia", direction: "asc" }] },
+        slots: { value: ["total"], axis: ["dia"] },
+      },
+      compare: { spec: { against: { kind: "previous_year" }, unit }, path: PATH },
+    });
+    const { whole, summarized } = await both(
+      { legacy: series(), daily: series("day"), weekly: series("week") },
+      5,
+      { datasetId, params: { periodo: { kind: "fixed", from: "2026-03-01", to: "2026-03-31" } } },
+    );
+    expect(numbers(summarized)).toEqual(numbers(whole));
+    expect(numbers(whole)).toMatchObject({
+      legacy: { compared: [null, null, null] },
+      daily: { compared: [null, null, null] },
+      weekly: { compared: [50, 50, 50] },
+    });
   });
 
   /** Stores with sales in both periods, only in one and only in the other, and one without a name. */
@@ -1838,6 +1871,38 @@ describe("una página compara con los permisos de quien la mira (ADR 0264)", () 
       compare: { against: monthBefore },
     },
   };
+
+  it("a bound granularity declares the unit, a plain text parameter does not", () => {
+    const widget = {
+      ...total,
+      data: {
+        ...total.data,
+        params: { grain: { kind: "variable" as const, name: "grain" } },
+        shape: { ...total.data.shape, groupBy: ["dia"] },
+      },
+    };
+    const groups = groupWidgets(
+      [
+        widget,
+        {
+          ...total,
+          id: "other",
+          data: {
+            ...widget.data,
+            params: { grain: { kind: "value", value: "week" } },
+          },
+        },
+      ],
+      { ventas: { id: main.datasetId } },
+      { grain: "week" },
+      { grain: { type: "granularity", default: "day" } },
+    );
+    expect(groups).toHaveLength(1);
+    expect([...(groups[0]?.compares.values() ?? [])].map((c) => c.spec.unit)).toEqual([
+      "week",
+      undefined,
+    ]);
+  });
 
   /** What the widget receives, already through the page data route. */
   async function received(who: Actor, widget: object, maxRows?: number) {

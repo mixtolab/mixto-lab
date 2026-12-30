@@ -34,6 +34,8 @@
 import {
   type Actor,
   AppError,
+  GRANULARITIES,
+  granularityVariable,
   isAppError,
   PAGE_MAX_VARIABLES,
   PAGE_MAX_WIDGETS,
@@ -350,6 +352,7 @@ export function groupWidgets(
   widgets: readonly PageWidget[],
   datasets: Page["datasets"],
   params: Record<string, unknown>,
+  variables: Variables = {},
 ): Group[] {
   const groups = new Map<string, Group>();
   for (const widget of widgets) {
@@ -374,7 +377,18 @@ export function groupWidgets(
       };
       groups.set(key, group);
     }
-    const add = (request: ShapeRequest, compare: PageCompare | undefined, path: string): string => {
+    const control = granularityVariable(data.params, variables);
+    const unit =
+      control === undefined ? undefined : GRANULARITIES.find((u) => u === params[control]);
+    const add = (
+      request: ShapeRequest,
+      declared: PageCompare | undefined,
+      path: string,
+    ): string => {
+      const compare =
+        unit !== undefined && declared && !declared.unit && declared.against.kind !== "measure"
+          ? { ...declared, unit }
+          : declared;
       // The same shape compared in another way (another range parameter) is another one.
       const shapeKey = canonical(compare === undefined ? request : [request, compare]);
       group.shapes.set(shapeKey, request);
@@ -834,7 +848,7 @@ async function* serve(
   });
   const variableTypes = variableTypesOf(variables);
   const fields: ShapeContext["fields"] = fieldChoices(variables, values.shape);
-  const groups = groupWidgets(open.widgets, open.page.document.datasets, values.param);
+  const groups = groupWidgets(open.widgets, open.page.document.datasets, values.param, variables);
   const modelGroups = groupModelWidgets(open.widgets, open.page.document.models, values.shape);
 
   /** The error of a group as that of its widgets. A cancellation cuts the whole request. */

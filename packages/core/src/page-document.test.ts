@@ -160,7 +160,10 @@ describe("documentos válidos", () => {
     "%s valida",
     (name) => {
       const result = validatePage(fixture(name));
-      expect(result.ok && result.upgradedFrom).toBe(null);
+      expect(result.ok && result.upgradedFrom).toBe(4);
+      const { schemaVersion, ...same } = fixture(name);
+      expect(schemaVersion).toBe(4);
+      expect(result.ok && result.page).toEqual(same);
     },
   );
 
@@ -177,6 +180,14 @@ describe("hasta dónde llega el otro período (ADR 0312)", () => {
       data(d, 1).compare = compare;
     });
   const against = { kind: "previous_period" };
+
+  it("version 5 records the point unit independently of the shift", () => {
+    const compare = { against: { kind: "shift", unit: "year", amount: 1 }, unit: "week" };
+    const result = validatePage(comparing(compare, 5));
+    expect(result.ok && result.page.widgets[1]?.data?.compare).toEqual(compare);
+    expect(validatePage(comparing(compare, 4)).ok).toBe(false);
+    expect(validatePage(comparing({ against, unit: "unknown" }, 5)).ok).toBe(false);
+  });
 
   it("sin decirlo es entero, y se puede pedir hasta el mismo punto", () => {
     expect(validatePage(comparing({ against })).ok).toBe(true);
@@ -1437,11 +1448,11 @@ describe("un documento inválido devuelve la ruta y la razón de cada error", ()
 
 describe("versión del esquema", () => {
   it("una versión más nueva que la app no se acepta, y se dice", () => {
-    expect(problems(page((d) => (d.schemaVersion = 5)))).toEqual([
+    expect(problems(page((d) => (d.schemaVersion = 6)))).toEqual([
       {
         path: "/schemaVersion",
         reason: "newer_version",
-        params: { schemaVersion: 5, currentVersion: 4 },
+        params: { schemaVersion: 6, currentVersion: 5 },
       },
     ]);
   });

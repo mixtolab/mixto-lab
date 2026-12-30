@@ -15,6 +15,7 @@ import { buttonPrimary, buttonSecondary } from "@/components/forms/classes";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
 import { StatusChip } from "@/components/status-chip";
+import { PreviewNotes } from "@/components/viewer/preview-notes";
 import { leavesPage } from "@/lib/leave-guard";
 import { workspaceHref } from "@/lib/nav";
 import {
@@ -37,6 +38,7 @@ import { addWidget, type WidgetChoice } from "@/lib/page-editor/insert-widget";
 import { rangeOfPointer } from "@/lib/page-editor/json-tree";
 import type { DocumentObject, EditorModel, EditorWidgetType } from "@/lib/page-editor/model";
 import { pageHref } from "@/lib/page-href";
+import { ComparisonNotes } from "./comparison-notes";
 import { type EditorJump, JsonEditor } from "./json-editor";
 import { Segmented } from "./segmented";
 import { type VersionItem, VersionList } from "./version-list";
@@ -535,7 +537,19 @@ export function PageEditor({
                 }
               >
                 <div ref={previewArea} className="border-t bg-background p-3">
-                  {preview}
+                  <PreviewNotes.Provider
+                    value={(data, timeZone) => (
+                      <ComparisonNotes
+                        saved={saved.text}
+                        data={data}
+                        timeZone={timeZone}
+                        disabled={dirty || busy !== null || previewNumber !== saved.number}
+                        edit={edit}
+                      />
+                    )}
+                  >
+                    {preview}
+                  </PreviewNotes.Provider>
                 </div>
               </Panel>
               {problems ? (

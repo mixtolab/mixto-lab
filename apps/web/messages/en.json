@@ -2875,6 +2875,8 @@
       "checkFailed": "The page could not be checked.",
       "previewLabel": "Preview",
       "previewOf": "Preview of version {number}",
+      "weeklyHint": "The dates in {name} look weekly. If each point covers a week, choose Week and save. Otherwise the comparison keeps the exact dates and times.",
+      "comparisonUnit": "Comparison unit for {name}",
       "previewStale": "Save to see your changes.",
       "previewBroken": "The saved version cannot be drawn. Fix the code and save.",
       "saved": "Saved.",

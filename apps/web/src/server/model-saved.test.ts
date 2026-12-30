@@ -443,6 +443,23 @@ const calendarRule = async (name: string) => {
 };
 
 describe("las cifras", () => {
+  it("a saved copy uses the question's declared time level for period comparisons", async () => {
+    for (const level of ["day", "week", "month"]) {
+      const question = {
+        measures: ["venta"],
+        by: [{ dimension: "fecha", level }],
+        filters: [{ field: "fecha", op: "between", value: ["2026-09-01", "2026-09-30"] }],
+        compare: { kind: "previous_period" },
+      };
+      const live = await ask(ana, liveModel, question);
+      const saved = await ask(ana, savedModel, question);
+      expect(live.saved).toBeNull();
+      expect(saved.saved).toMatchObject({ late: false });
+      expect(saved.answer.rows.length).toBeGreaterThan(0);
+      expect(saved.answer).toEqual(live.answer);
+    }
+  });
+
   it("de las copias son las de la fuente, también juntando dos conexiones", {
     timeout: 300_000,
   }, async () => {
