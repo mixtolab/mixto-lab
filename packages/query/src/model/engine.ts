@@ -846,6 +846,7 @@ async function answerIn(engine: Engine): Promise<DataModelAnswer> {
   let restRow: number | null = null;
   /** The figures that cannot be given in the rest row. */
   const noRest = new Set<string>();
+  const rowsBeforeLimit = ordered.length;
   const { limit } = question;
   if (limit !== null && ordered.length > limit.count) {
     const top = ordered.slice(0, limit.count);
@@ -969,6 +970,7 @@ async function answerIn(engine: Engine): Promise<DataModelAnswer> {
       ...columns.map((_, at) => valueAt(line, row, at)),
     ]),
     restRow,
+    rowsBeforeLimit,
     comparison: period && {
       current: period.current,
       compared: period.fetch,

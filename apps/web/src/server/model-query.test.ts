@@ -36,9 +36,11 @@ import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import { createDiskFileStore, createPostgresCache, createResultCache } from "@mixto/platform";
 import { loadIntoPostgres, TABLES, type TableName } from "@mixto/reference-data";
 import { SHORT_CONFIG } from "@mixto/reference-data/testing";
+import type { WidgetResult } from "@mixto/widgets";
 import { mockRegistry } from "@mixto/widgets/testing";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { WidgetDataPart } from "@/lib/viewer/protocol";
 import { createComparisonRule } from "./comparison-rules";
 import { createConnection } from "./connections";
 import { createUserAttribute, setAttributeGrant, setDatasetAccess } from "./data-access";
@@ -822,6 +824,196 @@ describe("un widget de una página que pregunta al modelo", () => {
     expect((await data(beto)).get("w1")).toEqual(await expected(`s.region = '${region}'`));
   });
 
+  /**
+   * Made-up movements by category. One category is the empty text and another one is missing: they
+   * are not the same.
+   */
+  describe("with an empty-text category and a missing one", () => {
+    let categories: string;
+
+    beforeAll(async () => {
+      const movements = await publishedDataset(
+        "Movements by category",
+        `select * from (values (1, '', 10), (2, 'A', 20), (3, 'B', 30), (4, 'C', 40),
+           (5, null, 50)) as m (id, category, amount)`,
+        {
+          parameters: [],
+          columns: (
+            [
+              ["id", "integer"],
+              ["category", "text"],
+              ["amount", "integer"],
+            ] as const
+          ).map(([name, type]) => ({
+            name,
+            type,
+            label: null,
+            format: null,
+            decimals: null,
+            currency: null,
+            unit: null,
+            role: "dimension" as const,
+          })),
+          references: [],
+          summaryOf: null,
+        },
+      );
+      categories = await publishedModelOf("Categories", {
+        schemaVersion: 1,
+        tables: { movements: { kind: "rows", datasetId: movements, key: ["id"] } },
+        relations: {},
+        dimensions: {
+          category: { table: "movements", column: "category" },
+          code: { table: "movements", column: "id" },
+        },
+        hierarchies: {},
+        measures: {
+          total: { table: "movements", value: { kind: "aggregate", agg: "sum", column: "amount" } },
+        },
+        openTables: [],
+      });
+    });
+
+    /** Publishes a page with these widgets and returns their parts for some variables. */
+    async function parts(widgets: Record<string, unknown>[]) {
+      const made = await newPage(documentOf(widgets, categories));
+      const target = { workspaceId, pageId: made.page.id };
+      await publishPageVersion(pages(), ana, { ...target, versionId: made.version.id });
+      return async (variables: Record<string, unknown> = {}) => {
+        const served = await servePageData(
+          pages(),
+          ana,
+          target,
+          {
+            versionId: made.version.id,
+            widgets: widgets.map((widget) => String(widget.id)),
+            variables,
+            strict: true,
+          },
+          pageDataProvider(makeDeps(), ana, workspaceId, {
+            parallel: 4,
+            registerDenied: () => undefined,
+            runner,
+          }),
+        );
+        const found = new Map<string, WidgetDataPart>();
+        for await (const part of served) {
+          found.set(part.widget, part);
+        }
+        return found;
+      };
+    }
+
+    /** The results, when every widget has one. */
+    async function results(widgets: Record<string, unknown>[]) {
+      const read = await parts(widgets);
+      return async (variables?: Record<string, unknown>) =>
+        new Map(
+          [...(await read(variables))].map(([id, part]) => {
+            if (part.status !== "ok") throw new Error(`${id}: ${JSON.stringify(part)}`);
+            return [id, part.data.main] as const;
+          }),
+        );
+    }
+
+    const total = {
+      measures: ["total"],
+      by: [{ dimension: "category" }],
+      slots: { rows: ["category"], values: ["total"] },
+    };
+    const filtered = (op: string, value?: unknown) => ({
+      ...total,
+      filters: [{ field: "category", op, ...(value === undefined ? {} : { value }) }],
+    });
+    const literal = (value: unknown) => ({ kind: "value", value });
+    /** What the categories a widget received add up to, or `null` if it received none. */
+    const sum = (result: WidgetResult | undefined) =>
+      result === undefined || result.rows.length === 0
+        ? null
+        : result.rows.reduce((all, row) => all + Number(row[1]), 0);
+
+    it("applies a written empty text in the comparisons of a text", async () => {
+      const cases: [string, unknown, number][] = [
+        ["eq", "", 10],
+        ["ne", "", 90],
+        ["in", [""], 10],
+        ["not_in", [""], 90],
+      ];
+      const data = await results(
+        cases.map(([op, value], i) => table(`w${i}`, i * 4, filtered(op, literal(value)))),
+      );
+      const found = await data();
+      expect(cases.map(([op], i) => [op, sum(found.get(`w${i}`))])).toEqual(
+        cases.map(([op, , expected]) => [op, expected]),
+      );
+    });
+
+    it("refuses what a model cannot compare instead of leaving the filter out", async () => {
+      const onCode = (op: string, value: unknown) => ({
+        ...total,
+        filters: [{ field: "code", op, value: literal(value) }],
+      });
+      const cases = [
+        // A model has no order of texts, whatever the value.
+        ...["gt", "gte", "lt", "lte"].map((op) => filtered(op, literal(""))),
+        filtered("between", literal(["", ""])),
+        // The empty text is not a number.
+        ...["eq", "ne", "gt", "gte", "lt", "lte"].map((op) => onCode(op, "")),
+      ];
+      const read = await parts(cases.map((data, i) => table(`w${i}`, i * 4, data)));
+      const found = await read();
+      expect(cases.map((_, i) => found.get(`w${i}`))).toMatchObject(
+        cases.map(() => ({ status: "error", code: "validation_failed" })),
+      );
+    });
+
+    it("tells a written empty text from a variable with nothing chosen and from null", async () => {
+      // All in one page: none of them may be answered with the question of another.
+      const data = await results([
+        table("written", 0, filtered("eq", literal(""))),
+        table("variable", 4, filtered("eq", { kind: "variable", name: "zona" })),
+        table("missing", 8, filtered("is_null")),
+        table("none", 12, total),
+      ]);
+      const read = async (variables?: Record<string, unknown>) => {
+        const found = await data(variables);
+        return ["written", "variable", "missing", "none"].map((id) => sum(found.get(id)));
+      };
+      expect(await read()).toEqual([10, 150, 50, 150]);
+      expect(await read({ zona: null })).toEqual([10, 150, 50, 150]);
+      // An empty text control is nothing chosen.
+      expect(await read({ zona: "" })).toEqual([10, 150, 50, 150]);
+      expect(await read({ zona: "A" })).toEqual([10, 20, 50, 150]);
+    });
+
+    it("says how many groups there were before the limit", async () => {
+      const top = (count: number, rest: boolean) => ({
+        ...total,
+        sort: [{ field: "total", direction: "desc" }],
+        limit: { count, rest },
+      });
+      const data = await results([
+        table("cut", 0, top(1, false)),
+        table("rest", 4, top(1, true)),
+        table("exact", 8, top(5, true)),
+        table("wide", 12, top(100, false)),
+        table("nothing", 16, { ...top(1, true), ...filtered("eq", literal("Z")) }),
+        table("single", 20, { ...top(1, true), ...filtered("eq", literal("")) }),
+      ]);
+      const found = await data();
+      const shape = (id: string) => {
+        const result = found.get(id);
+        return [result?.rows.length, result?.restRow, result?.rowsBeforeLimit, result?.truncated];
+      };
+      expect(shape("cut")).toEqual([1, null, 5, false]);
+      expect(shape("rest")).toEqual([2, 1, 5, false]);
+      expect(shape("exact")).toEqual([5, null, 5, false]);
+      expect(shape("wide")).toEqual([5, null, 5, false]);
+      expect(shape("nothing")).toEqual([0, null, 0, false]);
+      expect(shape("single")).toEqual([1, null, 1, false]);
+    });
+  });
+
   it("dice qué cifras salen de una división, para escribirlas cortas", () => {
     const measure = (agg: "sum" | "avg") => ({
       table: "lineas",
@@ -844,6 +1036,7 @@ describe("un widget de una página que pregunta al modelo", () => {
         })),
         rows: [],
         restRow: null,
+        rowsBeforeLimit: 0,
         comparison: null,
         notices: [],
       },

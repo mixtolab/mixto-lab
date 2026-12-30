@@ -40,6 +40,7 @@ import {
 } from "@mixto/connectors";
 import {
   AppError,
+  filterOperand,
   isAppError,
   orderDependentFields,
   type PageFieldRole,
@@ -474,10 +475,6 @@ function sourceOf(columns: readonly ResultColumn[], cells: PackedCells): Source 
 
 type Test = (value: Cell) => boolean;
 
-/** Nothing chosen: the same as `variable_empty` in visibility (ADR 0151). */
-const isEmptyChoice = (value: unknown): boolean =>
-  value === null || value === "" || (Array.isArray(value) && value.length === 0);
-
 /**
  * Compares the value of a row with a value of the filter: it returns how the row stands with
  * respect to that value (less, equal or greater). `null` is a filter value that is not of that
@@ -679,17 +676,15 @@ function filterTest(
     return filter.op === "is_null" ? (value) => value === null : (value) => value !== null;
   }
   const { field, op } = filter;
-  let raw: unknown;
   if (filter.value.kind === "variable") {
     const { name } = filter.value;
     if (!Object.hasOwn(context.variables, name)) {
       throw shapeError("unknown_variable", { variable: name });
     }
-    raw = context.variables[name];
-    if (isEmptyChoice(raw)) return null;
-  } else {
-    raw = filter.value.value;
   }
+  const chosen = filterOperand(filter.value, context.variables);
+  if (chosen === null) return null;
+  const raw = chosen.value;
   if (type === "json" || type === "binary") throw shapeError("wrong_type", { field });
   const operand = (value: unknown): Against => {
     const against = operandOf(type, value, tools);
