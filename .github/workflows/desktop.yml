@@ -17,7 +17,8 @@ jobs:
   publish:
     name: Mac with an Apple chip
     runs-on: macos-15
-    timeout-minutes: 45
+    # Apple usually answers in minutes, but each of the two times may take up to half an hour.
+    timeout-minutes: 120
     permissions:
       contents: write
     steps:
@@ -43,10 +44,57 @@ jobs:
       - run: pnpm --filter @mixto/db build:migrate
       - run: pnpm --filter @mixto/desktop run runtime
       - run: pnpm --filter @mixto/desktop run app --version "$VERSION"
+      # After compiling, so that nothing of what is compiled runs with the certificate at hand. Without any of the
+      # secrets it publishes as before: updates and no disk image. With only some, it stops.
+      - name: The certificate of Apple
+        env:
+          CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.MAC_NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.MAC_NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.MAC_NOTARY_ISSUER }}
+        run: |
+          if [ -z "$CERTIFICATE$CERTIFICATE_PASSWORD$NOTARY_KEY$NOTARY_KEY_ID$NOTARY_ISSUER" ]; then
+            echo "::warning::Without the secrets of Apple there is no disk image: only installed apps can use this version"
+            exit 0
+          fi
+          umask 077
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(openssl rand -hex 24)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)"
+          [ -n "$identity" ] || { echo "MAC_CERTIFICATE has no Developer ID Application certificate"; exit 1; }
+          if [ -n "$NOTARY_KEY" ]; then printf '%s' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"; fi
+          {
+            echo "MAC_SIGNING_IDENTITY=$identity"
+            echo "MAC_NOTARY_KEY_FILE=${NOTARY_KEY:+$RUNNER_TEMP/notary.p8}"
+            echo "MAC_NOTARY_KEY_ID=$NOTARY_KEY_ID"
+            echo "MAC_NOTARY_ISSUER=$NOTARY_ISSUER"
+          } >> "$GITHUB_ENV"
+      - name: Sign for any Mac
+        if: env.MAC_SIGNING_IDENTITY != ''
+        run: pnpm --filter @mixto/desktop run sign
       - run: pnpm --filter @mixto/desktop run pack --version "$VERSION"
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.DESKTOP_SIGNING_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.DESKTOP_SIGNING_KEY_PASSWORD }}
+      # What another Mac will ask itself when opening it, asked here before anyone downloads it.
+      - name: The disk image
+        if: env.MAC_SIGNING_IDENTITY != ''
+        working-directory: apps/desktop
+        run: |
+          pnpm run dmg
+          cd src-tauri/target/release
+          spctl --assess --type execute -vv "bundle/macos/Mixto Lab.app"
+          spctl --assess --type open --context context:primary-signature -vv dmg/*.dmg
+          mv dmg/*.dmg update/
       # First the package and then the notice: an installed app never reads of a version it cannot bring.
       - name: Publish
         working-directory: apps/desktop/src-tauri/target/release/update
@@ -54,7 +102,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --title "Desktop app $VERSION" --verify-tag --generate-notes ./*.app.tar.gz ./*.sig
+          gh release create "$GITHUB_REF_NAME" --title "Desktop app $VERSION" --verify-tag --generate-notes \
+            $(ls ./*.app.tar.gz ./*.sig ./*.dmg 2> /dev/null)
           gh release view desktop-latest > /dev/null 2>&1 || gh release create desktop-latest --prerelease \
             --title "Desktop app: updates" --notes "What the installed apps read to know the last version."
+          # The page of the project links to this one, which always has the same address.
+          for image in ./*.dmg; do
+            if [ -e "$image" ]; then gh release upload desktop-latest "$image" --clobber; fi
+          done
           gh release upload desktop-latest latest.json --clobber
