@@ -68,6 +68,21 @@ test("on a phone, one click leaves a drawn page and the home stops offering it",
   await walk(page);
 });
 
+test("the page just made is already in the menu, and the bar above says where one is", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await completarPrimerArranque(page);
+  await openSample(page);
+  // Without loading the page again: the menu belongs to the frame, which was there from before.
+  const menu = page.getByRole("navigation", { name: "Navegación principal" });
+  await expect(menu.getByRole("link", { name: "Metas del trimestre" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(page.getByRole("banner").getByText("Metas del trimestre")).toBeVisible();
+});
+
 test("the stores have their place before the data arrive, and keep it", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await completarPrimerArranque(page);

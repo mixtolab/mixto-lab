@@ -29,6 +29,9 @@ export function SamplePanel({ slug }: { slug: string }) {
     if (created?.success) {
       // It stays busy until the page opens: a second click would create another sample.
       router.push(pageHref(slug, created.data.page));
+      // The menu is in the frame, which stays from one screen to the next: without this, the page
+      // just made is not in it until everything is loaded again.
+      router.refresh();
       return;
     }
     setState("failed");
