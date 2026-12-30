@@ -1,6 +1,13 @@
 import { resetInstallation } from "./db";
 import { expect, test } from "./fixtures";
-import { aceptarInvitacion, completarPrimerArranque, ESPACIO, INVITADO, invitar } from "./helpers";
+import {
+  aceptarInvitacion,
+  completarPrimerArranque,
+  ESPACIO,
+  enElInicio,
+  INVITADO,
+  invitar,
+} from "./helpers";
 
 test.beforeEach(async () => {
   await resetInstallation();
@@ -29,9 +36,7 @@ test("invitar y aceptar: la invitada crea su cuenta con el enlace, entra con su 
     paginaInvitada.getByText(`Te invitaron como Editor con el correo ${INVITADO.correo}`),
   ).toBeVisible();
   await aceptarInvitacion(paginaInvitada, enlace, INVITADO);
-  await expect(
-    paginaInvitada.getByRole("heading", { name: `Te damos la bienvenida a ${ESPACIO.nombre}` }),
-  ).toBeVisible();
+  await enElInicio(paginaInvitada, INVITADO);
 
   // Appears among the members with the invited role and is no longer pending.
   await page.goto(`/w/${ESPACIO.direccion}/settings/members`);

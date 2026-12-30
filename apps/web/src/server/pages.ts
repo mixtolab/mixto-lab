@@ -33,10 +33,12 @@ import {
   PAGE_SLUG_PATTERN,
   PAGE_TITLE_NAME_MAX_LENGTH,
   type Page,
+  type PageIcon,
   type PageProblem,
   pageComparisonRuleNames,
   pageDatasetsInUse,
   pageDocument,
+  pageIconOf,
   validatePage,
 } from "@mixto/core";
 import { dataModelDatasetIds } from "@mixto/core/data-model";
@@ -112,6 +114,8 @@ export interface PageSummary {
   name: string;
   slug: string;
   folder: string | null;
+  /** The one it was given; without it, the common one. */
+  icon?: PageIcon;
   published: { versionId: string; number: number } | null;
   /** The number of the last saved version. null for whoever does not edit pages. */
   latestNumber: number | null;
@@ -627,6 +631,7 @@ async function summaries(
       name: r.name,
       slug: r.slug,
       folder: r.folder,
+      ...withIcon(r.icon),
       published:
         r.publishedVersionId === null || number === undefined
           ? null
@@ -634,6 +639,11 @@ async function summaries(
       latestNumber: latest.get(r.id) ?? null,
     };
   });
+}
+
+function withIcon(stored: string | null): { icon?: PageIcon } {
+  const icon = pageIconOf(stored);
+  return icon === undefined ? {} : { icon };
 }
 
 /** The pages the person sees, in the order of the list. */
@@ -819,6 +829,7 @@ export interface NewPage extends Cancellable {
   name: string;
   slug: string;
   folder?: string | null | undefined;
+  icon?: PageIcon | null | undefined;
   document: unknown;
   note?: string | null | undefined;
 }
@@ -859,6 +870,7 @@ export async function createPage(
           name,
           slug,
           folder,
+          icon: input.icon ?? null,
           createdBy: actor.userId,
         })
         .returning();
@@ -873,7 +885,15 @@ export async function createPage(
         after: { name, slug, folder, versionId: version.id },
       });
       return {
-        page: { id: row.id, name, slug, folder, published: null, latestNumber: 1 },
+        page: {
+          id: row.id,
+          name,
+          slug,
+          folder,
+          ...withIcon(row.icon),
+          published: null,
+          latestNumber: 1,
+        },
         version: await versionSummary(tx, version, null),
         check: result.check,
       };
@@ -963,12 +983,14 @@ export async function savePageVersion(
 export interface PageRename extends PageTarget, Cancellable {
   name: string;
   folder?: string | null | undefined;
+  /** `null` takes it away; without it, it stays as it is. */
+  icon?: PageIcon | null | undefined;
   /** What whoever asks was seeing: their list may be from a while ago. */
   from: { name: string; folder: string | null };
 }
 
 /**
- * Changes the name and the folder; not the address, which is what others have saved. The title that
+ * Changes the name, the folder and the icon; not the address, which is what others have saved. The title that
  * is drawn belongs to the document and is born the same as the name: if nobody changed it, it
  * follows it with a new version, which like any version is seen only on publishing it (ADR 0252).
  */
@@ -1000,7 +1022,10 @@ export async function renamePage(
   return deps.db.transaction(async (tx) => {
     const current = await assertPage(tx, actor, "page.edit", input.workspaceId, input.pageId);
     const row = await findRow(tx, input, true);
-    if (row.name === name && row.folder === folder) return { retitled: false };
+    const icon = input.icon === undefined ? row.icon : input.icon;
+    if (row.name === name && row.folder === folder && row.icon === icon) {
+      return { retitled: false };
+    }
     // Whoever asks changes what they were seeing, and what was checked came from `before`: if
     // another person changed something since then, it is rejected instead of undoing their change.
     const { from } = input;
@@ -1018,15 +1043,27 @@ export async function renamePage(
       await assertReadsReferences(tx, current, row.workspaceId, result.doc);
       versionId = (await insertVersion(tx, actor, row, base + 1, document, result.doc, null)).id;
     }
-    await tx.update(page).set({ name, folder, updatedAt: new Date() }).where(eq(page.id, row.id));
+    await tx
+      .update(page)
+      .set({ name, folder, icon, updatedAt: new Date() })
+      .where(eq(page.id, row.id));
     await recordAudit(tx, {
       workspaceId: row.workspaceId,
       actorId: actor.userId,
       action: "page.renamed",
       entityType: "page",
       entityId: row.id,
-      before: { name: row.name, folder: row.folder },
-      after: { name, folder, ...(versionId === undefined ? {} : { versionId }) },
+      before: {
+        name: row.name,
+        folder: row.folder,
+        ...(icon === row.icon ? {} : { icon: row.icon }),
+      },
+      after: {
+        name,
+        folder,
+        ...(icon === row.icon ? {} : { icon }),
+        ...(versionId === undefined ? {} : { versionId }),
+      },
     });
     return { retitled: versionId !== undefined };
   });

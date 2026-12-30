@@ -155,6 +155,15 @@ function viewWidget(prepared: PreparedWidget, slugs: ReadonlyMap<string, string>
   };
 }
 
+/**
+ * A widget drawn on its own, outside its page (the home, ADR 0306): nothing of the page changes on
+ * touching it, so it carries no interactions.
+ */
+export const loneWidget = (prepared: PreparedWidget): ViewWidget => ({
+  ...viewWidget(prepared, new Map()),
+  interactions: [],
+});
+
 /** The dates the page is showing today in the workspace's time zone (ADR 0297). */
 async function periodOf(
   db: Database,
@@ -181,7 +190,10 @@ export type VariableResolver = (published: Page) => VariableResolution;
  * The variables as the browser receives them, sorted by name: the document is saved in a `jsonb`,
  * which does not keep the order of the keys, and the address has to be written always the same.
  */
-function viewVariables(declared: Page["variables"], values: PageVariableValues): ViewVariable[] {
+export function viewVariables(
+  declared: Page["variables"],
+  values: PageVariableValues,
+): ViewVariable[] {
   const defaults = defaultValues(declared);
   return Object.entries(declared)
     .sort(([a], [b]) => (a < b ? -1 : 1))

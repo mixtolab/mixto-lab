@@ -26,10 +26,10 @@ password, and whoever forgot theirs recovers it with a link.
 ## How to drive it
 
 - **First run.** All in a single batch: the form does not survive into the next batch.
-  `V manejar --como ana abrir ruta=/setup + llenar etiqueta=@setup.ownerName "valor=Ana Prueba" + llenar etiqueta=@setup.email valor=ana@ejemplo.test + llenar etiqueta=@setup.password valor=clave-larga-inventada-1 + llenar etiqueta=@setup.passwordConfirm valor=clave-larga-inventada-1 + llenar etiqueta=@forms.workspace.name "valor=Espacio de prueba" + elegir etiqueta=@forms.workspace.currency opcion=CLP + clic rol=button nombre=@setup.submit + ver rol=heading "nombre=@home.welcome{workspace=Espacio de prueba}"`
+  `V manejar --como ana abrir ruta=/setup + llenar etiqueta=@setup.ownerName "valor=Ana Prueba" + llenar etiqueta=@setup.email valor=ana@ejemplo.test + llenar etiqueta=@setup.password valor=clave-larga-inventada-1 + llenar etiqueta=@setup.passwordConfirm valor=clave-larga-inventada-1 + llenar etiqueta=@forms.workspace.name "valor=Espacio de prueba" + elegir etiqueta=@forms.workspace.currency opcion=CLP + clic rol=button nombre=@setup.submit + ver rol=heading nombre=Ana parcial=si`
   The workspace greeting is shown. Second view: `V base "select count(*) from workspace"` gives 1.
 - **Sign out.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba + clic rol=button nombre=@shell.userMenu + clic rol=menuitem nombre=@auth.signOut + ver rol=heading nombre=@auth.signIn.title`
-- **Sign in.** `V manejar --como ana abrir ruta=/login + llenar etiqueta=@auth.signIn.email valor=ana@ejemplo.test + llenar etiqueta=@auth.signIn.password valor=clave-larga-inventada-1 + clic rol=button nombre=@auth.signIn.submit + ver rol=heading "nombre=@home.welcome{workspace=Espacio de prueba}"`
+- **Sign in.** `V manejar --como ana abrir ruta=/login + llenar etiqueta=@auth.signIn.email valor=ana@ejemplo.test + llenar etiqueta=@auth.signIn.password valor=clave-larga-inventada-1 + clic rol=button nombre=@auth.signIn.submit + ver rol=heading nombre=Ana parcial=si`
 - **Forgot.** `V manejar --como nadie abrir ruta=/login + clic rol=link nombre=@auth.signIn.forgot + ver rol=heading nombre=@auth.forgot.title`
 - **New password.** With the link saved as `{{clave}}` (recipe in [members](members.md)):
   `V manejar --como olvido abrir "ruta={{clave}}" + ver rol=heading nombre=@auth.reset.title`

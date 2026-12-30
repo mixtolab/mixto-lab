@@ -22,7 +22,7 @@ screen and `{{nombre}}` uses it later, also from another session.
 
 - **Invite.** The link is shown only once: it is saved in the same batch.
   `V manejar --como ana abrir ruta=/w/espacio-de-prueba/settings/members + llenar etiqueta=@settings.invitations.email valor=beto@ejemplo.test + elegir etiqueta=@settings.invitations.role opcion=@roles.viewer + clic rol=button nombre=@settings.invitations.submit + guardar etiqueta=@settings.invitations.link como=enlace + ver texto=beto@ejemplo.test parcial=si`
-- **Accept.** `V manejar --como beto abrir "ruta={{enlace}}" + llenar etiqueta=@invite.name "valor=Beto Prueba" + llenar etiqueta=@invite.password valor=otra-clave-inventada-22 + llenar etiqueta=@invite.passwordConfirm valor=otra-clave-inventada-22 + clic rol=button nombre=@invite.accept + ver rol=heading "nombre=@home.welcome{workspace=Espacio de prueba}"`
+- **Accept.** `V manejar --como beto abrir "ruta={{enlace}}" + llenar etiqueta=@invite.name "valor=Beto Prueba" + llenar etiqueta=@invite.password valor=otra-clave-inventada-22 + llenar etiqueta=@invite.passwordConfirm valor=otra-clave-inventada-22 + clic rol=button nombre=@invite.accept + ver rol=heading nombre=Beto parcial=si`
 - **Second view.** `V base "select u.email, m.role from member m join \"user\" u on u.id = m.user_id order by 1"`
 - **Without permission.** With Beto as a viewer: `V manejar --como beto abrir ruta=/w/espacio-de-prueba/settings/members + ver rol=heading nombre=@states.forbiddenTitle`
 - **Password link.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba/settings/members + clic rol=button "nombre=@settings.members.resetLinkFor{name=Beto Prueba}" + guardar etiqueta=@settings.members.resetLinkLabel como=clave`

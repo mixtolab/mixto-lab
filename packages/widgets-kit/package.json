@@ -24,6 +24,7 @@
     "./entrance-stage": "./src/entrance-stage.tsx",
     "./figure": "./src/figure.tsx",
     "./filter-chip": "./src/filter-chip.tsx",
+    "./lead-figures": "./src/lead-figures.ts",
     "./legend": "./src/legend.tsx",
     "./name": "./src/name.ts",
     "./numbers": "./src/numbers.ts",

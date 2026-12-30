@@ -5,7 +5,8 @@ format, currency and start of the week).
 
 ## What it covers
 
-- `home`: the greeting, the workspace's figures, the first steps and what there is to open.
+- `home`: one page by its figures or its first chart, the other pages and what is left to do; without
+  pages, the sources to connect and the first steps.
 - `frame`: side bar, top bar, search box and the create menu.
 - `settings`: the entry to Settings, which leads to the first section the role allows.
 - `general`: change the workspace's details.
@@ -20,7 +21,7 @@ format, currency and start of the week).
 
 ## How to drive it
 
-- **Home.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba + ver rol=heading "nombre=@home.welcome{workspace=Espacio de prueba}"`
+- **Home.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba + ver rol=heading nombre=Ana parcial=si`
 - **Search box.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba + tecla tecla=Control+k + ver rol=dialog nombre=@shell.search.title`
 - **Create.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba + clic rol=button nombre=@shell.create.label + ver rol=menuitem nombre=@shell.create.connection`
 - **General.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba/settings/general + ver etiqueta=@forms.workspace.name`
@@ -29,6 +30,9 @@ format, currency and start of the week).
 
 ## Pitfalls
 
+- The greeting of the home goes by the hour of the workspace: ask for the person's name, not for the
+  whole sentence.
+- The figures of the home arrive after the page: wait for one with `ver`.
 - The time zone and currency lists are very long: in the terminal they come out summarized, and whole
   in the evidence.
 - In the top bar, the search box says `@shell.search.open` and the search boxes of the lists,

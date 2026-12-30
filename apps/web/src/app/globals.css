@@ -173,6 +173,34 @@
     var(--mx-border-thin)
   );
 }
+/*
+ * The home arrives in the order it is read (ADR 0306): a block after the other, and inside them a
+ * row after the other. With reduced motion the durations of the theme are zero.
+ */
+@utility enter-block {
+  animation: enter-up var(--mx-duration-slow) var(--mx-ease-enter) backwards;
+  animation-delay: calc(var(--mx-duration-slow) * 0.12 * (sibling-index() - 1));
+}
+@utility enter-row {
+  animation: enter-up var(--mx-duration-slow) var(--mx-ease-enter) backwards;
+  animation-delay: calc(var(--mx-duration-slow) * 0.07 * (sibling-index() + 1));
+}
+/* A bar grows from its base, one after the other. */
+@utility grow-bar {
+  transform-origin: bottom;
+  animation: grow-bar var(--mx-duration-slow) var(--mx-ease-enter) backwards;
+}
+@keyframes grow-bar {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes enter-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
 @utility border-b-thick {
   border-bottom-style: var(--tw-border-style, solid);
   border-bottom-width: var(--mx-border-thick);

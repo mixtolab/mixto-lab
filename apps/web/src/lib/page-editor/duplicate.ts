@@ -2,6 +2,7 @@
  * Duplicating a page (ADR 0252) is creating another with the last saved of the first, through the
  * same routes there already are: that way the permissions and the check are those of creating.
  */
+import type { PageIcon } from "@mixto/core";
 import type { PageApiResult, PageClient } from "./client";
 import { numberedSlug, slugFromName } from "./document";
 
@@ -11,7 +12,7 @@ const ADDRESS_ATTEMPTS = 50;
 export async function duplicatePage(
   client: Pick<PageClient, "versions" | "version" | "create">,
   source: { id: string; name: string },
-  copy: { name: string; folder: string | null },
+  copy: { name: string; folder: string | null; icon?: PageIcon | null },
 ): Promise<PageApiResult<{ id: string }>> {
   const versions = await client.versions(source.id);
   if (!versions.ok) return versions;

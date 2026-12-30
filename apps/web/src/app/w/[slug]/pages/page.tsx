@@ -11,22 +11,11 @@ import { buttonPrimary } from "@/components/state-panel";
 import { StatusChip } from "@/components/status-chip";
 import { workspaceHref } from "@/lib/nav";
 import { pageHref } from "@/lib/page-href";
+import { PAGE_STATUS_TONES, pageStatus } from "@/lib/page-status";
 import { getWorkspaceContext } from "@/server/access";
 import { getPageDeps } from "@/server/page-api";
 import { favoritePageIds } from "@/server/page-favorites";
-import { listDeletedPages, listPages, type PageSummary } from "@/server/pages";
-
-type Status = "draft" | "published" | "changes";
-
-const statusOf = (page: PageSummary): Status => {
-  if (page.published === null) return "draft";
-  // `latestNumber` only reaches whoever edits: for the others, a published one is published.
-  return page.latestNumber !== null && page.latestNumber > page.published.number
-    ? "changes"
-    : "published";
-};
-
-const TONES = { draft: "neutral", published: "success", changes: "warning" } as const;
+import { listDeletedPages, listPages } from "@/server/pages";
 
 const first = (value: string | string[] | undefined) =>
   (Array.isArray(value) ? value[0] : value)?.slice(0, 200) ?? "";
@@ -58,7 +47,7 @@ export default async function PagesList({
     (p) =>
       (search === "" || fold(p.name).includes(fold(search))) &&
       (folder === "" || p.folder === folder || p.folder?.startsWith(`${folder}/`) === true) &&
-      (status === "" || statusOf(p) === status),
+      (status === "" || pageStatus(p) === status),
   );
   // Favorites first, so a phone finds them without a sidebar (ADR 0299).
   shown.sort((a, b) => Number(favorites.has(b.id)) - Number(favorites.has(a.id)));
@@ -154,13 +143,13 @@ export default async function PagesList({
             </thead>
             <tbody>
               {shown.map((p) => {
-                const state = statusOf(p);
+                const state = pageStatus(p);
                 const edit = workspaceHref(slug, `/pages/${p.id}`);
                 return (
                   <tr key={p.id} className="border-t hover:bg-muted">
                     <td className="px-4 py-2.5">
                       <div className="flex items-center gap-3">
-                        <PageTile slug={p.slug} large />
+                        <PageTile slug={p.slug} icon={p.icon} large />
                         <Link
                           href={state === "draft" ? edit : pageHref(slug, p.slug)}
                           className="font-emphasis hover:underline"
@@ -184,7 +173,7 @@ export default async function PagesList({
                     {editor ? (
                       <>
                         <td className="px-4 py-2.5">
-                          <StatusChip tone={TONES[state]}>{t(state)}</StatusChip>
+                          <StatusChip tone={PAGE_STATUS_TONES[state]}>{t(state)}</StatusChip>
                         </td>
                         <td className="px-4 py-2.5 text-right">
                           <div className="flex items-center justify-end gap-2">
@@ -201,6 +190,7 @@ export default async function PagesList({
                                 id: p.id,
                                 name: p.name,
                                 folder: p.folder,
+                                icon: p.icon ?? null,
                                 published: p.published !== null,
                               }}
                             />

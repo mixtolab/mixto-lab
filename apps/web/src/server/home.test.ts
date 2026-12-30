@@ -4,11 +4,20 @@
  */
 
 import { type Actor, OWNER_ROLE, uuidv7 } from "@mixto/core";
-import { connection, type Database, dataset, page } from "@mixto/db";
+import {
+  connection,
+  type Database,
+  dataset,
+  datasetCopy,
+  datasetSaved,
+  page,
+  pageVersion,
+  queryRun,
+} from "@mixto/db";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { getHomeCounts, getHomeProgress } from "./home";
+import { getHomeDatasets, getHomePageDetails, getHomeProgress } from "./home";
 import { addMember, insertUser, insertWorkspace } from "./test-helpers";
 
 let t: TestDatabase;
@@ -55,29 +64,24 @@ async function newConnection(id: string, deleting = false): Promise<string> {
   return c.id;
 }
 
-async function newDataset(id: string, connectionId: string): Promise<void> {
-  await db.insert(dataset).values({ workspaceId: id, connectionId, name: `Ventas ${uuidv7()}` });
+async function newDataset(id: string, connectionId: string, name?: string): Promise<string> {
+  const [row] = await db
+    .insert(dataset)
+    .values({ workspaceId: id, connectionId, name: name ?? `Ventas ${uuidv7()}` })
+    .returning();
+  if (!row) throw new Error("no dataset");
+  return row.id;
 }
 
-async function newPage(id: string): Promise<void> {
+async function newPage(id: string, name?: string): Promise<string> {
   const slug = `p-${uuidv7().slice(-12)}`;
-  await db.insert(page).values({ workspaceId: id, name: `Página ${slug}`, slug });
+  const [row] = await db
+    .insert(page)
+    .values({ workspaceId: id, name: name ?? `Página ${slug}`, slug })
+    .returning();
+  if (!row) throw new Error("no page");
+  return row.id;
 }
-
-describe("las cifras de la portada", () => {
-  it("cuentan solo lo del espacio, sin lo que se está quitando, y solo a quien puede verlo", async () => {
-    const c = await newConnection(workspaceId);
-    await newConnection(workspaceId, true);
-    await newConnection(otherWorkspaceId);
-    await newDataset(workspaceId, c);
-    await newDataset(workspaceId, c);
-    expect(await getHomeCounts(db, admin, workspaceId)).toEqual({ connections: 1, datasets: 2 });
-    expect(await getHomeCounts(db, viewer, workspaceId)).toEqual({
-      connections: null,
-      datasets: null,
-    });
-  });
-});
 
 describe("el avance de la portada", () => {
   it("un espacio vacío no tiene nada hecho", async () => {
@@ -147,5 +151,145 @@ describe("el avance de la portada", () => {
       hasDatasets: null,
       hasPages: null,
     });
+  });
+});
+
+const MINUTE = 60_000;
+const NOW = new Date("2026-05-10T12:00:00Z");
+const ago = (minutes: number) => new Date(NOW.getTime() - minutes * MINUTE);
+
+describe("the last version of each page of the home", () => {
+  const version = (pageId: string, number: number, authorId: string | null, at: Date) =>
+    db.insert(pageVersion).values({
+      workspaceId,
+      pageId,
+      number,
+      schemaVersion: 1,
+      document: { schemaVersion: 1 },
+      datasetIds: [],
+      authorId,
+      createdAt: at,
+    });
+
+  it("its last version and when it was saved", async () => {
+    const id = await newPage(workspaceId);
+    await version(id, 1, admin.userId, ago(30));
+    await version(id, 2, editor.userId, ago(20));
+    const orphan = await newPage(workspaceId);
+    await version(orphan, 1, null, ago(5));
+    const details = await getHomePageDetails(db, editor, workspaceId, [id, orphan]);
+    expect(details.get(id)).toMatchObject({ number: 2, savedAt: ago(20) });
+    expect(details.get(orphan)).toMatchObject({ number: 1 });
+  });
+
+  it("nothing for whoever only reads, nor of a deleted page or of another workspace", async () => {
+    const id = await newPage(workspaceId);
+    await version(id, 1, admin.userId, ago(1));
+    const elsewhere = await newPage(otherWorkspaceId);
+    expect((await getHomePageDetails(db, viewer, workspaceId, [id])).size).toBe(0);
+    expect([...(await getHomePageDetails(db, admin, workspaceId, [id, elsewhere])).keys()]).toEqual(
+      [id],
+    );
+    await db.update(page).set({ deletedAt: new Date() }).where(eq(page.id, id));
+    expect((await getHomePageDetails(db, admin, workspaceId, [id])).size).toBe(0);
+  });
+});
+
+describe("how the data of the home are", () => {
+  let source: string;
+  beforeEach(async () => {
+    source = await newConnection(workspaceId);
+  });
+  const run = (datasetId: string, at: Date, rest: Partial<typeof queryRun.$inferInsert> = {}) =>
+    db.insert(queryRun).values({
+      workspaceId,
+      origin: "page",
+      datasetId,
+      datasetVersion: 1,
+      status: "succeeded",
+      durationMs: 5,
+      createdAt: at,
+      ...rest,
+    });
+  const broken = { status: "failed", errorCode: "source_error", errorClass: "timeout" } as const;
+  const states = async () =>
+    (await getHomeDatasets(db, editor, workspaceId, NOW)).map(({ name, state, readAt }) => [
+      name,
+      state,
+      readAt?.toISOString() ?? null,
+    ]);
+
+  it("a live one is as of its last read from the source, not from the cache", async () => {
+    const id = await newDataset(workspaceId, source, "Pedidos");
+    await run(id, ago(60));
+    await run(id, ago(5), { fromCache: true });
+    expect(await states()).toEqual([["Pedidos", "ok", ago(60).toISOString()]]);
+  });
+
+  it("the one whose last read failed goes first; if it was read later, it is well again", async () => {
+    const well = await newDataset(workspaceId, source, "Bien");
+    const bad = await newDataset(workspaceId, source, "Mal");
+    await run(well, ago(30), broken);
+    await run(well, ago(3));
+    await run(bad, ago(90));
+    await run(bad, ago(50), broken);
+    expect(await states()).toEqual([
+      ["Mal", "failed", ago(90).toISOString()],
+      ["Bien", "ok", ago(3).toISOString()],
+    ]);
+  });
+
+  it("neither a draft that fails nor a value that does not fit count as stopped data", async () => {
+    const id = await newDataset(workspaceId, source, "Nuevo");
+    await run(id, ago(2), { ...broken, datasetVersion: null });
+    await run(id, ago(1), { status: "failed", errorCode: "validation_failed" });
+    expect(await states()).toEqual([["Nuevo", "ok", null]]);
+  });
+
+  it("a saved one is as of its copy: late past what is expected of it, failed if it did not refresh", async () => {
+    const save = async (name: string, minutes: number, rest: object) => {
+      const id = await newDataset(workspaceId, source, name);
+      const [copy] = await db
+        .insert(datasetCopy)
+        .values({
+          workspaceId,
+          datasetId: id,
+          datasetVersion: 1,
+          fingerprint: "f",
+          columns: { schemaVersion: 1 },
+          positionColumn: "n",
+          rowCount: 21504,
+          bytes: 10,
+          readAt: ago(minutes),
+        })
+        .returning();
+      if (!copy) throw new Error("no copy");
+      await db.insert(datasetSaved).values({
+        datasetId: id,
+        workspaceId,
+        enabled: true,
+        fallback: "source",
+        copyId: copy.id,
+        ...rest,
+      });
+    };
+    await save("Al día", 10, { expectedSeconds: 3600 });
+    await save("Atrasado", 61, { expectedSeconds: 3600 });
+    await save("Sin plazo", 9000, {});
+    await save("Caído", 20, { failedAt: ago(1), error: { code: "source_error" } });
+    const list = await getHomeDatasets(db, editor, workspaceId, NOW);
+    expect(list.map(({ name, state, saved }) => [name, state, saved])).toEqual([
+      ["Caído", "failed", true],
+      ["Atrasado", "late", true],
+      ["Al día", "ok", true],
+      ["Sin plazo", "ok", true],
+    ]);
+  });
+
+  it("nothing for whoever does not query, nor of another workspace", async () => {
+    await newDataset(workspaceId, source);
+    await newDataset(otherWorkspaceId, await newConnection(otherWorkspaceId));
+    expect(await getHomeDatasets(db, viewer, workspaceId, NOW)).toEqual([]);
+    expect(await getHomeDatasets(db, editor, workspaceId, NOW)).toHaveLength(1);
   });
 });

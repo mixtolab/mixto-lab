@@ -2,6 +2,7 @@
  * What the page screens use to talk to the routes (ADR 0159): the same any other client uses. Every
  * failure comes back as a value with its code and reason, never as an exception.
  */
+import type { PageIcon } from "@mixto/core";
 import { z } from "zod";
 import {
   createdPageDto,
@@ -75,8 +76,13 @@ async function request<S extends z.ZodType>(
 export function createPageClient(slug: string) {
   const base = `/api/w/${encodeURIComponent(slug)}/pages`;
   return {
-    create: (body: { name: string; slug: string; folder: string | null; document: unknown }) =>
-      request(createdPageDto, base, { method: "POST", body }),
+    create: (body: {
+      name: string;
+      slug: string;
+      folder: string | null;
+      icon?: PageIcon | null;
+      document: unknown;
+    }) => request(createdPageDto, base, { method: "POST", body }),
     validate: (pageId: string, document: unknown, signal: AbortSignal) =>
       request(pageValidationDto, `${base}/validate`, {
         method: "POST",
@@ -98,6 +104,7 @@ export function createPageClient(slug: string) {
       body: {
         name: string;
         folder: string | null;
+        icon?: PageIcon | null;
         from: { name: string; folder: string | null };
       },
     ) => request(pageRenamedDto, `${base}/${pageId}`, { method: "PATCH", body }),

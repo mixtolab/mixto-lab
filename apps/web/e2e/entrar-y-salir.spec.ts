@@ -1,6 +1,13 @@
 import { resetInstallation } from "./db";
 import { expect, test } from "./fixtures";
-import { completarPrimerArranque, ESPACIO, entrar, PROPIETARIO, salir } from "./helpers";
+import {
+  completarPrimerArranque,
+  ESPACIO,
+  enElInicio,
+  entrar,
+  PROPIETARIO,
+  salir,
+} from "./helpers";
 
 test.beforeEach(async () => {
   await resetInstallation();
@@ -26,9 +33,7 @@ test("entrar y salir: sin sesión no se ve el espacio, con la clave correcta se 
   // The correct password gets into the workspace.
   await entrar(page, PROPIETARIO);
   await page.waitForURL(`**/w/${ESPACIO.direccion}`);
-  await expect(
-    page.getByRole("heading", { name: `Te damos la bienvenida a ${ESPACIO.nombre}` }),
-  ).toBeVisible();
+  await enElInicio(page, PROPIETARIO);
 
   // Signing out really closes the session: going back does not open the workspace.
   await salir(page);

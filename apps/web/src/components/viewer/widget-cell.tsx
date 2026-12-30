@@ -117,6 +117,8 @@ export interface WidgetCellProps {
   readonly imageSource?: ((widget: string, image: string, row?: number) => string) | undefined;
   /** The dates the page is showing (ADR 0297). */
   readonly period?: WidgetPeriod | null | undefined;
+  /** It goes inside a panel that already is its card (the home, ADR 0306). */
+  readonly inPanel?: boolean | undefined;
 }
 
 /**
@@ -142,7 +144,15 @@ export const BARE_CELL_SURFACE = "page" satisfies ChartSurface;
 export const PLAIN_CELL_CLASS = "flex min-w-0 flex-col gap-3 break-words";
 export const PLAIN_CELL_SURFACE = "page" satisfies ChartSurface;
 
+/**
+ * Inside a panel: the padding of a card without its line, and room for a chart or a few rows. Its
+ * padding is that of the header of the panel, so both start on the same line.
+ */
+export const PANEL_CELL_CLASS =
+  "flex min-h-92 min-w-0 flex-col gap-3 break-words p-card [--mx-card-padding:--spacing(4)]";
+
 const FRAMES = {
+  panel: { className: PANEL_CELL_CLASS, surface: CELL_SURFACE },
   card: { className: CELL_CLASS, surface: CELL_SURFACE },
   plain: { className: PLAIN_CELL_CLASS, surface: PLAIN_CELL_SURFACE },
   bare: { className: BARE_CELL_CLASS, surface: BARE_CELL_SURFACE },
@@ -155,12 +165,20 @@ export function WidgetCell(props: WidgetCellProps) {
   const near = useNearViewport(ref);
   const bare = widget.frame === "bare";
   // Anything that does not say otherwise is a card.
-  const frame = bare ? FRAMES.bare : widget.frame === "plain" ? FRAMES.plain : FRAMES.card;
+  const frame = bare
+    ? FRAMES.bare
+    : widget.frame === "plain"
+      ? FRAMES.plain
+      : props.inPanel
+        ? FRAMES.panel
+        : FRAMES.card;
   return (
     <section
       ref={ref}
       data-mx-cell={widget.id}
       data-mx-frame={widget.frame}
+      // Nothing between the header of the panel and the piece: a table goes up to its line.
+      data-mx-under-header={props.inPanel && widget.title === null ? "" : undefined}
       aria-labelledby={widget.title === null ? undefined : heading}
       className={frame.className}
     >
