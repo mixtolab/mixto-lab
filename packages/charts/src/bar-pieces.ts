@@ -3,8 +3,7 @@
  * has over it or what it lacks to get there. That piece is what is painted; what both have in common
  * goes soft, and full color is kept for the bar of now or the one someone chose.
  *
- * A series of bars says it with `pieces` in a plot with columns (`columns.ts`). The color of each
- * bar is still that of its series: here it only gets lighter. What is not part of the bar (what is
+ * A series of bars that stand says it with `pieces`. The color of each bar is still that of its series: here it only gets lighter. What is not part of the bar (what is
  * missing, the level it is measured against, the line of zero) is in `bar-around.ts`.
  */
 import { barAmount, DOWN, UP } from "./bar-ends";
@@ -54,6 +53,7 @@ const COLUMN_AIR = "26%";
 const PAIR_AIR = "4%";
 /** The widest a bar gets when there are very few. */
 const WIDEST = 120;
+const IN_COLUMNS = { barMaxWidth: WIDEST, barCategoryGap: COLUMN_AIR, barGap: PAIR_AIR };
 /** The room beyond the longest bar of each side. */
 const ROOM = 8;
 
@@ -82,7 +82,11 @@ const fallsShort = (value: number, against: number | null | undefined) =>
   (value === 0 ? against !== 0 : against / value > 1 && value * against > 0);
 
 /** The series with its pieces resolved: how strong each bar is, and which tips stay round. */
-export function drawPieces(series: Dict, tones: { readonly muted: string }): Dict {
+export function drawPieces(
+  series: Dict,
+  tones: { readonly muted: string },
+  inColumns: boolean,
+): Dict {
   const { pieces, ...rest } = series;
   if (!isDict(pieces)) return series;
   const { against, kind, full, quietUnder } = pieces as BarPieces;
@@ -112,22 +116,15 @@ export function drawPieces(series: Dict, tones: { readonly muted: string }): Dic
   return {
     ...rest,
     data,
-    barMaxWidth: WIDEST,
-    barCategoryGap: COLUMN_AIR,
-    barGap: PAIR_AIR,
+    ...(inColumns ? IN_COLUMNS : {}),
     emphasis: { disabled: true },
     [PIECES]: { ...(pieces as BarPieces), shades } satisfies Resolved,
   };
 }
 
-/**
- * The option of a plot with columns when what it draws are bars: they take all its height, and what
- * they are measured against is always in view.
- */
-export function inBarColumns(option: Dict): Dict {
-  const series = option.series as readonly Dict[];
-  if (!series.some((one) => one.type === "bar")) return option;
-  const levels = series.flatMap((one): Dict[] => {
+/** What the bars are measured against is always in view, also when it is over all of them. */
+export function levelsInView(series: readonly Dict[]): Dict[] {
+  return series.flatMap((one): Dict[] => {
     const { against } = (one[PIECES] as Resolved | undefined) ?? {};
     const data = against?.flatMap((value, at) => (value === null ? [] : [[at, value]])) ?? [];
     return data.length === 0
@@ -140,9 +137,18 @@ export function inBarColumns(option: Dict): Dict {
             silent: true,
             animation: false,
             [UNSPOKEN]: true,
+            ...(one.yAxisIndex === undefined ? {} : { yAxisIndex: one.yAxisIndex }),
           },
         ];
   });
+}
+
+/**
+ * The option of a plot with columns when what it draws are bars: they take all its height.
+ */
+export function inBarColumns(option: Dict): Dict {
+  const series = option.series as readonly Dict[];
+  if (!series.some((one) => one.type === "bar")) return option;
   const [axis] = [option.xAxis].flat() as Dict[];
   const under = series.some((one) => {
     const { against } = (one[PIECES] as Resolved | undefined) ?? {};
@@ -160,7 +166,6 @@ export function inBarColumns(option: Dict): Dict {
       min: ({ min }: { min: number }) => Math.min(0, min),
       max: ({ max }: { max: number }) => Math.max(0, max),
     },
-    series: [...series, ...levels],
   };
 }
 
@@ -206,7 +211,7 @@ export interface BarData {
   getItemGraphicEl(at: number): { readonly shape?: Partial<Box> } | null | undefined;
 }
 export interface BarSeries {
-  get(key: typeof PIECES): unknown;
+  get(key: typeof PIECES | "yAxisIndex"): unknown;
   getData(): BarData;
 }
 /** What is used of the library's model. */

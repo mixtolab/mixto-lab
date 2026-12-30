@@ -114,15 +114,13 @@ export function openChart(
     const columns = (drawn.columns as PlotColumns | undefined) ?? null;
     const tones = declaredTones(theme);
     ends.sync(columns, { font, ink: inkOf(theme), ground: tones.ground });
-    around(
-      columns && {
-        ...tones,
-        font,
-        text: tones.ink,
-        start: columns.start,
-        zero: zeroOf(shown),
-      },
-    );
+    around({
+      ...tones,
+      font,
+      text: tones.ink,
+      start: columns?.start ?? null,
+      zero: zeroOf(shown),
+    });
   };
   let following = false;
   const keepEnds = () => {

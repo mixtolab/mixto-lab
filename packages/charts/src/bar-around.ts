@@ -29,7 +29,7 @@ const ZERO_GAP = 10;
 /** What is used of the library's chart. */
 export interface PiecesChart {
   getModel(): PieceModels;
-  convertToPixel(finder: { xAxisIndex: 0 } | { yAxisIndex: 0 }, value: number): number;
+  convertToPixel(finder: { xAxisIndex: number } | { yAxisIndex: number }, value: number): number;
   getWidth(): number;
 }
 export interface PiecesLook {
@@ -38,8 +38,8 @@ export interface PiecesLook {
   readonly down: string;
   readonly font: { readonly family: string; readonly size: number };
   readonly text: string;
-  /** Where the columns start. */
-  readonly start: number;
+  /** Where the columns start; `null`, the plot has its axis. */
+  readonly start: number | null;
   /** How zero is written, as the axis writes it. */
   readonly zero: string;
 }
@@ -84,7 +84,8 @@ function around(chart: PiecesChart, series: BarSeries, look: PiecesLook): Loose[
   if (!pieces?.against) return [];
   const { against, kind = "compared", open = [] } = pieces;
   const data = series.getData();
-  const heightOf = (value: number) => chart.convertToPixel({ yAxisIndex: 0 }, value);
+  const yAxisIndex = Number(series.get("yAxisIndex") ?? 0);
+  const heightOf = (value: number) => chart.convertToPixel({ yAxisIndex }, value);
   const zero = heightOf(0);
   const made: Loose[] = [];
   const line = (from: number, to: number, y: number, color: string, width: number, more = {}) =>
@@ -120,7 +121,7 @@ function around(chart: PiecesChart, series: BarSeries, look: PiecesLook): Loose[
       line(bar.left - GOAL_REACH, bar.right + GOAL_REACH, now, look.text, GOAL_WIDTH);
     }
   });
-  if (kind === "limit") {
+  if (kind === "limit" && look.start !== null) {
     const limit = against.find((one) => one !== null);
     if (limit !== undefined && limit !== null) {
       line(look.start, chart.getWidth(), heightOf(limit), look.text, DASHED.lineWidth, DASHED);
@@ -129,8 +130,10 @@ function around(chart: PiecesChart, series: BarSeries, look: PiecesLook): Loose[
   return made;
 }
 
-/** The line of zero with its figure, when something goes under it. */
+/** The line of zero with its figure, when something goes under it: with an axis, that says it. */
 function zeroLine(chart: PiecesChart, look: PiecesLook): Loose[] {
+  const { start } = look;
+  if (start === null) return [];
   let under = false;
   chart.getModel().eachSeriesByType("bar", (series) => {
     const pieces = series.get(PIECES) as Resolved | undefined;
@@ -146,14 +149,14 @@ function zeroLine(chart: PiecesChart, look: PiecesLook): Loose[] {
   const { size, family } = look.font;
   return [
     level(
-      { from: look.start, to: chart.getWidth(), y },
+      { from: start, to: chart.getWidth(), y },
       { stroke: look.text, lineWidth: ZERO_WIDTH },
       4,
     ),
     words(look.zero, {
-      x: look.start - ZERO_GAP,
+      x: start - ZERO_GAP,
       y: y - size / 2,
-      width: Math.max(0, look.start - ZERO_GAP),
+      width: Math.max(0, start - ZERO_GAP),
       align: "right",
       fill: look.guide,
       fontFamily: family,
@@ -173,14 +176,12 @@ const said = (pieces: readonly Loose[]) =>
 export function barPieces(chart: PiecesChart, drawing: Drawing) {
   let pieces: Loose[] = [];
   let before = "";
-  return (look: PiecesLook | null) => {
+  return (look: PiecesLook) => {
     const made: Loose[] = [];
-    if (look) {
-      chart.getModel().eachSeriesByType("bar", (series) => {
-        made.push(...around(chart, series, look));
-      });
-      made.push(...zeroLine(chart, look));
-    }
+    chart.getModel().eachSeriesByType("bar", (series) => {
+      made.push(...around(chart, series, look));
+    });
+    made.push(...zeroLine(chart, look));
     const now = said(made);
     if (now === before || (made.length === 0 && pieces.length === 0)) return;
     before = now;

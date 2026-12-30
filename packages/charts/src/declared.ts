@@ -9,8 +9,9 @@
  *   `series-colors.ts`). Outside that, each series takes its color by its place, even if it is
  *   called like another.
  * - `series[i].compared: true`: it is the period the earlier series is compared with. A line takes
- *   its color (`FOLLOWS`, `series-colors.ts`), muted, without fill and without points. A bar goes in
- *   a quiet gray and before the bar it follows (`bar-air.ts`).
+ *   its color (`FOLLOWS`, `series-colors.ts`), muted, without fill and without points. With
+ *   `unseen: true` it is not drawn, because the bars already say it with their `pieces`: it is only
+ *   named when they are pointed at and in the summary.
  * - `series[i].muted: true`, on a line: what the others are compared against, in a quiet gray.
  * - `series[i].goalLine: true`, on a line: a goal to reach, dashed and gray (ADR 0296).
  * - `series[i].palettePlace: n`, on a line or a bar: the color of the palette it takes, from 0. Without
@@ -19,7 +20,7 @@
  *   colors with which the theme says up and down (ADR 0311). `upIs: "bad"` turns them around: what
  *   grows is not always good (ADR 0335).
  * - `xAxis.rest` or `yAxis.rest`: which category gathers the others, and how it is drawn.
- * - `series[i].pieces`, on bars of a plot with columns: what each one is measured against and how
+ * - `series[i].pieces`, on bars that stand: what each one is measured against and how
  *   strong it goes (`bar-pieces.ts`, ADR 0335).
  * - `series[i].lastValue: true`, on a line: its last value is written at its end.
  * - `series[i].leadName`, on a line of a plot with columns: the name it says on its first stretch,
@@ -163,6 +164,7 @@ export function drawDeclared(series: Dict, tones?: DeclaredTones, horizontal = f
   const {
     projected,
     compared,
+    unseen,
     muted,
     goalLine,
     palettePlace,
@@ -183,6 +185,7 @@ export function drawDeclared(series: Dict, tones?: DeclaredTones, horizontal = f
         ? toneStyle(tones.guide, { type: "dashed", width: chartScale.comparedLineWidth })
         : null;
   const bar = rest.type === "bar";
+  const opacity = unseen === true ? 0 : chartScale.comparedOpacity;
   if (bySign === true && tones) rest.data = signed(rest.data, tones, horizontal, upIs === "bad");
   return {
     ...rest,
@@ -204,13 +207,14 @@ export function drawDeclared(series: Dict, tones?: DeclaredTones, horizontal = f
     ...(projected === true
       ? { lineStyle: over(toned?.lineStyle, { type: "dashed" }), [CONTINUES]: true }
       : {}),
-    ...(compared === true && !bar
+    ...(compared === true
       ? {
           lineStyle: over(toned?.lineStyle, {
             width: chartScale.comparedLineWidth,
-            opacity: chartScale.comparedOpacity,
+            opacity,
           }),
-          itemStyle: over(toned?.itemStyle, { opacity: chartScale.comparedOpacity }),
+          itemStyle: over(toned?.itemStyle, { opacity }),
+          ...(unseen === true ? { silent: true, emphasis: { disabled: true } } : {}),
           showSymbol: false,
           // Gray, it still fills if it asked to: the two fills tell which one is over the other.
           ...(rest.areaStyle === undefined ? {} : { areaStyle: rest.areaStyle }),

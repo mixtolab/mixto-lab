@@ -127,9 +127,9 @@ describe("el período de comparación", () => {
     expect(strokes.map((one) => one.stroke)).toContain(second);
   });
 
-  it("only a bar, or a line that is not a projection, can be one", () => {
+  it("solo una línea que no es una proyección puede serlo", () => {
     rejects(
-      { ...FIXTURES.scatter, series: [{ type: "scatter", compared: true, data: [[1, 1]] }] },
+      { ...FIXTURES.bar, series: [{ type: "bar", compared: true, data: [1] }] },
       "series[0].compared",
     );
     rejects(line({ compared: true, projected: true }), "series[0].compared");

@@ -222,7 +222,20 @@ describe("the other things a bar is measured against", () => {
   });
 });
 
-it("follows the data, and goes when the plot has no columns", () => {
+it("on an axis it is measured the same, and what it is compared with is said without being drawn", () => {
+  const { columns: _none, ...plain } = option([
+    { name: "now", data: [50, 95], pieces: { against: [90, 90], kind: "compared" } },
+    { type: "line", name: "before", data: [90, 90], compared: true, unseen: true },
+  ]);
+  const { blocks, lines, bars } = drawn(plain as ChartOption);
+  expect(blocks).toHaveLength(1);
+  expect(
+    lines.filter(({ shape }) => shape.y1 === shape.y2 && shape.x2 - shape.x1 < 330),
+  ).not.toEqual([]);
+  expect(stops(bars(0)[1]?.style.fill)).toHaveLength(4);
+});
+
+it("follows the data, and goes when nothing is measured", () => {
   const opened = open(measured([50, 50, 50, 50], { against: [90, 90, 90, 90], kind: "compared" }));
   expect(look(opened).blocks).toHaveLength(4);
   opened.handle.setOption(
@@ -236,9 +249,13 @@ it("follows the data, and goes when the plot has no columns", () => {
 });
 
 describe("a declaration that cannot be read is rejected", () => {
-  const { columns: _none, ...alone } = measured([1], {});
+  const lying = {
+    series: measured([1], {}).series,
+    xAxis: { type: "value" },
+    yAxis: { type: "category", data: NAMES },
+  };
   it.each([
-    ["series[0].pieces", alone as ChartOption],
+    ["series[0].pieces", lying satisfies ChartOption],
     ["series[0].pieces", option([{ type: "line", data: [1], pieces: {} }])],
     ["series[0].pieces.against", measured([1], { against: ["2"] } as never)],
     ["series[0].pieces.kind", measured([1], { kind: "best" } as never)],

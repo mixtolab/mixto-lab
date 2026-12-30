@@ -7,7 +7,7 @@
  * Where a bar starts, on the axis, there is no air: only between one part of a stack and the next.
  */
 import { chartScale } from "@mixto/core";
-import { FOLLOWS, UNSPOKEN } from "./declared";
+import { UNSPOKEN } from "./declared";
 
 interface Box {
   x: number;
@@ -20,7 +20,7 @@ interface BarData {
   getItemLayout(index: number): Box | undefined;
 }
 interface BarSeries {
-  get(key: "stack" | typeof FOLLOWS | typeof UNSPOKEN): unknown;
+  get(key: "stack" | typeof UNSPOKEN): unknown;
   /** The category axis: if it is horizontal, the bars grow upwards. */
   getBaseAxis(): { isHorizontal(): boolean };
   getData(): BarData;
@@ -41,23 +41,7 @@ const aired = new WeakSet<Box>();
 const known = (box: Box | undefined): box is Box =>
   box !== undefined && Number.isFinite(box.width) && Number.isFinite(box.height);
 
-/** What it is compared with goes before its bar, as time goes. */
-function swapPlaces(own: BarData, compared: BarData, side: "x" | "y"): void {
-  for (let index = 0; index < compared.count(); index += 1) {
-    const [a, b] = [own.getItemLayout(index), compared.getItemLayout(index)];
-    if (a && b && !aired.has(a) && !aired.has(b)) [a[side], b[side]] = [b[side], a[side]];
-  }
-}
-
 export function airBars(models: BarAirModels): void {
-  let before: BarSeries | undefined;
-  models.eachSeriesByType("bar", (series) => {
-    if (series.get(FOLLOWS) === true && before) {
-      const side = series.getBaseAxis().isHorizontal() ? "x" : "y";
-      swapPlaces(before.getData(), series.getData(), side);
-    }
-    before = series;
-  });
   /** Where the last part of each stack ended, by category and side of zero. */
   const ends = new Map<string, number>();
   models.eachSeriesByType("bar", (series) => {

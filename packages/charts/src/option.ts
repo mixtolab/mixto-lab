@@ -12,7 +12,7 @@ import {
   TIME_STYLES,
   VALUE_FORMAT_KINDS,
 } from "@mixto/core";
-import { type BarPieces, drawPieces, inBarColumns, PIECE_KINDS } from "./bar-pieces";
+import { type BarPieces, drawPieces, inBarColumns, levelsInView, PIECE_KINDS } from "./bar-pieces";
 import { barsLie } from "./bar-shape";
 import { inColumns, type PlotColumns } from "./columns";
 import { type DeclaredTones, drawDeclared } from "./declared";
@@ -80,10 +80,11 @@ const DECLARATION = /^(?:(?:xAxis|yAxis|visualMap)(?:\[\d+\])?|series\[\d+\])\.v
 const PALETTE_PLACE = /^series\[\d+\]\.palettePlace$/;
 /** What a series declares with a yes or a no, and `declared.ts` draws (ADR 0194). */
 const FLAG =
-  /^series\[\d+\]\.(?:projected|compared|muted|goalLine|bySign|lastValue|spacer|shareStack|markArea\.filled)$/;
+  /^series\[\d+\]\.(?:projected|compared|unseen|muted|goalLine|bySign|lastValue|spacer|shareStack|markArea\.filled)$/;
 const FLAG_KEYS = new Set([
   "projected",
   "compared",
+  "unseen",
   "muted",
   "goalLine",
   "bySign",
@@ -131,7 +132,7 @@ const LABEL_SHOWS_BY_TYPE: Partial<Record<ChartSeriesType, readonly LabelShows[]
 export const MARK_VALUE_IS = ["entered", "computed"] as const;
 export type MarkValueIs = (typeof MARK_VALUE_IS)[number];
 const MARK_VALUE_IS_PATH = /^series\[\d+\]\.(?:markLine|markPoint)\.data\[\d+\]\.valueIs$/;
-/** What the bars of a plot with columns are measured against (`bar-pieces.ts`). */
+/** What bars are measured against (`bar-pieces.ts`). */
 const PIECES_PATH = /^series\[\d+\]\.pieces$/;
 const PIECES_KEYS = new Set(["against", "kind", "full", "strength", "quietUnder", "open"]);
 const STRENGTHS = ["soft", "part", "behind"] as const;
@@ -565,11 +566,11 @@ const isRoom = (value: unknown) =>
  */
 function checkColumns(option: ChartOption): void {
   const { columns } = option;
-  if (columns === undefined) {
-    const alone = option.series.findIndex(({ pieces }) => pieces !== undefined);
-    if (alone < 0) return;
-    throw new ChartOptionError(`series[${alone}].pieces`, "goes in a plot with columns");
+  const measured = option.series.findIndex(({ pieces }) => pieces !== undefined);
+  if (measured >= 0 && barsLie(option)) {
+    throw new ChartOptionError(`series[${measured}].pieces`, "only bars that stand take this");
   }
+  if (columns === undefined) return;
   if (!isRecord(columns) || !isRoom(columns.start) || !isRoom(columns.inset)) {
     throw new ChartOptionError("columns", "says its room in pixels: start and inset");
   }
@@ -592,11 +593,14 @@ function checkDeclared(series: Series, path: string): void {
   if (series.projected === true && series.type !== "line") {
     throw new ChartOptionError(`${path}.projected`, "only a line can be a projection");
   }
-  if (
-    series.compared === true &&
-    ((series.type !== "line" && series.type !== "bar") || series.projected === true)
-  ) {
-    throw new ChartOptionError(`${path}.compared`, "only a bar or a line that is not a projection");
+  if (series.compared === true && (series.type !== "line" || series.projected === true)) {
+    throw new ChartOptionError(
+      `${path}.compared`,
+      "only a line that is not a projection can be one",
+    );
+  }
+  if (series.unseen === true && series.compared !== true) {
+    throw new ChartOptionError(`${path}.unseen`, "only a comparison is said without being drawn");
   }
   if (series.pieces !== undefined && series.type !== "bar") {
     throw new ChartOptionError(`${path}.pieces`, "only bars are measured this way");
@@ -698,9 +702,12 @@ export function drawableOption(
     ...written,
     series: (written.series as Record<string, unknown>[]).map((one) => ({
       ...pace,
-      ...(tones ? drawPieces(drawDeclared(one, tones, sideways), tones) : drawDeclared(one)),
+      ...(tones
+        ? drawPieces(drawDeclared(one, tones, sideways), tones, columns !== undefined)
+        : drawDeclared(one)),
     })),
   };
+  bound.series.push(...levelsInView(bound.series));
   const placed =
     columns === undefined || !tones
       ? bound
