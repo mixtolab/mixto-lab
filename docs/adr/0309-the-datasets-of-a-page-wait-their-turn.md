@@ -69,6 +69,9 @@ Option 5, and the page also learns what each dataset weighs so that it is rarely
 
 - The caps, and one result that would not fit even alone: `shape_too_heavy`, and the other widgets come out.
 - Saving or publishing a page (ADR 0177) is still answered at once if there is no room.
+- In a comparison, the figure waits its turn and the rows of the other period make nobody wait: they still go as surplus (ADR
+  0264). If they do not fit, the source summarizes both periods (ADR 0312). Where it cannot (a formula with `COMPARED` or
+  `CHANGE`, a list that does not group, a source that does not group), the widget says that it could not be compared, as before.
 
 ## Measured
 
@@ -87,6 +90,10 @@ On the first view, with 6 datasets and no copy, the source answered 8 to 10 quer
 
 Three datasets with 12 heavy shapes each, on one thread: before, 12 of 36 widgets in 27 s; now, all 36 in 21 s (one
 run of each).
+
+Three totals compared with the month before, with 60,000 rows for each period, in four views in a row: before, one or two of the
+three were left without their comparison from the second view on; now all of them come out, with one or two more queries in
+those views (one round).
 
 ## Consequences
 

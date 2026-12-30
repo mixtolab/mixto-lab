@@ -43,7 +43,7 @@ import { parseFormula } from "@mixto/core/formula";
 import { comparisonRule, type Database, datasetVersion, queryRun, workspace } from "@mixto/db";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import { createDiskFileStore, createPostgresCache, createResultCache } from "@mixto/platform";
-import type { PageCompare } from "@mixto/query";
+import { type PageCompare, resultMemoryBytes } from "@mixto/query";
 import { comparedName } from "@mixto/widget-line-chart/compared-name";
 import { mockRegistry } from "@mixto/widgets/testing";
 import { eq, sql } from "drizzle-orm";
@@ -76,6 +76,7 @@ import { STORED_SECRETS_PURPOSE } from "./secrets";
 import { ShapeRunner, shapePoolOf } from "./shape-runner";
 import { addMember, insertUser, insertWorkspace, roomy } from "./test-helpers";
 import { compiledWorker, SHAPE_WORKER } from "./testing/compiled-worker";
+import { RoomFull } from "./worker-pool";
 
 // The shapes run in a thread: here it starts already compiled (ADR 0263).
 const COMPILED = await compiledWorker(SHAPE_WORKER);
@@ -874,6 +875,42 @@ describe("con más filas que el tope, lo resume la fuente (ADR 0312)", () => {
         expect([name, "compared" in one]).toEqual([name, true]);
       }
       expect(numbers(summarized)).toEqual(numbers(whole));
+    },
+  );
+
+  it.each([
+    ["the summary of a period", "source"],
+    ["pairing the two summaries", "pair"],
+  ])(
+    "if there is no room for %s, it waits its turn and gives the same (ADR 0309)",
+    async (_, stage) => {
+      const datasetId = await manySales();
+      const calm = await both(SHAPES, 40, { datasetId });
+      const seen = { refused: 0, withRoom: 0 };
+      /** The first job of that stage finds the room taken, as when another widget has it. */
+      class Taken extends ShapeRunner {
+        override run(...[job, owner, signal, place]: Parameters<ShapeRunner["run"]>) {
+          if (job.shapes.some(([name]) => name === stage)) {
+            if (seen.refused === 0) {
+              seen.refused += 1;
+              const needed = resultMemoryBytes(job.input);
+              return Promise.reject(new RoomFull("shape_person_rows_full", needed, { max: 96 }));
+            }
+            if (place?.ticket !== undefined) seen.withRoom += 1;
+          }
+          return super.run(job, owner, signal, place);
+        }
+      }
+      const pool = shapePoolOf({ INSTALLATION_SIZE: "small" });
+      const taken = new Taken({ ...pool, workerOptions: COMPILED });
+      try {
+        expect(await both(SHAPES, 40, { datasetId, runner: taken })).toEqual(calm);
+        expect(seen.refused).toBe(1);
+        expect(seen.withRoom).toBeGreaterThan(0);
+        expect(taken.reservedBytes()).toBe(0);
+      } finally {
+        await taken.close();
+      }
     },
   );
 
