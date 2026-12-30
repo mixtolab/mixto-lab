@@ -294,6 +294,28 @@ test("the check looks at the commits of the range and says the field, not the wo
   assert.equal(run(clone, [CHECK, "0".repeat(40), next], list).status, 1);
 });
 
+test("who merges with GitHub's button is not looked at in main, and everything else still is", () => {
+  const { clone } = pair("merge-button");
+  const list = { MIXTO_BLOCKED_HASHES: ["company", "ana"].map(sha256).join(",") };
+  const inMain = { ...list, MIXTO_MERGED_ON_GITHUB: "true" };
+  const clean = { GIT_AUTHOR_NAME: "Team", GIT_AUTHOR_EMAIL: "team@example.com" };
+  // As the button leaves them: the author stays, and who saved it is the account of whoever merges.
+  const button = { ...clean, GIT_COMMITTER_NAME: "Ana", GIT_COMMITTER_EMAIL: `123+${OWN}` };
+  const status = (message, env, where) => {
+    const from = git(clone, "rev-parse", "HEAD");
+    return run(clone, [CHECK, from, commit(clone, message, env)], where).status;
+  };
+  assert.equal(status("one", button, inMain), 0);
+  // In the PR nobody has merged yet: whoever saved the commit is looked at.
+  assert.equal(status("one", button, list), 1);
+  assert.equal(status("one", button, { ...list, MIXTO_MERGED_ON_GITHUB: "false" }), 1);
+  // In main, the address of a company, the author and the message are looked at as always.
+  assert.equal(status("one", { ...button, GIT_COMMITTER_EMAIL: WORK }, inMain), 1);
+  assert.equal(status("one", { ...button, GIT_COMMITTER_EMAIL: `${WORK}.${OWN}` }, inMain), 1);
+  assert.equal(status("one", { ...button, GIT_AUTHOR_NAME: "Ana" }, inMain), 1);
+  assert.equal(status("from the company", button, inMain), 1);
+});
+
 test("without a private list the check warns, and fails where it is mandatory", () => {
   const { clone } = pair("no-list");
   const head = git(clone, "rev-parse", "HEAD");
@@ -311,4 +333,5 @@ test("CI runs the check with the whole history and the private list", () => {
   const step = job.slice(job.indexOf('node scripts/check-commits.mjs "$DESDE" "$HASTA"'));
   assert.match(step, /MIXTO_BLOCKED_HASHES: \$\{\{ secrets\.MIXTO_BLOCKED_HASHES \}\}/);
   assert.match(step, /MIXTO_REQUIRE_BLOCKED_HASHES: \$\{\{ github\.event_name == 'push'/);
+  assert.match(step, /MIXTO_MERGED_ON_GITHUB: \$\{\{ github\.event_name == 'push' \}\}/);
 });
