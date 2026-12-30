@@ -35,18 +35,20 @@ since the preview drew the saved version, trying something out meant saving a ve
 - **Changing is changing the document**, as with the gallery. A value equal to the factory one is not
   written. A widget of an earlier version goes to that of today with its first change, with the
   conversion the server already does to draw it.
-- **Undo and redo** cover the panel, the gallery, the code and opening an earlier version. What is
-  typed in a row in one field is one step.
+- **Every change is a list of operations (ADR 0257), and undoing applies its inverse.** The panel, the
+  gallery, the formulas, the code and opening an earlier version go through one function of the
+  editor. It compares the page before and after (`diffPages`), applies the operations and keeps the
+  inverse, so undoing touches only what that change touched. What a person changes and what an agent
+  changes are the same thing. Saving still sends the whole page, with the version it works on.
+- **What is typed in a row in one field is one step**, and its operations are taken when it ends, not
+  with each letter. Code that is not a valid page yet has no operations: it goes back as text, and
+  the server does not save it.
 - **Line chart, version 5: a color for each line**, one of the six of the theme. Without choosing it, a
   line has that of its place, also behind a gray one, and the legend says the same as the drawing.
 
 ## Consequences
 
 - Adding from the gallery still saves, as before.
-- **It does not follow ADR 0257 yet.** The panel changes the document directly, and undoing puts back
-  the earlier document instead of applying the inverse of each operation. Nothing is lost today,
-  since saving names the version it works on. It has to change before a person and an agent work on
-  the same draft: undoing would also take away what the other one changed.
 - The panel groups dates by day, week or month only with a model, which declares its levels. The
   shape of a dataset groups by whole columns: that is for another decision.
 - Moving and resizing a widget is still done in its code.

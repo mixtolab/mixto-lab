@@ -25,7 +25,7 @@ import {
   type PageCheckValue,
 } from "@/lib/page-editor/client";
 import type { CompletionSources } from "@/lib/page-editor/complete";
-import { parseDocument, sameDocument, writeDocument } from "@/lib/page-editor/document";
+import { sameDocument, writeDocument } from "@/lib/page-editor/document";
 import {
   type Draft,
   draftKey,
@@ -36,7 +36,17 @@ import {
   writeDraft,
 } from "@/lib/page-editor/drafts";
 import { convert, widgetIn } from "@/lib/page-editor/edit-widget";
-import { NO_HISTORY, record, redo, undo } from "@/lib/page-editor/history";
+import {
+  canRedo,
+  canUndo,
+  change,
+  type Edited,
+  redo,
+  sameWritten,
+  startEditing,
+  undo,
+  type Written,
+} from "@/lib/page-editor/history";
 import { addWidget, type WidgetChoice } from "@/lib/page-editor/insert-widget";
 import { rangeOfPointer } from "@/lib/page-editor/json-tree";
 import type { DocumentObject, EditorModel, EditorWidgetType } from "@/lib/page-editor/model";
@@ -77,7 +87,7 @@ interface Message {
 }
 
 interface Saved {
-  readonly text: string;
+  readonly written: Written;
   readonly number: number;
   readonly versionId: string;
 }
@@ -99,7 +109,7 @@ export function PageEditor({
   owner: string;
   page: { id: string; name: string; slug: string };
   /** The last saved version when the screen was opened. */
-  initial: Saved;
+  initial: { readonly text: string; readonly number: number; readonly versionId: string };
   /** From newest to oldest; it arrives again from the server after each change. */
   versions: readonly VersionItem[];
   sources: CompletionSources;
@@ -116,8 +126,14 @@ export function PageEditor({
   const gallery = useTranslations("pages.gallery");
   const router = useRouter();
   const client = useMemo(() => createPageClient(slug), [slug]);
-  const [text, setText] = useState(initial.text);
-  const [saved, setSaved] = useState(initial);
+  /** What is written and what can be undone of it: it only changes through `put`. */
+  const [now, setNow] = useState<Edited>(() => startEditing(initial.text));
+  const { text, document } = now.written;
+  const [saved, setSaved] = useState<Saved>(() => ({
+    written: now.written,
+    number: initial.number,
+    versionId: initial.versionId,
+  }));
   const [review, setReview] = useState<Review>({ kind: "checking" });
   const [view, setView] = useState<View>("preview");
   const [panel, setPanel] = useState<"gallery" | "formulas" | "versions">("gallery");
@@ -130,12 +146,11 @@ export function PageEditor({
   const [others, setOthers] = useState<readonly Draft[]>([]);
   const restored = useRef(false);
   /** What is written now, also for what finishes saving while writing goes on. */
-  const current = useRef(initial.text);
+  const current = useRef(now);
   /** The just added widget, until the page shows it. */
   const [reveal, setReveal] = useState<string | null>(null);
   /** The widget whose settings are open. */
   const [selected, setSelected] = useState<string | null>(null);
-  const [history, setHistory] = useState(NO_HISTORY);
   const previewArea = useRef<HTMLDivElement>(null);
   const noticeArea = useRef<HTMLDivElement>(null);
   /** The draft of this open editor. */
@@ -145,17 +160,19 @@ export function PageEditor({
     return draftId.current;
   }, []);
 
-  const document = useMemo(() => parseDocument(text), [text]);
-  const dirty = useMemo(() => !sameDocument(text, saved.text), [text, saved.text]);
+  const dirty = useMemo(
+    () => !sameWritten(now.written, saved.written),
+    [now.written, saved.written],
+  );
   const published = versions.find((v) => v.published)?.number ?? null;
   const publishable = review.kind === "checked" && review.check.publishable;
 
-  /** Puts a text in the editor and leaves it as a draft while it is not saved. */
-  const keep = useCallback(
-    (next: string, against: Saved): boolean => {
+  /** Puts something in the editor and leaves it as a draft while it is not saved. */
+  const put = useCallback(
+    (next: Edited, against: Saved): boolean => {
       current.current = next;
-      setText(next);
-      if (sameDocument(next, against.text)) {
+      setNow(next);
+      if (sameWritten(next.written, against.written)) {
         removeDraft(window.localStorage, owner, page.id, ownDraft());
         setRecovered(false);
         return true;
@@ -163,7 +180,7 @@ export function PageEditor({
       return writeDraft(window.localStorage, owner, page.id, {
         id: ownDraft(),
         base: against.number,
-        text: next,
+        text: next.written.text,
         at: Date.now(),
       });
     },
@@ -171,21 +188,16 @@ export function PageEditor({
   );
   /** Changes what is written, and it can be undone. `about`: what is being typed, if it is. */
   const edit = useCallback(
-    (next: string, about: string | null = null) => {
-      const before = current.current;
-      if (next !== before) setHistory((steps) => record(steps, before, about, Date.now()));
-      return keep(next, saved);
-    },
-    [keep, saved],
+    (next: string, about: string | null = null) =>
+      put(change(current.current, next, about, Date.now()), saved),
+    [put, saved],
   );
   const step = useCallback(
     (to: typeof undo) => {
-      const found = to(history, current.current);
-      if (found === null) return;
-      setHistory(found.history);
-      keep(found.text, saved);
+      const found = to(current.current);
+      if (found !== null) put(found, saved);
     },
-    [history, keep, saved],
+    [put, saved],
   );
   // The same keys as anywhere. In a text field and in the code, theirs: they undo what was typed there.
   useEffect(() => {
@@ -212,12 +224,14 @@ export function PageEditor({
     if (mine === undefined) return;
     // It becomes that of this editor; the previous one is deleted only if the new one was left
     // written.
-    if (keep(mine.text, initial)) removeDraft(window.localStorage, owner, page.id, mine.id);
+    if (put(startEditing(mine.text), saved)) {
+      removeDraft(window.localStorage, owner, page.id, mine.id);
+    }
     setRecovered(true);
-  }, [owner, page.id, initial, keep]);
+  }, [owner, page.id, initial, put, saved]);
 
   const discardRecovered = () => {
-    keep(saved.text, saved);
+    edit(saved.written.text);
   };
   const other = others[0];
   const resolveOther = (use: boolean) => {
@@ -244,11 +258,11 @@ export function PageEditor({
     if (!dirty) return;
     const restore = (event: StorageEvent) => {
       if (event.newValue !== null || event.key !== draftKey(owner, page.id, ownDraft())) return;
-      keep(current.current, saved);
+      put(current.current, saved);
     };
     window.addEventListener("storage", restore);
     return () => window.removeEventListener("storage", restore);
-  }, [dirty, owner, page.id, ownDraft, keep, saved]);
+  }, [dirty, owner, page.id, ownDraft, put, saved]);
 
   // The check is the server's: the same one that decides on saving and publishing.
   useEffect(() => {
@@ -347,18 +361,22 @@ export function PageEditor({
           return;
         }
         const { version } = response.value;
-        const stored = { text: written, number: version.number, versionId: version.id };
+        const stored: Saved = {
+          written: startEditing(written).written,
+          number: version.number,
+          versionId: version.id,
+        };
         setRecovered(false);
         setSaved(stored);
         removeSavedDrafts(window.localStorage, owner, page.id, written);
         // What was written while saving stays as a draft of the new version.
-        keep(current.current, stored);
+        put(current.current, stored);
         setOthers((list) => list.filter((draft) => !sameDocument(draft.text, written)));
         setNotice({ tone: "status", text: done, about: written });
         router.refresh();
       });
     },
-    [run, client, page.id, owner, saved.number, keep, failureNotice, router],
+    [run, client, page.id, owner, saved.number, put, failureNotice, router],
   );
   const save = useCallback(() => {
     if (document === null || !dirty) return;
@@ -381,7 +399,7 @@ export function PageEditor({
     setReveal(null);
   }, [reveal, drawn]);
 
-  const savedDocument = useMemo(() => parseDocument(saved.text), [saved.text]);
+  const savedDocument = saved.written.document;
   const chosen = selected === null ? null : widgetIn(document, selected);
   const chosenType = sources.widgets.find((type) => type.type === chosen?.type) ?? null;
   /** The document with the chosen widget in today's version of its type; `null` while it arrives. */
@@ -452,7 +470,7 @@ export function PageEditor({
       }
       const written = writeDocument(response.value.document);
       edit(written);
-      const key = sameDocument(written, saved.text) ? "opened" : "openedUnsaved";
+      const key = sameDocument(written, saved.written.text) ? "opened" : "openedUnsaved";
       setNotice({
         tone: "status",
         text: t(key, { number: version.number }),
@@ -515,17 +533,17 @@ export function PageEditor({
             <span className="flex">
               {(
                 [
-                  ["undo", Undo2, undo, history.past],
-                  ["redo", Redo2, redo, history.future],
+                  ["undo", Undo2, undo, canUndo],
+                  ["redo", Redo2, redo, canRedo],
                 ] as const
-              ).map(([name, Icon, to, steps]) => (
+              ).map(([name, Icon, to, can]) => (
                 <button
                   key={name}
                   type="button"
                   aria-label={t(name)}
                   title={t(name)}
                   className={iconButtonClass("ghost")}
-                  disabled={steps.length === 0}
+                  disabled={!can(now)}
                   onClick={() => step(to)}
                 >
                   <Icon aria-hidden className="size-4" />

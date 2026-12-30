@@ -115,3 +115,26 @@ test("one of an earlier version is configured too, with the keyboard", async ({ 
   await panel.getByRole("textbox", { name: t.title }).fill("With another title");
   await expect(chart(page, "With another title")).toBeVisible();
 });
+
+test("changes recovered on coming back can be discarded, and that is undone too", async ({
+  page,
+}) => {
+  await openEditor(page);
+  const title = page.getByRole("region", { name: "By the week" });
+  await page.getByRole("region", { name: "Of today" }).locator("canvas").first().click();
+  await settings(page).getByRole("textbox", { name: es.pages.panel.title }).fill("By the week");
+  await expect(title).toBeVisible();
+
+  // The browser warns on leaving with something unsaved.
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.reload();
+  await expect(page.getByText(editor.recovered)).toBeVisible();
+  await expect(title).toBeVisible();
+  await page.getByRole("button", { name: editor.discard, exact: true }).click();
+  await expect(page.getByRole("region", { name: "Of today" })).toBeVisible();
+  await expect(page.getByText(editor.unsaved, { exact: true })).toBeHidden();
+
+  await page.getByRole("button", { name: editor.undo }).click();
+  await expect(title).toBeVisible();
+  await expect(page.getByText(editor.unsaved, { exact: true })).toBeVisible();
+});
