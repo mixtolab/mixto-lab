@@ -1,0 +1,48 @@
+name: Something does not work
+description: A figure that is wrong, a screen that fails, or something that does not do what it says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If it is a security flaw, do not write it here: [report it privately](https://github.com/mixtolab/mixto-lab/security/advisories/new).
+        Do not include real data, addresses or keys.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: And what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How to see it
+      description: The steps, from the start. An invented example of the data helps a lot.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The commit you installed, or the version of the desktop app.
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How it is installed
+      options: [Server with Docker, Serverless, Desktop app, By hand from the code]
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Source of the data
+      description: If it has to do with one, which and its version. For example, PostgreSQL 16.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Messages
+      description: What the screen says, and the log of the server if you have it.
+      render: text
