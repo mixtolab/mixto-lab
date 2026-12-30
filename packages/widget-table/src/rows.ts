@@ -4,6 +4,7 @@
  * over the rows as they arrived: with 100,000 rows none is copied and no object is built per row.
  */
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
+import { partKey } from "@mixto/widgets-kit/parts";
 import type { ColumnOptions, MarkIcon, MarkTone, Rule, RuleTone } from "./options";
 
 export type SortDirection = "ascending" | "descending";
@@ -288,7 +289,7 @@ export function combineRows(
 // ── Groups ───────────────────────────────────────────────────────────────────────────
 
 export interface Group {
-  /** The key as text: what gathers the rows. */
+  /** The key with its type (`partKey`): what gathers the rows. */
   readonly key: string;
   /** The value of the key as it arrived, to write it. */
   readonly value: unknown;
@@ -297,8 +298,6 @@ export interface Group {
   /** Its rows in the main shape, in the order they arrived. */
   readonly rows: Uint32Array;
 }
-
-const keyOf = (value: unknown) => (isMissing(value) ? "" : String(value));
 
 /**
  * The rows of the main shape, gathered by the value of their key column. The groups go in the order
@@ -315,7 +314,7 @@ export function groupRows(
   const sample = new Map<string, unknown>();
   for (let i = 0; i < rows.length; i += 1) {
     const value = rows[i]?.[keyAt];
-    const key = keyOf(value);
+    const key = partKey(value);
     const list = members.get(key);
     if (list) list.push(i);
     else {
@@ -326,7 +325,7 @@ export function groupRows(
   const groups: Group[] = [];
   const seen = new Set<string>();
   summary.rows.forEach((row, i) => {
-    const key = keyOf(row[summaryKeyAt]);
+    const key = partKey(row[summaryKeyAt]);
     if (seen.has(key)) return;
     seen.add(key);
     groups.push({
