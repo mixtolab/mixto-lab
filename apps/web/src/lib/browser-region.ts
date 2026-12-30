@@ -4,6 +4,7 @@
  * rest), and with that an amount comes out with the format of Mexico. There the time zone gives it.
  */
 import { formatLocales, isFormatLocale } from "@mixto/core/format";
+import { zoneName } from "@mixto/core/zone-clock";
 
 export function regionalFormat(browserLanguage: string, timeZone: string): string | null {
   try {
@@ -19,16 +20,12 @@ export function regionalFormat(browserLanguage: string, timeZone: string): strin
 }
 
 function ofTheZone(language: string, timeZone: string): string | null {
-  const zone = canonical(timeZone);
+  // Not every engine lists a zone with the name it gives to it.
+  const zone = zoneName(timeZone);
   const found = formatLocales([language]).find(
-    (each) => each.language === language && zonesOf(each.region).some((z) => canonical(z) === zone),
+    (each) => each.language === language && zonesOf(each.region).some((z) => zoneName(z) === zone),
   );
   return found?.tag ?? null;
-}
-
-/** The same zone has several names, and not every engine lists it with the one it gives. */
-function canonical(timeZone: string): string {
-  return new Intl.DateTimeFormat("en", { timeZone }).resolvedOptions().timeZone;
 }
 
 function zonesOf(region: string): readonly string[] {
