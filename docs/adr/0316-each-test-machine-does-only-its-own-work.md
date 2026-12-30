@@ -70,6 +70,9 @@ fails if one is missing or repeated, or if a slice is.
 
 ## Consequences
 
+- Measured on GitHub, the longest path of a run without the wait for machines went from a median of 13.5
+  minutes and a worst of 19.7 (17 runs) to 11.3 and 11.5 (3 runs). With several pull requests at once the
+  wait for machines is added, and this does not shorten it: a run took 27 minutes that way.
 - A pull request uses 22 jobs, and the account runs 20 at a time. Six of them end in about a minute, so
   the last two wait little. The minutes of machine stay about the same: what the new jobs take to prepare
   is what was removed.
