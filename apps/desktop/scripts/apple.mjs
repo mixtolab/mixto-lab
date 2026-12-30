@@ -68,13 +68,13 @@ const run = (command, args, options = {}) =>
   execFileSync(command, args, { encoding: "utf8", maxBuffer: 1e8, ...options });
 
 /** Signs from the inside out: the signature of the app covers those of what it carries. */
-export function signApp(app, { identity }) {
+export function signApp(app, { identity }, execute = run) {
   const sign = (file, ...more) =>
-    run("codesign", [
+    execute("codesign", [
       ...["--force", "--options", "runtime", "--timestamp"],
       ...["--sign", identity, ...more, file],
     ]);
-  const executable = run("plutil", [
+  const executable = execute("plutil", [
     ...["-extract", "CFBundleExecutable", "raw"],
     join(app, "Contents", "Info.plist"),
   ]).trim();
@@ -86,7 +86,7 @@ export function signApp(app, { identity }) {
     sign(file, ...(place === NODE ? ["--entitlements", NODE_ENTITLEMENTS] : []));
   }
   sign(app);
-  run("codesign", ["--verify", "--deep", "--strict", app]);
+  execute("codesign", ["--verify", "--deep", "--strict", app]);
   console.log(`Signed ${files.length} programs and libraries of ${app}`);
 }
 

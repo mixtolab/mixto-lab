@@ -1,16 +1,6 @@
-import { execFileSync } from "node:child_process";
-import {
-  chmodSync,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { appleAccount, machOFiles, notarize, signApp } from "./apple.mjs";
 
@@ -108,30 +98,49 @@ describe("notarizing", () => {
   );
 });
 
-// `codesign` is only on a Mac. "-" is the signature of this computer: no account is needed.
-describe.runIf(process.platform === "darwin")("signing", () => {
-  it("reaches every program inside with the protected runtime, and only Node may compile", () => {
-    const app = join(folder, "Try.app");
-    const inside = join(app, "Contents", "Resources", "runtime");
-    const node = join(inside, "node", "bin", "node");
-    const other = join(inside, "postgres", "bin", "postgres");
-    for (const file of [join(app, "Contents", "MacOS", "try"), node, other]) {
-      mkdirSync(dirname(file), { recursive: true });
-      copyFileSync("/usr/bin/true", file);
-      chmodSync(file, 0o755);
+describe("signing", () => {
+  const app = () => join(folder, "Try.app");
+  const signed = () => {
+    const calls = [];
+    signApp(app(), { identity: "Someone" }, (command, args) => {
+      calls.push([command, ...args]);
+      return command === "plutil" ? "try\n" : "";
+    });
+    return calls.filter(([command]) => command === "codesign");
+  };
+  beforeEach(() => {
+    put("Try.app/Contents/MacOS/try", MACH_O);
+    put("Try.app/Contents/Resources/runtime/node/bin/node", MACH_O);
+    put("Try.app/Contents/Resources/runtime/postgres/bin/postgres", MACH_O);
+    put("Try.app/Contents/Resources/runtime/postgres/lib/node", MACH_O);
+  });
+
+  it("goes from the inside out, with the app at the end, and then checks it", () => {
+    const calls = signed();
+    expect(calls.map((call) => relative(app(), call.at(-1)))).toEqual([
+      "Contents/Resources/runtime/node/bin/node",
+      "Contents/Resources/runtime/postgres/bin/postgres",
+      "Contents/Resources/runtime/postgres/lib/node",
+      "",
+      "",
+    ]);
+    expect(calls.at(-1)).toContain("--verify");
+  });
+
+  it("asks of each one what Apple asks: the protected runtime and the time of the signature", () => {
+    for (const call of signed().slice(0, -1)) {
+      expect(call.join(" ")).toContain("--options runtime --timestamp --sign Someone");
     }
-    put(
-      "Try.app/Contents/Info.plist",
-      `<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>try</string><key>CFBundleIdentifier</key><string>test.try</string></dict></plist>`,
-    );
-    signApp(app, { identity: "-" });
-    const shown = (file) =>
-      execFileSync("sh", ["-c", 'codesign -d -vv --entitlements - "$1" 2>&1', "sh", file], {
-        encoding: "utf8",
-      });
-    for (const file of [app, node, other]) expect(shown(file)).toMatch(/flags=\S*runtime/);
-    expect(shown(node)).toContain("allow-jit");
-    expect(shown(other)).not.toContain("allow-jit");
-    expect(existsSync(join(app, "Contents", "_CodeSignature", "CodeResources"))).toBe(true);
+  });
+
+  it("only lets Node compile while it runs, and not whatever is called the same", () => {
+    const allowed = signed().filter((call) => call.includes("--entitlements"));
+    expect(allowed.map((call) => relative(app(), call.at(-1)))).toEqual([
+      "Contents/Resources/runtime/node/bin/node",
+    ]);
+    const file = allowed[0][allowed[0].indexOf("--entitlements") + 1];
+    expect(readFileSync(file, "utf8").match(/<key>.*<\/key>/g)).toEqual([
+      "<key>com.apple.security.cs.allow-jit</key>",
+    ]);
   });
 });
