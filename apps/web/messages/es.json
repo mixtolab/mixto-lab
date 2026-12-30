@@ -2801,6 +2801,23 @@
     }
   },
   "pages": {
+    "filters": {
+      "title": "Filtros de la página",
+      "filters": "Filtra {count} de {total} piezas",
+      "nothing": "No filtra nada",
+      "idle": "«{name}» no filtra nada",
+      "idleHint": "Quien lea la página elegirá un valor y las cifras no cambiarán. Puedes publicar igual.",
+      "dataset": "Conjunto de datos que filtra",
+      "column": "Columna que filtra",
+      "choose": "Elige una",
+      "which": "Piezas que filtra",
+      "targetColumn": "{name}: por la columna",
+      "noColumn": "No tiene una columna que sirva",
+      "locked": "Ya lo usa por un parámetro de sus datos",
+      "noTargets": "No hay piezas que pueda filtrar todavía.",
+      "cannot": "Este control no escribe un valor que se pueda usar como filtro de una columna.",
+      "rejected": "No se pudo cambiar: revisa los problemas de la página."
+    },
     "list": {
       "title": "Páginas",
       "intro": "Arma vistas con tus datos y publícalas para tu equipo.",
@@ -2921,6 +2938,8 @@
       "dataset": "Dataset",
       "chooseDataset": "Elige un dataset",
       "noDataset": "Sin datos",
+      "filterDataset": "Conjunto de datos que filtra",
+      "filterColumn": "Columna de fecha que filtra",
       "noDatasets": "No hay datasets publicados que puedas usar. Publica uno primero.",
       "slotRequired": "{label} (obligatorio)",
       "column": "Columna",

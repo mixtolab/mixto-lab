@@ -1,7 +1,8 @@
 /**
- * The page document, version 3 (ADR 0151, 0246 and 0274). Version 2 lets a widget ask for the
- * measures of a data model, and 3, compute a formula. Earlier ones are converted without changing
- * anything. A page is a JSON document and is the only source of truth: the viewer draws it as is, the
+ * The page document, version 5 (ADR 0151, 0246, 0274, 0312 and 0325). Version 2 lets a widget ask
+ * for the measures of a data model; 3, compute a formula; 4, compare up to the same point; and 5 lets
+ * a control say which column it filters. Earlier ones are converted without changing anything. A page
+ * is a JSON document and is the only source of truth: the viewer draws it as is, the
  * F3 builder edits it and the F5 agent writes it.
  *
  * Parts: header (title, description, icon, settings), datasets (local alias → dataset id), models
@@ -637,9 +638,17 @@ const pageWidgetV3Schema = pageWidgetV2Schema.extend({
   /** From 3 on, a calculated field can be a formula. */
   data: dataWith(shapeSchema, compareV1Schema).optional(),
 });
-export const pageWidgetSchema = pageWidgetV3Schema.extend({
+const pageWidgetV4Schema = pageWidgetV3Schema.extend({
   /** From 4 on, a comparison says how far the other period goes. */
   data: dataWith(shapeSchema, compareSchema).optional(),
+});
+export const pageWidgetSchema = pageWidgetV4Schema.extend({
+  /**
+   * From 5 on, a control says which column of which dataset it filters (ADR 0325). It filters
+   * nothing by itself: the rules are in the widgets (`shape.filters`, `modelData.filters`). It is
+   * what the editor reads to write those rules in the widgets added afterwards.
+   */
+  filtersBy: z.strictObject({ dataset: nameSchema, column: fieldSchema }).optional(),
 });
 export type PageWidget = z.output<typeof pageWidgetSchema>;
 
@@ -669,21 +678,31 @@ export const pageV3Schema = pageV2Schema.extend({
   widgets: z.array(pageWidgetV3Schema).max(PAGE_MAX_WIDGETS),
 });
 export const pageV4Schema = pageV3Schema.extend({
+  widgets: z.array(pageWidgetV4Schema).max(PAGE_MAX_WIDGETS),
+});
+export const pageV5Schema = pageV4Schema.extend({
   widgets: z.array(pageWidgetSchema).max(PAGE_MAX_WIDGETS),
 });
-export type Page = z.output<typeof pageV4Schema>;
+export type Page = z.output<typeof pageV5Schema>;
 
 export const pageDocument = defineDocument({
   kind: "page",
-  versions: { 1: pageV1Schema, 2: pageV2Schema, 3: pageV3Schema, 4: pageV4Schema },
-  current: pageV4Schema,
+  versions: {
+    1: pageV1Schema,
+    2: pageV2Schema,
+    3: pageV3Schema,
+    4: pageV4Schema,
+    5: pageV5Schema,
+  },
+  current: pageV5Schema,
   // A version 1 page names no models. The rest of what is new in 2 is optional. 3 only adds one
-  // class of calculated field and 4 one optional key: what was saved before is valid as is, and it
-  // keeps comparing against the whole period.
+  // class of calculated field, and 4 and 5 one optional key: what was saved before is valid as is,
+  // keeps comparing against the whole period and no rule or control of it changes.
   upgrades: {
     1: (previous) => ({ ...(previous as z.output<typeof pageV1Schema>), models: {} }),
     2: (previous) => previous,
     3: (previous) => previous,
+    4: (previous) => previous,
   },
 });
 
@@ -1728,6 +1747,11 @@ export function checkPage(page: Page): PageProblem[] {
 
   page.widgets.forEach((w, i) => {
     const at: PropertyKey[] = ["widgets", i];
+    if (w.filtersBy && !Object.hasOwn(page.datasets, w.filtersBy.dataset)) {
+      out.push(
+        problem([...at, "filtersBy", "dataset"], "unknown_dataset", { name: w.filtersBy.dataset }),
+      );
+    }
     if (Object.keys(w.options).length > MAX_OPTION_KEYS) {
       out.push(problem([...at, "options"], "too_many", { maximum: MAX_OPTION_KEYS }));
     }

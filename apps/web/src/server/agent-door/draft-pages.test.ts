@@ -204,6 +204,31 @@ describe("el guion fijo", () => {
   });
 });
 
+describe("lo que un control filtra", () => {
+  it("un agente lo escribe con las mismas operaciones, y se guarda", async () => {
+    const agent = await agentOf("editor");
+    const made = await created(agent, "Filtro del agente", document("Filtro", "a"));
+    const reply = await agent.call("change_page", {
+      page: made.page.id,
+      base: 1,
+      operations: [
+        { op: "dataset.add", name: "ventas", value: { id: own.ids.datasetId } },
+        {
+          op: "widget.set",
+          id: "a",
+          path: "/filtersBy",
+          value: { dataset: "ventas", column: "zona" },
+        },
+      ],
+    });
+    expect(reply.ok, reply.text).toBe(true);
+    const [, second] = await versionsOf(made.page.id);
+    expect(second?.document).toMatchObject({
+      widgets: [{ filtersBy: { dataset: "ventas", column: "zona" } }],
+    });
+  });
+});
+
 describe("un conflicto no pierde datos", () => {
   it("una base vieja se informa y la página queda como estaba", async () => {
     const agent = await agentOf("editor");

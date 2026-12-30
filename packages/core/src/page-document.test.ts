@@ -104,7 +104,7 @@ const column = (name: string) => ({ kind: "column", name });
 const field = (name: string) => ({ kind: "measure", name });
 /** The example is from version 1, and formulas are from 3. */
 function toCurrent(d: Json): void {
-  d.schemaVersion = 4;
+  d.schemaVersion = 5;
   d.models = {};
 }
 /** The table by store with a formula calculated field. */
@@ -144,14 +144,14 @@ describe("filterOperand: whether a filter of a page applies, and against what", 
 });
 
 describe("documentos válidos", () => {
-  // The version 1 pages already saved: they are valid, and converted they are equal to their 4
+  // The version 1 pages already saved: they are valid, and converted they are equal to their 5
   // example.
   it.each(["v1-five-widgets", "v1-all-parts", "v1-empty"])("%s valida", (name) => {
     const result = validatePage(fixture(name));
     expect(result.ok && result.upgradedFrom).toBe(1);
     // The page already read does not carry the version: it is compared with its example without it.
-    const { schemaVersion, ...converted } = fixture(name.replace("v1", "v4"));
-    expect(schemaVersion).toBe(4);
+    const { schemaVersion, ...converted } = fixture(name.replace("v1", "v5"));
+    expect(schemaVersion).toBe(5);
     expect(result.ok && result.page).toEqual(converted);
   });
 
@@ -176,13 +176,40 @@ describe("documentos válidos", () => {
     expect(result.ok && result.page).toEqual(same);
   });
 
+  // Nor what was saved in 4: no control says what it filters and no rule appears.
   it.each(["v4-five-widgets", "v4-all-parts", "v4-empty", "v4-formulas", "v4-same-point"])(
+    "%s valida y queda igual",
+    (name) => {
+      const result = validatePage(fixture(name));
+      expect(result.ok && result.upgradedFrom).toBe(4);
+      const { schemaVersion, ...same } = fixture(name);
+      expect(schemaVersion).toBe(4);
+      expect(result.ok && result.page).toEqual(same);
+    },
+  );
+
+  it.each(["v5-five-widgets", "v5-all-parts", "v5-empty", "v5-formulas", "v5-same-point"])(
     "%s valida",
     (name) => {
       const result = validatePage(fixture(name));
       expect(result.ok && result.upgradedFrom).toBe(null);
     },
   );
+
+  it("un control dice qué columna filtra, desde la versión 5 y de un dataset de la página", () => {
+    const saying = (dataset: string, version = 5) =>
+      page((d) => {
+        toCurrent(d);
+        d.schemaVersion = version;
+        widget(d, 0).filtersBy = { dataset, column: "zona" };
+      });
+    const [alias = ""] = Object.keys(obj(page(() => {}).datasets));
+    expect(validatePage(saying(alias)).ok).toBe(true);
+    expect(pathAndReason(saying(alias, 4))).toEqual([["/widgets/0/filtersBy", "unknown_key"]]);
+    expect(pathAndReason(saying("otro"))).toEqual([
+      ["/widgets/0/filtersBy/dataset", "unknown_dataset"],
+    ]);
+  });
 
   it("un widget enlazado a un modelo valida", () => {
     expect(validatePage(page((d) => withModel(d))).ok).toBe(true);
@@ -1457,11 +1484,11 @@ describe("un documento inválido devuelve la ruta y la razón de cada error", ()
 
 describe("versión del esquema", () => {
   it("una versión más nueva que la app no se acepta, y se dice", () => {
-    expect(problems(page((d) => (d.schemaVersion = 5)))).toEqual([
+    expect(problems(page((d) => (d.schemaVersion = 6)))).toEqual([
       {
         path: "/schemaVersion",
         reason: "newer_version",
-        params: { schemaVersion: 5, currentVersion: 4 },
+        params: { schemaVersion: 6, currentVersion: 5 },
       },
     ]);
   });

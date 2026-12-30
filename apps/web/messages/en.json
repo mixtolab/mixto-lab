@@ -2801,6 +2801,23 @@
     }
   },
   "pages": {
+    "filters": {
+      "title": "Page filters",
+      "filters": "Filters {count} of {total} pieces",
+      "nothing": "Filters nothing",
+      "idle": "“{name}” filters nothing",
+      "idleHint": "Whoever reads the page will choose a value and the figures will not change. You can publish anyway.",
+      "dataset": "Dataset it filters",
+      "column": "Column it filters",
+      "choose": "Choose one",
+      "which": "Pieces it filters",
+      "targetColumn": "{name}: by the column",
+      "noColumn": "It has no column that works",
+      "locked": "It already uses it through a parameter of its data",
+      "noTargets": "There are no pieces it can filter yet.",
+      "cannot": "This control does not write a value that can be used to filter a column.",
+      "rejected": "It could not be changed: check the problems of the page."
+    },
     "list": {
       "title": "Pages",
       "intro": "Build views of your data and publish them for your team.",
@@ -2921,6 +2938,8 @@
       "dataset": "Dataset",
       "chooseDataset": "Choose a dataset",
       "noDataset": "No data",
+      "filterDataset": "Dataset it filters",
+      "filterColumn": "Date column it filters",
       "noDatasets": "There are no published datasets you can use. Publish one first.",
       "slotRequired": "{label} (required)",
       "column": "Column",
