@@ -133,6 +133,14 @@ export function deviceTimeZone(): string {
 }
 
 /**
+ * The name this machine gives to a zone. The same one can have several, old and new: two names are of the
+ * same zone if this gives the same. It throws a `RangeError` with one it does not know.
+ */
+export function zoneName(timeZone: string): string {
+  return new Intl.DateTimeFormat("en", { timeZone }).resolvedOptions().timeZone;
+}
+
+/**
  * Whether the zone comes by its name: it starts with a letter. `Intl` also reads an offset
  * (`+05:30`, `-03`, with either of the two minus signs), but there are engines (Postgres) that
  * understand its sign backwards, and an offset knows nothing about daylight saving changes.

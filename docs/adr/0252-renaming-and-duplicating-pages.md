@@ -29,7 +29,8 @@ on the page, in the document of each version.
   whoever only saw it run its datasets and does not appear in lists, destinations or usages. A test goes through
   all its routes, also those that are added.
 - **Restoring** leaves it as it was again, with versions and publication. "Deshacer" is offered on
-  deleting and it stays in "Borradas", under the list, for whoever edits. If the published version declares
+  deleting (changed by [ADR 0322](0322-a-deleted-page-leaves-the-list-at-once.md): the row leaves at once) and it stays
+  in "Borradas", under the list, for whoever edits. If the published version declares
   datasets, it asks to be able to read them, as on publishing (ADR 0183, point 3).
 - **The address is unique among the non-deleted ones.** A deleted one leaves it free; if on restoring it is already
   taken, it comes back with `-2`.

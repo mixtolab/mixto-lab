@@ -3137,8 +3137,6 @@
       "deleteHint": "\"{name}\" stops being visible and links to it from other pages stop working. You can restore it at any time.",
       "delete": "Delete",
       "deleting": "Deleting…",
-      "deleted": "\"{name}\" was deleted.",
-      "undo": "Undo",
       "restoreNeedsData": "You cannot restore it: its published version uses data you cannot query."
     },
     "formulas": {

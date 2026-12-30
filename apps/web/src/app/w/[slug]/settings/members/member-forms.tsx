@@ -2,8 +2,9 @@
 
 import { Check, Copy } from "lucide-react";
 import { useMessages, useTranslations } from "next-intl";
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useOptimistic, useRef, useState } from "react";
 import { describedBy, Field, FormError, inputClass } from "@/components/forms/field";
+import { KeptSelect } from "@/components/forms/kept-select";
 import { buttonDanger, buttonPrimary, buttonSecondary } from "@/components/state-panel";
 import type { CloseSessionsState, FormState, InviteState, ResetLinkState } from "../actions";
 
@@ -68,6 +69,8 @@ export function MemberActions({
   useEffect(() => {
     if (closeState.closed !== undefined) setConfirmingClose(false);
   }, [closeState]);
+  // The one just chosen while it is being saved. Afterwards, the one the server says.
+  const [shownRole, showRole] = useOptimistic(role);
   const roleForm = useRef<HTMLFormElement>(null);
   const selectId = `role-${userId}`;
 
@@ -75,15 +78,21 @@ export function MemberActions({
     <div className="flex flex-col gap-2 sm:items-end">
       <div className="flex flex-wrap items-center gap-2">
         {canChangeRole ? (
-          <form ref={roleForm} action={roleAction}>
+          <form
+            ref={roleForm}
+            action={(form) => {
+              showRole(String(form.get("role")));
+              roleAction(form);
+            }}
+          >
             <input type="hidden" name="userId" value={userId} />
             <label htmlFor={selectId} className="sr-only">
               {t("changeRole", { name })}
             </label>
-            <select
+            <KeptSelect
               id={selectId}
               name="role"
-              defaultValue={role}
+              value={shownRole}
               disabled={rolePending}
               onChange={() => roleForm.current?.requestSubmit()}
               className={`${inputClass} w-auto`}
@@ -93,7 +102,7 @@ export function MemberActions({
                   {roleName(r)}
                 </option>
               ))}
-            </select>
+            </KeptSelect>
           </form>
         ) : (
           <RoleLabel role={role} />
