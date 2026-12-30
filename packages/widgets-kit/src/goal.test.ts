@@ -73,7 +73,7 @@ describe("what is counted of a goal (ADR 0311)", () => {
   });
 });
 
-describe("what cannot be set against its goal or added up (ADR 0323)", () => {
+describe("what cannot be set against its goal or added up (ADR 0324)", () => {
   it("has no steps when the two are in different things", () => {
     const main = result([["2026-10-04", "90", "100"]]);
     expect(goalSteps(main, () => false)).toEqual([]);

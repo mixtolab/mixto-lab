@@ -105,7 +105,7 @@ export interface SlotDeclaration {
   readonly types: readonly DatasetColumnType[];
   /**
    * The fields of this slot are goals of those of another, so the two have to be in the same
-   * currency or unit (ADR 0323). The page check looks at it before publishing and the widget again
+   * currency or unit (ADR 0324). The page check looks at it before publishing and the widget again
    * before calculating. It is not part of the frozen copy: the document it admits is the same.
    */
   readonly goalOf?: GoalOf | undefined;

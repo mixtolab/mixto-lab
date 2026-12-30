@@ -121,7 +121,7 @@ const v1 = {
           ),
           0,
         ),
-        // In a column drawn as progress, its comparison measure is its goal (ADR 0323).
+        // In a column drawn as progress, its comparison measure is its goal (ADR 0324).
         goalOf: {
           slot: "columns",
           chosen: { option: "columns", key: "against", where: { display: "progress" } },

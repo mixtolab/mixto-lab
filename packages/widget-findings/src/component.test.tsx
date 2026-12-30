@@ -145,7 +145,7 @@ describe("what happened, in words", () => {
   });
 });
 
-describe("what is not the same thing is not subtracted (ADR 0323)", () => {
+describe("what is not the same thing is not subtracted (ADR 0324)", () => {
   const priced = (goalCurrency: string, rows: unknown[][]): WidgetResult => {
     const base = result(rows);
     return {

@@ -1,4 +1,4 @@
-# 0323 · A goal in another unit is not compared; missing is not empty
+# 0324 · A goal in another unit is not compared; missing is not empty
 
 - Date: 2026-12-30
 - Status: accepted

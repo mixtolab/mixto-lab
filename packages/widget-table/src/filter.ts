@@ -21,7 +21,7 @@ export type Filter =
 export type FilterKind = Filter["kind"];
 
 export interface Choice {
-  /** With its type (`partKey`): a missing value and an empty text are two choices (ADR 0323). */
+  /** With its type (`partKey`): a missing value and an empty text are two choices (ADR 0324). */
   readonly key: string;
   readonly value: unknown;
 }

@@ -575,7 +575,7 @@ describe("the quiet look (version 6, ADR 0311)", () => {
   });
 });
 
-describe("a missing value and an empty text on screen (ADR 0323)", () => {
+describe("a missing value and an empty text on screen (ADR 0324)", () => {
   const main: WidgetResult = {
     columns: [
       { name: "store", type: "text", role: "dimension" },

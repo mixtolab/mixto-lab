@@ -118,7 +118,7 @@ function columnsOf(
         own,
         label: own.label || column.label || name,
         end: own.align === "end" || (own.align === "auto" && asNumber),
-        // An empty text says so, apart from a missing value (ADR 0323): in the cell, the group,
+        // An empty text says so, apart from a missing value (ADR 0324): in the cell, the group,
         // the filter list and the search.
         write: named(
           write.value(

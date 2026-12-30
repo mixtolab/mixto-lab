@@ -20,7 +20,7 @@ export interface GoalStep {
 
 /**
  * Can the values of this result be set against their goals? Not if the two are in different
- * currencies or units (ADR 0323): there is no rate here, and the gap would say nothing.
+ * currencies or units (ADR 0324): there is no rate here, and the gap would say nothing.
  */
 export function goalComparable(result: WidgetResult, comparable: Writers["comparable"]): boolean {
   return comparable(

@@ -346,7 +346,7 @@ describe("las referencias de una página", () => {
   });
 });
 
-describe("a value and its goal have to be in the same thing (ADR 0323)", () => {
+describe("a value and its goal have to be in the same thing (ADR 0324)", () => {
   const money = (name: string, currency: string | null) => ({
     ...plainColumn(name, "decimal"),
     format: "currency" as const,

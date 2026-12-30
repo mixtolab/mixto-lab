@@ -116,7 +116,7 @@ export const PAGE_REFERENCE_REASONS = [
   "wrong_column_type",
   /**
    * A goal is in another currency or unit than its value: there is no figure to say of the two
-   * (ADR 0323). `params.name`, the goal field; `against`, the value field.
+   * (ADR 0324). `params.name`, the goal field; `against`, the value field.
    */
   "goal_other_magnitude",
   /** The group does not exist in the workspace. `params.id`. */
@@ -400,7 +400,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
 /**
- * A goal in another currency or unit than its value is not published (ADR 0323). The settings are
+ * A goal in another currency or unit than its value is not published (ADR 0324). The settings are
  * those the result will carry on screen.
  */
 function checkGoals(

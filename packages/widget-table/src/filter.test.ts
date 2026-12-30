@@ -123,7 +123,7 @@ describe("el buscador y los filtros de la tabla", () => {
   });
 });
 
-describe("a missing value and an empty text (ADR 0323)", () => {
+describe("a missing value and an empty text (ADR 0324)", () => {
   const values = [[null], [""], ["a"], ["null"], [null], [""]];
 
   it("are two choices", () => {
