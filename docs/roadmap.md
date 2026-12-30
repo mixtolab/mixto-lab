@@ -1,6 +1,6 @@
 # Roadmap
 
-What Mixto Lab does today, what comes next and what comes later. Checked against the code on December 29, 2026.
+What Mixto Lab does today, what comes next and what comes later. Checked against the code on December 30, 2026.
 
 There are no dates: this is the order, and it can change. Each thing to fix or to build in detail is an
 [issue](https://github.com/mixtolab/mixto-lab/issues), and the reasoning behind what was decided is in the
@@ -8,9 +8,9 @@ There are no dates: this is the order, and it can change. Each thing to fix or t
 
 ## Now
 
-| What                                                                   | Where                                                  |
-| ---------------------------------------------------------------------- | ------------------------------------------------------ |
-| The speed of a page is measured from end to end and it is written down | [#27](https://github.com/mixtolab/mixto-lab/issues/27) |
+| What                                                                                                                                                                                                          | Where                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| Changing a filter in under 300 ms. A page of twelve widgets already opens in under 1.5 s, but its filter takes twice its target ([measured](adr/0313-the-speed-of-a-page-is-measured-on-a-reference-page.md)) | [#27](https://github.com/mixtolab/mixto-lab/issues/27) |
 
 ## Next, in this order
 
