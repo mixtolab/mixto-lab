@@ -199,8 +199,9 @@ describe("which jobs run", () => {
   });
 
   it("who asks for the answer waits for it", () => {
-    for (const name of names) {
-      if (!conditionOf(name).includes("needs.reviewed")) continue;
+    const asking = names.filter((name) => conditionOf(name).includes("needs.reviewed"));
+    assert.ok(asking.includes("suite") && asking.includes("flows-part"));
+    for (const name of asking) {
       assert.match(job(name), /^ {4}needs: (reviewed$|\[reviewed, )/m, name);
     }
   });
