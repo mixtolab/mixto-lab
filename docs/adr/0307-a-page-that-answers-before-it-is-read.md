@@ -46,6 +46,8 @@ What it needed is in the widgets, for any page:
   date. A widget drawn as a sentence has no card around it.
 - **One more width of a cell,** `xl` (576 px, `cellBreakpointScale`): under it a quiet table leaves out
   its row over time, instead of scrolling sideways.
+- **Nothing moves under the pointer.** The way back to the page's values goes at the end of the line
+  that says its period, which is already there, and a sentence holds its line while its data load.
 
 Every new option comes turned off. A page made before looks the same, and its widgets go up a version
 without changing.
