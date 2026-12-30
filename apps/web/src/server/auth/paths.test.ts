@@ -27,6 +27,28 @@ describe("ruta a la que volver después de entrar", () => {
     }
   });
 
+  // Reading a route also simplifies it, and what comes out is what the browser follows.
+  it.each([
+    "/.//other.example/x",
+    "/a/..//other.example",
+    "/%2e//other.example",
+    "/a/%2E%2e//other.example",
+    "/././/other.example",
+    "/.///other.example",
+    "/.//app.invalid/x",
+  ])("changes for the home what points elsewhere once simplified: %s", (value) => {
+    expect(safeReturnPath(value)).toBe("/");
+  });
+
+  it("gives back a route that is still the same if it is checked again", () => {
+    for (const value of ["/a/../b?x=1#y", "/./w/shop", "/w//shop", "/w/shop?to=//other.example"]) {
+      const path = safeReturnPath(value);
+      expect(path).not.toBe("/");
+      expect(safeReturnPath(path)).toBe(path);
+      expect(new URL(path, "https://bi.example.test").origin).toBe("https://bi.example.test");
+    }
+  });
+
   it("no vuelve a la pantalla de entrada", () => {
     expect(safeReturnPath("/login")).toBe("/");
     expect(safeReturnPath("/login?next=/x")).toBe("/");
