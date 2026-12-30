@@ -21,7 +21,13 @@ import {
   type Row,
   toCommonValue,
 } from "@mixto/connectors";
-import { calculatedInputs, isAppError, type PageShape, zoneClock } from "@mixto/core";
+import {
+  calculatedInputs,
+  filterOperand,
+  isAppError,
+  type PageShape,
+  zoneClock,
+} from "@mixto/core";
 import {
   type FormulaCallNode,
   type FormulaType,
@@ -130,9 +136,6 @@ export interface SourceShapeOutput {
 
 // ── Filters ────────────────────────────────────────────────────────────────────────────
 
-const isEmptyChoice = (value: unknown): boolean =>
-  value === null || value === "" || (Array.isArray(value) && value.length === 0);
-
 type Compare = Extract<SourceCondition, { kind: "compare" }>["op"];
 
 const all = (...of: SourceCondition[]): SourceCondition => ({ kind: "all", of });
@@ -177,13 +180,9 @@ export function filterCondition(
   if (!("value" in filter)) {
     return { kind: "null", column, negated: filter.op === "not_null" };
   }
-  let raw: unknown;
-  if (filter.value.kind === "variable") {
-    raw = input.context.variables[filter.value.name];
-    if (isEmptyChoice(raw)) return null;
-  } else {
-    raw = filter.value.value;
-  }
+  const chosen = filterOperand(filter.value, input.context.variables);
+  if (chosen === null) return null;
+  const raw = chosen.value;
   const { op } = filter;
   const list = Array.isArray(raw) ? (raw as readonly unknown[]) : [];
   const cannot = () => cannotShapeInSource("filter_not_in_source");

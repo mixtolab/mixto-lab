@@ -12,6 +12,7 @@ import {
   AppError,
   calculatedInputs,
   FORMULA_VARIABLE_TYPES,
+  isEmptyChoice,
   type PageShape,
   type PageVariableType,
   zoneClock,
@@ -182,10 +183,6 @@ const call = (fn: string, ...args: FormulaNode[]): FormulaCallNode => ({ kind: "
 const field = (name: string): FormulaNode => ({ kind: "measure", name });
 const NOTHING: FormulaPlan = { groupings: [] };
 
-/** Nothing chosen: the same as in a filter. */
-const isEmptyChoice = (value: unknown): boolean =>
-  value === null || value === undefined || value === "";
-
 const NUMBERS: ReadonlySet<CommonType> = new Set(["integer", "decimal", "float"]);
 
 /** A measure keeps the currency or unit of its column if it is a value of it; counting does not. */
@@ -216,7 +213,7 @@ export function prepareFormulas(input: FormulaFieldsInput): FormulaFields | null
       throw problem(owner, { kind: "unknown_variable", name });
     }
     const raw = input.values[name];
-    const value = isEmptyChoice(raw) ? null : variableValue(type, raw);
+    const value = raw === undefined || isEmptyChoice(raw) ? null : variableValue(type, raw);
     if (value === undefined) throw problem(owner, { kind: "invalid_value", name });
     const made = { type, value };
     values.set(name, made);
