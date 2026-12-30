@@ -42,13 +42,15 @@ test("una versión nueva de la app dice qué trae desde que empieza a bajar, y s
   await expect(restart).toHaveCount(0);
   await expect(box).toContainText("tienes la 0.2.0");
   await expect(box.getByRole("listitem")).toHaveText(["Tablas · elige el orden y cuántas filas"]);
-  const tall = (await box.boundingBox())?.height;
+  // Its height on the page, and not on the screen: there it is still growing while it opens.
+  const height = () => box.evaluate((one: HTMLElement) => one.offsetHeight);
+  const tall = await height();
 
   // It finishes arriving with the box open: the same place now offers to put it in place.
   await says(page, { ...version, percent: null });
   await expect(bar).toHaveCount(0);
   await expect(restart).toHaveAttribute("href", "mixto-app:restart");
-  expect((await box.boundingBox())?.height).toBe(tall);
+  expect(await height()).toBe(tall);
   // Whoever prefers to go on keeps the button for later.
   await box.getByRole("button", { name: "Al cerrar" }).click();
   await expect(box).toHaveCount(0);
