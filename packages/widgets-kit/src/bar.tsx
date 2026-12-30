@@ -64,7 +64,7 @@ export function Bar({
 }
 
 /**
- * The bar of a progress with room past its goal (ADR 0307): it goes up to `upTo` times the goal and
+ * The bar of a progress with room past its goal (ADR 0311): it goes up to `upTo` times the goal and
  * a mark says where the goal is, so what went over is seen going over. It is drawn with strokes, which
  * keep their thickness when the drawing stretches.
  */

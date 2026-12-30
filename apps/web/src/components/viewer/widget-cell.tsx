@@ -152,7 +152,7 @@ export const PLAIN_CELL_SURFACE = "page" satisfies ChartSurface;
 export const PANEL_CELL_CLASS =
   "flex min-h-92 min-w-0 flex-col gap-3 break-words p-card [--mx-card-padding:--spacing(4)]";
 
-/** What is only a sentence (ADR 0307) goes over the page, and measures what it says. */
+/** What is only a sentence (ADR 0311) goes over the page, and measures what it says. */
 const FRAMES = {
   panel: { className: PANEL_CELL_CLASS, surface: CELL_SURFACE },
   card: { className: CELL_CLASS, surface: CELL_SURFACE },
@@ -173,7 +173,7 @@ export function WidgetCell(props: WidgetCellProps) {
   const ref = useRef<HTMLElement>(null);
   const heading = useId();
   const near = useNearViewport(ref);
-  // The two ends of the title line, which the widget may fill (ADR 0307).
+  // The two ends of the title line, which the widget may fill (ADR 0311).
   const [lead, setLead] = useState<HTMLElement | null>(null);
   const [aside, setAside] = useState<HTMLElement | null>(null);
   const titled = widget.title !== null && widget.frame !== "bare";
@@ -263,7 +263,7 @@ function WidgetBody({
   // up when the data arrive (ADR 0182). A narrow filter cannot show the sentence: its shape, and
   // the words for screen readers. The shape takes a width of its own: in the filter bar a cell is
   // as wide as what it holds.
-  // A sentence holds its line, and two on a phone: the grid gives it no height either (ADR 0307).
+  // A sentence holds its line, and two on a phone: the grid gives it no height either (ADR 0311).
   const loading =
     widget.frame === "text" ? (
       <div role="status" aria-busy className="flex h-[2lh] items-center text-body sm:h-[1lh]">

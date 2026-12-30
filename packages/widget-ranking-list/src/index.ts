@@ -122,7 +122,7 @@ const v2 = {
 const { label: LABEL_SLOT, value: VALUE_SLOT } = v1.data.slots;
 
 /**
- * Version 3 (ADR 0307): the list may go compact, with the color of the group of each line and a
+ * Version 3 (ADR 0311): the list may go compact, with the color of the group of each line and a
  * second figure, and say on its title line what it is about.
  */
 const v3: WidgetVersion = {

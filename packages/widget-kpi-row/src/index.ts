@@ -223,7 +223,7 @@ const LABEL_TEXT = t("Nombre", "Name");
 const ICON_TEXT = t("Ícono (vacío: ninguno)", "Icon (empty: none)");
 
 /**
- * Version 5 (ADR 0307): the row may be a compact strip, and count how many things and how many
+ * Version 5 (ADR 0311): the row may be a compact strip, and count how many things and how many
  * moments reached their goal.
  */
 const v5: WidgetVersion = {

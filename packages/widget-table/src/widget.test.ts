@@ -96,7 +96,7 @@ const states = {
   },
 };
 
-/** Version 6 (ADR 0307): the quiet look, with its views, and a tap on a row that chooses it. */
+/** Version 6 (ADR 0311): the quiet look, with its views, and a tap on a row that chooses it. */
 const quiet: WidgetExample = {
   parts: {
     options: {

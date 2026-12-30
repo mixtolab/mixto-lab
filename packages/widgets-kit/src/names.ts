@@ -1,5 +1,5 @@
 /**
- * How a name of the data looks (ADR 0307): the drawing and the color whoever builds the page gave
+ * How a name of the data looks (ADR 0311): the drawing and the color whoever builds the page gave
  * it, so that a store or a category is recognized before it is read, and is the same in every
  * widget. Read in the browser without Zod; its schema is in `names-schema.ts`.
  *

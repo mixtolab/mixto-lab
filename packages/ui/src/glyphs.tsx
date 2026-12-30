@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The drawings a name of the data may take (ADR 0307): a store, a category, an area. They are apart
+ * The drawings a name of the data may take (ADR 0311): a store, a category, an area. They are apart
  * from the icons of the pieces, which mean an action or a state: these mean nothing by themselves,
  * whoever builds the page chooses which one goes with each name.
  *

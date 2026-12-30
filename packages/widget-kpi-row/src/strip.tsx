@@ -1,5 +1,5 @@
 /**
- * The row as a compact strip (ADR 0307): equal cells that touch the edges of their card, each with
+ * The row as a compact strip (ADR 0311): equal cells that touch the edges of their card, each with
  * its name, a figure and one line that says how it is going. A cell reads a value, or counts how
  * many things (`members`) or moments (`steps`) reached their goal. The line has a tone only when it
  * says something good or bad.

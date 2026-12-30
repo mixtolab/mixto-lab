@@ -334,7 +334,7 @@ describe("the leading indicator and its goal (version 4, ADR 0296)", () => {
   });
 });
 
-describe("the strip (version 5, ADR 0307)", () => {
+describe("the strip (version 5, ADR 0311)", () => {
   const measure = (name: string) => ({ name, type: "decimal", role: "measure" }) as const;
   const main: WidgetResult = {
     columns: [measure("sales"), { ...measure("share"), format: "percent" }, measure("gap")],

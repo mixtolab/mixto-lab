@@ -265,7 +265,7 @@ describe("un gráfico escrito en español", () => {
   });
 });
 
-describe("the dates under a chart without the axis of its values (ADR 0307)", () => {
+describe("the dates under a chart without the axis of its values (ADR 0311)", () => {
   const weeks = (yAxis: Record<string, unknown>): ChartOption => ({
     tooltip: { trigger: "axis", transitionDuration: 0 },
     xAxis: {

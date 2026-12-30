@@ -27,7 +27,7 @@ export const MAX_LABEL_LENGTH = 60;
 /**
  * How the row looks. `row`: figures of the page's size, with their mini trend and their goal.
  * `strip`: equal cells with a small figure and one line under it, for a page that opens with a
- * summary and goes on to a table (version 5, ADR 0307).
+ * summary and goes on to a table (version 5, ADR 0311).
  */
 export const LOOKS = ["row", "strip"] as const;
 export type RowLook = (typeof LOOKS)[number];

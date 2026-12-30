@@ -16,7 +16,7 @@ const result = (rows: unknown[][], over: Partial<WidgetResult> = {}): WidgetResu
   ...over,
 });
 
-describe("what is counted of a goal (ADR 0307)", () => {
+describe("what is counted of a goal (ADR 0311)", () => {
   it("leaves out a row without a value, without a goal, with a goal of zero, and the rest", () => {
     const steps = goalSteps(
       result(

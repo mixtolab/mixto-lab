@@ -440,7 +440,7 @@ describe("names with a mark and column icons (version 5, ADR 0296)", () => {
   });
 });
 
-describe("the quiet look (version 6, ADR 0307)", () => {
+describe("the quiet look (version 6, ADR 0311)", () => {
   const stores = result({
     columns: [
       { name: "store", type: "text", role: "dimension" },

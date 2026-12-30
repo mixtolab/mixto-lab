@@ -1,5 +1,5 @@
 /**
- * The schema of how names look (ADR 0307), for the definition of each widget that shows them. It
+ * The schema of how names look (ADR 0311), for the definition of each widget that shows them. It
  * carries Zod: only `index.ts` imports it.
  */
 import type { LocalizedText } from "@mixto/widgets";

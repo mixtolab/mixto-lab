@@ -73,7 +73,7 @@ describe("los números como quedan escritos", () => {
   });
 });
 
-describe("the same form for all the figures of a list (ADR 0307)", () => {
+describe("the same form for all the figures of a list (ADR 0311)", () => {
   const column: WidgetColumn = { name: "gap", type: "decimal", role: "measure" };
   const texts = (values: readonly string[], form = { ...DEFAULT_FORM, decimals: 0 }) =>
     values.map(write.value(column, oneForm(form, values))).map(flat);

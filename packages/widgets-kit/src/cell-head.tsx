@@ -1,5 +1,5 @@
 /**
- * The line of a cell's title, for what a widget needs to say on it (ADR 0307): what the list is
+ * The line of a cell's title, for what a widget needs to say on it (ADR 0311): what the list is
  * about, before the title, or a small control or a date at its end. The viewer draws the line and
  * lends its two ends; a widget drawn without a cell says the same above its content.
  */

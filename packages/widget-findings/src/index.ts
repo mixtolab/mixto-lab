@@ -1,4 +1,4 @@
-/** What is worth saying of several things with a goal each, in words (ADR 0307). */
+/** What is worth saying of several things with a goal each, in words (ADR 0311). */
 import type { LocalizedText, SlotDeclaration, WidgetDefinition } from "@mixto/widgets";
 import { ABBREVIATE } from "@mixto/widgets-kit/choices";
 import {

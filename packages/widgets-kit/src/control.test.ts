@@ -188,7 +188,7 @@ describe("lo común de los controles", () => {
   });
 });
 
-describe("choosing a row (ADR 0307)", () => {
+describe("choosing a row (ADR 0311)", () => {
   const main = result([["north"], ["south"], [null]]);
   const events = {
     writes: [],

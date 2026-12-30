@@ -1,5 +1,5 @@
 /**
- * The mark of a name as whoever builds the page chose it (ADR 0307): the same drawing and the same
+ * The mark of a name as whoever builds the page chose it (ADR 0311): the same drawing and the same
  * color wherever the name appears. It is an ornament: the name is always written beside it.
  */
 import { Glyph } from "@mixto/ui";

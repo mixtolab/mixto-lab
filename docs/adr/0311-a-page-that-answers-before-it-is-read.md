@@ -1,4 +1,4 @@
-# 0307. A page that answers before it is read
+# 0311. A page that answers before it is read
 
 Date: 2026-12-29. Status: proposed. Asked by the team: the sample page was large, plain and said
 nothing.

@@ -1,5 +1,5 @@
 /**
- * What is said of several things that have a goal each (ADR 0307): how many reached it, how many
+ * What is said of several things that have a goal each (ADR 0311): how many reached it, how many
  * times in a row, which week was the lowest. It is counted with the numbers as they come, never with
  * their text, and only with whole rows: a thing without a value or without a goal does not count.
  */

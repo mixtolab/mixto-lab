@@ -1,5 +1,5 @@
 /**
- * The compact list (ADR 0307): one line per name, with the color of what it belongs to, a second
+ * The compact list (ADR 0311): one line per name, with the color of what it belongs to, a second
  * figure in gray and the value. Its last line says how many are left out and what they add up to,
  * when the shape brings its «rest» row. If the `about` shape brings a single row, the title line says
  * who the list is about and how it is doing; with several, the list is about all of them and the

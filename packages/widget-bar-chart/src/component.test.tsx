@@ -157,7 +157,7 @@ describe("las marcas de las barras (ADR 0194, punto 4)", () => {
   });
 });
 
-describe("bars by their sign (version 2, ADR 0307)", () => {
+describe("bars by their sign (version 2, ADR 0311)", () => {
   const gaps: WidgetResult = {
     ...main,
     columns: [

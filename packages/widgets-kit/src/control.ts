@@ -267,7 +267,7 @@ export interface RowSelection {
 /**
  * How a row of a result is chosen, or `null` if the document gives no interactions to that event. A
  * row is the chosen one when some variable the event writes from a field of the point is worth what
- * the row says in that field (ADR 0307).
+ * the row says in that field (ADR 0311).
  */
 export function rowSelection(
   interactions: WidgetInteractions | undefined,

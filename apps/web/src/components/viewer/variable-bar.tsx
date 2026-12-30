@@ -219,7 +219,7 @@ const isChanged = (page: ViewPage) => page.variables.some((v) => !sameValue(v.va
 
 /**
  * The return to the page values, at the end of the line that says its period: that line is already
- * there, so choosing something does not push down what was just touched (ADR 0307). On a phone the
+ * there, so choosing something does not push down what was just touched (ADR 0311). On a phone the
  * line holds two, and this is the second.
  */
 export function ResetValues({ page, url }: { page: ViewPage; url: VariableUrl }) {

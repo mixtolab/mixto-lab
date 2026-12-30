@@ -27,7 +27,7 @@ const result = (stores: Record<string, readonly (number | null)[]>): WidgetResul
 const kinds = (stores: Record<string, readonly (number | null)[]>, limit = 10) =>
   factsOf(result(stores), limit).map((fact) => [fact.member, fact.kind, fact.times]);
 
-describe("what is worth saying of each one (ADR 0307)", () => {
+describe("what is worth saying of each one (ADR 0311)", () => {
   it("says the first that holds, from the rarest to the most common", () => {
     expect(kinds({ a: [120, 101, 100, 130] })).toEqual([["a", "always", 4]]);
     expect(kinds({ a: [80, 90, 85, 82] })).toEqual([["a", "never", 4]]);

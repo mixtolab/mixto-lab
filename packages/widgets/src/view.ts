@@ -286,7 +286,7 @@ export type PreparedWidget =
       readonly areas: readonly string[] | null;
       /** The category of its type: the frame of its cell comes from it (ADR 0292). */
       readonly category: WidgetCategory;
-      /** Its options ask for a cell without a card (`plainWhen`, ADR 0307). */
+      /** Its options ask for a cell without a card (`plainWhen`, ADR 0311). */
       readonly plain?: boolean | undefined;
     }
   | {
@@ -411,7 +411,7 @@ export function preparePageWidgets(raw: unknown, registry: WidgetRegistry): Prep
   return { ok: true, page, widgets: prepared, errors };
 }
 
-/** Whether what was chosen in its options asks for a cell without a card (ADR 0307). */
+/** Whether what was chosen in its options asks for a cell without a card (ADR 0311). */
 function goesPlain(version: WidgetVersion, options: unknown): boolean {
   const rule = version.plainWhen;
   if (!rule || options === null || typeof options !== "object") return false;

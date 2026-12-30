@@ -38,7 +38,7 @@ const withComparison = (examples: Examples): Examples => {
       },
     },
   };
-  // Version 5 (ADR 0307) takes them as they are, and brings the strip with what it counts.
+  // Version 5 (ADR 0311) takes them as they are, and brings the strip with what it counts.
   return { ...examples, 3: three, 4: four, 5: { ...four, strip } };
 };
 

@@ -1,5 +1,5 @@
 /**
- * What is worth saying of several things that have a goal each (ADR 0307). It is counted, never
+ * What is worth saying of several things that have a goal each (ADR 0311). It is counted, never
  * guessed: each line comes from how the thing did at each moment of the result, and the one that is
  * said is the first that holds, from the rarest to the most common.
  */

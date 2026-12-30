@@ -43,7 +43,7 @@ export const DISPLAYS_V3 = [...DISPLAYS_V1, "status", "progress"] as const;
 /** Since version 5 (ADR 0296): `tile` and `avatar`, a name with its mark. */
 export const DISPLAYS_V5 = [...DISPLAYS_V3, "tile", "avatar"] as const;
 /**
- * Since version 6 (ADR 0307): `glyph` and `square`, a name with its drawing or only its color; and
+ * Since version 6 (ADR 0311): `glyph` and `square`, a name with its drawing or only its color; and
  * `balance`, the row over time as small columns, up or down from zero.
  */
 export const DISPLAYS = [...DISPLAYS_V5, "glyph", "square", "balance"] as const;
@@ -115,7 +115,7 @@ export interface Rule {
   readonly label: string;
 }
 
-/** Some of the rows, with a name: those whose `column` meets a condition (ADR 0307). */
+/** Some of the rows, with a name: those whose `column` meets a condition (ADR 0311). */
 export interface TableView {
   readonly label: string;
   /** The place of the column in the `columns` slot. */

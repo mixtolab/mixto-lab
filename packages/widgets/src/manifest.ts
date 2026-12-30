@@ -189,7 +189,7 @@ export interface WidgetVersion<S extends z.ZodType = z.ZodType> {
    */
   readonly askOnAdd?: AskOnAdd | undefined;
   /**
-   * With which value of a closed list the cell goes without a card (ADR 0307): a sentence over the
+   * With which value of a closed list the cell goes without a card (ADR 0311): a sentence over the
    * page, for example. It is about how it looks, so it does not go in the frozen copy.
    */
   readonly plainWhen?: { readonly option: string; readonly is: string } | undefined;
@@ -420,7 +420,7 @@ export const WIDGET_DEFINITION_REASONS = [
    * yes or no nor a closed list with a default value (ADR 0264).
    */
   "unaskable_option",
-  /** `plainWhen` names an option that is not a closed list, or a value it does not have (ADR 0307). */
+  /** `plainWhen` names an option that is not a closed list, or a value it does not have (ADR 0311). */
   "unknown_frame_option",
 ] as const;
 export type WidgetDefinitionReason = (typeof WIDGET_DEFINITION_REASONS)[number];

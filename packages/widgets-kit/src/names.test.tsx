@@ -9,7 +9,7 @@ const names = readLooks([
   { value: "Annex", accent: "chart4" },
 ]);
 
-describe("how a name looks (ADR 0307)", () => {
+describe("how a name looks (ADR 0311)", () => {
   it("reads the same as the schema, and drops what has no name", () => {
     const given = [{ value: "Coast", icon: "waves" }, { value: "7" }];
     expect(readLooks(given)).toEqual(LOOKS.parse(given));

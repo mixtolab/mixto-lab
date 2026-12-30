@@ -18,7 +18,7 @@ const strong = (chunks: ReactNode) => (
 );
 
 /**
- * What is worth saying, in words (ADR 0307): a line for each thing that did something out of the
+ * What is worth saying, in words (ADR 0311): a line for each thing that did something out of the
  * ordinary the last time, or one sentence with who is short of its goal and how the others are. Every
  * figure comes from the data and every text from the language keys.
  */

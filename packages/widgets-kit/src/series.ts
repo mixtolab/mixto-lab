@@ -130,7 +130,7 @@ export interface SeriesPart {
   readonly area: boolean;
   /** On a line: a quiet gray to compare against, or a dashed goal. Absent, its theme color. */
   readonly tone?: SeriesTone | undefined;
-  /** On bars without a stack: the colors of up and down, by the side of zero (ADR 0307). */
+  /** On bars without a stack: the colors of up and down, by the side of zero (ADR 0311). */
   readonly bySign?: boolean | undefined;
   /** On a line, the name its comparison period is drawn with, if the result brings it. */
   readonly compared?: string | undefined;

@@ -194,7 +194,7 @@ export function WidgetChart({
    * `pointSelection` (ADR 0195). Without interactions, it is not passed.
    */
   onPick?: ChartPickHandler | undefined;
-  /** A chart without a value axis says more or less, and needs less height (ADR 0307). */
+  /** A chart without a value axis says more or less, and needs less height (ADR 0311). */
   low?: boolean | undefined;
 }) {
   const values = useChartValues(format.environment, format.reasonText);

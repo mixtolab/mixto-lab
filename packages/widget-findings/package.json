@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "license": "Apache-2.0",
-  "description": "What is worth saying of several things with a goal, in words (ADR 0307)",
+  "description": "What is worth saying of several things with a goal, in words (ADR 0311)",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

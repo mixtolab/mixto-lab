@@ -67,7 +67,7 @@ const v1 = {
   },
 } satisfies WidgetVersion;
 
-/** Version 2 (ADR 0307): each bar with the color of its side of zero, and no value axis if not wanted. */
+/** Version 2 (ADR 0311): each bar with the color of its side of zero, and no value axis if not wanted. */
 const v2 = {
   ...v1,
   options: OPTIONS.extend({

@@ -24,7 +24,7 @@ export const DEFAULT_LIMIT = 10;
 
 /**
  * How each line looks. `bars`: its place and its bar. `compact`: one line per name, with the color of
- * what it belongs to and its second figure beside it (version 3, ADR 0307).
+ * what it belongs to and its second figure beside it (version 3, ADR 0311).
  */
 export const LOOKS = ["bars", "compact"] as const;
 export type RankingLook = (typeof LOOKS)[number];

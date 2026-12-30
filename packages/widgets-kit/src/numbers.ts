@@ -121,7 +121,7 @@ export function shownProgress(progress: number): { shown: number; reached: boole
 export const ABBREVIATE_FROM = 1_000_000;
 
 /**
- * The same form for all the figures of a list or a column (ADR 0307). With `auto`, if the largest
+ * The same form for all the figures of a list or a column (ADR 0311). With `auto`, if the largest
  * reaches a million they are all abbreviated: «4.6M» over «862K», and not over «861,881». Whoever
  * fixed the decimals was thinking of the whole number: abbreviated, the rule of the format function
  * holds, so that «2.7M» and «2.5M» do not both read «3M».

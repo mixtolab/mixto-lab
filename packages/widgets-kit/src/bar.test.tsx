@@ -31,7 +31,7 @@ describe("la barra de un valor (ADR 0191)", () => {
   });
 });
 
-describe("the bar of a progress with room past its goal (ADR 0307)", () => {
+describe("the bar of a progress with room past its goal (ADR 0311)", () => {
   const draw = (progress: number, upTo = 1.25) =>
     renderToStaticMarkup(
       <GoalBar progress={progress} upTo={upTo} accent="chart1" className="h-2.5 w-24" />,

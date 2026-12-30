@@ -1422,7 +1422,7 @@ export interface ChartTheme {
   categorical: string[];
   sequential: string[];
   diverging: string[];
-  /** The colors of what is over and under zero, when a chart says it with color (ADR 0307). */
+  /** The colors of what is over and under zero, when a chart says it with color (ADR 0311). */
   trend: { up: string; down: string };
   background: string;
   text: string;

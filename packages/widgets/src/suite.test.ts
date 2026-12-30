@@ -180,7 +180,7 @@ const CASES: readonly Case[] = [
   },
   {
     rule: "unknown_frame_option",
-    name: "a card that goes by an option that does not exist (ADR 0307)",
+    name: "a card that goes by an option that does not exist (ADR 0311)",
     definition: () => patchVersion(kpiCard, 1, { plainWhen: { option: "logo", is: "x" } }),
     problems: [{ path: "/versions/1/plainWhen", reason: "unknown_frame_option" }],
   },

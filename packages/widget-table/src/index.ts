@@ -430,7 +430,7 @@ const place = z
   .max(MAX_COLUMNS - 1);
 
 /**
- * Version 6 (ADR 0307): a quieter look, names with the drawing whoever builds the page gives them, a
+ * Version 6 (ADR 0311): a quieter look, names with the drawing whoever builds the page gives them, a
  * goal inside the bar, a row over time against zero, views and a row that can be touched.
  */
 const v6 = {

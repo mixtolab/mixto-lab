@@ -14,7 +14,7 @@ type Examples = Parameters<typeof checkWidgetContract>[1]["examples"];
 
 /**
  * Version 2 takes every example of 1 as converted: one made before says no share and no total.
- * Version 3 (ADR 0307) takes those of 2 as they are, and one with its new look.
+ * Version 3 (ADR 0311) takes those of 2 as they are, and one with its new look.
  */
 const upgraded = (examples: Examples): Examples => {
   const two = converted(examples);

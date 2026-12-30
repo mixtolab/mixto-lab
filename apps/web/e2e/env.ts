@@ -252,7 +252,7 @@ export const FLOWS_TICK_SECRET = "recorridos-tick-secreto-inventado-0123456789";
 
 /**
  * The row ceiling of queries in the walkthroughs: small, to see it cut. The sample page fits: four
- * stores by twelve weeks are 48 rows (ADR 0307).
+ * stores by twelve weeks are 48 rows (ADR 0311).
  */
 export const FLOWS_QUERY_MAX_ROWS = 50;
 

@@ -204,7 +204,7 @@ describe("each entry's share and the total (version 2, ADR 0296)", () => {
   });
 });
 
-describe("the compact look (version 3, ADR 0307)", () => {
+describe("the compact look (version 3, ADR 0311)", () => {
   const main = result({
     columns: [
       { name: "product", type: "text", role: "dimension" },

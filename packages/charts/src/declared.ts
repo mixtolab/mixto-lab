@@ -13,7 +13,7 @@
  * - `series[i].muted: true`, on a line: what the others are compared against, in a quiet gray.
  * - `series[i].goalLine: true`, on a line: a goal to reach, dashed and gray (ADR 0296).
  * - `series[i].bySign: true`, on bars without a stack: what is over zero and what is under it take the
- *   colors with which the theme says up and down (ADR 0307).
+ *   colors with which the theme says up and down (ADR 0311).
  * - `series[i].lastValue: true`, on a line: its last value is written at its end.
  * - `series[i].spacer: true`, on stacked bars and without a name: it only holds up those that go on
  *   top (the base of a waterfall). It is not painted, does not respond to the cursor, does not
