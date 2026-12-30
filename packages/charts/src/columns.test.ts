@@ -67,6 +67,12 @@ describe("a plot that shares its columns with a table", () => {
       [0, middle(0)],
       [middle(3), WIDTH],
     ]);
+    const alone = open(option([{ data: [5] }], { xAxis: { type: "category", data: ["a"] } }));
+    expect(level(alone)).toEqual([
+      [0, (START + WIDTH) / 2],
+      [(START + WIDTH) / 2, WIDTH],
+    ]);
+    alone.handle.dispose();
     const short = open(option([{ data: [null, 3, 2, null] }]));
     expect(level(short)).toEqual([]);
     whole.handle.dispose();

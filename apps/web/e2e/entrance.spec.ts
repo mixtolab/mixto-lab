@@ -232,6 +232,21 @@ test.beforeEach(async () => {
   await resetInstallation();
 });
 
+test("the figures that wait for their columns to be measured arrive with the line", async ({
+  page,
+}) => {
+  const line = WIDGETS.filter(({ id }) => id === "line");
+  await publish(
+    page,
+    line.map((one) => ({ ...one, typeVersion: 6 })),
+  );
+  await note(page);
+  await page.goto(rutaDe(SLUG));
+  await expect(celda(page, "By day").getByRole("rowheader", { name: "Cost" })).toBeVisible();
+  await arrived(page, "line");
+  expect(whats(await noted(page), "line")).toContain("column");
+});
+
 test("on opening, each piece arrives once and nothing is left behind", async ({ page }) => {
   await publish(page);
   await note(page);

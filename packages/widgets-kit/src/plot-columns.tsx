@@ -179,6 +179,13 @@ function Widths({ name, count }: { name: NameWidth; count: number }) {
   );
 }
 
+/** In the place of what does not fit: a column that says nothing would look like a mistake. */
+const UNTOLD = (
+  <span aria-hidden="true" className="text-muted-foreground">
+    ·
+  </span>
+);
+
 const TABLE = "w-full table-fixed border-collapse";
 const NAME_CELL = "truncate p-0 pl-card pr-1 text-left text-caption font-regular";
 
@@ -207,10 +214,14 @@ function Heads({ heads, groups, placeOf, corner }: Shared & { corner: string | n
             data-enter-at={placeOf(group)}
             className="whitespace-nowrap p-0 pb-1.5 text-center align-bottom text-caption font-regular text-muted-foreground"
           >
-            <span aria-hidden="true">
-              {head?.over === undefined ? null : <span className="block">{head.over}</span>}
-              <span className="numeric font-emphasis text-foreground/80">{head?.text}</span>
-            </span>
+            {group.untold ? (
+              UNTOLD
+            ) : (
+              <span aria-hidden="true">
+                {head?.over === undefined ? null : <span className="block">{head.over}</span>}
+                <span className="numeric font-emphasis text-foreground/80">{head?.text}</span>
+              </span>
+            )}
             <span className="sr-only">{head?.full}</span>
           </th>
         );
@@ -271,7 +282,14 @@ function Rows({ rows, groups, placeOf }: Shared & { rows: readonly PlotRow[] }) 
             data-enter-at={placeOf(group)}
             className={`numeric whitespace-nowrap p-0 text-center text-caption ${row.strong ? "font-emphasis" : ""} ${tone}`}
           >
-            {figure?.text}
+            {group.untold ? (
+              <>
+                {UNTOLD}
+                <span className="sr-only">{figure?.text}</span>
+              </>
+            ) : (
+              figure?.text
+            )}
           </td>
         );
       })}

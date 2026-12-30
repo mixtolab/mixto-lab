@@ -42,7 +42,7 @@ async function openEditor(page: Page) {
     };
   };
   const { pageId } = await crearPagina(page, dataset, "charts", [
-    line("today", "Of today", 0, 5),
+    line("today", "Of today", 0, 6),
     line("earlier", "Of an earlier version", 3, 3),
   ]);
   await page.goto(`/w/${ESPACIO.direccion}/pages/${pageId}`);
@@ -63,14 +63,13 @@ test("a chart is clicked, changes at once, is undone and is saved when asked", a
   const gallery = page.getByRole("region", { name: es.pages.side.label });
   await expect(gallery).toBeHidden();
 
-  // A second line, with its name and its color: the legend of the chart says both.
+  // A second line, with its name and its color: its row of figures says both.
+  const average = today.getByRole("rowheader", { name: "Average" });
   await settings(page).getByRole("button", { name: "Agregar línea", exact: true }).click();
   await settings(page).getByRole("textbox", { name: "Nombre en el gráfico" }).fill("Average");
-  await expect(today.getByRole("listitem").filter({ hasText: "Average" })).toBeVisible();
+  await expect(average).toBeVisible();
   await settings(page).getByRole("button", { name: "Color 5 del tema" }).click();
-  await expect(
-    today.getByRole("listitem").filter({ hasText: "Average" }).locator(".bg-chart-5"),
-  ).toHaveCount(1);
+  await expect(average.locator(".bg-chart-5")).toHaveCount(1);
   await expect(page.getByText(editor.unsaved, { exact: true })).toBeVisible();
 
   // Undone step by step up to what was saved, and done again.
@@ -82,7 +81,7 @@ test("a chart is clicked, changes at once, is undone and is saved when asked", a
   await expect(today.getByText("Average")).toHaveCount(0);
   for (let step = 0; step < 3; step += 1) await redo.click();
   await expect(redo).toBeDisabled();
-  await expect(today.getByRole("listitem").filter({ hasText: "Average" })).toBeVisible();
+  await expect(average).toBeVisible();
 
   // Closing gives the gallery back and leaves the keyboard where it was.
   await page.keyboard.press("Escape");
