@@ -328,15 +328,37 @@ export function seriesOption(
    * row without an instant is not drawn, so the place of the point is not the row. A point without
    * a value carries it too: its category is still that row.
    */
-  const pair = (values: readonly (number | null)[]) =>
-    time
+  const pair = (values: readonly (number | null)[], unplaced?: ReadonlySet<number>) => {
+    const point = (value: unknown, row: number) => {
+      const known = values[row];
+      if (!unplaced?.has(row) || known === null || known === undefined) return { value, row };
+      return { value: time ? [instants[row], null] : null, said: known, row };
+    };
+    return time
       ? values.flatMap((value, row) => {
           const instant = instants[row];
-          return instant === null || instant === undefined
-            ? []
-            : [{ value: [instant, value], row }];
+          return instant === null || instant === undefined ? [] : [point([instant, value], row)];
         })
-      : values.map((value, row) => ({ value, row }));
+      : values.map(point);
+  };
+  /**
+   * The rows where a line of a stack has no place: one it goes on top of has no value there, and has
+   * one before and after. How high it goes is not known, and drawn on the ones that are left it
+   * would fall as if the missing one were zero.
+   */
+  const withoutPlace = (order: number): ReadonlySet<number> => {
+    const part = parts[order];
+    const found = new Set<number>();
+    if (!part || part.stack === null || part.type !== "line") return found;
+    for (const below of parts.slice(0, order)) {
+      if (below.stack !== part.stack || below.valueAxis !== part.valueAxis) continue;
+      const values = pointsOf(at(result, below.slot, below.position));
+      const first = values.findIndex((value) => value !== null);
+      const last = values.findLastIndex((value) => value !== null);
+      for (let row = first + 1; row < last; row += 1) if (values[row] === null) found.add(row);
+    }
+    return found;
+  };
 
   const series: DrawnSeries[] = [];
   const firstOnAxis = new Map<0 | 1, number>();
@@ -374,7 +396,7 @@ export function seriesOption(
       ...(plan.endValues && part.tone !== "target" ? { lastValue: true } : {}),
       ...(valueFormat ? { valueFormat } : {}),
     };
-    const drawn: DrawnSeries = { ...base, data: pair(real) };
+    const drawn: DrawnSeries = { ...base, data: pair(real, withoutPlace(order)) };
     if (!firstOnAxis.has(part.valueAxis)) firstOnAxis.set(part.valueAxis, order);
     placed.push(series.length);
     series.push(drawn);

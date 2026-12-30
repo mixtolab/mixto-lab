@@ -115,6 +115,27 @@ describe("the marks of an axis with hours", () => {
   });
 });
 
+describe("a value that is known but has no place in the drawing", () => {
+  it("is said by the pointer, and by whoever reads the chart aloud", () => {
+    const shape = { kind: "number", decimals: null, compact: false };
+    const option: ChartOption = {
+      tooltip: { trigger: "axis" },
+      xAxis: { type: "category", data: ["a", "b", "c"] },
+      yAxis: { type: "value" },
+      series: [
+        { type: "line", name: "Uno", data: [1, { value: null, said: 761 }, 3], valueFormat: shape },
+      ],
+    };
+    const { chart, handle } = open(option);
+    const [series] = chart.getOption().series as { tooltip: { valueFormatter: Formatter } }[];
+    expect(series?.tooltip.valueFormatter(null, 1)).toBe("761");
+    expect(series?.tooltip.valueFormatter(3, 2)).toBe("3");
+    handle.dispose();
+  });
+});
+
+type Formatter = (value: unknown, index: number) => string;
+
 describe("the last value of a line", () => {
   it("of an average is as short as in the tooltip, not with every decimal", () => {
     const shape = { kind: "number", decimals: null, compact: false, short: true };
@@ -125,6 +146,39 @@ describe("the last value of a line", () => {
     });
     expect(texts).toContain("6,97");
     expect(texts.some((text) => text.startsWith("6,970"))).toBe(false);
+  });
+
+  it("is written like its own column, not like the first of the axis", () => {
+    const highest = { kind: "number", decimals: 1, compact: false };
+    const mean = { kind: "number", decimals: null, compact: false, short: true };
+    const texts = textsOf({
+      xAxis: { type: "category", data: ["a", "b"] },
+      yAxis: { type: "value", valueFormat: { ...highest, decimals: null } },
+      series: [
+        { type: "line", data: [30, 14], lastValue: true, valueFormat: highest },
+        { type: "line", data: [20, 6.9708333333333], lastValue: true, valueFormat: mean },
+      ],
+    });
+    expect(texts).toContain("14,0");
+    expect(texts).toContain("6,97");
+    expect(texts.some((text) => text.startsWith("6,970"))).toBe(false);
+  });
+
+  it("is abbreviated when its axis is, with the unit of its own column", () => {
+    const axis = { kind: "number", decimals: null, compact: true };
+    const texts = textsOf({
+      xAxis: { type: "category", data: ["a", "b"] },
+      yAxis: { type: "value", valueFormat: axis },
+      series: [
+        {
+          type: "line",
+          data: [20_000_000, 44_500_000],
+          lastValue: true,
+          valueFormat: { kind: "number", decimals: 3, compact: false, unit: "kg" },
+        },
+      ],
+    });
+    expect(texts).toContain("44,5 M kg");
   });
 
   it("two that end together are pushed apart in what the app loads, not only in Node", async () => {
