@@ -22,7 +22,7 @@ pnpm --filter @mixto/desktop run app
 ```
 
 The last command prints where it left `Mixto Lab.app`. It only opens on the computer that built it: it does not
-have Apple's signature yet.
+have Apple's signature yet. `pnpm --filter @mixto/desktop run dmg` puts it in a disk image.
 
 ## Updates
 
@@ -45,6 +45,33 @@ git tag desktop-v0.2.0 && git push origin desktop-v0.2.0
 
 The `Desktop app` workflow builds it, signs it, publishes it as a release and, at the end, tells the installed apps.
 The version is the one in the tag. The reasoning is in [ADR 0308](../adr/0308-the-desktop-app-keeps-itself-up-to-date.md).
+
+### Apple's signature
+
+For the app to open on any Mac, the workflow signs it and has Apple check it. It needs a paid membership of the
+[Apple Developer Program](https://developer.apple.com/programs/enroll/) and five secrets of the repository:
+
+| Secret                     | What it is                                                                                                  |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `MAC_CERTIFICATE`          | The "Developer ID Application" certificate with its key, exported from Keychain Access as `.p12`, in base64 |
+| `MAC_CERTIFICATE_PASSWORD` | The password it was exported with                                                                           |
+| `MAC_NOTARY_KEY`           | The content of the `.p8` file of a team key of App Store Connect, with the Developer role                   |
+| `MAC_NOTARY_KEY_ID`        | The id of that key                                                                                          |
+| `MAC_NOTARY_ISSUER`        | The issuer id, on the same page as the keys                                                                 |
+
+To store them without leaving them in the history of the terminal:
+
+```sh
+base64 -i certificate.p12 | gh secret set MAC_CERTIFICATE
+gh secret set MAC_CERTIFICATE_PASSWORD
+gh secret set MAC_NOTARY_KEY < AuthKey.p8
+gh secret set MAC_NOTARY_KEY_ID
+gh secret set MAC_NOTARY_ISSUER
+```
+
+With them, each version also has `mixto-lab-mac-arm64.dmg`. The last one is always in the `desktop-latest` release.
+Without any of them, the version is published only for the apps already installed. The reasoning is in
+[ADR 0314](../adr/0314-the-desktop-app-is-signed-for-any-mac.md).
 
 ## Where the data is
 
