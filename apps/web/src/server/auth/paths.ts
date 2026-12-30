@@ -74,6 +74,9 @@ export function safeReturnPath(value: unknown): string {
     const base = "http://app.invalid";
     const url = new URL(value, base);
     if (url.origin !== base) return HOME_PATH;
+    // Reading it simplifies it (`/.//other.site` ends up as `//other.site`): what is returned is what
+    // the browser follows, so that is what has to be a route of this app.
+    if (url.pathname.startsWith("//")) return HOME_PATH;
     if (url.pathname === LOGIN_PATH) return HOME_PATH;
     return `${url.pathname}${url.search}${url.hash}`;
   } catch {
