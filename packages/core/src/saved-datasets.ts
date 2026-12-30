@@ -36,21 +36,35 @@ const uuidSchema = z
   .string()
   .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
 
+const sourcesSchema = z
+  .array(z.strictObject({ datasetId: uuidSchema, copyId: uuidSchema }))
+  .max(DATASET_MAX_REFERENCES);
+
+const savedCopyInputsV1Schema = z.strictObject({ sources: sourcesSchema });
+
 /**
  * Which copies the copy of a dataset that reads from others came out of (F4 task 4, ADR 0275). With
  * this it is known whether it fell behind: some of its sources has another copy today, or is behind
  * itself.
  */
 const savedCopyInputsSchema = z.strictObject({
-  sources: z
-    .array(z.strictObject({ datasetId: uuidSchema, copyId: uuidSchema }))
-    .max(DATASET_MAX_REFERENCES),
+  sources: sourcesSchema,
+  /**
+   * In one that declares itself a summary: its figures were compared with those of the detail in
+   * `sources` and are the same (ADR 0307). A data model only answers with a summary that has it.
+   */
+  summaryChecked: z.boolean(),
 });
 export type SavedCopyInputs = z.output<typeof savedCopyInputsSchema>;
 
+/** From 1 to 2: nobody compared the copies made before. Refreshing them does. */
+function upgradeInputsV1(previous: unknown): unknown {
+  return { ...savedCopyInputsV1Schema.parse(previous), summaryChecked: false };
+}
+
 export const savedCopyInputsDocument = defineDocument({
   kind: "saved-copy-inputs",
-  versions: { 1: savedCopyInputsSchema },
+  versions: { 1: savedCopyInputsV1Schema, 2: savedCopyInputsSchema },
   current: savedCopyInputsSchema,
-  upgrades: {},
+  upgrades: { 1: upgradeInputsV1 },
 });

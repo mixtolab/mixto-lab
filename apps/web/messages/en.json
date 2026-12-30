@@ -1159,7 +1159,7 @@
       "chain_long_query": "A dataset that reads from others does not run in the background.",
       "references_with_connection": "A dataset on a connection cannot read from other datasets.",
       "summary_detail_missing": "The dataset it summarizes is not available or has no published version.",
-      "summary_mismatch": "The summary does not match the columns of the dataset it summarizes. Check “Summary of”."
+      "summary_mismatch": "The summary does not match the dataset it summarizes, in its columns or in its figures. Check “Summary of” and the query."
     },
     "problems": {
       "title": "Details",

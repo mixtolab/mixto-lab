@@ -134,6 +134,12 @@ export interface TableLoad {
    */
   readonly loadId?: string;
   /**
+   * What is checked of the load once it is whole and before anyone sees it (ADR 0307). If it fails,
+   * the table is left as it was and its error comes out as is. It runs without any lock: the swap
+   * waits for it, and whoever reads the previous table does not.
+   */
+  readonly check?: LoadCheck;
+  /**
    * What the ledger does with the load (ADR 0069, "The account's step on loading"): leaving its
    * row `ready` with the columns, the row count, the time and the origin. The store runs it in the
    * same transaction in which it swaps the table, at the end and with the connection lock, and the
@@ -150,6 +156,27 @@ export interface TableLoad {
   readonly account?: LoadAccountStep;
   /** Cancels the load. The table is left as it was. */
   readonly signal?: AbortSignal;
+}
+
+/** A check of a load (`TableLoad.check`). */
+export interface LoadCheck {
+  /** The most each statement can run. The signal of the load can cut it before. */
+  readonly timeoutMs: number;
+  readonly run: (loaded: LoadedTable) => Promise<void>;
+}
+
+/** A load already written that nobody sees yet, for whoever checks it. */
+export interface LoadedTable {
+  /** How a statement names it. The other tables of its place go by their name alone, quoted. */
+  readonly from: string;
+  readonly columns: readonly StoredColumn[];
+  readonly rowCount: number;
+  /**
+   * Runs one read statement and delivers its rows in their common form, in memory. It runs with the
+   * credential of the app, which sees more than this place: only statements the app writes, never
+   * the text of a person.
+   */
+  read(sql: string): Promise<readonly Row[]>;
 }
 
 /**

@@ -878,7 +878,7 @@ export async function runGroup(
 }
 
 /**
- * With a summary that answers it, if there is one (ADR 0286), and if not, with the detail. What the
+ * With a summary that answers it, if there is one (ADR 0289), and if not, with the detail. What the
  * summary does not bring is noticed on building the statement, before running it, and then it is built
  * with the detail.
  */
