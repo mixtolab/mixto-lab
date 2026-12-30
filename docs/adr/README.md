@@ -301,3 +301,4 @@ closed afterwards: the code rules.
 | 0310 | Main does not test the same code twice                          | The team, 29-Dec      |
 | 0311 | A page that answers before it is read                           | The team, 29-Dec      |
 | 0312 | A comparison is calculated like the figure it goes with         | The team, 29-Dec      |
+| 0314 | The desktop app is signed for any Mac                           | The team, 30-Dec      |

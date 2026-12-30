@@ -8,7 +8,9 @@
   "scripts": {
     "runtime": "node scripts/prepare-runtime.mjs",
     "app": "node scripts/build-app.mjs",
+    "sign": "node scripts/sign-app.mjs",
     "pack": "node scripts/pack-update.mjs",
+    "dmg": "node scripts/pack-dmg.mjs",
     "test": "vitest run"
   },
   "devDependencies": {

@@ -31,7 +31,7 @@ run("npx", [
 ]);
 const app = join(TAURI, "target", "release", "bundle", "macos", "Mixto Lab.app");
 run("ditto", [runtime, join(app, "Contents", "Resources", "runtime")]);
-// A signature of this computer: enough to open it here. Handing it out takes a real one.
+// A signature of this computer: enough to open it here. For the others, `sign-app.mjs`.
 run("codesign", ["--force", "--sign", "-", app]);
 run("codesign", ["--verify", "--strict", app]);
 console.log(app);
