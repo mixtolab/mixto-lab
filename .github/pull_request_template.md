@@ -1,5 +1,9 @@
 <!-- What changes for whoever uses Mixto Lab, in one or two sentences. Then why, if it is not obvious. -->
 
+## Issue
+
+<!-- "Closes #<number>" if this finishes the issue, "Part of #<number>" if it does not, or "No issue". -->
+
 ## Tried
 
 <!-- What you ran or looked at, with its result. And what you did not try. -->
