@@ -20,6 +20,7 @@ import {
   type ChartLanguage,
   type ChartOption,
   type ChartPick,
+  type ChartPoint,
   type ChartSettings,
   type ChartValues,
   createChart,
@@ -86,11 +87,15 @@ export function useChartValues(
 /** Who receives the click on a point. */
 export type ChartPickHandler = (pick: ChartPick) => void;
 
+/** Who is told which column is pointed at (ADR 0335). */
+export type ChartPointHandler = (point: ChartPoint | null) => void;
+
 /** The last thing `ChartCanvas` received: the chart reads it without being built again. */
 export interface CanvasLatest {
   theme: ChartSettings["theme"];
   option: ChartOption;
   onPick: ChartPickHandler | undefined;
+  onPoint?: ChartPointHandler | undefined;
 }
 
 /**
@@ -110,6 +115,9 @@ export function canvasSettings(
     option,
     ...fixed,
     ...(listening ? { onPick: (pick: ChartPick) => latest.current.onPick?.(pick) } : {}),
+    ...(latest.current.onPoint
+      ? { onPoint: (point: ChartPoint | null) => latest.current.onPoint?.(point) }
+      : {}),
   };
 }
 
@@ -119,6 +127,8 @@ export function ChartCanvas({
   locale,
   className,
   onPick,
+  onPoint,
+  pointing,
 }: {
   option: ChartOption;
   values: ChartValues;
@@ -127,13 +137,17 @@ export function ChartCanvas({
   className: string;
   /** The click on a point with a declared row (ADR 0205). */
   onPick?: ChartPickHandler | undefined;
+  /** Each time another column is pointed at. Whoever draws the chart always passes it, or never. */
+  onPoint?: ChartPointHandler | undefined;
+  /** Where to leave how to point at a column from outside. */
+  pointing?: RefObject<((index: number | null) => void) | null> | undefined;
 }) {
   const theme = useChartTheme();
   const language = chartLanguage(locale);
   const box = useRef<HTMLDivElement>(null);
   const handle = useRef<ChartHandle | null>(null);
-  const latest = useRef<CanvasLatest>({ theme, option, onPick });
-  latest.current = { theme, option, onPick };
+  const latest = useRef<CanvasLatest>({ theme, option, onPick, onPoint });
+  latest.current = { theme, option, onPick, onPoint };
   const listening = onPick !== undefined;
   const entrance = useContext(EntranceContext);
 
@@ -162,6 +176,13 @@ export function ChartCanvas({
     };
   }, [language, values, listening, entrance]);
 
+  useEffect(() => {
+    if (!pointing) return;
+    pointing.current = (index) => handle.current?.point(index);
+    return () => {
+      pointing.current = null;
+    };
+  }, [pointing]);
   useEffect(() => handle.current?.setTheme(theme), [theme]);
   useEffect(() => handle.current?.setOption(option), [option]);
 
@@ -180,6 +201,8 @@ export function WidgetChart({
   locale,
   format,
   onPick,
+  onPoint,
+  pointing,
   low = false,
 }: {
   option: ChartOption;
@@ -194,6 +217,9 @@ export function WidgetChart({
    * `pointSelection` (ADR 0195). Without interactions, it is not passed.
    */
   onPick?: ChartPickHandler | undefined;
+  /** Those of a plot with its figures in columns (`plot-columns.tsx`). */
+  onPoint?: ChartPointHandler | undefined;
+  pointing?: RefObject<((index: number | null) => void) | null> | undefined;
   /** A chart without a value axis says more or less, and needs less height (ADR 0311). */
   low?: boolean | undefined;
 }) {
@@ -206,6 +232,8 @@ export function WidgetChart({
         locale={locale}
         className="absolute inset-0"
         onPick={onPick}
+        onPoint={onPoint}
+        pointing={pointing}
       />
     </figure>
   );

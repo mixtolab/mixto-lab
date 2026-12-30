@@ -2617,7 +2617,24 @@
     "lineChart": {
       "label": "Line chart of {series}",
       "empty": "This chart has no series.",
-      "projected": "Dashed: projection."
+      "projected": "Dashed: projection.",
+      "now": "Current",
+      "difference": "Difference",
+      "projection": "Projection",
+      "total": "total",
+      "headline": "{name}, {when}",
+      "against": {
+        "previous_period": "previous",
+        "previous_year": "previous year",
+        "other": "comparison"
+      },
+      "inPoints": "{name} (pp)",
+      "drawContrast": "{name}: draw its line",
+      "measures": "Choose which line is shown",
+      "figures": "Figures of {series}",
+      "open": "Period still in progress: some data is missing.",
+      "partial": "Compared only where both have data.",
+      "rank": "{kind, select, highest {Highest of {count}} lowest {Lowest of {count}} other {{place, selectordinal, one {#st} two {#nd} few {#rd} other {#th}} highest of {count}}}"
     },
     "barChart": {
       "label": "Bar chart of {series}",

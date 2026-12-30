@@ -895,6 +895,8 @@ export interface CalendarWriter {
   year(day: string): string;
   /** A short period, with or without year: «14–20 dic». With a single day, that day. */
   range(from: string, to: string, withYear: boolean): string;
+  /** The months from one day to another, without year: «ene–mar». In a single month, that one. */
+  months(from: string, to: string): string;
 }
 
 const CALENDAR_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -915,29 +917,30 @@ function calendarDate(day: string): Date | null {
   return same ? date : null;
 }
 
-/** Writes a calendar period in one language; what is not a day is returned as is. */
-function rangeWriter(locale: string): CalendarWriter["range"] {
-  const make = (withYear: boolean) => {
-    const options: Intl.DateTimeFormatOptions = {
-      day: "numeric",
-      month: "short",
-      ...(withYear ? { year: "numeric" } : {}),
-      calendar: "gregory",
-      timeZone: "UTC",
-    };
-    try {
-      return new Intl.DateTimeFormat(locale, options);
-    } catch {
-      return new Intl.DateTimeFormat(undefined, options);
-    }
-  };
-  const short = make(false);
-  const long = make(true);
-  return (from, to, withYear) => {
+/** Writes a period with what `parts` asks for; what is not a day is returned as is. */
+function periodWriter(locale: string, parts: Intl.DateTimeFormatOptions) {
+  const options: Intl.DateTimeFormatOptions = { ...parts, calendar: "gregory", timeZone: "UTC" };
+  let format: Intl.DateTimeFormat;
+  try {
+    format = new Intl.DateTimeFormat(locale, options);
+  } catch {
+    format = new Intl.DateTimeFormat(undefined, options);
+  }
+  return (from: string, to: string) => {
     const start = calendarDate(from);
     const end = calendarDate(to);
     if (start === null || end === null) return `${from} – ${to}`;
-    return (withYear ? long : short).formatRange(start, end);
+    return format.formatRange(start, end);
+  };
+}
+
+/** Writes a calendar period in one language; what is not a day is returned as is. */
+function rangeWriter(locale: string): CalendarWriter["range"] {
+  const parts = { day: "numeric", month: "short" } as const;
+  const short = periodWriter(locale, parts);
+  const long = periodWriter(locale, { ...parts, year: "numeric" });
+  return (from, to, withYear) => {
+    return (withYear ? long : short)(from, to);
   };
 }
 
@@ -970,6 +973,7 @@ export function calendarWriter(locale: string): CalendarWriter {
     date: make({ dateStyle: "medium" }),
     year: make({ year: "numeric" }),
     range: rangeWriter(locale),
+    months: periodWriter(locale, { month: "short" }),
   };
 }
 
@@ -1082,6 +1086,19 @@ export function tolerantFormatter(environment: FormatEnvironment): Formatter {
 export function currencyDecimals(currency: string): number {
   const written = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions();
   return written.maximumFractionDigits ?? 2;
+}
+
+/** How a currency is said on its own, for the name of what is written without it: «$», «€», «CHF». */
+export function currencySign(currency: string, locale: string): string {
+  const parts = (tag: string | undefined) =>
+    new Intl.NumberFormat(tag, { style: "currency", currency }).formatToParts(0);
+  const signOf = (tag: string | undefined) =>
+    parts(tag).find((part) => part.type === "currency")?.value ?? currency;
+  try {
+    return signOf(locale);
+  } catch {
+    return currency;
+  }
 }
 
 /** A writer without a language per number of decimals: at most one for each value from 0 to 100. */

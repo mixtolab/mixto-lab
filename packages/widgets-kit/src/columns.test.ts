@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+import { canTotal, dayByDay, fitGroups, gather, gatherPair, isShaded, sizesOf } from "./columns";
+
+const days = (from: string, count: number) =>
+  Array.from({ length: count }, (_, at) =>
+    new Date(Date.parse(from) + at * 86_400_000).toISOString().slice(0, 10),
+  );
+const column = (agg: "sum" | "avg" | "max" | "count_distinct" | "value") => ({
+  name: "n",
+  type: "decimal" as const,
+  role: "measure" as const,
+  agg,
+});
+const every = (size: number) => (groups: readonly unknown[]) => groups.map(() => size);
+
+describe("dates that are days one after the other", () => {
+  it("only if all of them follow each other", () => {
+    expect(dayByDay(days("2026-02-25", 10))).toBe(true);
+    expect(dayByDay([...days("2026-02-25", 10), "2026-03-09"])).toBe(false);
+    expect(dayByDay(["2026-01-01"])).toBe(false);
+    expect(dayByDay(["Norte", "Sur"])).toBe(false);
+    expect(dayByDay(["2026-01-01", null])).toBe(false);
+  });
+  it("what each date stands for is never supposed: the first of each month may be one day", () => {
+    expect(dayByDay(["2026-11-01", "2026-12-01", "2027-01-01"])).toBe(false);
+    expect(dayByDay(["2026-01-05", "2026-01-12"])).toBe(false);
+  });
+  it("without days, or with figures that are not gathered, each row goes alone", () => {
+    expect(sizesOf(false, true)).toEqual([1]);
+    expect(sizesOf(true, false)).toEqual([1]);
+    expect(sizesOf(true, true)).toEqual([1, 7, 14, 28]);
+  });
+});
+
+describe("the groups of rows that fit", () => {
+  const fit = (count: number, width: number, needed: number) =>
+    fitGroups({ count, width, sizes: [1, 7, 14, 28], widest: every(needed) });
+
+  it("each row goes alone if its texts fit", () => {
+    expect(fit(28, 28 * 40, 30)).toHaveLength(28);
+  });
+  it("and by weeks if not, with what is left over in the last one", () => {
+    expect(fit(28, 280, 60)).toEqual([
+      { from: 0, to: 6 },
+      { from: 7, to: 13 },
+      { from: 14, to: 20 },
+      { from: 21, to: 27 },
+    ]);
+    expect(fit(30, 300, 60)?.at(-1)).toEqual({ from: 21, to: 29 });
+    expect(fit(33, 330, 40)?.at(-1)).toEqual({ from: 28, to: 32 });
+  });
+  it("no group is better than half a figure", () => {
+    expect(fit(28, 100, 90)).toBeNull();
+    expect(fit(0, 100, 1)).toBeNull();
+    expect(fitGroups({ count: 28, width: 280, sizes: [1], widest: every(60) })).toBeNull();
+  });
+});
+
+describe("the figure of several rows", () => {
+  const all = { from: 0, to: 2 };
+  it("is gathered as its calculation says", () => {
+    expect(gather(column("sum"), ["1.5", null, "2"], all)).toBe(3.5);
+    expect(gather(column("sum"), ["0.1", "0.2", "0"], all)).toBe(0.3);
+    expect(gather(column("max"), ["1.5", "9", "2"], all)).toBe(9);
+    expect(gather(column("sum"), [null, null, null], all)).toBeNull();
+  });
+  it("is not made up when it cannot be gathered", () => {
+    for (const agg of ["avg", "count_distinct", "value"] as const) {
+      expect(gather(column(agg), ["1", "2", "3"], all)).toBeNull();
+      expect(gather(column(agg), ["1", "2", "3"], { from: 1, to: 1 })).toBe("2");
+    }
+    expect([canTotal(column("sum")), canTotal(column("max"))]).toEqual([true, false]);
+  });
+  it("against another one, only counts the rows that have both", () => {
+    expect(gatherPair(column("sum"), ["10", "20", null], ["5", null, "50"], all)).toEqual({
+      value: 10,
+      base: 5,
+    });
+  });
+});
+
+it("a day is shaded only if whoever builds the page said so", () => {
+  expect(isShaded("saturday_sunday", "2026-10-03")).toBe(true);
+  expect(isShaded("friday_saturday", "2026-10-02")).toBe(true);
+  expect(isShaded("none", "2026-10-03")).toBe(false);
+  expect(isShaded("sunday", "Sur")).toBe(false);
+});

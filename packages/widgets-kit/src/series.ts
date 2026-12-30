@@ -148,6 +148,10 @@ export interface SeriesPart {
   readonly bySign?: boolean | undefined;
   /** On a line, the name its comparison period is drawn with, if the result brings it. */
   readonly compared?: string | undefined;
+  /** In a plot with columns, the name the line says on its first stretch (ADR 0335). */
+  readonly lead?: string | undefined;
+  /** The same for its comparison, which then goes in gray: with one line, the color says which. */
+  readonly comparedLead?: string | undefined;
 }
 
 /** The shape of a value axis: that of its first column, with what the person fixed. */
@@ -170,6 +174,10 @@ export interface SeriesPlan {
   readonly fromZero?: boolean | undefined;
   /** `false`: neither the value axis nor its lines are drawn; the pointer still says each value. */
   readonly showValueAxis?: boolean | undefined;
+  /** The plot shares its columns with its figures: how much is before the first one (ADR 0335). */
+  readonly columns?: { readonly start: number; readonly inset: number } | undefined;
+  /** The lines curve between their points, without going over or under them. */
+  readonly smooth?: boolean | undefined;
 }
 
 /** The place of a column in the result, or `-1` if the slot does not have it. */
@@ -381,9 +389,11 @@ export function seriesOption(
       ...(part.tone === "muted" ? { muted: true } : {}),
       ...(part.tone === "target" ? { goalLine: true } : {}),
     };
+    const curved = plan.smooth && part.type === "line" ? CURVE : {};
     const base = {
       type: part.type,
       name: part.name,
+      ...curved,
       ...(plan.valueAxes.length > 1
         ? { [plan.horizontal ? "xAxisIndex" : "yAxisIndex"]: part.valueAxis }
         : {}),
@@ -396,7 +406,11 @@ export function seriesOption(
       ...(plan.endValues && part.tone !== "target" ? { lastValue: true } : {}),
       ...(valueFormat ? { valueFormat } : {}),
     };
-    const drawn: DrawnSeries = { ...base, data: pair(real, withoutPlace(order)) };
+    const drawn: DrawnSeries = {
+      ...base,
+      ...(part.lead === undefined ? {} : { leadName: part.lead }),
+      data: pair(real, withoutPlace(order)),
+    };
     if (!firstOnAxis.has(part.valueAxis)) firstOnAxis.set(part.valueAxis, order);
     placed.push(series.length);
     series.push(drawn);
@@ -432,7 +446,15 @@ export function seriesOption(
           ? { [plan.horizontal ? "xAxisIndex" : "yAxisIndex"]: part.valueAxis }
           : {}),
         ...(valueFormat ? { valueFormat } : {}),
+        ...curved,
         ...tone,
+        ...(part.comparedLead === undefined
+          ? {}
+          : {
+              leadName: part.comparedLead,
+              muted: true,
+              ...(part.area && part.stack === null ? { areaStyle: {} } : {}),
+            }),
         compared: true,
         data: pair(rows.map((_, row) => toNumber(comparedValue(result, row, field)))),
       });
@@ -483,6 +505,7 @@ export function seriesOption(
   });
   const values = valueAxes.length === 1 ? valueAxes[0] : valueAxes;
   return {
+    ...(plan.columns ? { columns: plan.columns } : {}),
     tooltip: { trigger: "axis" },
     ...(plan.horizontal
       ? { xAxis: values, yAxis: categoryAxisOption }
@@ -539,6 +562,9 @@ export function seriesPick(
     if (field !== undefined && field !== "") selection.pick(pick.row, field);
   };
 }
+
+/** A curve that keeps to its points: between two of them it never goes over or under both. */
+const CURVE = { smooth: 0.4, smoothMonotone: "x" };
 
 /** The stack of the projections of a stack: apart, so as not to add on top of the real series. */
 const projectionStack = (stack: string) => `${stack}:projection`;

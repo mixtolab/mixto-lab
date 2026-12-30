@@ -1,0 +1,756 @@
+{
+  "options": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "area": {
+        "default": "filled",
+        "type": "string",
+        "enum": ["none", "filled", "stacked"]
+      },
+      "names": {
+        "default": [],
+        "maxItems": 6,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 60
+        }
+      },
+      "showLegend": {
+        "default": true,
+        "type": "boolean"
+      },
+      "format": {
+        "default": "auto",
+        "type": "string",
+        "enum": ["auto", "number", "percent", "currency"]
+      },
+      "decimals": {
+        "default": null,
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "abbreviate": {
+        "default": "auto",
+        "type": "string",
+        "enum": ["auto", "always", "never"]
+      },
+      "references": {
+        "default": [],
+        "maxItems": 6,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "default": "",
+              "type": "string",
+              "maxLength": 40
+            },
+            "kind": {
+              "default": "value",
+              "type": "string",
+              "enum": ["value", "average", "median", "min", "max"]
+            },
+            "value": {
+              "default": null,
+              "type": ["number", "null"]
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "valueBands": {
+        "default": [],
+        "maxItems": 6,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "default": "",
+              "type": "string",
+              "maxLength": 40
+            },
+            "from": {
+              "type": "number"
+            },
+            "to": {
+              "type": "number"
+            }
+          },
+          "required": ["from", "to"],
+          "additionalProperties": false
+        }
+      },
+      "periodBands": {
+        "default": [],
+        "maxItems": 6,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "default": "",
+              "type": "string",
+              "maxLength": 40
+            },
+            "from": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            },
+            "to": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            }
+          },
+          "required": ["from", "to"],
+          "additionalProperties": false
+        }
+      },
+      "annotations": {
+        "default": [],
+        "maxItems": 6,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "default": "",
+              "type": "string",
+              "maxLength": 40
+            },
+            "at": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            },
+            "series": {
+              "default": 0,
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": ["at"],
+          "additionalProperties": false
+        }
+      },
+      "showCompared": {
+        "default": true,
+        "type": "boolean"
+      },
+      "showPeriods": {
+        "default": true,
+        "type": "boolean"
+      },
+      "styles": {
+        "default": [],
+        "maxItems": 6,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": ["solid", "muted", "target"]
+        }
+      },
+      "endValues": {
+        "default": true,
+        "type": "boolean"
+      },
+      "fromZero": {
+        "default": true,
+        "type": "boolean"
+      },
+      "colors": {
+        "default": [],
+        "maxItems": 6,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": ["auto", "chart1", "chart2", "chart3", "chart4", "chart5", "chart6"]
+        }
+      },
+      "figures": {
+        "default": "columns",
+        "type": "string",
+        "enum": ["axis", "columns"]
+      },
+      "headline": {
+        "default": "total",
+        "type": "string",
+        "enum": ["none", "total", "last"]
+      },
+      "measures": {
+        "default": "together",
+        "type": "string",
+        "enum": ["together", "single"]
+      },
+      "differences": {
+        "default": "both",
+        "type": "string",
+        "enum": ["none", "amount", "percent", "both"]
+      },
+      "goodWhen": {
+        "default": "neither",
+        "type": "string",
+        "enum": ["up", "down", "neither"]
+      },
+      "judgeOpenPeriod": {
+        "default": false,
+        "type": "boolean"
+      },
+      "shade": {
+        "default": "none",
+        "type": "string",
+        "enum": [
+          "none",
+          "saturday_sunday",
+          "friday_saturday",
+          "thursday_friday",
+          "sunday",
+          "friday"
+        ]
+      },
+      "smooth": {
+        "default": true,
+        "type": "boolean"
+      }
+    },
+    "additionalProperties": false
+  },
+  "optionRules": {
+    "catchall": {
+      "type": "never"
+    },
+    "shape": {
+      "area": {
+        "defaultValue": "filled",
+        "innerType": {
+          "entries": {
+            "none": "none",
+            "filled": "filled",
+            "stacked": "stacked"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "names": {
+        "defaultValue": [],
+        "innerType": {
+          "checks": [
+            {
+              "check": "max_length",
+              "maximum": 6
+            }
+          ],
+          "element": {
+            "checks": [
+              {
+                "check": "max_length",
+                "maximum": 60
+              }
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "type": "default"
+      },
+      "showLegend": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "format": {
+        "defaultValue": "auto",
+        "innerType": {
+          "entries": {
+            "auto": "auto",
+            "number": "number",
+            "percent": "percent",
+            "currency": "currency"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "decimals": {
+        "defaultValue": null,
+        "innerType": {
+          "innerType": {
+            "checks": [
+              {
+                "abort": false,
+                "check": "number_format",
+                "format": "safeint",
+                "type": "number"
+              },
+              {
+                "check": "greater_than",
+                "inclusive": true,
+                "value": 0
+              },
+              {
+                "check": "less_than",
+                "inclusive": true,
+                "value": 10
+              }
+            ],
+            "type": "number"
+          },
+          "type": "nullable"
+        },
+        "type": "default"
+      },
+      "abbreviate": {
+        "defaultValue": "auto",
+        "innerType": {
+          "entries": {
+            "auto": "auto",
+            "always": "always",
+            "never": "never"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "references": {
+        "defaultValue": [],
+        "innerType": {
+          "checks": [
+            {
+              "check": "max_length",
+              "maximum": 6
+            }
+          ],
+          "element": {
+            "catchall": {
+              "type": "never"
+            },
+            "shape": {
+              "label": {
+                "defaultValue": "",
+                "innerType": {
+                  "checks": [
+                    {
+                      "check": "max_length",
+                      "maximum": 40
+                    }
+                  ],
+                  "type": "string"
+                },
+                "type": "default"
+              },
+              "kind": {
+                "defaultValue": "value",
+                "innerType": {
+                  "entries": {
+                    "value": "value",
+                    "average": "average",
+                    "median": "median",
+                    "min": "min",
+                    "max": "max"
+                  },
+                  "type": "enum"
+                },
+                "type": "default"
+              },
+              "value": {
+                "defaultValue": null,
+                "innerType": {
+                  "innerType": {
+                    "checks": [],
+                    "type": "number"
+                  },
+                  "type": "nullable"
+                },
+                "type": "default"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "type": "default"
+      },
+      "valueBands": {
+        "defaultValue": [],
+        "innerType": {
+          "checks": [
+            {
+              "check": "max_length",
+              "maximum": 6
+            }
+          ],
+          "element": {
+            "catchall": {
+              "type": "never"
+            },
+            "shape": {
+              "label": {
+                "defaultValue": "",
+                "innerType": {
+                  "checks": [
+                    {
+                      "check": "max_length",
+                      "maximum": 40
+                    }
+                  ],
+                  "type": "string"
+                },
+                "type": "default"
+              },
+              "from": {
+                "checks": [],
+                "type": "number"
+              },
+              "to": {
+                "checks": [],
+                "type": "number"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "type": "default"
+      },
+      "periodBands": {
+        "defaultValue": [],
+        "innerType": {
+          "checks": [
+            {
+              "check": "max_length",
+              "maximum": 6
+            }
+          ],
+          "element": {
+            "catchall": {
+              "type": "never"
+            },
+            "shape": {
+              "label": {
+                "defaultValue": "",
+                "innerType": {
+                  "checks": [
+                    {
+                      "check": "max_length",
+                      "maximum": 40
+                    }
+                  ],
+                  "type": "string"
+                },
+                "type": "default"
+              },
+              "from": {
+                "checks": [
+                  {
+                    "check": "min_length",
+                    "minimum": 1
+                  },
+                  {
+                    "check": "max_length",
+                    "maximum": 40
+                  }
+                ],
+                "type": "string"
+              },
+              "to": {
+                "checks": [
+                  {
+                    "check": "min_length",
+                    "minimum": 1
+                  },
+                  {
+                    "check": "max_length",
+                    "maximum": 40
+                  }
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "type": "default"
+      },
+      "annotations": {
+        "defaultValue": [],
+        "innerType": {
+          "checks": [
+            {
+              "check": "max_length",
+              "maximum": 6
+            }
+          ],
+          "element": {
+            "catchall": {
+              "type": "never"
+            },
+            "shape": {
+              "label": {
+                "defaultValue": "",
+                "innerType": {
+                  "checks": [
+                    {
+                      "check": "max_length",
+                      "maximum": 40
+                    }
+                  ],
+                  "type": "string"
+                },
+                "type": "default"
+              },
+              "at": {
+                "checks": [
+                  {
+                    "check": "min_length",
+                    "minimum": 1
+                  },
+                  {
+                    "check": "max_length",
+                    "maximum": 40
+                  }
+                ],
+                "type": "string"
+              },
+              "series": {
+                "defaultValue": 0,
+                "innerType": {
+                  "checks": [
+                    {
+                      "abort": false,
+                      "check": "number_format",
+                      "format": "safeint",
+                      "type": "number"
+                    },
+                    {
+                      "check": "greater_than",
+                      "inclusive": true,
+                      "value": 0
+                    }
+                  ],
+                  "type": "number"
+                },
+                "type": "default"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "type": "default"
+      },
+      "showCompared": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "showPeriods": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "styles": {
+        "defaultValue": [],
+        "innerType": {
+          "checks": [
+            {
+              "check": "max_length",
+              "maximum": 6
+            }
+          ],
+          "element": {
+            "entries": {
+              "solid": "solid",
+              "muted": "muted",
+              "target": "target"
+            },
+            "type": "enum"
+          },
+          "type": "array"
+        },
+        "type": "default"
+      },
+      "endValues": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "fromZero": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "colors": {
+        "defaultValue": [],
+        "innerType": {
+          "checks": [
+            {
+              "check": "max_length",
+              "maximum": 6
+            }
+          ],
+          "element": {
+            "entries": {
+              "auto": "auto",
+              "chart1": "chart1",
+              "chart2": "chart2",
+              "chart3": "chart3",
+              "chart4": "chart4",
+              "chart5": "chart5",
+              "chart6": "chart6"
+            },
+            "type": "enum"
+          },
+          "type": "array"
+        },
+        "type": "default"
+      },
+      "figures": {
+        "defaultValue": "columns",
+        "innerType": {
+          "entries": {
+            "axis": "axis",
+            "columns": "columns"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "headline": {
+        "defaultValue": "total",
+        "innerType": {
+          "entries": {
+            "none": "none",
+            "total": "total",
+            "last": "last"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "measures": {
+        "defaultValue": "together",
+        "innerType": {
+          "entries": {
+            "together": "together",
+            "single": "single"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "differences": {
+        "defaultValue": "both",
+        "innerType": {
+          "entries": {
+            "none": "none",
+            "amount": "amount",
+            "percent": "percent",
+            "both": "both"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "goodWhen": {
+        "defaultValue": "neither",
+        "innerType": {
+          "entries": {
+            "up": "up",
+            "down": "down",
+            "neither": "neither"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "judgeOpenPeriod": {
+        "defaultValue": false,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "shade": {
+        "defaultValue": "none",
+        "innerType": {
+          "entries": {
+            "none": "none",
+            "saturday_sunday": "saturday_sunday",
+            "friday_saturday": "friday_saturday",
+            "thursday_friday": "thursday_friday",
+            "sunday": "sunday",
+            "friday": "friday"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "smooth": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      }
+    },
+    "type": "object"
+  },
+  "data": {
+    "required": true,
+    "compare": true,
+    "slots": {
+      "axis": {
+        "min": 1,
+        "max": 1,
+        "roles": ["dimension"],
+        "types": ["date", "datetime", "text", "integer"]
+      },
+      "values": {
+        "min": 1,
+        "max": 6,
+        "roles": ["measure"],
+        "types": ["integer", "decimal", "float"]
+      },
+      "projection": {
+        "min": 0,
+        "max": 6,
+        "roles": ["measure"],
+        "types": ["integer", "decimal", "float"]
+      }
+    },
+    "extra": {}
+  },
+  "events": {
+    "select": {
+      "point": true,
+      "value": ["field"]
+    }
+  },
+  "areas": null
+}

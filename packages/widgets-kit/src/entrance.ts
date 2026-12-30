@@ -128,6 +128,11 @@ export interface Entrance {
    * drawn. With reduced motion there is no wait. It returns how to stop waiting.
    */
   whenSeen(draw: (duration: number) => void): () => void;
+  /**
+   * What had to be measured before being drawn, and was not in the page when the cell began: its
+   * marks arrive with the rest. After the cell has been seen, nothing moves.
+   */
+  late(part: HTMLElement): void;
 }
 
 /** `null` outside a cell of the viewer: what is drawn there does not wait for anything. */
@@ -143,16 +148,20 @@ export interface EntranceControl extends Entrance {
 
 const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** The marks of this cell, without those of the cells it carries inside. */
-const marked = (cell: Element, what: string) =>
-  [...cell.querySelectorAll<HTMLElement>(`[data-enter="${what}"]`)].filter(
-    (one) => one.closest("[data-mx-cell]") === (cell.matches("[data-mx-cell]") ? cell : null),
+/** The marks of this cell, or of a part of it, without those of the cells it carries inside. */
+const marked = (part: Element, what: string) =>
+  [...part.querySelectorAll<HTMLElement>(`[data-enter="${what}"]`)].filter(
+    (one) => one.closest("[data-mx-cell]") === part.closest("[data-mx-cell]"),
   );
 
 export function createEntrance(): EntranceControl {
   let seen = false;
   let duration = DRAW.open;
   const waiting = new Set<(duration: number) => void>();
+  let animations: Animation[] = [];
+  let figures: Counted[] = [];
+  /** How what comes late is prepared, while the cell has not been seen. */
+  let prepareLate: ((part: HTMLElement) => Prepared) | null = null;
 
   return {
     whenSeen(draw) {
@@ -163,11 +172,21 @@ export function createEntrance(): EntranceControl {
       waiting.add(draw);
       return () => waiting.delete(draw);
     },
+    late(part) {
+      if (seen || !prepareLate) return;
+      const more = prepareLate(part);
+      animations.push(...more.animations);
+      figures.push(...more.figures);
+    },
     begin(cell, kind, onSeen) {
       seen = false;
       duration = DRAW[kind];
       const still = reduced();
-      const { animations, figures } = still ? fade(cell, kind) : prepareCell(cell, kind);
+      const base = kind === "open" ? cellDelay(cell, cell.getBoundingClientRect()) : 0;
+      const first = still ? fade(cell, kind) : prepareCell(cell, kind, base);
+      animations = [...first.animations];
+      figures = [...first.figures];
+      prepareLate = still ? null : (part) => prepare(part, kind, base, new Map());
       let settle: () => void = () => undefined;
       const start = () => {
         if (seen) return;
@@ -318,9 +337,8 @@ function held(
   return animation;
 }
 
-function prepareCell(cell: HTMLElement, kind: EntranceKind): Prepared {
+function prepareCell(cell: HTMLElement, kind: EntranceKind, base: number): Prepared {
   const opening = kind === "open";
-  const base = opening ? cellDelay(cell, cell.getBoundingClientRect()) : 0;
   const { animations, figures, whole } = prepare(cell, kind, base, new Map());
   // What has neither columns nor rows of its own arrives whole.
   const content = opening && whole ? contentOf(cell) : [];
