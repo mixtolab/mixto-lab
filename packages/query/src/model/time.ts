@@ -132,7 +132,7 @@ export function localDayOf(value: string, kind: DataModelDateKind, zone: string)
 
 /**
  * How many `CASE` the tree of stretches nests at most. SQL Server admits ten, and what reads the value
- * adds up to two more around it (ADR 0330).
+ * adds up to two more around it (ADR 0332).
  */
 const TREE_DEPTH = 8;
 

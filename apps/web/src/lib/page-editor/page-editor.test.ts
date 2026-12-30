@@ -112,7 +112,7 @@ describe("lo que se ofrece al escribir", () => {
     expect(found).toEqual(["region"]);
   });
 
-  it("las columnas también en una entrada con nivel, y su nombre en los espacios (ADR 0330)", () => {
+  it("las columnas también en una entrada con nivel, y su nombre en los espacios (ADR 0332)", () => {
     const widget = (rest: string) =>
       '{ "datasets": { "v": { "id": "0197a000-0000-7000-8000-000000000001" } },' +
       ` "widgets": [ { "data": { "dataset": "v", ${rest} } } ] }`;

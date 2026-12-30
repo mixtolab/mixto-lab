@@ -5,7 +5,7 @@
  * (`compareShaped`).
  *
  * What it asks of the other period:
- * - With its date grouped by a level (ADR 0330), each of its days read as the period of the day it
+ * - With its date grouped by a level (ADR 0332), each of its days read as the period of the day it
  *   is compared with, and only those compared with some.
  * - The same shape without its limit: one row per group. If the current one was cut, only the groups
  *   that stayed in view, so that a «first ten» of a million customers does not bring the million.

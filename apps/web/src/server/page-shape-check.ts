@@ -552,7 +552,7 @@ export function checkShape(
   /** Where what the engine rejected is: the shape, in parts and in their order. */
   function locate(failure: Failure, fields: NonNullable<ShapeContext["fields"]>): void {
     const found = problems.length;
-    // A level over a column that is not a date: it says which entry (ADR 0330).
+    // A level over a column that is not a date: it says which entry (ADR 0332).
     rest.groupBy?.forEach((entry, i) => {
       if (groupLevel(entry) === null) return;
       const outcome = run({ shape: { groupBy: [entry] }, slots: {} });

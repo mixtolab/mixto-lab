@@ -1,5 +1,5 @@
 /**
- * The periods a shape groups a date by (ADR 0330). The period of a day is that of a model
+ * The periods a shape groups a date by (ADR 0332). The period of a day is that of a model
  * (`periodStart`), with the zone and the first day of the week of the workspace and a year that
  * starts in January: there is no second calendar. Here it is said which day each value of a column
  * falls on, for the rows the app has, and the same is written as data for those left in the source.

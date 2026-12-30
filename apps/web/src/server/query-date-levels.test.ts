@@ -1,5 +1,5 @@
 /**
- * A date grouped by a level (ADR 0330), against real databases: each shape is calculated twice, with
+ * A date grouped by a level (ADR 0332), against real databases: each shape is calculated twice, with
  * all the rows in the shape engine and with the periods written into the source query. They have to
  * give the same, also when two periods are compared.
  *

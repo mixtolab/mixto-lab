@@ -5,7 +5,7 @@
  * text order, the ties, the decimals of an average and the calculated ones come from it.
  *
  * What it asks, by the shape:
- * - With a date grouped by a level (ADR 0330): first its first and last value, to write the edges of
+ * - With a date grouped by a level (ADR 0332): first its first and last value, to write the edges of
  *   the periods.
  * - With `groupBy` or `measures`: one row per group. If the groups pass the cap and the shape has
  *   `limit`, the first ones (with their ties), ordered at the source.

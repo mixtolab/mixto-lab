@@ -173,7 +173,7 @@ export function levelOf(shape: PageShape | undefined, field: string): PeriodLeve
 }
 
 /**
- * How a shape that groups its date by a level is compared (ADR 0330). As in a model (ADR 0255), each
+ * How a shape that groups its date by a level is compared (ADR 0332). As in a model (ADR 0255), each
  * date of the other period is read as the day of this one it is compared with, and grouped from
  * there: both sides then cut by the same periods.
  */

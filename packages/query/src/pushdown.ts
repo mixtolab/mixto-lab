@@ -14,7 +14,7 @@
  * Each value is read as the connector would deliver it: a `NaN`, an infinity, a JSON `null` or a
  * date outside years 0001 to 9999 is null, and text is compared letter by letter
  * (`dialect.grouping`). A date grouped by a level is read as the first day of its period, from edges
- * the engine wrote (`SourcePeriod`, ADR 0330).
+ * the engine wrote (`SourcePeriod`, ADR 0332).
  */
 import {
   type ColumnInfo,

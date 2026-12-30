@@ -1,4 +1,4 @@
-# 0330. A widget over a dataset groups a date by a level
+# 0332. A widget over a dataset groups a date by a level
 
 - State: proposed
 - Date: 2026-12-30

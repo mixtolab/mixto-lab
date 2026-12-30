@@ -393,7 +393,7 @@ describe("la fuente da lo mismo que el motor sobre todas las filas", () => {
     await same(ana, grouped({ measures: EVERY_MEASURE }));
   });
 
-  it("una fecha agrupada por nivel, también en la copia guardada (ADR 0330)", async () => {
+  it("una fecha agrupada por nivel, también en la copia guardada (ADR 0332)", async () => {
     const measures: PageShape["measures"] = [
       { name: "filas", agg: "count_rows" },
       { name: "venta", agg: "sum", field: "monto" },

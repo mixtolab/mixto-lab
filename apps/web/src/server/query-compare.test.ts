@@ -926,7 +926,7 @@ describe("con más filas que el tope, lo resume la fuente (ADR 0312)", () => {
     expect(summarized.primeras).toMatchObject({ compared: [null, null, null] });
   });
 
-  it("con el día agrupado por semana o por mes, da lo mismo que con cada fila (ADR 0330)", async () => {
+  it("con el día agrupado por semana o por mes, da lo mismo que con cada fila (ADR 0332)", async () => {
     const datasetId = await manySales();
     const by = (level: "week" | "month"): ComparedShapeRequest => ({
       shape: {

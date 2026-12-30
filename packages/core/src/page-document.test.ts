@@ -231,7 +231,7 @@ describe("hasta dónde llega el otro período (ADR 0312)", () => {
   });
 });
 
-describe("a date grouped by a level (ADR 0330)", () => {
+describe("a date grouped by a level (ADR 0332)", () => {
   const monthly = { field: "vendida_el", level: "month" };
   const grouping = (groupBy: unknown[], version = 5) =>
     page((d) => {

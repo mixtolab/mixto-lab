@@ -970,7 +970,7 @@ describe("cada columna lleva el formato de la columna del dataset si conserva su
     });
   });
 
-  it("una columna agrupada por un nivel conserva su rótulo y no su formato (ADR 0330)", () => {
+  it("una columna agrupada por un nivel conserva su rótulo y no su formato (ADR 0332)", () => {
     const formats = columnFormats(
       {
         shape: {

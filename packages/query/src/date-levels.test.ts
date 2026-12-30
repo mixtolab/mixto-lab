@@ -1,5 +1,5 @@
 /**
- * A dataset date grouped by a level (ADR 0330), with figures added by hand. The same against real
+ * A dataset date grouped by a level (ADR 0332), with figures added by hand. The same against real
  * databases is in the app (`query-date-levels.test.ts`).
  */
 import type { CommonType, CommonValue, Row } from "@mixto/connectors";
@@ -74,7 +74,7 @@ const reasonOf = (action: () => unknown): unknown => {
   return "no error";
 };
 
-describe("a date grouped by a level (ADR 0330)", () => {
+describe("a date grouped by a level (ADR 0332)", () => {
   it.each<[PeriodLevel, [string | null, number][]]>([
     [
       "day",
@@ -213,7 +213,7 @@ describe("a date grouped by a level (ADR 0330)", () => {
   });
 });
 
-describe("a comparison of dates grouped by a level (ADR 0330)", () => {
+describe("a comparison of dates grouped by a level (ADR 0332)", () => {
   const PATH = "/widgets/0/data/compare";
   const range = { from: "2026-01-01", to: "2026-03-31" };
   const shape = grouped("dia", "month");
@@ -364,7 +364,7 @@ describe("a comparison of dates grouped by a level (ADR 0330)", () => {
   });
 });
 
-describe("what is asked to the source for a level (ADR 0330)", () => {
+describe("what is asked to the source for a level (ADR 0332)", () => {
   const columns = COLUMNS.map(({ name, type }) => ({ name, type }));
 
   /** Answers the first and last date with `range`, and then the groups. */

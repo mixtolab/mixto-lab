@@ -150,7 +150,7 @@ export interface ShapeMinimum {
 export interface ShapeComparedPeriod {
   /** Its rows, already only those of the comparison. The shape applies its same filters to them. */
   readonly input: Pick<QueryResult, "columns" | "rows">;
-  /** Where its days go, if the shape groups the date by a level (ADR 0330). */
+  /** Where its days go, if the shape groups the date by a level (ADR 0332). */
   readonly placed?: PlacedDates | undefined;
   /**
    * The key of a group by the values of its cuts `cuts` (positions of `groupBy`, in order). With
@@ -204,7 +204,7 @@ export interface ShapeContext {
   readonly formulas?: ShapeFormulaContext | undefined;
   /**
    * The first day of the workspace's week, 1 Monday ... 7 Sunday. Required if the shape groups a date
-   * by week (ADR 0330).
+   * by week (ADR 0332).
    */
   readonly weekStart?: number | undefined;
 }
@@ -777,7 +777,7 @@ interface GroupKey {
 
 /**
  * The columns a shape groups by. A date with a level is read from a column the result does not have:
- * the period of each row, as its first day (ADR 0330). Filters, measures and formulas go on reading
+ * the period of each row, as its first day (ADR 0332). Filters, measures and formulas go on reading
  * the date as it is. `placed` says that these rows are of the other period of a comparison.
  */
 function groupingOf(

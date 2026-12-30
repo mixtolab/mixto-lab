@@ -430,7 +430,7 @@ export function columnFormats(
     for (const [name, found] of byName) out.set(name, found);
   }
   // A date grouped by a level is no longer the column: it keeps its label, and the type rules the
-  // rest (ADR 0330).
+  // rest (ADR 0332).
   const leveled = new Set(
     shape?.groupBy?.flatMap((entry) => (groupLevel(entry) === null ? [] : [groupField(entry)])),
   );

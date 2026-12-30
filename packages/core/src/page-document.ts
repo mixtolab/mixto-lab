@@ -124,7 +124,7 @@ export const PAGE_VARIABLE_TYPES = [
 export type PageVariableType = (typeof PAGE_VARIABLE_TYPES)[number];
 
 export const GRANULARITIES = ["hour", "day", "week", "month", "quarter", "year"] as const;
-/** The levels a date is grouped by (ADR 0330). There is no cutting by hour, as in a model. */
+/** The levels a date is grouped by (ADR 0332). There is no cutting by hour, as in a model. */
 export const PERIOD_LEVELS = ["day", "week", "month", "quarter", "year"] as const;
 export type PeriodLevel = (typeof PERIOD_LEVELS)[number];
 export const SHIFT_UNITS = ["day", "week", "month", "year"] as const;
@@ -420,7 +420,7 @@ type MissingCalculatedOp = Exclude<CalculatedOp, (typeof CALCULATED_OPS)[number]
 const everyCalculatedOp: [MissingCalculatedOp] extends [never] ? true : MissingCalculatedOp = true;
 void everyCalculatedOp;
 
-/** A date column grouped by the period of `level` it falls in (ADR 0330). */
+/** A date column grouped by the period of `level` it falls in (ADR 0332). */
 const leveledFieldSchema = z.strictObject({ field: fieldSchema, level: z.enum(PERIOD_LEVELS) });
 /** A column to group by: as it is, or, from page version 5 on, a date by one of its levels. */
 const groupEntrySchema = z.union([fieldSchema, leveledFieldSchema]);

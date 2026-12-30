@@ -179,7 +179,7 @@ describe("al publicar se revisa la forma contra las columnas reales", () => {
     expect(found(where(between)).map((p) => p.path)).toEqual([`${at}/filters/0/value`]);
   });
 
-  it("un nivel de fecha sobre una columna (ADR 0330)", () => {
+  it("un nivel de fecha sobre una columna (ADR 0332)", () => {
     const by = (field: string): Case => ({
       version: 5,
       shape: {
