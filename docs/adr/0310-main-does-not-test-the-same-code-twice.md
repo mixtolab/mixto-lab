@@ -46,5 +46,8 @@ already so for the checks that main requires, and whoever accepts the pull reque
   the pull requests, which run everything each time.
 - Entering main with something that was not tested, for example by going around the rule, still runs
   everything.
+- The condition of `tested` names each job. `needs.*` would be shorter, but in the condition of a job
+  GitHub counts in it also the ones that come before, and `reviewed` is always skipped on a pull
+  request: the proof was never left. Seen on the first run of pull request 61, and tried apart.
 - A new job has to say if it runs on main when the code already passed, and `tested` has to wait for
   it: `scripts/ci-test-jobs.test.mjs` fails if it does not.

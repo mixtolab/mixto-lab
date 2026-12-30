@@ -141,24 +141,23 @@ describe("which jobs run", () => {
   const conditionOf = (name) => {
     const text = job(name);
     const folded = /^ {4}if: >-\n((?: {6}.+\n)+)/m.exec(text)?.[1].replace(/\s+/g, " ");
-    return (folded ?? /^ {4}if: (.+)$/m.exec(text)?.[1] ?? "")
-      .trim()
-      .replace(/^\$\{\{|\}\}$/g, "")
-      .replaceAll("needs.*.result", "results");
+    return (folded ?? /^ {4}if: (.+)$/m.exec(text)?.[1] ?? "").trim().replace(/^\$\{\{|\}\}$/g, "");
   };
 
-  /** The jobs whose condition holds. `same` is what `reviewed` answered; `results`, how the rest ended. */
-  const running = ({ event, same, results = ["success"] }) =>
+  /** The jobs whose condition holds. `same` is what `reviewed` answered; `ended`, how some others ended. */
+  const running = ({ event, same, ended = {} }) =>
     names.filter((name) => {
       const condition = conditionOf(name);
       if (!condition) return true;
-      return runInNewContext(condition, {
+      // The names of the jobs carry dashes, which JavaScript would read as a subtraction.
+      return runInNewContext(condition.replace(/needs\.([\w-]+)/g, 'needs["$1"]'), {
         always: () => true,
         cancelled: () => false,
-        contains: (list, item) => list.includes(item),
         github: { event_name: event },
-        needs: { reviewed: { outputs: { same } } },
-        results,
+        needs: {
+          ...Object.fromEntries(names.map((n) => [n, { result: ended[n] ?? "success" }])),
+          reviewed: { outputs: { same } },
+        },
       });
     });
 
@@ -208,14 +207,19 @@ describe("which jobs run", () => {
 
   it("the proof waits for every other job, and exists only if all are green", () => {
     const needs = /^ {4}needs:\n((?: {6}- .+\n)+)/m.exec(job("tested"))?.[1] ?? "";
+    const others = names.filter((n) => n !== "reviewed" && n !== "tested");
     assert.deepEqual(
       [...needs.matchAll(/- (.+)/g)].map((m) => m[1]),
-      names.filter((n) => n !== "reviewed" && n !== "tested"),
+      others,
     );
-    for (const result of ["failure", "cancelled", "skipped"]) {
-      const ran = running({ event: "pull_request", results: ["success", result] });
-      assert.ok(!ran.includes("tested"), result);
+    for (const name of others) {
+      for (const result of ["failure", "cancelled", "skipped"]) {
+        const ran = running({ event: "pull_request", ended: { [name]: result } });
+        assert.ok(!ran.includes("tested"), `${name}=${result}`);
+      }
     }
+    // In the condition of a job, GitHub counts in `needs.*` the jobs that come before those of the list.
+    assert.doesNotMatch(ci, /^ {4,6}(if:|&&).*needs\.\*/m);
   });
 
   it("the proof has the name that is looked for", async () => {

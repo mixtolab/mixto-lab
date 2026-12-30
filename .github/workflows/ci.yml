@@ -681,8 +681,8 @@ jobs:
           [ "$FLOWS" = "success" ]
 
   # The proof that `reviewed` looks for on main: the name of the tree that every job above checked out.
-  # The conditions are written out because a skipped job (`reviewed`, here) skips by itself whoever
-  # comes after it.
+  # Each one is named because `reviewed`, which is skipped on a pull request, skips by itself whoever
+  # comes after it, and `needs.*` in the condition of a job counts it too, even if it is not in the list.
   tested:
     name: Everything passed
     needs:
@@ -701,9 +701,19 @@ jobs:
       - flows
     if: >-
       ${{ always() && github.event_name == 'pull_request'
-      && !contains(needs.*.result, 'failure')
-      && !contains(needs.*.result, 'cancelled')
-      && !contains(needs.*.result, 'skipped') }}
+      && needs.agnostic.result == 'success'
+      && needs.lint.result == 'success'
+      && needs.supply.result == 'success'
+      && needs.typecheck.result == 'success'
+      && needs.suite.result == 'success'
+      && needs.gate-part.result == 'success'
+      && needs.gate.result == 'success'
+      && needs.test.result == 'success'
+      && needs.build.result == 'success'
+      && needs.migrations.result == 'success'
+      && needs.image.result == 'success'
+      && needs.flows-part.result == 'success'
+      && needs.flows.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
