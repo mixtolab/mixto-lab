@@ -103,7 +103,7 @@ export function readDeclarations(text) {
  * line (or, for a test, that of its whole file). A declaration that corresponds to no finding is an
  * error: nothing is declared in advance and no leftovers of an earlier PR are kept.
  */
-export function crossCheck(findings, declarations) {
+export function crossCheck(findings, declarations, { notes = {} } = {}) {
   const reds = [];
   const declared = [];
   for (const finding of findings) {
@@ -116,8 +116,9 @@ export function crossCheck(findings, declarations) {
         : declarations.find((d) => d.kind === perFileKind && d.key === cleanKey(finding.file));
     const declaration = exact ?? perFile;
     if (declaration === undefined) {
+      const note = notes[finding.kind];
       reds.push(
-        `${finding.message}\n    If it is on purpose, paste into the PR's body (compuerta block) and ` +
+        `${note === undefined ? "" : `${note} `}${finding.message}\n    If it is on purpose, paste into the PR's body (compuerta block) and ` +
           `write the reason:\n      ${lineToPaste(finding.kind, finding.key)}<reason>`,
       );
     } else {

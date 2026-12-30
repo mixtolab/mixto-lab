@@ -93,10 +93,10 @@ export function address(value) {
 }
 
 /** The reasons why the run cannot start. Empty if all is well. */
-export async function checkServices(env, { timeoutMs = 4000 } = {}) {
+export async function checkServices(env, { timeoutMs = 4000, only = null } = {}) {
   const errors = [];
   const required = requiredList(env);
-  for (const name of Object.keys(SERVICIOS)) {
+  for (const name of only === null ? Object.keys(SERVICIOS) : []) {
     if (!required.has(name)) {
       errors.push(
         `${LIST_VARIABLE} does not require ${name}: a run of the gate has to require ` +
@@ -109,6 +109,7 @@ export async function checkServices(env, { timeoutMs = 4000 } = {}) {
       errors.push(`${LIST_VARIABLE} names a service that does not exist: ${name}`);
   }
   for (const [name, variables] of Object.entries(SERVICIOS)) {
+    if (only !== null && !only.has(name)) continue;
     const missingOnes = variables.filter((variable) => (env[variable] ?? "").trim() === "");
     if (missingOnes.length > 0) {
       errors.push(`Service ${name} is missing ${missingOnes.join(", ")}`);

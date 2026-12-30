@@ -7,6 +7,7 @@
 //                  [--pr <number> | --cuerpo <file>] [--declaracion <file>]
 //                  [--guardar-en <folder>]
 //                  [--parte k/n --dejar-en <folder> | --juntar <folder>]   (see reparto.mjs)
+//                  [--short]   (see corta.mjs)
 //
 // On red, the output of the vitest packages and node:test files that failed in P, A, C or under load
 // is copied to `--guardar-en` or, without it, next to `--cuerpo` (ADR 0206). With everything green
@@ -36,6 +37,14 @@ import {
   restoreFromMain,
 } from "./arboles.mjs";
 import { startLoad } from "./carga.mjs";
+import {
+  isGateTest,
+  missingFromRun,
+  NOT_LOOKED_AT,
+  POSSIBLE_BUG,
+  prepareServices,
+  SHORT_FLAG,
+} from "./corta.mjs";
 import { crossCheck, readDeclarations, useUnderLoadOnes } from "./declaracion.mjs";
 import { readDescription, UnreadableDescription } from "./descripcion.mjs";
 import {
@@ -129,6 +138,12 @@ function readArguments(argv) {
   const options = {};
   for (let i = 0; i < argv.length; i += 2) {
     const name = argv[i];
+    // The only argument without a value: the loop steps one instead of two.
+    if (name === SHORT_FLAG) {
+      options.short = true;
+      i -= 1;
+      continue;
+    }
     if (!name.startsWith("--") || argv[i + 1] === undefined) {
       throw new Error(`Argument I do not understand: ${name}`);
     }
@@ -159,14 +174,14 @@ function declaresPg(base, mainFiles) {
 /** The exit of "I could not read the description": neither green nor a red of what the PR declares. */
 const NO_DESCRIPTION = 3;
 
-function closeWithoutDescription(reason) {
-  console.log("\n== Test gate summary ==");
+function closeWithoutDescription(reason, short) {
+  console.log(`\n== ${short ? "Short check" : "Test gate"} summary ==`);
   console.log(`  Could not read the PR's description: ${reason}`);
   console.log(
     "  Without it there is no knowing what the PR declares, so nothing was run or judged: it is not a red " +
       "of its declarations or of its tests. The gate has to be run again.",
   );
-  console.log("GATE RESULT: COULD NOT READ THE PR'S DESCRIPTION");
+  console.log(`${short ? "SHORT CHECK" : "GATE"} RESULT: COULD NOT READ THE PR'S DESCRIPTION`);
   return NO_DESCRIPTION;
 }
 
@@ -238,6 +253,10 @@ async function execute() {
         "[--guardar-en folder]",
     );
   }
+  const short = options.short === true;
+  if (short && (options.parte !== undefined || options.juntar !== undefined)) {
+    throw new Error(`${SHORT_FLAG} runs on one machine: not with --parte or --juntar`);
+  }
   const tree = realpathSync(options.arbol);
   const env = { ...process.env };
   const reds = [];
@@ -275,7 +294,7 @@ async function execute() {
     console.log(`\n== ${text} (${Math.round((Date.now() - start) / 1000)} s)`);
   const finish = (extra = []) => {
     reds.push(...extra, ...notFinishedReasons());
-    return close(reds, [], notices, report, start);
+    return close(reds, [], notices, report, start, short);
   };
 
   phase("Before starting");
@@ -296,8 +315,11 @@ async function execute() {
     return finish(["The tree has uncommitted changes: commit what you want to test."]);
   }
   // Whoever joins the parts runs no test, so it uses no service: each part looked at its own (ADR 0316).
+  // The short check asks only for what the tests it runs use, and it does not know them yet.
   const errors =
-    options.juntar === undefined || JOINING_NEEDS_SERVICES ? await checkServices(env) : [];
+    !short && (options.juntar === undefined || JOINING_NEEDS_SERVICES)
+      ? await checkServices(env)
+      : [];
   if (errors.length > 0) return finish(errors);
 
   const ghAbort = new AbortController();
@@ -307,7 +329,7 @@ async function execute() {
     description = await readDescription(options, { env, signal: ghAbort.signal });
   } catch (error) {
     if (!(error instanceof UnreadableDescription)) throw error;
-    return closeWithoutDescription(error.message);
+    return closeWithoutDescription(error.message, short);
   }
   const { declarations, errors: declarationErrors } = readDeclarations(description);
   reds.push(...declarationErrors);
@@ -515,70 +537,8 @@ async function execute() {
     const commitFailure = await commitGit(treeC, env);
     if (commitFailure !== null) return finish([commitFailure]);
 
-    // P: all the PR's tests, with the gate's rules.
-    phase("P: the PR's tests with the gate's rules");
-    const outputP = join(tmp, "salida-p");
-    const runsP = await runPackages(
-      "P",
-      tipPackages.map((pkg) => ({ pkg, files: [] })),
-      filesInHead,
-      { tree, outputFolder: outputP },
-    );
-    const testsP = [];
-    // The tests of main of a package that did not finish in P did not run: they have not disappeared.
-    const notRunIds = new Set();
-    // Nor have those of one whose vitest died or did not start without leaving a report (ADR 0170).
-    const noReportIds = new Set();
-    runsP.forEach((run, i) => {
-      const pkg = tipPackages[i];
-      recordFailure("P", pkg, run);
-      if (run.notFinished) {
-        const ids = packageIds.get(pkg);
-        recordNotFinished(run.notFinished, ids === undefined ? null : ids.size);
-        for (const id of ids ?? []) notRunIds.add(id);
-      }
-      if (run.withoutReport) {
-        const ids = packageIds.get(pkg);
-        for (const id of ids ?? []) noReportIds.add(id);
-        packagesWithoutReport.add(pkg);
-        const howManyText =
-          ids === undefined
-            ? "the tests of main left unrun could not be counted"
-            : `${ids.size} tests of main were left unrun`;
-        const [cause, ...rest] = run.problem.split("\n");
-        reds.push([`${cause} ${howManyText}`, ...rest].join("\n"));
-      } else if (run.problem) reds.push(run.problem);
-      reds.push(...run.switchedOff);
-      testsP.push(...run.tests);
-      for (const f of run.failedFiles) reds.push(`${f.file} did not load: ${f.message}`);
-      if (!run.problem && !run.notFinished && run.tests.length === 0)
-        reds.push(`${pkg} has no tests at all`);
-    });
-    const withoutAssertion = testsP.filter(
-      (p) => p.status === "failed" && p.message.includes(NO_ASSERTION),
-    );
-    const failing = testsP.filter(
-      (p) => p.status === "failed" && !p.message.includes(NO_ASSERTION),
-    );
-    const skipped = testsP.filter((p) => !["passed", "failed"].includes(p.status));
-    reds.push(
-      ...truncate(
-        withoutAssertion.map((p) => `Test with no assertion at all (cannot be declared): ${p.id}`),
-      ),
-    );
-    reds.push(...truncate(failing.map((p) => `Fails: ${p.id}\n      ${p.message.split("\n")[0]}`)));
-    reds.push(
-      ...truncate(
-        skipped.map((p) => `Skipped or pending test (${p.status}; cannot be declared): ${p.id}`),
-      ),
-    );
-    report.push(
-      `P: ${testsP.length} tests; ${failing.length} fail, ${withoutAssertion.length} with no assertion, ${skipped.length} skipped or pending`,
-    );
-    const tipIds = new Set(testsP.map((p) => p.id));
-
-    // A: main's tests against the PR's code, only what the PR touches.
-    phase("A: main's tests against the PR's code");
+    // Which of main's tests A has to run. It is chosen before P: the short check asks for services
+    // by what is going to run.
     const graphs = [packageGraph(base), packageGraph(headDir)];
     const renameMap = new Map(
       changes.filter((c) => c.status === "R").map((c) => [c.previousPath, c.filePath]),
@@ -618,6 +578,116 @@ async function execute() {
       }
     }
     const removedPackages = mainPackages.filter((p) => !tipPackages.includes(p));
+    const jobsA = [];
+    for (const pkg of mainPackages.filter((p) => tipPackages.includes(p))) {
+      if (wholePackages.has(pkg)) jobsA.push({ pkg, files: [] });
+      else if (byPackage.has(pkg)) jobsA.push({ pkg, files: [...byPackage.get(pkg)] });
+    }
+
+    // The short check runs in P only the PR's new or changed tests (and whole what has a new
+    // vitest setup or is new to main); the full gate, all of them.
+    let jobsP = tipPackages.map((pkg) => ({ pkg, files: [] }));
+    let nodeP = nodeTip;
+    if (short) {
+      const changed = changes.filter((c) => c.status !== "D").map((c) => c.filePath);
+      jobsP = tipPackages.flatMap((pkg) => {
+        const own = changed.filter((f) => f.startsWith(`${pkg}/`));
+        if (newPackages.has(pkg) || own.some(isVitestConfig)) return [{ pkg, files: [] }];
+        const files = own.filter((f) => isTestFile(f) && !isWalk(f));
+        return files.length === 0
+          ? []
+          : [{ pkg, files: files.map((f) => f.slice(pkg.length + 1)) }];
+      });
+      // The guards of the repository read it without importing what changes: they always run.
+      const touchesGate = changes.some((c) => c.filePath.startsWith("scripts/compuerta"));
+      nodeP = nodeTip.filter((f) => touchesGate || changed.includes(f) || !isGateTest(f));
+      const inJobs = (jobs, folder, filesOf) =>
+        jobs.flatMap(({ pkg, files }) =>
+          (files.length === 0 ? filesOf(pkg) : files).map((f) => join(folder, pkg, f)),
+        );
+      const lacking = await prepareServices(env, [
+        ...inJobs(jobsP, tree, filesInHead),
+        ...inJobs(jobsA, treeA, filesInMain),
+        ...nodeP.map((f) => join(tree, f)),
+      ]);
+      if (lacking.length > 0) return finish(lacking);
+    }
+
+    // P: all the PR's tests, with the gate's rules.
+    phase("P: the PR's tests with the gate's rules");
+    const outputP = join(tmp, "salida-p");
+    const runsP = await runPackages("P", jobsP, filesInHead, { tree, outputFolder: outputP });
+    const runOfP = new Map(jobsP.map(({ pkg }, i) => [pkg, runsP[i]]));
+    const testsP = [];
+    // The tests of main of a package that did not finish in P did not run: they have not disappeared.
+    const notRunIds = new Set();
+    // Nor have those of one whose vitest died or did not start without leaving a report (ADR 0170).
+    const noReportIds = new Set();
+    runsP.forEach((run, i) => {
+      const { pkg } = jobsP[i];
+      recordFailure("P", pkg, run);
+      if (run.notFinished) {
+        const ids = packageIds.get(pkg);
+        recordNotFinished(run.notFinished, ids === undefined ? null : ids.size);
+        for (const id of ids ?? []) notRunIds.add(id);
+      }
+      if (run.withoutReport) {
+        const ids = packageIds.get(pkg);
+        for (const id of ids ?? []) noReportIds.add(id);
+        packagesWithoutReport.add(pkg);
+        const howManyText =
+          ids === undefined
+            ? "the tests of main left unrun could not be counted"
+            : `${ids.size} tests of main were left unrun`;
+        const [cause, ...rest] = run.problem.split("\n");
+        reds.push([`${cause} ${howManyText}`, ...rest].join("\n"));
+      } else if (run.problem) reds.push(run.problem);
+      reds.push(...run.switchedOff);
+      testsP.push(...run.tests);
+      for (const f of run.failedFiles) reds.push(`${f.file} did not load: ${f.message}`);
+      if (!run.problem && !run.notFinished && run.tests.length === 0)
+        reds.push(`${pkg} has no tests at all`);
+    });
+    const withoutAssertion = testsP.filter(
+      (p) => p.status === "failed" && p.message.includes(NO_ASSERTION),
+    );
+    const failing = testsP.filter(
+      (p) => p.status === "failed" && !p.message.includes(NO_ASSERTION),
+    );
+    const skipped = testsP.filter((p) => !["passed", "failed"].includes(p.status));
+    reds.push(
+      ...truncate(
+        withoutAssertion.map((p) => `Test with no assertion at all (cannot be declared): ${p.id}`),
+      ),
+    );
+    reds.push(...truncate(failing.map((p) => `Fails: ${p.id}\n      ${p.message.split("\n")[0]}`)));
+    if (short) reds.push(...missingFromRun(env, failing));
+    reds.push(
+      ...truncate(
+        skipped.map((p) => `Skipped or pending test (${p.status}; cannot be declared): ${p.id}`),
+      ),
+    );
+    report.push(
+      `P: ${testsP.length} tests; ${failing.length} fail, ${withoutAssertion.length} with no assertion, ${skipped.length} skipped or pending`,
+    );
+    let tipIds = new Set(testsP.map((p) => p.id));
+    // What the short check did not run is listed, so that a test that disappears is still seen.
+    if (short) {
+      const lists = await Promise.all(
+        tipPackages.map((pkg) =>
+          listVitest({ tree, pkg, outputFolder: join(tmp, "listas-cabeza"), env: listEnv }),
+        ),
+      );
+      tipIds = new Set(lists.flatMap((list) => [...list.ids]));
+      lists.forEach((list) => {
+        if (list.notFinished) recordNotFinished(list.notFinished, null);
+        if (list.problem) reds.push(list.problem);
+        for (const f of list.failedFiles) reds.push(`${f.file} did not load: ${f.message}`);
+      });
+    }
+
+    // A: main's tests against the PR's code, only what the PR touches.
+    phase("A: main's tests against the PR's code");
     for (const removedPackage of removedPackages) {
       for (const filePath of mainFiles.filter(
         (r) => r.startsWith(`${removedPackage}/`) && isTestFile(r),
@@ -629,11 +699,6 @@ async function execute() {
           message: `The PR removes package ${removedPackage} and ${filePath} with it`,
         });
       }
-    }
-    const jobsA = [];
-    for (const pkg of mainPackages.filter((p) => tipPackages.includes(p))) {
-      if (wholePackages.has(pkg)) jobsA.push({ pkg, files: [] });
-      else if (byPackage.has(pkg)) jobsA.push({ pkg, files: [...byPackage.get(pkg)] });
     }
     const outputA = join(tmp, "salida-a");
     const runsA = await runPackages("A", jobsA, filesInMain, {
@@ -676,6 +741,8 @@ async function execute() {
         else if (p.status !== "passed" && !brokenFiles.has(p.file)) skippedA.push(p);
       }
     });
+    if (short)
+      reds.push(...missingFromRun(env, [...failingA, ...runsA.flatMap((r) => r.failedFiles)]));
     findings.push(
       ...findingsByFile(
         failingA,
@@ -731,7 +798,7 @@ async function execute() {
       files: nodeFilesP,
     } = await runNodeFiles("node-P", {
       tree,
-      files: nodeTip,
+      files: nodeP,
       outputFolder: join(tmp, "salida-node-p"),
     });
     recordNodeFailures("P", nodeFilesP);
@@ -894,7 +961,7 @@ async function execute() {
     // out without anything saying so. P's report is looked at, not the text of the configuration. A
     // package that did not finish in P or whose run had a problem is already red for that.
     for (const pkg of notOnMain) {
-      const runP = runsP[tipPackages.indexOf(pkg)];
+      const runP = runOfP.get(pkg);
       if (runP === undefined || runP.problem || runP.notFinished) continue;
       const ran = new Set([
         ...runP.tests.map((p) => p.file),
@@ -1128,7 +1195,9 @@ async function execute() {
       // same units to hand them out the same way, so there it is not looked at: whoever joins is the
       // one that leaves those packages out.
       alreadyRed: new Set(
-        split.isPart ? [] : tipPackages.filter((_, i) => runsP[i].notFinished || runsP[i].problem),
+        split.isPart
+          ? []
+          : tipPackages.filter((p) => runOfP.get(p)?.notFinished || runOfP.get(p)?.problem),
       ),
       earlierTests: [...testsP, ...nodeTestsP],
       outputFolder: join(tmp, "salida-carga"),
@@ -1172,11 +1241,15 @@ async function execute() {
         `Load declaration that holds even though the test passes this time: ${d.kind}: ${d.key}`,
       );
     }
-    const { reds: undeclared, declared, unused } = crossCheck(findings, declarations);
+    const {
+      reds: undeclared,
+      declared,
+      unused,
+    } = crossCheck(findings, declarations, short ? { notes: POSSIBLE_BUG } : {});
     const reasons = [...notFinishedReasons(), ...reds, ...undeclared, ...unused];
     // What failed is saved only if the result is red, and before removing the temporary folder.
     if (reasons.length > 0 && failures.length > 0) reasons.push(saveFailures(failures, options));
-    return close(reasons, declared, notices, report, start);
+    return close(reasons, declared, notices, report, start, short);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -1347,8 +1420,8 @@ async function runUnderLoad({
   };
 }
 
-function close(reds, declared, notices, report, start) {
-  console.log("\n== Test gate summary ==");
+function close(reds, declared, notices, report, start, short) {
+  console.log(`\n== ${short ? "Short check" : "Test gate"} summary ==`);
   for (const line of report) console.log(`  ${line}`);
   for (const notice of notices) console.log(`  Notice: ${notice}`);
   if (declared.length > 0) {
@@ -1360,14 +1433,23 @@ function close(reds, declared, notices, report, start) {
     }
   }
   console.log(`  Time: ${Math.round((Date.now() - start) / 1000)} s`);
-  if (reds.length === 0) {
-    console.log("GATE RESULT: GREEN");
-    return 0;
+  if (reds.length > 0) {
+    console.log(
+      `\n${short ? "To settle before you push" : "Reasons for the red"} (${reds.length}):`,
+    );
+    for (const red of reds) console.log(`  * ${red}`);
   }
-  console.log(`\nReasons for the red (${reds.length}):`);
-  for (const red of reds) console.log(`  * ${red}`);
-  console.log("GATE RESULT: RED");
-  return 1;
+  if (short) {
+    console.log(`\n${NOT_LOOKED_AT}`);
+    console.log(
+      reds.length === 0
+        ? "SHORT CHECK RESULT: NOTHING TO SETTLE IN WHAT IT LOOKED AT (this is not the gate's result)"
+        : "SHORT CHECK RESULT: NOT READY TO PUSH (this is not the gate's result)",
+    );
+  } else {
+    console.log(reds.length === 0 ? "GATE RESULT: GREEN" : "GATE RESULT: RED");
+  }
+  return reds.length === 0 ? 0 : 1;
 }
 
 execute().then(
