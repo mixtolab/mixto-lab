@@ -49,8 +49,6 @@ import { keepLineColors, type LineModels } from "./line-highlight";
 import {
   type ColorModels,
   colorSeriesByPlace,
-  type InkModels,
-  inkBars,
   keepRadarColors,
   type PaletteModels,
   paintSankeyNodes,
@@ -115,7 +113,6 @@ registerVisual(PRIORITY.VISUAL.CHART_ITEM + 1, (models: unknown) =>
 registerLayout(PRIORITY.VISUAL.PROGRESSIVE_LAYOUT + 1, (models: unknown) =>
   airBars(models as BarAirModels),
 );
-registerVisual(PRIORITY.VISUAL.COMPONENT, (models: unknown) => inkBars(models as InkModels));
 // The tip of each bar, according to where it grows.
 registerVisual(PRIORITY.VISUAL.COMPONENT, (models: unknown) =>
   roundBarEnds(models as BarShapeModels),

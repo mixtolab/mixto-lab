@@ -1,5 +1,6 @@
 import type { WidgetResult, WidgetViewProps } from "@mixto/widgets";
 import { WidgetChart } from "@mixto/widgets-kit/chart";
+import { comparedNames } from "@mixto/widgets-kit/compared-name";
 import { ComparisonNote } from "@mixto/widgets-kit/comparison-note";
 import { pointSelection } from "@mixto/widgets-kit/control";
 import { ChartLegend } from "@mixto/widgets-kit/legend";
@@ -15,7 +16,6 @@ import {
 } from "@mixto/widgets-kit/series";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo } from "react";
-import { comparedName } from "./compared-name";
 import { type LineOptions, readOptions } from "./options";
 
 /** What is drawn: one line per column of `values`, with its projection if it has one. */
@@ -71,20 +71,14 @@ export default function LineChart({
   const plan = useMemo(() => {
     if (!main) return null;
     const drawn = linePlan(main, chosen, (name, agg) => shared("seriesCalculation", { name, agg }));
-    const { comparison } = main;
-    const writeDay = write.of({ name: "from", type: "date", role: null });
-    const day = (value: string | undefined) => (value === undefined ? "" : writeDay(value));
     // Without `compared`, the comparison line is not drawn.
-    if (!chosen.showCompared || comparison === undefined || "failed" in comparison) return drawn;
-    const { kind, name } = comparedName(comparison, main, chosen.showPeriods);
-    const from = day(comparison.periods?.comparison?.from);
-    const to = day(comparison.periods?.comparison?.to);
+    const compared = chosen.showCompared
+      ? comparedNames(main, chosen.showPeriods, write, shared)
+      : null;
+    if (!compared) return drawn;
     return {
       ...drawn,
-      series: drawn.series.map((part) => ({
-        ...part,
-        compared: shared(`comparedName.${kind}`, { series: part.name, from, to, name }),
-      })),
+      series: drawn.series.map((part) => ({ ...part, compared: compared(part.name) })),
     };
   }, [main, chosen, shared, write]);
   const { currency } = format.environment;

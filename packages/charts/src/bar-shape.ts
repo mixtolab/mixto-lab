@@ -4,9 +4,9 @@
  * receives the radius of its corners according to where it grows.
  *
  * In a stack, the tip is that of the last part that grows toward each side (`roundStackEnds`):
- * those below are straight, separated by their border.
+ * those below are straight, separated by their air (`bar-air.ts`).
  */
-import { BACKWARDS, DOWN, SIDEWAYS, UP } from "./bar-ends";
+import { BACKWARDS, barAmount, DOWN, SIDEWAYS, UP } from "./bar-ends";
 
 /** What is used of the library's model. */
 export interface BarShapeModels {
@@ -41,11 +41,6 @@ export function barsLie(option: Readonly<Dict>): boolean {
   return isDict(axis) && (axis.type === "category" || axis.type === "time");
 }
 
-const amount = (item: unknown): number => {
-  const value = isDict(item) ? item.value : item;
-  return typeof value === "number" && Number.isFinite(value) ? value : 0;
-};
-
 /**
  * The tip of each stack: in each category, the last part above zero takes the top corners (or the
  * right ones) and the last below zero, the bottom ones (or the left ones). It is decided with the
@@ -65,9 +60,10 @@ export function roundStackEnds<O extends Dict>(option: O): O {
     `${stack}\u0000${index}\u0000${value > 0}`;
   series.forEach((one, at) => {
     const stack = stackOf(one);
+    // What only holds up others is not the tip of anything.
     if (stack === "" || one.spacer === true) return;
     (one.data as unknown[]).forEach((item, index) => {
-      const value = amount(item);
+      const value = barAmount(item, horizontal) ?? 0;
       if (value !== 0) ends.set(key(stack, index, value), at);
     });
   });
@@ -76,7 +72,7 @@ export function roundStackEnds<O extends Dict>(option: O): O {
     const stack = stackOf(one);
     if (stack === "") return one;
     const data = (one.data as unknown[]).map((item, index) => {
-      const value = amount(item);
+      const value = barAmount(item, horizontal) ?? 0;
       if (value === 0 || ends.get(key(stack, index, value)) !== at) return item;
       const radius = value > 0 ? (horizontal ? SIDEWAYS : UP) : horizontal ? BACKWARDS : DOWN;
       const base = isDict(item) ? item : { value: item };

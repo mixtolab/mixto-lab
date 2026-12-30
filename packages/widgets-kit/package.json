@@ -16,6 +16,7 @@
     "./check-menu": "./src/check-menu.tsx",
     "./choice-group": "./src/choice-group.tsx",
     "./choices": "./src/choices.ts",
+    "./compared-name": "./src/compared-name.ts",
     "./comparison-note": "./src/comparison-note.tsx",
     "./comparison-schema": "./src/comparison-schema.ts",
     "./control": "./src/control.ts",

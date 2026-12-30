@@ -9,15 +9,13 @@
  * - **Series.** The library hands out a color per series name: two series with the same name came
  *   out with the same color, and the layer's legend, which paints by place, said something else.
  *   Here each series takes its color by its place, before the handout (`colorSeriesByPlace`).
- * - **Bars with their value inside.** The ink depends on the color the bar was given (`inkBars`).
  * - **Radar.** On highlighting a figure the library lightens its stroke, and the series cannot say
  *   which color it is left in because each figure has its own. Here each figure receives, for the
  *   highlight, the color the library assigned to it. That also holds for the symbols, if the option
  *   asks for them: without this stage their fill is lightened too.
  */
 
-import { contrastRatio } from "@mixto/core";
-import { CONTINUES, FOLLOWS, INKS, PLACE, UNPLACED, UNSPOKEN } from "./declared";
+import { CONTINUES, FOLLOWS, PLACE, UNSPOKEN } from "./declared";
 
 interface Visuals {
   setVisual(key: string, value: unknown): void;
@@ -76,45 +74,10 @@ export function keepRadarColors(models: ColorModels): void {
   });
 }
 
-/** What is used of a series of bars that writes inside them. */
-export interface InkModels {
-  eachSeriesByType(
-    type: "bar",
-    each: (series: {
-      option: { label?: object; emphasis?: { label?: object } };
-      get(key: typeof INKS): unknown;
-      getData(): { getVisual(key: "style"): { fill?: unknown } | undefined };
-    }) => void,
-  ): void;
-}
-
-/** What is written inside a bar goes in the ink of the theme that reads best over its color. */
-export function inkBars(models: InkModels): void {
-  models.eachSeriesByType("bar", (series) => {
-    const inks = series.get(INKS);
-    const fill = series.getData().getVisual("style")?.fill;
-    if (!Array.isArray(inks) || typeof fill !== "string") return;
-    const [color] = (inks as string[]).sort(
-      (a, b) => (contrastRatio(b, fill) ?? 0) - (contrastRatio(a, fill) ?? 0),
-    );
-    const { option } = series;
-    option.label = { ...option.label, color };
-    option.emphasis = { ...option.emphasis, label: { ...option.emphasis?.label, color } };
-  });
-}
-
 /** What is used of each series for the handout by place. */
 interface PaletteSeries {
   name: string;
-  get(
-    key:
-      | typeof CONTINUES
-      | typeof FOLLOWS
-      | typeof PLACE
-      | typeof UNPLACED
-      | typeof UNSPOKEN
-      | "color",
-  ): unknown;
+  get(key: typeof CONTINUES | typeof FOLLOWS | typeof PLACE | typeof UNSPOKEN | "color"): unknown;
   getColorFromPalette(name: string, scope: unknown, count?: number): unknown;
 }
 
@@ -132,8 +95,7 @@ const placeOf = new WeakMap<PaletteSeries, number>();
  * before. The gray ones count too: the legend of a widget paints by place, and a line that turns
  * gray does not change the color of the others (ADR 0329). A projection takes that of the series it
  * continues: the earlier one with its same name (`CONTINUES`); a comparison one, that of the series
- * right before (`FOLLOWS`); what only holds up other bars (`spacer`) or only writes the total of a
- * stack (`stackTotal`) has no place.
+ * right before (`FOLLOWS`); what only holds up other bars (`spacer`) has no place.
  *
  * It runs before the library's handout, which gives a color to whoever asks first and asks for the
  * color of each series without a scope (`scope`); that of each data item carries that of its series
@@ -145,7 +107,7 @@ export function colorSeriesByPlace(models: PaletteModels): void {
   const earlier: Array<{ name: string; place: number }> = [];
   let next = 0;
   models.eachRawSeries((series) => {
-    if (series.get(UNSPOKEN) === true || series.get(UNPLACED) === true) return;
+    if (series.get(UNSPOKEN) === true) return;
     const continued =
       series.get(CONTINUES) === true
         ? earlier.findLast((one) => one.name === series.name)?.place

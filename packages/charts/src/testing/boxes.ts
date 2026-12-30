@@ -1,6 +1,6 @@
 /**
  * What a chart really painted, in pixels: the bars, with their border already taken away, and the
- * texts. A bar can be in the drawing and not be seen (ADR 0332).
+ * texts. A bar can be in the drawing and not be seen (ADR 0335).
  */
 import type { ChartTheme } from "@mixto/core";
 import { openChart } from "../chart";
@@ -39,12 +39,16 @@ export interface PaintedBox {
   readonly height: number;
   readonly fill: string;
 }
+export interface PaintedBar extends PaintedBox {
+  /** The radius of its corners, from the top left one and clockwise. */
+  readonly round: readonly number[];
+}
 export interface PaintedText extends PaintedBox {
   readonly text: string;
 }
 export interface Painted {
   /** The bars that are seen, by series, each with what its border leaves. */
-  readonly bars: readonly (readonly PaintedBox[])[];
+  readonly bars: readonly (readonly PaintedBar[])[];
   readonly texts: readonly PaintedText[];
 }
 
@@ -80,9 +84,11 @@ function boxesOf(chart: Chart, option: ChartOption): Painted {
   const bars = option.series.map((series, index) => {
     if (series.type !== "bar") return [];
     const data = models.getSeriesByIndex(index).getData();
-    return Array.from({ length: data.count() }, (_, at): PaintedBox => {
-      const piece = data.getItemGraphicEl(at) as (Piece & { shape: PaintedBox }) | undefined;
-      if (!piece) return { x: 0, y: 0, width: 0, height: 0, fill: "none" };
+    return Array.from({ length: data.count() }, (_, at): PaintedBar => {
+      const piece = data.getItemGraphicEl(at) as
+        | (Piece & { shape: PaintedBox & { r?: number | number[] } })
+        | undefined;
+      if (!piece) return { x: 0, y: 0, width: 0, height: 0, fill: "none", round: [] };
       const { x, y, width, height } = piece.shape;
       const border = piece.style.stroke ? (piece.style.lineWidth ?? 0) : 0;
       const [left, right] = [Math.min(x, x + width), Math.max(x, x + width)];
@@ -93,6 +99,7 @@ function boxesOf(chart: Chart, option: ChartOption): Painted {
         width: Math.max(0, right - left - border),
         height: Math.max(0, bottom - top - border),
         fill: typeof piece.style.fill === "string" ? piece.style.fill : "none",
+        round: [piece.shape.r ?? 0].flat(),
       };
     });
   });

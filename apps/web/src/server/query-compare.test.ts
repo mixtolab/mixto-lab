@@ -44,8 +44,8 @@ import { comparisonRule, type Database, datasetVersion, queryRun, workspace } fr
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import { createDiskFileStore, createPostgresCache, createResultCache } from "@mixto/platform";
 import { type PageCompare, resultMemoryBytes } from "@mixto/query";
-import { comparedName } from "@mixto/widget-line-chart/compared-name";
 import { mockRegistry } from "@mixto/widgets/testing";
+import { comparedName } from "@mixto/widgets-kit/compared-name";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { setDatasetCachePolicy } from "./cache-settings";

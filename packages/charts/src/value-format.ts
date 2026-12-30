@@ -8,7 +8,7 @@
  * another file.
  */
 import type { AxisMark, FormatReason, Formatter, ValueFormat } from "@mixto/core";
-import { REST, type Rest, UNLESS_WRITTEN, UNSPOKEN } from "./declared";
+import { REST, type Rest, UNSPOKEN } from "./declared";
 import type { ChartOption, LabelShows } from "./option";
 import { SHARE_SHAPE, shownShare } from "./share";
 import { calendarOption } from "./time-scale";
@@ -57,8 +57,8 @@ function mapComponent(value: unknown, change: (item: Dict, index: number) => Dic
 }
 
 function without(item: Dict): Dict {
-  const { valueFormat: _declared, rest: _gathers, unlessWritten, ...own } = item;
-  return unlessWritten === true ? { ...own, [UNLESS_WRITTEN]: true } : own;
+  const { valueFormat: _declared, rest: _gathers, ...own } = item;
+  return own;
 }
 
 const declared = (item: Dict | undefined): ValueFormat | undefined =>
@@ -228,27 +228,6 @@ function pick(params: Dict, dim: string, fallback: number): unknown {
 const BOX_VALUES = [1, 2, 3, 4, 5];
 const CARTESIAN = new Set(["line", "bar", "scatter", "heatmap"]);
 
-/** The number of a data item, also of a pair with its instant or its category. */
-function amountOf(item: unknown, at: number): number | null {
-  const value = isDict(item) ? item.value : item;
-  return plainNumber(Array.isArray(value) ? value[at] : value);
-}
-
-/** The same data item with another number. */
-function withAmount(item: unknown, at: number, amount: number | null): unknown {
-  const value = isDict(item) ? item.value : item;
-  const drawn = Array.isArray(value)
-    ? value.map((part: unknown, i) => (i === at ? amount : part))
-    : amount;
-  return isDict(item) ? { ...item, value: drawn } : drawn;
-}
-
-/**
- * What the total of a stack measures: nothing that is seen, but with a sign, so that the library
- * puts it at that end of the stack.
- */
-const NOTHING = 1e-300;
-
 /** The number of a loose data item or of `{ value }`; the rest does not count. */
 function plainNumber(item: unknown): number | null {
   const value = isDict(item) ? item.value : item;
@@ -265,7 +244,7 @@ function stackTotals(series: ChartOption["series"]): Map<string, number[]> {
   const totals = new Map<string, number[]>();
   for (const one of series) {
     if (one.type !== "bar" || typeof one.stack !== "string" || one.stack === "") continue;
-    if (one.spacer === true || one.stackTotal === true) continue;
+    if (one.spacer === true) continue;
     const sums = totals.get(one.stack) ?? [];
     const data: unknown = one.data;
     if (Array.isArray(data)) {
@@ -298,23 +277,7 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
   const bindAxis = (dim: AxisDim) => (raw: Dict, index: number) => {
     const axis = axes[dim][index];
     if (!axis) return raw;
-    const gathers = axis.rest?.drawn === "figure" && axis.rest.at > 0 ? axis.rest.at : null;
-    const bound = {
-      ...without(raw),
-      ...(axis.rest ? { [REST]: axis.rest } : {}),
-      // A line parts what has a bar from what only says its figure. On an axis that goes backwards
-      // the library puts the line of a category at its end instead of at its start.
-      ...(gathers === null
-        ? {}
-        : {
-            splitLine: {
-              show: true,
-              showMinLine: raw.inverse === true && gathers === 1,
-              showMaxLine: false,
-              interval: (at: number) => at === (raw.inverse === true ? gathers - 1 : gathers),
-            },
-          }),
-    };
+    const bound = { ...without(raw), ...(axis.rest ? { [REST]: axis.rest } : {}) };
     if (!axis.shape) return bound;
     // A date axis does not repeat in each label what is already known: the year, or the day of the
     // month. A chart without the axis of its values is one to see at a glance, on a page that says
@@ -353,15 +316,6 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
   };
 
   const stacks = stackTotals(option.series);
-  /** On which side of zero the total of a stack is written: above, unless it all goes below. */
-  const sideOf = (stack: string, index: number, place: number) => {
-    const parts = option.series.flatMap((one) =>
-      one.type === "bar" && one.stack === stack && one.stackTotal !== true && one.spacer !== true
-        ? [amountOf((one.data as unknown[] | undefined)?.[index], place) ?? 0]
-        : [],
-    );
-    return parts.some((part) => part > 0) || parts.every((part) => part === 0) ? 1 : -1;
-  };
   const shareWriter = write.of(SHARE_SHAPE);
   /**
    * The written share, or `undefined` if there is no share to say: an empty whole or a data item
@@ -389,22 +343,15 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
     // category, the vertical one.
     const valueDim: AxisDim = cartesian && !x.category ? (y.category ? "x" : "y") : "y";
     const valueAxis = cartesian ? (valueDim === "x" ? x : y) : undefined;
-    const inShares = raw.shareStack === true;
-    /** Where the number goes in a data item that is a pair. */
-    const place = valueDim === "x" ? 0 : 1;
-    const rest = series.type === "bar" && !inShares ? (x?.rest ?? y?.rest ?? null) : null;
+    const rest = series.type === "bar" ? (x?.rest ?? y?.rest ?? null) : null;
     /**
-     * What is drawn is not always what is said: in a stack in shares it is the share, the total of a
-     * stack draws no bar, and neither does the category that gathers the others when only its figure
-     * is wanted. What is said is always the value of the option.
+     * In a stack drawn in shares, the drawn data item is the share: the value is that of the option.
      */
     const realValues =
-      (inShares || raw.stackTotal === true || rest?.drawn === "figure") && Array.isArray(raw.data)
-        ? raw.data.map((item) => amountOf(item, place))
-        : null;
+      raw.shareStack === true && Array.isArray(raw.data) ? raw.data.map(plainNumber) : null;
     // In a stack in shares the axis goes in shares and the data in units: its shape is not that of
     // the axis.
-    const axisShape = valueAxis && !valueAxis.category && !inShares ? valueAxis.shape : null;
+    const axisShape = valueAxis && !valueAxis.category && !realValues ? valueAxis.shape : null;
     const shape =
       series.type === "heatmap"
         ? (declared(raw) ?? heatmapShape)
@@ -415,17 +362,6 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
     const whole = stacks.get(stack);
     const real = (params: Dict, drawn: unknown): unknown =>
       realValues ? realValues[params.dataIndex as number] : drawn;
-    const drawnFor = (value: number | null, index: number): number | null => {
-      if (value === null) return null;
-      if (inShares) {
-        const all = whole?.[index] ?? 0;
-        return all > 0 ? value / all : 0;
-      }
-      if (raw.stackTotal !== true) return index === rest?.at ? 0 : value;
-      return index === rest?.at && rest.drawn === "figure"
-        ? 0
-        : sideOf(stack, index, place) * NOTHING;
-    };
     /** Two numeric or time axes: the data item is a pair and each part goes with its axis. */
     const pair = cartesian && series.type !== "heatmap" && !x.category && !y.category;
 
@@ -448,10 +384,7 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
 
     /** What the screen reader summary says of each data item. */
     const spoken = (value: unknown, index: number): string[] => {
-      if (realValues) {
-        const said = own(realValues[index]);
-        return pair && Array.isArray(value) ? [x.write(value[0]), said] : [said];
-      }
+      if (realValues) return [own(realValues[index])];
       if (!Array.isArray(value)) return [own(value)];
       if (series.type === "heatmap" && cartesian) {
         const name = (axis: Axis, part: unknown) =>
@@ -558,12 +491,16 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
       }),
       ...mark("markPoint", markText("markPoint")),
       ...(rest ? { [REST]: rest } : {}),
-      ...(realValues
+      ...(realValues && whole
         ? {
-            // Only the value changes, and the rest of the data item is left: its row (ADR 0205).
-            data: realValues.map((value, index) =>
-              withAmount((raw.data as unknown[])[index], place, drawnFor(value, index)),
-            ),
+            // The value is changed for its share and the rest of the data item is left: its row
+            // (ADR 0205).
+            data: realValues.map((value, index) => {
+              const all = whole[index] ?? 0;
+              const part = value === null ? null : all > 0 ? value / all : 0;
+              const item: unknown = (raw.data as unknown[])[index];
+              return isDict(item) ? { ...item, value: part } : part;
+            }),
           }
         : {}),
       // With its own names, the library no longer knows which are the values of a box tooltip.
@@ -676,7 +613,7 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
 
 /**
  * The library makes an axis as long as its data, and a goal over the largest value was not seen
- * (ADR 0332). Each line a person put goes too as a point that is not painted, at the first category:
+ * (ADR 0335). Each line a person put goes too as a point that is not painted, at the first category:
  * the axis reaches it.
  */
 function goalsInView(option: ChartOption): Dict[] {

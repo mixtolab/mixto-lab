@@ -3,7 +3,6 @@
  */
 import type { ChartTheme } from "@mixto/core";
 import { roundStackEnds } from "./bar-shape";
-import { type BarValueModels, barValues } from "./bar-values";
 import { categoryLabels, withoutNames } from "./category-labels";
 import { type EndLabels, endLabels } from "./end-labels";
 import { chartAfterFonts, type FontFaceLike } from "./fonts";
@@ -92,9 +91,7 @@ export function openChart(
   let unfolding: Unfolding | null = null;
   // The library hands its model to its own extensions, but not in its types.
   const models = () =>
-    (
-      chart as unknown as { getModel(): LineTipModels & UnfoldModels & BarValueModels & StepModels }
-    ).getModel();
+    (chart as unknown as { getModel(): LineTipModels & UnfoldModels & StepModels }).getModel();
   const measured = (text: string) => textWidth(text, `${font.size}px ${font.family}`);
   const roomForEnds = () =>
     endLabels(shown, { width: chart.getWidth(), margin: theme.space, widthOf: measured });
@@ -131,16 +128,7 @@ export function openChart(
     // The room for what is written beside the data comes first: it narrows the plot.
     const ends = roomForEnds();
     later(ends && leading ? withoutEnds(ends) : ends);
-    const written = barValues(shown, box());
-    later(written?.written(true));
     fitNames();
-    if (written) {
-      const { fit, alone, inside } = written.check(models());
-      if (!fit) {
-        later(written.written(false, alone));
-        fitNames();
-      } else if (inside) chart.setOption(inside);
-    }
     valueSteps(shown, models, (steps) => chart.setOption(steps), measured);
   };
   /**

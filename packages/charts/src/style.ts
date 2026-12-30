@@ -41,8 +41,6 @@ export function declaredTones(theme: ChartTheme) {
   return {
     muted: mix(toHex(theme.axis), toHex(theme.text), mixedColors.chartMuted.percent),
     guide: toHex(theme.axisLabel),
-    text: toHex(theme.text),
-    paper: toHex(theme.background),
     up: toHex(theme.trend.up),
     down: toHex(theme.trend.down),
   };

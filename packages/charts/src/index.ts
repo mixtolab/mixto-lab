@@ -11,6 +11,7 @@ export {
   checkChartOption,
   type DrawMotion,
   type MarkValueIs,
+  type RestDrawn,
 } from "./option";
 export type { ChartPick } from "./pick";
 export type { ChartValues } from "./value-format";
