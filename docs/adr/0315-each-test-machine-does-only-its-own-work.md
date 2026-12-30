@@ -74,5 +74,9 @@ fails if one is missing or repeated, or if a slice is.
   the last two wait little. The minutes of machine stay about the same: what the new jobs take to prepare
   is what was removed.
 - The longest test of `scripts/` is a single file of almost five minutes. No split goes below it.
-- `Compuerta` still starts the services until the gate in main says that joining uses none: it is a line in
-  `scripts/compuerta/servicios.mjs`, and it comes in its own pull request.
+- Joining the parts of the gate asks for no service: it reads their reports and runs no test. The gate says so
+  in `scripts/compuerta/servicios.mjs`, and `Compuerta` starts the services only if the gate it takes from
+  main does not say it. A part without one of its services is still red.
+- The end-to-end tests of the gate were one file of five minutes, and a file is the smallest thing that can be
+  handed to a machine. They are seven files, by topic, with the same tests. What they share is in
+  `scripts/compuerta/testing/gate.mjs`.
