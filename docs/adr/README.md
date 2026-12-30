@@ -310,3 +310,4 @@ closed afterwards: the code rules.
 | 0319 | A newer version is announced inside the app                     | The team, 30-Dec      |
 | 0321 | Who merges with the button of GitHub is not looked at           | The team, 30-Dec      |
 | 0322 | A deleted page leaves the list at once                          | The team, 30-Dec      |
+| 0334 | An expression takes time in proportion to its text              | Maintenance           |
