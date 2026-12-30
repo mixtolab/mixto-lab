@@ -766,6 +766,8 @@ describe("los primeros y el resto", () => {
     const ordered = [...whole].sort((a, b) => (b[1][0] ?? 0) - (a[1][0] ?? 0));
     const top = new Set(ordered.slice(0, 3).map(([key]) => JSON.parse(key)[0] as string));
     expect(answer.restRow).toBe(3);
+    // How many there were is said by the engine: the rows left no longer tell.
+    expect(answer.rowsBeforeLimit).toBe(whole.size);
     expect(answer.rows.slice(0, 3).map((row) => row[0])).toEqual([...top]);
     const others = lines().filter((row) => !top.has(row.tienda as string));
     const rest = must(answer.rows[3]);
