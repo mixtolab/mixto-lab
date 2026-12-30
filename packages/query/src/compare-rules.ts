@@ -92,7 +92,7 @@ export type ComparisonProblemReason =
   /** The dataset does not admit the shifted range. `params.problem` says why. */
   | "comparison_range_rejected"
   /**
-   * Up to the same point (ADR 0308): the current figures already count something after today, which
+   * Up to the same point (ADR 0310): the current figures already count something after today, which
    * the other period would not have.
    */
   | "data_after_today"

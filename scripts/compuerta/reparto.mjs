@@ -19,34 +19,146 @@ import { basename, join, resolve } from "node:path";
 import { inParallel, setting } from "./ejecutar.mjs";
 
 /**
- * Seconds that a package or a script test takes where its size says little, measured in CI on 2026-12-29.
- * They only balance the parts: an old number makes one part longer, it never leaves anything out.
+ * Seconds of the slow test files, those of ten or more, measured in CI on 2026-12-29. A run lasts what
+ * its slowest file does, so without them the parts come out uneven: the slices of `apps/web` go from 20
+ * to 170 seconds. They only balance the parts: an old number makes one part longer, it never leaves
+ * anything out.
  */
-const SECONDS = {
-  "apps/web": 650,
-  "packages/connector-mysql": 95,
-  "packages/connector-sqlserver": 70,
-  "packages/query": 70,
-  "packages/source-kit": 60,
-  "packages/connector-plantilla": 45,
-  "packages/connector-postgres": 36,
-  "packages/connector-online-spreadsheet": 36,
-  "scripts/compuerta.test.mjs": 250,
+const FILE_SECONDS = {
+  "apps/web": {
+    "src/server/query-pushdown-sqlserver.test.ts": 133,
+    "src/server/query-pushdown-mysql.test.ts": 104,
+    "src/server/widget-formulas-source.test.ts": 73,
+    "src/app/api/permisos.test.ts": 55,
+    "src/server/query-pushdown.test.ts": 54,
+    "src/server/saved-datasets.test.ts": 52,
+    "src/server/query-jobs.test.ts": 50,
+    "src/server/model-engine.test.ts": 47,
+    "src/server/query-load.test.ts": 47,
+    "src/server/query-cache-stale.test.ts": 45,
+    "src/server/auth/password-storage.test.ts": 33,
+    "src/server/auth/agent-grants.test.ts": 29,
+    "src/server/files-million.test.ts": 28,
+    "src/server/model-saved.test.ts": 24,
+    "src/server/query-cache.test.ts": 23,
+    "src/server/agent-door/leaks.test.ts": 23,
+    "src/server/auth/password-hash.test.ts": 21,
+    "src/server/shape-runner.test.ts": 19,
+    "src/server/agent-door/door.test.ts": 18,
+    "src/server/files.test.ts": 18,
+    "src/server/query-jobs-access.test.ts": 17,
+    "src/server/connection-delete.test.ts": 17,
+    "src/server/query-jobs-cache.test.ts": 16,
+    "src/server/page-data.test.ts": 16,
+    "src/startup-limits.test.ts": 14,
+    "src/server/invitations.test.ts": 14,
+    "src/server/agent-door/activity.test.ts": 13,
+    "src/server/resource-load-spreadsheet.test.ts": 13,
+    "src/server/query-compare.test.ts": 13,
+    "src/server/setup.test.ts": 13,
+    "src/server/data-access.test.ts": 12,
+    "src/e2e-turno.test.ts": 12,
+    "src/server/members-sessions.test.ts": 10,
+    "src/server/members.test.ts": 10,
+  },
+  "packages/charts": {
+    "src/drawn.test.ts": 26,
+    "src/hostile-text.test.ts": 18,
+  },
+  "packages/connector-files": {
+    "src/connector.test.ts": 10,
+  },
+  "packages/connector-mysql": {
+    "src/mysql.formulas.test.ts": 125,
+  },
+  "packages/connector-online-spreadsheet": {
+    "src/dates.test.ts": 27,
+    "src/connector.test.ts": 23,
+  },
+  "packages/connector-postgres": {
+    "src/postgres.formulas.test.ts": 19,
+    "src/postgres.test.ts": 17,
+  },
+  "packages/connector-sqlserver": {
+    "src/mssql.test.ts": 60,
+    "src/mssql.formulas.test.ts": 34,
+    "src/conformance.test.ts": 12,
+  },
+  "packages/connectors": {
+    "src/conformance/conformance.test.ts": 17,
+  },
+  "packages/db": {
+    "src/migrate.test.ts": 36,
+    "src/pool.test.ts": 12,
+  },
+  "packages/platform": {
+    "src/result-cache/result-cache.test.ts": 17,
+    "src/materialization/postgres.test.ts": 13,
+    "src/materialization/reader-pool.test.ts": 12,
+  },
+  "packages/query": {
+    "src/measure/shape-measure.test.ts": 42,
+  },
+  "packages/reference-data": {
+    "src/complexities.test.ts": 10,
+  },
+  "packages/source-kit": {
+    "src/retention.test.ts": 46,
+    "src/workbook.test.ts": 16,
+  },
+};
+/** Seconds of any other test file. */
+const OTHER_FILE = 1;
+/** Seconds a package takes before its first test, where it is more than one. */
+const TO_START = { "apps/web": 8, "packages/connector-plantilla": 40 };
+/** How many files vitest gets through at once on a CI machine. */
+const AT_ONCE = 3;
+/** Seconds of the slow script tests, which run one by one. */
+const SCRIPT_SECONDS = {
+  "scripts/compuerta.test.mjs": 350,
+  "scripts/independent-connectors.test.mjs": 60,
+  "scripts/create-widget.test.mjs": 35,
+  "scripts/generate-migration.test.mjs": 26,
 };
 /** From this many test files on, a package is cut into slices. */
 export const FILES_TO_SLICE = Number(setting("COMPUERTA_ARCHIVOS_POR_TRAMO", "100"));
 
-export const weightOfPackage = (pkg, files) => SECONDS[pkg] ?? 4 + files * 0.7;
 /**
- * How many slices for each part. vitest cuts by number of files, so one slice can take four times as
+ * The files that `vitest --shard=<slice>` runs out of these: in the order of the hash of their path, cut
+ * by number. It is only used to weigh the slice; which files run is decided by vitest.
+ */
+export function filesOfSlice(files, index, count) {
+  const hash = (file) => createHash("sha1").update(`/${file}`).digest("hex");
+  const inOrder = files
+    .map((file) => ({ file, hash: hash(file) }))
+    .sort((a, b) => (a.hash < b.hash ? -1 : 1));
+  const size = Math.floor(files.length / count);
+  const larger = files.length % count;
+  const start = (index - 1) * size + Math.min(index - 1, larger);
+  return inOrder.slice(start, start + size + (index <= larger ? 1 : 0)).map(({ file }) => file);
+}
+
+/**
+ * Seconds of a run of vitest over these files of a package, or over one slice of them: as long as the
+ * slowest one, or as all of them in turns if that is more.
+ */
+export function weightOfPackage(pkg, files, index = 1, slices = 1) {
+  const seconds = filesOfSlice(files, index, slices).map(
+    (file) => FILE_SECONDS[pkg]?.[file] ?? OTHER_FILE,
+  );
+  const all = seconds.reduce((sum, s) => sum + s, 0);
+  return (TO_START[pkg] ?? 1) + Math.max(all / AT_ONCE, ...seconds);
+}
+/**
+ * How many slices for each part. vitest cuts by number of files, so one slice can take eight times as
  * long as another: with two per part, the heavy ones are spread out.
  */
 const SLICES_PER_PART = 2;
 
-/** With one process per core keeping the machine busy, a run takes about three times as long. */
-export const TIMES_UNDER_LOAD = 3;
+/** With one process per core keeping the machine busy, a run takes about twice as long. */
+export const TIMES_UNDER_LOAD = 2;
 
-export const weightOfScript = (file, bytes) => SECONDS[file] ?? 1 + bytes / 2500;
+export const weightOfScript = (file, bytes) => SCRIPT_SECONDS[file] ?? 1 + bytes / 2500;
 export const weightOfList = (files) => 3 + files * 0.35;
 
 /** Hands out the units: the heaviest first, each to the part with the least work so far. */
@@ -122,6 +234,7 @@ export function createSplit(options, { main, tip }) {
     return {
       isPart: false,
       isJoin: true,
+      plan: () => {},
       slices: total * SLICES_PER_PART,
       run: async (phase, units) => units.map(({ key }) => read(phase, key)),
       fromEachPart: (phase) =>
@@ -133,6 +246,7 @@ export function createSplit(options, { main, tip }) {
     return {
       isPart: false,
       isJoin: false,
+      plan: () => {},
       slices: 1,
       run: (_phase, units, { maximum }) =>
         inParallel(
@@ -147,6 +261,8 @@ export function createSplit(options, { main, tip }) {
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, "total.json"), JSON.stringify({ total }));
   const loads = new Array(total).fill(0);
+  /** The phases handed out before their turn: phase → the part of each unit. */
+  const planned = new Map();
   const save = (phase, key, result) => {
     const file = fileOf(folder, phase, key);
     const outputs = mapOutputs(result, (output) => {
@@ -161,8 +277,9 @@ export function createSplit(options, { main, tip }) {
     isJoin: false,
     slices: total * SLICES_PER_PART,
     leave: (phase, value) => save(phase, partKey(part, total), value),
+    plan: (phase, units) => planned.set(phase, assign(units, loads)),
     run: async (phase, units, { maximum, empty }) => {
-      const owners = assign(units, loads);
+      const owners = planned.get(phase) ?? assign(units, loads);
       const mine = units.map((_, i) => owners[i] === part - 1);
       console.log(`  Part ${part} of ${total}: ${mine.filter(Boolean).length} of ${units.length}`);
       return inParallel(
@@ -171,7 +288,8 @@ export function createSplit(options, { main, tip }) {
           const startedAt = Date.now();
           const result = await unit.start();
           save(phase, unit.key, result);
-          console.log(`  ${unit.key}: ${Math.round((Date.now() - startedAt) / 1000)} s`);
+          const took = Math.round((Date.now() - startedAt) / 1000);
+          console.log(`  ${unit.key}: ${took} s\n    expected: ${Math.round(unit.weight)} s`);
           return result;
         }),
         maximum,

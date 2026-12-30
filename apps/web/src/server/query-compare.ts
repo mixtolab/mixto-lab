@@ -17,7 +17,7 @@
  * never replaced by another comparison, or comes out without its calendar.
  *
  * If the rows of a period do not fit under the row cap, the source summarizes both, as it does for a
- * widget that does not compare (ADR 0226 and 0308), and only the two summaries are paired.
+ * widget that does not compare (ADR 0226 and 0310), and only the two summaries are paired.
  *
  * Here it is only asked and planned. Shaping and aligning the rows is synchronous work, and runs in
  * the shapes thread (ADR 0175 and 0264, `shape-compare.ts`), with its caps, its queue and its
@@ -494,7 +494,7 @@ export async function runComparedQuery(
   /** The shapes that are compared, with what it takes to calculate them in the source. */
   const sourceTasks = new Map<string, SourceTask>();
   /**
-   * Up to the same point (ADR 0308), the current range cut at today for each comparison: if the
+   * Up to the same point (ADR 0310), the current range cut at today for each comparison: if the
    * figures are not the same over it, they count days the other period does not have.
    */
   const cuts = new Map<string, { readonly param: string; readonly days: DateRange }>();
@@ -722,7 +722,7 @@ export async function runComparedQuery(
   const started = await launch();
   const shaped = new Map(await started.shaped);
 
-  // ── What does not fit under the row cap: the source summarizes each period (ADR 0308) ──
+  // ── What does not fit under the row cap: the source summarizes each period (ADR 0310) ──
   /** The dataset with those parameters, for the queries that summarize it. */
   const summarized = (params: unknown, onRun: (run: RunInfo) => void, require?: string) => ({
     ...started.dataset,

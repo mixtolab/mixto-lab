@@ -1,4 +1,4 @@
-# 0308. A comparison is calculated like the figure it goes with
+# 0310. A comparison is calculated like the figure it goes with
 
 - State: accepted
 - Date: 2026-12-29

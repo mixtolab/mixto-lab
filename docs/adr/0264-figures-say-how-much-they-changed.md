@@ -62,7 +62,7 @@ chosen on adding it.
 
 ## Limits
 
-_Note of 2026-12-29:_ [ADR 0308](0308-a-comparison-is-calculated-like-the-figure.md) closes the first, the second and the fourth: a page can ask for the
+_Note of 2026-12-29:_ [ADR 0310](0310-a-comparison-is-calculated-like-the-figure.md) closes the first, the second and the fourth: a page can ask for the
 same point of the period, the source calculates the comparison when the rows do not fit, and the calendar of a rule is read
 through the page. The widget also says why it could not be compared.
 

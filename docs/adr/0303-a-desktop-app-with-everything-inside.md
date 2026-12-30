@@ -47,7 +47,6 @@ second later.
 
 - Windows, Linux and Macs with an Intel chip: `prepare-runtime.mjs` says so and stops.
 - Opening a server that runs elsewhere, which is what phones need.
-- **It cannot be handed out yet.** It has only a local signature. The license text of each library that
-  comes with Postgres also has to travel with it.
-- Keeping the secrets in the system's keychain, and updates.
+- **Whoever downloads it cannot open it yet.** It has only a local signature, and macOS asks for Apple's.
+- Keeping the secrets in the system's keychain.
 - The automatic checks do not build the app: they run the tests of `start.mjs`.

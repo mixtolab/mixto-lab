@@ -5,7 +5,14 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { assign, createSplit, joinSlices } from "./compuerta/reparto.mjs";
+import { BaseSequencer } from "vitest/node";
+import {
+  assign,
+  createSplit,
+  filesOfSlice,
+  joinSlices,
+  weightOfPackage,
+} from "./compuerta/reparto.mjs";
 
 let folder;
 before(() => {
@@ -75,6 +82,87 @@ describe("how the work is handed out", () => {
     assert.deepEqual([split.isPart, split.slices], [false, 1]);
     await split.run("P", withRuns(ran), { maximum: 2, empty });
     assert.equal(ran.length, units.length);
+  });
+});
+
+describe("work set aside before its turn", () => {
+  const long = [{ key: "long", weight: 60 }];
+  /** What each part runs, with the long unit in the last phase. */
+  const partsOf = async (target, plan) => {
+    const ran = [];
+    for (const k of [1, 2]) {
+      const mine = [];
+      const split = createSplit({ parte: `${k}/2`, "dejar-en": join(folder, target) }, REVISIONS);
+      const start = (key) => async () => mine.push(key);
+      if (plan) split.plan("late", long);
+      for (const [phase, all] of [
+        ["early", units],
+        ["late", long],
+      ]) {
+        const withStart = all.map((u) => ({ ...u, start: start(u.key) }));
+        await split.run(phase, withStart, { maximum: 1, empty });
+      }
+      ran.push(mine.sort());
+    }
+    return ran;
+  };
+
+  it("the other units make up for it, and it still runs once", async () => {
+    // Without it, one part takes 110 of the 160 seconds; with it, each takes 80.
+    assert.deepEqual(await partsOf("late", false), [
+      ["large", "long"],
+      ["x", "y", "z"],
+    ]);
+    assert.deepEqual(await partsOf("planned", true), [
+      ["long", "x", "y"],
+      ["large", "z"],
+    ]);
+  });
+
+  it("who runs everything, or joins the parts, has nothing to set aside", () => {
+    createSplit({}, REVISIONS).plan("late", long);
+    createSplit({ juntar: join(folder, "planned") }, REVISIONS).plan("late", long);
+  });
+});
+
+describe("how long a run is expected to take", () => {
+  const files = Array.from({ length: 23 }, (_, i) => `src/file-${i}.test.ts`);
+
+  it("the files of a slice are those vitest gives it", async () => {
+    for (const total of [1, 2, 5, 10]) {
+      const all = [];
+      for (let index = 1; index <= total; index += 1) {
+        const config = { root: "/repo/apps/web", shard: { index, count: total } };
+        const given = await new BaseSequencer({ config }).shard(
+          files.map((file) => ({ moduleId: `/repo/apps/web/${file}` })),
+        );
+        const mine = filesOfSlice(files, index, total);
+        assert.deepEqual(
+          mine,
+          given.map((spec) => spec.moduleId.slice("/repo/apps/web/".length)),
+        );
+        all.push(...mine);
+      }
+      assert.deepEqual(all.sort(), [...files].sort());
+    }
+  });
+
+  it("a slow file makes its slice long, and only that one", () => {
+    const slow = "src/server/query-pushdown-mysql.test.ts";
+    const withSlow = [...files, slow];
+    const weights = [1, 2, 3, 4].map((i) => ({
+      hasIt: filesOfSlice(withSlow, i, 4).includes(slow),
+      weight: weightOfPackage("apps/web", withSlow, i, 4),
+    }));
+    assert.equal(weights.filter((w) => w.hasIt).length, 1);
+    for (const { hasIt, weight } of weights) {
+      assert.ok(hasIt ? weight > 100 : weight < 20, `${hasIt} ${weight}`);
+    }
+  });
+
+  it("a package nobody measured, or with no files, weighs something", () => {
+    assert.ok(weightOfPackage("packages/new", files) > 1);
+    assert.ok(weightOfPackage("packages/new", []) >= 1);
   });
 });
 

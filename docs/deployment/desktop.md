@@ -21,8 +21,30 @@ pnpm --filter @mixto/desktop run runtime
 pnpm --filter @mixto/desktop run app
 ```
 
-The last command prints where it left `Mixto Lab.app`. It only opens on the computer that built it: it has no
-signature to hand it out.
+The last command prints where it left `Mixto Lab.app`. It only opens on the computer that built it: it does not
+have Apple's signature yet.
+
+## Updates
+
+The app looks for a newer version when it opens and every four hours, and brings it in the background. Once it is
+ready it says so: it is put in place on restarting or, if you prefer to go on, on closing. **Check for Updates…**, in
+the menu of the app, looks at once. What it did is in `logs/updates.log`. To do this it asks GitHub for a file, and
+sends nothing about you or your data.
+
+Before a new version changes the database, the app keeps a copy of it in `backups`, inside the folder of the data. It keeps the
+last two. To go back to one, with the app closed: move `database` somewhere else, copy the one from `backups` with
+the name `database`, and open the version of the app you had.
+
+### Publishing a version
+
+With what is to be published already in `main`:
+
+```sh
+git tag desktop-v0.2.0 && git push origin desktop-v0.2.0
+```
+
+The `Desktop app` workflow builds it, signs it, publishes it as a release and, at the end, tells the installed apps.
+The version is the one in the tag. The reasoning is in [ADR 0308](../adr/0308-the-desktop-app-keeps-itself-up-to-date.md).
 
 ## Where the data is
 

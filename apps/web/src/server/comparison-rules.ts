@@ -5,7 +5,7 @@
  *   not read them; the server applies them for them.
  * - The name is the key a page names the rule with: it does not change.
  * - A calendar rule also asks for `query.edit` on its dataset: a page that names the rule has it read
- *   for whoever sees the page (ADR 0308), like the datasets it declares (ADR 0183, point 3).
+ *   for whoever sees the page (ADR 0310), like the datasets it declares (ADR 0183, point 3).
  * - It is saved only if its dataset is published in the workspace and brings the two columns as dates. If it is deleted or changed afterwards, the rule stays and comparing with it
  *   gives an error with its path.
  *

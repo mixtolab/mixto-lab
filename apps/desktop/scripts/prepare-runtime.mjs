@@ -105,6 +105,7 @@ const [node, postgres] = await Promise.all([download("node"), download("postgres
 
 cpSync(join(node, "LICENSE"), join(TARGET, "licenses", "node.txt"), { recursive: true });
 cpSync(join(postgres, "LICENSE.md"), join(TARGET, "licenses", "postgres-binaries.md"));
+cpSync(join(HERE, "licenses"), join(TARGET, "licenses", "postgres"), { recursive: true });
 copyBinary(join(node, "bin", "node"), join(TARGET, "node", "bin", "node"));
 
 // Of Postgres, its three programs, its modules and only the libraries that those ask for.

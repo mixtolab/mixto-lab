@@ -357,26 +357,22 @@ async function execute() {
 
     const testFiles = (folder) => {
       const files = list(folder).filter((f) => isTestFile(f) && !isWalk(f));
-      return (pkg) => files.filter((f) => f.startsWith(`${pkg}/`)).length;
+      return (pkg) =>
+        files.filter((f) => f.startsWith(`${pkg}/`)).map((f) => f.slice(pkg.length + 1));
     };
     const filesInMain = testFiles(base);
     const filesInHead = testFiles(headDir);
     /** Runs vitest on each package, whole or in slices, and returns one run per package. */
     const runPackages = async (phaseName, jobs, filesOf, { times = 1, ...vitestOptions }) => {
       const units = jobs.map(({ pkg, files }) => {
-        const wholeCount = filesOf(pkg);
-        const fileCount = files.length === 0 ? wholeCount : files.length;
+        const toRun = files.length === 0 ? filesOf(pkg) : files;
         // Never more slices than files: vitest takes an empty slice as an error.
-        const slices = fileCount >= FILES_TO_SLICE ? Math.min(split.slices, fileCount) : 1;
-        // A few files never weigh more than their whole package.
-        const whole = weightOfPackage(pkg, wholeCount);
-        const weight =
-          (times * (files.length === 0 ? whole : Math.min(whole, 5 + files.length * 3))) / slices;
+        const slices = toRun.length >= FILES_TO_SLICE ? Math.min(split.slices, toRun.length) : 1;
         return Array.from({ length: slices }, (_, i) => {
           const slice = slices === 1 ? null : `${i + 1}/${slices}`;
           return {
             key: slice === null ? pkg : `${pkg} ${slice}`,
-            weight,
+            weight: times * weightOfPackage(pkg, toRun, i + 1, slices),
             start: () => runVitest({ ...vitestOptions, pkg, files, slice, phase: phaseName, env }),
           };
         });
@@ -393,15 +389,19 @@ async function execute() {
       });
       return units.map((slices) => joinSlices(runs.splice(0, slices.length)));
     };
+    const nodeUnits = (where, files, times, start) =>
+      files.map((file) => ({
+        key: file,
+        weight: times * weightOfScript(file, statSync(join(where, file)).size),
+        start: () => start(file),
+      }));
     /** Runs node:test files, one unit each, and returns everything together. */
     const runNodeFiles = async (phaseName, { tree: where, files, times = 1, ...nodeOptions }) => {
       const runs = await split.run(
         phaseName,
-        files.map((file) => ({
-          key: file,
-          weight: times * weightOfScript(file, statSync(join(where, file)).size),
-          start: () => runNode({ tree: where, files: [file], env, ...nodeOptions }),
-        })),
+        nodeUnits(where, files, times, (file) =>
+          runNode({ tree: where, files: [file], env, ...nodeOptions }),
+        ),
         {
           maximum: PARALLEL,
           empty: () => ({ tests: [], problems: [], incomplete: [], files: [] }),
@@ -451,6 +451,10 @@ async function execute() {
     // data an `it.each` goes through, a configuration that excludes) would remove the test from both
     // lists at once and nobody would miss it. No service is required for listing: that list holds for
     // running, and main may not know a name that this PR introduces.
+    // The longest test of all is one of the scripts, which run after those of the packages: its place is
+    // set aside now, while there is room in every part to make up for it.
+    const nodeTip = list(headDir).filter(isNodeTest).sort();
+    split.plan("node-P", nodeUnits(tree, nodeTip, 1));
     phase("The list of main's tests, from pure main");
     const listEnv = { ...env };
     delete listEnv[LIST_VARIABLE];
@@ -459,7 +463,7 @@ async function execute() {
       "list",
       listedPackages.map((pkg) => ({
         key: pkg,
-        weight: weightOfList(filesInMain(pkg)),
+        weight: weightOfList(filesInMain(pkg).length),
         start: () =>
           listVitest({
             tree: treeC,
@@ -719,7 +723,6 @@ async function execute() {
 
     // node:test
     phase("node:test");
-    const nodeTip = list(headDir).filter(isNodeTest).sort();
     const {
       tests: nodeTestsP,
       problems: nodeProblemsP,

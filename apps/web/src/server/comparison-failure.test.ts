@@ -1,4 +1,4 @@
-/** Why a comparison failed, as the page says it (ADR 0308): with a cause and its text in each language. */
+/** Why a comparison failed, as the page says it (ADR 0310): with a cause and its text in each language. */
 import { AppError } from "@mixto/core";
 import { comparisonProblem } from "@mixto/query";
 import { COMPARISON_FAILURES } from "@mixto/widgets";
