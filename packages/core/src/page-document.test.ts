@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { MAX_DOCUMENT_PROBLEMS } from "./documents-problems";
 import {
   codeKindOf,
+  filterOperand,
   optionProblems,
   PAGE_MAX_BYTES,
   PAGE_MAX_DEPTH,
@@ -122,6 +123,25 @@ function longSum(parts: number): unknown {
 }
 const FORMULA_AT = "/widgets/1/data/shape/calculated/0/formula";
 const otherPage = "0195f3a0-7c1e-7a12-a4e5-f60718293a4b";
+
+describe("filterOperand: whether a filter of a page applies, and against what", () => {
+  const written = (value: unknown) => filterOperand({ kind: "value", value }, {});
+  const chosen = (variables: Record<string, unknown>) =>
+    filterOperand({ kind: "variable", name: "zone" }, variables);
+
+  it("compares a written value as it is, the empty text, zero and false too", () => {
+    for (const value of ["", 0, false, [""], ["", ""]]) expect(written(value)).toEqual({ value });
+  });
+
+  it("leaves the filter out only for a variable with nothing chosen", () => {
+    for (const variables of [{}, { zone: null }, { zone: "" }, { zone: [] }]) {
+      expect(chosen(variables)).toBeNull();
+    }
+    for (const value of ["north", 0, false, [""]]) {
+      expect(chosen({ zone: value })).toEqual({ value });
+    }
+  });
+});
 
 describe("documentos válidos", () => {
   // The version 1 pages already saved: they are valid, and converted they are equal to their 4
