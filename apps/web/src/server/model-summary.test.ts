@@ -1,5 +1,5 @@
 /**
- * A model that answers with a summary instead of its detail (F5a task 7, ADR 0286), against a real
+ * A model that answers with a summary instead of its detail (F5a task 7, ADR 0289), against a real
  * Postgres and with the reference data (made up). The yardstick is the same engine without summaries:
  * with them, each response has to be identical, warnings included. That the detail gives what the
  * count by hand gives is already tested by `model-engine.test.ts`.

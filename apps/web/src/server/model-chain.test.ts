@@ -1,5 +1,5 @@
 /**
- * A model with datasets that read from others and with saved summaries (F5a task 7, ADR 0286), against
+ * A model with datasets that read from others and with saved summaries (F5a task 7, ADR 0289), against
  * a real Postgres, with real copies and the reference data (made up). The yardstick is the same model
  * over the usual datasets: the figures have to be the same.
  */
@@ -23,7 +23,14 @@ import {
   uuidv7,
 } from "@mixto/core";
 import { dataModelQuestionSchema, serializeDataModel } from "@mixto/core/data-model";
-import { closeDatabase, createDatabase, type Database, queryRun } from "@mixto/db";
+import {
+  closeDatabase,
+  createDatabase,
+  type Database,
+  datasetCopy,
+  datasetSaved,
+  queryRun,
+} from "@mixto/db";
 import { createTestDatabase, type TestDatabase, testDatabaseAdminUrl } from "@mixto/db/testing";
 import {
   createDiskFileStore,
@@ -35,7 +42,7 @@ import {
 import { loadIntoPostgres } from "@mixto/reference-data";
 import { SHORT_CONFIG } from "@mixto/reference-data/testing";
 import { mockRegistry } from "@mixto/widgets/testing";
-import { sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createConnection } from "./connections";
 import { createUserAttribute, setAttributeGrant, setDatasetAccess } from "./data-access";
@@ -53,6 +60,7 @@ import { fingerprintKey } from "./query-run";
 import { savedPlaceOf } from "./saved-copy";
 import {
   DEFAULT_SAVED,
+  getSavedDataset,
   refreshSavedDataset,
   type SavedDatasetDeps,
   setSavedDataset,
@@ -440,6 +448,109 @@ describe("un resumen al día", () => {
     const again = await sameIn(BY_BRAND);
     expect(again.plain.summaries.map((one) => one.id)).toEqual([byMonth]);
     await refresh(byDay);
+  });
+
+  it("uno que declara mal su suma no se guarda, y el modelo sigue con el detalle", async () => {
+    // It declares a sum and brings the largest: with fewer rows than the others, it would be chosen.
+    const wrong = await derived(
+      "Líneas por marca",
+      { lineas: lines() },
+      'select marca_id, max(importe_neto) as "importe", count(*) as "n" from "lineas" group by 1',
+      [column("marca_id", "integer"), column("importe", "decimal"), column("n", "integer")],
+      {
+        datasetId: lines(),
+        columns: [
+          { kind: "group", column: "marca_id", source: "marca_id", cut: null },
+          { kind: "sum", column: "importe", source: "importe_neto" },
+          { kind: "count", column: "n", source: null },
+        ],
+      },
+    );
+    await keep(wrong);
+    const reason = await reasonOf(refresh(wrong));
+    const answered = await sameIn(BY_BRAND);
+    expect(answered.plain.summaries.map((one) => one.id)).toEqual([byMonth]);
+    expect(reason).toBe("summary_mismatch");
+    expect((await getSavedDataset(deps, ana, target(wrong))).copy).toBeNull();
+  });
+
+  it("una suma que deja filas fuera se descubre el día que llega una: queda la copia de antes", async () => {
+    // It leaves out the large lines. While there is none, it gives the same as the detail.
+    const partial = await derived(
+      "Líneas por canal",
+      { lineas: lines() },
+      'select canal_id, sum(importe_neto) as "importe", count(*) as "n" from "lineas" where importe_neto < 100000000 group by 1',
+      [column("canal_id", "integer"), column("importe", "decimal"), column("n", "integer")],
+      {
+        datasetId: lines(),
+        columns: [
+          { kind: "group", column: "canal_id", source: "canal_id", cut: null },
+          { kind: "sum", column: "importe", source: "importe_neto" },
+          { kind: "count", column: "n", source: null },
+        ],
+      },
+    );
+    const byChannel: Question = { measures: ["venta", "lineas"], by: [{ dimension: "canal" }] };
+    await keep(partial);
+    await refresh(partial);
+    const well = await sameIn(byChannel);
+    expect(well.plain.summaries.map((one) => one.id)).toEqual([partial]);
+    const copyOf = async () =>
+      (
+        await db
+          .select({ id: datasetSaved.copyId })
+          .from(datasetSaved)
+          .where(eq(datasetSaved.datasetId, partial))
+      )[0]?.id;
+    const before = await copyOf();
+    try {
+      await db.execute(
+        sql`create table ref.apartada as select ctid as fila, importe_neto from ref.venta_lineas where importe_neto > 0 limit 1`,
+      );
+      await db.execute(
+        sql`update ref.venta_lineas set importe_neto = 100000000.01 where ctid = (select fila from ref.apartada) returning 1`,
+      );
+      await refresh(lines());
+      await refresh(chained);
+      expect(await reasonOf(refresh(partial))).toBe("summary_mismatch");
+      expect(await copyOf()).toBe(before);
+      const state = await getSavedDataset(deps, ana, target(partial));
+      expect(state.copy).toMatchObject({ outdated: null, behindSources: true });
+      expect(state.failure).toMatchObject({ reason: "summary_mismatch" });
+      const answered = await sameIn(byChannel);
+      expect(answered.plain.summaries).toEqual([]);
+    } finally {
+      await db.execute(
+        sql`update ref.venta_lineas set importe_neto = (select importe_neto from ref.apartada) where importe_neto = 100000000.01`,
+      );
+      await db.execute(sql`drop table ref.apartada`);
+      for (const id of [lines(), chained, byDay, byMonth, partial]) await refresh(id);
+    }
+    // With the data as before, it gives the same again and it is used again.
+    const again = await sameIn(byChannel);
+    expect(again.plain.summaries.map((one) => one.id)).toEqual([partial]);
+    await setSavedDataset(deps, ana, target(partial), { ...DEFAULT_SAVED, enabled: false });
+  });
+
+  it("una copia de antes de que se comparara no se usa hasta que se refresque", async () => {
+    const mine = eq(datasetCopy.datasetId, byMonth);
+    const [copy] = await db
+      .select({ inputs: datasetCopy.inputs })
+      .from(datasetCopy)
+      .where(and(mine, isNull(datasetCopy.retiredAt)));
+    const { summaryChecked, ...inputs } = must(copy).inputs as Record<string, unknown>;
+    expect(summaryChecked).toBe(true);
+    // As the previous version of the app left it.
+    await db
+      .update(datasetCopy)
+      .set({ inputs: { ...inputs, schemaVersion: 1 } })
+      .where(mine);
+    const old = await sameIn(BY_BRAND);
+    // The daily one was compared: it answers in its place.
+    expect(old.plain.summaries.map((one) => one.id)).toEqual([byDay]);
+    await refresh(byMonth);
+    const again = await sameIn(BY_BRAND);
+    expect(again.plain.summaries.map((one) => one.id)).toEqual([byMonth]);
   });
 
   it("quien no puede abrir el resumen recibe la cifra, sin su nombre", async () => {

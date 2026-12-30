@@ -2594,6 +2594,8 @@ async function copyOnce<T>(
                 sources: [
                   ...new Map(sources.map((source) => [source.datasetId, source.copy.id])),
                 ].map(([datasetId, copyId]) => ({ datasetId, copyId })),
+                // Whoever saves the copy checks it, once it is written.
+                summaryChecked: false,
               };
         const read = await streamQuery(
           {

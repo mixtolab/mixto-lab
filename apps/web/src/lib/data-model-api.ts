@@ -178,7 +178,7 @@ export const dataModelAnswerDto = z.object({
    */
   saved: z.object({ readAt: isoDate, late: z.boolean() }).nullable(),
   /**
-   * The summaries that answered instead of their detail (ADR 0286), and for which tables of the
+   * The summaries that answered instead of their detail (ADR 0289), and for which tables of the
    * model. Without number or name if whoever asks cannot see the summary.
    */
   summaries: z.array(z.object({ id: z.string(), name: z.string(), tables: z.array(z.string()) })),

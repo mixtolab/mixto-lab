@@ -39,7 +39,7 @@ export interface ModelPlace {
 }
 
 /**
- * A dataset that summarizes a table of the model and that can answer in its place (ADR 0286). The
+ * A dataset that summarizes a table of the model and that can answer in its place (ADR 0289). The
  * caller only offers it if it is up to date with the detail in `place`: if it came from the same
  * copy of the detail the question reads there. The engine decides whether it answers the statement.
  */
@@ -70,7 +70,7 @@ export interface ModelDataset {
    * seen only if all its origins are seen whole (ADR 0275).
    */
   readonly closed?: boolean;
-  /** The summaries that can answer for it, up to date with its copy (ADR 0286). */
+  /** The summaries that can answer for it, up to date with its copy (ADR 0289). */
   readonly summaries?: readonly ModelSummary[];
   /**
    * Where it can be read today, first what is preferred: its saved copy and its connection. A

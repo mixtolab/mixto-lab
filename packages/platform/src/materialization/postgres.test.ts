@@ -1205,6 +1205,144 @@ describe("la comprobación del aislamiento", () => {
   }
 });
 
+describe("la comprobación de una carga antes de que se vea (ADR 0307)", () => {
+  const N = [{ name: "n", type: "integer" }] as const;
+  /** The tables of a place and the loads left half done, not those that order the store. */
+  const stored = async (ws: StoreOwner) =>
+    (
+      await asOwner("select tablename from pg_tables where schemaname = any($1) order by 1", [
+        [(await store.placeOf(ws)).schema, LOAD_SCHEMA],
+      ])
+    ).rows
+      .map((row) => String(row.tablename))
+      .filter((name) => !name.startsWith("mixto_"));
+
+  it("ve la carga y las demás tablas de su lugar, con sus valores, antes que nadie", async () => {
+    const ws = await newConnectionOf(store);
+    await store.replaceTable({ ...ws, table: "otra", columns: N, rows: [[[7]]] });
+    await store.replaceTable({ ...ws, table: "mia", columns: N, rows: [[[1]]] });
+    let seen: unknown;
+    let read: unknown;
+    const loaded = await store.replaceTable({
+      ...ws,
+      table: "mia",
+      columns: [
+        { name: "n", type: "integer" },
+        { name: "monto", type: "decimal" },
+        { name: "dia", type: "date" },
+      ],
+      rows: [
+        [
+          [2, "0.10", "2026-02-03"],
+          [3, null, null],
+        ],
+      ],
+      check: {
+        timeoutMs: 5000,
+        run: async ({ from, rowCount, columns, read: ask }) => {
+          expect(columns.map((one) => one.name)).toEqual(["n", "monto", "dia"]);
+          expect(rowCount).toBe(2);
+          seen = await ask(
+            `select n, monto, dia, (select n from "otra") as otra from ${from} order by n`,
+          );
+          read = (await queryStore(store, ws, "select * from mia")).rows;
+        },
+      },
+    });
+    expect(seen).toEqual([
+      [2, "0.10", "2026-02-03", 7],
+      [3, null, null, 7],
+    ]);
+    expect(read).toEqual([[1]]);
+    expect(loaded.rowCount).toBe(2);
+    expect((await queryStore(store, ws, "select n from mia order by n")).rows).toEqual([[2], [3]]);
+  });
+
+  it("si falla, su error sale tal cual, queda la tabla que había y nada de la carga", async () => {
+    const ws = await newConnectionOf(store);
+    await store.replaceTable({ ...ws, table: "mia", columns: N, rows: [[[1]]] });
+    const before = await stored(ws);
+    const reason = new Error("No cuadra");
+    let accounted = false;
+    await expect(
+      store.replaceTable({
+        ...ws,
+        table: "mia",
+        columns: N,
+        rows: [[[2]]],
+        account: async () => {
+          accounted = true;
+        },
+        check: {
+          timeoutMs: 5000,
+          run: async () => {
+            throw reason;
+          },
+        },
+      }),
+    ).rejects.toBe(reason);
+    expect(accounted).toBe(false);
+    expect((await queryStore(store, ws, "select n from mia")).rows).toEqual([[1]]);
+    expect(await stored(ws)).toEqual(before);
+  });
+
+  it("solo lee, y cada sentencia tiene su plazo", async () => {
+    const ws = await newConnectionOf(store);
+    const checkWith = (text: string) =>
+      store.replaceTable({
+        ...ws,
+        table: "mia",
+        columns: N,
+        rows: [[[2]]],
+        check: { timeoutMs: 300, run: async ({ read }) => void (await read(text)) },
+      });
+    await expect(checkWith("create table colada (n int)")).rejects.toThrow();
+    expect(await sourceFailure(checkWith("select pg_sleep(30)"))).toBe("timeout");
+    expect(await stored(ws)).toEqual([]);
+  }, 20_000);
+
+  it("al cancelar la carga, lo que corría se corta en el servidor y la conexión vuelve", async () => {
+    const pool = new Pool({ connectionString: test.url, max: 2 });
+    const small = newStore({ pool });
+    try {
+      const ws = await newConnectionOf(small);
+      await small.replaceTable({ ...ws, table: "mia", columns: N, rows: [[[1]]] });
+      const controller = new AbortController();
+      const reason = new Error("Stopped by the test");
+      const napping = async () =>
+        (
+          await asOwner(
+            "select count(*)::int as n from pg_stat_activity where datname = current_database() and query like '%siesta%' and wait_event = 'PgSleep'",
+          )
+        ).rows[0]?.n;
+      const loading = small.replaceTable({
+        ...ws,
+        table: "mia",
+        columns: N,
+        rows: [[[2]]],
+        signal: controller.signal,
+        // A one-minute deadline: if it ends sooner, it is because it was cut.
+        check: {
+          timeoutMs: 60_000,
+          run: async ({ read }) => void (await read("select pg_sleep(30) as siesta")),
+        },
+      });
+      loading.catch(() => {});
+      await expect.poll(napping, { timeout: 5000, interval: 50 }).toBe(1);
+      controller.abort(reason);
+      await expect(loading).rejects.toBe(reason);
+      expect(await napping()).toBe(0);
+      // The connection is healthy: it is not discarded, and the store goes on loading with it.
+      expect(pool.idleCount).toBe(pool.totalCount);
+      await small.replaceTable({ ...ws, table: "mia", columns: N, rows: [[[3]]] });
+      expect((await queryStore(small, ws, "select n from mia")).rows).toEqual([[3]]);
+    } finally {
+      await small.close();
+      await pool.end();
+    }
+  }, 40_000);
+});
+
 describe("preparar el almacén", () => {
   it("funciona con una credencial que solo puede crear roles", async () => {
     const { url: ownerUrl } = await limitedOwner(true);

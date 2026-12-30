@@ -1159,7 +1159,7 @@
       "chain_long_query": "Un dataset que lee de otros no corre en segundo plano.",
       "references_with_connection": "Un dataset sobre una conexión no puede leer de otros datasets.",
       "summary_detail_missing": "El dataset que resume no está disponible o no tiene una versión publicada.",
-      "summary_mismatch": "El resumen no calza con las columnas del dataset que resume. Revisa «Resumen de»."
+      "summary_mismatch": "El resumen no calza con el dataset que resume, por sus columnas o por sus cifras. Revisa «Resumen de» y la consulta."
     },
     "problems": {
       "title": "Detalle",

@@ -92,12 +92,15 @@ import { parseIntoClientConfig } from "pg-connection-string";
 import { isolationProblems, type Queryable } from "./isolation";
 import { checkColumns, checkTableName } from "./names";
 import { sqlStateOf, toStoreError } from "./postgres-errors";
-import { createStoreSession, quoteIdent as q } from "./postgres-session";
+import { beginRead, createStoreSession, quoteIdent as q } from "./postgres-session";
 import {
+  columnsOf,
+  createRowConverter,
   doesNotFit,
   INSTANT,
   isInstant,
   LOCAL_DATETIME,
+  RAW_TEXT_TYPES,
   rejectedValue,
   STORAGE,
   type StorageType,
@@ -112,6 +115,8 @@ import {
   type LegacyReappearance,
   type LegacyRetirement,
   type LegacyStoreFormat,
+  type LoadCheck,
+  type LoadedTable,
   type MaterializationStore,
   type OpenSessionOptions,
   type ReadingRef,
@@ -403,6 +408,21 @@ function batchesOf(rows: StoreRows): AsyncIterator<readonly (readonly CommonValu
     next: async () => sync.next(),
     return: async () => sync.return?.() ?? { done: true, value: undefined },
   };
+}
+
+/** How long to wait for the server to stop the check of a cancelled load. */
+const CHECK_CANCEL_MS = 5000;
+
+/** Whether a work ended, well or badly, within that time. */
+function settledWithin(work: Promise<unknown>, ms: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), ms);
+    const done = () => {
+      clearTimeout(timer);
+      resolve(true);
+    };
+    work.then(done, done);
+  });
 }
 
 /** Waits for something without ceasing to listen for cancellation. */
@@ -1416,6 +1436,65 @@ export function createPostgresMaterializationStore(
     }
   };
 
+  /**
+   * Runs the check of a load before it comes into view (`TableLoad.check`), in a read-only
+   * transaction with the settings of a store session: the values arrive the same as to the engine.
+   *
+   * If the load is cancelled, the server is asked to cancel the statement and the connection goes
+   * back to the pool only when it answered. If it does not, the connection is discarded, and what was
+   * running ends with the deadline of the statement.
+   */
+  const checkLoad = async (
+    place: StorePlace,
+    loaded: Omit<LoadedTable, "read">,
+    check: LoadCheck,
+    signal: AbortSignal | undefined,
+  ): Promise<void> => {
+    signal?.throwIfAborted();
+    const client = await pool.connect();
+    let discard: Error | undefined;
+    const read = async (sql: string) => {
+      signal?.throwIfAborted();
+      const running = client.query<(string | null)[]>({
+        text: sql,
+        rowMode: "array",
+        types: RAW_TEXT_TYPES,
+      });
+      try {
+        const answer = await untilAborted(running, signal, () => {});
+        return answer.rows.map(createRowConverter(columnsOf(answer.fields)));
+      } catch (error) {
+        if (!signal?.aborted) throw toStoreError(error);
+        await cancelStatement(server);
+        const answered = await settledWithin(running, CHECK_CANCEL_MS);
+        if (!answered) discard = new Error("The check of the load did not stop");
+        throw signal.reason;
+      }
+    };
+    let server = 0;
+    try {
+      await client.query(beginRead(place.schema, check.timeoutMs));
+      const own = await client.query<{ pid: number }>("select pg_backend_pid() as pid");
+      server = own.rows[0]?.pid ?? 0;
+      await check.run({ ...loaded, read });
+    } finally {
+      if (discard === undefined) {
+        await client.query("rollback").catch((error: unknown) => {
+          discard = error instanceof Error ? error : new Error("The check was not undone");
+        });
+      }
+      client.release(discard);
+    }
+  };
+  /** Asks the server to stop what a connection is running. It never fails. */
+  const cancelStatement = async (server: number): Promise<void> => {
+    await pool.query("select pg_cancel_backend($1)", [server]).catch((error: unknown) => {
+      logger.warn("materialization.check_cancel_failed", {
+        sourceMessage: error instanceof Error ? error.message : undefined,
+      });
+    });
+  };
+
   const replaceTable = async (request: ReplaceTableRequest): Promise<ReplaceTableResult> => {
     const { table, signal, account, positionColumn, maxBytes } = request;
     const owner = checkPlaceOwner(request);
@@ -1454,8 +1533,16 @@ export function createPostgresMaterializationStore(
     const staging = `${q(LOAD_SCHEMA)}.${q(loadName)}`;
     const loader = createLoader(columns);
     let created = false;
-    /** The error of the ledger step goes on as is: it is the caller's, not the store's. */
-    let accountFailure: { readonly error: unknown } | undefined;
+    /** The error of the check or of the ledger step goes on as is: it is the caller's. */
+    let callerFailure: { readonly error: unknown } | undefined;
+    const asCaller = async (work: () => Promise<void>) => {
+      try {
+        await work();
+      } catch (error) {
+        callerFailure = { error };
+        throw error;
+      }
+    };
     /** Whoever delivers the rows failed: their error goes on as is, it is not the store's. */
     let sourceFailed = false;
     const batches = batchesOf(request.rows);
@@ -1534,6 +1621,13 @@ export function createPostgresMaterializationStore(
         columns: loader.stored().slice(0, request.columns.length),
         ...(bytes === undefined ? {} : { bytes }),
       };
+      const { check } = request;
+      if (check !== undefined) {
+        const written = { from: staging, columns: loaded.columns, rowCount };
+        const run = (table: LoadedTable) => asCaller(() => check.run(table));
+        await checkLoad(place, written, { ...check, run }, signal);
+        signal?.throwIfAborted();
+      }
       await inTransaction(swapLocks, async (client) => {
         // The place may have been deleted while loading: the table is not put where no one would
         // remove it.
@@ -1563,12 +1657,7 @@ export function createPostgresMaterializationStore(
         // committed or neither (ADR 0069). It goes at the end, after the table swap, which is where
         // whoever reads it is waited for: the row is not held taken meanwhile.
         if (account !== undefined) {
-          try {
-            await account(drizzle(client, { schema: accountSchema }), loaded);
-          } catch (error) {
-            accountFailure = { error };
-            throw error;
-          }
+          await asCaller(() => account(drizzle(client, { schema: accountSchema }), loaded));
         }
       });
       created = false;
@@ -1577,7 +1666,7 @@ export function createPostgresMaterializationStore(
       // The source is told that nothing more will be read, without waiting for it: it may not be
       // answering.
       if (!sourceFailed) batches.return?.().catch(() => {});
-      if (accountFailure !== undefined && error === accountFailure.error) throw error;
+      if (callerFailure !== undefined && error === callerFailure.error) throw error;
       if (sourceFailed || (signal?.aborted && error === signal.reason)) throw error;
       const state = sqlStateOf(error);
       // A value the database did not accept for its type: an integer out of range, a year zero.

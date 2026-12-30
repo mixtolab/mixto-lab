@@ -385,6 +385,18 @@ export const ERROR_KEYS = [
   "saved_too_large",
   "saved_space_full",
   "saved_copy_missing",
+  // One that reads from others (ADR 0275): its sources, and what it declares to summarize (ADR 0289
+  // and 0307).
+  "source_access_restricted",
+  "source_missing",
+  "source_not_saved",
+  "source_copy_missing",
+  "no_sources",
+  "dataset_cycle",
+  "chain_long_query",
+  "references_with_connection",
+  "summary_detail_missing",
+  "summary_mismatch",
   // The reasons the query engine rejects a run with (ADR 0030 and 0031).
   "invalid_template",
   "invalid_parameters",

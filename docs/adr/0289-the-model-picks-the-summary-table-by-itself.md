@@ -65,7 +65,7 @@ database enforces it with the summary's credential (ADR 0275).
 
 - **The `summaryOf` declaration tells the truth.** If someone declares a sum that is not one, the model gives that figure wrong.
   Nothing is lost or corrupted: the figure comes out of the query written by whoever declared. **Proposal:** checking it
-  on refresh, adding up the detail by the same groups, is left for another task.
+  on refresh, adding up the detail by the same groups, is left for another task. (Done in ADR 0307.)
 - **The summary and the detail are computed in the same store.** If one day the summary is somewhere else, it is not offered:
   the engine requires it to be where the question goes.
 

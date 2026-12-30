@@ -6,7 +6,7 @@
  * A saved dataset is read from its copy (ADR 0272), and so a model can join tables of different
  * connections. The whole question comes from the same copies. A dataset that reads from others
  * enters through its copy, and a summary up to date with the copy of its detail can answer in its
- * place (ADR 0286).
+ * place (ADR 0289).
  */
 import { quoteIdentifier } from "@mixto/connectors";
 import {
@@ -69,6 +69,7 @@ import {
   SavedCopyGone,
 } from "./query-run";
 import { copyRows, isLate, type SavedCopy, savedStateOf } from "./saved-copy";
+import { summarizedDetail } from "./summary-check";
 
 export interface ModelQuestionRequest {
   modelId: string;
@@ -134,7 +135,7 @@ interface ModelSources {
   readonly summaries: ReadonlyMap<string, { readonly name: string; readonly of: string }>;
 }
 
-/** A summary the answer read in place of its detail (ADR 0286). */
+/** A summary the answer read in place of its detail (ADR 0289). */
 export interface ModelSummaryUse {
   /** The summary's dataset; empty, with its name, if whoever asks cannot see it. */
   readonly id: string;
@@ -389,7 +390,7 @@ async function askOnce(
  * One that reads from other datasets (ADR 0275) is read only from its copy: live, its query would have
  * to run with its own credential, and a statement of the model joins several tables. Whoever does not
  * see whole all its origins receives no row. Next to each copy go the summaries that came out of it
- * (ADR 0286).
+ * (ADR 0289).
  */
 async function modelSources(
   deps: QueryRunDeps,
@@ -590,9 +591,10 @@ interface OfferedSummary {
 }
 
 /**
- * The summaries that can answer for a dataset read from this copy (ADR 0286). Each one has to read
- * only from it, with a copy that holds today and that came out of this same copy: that way it is up to
- * date with what the question reads, without terms. Whoever asks has to see whole the detail and the
+ * The summaries that can answer for a dataset read from this copy (ADR 0289). Each one has to read
+ * only from it, with a copy that holds today, that came out of this same copy and that was checked to
+ * give the same as it (ADR 0307): that way it is up to date with what the question reads, without
+ * terms, and what it declares is true. Whoever asks has to see whole the detail and the
  * summary, and the summary has to have fewer rows.
  */
 async function summariesOf(
@@ -625,9 +627,7 @@ async function summariesOf(
     const definition = datasetDefinitionDocument.parse(row.definition).value;
     const { summaryOf, references } = definition;
     const same = (id: string) => id.toLowerCase() === detail.toLowerCase();
-    // That it reads only from the detail: its figures cannot come from anywhere else.
-    if (summaryOf === null || !same(summaryOf.datasetId)) continue;
-    if (references.length === 0 || !references.every((one) => same(one.datasetId))) continue;
+    if (summaryOf === null || summarizedDetail(definition) !== detail.toLowerCase()) continue;
     const template = parseTemplate(row.query, store.dialect);
     const state = await stateOf(
       read,
@@ -638,7 +638,9 @@ async function summariesOf(
     );
     if (state.kind !== "copy") continue;
     const { copy } = state;
-    const inputs = copy.inputs?.sources ?? [];
+    // One saved before it was checked waits for its next refresh.
+    if (copy.inputs?.summaryChecked !== true) continue;
+    const inputs = copy.inputs.sources;
     if (
       inputs.length !== 1 ||
       !inputs.every((one) => same(one.datasetId) && one.copyId === detailCopy.id)

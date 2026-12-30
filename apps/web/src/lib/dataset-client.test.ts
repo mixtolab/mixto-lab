@@ -494,6 +494,12 @@ describe("mensajes de error", () => {
     expect(errorKey({ code: "rate_limited", reason: "connection_busy" })).toBe("rate_limited");
   });
 
+  it("ningún texto de error se queda sin su clave: no llegaría a la pantalla", () => {
+    for (const messages of [es, en]) {
+      expect(Object.keys(messages.datasets.errors).sort()).toEqual([...ERROR_KEYS].sort());
+    }
+  });
+
   it("cada clave tiene su texto en español y en inglés", () => {
     for (const messages of [es, en]) {
       for (const key of ERROR_KEYS) {

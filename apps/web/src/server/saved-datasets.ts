@@ -8,6 +8,9 @@
  * that (the source, a limit, the process crashing), nothing changed: the previous copy is still the
  * one read, and the dataset is left with the reason of the failure in view.
  *
+ * One that declares itself a summary is also compared with its detail before that change
+ * (`summary-check.ts`, ADR 0307): if it does not give the same, the refresh fails like any other.
+ *
  * Whoever refreshes is whoever arrived first: the turn (`load_id`) is taken on starting and checked
  * again on putting the copy. A refresh whose turn was passed does not overwrite the one that
  * followed.
@@ -79,6 +82,7 @@ import {
   savedPlaceOf,
   sourcesState,
 } from "./saved-copy";
+import { summaryCheckOf } from "./summary-check";
 
 /** What the installation lets be saved: no dataset asks for more. */
 export interface SavedCeilings {
@@ -715,6 +719,8 @@ async function writeCopy(
   const room = workspaceBytes - (await bytesInUse(deps.db, workspaceId, mine?.copyId ?? null));
   if (room < 1) throw workspaceFull(workspaceBytes);
 
+  const check = await summaryCheckOf(deps, target, source);
+  let summaryChecked = false;
   const id = newCopyId();
   const names = stream.columns.map((column) => column.name);
   const positionColumn = savedPositionColumn(names);
@@ -736,6 +742,16 @@ async function writeCopy(
       positionColumn,
       maxBytes: Math.min(own, room),
       signal: stream.signal,
+      ...(check === null
+        ? {}
+        : {
+            check: {
+              timeoutMs: deps.refreshTimeoutMs,
+              run: async (loaded) => {
+                summaryChecked = await check(loaded);
+              },
+            },
+          }),
       account: async (tx, loaded) => {
         previous = await putCopy(deps, tx, actor, target, {
           id,
@@ -743,6 +759,7 @@ async function writeCopy(
           positionColumn,
           source,
           loaded,
+          summaryChecked,
         });
       },
     });
@@ -777,6 +794,8 @@ async function putCopy(
     positionColumn: string;
     source: CopySource;
     loaded: ReplaceTableResult;
+    /** It summarizes a detail and gives the same as it. */
+    summaryChecked: boolean;
   },
 ): Promise<string | null> {
   const { workspaceId, datasetId } = target;
@@ -858,7 +877,12 @@ async function putCopy(
     bytes,
     readAt: copy.source.readAt,
     inputs:
-      copy.source.inputs === null ? null : savedCopyInputsDocument.serialize(copy.source.inputs),
+      copy.source.inputs === null
+        ? null
+        : savedCopyInputsDocument.serialize({
+            ...copy.source.inputs,
+            summaryChecked: copy.summaryChecked,
+          }),
     createdBy: actor.userId,
   });
   if (saved.copyId !== null) await retireCopy(tx, saved.copyId);
