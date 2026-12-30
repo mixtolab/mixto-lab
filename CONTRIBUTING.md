@@ -29,6 +29,23 @@ line to paste into the PR description, inside a `compuerta` block; you only writ
 
 If it finishes, starts or changes the order of something in the [roadmap](docs/roadmap.md), update it in the same pull request.
 
+## Run the test gate before you push
+
+Before you open a pull request, or push test changes to one, run the gate on your machine, taken
+from `main` as CI does. Write the description in a file, commit, and run from the root:
+
+```sh
+git fetch origin && git merge origin/main
+git show origin/main:scripts/compuerta/lanzador.sh | sh -s -- . origin/main --cuerpo <description file>
+```
+
+The pull request is born with its `compuerta` block complete and with no declaration left over. It
+needs the services of `.github/test-services.yaml` running and their variables set, as in
+`.github/workflows/ci.yml`. Today it runs every test of the repository.
+
+A test of `main` that fails with your code is first a possible bug. Declare it only if the change of
+behavior is on purpose, with the true reason.
+
 ## Reference screenshots
 
 Components are compared against screenshots, with one set per system: `*-darwin.png` (macOS) and
