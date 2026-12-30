@@ -3091,9 +3091,15 @@ describe("the gate in parts judges the same as the whole one (ADR 0301)", () => 
       assert.equal(run.code, 0, count(run));
       assert.doesNotMatch(run.output, /GATE RESULT/, "a part does not judge");
     }
-    // Whoever joins runs no test and loads nothing: with a vitest and a load that do not exist, the
-    // result has to be the same. (Listing the end-to-end tests does not use them.)
+    // Whoever joins runs no test and loads nothing: with a vitest and a load that do not exist, and
+    // no service at all, the result has to be the same. (Listing the end-to-end tests does not use them.)
     const nothingRuns = {
+      MIXTO_TEST_REQUIRE_SERVICES: "",
+      ...Object.fromEntries(
+        Object.values(REQUIRED)
+          .flat()
+          .map((variable) => [variable, ""]),
+      ),
       COMPUERTA_VITEST: join(folder, "no-vitest"),
       COMPUERTA_QUEMADOR: join(folder, "no-existe.mjs"),
     };
@@ -3228,6 +3234,17 @@ test("leaves", () => {
       inPart: () => ({ COMPUERTA_QUEMADOR: join(folder, "no-existe.mjs") }),
     });
     red(joined, /Could not load the machine, so nothing was tested under load/);
+  });
+
+  it("a part without one of its services is red when it runs, and leaves nothing to join", async () => {
+    const repo = buildPr((r) => write(r, "NOTES.md", "hello\n"));
+    const target = join(folder, `partes-${counter++}`);
+    const part = await runCommand(repo, {
+      env: { ...env, TEST_REDIS_URL: "redis://127.0.0.1:1" },
+      extra: ["--parte", "1/1", "--dejar-en", target],
+    });
+    red(part, /Service redis does not answer/);
+    assert.equal(existsSync(target), false);
   });
 
   it("a green PR is green", async () => {

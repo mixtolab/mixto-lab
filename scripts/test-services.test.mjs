@@ -16,7 +16,13 @@ import {
   REQUIRE_SERVICES_VARIABLE,
   S3_TEST_VARIABLES,
 } from "../packages/connectors/src/testing/services-env.ts";
-import { address, LIST_VARIABLE, requiredList, SERVICIOS } from "./compuerta/servicios.mjs";
+import {
+  address,
+  JOINING_NEEDS_SERVICES,
+  LIST_VARIABLE,
+  requiredList,
+  SERVICIOS,
+} from "./compuerta/servicios.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const TURBO = join(ROOT, "node_modules", ".bin", "turbo");
@@ -120,6 +126,13 @@ describe("the test services are called the same everywhere", () => {
       const wait = text.indexOf("run: scripts/ci-services.sh wait");
       assert.ok(start < wait && wait < text.indexOf(commands[name]), `${name} does not wait`);
     }
+  });
+
+  it("ci.yml finds in the gate the line that says that joining uses no service", () => {
+    const line = /grep -qx '(.+)'; then$/m.exec(ciJobs().find((t) => t.name === "gate").text)?.[1];
+    const gate = readFileSync(join(ROOT, "scripts/compuerta/servicios.mjs"), "utf8");
+    assert.ok(gate.split("\n").includes(line), line);
+    assert.equal(JOINING_NEEDS_SERVICES, false);
   });
 
   it("no other ci.yml job requires a service that does not exist", () => {
