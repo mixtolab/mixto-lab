@@ -54,7 +54,8 @@ field one can guess which word is in the private list.
 - **That the tags come out of a clone with the brake.** The GitHub check looks at commits, not tags.
 - **That what is merged in GitHub carries a publishable email.** That email is put by the account of whoever
   merges ("Keep my email addresses private"). The brake does not see it, and the check looks at it when it is already
-  in main.
+  in main. (Changed by [ADR 0321](0321-who-merges-with-the-button-is-not-looked-at.md): the private address of GitHub
+  is no longer looked at there.)
 - **That the clone is up to date with the destination.** If not, it cannot follow what the destination says it has: it checks
   more than needed and may stop a commit that is already out. It is fixed with `git fetch`.
 

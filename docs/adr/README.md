@@ -308,5 +308,6 @@ closed afterwards: the code rules.
 | 0317 | An agent is connected by following the screen                   | The team, 30-Dec      |
 | 0318 | The agents screen answers who gets in and how far               | The team, 30-Dec      |
 | 0319 | A newer version is announced inside the app                     | The team, 30-Dec      |
+| 0321 | Who merges with the button of GitHub is not looked at           | The team, 30-Dec      |
 | 0323 | A line reads with any data                                      | The team, 30-Dec      |
 | 0329 | A chart is configured on the page                               | The team, 30-Dec      |
