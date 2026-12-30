@@ -124,7 +124,8 @@ import {
   withinTime,
   withoutSeparator,
 } from "@mixto/query";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import { calendarRuleNames, versionNamesRule } from "./comparison-rules";
 import { openConnectionSession, sealedSecretsStamp } from "./connection-vault";
 import {
   assertFullConnectionAccess,
@@ -1668,11 +1669,6 @@ async function savedCopyOf(
   return null;
 }
 
-/**
- * Whether the published version of the page, in that workspace, declares the dataset. It is the
- * same reading as «dónde se usa un dataset» (`pageVersion.datasetIds`, `pages.ts`), only over the
- * published one: a draft gives nobody the data of a dataset.
- */
 /** The published version of the page declares the model (ADR 0246). */
 export async function pagePublishesModel(
   db: Database,
@@ -1697,6 +1693,12 @@ export async function pagePublishesModel(
   return found !== undefined;
 }
 
+/**
+ * Whether the published version of the page, in that workspace, uses the dataset: it declares it, or
+ * it names a comparison rule that reads it as its calendar (ADR 0308). It is the same reading as
+ * «dónde se usa un dataset» (`pageDatasetUsages`, `pages.ts`), only over the published one: a draft
+ * gives nobody the data of a dataset. The rule is looked at as it is today, which is how it compares.
+ */
 async function pagePublishesDataset(
   db: Database,
   workspaceId: string,
@@ -1704,20 +1706,21 @@ async function pagePublishesDataset(
   datasetId: string,
 ): Promise<boolean> {
   if (!isUuid(pageId) || !isUuid(datasetId)) return false;
-  const [found] = await db
-    .select({ id: page.id })
-    .from(page)
-    .innerJoin(pageVersion, eq(pageVersion.id, page.publishedVersionId))
-    .where(
-      and(
-        eq(page.id, pageId),
-        eq(page.workspaceId, workspaceId),
-        isNull(page.deletedAt),
-        sql`${pageVersion.datasetIds} @> array[${datasetId.toLowerCase()}]::uuid[]`,
-      ),
-    )
-    .limit(1);
-  return found !== undefined;
+  const published = async (uses: SQL): Promise<boolean> => {
+    const [found] = await db
+      .select({ id: page.id })
+      .from(page)
+      .innerJoin(pageVersion, eq(pageVersion.id, page.publishedVersionId))
+      .where(
+        and(eq(page.id, pageId), eq(page.workspaceId, workspaceId), isNull(page.deletedAt), uses),
+      )
+      .limit(1);
+    return found !== undefined;
+  };
+  const declares = sql`${pageVersion.datasetIds} @> array[${datasetId.toLowerCase()}]::uuid[]`;
+  if (await published(declares)) return true;
+  const rules = await calendarRuleNames(db, workspaceId, datasetId);
+  return rules.length > 0 && published(versionNamesRule(rules.map(({ name }) => name)));
 }
 
 /**

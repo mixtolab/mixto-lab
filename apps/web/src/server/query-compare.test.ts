@@ -1587,6 +1587,135 @@ describe("una página compara con los permisos de quien la mira (ADR 0264)", () 
     expect(await read(ana, 2)).toMatchObject({ rows: [["157.00"]], compared: ["100.00"] });
   });
 
+  describe("con una regla de calendario propio (ADR 0308)", () => {
+    const person = async (name: string, role: string) =>
+      addMember(
+        db,
+        workspaceId,
+        (await insertUser(db, `${name}-${uuidv7()}@ejemplo.test`)).id,
+        role,
+      );
+    /** Each day of March with the one 31 days before: 29 January to 28 February. */
+    async function wholeMarch(): Promise<string> {
+      const schema = SCHEMAS.main;
+      await db.$client.query(
+        `create table if not exists ${schema}.marzo as
+           select (date '2031-03-01' + n) as dia, (date '2031-01-29' + n) as contra,
+                  case when n < 20 then 'norte' else 'sur' end as region
+           from generate_series(0, 30) as n`,
+      );
+      return dataset(
+        ana,
+        workspaceId,
+        main.connectionId,
+        `select dia, contra, region from ${schema}.marzo`,
+        [],
+        calendarColumns(),
+      );
+    }
+    const byRule = { ...total, data: { ...total.data, compare: { against: COMMERCIAL } } };
+    const compare = async (who: Actor, maxRows?: number) => {
+      const got = await received(who, byRule, maxRows);
+      if (typeof got === "string") return got;
+      const { rows, comparison } = got;
+      return comparison === undefined || "failed" in comparison
+        ? { rows, comparison }
+        : { rows, compared: comparison.values.map((row) => row[0]) };
+    };
+
+    it("quien solo ve la página recibe la comparación, igual que quien la armó", async () => {
+      await rule(calendarRule(await wholeMarch()));
+      const viewer = await person("vera", "viewer");
+      // 31 January, 5; 1 February, 80; the 28th, 20.
+      const expected = { rows: [["157.00"]], compared: ["105.00"] };
+      expect(await compare(ana)).toEqual(expected);
+      expect(await compare(viewer)).toEqual(expected);
+      // And also when the source summarizes the periods.
+      expect(await compare(viewer, 40)).toEqual(expected);
+    });
+
+    it("la página no abre el calendario para nada más: ni sin ella, ni por otra que no lo nombra", async () => {
+      const calendar = await wholeMarch();
+      await rule(calendarRule(calendar));
+      const viewer = await person("vera", "viewer");
+      const deps = { db, widgets: mockRegistry(), reviewer: runner };
+      const publish = async (widget: object, name: string) => {
+        const made = await createPage(deps, ana, {
+          workspaceId,
+          name,
+          slug: `tablero-${uuidv7().slice(-12)}`,
+          document: {
+            schemaVersion: 1,
+            title: name,
+            datasets: { ventas: { id: main.datasetId } },
+            variables: {},
+            widgets: [widget],
+          },
+        });
+        const target = { workspaceId, pageId: made.page.id };
+        return { ...target, versionId: made.version.id };
+      };
+      const named = await publish(byRule, "Con la regla");
+      const other = await publish(total, "Sin la regla");
+      await publishPageVersion(deps, ana, other);
+      const code = async (pageId?: string) => {
+        try {
+          await runQuery(makeDeps(), viewer, workspaceId, {
+            target: { kind: "dataset", datasetId: calendar, source: "published" },
+            params: {},
+            origin: "page",
+            ...(pageId === undefined ? {} : { page: { pageId } }),
+          });
+          return "ok";
+        } catch (error) {
+          if (!isAppError(error)) throw error;
+          return error.code;
+        }
+      };
+      expect(await code()).toBe("forbidden");
+      expect(await code(other.pageId)).toBe("forbidden");
+      // A draft gives nobody the data.
+      expect(await code(named.pageId)).toBe("forbidden");
+      await publishPageVersion(deps, ana, named);
+      expect(await code(named.pageId)).toBe("ok");
+    });
+
+    it("quien no puede ver parte del calendario recibe la cifra, y por qué no se compara", async () => {
+      const calendar = await wholeMarch();
+      await rule(calendarRule(calendar));
+      const viewer = await person("vera", "viewer");
+      const region = await createUserAttribute({ db }, ana, {
+        workspaceId,
+        key: "region",
+        type: "text",
+      });
+      await setAttributeGrant({ db }, ana, {
+        workspaceId,
+        attributeId: region.id,
+        subject: { userId: viewer.userId },
+        grant: { all: false, values: ["norte"] },
+      });
+      await setDatasetAccess({ db }, ana, {
+        workspaceId,
+        datasetId: calendar,
+        rows: [{ column: "region", attributeId: region.id }],
+        columns: [],
+      });
+      expect(await compare(viewer)).toEqual({
+        rows: [["157.00"]],
+        comparison: { failed: true, cause: "no_access" },
+      });
+    });
+
+    it("un calendario que no trae todas las fechas lo dice", async () => {
+      await rule(calendarRule(await calendarDataset(ana, workspaceId, main.connectionId)));
+      expect(await compare(await person("vera", "viewer"))).toEqual({
+        rows: [["157.00"]],
+        comparison: { failed: true, cause: "calendar" },
+      });
+    });
+  });
+
   it("quien solo ve recibe el total y el del otro período, cada uno con sus filas", async () => {
     const viewer = await addMember(
       db,
