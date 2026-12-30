@@ -5,6 +5,8 @@
 //
 // It reviews the commits of `to` that `from` does not have. If `from` does not exist (the first push of a
 // branch, or a rewritten history), it reviews the whole history of `to`: too much, never too little.
+// With `MIXTO_MERGED_ON_GITHUB=true`, as on a push to main, it does not look at who merged with GitHub's
+// button: there GitHub writes the account of whoever merges, whose name is already public (ADR 0321).
 // The private list comes in the same way as in `check-agnostic.mjs` (ADR 0216 and 0260). No notice repeats the
 // word. In GitHub Actions it says only how many commits: anyone reads a public repo's log,
 // and with the commit and the field one can guess which word is on the list. The detail comes out when run
@@ -17,8 +19,13 @@ import { calledDirectly } from "../deploy/direct-call.mjs";
 import { missingPrivateList, readPrivateHashes, sha256, words } from "./check-agnostic.mjs";
 
 const FIELDS = ["author name", "author email", "committer name", "committer email", "message"];
+const COMMITTER = FIELDS.indexOf("committer name");
+const COMMITTER_EMAIL = FIELDS.indexOf("committer email");
 
-export function checkCommits(repo, from, to, blockedHashes) {
+/** The address GitHub gives to whoever keeps theirs private. An account that shows its own is looked at. */
+const GITHUB_PRIVATE = /^(?:\d+\+)?[a-z\d-]+@users\.noreply\.github\.com$/i;
+
+export function checkCommits(repo, from, to, blockedHashes, { mergedOnGitHub = false } = {}) {
   const known = spawnSync("git", ["cat-file", "-e", `${from}^{commit}`], { cwd: repo });
   const range = known.status === 0 ? [to, "--not", from] : [to];
   const log = spawnSync(
@@ -43,7 +50,9 @@ export function checkCommits(repo, from, to, blockedHashes) {
   const problems = [];
   for (let i = 0; i + size <= values.length; i += size) {
     const commit = (values[i] ?? "").slice(0, 12);
+    const button = mergedOnGitHub && GITHUB_PRIVATE.test(values[i + COMMITTER_EMAIL + 1] ?? "");
     FIELDS.forEach((field, n) => {
+      if (button && (n === COMMITTER || n === COMMITTER_EMAIL)) return;
       const found = [...words(values[i + n + 1] ?? "")].some((word) => blocked.has(sha256(word)));
       if (found) problems.push(`commit ${commit}: ${field}`);
     });
@@ -64,7 +73,9 @@ if (calledDirectly(import.meta.url)) {
   if (missing) console.error(`Aviso: ${missing.message}`);
   let result = { commits: 0, problems: [] };
   try {
-    result = checkCommits(process.cwd(), from, to, [...config.blockedHashes, ...privateHashes]);
+    result = checkCommits(process.cwd(), from, to, [...config.blockedHashes, ...privateHashes], {
+      mergedOnGitHub: process.env.MIXTO_MERGED_ON_GITHUB === "true",
+    });
   } catch (error) {
     console.error(error.message);
     process.exit(1);
