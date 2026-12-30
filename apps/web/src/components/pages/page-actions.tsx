@@ -9,7 +9,7 @@ import { Button, Dialog, Menu, TextField } from "@mixto/ui";
 import { Ellipsis } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type RefObject, useId, useMemo, useRef, useState } from "react";
+import { type RefObject, useId, useMemo, useRef, useState, useTransition } from "react";
 import { workspaceHref } from "@/lib/nav";
 import { createPageClient, type PageApiFailure } from "@/lib/page-editor/client";
 import { isRecord } from "@/lib/page-editor/document";
@@ -225,8 +225,8 @@ function PageForm({
 }
 
 /**
- * Asks for confirmation before deleting and, once deleted, offers to undo right there. The list is
- * read again on closing: before that, the row is still there and with it this dialog.
+ * Asks for confirmation before deleting. The notice leaves together with the row, and the page is then
+ * under the list with the button that restores it (ADR 0322).
  */
 function PageDelete({
   slug,
@@ -242,28 +242,30 @@ function PageDelete({
   const t = useTranslations("pages.actions");
   const router = useRouter();
   const client = useMemo(() => createPageClient(slug), [slug]);
-  const [deleted, setDeleted] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [leaving, leave] = useTransition();
   const [failure, setFailure] = useState<PageApiFailure | null>(null);
+  const busy = asking || leaving;
+
+  /** The list is read again and the notice closes in one step: the row is never seen without it. */
+  const closeWithList = () =>
+    leave(() => {
+      router.refresh();
+      onClose();
+    });
 
   function close() {
-    if (deleted || failure?.code === "not_found") router.refresh();
-    onClose();
+    if (failure?.code === "not_found") closeWithList();
+    else onClose();
   }
 
   async function run() {
-    setBusy(true);
+    setAsking(true);
     setFailure(null);
-    const done = deleted ? await client.restore(page.id) : await client.remove(page.id);
-    setBusy(false);
-    if (!done.ok) {
-      setFailure(done);
-      return;
-    }
-    if (deleted) {
-      router.refresh();
-      onClose();
-    } else setDeleted(true);
+    const done = await client.remove(page.id);
+    setAsking(false);
+    if (done.ok) closeWithList();
+    else setFailure(done);
   }
 
   return (
@@ -279,21 +281,19 @@ function PageDelete({
       footer={
         <>
           <Button variant="secondary" disabled={busy} onClick={close}>
-            {t(deleted ? "close" : "cancel")}
+            {t("cancel")}
           </Button>
-          <Button variant={deleted ? "primary" : "danger"} loading={busy} onClick={run}>
-            {deleted ? t("undo") : t(busy ? "deleting" : "delete")}
+          <Button variant="danger" loading={busy} onClick={run}>
+            {t(busy ? "deleting" : "delete")}
           </Button>
         </>
       }
     >
-      <p role="status" className="text-body">
-        {t(deleted ? "deleted" : "deleteHint", { name: page.name })}
-      </p>
+      <p className="text-body">{t("deleteHint", { name: page.name })}</p>
       {failure === null ? null : (
         <p role="alert" className="text-body text-danger">
           {failure.code === "forbidden"
-            ? t(deleted ? "restoreNeedsData" : "forbidden")
+            ? t("forbidden")
             : failure.code === "not_found"
               ? t("gone")
               : t("failed")}
