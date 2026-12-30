@@ -34,6 +34,7 @@ import {
   graphic,
   init,
   PRIORITY,
+  registerLayout,
   registerLocale,
   registerVisual,
   use,
@@ -41,12 +42,15 @@ import {
 import { LabelLayout } from "echarts/features";
 import langES from "echarts/i18n/langES-obj.js";
 import { CanvasRenderer } from "echarts/renderers";
+import { airBars, type BarAirModels } from "./bar-air";
 import { type BarShapeModels, roundBarEnds } from "./bar-shape";
 import { type LineAreaModels, type LineEndModels, showLineEnds, softenLineAreas } from "./line-end";
 import { keepLineColors, type LineModels } from "./line-highlight";
 import {
   type ColorModels,
   colorSeriesByPlace,
+  type InkModels,
+  inkBars,
   keepRadarColors,
   type PaletteModels,
   paintSankeyNodes,
@@ -107,6 +111,11 @@ registerVisual(PRIORITY.VISUAL.CHART_ITEM + 1, (models: unknown) =>
   keepRadarColors(models as ColorModels),
 );
 
+// The air between bars, once the library knows where each one goes.
+registerLayout(PRIORITY.VISUAL.PROGRESSIVE_LAYOUT + 1, (models: unknown) =>
+  airBars(models as BarAirModels),
+);
+registerVisual(PRIORITY.VISUAL.COMPONENT, (models: unknown) => inkBars(models as InkModels));
 // The tip of each bar, according to where it grows.
 registerVisual(PRIORITY.VISUAL.COMPONENT, (models: unknown) =>
   roundBarEnds(models as BarShapeModels),

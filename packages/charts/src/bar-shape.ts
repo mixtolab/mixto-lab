@@ -35,6 +35,12 @@ type Dict = Record<string, unknown>;
 const isDict = (value: unknown): value is Dict =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
+/** With the categories or the time on the vertical axis, the bars grow sideways. */
+export function barsLie(option: Readonly<Dict>): boolean {
+  const [axis] = Array.isArray(option.yAxis) ? option.yAxis : [option.yAxis];
+  return isDict(axis) && (axis.type === "category" || axis.type === "time");
+}
+
 const amount = (item: unknown): number => {
   const value = isDict(item) ? item.value : item;
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
@@ -51,9 +57,7 @@ const amount = (item: unknown): number => {
 export function roundStackEnds<O extends Dict>(option: O): O {
   if (!Array.isArray(option.series)) return option;
   const series = option.series.map((one: unknown) => (isDict(one) ? one : {}));
-  // With the categories on the vertical axis, the bars grow sideways.
-  const [categories] = Array.isArray(option.yAxis) ? option.yAxis : [option.yAxis];
-  const horizontal = isDict(categories) && categories.type === "category";
+  const horizontal = barsLie(option);
   const stackOf = (one: Dict): string =>
     one.type === "bar" && typeof one.stack === "string" && Array.isArray(one.data) ? one.stack : "";
   const ends = new Map<string, number>();

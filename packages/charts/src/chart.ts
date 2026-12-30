@@ -3,7 +3,8 @@
  */
 import type { ChartTheme } from "@mixto/core";
 import { roundStackEnds } from "./bar-shape";
-import { categoryLabels } from "./category-labels";
+import { type BarValueModels, barValues } from "./bar-values";
+import { categoryLabels, withoutNames } from "./category-labels";
 import { type EndLabels, endLabels } from "./end-labels";
 import { chartAfterFonts, type FontFaceLike } from "./fonts";
 import { drawingOf, init, textWidth } from "./lib";
@@ -14,6 +15,7 @@ import { sameOption, snapshot } from "./same-option";
 import { chartStyle, declaredTones } from "./style";
 import { type Unfolding, type UnfoldModels, unfold } from "./unfold";
 import type { ChartValues } from "./value-format";
+import { type StepModels, valueSteps } from "./value-steps";
 
 export type ChartLanguage = "es" | "en";
 
@@ -56,6 +58,9 @@ const withoutEnds = ({ grid, series }: EndLabels): EndLabels => ({
   ),
 });
 
+/** The height of a line of text, in letters. */
+const LINE_HEIGHT = 1.2;
+
 /** The option as it is delivered to the library, with the tip of each stack of bars. */
 function finished(settings: ChartSettings, option: ChartOption, theme: ChartTheme) {
   return roundStackEnds(
@@ -87,31 +92,63 @@ export function openChart(
   let unfolding: Unfolding | null = null;
   // The library hands its model to its own extensions, but not in its types.
   const models = () =>
-    (chart as unknown as { getModel(): LineTipModels & UnfoldModels }).getModel();
+    (
+      chart as unknown as { getModel(): LineTipModels & UnfoldModels & BarValueModels & StepModels }
+    ).getModel();
   const measured = (text: string) => textWidth(text, `${font.size}px ${font.family}`);
   const roomForEnds = () =>
     endLabels(shown, { width: chart.getWidth(), margin: theme.space, widthOf: measured });
-  /**
-   * How many names fit on the axis depends on the width and the font: it is adjusted on drawing, on
-   * measuring again and on changing theme (which is also when the font arrives).
-   */
-  const fitLabels = () => {
-    // The room for the values at the end of the lines comes first: it narrows the plot.
-    const ends = roomForEnds();
-    if (ends) chart.setOption(leading ? withoutEnds(ends) : ends);
-    const labels = categoryLabels(shown, {
-      positionOf: (index) => chart.convertToPixel({ xAxisIndex: 0 }, index),
-      widthOf: measured,
+  const box = () => ({
+    width: chart.getWidth(),
+    height: chart.getHeight(),
+    margin: theme.space,
+    line: Math.round(font.size * LINE_HEIGHT),
+    widthOf: measured,
+  });
+  /** Left with the library, that draws it with what comes next. */
+  const later = (more: Record<string, unknown> | null | undefined) => {
+    if (more) chart.setOption(more, { lazyUpdate: true });
+  };
+  const fitNames = () => {
+    chart.setOption(withoutNames(shown));
+    const names = categoryLabels(shown, {
+      ...box(),
+      positionOf: (index, axis) => chart.convertToPixel({ [`${axis}Index`]: 0 }, index),
+      weekStart: settings.values.weekStart,
     });
-    if (labels) chart.setOption(labels);
+    if (names) chart.setOption(names);
   };
   /**
-   * Draws the whole option. If its lines write a value at their end it is only left with the
-   * library, and the room for that value draws both at once: drawn before, the plot would narrow in
-   * full view.
+   * What fits written depends on the width and the font: it is adjusted on drawing, on measuring
+   * again and on changing theme (which is also when the font arrives).
+   */
+  const fitLabels = () => {
+    // In a box without size, as a hidden tab leaves it, there is nothing to measure yet.
+    if (chart.getWidth() === 0 || chart.getHeight() === 0) {
+      chart.setOption({});
+      return;
+    }
+    // The room for what is written beside the data comes first: it narrows the plot.
+    const ends = roomForEnds();
+    later(ends && leading ? withoutEnds(ends) : ends);
+    const written = barValues(shown, box());
+    later(written?.written(true));
+    fitNames();
+    if (written) {
+      const { fit, alone, inside } = written.check(models());
+      if (!fit) {
+        later(written.written(false, alone));
+        fitNames();
+      } else if (inside) chart.setOption(inside);
+    }
+    valueSteps(shown, models, (steps) => chart.setOption(steps), measured);
+  };
+  /**
+   * Draws the whole option. It is only left with the library, and the room for what is written draws
+   * both at once: drawn before, the plot would narrow in full view.
    */
   const draw = () => {
-    chart.setOption(shown, { notMerge: true, lazyUpdate: roomForEnds() !== null });
+    chart.setOption(shown, { notMerge: true, lazyUpdate: true });
     fitLabels();
   };
   draw();

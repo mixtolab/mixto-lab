@@ -12,6 +12,7 @@ import {
   TIME_STYLES,
   VALUE_FORMAT_KINDS,
 } from "@mixto/core";
+import { barsLie } from "./bar-shape";
 import { type DeclaredTones, drawDeclared } from "./declared";
 import { isRow } from "./pick";
 import { checkTimeAxes } from "./time-axis";
@@ -77,7 +78,7 @@ const DECLARATION = /^(?:(?:xAxis|yAxis|visualMap)(?:\[\d+\])?|series\[\d+\])\.v
 const PALETTE_PLACE = /^series\[\d+\]\.palettePlace$/;
 /** What a series declares with a yes or a no, and `declared.ts` draws (ADR 0194). */
 const FLAG =
-  /^series\[\d+\]\.(?:projected|compared|muted|goalLine|bySign|lastValue|spacer|shareStack|markArea\.filled)$/;
+  /^(?:series\[\d+\]\.(?:projected|compared|muted|goalLine|bySign|lastValue|spacer|shareStack|barValues|stackTotal|markArea\.filled)|[xy]Axis\.unlessWritten)$/;
 const FLAG_KEYS = new Set([
   "projected",
   "compared",
@@ -87,8 +88,21 @@ const FLAG_KEYS = new Set([
   "lastValue",
   "spacer",
   "shareStack",
+  "barValues",
+  "stackTotal",
+  "unlessWritten",
   "filled",
 ]);
+/** Which colors a bar takes by its side of zero (ADR 0332): going up may be good or bad. */
+const UP_IS = ["good", "bad"] as const;
+const UP_IS_PATH = /^series\[\d+\]\.upIs$/;
+/**
+ * The category that gathers the ones that are not drawn one by one («Others»), by its place on the
+ * axis, and how it is drawn: only its figure, a gray bar or a bar like the others (ADR 0332).
+ */
+export const REST_DRAWN = ["figure", "muted", "bar"] as const;
+export type RestDrawn = (typeof REST_DRAWN)[number];
+const REST_PATH = /^[xy]Axis\.rest$/;
 /**
  * What the label of each mark of a series says (ADR 0204): its value, its share of the whole or
  * only its name. It is the only declaration that is not a yes or a no: they are three different
@@ -270,10 +284,22 @@ function walk(value: unknown, path: string, depth: number): void {
       if (!FLAG.test(here)) {
         throw new ChartOptionError(
           here,
-          "goes on a series (projected, compared, muted, goalLine, bySign, lastValue, spacer, shareStack) or on its markArea",
+          "goes on a series (projected, compared, muted, goalLine, bySign, lastValue, spacer, shareStack, barValues, stackTotal), on its markArea or on an axis (unlessWritten)",
         );
       }
       if (typeof inner !== "boolean") throw new ChartOptionError(here, "is true or false");
+      continue;
+    }
+    if (key === "upIs") {
+      if (!UP_IS_PATH.test(here)) throw new ChartOptionError(here, "goes on a series");
+      if (!among(UP_IS, inner)) throw new ChartOptionError(here, `is one of ${UP_IS.join(", ")}`);
+      continue;
+    }
+    if (key === "rest") {
+      if (!REST_PATH.test(here)) throw new ChartOptionError(here, "goes on a category axis");
+      if (!isRecord(inner) || !isRow(inner.at) || !among(REST_DRAWN, inner.drawn)) {
+        throw new ChartOptionError(here, `is a place (at) and one of ${REST_DRAWN.join(", ")}`);
+      }
       continue;
     }
     if (key === "palettePlace") {
@@ -491,6 +517,8 @@ function checkStacks(option: ChartOption): void {
   }
 }
 
+const isStack = (stack: unknown): stack is string => typeof stack === "string" && stack !== "";
+
 /** The category name and those of the five values of a box, from minimum to maximum. */
 const BOX_NAMES = 6;
 
@@ -502,8 +530,11 @@ function checkDeclared(series: Series, path: string): void {
   if (series.projected === true && series.type !== "line") {
     throw new ChartOptionError(`${path}.projected`, "only a line can be a projection");
   }
-  if (series.compared === true && (series.type !== "line" || series.projected === true)) {
-    throw new ChartOptionError(`${path}.compared`, "only a line that is not a projection");
+  if (
+    series.compared === true &&
+    ((series.type !== "line" && series.type !== "bar") || series.projected === true)
+  ) {
+    throw new ChartOptionError(`${path}.compared`, "only a bar or a line that is not a projection");
   }
   for (const flag of ["muted", "goalLine", "lastValue"] as const) {
     if (series[flag] === true && series.type !== "line") {
@@ -515,6 +546,15 @@ function checkDeclared(series: Series, path: string): void {
   }
   if (series.bySign === true && (series.type !== "bar" || series.stack !== undefined)) {
     throw new ChartOptionError(`${path}.bySign`, "only bars without a stack take this");
+  }
+  if (series.upIs !== undefined && series.bySign !== true) {
+    throw new ChartOptionError(`${path}.upIs`, "only bars colored by their sign take this");
+  }
+  if (series.barValues === true && series.type !== "bar") {
+    throw new ChartOptionError(`${path}.barValues`, "only bars write their values beside them");
+  }
+  if (series.stackTotal === true && (series.type !== "bar" || !isStack(series.stack))) {
+    throw new ChartOptionError(`${path}.stackTotal`, "only stacked bars have a total");
   }
   checkLabelShows(series, path);
   checkMarkValues(series, path);
@@ -592,8 +632,7 @@ export function drawableOption(
     typeof motion === "object"
       ? { animationDuration: motion.duration, animationEasing: motion.easing }
       : {};
-  const [categories] = [written.yAxis].flat() as unknown[];
-  const sideways = isRecord(categories) && categories.type === "category";
+  const sideways = barsLie(written);
   const bound: Record<string, unknown> & { series: Record<string, unknown>[] } = {
     ...pace,
     ...written,

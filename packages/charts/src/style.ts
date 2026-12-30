@@ -41,6 +41,8 @@ export function declaredTones(theme: ChartTheme) {
   return {
     muted: mix(toHex(theme.axis), toHex(theme.text), mixedColors.chartMuted.percent),
     guide: toHex(theme.axisLabel),
+    text: toHex(theme.text),
+    paper: toHex(theme.background),
     up: toHex(theme.trend.up),
     down: toHex(theme.trend.down),
   };
@@ -196,10 +198,10 @@ export function chartStyle(theme: ChartTheme) {
       ...marks,
       barMaxWidth: chartScale.barMaxWidth,
       // Bars of the same category go touching: the air between them, and between the parts of a
-      // stack, is their border, of the background color. The rounded tip is put by `bar-shape.ts`,
-      // which knows where each bar grows.
+      // stack, is put by `bar-air.ts`. The rounded tip is put by `bar-shape.ts`, which knows where
+      // each bar grows.
       barGap: 0,
-      itemStyle: { borderColor: background, borderWidth: chartScale.markGap / 2 },
+      emphasis: { ...highlight, itemStyle: { ...highlight.itemStyle, borderWidth: 1 } },
       backgroundStyle: { color: grid },
     },
     scatter: marks,
