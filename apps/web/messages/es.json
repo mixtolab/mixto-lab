@@ -3109,7 +3109,7 @@
       "date_dimension_unproven": "El dataset no dice qué fecha filtra su rango.",
       "date_dimension_not_range": "La fecha agrupada no es la del rango del dataset.",
       "no_common_value": "La variable filtra columnas sin valores en común.",
-      "goal_other_magnitude": "La meta {name} está en otra moneda o unidad que {against}.",
+      "goal_other_magnitude": "Una meta está en otra moneda o unidad que su valor.",
       "wrong_column_type": "La ranura no acepta el tipo de esa columna.",
       "unknown_group": "Ese grupo no existe.",
       "unknown_page": "Esa página no existe.",

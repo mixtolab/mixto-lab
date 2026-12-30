@@ -3109,7 +3109,7 @@
       "date_dimension_unproven": "The dataset does not say which date its range filters.",
       "date_dimension_not_range": "The grouped date is not the one in the dataset's range.",
       "no_common_value": "The variable filters columns with no values in common.",
-      "goal_other_magnitude": "The goal {name} is in another currency or unit than {against}.",
+      "goal_other_magnitude": "A goal is in another currency or unit than its value.",
       "wrong_column_type": "The slot does not accept that column type.",
       "unknown_group": "That group does not exist.",
       "unknown_page": "That page does not exist.",

@@ -178,6 +178,11 @@ describe("cada problema que puede llegar tiene su frase", () => {
       const known = new Set(Object.keys(messages.pages.problem));
       expect([...new Set(reasons)].filter((reason) => !known.has(reason))).toEqual([]);
     });
+
+    it(`en ${language}, sin huecos: el editor no les pasa parámetros`, () => {
+      const open = Object.entries(messages.pages.problem).filter(([, text]) => text.includes("{"));
+      expect(open.map(([reason]) => reason)).toEqual([]);
+    });
   }
 });
 
