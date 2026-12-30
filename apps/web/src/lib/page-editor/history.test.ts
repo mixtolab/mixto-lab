@@ -1,5 +1,5 @@
 /** Undoing and redoing in the page editor, with the operations of a page (ADR 0257, ADR 0329). */
-import { applyPageChange } from "@mixto/core";
+import { applyPageChange, pageDocument } from "@mixto/core";
 import { describe, expect, it } from "vitest";
 import { parseDocument, sameDocument, writeDocument } from "./document";
 import { setOption, setTitle } from "./edit-widget";
@@ -30,7 +30,7 @@ const widget = (id: string, y: number) => {
   };
 };
 const DOCUMENT: DocumentObject = {
-  schemaVersion: 4,
+  schemaVersion: pageDocument.currentVersion,
   title: "Weather",
   datasets: {},
   models: {},
