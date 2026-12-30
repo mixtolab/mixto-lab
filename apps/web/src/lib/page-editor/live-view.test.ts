@@ -32,7 +32,8 @@ const page = (widgets: readonly ViewWidget[], title = "Page"): ViewPage => ({
   unknownVariables: false,
 });
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+/** Lets the promises that are already resolved run: it waits for no time. */
+const settle = () => new Promise((resolve) => setImmediate(resolve));
 type Answer = PageApiResult<{ readonly view: ViewPage | null }>;
 const refused = (code: string | null): Answer => ({
   ok: false,

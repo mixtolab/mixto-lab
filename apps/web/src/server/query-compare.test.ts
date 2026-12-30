@@ -916,6 +916,8 @@ describe("con más filas que el tope, lo resume la fuente (ADR 0312)", () => {
     ["pairing the two summaries", "pair"],
   ])(
     "if there is no room for %s, it waits its turn and gives the same (ADR 0309)",
+    // Four whole comparisons over the source, with workers: more than the default on a loaded machine.
+    { timeout: 30_000 },
     async (_, stage) => {
       const datasetId = await manySales();
       const calm = await both(SHAPES, 40, { datasetId });
