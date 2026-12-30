@@ -1,10 +1,11 @@
 "use client";
 
 import { deviceTimeZone, isZoneName } from "@mixto/core";
-import { formatLocales, isFormatLocale, tolerantFormatter } from "@mixto/core/format";
+import { formatLocales, tolerantFormatter } from "@mixto/core/format";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
 import { LOCALES } from "@/i18n/locales";
+import { regionalFormat } from "@/lib/browser-region";
 import { engineLocale } from "@/lib/engine-locale";
 import { useCurrencyOptions } from "@/lib/use-currency-options";
 import { useAppFormat } from "@/lib/use-format";
@@ -31,20 +32,6 @@ function browserWeekStart(): number | null {
       weekInfo?: { firstDay: number };
     };
     return locale.getWeekInfo?.().firstDay ?? locale.weekInfo?.firstDay ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * The regional format of the browser, only if it says which country it is from: none is invented
- * for it.
- */
-function browserFormatLocale(): string | null {
-  try {
-    const { language, region } = new Intl.Locale(navigator.language);
-    const tag = `${language}-${region}`;
-    return region !== undefined && isFormatLocale(tag) ? tag : null;
   } catch {
     return null;
   }
@@ -94,7 +81,10 @@ export function WorkspaceFields({
   }, [timezone, weekStart]);
   // Only once: whoever later chooses "as the language" does not receive another proposal.
   useEffect(() => {
-    if (suggestFormatLocale) setFormatLocale((chosen) => chosen || (browserFormatLocale() ?? ""));
+    if (suggestFormatLocale)
+      setFormatLocale(
+        (chosen) => chosen || (regionalFormat(navigator.language, deviceTimeZone()) ?? ""),
+      );
   }, [suggestFormatLocale]);
 
   // An offset that was already saved is warned about before trying to save anything else.

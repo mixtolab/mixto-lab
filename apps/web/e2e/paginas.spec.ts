@@ -176,7 +176,9 @@ test("desde la lista se cambia el nombre de una página y se duplica", async ({ 
   await expect(tabla.getByRole("link", { name: copia, exact: true })).toBeVisible();
 });
 
-test("desde la lista se borra una página, se deshace y se restaura después", async ({ page }) => {
+test("desde la lista se borra una página, que sale de inmediato y se puede restaurar", async ({
+  page,
+}) => {
   await prepararDataset(page);
   await page.goto(`${RAIZ}/pages/new`);
   await page.getByRole("textbox", { name: es.pages.new.name }).fill(NOMBRE);
@@ -192,19 +194,12 @@ test("desde la lista se borra una página, se deshace y se restaura después", a
   const borrar = async () => {
     await accion(page, NOMBRE, es.pages.list.delete);
     await confirmar.getByRole("button", { name: es.pages.actions.delete, exact: true }).click();
-    await expect(
-      confirmar.getByText(es.pages.actions.deleted.replace("{name}", NOMBRE)),
-    ).toBeVisible();
+    // The notice leaves on its own and takes the row with it: nothing else has to be pressed.
+    await expect(confirmar).toBeHidden();
+    await expect(enLista).toBeHidden({ timeout: 1 });
   };
   await borrar();
-  await confirmar.getByRole("button", { name: es.pages.actions.undo }).click();
-  await expect(confirmar).toBeHidden();
-  await expect(enLista).toBeVisible();
-
-  // With the notice closed, it is still in «Borradas» and its address opens nothing.
-  await borrar();
-  await confirmar.getByRole("button", { name: es.pages.actions.close }).first().click();
-  await expect(enLista).toBeHidden();
+  // It is in «Borradas», and its address opens nothing.
   const borradas = page.getByRole("region", { name: es.pages.list.deletedTitle });
   await expect(borradas.getByText(NOMBRE)).toBeVisible();
   await page.goto(`${RAIZ}/p/ventas-inventadas`);
@@ -278,9 +273,7 @@ test("lo escrito a mano se revisa al momento y no se pierde al salir sin querer"
   await accion(otra, NOMBRE, es.pages.list.delete);
   const confirmar = otra.getByRole("alertdialog", { name: es.pages.actions.deleteTitle });
   await confirmar.getByRole("button", { name: es.pages.actions.delete, exact: true }).click();
-  await expect(
-    confirmar.getByText(es.pages.actions.deleted.replace("{name}", NOMBRE)),
-  ).toBeVisible();
+  await expect(confirmar).toBeHidden();
   await otra.close();
   await page.getByRole("button", { name: es.pages.editor.save, exact: true }).click();
   await expect(page.getByText(es.pages.editor.gone)).toBeVisible();
