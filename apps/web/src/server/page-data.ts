@@ -12,6 +12,8 @@
  *   in two instances, reach `runQuery` with the same key (ADR 0041): one wins the claim of the key
  *   and goes to the source, the other waits for what that one leaves. Here there is no memory of its
  *   own of what is in course, which would only hold inside a process.
+ * - **A dataset read from a saved copy does not bring its rows** (ADR 0315). The copy calculates each
+ *   shape of the group, all of them the same copy (`withSavedCopy`), and only the results travel.
  * - **Everything passes through the thread group** (`ShapeRunner`, ADR 0175), with whoever asks as
  *   owner: here no shape is applied and nothing is compared. The shapes with `compare` of a group go
  *   apart, through `runComparedQuery` (ADR 0162 and 0264), which compares them with the permissions
@@ -71,7 +73,12 @@ import { variableTypesOf } from "./formula-context";
 import { askDataModel } from "./model-query";
 import type { OpenPageData, PageDataProvider } from "./page-viewer";
 import { type ComparisonOutcome, runComparedQuery } from "./query-compare";
-import type { ColumnSettings, QueryRunDeps } from "./query-run";
+import {
+  type ColumnSettings,
+  type CopyReading,
+  type QueryRunDeps,
+  withSavedCopy,
+} from "./query-run";
 import { resultWeights, runShapedQuery, type ShapeOutcome } from "./query-shape";
 import type { ShapeRunner } from "./shape-runner";
 import { widgetFormulas } from "./widget-formulas";
@@ -851,8 +858,18 @@ async function* serve(
   const agentReadsRows = async (datasetId: string) =>
     (await agentOutputOf(deps, { workspaceId, datasetId })).level === "rows";
 
-  /** The shapes of a group: the compared ones go apart, with their two periods. */
-  const shapesOf = async (group: Group) => {
+  /**
+   * The shapes of a group: the compared ones go apart, with their two periods. Of a dataset read
+   * from a saved copy, both come from the same one (ADR 0315). An agent asks for summaries and for
+   * rows with different permissions: each request opens its own.
+   */
+  const shapesOf = (group: Group) => {
+    if (forAgent) return shapesFrom(group, undefined);
+    const { datasetId, params } = group;
+    const asked = { datasetId, params, origin: "page", page: via, signal: options.signal } as const;
+    return withSavedCopy(deps, actor, workspaceId, asked, (copy) => shapesFrom(group, copy));
+  };
+  const shapesFrom = async (group: Group, copy: CopyReading | null | undefined) => {
     const results = new Map<string, ShapeOutcome>();
     const comparisons = new Map<string, ComparisonOutcome>();
     const withheld = new Map<string, WithheldFromAgent>();
@@ -888,6 +905,7 @@ async function* serve(
           signal: options.signal,
           runner: options.runner,
           page: via,
+          copy,
           agent: forAgent,
           onColumnSettings: (found) => {
             columnSettings = found;
@@ -929,6 +947,7 @@ async function* serve(
         signal: options.signal,
         runner: options.runner,
         page: via,
+        copy,
       };
       let shaped: Awaited<ReturnType<typeof runShapedQuery | typeof runAgentShapes>>;
       try {

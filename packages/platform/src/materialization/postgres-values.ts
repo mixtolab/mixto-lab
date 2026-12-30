@@ -132,6 +132,10 @@ export const INSTANT = plain("timestamp with time zone");
 /** A date and time without zone: the time of a place that is not said. */
 export const LOCAL_DATETIME = plain("timestamp without time zone");
 
+/** Whether a stored column of dates and times keeps instants; if not, clock times without a zone. */
+export const keepsInstants = ({ sourceType }: { readonly sourceType: string }): boolean =>
+  sourceType === INSTANT.sourceType;
+
 /**
  * A column of dates and times keeps one of the two forms, that of its first value, to return each
  * value the same as it arrived.

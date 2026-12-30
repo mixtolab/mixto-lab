@@ -31,7 +31,8 @@ a refresh is missing.
 
 **5. The copy is read through the same door as everything else** (`runQuery`). Access is decided with today's policies
 of the source connection, not with those of the day it was copied, and rows and columns are filtered the same. The copy keeps
-all the rows, that is why refreshing asks to be able to edit the dataset and see the whole connection.
+all the rows, that is why refreshing asks to be able to edit the dataset and see the whole connection. (Changed by
+[ADR 0315](0315-a-saved-copy-calculates-the-shapes.md): the shapes of a page open the copy once for all of them, with that same access.)
 
 Choosing the mode asks the same, like publishing or deleting (ADR 0032): it changes what everyone receives. Without that rule, whoever sees
 only a part could turn a dataset back to live, lose the copy and not be able to redo it. Claude decided it with the recommended

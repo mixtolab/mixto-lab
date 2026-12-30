@@ -47,38 +47,17 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # The tests of `scripts/` include the one for the trace of a hung package of the gate
-    # (ADR 0129), which looks at what a real database is waiting for: it demands `TEST_DATABASE_URL` and fails if
-    # it is missing (ADR 0107). Pinned image, the same one the test job uses.
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
           # With the history: the last step looks at the commits of the PR or of the push.
           fetch-depth: 0
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      # Neither check uses a dependency of the repo, so nothing is installed. The tests of `scripts/`
+      # run in `suite`, once (ADR 0316).
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-          cache: pnpm
-      # The test in scripts/generate-migration.test.mjs runs drizzle-kit for real: it needs the
-      # dependencies installed (ADR 0062).
-      - run: pnpm install --frozen-lockfile
-      - run: node --test scripts/*.test.mjs deploy/*.test.mjs
-        if: needs.reviewed.outputs.same != 'yes'
       - run: node scripts/check-agnostic.mjs
         env:
           # The private list of banned words (ADR 0216). A PR from a fork does not receive it.
@@ -161,113 +140,28 @@ jobs:
       # A failure in one does not hide what the others have to say.
       fail-fast: false
       matrix:
-        # The three together are `pnpm test`. `packages` is everything but the app, so a new package
-        # cannot be left out (scripts/ci-test-jobs.test.mjs).
+        # All together they are `pnpm test`. `packages` is everything but the app and the connectors, so
+        # a new package cannot be left out (scripts/ci-test-jobs.test.mjs).
+        #
+        # `--only`: without the types of the packages each one uses, which `Tipos` checks whole.
         include:
-          - part: app
-            command: pnpm exec turbo run test --filter=@mixto/web
+          - part: app 1 of 2
+            command: pnpm exec turbo run test --only --filter=@mixto/web -- --shard=1/2
+          - part: app 2 of 2
+            command: pnpm exec turbo run test --only --filter=@mixto/web -- --shard=2/2
           - part: packages
-            command: pnpm exec turbo run test --filter=!@mixto/web
+            command: pnpm exec turbo run test --only --filter=!@mixto/web --filter=!./packages/connector-*
+            # The test of the charting layer's hostile texts opens a Chromium (ADR 0218). Without it,
+            # it fails: it is not skipped.
+            browser: true
+          - part: connectors
+            command: pnpm exec turbo run test --only --filter=./packages/connector-*
           # The harnesses of the conformance suite come from the package.json of each connector
           # (ADR 0044): adding one does not touch this file.
-          - part: scripts and connectors
-            command: node --test scripts/*.test.mjs deploy/*.test.mjs && pnpm conformance:connectors
-    services: &test-services
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-      # Real Redis service for the cache conformance suite (task 29). Pinned image, without
-      # "latest". The tests use a key prefix of their own and never flush the database.
-      redis:
-        image: redis:7.4.12-alpine
-        ports: ["6379:6379"]
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-      # A separate Postgres 17, only for the `transaction_timeout` tests of the Postgres connector
-      # (that setting exists from 17; the one above is 16). Pinned image, without "latest" (ADR 0119).
-      pg17:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports: ["5417:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-      # Real MySQL and MariaDB for the MySQL connector (F1b task 2, ADR 0233). Pinned image,
-      # without "latest". Each test creates its own database and accounts, and deletes them.
-      mysql:
-        image: mysql:8.4
-        env:
-          MYSQL_ROOT_PASSWORD: mixto-prueba
-        ports: ["3306:3306"]
-        # Over TCP: while the image prepares the database it only serves on the local socket.
-        options: >-
-          --health-cmd "mysql -h 127.0.0.1 -uroot -pmixto-prueba -e 'SELECT 1'"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 30
-      mariadb:
-        image: mariadb:11.4
-        env:
-          MARIADB_ROOT_PASSWORD: mixto-prueba
-        ports: ["3307:3306"]
-        options: >-
-          --health-cmd "mariadb -h 127.0.0.1 -uroot -pmixto-prueba -e 'SELECT 1'"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 30
-      # Real SQL Server for its connector (F1b task 3, ADR 0253). Pinned image. Bringing it up
-      # accepts Microsoft's license for its developer edition, which only allows testing and
-      # developing (the team, 27-Dec-2026). The server asks for passwords with uppercase, lowercase,
-      # number and symbol.
-      sqlserver:
-        image: mcr.microsoft.com/mssql/server:2022-CU28-GDR1-ubuntu-22.04
-        env:
-          ACCEPT_EULA: "Y"
-          MSSQL_PID: Developer
-          MSSQL_SA_PASSWORD: Clave-de-prueba-1
-        ports: ["1433:1433"]
-        options: >-
-          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -b -S localhost -U sa -P Clave-de-prueba-1 -Q 'SELECT 1'"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 30
-      # Real MongoDB for its connector (F1b task 5, ADR 0278). Pinned image. It is the community
-      # edition (SSPL license): it is only used for testing, it does not ship with the product. With an
-      # admin user and password, the image turns on access control.
-      mongodb:
-        image: mongo:8.0
-        env:
-          MONGO_INITDB_ROOT_USERNAME: raiz
-          MONGO_INITDB_ROOT_PASSWORD: mixto-prueba
-        ports: ["27017:27017"]
-        # With the account: while the image prepares the database, it does not exist yet.
-        options: >-
-          --health-cmd "mongosh --quiet -u raiz -p mixto-prueba --eval 'db.runCommand({ ping: 1 }).ok' mongodb://127.0.0.1:27017/admin"
-          --health-interval 5s
-          --health-timeout 10s
-          --health-retries 30
-      # Real service with the S3 protocol for the file conformance suite (task 12).
-      # Pinned image, without "latest".
-      s3:
-        image: bitnamilegacy/minio:2025.7.23-debian-12-r5
-        env:
-          MINIO_ROOT_USER: mixto-prueba
-          MINIO_ROOT_PASSWORD: mixto-prueba-secreto
-          MINIO_DEFAULT_BUCKETS: mixto-prueba
-        ports: ["9000:9000"]
+          - part: scripts 1 of 2 and conformance
+            command: node --test --test-shard=1/2 scripts/*.test.mjs deploy/*.test.mjs && pnpm conformance:connectors
+          - part: scripts 2 of 2
+            command: node --test --test-shard=2/2 scripts/*.test.mjs deploy/*.test.mjs
     env: &test-env
       TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
       TEST_REDIS_URL: redis://localhost:6379
@@ -295,23 +189,20 @@ jobs:
           persist-credentials: false
           # The gate compares with the PR's base commit: it needs the history.
           fetch-depth: 0
+      # In the background, while the job installs (ADR 0316).
+      - name: Start the services
+        run: scripts/ci-services.sh start
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Wait for the S3 service
-        run: |
-          for i in $(seq 1 60); do
-            curl -sf http://localhost:9000/minio/health/ready && exit 0
-            sleep 2
-          done
-          echo "The S3 service did not answer" >&2
-          exit 1
-      # The test of the charting layer's hostile texts opens a Chromium (ADR 0218).
       - name: Install the browser of the chart tests
-        run: pnpm --filter @mixto/charts exec playwright-core install --with-deps chromium
+        if: matrix.browser
+        run: pnpm --filter @mixto/charts exec playwright-core install --with-deps --only-shell chromium
+      - name: Wait for the services
+        run: scripts/ci-services.sh wait
       - run: ${{ matrix.command }}
 
   # The test gate (ADR 0119). It is taken from the PR's base commit with `git show`, not
@@ -320,7 +211,7 @@ jobs:
   # On a push to main there is no body or PR: it does not run.
   #
   # It runs in two steps: each part runs its share of the tests and leaves the results, and `gate`
-  # joins them, runs what is left and judges.
+  # joins them, runs what is left (no test, so it needs no browser) and judges.
   gate-part:
     name: "Compuerta: parte ${{ matrix.part }}"
     if: github.event_name == 'pull_request'
@@ -328,8 +219,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       matrix:
-        part: [1, 2, 3, 4, 5]
-    services: *test-services
+        part: [1, 2, 3, 4, 5, 6]
     env: *test-env
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -337,23 +227,21 @@ jobs:
           persist-credentials: false
           # The gate compares with the PR's base commit: it needs the history.
           fetch-depth: 0
+      # In the background, while the job installs (ADR 0316).
+      - name: Start the services
+        run: scripts/ci-services.sh start
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Wait for the S3 service
-        run: |
-          for i in $(seq 1 60); do
-            curl -sf http://localhost:9000/minio/health/ready && exit 0
-            sleep 2
-          done
-          echo "The S3 service did not answer" >&2
-          exit 1
-      # The test of the charting layer's hostile texts opens a Chromium (ADR 0218).
+      # The test of the charting layer's hostile texts opens a Chromium (ADR 0218), and any part can
+      # be the one that gets it.
       - name: Install the browser of the chart tests
-        run: pnpm --filter @mixto/charts exec playwright-core install --with-deps chromium
+        run: pnpm --filter @mixto/charts exec playwright-core install --with-deps --only-shell chromium
+      - name: Wait for the services
+        run: scripts/ci-services.sh wait
       - name: Run its share (from main's copy)
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
@@ -388,7 +276,6 @@ jobs:
     runs-on: ubuntu-latest
     # Two hours only while main has the gate that runs whole; with parts it takes minutes.
     timeout-minutes: 120
-    services: *test-services
     env: *test-env
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -396,28 +283,33 @@ jobs:
           persist-credentials: false
           # The gate compares with the PR's base commit: it needs the history.
           fetch-depth: 0
+      # Joining runs no test, so it uses no service. The gate that runs is main's: while that one still
+      # asks for them, they are started.
+      - name: Does the gate in main ask for the services?
+        id: ask
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git show "$PR_BASE:scripts/compuerta/servicios.mjs" | grep -qx 'export const JOINING_NEEDS_SERVICES = false;'; then
+            echo "services=no" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Start the services
+        if: steps.ask.outputs.services != 'no'
+        run: scripts/ci-services.sh start
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Wait for the S3 service
-        run: |
-          for i in $(seq 1 60); do
-            curl -sf http://localhost:9000/minio/health/ready && exit 0
-            sleep 2
-          done
-          echo "The S3 service did not answer" >&2
-          exit 1
-      # The test of the charting layer's hostile texts opens a Chromium (ADR 0218).
-      - name: Install the browser of the chart tests
-        run: pnpm --filter @mixto/charts exec playwright-core install --with-deps chromium
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: gate-part-*
           path: ${{ runner.temp }}/parts
           merge-multiple: true
+      - name: Wait for the services
+        if: steps.ask.outputs.services != 'no'
+        run: scripts/ci-services.sh wait
       - name: Test gate (from main's copy)
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
@@ -586,36 +478,6 @@ jobs:
       fail-fast: false
       matrix:
         part: [1, 2, 3]
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-      # Real Redis service for the cache conformance suite (task 29). Pinned image, without
-      # "latest". The tests use a key prefix of their own and never flush the database.
-      redis:
-        image: redis:7.4.12-alpine
-        ports: ["6379:6379"]
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-      # The walk of long queries in serverless mode stores its results in a service
-      # with the S3 protocol, the same one as the file conformance suite.
-      s3:
-        image: bitnamilegacy/minio:2025.7.23-debian-12-r5
-        env:
-          MINIO_ROOT_USER: mixto-prueba
-          MINIO_ROOT_PASSWORD: mixto-prueba-secreto
-          MINIO_DEFAULT_BUCKETS: mixto-prueba
-        ports: ["9000:9000"]
     env:
       FLOWS_ADMIN_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
       TEST_REDIS_URL: redis://localhost:6379
@@ -631,20 +493,15 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      # In the background, while the job installs (ADR 0316).
+      - name: Start the services
+        run: scripts/ci-services.sh start postgres redis s3
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Wait for the S3 service
-        run: |
-          for i in $(seq 1 60); do
-            curl -sf http://localhost:9000/minio/health/ready && exit 0
-            sleep 2
-          done
-          echo "The S3 service did not answer" >&2
-          exit 1
       # The walks use the test widgets: only this build carries them (ADR 0166).
       - run: pnpm build
         env:
@@ -653,6 +510,8 @@ jobs:
       # compared against what that image draws and not the machine of the day (ADR 0260).
       - name: Start the test browser
         run: node scripts/e2e-browser.mjs
+      - name: Wait for the services
+        run: scripts/ci-services.sh wait
       - name: End-to-end walks
         run: pnpm --filter @mixto/web test:e2e --shard=${{ matrix.part }}/${{ strategy.job-total }}
       - name: Keep the report if something fails

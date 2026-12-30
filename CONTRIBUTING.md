@@ -9,7 +9,7 @@ goes through pull requests.
 - `pnpm install`
 - Tests that use a database read `TEST_DATABASE_URL`, for example
   `postgres://postgres:postgres@localhost:5432/postgres`.
-- Docker running: without it, the tests of the test gate (`scripts/compuerta.test.mjs`) fail.
+- Docker running: without it, the tests of the test gate (`scripts/compuerta*.test.mjs`) fail.
 
 ## Before you open a pull request
 

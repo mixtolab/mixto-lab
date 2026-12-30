@@ -14,6 +14,7 @@ import { createHash } from "node:crypto";
 import type { JsonValue } from "@mixto/connectors";
 import {
   AppError,
+  isUuid,
   type MaterializationColumn,
   materializationColumnsDocument,
   type SavedCopyInputs,
@@ -46,6 +47,8 @@ export interface SavedCopy {
   /** The same ones, with their type: with them it is checked that the origin's policy fits. */
   readonly described: readonly MaterializationColumn[];
   readonly positionColumn: string;
+  /** How many rows it has. */
+  readonly rowCount: number;
   readonly readAt: Date;
   /** How often it is expected to be up to date; `null` if not declared. */
   readonly expectedSeconds: number | null;
@@ -208,6 +211,22 @@ export async function sourcesState(
 }
 
 /**
+ * Whether the dataset is in saved mode. It says neither that there is a copy that holds nor who can
+ * read it: only that it is worth asking for it before going to the source.
+ */
+export async function readsFromCopy(
+  db: DatabaseExecutor,
+  { workspaceId, datasetId }: { workspaceId: string; datasetId: string },
+): Promise<boolean> {
+  if (!isUuid(datasetId)) return false;
+  const [row] = await db
+    .select({ enabled: datasetSaved.enabled })
+    .from(datasetSaved)
+    .where(and(eq(datasetSaved.datasetId, datasetId), eq(datasetSaved.workspaceId, workspaceId)));
+  return row?.enabled === true;
+}
+
+/**
  * What there is saved to run this version of a dataset. `avoid` are the copies this same run
  * already looked for in the store and did not find.
  */
@@ -237,6 +256,7 @@ export async function savedStateOf(
       fingerprint: datasetCopy.fingerprint,
       columns: datasetCopy.columns,
       positionColumn: datasetCopy.positionColumn,
+      rowCount: datasetCopy.rowCount,
       readAt: datasetCopy.readAt,
       inputs: datasetCopy.inputs,
     })
@@ -253,6 +273,7 @@ export async function savedStateOf(
     row.copyId === null ||
     row.fingerprint === null ||
     row.positionColumn === null ||
+    row.rowCount === null ||
     row.readAt === null ||
     avoid.has(row.copyId)
   ) {
@@ -282,6 +303,7 @@ export async function savedStateOf(
       columns: columns.map((column) => column.name),
       described: columns,
       positionColumn: row.positionColumn,
+      rowCount: row.rowCount,
       readAt: row.readAt,
       expectedSeconds: row.expectedSeconds,
       inputs,

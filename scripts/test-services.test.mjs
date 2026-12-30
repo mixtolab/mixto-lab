@@ -1,6 +1,6 @@
-// The tests' real services are named in four places, and none can read the others:
+// The tests' real services are named in five places, and none can read the others:
 // the gate runs alone, taken from main (ADR 0119); the suites are TypeScript of a package;
-// `ci.yml` and `turbo.json` are not code. Here it is checked that they say the same.
+// `ci.yml`, `turbo.json` and `.github/test-services.yaml` are not code. Here it is checked that they say the same.
 //
 // With SQL Server two of them drifted apart: the gate did not know the service `ci.yml` already required, and
 // `turbo.json` did not hand over its variable, so its tests were skipped without notice.
@@ -16,7 +16,13 @@ import {
   REQUIRE_SERVICES_VARIABLE,
   S3_TEST_VARIABLES,
 } from "../packages/connectors/src/testing/services-env.ts";
-import { address, LIST_VARIABLE, requiredList, SERVICIOS } from "./compuerta/servicios.mjs";
+import {
+  address,
+  JOINING_NEEDS_SERVICES,
+  LIST_VARIABLE,
+  requiredList,
+  SERVICIOS,
+} from "./compuerta/servicios.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const TURBO = join(ROOT, "node_modules", ".bin", "turbo");
@@ -56,6 +62,13 @@ function ciJobs() {
   return jobs;
 }
 
+/** The services of `.github/test-services.yaml`: name → its text. By indentation, like the jobs. */
+function startedServices() {
+  const text = readFileSync(join(ROOT, ".github/test-services.yaml"), "utf8");
+  const blocks = text.slice(text.indexOf("\nservices:\n") + 1).split(/^ {2}(?=[\w-]+:$)/m);
+  return new Map(blocks.slice(1).map((block) => [block.slice(0, block.indexOf(":")), block]));
+}
+
 describe("the test services are called the same everywhere", () => {
   it("the gate requires the same ones the suites know, with the same variables", () => {
     assert.equal(LIST_VARIABLE, REQUIRE_SERVICES_VARIABLE);
@@ -79,6 +92,47 @@ describe("the test services are called the same everywhere", () => {
         `the job ${name} is missing these variables`,
       );
     }
+  });
+
+  it("the file CI starts them from has them all, each with a pinned image and a check", () => {
+    const services = startedServices();
+    assert.deepEqual([...services.keys()].sort(), EXPECTED_NAMES);
+    for (const [name, text] of services) {
+      const image = /^ {4}image: (\S+)$/m.exec(text)?.[1] ?? "";
+      assert.match(image, /:[^:/]*\d[^:/]*$/, `${name}: ${image} is not pinned`);
+      assert.match(
+        text,
+        /^ {4}healthcheck:\n {6}<<: \*check\n {6}test:\s+\[\s*"CMD-SHELL",\s+".+"/m,
+        name,
+      );
+    }
+  });
+
+  it("each job starts the services it requires, and waits for them before its tests", () => {
+    const commands = {
+      suite: "{ matrix.command }}",
+      "gate-part": 'sh "$RUNNER_TEMP/lanzador.sh"',
+      gate: 'sh "$RUNNER_TEMP/lanzador.sh"',
+      "flows-part": "test:e2e --shard",
+    };
+    const demanding = ciJobs().filter((t) => LIST_VARIABLE in t.env);
+    assert.deepEqual(demanding.map((t) => t.name).sort(), Object.keys(commands).sort());
+    for (const { name, text, env } of demanding) {
+      const [, listed] = /run: scripts\/ci-services\.sh start(.*)$/m.exec(text) ?? [];
+      assert.notEqual(listed, undefined, `${name} does not start the services`);
+      const started = listed === "" ? EXPECTED_NAMES : listed.trim().split(" ").sort();
+      assert.deepEqual(started, [...requiredList(env)].sort(), name);
+      const start = text.indexOf("ci-services.sh start");
+      const wait = text.indexOf("run: scripts/ci-services.sh wait");
+      assert.ok(start < wait && wait < text.indexOf(commands[name]), `${name} does not wait`);
+    }
+  });
+
+  it("ci.yml finds in the gate the line that says that joining uses no service", () => {
+    const line = /grep -qx '(.+)'; then$/m.exec(ciJobs().find((t) => t.name === "gate").text)?.[1];
+    const gate = readFileSync(join(ROOT, "scripts/compuerta/servicios.mjs"), "utf8");
+    assert.ok(gate.split("\n").includes(line), line);
+    assert.equal(JOINING_NEEDS_SERVICES, false);
   });
 
   it("no other ci.yml job requires a service that does not exist", () => {
