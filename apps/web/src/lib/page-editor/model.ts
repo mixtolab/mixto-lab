@@ -84,6 +84,8 @@ export interface EditorWidgetType {
   readonly minSizes: Readonly<Record<"phone" | "tablet" | "desktop", EditorBox>>;
   /** The variable types a control writes on choosing; empty for the rest. */
   readonly writes: readonly PageVariableType[];
+  /** A control that returns variables to the page value (its `clear` event). */
+  readonly clears?: boolean;
   /** The JSON schema of its options: to autocomplete and for their starting values. */
   readonly optionSchema: unknown;
 }
@@ -132,6 +134,12 @@ export interface EditorModelField {
   readonly levelRequired: boolean;
   /** An amount in the currency of each row: it can be asked converted. */
   readonly money: boolean;
+  /**
+   * Of a metric: the dimensions that filter it, each with the dataset columns it is for that metric.
+   */
+  readonly cuts?: Readonly<
+    Record<string, readonly { readonly datasetId: string; readonly column: string }[]>
+  >;
 }
 
 export interface EditorModel {

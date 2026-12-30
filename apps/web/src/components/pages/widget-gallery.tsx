@@ -27,6 +27,7 @@ import {
   type Aggregation,
   type AskedValue,
   aggregationsFor,
+  askedColumnTypes,
   type CompareChoice,
   columnsFor,
   type FieldPick,
@@ -239,6 +240,8 @@ function WidgetForm({
   const [followed, setFollowed] = useState<string | null>(null);
   /** What was changed of the options of the whole widget; that of each field goes in the field. */
   const [options, setOptions] = useState<Readonly<Record<string, AskedValue>>>({});
+  /** The dataset and column a control without data of its own is going to filter. */
+  const [filtered, setFiltered] = useState({ datasetId: "", column: "" });
   const titleField = useRef<HTMLInputElement | null>(null);
   useEffect(() => titleField.current?.focus(), []);
   // A model without metrics has nothing to be asked.
@@ -251,7 +254,14 @@ function WidgetForm({
   const rangeParam = period ?? periods[0]?.name;
   const dates = type.data?.trend && dataset !== null ? trendColumns(dataset) : [];
   const trend = followed ?? dates[0]?.name ?? "";
+  const askedTypes = askedColumnTypes(type);
+  const filterable = datasets.filter((d) => d.columns.some((c) => askedTypes.includes(c.type)));
+  const filterDataset = filterable.find((d) => d.id === filtered.datasetId);
   const choice: WidgetChoice = {
+    filters:
+      filterDataset && filtered.column !== ""
+        ? { dataset: filterDataset, column: filtered.column }
+        : undefined,
     title,
     dataset,
     fields,
@@ -463,6 +473,46 @@ function WidgetForm({
               </select>
             </label>
           ) : null}
+        </>
+      )}
+      {filterable.length === 0 ? null : (
+        <>
+          <label className="flex flex-col gap-1">
+            <span className="font-strong">{t("filterDataset")}</span>
+            <select
+              className={inputClass}
+              value={filtered.datasetId}
+              onChange={(event) => setFiltered({ datasetId: event.target.value, column: "" })}
+            >
+              <option value="">{t("noDataset")}</option>
+              {filterable.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {filterDataset === undefined ? null : (
+            <label className="flex flex-col gap-1">
+              <span className="font-strong">{t("filterColumn")}</span>
+              <select
+                className={inputClass}
+                value={filtered.column}
+                onChange={(event) =>
+                  setFiltered({ datasetId: filterDataset.id, column: event.target.value })
+                }
+              >
+                <option value="">{t("chooseValue")}</option>
+                {filterDataset.columns
+                  .filter((c) => askedTypes.includes(c.type))
+                  .map((c) => (
+                    <option key={c.name} value={c.name}>
+                      {c.label ?? c.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
         </>
       )}
       {pending.map((parameter) => (
