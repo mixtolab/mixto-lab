@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppError } from "./errors";
-import { isKnownTimeZone, zoneClock } from "./zone-clock";
+import { isKnownTimeZone, zoneClock, zoneName } from "./zone-clock";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -348,5 +348,17 @@ describe("un instante leído entero (revisión)", () => {
       expect(turn).toBe(first < instant ? 1 : 0);
       expect(dayStart).toBe(series.startOfDay(Math.floor(wall / DAY)) === instant);
     }
+  });
+});
+
+describe("the name of a zone", () => {
+  it("is one for all the names it has", () => {
+    expect(zoneName("America/Argentina/Buenos_Aires")).toBe(zoneName("America/Buenos_Aires"));
+    expect(zoneName("Asia/Kolkata")).toBe(zoneName("Asia/Calcutta"));
+    expect(zoneName("America/Santiago")).not.toBe(zoneName("America/Buenos_Aires"));
+  });
+
+  it("does not exist for a zone the machine does not know", () => {
+    expect(() => zoneName("not a zone")).toThrow(RangeError);
   });
 });

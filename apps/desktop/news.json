@@ -1,4 +1,16 @@
 {
+  "0.3.1": {
+    "en": [
+      { "title": "Settings", "text": "saving no longer changes what you had chosen" },
+      { "title": "Pages", "text": "a deleted one leaves the list at once" },
+      { "title": "Members", "text": "the role you give is the one you go on seeing" }
+    ],
+    "es": [
+      { "title": "Ajustes", "text": "guardar ya no cambia lo que habías elegido" },
+      { "title": "Páginas", "text": "al borrar una, sale de la lista al instante" },
+      { "title": "Miembros", "text": "el rol que das es el que sigues viendo" }
+    ]
+  },
   "0.3.0": {
     "en": [
       { "title": "New versions", "text": "a button says when there is one, and what it brings" },
