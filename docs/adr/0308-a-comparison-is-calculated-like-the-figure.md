@@ -75,8 +75,10 @@ its cause is decided.
   days of March go against 1 to 12 February, not against the twelve days before. On 30 March, against February, it
   stops at the 28th. On the last day it is already the whole period.
 - **The current figure may not count anything after today**, because the other side would not have it: a goal loaded for
-  the whole month, an order with a future date. The same shape is calculated without those dates; if a compared figure
-  changes, it is not compared and it is said. For that the dataset has to say which column brings its date (ADR 0176).
+  the whole month, an order with a future date. The same query is asked with its range cut at today; if a compared figure is
+  not the same, it is not compared and it is said. It is not a filter on the date column of the dataset (ADR 0176): a query
+  can filter by day and only bring the week, and the goal of the rest of this week would go in. It is one more query for
+  each range, and in a series the points after today do not count.
 - Today has not ended, so the change is still shown without saying whether it is good or bad, as in any period in
   progress.
 
@@ -110,7 +112,7 @@ other work running:
 | The first 10 and the rest | 812 to 1,045 ms, 3 queries | 1,439 to 2,050 ms, 5 queries |
 
 Before, the comparison was not calculated. When the rows fit, nothing changes: one query for each period. Up to the same
-point calculates each shape once more, over the rows that are already there or with one more query.
+point asks once more for the current period, cut at today.
 
 ## Limits
 

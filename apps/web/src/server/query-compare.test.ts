@@ -1169,16 +1169,93 @@ describe("hasta el mismo punto del período (ADR 0308)", () => {
     });
   });
 
-  it("si el dataset no dice cuál es su fecha, no se puede probar y se dice", async () => {
-    const datasetId = await inProgress(null);
+  // The query filters by day and the column that says its date is the week: what is loaded for the
+  // rest of this week has a date that is not after today.
+  it.each([
+    ["con las filas en memoria", LIMITS.maxRows],
+    ["resumido por la fuente", 30],
+  ])("lo cargado para el resto de la semana tampoco se cuela: %s", async (_, maxRows) => {
+    await inProgress();
+    await db.$client.query(
+      `create table if not exists ${SCHEMAS.main}.semanas as
+         select dia, date_trunc('week', dia)::date as semana, tienda, monto,
+                case when dia <= date '2031-03-14' then meta end as meta
+         from ${table}`,
+    );
+    const datasetId = await dataset(
+      ana,
+      workspaceId,
+      main.connectionId,
+      `select semana, tienda, monto, meta from ${SCHEMAS.main}.semanas
+       where dia between {{periodo.from}} and {{periodo.to}}`,
+      [{ ...PERIOD, column: "semana" }],
+      [
+        plainColumn("semana", "date"),
+        plainColumn("tienda", "text"),
+        plainColumn("monto", "decimal"),
+        plainColumn("meta", "decimal"),
+      ],
+    );
     const response = await askToday(
-      { total: upToToday(kpi()), entero: kpi(monthBefore) },
+      { meta: upToToday(goal), total: upToToday(kpi()) },
+      datasetId,
+      maxRows,
+    );
+    // 14 days of goal are loaded, and today is the 12th.
+    expect(summary(response.results.get("meta"))).toMatchObject({
+      failed: failedWith("validation_failed", PATH, "data_after_today", { date: "2031-03-12" }),
+    });
+    const total = summary(response.results.get("total"));
+    expect("compared" in total && total.compared?.map(Number)).toEqual([
+      await sumOf("2031-02-01", "2031-02-12"),
+    ]);
+  });
+
+  it("no hace falta que el dataset diga cuál es su fecha: manda el filtro de su consulta", async () => {
+    const datasetId = await inProgress(null);
+    const response = await askToday({ total: upToToday(kpi()), meta: upToToday(goal) }, datasetId);
+    const total = summary(response.results.get("total"));
+    expect("compared" in total && total.compared?.map(Number)).toEqual([
+      await sumOf("2031-02-01", "2031-02-12"),
+    ]);
+    expect(summary(response.results.get("meta"))).toMatchObject({
+      failed: failedWith("validation_failed", PATH, "data_after_today", { date: "2031-03-12" }),
+    });
+  });
+
+  it("una fórmula con CHANGE se compara igual, y si no se puede llega vacía", async () => {
+    const datasetId = await inProgress();
+    const change = (field: string): ComparedShapeRequest => {
+      const parsed = parseFormula(`CHANGE(SUM([${field}]))`, {
+        kind: "dataset",
+        isMeasure: () => false,
+      });
+      if (!parsed.ok) throw new Error(parsed.problem.reason);
+      const cambio = { name: "cambio", op: "formula" as const, formula: parsed.formula };
+      return {
+        shape: {
+          shape: { measures: [{ ...SUM, field }], calculated: [cambio] },
+          slots: { value: ["total", "cambio"] },
+        },
+      };
+    };
+    const response = await askToday(
+      { venta: upToToday(change("monto")), meta: upToToday(change("meta")) },
       datasetId,
     );
-    expect(summary(response.results.get("total"))).toMatchObject({
-      failed: failedWith("validation_failed", PATH, "same_point_unproven", { name: "periodo" }),
-    });
-    expect(summary(response.results.get("entero"))).toHaveProperty("compared");
+    const [now, before] = [
+      await sumOf("2031-03-01", "2031-03-12"),
+      await sumOf("2031-02-01", "2031-02-12"),
+    ];
+    const sales = summary(response.results.get("venta"));
+    if (!("compared" in sales)) throw new Error(JSON.stringify(sales));
+    expect(Number(sales.rows[0]?.[1])).toBeCloseTo((now - before) / before, 12);
+    // 31 days of goal against 12 would say that it grew.
+    const meta = summary(response.results.get("meta"));
+    expect("rows" in meta && meta.rows.map(([value, ratio]) => [Number(value), ratio])).toEqual([
+      [31 * 900, null],
+    ]);
+    expect(meta).toHaveProperty("failed");
   });
 
   it("un período terminado se compara entero, y uno que no empieza no tiene con qué", async () => {

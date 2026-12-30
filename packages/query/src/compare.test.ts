@@ -16,7 +16,6 @@ import {
   planCalendar,
   planShift,
   sameUpTo,
-  upToRequest,
 } from "./compare";
 import { checkCalendar } from "./compare-dates";
 import { type ComparedValue, compareValues } from "./compare-variation";
@@ -660,7 +659,9 @@ describe("hasta el mismo punto del período (ADR 0308)", () => {
   });
 
   describe("la cifra actual no puede contar lo que viene después de hoy", () => {
-    const same = (shape: PageShape, rows: Row[]) => {
+    /** What the query brings with its range cut at today. */
+    const upToday = (rows: Row[]) => rows.filter(([date]) => String(date) <= "2031-03-02");
+    const same = (shape: PageShape, rows: Row[], cut = upToday(rows)) => {
       const timezone = NORTH;
       const value = (shape.measures ?? []).map((measure) => measure.name);
       const asked = pairedRequest(input(shape, { slots: { value } }).request);
@@ -668,7 +669,7 @@ describe("hasta el mismo punto del período (ADR 0308)", () => {
       return sameUpTo(
         asked,
         shapeResult(sales(rows), asked, context),
-        shapeResult(sales(rows), upToRequest(asked, "fecha", "2031-03-02"), context),
+        shapeResult(sales(cut), asked, context),
         {
           datasetMeasures: new Set(["venta"]),
           rangeColumn: "fecha",
@@ -705,6 +706,37 @@ describe("hasta el mismo punto del período (ADR 0308)", () => {
       ).toBe(false);
       // A store that only sells later on is one more group.
       expect(same(byStore, [...past, ["2031-03-09", "c", null]])).toBe(false);
+    });
+
+    it("los grupos en otro orden son la misma cifra", () => {
+      expect(same(byStore, past, [...past].reverse())).toBe(true);
+    });
+
+    it("con coma flotante, sumar en otro orden no es otra cifra; una venta chica sí", () => {
+      const floats = (rows: Row[]) =>
+        shapeResult(
+          raw(
+            [
+              ["fecha", "date"],
+              ["tienda", "text"],
+              ["venta", "float"],
+            ],
+            rows,
+          ),
+          input(total).request,
+          { timezone: NORTH, locale: "es", variables: {} },
+        );
+      const check = (whole: Row[], cut: Row[]) =>
+        sameUpTo(input(total).request, floats(whole), floats(cut), {
+          datasetMeasures: new Set(["venta"]),
+          rangeColumn: "fecha",
+          until: "2031-03-02",
+          timezone: NORTH,
+        });
+      const rows: Row[] = [0.1, 0.2, 0.3].map((value) => ["2031-03-01", "a", value]);
+      expect(0.1 + 0.2 + 0.3).not.toBe(0.3 + 0.2 + 0.1);
+      expect(check(rows, [...rows].reverse())).toBe(true);
+      expect(check([...rows, ["2031-03-09", "a", 0.0001]], rows)).toBe(false);
     });
   });
 });

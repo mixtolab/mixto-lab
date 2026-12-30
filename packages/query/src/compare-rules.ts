@@ -96,8 +96,6 @@ export type ComparisonProblemReason =
    * the other period would not have.
    */
   | "data_after_today"
-  /** The same, and it cannot be told: the dataset does not say which column brings the date. */
-  | "same_point_unproven"
   /**
    * Between the two queries another version of the dataset was published or its connection changed.
    */

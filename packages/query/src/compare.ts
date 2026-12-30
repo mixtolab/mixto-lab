@@ -192,39 +192,21 @@ export function comparingFields(shape: PageShape | undefined): ReadonlySet<strin
 }
 
 /**
- * The shape that proves that nothing after `until` is in the current figures (ADR 0308): the same
- * one, only with what goes up to that day. A formula that already looks at the other period is not
- * calculated apart, so for that one it counts the rows left: there have to be none.
- */
-export function upToRequest(request: ShapeRequest, column: string, until: string): ShapeRequest {
-  const { shape } = request;
-  const only = (op: "lte" | "gt") => [
-    ...(shape?.filters ?? []),
-    { field: column, op, value: { kind: "value" as const, value: until } },
-  ];
-  if (comparingFields(shape).size > 0) {
-    const rows = { name: "rows", agg: "count_rows" as const };
-    return { shape: { filters: only("gt"), measures: [rows] }, slots: { value: [rows.name] } };
-  }
-  return { ...request, shape: { ...shape, filters: only("lte") } };
-}
-
-/**
- * Whether the figures that are compared are the same without what comes after `until`: a plan
- * loaded for the whole month, or orders with a future date, would be counted on one side only. In a
- * series, the points after that day are left out: they have nothing to be compared with, and it is
- * said in each one.
+ * Whether the figures that are compared are the same with the range cut at `until` (ADR 0308): a
+ * plan loaded for the whole month, or orders with a future date, would be counted on one side only.
+ * `cut` is the same shape over that shorter range, and not a filter on a date column: the query may
+ * filter by day and only show the week. In a series, the points after that day are left out: they
+ * have nothing to be compared with, and it is said in each one.
  */
 export function sameUpTo(
   request: ShapeRequest,
   current: ShapedResult,
-  upTo: ShapedResult,
+  cut: ShapedResult,
   input: Pick<CompareInput, "datasetMeasures" | "rangeColumn"> & {
     readonly until: string;
     readonly timezone: string;
   },
 ): boolean {
-  if (comparingFields(request.shape).size > 0) return Number(upTo.rows[0]?.[0] ?? 0) === 0;
   const { layout } = pairingOf(
     {
       ...input,
@@ -234,19 +216,47 @@ export function sameUpTo(
     },
     current,
   );
+  const comparing = comparingFields(request.shape);
+  // A formula that looks at the other period is a figure on the screen too.
+  const figures = [
+    ...layout.measures.map(({ column }) => column),
+    ...current.columns.filter(({ name }) => comparing.has(name)),
+  ];
   const read = cachedReader(input.timezone);
-  const names = [...layout.dimensions, ...layout.measures].map(({ name }) => name);
-  const written = (shaped: ShapedResult): string[] => {
-    const places = names.map((name) => shaped.columns.findIndex((c) => c.name === name));
-    const date = names.indexOf(input.rangeColumn ?? "");
-    return shaped.rows.flatMap((row, index) => {
+  const rowsOf = (shaped: ShapedResult) => {
+    const placeOf = (name: string) => shaped.columns.findIndex((c) => c.name === name);
+    const dimensions = layout.dimensions.map(({ name }) => placeOf(name));
+    const places = figures.map(({ name }) => placeOf(name));
+    const date = placeOf(input.rangeColumn ?? "");
+    const rows = shaped.rows.flatMap((row, index) => {
+      const rest = index === shaped.restRow;
+      const day = rest || !dimensions.includes(date) ? null : read(cell(row, date));
+      if (day !== null && day.date > input.until) return [];
       const values = places.map((at) => cell(row, at));
-      const day = index === shaped.restRow || date === -1 ? null : read(values[date] ?? null);
-      return day !== null && day.date > input.until ? [] : [JSON.stringify(values)];
+      return [{ key: JSON.stringify([rest, ...dimensions.map((at) => cell(row, at))]), values }];
     });
+    // Without an order of its own, each query may bring the groups in a different one.
+    return rows.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   };
-  const [whole, without] = [written(current), written(upTo)];
-  return whole.length === without.length && whole.every((row, index) => row === without[index]);
+  const [whole, shorter] = [rowsOf(current), rowsOf(cut)];
+  return (
+    whole.length === shorter.length &&
+    whole.every(
+      ({ key, values }, index) =>
+        key === shorter[index]?.key &&
+        values.every((value, at) =>
+          sameFigure(value, shorter[index]?.values[at] ?? null, figures[at]?.type),
+        ),
+    )
+  );
+}
+
+/** Adding the same floating point numbers in another order changes the last digits. */
+function sameFigure(a: CommonValue, b: CommonValue, type: ShapedColumn["type"] | undefined) {
+  if (type !== "float" || typeof a !== "number" || typeof b !== "number") {
+    return JSON.stringify(a) === JSON.stringify(b);
+  }
+  return Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b));
 }
 
 export interface Layout {
