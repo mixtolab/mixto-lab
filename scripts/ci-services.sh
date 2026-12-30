@@ -1,5 +1,5 @@
 #!/bin/sh
-# The real services of the tests on a CI machine (ADR 0315), described in `.github/test-services.yaml`.
+# The real services of the tests on a CI machine (ADR 0316), described in `.github/test-services.yaml`.
 #
 #   scripts/ci-services.sh start [service...]   brings them and starts them in the background
 #   scripts/ci-services.sh wait                 waits until they answer, or fails

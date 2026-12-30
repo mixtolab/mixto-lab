@@ -83,7 +83,7 @@ and preparing them takes six times what grouping them takes, to end in a few gro
 
 ### What would meet it
 
-It is not decided here. Two ways, with what was measured outside the app:
+It is not decided here. [ADR 0315](0315-a-saved-copy-calculates-the-shapes.md) chose the first way, and says what it measured. Two ways, with what was measured outside the app:
 
 1. **The copy groups, and only the groups travel.** The nine groupings, one after another in Postgres, take 79 ms with a chain and 88 ms
    without it. The app already knows how to do it with the same figures (0226), but it only does it when the rows do not fit. The rows

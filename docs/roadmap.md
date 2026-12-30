@@ -8,16 +8,17 @@ There are no dates: this is the order, and it can change. Each thing to fix or t
 
 ## Now
 
-| What                                                                                                                                                                                                          | Where                                                  |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| Changing a filter in under 300 ms. A page of twelve widgets already opens in under 1.5 s, but its filter takes twice its target ([measured](adr/0313-the-speed-of-a-page-is-measured-on-a-reference-page.md)) | [#27](https://github.com/mixtolab/mixto-lab/issues/27) |
+| What                                                                                                                                                                                     | Where                                                  |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| Changing a filter in under 300 ms. With a saved copy it takes 162 ms, and with a million rows 828; with only the cache, 355 ([measured](adr/0315-a-saved-copy-calculates-the-shapes.md)) | [#27](https://github.com/mixtolab/mixto-lab/issues/27) |
 
 ## Next, in this order
 
 Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), with its issues.
 
-1. **Pages that always load.** The large datasets of a page already wait their turn instead of leaving a figure out. What is
-   missing is using less memory for each one ([#15](https://github.com/mixtolab/mixto-lab/issues/15)).
+1. **Pages that always load.** The large datasets of a page already wait their turn instead of leaving a figure out, and with a saved
+   copy their rows no longer enter the app. What is missing is using less memory for each one without a copy
+   ([#15](https://github.com/mixtolab/mixto-lab/issues/15)).
 2. **Connecting your own agent.** The tools work, but the screen to create its key is missing
    ([#29](https://github.com/mixtolab/mixto-lab/issues/29)).
 3. **A visual editor of pages.** Today a page is built from a gallery and by editing its document. What is missing is moving, resizing

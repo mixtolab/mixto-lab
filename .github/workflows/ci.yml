@@ -54,7 +54,7 @@ jobs:
           # With the history: the last step looks at the commits of the PR or of the push.
           fetch-depth: 0
       # Neither check uses a dependency of the repo, so nothing is installed. The tests of `scripts/`
-      # run in `suite`, once (ADR 0315).
+      # run in `suite`, once (ADR 0316).
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
@@ -189,7 +189,7 @@ jobs:
           persist-credentials: false
           # The gate compares with the PR's base commit: it needs the history.
           fetch-depth: 0
-      # In the background, while the job installs (ADR 0315).
+      # In the background, while the job installs (ADR 0316).
       - name: Start the services
         run: scripts/ci-services.sh start
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
@@ -227,7 +227,7 @@ jobs:
           persist-credentials: false
           # The gate compares with the PR's base commit: it needs the history.
           fetch-depth: 0
-      # In the background, while the job installs (ADR 0315).
+      # In the background, while the job installs (ADR 0316).
       - name: Start the services
         run: scripts/ci-services.sh start
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
@@ -493,7 +493,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      # In the background, while the job installs (ADR 0315).
+      # In the background, while the job installs (ADR 0316).
       - name: Start the services
         run: scripts/ci-services.sh start postgres redis s3
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4

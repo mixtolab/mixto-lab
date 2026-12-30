@@ -23,7 +23,7 @@ export const MATERIALIZATION_MAX_COLUMNS = 1000;
 /** Maximum length of the origin's fingerprint (for example, the digest of the loaded file). */
 export const MATERIALIZATION_FINGERPRINT_MAX_LENGTH = 200;
 
-/** Maximum length of the type name in the store, which is stored only to display. */
+/** Maximum length of the type name in the store. */
 const SOURCE_TYPE_MAX_LENGTH = 100;
 
 export const materializationColumnSchema = z.strictObject({
@@ -32,7 +32,8 @@ export const materializationColumnSchema = z.strictObject({
   /** One of the ten common types. */
   type: z.enum(DATASET_COLUMN_TYPES),
   /**
-   * The type it was left with in the store, only to display: `bigint`, `timestamp with time zone`.
+   * The type it was left with in the store: `bigint`, `timestamp with time zone`. It is displayed,
+   * and it says whether dates and times are instants.
    */
   sourceType: z.string().min(1).max(SOURCE_TYPE_MAX_LENGTH),
 });
