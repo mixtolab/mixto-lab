@@ -17,9 +17,9 @@ There are no dates: this is the order, and it can change. Each thing to fix or t
 
 Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), with its issues.
 
-1. **Pages that always load.** On a small installation, a page with three large datasets can leave a figure out
-   ([#15](https://github.com/mixtolab/mixto-lab/issues/15)). Then measure the speed from end to end and write it down
-   ([#27](https://github.com/mixtolab/mixto-lab/issues/27)).
+1. **Pages that always load.** The large datasets of a page already wait their turn instead of leaving a figure out. What is
+   missing is using less memory for each one ([#15](https://github.com/mixtolab/mixto-lab/issues/15)), and measuring the speed
+   from end to end and writing it down ([#27](https://github.com/mixtolab/mixto-lab/issues/27)).
 2. **Connecting your own agent.** The tools work, but the screen to create its key is missing
    ([#29](https://github.com/mixtolab/mixto-lab/issues/29)).
 3. **A visual editor of pages.** Today a page is built from a gallery and by editing its document. What is missing is moving, resizing
