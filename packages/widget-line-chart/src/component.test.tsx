@@ -247,4 +247,14 @@ describe("how each line is told apart (version 3, ADR 0296)", () => {
     expect(drawn({ fromZero: true }).yAxis.scale).toBeUndefined();
     expect(drawn({ area: "stacked" }).yAxis.scale).toBeUndefined();
   });
+
+  it("takes the chosen color in the drawing and in the legend (version 5, ADR 0329)", () => {
+    const [first, second] = drawn({ colors: ["auto", "chart5"] }).series;
+    expect(first).not.toHaveProperty("palettePlace");
+    expect(second).toMatchObject({ palettePlace: 4 });
+    const html = render("en", { main: main(false), extra: {} }, { colors: ["auto", "chart5"] });
+    expect(html).toContain("bg-chart-1");
+    expect(html).toContain("bg-chart-5");
+    expect(html).not.toContain("bg-chart-2");
+  });
 });

@@ -1,15 +1,10 @@
-import { breakpointScale, createLogger, isAppError } from "@mixto/core";
+import { createLogger, isAppError } from "@mixto/core";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
-import { getTranslations } from "next-intl/server";
 import { Forbidden } from "@/components/forbidden";
 import { PageEditor } from "@/components/pages/page-editor";
-import { GridStyle } from "@/components/viewer/grid-style";
-import { PageViewer } from "@/components/viewer/page-viewer";
 import { dataLocale } from "@/lib/format";
-import { workspaceHref } from "@/lib/nav";
 import { writeDocument } from "@/lib/page-editor/document";
-import { gridCss } from "@/lib/viewer/grid-css";
 import { queryFrom, resolveVariables } from "@/lib/viewer/variables-resolve";
 import { getWorkspaceContext } from "@/server/access";
 import { getConfig } from "@/server/config";
@@ -26,16 +21,6 @@ import { loadDraftPage } from "@/server/page-viewer";
 import { getPage, getPageVersion, listPageVersions } from "@/server/pages";
 import { NONCE_HEADER } from "@/server/security-headers";
 import { getWidgetRegistry } from "@/server/widgets";
-
-/** The name of the container the preview decides its layout with. */
-const PREVIEW_CONTAINER = "preview";
-
-/**
- * The published page decides its layout by the window width; the preview only has the space the
- * gallery leaves it. With the same widths it would show the phone one on a computer, so it switches
- * to the desktop one earlier (ADR 0236).
- */
-const PREVIEW_BREAKPOINTS = { tablet: breakpointScale.sm, desktop: breakpointScale.sm };
 
 /** The editor of a page (F2 task 21, ADR 0236). The address brings the preview variables. */
 export default async function PageEditorRoute({
@@ -79,36 +64,7 @@ export default async function PageEditorRoute({
       logger.error("viewer.widget_check_failed", { pageId, widget, error });
     }
   }
-  const [t, nonce] = await Promise.all([
-    getTranslations("pages.editor"),
-    headers().then((h) => h.get(NONCE_HEADER) ?? undefined),
-  ]);
-
-  const preview =
-    draft.kind === "published" ? (
-      <div className="@container/preview">
-        <GridStyle
-          css={gridCss(draft.view.widgets, PREVIEW_CONTAINER, PREVIEW_BREAKPOINTS)}
-          nonce={nonce}
-        />
-        <PageViewer
-          key={draft.view.versionId}
-          page={draft.view}
-          fallbackLocale={ctx.workspace.locale}
-          environment={{
-            locale: dataLocale(ctx.workspace),
-            timeZone: ctx.workspace.timezone,
-            currency: ctx.workspace.currency,
-            weekStart: ctx.workspace.weekStart,
-          }}
-          dataUrl={`/api/w/${ctx.workspace.slug}/pages/${pageId}/versions/${version.id}/data`}
-          stateUrl={null}
-          pagesPath={workspaceHref(ctx.workspace.slug, "/p/")}
-        />
-      </div>
-    ) : (
-      <p role="alert">{t("previewBroken")}</p>
-    );
+  const nonce = (await headers()).get(NONCE_HEADER) ?? undefined;
 
   return (
     <PageEditor
@@ -136,7 +92,18 @@ export default async function PageEditorRoute({
       models={models}
       formatLocale={{ data: dataLocale(ctx.workspace), space: ctx.workspace.locale }}
       previewNumber={version.number}
-      preview={preview}
+      preview={{
+        view: draft.kind === "published" ? draft.view : null,
+        versionId: version.id,
+        environment: {
+          locale: dataLocale(ctx.workspace),
+          timeZone: ctx.workspace.timezone,
+          currency: ctx.workspace.currency,
+          weekStart: ctx.workspace.weekStart,
+        },
+        fallbackLocale: ctx.workspace.locale,
+        nonce,
+      }}
     />
   );
 }

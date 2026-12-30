@@ -76,6 +76,16 @@ export interface ViewWidget {
   readonly options: unknown;
   /** The variables its data depend on: only on changing one are they asked again. */
   readonly uses: readonly string[];
+  /**
+   * Only in the editor: changes when what it asks for changes, without saying what it is. A page
+   * that is being edited asks again only for the data of that widget (ADR 0329).
+   */
+  readonly asks?: string | undefined;
+  /**
+   * Only in the editor, and only if the document has it in an earlier version of its type: its parts
+   * in today's version, which is what the panel changes (ADR 0329).
+   */
+  readonly converted?: Readonly<Record<string, unknown>> | undefined;
   /** Its interactions, in document order; empty if it has none or is not available. */
   readonly interactions: readonly ViewInteraction[];
 }

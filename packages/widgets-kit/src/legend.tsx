@@ -4,6 +4,7 @@
  * a screen reader finds it. The colors are those of the theme's chart palette, in the same order
  * the layer hands them out and starting over when they run out.
  */
+import { ACCENTS, type Accent } from "./choices";
 import { PART_NAME } from "./name";
 import type { SeriesTone } from "./series";
 
@@ -34,6 +35,7 @@ export function ChartLegend({
   details = [],
   list = false,
   lines,
+  colors = [],
   arrivals,
 }: {
   names: readonly string[];
@@ -41,6 +43,8 @@ export function ChartLegend({
   list?: boolean;
   /** For lines: each swatch is a short stroke, drawn as its series is (ADR 0296). */
   lines?: readonly (SeriesTone | undefined)[];
+  /** The color each one asked for, in the same order; `undefined`, that of its place (ADR 0329). */
+  colors?: readonly (Accent | undefined)[];
   /** Where the drawing gets to each part, from 0 to 1: its line arrives with it (ADR 0305). */
   arrivals?: readonly number[];
 }) {
@@ -52,12 +56,14 @@ export function ChartLegend({
     seen.set(name, times + 1);
     const detail = details[index] ?? null;
     const tone = lines?.[index];
+    const color = colors[index];
+    const fill = paletteFill(color === undefined ? index : ACCENTS.indexOf(color));
     const swatch =
       lines === undefined
-        ? `size-2 shrink-0 rounded-pill ${paletteFill(index)}`
+        ? `size-2 shrink-0 rounded-pill ${fill}`
         : tone === "target"
           ? "w-3 shrink-0 border-t-thick border-dashed border-chart-guide"
-          : `h-0.5 w-3 shrink-0 rounded-pill ${tone === "muted" ? "bg-chart-muted" : paletteFill(index)}`;
+          : `h-0.5 w-3 shrink-0 rounded-pill ${tone === "muted" ? "bg-chart-muted" : fill}`;
     return { key: `${name}\u0000${times}`, name, detail, swatch, at: arrivals?.[index] };
   });
   return (

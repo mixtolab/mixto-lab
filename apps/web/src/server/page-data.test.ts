@@ -80,7 +80,7 @@ import {
   pageDataProvider,
   pageDataRequestSchema,
 } from "./page-data";
-import { openPageData, servePageData } from "./page-viewer";
+import { loadWrittenPage, openPageData, openWrittenData, servePageData } from "./page-viewer";
 import { createPage, deletePage, publishPageVersion, restorePage, savePageVersion } from "./pages";
 import { runResultSchema } from "./query-api";
 import { fingerprintKey, type QueryRunDeps, type QueryRunResponse, runQuery } from "./query-run";
@@ -1179,6 +1179,27 @@ describe("declarar un dataset en una página pide poder leerlo (ADR 0183, revisi
     expect(
       await codeOf(publishPageVersion(pages(), maqui, { ...target, versionId: byAna.version.id })),
     ).toBe("forbidden");
+  });
+
+  it("does not let who edits pages and not queries read a dataset with what is not saved (ADR 0329)", async () => {
+    const ventas = await newDataset(SAMPLE_PORT, 'select * from "tienda"."ventas"', false);
+    const maqui = await person("maqui", LAYOUT_ROLE.key);
+    const widgets = [card("total", "ventas", sum("ventas"))];
+    // The published page gives its total to whoever sees it, and nothing else of that dataset.
+    const made = await createPage(pages(), ana, {
+      workspaceId,
+      name: "Board",
+      slug: `board-${uuidv7().slice(-12)}`,
+      document: documentWith({ ventas }, widgets),
+    });
+    const target = { workspaceId, pageId: made.page.id };
+    await publishPageVersion(pages(), ana, { ...target, versionId: made.version.id });
+    const written = { ...target, document: documentWith({ ventas }, widgets) };
+    const ask = { widgets: ["total"], variables: {}, strict: true };
+    expect(await codeOf(loadWrittenPage(pages(), maqui, written))).toBe("forbidden");
+    expect(await codeOf(openWrittenData(pages(), maqui, written, ask))).toBe("forbidden");
+    expect(await codeOf(openWrittenData(pages(), ana, written, ask))).toBe("ok");
+    expect(source.activity.queries).toBe(0);
   });
 
   it("el calendario de una regla pide lo mismo: ni la regla ni la página que la nombra lo abren sin poder leerlo", async () => {

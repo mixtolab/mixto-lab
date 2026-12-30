@@ -48,6 +48,8 @@ export interface WidgetDataSource {
 }
 
 export interface HttpDataOptions {
+  /** What is sent, if it is not the request as is: that of a draft goes with its document. */
+  readonly body?: ((request: WidgetDataRequest) => unknown) | undefined;
   readonly fetch?: typeof fetch;
   readonly idleMs?: number;
   readonly totalMs?: number;
@@ -82,7 +84,7 @@ export function httpDataSource(url: string, options: HttpDataOptions = {}): Widg
         const response = await send(url, {
           method: "POST",
           headers: { "content-type": "application/json", accept: DATA_CONTENT_TYPE },
-          body: JSON.stringify(request),
+          body: JSON.stringify(options.body ? options.body(request) : request),
           signal: cut.signal,
         });
         if (response.status === 401 || response.status === 403) return "forbidden";

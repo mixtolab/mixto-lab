@@ -21,6 +21,7 @@ import { datasetVersion, workspace } from "@mixto/db";
 import {
   askedOption,
   type DataDeclaration,
+  panelControl,
   type WidgetRegistry,
   type WidgetVersion,
 } from "@mixto/widgets";
@@ -32,6 +33,8 @@ import type {
   EditorModel,
   EditorModelField,
   EditorModelLevel,
+  EditorPanel,
+  EditorPanelOption,
   EditorTotals,
   EditorTrend,
   EditorWidgetType,
@@ -107,6 +110,59 @@ function askedBy(version: WidgetVersion, schema: unknown) {
   return { compare: read(version.askOnAdd?.compare), trend: read(version.askOnAdd?.trend) };
 }
 
+/** The panel a type declares, with the control and the names of each option (ADR 0329). */
+function panelOf(version: WidgetVersion, schema: unknown): EditorPanel | null {
+  const { panel } = version;
+  if (panel === undefined) return null;
+  const names = (path: string, valuePath = path) => ({
+    // The registry already rejected an option without a name.
+    label: panel.labels?.[path] ?? version.optionLabels[path] ?? { es: path, en: path },
+    valueLabels: version.valueLabels[valuePath] ?? {},
+    when: panel.when?.[path] ?? null,
+  });
+  const places = panel.series?.places ?? [];
+  const read = (options: readonly string[]): EditorPanelOption[] =>
+    options.flatMap((option) => {
+      const control = panelControl(schema, option);
+      if (control === null) return [];
+      const fields = control.kind === "items" ? Object.entries(control.fields) : [];
+      return [
+        {
+          option,
+          control,
+          ...names(option, control.kind === "values" ? `${option}.*` : option),
+          add: panel.add?.[option] ?? null,
+          fields: fields.map(([key, field]) => {
+            const path = `${option}.*.${key}`;
+            return {
+              key,
+              control: field,
+              ...names(path),
+              slot: panel.slotValues?.[path] ?? null,
+              place: places.includes(path),
+            };
+          }),
+        },
+      ];
+    });
+  const { series } = panel;
+  return {
+    series: series
+      ? {
+          slot: series.slot,
+          name: series.name,
+          add: series.add,
+          remove: series.remove,
+          options: read(series.options),
+          paired: series.paired ?? [],
+          places,
+        }
+      : null,
+    sections: panel.sections.map(({ label, options }) => ({ label, options: read(options) })),
+    compare: read(version.askOnAdd?.compare ?? []),
+  };
+}
+
 /** The installed widget types, with what is needed to add them. None is named. */
 export function editorWidgetTypes(registry: WidgetRegistry): EditorWidgetType[] {
   return registry.list().flatMap((manifest) => {
@@ -151,6 +207,7 @@ export function editorWidgetTypes(registry: WidgetRegistry): EditorWidgetType[] 
           desktop: version.size.desktop.min,
         },
         writes: version.events.change?.value ?? [],
+        panel: panelOf(version, optionSchema),
         optionSchema,
       },
     ];

@@ -48,6 +48,10 @@ function patchVersion(
   return { ...definition, versions: { ...definition.versions, [v]: next } };
 }
 
+const panelOf = (...options: string[]) => ({
+  sections: [{ label: { es: "Números", en: "Numbers" }, options }],
+});
+
 const kpi1 = (): WidgetVersion => {
   const v = kpiCard.versions[1];
   if (!v) throw new Error("kpi-card has no version 1");
@@ -183,6 +187,18 @@ const CASES: readonly Case[] = [
     name: "a card that goes by an option that does not exist (ADR 0311)",
     definition: () => patchVersion(kpiCard, 1, { plainWhen: { option: "logo", is: "x" } }),
     problems: [{ path: "/versions/1/plainWhen", reason: "unknown_frame_option" }],
+  },
+  {
+    rule: "bad_panel",
+    name: "a panel with an option that does not exist (ADR 0329)",
+    definition: () => patchVersion(kpiCard, 1, { panel: panelOf("format", "goal", "logo") }),
+    problems: [{ path: "/versions/1/panel/sections/0/options/2", reason: "bad_panel" }],
+  },
+  {
+    rule: "option_out_of_panel",
+    name: "an option nobody would find on screen (ADR 0329)",
+    definition: () => patchVersion(kpiCard, 1, { panel: panelOf("format") }),
+    problems: [{ path: "/versions/1/panel/sections/goal", reason: "option_out_of_panel" }],
   },
   {
     rule: "version_gap",

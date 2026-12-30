@@ -9,7 +9,7 @@ import type {
   PageFieldRole,
   PageVariableType,
 } from "@mixto/core";
-import type { AskedOption } from "@mixto/widgets";
+import type { AskedOption, PanelCondition, PanelControl, PanelValueControl } from "@mixto/widgets";
 
 export interface LocalizedName {
   readonly es: string;
@@ -58,6 +58,51 @@ export type EditorAsked = AskedOption & {
   readonly valueLabels: Readonly<Record<string, LocalizedName>>;
 };
 
+/** What an option of the panel is called, and the names of its values if it is a closed list. */
+interface EditorPanelNames {
+  readonly label: LocalizedName;
+  readonly valueLabels: Readonly<Record<string, LocalizedName>>;
+  /** It only does something while the one beside it has that value. */
+  readonly when: PanelCondition | null;
+}
+
+/** A value of each one of a list: a reference line, a band. */
+export type EditorPanelField = EditorPanelNames & {
+  readonly key: string;
+  readonly control: PanelValueControl;
+  /** The slot whose column it names a value of: a point of the axis. */
+  readonly slot: string | null;
+  /** It names one of the fields configured one by one, by its place. */
+  readonly place: boolean;
+};
+
+/** An option in the panel of its type, with the control its schema asks for (ADR 0329). */
+export type EditorPanelOption = EditorPanelNames & {
+  readonly option: string;
+  readonly control: PanelControl;
+  /** Only in a list: what the button that adds one says, and the values of each one. */
+  readonly add: LocalizedName | null;
+  readonly fields: readonly EditorPanelField[];
+};
+
+export interface EditorPanel {
+  readonly series: {
+    readonly slot: string;
+    readonly name: LocalizedName;
+    readonly add: LocalizedName;
+    readonly remove: LocalizedName;
+    readonly options: readonly EditorPanelOption[];
+    readonly paired: readonly string[];
+    readonly places: readonly string[];
+  } | null;
+  readonly sections: readonly {
+    readonly label: LocalizedName;
+    readonly options: readonly EditorPanelOption[];
+  }[];
+  /** What only makes sense while comparing. */
+  readonly compare: readonly EditorPanelOption[];
+}
+
 /** An installed widget type, with what is needed to add it to a page. */
 export interface EditorWidgetType {
   readonly type: string;
@@ -90,6 +135,8 @@ export interface EditorWidgetType {
   readonly minSizes: Readonly<Record<"phone" | "tablet" | "desktop", EditorBox>>;
   /** The variable types a control writes on choosing; empty for the rest. */
   readonly writes: readonly PageVariableType[];
+  /** What of it is configured on screen; `null` if so far only in the code. */
+  readonly panel?: EditorPanel | null;
   /** The JSON schema of its options: to autocomplete and for their starting values. */
   readonly optionSchema: unknown;
 }

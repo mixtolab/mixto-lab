@@ -12,6 +12,8 @@
  *   takes its color (`FOLLOWS`, `series-colors.ts`), muted, without fill and without points.
  * - `series[i].muted: true`, on a line: what the others are compared against, in a quiet gray.
  * - `series[i].goalLine: true`, on a line: a goal to reach, dashed and gray (ADR 0296).
+ * - `series[i].palettePlace: n`, on a line or a bar: the color of the palette it takes, from 0. Without
+ *   it, that of its own place (ADR 0329).
  * - `series[i].bySign: true`, on bars without a stack: what is over zero and what is under it take the
  *   colors with which the theme says up and down (ADR 0311).
  * - `series[i].lastValue: true`, on a line: its last value is written at its end.
@@ -46,6 +48,9 @@ export const CONTINUES = "mxContinues";
 
 /** The key with which a comparison series asks for the color of the series right before. */
 export const FOLLOWS = "mxFollows";
+
+/** The key with which a series says which color of the palette it takes. */
+export const PLACE = "mxPlace";
 
 /**
  * The marks are support: they do not respond to the cursor or open a tooltip. What they say goes in
@@ -111,6 +116,9 @@ const toneStyle = (color: string, style: Dict) => ({
   areaStyle: undefined,
 });
 
+/** One style over another, for a line that is two things at once: a gray one and a projection. */
+const over = (style: unknown, more: Dict): Dict => ({ ...(isDict(style) ? style : {}), ...more });
+
 /**
  * The series as the library receives it: without the declarations and with what each one asks for.
  */
@@ -120,6 +128,7 @@ export function drawDeclared(series: Dict, tones?: DeclaredTones, horizontal = f
     compared,
     muted,
     goalLine,
+    palettePlace,
     bySign,
     lastValue,
     spacer,
@@ -127,16 +136,19 @@ export function drawDeclared(series: Dict, tones?: DeclaredTones, horizontal = f
     shareStack: _drawn,
     ...rest
   } = series;
+  // A gray line stays gray in its projection and in what it is compared with.
+  const toned =
+    muted === true && tones
+      ? toneStyle(tones.muted, {})
+      : goalLine === true && tones
+        ? toneStyle(tones.guide, { type: "dashed", width: chartScale.comparedLineWidth })
+        : null;
   return {
     ...rest,
     ...(bySign === true && tones ? { data: signed(rest.data, tones, horizontal) } : {}),
-    ...(muted === true && tones ? toneStyle(tones.muted, {}) : {}),
-    ...(goalLine === true && tones
-      ? {
-          ...toneStyle(tones.guide, { type: "dashed", width: chartScale.comparedLineWidth }),
-          showSymbol: false,
-        }
-      : {}),
+    ...(palettePlace === undefined ? {} : { [PLACE]: palettePlace }),
+    ...toned,
+    ...(goalLine === true && tones ? { showSymbol: false } : {}),
     ...(lastValue === true
       ? {
           endLabel: { ...(isDict(rest.endLabel) ? rest.endLabel : {}), show: true },
@@ -147,11 +159,16 @@ export function drawDeclared(series: Dict, tones?: DeclaredTones, horizontal = f
     ...quietMark(rest, "markLine"),
     ...quietMark(rest, "markArea"),
     ...quietMark(rest, "markPoint"),
-    ...(projected === true ? { lineStyle: { type: "dashed" }, [CONTINUES]: true } : {}),
+    ...(projected === true
+      ? { lineStyle: over(toned?.lineStyle, { type: "dashed" }), [CONTINUES]: true }
+      : {}),
     ...(compared === true
       ? {
-          lineStyle: { width: chartScale.comparedLineWidth, opacity: chartScale.comparedOpacity },
-          itemStyle: { opacity: chartScale.comparedOpacity },
+          lineStyle: over(toned?.lineStyle, {
+            width: chartScale.comparedLineWidth,
+            opacity: chartScale.comparedOpacity,
+          }),
+          itemStyle: over(toned?.itemStyle, { opacity: chartScale.comparedOpacity }),
           showSymbol: false,
           [FOLLOWS]: true,
         }
