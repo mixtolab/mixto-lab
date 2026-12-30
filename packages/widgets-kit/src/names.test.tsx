@@ -46,8 +46,11 @@ describe("how a name looks (ADR 0307)", () => {
     expect(glyph).toContain('data-mark="square"');
     expect(glyph).toContain("text-chart-4");
     // One nobody chose keeps the color its text always gets.
-    const square = () => renderToStaticMarkup(<LookSquare names={[]} value="X" name="Harbor" />);
-    expect(square()).toBe(square());
-    expect(square()).toContain("aria-hidden");
+    const square = (value: string, name: string) =>
+      renderToStaticMarkup(<LookSquare names={[]} value={value} name={name} />);
+    expect(square("X", "Harbor")).toContain("aria-hidden");
+    expect(square("X", "Harbor")).toBe(square("Y", "Harbor"));
+    const colors = new Set(["Harbor", "Annex", "Coast", "Valley"].map((n) => square("X", n)));
+    expect(colors.size).toBeGreaterThan(1);
   });
 });

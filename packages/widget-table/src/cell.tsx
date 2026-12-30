@@ -394,6 +394,12 @@ function Balance({
 }) {
   const shown = values.slice(-MAX_BALANCE);
   const width = shown.length * STEP - 3;
+  const columns = shown.map((value, i) => {
+    const tall = max > 0 ? Math.max(1.5, (Math.abs(value) / max) * (HALF - 1)) : 1.5;
+    return { under: value < 0, d: `M${i * STEP} ${HALF}v${value < 0 ? tall : -tall}h4V${HALF}z` };
+  });
+  const side = (under: boolean) =>
+    columns.flatMap((column) => (column.under === under ? [column.d] : [])).join("");
   return (
     <svg
       role="img"
@@ -402,17 +408,8 @@ function Balance({
       preserveAspectRatio="xMinYMid meet"
       className={`block h-6 ${shown.length > 13 ? "w-44" : "w-24"}`}
     >
-      {shown.map((value, i) => {
-        const tall = max > 0 ? Math.max(1.5, (Math.abs(value) / max) * (HALF - 1)) : 1.5;
-        return (
-          <path
-            // biome-ignore lint/suspicious/noArrayIndexKey: a step has no other identity than its place
-            key={i}
-            d={`M${i * STEP} ${HALF}v${value < 0 ? tall : -tall}h4V${HALF}z`}
-            className={value < 0 ? "fill-trend-down" : "fill-trend-up"}
-          />
-        );
-      })}
+      <path d={side(false)} className="fill-trend-up" />
+      <path d={side(true)} className="fill-trend-down" />
     </svg>
   );
 }

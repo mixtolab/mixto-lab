@@ -570,7 +570,7 @@ describe("the quiet look (version 6, ADR 0307)", () => {
     );
     expect(html).toContain('aria-label="Weeks, step by step"');
     // The largest fills its half; half of it, half; zero keeps a sliver.
-    const tall = [...html.matchAll(/d="M\d+ 12v(-?[\d.]+)h4V12z"/g)].map((m) => m[1]);
+    const tall = [...html.matchAll(/M\d+ 12v(-?[\d.]+)h4V12z/g)].map((m) => m[1]);
     expect(tall.slice(-4)).toEqual(["11", "5.5", "-1.5", "-5.5"]);
   });
 });

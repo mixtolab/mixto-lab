@@ -398,12 +398,15 @@ describe("the strip (version 5, ADR 0307)", () => {
   });
 
   it("says it when it could not compare, instead of leaving the line empty", () => {
-    const text = strip({}, { ...main, comparison: { failed: true } });
-    expect(text).toMatch(/Sales .*Couldn.t compare/);
+    const text = strip({ members }, { ...main, comparison: { failed: true } });
+    expect(text).toMatch(/Sales .*Couldn.t compare.*Of goal/);
+    expect(text).toContain("Stores on goal 1 of 3");
   });
 
   it("does not count what has no goal", () => {
     const none = goals("name", [["South", "120", null]]);
-    expect(strip({ members: none })).not.toContain("Stores on goal");
+    const text = strip({ members: none, steps });
+    expect(text).not.toContain("Stores on goal");
+    expect(text).toContain("Weeks on goal 2 of 3");
   });
 });
