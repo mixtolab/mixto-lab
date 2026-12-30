@@ -72,6 +72,8 @@ jobs:
           HASTA: ${{ github.event.pull_request.head.sha || github.sha }}
           MIXTO_BLOCKED_HASHES: ${{ secrets.MIXTO_BLOCKED_HASHES }}
           MIXTO_REQUIRE_BLOCKED_HASHES: ${{ github.event_name == 'push' && github.event.repository.fork == false }}
+          # In main, who merged with GitHub's button is not looked at (ADR 0321). In a PR everything is.
+          MIXTO_MERGED_ON_GITHUB: ${{ github.event_name == 'push' }}
 
   lint:
     name: Lint y formato
