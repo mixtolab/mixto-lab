@@ -173,4 +173,14 @@ test.describe("en teléfono", () => {
     await agent.getByRole("link", { name: "Cerrar" }).click();
     await expect(agent).toHaveCount(0);
   });
+
+  test("the analyst tab fits the width", async ({ page }) => {
+    await completarPrimerArranque(page);
+    await page.goto(`/w/${ESPACIO.direccion}/settings/analyst`);
+    await expect(page.getByLabel("Modelo", { exact: true })).toBeVisible();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
 });
