@@ -4,14 +4,17 @@
 import type { ChartTheme } from "@mixto/core";
 import { roundStackEnds } from "./bar-shape";
 import { categoryLabels } from "./category-labels";
+import type { PlotColumns } from "./columns";
 import { type EndLabels, endLabels } from "./end-labels";
 import { chartAfterFonts, type FontFaceLike } from "./fonts";
+import { type ColumnsChart, levelEnds } from "./level-ends";
 import { drawingOf, init, textWidth } from "./lib";
 import { bringPoints, type LineTipModels, leadLines, lineTips } from "./line-tip";
 import { type ChartOption, type DrawMotion, drawableOption } from "./option";
 import { type ChartPick, listenPicks } from "./pick";
+import { type ChartPoint, listenPoints, pointAt } from "./point";
 import { sameOption, snapshot } from "./same-option";
-import { chartStyle, declaredTones } from "./style";
+import { chartStyle, declaredTones, inkOf } from "./style";
 import { type Unfolding, type UnfoldModels, unfold } from "./unfold";
 import type { ChartValues } from "./value-format";
 
@@ -33,6 +36,8 @@ export interface ChartSettings {
    * tooltip (`pick.ts`, ADR 0205). Without it, the chart does not listen to clicks.
    */
   onPick?: ((pick: ChartPick) => void) | undefined;
+  /** Each time another column is pointed at; `null` when none is (`point.ts`). */
+  onPoint?: ((point: ChartPoint | null) => void) | undefined;
 }
 
 export interface ChartHandle {
@@ -45,6 +50,8 @@ export interface ChartHandle {
   setTheme(theme: ChartTheme): void;
   /** Measures its box again. */
   resize(): void;
+  /** Points at a category as the cursor would; `null` stops pointing. */
+  point(index: number | null): void;
   dispose(): void;
 }
 
@@ -89,6 +96,22 @@ export function openChart(
   const models = () =>
     (chart as unknown as { getModel(): LineTipModels & UnfoldModels }).getModel();
   const measured = (text: string) => textWidth(text, `${font.size}px ${font.family}`);
+  const ends = levelEnds(chart as unknown as ColumnsChart, drawingOf(chart));
+  /** The ends of the lines go with them, frame by frame (`level-ends.ts`). */
+  const syncEnds = () =>
+    ends.sync((drawn.columns as PlotColumns | undefined) ?? null, {
+      font,
+      ink: inkOf(theme),
+      ground: declaredTones(theme).ground,
+    });
+  let following = false;
+  const keepEnds = () => {
+    if (!following && drawn.columns !== undefined) {
+      following = true;
+      chart.on("rendered", syncEnds);
+    }
+    syncEnds();
+  };
   const roomForEnds = () =>
     endLabels(shown, { width: chart.getWidth(), margin: theme.space, widthOf: measured });
   /**
@@ -104,6 +127,7 @@ export function openChart(
       widthOf: measured,
     });
     if (labels) chart.setOption(labels);
+    keepEnds();
   };
   /**
    * Draws the whole option. If its lines write a value at their end it is only left with the
@@ -135,6 +159,7 @@ export function openChart(
     if (tips.length > 0) clearTips = leadLines(drawingOf(chart), tips, settings.motion, arrived);
     else arrived();
   }
+  if (settings.onPoint) listenPoints(chart, settings.onPoint);
   // Whoever touches the chart wants what they see there: it ends up first, and only then does the
   // library look for the point. Half open, a part is not yet under the finger that goes for it.
   if (settings.onPick) {
@@ -170,6 +195,7 @@ export function openChart(
       chart.resize();
       fitLabels();
     },
+    point: (index) => pointAt(chart, index),
     dispose() {
       element?.removeEventListener("pointerdown", settle, { capture: true });
       settle();
