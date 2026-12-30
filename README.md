@@ -34,11 +34,12 @@ Lab and changes it as you talk. You get a draft to review, not a picture of a ch
   you choose whether it gets rows, only totals or no data at all.
 - **It drafts, you publish.** An agent cannot publish. Mixto Lab checks every change before saving it
   and tells the agent what to fix.
-- **Off until you turn it on.** An administrator turns agents on for a workspace, sets a daily limit and
-  sees every call they make.
+- **Off until you turn it on.** An administrator turns agents on for a workspace, creates and revokes
+  their keys, sets a daily limit and sees every call they make.
 
-One piece is still missing: the screen where you create the agent's key. Until it is there, you cannot
-connect an agent to your own installation.
+To connect yours, open **Settings → Agents**: you create a key there, and the screen gives you what to
+paste into your agent. It has to accept MCP servers over HTTP with a key in a header; signing in from
+the agent, without a key, does not exist yet.
 
 ## One page answers the next question too
 
@@ -128,8 +129,8 @@ Mixto Lab is under construction and has no published releases yet.
 - **The analyst is an early version.** It answers questions about the page you are reading, with the
   provider and key you set, and stays hidden until you set one. So far it has only been tested with a
   simulated model, not with a real provider.
-- **Agents cannot connect yet.** The tools they use to build pages work and are tested. The screen to
-  create their keys comes next.
+- **Agents connect with a key.** Only whoever manages a workspace can create one, for themselves.
+  Agents that only connect by signing in on a web page cannot connect yet.
 - **Later** come your own theme edited from the app, and alerts when a number moves.
 
 The [roadmap](docs/roadmap.md) says what works, what is missing and in which order it comes.

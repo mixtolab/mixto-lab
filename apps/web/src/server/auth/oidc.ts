@@ -229,7 +229,7 @@ export type OidcOutcome =
    * by its own clock. The session still has to be marked (`reidentify`).
    */
   | { kind: "reidentified"; userId: string; sessionId: string; ageSeconds: number; next: string }
-  /** `reauth` says the flow was to identify again: the person returns to their account. */
+  /** `reauth` says the flow was to identify again: `next` is the screen that asked for it. */
   | { kind: "rejected"; reason: OidcRejection; next: string; reauth?: true };
 
 export interface PendingLink {
@@ -246,6 +246,11 @@ export type ConfirmLinkResult =
 export interface ReauthRequest {
   userId: string;
   sessionId: string;
+  /**
+   * The screen that asked for it, to go back to it (ADR 0317). Without it, the account. It only
+   * counts on starting: it goes sealed as the `next` of the flow.
+   */
+  returnTo?: string;
 }
 
 /** Where the start of a flow was counted, to discount it if it ends in a sign-in (ADR 0133). */
@@ -510,8 +515,9 @@ export function createOidc({
    *
    * With `reauth` it is a flow to identify again from the account (ADR 0117): it asks the provider
    * for a new identification even if the person has their session open there (`prompt=login`, and
-   * `max_age=0`, with which the standard obliges to send `auth_time`), and the return always goes
-   * to the account.
+   * `max_age=0`, with which the standard obliges to send `auth_time`), and the return goes to the
+   * screen that asked for it (`returnTo`) or, if it does not say, to the account. `next` is not
+   * looked at.
    */
   async function begin(
     next: unknown,
@@ -565,7 +571,7 @@ export function createOidc({
           state,
           nonce,
           verifier,
-          next: reauth ? ACCOUNT_PATH : safeReturnPath(next),
+          next: safeReturnPath(reauth ? (reauth.returnTo ?? ACCOUNT_PATH) : next),
           exp: clock().getTime() + OIDC_FLOW_TTL_MS,
           ...(reauth ? { reauth: { userId: reauth.userId, sessionId: reauth.sessionId } } : {}),
           ...(start ? { start: start.flow } : {}),
@@ -728,8 +734,11 @@ export function createOidc({
    * prove an identification at most `REAUTH_WINDOW_MS` ago, measured with the provider's clock
    * (`identificationAge`). If the provider does not prove it, nothing changes.
    */
-  async function resolveReauth(identity: Identity, reauth: ReauthRequest): Promise<OidcOutcome> {
-    const next = ACCOUNT_PATH;
+  async function resolveReauth(
+    identity: Identity,
+    reauth: ReauthRequest,
+    next: string,
+  ): Promise<OidcOutcome> {
     const [linked] = await db
       .select({ userId: account.userId })
       .from(account)
@@ -779,7 +788,7 @@ export function createOidc({
     ): OidcOutcome => {
       logger.warn("auth.oidc.rejected", { reason, ...(reauth ? { reauth: true } : {}), ...detail });
       return reauth
-        ? { kind: "rejected", reason, next: ACCOUNT_PATH, reauth: true }
+        ? { kind: "rejected", reason, next, reauth: true }
         : { kind: "rejected", reason, next };
     };
     if (!isFlowState(flow)) return reject("flow_invalid", safeReturnPath(null));
@@ -837,7 +846,7 @@ export function createOidc({
           input.request,
         );
         return reauth
-          ? { kind: "rejected", reason: "rate_limited", next: ACCOUNT_PATH, reauth: true }
+          ? { kind: "rejected", reason: "rate_limited", next, reauth: true }
           : { kind: "rejected", reason: "rate_limited", next };
       }
       const denied = error instanceof client.AuthorizationResponseError;
@@ -857,7 +866,7 @@ export function createOidc({
       }
     };
     if (reauth) {
-      const outcome = await resolveReauth(identity, reauth);
+      const outcome = await resolveReauth(identity, reauth, next);
       if (outcome.kind === "rejected") return reject(outcome.reason, next);
       await refund();
       return outcome;
@@ -926,7 +935,7 @@ export function createOidc({
    *
    * If the database does not answer on marking, it does not mark either: it is noted through the
    * log, which does not write the values of the query (the cookie token goes among them), and the
-   * person returns to their account with the notice. If setting the cookie fails, the mark stays
+   * person returns to the screen that asked for it with the notice. If setting the cookie fails, the mark stays
    * made with a token nobody has: the person signs in again. It is noted, without the token.
    */
   async function reidentify(

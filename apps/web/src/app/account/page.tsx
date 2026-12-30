@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { FormPanel } from "@/components/form-panel";
+import { IdentifyPanel } from "@/components/identify-panel";
 import { PageHeader } from "@/components/page-header";
 import { buttonSecondary } from "@/components/state-panel";
 import { StatusChip } from "@/components/status-chip";
@@ -19,13 +20,7 @@ import { REAUTH_WINDOW_MS } from "@/server/auth/policy";
 import { sessionLimitsFrom } from "@/server/auth/session-lifecycle";
 import { getConfig } from "@/server/config";
 import { getDb } from "@/server/db";
-import {
-  CloseSessionButton,
-  IdentifyForm,
-  LocalePicker,
-  PasswordForm,
-  SessionsForm,
-} from "./account-forms";
+import { CloseSessionButton, LocalePicker, PasswordForm, SessionsForm } from "./account-forms";
 import { changePasswordAction, closeSessionsAction, identifyAction } from "./actions";
 
 export async function generateMetadata() {
@@ -170,36 +165,18 @@ export default async function AccountPage({
             </ul>
           </SessionsForm>
         ) : (
-          <div
-            data-section="identify"
-            className="flex flex-col gap-4 rounded-theme border bg-muted px-3 py-3 text-body"
-          >
-            <p>{t("sessions.identifyIntro", { minutes })}</p>
-            {reauth === "failed" ? (
-              <p
-                role="alert"
-                className="rounded-theme border border-danger px-3 py-2 text-body text-danger"
-              >
-                {t("sessions.identifyProviderFailed")}
-              </p>
-            ) : null}
-            {hasPassword ? <IdentifyForm action={identifyAction} /> : null}
-            {can.provider && oidc ? (
-              // A normal submission to the route that starts the sign-in with the provider (ADR
-              // 0058). It asks the provider for a new identification and comes back here, with this
-              // same session.
-              <form method="post" action={OIDC_START_PATH}>
-                <input type="hidden" name="purpose" value="reauth" />
-                <input type="hidden" name="next" value={ACCOUNT_PATH} />
-                <button type="submit" className={buttonSecondary}>
-                  {oidc.name
-                    ? t("sessions.identifyWithProvider", { name: oidc.name })
-                    : t("sessions.identifyWithProviderGeneric")}
-                </button>
-              </form>
-            ) : null}
-            {!hasPassword && !(can.provider && oidc) ? <p>{t("sessions.identifyNone")}</p> : null}
-          </div>
+          <IdentifyPanel
+            intro={t("sessions.identifyIntro", { minutes })}
+            failed={reauth === "failed" ? t("sessions.identifyProviderFailed") : null}
+            none={t("sessions.identifyNone")}
+            action={identifyAction}
+            password={hasPassword}
+            provider={
+              can.provider && oidc
+                ? { startPath: OIDC_START_PATH, returnTo: ACCOUNT_PATH, name: oidc.name ?? null }
+                : null
+            }
+          />
         )}
         {view.ok ? (
           <p className="text-caption text-muted-foreground">{t("sessions.renewedHint")}</p>

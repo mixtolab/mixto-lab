@@ -1255,6 +1255,32 @@ describe("volver a identificarse con el proveedor (SA-15, ADR 0117)", () => {
     expect(logLines.join("\n")).not.toContain(tokenOfCookies(fresh));
   });
 
+  it("goes back to the screen that asked for it, and only to one of this app (ADR 0317)", async () => {
+    const person = await linkedPerson();
+    const { identity } = person;
+    const from = async (returnTo: string, as = identity) => {
+      const here = await browserOf(person.email);
+      const started = await oidc.begin("/w/otra-parte", {
+        reauth: { userId: here.userId, sessionId: here.sessionId, returnTo },
+      });
+      const { searchParams } = provider.authorize(started.redirectTo, as);
+      const { flowCookie } = started;
+      const result = await finishOidcCallback(
+        { oidc, service, secure: false },
+        { params: searchParams, flowCookie, headers: here.cookies, address: null },
+      );
+      return result.location;
+    };
+    const screen = "/w/huerto/settings/agents#agents-connect";
+    expect(await from(screen)).toBe(screen);
+    expect(await from(screen, (await linkedPerson()).identity)).toBe(
+      "/w/huerto/settings/agents?reauth=failed#agents-connect",
+    );
+    for (const outside of ["https://otro.example/x", "//otro.example", "/\\otro.example"]) {
+      expect(await from(outside)).toBe("/");
+    }
+  });
+
   it("entrar con el proveedor no cuenta como volver a identificarse", async () => {
     const person = await linkedPerson();
     const started = await oidc.begin("/");

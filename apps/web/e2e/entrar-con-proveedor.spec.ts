@@ -264,3 +264,38 @@ test("cuenta sin contraseña: confirma con el proveedor, que tiene que identific
   await expect(otraPagina).toHaveURL(/\/login/);
   await otro.close();
 });
+
+test("confirming with the provider to create an agent's key goes back to that screen (ADR 0317)", async ({
+  page,
+}) => {
+  await page.goto("/login");
+  await page.getByRole("button", { name: BOTON }).click();
+  await esperarLaVuelta(page);
+  await page.getByLabel("Contraseña de tu cuenta").fill(PROPIETARIO.clave);
+  await page.getByRole("button", { name: "Enlazar y entrar" }).click();
+  await page.waitForURL(`**/w/${ESPACIO.direccion}`);
+
+  const agents = `/w/${ESPACIO.direccion}/settings/agents`;
+  const create = page.getByRole("button", { name: "Crear clave" });
+  await page.goto(agents);
+  // The provider does not confirm: back to the same screen, with the notice and without the form.
+  proveedor.tamper.ignoreReauth = true;
+  proveedor.signInAs({
+    sub: "ana-en-el-proveedor",
+    email: PROPIETARIO.correo,
+    emailVerified: true,
+    name: PROPIETARIO.nombre,
+    authenticatedAt: Math.floor(Date.now() / 1000) - 11 * 60,
+  });
+  await page.getByRole("button", { name: CONFIRMAR_CON_EL_PROVEEDOR }).click();
+  await page.waitForURL((url) => url.pathname === agents && url.search === "?reauth=failed");
+  await expect(page.getByText("Tu proveedor de identidad no confirmó que eres tú.")).toBeVisible();
+  await expect(create).toHaveCount(0);
+  delete proveedor.tamper.ignoreReauth;
+
+  await page.getByRole("button", { name: CONFIRMAR_CON_EL_PROVEEDOR }).click();
+  await page.waitForURL((url) => url.pathname === agents && url.search === "");
+  await page.getByLabel("Nombre de la clave").fill("Asistente de Ana");
+  await create.click();
+  await expect(page.getByLabel("Clave del agente", { exact: true })).toHaveValue(/^mixto_key_/);
+});

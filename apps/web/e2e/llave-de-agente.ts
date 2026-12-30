@@ -6,10 +6,10 @@ import { withDatabase } from "./db";
 import type { FlowsInstance } from "./env";
 
 /**
- * A key of whoever did the first start. There is no screen yet to create it (task 13). The door is
- * born switched off in each workspace (ADR 0281): by default it is turned on; with
- * `{ encender: false }` it is left as it was born, for the walkthrough that turns it on from the
- * screen.
+ * A key of whoever did the first start, without going through its screen (which `agent-keys.spec.ts`
+ * walks). The door is born switched off in each workspace (ADR 0281): by default it is turned on;
+ * with `{ encender: false }` it is left as it was born, for the walkthrough that turns it on from
+ * the screen.
  */
 export const crearLlaveDeAgente = (
   instance: FlowsInstance,

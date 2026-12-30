@@ -10,6 +10,8 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { identifyWithPassword } from "@/app/account/identify";
+import type { IdentifyState } from "@/app/account/types";
 import { workspaceHref } from "@/lib/nav";
 import {
   type FieldErrors,
@@ -18,13 +20,20 @@ import {
   workspaceSettingsSchema,
 } from "@/lib/workspace-settings";
 import { getWorkspaceContext, type WorkspaceContext } from "@/server/access";
-import { parseAgentSettings, updateAgentSettings } from "@/server/agent-settings";
+import {
+  createAgentKeyFromSettings,
+  parseAgentKeyForm,
+  parseAgentSettings,
+  updateAgentSettings,
+} from "@/server/agent-settings";
 import { removeAnalystSettings, saveAnalystSettings } from "@/server/analyst-settings";
-import { normalizeEmail, revokeUserSessions } from "@/server/auth";
+import { getPresentedSession, normalizeEmail, revokeUserSessions } from "@/server/auth";
 import { clientAddress } from "@/server/auth/address";
+import { revokeAgentGrant } from "@/server/auth/agent-grants";
 import { registerActionDenied } from "@/server/auth/denied";
 import { getOidc } from "@/server/auth/instance";
 import { createResetLinkAsAdmin, resetLink } from "@/server/auth/password-reset";
+import { LOGIN_PATH } from "@/server/auth/paths";
 import { PASSWORD_RESET_TTL_MS } from "@/server/auth/policy";
 import { getConfig } from "@/server/config";
 import { getDb } from "@/server/db";
@@ -54,7 +63,13 @@ export interface CloseSessionsState extends FormState {
   closed?: number;
 }
 
+export interface AgentKeyState extends FormState {
+  /** The key just created. It travels in this response only: nothing else has it whole. */
+  created?: { id: string; name: string; key: string };
+}
+
 const KNOWN_REASONS = new Set([
+  "tooManyKeys",
   "last_owner",
   "role_exceeds_actor",
   "target_exceeds_actor",
@@ -161,6 +176,72 @@ export async function updateAgentSettingsAction(
     await updateAgentSettings(getDb(), ctx.actor, ctx.workspace.id, settings);
   } catch (error) {
     return { errors: { form: await errorKey(error, "agent_settings.update", ctx) } };
+  }
+  revalidatePath(workspaceHref(ctx.workspace.slug, "/settings/agents"));
+  return { errors: {}, saved: true };
+}
+
+/**
+ * Creates a key for an agent of whoever asks (ADR 0317). The whole key goes only in this response.
+ * If the session has to confirm who it is again, nothing is created and the screen asks for it.
+ */
+export async function createAgentKeyAction(
+  slug: string,
+  _prev: AgentKeyState,
+  form: FormData,
+): Promise<AgentKeyState> {
+  const ctx = await getWorkspaceContext(slug);
+  const screen = workspaceHref(ctx.workspace.slug, "/settings/agents");
+  const parsed = parseAgentKeyForm({
+    name: text(form, "name"),
+    scope: text(form, "scope"),
+    expiresInDays: text(form, "expiresInDays"),
+  });
+  if (!parsed.ok) return { errors: parsed.errors };
+  const presented = await getPresentedSession();
+  if (!presented) redirect(`${LOGIN_PATH}?next=${encodeURIComponent(screen)}`);
+  try {
+    const { key, grant } = await createAgentKeyFromSettings(getDb(), ctx.actor, {
+      workspaceId: ctx.workspace.id,
+      session: { sessionId: presented.current.session.id, sessionToken: presented.token },
+      ...parsed.key,
+    });
+    revalidatePath(screen);
+    return { errors: {}, created: { id: grant.id, name: grant.name, key } };
+  } catch (error) {
+    if (isAppError(error) && error.details.reason === "identifyFirst") {
+      // The term ran out while the form was open: the screen is rebuilt and asks for it again.
+      revalidatePath(screen);
+      return { errors: {} };
+    }
+    return { errors: { form: await errorKey(error, "agent_grant.create", ctx) } };
+  }
+}
+
+/** Confirms with the password who is asking, to create keys for a few minutes (ADR 0117). */
+export async function identifyForAgentKeysAction(
+  slug: string,
+  _prev: IdentifyState,
+  form: FormData,
+): Promise<IdentifyState> {
+  const ctx = await getWorkspaceContext(slug);
+  return identifyWithPassword(form, workspaceHref(ctx.workspace.slug, "/settings/agents"));
+}
+
+/** Revokes a key: the next call of its agent does not get in. */
+export async function revokeAgentKeyAction(
+  slug: string,
+  _prev: FormState,
+  form: FormData,
+): Promise<FormState> {
+  const ctx = await getWorkspaceContext(slug);
+  try {
+    await revokeAgentGrant(getDb(), ctx.actor, {
+      workspaceId: ctx.workspace.id,
+      grantId: text(form, "grantId"),
+    });
+  } catch (error) {
+    return { errors: { form: await errorKey(error, "agent_grant.revoke", ctx) } };
   }
   revalidatePath(workspaceHref(ctx.workspace.slug, "/settings/agents"));
   return { errors: {}, saved: true };

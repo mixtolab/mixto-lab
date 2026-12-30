@@ -254,7 +254,8 @@
       "passwordChangedMeanwhile": "Your password just changed somewhere else. Type the current one again.",
       "noLocalPassword": "Your account has no password here: you sign in with the identity provider.",
       "ownSessions": "Your own sessions are signed out from your account.",
-      "theme_changed": "The theme changed while you were looking at it. Reload the page and review it again."
+      "theme_changed": "The theme changed while you were looking at it. Reload the page and review it again.",
+      "tooManyKeys": "You already have the maximum number of active keys in this workspace. Revoke one first."
     }
   },
   "connections": {
@@ -824,9 +825,10 @@
         "reasons": {
           "per_minute": "Too many per minute",
           "per_day": "Daily limit",
-          "agents_off": "Door turned off"
+          "agents_off": "Rejected: agents were turned off"
         },
-        "window": "Last 24 hours"
+        "window": "Last 24 hours",
+        "beforeTool": "did not reach any tool"
       },
       "activity": {
         "title": "Activity",
@@ -843,7 +845,8 @@
         "uncertain": "A draft may have been saved even though the call failed.",
         "older": "See older",
         "resultAll": "All results",
-        "grantAll": "All authorizations"
+        "grantAll": "All authorizations",
+        "agentsOff": "The answer was not delivered because agents were turned off while it ran."
       },
       "settingsTitle": "Switch and limits",
       "settingsIntro": "Who can come in and how much each authorization may ask for.",
@@ -866,6 +869,72 @@
         "questionsPerDay": "Questions per person and day",
         "questionsPerDayHint": "Empty: {count}.",
         "remove": "Remove the key"
+      },
+      "keys": {
+        "title": "Connect an agent",
+        "intro": "Create a key and paste it into your agent. The agent acts for you: it sees what you can see and never more than the key allows.",
+        "doorOff": "Agents are turned off in this workspace. You can create the key now, but it will not work until you <link>let agents in</link>.",
+        "identifyIntro": "A key works for months, so first confirm it's you. The confirmation lasts {minutes, plural, one {# minute} other {# minutes}}.",
+        "identifyFailed": "Your identity provider did not confirm it's you. Try again.",
+        "identifyNone": "You have no way to confirm it is you from here, so you cannot create a key with this account.",
+        "name": "Key name",
+        "nameHint": "To recognize it later. For example, the agent and the computer that will use it.",
+        "scope": "What the agent can do",
+        "scopes": {
+          "structure": "See what there is",
+          "data": "Read data",
+          "drafts": "Build pages"
+        },
+        "scopeHints": {
+          "structure": "The names of pages, datasets and columns. No values.",
+          "data": "The above, plus querying the datasets. Each connection decides whether it gives rows, only totals or nothing.",
+          "drafts": "The above, plus creating and changing page drafts. It cannot publish: that is up to a person."
+        },
+        "term": "Works for",
+        "termHint": "After that it stops working and you create another one.",
+        "days": "{days, plural, one {# day} other {# days}}",
+        "create": "Create key",
+        "creating": "Creating…",
+        "created": "The key <isolate>{name}</isolate> is ready. Copy it now: it will not be shown again.",
+        "key": "Agent key",
+        "putAway": "I copied it, hide it",
+        "copy": "Copy",
+        "copied": "Copied",
+        "copyLabel": "Copy: {what}",
+        "copyByHand": "The browser did not let us copy. Select the text and copy it yourself.",
+        "placeholder": "YOUR_KEY",
+        "guide": {
+          "title": "How to connect it",
+          "intro": "It works with any agent that accepts MCP servers over HTTP with a key in a header. Agents that only connect by signing in on a web page do not work yet.",
+          "add": "In your agent's settings, look for the MCP servers section and add a new one.",
+          "paste": "If it asks for a configuration file, paste this. If the file already has other servers, add only the “mixto” part.",
+          "config": "Configuration",
+          "fields": "If it asks for the details one by one, choose the HTTP type (sometimes called “Streamable HTTP”) and fill in these two:",
+          "address": "Address",
+          "header": "Value of the {header} header",
+          "try": "Restart the agent and ask it: “Describe my Mixto Lab workspace”. The call appears below, in the activity.",
+          "reach": "The agent has to be able to open that address from the computer or service where it runs."
+        },
+        "listTitle": "Keys created",
+        "empty": "There are no active keys.",
+        "ended": "Expired or revoked ({count})",
+        "status": {
+          "active": "Active",
+          "expired": "Expired",
+          "revoked": "Revoked"
+        },
+        "line": "{person} · {scope} · ends in {ending}",
+        "expiresAt": "Expires {when}",
+        "expiredAt": "Expired {when}",
+        "revokedAt": "Revoked {when}",
+        "lastUsed": "last used {when}",
+        "neverUsed": "never used",
+        "revoke": "Revoke",
+        "revokeLabel": "Revoke the key {name}",
+        "revokeConfirm": "Yes, revoke",
+        "revokeConfirmLabel": "Yes, revoke the key {name}",
+        "revoking": "Revoking…",
+        "cancel": "Cancel"
       }
     }
   },

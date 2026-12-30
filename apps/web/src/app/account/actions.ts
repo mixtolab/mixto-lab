@@ -20,18 +20,14 @@ import {
   PASSWORD_MIN_LENGTH,
   passwordErrorKey,
 } from "@/server/auth";
-import {
-  changeOwnPassword,
-  closeOwnSessions,
-  reidentifyWithPassword,
-  type SessionRef,
-} from "@/server/auth/account";
+import { changeOwnPassword, closeOwnSessions, type SessionRef } from "@/server/auth/account";
 import { clientAddress } from "@/server/auth/address";
 import { ACCOUNT_PATH, LOGIN_PATH } from "@/server/auth/paths";
 import { renderPasswordChangedMail } from "@/server/auth/reset-mail";
 import { getConfig } from "@/server/config";
 import { getDb } from "@/server/db";
 import { getMailer } from "@/server/mail";
+import { identifyWithPassword } from "./identify";
 import type { IdentifyState, PasswordState, SessionsState } from "./types";
 
 const passwordSchema = z
@@ -146,43 +142,13 @@ export async function changePasswordAction(
 
 /**
  * Identify again with the password, to see and close the sessions for a few minutes (SA-15, ADR
- * 0117). This session gets a new token: the new cookie goes in the response. Failures count on this
- * session, together with those of the password change.
+ * 0117).
  */
 export async function identifyAction(
   _previous: IdentifyState,
   form: FormData,
 ): Promise<IdentifyState> {
-  const current = await sessionOrSignIn();
-  const currentPassword = text(form, "currentPassword");
-  if (currentPassword === "") return { errors: { currentPassword: "required" } };
-  const config = getConfig();
-  const logger = createLogger({ level: config.LOG_LEVEL });
-  let result: Awaited<ReturnType<typeof reidentifyWithPassword>>;
-  try {
-    result = await reidentifyWithPassword(
-      { db: getDb(), logger, issueSessionCookie },
-      { ...current, currentPassword },
-    );
-  } catch (error) {
-    logger.error("auth.reidentify_failed", { error });
-    return { errors: { form: "unexpected" } };
-  }
-  if (!result.ok) {
-    switch (result.reason) {
-      case "wrong_password":
-        return { errors: { currentPassword: "wrongPassword" } };
-      case "too_many_attempts":
-        return { errors: {}, blockedMinutes: Math.ceil(result.retryAfterSeconds / 60) };
-      case "no_password":
-        return { errors: { form: "noLocalPassword" } };
-      case "session_closed":
-        return signInAgain();
-    }
-  }
-  // The screen is rebuilt, now with the list: it reads the new cookie (ADR 0112, point 3).
-  revalidatePath(ACCOUNT_PATH);
-  return { errors: {} };
+  return identifyWithPassword(form, ACCOUNT_PATH);
 }
 
 /**

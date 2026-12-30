@@ -18,12 +18,10 @@ Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), wit
 
 1. **Pages that always load.** The large datasets of a page already wait their turn instead of leaving a figure out. What is
    missing is using less memory for each one ([#15](https://github.com/mixtolab/mixto-lab/issues/15)).
-2. **Connecting your own agent.** The tools work, but the screen to create its key is missing
-   ([#29](https://github.com/mixtolab/mixto-lab/issues/29)).
-3. **A visual editor of pages.** Today a page is built from a gallery and by editing its document. What is missing is moving, resizing
+2. **A visual editor of pages.** Today a page is built from a gallery and by editing its document. What is missing is moving, resizing
    and configuring each piece by hand, undoing, and starting a page from the data
    ([#58](https://github.com/mixtolab/mixto-lab/issues/58)).
-4. **Refreshing on its own.** Saved datasets are refreshed by hand ([#59](https://github.com/mixtolab/mixto-lab/issues/59)). Schedules come first, and alerts and sending pages by email rest on them.
+3. **Refreshing on its own.** Saved datasets are refreshed by hand ([#59](https://github.com/mixtolab/mixto-lab/issues/59)). Schedules come first, and alerts and sending pages by email rest on them.
 
 ## By area
 
@@ -72,9 +70,9 @@ Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), wit
 ### Agents and the analyst
 
 - **Works:** 16 tools for an outside agent to read data and build page drafts, with the permissions of a person, limits, a switch and a log of
-  each call. The analyst answers about the page in view with the provider you choose, and leaves out any figure that is not in it.
+  each call. Whoever manages the workspace creates and revokes the keys in Settings → Agents, which also says how to connect. The analyst answers about the page in view with the provider you choose, and leaves out any figure that is not in it.
   It has only been tried with a simulated model.
-- **Missing:** the screen of the keys ([#29](https://github.com/mixtolab/mixto-lab/issues/29)), trying the analyst with a real provider, and knowing how old the data
+- **Missing:** signing in from the agent instead of pasting a key, keys for whoever does not manage the workspace, trying the analyst with a real provider, and knowing how old the data
   is ([#28](https://github.com/mixtolab/mixto-lab/issues/28)).
 - **To fix:** [#30](https://github.com/mixtolab/mixto-lab/issues/30), [#31](https://github.com/mixtolab/mixto-lab/issues/31) and
   [#42](https://github.com/mixtolab/mixto-lab/issues/42).

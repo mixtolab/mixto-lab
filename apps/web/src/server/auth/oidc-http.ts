@@ -4,7 +4,7 @@
  */
 
 import { OIDC_FLOW_TTL_MS, type Oidc, type OidcRejection } from "./oidc";
-import { ACCOUNT_PATH, LOGIN_PATH } from "./paths";
+import { ACCOUNT_PATH, LOGIN_PATH, safeReturnPath } from "./paths";
 import { requestInfoFrom } from "./security-log";
 import type { AuthService } from "./service";
 
@@ -12,10 +12,17 @@ import type { AuthService } from "./service";
 export const LINK_PATH = "/login/link";
 
 /**
- * Where whoever could not identify again with the provider returns to (ADR 0117): to their account,
- * with the notice. Their session stays as it was.
+ * Where whoever could not identify again with the provider returns to (ADR 0117): to the screen that
+ * asked for it (ADR 0317), with the notice. Their session stays as it was.
  */
-export const REAUTH_FAILED_PATH = `${ACCOUNT_PATH}?reauth=failed`;
+export function reauthFailedPath(returnTo: string): string {
+  // The base is only for reading the path: a path of this app is what goes in and what comes out.
+  const url = new URL(safeReturnPath(returnTo), "http://app.invalid");
+  url.searchParams.set("reauth", "failed");
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+/** The same, from the account. */
+export const REAUTH_FAILED_PATH = reauthFailedPath(ACCOUNT_PATH);
 
 /**
  * Names of the pass cookies. Over https they carry the prefix with which the browser demands that
@@ -234,7 +241,7 @@ export async function finishOidcCallback(
       },
     });
     return {
-      location: marked ? outcome.next : REAUTH_FAILED_PATH,
+      location: marked ? outcome.next : reauthFailedPath(outcome.next),
       cookies: [erase(names.flow), erase(names.link)],
       sessionCookies,
     };
@@ -249,7 +256,7 @@ export async function finishOidcCallback(
   }
   return {
     location: outcome.reauth
-      ? REAUTH_FAILED_PATH
+      ? reauthFailedPath(outcome.next)
       : loginPathWithError(loginErrorFor(outcome.reason), outcome.next),
     cookies: [erase(names.flow), erase(names.link)],
     sessionCookies: [],

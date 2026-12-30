@@ -254,7 +254,8 @@
       "passwordChangedMeanwhile": "Tu contraseña acaba de cambiar en otro lugar. Escribe la actual de nuevo.",
       "noLocalPassword": "Tu cuenta no tiene contraseña aquí: entras con el proveedor de identidad.",
       "ownSessions": "Tus propias sesiones se cierran desde tu cuenta.",
-      "theme_changed": "El tema cambió mientras lo mirabas. Recarga la página y revísalo de nuevo."
+      "theme_changed": "El tema cambió mientras lo mirabas. Recarga la página y revísalo de nuevo.",
+      "tooManyKeys": "Ya tienes el máximo de claves vigentes en este espacio. Revoca una primero."
     }
   },
   "connections": {
@@ -784,9 +785,9 @@
         "data_model_open_tables_changed": "Tablas abiertas de un modelo cambiadas",
         "data_model_measure_verified": "Medida verificada",
         "data_model_measure_unverified": "Marca de verificada quitada a una medida",
-        "agent_grant_created": "Llave para un agente creada",
-        "agent_grant_revoked": "Llave de un agente revocada",
-        "agent_grant_all_revoked": "Todas las llaves de agentes revocadas",
+        "agent_grant_created": "Clave para un agente creada",
+        "agent_grant_revoked": "Clave de un agente revocada",
+        "agent_grant_all_revoked": "Todas las claves de agentes revocadas",
         "dataset_saved_changed": "Modo guardado de un dataset cambiado",
         "dataset_saved_refreshed": "Copia guardada de un dataset refrescada",
         "theme_factory_accepted": "Tema de fábrica nuevo aceptado",
@@ -824,9 +825,10 @@
         "reasons": {
           "per_minute": "Demasiadas por minuto",
           "per_day": "Tope del día",
-          "agents_off": "Puerta apagada"
+          "agents_off": "Rechazada: los agentes estaban apagados"
         },
-        "window": "Últimas 24 horas"
+        "window": "Últimas 24 horas",
+        "beforeTool": "no llegó a ninguna herramienta"
       },
       "activity": {
         "title": "Actividad",
@@ -843,7 +845,8 @@
         "uncertain": "Pudo quedar un borrador guardado aunque la llamada falló.",
         "older": "Ver más antiguas",
         "resultAll": "Todos los resultados",
-        "grantAll": "Todas las autorizaciones"
+        "grantAll": "Todas las autorizaciones",
+        "agentsOff": "La respuesta no se entregó porque los agentes se apagaron mientras corría."
       },
       "settingsTitle": "Interruptor y límites",
       "settingsIntro": "Quién puede entrar y cuánto puede pedir cada autorización.",
@@ -866,6 +869,72 @@
         "questionsPerDay": "Consultas por persona al día",
         "questionsPerDayHint": "Vacío: {count}.",
         "remove": "Quitar la clave"
+      },
+      "keys": {
+        "title": "Conectar un agente",
+        "intro": "Crea una clave y pégala en tu agente. El agente actúa por ti: ve lo que tú puedes ver y nunca más de lo que permite la clave.",
+        "doorOff": "Los agentes están apagados en este espacio. Puedes crear la clave ahora, pero no funcionará hasta que <link>los dejes entrar</link>.",
+        "identifyIntro": "Una clave sirve durante meses, así que primero confirma que eres tú. La confirmación vale {minutes, plural, one {# minuto} other {# minutos}}.",
+        "identifyFailed": "Tu proveedor de identidad no confirmó que eres tú. Inténtalo de nuevo.",
+        "identifyNone": "Desde aquí no tienes cómo confirmar que eres tú, así que con esta cuenta no puedes crear una clave.",
+        "name": "Nombre de la clave",
+        "nameHint": "Para reconocerla después. Por ejemplo, el agente y el computador que la van a usar.",
+        "scope": "Qué puede hacer el agente",
+        "scopes": {
+          "structure": "Ver qué hay",
+          "data": "Leer datos",
+          "drafts": "Armar páginas"
+        },
+        "scopeHints": {
+          "structure": "Los nombres de las páginas, los datasets y las columnas. Ningún valor.",
+          "data": "Lo anterior y consultar los datasets. Cada conexión decide si entrega filas, solo totales o nada.",
+          "drafts": "Lo anterior y crear o cambiar borradores de páginas. No puede publicar: eso lo hace una persona."
+        },
+        "term": "Sirve por",
+        "termHint": "Pasado ese plazo deja de funcionar y creas otra.",
+        "days": "{days, plural, one {# día} other {# días}}",
+        "create": "Crear clave",
+        "creating": "Creando…",
+        "created": "La clave <isolate>{name}</isolate> está lista. Cópiala ahora: no se volverá a mostrar.",
+        "key": "Clave del agente",
+        "putAway": "Ya la copié, ocultarla",
+        "copy": "Copiar",
+        "copied": "Copiado",
+        "copyLabel": "Copiar: {what}",
+        "copyByHand": "El navegador no nos dejó copiar. Selecciona el texto y cópialo tú.",
+        "placeholder": "TU_CLAVE",
+        "guide": {
+          "title": "Cómo conectarlo",
+          "intro": "Sirve cualquier agente que acepte servidores MCP por HTTP con una clave en un encabezado. Los que solo se conectan iniciando sesión en una página web todavía no funcionan.",
+          "add": "En la configuración de tu agente, busca la sección de servidores MCP y agrega uno nuevo.",
+          "paste": "Si te pide un archivo de configuración, pega esto. Si el archivo ya tiene otros servidores, agrega solo la parte de «mixto».",
+          "config": "Configuración",
+          "fields": "Si te pide los datos uno por uno, elige el tipo HTTP (a veces se llama «Streamable HTTP») y completa estos dos:",
+          "address": "Dirección",
+          "header": "Valor del encabezado {header}",
+          "try": "Reinicia el agente y pídele: «Describe mi espacio de Mixto Lab». La llamada aparece más abajo, en la actividad.",
+          "reach": "El agente tiene que poder abrir esa dirección desde el computador o servicio donde corre."
+        },
+        "listTitle": "Claves creadas",
+        "empty": "No hay claves vigentes.",
+        "ended": "Vencidas o revocadas ({count})",
+        "status": {
+          "active": "Vigente",
+          "expired": "Vencida",
+          "revoked": "Revocada"
+        },
+        "line": "{person} · {scope} · termina en {ending}",
+        "expiresAt": "Vence el {when}",
+        "expiredAt": "Venció el {when}",
+        "revokedAt": "Revocada el {when}",
+        "lastUsed": "último uso el {when}",
+        "neverUsed": "sin usar",
+        "revoke": "Revocar",
+        "revokeLabel": "Revocar la clave {name}",
+        "revokeConfirm": "Sí, revocar",
+        "revokeConfirmLabel": "Sí, revocar la clave {name}",
+        "revoking": "Revocando…",
+        "cancel": "Cancelar"
       }
     }
   },

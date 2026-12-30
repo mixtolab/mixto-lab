@@ -14,7 +14,8 @@
  *
  * With `purpose=reauth` the flow is for identifying again from the account (ADR 0117): a session is
  * needed, and the person and that session go sealed in the flow cookie. The return marks that same
- * session; it does not open another.
+ * session; it does not open another. It goes back to the screen that asked for it (`next`), or to the
+ * account if the form does not say (ADR 0317).
  *
  * Each start is counted by the address of whoever asks (ADR 0133): past the cap of starts that did
  * not end in a sign-in, the person goes back to the sign-in screen with the usual notice and
@@ -34,7 +35,7 @@ import {
   oidcCookieAttributes,
   oidcCookieNames,
   providerHandoff,
-  REAUTH_FAILED_PATH,
+  reauthFailedPath,
 } from "@/server/auth/oidc-http";
 import { ACCOUNT_PATH, LOGIN_PATH, safeReturnPath } from "@/server/auth/paths";
 import { requestInfoFrom } from "@/server/auth/security-log";
@@ -79,15 +80,16 @@ export async function POST(request: NextRequest): Promise<Response> {
     return response;
   };
 
+  const returnTo = form.has("next") ? next : ACCOUNT_PATH;
   let reauth: ReauthRequest | undefined;
   if (form.get("purpose") === "reauth") {
-    // Identifying again belongs to a session: without it, to sign in, and then to the account.
+    // Identifying again belongs to a session: without it, to sign in, and then to that screen.
     const current = await getSession();
-    if (!current) return goTo(`${LOGIN_PATH}?next=${encodeURIComponent(ACCOUNT_PATH)}`);
-    reauth = { userId: current.user.id, sessionId: current.session.id };
+    if (!current) return goTo(`${LOGIN_PATH}?next=${encodeURIComponent(returnTo)}`);
+    reauth = { userId: current.user.id, sessionId: current.session.id, returnTo };
   }
   const failed = (): Response =>
-    goTo(reauth ? REAUTH_FAILED_PATH : loginPathWithError("oidc_failed", next));
+    goTo(reauth ? reauthFailedPath(returnTo) : loginPathWithError("oidc_failed", next));
 
   let started: Awaited<ReturnType<typeof oidc.begin>>;
   try {
@@ -98,7 +100,9 @@ export async function POST(request: NextRequest): Promise<Response> {
   } catch (error) {
     if (error instanceof OidcRateLimitedError) {
       // The security log noted it; the person sees the limit notice.
-      return goTo(reauth ? REAUTH_FAILED_PATH : loginPathWithError("oidc_rate_limited", next));
+      return goTo(
+        reauth ? reauthFailedPath(returnTo) : loginPathWithError("oidc_rate_limited", next),
+      );
     }
     // The provider does not answer or its description does not serve: whoever operates knows it,
     // not the person.
