@@ -25,12 +25,12 @@ Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), wit
 3. **A visual editor of pages.** Today a page is built from a gallery and by editing its document. What is missing is moving, resizing
    and configuring each piece by hand, undoing, and starting a page from the data
    ([#58](https://github.com/mixtolab/mixto-lab/issues/58)).
-4. **[A builder inside the app](https://github.com/mixtolab/mixto-lab/milestone/5).** Ask for a
-   [plan](https://github.com/mixtolab/mixto-lab/issues/74), then review and undo changes to
-   [pages](https://github.com/mixtolab/mixto-lab/issues/75),
-   [SQL datasets](https://github.com/mixtolab/mixto-lab/issues/76) and
-   [data models](https://github.com/mixtolab/mixto-lab/issues/77).
-   [Review related drafts](https://github.com/mixtolab/mixto-lab/issues/78) before publishing each one yourself.
+4. **[A builder inside the app](https://github.com/mixtolab/mixto-lab/milestone/5).** Start with a
+   [plan](https://github.com/mixtolab/mixto-lab/issues/74) and
+   [pages](https://github.com/mixtolab/mixto-lab/issues/75) over published datasets.
+   Add [relations and measures](https://github.com/mixtolab/mixto-lab/issues/77), then
+   [SQL datasets](https://github.com/mixtolab/mixto-lab/issues/76).
+   [Try the whole chain of drafts](https://github.com/mixtolab/mixto-lab/issues/78) and see the result before publishing in one review.
    See the [accepted design](builder.md).
 5. **Refreshing on its own.** Saved datasets are refreshed by hand ([#59](https://github.com/mixtolab/mixto-lab/issues/59)). Schedules come first, and alerts and sending pages by email rest on them.
 
