@@ -31,20 +31,25 @@ If it finishes, starts or changes the order of something in the [roadmap](docs/r
 
 ## Run the test gate before you push
 
-Before you open a pull request, or push test changes to one, run the gate on your machine, taken
-from `main` as CI does. Write the description in a file, commit, and run from the root:
+Before you open a pull request, or push test changes to one, run the short check of the gate on your
+machine ([ADR 0327](docs/adr/0327-a-short-check-before-pushing.md)). Write the description in a file,
+with its `compuerta` block if you have one, commit, and run from the root:
 
 ```sh
-git fetch origin && git merge origin/main
-git show origin/main:scripts/compuerta/lanzador.sh | sh -s -- . origin/main --cuerpo <description file>
+git fetch origin && git merge origin/main && pnpm install
+git show origin/main:scripts/compuerta/lanzador.sh | COMPUERTA_PARALELO=1 sh -s -- . origin/main --short --cuerpo <description file>
 ```
 
-The pull request is born with its `compuerta` block complete and with no declaration left over. It
-needs the services of `.github/test-services.yaml` running and their variables set, as in
-`.github/workflows/ci.yml`. Today it runs every test of the repository.
+It prints the declarations that are missing, with the line to paste, and the ones left over. The pull
+request is born with its block complete. A test of `main` that fails with your code is first a possible
+bug: declare it only if the change of behavior is on purpose, with the true reason.
 
-A test of `main` that fails with your code is first a possible bug. Declare it only if the change of
-behavior is on purpose, with the true reason.
+It needs Docker and the services of the tests it runs; if one is missing it says which and runs
+nothing. Start them with `docker compose -f .github/test-services.yaml up -d --wait <names>` and export
+their variables as `.github/workflows/ci.yml` does.
+
+It is not the gate's result: it does not run the tests your pull request leaves alone. CI runs the
+whole gate.
 
 ## Reference screenshots
 
