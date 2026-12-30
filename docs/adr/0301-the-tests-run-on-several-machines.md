@@ -68,5 +68,13 @@ gate still comes from main, in the parts too.
   package is given. That is why the parts run them too.
 - A pull request uses up to 18 jobs, and the account runs 20 at a time: with three open at once,
   some wait.
-- The seconds of each package in `reparto.mjs` only balance the parts. If they grow old, one part
-  takes longer; nothing is left out.
+- `reparto.mjs` knows the seconds of the slow test files, and works out from them how long each run or
+  slice takes: what its slowest file does, or all of them in turns if that is more. They only balance
+  the parts. If they grow old, one part takes longer; nothing is left out. Each part writes in its log
+  what every unit took and what was expected of it.
+- Until 2026-12-29 every slice of a package counted the same, and those of `apps/web` go from 20 to 170
+  seconds. In pull request 52 one machine worked for 33 minutes and another for 18. Handing out again the
+  times measured in four runs, the longest part goes from 33 to 25 minutes, from 16 to 13, from 13 to 9
+  and from 11 to 7.
+- The longest test is one of the scripts, whose turn comes when the machines are already full. Its place is
+  set aside at the start (`plan`), and the rest is handed out around it.
