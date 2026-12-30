@@ -1,0 +1,115 @@
+# Roadmap
+
+What Mixto Lab does today, what comes next and what comes later. Checked against the code on December 29, 2026.
+
+There are no dates: this is the order, and it can change. Each thing to fix or to build in detail is an
+[issue](https://github.com/mixtolab/mixto-lab/issues), and the reasoning behind what was decided is in the
+[decision records](adr/README.md). Whoever finishes something of this page updates it in the same pull request.
+
+## Now
+
+| What                                                                                                           | Where                                                  |
+| -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| A summary table is checked against its detail before a figure comes out of it                                  | [#33](https://github.com/mixtolab/mixto-lab/issues/33) |
+| A comparison with another period no longer fails when the rows do not fit, and says why when it cannot be done | [#16](https://github.com/mixtolab/mixto-lab/issues/16) |
+
+## Next, in this order
+
+Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), with its issues.
+
+1. **Pages that always load.** On a small installation, a page with three large datasets can leave a figure out
+   ([#15](https://github.com/mixtolab/mixto-lab/issues/15)). Then measure the speed from end to end and write it down
+   ([#27](https://github.com/mixtolab/mixto-lab/issues/27)).
+2. **Connecting your own agent.** The tools work, but the screen to create its key is missing
+   ([#29](https://github.com/mixtolab/mixto-lab/issues/29)).
+3. **A visual editor of pages.** Today a page is built from a gallery and by editing its document. What is missing is moving, resizing
+   and configuring each piece by hand, undoing, and starting a page from the data
+   ([#58](https://github.com/mixtolab/mixto-lab/issues/58)).
+4. **Refreshing on its own.** Saved datasets are refreshed by hand ([#59](https://github.com/mixtolab/mixto-lab/issues/59)). Schedules come first, and alerts and sending pages by email rest on them.
+
+## By area
+
+### Connecting data
+
+- **Works:** PostgreSQL, MySQL, MariaDB, SQL Server, MongoDB, BigQuery, online spreadsheets, JSON web services, and CSV, Excel or JSON files, uploaded
+  or read from a link. Catalog, limits for each connection, long queries in the background, and cancelling them.
+- **Missing:** signing in to pick a spreadsheet ([#9](https://github.com/mixtolab/mixto-lab/issues/9)), Redshift, and sources inside a
+  private network.
+- **To fix:** forms that say which setting is wrong ([#6](https://github.com/mixtolab/mixto-lab/issues/6)), and
+  [#5](https://github.com/mixtolab/mixto-lab/issues/5), [#8](https://github.com/mixtolab/mixto-lab/issues/8),
+  [#10](https://github.com/mixtolab/mixto-lab/issues/10), [#11](https://github.com/mixtolab/mixto-lab/issues/11),
+  [#12](https://github.com/mixtolab/mixto-lab/issues/12) and [#13](https://github.com/mixtolab/mixto-lab/issues/13).
+
+### Datasets
+
+- **Works:** SQL with parameters, versions, cache, saved copies that change all at once, datasets that read from others, and
+  sensitive or hidden columns.
+- **Missing:** scheduled refresh, bringing only what is new, and building a query without writing SQL.
+- **To fix:** changes that are lost in some tabs ([#20](https://github.com/mixtolab/mixto-lab/issues/20)), columns without a name
+  ([#21](https://github.com/mixtolab/mixto-lab/issues/21)) and the cache ([#14](https://github.com/mixtolab/mixto-lab/issues/14)).
+
+### The data model
+
+- **Works:** relations between tables, measures with a name, formulas, comparing periods, verified measures, versions, and summary tables that
+  the model picks by itself.
+- **Missing:** the parts that can only be edited outside the screen ([#32](https://github.com/mixtolab/mixto-lab/issues/32)), a glossary, and
+  seeing what uses each measure.
+- **To fix:** clearer errors in the formula editor ([#34](https://github.com/mixtolab/mixto-lab/issues/34) and
+  [#43](https://github.com/mixtolab/mixto-lab/issues/43)).
+
+### Pages
+
+- **Works:** figures, tables, rankings and charts, filters that move the whole page, going to another page with the context, sections and tabs, phones,
+  light and dark, favorites, sharing the address, and versions that are published and restored.
+- **Missing:** a pivot table and other widgets ([#22](https://github.com/mixtolab/mixto-lab/issues/22)); going from a total to its
+  detail ([#25](https://github.com/mixtolab/mixto-lab/issues/25)); saved views, full screen, maps and timelines
+  ([#26](https://github.com/mixtolab/mixto-lab/issues/26)); exporting to CSV, Excel and image
+  ([#23](https://github.com/mixtolab/mixto-lab/issues/23)); and everything that can be done with the keyboard
+  ([#24](https://github.com/mixtolab/mixto-lab/issues/24)).
+- **To fix:** charts ([#18](https://github.com/mixtolab/mixto-lab/issues/18)), page documents
+  ([#17](https://github.com/mixtolab/mixto-lab/issues/17)) and small defects of the screens
+  ([#19](https://github.com/mixtolab/mixto-lab/issues/19) and [#35](https://github.com/mixtolab/mixto-lab/issues/35)).
+- **Later:** your own colors, logo and type, edited from the app; and exploring the data without being an editor.
+
+### Agents and the analyst
+
+- **Works:** 16 tools for an outside agent to read data and build page drafts, with the permissions of a person, limits, a switch and a log of
+  each call. The analyst answers about the page in view with the provider you choose, and leaves out any figure that is not in it.
+  It has only been tried with a simulated model.
+- **Missing:** the screen of the keys ([#29](https://github.com/mixtolab/mixto-lab/issues/29)), trying the analyst with a real provider, and knowing how old the data
+  is ([#28](https://github.com/mixtolab/mixto-lab/issues/28)).
+- **To fix:** [#30](https://github.com/mixtolab/mixto-lab/issues/30), [#31](https://github.com/mixtolab/mixto-lab/issues/31) and
+  [#42](https://github.com/mixtolab/mixto-lab/issues/42).
+- **Later:** the analyst queries the model on its own, answers with charts, keeps its conversations, and builds pages inside the app.
+
+### Permissions and operation
+
+- **Works:** a role for each person, sign-in with an identity provider, an audit log, and encrypted secrets.
+- **Missing:** rules that decide which rows each person sees, edited from the screen. Today they are applied, but they are not written there.
+- **Later:** roles of your own, alerts, sending pages, spending limits, how much each page is used, and moving the configuration to another installation.
+
+### Installing it
+
+- **Works:** a server with one command, HTTPS and a daily backup; serverless; and a preview of a desktop app for Macs with an Apple chip, which
+  updates itself.
+- **Missing:** the desktop app for Windows and Linux, opening a server from it (which is what phones need), and Apple's signature.
+- **Later:** published versions of the server, a second factor, SAML, and separate environments to try and to publish.
+
+### Writing and sharing outside
+
+Not started: tables that are edited from a page, buttons that do something in another system, public links, pages inside another site,
+comments and translated content.
+
+## The project itself
+
+Unstable tests ([#36](https://github.com/mixtolab/mixto-lab/issues/36)), tests that are missing
+([#37](https://github.com/mixtolab/mixto-lab/issues/37)), and the tools of whoever contributes
+([#38](https://github.com/mixtolab/mixto-lab/issues/38) and [#7](https://github.com/mixtolab/mixto-lab/issues/7)). The names of many tests are still in Spanish.
+
+## What it will not do
+
+- **Write in your sources.** Mixto Lab only reads them.
+- **Send us anything.** Each installation is of whoever installs it, and we do not host one.
+- **Notebooks of Python or R,** or data that change every second.
+
+Security flaws are not listed here. They are reported [privately](../SECURITY.md) and told along with their fix.
