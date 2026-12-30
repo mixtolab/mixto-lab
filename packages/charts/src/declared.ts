@@ -20,6 +20,8 @@
  *   grows is not always good (ADR 0335).
  * - `xAxis.rest` or `yAxis.rest`: which category gathers the others, and how it is drawn.
  * - `series[i].lastValue: true`, on a line: its last value is written at its end.
+ * - `series[i].leadName`, on a line of a plot with columns: the name it says on its first stretch,
+ *   from the edge to its first point (ADR 0333).
  * - `series[i].spacer: true`, on stacked bars and without a name: it only holds up those that go on
  *   top (the base of a waterfall). It is not painted, does not respond to the cursor, does not
  *   appear in the tooltip, in the legend or in the screen reader summary.
@@ -51,6 +53,12 @@ export const CONTINUES = "mxContinues";
 
 /** The key with which a comparison series asks for the color of the series right before. */
 export const FOLLOWS = "mxFollows";
+
+/** The background of a chart that does not paint it: the ring of a point is of its color. */
+export const GROUND = "mxGround";
+
+/** The name a line says on its first stretch, in a plot with columns (`columns.ts`). */
+export const LEAD_NAME = "mxLeadName";
 
 /** The key with which a series says which color of the palette it takes. */
 export const PLACE = "mxPlace";
@@ -99,6 +107,8 @@ export interface DeclaredTones {
   readonly guide: string;
   readonly up: string;
   readonly down: string;
+  /** The background the chart goes on. */
+  readonly ground: string;
 }
 
 /** Each bar with the color of its side of zero, and its tip rounded on that side. */
@@ -155,6 +165,7 @@ export function drawDeclared(series: Dict, tones?: DeclaredTones, horizontal = f
     bySign,
     upIs,
     lastValue,
+    leadName,
     spacer,
     labelShows: _written,
     shareStack: _drawn,
@@ -174,6 +185,7 @@ export function drawDeclared(series: Dict, tones?: DeclaredTones, horizontal = f
     ...(bar && tones ? quietRest(rest, tones) : {}),
     ...(palettePlace === undefined ? {} : { [PLACE]: palettePlace }),
     ...toned,
+    ...(leadName === undefined ? {} : { [LEAD_NAME]: leadName }),
     ...(goalLine === true && tones ? { showSymbol: false } : {}),
     ...(lastValue === true
       ? {
@@ -196,6 +208,8 @@ export function drawDeclared(series: Dict, tones?: DeclaredTones, horizontal = f
           }),
           itemStyle: over(toned?.itemStyle, { opacity: chartScale.comparedOpacity }),
           showSymbol: false,
+          // Gray, it still fills if it asked to: the two fills tell which one is over the other.
+          ...(rest.areaStyle === undefined ? {} : { areaStyle: rest.areaStyle }),
           [FOLLOWS]: true,
         }
       : {}),

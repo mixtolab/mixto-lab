@@ -1,0 +1,152 @@
+/**
+ * A plot that shares its columns with a table (ADR 0333): each point falls in the middle of its
+ * column, the lines get to both edges and say their names without meeting. The drawing is looked
+ * at, not the option.
+ */
+import { chartTheme, factoryTheme } from "@mixto/core";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { openChart } from "./chart";
+import { namePlaces } from "./level-ends";
+import { type ChartOption, ChartOptionError, checkChartOption } from "./option";
+import type { ChartPoint } from "./point";
+import { SVG_SURFACE, svgOf, withTooltip } from "./testing/draw";
+import { MARKED } from "./testing/marked-values";
+
+let restore: () => void;
+beforeAll(() => {
+  restore = withTooltip();
+});
+afterAll(() => restore());
+
+const theme = chartTheme(factoryTheme, "light", "card");
+const START = 100;
+const WIDTH = 700;
+const COLUMN = (WIDTH - START) / 4;
+const middle = (index: number) => START + COLUMN * (index + 0.5);
+
+const option = (series: readonly object[], more: object = {}): ChartOption => ({
+  columns: { start: START, inset: 16 },
+  tooltip: { trigger: "axis" },
+  xAxis: { type: "category", data: ["a", "b", "c", "d"] },
+  yAxis: { type: "value" },
+  series: series.map((one) => ({ type: "line" as const, ...one })),
+  ...more,
+});
+
+function open(drawn: ChartOption, onPoint?: (point: ChartPoint | null) => void) {
+  const settings = { theme, option: drawn, values: MARKED, language: "en", motion: false } as const;
+  return openChart(null, { ...settings, onPoint }, { ...SVG_SURFACE, width: WIDTH });
+}
+
+interface Piece {
+  readonly type: string;
+  readonly shape: Record<string, number> & { points?: ArrayLike<number> };
+  readonly style: { text?: string; stroke?: string; fill?: string; x?: number; y?: number };
+}
+const piecesOf = ({ chart }: ReturnType<typeof open>) =>
+  chart.getZr().storage.getDisplayList(true) as unknown as Piece[];
+const level = (opened: ReturnType<typeof open>) =>
+  piecesOf(opened)
+    // The lines of a scale go from one margin to the other, and never up to an edge.
+    .filter(({ type, shape }) => type === "line" && (shape.x1 === 0 || shape.x2 === WIDTH))
+    .map(({ shape }) => [shape.x1, shape.x2]);
+
+describe("a plot that shares its columns with a table", () => {
+  it("puts each point in the middle of its column, with nothing written around", () => {
+    const opened = open(option([{ data: [1, 3, 2, 4] }]));
+    const line = piecesOf(opened).find(({ type }) => type === "ec-polyline");
+    const xs = Array.from(line?.shape.points ?? []).filter((_, at) => at % 2 === 0);
+    expect(xs.map(Math.round)).toEqual([0, 1, 2, 3].map(middle).map(Math.round));
+    expect(svgOf(opened.chart)).not.toContain("<text");
+    opened.handle.dispose();
+  });
+
+  it("takes a line to both edges, and not to one it does not reach", () => {
+    const whole = open(option([{ data: [1, 3, 2, 4] }]));
+    expect(level(whole)).toEqual([
+      [0, middle(0)],
+      [middle(3), WIDTH],
+    ]);
+    const short = open(option([{ data: [null, 3, 2, null] }]));
+    expect(level(short)).toEqual([]);
+    whole.handle.dispose();
+    short.handle.dispose();
+  });
+
+  it("follows the data and the width, and goes when the plot has no columns", () => {
+    const opened = open(option([{ data: [1, 3, 2, 4] }]));
+    opened.handle.setOption(option([{ data: [null, 3, 2, 4] }]));
+    expect(level(opened)).toEqual([[middle(3), WIDTH]]);
+    const { columns: _none, ...plain } = option([{ data: [1, 3, 2, 4] }]);
+    opened.handle.setOption(plain as ChartOption);
+    expect(level(opened)).toEqual([]);
+    opened.handle.dispose();
+  });
+
+  it("says the name of each line on its first stretch", () => {
+    const opened = open(
+      option([
+        { name: "now", data: [4, 3, 2, 4], leadName: "Now" },
+        { name: "before", data: [2, 3, 2, 4], leadName: "Before", compared: true, muted: true },
+      ]),
+    );
+    const said = piecesOf(opened).filter(({ style }) => style.text !== undefined);
+    expect(said.map(({ style }) => style.text)).toEqual(["Now", "Before"]);
+    opened.handle.dispose();
+  });
+
+  it("tells which column is pointed at, where it is and where the lines go", () => {
+    const seen: (ChartPoint | null)[] = [];
+    const opened = open(option([{ data: [1, 3, 2, 4] }]), (point) => seen.push(point));
+    opened.handle.point(2);
+    opened.handle.point(2);
+    opened.handle.point(null);
+    expect(seen.map((point) => point?.index ?? null)).toEqual([2, null]);
+    expect(seen[0]?.x).toBeCloseTo(middle(2), 0);
+    expect(seen[0]?.marks).toHaveLength(4);
+    opened.handle.dispose();
+  });
+
+  it("picks the column under the pointer, also without a point of a line there", async () => {
+    const picks: unknown[] = [];
+    const data = [1, null, 2, 4].map((value, row) => ({ value, row }));
+    const settings = { theme, option: option([{ data }]), values: MARKED, language: "en" } as const;
+    const { chart, handle } = openChart(
+      null,
+      { ...settings, motion: false, onPick: (pick) => picks.push(pick) },
+      { ...SVG_SURFACE, width: WIDTH },
+    );
+    for (const offsetX of [middle(1), WIDTH + 50]) {
+      chart.getZr().trigger("click", { offsetX, offsetY: 200 });
+      await Promise.resolve();
+    }
+    expect(picks).toEqual([{ row: 1, series: null }]);
+    handle.dispose();
+  });
+
+  it("rejects what has no columns to share", () => {
+    const series = [{ data: [1] }];
+    for (const bad of [
+      option(series, { columns: { start: -1, inset: 0 } }),
+      option(series, { columns: { start: 10 } }),
+      option(series, { xAxis: { type: "time" } }),
+      option(series, { yAxis: [{ type: "value" }, { type: "value" }] }),
+      option([{ type: "scatter", data: [[1, 1]] }]),
+      option([{ type: "bar", data: [1], leadName: "Name" }]),
+    ]) {
+      expect(() => checkChartOption(bad)).toThrow(ChartOptionError);
+    }
+  });
+});
+
+describe("where the names of the lines go", () => {
+  const SIZE = 12;
+  it("the one on top over its line and the other one under its own", () => {
+    expect(namePlaces([{ y: 60 }, { y: 50 }], SIZE, 200)).toEqual([66, 32]);
+  });
+  it("without room under it, both over and one over the other", () => {
+    const [low = 0, high = 0] = namePlaces([{ y: 98 }, { y: 95 }], SIZE, 100);
+    expect(low + SIZE).toBeLessThanOrEqual(98);
+    expect(high + SIZE).toBeLessThanOrEqual(low);
+  });
+});

@@ -30,6 +30,9 @@ since the preview drew the saved version, trying something out meant saving a ve
 - **Only what changed is asked for again.** Each widget carries a fingerprint of what it asks for: a
   new color runs no query. While the answer arrives, the widget keeps what it shows. There is one
   request for the drawing at a time and, behind it, only the last thing written.
+- **The viewer of a published page does not download the editor.** The mark of the chosen widget, its
+  button and the wait that keeps what is seen live with the editor, which hands them to the viewer:
+  the viewer's first load has a size budget.
 - **What cannot be drawn leaves the page as it was**, and says so. An entry with a missing part (a
   band without its end) stays in the panel until it is complete.
 - **Changing is changing the document**, as with the gallery. A value equal to the factory one is not

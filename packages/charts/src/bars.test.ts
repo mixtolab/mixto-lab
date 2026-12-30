@@ -2,7 +2,7 @@
  * Bars as they are painted (ADR 0335): that they are seen however many there are, and
  * how what gathers the others is told apart. All is measured on the drawing, in pixels.
  */
-import { chartTheme, contrastRatio, createFormatter, factoryTheme } from "@mixto/core";
+import { chartTheme, createFormatter, factoryTheme } from "@mixto/core";
 import { describe, expect, it } from "vitest";
 import { type ChartOption, ChartOptionError, drawableOption } from "./option";
 import { declaredTones } from "./style";
@@ -49,6 +49,9 @@ const bar = (data: readonly (number | null)[], more: Record<string, unknown> = {
 });
 
 const said = (texts: readonly PaintedText[]) => texts.map((one) => one.text);
+
+const touches = (a: PaintedBox, b: PaintedBox) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
 describe("the air between bars", () => {
   const many = (count: number, more: Record<string, unknown> = {}) =>

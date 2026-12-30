@@ -18,6 +18,7 @@
  */
 import type { init } from "./lib";
 import type { ChartOption } from "./option";
+import { pointedAt } from "./point";
 
 /** What the click on a point delivers. */
 export interface ChartPick {
@@ -108,7 +109,16 @@ export function listenPicks(
     shown = tipPoints(event);
   });
   chart.on("hideTip", () => {
-    shown = [];
+    if (option().columns === undefined) shown = [];
+  });
+  // A plot with columns has no tooltip of the library (`columns.ts`): its pointer says the column.
+  chart.on("updateAxisPointer", (event: unknown) => {
+    if (option().columns === undefined) return;
+    const dataIndex = pointedAt(event);
+    shown =
+      dataIndex === null
+        ? []
+        : option().series.map((_, seriesIndex) => ({ seriesIndex, dataIndex }));
   });
 
   // The surface tells of the click before the library says whether it fell on a point: the category

@@ -9,6 +9,7 @@
  * again.
  */
 import { chartScale } from "@mixto/core";
+import { FOLLOWS, GROUND } from "./declared";
 
 interface PointStyle {
   opacity?: number;
@@ -20,7 +21,7 @@ interface PointStyle {
 export interface LineAreaModels {
   eachSeriesByType(
     type: "line",
-    each: (series: { option: { areaStyle?: object | null } }) => void,
+    each: (series: { option: { areaStyle?: object | null; readonly [FOLLOWS]?: unknown } }) => void,
   ): void;
 }
 
@@ -33,13 +34,15 @@ export function softenLineAreas(models: LineAreaModels): void {
     const area = series.option.areaStyle;
     if (area === undefined || area === null) return;
     // A new object: the one there is that of the widget option.
-    series.option.areaStyle = { ...area, opacity: chartScale.areaOpacity };
+    // What it is compared with goes behind: half as much, so the two are told apart where they cross.
+    const share = series.option[FOLLOWS] === true ? 0.5 : 1;
+    series.option.areaStyle = { ...area, opacity: chartScale.areaOpacity * share };
   });
 }
 
 /** What is used of the library's model. */
 export interface LineEndModels {
-  get(key: "backgroundColor"): unknown;
+  get(key: "backgroundColor" | typeof GROUND): unknown;
   eachSeriesByType(
     type: "line",
     each: (series: {
@@ -67,7 +70,7 @@ function lastWithValue(count: number, valueAt: (index: number) => unknown): numb
 }
 
 export function showLineEnds(models: LineEndModels): void {
-  const background = models.get("backgroundColor");
+  const background = models.get(GROUND) ?? models.get("backgroundColor");
   models.eachSeriesByType("line", (series) => {
     const data = series.getData();
     const valueDimension = data.mapDimension(series.getBaseAxis().dim === "x" ? "y" : "x");

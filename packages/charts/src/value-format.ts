@@ -123,6 +123,13 @@ interface Axis {
 }
 
 /** The type of an axis, with the same default rules as the library. */
+/** A shape, abbreviated if the axis it goes beside is. A year or a code never is. */
+function shortenedLike(shape: ValueFormat, axis: ValueFormat | null): ValueFormat {
+  if (!axis || !("compact" in axis) || !axis.compact || !("compact" in shape)) return shape;
+  if ("grouping" in shape && shape.grouping === false) return shape;
+  return { ...shape, compact: true, decimals: axis.decimals };
+}
+
 function axisType(axis: Dict): string {
   if (typeof axis.type === "string") return axis.type;
   return axis.data === undefined ? "value" : "category";
@@ -374,6 +381,12 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
       return own(value);
     };
 
+    /** Writes the last value of a line, which goes beside the marks of its axis. */
+    const ending = (axis: Axis) => {
+      const written = write.of(shortenedLike(shape, axis.shape));
+      return (params: Dict) => written(pick(params, valueDim, valueDim === "x" ? 0 : 1));
+    };
+
     /** The parts of a value that arrives whole, without knowing which dimension each one is of. */
     const parts = (value: unknown): string[] => {
       if (!Array.isArray(value)) return [own(value)];
@@ -382,9 +395,17 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
       return value.map((part) => own(part));
     };
 
+    /** What is said of a value the drawing has no place for (`said`, `widgets-kit/series.ts`). */
+    const unplaced = (index: number): string | null => {
+      const item: unknown = Array.isArray(raw.data) ? raw.data[index] : undefined;
+      return isDict(item) && typeof item.said === "number" ? own(item.said) : null;
+    };
+
     /** What the screen reader summary says of each data item. */
     const spoken = (value: unknown, index: number): string[] => {
       if (realValues) return [own(realValues[index])];
+      const said = unplaced(index);
+      if (said !== null) return [said];
       if (!Array.isArray(value)) return [own(value)];
       if (series.type === "heatmap" && cartesian) {
         const name = (axis: Axis, part: unknown) =>
@@ -532,22 +553,20 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
         ? {
             endLabel: {
               ...dict(raw.endLabel),
-              // A value asked for at the end of a line is abbreviated like its axis, and of a
-              // calculation it says the same digits as the tooltip: it is not read on a scale.
-              formatter:
-                raw.lastValue === true && valueAxis
-                  ? (params: Dict) =>
-                      valueAxis.write(pick(params, valueDim, valueDim === "x" ? 0 : 1))
-                  : label,
+              // A value asked for at the end of a line is written like its own column: the shape of the
+              // axis is that of the first one. It is only abbreviated when its axis is.
+              formatter: raw.lastValue === true && valueAxis ? ending(valueAxis) : label,
             },
           }
         : {}),
       tooltip: {
         ...dict(raw.tooltip),
         valueFormatter: (value: unknown, dataIndex?: number) =>
-          realValues && typeof dataIndex === "number"
-            ? own(realValues[dataIndex])
-            : parts(value).join("  "),
+          typeof dataIndex !== "number"
+            ? parts(value).join("  ")
+            : realValues
+              ? own(realValues[dataIndex])
+              : (unplaced(dataIndex) ?? parts(value).join("  ")),
       },
       [SPOKEN]: { values: spoken, name: spokenName } satisfies Spoken,
     };

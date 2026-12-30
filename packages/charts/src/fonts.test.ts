@@ -63,6 +63,7 @@ function recorded(faces: FontFaceLike[], theme = themed(LIST)) {
       setOption: (option) => log.push(`datos ${option.series.length}`),
       setTheme: (next) => log.push(`tema ${next.font.family} ${next.text}`),
       resize: () => log.push("mide"),
+      point: (index) => log.push(`señala ${index}`),
       dispose: () => log.push("suelta"),
     };
   };

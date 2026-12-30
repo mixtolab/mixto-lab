@@ -93,6 +93,13 @@ function useWidgetComponent(
   return { loaded, retry: () => setLoaded({ kind: "loading" }) };
 }
 
+/** What the page editor puts on a cell, drawn by the editor's own code (ADR 0329). */
+export interface CellEditing {
+  readonly className: string;
+  /** The way to choose the widget without a pointer. */
+  readonly control: ReactNode;
+}
+
 export interface WidgetCellProps {
   readonly widget: ViewWidget;
   /** How its data are going; without data, `undefined`. */
@@ -118,9 +125,8 @@ export interface WidgetCellProps {
   readonly imageSource?: ((widget: string, image: string, row?: number) => string) | undefined;
   /** The dates the page is showing (ADR 0297). */
   readonly period?: WidgetPeriod | null | undefined;
-  /** In the page editor: opens what can be changed of it (ADR 0329). */
-  readonly onSelect?: ((widget: string) => void) | undefined;
-  readonly selected?: boolean | undefined;
+  /** Only in the page editor. */
+  readonly editing?: CellEditing | undefined;
   /** It goes inside a panel that already is its card (the home, ADR 0306). */
   readonly inPanel?: boolean | undefined;
 }
@@ -171,40 +177,8 @@ const FRAMES = {
 export const TITLE_CLASS =
   "min-w-0 text-body font-strong peer-[:not(:empty)]:ml-auto peer-[:not(:empty)]:text-caption peer-[:not(:empty)]:font-regular peer-[:not(:empty)]:text-muted-foreground";
 
-/**
- * The mark of what is chosen in the editor, and that of what would be on clicking. It goes outside
- * the cell, so nothing moves; of a container and what it holds, only the one under the pointer.
- */
-const SELECTED_CLASS = "outline-2 outline-offset-2 outline-primary";
-const SELECTABLE_CLASS =
-  "cursor-pointer [&:hover:not(:has([data-mx-cell]:hover))]:outline-1 [&:hover:not(:has([data-mx-cell]:hover))]:outline-offset-2 [&:hover:not(:has([data-mx-cell]:hover))]:outline-primary";
-
-/** The way in for whoever does not use a pointer; with one, the whole cell is clicked. */
-function SelectButton({
-  widget,
-  selected,
-  onSelect,
-}: {
-  widget: ViewWidget;
-  selected: boolean;
-  onSelect: (widget: string) => void;
-}) {
-  const t = useTranslations("viewer");
-  return (
-    <button
-      type="button"
-      data-mx-select=""
-      aria-pressed={selected}
-      className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:top-1 focus-visible:right-1 focus-visible:layer-popover focus-visible:rounded-theme focus-visible:bg-primary focus-visible:px-3 focus-visible:py-2 focus-visible:text-caption focus-visible:text-primary-foreground"
-      onClick={() => onSelect(widget.id)}
-    >
-      {widget.title === null ? t("configureUntitled") : t("configure", { name: widget.title })}
-    </button>
-  );
-}
-
 export function WidgetCell(props: WidgetCellProps) {
-  const { widget, onSelect, selected = false } = props;
+  const { widget, editing } = props;
   const ref = useRef<HTMLElement>(null);
   const heading = useId();
   const near = useNearViewport(ref);
@@ -225,15 +199,9 @@ export function WidgetCell(props: WidgetCellProps) {
       // Nothing between the header of the panel and the piece: a table goes up to its line.
       data-mx-under-header={props.inPanel && widget.title === null ? "" : undefined}
       aria-labelledby={widget.title === null ? undefined : heading}
-      className={
-        onSelect === undefined
-          ? frame.className
-          : `relative scroll-mt-20 ${frame.className} ${selected ? SELECTED_CLASS : SELECTABLE_CLASS}`
-      }
+      className={editing ? `${frame.className} ${editing.className}` : frame.className}
     >
-      {onSelect === undefined ? null : (
-        <SelectButton widget={widget} selected={selected} onSelect={onSelect} />
-      )}
+      {editing?.control}
       {widget.title === null ? null : bare ? (
         <h2 id={heading} className="sr-only">
           {widget.title}

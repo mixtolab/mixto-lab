@@ -13,6 +13,7 @@ import {
   VALUE_FORMAT_KINDS,
 } from "@mixto/core";
 import { barsLie } from "./bar-shape";
+import { inColumns, type PlotColumns } from "./columns";
 import { type DeclaredTones, drawDeclared } from "./declared";
 import { isRow } from "./pick";
 import { checkTimeAxes } from "./time-axis";
@@ -129,6 +130,8 @@ const LABEL_SHOWS_BY_TYPE: Partial<Record<ChartSeriesType, readonly LabelShows[]
 export const MARK_VALUE_IS = ["entered", "computed"] as const;
 export type MarkValueIs = (typeof MARK_VALUE_IS)[number];
 const MARK_VALUE_IS_PATH = /^series\[\d+\]\.(?:markLine|markPoint)\.data\[\d+\]\.valueIs$/;
+/** The name a line says on its first stretch, in a plot with columns (`columns.ts`). */
+const LEAD_NAME_PATH = /^series\[\d+\]\.leadName$/;
 /**
  * The row of a piece of data (`pick.ts`, ADR 0205): it goes on a data item of a series, also on a
  * node, a flow or a child of a tree.
@@ -299,6 +302,11 @@ function walk(value: unknown, path: string, depth: number): void {
       }
       continue;
     }
+    if (key === "leadName") {
+      if (!LEAD_NAME_PATH.test(here)) throw new ChartOptionError(here, "goes on a series");
+      if (typeof inner !== "string") throw new ChartOptionError(here, "is a text");
+      continue;
+    }
     if (key === "palettePlace") {
       if (!PALETTE_PLACE.test(here)) throw new ChartOptionError(here, "goes on a series");
       if (!isRow(inner)) throw new ChartOptionError(here, "is a place of the palette, from zero");
@@ -357,6 +365,7 @@ export function checkChartOption(option: ChartOption): void {
   for (const [index, series] of option.series.entries()) checkDeclared(series, `series[${index}]`);
   checkStacks(option);
   checkTimeAxes(option);
+  checkColumns(option);
 }
 
 type Series = ChartOption["series"][number];
@@ -514,6 +523,27 @@ function checkStacks(option: ChartOption): void {
   }
 }
 
+const isRoom = (value: unknown) =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0;
+
+/**
+ * A plot that shares its columns with a table has one column per category, all as wide: one axis of
+ * categories at the bottom and one of values, with lines or bars.
+ */
+function checkColumns(option: ChartOption): void {
+  const { columns } = option;
+  if (columns === undefined) return;
+  if (!isRecord(columns) || !isRoom(columns.start) || !isRoom(columns.inset)) {
+    throw new ChartOptionError("columns", "says its room in pixels: start and inset");
+  }
+  if (!isRecord(option.xAxis) || option.xAxis.type !== "category" || !isRecord(option.yAxis)) {
+    throw new ChartOptionError("columns", "takes one category axis and one value axis");
+  }
+  if (option.series.some(({ type }) => type !== "line" && type !== "bar")) {
+    throw new ChartOptionError("columns", "takes lines and bars");
+  }
+}
+
 /** The category name and those of the five values of a box, from minimum to maximum. */
 const BOX_NAMES = 6;
 
@@ -531,8 +561,8 @@ function checkDeclared(series: Series, path: string): void {
   ) {
     throw new ChartOptionError(`${path}.compared`, "only a bar or a line that is not a projection");
   }
-  for (const flag of ["muted", "goalLine", "lastValue"] as const) {
-    if (series[flag] === true && series.type !== "line") {
+  for (const flag of ["muted", "goalLine", "lastValue", "leadName"] as const) {
+    if (series[flag] !== undefined && series[flag] !== false && series.type !== "line") {
       throw new ChartOptionError(`${path}.${flag}`, "only a line takes this");
     }
   }
@@ -614,7 +644,8 @@ export function drawableOption(
   tones?: DeclaredTones,
 ): Record<string, unknown> {
   checkChartOption(option);
-  const written = bindValues(option, values);
+  const { columns, ...plain } = option;
+  const written = bindValues(plain as ChartOption, values);
   // In each series and not only in the whole option: a line brings a pace of its own from the
   // library, which beats that of the option. Before what the series says, which may set its own.
   const pace =
@@ -630,9 +661,13 @@ export function drawableOption(
       ...drawDeclared(one, tones, sideways),
     })),
   };
-  const tooltip = bound.tooltip as Record<string, unknown> | undefined;
+  const placed =
+    columns === undefined || !tones
+      ? bound
+      : (inColumns(bound, columns as PlotColumns, tones.ground) as typeof bound);
+  const tooltip = placed.tooltip as Record<string, unknown> | undefined;
   return {
-    ...bound,
+    ...placed,
     // Between one value and another of the summary goes a semicolon: the comma is the decimal of
     // many languages.
     aria: { enabled: true, label: { data: { separator: { middle: "; " } } } },
@@ -642,7 +677,7 @@ export function drawableOption(
       ? {}
       : {
           animation: false,
-          series: bound.series.map((series) => ({
+          series: placed.series.map((series) => ({
             ...series,
             animation: false,
           })),
