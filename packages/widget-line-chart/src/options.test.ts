@@ -6,7 +6,7 @@ import { type LineOptions, MAX_SERIES, readOptions } from "./options";
 
 const schema = widget.versions[widget.manifest.version]?.options;
 const DEFAULTS: LineOptions = {
-  area: "filled",
+  area: "none",
   names: [],
   showLegend: true,
   showPeriods: true,

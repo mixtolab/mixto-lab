@@ -7,7 +7,7 @@
  * `option.ts` rejects those an option brings and `scripts/check-format.mjs`, those written in
  * another file.
  */
-import type { FormatReason, Formatter, ValueFormat } from "@mixto/core";
+import type { AxisMark, FormatReason, Formatter, ValueFormat } from "@mixto/core";
 import type { ChartOption, LabelShows } from "./option";
 import { SHARE_SHAPE, shownShare } from "./share";
 import { calendarOption } from "./time-scale";
@@ -276,7 +276,13 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
       axis.category && axis.shape.kind === "date" && axis.shape.dateStyle === "medium"
         ? values.format.dateAxis(axis.names, bare)
         : null;
-    const formatter = (value: unknown) => {
+    // A mark of a time axis says once what repeats, like a date axis.
+    const moments =
+      raw.type === "time" && axis.shape.kind === "datetime" && axis.shape.dateStyle === "medium";
+    const formatter = (value: unknown, _index?: number, extra?: { time?: { mark?: AxisMark } }) => {
+      const mark = moments ? extra?.time?.mark : undefined;
+      const said = mark ? values.format.markLabel(value, mark) : null;
+      if (said !== null) return said;
       if (!axis.category && typeof value === "number") {
         axis.tickDecimals = Math.max(axis.tickDecimals ?? 0, decimalsOf(value));
       }
@@ -500,11 +506,12 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
         ? {
             endLabel: {
               ...dict(raw.endLabel),
-              // A value asked for at the end of a line is written short, as its axis writes it.
+              // A value asked for at the end of a line is abbreviated like its axis, and of a
+              // calculation it says the same digits as the tooltip: it is not read on a scale.
               formatter:
                 raw.lastValue === true && valueAxis
                   ? (params: Dict) =>
-                      valueAxis.ruler.write(pick(params, valueDim, valueDim === "x" ? 0 : 1))
+                      valueAxis.write(pick(params, valueDim, valueDim === "x" ? 0 : 1))
                   : label,
             },
           }

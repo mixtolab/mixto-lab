@@ -2,9 +2,11 @@
  * The names of a category axis (ADR 0241). By default the library hides those that do not fit and
  * bars are left without a name. If whole they do not run into the next one, all are written. If
  * they do and there is room, the long one is cut with "…" (the tooltip on hover says it whole).
- * Without room the library decides, and also with dates: a cut date says nothing.
+ * Without room for each, one out of every few is written, with the room of those few: the library
+ * measured the names whole and, with long ones on a phone, could leave the axis without any. Short
+ * names and dates are left to the library: a cut date says nothing.
  */
-/** Above this number it is not attempted: the names would not be readable. */
+/** Above this number not all are written, even if they fit: they would not be readable. */
 const MAX_NAMED = 30;
 /** With less width than this per category, a cut name says nothing. */
 const MIN_BAND = 44;
@@ -19,7 +21,7 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 export type CategoryLabels = {
   readonly xAxis: {
     readonly axisLabel: {
-      readonly interval: 0 | "auto";
+      readonly interval: number | "auto";
       readonly overflow: "truncate" | "none";
       readonly width: number | null;
     };
@@ -46,7 +48,7 @@ export function categoryLabels(
   const axis: unknown = option.xAxis;
   if (!isRecord(axis) || axis.type !== "category" || !Array.isArray(axis.data)) return null;
   const count = axis.data.length;
-  if (count < 2 || count > MAX_NAMED) return null;
+  if (count < 2) return null;
   const first = positionOf(0);
   const second = positionOf(1);
   if (typeof first !== "number" || typeof second !== "number") return null;
@@ -67,13 +69,16 @@ export function categoryLabels(
     widths.every((width, i) => i === 0 || ((widths[i - 1] ?? 0) + width) / 2 + GAP <= band);
 
   const dates = values.every((value) => typeof value === "string" && ISO_DATE.test(value));
-  if (whole) return labels(0, "none", null);
-  if (band >= MIN_BAND && !dates) return labels(0, "truncate", band - GAP);
-  return labels("auto", "none", null);
+  const short = dates || widths.every((width) => width <= MIN_BAND);
+  if (count > MAX_NAMED && short) return null;
+  if (whole && count <= MAX_NAMED) return labels(0, "none", null);
+  if (short && (dates || band < MIN_BAND)) return labels("auto", "none", null);
+  const every = Math.ceil(MIN_BAND / band);
+  return labels(every - 1, "truncate", every * band - GAP);
 }
 
 function labels(
-  interval: 0 | "auto",
+  interval: number | "auto",
   overflow: "truncate" | "none",
   width: number | null,
 ): CategoryLabels {

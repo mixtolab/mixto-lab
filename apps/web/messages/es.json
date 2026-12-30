@@ -2530,6 +2530,7 @@
       "seriesNumber": "Serie {number}",
       "trendSummary": "Tendencia de {from} a {to}, entre {min} y {max}.",
       "trendCaption": "Valores de la tendencia",
+      "seriesCalculation": "{name} ({agg, select, sum {suma} avg {promedio} count {conteo} count_distinct {distintos} count_rows {filas} min {mínimo} max {máximo} other {cálculo}})",
       "comparedName": {
         "previous_period": "{series} (período anterior)",
         "previous_year": "{series} (año anterior)",

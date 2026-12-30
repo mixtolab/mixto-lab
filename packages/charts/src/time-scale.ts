@@ -15,7 +15,7 @@
  * fails on loading. No data is at stake.
  */
 import TimeScale from "echarts/lib/scale/Time.js";
-import { type TickCalendar, type TickUnit, timeTicks } from "./time-ticks";
+import { type TickCalendar, type TickUnit, tickTurns, timeTicks } from "./time-ticks";
 
 /** The key with which the calendar goes inside `useUTC`. */
 const CALENDAR = "mxCalendar";
@@ -59,9 +59,13 @@ prototype.getTicks = function (options) {
   const [from, to] = this.getExtent();
   const { unit, values } = timeTicks(from, to, this._approxInterval, calendar);
   const time = { level: 0, upperTimeUnit: LIBRARY_UNIT[unit], lowerTimeUnit: LIBRARY_UNIT[unit] };
-  const ticks: ReturnType<typeof original> = values.map((value) => ({ value, time }));
-  // Like the library: the axis edges go too, marked so that their label is hidden.
-  if (values[0] !== from) ticks.unshift({ value: from, time, notNice: true });
-  if (values[values.length - 1] !== to) ticks.push({ value: to, time, notNice: true });
+  // The library hands `time` to whoever writes the label (`value-format.ts`).
+  const turns = tickTurns(values, calendar);
+  const ticks: ReturnType<typeof original> = values.map((value, index) => ({
+    value,
+    time: { ...time, mark: { unit: LIBRARY_UNIT[unit], ...turns[index] } },
+  }));
+  // The library also gives the edges of the axis, whose label it hides. Without them the first mark
+  // is the outermost, and it is kept when it touches the next one (`showMinLabel`): it says the day.
   return ticks;
 };

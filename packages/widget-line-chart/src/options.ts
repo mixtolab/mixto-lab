@@ -47,7 +47,7 @@ function readStyles(options: unknown): (SeriesTone | undefined)[] {
 
 export function readOptions(options: unknown): LineOptions {
   return {
-    area: choice(AREAS, option(options, "area"), "filled"),
+    area: choice(AREAS, option(options, "area"), "none"),
     names: readNames(options, "names"),
     showLegend: flag(option(options, "showLegend"), true),
     showPeriods: flag(option(options, "showPeriods"), true),

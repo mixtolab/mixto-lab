@@ -33,8 +33,15 @@ describe("los nombres del eje de categorías", () => {
     expect(labelsOf(categories(6), 74.6)).toEqual({ interval: 0, overflow: "truncate", width: 70 });
   });
 
+  it("without room for each, one out of every few is written, cut to the room of those few", () => {
+    // The library measured the whole names and, on a phone, could leave the axis without any.
+    expect(labelsOf(categories(12), 20)).toEqual({ interval: 2, overflow: "truncate", width: 56 });
+    expect(labelsOf(categories(40), 10)).toEqual({ interval: 4, overflow: "truncate", width: 46 });
+  });
+
   it("sin sitio decide la librería", () => {
-    expect(labelsOf(categories(12), 20)).toEqual({
+    const months = axisOf(["ene", "feb", "mar", "abr"]);
+    expect(labelsOf(months, 15)).toEqual({
       interval: "auto",
       overflow: "none",
       width: null,
@@ -56,7 +63,7 @@ describe("los nombres del eje de categorías", () => {
       expect(categoryLabels(option, measures(band))).toBeNull();
     none({ xAxis: { type: "time" } });
     none({ xAxis: { type: "value" } });
-    none(categories(40));
+    none({ xAxis: { type: "category", data: Array.from({ length: 40 }, (_, i) => `${i}`) } });
     none(categories(1));
     none(categories(6), 0);
     none({});

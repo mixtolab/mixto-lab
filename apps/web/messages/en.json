@@ -2530,6 +2530,7 @@
       "seriesNumber": "Series {number}",
       "trendSummary": "Trend from {from} to {to}, between {min} and {max}.",
       "trendCaption": "Trend values",
+      "seriesCalculation": "{name} ({agg, select, sum {sum} avg {average} count {count} count_distinct {distinct} count_rows {rows} min {minimum} max {maximum} other {calculation}})",
       "comparedName": {
         "previous_period": "{series} (previous period)",
         "previous_year": "{series} (previous year)",

@@ -3,11 +3,13 @@ import { WidgetChart } from "@mixto/widgets-kit/chart";
 import { pointSelection } from "@mixto/widgets-kit/control";
 import { ChartLegend } from "@mixto/widgets-kit/legend";
 import {
+  type NameWithCalculation,
   partsOf,
   type SeriesPlan,
   seriesFields,
   seriesOption,
   seriesPick,
+  tellApart,
 } from "@mixto/widgets-kit/series";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo } from "react";
@@ -18,7 +20,11 @@ import { type ComboOptions, readOptions } from "./options";
  * its projection if it has one. The marks go on the first bar and an annotation names its series by
  * the place in that order.
  */
-export function comboPlan(main: WidgetResult, chosen: ComboOptions): SeriesPlan {
+export function comboPlan(
+  main: WidgetResult,
+  chosen: ComboOptions,
+  withCalculation?: NameWithCalculation,
+): SeriesPlan {
   const projections = main.slots.projection?.length ?? 0;
   const bars = partsOf(main, "bars", chosen.barNames, {
     type: "bar",
@@ -36,7 +42,7 @@ export function comboPlan(main: WidgetResult, chosen: ComboOptions): SeriesPlan 
   }).map((part) => (part.position < projections ? { ...part, projection: "projection" } : part));
   return {
     axis: "axis",
-    series: [...bars, ...lines],
+    series: tellApart(main, [...bars, ...lines], withCalculation),
     valueAxes: [
       { slot: "bars", form: chosen.leftForm },
       { slot: "lines", form: chosen.rightForm },
@@ -62,7 +68,13 @@ export default function ComboChart({
   const shared = useTranslations("widgets.shared");
   const chosen = useMemo(() => readOptions(options), [options]);
   const main = data?.main;
-  const plan = useMemo(() => (main ? comboPlan(main, chosen) : null), [main, chosen]);
+  const plan = useMemo(
+    () =>
+      main
+        ? comboPlan(main, chosen, (name, agg) => shared("seriesCalculation", { name, agg }))
+        : null,
+    [main, chosen, shared],
+  );
   const { currency } = format.environment;
   const option = useMemo(
     () => (main && plan ? seriesOption(main, plan, currency) : null),

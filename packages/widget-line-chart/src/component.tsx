@@ -5,11 +5,13 @@ import { pointSelection } from "@mixto/widgets-kit/control";
 import { ChartLegend } from "@mixto/widgets-kit/legend";
 import { writers as makeWriters } from "@mixto/widgets-kit/numbers";
 import {
+  type NameWithCalculation,
   partsOf,
   type SeriesPlan,
   seriesFields,
   seriesOption,
   seriesPick,
+  tellApart,
 } from "@mixto/widgets-kit/series";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo } from "react";
@@ -17,7 +19,11 @@ import { comparedName } from "./compared-name";
 import { type LineOptions, readOptions } from "./options";
 
 /** What is drawn: one line per column of `values`, with its projection if it has one. */
-export function linePlan(main: WidgetResult, chosen: LineOptions): SeriesPlan {
+export function linePlan(
+  main: WidgetResult,
+  chosen: LineOptions,
+  withCalculation?: NameWithCalculation,
+): SeriesPlan {
   // Each projection continues the value in its same place; a value without a pair goes without it.
   const projections = main.slots.projection?.length ?? 0;
   const parts = partsOf(main, "values", chosen.names, {
@@ -29,7 +35,7 @@ export function linePlan(main: WidgetResult, chosen: LineOptions): SeriesPlan {
   });
   return {
     axis: "axis",
-    series: parts.map((part) => ({
+    series: tellApart(main, parts, withCalculation).map((part) => ({
       ...part,
       tone: chosen.styles[part.position],
       projection: part.position < projections ? "projection" : part.projection,
@@ -63,7 +69,7 @@ export default function LineChart({
   // Each series with its comparison carries the name of what it is against (ADR 0264).
   const plan = useMemo(() => {
     if (!main) return null;
-    const drawn = linePlan(main, chosen);
+    const drawn = linePlan(main, chosen, (name, agg) => shared("seriesCalculation", { name, agg }));
     const { comparison } = main;
     const writeDay = write.of({ name: "from", type: "date", role: null });
     const day = (value: string | undefined) => (value === undefined ? "" : writeDay(value));

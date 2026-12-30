@@ -100,17 +100,19 @@ const v2: WidgetVersion = {
   askOnAdd: { compare: ["showCompared", "showPeriods"] },
 };
 
+const V3_FIELDS = {
+  styles: z.array(z.enum(SERIES_TONES)).max(MAX_SERIES).default([]),
+  endValues: z.boolean().default(true),
+  fromZero: z.boolean().default(false),
+};
+
 /**
  * Version 3 (ADR 0296): a series may be a quiet gray to compare against or a dashed goal, lines
  * say their last value, and the axis fits the data.
  */
 const v3: WidgetVersion = {
   ...v2,
-  options: OPTIONS_V2.extend({
-    styles: z.array(z.enum(SERIES_TONES)).max(MAX_SERIES).default([]),
-    endValues: z.boolean().default(true),
-    fromZero: z.boolean().default(false),
-  }),
+  options: OPTIONS_V2.extend(V3_FIELDS),
   optionLabels: {
     ...v2.optionLabels,
     styles: t(
@@ -130,11 +132,23 @@ const v3: WidgetVersion = {
   },
 };
 
+/**
+ * Version 4 (ADR 0323): without fill if nothing else is said. The axis fits the data since version
+ * 3, and a fill that does not start at zero makes a small difference look large.
+ */
+const v4: WidgetVersion = {
+  ...v3,
+  options: OPTIONS_V2.extend({
+    ...V3_FIELDS,
+    area: z.enum(AREAS).default("none"),
+  }),
+};
+
 export const widget: WidgetDefinition = {
   manifest: {
     contract: 1,
     type: "line-chart",
-    version: 3,
+    version: 4,
     name: t("Línea y área", "Line and area"),
     description: t(
       "Una o más medidas a lo largo de un eje de fechas o de categorías, con proyección, referencias, bandas y anotaciones.",
@@ -144,7 +158,7 @@ export const widget: WidgetDefinition = {
     category: "series",
     exports: [],
   },
-  versions: { 1: v1, 2: v2, 3: v3 },
+  versions: { 1: v1, 2: v2, 3: v3, 4: v4 },
   // A line of version 1 without a chosen fill stays without it: in 2 it is filled by default.
   upgrades: {
     1: (previous) => ({
@@ -155,6 +169,11 @@ export const widget: WidgetDefinition = {
     2: (previous) => ({
       ...previous,
       options: { endValues: false, fromZero: true, ...previous.options },
+    }),
+    // One made before without a chosen fill keeps the one it had.
+    3: (previous) => ({
+      ...previous,
+      options: { area: "filled", ...previous.options },
     }),
   },
   load,

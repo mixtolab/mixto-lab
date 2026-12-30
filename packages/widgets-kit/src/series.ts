@@ -14,6 +14,7 @@ import { resolveFormat, sameMagnitude, type ValueFormat } from "@mixto/core/form
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
 import { choice, option, type ValueForm } from "./choices";
 import type { PointSelection } from "./control";
+import { columnLabel } from "./name";
 import { ABBREVIATE_FROM, comparedValue, slotIndex, toNumber } from "./numbers";
 
 /** Cap of series of a series widget: the `max` of its measure slots. */
@@ -576,6 +577,9 @@ export function readNames(options: unknown, key: string): readonly string[] {
     : [];
 }
 
+const columnOf = (result: WidgetResult, slot: string, position: number) =>
+  result.columns[at(result, slot, position)];
+
 /** The parts of a measure slot: one per column, with its name. */
 export function partsOf(
   result: WidgetResult,
@@ -585,8 +589,41 @@ export function partsOf(
 ): SeriesPart[] {
   return (result.slots[slot] ?? []).slice(0, MAX_SERIES).map((field, position) => ({
     ...part,
-    name: names[position] || field,
+    name: names[position] || columnLabel(columnOf(result, slot, position), field),
     slot,
     position,
   }));
+}
+
+/** Writes the name of a column with the calculation it comes from: «Temperature (maximum)». */
+export type NameWithCalculation = (name: string, agg: Calculation) => string;
+type Calculation = Exclude<NonNullable<WidgetColumn["agg"]>, "value">;
+
+/**
+ * Two series of the same column (its lowest and its highest) have the same label: each one says its
+ * calculation. If that does not tell them apart either, the technical name does, which is unique.
+ * The name a person gave is not touched.
+ */
+export function tellApart(
+  result: WidgetResult,
+  parts: readonly SeriesPart[],
+  withCalculation?: NameWithCalculation,
+): SeriesPart[] {
+  const repeated = (list: readonly SeriesPart[], { name }: SeriesPart) =>
+    list.filter((part) => part.name === name).length > 1;
+  const columnFor = (part: SeriesPart) => columnOf(result, part.slot, part.position);
+  const labelled = (part: SeriesPart) => part.name === columnLabel(columnFor(part), null);
+  const said = parts.map((part) => {
+    const agg = columnFor(part)?.agg;
+    if (!labelled(part) || !repeated(parts, part)) return part;
+    if (!withCalculation || agg === undefined || agg === "value") return part;
+    return { ...part, name: withCalculation(part.name, agg) };
+  });
+  return said.map((part, index) => {
+    const original = parts[index];
+    const column = columnFor(part);
+    return original && column && labelled(original) && repeated(said, part)
+      ? { ...part, name: column.name }
+      : part;
+  });
 }
