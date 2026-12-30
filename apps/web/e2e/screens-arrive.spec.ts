@@ -84,7 +84,10 @@ test("a tab brings its content and its line, and the title of the screen stays",
   await go(page, es.nav.settings);
   const tabs = page.locator("main nav a");
   await expect(tabs.nth(1)).toBeVisible();
-  await expect.poll(async () => (await movesOf(page)).length).toBeGreaterThan(0);
+  // The line of the first tab grows too, and it is noted a frame later than the blocks: without
+  // waiting for it, it would be counted as that of the tab touched next.
+  const whats = async () => (await movesOf(page)).map(({ what }) => what);
+  await expect.poll(whats).toEqual(expect.arrayContaining(["panel", "underlines"]));
   const title = page.locator('main [data-enter="panel"]').first();
   await title.evaluate((one) => {
     const { animate } = one;
@@ -96,9 +99,7 @@ test("a tab brings its content and its line, and the title of the screen stays",
 
   await forget(page);
   await tabs.nth(1).click();
-  await expect
-    .poll(async () => (await movesOf(page)).map(({ what }) => what))
-    .toEqual(expect.arrayContaining(["panel", "underlines"]));
+  await expect.poll(whats).toEqual(expect.arrayContaining(["panel", "underlines"]));
   const moves = await movesOf(page);
   expect(moves.filter(({ what }) => what === "underlines")).toHaveLength(1);
   expect(Math.max(...moves.map(({ ends }) => ends))).toBeLessThan(500);

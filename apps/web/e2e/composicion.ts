@@ -558,18 +558,24 @@ export function recorridoDeComposicion(donde: string, medir: (page: Page) => Pro
     // Norte·Tienda (a single row). The click writes Norte in the zone, instead of Sur. The shadow
     // of the tooltip, if already painted, starts at the same edge but covers the whole bar: the
     // narrowest of those that start furthest left is taken (measured in the app).
-    const barras = await enElLienzo(page, COMPOSICION.barras.titulo, (d) =>
-      d.textos.some((t) => t.texto === "Norte"),
-    );
-    const norte = rotulo(barras, "Norte").y;
-    // What starts to the right of the label: the canvas background, which is also a fill, does not.
-    const borde = barras.textos.find((t) => t.texto === "Norte")?.caja.derecha ?? 0;
     const ancho = (caja: Tinta) => caja.derecha - caja.izquierda;
-    const tramos = barras.rellenos
-      .filter((r) => r.caja.arriba < norte && r.caja.abajo > norte && r.caja.izquierda > borde)
-      .filter((r) => ancho(r.caja) > 4 && r.caja.abajo - r.caja.arriba > 4)
-      .sort((a, b) => a.caja.izquierda - b.caja.izquierda || ancho(a.caja) - ancho(b.caja));
-    const abajo = tramos[0];
+    const tramos = (dibujo: Dibujo) => {
+      const nombre = dibujo.textos.find((t) => t.texto === "Norte")?.caja;
+      if (!nombre) return [];
+      const { y } = centroDe(nombre);
+      return (
+        dibujo.rellenos
+          // What starts to the right of the label: the canvas background, also a fill, does not.
+          .filter(
+            ({ caja }) => caja.arriba < y && caja.abajo > y && caja.izquierda > nombre.derecha,
+          )
+          .filter(({ caja }) => ancho(caja) > 4 && caja.abajo - caja.arriba > 4)
+          .sort((a, b) => a.caja.izquierda - b.caja.izquierda || ancho(a.caja) - ancho(b.caja))
+      );
+    };
+    // The names are written before the bars have grown (ADR 0305): the segment is what is awaited.
+    const barras = await enElLienzo(page, COMPOSICION.barras.titulo, (d) => tramos(d).length > 0);
+    const abajo = tramos(barras)[0];
     if (!abajo) throw new Error("la barra Norte no tiene tramos");
     await clicEn(page, COMPOSICION.barras.titulo, centroDe(abajo.caja));
     await expect.poll(() => variableEn(page, "zona")).toBe("Norte");
