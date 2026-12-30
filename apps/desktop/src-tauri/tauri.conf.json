@@ -22,5 +22,14 @@
       "icons/icon.ico"
     ],
     "macOS": { "minimumSystemVersion": "13.0" }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE3RkZGODkxRjI1RjUxQ0QKUldUTlVWL3lrZmovcDdBbDJObGxhVnJZY1lGTXAwVjZ0TVVmaXV2V3BUcjBydlJCRDVOWVpNMXMK",
+      "endpoints": [
+        "https://github.com/mixtolab/mixto-lab/releases/download/desktop-latest/latest.json"
+      ],
+      "requireSignedVersion": true
+    }
   }
 }

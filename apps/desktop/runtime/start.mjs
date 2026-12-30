@@ -5,9 +5,12 @@ import { randomBytes } from "node:crypto";
 import {
   chmodSync,
   closeSync,
+  constants,
+  cpSync,
   existsSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -78,6 +81,37 @@ export function saveSettings(data, settings) {
   writeFileSync(next, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
   chmodSync(next, 0o600);
   renameSync(next, file);
+}
+
+/** The last change of the database this version brings: `0053_page_icon`. */
+export function lastChange(resources) {
+  const journal = join(resources, "server", "drizzle", "meta", "_journal.json");
+  return JSON.parse(readFileSync(journal, "utf8")).entries.at(-1).tag;
+}
+
+/** How many copies are kept: the one of this update and the one before. */
+const COPIES = 2;
+
+/**
+ * Keeps the database as it is before a new version changes it, with nobody writing in it. On a Mac disk the
+ * copy shares its blocks with the original, so it is made at once and takes no room until they differ.
+ * If that change was already tried and failed, the copy of the first time is the good one: it stays.
+ */
+export function keepCopy(data, change) {
+  const folder = join(data, "backups");
+  const copy = join(folder, `before-${change}`);
+  if (existsSync(copy)) return copy;
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const next = `${copy}.new`;
+  rmSync(next, { recursive: true, force: true });
+  cpSync(join(data, "database"), next, { recursive: true, mode: constants.COPYFILE_FICLONE });
+  renameSync(next, copy);
+  // The changes are numbered, so the order of the names is that of the versions.
+  const copies = readdirSync(folder).filter((name) => /^before-[^.]+$/.test(name));
+  for (const old of copies.sort().slice(0, -COPIES)) {
+    rmSync(join(folder, old), { recursive: true, force: true });
+  }
+  return copy;
 }
 
 const isAlive = (pid) => {
@@ -163,11 +197,16 @@ export async function start({ resources, data, tell, onDeath }) {
   try {
     const settings = readSettings(data);
     const port = await choosePort(settings.port);
-    if (port !== settings.port) saveSettings(data, { ...settings, port });
+    if (port !== settings.port) {
+      settings.port = port;
+      saveSettings(data, settings);
+    }
     const databasePort = await freePort();
 
     tell({ event: "step", step: "database" });
     const locale = { LC_ALL: undefined, LANG: "en_US.UTF-8" };
+    const change = lastChange(resources);
+    let copy;
     if (!existsSync(join(cluster, "PG_VERSION"))) {
       // What a cut in the middle of creating it left is not a database yet.
       rmSync(cluster, { recursive: true, force: true });
@@ -197,6 +236,7 @@ export async function start({ resources, data, tell, onDeath }) {
           env: cleanEnv({}),
         });
       }
+      if (settings.lastChange !== change) copy = keepCopy(data, change);
     }
     const setting = (name, value) => ["-c", `${name}=${value}`];
     const postgres = launch(
@@ -225,7 +265,14 @@ export async function start({ resources, data, tell, onDeath }) {
       env: cleanEnv(common),
     });
     const how = await migrate.ended;
-    if (how !== "exited with 0") throw new Error(`the migrations ${how}`);
+    if (how !== "exited with 0") {
+      const kept = copy ? `. The database as it was is in ${copy}` : "";
+      throw new Error(`the migrations ${how}${kept}`);
+    }
+    if (settings.lastChange !== change) {
+      settings.lastChange = change;
+      saveSettings(data, settings);
+    }
 
     tell({ event: "step", step: "server" });
     const url = `http://localhost:${port}`;

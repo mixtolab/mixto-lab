@@ -1,0 +1,60 @@
+name: Desktop app
+
+# Publishes a version of the desktop app (ADR 0308): `git push origin desktop-v0.2.0`.
+on:
+  push:
+    tags: ["desktop-v*"]
+
+# Two at once would announce whichever finished last, and not the newest.
+concurrency:
+  group: desktop
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Mac with an Apple chip
+    runs-on: macos-15
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # Only what went through the checks of `main` is handed out.
+      - name: The version and where it comes from
+        run: |
+          version="${GITHUB_REF_NAME#desktop-v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "The tag has to be desktop-v1.2.3"; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "This commit is not in main"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      # Without the cache of the pull requests: nothing they left can get into what is handed out.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @mixto/web build
+      - run: pnpm --filter @mixto/web build:ops
+      - run: pnpm --filter @mixto/db build:migrate
+      - run: pnpm --filter @mixto/desktop run runtime
+      - run: pnpm --filter @mixto/desktop run app --version "$VERSION"
+      - run: pnpm --filter @mixto/desktop run pack --version "$VERSION"
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.DESKTOP_SIGNING_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.DESKTOP_SIGNING_KEY_PASSWORD }}
+      # First the package and then the notice: an installed app never reads of a version it cannot bring.
+      - name: Publish
+        working-directory: apps/desktop/src-tauri/target/release/update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --title "Desktop app $VERSION" --verify-tag --generate-notes ./*.app.tar.gz ./*.sig
+          gh release view desktop-latest > /dev/null 2>&1 || gh release create desktop-latest --prerelease \
+            --title "Desktop app: updates" --notes "What the installed apps read to know the last version."
+          gh release upload desktop-latest latest.json --clobber
