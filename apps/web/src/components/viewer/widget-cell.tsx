@@ -263,14 +263,21 @@ function WidgetBody({
   // up when the data arrive (ADR 0182). A narrow filter cannot show the sentence: its shape, and
   // the words for screen readers. The shape takes a width of its own: in the filter bar a cell is
   // as wide as what it holds.
-  const loading = bare ? (
-    <div role="status" aria-busy className="flex h-control min-w-24">
-      <span className="sr-only">{states("loading.title")}</span>
-      <Skeleton shape="chip" />
-    </div>
-  ) : (
-    <AppDataState kind="loading" fill={fill} />
-  );
+  // A sentence holds its line, and two on a phone: the grid gives it no height either (ADR 0307).
+  const loading =
+    widget.frame === "text" ? (
+      <div role="status" aria-busy className="flex h-[2lh] items-center text-body sm:h-[1lh]">
+        <span className="sr-only">{states("loading.title")}</span>
+        <Skeleton className="max-w-96" />
+      </div>
+    ) : bare ? (
+      <div role="status" aria-busy className="flex h-control min-w-24">
+        <span className="sr-only">{states("loading.title")}</span>
+        <Skeleton shape="chip" />
+      </div>
+    ) : (
+      <AppDataState kind="loading" fill={fill} />
+    );
   const framed = (state: ReactNode) =>
     bare ? (
       <div className={CELL_CLASS}>
@@ -360,9 +367,8 @@ function WidgetBody({
       />,
     );
   }
-  if (view?.instead === "loading" && bare) {
-    // The data have not arrived yet: the control takes up the height of its chip, as on loading its
-    // code.
+  if (view?.instead === "loading" && (bare || widget.frame === "text")) {
+    // The data have not arrived yet: it takes up the height it will have, as on loading its code.
     return (
       <>
         {beside}

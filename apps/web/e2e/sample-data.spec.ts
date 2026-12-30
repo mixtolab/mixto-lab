@@ -27,6 +27,16 @@ async function openSample(page: Page): Promise<void> {
   await expect(page.getByText(/^A Costa le faltan/)).toBeVisible();
 }
 
+/** What came in has arrived: a place read halfway is not the one it will have. */
+const atRest = (page: Page) =>
+  expect
+    .poll(() =>
+      page.evaluate(
+        () => document.getAnimations().filter(({ playState }) => playState !== "finished").length,
+      ),
+    )
+    .toBe(0);
+
 /** From the home of an empty workspace to the page, and back to a home that offers it no more. */
 async function walk(page: Page): Promise<void> {
   await completarPrimerArranque(page);
@@ -58,6 +68,30 @@ test("on a phone, one click leaves a drawn page and the home stops offering it",
   await walk(page);
 });
 
+test("the stores have their place before the data arrive, and keep it", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await completarPrimerArranque(page);
+  await openSample(page);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/data", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.reload();
+  const stores = page.getByRole("region", { name: "Tiendas", exact: true });
+  await expect(stores.getByText("Cargando datos…")).toBeVisible();
+  const top = async () => (await stores.boundingBox())?.y;
+  const before = await top();
+  release();
+  await expect(stores.getByRole("table")).toBeVisible();
+  await expect(page.getByText(/^A Costa le faltan/)).toBeVisible();
+  await atRest(page);
+  expect(await top()).toBe(before);
+});
+
 test("choosing a store says what it is missing, product by product", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await completarPrimerArranque(page);
@@ -69,6 +103,7 @@ test("choosing a store says what it is missing, product by product", async ({ pa
     name: "Norte",
   });
   await expect(north).toHaveAttribute("aria-pressed", "false");
+  await atRest(page);
   const place = await north.boundingBox();
   await north.click();
   await expect(products).toContainText("Norte");
@@ -77,6 +112,7 @@ test("choosing a store says what it is missing, product by product", async ({ pa
   // The way back to the page's values appears without pushing down what was just touched.
   const back = page.getByRole("button", { name: "Volver a los valores de la página", exact: true });
   await expect(back).toBeVisible();
+  await atRest(page);
   expect(await north.boundingBox()).toEqual(place);
 
   // What weighs the most comes first, also in a store that is over its goal.

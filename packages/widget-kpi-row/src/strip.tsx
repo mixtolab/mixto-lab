@@ -20,6 +20,7 @@ import {
 import { columnLabel } from "@mixto/widgets-kit/name";
 import {
   comparedValue,
+  comparisonFailed,
   comparisonPending,
   oneForm,
   slotIndex,
@@ -137,7 +138,9 @@ export function Strip({
       if (!chosen.showChange) return null;
       const measureAt = slotIndex(main, "against", position);
       const previous = measureAt < 0 ? comparedValue(main, 0, name) : main.rows[0]?.[measureAt];
-      if (previous === undefined) return null;
+      if (previous === undefined) {
+        return comparisonFailed(main) ? { text: shared("compareFailed"), tone: "plain" } : null;
+      }
       const baseColumn = measureAt < 0 ? column : main.columns[measureAt];
       const delta = write.change(column, form, value, previous, baseColumn);
       if (delta.change === null) return { text: shared("delta.missing"), tone: "plain" };
@@ -263,7 +266,7 @@ export function Strip({
           <div
             key={cell.id}
             data-strip={cell.id}
-            className="relative flex min-w-0 flex-col gap-1.5 bg-card px-card py-3.5"
+            className="relative flex min-w-0 flex-col gap-1.5 bg-card px-card py-2.75"
           >
             <dt className="flex min-w-0 items-center gap-1.5 text-support text-muted-foreground">
               {cell.icon ? <Glyph name={cell.icon} className="size-3.5" /> : null}

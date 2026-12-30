@@ -153,11 +153,11 @@ describe("un widget cuyos datos fallan", () => {
     expect(failed("internal")).toContain("absolute inset-0");
   });
 
-  it("en un control sin tarjeta, mientras cargan los datos ocupa el alto de su ficha y no va en tarjeta", () => {
-    const html = renderToStaticMarkup(
+  const waiting = (frame: ViewWidget["frame"]) =>
+    renderToStaticMarkup(
       <NextIntlClientProvider locale="es" messages={es} timeZone="Etc/UTC">
         <WidgetCell
-          widget={{ ...widget, hasData: true, status: "ready", frame: "bare" }}
+          widget={{ ...widget, hasData: true, status: "ready", frame }}
           data={undefined}
           loader={loader}
           format={{
@@ -172,6 +172,18 @@ describe("un widget cuyos datos fallan", () => {
         />
       </NextIntlClientProvider>,
     );
+
+  it("a sentence over the page holds its line while its data load, and nothing below moves", () => {
+    const html = waiting("text");
+    expect(html).toContain("h-[2lh]");
+    expect(html).toContain("sm:h-[1lh]");
+    expect(html).toContain(`<span class="sr-only">${es.dataStates.loading.title}</span>`);
+    // The state of a card takes the place its cell gives it, and this cell gives none.
+    expect(html).not.toContain("absolute inset-0");
+  });
+
+  it("en un control sin tarjeta, mientras cargan los datos ocupa el alto de su ficha y no va en tarjeta", () => {
+    const html = waiting("bare");
     // If on loading it asked for its own height, the page would go down only to go up again with
     // the data.
     expect(html).toContain('<div role="status" aria-busy="true" class="flex h-control min-w-24">');
