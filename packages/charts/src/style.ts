@@ -26,6 +26,8 @@ const HALO_WIDTH = 3;
  */
 export const MARK_LINE_LABEL_POSITION = "insideStartTop";
 
+const INK_PERCENT = 42;
+
 /** `color` moved toward `other` by `percent`, both already in hexadecimal. */
 function mix(color: string, other: string, percent: number): string {
   const channel = (hex: string, at: number) => Number.parseInt(hex.slice(at, at + 2), 16);
@@ -36,11 +38,16 @@ function mix(color: string, other: string, percent: number): string {
   return `#${mixed.join("")}`;
 }
 
+/** The color of a line as a letter: the same one with more ink, so it reads. */
+export const inkOf = (theme: ChartTheme) => (color: unknown) =>
+  mix(toHex(String(color)), toHex(theme.text), INK_PERCENT);
+
 /** The grays for a muted line and for a target (ADR 0296), from the same colors as the page's. */
 export function declaredTones(theme: ChartTheme) {
   return {
     muted: mix(toHex(theme.axis), toHex(theme.text), mixedColors.chartMuted.percent),
     guide: toHex(theme.axisLabel),
+    ground: toHex(theme.background),
     up: toHex(theme.trend.up),
     down: toHex(theme.trend.down),
   };
