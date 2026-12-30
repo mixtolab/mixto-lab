@@ -12,15 +12,15 @@ pages and stays unchanged.
 ## Decision
 
 1. **Try.** Show the exact changes, sources, reads and saves together. One decision saves
-   personal drafts, estimates, runs within limits, records measured columns and renders
-   the result. Keep the page private until publication review. A costly read still asks.
-   Validate and query the person’s own draft dependencies under free SQL restrictions.
-   Writing SQL does no execution. A connection with protected columns or row rules cannot
-   run draft SQL for the builder.
-2. **Review and publish.** After seeing the result a person can publish the checked chain
-   in order, dataset, model, page. Stop on failure and show what is live. Check permissions
-   and bases again. Commit each exact change and its receipt together. No tool publishes,
-   changes access or verifies measures.
+   personal drafts, estimates when possible, runs within limits and records columns.
+   Draw published inputs privately with the person’s rights. Provider calls keep agent
+   restrictions. Show unknown cost and enforceable bounds before Try. Costly reads still
+   ask. Writing SQL never runs it. Draft SQL needs full agent access, no protected columns
+   or row rules and one connection per model question using a draft dataset.
+2. **Review and publish.** Show results and warn of missing figures until a required refresh.
+   A person can publish the checked dataset, model and page in order. Check permissions
+   and bases again. Commit each change with its receipt. Stop on failure and report what
+   is live even when chat is off. No tool publishes, changes access or verifies measures.
 3. **Share the [registry](0258-the-tool-contract.md).** Run as the current member through
    the session host. Separate proposal from application. Keep new tools, approvals and
    expanded previews closed to outside agents. Count calls per workspace membership.

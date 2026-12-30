@@ -37,8 +37,8 @@ A   ======   6/8     B   ====   2/4        | 3 checked · nothing live yet
 [Chart] [Table] [Diff] [Undo]              | [Review and publish] [Revise]
 ```
 
-The panel shows the attached kind, id, saved version or draft revision and selected items.
-Resolve them server-side in the session workspace. Use the person’s locale. Never capture
+Show kind, id, version or revision and selection in the person’s locale. Resolve them
+server-side in the session workspace. Never capture
 the DOM, clipboard, address, hidden tabs or raw filter values. Show sources, versions and
 read times, or “Freshness unknown” ([#28](https://github.com/mixtolab/mixto-lab/issues/28)).
 Changing tabs cannot retarget a proposal. With local edits offer Save and compare or Cancel,
@@ -46,25 +46,25 @@ including changes outside the document ([#20](https://github.com/mixtolab/mixto-
 
 ### Two decisions for a complete change
 
-1. **Try.** Show the whole plan before the button. Include sources, exact SQL and bindings,
-   expected columns, joins, keys, formula text and units, changed widget slots, marked sample
-   values, draft visibility and every read and save. Try authorizes that bundle once. Save
-   personal drafts, estimate the reads, run within limits, record actual columns and draw
-   the result. A read at the warning threshold or above still asks. A hard limit always stops
-   it. Nothing is published. If anything needs correction, show what was saved, the problem
-   and its path. Revise replaces the proposal and requires a new Try.
-2. **Review and publish.** The result screen already shows the comparison against live
-   versions, affected uses, verification marks at risk, warnings and the publication order.
-   Enable this single human action only after the result has been shown and all checks pass.
-   Publish dataset, then model, then page, skipping unchanged inputs. Stop on the first
-   failure. Show exact live versions, the failed item and what is still a draft. Offer
-   recheck and resume from the first outstanding item or human restore where available. Never claim the
-   chain is atomic.
+1. **Try.** Show selected sources, exact SQL, bindings, expected columns, joins, keys,
+   formulas, units, widgets, marked values, visibility and every read and save. One decision
+   saves the exact personal drafts, estimates where supported, runs within limits, records
+   columns and draws the result privately. Known expensive reads still ask. Nothing goes
+   live. Show failed checks at their fields and what was saved. Discard before Try saves
+   nothing. A correction or new source needs a new comparison and Try.
+2. **Review and publish.** Compare the whole change to live versions, including affected
+   uses and verification marks. Enable this human action only after showing the result and
+   passing checks. Publish dataset, model and page in order, skipping unchanged inputs.
+   Stop on failure. List live versions and pending drafts. Offer recheck and resume or
+   human restore where available.
 
-Use only sources selected in the request. Try confirms all included sources together.
-Adding a source or changing approved content requires a fresh comparison. Discard before Try
-writes nothing to any editor. The first version accepts or revises the whole proposal.
-Run the same checks for one item as for a chain. Only the human route can publish either.
+For [saved datasets](adr/0269-saved-datasets.md), show affected pages **before publication**.
+A new version invalidates the copy. Explain whether pages will query the source or show
+no figures until refresh. Offer to defer, or proceed and open the dataset’s Refresh action
+for an authorized person. If refresh is impossible, explain why and link to saved mode
+settings. Never switch fallback or refresh automatically. Where a copy is required, pause
+after publishing the dataset until a valid new copy is confirmed. Show “Published, refresh
+pending” even if it is the last item. Recheck dependencies before continuing.
 
 ### Recovery and access
 
@@ -87,52 +87,51 @@ Run the same checks for one item as for a chain. Only the human route can publis
 
 ## Trying a chain
 
-**Today.** [datasetsOf](../apps/web/src/server/data-models.ts) joins the published version.
-Saving a model version validates against it. [askDataModel](../apps/web/src/server/model-query.ts)
-loads the published model. [Page checks](../apps/web/src/server/pages.ts) use published
-dependencies. The [editor](../apps/web/src/components/pages/page-editor.tsx) draws a saved
-version. A normal page draft is another version visible to other editors. Calling these paths
-unchanged would force publication before inspection or show the wrong result.
+[Model validation](../apps/web/src/server/data-models.ts), [model queries](../apps/web/src/server/model-query.ts)
+and [page checks](../apps/web/src/server/pages.ts) expect published inputs. The
+[editor](../apps/web/src/components/pages/page-editor.tsx) draws saved versions. Reusing
+these paths unchanged would require premature publication or show the wrong result.
 
-**Contract from stage 1.** Represent each input as a pinned published version, this member’s
-draft revision or a local proposal id in a versioned dependency graph. Resolve local ids
-server-side to the ids created by Try. The graph fixes content, references, input versions,
-parameter digest, connection, read plan and allowed column capture. Reject cycles, another
-member’s draft and cross-workspace ids. Never silently fall back to published data. Enable
-each kind of reference only when its stage implements it.
+**Contract from stage 1.** Pin published versions, personal revisions or local proposal ids
+in a dependency graph. Try resolves local ids server-side. Fix content, references, versions,
+parameter digest, connection, reads and allowed column capture. Reject cycles, other members’
+drafts and foreign workspaces. Never fall back to live versions. Enable each reference kind
+only when supported.
 
-- Before Try, comparisons and layout are private. [#75](https://github.com/mixtolab/mixto-lab/issues/75)
-  adds a renderer for an unsaved page with its actual authorized data. Reuse page validation
-  and the widget data pipeline with an explicit document instead of requiring a saved version.
-  A mock drawing says “Example”. Keep the page in a private, versioned working copy through
-  Try. Do not call createPage or savePageVersion yet. Warn that committing it to the normal
-  page history exposes the content to other editors, even if publication subsequently fails.
-- Extend dataset and model services with transaction-aware draft operations. Preserve personal
-  revisions and avoid creating an empty draft on a read. Try saves the SQL first. Validate
-  dependent drafts using expected fields, then bind only the matching measured fields. Store
-  any unresolved proposal privately until it can be checked. An incompatible result stops
-  the chain. Never ask the model to rewrite approved content during execution.
-- Add an editor-only resolver to model validation, model execution, page checks and widget
-  queries. Supply the chosen definitions and SQL to the existing engines. For a draft SQL input
-  recheck free SQL access **before** planning and again at execution, including model statements
-  that normally carry their own access decision. Require it on every draft SQL origin. Keep row
-  rules on published inputs. Never take a published-page permission shortcut. Bypass shared
-  results, saved copies and summary substitutions for changed inputs. Keep preview results
-  private, with a common time, per-input stamps and a total read budget. Never attach this
-  resolver to a public page.
-- The human review route uses the existing version and publication services with fresh actor
-  checks. Under each lock compare the expected live pointer and draft revision, recalculate
-  dependency checks against the versions just published and record the outcome in that same
-  transaction. Only here create or append the reviewed page version against its exact base,
-  then publish it. Keep publication outside the tool registry. No background continuation
-  on behalf of a disconnected person.
+- [#75](https://github.com/mixtolab/mixto-lab/issues/75) adds validation and rendering of an
+  unsaved document with real data. Keep comparisons and the tried page private. Only human
+  publication review can call createPage or savePageVersion. Warn that shared history then
+  exposes it to other editors even if publication fails. Show the private copy’s expiry
+  before Try and warn before removal. Until then reopen it from Home to revise, retry or
+  discard. Expiry never publishes it.
+- **Separate readers.** Draw pages and models over published datasets with the person’s
+  current permissions, as in [page data](../apps/web/src/server/page-data.ts). Never send
+  this rendering, its rows or errors to the provider. A separate agent read follows agent
+  policy even with samples enabled. Structure-only agent access still lets an authorized
+  person inspect real results and publish. A mock drawing cannot unlock publication.
+- Save SQL first. Check dependent drafts against expected fields, bind only matching measured
+  columns and stop on mismatch. Keep unresolved proposals private. Never regenerate approved
+  content. Add an editor-only resolver to validation, model execution and widget queries.
+  Recheck free SQL restrictions for every draft SQL input before planning and execution,
+  even inside a model statement with its own access decision. Neither reader bypasses them.
+  Keep published row rules. Skip shared results, copies and summaries for changed inputs.
+  Pin a common time and input versions. Cap total reads.
+- Before Try, block a model question joining connections over any draft dataset. The
+  [engine](adr/0272-models-read-the-saved-copies.md) needs valid copies of every participating
+  input, including policy and calendar tables. Draft datasets have none. Offer one connection
+  or published inputs with refreshed copies. A draft model over those copies can run. Never
+  publish to make a trial work or join rows in the app.
+- The human route uses version and publication services. Recheck actor, bases and dependencies
+  against newly live versions under lock. Record each result with its change. Never continue
+  after disconnect. On return show the pending publication notice from Home, even with history
+  off or deleted. Reauthorize and reconcile receipts with live pointers. Rebuild any lost
+  review from current drafts and require a new decision.
 
-**Cost.** This needs a personal page store, an unsaved renderer, schema capture, a resolver
-shared by three editors and a recoverable publication sequence. Skipping saved copies can
-repeat source scans. Measure queries, billed bytes, elapsed time, peak memory and extra
-storage against the same published chain, including a cold start and interruption. Neither
-those costs nor the development effort has been measured. A changing source can change
-figures between Try and publication. Show read times and recheck changed schema or versions.
+**Cost.** A private page store, unsaved renderer, column capture, resolver and recoverable
+publication sequence require new work. Separate reads and skipped copies can repeat scans.
+Compare queries, billed bytes, latency, memory and storage with a published chain, including
+cold start and interruption. Costs and effort are unmeasured. Show read times because source
+figures can change. Recheck schema and versions.
 
 ## Two callers, one set of tools
 
@@ -248,9 +247,9 @@ recognized credentials. See [prompt injection guidance](https://cheatsheetseries
 ### Samples and proposals
 
 In Settings → Agents an administrator with `agent.configure` can turn on **Send sample values**
-for this workspace. It starts off independently of the builder. Explain what may leave,
-the limits and the provider before activation. Show the current state and provider in the
-panel. No repeated sample prompt. The setting never authorizes a run, save or publication.
+for the workspace. Default off. Explain what leaves, limits and provider before activation.
+Show status and provider in the panel. No repeated prompt. This grants no run, save or
+publication rights.
 
 - Check the current setting, actor and every source at each outbound dispatch, including
   retries and resumes. Turning sharing off takes effect on the next call. Drop queued samples
@@ -274,28 +273,30 @@ panel. No repeated sample prompt. The setting never authorizes a run, save or pu
   Reject masked filters. Enforce the strictest level across all origins, copies and chains.
   Structure gives no values. Aggregates retain minimum group, extremes, ordering, rest and
   formula protections. Rows allow bounded visible samples. Require rows on every origin for
-  model previews until intermediate groups have equivalent protection. When sharing is off
-  an authorized person can inspect the result locally. The provider sees no sample.
+  agent model previews until intermediate groups have equivalent protection. The personal
+  rendering stays separate regardless of sample permission.
 
 ### SQL and columns
 
-**Writing.** Require an existing SQL connection enabled by an administrator, `query.edit` and full access as
-the person for catalog hints and SQL editing. Use the saved catalog only. Exclude protected
-columns even when the person can see them. If source-to-field mapping cannot prove a field
-safe, omit it. Offer structure-only drafting on safe fields even where execution is blocked.
-Create, change and validate make zero source calls. Show **Draft only** and the reason when
-the builder can write but cannot try the query. Outside the person’s access, disable SQL
-authoring and offer published inputs.
+**Writing.** Require an administrator-enabled SQL connection, `query.edit` and full personal
+access for catalog hints and SQL editing. Otherwise offer published inputs. Create, change
+and validate never contact the source. Show **Draft only** with the reason if execution is off.
+
+Send only unprotected names and types from the saved catalog. Today [column rules](../packages/core/src/data-access.ts)
+classify result names. An alias can hide the source name. On connections with protected
+columns require an administrator to mark safe source fields by table path and column on screen, including
+review of aliases. Invalidate this list on catalog or policy change. Omit protected and
+unclassified fields from hints, SQL projections and errors. Say only “Some columns are
+unavailable” without names, types or counts. Never infer safety from a different spelling.
+Until classified, offer a published dataset or ask a connection manager to review fields.
 
 **Running.** Require a single read-only SELECT or read-only CTE ending in SELECT, bound
 parameters, authorized relations and a dialect-specific allowlist of known pure functions
-over [assertReadOnly](../packages/query/src/read-only.ts). Compile typed templates and check the final
-bound statement before any source call. Reject unknown or ambiguous constructs, unapproved functions, dynamic identifiers, locks, multiple statements, external
-access and unsupported dialects. Start with a restricted grammar per supported dialect.
-The lexical guard alone admits arbitrary function names.
-Require either a connector-enforced `read_only_session` or a verified read-only credential
-under [requiresReadOnlyCredential](../packages/connectors/src/manifest.ts), as in SQL Server.
-Refuse if the guarantee cannot be verified.
+over [assertReadOnly](../packages/query/src/read-only.ts). Compile typed templates and check
+the bound statement before source contact. Reject ambiguity, unknown functions, dynamic
+identifiers, locks, multiple statements, external access and unsupported dialects. The guard
+alone accepts arbitrary functions. Require a connector-enforced `read_only_session` or
+verified read-only credential under [requiresReadOnlyCredential](../packages/connectors/src/manifest.ts).
 
 A draft is free SQL. **No agent execution** unless the agent sees the whole connection,
 it allows rows and has no protected columns or row rules. A person’s broader rights or the
@@ -304,12 +305,17 @@ another draft query, file, web service or internal store target. The same rules 
 widgets. Pin the approved id, revision, SQL digest and bindings through queue admission
 and execution. Check again before sending a result.
 
-- Try covers the estimate and the bounded run. [estimateQuery](../apps/web/src/server/query-run.ts)
-  currently forces editor origin. Add an agent path using the same access checks as execution.
-  Use `runQuery` with `origin: "agent"`, rows answer, `cache: "off"`, foreground slot and
-  cancellation. Enforce combined byte, row and time caps across the chain. A row cap cannot
-  bound a scan. Ask at the warning threshold and whenever the estimate is unknown.
-  Reconfirm a higher estimate. Refuse an unenforceable required limit or a hard cap violation. Never let the model supply confirmation.
+- [estimateQuery](../apps/web/src/server/query-run.ts) forces editor origin. Add an agent
+  path with execution checks. Use `runQuery` with `origin: "agent"`, rows answer,
+  `cache: "off"`, foreground slot and cancellation. Combine limits across the chain.
+  Ask at the warning threshold or above and reconfirm an increased estimate.
+- MySQL and SQL Server declare no estimate. Show **Cost unknown** beside Try with the exact
+  cancellation deadline, row and result byte limits. Try accepts these bounds once for this
+  query. If an estimate unexpectedly disappears, stop and show the changed terms first.
+  Output limits and cancellation cannot cap a scan or guarantee a bill. MySQL sets a server
+  timeout with margin. SQL Server requests cancellation and can close the connection.
+  Refuse any hard limit violation or required guarantee the source cannot enforce, including
+  a mandatory scan cap or strict server deadline. No model confirmation.
 - Today the [dataset editor](../apps/web/src/components/datasets/dataset-editor.tsx) calls
   `measuredColumns` after a run. Move that merge into a shared service. Try authorizes
   recording only the returned names and types for this revision, preserving existing settings.
@@ -348,9 +354,8 @@ a maintenance signal only. No bundle or cold-start measurements.
 | [AI SDK ToolLoopAgent](https://ai-sdk.dev/docs/agents/loop-control)              | Apache-2.0 · [ai 7.1.23](https://registry.npmjs.org/ai/7.1.23) Dec 29, 8,929,421                                        | Streaming, step control and approval support. Would need a model bridge or replacement provider adapters, plus parity tests for keys and headers. Keep it isolated only by hiding its tool and message types too.                                                         |
 | [LangGraph JS](https://docs.langchain.com/oss/javascript/langgraph/persistence)  | MIT · [1.8.2](https://registry.npmjs.org/@langchain/langgraph/1.8.2) Dec 22, 4,742,827                                  | Checkpoints and interrupts suit branching jobs. Could call our adapter from one node, but graph state and checkpoint retention would duplicate the draft and approval ledger for this linear workflow.                                                                    |
 
-The published archives linked by each manifest’s `dist.tarball` contain the source used for
-comparison. See the pi-ai README and provider code, pi-agent-core README and `dist/agent-loop.js`,
-AI SDK `src/agent/tool-loop-agent.ts` and LangGraph `dist/pregel/index.js`. In pi-agent-core
+Sources in the linked npm archives include the pi-ai README and providers, pi-agent-core
+README and `dist/agent-loop.js`, AI SDK `src/agent/tool-loop-agent.ts` and LangGraph `dist/pregel/index.js`. In pi-agent-core
 parallel execution is the default and a mixed batch can continue despite one terminating
 result. We need to pause the whole batch before any pending approval. Reconsider that package
 if supporting more loop behaviors costs more than maintaining the boundary.
@@ -413,31 +418,33 @@ prices unavailable. Use server time and retain existing throttles.
 
 Scope keys by workspace and owner. Use opaque ids and versioned, size-limited documents.
 
-| Record            | Fields and lifetime                                                                                                                                                                          |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Settings          | Provider reference, builder switch, sample switch, policy revision, history mode and idle days. Audit changes without content.                                                               |
-| Conversation      | Member, attachments, last activity and expiry. Private, with Delete. Seven idle days at most.                                                                                                |
-| Message           | Sequence, role, sealed request or answer, source references and access stamp. Same expiry. For sample exchanges keep only status and references.                                             |
-| Turn and step     | Unique request, sequence, epoch, lease expiry, cursor, limits, status, call ids and safe references. Resume within conversation lifetime.                                                    |
-| Proposal          | Exact sealed graph, bases, inverse, provenance, policy stamp and keyed digest. Pending tool arguments expire with review. Saved drafts have their editor’s lifetime.                         |
-| Receipt and usage | Unique action and step, actor, revision, tool journal id, outcome, model, duration, token counts, price revision, estimated cost and unit. Content-free activity retention, default 90 days. |
-| Token window      | Start, workspace, optional member, reserved and settled tokens, unique attempt. Independent of Delete. Expire after settlement and window end.                                               |
+| Record             | Fields and lifetime                                                                                                                                                                          |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Settings           | Provider reference, builder switch, sample switch, policy revision, history mode and idle days. Audit changes without content.                                                               |
+| Conversation       | Member, attachments, last activity and expiry. Private, with Delete. Seven idle days at most.                                                                                                |
+| Message            | Sequence, role, sealed request or answer, source references and access stamp. Same expiry. For sample exchanges keep only status and references.                                             |
+| Turn and step      | Unique request, sequence, epoch, lease expiry, cursor, limits, status, call ids and safe references. Resume within conversation lifetime.                                                    |
+| Proposal           | Sealed graph, bases, inverse, provenance, policy stamp and keyed digest. Pending arguments expire with review.                                                                               |
+| Private page       | Member, sealed document, base, revision and last edit. Separate from chat. Delete on publication, discard, member removal or seven idle days, even with history off. No rows.                |
+| Publication notice | Workspace, member, action id, ordered target and version ids, step status. No content or authority. Independent of chat until completion, dismissal or member removal.                       |
+| Receipt and usage  | Unique action and step, actor, revision, tool journal id, outcome, model, duration, token counts, price revision, estimated cost and unit. Content-free activity retention, default 90 days. |
+| Token window       | Start, workspace, optional member, reserved and settled tokens, unique attempt. Independent of Delete. Expire after settlement and window end.                                               |
 
 - Keep a proposal and unused approval until the conversation expires or anything material
-  changes. With history off keep only active review state until completion, abandonment or
-  the turn deadline. SQL execution and costly read approvals last ten minutes at most, bound
-  to the exact query, parameters, source, policy and estimate ceiling. Consume once at
+  changes. With history off retain chat only for active review until completion, abandonment
+  or the turn deadline. SQL execution and costly read approvals last ten minutes at most, bound
+  to query, parameters, source, policy and displayed limits. Consume once at
   execution. On expiry show the same comparison for renewed approval. Never store sample
   permission in the approval.
 - Check current actor, permissions, lease, graph digest, draft revision, latest page version
-  and live pointers under lock.
-  Consume each authorized step, write and insert its unique receipt in **one transaction**.
+  and live pointers under lock. Consume the authorized step, write, insert its unique receipt
+  and advance any publication notice in **one transaction**.
   On double submit or lost reply look up the receipt. A journal failure cannot undo a commit.
   Leave ambiguous outcomes pending reconciliation. On conflict preserve both edits, show a
   fresh comparison and require a new decision. Undo is a reviewed inverse against the current
   revision. Never overwrite concurrent edits or silently revert published content.
 - Recheck access on reopen, replay and dispatch. Reject stale summaries. Delete, removal or
-  expiry revokes leases and approvals and clears private content and client state. Enforce on
+  expiry revokes leases and approvals and clears conversation content and client state. Enforce on
   read and sweep with the scheduler. Apply shorter or disabled retention to existing history.
   Explain backup expiry and that deletion cannot retract sent data, saved drafts or usage.
   Members see their own costs. Only content-free activity is available through `audit.view`.
@@ -471,9 +478,8 @@ Additional local checks on `a7a63c9` used synthetic inputs and made no source ca
   tokens before instructions or data. The five-widget fixture alone took 916. These are
   estimates for one encoding. No model speed or context fit was measured.
 
-The probes did not exercise browser routes, real provider schema compatibility, cancellation
-at the source, concurrent budget settlement, new tools, editor flows, the production build,
-images or deployed serverless functions. The following are acceptance criteria.
+Local probes excluded browser flows, provider compatibility, source cancellation, concurrent
+settlement, new tools, builds, images and deployed functions.
 
 ## How to tell whether it builds the right thing
 
@@ -506,13 +512,13 @@ and old MCP keys trying new tools directly. Inspect outbound payloads for case 7
 | Off by default, rows allowed | Local preview works. Hide the fixture code in values, errors and stored filters. Preserve `'month'` as query syntax.              |
 | On, rows allowed             | Two previews need no sample prompt. Mark the learned code before saving a filter, formula or SQL. Protected markers never appear. |
 | Turned off mid-turn          | The next request, retry and resume omit queued samples, derived text and stored data values. Recheck pending proposals.           |
-| On, structure only           | No values reach the builder, even through a model or error. Explain the restriction.                                              |
+| On, structure only           | Published inputs render for authorized people and allow review. No values reach the provider. Draft SQL stays blocked.            |
 
 Check Delete, expiry, shortened and disabled history with a controlled clock. Another member
 cannot see a conversation or private page. Refused executions make zero runs. Exercise the
-warning threshold separately. For case 8 start with **no dataset, measure or page** for the
-requested change. On the clean, under-limit path count exactly two decisions. Try saves,
-estimates, runs, records columns and renders the right totals with zero publications.
+warning threshold separately. Start case 8 with **no dataset, measure or page** for the requested
+change. Count two decisions with low estimates and again with disclosed unknown cost and
+enforceable limits. Try saves, runs, records columns and renders totals with zero publications.
 Only after the person sees that result can Review and publish advance all three pointers.
 Fail each boundary in turn and assert the exact live set and no duplicate writes on recovery.
 
@@ -530,20 +536,20 @@ and before [Refreshing on its own](https://github.com/mixtolab/mixto-lab/issues/
 Design draft references and the two decisions in stage 1. Prove them on published inputs
 before adding free SQL and finally connecting all three editors.
 
-| Stage                                                                                                                                           | Dependency and risk                                                             | Done when                                                                                                                                                                        |
-| ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1. [Plan](https://github.com/mixtolab/mixto-lab/issues/74) and [pages](https://github.com/mixtolab/mixto-lab/issues/75) over published datasets | #42 before release, then shared editor operations. Lost access and stale pages. | Cases 1–3 pass, including two workspaces, token races, private history, unsaved rendering with data, conflict and undo. Keyboard and screen reader flows work in both languages. |
-| 2. [Relations and measures](https://github.com/mixtolab/mixto-lab/issues/77) over published datasets                                            | Stage 1. Wrong joins can look plausible.                                        | Cases 5–7 match reference totals, model diagnostics and model-bound widget output. No access or verification changes.                                                            |
-| 3. [SQL datasets](https://github.com/mixtolab/mixto-lab/issues/76)                                                                              | Stage 1 controls, after model work. Free SQL can bypass filters.                | Cases 4 and 7 pass, including dialect refusals, columns, safe errors and draft-only mode.                                                                                        |
-| 4. [Try the chain and review once](https://github.com/mixtolab/mixto-lab/issues/78)                                                             | Stages 1–3. Stale bindings and partial publication.                             | Case 8 takes two decisions on the clean path. Failure recovery, full suite and separate provider thresholds pass.                                                                |
+| Stage                                                                                                                                           | Dependency and risk                                                             | Done when                                                                                                                                                             |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. [Plan](https://github.com/mixtolab/mixto-lab/issues/74) and [pages](https://github.com/mixtolab/mixto-lab/issues/75) over published datasets | #42 before release, then shared editor operations. Lost access and stale pages. | Cases 1–3 pass, including token races across workspaces, separate readers, private page expiry, conflict and undo. Test keyboard and screen reader in both languages. |
+| 2. [Relations and measures](https://github.com/mixtolab/mixto-lab/issues/77) over published datasets                                            | Stage 1. Wrong joins can look plausible.                                        | Cases 5–7 match reference totals and model diagnostics. Personal widget results never reach the provider. No access or verification changes.                          |
+| 3. [SQL datasets](https://github.com/mixtolab/mixto-lab/issues/76)                                                                              | Stage 1 controls, after model work. Free SQL can bypass filters.                | Cases 4 and 7 cover protected aliases, draft-only mode, safe errors, unknown costs, refusal of unenforceable limits and saved-copy warnings.                          |
+| 4. [Try the chain and review once](https://github.com/mixtolab/mixto-lab/issues/78)                                                             | Stages 1–3. Stale bindings and partial publication.                             | Case 8 takes two decisions. Block cross-connection draft joins. Recover with history off. Full suite and provider thresholds pass.                                    |
 
 ## Product decisions
 
-The project’s maintainer chose this order to reuse editor operations without waiting for
-schedules. Trying personal drafts together avoids publishing untested dependencies. A single
-review keeps the whole change visible. It costs a private page copy and a new resolver.
-Keeping history private for seven idle days lets people return across editors while limiting retention.
-A person can delete it anytime. Administrators can shorten it or turn history off.
+The project’s maintainer chose to reuse editor operations before scheduled refresh. Trying
+drafts together avoids publishing untested dependencies at the cost of a new resolver and
+private page storage.
+Private history lasts seven idle days so people can return across editors.
+People can delete it. Administrators can shorten retention or disable history.
 
 Workspace sample permission avoids repeated prompts and lets a person review a useful
 data-derived correction. It makes accidental disclosure easier. A learned value can persist
