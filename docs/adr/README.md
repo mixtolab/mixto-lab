@@ -294,3 +294,4 @@ closed afterwards: the code rules.
 | 0303 | A desktop app with everything inside                            | The team, 29-Dec      |
 | 0304 | A page with sample data                                         | The team, 29-Dec      |
 | 0305 | The whole app moves with one voice                              | The team, 29-Dec      |
+| 0307 | A page that answers before it is read                           | The team, 29-Dec      |

@@ -170,23 +170,46 @@ export function columnStats(
   return { widestNumber, maxAbs, longestText };
 }
 
-/** The tone of the first rule the value meets, or `null`. */
-export function ruleTone(rules: readonly Rule[], value: unknown): RuleTone | null {
+/** Whether a number meets a condition. */
+export function meets(
+  { when, value: limit }: Pick<Rule, "when" | "value">,
+  number: number,
+): boolean {
+  switch (when) {
+    case "above":
+      return number > limit;
+    case "atLeast":
+      return number >= limit;
+    case "below":
+      return number < limit;
+    case "atMost":
+      return number <= limit;
+  }
+}
+
+/** The first rule the value meets, or `null`. */
+export function ruleOf(rules: readonly Rule[], value: unknown): Rule | null {
   if (rules.length === 0) return null;
   const number = numeric(value);
-  if (Number.isNaN(number)) return null;
-  for (const rule of rules) {
-    const met =
-      rule.when === "above"
-        ? number > rule.value
-        : rule.when === "atLeast"
-          ? number >= rule.value
-          : rule.when === "below"
-            ? number < rule.value
-            : number <= rule.value;
-    if (met) return rule.tone;
+  return Number.isNaN(number) ? null : (rules.find((rule) => meets(rule, number)) ?? null);
+}
+
+/** The tone of the first rule the value meets, or `null`. */
+export const ruleTone = (rules: readonly Rule[], value: unknown): RuleTone | null =>
+  ruleOf(rules, value)?.tone ?? null;
+
+/** The rows of a view: those whose value in its column meets its condition. */
+export function viewRows(
+  rows: readonly (readonly unknown[])[],
+  at: number,
+  view: Pick<Rule, "when" | "value">,
+): ReadonlySet<number> {
+  const found = new Set<number>();
+  for (const [i, row] of rows.entries()) {
+    const number = numeric(row[at]);
+    if (!Number.isNaN(number) && meets(view, number)) found.add(i);
   }
-  return null;
+  return found;
 }
 
 /**

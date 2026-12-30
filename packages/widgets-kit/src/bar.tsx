@@ -3,7 +3,7 @@
  * line of the ranking list use it. Its length comes from the data as it comes, without `style`: it
  * is a drawing that stretches, with the filled part painted in the color of the theme palette.
  */
-import type { Accent } from "./choices";
+import { ACCENT_STROKE, type Accent } from "./choices";
 import { toNumber } from "./numbers";
 
 /** The fill of each palette color. */
@@ -59,6 +59,66 @@ export function Bar({
       className={`shrink-0 rounded-theme bg-muted ${className}`}
     >
       <path data-enter="bar" d={`M0 0h${share}v1H0z`} className={fill ?? ACCENT_FILL[accent]} />
+    </svg>
+  );
+}
+
+/**
+ * The bar of a progress with room past its goal (ADR 0307): it goes up to `upTo` times the goal and
+ * a mark says where the goal is, so what went over is seen going over. It is drawn with strokes, which
+ * keep their thickness when the drawing stretches.
+ */
+export function GoalBar({
+  progress,
+  upTo,
+  accent,
+  stroke,
+  className,
+}: {
+  /** How much of the goal was made: 1 is the goal. */
+  progress: number;
+  upTo: number;
+  accent: Accent;
+  /** The color when it is not the accent one. */
+  stroke?: string | undefined;
+  className: string;
+}) {
+  const at = (share: number) => Math.round((Math.max(0, Math.min(share, upTo)) / upTo) * 1000) / 10;
+  const goal = at(1);
+  const line = { fill: "none", vectorEffect: "non-scaling-stroke" } as const;
+  return (
+    <svg
+      aria-hidden="true"
+      data-share={at(progress)}
+      viewBox="0 0 100 10"
+      preserveAspectRatio="none"
+      className={`overflow-visible ${className}`}
+    >
+      <path
+        {...line}
+        d="M0 5h100"
+        strokeLinecap="round"
+        className="stroke-muted stroke-(length:--spacing)"
+      />
+      {progress > 0 ? (
+        <path
+          {...line}
+          data-enter="bar"
+          d={`M0 5h${at(progress)}`}
+          strokeLinecap="round"
+          className={`stroke-(length:--spacing) ${stroke ?? ACCENT_STROKE[accent]}`}
+        />
+      ) : null}
+      {upTo > 1 ? (
+        <>
+          <path {...line} d={`M${goal} 0v10`} className="stroke-card stroke-(length:--spacing)" />
+          <path
+            {...line}
+            d={`M${goal} 0v10`}
+            className="stroke-muted-foreground stroke-(length:--mx-stroke-spark)"
+          />
+        </>
+      ) : null}
     </svg>
   );
 }

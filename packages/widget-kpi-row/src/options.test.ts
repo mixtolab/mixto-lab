@@ -12,6 +12,12 @@ describe("las opciones de la fila", () => {
       { abbreviate: "never", showChange: false, dividers: false },
       { indicators: [{}] },
       {
+        look: "strip",
+        indicators: [{ icon: "target", gap: 1, gapDecimals: 0 }],
+        members: { label: "Stores on goal", icon: "store" },
+        steps: { label: "Weeks on goal" },
+      },
+      {
         indicators: [{ label: "Venta neta" }, { goodWhen: "down", format: "percent", decimals: 1 }],
       },
       {
@@ -34,6 +40,11 @@ describe("las opciones de la fila", () => {
         indicators: [{ label: 7, goodWhen: "sideways", format: "bytes", decimals: 99 }],
       }).indicators,
     ).toEqual([DEFAULT_INDICATOR]);
+    expect(readOptions({ look: "tiny", members: "x", steps: 3 })).toEqual(DEFAULT_OPTIONS);
+    expect(readOptions({ indicators: [{ icon: "rocket", gap: -1 }] }).indicators).toEqual([
+      DEFAULT_INDICATOR,
+    ]);
+    expect(schema?.safeParse({ indicators: [{ gap: MAX_INDICATORS }] }).success).toBe(false);
     expect(schema?.safeParse({ abbreviate: "yes" }).success).toBe(false);
     expect(schema?.safeParse({ indicators: [{ goodWhen: "sideways" }] }).success).toBe(false);
     expect(schema?.safeParse({ indicators: [{ color: "#ff0000" }] }).success).toBe(false);

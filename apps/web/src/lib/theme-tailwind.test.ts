@@ -283,7 +283,7 @@ describe("los widgets no escriben medidas: se mira el CSS que compilan sus clase
   /** Each hand-written size in these classes, said by where it was seen. */
   async function measureOffenders(candidates: readonly string[]): Promise<string[]> {
     const found: string[] = [];
-    // A container breakpoint (`@sm:`, `@max-3xs:`, `@min-[10rem]:`, `@cell-xl:`) has to be one of
+    // A container breakpoint (`@sm:`, `@max-3xs:`, `@min-[10rem]:`, `@cell-2xl:`) has to be one of
     // the cell's; one that is not on the scale generates nothing and would not be seen in the CSS.
     for (const candidate of candidates) {
       for (const [, name = ""] of candidate.matchAll(
@@ -374,8 +374,8 @@ describe("los widgets no escriben medidas: se mira el CSS que compilan sus clase
     "mt-[2lh]",
     "w-[5mm]",
     // A cell breakpoint that is not on the scale: it generates nothing.
-    "@cell-xl:block",
-    "@max-cell-xl:hidden",
+    "@cell-2xl:block",
+    "@max-cell-2xl:hidden",
   ])("da rojo con %s", async (candidate) => {
     expect(await measureOffenders([candidate])).not.toEqual([]);
   });

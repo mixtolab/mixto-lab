@@ -691,6 +691,7 @@ const RELATIVE_STEPS = [
 function dateAxisLabels(
   locale: string,
   values: readonly unknown[],
+  yearKnown: boolean,
 ): ((value: unknown) => string) | null {
   const dates: Date[] = [];
   for (const value of values) {
@@ -715,7 +716,7 @@ function dateAxisLabels(
     if (typeof moment === "string") return "";
     if (years) return year.format(moment.date);
     const same = moment.date.getTime() === first.getTime();
-    return (oneYear && !same ? short : full).format(moment.date);
+    return (oneYear && (yearKnown || !same) ? short : full).format(moment.date);
   };
 }
 
@@ -942,8 +943,11 @@ export interface Formatter {
    * and reused.
    */
   of(format: ValueFormat): (value: unknown) => FormatResult;
-  /** The labels of a date axis without time, without repeating the year (`dateAxisLabels`). */
-  dateAxis(values: readonly unknown[]): ((value: unknown) => string) | null;
+  /**
+   * The labels of a date axis without time, without repeating the year (`dateAxisLabels`). With
+   * `yearKnown`, dates of a single year do not say it at all: it is already said beside the chart.
+   */
+  dateAxis(values: readonly unknown[], yearKnown?: boolean): ((value: unknown) => string) | null;
   /** «3 minutes ago», «in 2 days»: from `value` (an instant) relative to `now`. */
   relative(value: unknown, now: Date): FormatResult;
   /** «a, b and c». */
@@ -967,7 +971,7 @@ export function createFormatter(environment: FormatEnvironment): Formatter {
   }
   return {
     timeZone,
-    dateAxis: (values) => dateAxisLabels(locale, values),
+    dateAxis: (values, yearKnown = false) => dateAxisLabels(locale, values, yearKnown),
     of(format) {
       switch (format.kind) {
         case "number":

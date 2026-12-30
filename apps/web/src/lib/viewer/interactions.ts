@@ -214,7 +214,10 @@ export function widgetInteractionView(
     if (action.action === "set_variable") {
       named.add(action.variable);
       if (action.from === null) use.writes = [...use.writes, action.variable];
-      else use.selects = [...use.selects, action.variable];
+      else {
+        use.selects = [...use.selects, action.variable];
+        use.fields = { ...use.fields, [action.variable]: action.from };
+      }
     } else if (action.action === "clear_variables") {
       for (const name of action.variables) named.add(name);
       use.clears = [...use.clears, ...action.variables];

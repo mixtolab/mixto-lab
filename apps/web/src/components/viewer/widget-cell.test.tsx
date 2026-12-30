@@ -294,6 +294,6 @@ describe("the cell of a container", () => {
     const html = cell("plain");
     expect(html).toContain(`class="${PLAIN_CELL_CLASS}"`);
     expect(PLAIN_CELL_CLASS).not.toMatch(/\bborder\b|bg-card|p-card/);
-    expect(html).toMatch(/<h2[^>]*class="text-body font-strong">Ventas<\/h2>/);
+    expect(html).toMatch(/<h2[^>]*class="[^"]*text-body font-strong[^"]*">Ventas<\/h2>/);
   });
 });

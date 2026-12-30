@@ -263,16 +263,18 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
     const axis = axes[params.axisDimension as AxisDim]?.[params.axisIndex as number];
     return axis ? pointerText(axis, params.value) : String(params.value);
   };
+  const bare = listOf(option.yAxis).every((axis) => axis.show === false);
   const bindAxis = (dim: AxisDim) => (raw: Dict, index: number) => {
     const axis = axes[dim][index];
     if (!axis) return raw;
     const bound = without(raw);
     if (!axis.shape) return bound;
     // A date axis does not repeat in each label what is already known: the year, or the day of the
-    // month.
+    // month. A chart without the axis of its values is one to see at a glance, on a page that says
+    // its period: it does not say the year, and the tooltip does (ADR 0307).
     const dates =
       axis.category && axis.shape.kind === "date" && axis.shape.dateStyle === "medium"
-        ? values.format.dateAxis(axis.names)
+        ? values.format.dateAxis(axis.names, bare)
         : null;
     const formatter = (value: unknown) => {
       if (!axis.category && typeof value === "number") {

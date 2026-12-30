@@ -126,13 +126,15 @@ const hasData = (widget: PageWidget): boolean =>
 
 /**
  * A cell's frame comes from what its type declares, never from its name. Controls go bare (ADR
- * 0292) and containers go plain (ADR 0296): a card never sits inside another one. Anything that
+ * 0292) and containers go plain (ADR 0296): a card never sits inside another one. A type may ask for the same with one of its options (ADR
+ * 0307). Anything that
  * cannot be drawn keeps its card, so its error can be read.
  */
 export function frameOf(prepared: PreparedWidget): ViewFrame {
   if (prepared.status !== "ready") return "card";
   if (prepared.category === "controls") return "bare";
-  return prepared.areas ? "plain" : "card";
+  if (prepared.areas) return "plain";
+  return prepared.plain ? "text" : "card";
 }
 
 function viewWidget(prepared: PreparedWidget, slugs: ReadonlyMap<string, string>): ViewWidget {

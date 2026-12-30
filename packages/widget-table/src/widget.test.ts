@@ -7,7 +7,9 @@ import { MAX_COLUMNS } from "./options";
 
 const frozenOf = (version: number): unknown =>
   JSON.parse(readFileSync(new URL(`../schemas/table.v${version}.json`, import.meta.url), "utf8"));
-const frozen = { 1: frozenOf(1), 2: frozenOf(2), 3: frozenOf(3), 4: frozenOf(4), 5: frozenOf(5) };
+const frozen = Object.fromEntries(
+  [1, 2, 3, 4, 5, 6].map((version) => [version, frozenOf(version)]),
+);
 
 type Data = NonNullable<PageWidget["data"]>;
 
@@ -94,6 +96,37 @@ const states = {
   },
 };
 
+/** Version 6 (ADR 0307): the quiet look, with its views, and a tap on a row that chooses it. */
+const quiet: WidgetExample = {
+  parts: {
+    options: {
+      look: "plain",
+      showHeader: false,
+      views: [{ label: "Short", column: 1, when: "below", value: 0 }],
+      columns: [
+        { display: "glyph", names: [{ value: "Centro", icon: "building", accent: "chart2" }] },
+        {
+          signed: true,
+          toneBy: 0,
+          display: "progress",
+          upTo: 1.25,
+          rules: [{ when: "below", value: 0.95, tone: "danger", label: "Behind" }],
+        },
+      ],
+    },
+    data,
+    interactions: [
+      {
+        on: "select",
+        action: "set_variable",
+        variable: "elegida",
+        from: { kind: "point", field: "tienda" },
+      },
+    ],
+  },
+  variables: { elegida: { type: "text", label: "Elegida", default: null } },
+};
+
 /** What the conversion to 4 does with an example: the bar, off if it did not say otherwise. */
 function withoutBars(all: Readonly<Record<string, WidgetExample>>) {
   return Object.fromEntries(
@@ -129,6 +162,15 @@ describe("table", () => {
         },
       },
     };
+    const version5 = {
+      ...withoutIcons(version4),
+      marked: {
+        parts: {
+          options: { columns: [{ display: "tile" }, { display: "avatar" }] },
+          data: { ...data, slots: { columns: ["tienda", "venta"] } },
+        },
+      },
+    };
     const report = await checkWidgetContract(widget, {
       frozen,
       // The new options of version 2 have a factory value: the examples of 1 are valid the same in
@@ -140,15 +182,9 @@ describe("table", () => {
         3: { ...examples, fixed, states },
         // The conversion to 4 turns off the bar: its examples bring it off.
         4: version4,
-        5: {
-          ...withoutIcons(version4),
-          marked: {
-            parts: {
-              options: { columns: [{ display: "tile" }, { display: "avatar" }] },
-              data: { ...data, slots: { columns: ["tienda", "venta"] } },
-            },
-          },
-        },
+        5: version5,
+        // 6 adds the quiet look and its cells, off: those of 5 are valid the same.
+        6: { ...version5, quiet },
       },
     });
     expect(report).toEqual([]);
@@ -175,6 +211,7 @@ describe("table", () => {
           3: { basic: example(count) },
           4: withoutBars({ basic: example(count) }),
           5: withoutIcons(withoutBars({ basic: example(count) })),
+          6: withoutIcons(withoutBars({ basic: example(count) })),
         },
       });
     expect(await run(MAX_COLUMNS)).toEqual([]);
@@ -185,6 +222,7 @@ describe("table", () => {
       "/examples/3/basic/parts/data/slots/columns",
       "/examples/4/basic/parts/data/slots/columns",
       "/examples/5/basic/parts/data/slots/columns",
+      "/examples/6/basic/parts/data/slots/columns",
     ]);
   });
 });

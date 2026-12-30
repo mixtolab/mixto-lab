@@ -130,6 +130,8 @@ export interface SeriesPart {
   readonly area: boolean;
   /** On a line: a quiet gray to compare against, or a dashed goal. Absent, its theme color. */
   readonly tone?: SeriesTone | undefined;
+  /** On bars without a stack: the colors of up and down, by the side of zero (ADR 0307). */
+  readonly bySign?: boolean | undefined;
   /** On a line, the name its comparison period is drawn with, if the result brings it. */
   readonly compared?: string | undefined;
 }
@@ -152,6 +154,8 @@ export interface SeriesPlan {
   readonly endValues?: boolean | undefined;
   /** `false`: the value axis fits the data instead of starting at zero. Only for lines. */
   readonly fromZero?: boolean | undefined;
+  /** `false`: neither the value axis nor its lines are drawn; the pointer still says each value. */
+  readonly showValueAxis?: boolean | undefined;
 }
 
 /** The place of a column in the result, or `-1` if the slot does not have it. */
@@ -348,6 +352,7 @@ export function seriesOption(
       ...(part.area && part.tone === undefined ? { areaStyle: {} } : {}),
       ...(part.tone === "muted" ? { muted: true } : {}),
       ...(part.tone === "target" ? { goalLine: true } : {}),
+      ...(part.bySign && part.stack === null ? { bySign: true } : {}),
       ...(plan.endValues && part.tone !== "target" ? { lastValue: true } : {}),
       ...(valueFormat ? { valueFormat } : {}),
     };
@@ -429,6 +434,7 @@ export function seriesOption(
     // not know which to look at (ADR 0215).
     return {
       type: "value",
+      ...(plan.showValueAxis === false ? { show: false } : {}),
       ...(plan.fromZero === false ? { scale: true } : {}),
       ...(shown ? { valueFormat: shown } : {}),
       ...(i > 0 ? { splitLine: { show: false } } : {}),

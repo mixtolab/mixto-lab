@@ -65,6 +65,7 @@ export const UI_CATALOG = {
     states: ["rest", "disabled", "error", "loading"],
   },
   icon: { exports: ["Icon"], variants: [], states: ["rest"] },
+  glyph: { exports: ["Glyph"], variants: [], states: ["rest"] },
   searchField: { exports: ["SearchField"], variants: [], states: ["rest", "disabled"] },
   select: {
     exports: ["Select", "SelectInput"],

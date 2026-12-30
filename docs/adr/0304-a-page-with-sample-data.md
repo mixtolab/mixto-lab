@@ -37,6 +37,8 @@ Making the page showed two faults that were not of the sample, and they are fixe
 amount with its bar and its change went past the edge of its card in the table; and on a narrow chart
 with sideways bars, the amounts of the axis were written one over another.
 
+What the page shows was redrawn in ADR 0307; the rest of this decision stands.
+
 ## What is missing
 
 - The sample does not move forward: months later it still shows the weeks before it was created.

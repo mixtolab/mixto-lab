@@ -6,7 +6,7 @@
  * In a stack, the tip is that of the last part that grows toward each side (`roundStackEnds`):
  * those below are straight, separated by their border.
  */
-import { chartScale } from "@mixto/core";
+import { BACKWARDS, DOWN, SIDEWAYS, UP } from "./bar-ends";
 
 /** What is used of the library's model. */
 export interface BarShapeModels {
@@ -19,11 +19,6 @@ export interface BarShapeModels {
     }) => void,
   ): void;
 }
-
-const R = chartScale.barRadius;
-/** The four corners, from top left and clockwise. */
-const UP = [R, R, 0, 0];
-const SIDEWAYS = [0, R, R, 0];
 
 export function roundBarEnds(models: BarShapeModels): void {
   models.eachSeriesByType("bar", (series) => {
@@ -39,10 +34,6 @@ type Dict = Record<string, unknown>;
 
 const isDict = (value: unknown): value is Dict =>
   value !== null && typeof value === "object" && !Array.isArray(value);
-
-/** Where a negative bar grows: the tip is on the other side. */
-const DOWN = [0, 0, R, R];
-const BACKWARDS = [R, 0, 0, R];
 
 const amount = (item: unknown): number => {
   const value = isDict(item) ? item.value : item;

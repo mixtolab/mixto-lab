@@ -1,7 +1,9 @@
 import { buttonClass, ChoiceMenu, chipClass, Icon, Pagination, SearchField } from "@mixto/ui";
 import type { WidgetColumn, WidgetData, WidgetResult, WidgetViewProps } from "@mixto/widgets";
+import { CellAside } from "@mixto/widgets-kit/cell-head";
 import { CheckMenu } from "@mixto/widgets-kit/check-menu";
 import { ComparisonNote } from "@mixto/widgets-kit/comparison-note";
+import { rowSelection } from "@mixto/widgets-kit/control";
 import {
   comparedValue,
   comparisonPending,
@@ -38,8 +40,9 @@ import {
   type Sort,
   sortLocaleOf,
   sortRows,
+  viewRows,
 } from "./rows";
-import { FilterRow, SelectionBar } from "./toolbar";
+import { FilterRow, SelectionBar, ViewTabs } from "./toolbar";
 
 /** The maximum height of the scrolling area, in the theme's space unit. */
 const HEIGHT: Readonly<Record<Height, string>> = {
@@ -50,6 +53,9 @@ const HEIGHT: Readonly<Record<Height, string>> = {
 
 /** With which shape counts (rows, pages) are written: an integer. */
 const COUNT: WidgetColumn = { name: "", type: "integer", role: null };
+
+/** What is drawn instead of a figure does not go on the right. */
+const DRAWN: ReadonlySet<string> = new Set(["link", "trend", "balance"]);
 
 const NO_ROWS: readonly (readonly unknown[])[] = [];
 const NONE: ReadonlySet<number> = new Set();
@@ -86,7 +92,11 @@ function columnsOf(
         ? (index: number) => comparedValue(main, index, name)
         : null;
     const againstAt = own.against === null ? -1 : slotIndex(main, "against", own.against);
-    const asNumber = isNumeric(column) && own.display !== "link" && own.display !== "trend";
+    const toneAt = own.toneBy === null ? at : slotIndex(main, "columns", own.toneBy);
+    const asNumber =
+      isNumeric(column) &&
+      !DRAWN.has(own.display) &&
+      !(chosen.look === "plain" && (own.display === "status" || own.display === "progress"));
     return [
       {
         id: `${name}:${times}`,
@@ -95,11 +105,12 @@ function columnsOf(
         own,
         label: own.label || column.label || name,
         end: own.align === "end" || (own.align === "auto" && asNumber),
-        write: write.value(column, {
-          format: own.format,
-          decimals: own.decimals,
-          abbreviate: chosen.abbreviate,
-        }),
+        write: write.value(
+          column,
+          { format: own.format, decimals: own.decimals, abbreviate: chosen.abbreviate },
+          own.signed,
+        ),
+        toneAt,
         stats: columnStats(main.rows, at, isNumeric(column)),
         againstAt,
         againstColumn: main.columns[againstAt],
@@ -154,15 +165,17 @@ function ownCells(
 function trendsOf(data: WidgetData | null): {
   trends: Map<string, number[]> | null;
   keyAt: number;
+  max: number;
 } {
+  const nothing = { trends: null, keyAt: -1, max: 0 };
   const result = data?.extra.trend;
-  if (!data || !result) return { trends: null, keyAt: -1 };
+  if (!data || !result) return nothing;
   const keyAt = slotIndex(result, "key");
   const axisAt = slotIndex(result, "axis");
   const valueAt = slotIndex(result, "values");
   const keyName = result.slots.key?.[0];
   const mainKeyAt = data.main.columns.findIndex((column) => column.name === keyName);
-  if (keyAt < 0 || axisAt < 0 || valueAt < 0 || mainKeyAt < 0) return { trends: null, keyAt: -1 };
+  if (keyAt < 0 || axisAt < 0 || valueAt < 0 || mainKeyAt < 0) return nothing;
   const ordered = [...result.rows].sort((a, b) => {
     const x = String(a[axisAt]);
     const y = String(b[axisAt]);
@@ -181,7 +194,11 @@ function trendsOf(data: WidgetData | null): {
   for (const [key, list] of trends) {
     if (list.length > MAX_TREND_POINTS) trends.set(key, list.slice(-MAX_TREND_POINTS));
   }
-  return { trends, keyAt: mainKeyAt };
+  let max = 0;
+  for (const list of trends.values()) {
+    for (const value of list) max = Math.max(max, Math.abs(value));
+  }
+  return { trends, keyAt: mainKeyAt, max };
 }
 
 /**
@@ -190,7 +207,7 @@ function trendsOf(data: WidgetData | null): {
  * totals and its subtotals arrive already calculated from the server, and here they are only placed
  * and written with the format function. States are drawn by the viewer.
  */
-export default function Table({ data, format, options }: WidgetViewProps<ReactNode>) {
+export default function Table({ data, format, options, interactions }: WidgetViewProps<ReactNode>) {
   const t = useTranslations("widgets.table");
   const shared = useTranslations("widgets.shared");
   const chosen = useMemo(() => readOptions(options), [options]);
@@ -222,6 +239,8 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
     only: boolean;
   }>({ rows: null, set: NONE, only: false });
   const root = useRef<HTMLDivElement | null>(null);
+  /** Which of the views of the page is seen. */
+  const [viewAt, setViewAt] = useState(0);
   /** It changes with each search or filter: the table goes back to the top. */
   const [revision, setRevision] = useState(0);
   /** Is the screen wider than a phone? The theme says it, through a class; here it is read. */
@@ -244,7 +263,23 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
   const sortColumn = sort === null ? undefined : all.find((col) => col.at === sort.column);
 
   const selected = chosen.selectable && picked.rows === rows ? picked.set : NONE;
-  const only = picked.only && selected.size > 0 ? selected : null;
+  const views = useMemo(() => {
+    if (!data) return [];
+    return chosen.views.flatMap((view) => {
+      const at = slotIndex(data.main, "columns", view.column);
+      // One that looks at a column the table no longer has is not offered.
+      return at < 0 ? [] : [{ label: view.label, rows: viewRows(rows, at, view) }];
+    });
+  }, [data, rows, chosen.views]);
+  const viewed = views[viewAt]?.rows ?? views[0]?.rows ?? null;
+  const onlyPicked = picked.only && selected.size > 0 ? selected : null;
+  const only = useMemo(
+    () =>
+      viewed && onlyPicked
+        ? new Set([...onlyPicked].filter((row) => viewed.has(row)))
+        : (viewed ?? onlyPicked),
+    [viewed, onlyPicked],
+  );
   /** The columns read as text: searching and filtering are done on them. */
   const readable = useMemo(() => cols.filter((col) => col.own.display !== "trend"), [cols]);
   const filterable = useMemo(
@@ -441,6 +476,7 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
         danger: t("tone.danger"),
       },
       trend: (name) => t("trend", { name }),
+      balance: (name) => t("balance", { name }),
     },
     change: write.change,
     progress: write.progress,
@@ -453,6 +489,7 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
     abbreviate: chosen.abbreviate,
     trends: trend.trends,
     trendKeyAt: trend.keyAt,
+    trendMax: trend.max,
   };
   const groupView: GroupView | null = grouping
     ? {
@@ -485,7 +522,7 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
     setFolded(new Set());
     setRevision((before) => before + 1);
   };
-  const pick = (set: ReadonlySet<number>, seeOnly: boolean = only !== null) =>
+  const pick = (set: ReadonlySet<number>, seeOnly: boolean = onlyPicked !== null) =>
     setPicked({ rows, set, only: seeOnly && set.size > 0 });
   /**
    * The button that removes something goes away with what it removes: focus moves to the table
@@ -546,10 +583,29 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
     setHidden(next);
   };
   const label = t("label");
+  const touch = rowSelection(interactions, data.main);
+  const plain = chosen.look === "plain";
 
   return (
     <div ref={root} className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-      <span ref={wideProbe} aria-hidden="true" className="hidden md:block" />
+      {views.length > 0 ? (
+        <CellAside>
+          <ViewTabs
+            label={t("views")}
+            views={views.map((view) => ({ label: view.label, count: count(view.rows.size) }))}
+            at={viewAt}
+            onPick={(at) => {
+              setViewAt(at);
+              restart();
+            }}
+          />
+        </CellAside>
+      ) : null}
+      <span
+        ref={wideProbe}
+        aria-hidden="true"
+        className={`hidden md:block ${plain ? "absolute" : ""}`}
+      />
       {chosen.search ||
       filterable.length > 0 ||
       chosen.chooseColumns ||
@@ -647,9 +703,9 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
       {selected.size > 0 ? (
         <SelectionBar
           text={t("selected", { count: selected.size, text: count(selected.size) })}
-          only={only !== null}
+          only={onlyPicked !== null}
           onOnly={() => {
-            pick(selected, only === null);
+            pick(selected, onlyPicked === null);
             restart();
           }}
           onClear={() => {
@@ -696,6 +752,8 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
           totals={totals}
           context={context}
           selection={selection}
+          touch={touch}
+          plain={plain}
         />
       ) : (
         <Grid
@@ -717,7 +775,10 @@ export default function Table({ data, format, options }: WidgetViewProps<ReactNo
           pinFirst={wide ? chosen.pinFirst : true}
           context={context}
           selection={selection}
-          flush={totals.length > 0 && slice.pageCount === 1}
+          touch={touch}
+          plain={plain}
+          showHeader={chosen.showHeader}
+          flush={(totals.length > 0 || plain) && slice.pageCount === 1}
         />
       )}
       {slice.pageCount > 1 ? (

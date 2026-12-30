@@ -139,8 +139,15 @@ export interface Writers {
     column: WidgetColumn | undefined,
     override?: FormatOverride,
   ) => (value: unknown) => string;
-  /** Writes a value of this column as the person asks: shape, decimals and abbreviation. */
-  readonly value: (column: WidgetColumn | undefined, form: ValueForm) => (value: unknown) => string;
+  /**
+   * Writes a value of this column as the person asks: shape, decimals and abbreviation. `signed`:
+   * a positive value carries its sign too, because it says how much is over something.
+   */
+  readonly value: (
+    column: WidgetColumn | undefined,
+    form: ValueForm,
+    signed?: boolean,
+  ) => (value: unknown) => string;
   /**
    * Writes with an already resolved shape, the same one given to the chart layer (`chartShape`):
    * what the widget writes in HTML next to the chart says each value the same as its tooltip.
@@ -247,8 +254,9 @@ export function writers({ environment, reasonText }: WidgetFormat): Writers {
         points: inPoints,
       };
     },
-    value(column, form) {
+    value(column, form, signed = false) {
       const base: FormatOverride = {
+        ...(signed ? { signed } : {}),
         ...(form.format === "auto" ? {} : { kind: form.format }),
         ...(form.decimals === null ? {} : { decimals: form.decimals }),
       };

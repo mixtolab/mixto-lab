@@ -5,9 +5,14 @@
  */
 import type { LocalizedText, WidgetDefinition, WidgetVersion } from "@mixto/widgets";
 import { ABBREVIATE, ACCENTS, FORMATS, GOOD_WHEN, MAX_DECIMALS } from "@mixto/widgets-kit/choices";
+import {
+  looksLabels,
+  looksValueLabels,
+  LOOKS as NAME_LOOKS,
+} from "@mixto/widgets-kit/names-schema";
 import { z } from "zod";
 import { load } from "./client";
-import { DEFAULT_LIMIT, MAX_LIMIT, MIN_LIMIT } from "./options";
+import { DEFAULT_LIMIT, LOOKS, MAX_LIMIT, MIN_LIMIT } from "./options";
 
 const t = (es: string, en: string): LocalizedText => ({ es, en });
 const NUMERIC = ["integer", "decimal", "float"] as const;
@@ -101,7 +106,7 @@ const v1 = {
 } satisfies WidgetVersion;
 
 /** Version 2 (ADR 0296): each entry says its share of the total, and the list its total. */
-const v2: WidgetVersion = {
+const v2 = {
   ...v1,
   options: v1.options.extend({
     showShare: z.boolean().default(true),
@@ -112,13 +117,70 @@ const v2: WidgetVersion = {
     showShare: t("Mostrar la parte del total", "Show the share of the total"),
     showTotal: t("Mostrar el total", "Show the total"),
   },
+} satisfies WidgetVersion;
+
+const { label: LABEL_SLOT, value: VALUE_SLOT } = v1.data.slots;
+
+/**
+ * Version 3 (ADR 0307): the list may go compact, with the color of the group of each line and a
+ * second figure, and say on its title line what it is about.
+ */
+const v3: WidgetVersion = {
+  ...v2,
+  data: {
+    ...v2.data,
+    slots: {
+      ...v2.data.slots,
+      group: {
+        ...LABEL_SLOT,
+        label: t("A qué pertenece (le da su color)", "What it belongs to (gives it its color)"),
+        min: 0,
+      },
+      detail: { ...VALUE_SLOT, label: t("Segunda cifra", "Second figure"), min: 0 },
+    },
+    extra: {
+      about: {
+        label: t("De qué trata la lista", "What the list is about"),
+        required: false,
+        compare: false,
+        slots: { label: LABEL_SLOT, value: VALUE_SLOT },
+      },
+    },
+  },
+  options: v2.options.extend({
+    look: z.enum(LOOKS).default("bars"),
+    names: NAME_LOOKS,
+    signed: z.boolean().default(false),
+    detailFormat: z.enum(FORMATS).default("auto"),
+    detailDecimals: z.number().int().min(0).max(MAX_DECIMALS).nullable().default(null),
+  }),
+  optionLabels: {
+    ...v2.optionLabels,
+    look: t("Cómo se ve la lista", "How the list looks"),
+    ...looksLabels("names"),
+    signed: t("Escribir el signo también si es positivo", "Write the sign also when positive"),
+    detailFormat: t("Formato de la segunda cifra", "Format of the second figure"),
+    detailDecimals: t(
+      "Decimales de la segunda cifra (vacío: los de la columna)",
+      "Decimals of the second figure (empty: the column's)",
+    ),
+  },
+  valueLabels: {
+    ...v2.valueLabels,
+    look: {
+      bars: t("Con lugar y barra", "With place and bar"),
+      compact: t("Compacta, con el color de su grupo", "Compact, with its group's color"),
+    },
+    detailFormat: v1.valueLabels.format ?? {},
+    ...looksValueLabels("names"),
+  },
 };
 
 export const widget: WidgetDefinition = {
   manifest: {
     contract: 1,
     type: "ranking-list",
-    version: 2,
+    version: 3,
     name: t("Lista de ranking", "Ranking list"),
     description: t(
       "Los primeros de un resultado, en orden, con su valor, su barra y su variación.",
@@ -128,13 +190,14 @@ export const widget: WidgetDefinition = {
     category: "tables",
     exports: [],
   },
-  versions: { 1: v1, 2: v2 },
+  versions: { 1: v1, 2: v2, 3: v3 },
   // A list made before says neither.
   upgrades: {
     1: (previous) => ({
       ...previous,
       options: { showShare: false, showTotal: false, ...previous.options },
     }),
+    2: (previous) => previous,
   },
   load,
 };

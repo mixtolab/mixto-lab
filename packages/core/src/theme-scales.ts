@@ -102,6 +102,7 @@ export const sizePrimitives = {
   160: 160,
   256: 256,
   448: 448,
+  576: 576,
 } as const;
 
 export const weightPrimitives = { 400: 400, 500: 500, 600: 600 } as const;
@@ -239,11 +240,16 @@ export const chartScale = {
  * Widths of a cell (its container) where what is inside changes, in pixels: the breakpoints of the
  * cell, not of the window. A `@container` query cannot read a CSS variable either, so `globals.css`
  * repeats them as `--container-cell-*` (a test compares them) and they are used with `@cell-sm:`,
- * `@cell-md:` and `@cell-lg:`. The figure inside the gauge uses `title` below `sm`, `displaySmall`
+ * `@cell-md:`, `@cell-lg:` and `@cell-xl:`. The figure inside the gauge uses `title` below `sm`, `displaySmall`
  * from `sm` and `display` from `md`; the donut puts its list alongside from `lg`, where the ring
- * and the whole names with their figure fit.
+ * and the whole names with their figure fit; a quiet table keeps its row over time from `xl`.
  */
-export const cellBreakpointScale = { sm: px[160], md: px[256], lg: px[448] } as const;
+export const cellBreakpointScale = {
+  sm: px[160],
+  md: px[256],
+  lg: px[448],
+  xl: px[576],
+} as const;
 
 export { durationScale, easingScale } from "./motion";
 

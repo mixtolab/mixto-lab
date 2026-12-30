@@ -179,6 +179,12 @@ const CASES: readonly Case[] = [
     problems: [{ path: "/versions/1/askOnAdd/trend/1", reason: "unaskable_option" }],
   },
   {
+    rule: "unknown_frame_option",
+    name: "a card that goes by an option that does not exist (ADR 0307)",
+    definition: () => patchVersion(kpiCard, 1, { plainWhen: { option: "logo", is: "x" } }),
+    problems: [{ path: "/versions/1/plainWhen", reason: "unknown_frame_option" }],
+  },
+  {
     rule: "version_gap",
     name: "una versión salteada",
     definition: () => ({

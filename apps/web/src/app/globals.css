@@ -30,12 +30,13 @@
   --breakpoint-xl: 80rem;
 
   /*
-   * The breakpoints of a cell (`@cell-sm:`, `@cell-md:`, `@cell-lg:`): a @container query cannot
-   * read variables either. They repeat core's `cellBreakpointScale` (ADR 0186).
+   * The breakpoints of a cell (`@cell-sm:` to `@cell-xl:`): a @container query cannot read variables
+   * either. They repeat core's `cellBreakpointScale` (ADR 0186).
    */
   --container-cell-sm: 10rem;
   --container-cell-md: 16rem;
   --container-cell-lg: 28rem;
+  --container-cell-xl: 36rem;
 }
 
 @theme inline {

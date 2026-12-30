@@ -39,12 +39,13 @@ function render(
   main: WidgetResult,
   options: unknown = {},
   problems: string[] = [],
+  extra: Record<string, WidgetResult> = {},
 ): string {
   const props: WidgetViewProps<ReactNode> = {
     id: "a",
     type: "ranking-list",
     options,
-    data: { main, extra: {} },
+    data: { main, extra },
     locale: language,
     format: {
       environment: { locale: "es", timeZone: "UTC", currency: "EUR", weekStart: 1 },
@@ -200,5 +201,73 @@ describe("each entry's share and the total (version 2, ADR 0296)", () => {
       expect(render("es", main)).not.toContain("data-total");
     }
     expect(render("es", summed(), { showTotal: false })).not.toContain("data-total");
+  });
+});
+
+describe("the compact look (version 3, ADR 0307)", () => {
+  const main = result({
+    columns: [
+      { name: "product", type: "text", role: "dimension" },
+      { name: "category", type: "text", role: "dimension" },
+      { name: "gap", type: "decimal", role: "measure", format: "currency", decimals: 2 },
+      { name: "share", type: "float", role: "measure" },
+    ],
+    rows: [
+      ["Drill", "Tools", "-4620.01", 0.756],
+      ["Frying pan", "Kitchen", "-2542.94", 0.795],
+      ["Others", null, "-9045.2", null],
+    ],
+    slots: { label: ["product"], group: ["category"], value: ["gap"], detail: ["share"] },
+    restRow: 2,
+    rowsBeforeLimit: 8,
+  });
+  const options = {
+    look: "compact",
+    decimals: 0,
+    signed: true,
+    detailFormat: "percent",
+    detailDecimals: 1,
+    names: [
+      { value: "Tools", icon: "hammer", accent: "chart1" },
+      { value: "Kitchen", icon: "pot", accent: "chart3" },
+      { value: "Coast", icon: "waves", accent: "chart2" },
+    ],
+  };
+  const about: WidgetResult = {
+    columns: [
+      { name: "store", type: "text", role: "dimension" },
+      { name: "gap", type: "decimal", role: "measure", format: "currency", decimals: 2 },
+    ],
+    rows: [["Coast", "-25973.64"]],
+    slots: { label: ["store"], value: ["gap"] },
+    restRow: null,
+    rowsBeforeLimit: 1,
+    truncated: false,
+  };
+
+  it("writes each one with the color of its group, its second figure and what is left", () => {
+    const problems: string[] = [];
+    const html = render("en", main, options, problems);
+    expect(items(html)).toEqual(["Drill 75,6 % -4620 €", "Frying pan 79,5 % -2543 €"]);
+    expect([...html.matchAll(/data-mark="square"[^>]*text-chart-(\d)/g)].map((m) => m[1])).toEqual([
+      "1",
+      "3",
+    ]);
+    // 8 came before joining and 2 are shown.
+    expect(plain(html)).toContain("+6 more -9045 €");
+    expect(problems).toEqual([]);
+  });
+
+  it("says whom it is about when that arrives as a single row", () => {
+    const html = render("en", main, options, [], { about });
+    expect(plain(html)).toContain("Coast -25.974 €");
+    expect(html).toContain("text-danger");
+    const two = { ...about, rows: [...about.rows, ["North", "1"]] };
+    expect(plain(render("en", main, options, [], { about: two }))).not.toContain("Coast");
+  });
+
+  it("does not add what is left if the shape did not bring it", () => {
+    const html = render("en", { ...main, restRow: null, rows: main.rows.slice(0, 2) }, options);
+    expect(plain(html)).toMatch(/\+6 more\s*$/);
   });
 });

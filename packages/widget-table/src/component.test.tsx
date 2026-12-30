@@ -1,5 +1,10 @@
 import { readFileSync } from "node:fs";
-import type { WidgetComparison, WidgetResult, WidgetViewProps } from "@mixto/widgets";
+import type {
+  WidgetComparison,
+  WidgetInteractions,
+  WidgetResult,
+  WidgetViewProps,
+} from "@mixto/widgets";
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -65,6 +70,7 @@ function render(
   options: unknown = {},
   extra: Record<string, WidgetResult> = {},
   problems: string[] = [],
+  interactions?: WidgetInteractions,
 ): string {
   const props: WidgetViewProps<ReactNode> = {
     id: "a",
@@ -77,6 +83,7 @@ function render(
       reasonText: (reason) => `(${reason})`,
     },
     areas: {},
+    interactions,
   };
   return renderToStaticMarkup(
     <NextIntlClientProvider
@@ -430,5 +437,140 @@ describe("names with a mark and column icons (version 5, ADR 0296)", () => {
     expect(
       icons(render("es", result(), { headerIcons: false, sortable: false, selectable: false })),
     ).toEqual([undefined, undefined, undefined, undefined]);
+  });
+});
+
+describe("the quiet look (version 6, ADR 0307)", () => {
+  const stores = result({
+    columns: [
+      { name: "store", type: "text", role: "dimension" },
+      { name: "share", type: "float", role: "measure", format: "percent", decimals: 1 },
+      { name: "gap", type: "decimal", role: "measure", format: "currency", decimals: 0 },
+    ],
+    rows: [
+      ["Coast", 0.776, "-25974"],
+      ["North", 0.975, "-3637"],
+      ["South", 1.148, "14184"],
+    ],
+    slots: { columns: ["store", "share", "share", "gap"], against: [] },
+  });
+  const rules = [
+    { when: "below", value: 0.95, tone: "danger", label: "Behind" },
+    { when: "below", value: 1, tone: "warning", label: "Close" },
+    { when: "atLeast", value: 1, tone: "success", label: "Ahead" },
+  ];
+  const options = {
+    look: "plain",
+    search: false,
+    columnFilters: false,
+    chooseColumns: false,
+    selectable: false,
+    sortable: false,
+    columns: [
+      { display: "tile", names: [{ value: "Coast", icon: "waves", accent: "chart2" }] },
+      { display: "status", rules },
+      { display: "progress", full: 1, upTo: 1.25, rules },
+      { signed: true, toneBy: 1, rules: rules.slice(0, 2) },
+    ],
+  };
+
+  it("says the state in words, the sign of what is over and the tone of another column", () => {
+    const problems: string[] = [];
+    const html = render("en", stores, options, {}, problems);
+    const text = plain(html);
+    for (const said of ["Behind", "Close", "Ahead", "77.6%", "114.8%", "+14.184 €", "-25.974 €"]) {
+      expect(text.replace(/,(\d %)/g, ".$1").replaceAll(" %", "%")).toContain(said);
+    }
+    expect(html).toContain("text-chart-2");
+    // The bar goes past the mark of its goal: 114.8 % of 125 %.
+    expect(html).toContain('data-share="91.8"');
+    expect(problems).toEqual([]);
+  });
+
+  it("without a header the names of the columns stay for whoever does not see them", () => {
+    const html = render("en", stores, { ...options, showHeader: false });
+    expect(headers(html)).toEqual(["store", "share", "share", "gap"]);
+    expect(html.match(/<th[^>]*><span class="sr-only">/g)).toHaveLength(4);
+  });
+
+  it("a view keeps only the rows that meet it, and says how many each one has", () => {
+    const views = [
+      { label: "Behind", column: 3, when: "below", value: 0 },
+      { label: "On goal", column: 3, when: "atLeast", value: 0 },
+    ];
+    const html = render("en", stores, { ...options, views });
+    expect(drawn(html)).toEqual([0, 1]);
+    expect(plain(html)).toMatch(/Behind 2 .*On goal 1/);
+    // One that looks at a column that is not there is not offered.
+    const missing = render("en", stores, {
+      ...options,
+      views: [{ label: "Lost", column: 9, value: 0 }],
+    });
+    expect(plain(missing)).not.toContain("Lost");
+    expect(drawn(missing)).toEqual([0, 1, 2]);
+  });
+
+  it("with a tap on a row, its name is a button, and the one the page shows is marked", () => {
+    const interactions: WidgetInteractions = {
+      variables: {
+        store: {
+          name: "store",
+          label: "Store",
+          type: "text",
+          itemType: null,
+          value: "North",
+          isDefault: false,
+          choices: [],
+        },
+      },
+      events: {
+        select: {
+          writes: [],
+          selects: ["store"],
+          fields: { store: "store" },
+          clears: [],
+          opens: false,
+        },
+      },
+      emit: () => undefined,
+    };
+    const html = render("en", stores, options, {}, [], interactions);
+    expect([...html.matchAll(/aria-pressed="(\w+)"/g)].map((m) => m[1])).toEqual([
+      "false",
+      "true",
+      "false",
+    ]);
+    expect(html.match(/data-shown/g)).toHaveLength(1);
+    expect(render("en", stores, options)).not.toContain("aria-pressed");
+  });
+
+  it("the row over time against zero shares its scale between rows and says what it is", () => {
+    const trend: WidgetResult = {
+      columns: [
+        { name: "store", type: "text", role: "dimension" },
+        { name: "week", type: "date", role: "dimension" },
+        { name: "gap", type: "decimal", role: "measure" },
+      ],
+      rows: [
+        ["Coast", "2026-12-13", "-10"],
+        ["Coast", "2026-12-20", "-5"],
+        ["South", "2026-12-13", "0"],
+        ["South", "2026-12-20", "5"],
+      ],
+      slots: { key: ["store"], axis: ["week"], values: ["gap"] },
+      restRow: null,
+      rowsBeforeLimit: 4,
+      truncated: false,
+    };
+    const html = render(
+      "en",
+      stores,
+      { ...options, columns: [{}, {}, { label: "Weeks", display: "balance" }, {}] },
+      { trend },
+    );
+    expect(html).toContain('aria-label="Weeks, step by step"');
+    // The largest fills its half; half of it, half; zero keeps a sliver.
+    const tall = [...html.matchAll(/d="M\d+ 12v(-?[\d.]+)h4V12z"/g)].map((m) => m[1]);
+    expect(tall.slice(-4)).toEqual(["11", "5.5", "-1.5", "-5.5"]);
   });
 });

@@ -206,7 +206,10 @@ describe("creating the sample", () => {
     const short: SampleDeps = { ...deps, weeks: 2 };
     const first = await createSample(short, owner, { workspaceId, locale: "en" });
     const second = await createSample(short, owner, { workspaceId, locale: "en" });
-    expect([first.pageSlug, second.pageSlug]).toEqual(["sample-sales", "sample-sales-2"]);
+    expect([first.pageSlug, second.pageSlug]).toEqual([
+      "goals-this-quarter",
+      "goals-this-quarter-2",
+    ]);
     const found = await left();
     expect(found.connections.map((c) => c.name).sort()).toEqual([
       "Sample: made-up sales",

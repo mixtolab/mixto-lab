@@ -5,15 +5,17 @@
  */
 import { Checkbox, Icon, type IconName } from "@mixto/ui";
 import type { WidgetColumn } from "@mixto/widgets";
-import { Bar, barShare } from "@mixto/widgets-kit/bar";
+import { Bar, barShare, GoalBar } from "@mixto/widgets-kit/bar";
 import { type Abbreviate, ACCENT_STROKE } from "@mixto/widgets-kit/choices";
 import { Delta } from "@mixto/widgets-kit/delta";
+import { LookGlyph, LookSquare, LookTile } from "@mixto/widgets-kit/look";
+import { lookOf } from "@mixto/widgets-kit/names";
 import { goalProgress, toNumber, type Writers } from "@mixto/widgets-kit/numbers";
 import { sparkPath } from "@mixto/widgets-kit/spark";
 import { NameMark } from "@mixto/widgets-kit/tint";
 import type { ReactNode } from "react";
 import type { ColumnOptions, MarkTone, RuleTone } from "./options";
-import { type ColumnStats, markOf, ruleTone, safeLink } from "./rows";
+import { type ColumnStats, markOf, ruleOf, ruleTone, safeLink } from "./rows";
 
 /** A column ready to draw: its field, its settings and how it writes its values. */
 export interface TableColumn {
@@ -32,6 +34,8 @@ export interface TableColumn {
   readonly againstAt: number;
   /** The column of that measure: it says in which currency or unit it is. */
   readonly againstColumn: WidgetColumn | undefined;
+  /** The place in the result of the column its rules look at: its own, or another. */
+  readonly toneAt: number;
   /**
    * What the row of that place was worth in the other period; `null` if the column is not compared.
    */
@@ -44,6 +48,7 @@ export interface CellTexts {
   readonly tones: Parameters<typeof Delta>[0]["tones"];
   readonly rule: Readonly<Record<RuleTone, string>>;
   readonly trend: (name: string) => string;
+  readonly balance: (name: string) => string;
 }
 
 export interface CellContext {
@@ -59,6 +64,8 @@ export interface CellContext {
   readonly trends: ReadonlyMap<string, readonly number[]> | null;
   /** The place in the result of the column that identifies the row for the sparkline, or -1. */
   readonly trendKeyAt: number;
+  /** The largest of all those values, without its sign: the scale the rows share. */
+  readonly trendMax: number;
 }
 
 const TONE_TEXT: Readonly<Record<RuleTone, string>> = {
@@ -73,6 +80,12 @@ const TONE_FILL: Readonly<Record<RuleTone, string>> = {
   danger: "fill-danger",
 };
 
+const TONE_STROKE: Readonly<Record<RuleTone, string>> = {
+  success: "stroke-success",
+  warning: "stroke-warning",
+  danger: "stroke-danger",
+};
+
 const MARK_TEXT: Readonly<Record<MarkTone, string>> = {
   neutral: "text-muted-foreground",
   ...TONE_TEXT,
@@ -84,10 +97,11 @@ const MARK_TEXT: Readonly<Record<MarkTone, string>> = {
  */
 function Status({ col, value, texts }: { col: TableColumn; value: unknown; texts: CellTexts }) {
   const { tone, icon } = markOf(col.own, value);
+  const said = ruleOf(col.own.rules, value)?.label;
   return (
     <span
       data-tone={tone}
-      className="inline-flex items-center gap-1.5 rounded-theme border-(length:--mx-border-thin) px-2 text-caption font-emphasis text-foreground"
+      className="inline-flex items-center gap-1.5 rounded-theme border-(length:--mx-border-thin) px-2 align-middle text-caption font-emphasis text-foreground"
     >
       {icon === "dot" ? (
         <span
@@ -97,15 +111,26 @@ function Status({ col, value, texts }: { col: TableColumn; value: unknown; texts
       ) : (
         <Icon name={icon} className={`size-3 ${MARK_TEXT[tone]}`} />
       )}
-      {col.write(value)}
+      {said || col.write(value)}
       {tone === "neutral" ? null : <span className="sr-only"> {texts.rule[tone]}</span>}
     </span>
   );
 }
 
 /** The written value, with the tone of its rule if it meets any. */
-function Value({ col, value, texts }: { col: TableColumn; value: unknown; texts: CellTexts }) {
-  const tone = ruleTone(col.own.rules, value);
+function Value({
+  col,
+  value,
+  judged = value,
+  texts,
+}: {
+  col: TableColumn;
+  value: unknown;
+  /** What its rules look at, if it is not the value itself. */
+  judged?: unknown;
+  texts: CellTexts;
+}) {
+  const tone = ruleTone(col.own.rules, judged);
   if (tone === null) return <>{col.write(value)}</>;
   return (
     <span data-tone={tone} className={`font-emphasis ${TONE_TEXT[tone]}`}>
@@ -185,12 +210,13 @@ function Drawn({
   still?: boolean;
 }): ReactNode {
   const value = row[col.at];
+  const judged = row[col.toneAt];
   const { texts } = context;
   switch (col.own.display) {
     case "bar":
       return (
         <span className="flex items-center justify-end gap-2">
-          <Value col={col} value={value} texts={texts} />
+          <Value col={col} value={value} judged={judged} texts={texts} />
           <Bar
             share={barShare(value, col.stats.maxAbs)}
             accent={col.own.accent}
@@ -198,13 +224,31 @@ function Drawn({
           />
         </span>
       );
+    case "glyph":
+    case "square": {
+      if (value === null || value === "") {
+        return <Value col={col} value={value} judged={judged} texts={texts} />;
+      }
+      const Look = col.own.display === "glyph" ? LookGlyph : LookSquare;
+      return (
+        <span className="inline-flex items-center gap-2.5 align-middle">
+          <Look names={col.own.names} value={value} name={col.write(value)} />
+          <Value col={col} value={value} judged={judged} texts={texts} />
+        </span>
+      );
+    }
     case "tile":
     case "avatar": {
-      if (value === null || value === "") return <Value col={col} value={value} texts={texts} />;
+      if (value === null || value === "")
+        return <Value col={col} value={value} judged={judged} texts={texts} />;
       return (
         <span className="inline-flex items-center gap-2 align-middle">
-          <NameMark name={col.write(value)} round={col.own.display === "avatar"} />
-          <Value col={col} value={value} texts={texts} />
+          {lookOf(col.own.names, value) ? (
+            <LookTile names={col.own.names} value={value} name={col.write(value)} />
+          ) : (
+            <NameMark name={col.write(value)} round={col.own.display === "avatar"} />
+          )}
+          <Value col={col} value={value} judged={judged} texts={texts} />
         </span>
       );
     }
@@ -215,7 +259,7 @@ function Drawn({
       if (!context.comparable(col.column, col.againstColumn))
         return (
           <span className="inline-flex items-center gap-2 align-middle">
-            <Value col={col} value={value} texts={texts} />
+            <Value col={col} value={value} judged={judged} texts={texts} />
             <span className="text-muted-foreground">{texts.delta.missing}</span>
           </span>
         );
@@ -223,19 +267,33 @@ function Drawn({
       // comparison that is not in the result is not replaced by that 100 %.
       const whole = col.own.against === null ? (col.own.full ?? 1) : toNumber(row[col.againstAt]);
       const ratio = goalProgress(toNumber(value), whole);
-      if (ratio === null) return <Value col={col} value={value} texts={texts} />;
+      if (ratio === null) return <Value col={col} value={value} judged={judged} texts={texts} />;
       const { shown, text } = context.progress(ratio);
       // The rules of a progress compare what was advanced (1 = 100 %), not the value.
       const tone = ruleTone(col.own.rules, shown);
       return (
-        <span className="inline-flex items-center gap-2 align-middle" data-tone={tone ?? undefined}>
-          <Bar
-            share={Math.max(0, Math.min(100, shown * 100))}
-            accent={col.own.accent}
-            fill={tone === null ? undefined : TONE_FILL[tone]}
-            className="h-2 w-20"
-          />
-          <span className="numeric min-w-16 text-right">{text}</span>
+        <span
+          // With room past the goal the bar gives way before the table scrolls sideways.
+          className={`${col.own.upTo === null ? "inline-flex" : "flex"} items-center gap-2 align-middle`}
+          data-tone={tone ?? undefined}
+        >
+          {col.own.upTo === null ? (
+            <Bar
+              share={Math.max(0, Math.min(100, shown * 100))}
+              accent={col.own.accent}
+              fill={tone === null ? undefined : TONE_FILL[tone]}
+              className="h-2 w-20"
+            />
+          ) : (
+            <GoalBar
+              progress={shown}
+              upTo={col.own.upTo}
+              accent={col.own.accent}
+              stroke={tone === null ? undefined : TONE_STROKE[tone]}
+              className="h-2.5 w-full min-w-6 max-w-24"
+            />
+          )}
+          <span className="numeric min-w-16 shrink-0 text-right">{text}</span>
           <span className="sr-only">
             {col.write(value)}
             {tone === null ? "" : ` ${texts.rule[tone]}`}
@@ -301,9 +359,62 @@ function Drawn({
         </svg>
       );
     }
+    case "balance": {
+      const key = context.trendKeyAt < 0 ? undefined : row[context.trendKeyAt];
+      const values = context.trends?.get(String(key ?? "")) ?? [];
+      if (values.length === 0) {
+        return <span className="text-muted-foreground">{col.write(null)}</span>;
+      }
+      return <Balance values={values} max={context.trendMax} label={texts.balance(col.label)} />;
+    }
     default:
-      return <Value col={col} value={value} texts={texts} />;
+      return <Value col={col} value={value} judged={judged} texts={texts} />;
   }
+}
+
+/** The columns of a balance: 4 wide, 3 apart, and half of the box for each side of zero. */
+const STEP = 7;
+const HALF = 12;
+/** The last ones of a row over time that fit in a cell. */
+const MAX_BALANCE = 26;
+
+/**
+ * A row over time against zero: up what is over, down what is short. All the rows share their scale,
+ * so a store that is far from its goal does not look like one that is close. A value next to zero
+ * keeps a sliver: it says there was one.
+ */
+function Balance({
+  values,
+  max,
+  label,
+}: {
+  values: readonly number[];
+  max: number;
+  label: string;
+}) {
+  const shown = values.slice(-MAX_BALANCE);
+  const width = shown.length * STEP - 3;
+  return (
+    <svg
+      role="img"
+      aria-label={label}
+      viewBox={`0 0 ${width} ${2 * HALF}`}
+      preserveAspectRatio="xMinYMid meet"
+      className={`block h-6 ${shown.length > 13 ? "w-44" : "w-24"}`}
+    >
+      {shown.map((value, i) => {
+        const tall = max > 0 ? Math.max(1.5, (Math.abs(value) / max) * (HALF - 1)) : 1.5;
+        return (
+          <path
+            // biome-ignore lint/suspicious/noArrayIndexKey: a step has no other identity than its place
+            key={i}
+            d={`M${i * STEP} ${HALF}v${value < 0 ? tall : -tall}h4V${HALF}z`}
+            className={value < 0 ? "fill-trend-down" : "fill-trend-up"}
+          />
+        );
+      })}
+    </svg>
+  );
 }
 
 /** The checkbox of a row, with its name only for whoever does not see it. */
@@ -346,7 +457,9 @@ export interface Selection {
 export function headerIcon({ own, column }: TableColumn): IconName {
   if (own.display === "avatar") return "user";
   if (own.display === "progress") return "target";
-  if (own.display === "change" || own.display === "trend") return "compare";
+  if (own.display === "change" || own.display === "trend" || own.display === "balance") {
+    return "compare";
+  }
   if (column.type === "date" || column.type === "datetime") return "calendar";
   if (column.type === "integer" || column.type === "decimal" || column.type === "float") {
     const format = own.format === "auto" ? column.format : own.format;

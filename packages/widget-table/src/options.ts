@@ -16,6 +16,7 @@ import {
   type GoodWhen,
   option,
 } from "@mixto/widgets-kit/choices";
+import { type NameLook, readLooks } from "@mixto/widgets-kit/names";
 
 /** Cap of columns of a table: the `max` of the `columns` slot. */
 export const MAX_COLUMNS = 30;
@@ -40,7 +41,12 @@ export const DISPLAYS_V1 = ["auto", "bar", "change", "link", "trend"] as const;
  */
 export const DISPLAYS_V3 = [...DISPLAYS_V1, "status", "progress"] as const;
 /** Since version 5 (ADR 0296): `tile` and `avatar`, a name with its mark. */
-export const DISPLAYS = [...DISPLAYS_V3, "tile", "avatar"] as const;
+export const DISPLAYS_V5 = [...DISPLAYS_V3, "tile", "avatar"] as const;
+/**
+ * Since version 6 (ADR 0307): `glyph` and `square`, a name with its drawing or only its color; and
+ * `balance`, the row over time as small columns, up or down from zero.
+ */
+export const DISPLAYS = [...DISPLAYS_V5, "glyph", "square", "balance"] as const;
 export type Display = (typeof DISPLAYS)[number];
 
 /** The tone of a status: the theme's status ones, or none. */
@@ -92,10 +98,30 @@ export type Height = (typeof HEIGHTS)[number];
 export const PHONE_MODES = ["cards", "pinned"] as const;
 export type PhoneMode = (typeof PHONE_MODES)[number];
 
+/** How the table looks: with a line between columns, or only between rows and with more air. */
+export const LOOKS = ["lines", "plain"] as const;
+export type TableLook = (typeof LOOKS)[number];
+
+/** Cap of the views of a table. */
+export const MAX_VIEWS = 5;
+/** How far the bar of a progress may go: this many times its goal. */
+export const MAX_UP_TO = 10;
+
 export interface Rule {
   readonly when: RuleWhen;
   readonly value: number;
   readonly tone: RuleTone;
+  /** What a status says when the rule is met. Empty: the value. */
+  readonly label: string;
+}
+
+/** Some of the rows, with a name: those whose `column` meets a condition (ADR 0307). */
+export interface TableView {
+  readonly label: string;
+  /** The place of the column in the `columns` slot. */
+  readonly column: number;
+  readonly when: RuleWhen;
+  readonly value: number;
 }
 
 /** How an exact value of a status column looks: whoever builds the page chooses it. */
@@ -133,6 +159,17 @@ export interface ColumnOptions {
    * fraction).
    */
   readonly full: number | null;
+  /** How each name looks, in `tile`, `glyph` and `square`. */
+  readonly names: readonly NameLook[];
+  /** The value carries its sign also when it is positive. */
+  readonly signed: boolean;
+  /** The column whose value the rules look at (its place). `null`: this one. */
+  readonly toneBy: number | null;
+  /**
+   * How far the bar of a progress goes, in times its goal: with more than 1 there is room for what
+   * went over, and a mark where the goal is. `null`: up to the goal.
+   */
+  readonly upTo: number | null;
 }
 
 export const DEFAULT_COLUMN: ColumnOptions = {
@@ -148,9 +185,18 @@ export const DEFAULT_COLUMN: ColumnOptions = {
   hidden: false,
   marks: [],
   full: null,
+  names: [],
+  signed: false,
+  toneBy: null,
+  upTo: null,
 };
 
 export interface TableOptions {
+  readonly look: TableLook;
+  /** The names of the columns are drawn; if not, only a screen reader says them. */
+  readonly showHeader: boolean;
+  /** Whoever looks goes from one to another; the first one opens. */
+  readonly views: readonly TableView[];
   readonly columns: readonly ColumnOptions[];
   readonly abbreviate: Abbreviate;
   readonly rows: RowMode;
@@ -185,6 +231,9 @@ export interface TableOptions {
 }
 
 export const DEFAULT_OPTIONS: TableOptions = {
+  look: "lines",
+  showHeader: true,
+  views: [],
   columns: [],
   // In a table figures are compared between rows: whole, not abbreviated.
   abbreviate: "never",
@@ -222,7 +271,18 @@ function readRule(given: unknown): Rule | null {
     when: choice(RULE_WHEN, option(given, "when"), "above"),
     value,
     tone: choice(RULE_TONES, option(given, "tone"), "success"),
+    label: text(option(given, "label"), ""),
   };
+}
+
+function readView(given: unknown): TableView | null {
+  const value = option(given, "value");
+  const column = whole(option(given, "column"), 0, MAX_COLUMNS - 1);
+  const label = text(option(given, "label"), "");
+  if (typeof value !== "number" || !Number.isFinite(value) || column === null || label === "") {
+    return null;
+  }
+  return { label, column, when: choice(RULE_WHEN, option(given, "when"), "above"), value };
 }
 
 function readMark(given: unknown): Mark | null {
@@ -239,6 +299,7 @@ function readColumn(given: unknown): ColumnOptions {
   const rules = option(given, "rules");
   const marks = option(given, "marks");
   const full = option(given, "full");
+  const upTo = option(given, "upTo");
   return {
     label: text(option(given, "label"), DEFAULT_COLUMN.label),
     format: choice(FORMATS, option(given, "format"), DEFAULT_COLUMN.format),
@@ -256,6 +317,10 @@ function readColumn(given: unknown): ColumnOptions {
       ? marks.slice(0, MAX_MARKS).flatMap((mark) => readMark(mark) ?? [])
       : DEFAULT_COLUMN.marks,
     full: typeof full === "number" && Number.isFinite(full) && full > 0 ? full : null,
+    names: readLooks(option(given, "names")),
+    signed: flag(option(given, "signed"), DEFAULT_COLUMN.signed),
+    toneBy: whole(option(given, "toneBy"), 0, MAX_COLUMNS - 1),
+    upTo: typeof upTo === "number" && upTo >= 1 && upTo <= MAX_UP_TO ? upTo : null,
   };
 }
 
@@ -265,7 +330,13 @@ function readColumn(given: unknown): ColumnOptions {
  */
 export function readOptions(options: unknown): TableOptions {
   const columns = option(options, "columns");
+  const views = option(options, "views");
   return {
+    look: choice(LOOKS, option(options, "look"), DEFAULT_OPTIONS.look),
+    showHeader: flag(option(options, "showHeader"), DEFAULT_OPTIONS.showHeader),
+    views: Array.isArray(views)
+      ? views.slice(0, MAX_VIEWS).flatMap((view) => readView(view) ?? [])
+      : DEFAULT_OPTIONS.views,
     columns: Array.isArray(columns)
       ? columns.slice(0, MAX_COLUMNS).map(readColumn)
       : DEFAULT_OPTIONS.columns,
