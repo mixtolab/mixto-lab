@@ -306,3 +306,4 @@ closed afterwards: the code rules.
 | 0315 | A saved copy calculates the shapes, and its rows do not travel  | The team, 30-Dec      |
 | 0316 | Each test machine does only its own work                        | The team, 30-Dec      |
 | 0317 | An agent is connected by following the screen                   | The team, 30-Dec      |
+| 0319 | A newer version is announced inside the app                     | The team, 30-Dec      |

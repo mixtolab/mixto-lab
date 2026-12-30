@@ -25,6 +25,15 @@
     "currentWorkspace": "Espacio actual",
     "userMenu": "Menú de la cuenta",
     "menuFailed": "No se pudo abrir el menú.",
+    "update": {
+      "coming": "Bajando. Puedes seguir trabajando.",
+      "ready": "Nueva versión",
+      "name": "Mixto Lab {version}",
+      "current": "tienes la {version}",
+      "now": "Reiniciar y actualizar",
+      "later": "Al cerrar",
+      "safe": "Toma unos segundos. Tus datos quedan igual."
+    },
     "reload": "Recargar la página",
     "account": "Cuenta",
     "breadcrumb": "Dónde estás",

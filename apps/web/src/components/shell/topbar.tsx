@@ -9,6 +9,7 @@ import { buttonSecondary } from "@/components/forms/classes";
 import { createComponentLoader } from "@/lib/component-loader";
 import { isActive, type NavItem } from "@/lib/nav";
 import { pageHref } from "@/lib/page-href";
+import { AppUpdate } from "./app-update";
 import { LazyMenu, type MenuTriggerProps } from "./lazy-menu";
 import type { ShellPage } from "./nav-links";
 import type { CreateAction, CreateMenuPanelProps } from "./shell-menus";
@@ -103,6 +104,7 @@ export function Topbar({
           {mac ? t("search.shortcutMac") : t("search.shortcut")}
         </kbd>
       </button>
+      <AppUpdate />
       {actions.length === 0 ? null : (
         <LazyMenu
           load={loadCreateMenu}

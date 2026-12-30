@@ -26,9 +26,10 @@ have Apple's signature yet. `pnpm --filter @mixto/desktop run dmg` puts it in a 
 
 ## Updates
 
-The app looks for a newer version when it opens and every four hours, and brings it in the background. Once it is
-ready it says so: it is put in place on restarting or, if you prefer to go on, on closing. **Check for Updates…**, in
-the menu of the app, looks at once. What it did is in `logs/updates.log`. To do this it asks GitHub for a file, and
+The app looks for a newer version when it opens and every four hours, and brings it in the background. The button
+**New version**, in the header, says what it brings and how much has arrived. Once it is here, it is put in place on
+restarting or, if you prefer to go on, on closing. **Check for Updates…**, in the menu of the app, looks at once. What it did is in
+`logs/updates.log`. To do this it asks GitHub for a file, and
 sends nothing about you or your data.
 
 Before a new version changes the database, the app keeps a copy of it in `backups`, inside the folder of the data. It keeps the
@@ -37,14 +38,16 @@ the name `database`, and open the version of the app you had.
 
 ### Publishing a version
 
-With what is to be published already in `main`:
+First write what it brings in `apps/desktop/news.json`, in each language: it is what people read before restarting, and
+a version without it is not built. With that and what is to be published already in `main`:
 
 ```sh
 git tag desktop-v0.2.0 && git push origin desktop-v0.2.0
 ```
 
 The `Desktop app` workflow builds it, signs it, publishes it as a release and, at the end, tells the installed apps.
-The version is the one in the tag. The reasoning is in [ADR 0308](../adr/0308-the-desktop-app-keeps-itself-up-to-date.md).
+The version is the one in the tag. The reasoning is in [ADR 0308](../adr/0308-the-desktop-app-keeps-itself-up-to-date.md) and
+[ADR 0319](../adr/0319-a-newer-version-is-announced-inside-the-app.md).
 
 ### Apple's signature
 

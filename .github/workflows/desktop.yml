@@ -38,6 +38,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
+      # Before compiling anything: without saying what it brings, a version does not go out.
+      - run: node apps/desktop/scripts/print-news.mjs "$VERSION"
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @mixto/web build
       - run: pnpm --filter @mixto/web build:ops
@@ -103,6 +105,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release create "$GITHUB_REF_NAME" --title "Desktop app $VERSION" --verify-tag --generate-notes \
+            --notes "$(node "$GITHUB_WORKSPACE/apps/desktop/scripts/print-news.mjs" "$VERSION")" \
             $(ls ./*.app.tar.gz ./*.sig ./*.dmg 2> /dev/null)
           gh release view desktop-latest > /dev/null 2>&1 || gh release create desktop-latest --prerelease \
             --title "Desktop app: updates" --notes "What the installed apps read to know the last version."

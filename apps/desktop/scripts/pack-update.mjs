@@ -9,6 +9,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { newsOf } from "./news.mjs";
 
 const HERE = dirname(dirname(fileURLToPath(import.meta.url)));
 const RELEASE = join(HERE, "src-tauri", "target", "release");
@@ -21,6 +22,7 @@ const { values } = parseArgs({
 const { version } = values;
 if (!version) throw new Error("--version is missing");
 if (process.platform !== "darwin") throw new Error("For now only the Mac app is packed");
+const news = newsOf(version);
 const from =
   values.from ?? `https://github.com/mixtolab/mixto-lab/releases/download/desktop-v${version}`;
 const run = (command, args, options = {}) =>
@@ -44,6 +46,7 @@ run("npx", ["tauri", "signer", "sign", "--app-version", version, file]);
 const latest = {
   version,
   pub_date: new Date().toISOString(),
+  news,
   platforms: {
     [platform]: { url: `${from}/${name}`, signature: readFileSync(`${file}.sig`, "utf8") },
   },

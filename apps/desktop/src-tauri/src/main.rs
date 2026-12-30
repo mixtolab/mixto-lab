@@ -3,7 +3,8 @@
 // ready, opens it in the same window. On closing, it stops everything.
 //
 // The pages come from the installation and not from the app, so they are treated as any website: no
-// command of this program is within their reach (there is no capability for them).
+// command of this program is within their reach (there is no capability for them). They are told how a
+// newer version is going, and the only thing they can ask for is restarting to put it in place.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod menu;
@@ -21,7 +22,7 @@ use std::{
 
 use serde_json::Value;
 use tauri::{
-    webview::{DownloadEvent, NewWindowResponse},
+    webview::{DownloadEvent, NewWindowResponse, PageLoadEvent},
     AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 use tauri_plugin_opener::OpenerExt;
@@ -49,6 +50,11 @@ fn is_ours(app: &AppHandle, url: &Url) -> bool {
     address
         .as_ref()
         .is_some_and(|ours| ours.origin() == url.origin())
+}
+
+/// Whether the window shows the installation, and not the page that waits for it.
+fn is_open(app: &AppHandle) -> bool {
+    app.state::<Address>().0.lock().expect("address").is_some()
 }
 
 /// What is not of the installation opens in the person's browser. Only web and mail addresses: a page
@@ -81,11 +87,27 @@ fn free_name(wanted: PathBuf) -> PathBuf {
 
 fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let (navigating, opening) = (app.clone(), app.clone());
+    // Whoever has the app sees at once that this one is a trial, and not theirs without their data.
+    let title = match env::var_os("MIXTO_DESKTOP_DATA") {
+        Some(_) if in_spanish() => "Mixto Lab · prueba, con otros datos",
+        Some(_) => "Mixto Lab · trial, with other data",
+        None => "Mixto Lab",
+    };
     WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-        .title("Mixto Lab")
+        .title(title)
         .inner_size(1360.0, 880.0)
         .min_inner_size(380.0, 560.0)
+        // Each page that opens starts out knowing nothing.
+        .on_page_load(|window, page| {
+            if page.event() == PageLoadEvent::Finished {
+                updates::show(window.app_handle());
+            }
+        })
         .on_navigation(move |url| {
+            if url.as_str() == updates::RESTART {
+                updates::restart(&navigating);
+                return false;
+            }
             let ours = is_ours(&navigating, url);
             if !ours {
                 open_outside(&navigating, url);

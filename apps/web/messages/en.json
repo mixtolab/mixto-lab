@@ -25,6 +25,15 @@
     "currentWorkspace": "Current workspace",
     "userMenu": "Account menu",
     "menuFailed": "The menu couldn't be opened.",
+    "update": {
+      "coming": "Downloading. You can keep working.",
+      "ready": "New version",
+      "name": "Mixto Lab {version}",
+      "current": "you have {version}",
+      "now": "Restart and update",
+      "later": "On closing",
+      "safe": "It takes a few seconds. Your data stay as they are."
+    },
     "reload": "Reload the page",
     "account": "Account",
     "breadcrumb": "Where you are",

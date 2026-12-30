@@ -1,0 +1,12 @@
+{
+  "0.3.0": {
+    "en": [
+      { "title": "New versions", "text": "a button says when there is one, and what it brings" },
+      { "title": "Language", "text": "the app opens in the one of your Mac" }
+    ],
+    "es": [
+      { "title": "Versiones nuevas", "text": "un botón avisa cuando hay una y qué trae" },
+      { "title": "Idioma", "text": "la app se abre en el de tu Mac" }
+    ]
+  }
+}

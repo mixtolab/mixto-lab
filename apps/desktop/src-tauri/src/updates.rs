@@ -1,6 +1,7 @@
 //! The app keeps itself up to date (ADR 0308). It asks on its own whether there is a newer version, brings
-//! it in the background and says so once it is ready: it is put in place on restarting or, for whoever
-//! prefers to go on, on closing. Nothing that does not carry the signature of the project is installed.
+//! it in the background and tells the page, which shows how it is going and offers to restart (ADR 0319). For
+//! whoever prefers to go on, it is put in place on closing. Nothing that does not carry the signature of
+//! the project is installed.
 use std::{
     fs,
     io::Write,
@@ -13,6 +14,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{
     DialogExt, MessageDialogBuilder, MessageDialogButtons, MessageDialogKind,
@@ -23,10 +25,15 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 const FIRST_LOOK: Duration = Duration::from_secs(10);
 const BETWEEN_LOOKS: Duration = Duration::from_secs(4 * 60 * 60);
 
-/// The version that is already here and waits for the app to close.
+/// Where a page goes to ask for the restart. It is all a page can ask of this program.
+pub const RESTART: &str = "mixto-app:restart";
+
 #[derive(Default)]
 pub struct Updates {
+    /// The version that is already here and waits for the app to close.
     ready: Mutex<Option<(Update, PathBuf)>>,
+    /// What the pages are told. Nothing, while there is no newer version.
+    told: Mutex<Value>,
     looking: AtomicBool,
 }
 
@@ -92,6 +99,45 @@ fn note(app: &AppHandle, what: &str) {
     }
 }
 
+/// Tells the page what there is. It goes as JSON, so nothing in it can be read as code.
+pub fn show(app: &AppHandle) {
+    let told = app.state::<Updates>().told.lock().expect("told").clone();
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.eval(format!(
+            "window.mixtoUpdate = {told}; window.dispatchEvent(new Event('mixto-update'))"
+        ));
+    }
+}
+
+fn tell(app: &AppHandle, what: Value) {
+    *app.state::<Updates>().told.lock().expect("told") = what;
+    show(app);
+}
+
+/// What a page needs to know of a version. Without `percent`, it is ready.
+fn about(update: &Update, percent: Option<u64>) -> Value {
+    json!({
+        "version": update.version,
+        "current": update.current_version,
+        "percent": percent,
+        // Written by us in `news.json`, but it does not travel in the signature: the page takes it as text.
+        "news": update.raw_json["news"],
+    })
+}
+
+/// A page asked for it. Without a version waiting there is nothing to restart for.
+pub fn restart(app: &AppHandle) {
+    let waiting = app
+        .state::<Updates>()
+        .ready
+        .lock()
+        .expect("ready")
+        .is_some();
+    if waiting {
+        app.request_restart();
+    }
+}
+
 /// It hangs from the window. On its own it is not shown at all if the person is in another app.
 fn message(app: &AppHandle, text: String) -> MessageDialogBuilder<tauri::Wry> {
     let message = app.dialog().message(text);
@@ -129,18 +175,32 @@ async fn bring(app: &AppHandle) -> Result<Option<(Update, PathBuf)>, String> {
     fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     // The version has been read as one, so it cannot be a path.
     let package = folder.join(format!("{}.tar.gz", update.version));
-    clear_but(&folder, Some(&package));
     if fs::read(&package).is_ok_and(|bytes| update.verify(&bytes).is_ok()) {
+        clear_but(&folder, Some(&package));
         return Ok(Some((update, package)));
     }
+    tell(app, about(&update, Some(0)));
+    let (mut here, mut said) = (0, 0);
     let bytes = update
-        .download(|_, _| {}, || {})
+        .download(
+            |piece, whole| {
+                here += piece as u64;
+                let percent = whole.map_or(0, |whole| (here * 100 / whole.max(1)).min(100));
+                if percent != said {
+                    said = percent;
+                    tell(app, about(&update, Some(percent)));
+                }
+            },
+            || {},
+        )
         .await
         .map_err(|e| e.to_string())?;
     // Whole or not at all: a cut halfway does not leave half a package with the good name.
     let part = package.with_extension("part");
     fs::write(&part, &bytes).map_err(|e| e.to_string())?;
     fs::rename(&part, &package).map_err(|e| e.to_string())?;
+    // Only now: until this one was whole, the one from before was the one that waited to be installed.
+    clear_but(&folder, Some(&package));
     note(app, &format!("{} is here", update.version));
     Ok(Some((update, package)))
 }
@@ -161,8 +221,8 @@ fn offer(app: &AppHandle, version: &str) {
         });
 }
 
-/// Looks for a newer version. Whoever asked for it always gets an answer; on its own, it only speaks when
-/// there is something new, and once for each version.
+/// Looks for a newer version. Whoever asked for it from the menu always gets an answer. On its own it is the
+/// page that says it; only if the installation did not open is there a message, once for each version.
 async fn look(app: &AppHandle, asked: bool) {
     let updates = app.state::<Updates>();
     if updates.looking.swap(true, Ordering::SeqCst) {
@@ -173,16 +233,21 @@ async fn look(app: &AppHandle, asked: bool) {
     match brought {
         Ok(Some((update, package))) => {
             let version = update.version.clone();
+            let what = about(&update, None);
             let before = updates
                 .ready
                 .lock()
                 .expect("ready")
                 .replace((update, package));
-            if asked || before.is_none_or(|(before, _)| before.version != version) {
+            // After leaving it ready: the button that this shows already has something to restart for.
+            tell(app, what);
+            let is_new = before.is_none_or(|(before, _)| before.version != version);
+            if asked || (is_new && !crate::is_open(app)) {
                 offer(app, &version);
             }
         }
         Ok(None) => {
+            tell(app, Value::Null);
             if asked {
                 let version = app.package_info().version.to_string();
                 let text = texts().latest.replace("{version}", &version);
@@ -191,6 +256,14 @@ async fn look(app: &AppHandle, asked: bool) {
         }
         Err(reason) => {
             note(app, &reason);
+            // What did not arrive stops being announced, and what was already here still is.
+            let waiting = updates
+                .ready
+                .lock()
+                .expect("ready")
+                .as_ref()
+                .map_or(Value::Null, |(update, _)| about(update, None));
+            tell(app, waiting);
             if asked {
                 say(app, texts().unreachable.into(), MessageDialogKind::Warning);
             }
