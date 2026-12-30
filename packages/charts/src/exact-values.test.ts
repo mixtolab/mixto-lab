@@ -265,6 +265,30 @@ describe("un gráfico escrito en español", () => {
   });
 });
 
+describe("the dates under a chart without the axis of its values (ADR 0311)", () => {
+  const weeks = (yAxis: Record<string, unknown>): ChartOption => ({
+    tooltip: { trigger: "axis", transitionDuration: 0 },
+    xAxis: {
+      type: "category",
+      data: ["2026-10-04", "2026-10-11"],
+      valueFormat: { kind: "date", dateStyle: "medium" },
+    },
+    yAxis: { type: "value", ...yAxis },
+    series: [{ type: "bar", data: [5, -3] }],
+  });
+
+  it("do not say the year, and the tooltip does", () => {
+    const { rest, tooltip } = drawFrames(theme, weeks({ show: false }), values("en"));
+    expect(texts([rest])).toContain("Oct 4");
+    expect([...texts([rest])].filter((text) => text.includes("2026"))).toEqual([]);
+    expect([...texts(tooltip)].some((text) => text.includes("Oct 4, 2026"))).toBe(true);
+  });
+
+  it("with the axis, the first one says it", () => {
+    expect(texts([drawFrames(theme, weeks({}), values("en")).rest])).toContain("Oct 4, 2026");
+  });
+});
+
 describe("un eje de tiempo", () => {
   const timed: ChartOption = {
     tooltip: { trigger: "axis", transitionDuration: 0 },

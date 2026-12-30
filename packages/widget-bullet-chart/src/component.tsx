@@ -1,5 +1,6 @@
 import type { WidgetViewProps } from "@mixto/widgets";
 import { ACCENT_FILL } from "@mixto/widgets-kit/bar";
+import { countUp } from "@mixto/widgets-kit/entrance";
 import { BaseFigure } from "@mixto/widgets-kit/figure";
 import {
   firstValue,
@@ -120,7 +121,7 @@ export default function BulletChart({ data, format, options }: WidgetViewProps<R
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <p className="m-0">
-        <BaseFigure text={writeValue(value)} />
+        <BaseFigure text={writeValue(value)} count={countUp(value, writeValue)} />
       </p>
       {chosen.showGoal && shown !== null ? (
         // Like the base progress (ADR 0198): the name on the left, the percentage on the right.
@@ -164,6 +165,8 @@ export default function BulletChart({ data, format, options }: WidgetViewProps<R
               d={barPath(scale, current)}
               data-reached={reached ? "true" : undefined}
               className={reached ? "fill-success" : ACCENT_FILL[chosen.accent]}
+              // From the edge of the drawing: a bar that starts further in has no base there.
+              data-enter={scale.start === 0 ? "bar" : undefined}
             />
           ) : null}
           {scale && goal !== null ? (

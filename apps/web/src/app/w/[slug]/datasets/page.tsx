@@ -83,7 +83,7 @@ export default async function DatasetsPage({
           {filtered ? null : <p className="text-muted-foreground">{t("emptyBody")}</p>}
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-theme-large border bg-card">
+        <div data-enter="panel" className="overflow-x-auto rounded-theme-large border bg-card">
           <table aria-label={t("table")} className="w-full min-w-max text-body">
             <thead className="text-left text-muted-foreground">
               <tr className="h-10">
@@ -96,7 +96,7 @@ export default async function DatasetsPage({
             </thead>
             <tbody>
               {datasets.map((d) => (
-                <tr key={d.id} className="border-t hover:bg-muted">
+                <tr key={d.id} data-enter="row" className="border-t motion-colors hover:bg-muted">
                   <td className="px-4 py-2.5">
                     <div className="flex items-center gap-3">
                       <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-theme bg-primary/15 text-primary">

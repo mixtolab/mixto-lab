@@ -8,14 +8,46 @@ const frozenOf = (version: number): unknown =>
   JSON.parse(
     readFileSync(new URL(`../schemas/ranking-list.v${version}.json`, import.meta.url), "utf8"),
   );
-const frozen = { 1: frozenOf(1), 2: frozenOf(2) };
+const frozen = { 1: frozenOf(1), 2: frozenOf(2), 3: frozenOf(3) };
 
 type Examples = Parameters<typeof checkWidgetContract>[1]["examples"];
 
-/** Version 2 takes every example of 1 as converted: one made before says no share and no total. */
-const upgraded = (examples: Examples): Examples => ({
-  ...examples,
-  2: Object.fromEntries(
+/**
+ * Version 2 takes every example of 1 as converted: one made before says no share and no total.
+ * Version 3 (ADR 0311) takes those of 2 as they are, and one with its new look.
+ */
+const upgraded = (examples: Examples): Examples => {
+  const two = converted(examples);
+  return { ...examples, 2: two, 3: { ...two, compact } };
+};
+
+const compact: NonNullable<Examples[3]>[string] = {
+  parts: {
+    options: {
+      look: "compact",
+      signed: true,
+      detailFormat: "percent",
+      detailDecimals: 1,
+      names: [{ value: "Centro", icon: "building", accent: "chart2" }],
+    },
+    data: {
+      dataset: "ventas",
+      params: {},
+      shape: {
+        groupBy: ["tienda", "zona"],
+        measures: [
+          { name: "ventas", agg: "sum", field: "venta" },
+          { name: "meta", agg: "sum", field: "venta" },
+        ],
+        sort: [{ field: "ventas", direction: "desc" }],
+      },
+      slots: { label: ["tienda"], value: ["ventas"], group: ["zona"], detail: ["meta"] },
+    },
+  },
+};
+
+const converted = (examples: Examples): NonNullable<Examples[2]> =>
+  Object.fromEntries(
     Object.entries(examples[1] ?? {}).map(([name, example]) => [
       name,
       {
@@ -26,8 +58,7 @@ const upgraded = (examples: Examples): Examples => ({
         },
       },
     ]),
-  ),
-});
+  );
 
 type Data = NonNullable<PageWidget["data"]>;
 
@@ -98,6 +129,7 @@ describe("ranking-list", () => {
     expect(report.map((problem) => problem.path)).toEqual([
       "/examples/1/basic/parts/data/slots/value",
       "/examples/2/basic/parts/data/slots/value",
+      "/examples/3/basic/parts/data/slots/value",
     ]);
   });
 });

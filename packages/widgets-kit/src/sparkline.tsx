@@ -58,6 +58,7 @@ export function Sparkline({
             />
           )}
           <path
+            data-enter="tip"
             d={sparkDot(levels)}
             strokeLinecap="round"
             vectorEffect="non-scaling-stroke"

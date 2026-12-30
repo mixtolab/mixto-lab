@@ -180,6 +180,7 @@ export function WidgetChart({
   locale,
   format,
   onPick,
+  low = false,
 }: {
   option: ChartOption;
   label: string;
@@ -193,10 +194,12 @@ export function WidgetChart({
    * `pointSelection` (ADR 0195). Without interactions, it is not passed.
    */
   onPick?: ChartPickHandler | undefined;
+  /** A chart without a value axis says more or less, and needs less height (ADR 0311). */
+  low?: boolean | undefined;
 }) {
   const values = useChartValues(format.environment, format.reasonText);
   return (
-    <figure aria-label={label} className={WIDGET_CHART}>
+    <figure aria-label={label} className={low ? WIDGET_CHART_LOW : WIDGET_CHART}>
       <ChartCanvas
         option={option}
         values={values}
@@ -210,3 +213,4 @@ export function WidgetChart({
 
 /** The classes of the figure of `WidgetChart`. The minimum height goes in theme space units. */
 export const WIDGET_CHART = "relative m-0 min-h-32 min-w-0 flex-1";
+const WIDGET_CHART_LOW = "relative m-0 min-h-24 min-w-0 flex-1";

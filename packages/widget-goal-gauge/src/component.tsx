@@ -1,5 +1,6 @@
 import type { WidgetViewProps } from "@mixto/widgets";
 import { ACCENT_STROKE } from "@mixto/widgets-kit/choices";
+import { countUp } from "@mixto/widgets-kit/entrance";
 import { FIGURE_IN_DRAWING, Figure } from "@mixto/widgets-kit/figure";
 import {
   firstValue,
@@ -79,20 +80,37 @@ export default function GoalGauge({ data, format, options }: WidgetViewProps<Rea
             vectorEffect="non-scaling-stroke"
             className="stroke-border stroke-(length:--mx-border-thick)"
           />
-          {progress === null ? null : (
-            <path
-              d={arcPath(progress)}
-              strokeLinecap="round"
-              vectorEffect="non-scaling-stroke"
-              className={`stroke-(length:--spacing) ${reached ? "stroke-success" : ACCENT_STROKE[chosen.accent]}`}
-            />
-          )}
         </svg>
+        {progress === null ? null : (
+          // Apart from its background, so that it is uncovered from its start to where it got.
+          <div data-enter="line" className="absolute inset-0.5">
+            <svg
+              aria-hidden="true"
+              viewBox={`0 0 ${GAUGE_WIDTH} ${GAUGE_HEIGHT}`}
+              className="block w-full overflow-visible fill-none"
+            >
+              <path
+                d={arcPath(progress)}
+                strokeLinecap="round"
+                vectorEffect="non-scaling-stroke"
+                className={`stroke-(length:--spacing) ${reached ? "stroke-success" : ACCENT_STROKE[chosen.accent]}`}
+              />
+            </svg>
+          </div>
+        )}
         <p
           aria-hidden={percent === null ? undefined : "true"}
           className="absolute inset-x-0 bottom-0 m-0 text-center"
         >
-          <Figure text={percent ?? writeValue(value)} size={FIGURE_IN_DRAWING} />
+          <Figure
+            text={percent ?? writeValue(value)}
+            count={
+              shown === null
+                ? countUp(value, writeValue)
+                : countUp(shown.shown, (share) => write.progress(Number(share)).text)
+            }
+            size={FIGURE_IN_DRAWING}
+          />
         </p>
       </div>
       {percent === null ? (

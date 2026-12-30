@@ -77,9 +77,12 @@ function open(drawn: ChartOption) {
 
 let draws = 0;
 let asOnAPage = false;
+let clockOnDrawing = false;
 use((registers) => {
-  registers.registerPostUpdate(() => {
+  registers.registerPostUpdate((_, api) => {
     draws += 1;
+    // On a canvas the library starts its clock as soon as it draws, without waiting for a frame.
+    if (clockOnDrawing) api.getZr().animation.update(true);
   });
   // Without a page the library brings its points in at once. On a page they wait for their turn.
   registers.registerProcessor((model) => {
@@ -90,6 +93,7 @@ use((registers) => {
 const START = 1_000_000;
 beforeEach(() => {
   asOnAPage = false;
+  clockOnDrawing = false;
   vi.useFakeTimers({ now: START });
 });
 afterEach(() => {
@@ -110,6 +114,18 @@ describe("a line drawn at the pace of whoever shows it", () => {
     expect(seen).toEqual([...seen].sort((a, b) => a - b));
     // It brakes: halfway through its time it is almost there.
     expect(edge()).toBeGreaterThan(SVG_SURFACE.width * 0.85);
+    chart.dispose();
+  });
+
+  it("also when the first frame comes late, as in any browser", () => {
+    // The clock of the library starts on drawing, and that of whatever is put on it, a frame later.
+    clockOnDrawing = true;
+    const { chart, tips, edge, at } = open(option(line([3, 8, 5, 9, 7])));
+    for (const ms of [16, 40, 60, 90, 160, 240]) {
+      at(ms);
+      const [tip] = tips();
+      if (ms > 16) expect(tip?.x, `at ${ms} ms`).toBeCloseTo(edge(), 0);
+    }
     chart.dispose();
   });
 

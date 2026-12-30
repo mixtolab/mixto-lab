@@ -62,7 +62,7 @@ function Overlay({
       <Radix.Portal>
         <Radix.Overlay
           data-overlay=""
-          className="layer-overlay fixed inset-0 backdrop-brightness-60"
+          className="motion-veil layer-overlay fixed inset-0 backdrop-brightness-60"
         />
         <Radix.Content
           {...(role ? { role } : {})}
@@ -115,7 +115,7 @@ export function Dialog({
       {...props}
       {...(variant === "danger" ? { role: "alertdialog" as const } : {})}
       panelClass={cn(
-        "top-1/2 left-1/2 max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-panel",
+        "motion-dialog top-1/2 left-1/2 max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-panel",
         variant === "danger" && "border-danger",
       )}
     />
@@ -123,8 +123,8 @@ export function Dialog({
 }
 
 const sides: Record<SheetSide, string> = {
-  right: "inset-y-0 right-0 w-full max-w-md",
-  bottom: "inset-x-0 bottom-0 max-h-[85dvh] rounded-t-panel",
+  right: "motion-sheet-right inset-y-0 right-0 w-full max-w-md",
+  bottom: "motion-sheet-bottom inset-x-0 bottom-0 max-h-[85dvh] rounded-t-panel",
 };
 
 /** Side panel (`right`) or bottom sheet (`bottom`), that of filters on a phone. */

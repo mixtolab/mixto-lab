@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Bar, barShare, maxAbsOf } from "./bar";
+import { Bar, barShare, GoalBar, maxAbsOf } from "./bar";
 
 describe("la barra de un valor (ADR 0191)", () => {
   it("mide contra el mayor del grupo, sin signo, con un decimal y sin pasarse de 100", () => {
@@ -28,5 +28,27 @@ describe("la barra de un valor (ADR 0191)", () => {
     expect(html).toContain("fill-chart-2");
     expect(html).toContain('aria-hidden="true"');
     expect(html).not.toContain("style=");
+  });
+});
+
+describe("the bar of a progress with room past its goal (ADR 0311)", () => {
+  const draw = (progress: number, upTo = 1.25) =>
+    renderToStaticMarkup(
+      <GoalBar progress={progress} upTo={upTo} accent="chart1" className="h-2.5 w-24" />,
+    );
+
+  it("goes up to `upTo` times the goal and marks where the goal is", () => {
+    const html = draw(1);
+    expect(html).toContain('data-share="80"');
+    expect(html).toContain('d="M0 5h80"');
+    expect(html.match(/d="M80 0v10"/g)).toHaveLength(2);
+    expect(html).not.toContain("style=");
+  });
+
+  it("stops at its end, draws nothing for nothing, and needs no mark without room", () => {
+    expect(draw(9)).toContain('data-share="100"');
+    expect(draw(-0.5)).toContain('data-share="0"');
+    expect(draw(0)).not.toContain('data-enter="bar"');
+    expect(draw(0.5, 1)).not.toContain("v10");
   });
 });

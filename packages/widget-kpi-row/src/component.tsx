@@ -21,6 +21,7 @@ import { Sparkline } from "@mixto/widgets-kit/sparkline";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo } from "react";
 import { DEFAULT_INDICATOR, readOptions } from "./options";
+import { Strip } from "./strip";
 
 /**
  * From the width of a wide cell, the leading indicator takes a bit more than the others; narrower
@@ -58,6 +59,9 @@ export default function KpiRow({
   // With interactions in `select`, each indicator is chosen with a tap (version 2, ADR 0195).
   const selection = pointSelection(interactions);
   if (!data) return null;
+  if (chosen.look === "strip") {
+    return <Strip given={data} chosen={chosen} write={write} selection={selection} />;
+  }
   const main = data.main;
   const fields = main.slots.values ?? [];
   if (fields.length === 0) {

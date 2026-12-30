@@ -14,29 +14,57 @@ import { buildWidgetRegistry } from "./widgets";
 
 const widgets = buildWidgetRegistry(INSTALLED_WIDGETS, { testWidgets: false });
 const sample = () => samplePage(SAMPLE_CONTENT.es, sampleDates("2031-05-13", 1), uuidv7());
+interface Loose {
+  variables: Record<string, unknown>;
+  widgets: (Record<string, unknown> & { id: string })[];
+}
 /** The sample with its first indicator changed. */
-function withIndicator(change: (widget: Record<string, unknown>) => void) {
-  const document = structuredClone(sample()) as unknown as {
-    variables: Record<string, unknown>;
-    widgets: Record<string, unknown>[];
-  };
+function withIndicator(change: (widget: Record<string, unknown>) => void): Loose {
+  const document = structuredClone(sample()) as unknown as Loose;
   const found = document.widgets.find((one) => one.id === "indicators");
   if (!found) throw new Error("the sample has no indicators");
   change(found);
   return document;
 }
+/** The sample with how its sales are coming along: the indicators may bring their history. */
+const withHistory = () =>
+  withIndicator((one) => {
+    const data = one.data as { extra: { steps: { shape: object } } };
+    const { shape } = data.extra.steps;
+    one.data = {
+      ...data,
+      extra: { trend: { shape, slots: { axis: ["semana"], values: ["venta", "meta"] } } },
+    };
+  });
+/** A filter in the place of the indicators, above every chart and table. */
+const FILTER = {
+  id: "picker",
+  type: "control-select",
+  typeVersion: 2,
+  title: "Tienda",
+  layout: Object.fromEntries(
+    ["phone", "tablet", "desktop"].map((size) => [size, { x: 0, y: 1, w: 12, h: 1 }]),
+  ),
+  options: { allLabel: "Todas" },
+  data: {
+    dataset: SAMPLE_CONTENT.es.table,
+    params: { periodo: { kind: "variable", name: "periodo" } },
+    shape: { groupBy: ["tienda"], sort: [{ field: "tienda", direction: "asc" }] },
+    slots: { value: ["tienda"] },
+  },
+};
 
 describe("what shows how a page is", () => {
   const without = (...ids: string[]) => {
-    const { widgets: all, ...rest } = sample();
+    const { widgets: all, ...rest } = structuredClone(sample()) as unknown as Loose;
     return { ...rest, widgets: all.filter((one) => !ids.includes(one.id)) };
   };
 
   it("its first indicator, with its options, how many figures it has and its history", () => {
-    expect(leadOf(sample(), widgets)).toEqual({
+    expect(leadOf(withHistory(), widgets)).toEqual({
       figures: {
         widget: "indicators",
-        count: 4,
+        count: 2,
         trend: true,
         period: "periodo",
         options: expect.objectContaining({ indicators: expect.any(Array) }),
@@ -46,28 +74,26 @@ describe("what shows how a page is", () => {
     });
   });
 
-  it("without indicators, the first chart or table with data, never a filter", () => {
-    const lead = leadOf(without("indicators"), widgets);
-    expect(lead?.figures).toBeNull();
-    expect(lead?.drawing?.widget).toMatchObject({ id: "trend", hasData: true, interactions: [] });
+  it("without indicators, the first chart or table with data, never a filter nor a sentence", () => {
     const { widgets: left, ...rest } = without("indicators");
-    const filters = left.filter((one) => one.id === "filters" || one.layout.parent !== undefined);
-    expect(leadOf({ ...rest, widgets: filters }, widgets)).toBeNull();
+    const lead = leadOf({ ...rest, widgets: [FILTER, ...left] }, widgets);
+    expect(lead?.figures).toBeNull();
+    expect(lead?.drawing?.widget).toMatchObject({ id: "stores", hasData: true, interactions: [] });
+    const said = left.filter((one) => one.type === "findings");
+    expect(said).toHaveLength(2);
+    expect(leadOf({ ...rest, widgets: [FILTER, ...said] }, widgets)).toBeNull();
   });
 
   it("the first one is by its place in the page, not by its order in the document", () => {
     const { widgets: all, ...rest } = without("indicators");
     const upside = leadOf({ ...rest, widgets: [...all].reverse() }, widgets);
-    expect(upside?.drawing?.widget.id).toBe("trend");
+    expect(upside?.drawing?.widget.id).toBe("stores");
   });
 
   it("figures without history go with a chart below", () => {
-    const flat = withIndicator((one) => {
-      one.data = Object.assign({}, one.data, { extra: {} });
-    });
-    expect(leadOf(flat, widgets)).toMatchObject({
+    expect(leadOf(sample(), widgets)).toMatchObject({
       figures: { widget: "indicators", trend: false },
-      drawing: { widget: { id: "trend" } },
+      drawing: { widget: { id: "stores" } },
     });
   });
 

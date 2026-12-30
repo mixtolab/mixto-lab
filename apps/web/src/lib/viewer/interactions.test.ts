@@ -238,7 +238,13 @@ describe("widgetInteractionView", () => {
     expect(view.variables.zona?.isDefault).toBe(true);
     expect(view.events).toEqual({
       change: { writes: ["zona"], selects: [], clears: ["ciudad"], opens: false },
-      select: { writes: [], selects: ["zona"], clears: [], opens: true },
+      select: {
+        writes: [],
+        selects: ["zona"],
+        fields: { zona: "zona" },
+        clears: [],
+        opens: true,
+      },
     });
   });
 });

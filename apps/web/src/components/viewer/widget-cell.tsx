@@ -17,6 +17,7 @@ import type {
   WidgetResult,
   WidgetViewProps,
 } from "@mixto/widgets";
+import { CellHeadProvider } from "@mixto/widgets-kit/cell-head";
 import { ChartSurfaceProvider } from "@mixto/widgets-kit/chart-tokens";
 import { EntranceStage, useEntranceMemory } from "@mixto/widgets-kit/entrance-stage";
 import { useLocale, useTranslations } from "next-intl";
@@ -151,27 +152,36 @@ export const PLAIN_CELL_SURFACE = "page" satisfies ChartSurface;
 export const PANEL_CELL_CLASS =
   "flex min-h-92 min-w-0 flex-col gap-3 break-words p-card [--mx-card-padding:--spacing(4)]";
 
+/** What is only a sentence (ADR 0311) goes over the page, and measures what it says. */
 const FRAMES = {
   panel: { className: PANEL_CELL_CLASS, surface: CELL_SURFACE },
   card: { className: CELL_CLASS, surface: CELL_SURFACE },
   plain: { className: PLAIN_CELL_CLASS, surface: PLAIN_CELL_SURFACE },
+  text: { className: PLAIN_CELL_CLASS, surface: PLAIN_CELL_SURFACE },
   bare: { className: BARE_CELL_CLASS, surface: BARE_CELL_SURFACE },
 } as const;
+
+/**
+ * The title of a cell. If the widget puts something before it (whose list it is, for example), that
+ * is what is read first, and the title goes to the end of the line as what it is about.
+ */
+export const TITLE_CLASS =
+  "min-w-0 text-body font-strong peer-[:not(:empty)]:ml-auto peer-[:not(:empty)]:text-caption peer-[:not(:empty)]:font-regular peer-[:not(:empty)]:text-muted-foreground";
 
 export function WidgetCell(props: WidgetCellProps) {
   const { widget } = props;
   const ref = useRef<HTMLElement>(null);
   const heading = useId();
   const near = useNearViewport(ref);
+  // The two ends of the title line, which the widget may fill (ADR 0311).
+  const [lead, setLead] = useState<HTMLElement | null>(null);
+  const [aside, setAside] = useState<HTMLElement | null>(null);
+  const titled = widget.title !== null && widget.frame !== "bare";
+  const head = useMemo(() => (titled ? { lead, aside } : null), [titled, lead, aside]);
   const bare = widget.frame === "bare";
   // Anything that does not say otherwise is a card.
-  const frame = bare
-    ? FRAMES.bare
-    : widget.frame === "plain"
-      ? FRAMES.plain
-      : props.inPanel
-        ? FRAMES.panel
-        : FRAMES.card;
+  const panel = props.inPanel && widget.frame !== "plain" && widget.frame !== "text" && !bare;
+  const frame = panel ? FRAMES.panel : (FRAMES[widget.frame] ?? FRAMES.card);
   return (
     <section
       ref={ref}
@@ -182,14 +192,24 @@ export function WidgetCell(props: WidgetCellProps) {
       aria-labelledby={widget.title === null ? undefined : heading}
       className={frame.className}
     >
-      {widget.title === null ? null : (
-        <h2 id={heading} className={bare ? "sr-only" : "text-body font-strong"}>
+      {widget.title === null ? null : bare ? (
+        <h2 id={heading} className="sr-only">
           {widget.title}
         </h2>
+      ) : (
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div ref={setLead} className="peer flex min-w-0 items-center gap-2 empty:hidden" />
+          <h2 id={heading} className={TITLE_CLASS}>
+            {widget.title}
+          </h2>
+          <div ref={setAside} className="ml-auto flex min-w-0 items-center gap-2 empty:hidden" />
+        </div>
       )}
-      <ChartSurfaceProvider surface={frame.surface}>
-        <WidgetBody {...props} near={near} cell={ref} />
-      </ChartSurfaceProvider>
+      <CellHeadProvider value={head}>
+        <ChartSurfaceProvider surface={frame.surface}>
+          <WidgetBody {...props} near={near} cell={ref} />
+        </ChartSurfaceProvider>
+      </CellHeadProvider>
     </section>
   );
 }
@@ -243,14 +263,21 @@ function WidgetBody({
   // up when the data arrive (ADR 0182). A narrow filter cannot show the sentence: its shape, and
   // the words for screen readers. The shape takes a width of its own: in the filter bar a cell is
   // as wide as what it holds.
-  const loading = bare ? (
-    <div role="status" aria-busy className="flex h-control min-w-24">
-      <span className="sr-only">{states("loading.title")}</span>
-      <Skeleton shape="chip" />
-    </div>
-  ) : (
-    <AppDataState kind="loading" fill={fill} />
-  );
+  // A sentence holds its line, and two on a phone: the grid gives it no height either (ADR 0311).
+  const loading =
+    widget.frame === "text" ? (
+      <div role="status" aria-busy className="flex h-[2lh] items-center text-body sm:h-[1lh]">
+        <span className="sr-only">{states("loading.title")}</span>
+        <Skeleton className="max-w-96" />
+      </div>
+    ) : bare ? (
+      <div role="status" aria-busy className="flex h-control min-w-24">
+        <span className="sr-only">{states("loading.title")}</span>
+        <Skeleton shape="chip" />
+      </div>
+    ) : (
+      <AppDataState kind="loading" fill={fill} />
+    );
   const framed = (state: ReactNode) =>
     bare ? (
       <div className={CELL_CLASS}>
@@ -340,9 +367,8 @@ function WidgetBody({
       />,
     );
   }
-  if (view?.instead === "loading" && bare) {
-    // The data have not arrived yet: the control takes up the height of its chip, as on loading its
-    // code.
+  if (view?.instead === "loading" && (bare || widget.frame === "text")) {
+    // The data have not arrived yet: it takes up the height it will have, as on loading its code.
     return (
       <>
         {beside}

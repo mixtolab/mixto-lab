@@ -13,6 +13,7 @@ const format: Formatter = {
       ? { ok: false, reason: "missing" }
       : { ok: true, text: `‹${shape.kind} ${String(value)}›` },
   dateAxis: () => null,
+  dateRange: (from, to) => `‹range ${from} ${to}›`,
   relative: () => ({ ok: false, reason: "invalid" }),
   list: (items) => items.join(", "),
 };

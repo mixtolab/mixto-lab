@@ -12,6 +12,8 @@
  *   takes its color (`FOLLOWS`, `series-colors.ts`), muted, without fill and without points.
  * - `series[i].muted: true`, on a line: what the others are compared against, in a quiet gray.
  * - `series[i].goalLine: true`, on a line: a goal to reach, dashed and gray (ADR 0296).
+ * - `series[i].bySign: true`, on bars without a stack: what is over zero and what is under it take the
+ *   colors with which the theme says up and down (ADR 0311).
  * - `series[i].lastValue: true`, on a line: its last value is written at its end.
  * - `series[i].spacer: true`, on stacked bars and without a name: it only holds up those that go on
  *   top (the base of a waterfall). It is not painted, does not respond to the cursor, does not
@@ -29,6 +31,7 @@
  */
 
 import { chartScale } from "@mixto/core";
+import { BACKWARDS, DOWN, SIDEWAYS, UP } from "./bar-ends";
 
 type Dict = Record<string, unknown>;
 
@@ -75,10 +78,31 @@ function quietMark(series: Dict, kind: "markLine" | "markArea" | "markPoint"): D
   };
 }
 
-/** The grays the theme gives to a muted line and to a target. */
+/** What the theme gives to a muted line, to a target and to what is over or under zero. */
 export interface DeclaredTones {
   readonly muted: string;
   readonly guide: string;
+  readonly up: string;
+  readonly down: string;
+}
+
+/** Each bar with the color of its side of zero, and its tip rounded on that side. */
+function signed(data: unknown, tones: DeclaredTones, horizontal: boolean): unknown {
+  if (!Array.isArray(data)) return data;
+  return data.map((item: unknown) => {
+    const given = isDict(item) ? item.value : item;
+    // On a time axis the value goes in a pair with its instant.
+    const value = Array.isArray(given) ? given[horizontal ? 0 : 1] : given;
+    if (typeof value !== "number") return item;
+    const under = value < 0;
+    const itemStyle = {
+      color: under ? tones.down : tones.up,
+      // Without the border that parts one bar from the next: they start at the line of zero.
+      borderWidth: 0,
+      borderRadius: horizontal ? (under ? BACKWARDS : SIDEWAYS) : under ? DOWN : UP,
+    };
+    return isDict(item) ? { ...item, itemStyle } : { value: given, itemStyle };
+  });
 }
 
 const toneStyle = (color: string, style: Dict) => ({
@@ -90,12 +114,13 @@ const toneStyle = (color: string, style: Dict) => ({
 /**
  * The series as the library receives it: without the declarations and with what each one asks for.
  */
-export function drawDeclared(series: Dict, tones?: DeclaredTones): Dict {
+export function drawDeclared(series: Dict, tones?: DeclaredTones, horizontal = false): Dict {
   const {
     projected,
     compared,
     muted,
     goalLine,
+    bySign,
     lastValue,
     spacer,
     labelShows: _written,
@@ -104,6 +129,7 @@ export function drawDeclared(series: Dict, tones?: DeclaredTones): Dict {
   } = series;
   return {
     ...rest,
+    ...(bySign === true && tones ? { data: signed(rest.data, tones, horizontal) } : {}),
     ...(muted === true && tones ? toneStyle(tones.muted, {}) : {}),
     ...(goalLine === true && tones
       ? {

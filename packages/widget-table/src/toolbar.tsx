@@ -2,7 +2,15 @@
  * The tools of whoever looks (ADR 0241 and 0243): the filter chips per column and the notice of the
  * chosen rows. They keep nothing: the table passes them what there is and receives the change.
  */
-import { buttonClass, chipClass, Icon, Popover, TextField } from "@mixto/ui";
+import {
+  buttonClass,
+  chipClass,
+  Icon,
+  Popover,
+  segmentClass,
+  segmentedClass,
+  TextField,
+} from "@mixto/ui";
 import { CheckMenu } from "@mixto/widgets-kit/check-menu";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo } from "react";
@@ -241,5 +249,39 @@ export function SelectionBar({
         {t("clearSelection")}
       </button>
     </div>
+  );
+}
+
+/** The views of the page, on the title line: which rows are seen, and how many each one has. */
+export function ViewTabs({
+  label,
+  views,
+  at,
+  onPick,
+}: {
+  label: string;
+  views: readonly { readonly label: string; readonly count: string }[];
+  at: number;
+  onPick: (at: number) => void;
+}) {
+  return (
+    <fieldset className="m-0 min-w-0 border-0 p-0">
+      <legend className="sr-only">{label}</legend>
+      <div className={segmentedClass()}>
+        {views.map((view, i) => (
+          <button
+            // biome-ignore lint/suspicious/noArrayIndexKey: two views may carry the same name
+            key={i}
+            type="button"
+            aria-pressed={i === at}
+            onClick={() => onPick(i)}
+            className={`cursor-pointer ${segmentClass(i === at)}`}
+          >
+            {view.label}
+            <span className="numeric font-regular text-muted-foreground">{view.count}</span>
+          </button>
+        ))}
+      </div>
+    </fieldset>
   );
 }

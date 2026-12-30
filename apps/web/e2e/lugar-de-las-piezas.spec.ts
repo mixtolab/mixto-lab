@@ -93,6 +93,8 @@ test("en la conexión, cada selector muestra entera la opción elegida, del tel�
 test("escribir la primera letra de la consulta no mueve el editor, y con lugar los botones van junto al título", async ({
   page,
 }) => {
+  // It measures where things end up, not how they arrive (ADR 0305).
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await completarPrimerArranque(page);
   for (const nombre of [
     "Ventas de prueba",

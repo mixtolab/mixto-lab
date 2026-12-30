@@ -1,17 +1,22 @@
 /**
- * How the content of a cell arrives (ADR 0302): what each piece is, and when its turn comes. A
- * piece only says what it is with `data-enter`; every time, distance and curve is here.
+ * How the content of a cell and of a screen arrives (ADR 0302 and 0305): what each piece is, and
+ * when its turn comes. A piece only says what it is with `data-enter`; when each one goes is here,
+ * and how long the interface takes to answer (a menu, a tab) is in the theme (`durationScale`).
  *
+ * - `panel`: a block of a screen: it rises and appears. The first ones, one after the other.
  * - `figure`: counts up to its value without moving what is beside it.
- * - `column`: what has a place across the cell; it arrives when the uncovering line passes by.
+ * - `column`: one of the pieces side by side in a cell: they rise one after the other. With
+ *   `data-enter-at` (0 to 1) it goes with a drawing, and arrives when that one gets to its place.
  * - `line`: a drawing that is uncovered from left to right.
+ * - `tip`: the point at the end of a line; it bounces once, when the line gets there.
  * - `bar`: grows from the left.
- * - `row`: one line of a list, one after the other.
+ * - `row`: one line of a list. The first four, one after the other; the rest, with the fourth.
  *
  * It is done with the browser's own animations, never with a `style` attribute (the content policy
  * blocks it, ADR 0058): on finishing, nothing is left on the element. The final value is in the page
  * from the start; the count is drawn over it.
  */
+import { durationScale, easingScale } from "@mixto/core/motion";
 import { createContext } from "react";
 import { toNumber } from "./numbers";
 
@@ -19,24 +24,30 @@ import { toNumber } from "./numbers";
 export type EntranceKind = "open" | "data";
 
 /** Brakes on arriving. The chart layer uses the same one for its lines. */
-export const ENTRANCE_EASING = "cubic-bezier(0.23,1,0.32,1)";
+export const ENTRANCE_EASING = `cubic-bezier(${easingScale.arrive.join(",")})`;
+const SPRING = `cubic-bezier(${easingScale.spring.join(",")})`;
 
 /** How long the uncovering of a line lasts, in milliseconds. */
-const DRAW: Readonly<Record<EntranceKind, number>> = { open: 800, data: 600 };
+const DRAW: Readonly<Record<EntranceKind, number>> = {
+  open: durationScale.grow,
+  data: 600,
+};
 const RISE = { opacity: 0, transform: "translateY(8px)" };
 /** Of the rows that scroll: they are placed by their height, so none is ever out of its place. */
 const APPEAR = { opacity: 0 };
 const RISE_MS = 320;
 const COUNT_MS = 520;
-/** What a column waits for being at the bottom of the cell and not at the top. */
-const LINE_BELOW_MS = 90;
+/** A small line inside a column: it has the rest of the second for itself. */
+const SPARK_MS = 520;
+/** Nothing moves any more after this, however late its turn comes. */
+const LIMIT_MS = 980;
 /** With reduced motion, only a short fade. */
 const FADE_MS = 120;
-/** The wait of the first cells of the page; from the fourth on, that of the fourth. */
-const CELL_DELAYS = [0, 35, 70, 100] as const;
-const ROW_STEP: Readonly<Record<EntranceKind, number>> = { open: 16, data: 9 };
-/** From this row on, all of them arrive together. */
-const LAST_ROW_STEP = 20;
+/** The wait of the first blocks, cells or columns; from the fourth on, that of the fourth. */
+const TURNS = [0, 35, 70, 100] as const;
+const ROW_TURNS = [0, 30, 60, 90] as const;
+/** A bar starts to grow when what is around it is already seen. */
+const BAR_WAIT_MS = 120;
 /** Beyond this one, a row is simply there: nobody sees it arrive. */
 const MAX_ROWS = 60;
 /** How much of a cell, or of the screen if the cell is taller, has to be in view to start. */
@@ -61,8 +72,13 @@ export function arrival(place: number): number {
   return 3 * (1 - s) ** 2 * s * 0.23 + 3 * (1 - s) * s * s * 0.32 + s ** 3;
 }
 
-export const rowDelay = (at: number, kind: EntranceKind): number =>
-  Math.min(at, LAST_ROW_STEP) * ROW_STEP[kind];
+/** What each one waits, by its place among those that arrive together. */
+export const turnAt = (at: number): number => TURNS[Math.min(at, TURNS.length - 1)] ?? 0;
+export const rowTurnAt = (at: number): number => ROW_TURNS[Math.min(at, ROW_TURNS.length - 1)] ?? 0;
+
+/** The wait of a movement that ends in time. */
+export const inTime = (delay: number, duration: number): number =>
+  Math.max(0, Math.min(delay, LIMIT_MS - duration));
 
 /** What a figure says when it has gone through a part (0 to 1) of its way. */
 export type CountUp = (share: number) => string;
@@ -130,7 +146,7 @@ const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matc
 /** The marks of this cell, without those of the cells it carries inside. */
 const marked = (cell: Element, what: string) =>
   [...cell.querySelectorAll<HTMLElement>(`[data-enter="${what}"]`)].filter(
-    (one) => one.closest("[data-mx-cell]") === cell,
+    (one) => one.closest("[data-mx-cell]") === (cell.matches("[data-mx-cell]") ? cell : null),
   );
 
 export function createEntrance(): EntranceControl {
@@ -151,33 +167,14 @@ export function createEntrance(): EntranceControl {
       seen = false;
       duration = DRAW[kind];
       const still = reduced();
-      const { animations, figures } = still ? fade(cell, kind) : prepare(cell, kind);
-      let frame = 0;
-      const settle = () => {
-        cancelAnimationFrame(frame);
-        for (const { element } of figures) delete element.dataset.counting;
-      };
+      const { animations, figures } = still ? fade(cell, kind) : prepareCell(cell, kind);
+      let settle: () => void = () => undefined;
       const start = () => {
         if (seen) return;
         seen = true;
         observer?.disconnect();
         for (const one of animations) one.play();
-        if (figures.length > 0) {
-          const from = performance.now();
-          const step = (now: number) => {
-            let going = false;
-            for (const { element, count, delay } of figures) {
-              const part = Math.min(1, Math.max(0, now - from - delay) / COUNT_MS);
-              if (part === 1) delete element.dataset.counting;
-              else {
-                going = true;
-                element.dataset.counting = count(1 - (1 - part) ** 3);
-              }
-            }
-            if (going) frame = requestAnimationFrame(step);
-          };
-          step(from);
-        }
+        settle = play(figures);
         const drawing = [...waiting];
         waiting.clear();
         for (const draw of drawing) draw(duration);
@@ -216,6 +213,71 @@ export function createEntrance(): EntranceControl {
   };
 }
 
+/** The figures go up, each in its turn. It returns how to leave them with their value. */
+function play(figures: readonly Counted[]): () => void {
+  let frame = 0;
+  const from = performance.now();
+  const step = (now: number) => {
+    let going = false;
+    for (const { element, count, delay } of figures) {
+      const part = Math.min(1, Math.max(0, now - from - delay) / COUNT_MS);
+      if (part === 1) delete element.dataset.counting;
+      else {
+        going = true;
+        element.dataset.counting = count(1 - (1 - part) ** 3);
+      }
+    }
+    if (going) frame = requestAnimationFrame(step);
+  };
+  if (figures.length > 0) step(from);
+  return () => {
+    cancelAnimationFrame(frame);
+    for (const { element } of figures) delete element.dataset.counting;
+  };
+}
+
+/**
+ * The marked pieces of a screen that has just opened arrive, already in the page and still
+ * unpainted: its panels and, inside them, the rest of the marks. What is in a cell of the viewer
+ * goes on its own, with its data. `isNew` says which panels were not in the screen before: what
+ * stays from one tab to another does not arrive again. Whoever only sees less motion gets a short fade. It returns how
+ * to leave everything in its place.
+ */
+export function enterScreen(screen: HTMLElement, isNew: (panel: Element) => boolean): () => void {
+  const onScreen = (one: Element) => {
+    const { top, height } = one.getBoundingClientRect();
+    return height > 0 && top < window.innerHeight;
+  };
+  const all = [...screen.querySelectorAll<HTMLElement>('[data-enter="panel"]')].filter(
+    (one) => !one.parentElement?.closest('[data-enter="panel"]') && onScreen(one),
+  );
+  const panels = all.filter(isNew);
+  // Something stays: it is a tab of the same screen, and it answers sooner.
+  const duration = panels.length < all.length ? durationScale.tab : durationScale.rise;
+  const still = reduced();
+  const turns = new Map<Element, number>();
+  const animations = panels.map((one, at) => {
+    if (still) return held(one, [{ opacity: 0, offset: 0 }], FADE_MS, 0);
+    const delay = turnAt(at);
+    turns.set(one, delay);
+    return held(one, [{ ...RISE, offset: 0 }], duration, delay);
+  });
+  const inside = still ? [] : panels.map((one) => prepare(one, "open", turns.get(one) ?? 0, turns));
+  animations.push(...inside.flatMap((one) => one.animations));
+  for (const one of animations) one.play();
+  const settle = play(inside.flatMap((one) => one.figures));
+  return () => {
+    settle();
+    for (const one of animations) one.finish();
+  };
+}
+
+/** A figure in two lines does not count: what is drawn over it goes in one, beyond its place. */
+function inOneLine(element: Element): boolean {
+  const line = Number.parseFloat(getComputedStyle(element).lineHeight);
+  return !(element.getBoundingClientRect().height > line * 1.5);
+}
+
 interface Counted {
   readonly element: HTMLElement;
   readonly count: CountUp;
@@ -239,103 +301,141 @@ function fade(cell: HTMLElement, kind: EntranceKind): Prepared {
 }
 
 /** An animation at its first frame, that waits to be started. It ends as the page is written. */
-function held(element: Element, frames: Keyframe[], duration: number, delay: number): Animation {
+function held(
+  element: Element,
+  frames: Keyframe[],
+  duration: number,
+  delay: number,
+  easing = ENTRANCE_EASING,
+): Animation {
   const animation = element.animate(frames, {
     duration,
-    delay,
-    easing: ENTRANCE_EASING,
+    delay: inTime(delay, duration),
+    easing,
     fill: "backwards",
   });
   animation.pause();
   return animation;
 }
 
-function prepare(cell: HTMLElement, kind: EntranceKind): Prepared {
+function prepareCell(cell: HTMLElement, kind: EntranceKind): Prepared {
   const opening = kind === "open";
-  const box = cell.getBoundingClientRect();
+  const base = opening ? cellDelay(cell, cell.getBoundingClientRect()) : 0;
+  const { animations, figures, whole } = prepare(cell, kind, base, new Map());
+  // What has neither columns nor rows of its own arrives whole.
+  const content = opening && whole ? contentOf(cell) : [];
+  const rising = content.map((one) => held(one, [{ ...RISE, offset: 0 }], RISE_MS, base));
+  return { animations: [...animations, ...rising], figures };
+}
+
+/**
+ * Everything marked in a cell or a screen, held at its first frame. `turns` says when what is
+ * already placed (a panel) arrives: what it carries inside goes with it. `whole`: nothing in it has
+ * a turn of its own.
+ */
+function prepare(
+  root: HTMLElement,
+  kind: EntranceKind,
+  base: number,
+  turns: Map<Element, number>,
+): Prepared & { readonly whole: boolean } {
+  const opening = kind === "open";
   const animations: Animation[] = [];
-  const base = opening ? cellDelay(cell, box) : 0;
-  /** When what is inside a column or a row arrives: with it. */
-  const turns = new Map<Element, number>();
   const turnOf = (element: Element): number => {
-    const carrier = element.parentElement?.closest('[data-enter="column"],[data-enter="row"]');
-    return (carrier && turns.get(carrier)) ?? base;
+    for (let one = element.parentElement; one && one !== root; one = one.parentElement) {
+      const turn = turns.get(one);
+      if (turn !== undefined) return turn;
+    }
+    return base;
   };
 
-  const columns = opening ? marked(cell, "column") : [];
-  for (const one of columns) {
-    const own = one.getBoundingClientRect();
-    const across = (own.left - box.left) / (box.width || 1);
-    const down = Math.max(0, own.top - box.top) / (box.height || 1);
-    const delay = base + arrival(across) * DRAW.open + down * LINE_BELOW_MS;
+  const columns = opening ? marked(root, "column") : [];
+  columns.forEach((one, at) => {
+    const place = one.dataset.enterAt;
+    const wait = place === undefined ? turnAt(at) : arrival(Number(place)) * DRAW.open;
+    const delay = turnOf(one) + wait;
     turns.set(one, delay);
     animations.push(held(one, [{ ...RISE, offset: 0 }], RISE_MS, delay));
-  }
+  });
 
-  const rows = marked(cell, "row");
-  const places = new Map<Element | null, number>();
-  const boxes = new Map<Element | null, HTMLElement | null>();
-  const beyond = new Set<Element>();
+  const rows = marked(root, "row");
+  const lists = new Map<Element | null, HTMLElement[]>();
   for (const one of rows) {
-    const at = places.get(one.parentElement) ?? 0;
-    places.set(one.parentElement, at + 1);
-    if (at === 0) boxes.set(one.parentElement, scrollBox(one, cell));
-    if (at >= MAX_ROWS) {
-      beyond.add(one);
-      continue;
-    }
-    const delay = base + rowDelay(at, kind);
-    turns.set(one, delay);
-    const from = scrolls(boxes.get(one.parentElement)) ? APPEAR : RISE;
-    animations.push(held(one, [{ ...from, offset: 0 }], RISE_MS, delay));
+    const list = lists.get(one.parentElement);
+    if (list) list.push(one);
+    else lists.set(one.parentElement, [one]);
   }
-  for (const list of boxes.values()) {
+  const beyond = new Set<Element>();
+  for (const [, list] of lists) {
+    const box = list[0] ? scrollBox(list[0], root) : null;
+    const from = scrolls(box) ? APPEAR : RISE;
+    list.forEach((one, at) => {
+      if (at >= MAX_ROWS) {
+        beyond.add(one);
+        return;
+      }
+      const delay = turnOf(one) + rowTurnAt(at);
+      turns.set(one, delay);
+      animations.push(held(one, [{ ...from, offset: 0 }], RISE_MS, delay));
+    });
     // The last rows come from a bit further down: a box that does not scroll must not show a scroll
     // bar for that.
-    if (!list || scrolls(list)) continue;
+    if (!box || scrolls(box)) continue;
     const hidden = { overflowY: "hidden" };
-    animations.push(held(list, [hidden, hidden], DRAW.open, 0));
-  }
-
-  // What has neither columns nor rows of its own arrives whole.
-  if (opening && columns.length === 0 && rows.length === 0) {
-    for (const one of contentOf(cell)) {
-      animations.push(held(one, [{ ...RISE, offset: 0 }], RISE_MS, base));
-    }
+    animations.push(held(box, [hidden, hidden], DRAW.open, 0));
   }
 
   const seenOnes = (what: string) =>
-    marked(cell, what).filter((one) => {
+    marked(root, what).filter((one) => {
       const row = one.closest('[data-enter="row"]');
       return row === null || !beyond.has(row);
     });
+  /** What goes inside something with a turn has less time left. */
+  const drawing = (one: Element) =>
+    turnOf(one) > base ? Math.min(SPARK_MS, DRAW[kind]) : DRAW[kind];
   for (const one of seenOnes("line")) {
     animations.push(
       held(
         one,
         // The point at its end sticks out of the box: the cut goes a bit further.
         [{ clipPath: "inset(-8px 100% -8px -8px)" }, { clipPath: "inset(-8px -8px -8px -8px)" }],
-        DRAW[kind],
+        drawing(one),
         turnOf(one),
       ),
     );
   }
+  for (const one of seenOnes("tip")) {
+    // As thick as it is drawn: its size is that of its stroke.
+    const size = Number.parseFloat(getComputedStyle(one).strokeWidth) || 0;
+    const frames = [
+      { opacity: 0, strokeWidth: `${size * 0.55}px`, offset: 0, easing: SPRING },
+      { opacity: 1, strokeWidth: `${size * 1.2}px`, offset: 0.55, easing: SPRING },
+    ];
+    const line = one.closest('[data-enter="line"]') ?? one;
+    const delay = turnOf(line) + arrival(0.98) * drawing(line);
+    animations.push(held(one, frames, durationScale.pop, delay, "linear"));
+  }
   for (const one of seenOnes("bar")) {
-    animations.push(held(one, [{ transform: "scaleX(0)", offset: 0 }], DRAW[kind], turnOf(one)));
+    const wait = opening ? BAR_WAIT_MS : 0;
+    animations.push(
+      held(one, [{ transform: "scaleX(0)", offset: 0 }], DRAW[kind], turnOf(one) + wait),
+    );
   }
 
-  const figures = (opening ? marked(cell, "figure") : []).flatMap((element): Counted[] => {
+  const figures = (opening ? marked(root, "figure") : []).flatMap((element): Counted[] => {
     const count = counts.get(element);
-    return count ? [{ element, count, delay: turnOf(element) }] : [];
+    return count && inOneLine(element)
+      ? [{ element, count, delay: inTime(turnOf(element), COUNT_MS) }]
+      : [];
   });
-  return { animations, figures };
+  return { animations, figures, whole: columns.length === 0 && rows.length === 0 };
 }
 
 /** The first cells of the page wait for each other; one that is reached by scrolling, no one. */
 function cellDelay(cell: HTMLElement, box: DOMRect): number {
   if (box.top >= window.innerHeight) return 0;
   const all = [...document.querySelectorAll('[data-mx-cell]:not([data-mx-frame="bare"])')];
-  return CELL_DELAYS[Math.min(all.indexOf(cell), CELL_DELAYS.length - 1)] ?? 0;
+  return turnAt(all.indexOf(cell));
 }
 
 /** The box of the cell where a row can scroll, if there is one. */

@@ -30,12 +30,13 @@
   --breakpoint-xl: 80rem;
 
   /*
-   * The breakpoints of a cell (`@cell-sm:`, `@cell-md:`, `@cell-lg:`): a @container query cannot
-   * read variables either. They repeat core's `cellBreakpointScale` (ADR 0186).
+   * The breakpoints of a cell (`@cell-sm:` to `@cell-xl:`): a @container query cannot read variables
+   * either. They repeat core's `cellBreakpointScale` (ADR 0186).
    */
   --container-cell-sm: 10rem;
   --container-cell-md: 16rem;
   --container-cell-lg: 28rem;
+  --container-cell-xl: 36rem;
 }
 
 @theme inline {
@@ -210,6 +211,106 @@
   border-top-width: var(--mx-border-thick);
 }
 
+/*
+ * How the interface answers (ADR 0305). What opens over the page comes in and closes at once: while
+ * it went away it would keep the focus, and the next one opened in that time would close on its own.
+ * With reduced motion every duration of the theme is zero.
+ */
+@utility motion-menu {
+  --opens-from: calc(var(--mx-space-unit) * -1);
+  transform-origin: var(
+    --radix-dropdown-menu-content-transform-origin,
+    var(--radix-popover-content-transform-origin, top)
+  );
+  animation: opens var(--mx-duration-menu) var(--mx-ease-arrive) backwards;
+  &[data-side="top"] {
+    --opens-from: var(--mx-space-unit);
+  }
+}
+@utility motion-tip {
+  animation: appears var(--mx-duration-tip) backwards;
+}
+@utility motion-dialog {
+  --opens-from: calc(var(--mx-space-unit) * 2);
+  animation: opens var(--mx-duration-dialog) var(--mx-ease-arrive) backwards;
+}
+@utility motion-veil {
+  animation: appears var(--mx-duration-veil) backwards;
+}
+@utility motion-sheet-right {
+  animation: from-right var(--mx-duration-sheet) var(--mx-ease-sheet) backwards;
+}
+@utility motion-sheet-bottom {
+  animation: from-bottom var(--mx-duration-sheet) var(--mx-ease-sheet) backwards;
+}
+/* The line under a tab grows in its place. */
+@utility motion-underline {
+  &::before {
+    animation: underlines var(--mx-duration-tab) var(--mx-ease-arrive);
+  }
+}
+@utility motion-check {
+  transition: scale var(--mx-duration-tip) var(--mx-ease-arrive);
+  @media (prefers-reduced-motion: no-preference) {
+    &:active:not(:disabled) {
+      scale: 0.88;
+    }
+  }
+}
+@utility motion-switch {
+  transition: translate var(--mx-duration-switch) var(--mx-ease-spring);
+}
+/* A card that takes somewhere rises under the pointer. */
+@utility motion-lift {
+  transition:
+    translate var(--mx-duration-lift) var(--mx-ease-arrive),
+    background-color var(--mx-duration-base);
+  @media (prefers-reduced-motion: no-preference) and (hover: hover) {
+    &:hover {
+      translate: 0 -2px;
+    }
+  }
+}
+/* A screen that is there at once shows no waiting shape: grey blocks for an instant are a blink. */
+@utility motion-wait {
+  animation: appears var(--mx-duration-base) var(--mx-ease-arrive) var(--mx-duration-base) backwards;
+}
+/* The ring of the focus is not here: it has to be there at once, whole. */
+@utility motion-colors {
+  transition-property: color, background-color, border-color;
+  transition-duration: var(--mx-duration-base);
+  transition-timing-function: var(--mx-ease-arrive);
+}
+@keyframes opens {
+  from {
+    opacity: 0;
+    transform: translateY(var(--opens-from)) scale(0.97);
+  }
+}
+@keyframes appears {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes underlines {
+  from {
+    opacity: 0;
+    transform: scaleX(0.4);
+  }
+}
+@keyframes from-right {
+  from {
+    opacity: 0;
+    transform: translateX(calc(var(--mx-space-unit) * 12));
+  }
+}
+@keyframes from-bottom {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--mx-space-unit) * 12));
+  }
+}
+
 @layer base {
   *,
   ::before,
@@ -232,6 +333,23 @@
   :focus-visible {
     outline: var(--mx-border-focus-width) solid var(--mx-ring);
     outline-offset: var(--mx-border-focus-offset);
+  }
+}
+
+/*
+ * The first screen comes drawn from the server: its panels arrive from their first frame, without
+ * waiting for the scripts (ADR 0305). The next ones are moved by `ScreenEntrance`, with the same
+ * distance, time and curve. A panel inside another goes with it.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-opened]) [data-enter="panel"]:not([data-enter="panel"] *) {
+    animation: panel-arrives var(--mx-duration-rise) var(--mx-ease-arrive) backwards;
+  }
+}
+@keyframes panel-arrives {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--mx-space-unit) * 2));
   }
 }
 

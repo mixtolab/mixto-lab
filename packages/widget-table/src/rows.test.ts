@@ -137,16 +137,16 @@ describe("lo que se sabe de una columna", () => {
 
   it("gana la primera regla que se cumple", () => {
     const rules = [
-      { when: "atLeast", value: 100, tone: "success" },
-      { when: "below", value: 0, tone: "danger" },
-      { when: "atMost", value: 10, tone: "warning" },
+      { when: "atLeast", value: 100, tone: "success", label: "" },
+      { when: "below", value: 0, tone: "danger", label: "" },
+      { when: "atMost", value: 10, tone: "warning", label: "" },
     ] as const;
     expect(ruleTone(rules, "100")).toBe("success");
     expect(ruleTone(rules, "-1")).toBe("danger");
     expect(ruleTone(rules, "10")).toBe("warning");
     expect(ruleTone(rules, "50")).toBeNull();
     expect(ruleTone(rules, null)).toBeNull();
-    expect(ruleTone([{ when: "above", value: 100, tone: "success" }], "100")).toBeNull();
+    expect(ruleTone([{ when: "above", value: 100, tone: "success", label: "" }], "100")).toBeNull();
     expect(ruleTone([], "100")).toBeNull();
   });
 

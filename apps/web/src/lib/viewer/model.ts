@@ -48,7 +48,7 @@ export type ViewInteraction =
       readonly pass: Readonly<Record<string, ViewPass>>;
     };
 
-export type ViewFrame = "card" | "plain" | "bare";
+export type ViewFrame = "card" | "plain" | "bare" | "text";
 
 export interface ViewWidget {
   readonly id: string;

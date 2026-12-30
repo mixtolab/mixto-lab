@@ -23,7 +23,7 @@ import {
   validatePage,
 } from "@mixto/core";
 import type { FormatEnvironment, FormatReason } from "@mixto/core/format";
-import { areasOf, type WidgetCategory } from "./manifest";
+import { areasOf, type WidgetCategory, type WidgetVersion } from "./manifest";
 import {
   checkWidgets,
   culprits,
@@ -181,6 +181,8 @@ export interface WidgetEventUse {
   readonly writes: readonly string[];
   /** Those it writes with a field of the chosen point (`set_variable` with `from`). */
   readonly selects: readonly string[];
+  /** Of those, from which field of the point each one is written. */
+  readonly fields?: Readonly<Record<string, string>> | undefined;
   /** Those it returns to the page value (`clear_variables`). */
   readonly clears: readonly string[];
   /** Whether it opens another page (`open_page`). */
@@ -284,6 +286,8 @@ export type PreparedWidget =
       readonly areas: readonly string[] | null;
       /** The category of its type: the frame of its cell comes from it (ADR 0292). */
       readonly category: WidgetCategory;
+      /** Its options ask for a cell without a card (`plainWhen`, ADR 0311). */
+      readonly plain?: boolean | undefined;
     }
   | {
       readonly status: "unavailable";
@@ -401,9 +405,17 @@ export function preparePageWidgets(raw: unknown, registry: WidgetRegistry): Prep
       options,
       areas: areasOf(version, options),
       category: definition.manifest.category,
+      ...(goesPlain(version, options) ? { plain: true } : {}),
     };
   });
   return { ok: true, page, widgets: prepared, errors };
+}
+
+/** Whether what was chosen in its options asks for a cell without a card (ADR 0311). */
+function goesPlain(version: WidgetVersion, options: unknown): boolean {
+  const rule = version.plainWhen;
+  if (!rule || options === null || typeof options !== "object") return false;
+  return (options as Record<string, unknown>)[rule.option] === rule.is;
 }
 
 function reasonOf(reason: string): UnavailableReason {

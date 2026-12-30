@@ -43,6 +43,7 @@ export {
   Skeleton,
 } from "./feedback";
 export { type ControlProps, Field, type FieldProps, Select, TextArea, TextField } from "./field";
+export { Glyph, type GlyphName } from "./glyphs";
 export { Icon, type IconName } from "./icons";
 export { Menu, type MenuEntry } from "./menu";
 export { pageRange } from "./page-range";

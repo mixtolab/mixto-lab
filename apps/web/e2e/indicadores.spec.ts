@@ -86,7 +86,7 @@ test("los indicadores se dibujan con sus números, en es y en en; las cuatro tar
 
   // The gauge arc fits whole in its cell and its figure stays inside the arc.
   const medidor = celda(page, "Meta de la semana");
-  const arco = await medidor.locator("svg").boundingBox();
+  const arco = await medidor.locator("svg").first().boundingBox();
   const cifra = await cifraDelMedidor(page, "Meta de la semana");
   const celdaMedidor = await caja(page, "Meta de la semana");
   expect(arco?.width ?? 0).toBeLessThanOrEqual(celdaMedidor.width);

@@ -37,6 +37,8 @@ function themeColors(theme: ChartTheme): Set<string> {
     [
       ...theme.categorical,
       ...theme.sequential,
+      theme.trend.up,
+      theme.trend.down,
       theme.background,
       theme.text,
       theme.axis,

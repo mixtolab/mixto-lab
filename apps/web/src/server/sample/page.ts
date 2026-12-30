@@ -9,7 +9,7 @@ import {
   pageDocument,
   plainColumn,
 } from "@mixto/core";
-import type { SampleColumns, SampleContent } from "./content";
+import type { SampleColumns, SampleContent, SampleLook } from "./content";
 import type { SampleDates } from "./file";
 
 /** The parameter of the period: it is a name inside the query and the page, not a text on screen. */
@@ -66,7 +66,8 @@ export function sampleDefinition(content: SampleContent, dates: SampleDates): Da
       (key): DatasetColumn => ({
         ...plainColumn(content.columns[key], TYPES[key]),
         label: content.labels[key],
-        ...(AMOUNTS.includes(key) ? { format: "currency" as const } : {}),
+        // Weeks and quarters are read without cents; the file keeps them.
+        ...(AMOUNTS.includes(key) ? { format: "currency" as const, decimals: 0 } : {}),
       }),
     ),
     references: [],
@@ -82,21 +83,74 @@ interface Box {
 }
 const box = (x: number, y: number, w: number, h: number): Box => ({ x, y, w, h });
 
+/** From which share of its goal something is close to it. */
+const CLOSE = 0.95;
+/** The products the list names; the others go together in its last line. */
+const NAMED_PRODUCTS = 6;
+
+/**
+ * The page answers one question, how the quarter is going against its goals: a sentence, four
+ * figures, and then who is short, of what and since when. Touching a store opens its products.
+ */
 export function samplePage(content: SampleContent, dates: SampleDates, datasetId: string) {
-  const { columns, labels, titles, table } = content;
+  const { columns, labels, titles, standing, table } = content;
   const period = periodName(content);
-  const byVariable = (field: string) =>
-    ({ field, op: "eq", value: { kind: "variable", name: field } }) as const;
-  const filters = {
-    store: byVariable(columns.store),
-    channel: byVariable(columns.channel),
-    category: byVariable(columns.category),
-  };
-  const every = [filters.store, filters.channel, filters.category];
+  const ofGoal = "of_goal";
+  const gap = "gap";
   const sum = (field: string) => ({ name: field, agg: "sum", field }) as const;
-  const ratio = (name: string, numerator: string, denominator: string) =>
-    ({ name, op: "ratio", numerator, denominator }) as const;
-  const previous = { against: { kind: "previous_period" }, rangeParam: period } as const;
+  const measures = [sum(columns.sales), sum(columns.goal)];
+  const measure = (name: string) => ({ kind: "measure", name }) as const;
+  const share = {
+    name: ofGoal,
+    op: "ratio",
+    numerator: columns.sales,
+    denominator: columns.goal,
+  } as const;
+  /** What was sold over the goal, or what was missing. */
+  const over = {
+    name: gap,
+    op: "formula",
+    formula: {
+      kind: "call",
+      fn: "subtract",
+      args: [measure(columns.sales), measure(columns.goal)],
+    },
+    showFormula: false,
+  } as const;
+  const calculated = [share, over];
+  /** What weighs the most comes first, whether the store is short or over. */
+  const weight = {
+    name: "weight",
+    op: "formula",
+    formula: {
+      kind: "call",
+      fn: "abs",
+      args: [
+        {
+          kind: "call",
+          fn: "subtract",
+          args: [measure(columns.sales), measure(columns.goal)],
+        },
+      ],
+    },
+    showFormula: false,
+  } as const;
+  const up = (field: string) => ({ field, direction: "asc" }) as const;
+  const chosenStore = [
+    { field: columns.store, op: "eq", value: { kind: "variable", name: columns.store } },
+  ] as const;
+
+  const looks = (names: readonly (SampleLook & { readonly name: string })[]) =>
+    names.map(({ name, icon, accent }) => ({ value: name, icon, accent }));
+  const stores = looks(content.stores);
+  const categories = looks(content.categories);
+  /** The page opens on the store that is furthest from its goal. */
+  const worst = content.stores.reduce((least, one) => (one.growth < least.growth ? one : least));
+
+  const behind = { when: "below", value: CLOSE, tone: "danger" } as const;
+  const close = { when: "below", value: 1, tone: "warning" } as const;
+  const ahead = { when: "atLeast", value: 1, tone: "success" } as const;
+
   // The data always goes by the period of the page.
   const data = (rest: object) => ({
     dataset: table,
@@ -107,70 +161,42 @@ export function samplePage(content: SampleContent, dates: SampleDates, datasetId
     id: string,
     type: string,
     typeVersion: number,
-    title: string,
-    places: { phone: Box; wide: Box; parent?: { widget: string; area: string } },
+    title: string | null,
+    [phone, tablet, desktop]: readonly [Box, Box, Box],
     rest: object,
   ) => ({
     id,
     type,
     typeVersion,
-    title,
-    layout: {
-      ...(places.parent ? { parent: places.parent } : {}),
-      phone: places.phone,
-      tablet: places.wide,
-      desktop: places.wide,
-    },
-    options: {},
+    ...(title === null ? {} : { title }),
+    layout: { phone, tablet, desktop },
     ...rest,
   });
-
-  const inBar = { widget: "filters", area: "filters" };
-  const pickerOf = (
-    id: string,
-    key: "store" | "channel" | "category",
-    place: number,
-    all: string,
-  ) =>
-    widget(
-      id,
-      "control-select",
-      2,
-      labels[key],
-      { phone: box(0, place, 12, 1), wide: box(3 * place, 0, 3, 1), parent: inBar },
-      {
-        options: { allLabel: all },
-        data: data({
-          shape: {
-            groupBy: [columns[key]],
-            sort: [{ field: columns[key], direction: "asc" }],
-          },
-          slots: { value: [columns[key]] },
-        }),
-        interactions: [{ on: "change", action: "set_variable", variable: columns[key] }],
-      },
-    );
-  /** Touching a part of a chart filters the rest of the page by it. */
-  const filterBy = (key: "channel" | "category") => [
-    {
-      on: "select",
-      action: "set_variable",
-      variable: columns[key],
-      from: { kind: "point", field: columns[key] },
-    },
-  ];
-  const choice = (key: "store" | "channel" | "category") => ({
-    type: "choice",
-    label: labels[key],
-    default: null,
+  /** A table to read, not to work on: what it shows is already chosen. */
+  const quiet = {
+    look: "plain",
+    // «$25,974» is written whole and «CLP 26M» is not: a long currency fits like a short one.
+    abbreviate: "auto",
+    rows: "pages",
+    pinFirst: false,
+    sortable: false,
+    headerIcons: false,
+    chooseColumns: false,
+    search: false,
+    columnFilters: false,
+    selectable: false,
+    bars: false,
+    showChange: false,
+  } as const;
+  /** Each of a few things, with what it sold and what it had to. */
+  const against = (by: readonly string[], slots: object) => ({
+    shape: { groupBy: by, measures, sort: by.map(up) },
+    slots: { ...slots, value: [columns.sales], goal: [columns.goal] },
   });
-  const price = "price";
-  const marginShare = "margin_share";
 
   return {
     schemaVersion: pageDocument.currentVersion,
     title: content.page,
-    description: content.pageDescription,
     datasets: { [table]: { id: datasetId } },
     models: {},
     variables: {
@@ -180,206 +206,240 @@ export function samplePage(content: SampleContent, dates: SampleDates, datasetId
         // The dates of the file, and not «the last weeks»: the sample does not empty with time.
         default: { kind: "fixed", from: dates.from, to: dates.to },
       },
-      [columns.store]: choice("store"),
-      [columns.channel]: choice("channel"),
-      [columns.category]: choice("category"),
+      [columns.store]: { type: "choice", label: labels.store, default: worst.name },
     },
     widgets: [
       widget(
-        "filters",
-        "filter-bar",
+        "answer",
+        "findings",
         1,
-        titles.filters,
-        { phone: box(0, 0, 12, 1), wide: box(0, 0, 12, 1) },
-        {},
-      ),
-      widget(
-        "period",
-        "control-date-range",
-        1,
-        labels.period,
-        { phone: box(0, 0, 12, 1), wide: box(0, 0, 3, 1), parent: inBar },
-        { interactions: [{ on: "change", action: "set_variable", variable: period }] },
-      ),
-      pickerOf("store", "store", 1, content.all.stores),
-      pickerOf("channel", "channel", 2, content.all.channels),
-      pickerOf("category", "category", 3, content.all.categories),
-      widget(
-        "indicators",
-        "kpi-row",
-        4,
-        titles.indicators,
-        { phone: box(0, 1, 12, 1), wide: box(0, 1, 12, 1) },
+        null,
+        [box(0, 0, 12, 1), box(0, 0, 12, 1), box(0, 0, 12, 1)],
         {
-          options: {
-            indicators: [
-              { label: labels.sales },
-              { label: labels.units },
-              { label: labels.price, format: "currency" },
-              { label: labels.marginShare, format: "percent", decimals: 1 },
-            ],
-          },
-          data: data({
-            shape: {
-              filters: every,
-              measures: [
-                sum(columns.sales),
-                sum(columns.units),
-                sum(columns.margin),
-                sum(columns.goal),
-              ],
-              calculated: [
-                ratio(price, columns.sales, columns.units),
-                ratio(marginShare, columns.margin, columns.sales),
-              ],
-            },
-            slots: {
-              values: [columns.sales, columns.units, price, marginShare],
-              goal: [columns.goal],
-            },
-            compare: previous,
-            extra: {
-              trend: {
-                shape: {
-                  filters: every,
-                  groupBy: [columns.week],
-                  measures: [sum(columns.sales), sum(columns.units), sum(columns.margin)],
-                  calculated: [
-                    ratio(price, columns.sales, columns.units),
-                    ratio(marginShare, columns.margin, columns.sales),
-                  ],
-                  sort: [{ field: columns.week, direction: "asc" }],
-                },
-                slots: {
-                  axis: [columns.week],
-                  values: [columns.sales, columns.units, price, marginShare],
-                },
-              },
-            },
-          }),
+          options: { look: "sentence", abbreviate: "auto" },
+          data: data(against([columns.store], { member: [columns.store] })),
         },
       ),
       widget(
-        "trend",
-        "line-chart",
-        3,
-        titles.trend,
-        { phone: box(0, 2, 12, 4), wide: box(0, 2, 8, 4) },
+        "indicators",
+        "kpi-row",
+        5,
+        null,
+        [box(0, 1, 12, 1), box(0, 1, 12, 1), box(0, 1, 12, 1)],
         {
-          options: { names: [labels.sales, labels.goal], styles: ["solid", "target"] },
+          options: {
+            look: "strip",
+            indicators: [
+              { label: labels.sales, icon: "money" },
+              {
+                label: labels.ofGoal,
+                icon: "target",
+                format: "percent",
+                decimals: 1,
+                gap: 0,
+                gapDecimals: 0,
+              },
+            ],
+            members: { label: labels.storesOnGoal, icon: "store" },
+            steps: { label: labels.weeksOnGoal, icon: "calendar" },
+          },
           data: data({
-            shape: {
-              filters: every,
-              groupBy: [columns.week],
-              measures: [sum(columns.sales), sum(columns.goal)],
-              sort: [{ field: columns.week, direction: "asc" }],
+            shape: { measures, calculated },
+            slots: { values: [columns.sales, ofGoal], gap: [gap] },
+            compare: { against: { kind: "previous_period" }, rangeParam: period },
+            extra: {
+              members: against([columns.store], { name: [columns.store] }),
+              steps: against([columns.week], { axis: [columns.week] }),
             },
-            slots: { axis: [columns.week], values: [columns.sales, columns.goal] },
           }),
         },
       ),
       widget(
         "stores",
-        "ranking-list",
-        2,
+        "table",
+        6,
         titles.stores,
-        { phone: box(0, 6, 12, 3), wide: box(8, 2, 4, 4) },
+        [box(0, 2, 12, 2), box(0, 2, 12, 2), box(0, 2, 7, 2)],
         {
+          options: {
+            ...quiet,
+            columns: [
+              { label: labels.store, display: "tile", names: stores },
+              {
+                label: labels.status,
+                display: "status",
+                rules: [
+                  { ...behind, label: standing.behind },
+                  { ...close, label: standing.close },
+                  { ...ahead, label: standing.ahead },
+                ],
+              },
+              {
+                label: labels.ofGoal,
+                display: "progress",
+                format: "percent",
+                decimals: 1,
+                upTo: 1.2,
+                rules: [behind, ahead],
+              },
+              { label: labels.weeks, display: "balance" },
+              {
+                label: labels.gap,
+                decimals: 0,
+                signed: true,
+                toneBy: 1,
+                rules: [behind, close],
+              },
+            ],
+          },
           data: data({
-            shape: {
-              filters: [filters.channel, filters.category],
-              groupBy: [columns.store],
-              measures: [sum(columns.sales)],
-              sort: [{ field: columns.sales, direction: "desc" }],
+            shape: { groupBy: [columns.store], measures, calculated, sort: [up(gap)] },
+            slots: { columns: [columns.store, ofGoal, ofGoal, gap, gap] },
+            extra: {
+              trend: {
+                shape: {
+                  groupBy: [columns.store, columns.week],
+                  measures,
+                  calculated: [over],
+                  sort: [up(columns.week)],
+                },
+                slots: { key: [columns.store], axis: [columns.week], values: [gap] },
+              },
             },
-            slots: { label: [columns.store], value: [columns.sales] },
           }),
-        },
-      ),
-      widget(
-        "channels",
-        "donut",
-        1,
-        titles.channels,
-        { phone: box(0, 9, 12, 4), wide: box(0, 6, 5, 4) },
-        {
-          data: data({
-            shape: {
-              filters: [filters.store, filters.category],
-              groupBy: [columns.channel],
-              measures: [sum(columns.sales)],
-              sort: [{ field: columns.sales, direction: "desc" }],
+          interactions: [
+            {
+              on: "select",
+              action: "set_variable",
+              variable: columns.store,
+              from: { kind: "point", field: columns.store },
             },
-            slots: { category: [columns.channel], value: [columns.sales] },
-          }),
-          interactions: filterBy("channel"),
-        },
-      ),
-      widget(
-        "categories",
-        "bar-chart",
-        1,
-        titles.categories,
-        { phone: box(0, 13, 12, 3), wide: box(5, 6, 7, 4) },
-        {
-          options: { horizontal: true, showLegend: false, names: [labels.sales] },
-          data: data({
-            shape: {
-              filters: [filters.store, filters.channel],
-              groupBy: [columns.category],
-              measures: [sum(columns.sales)],
-              sort: [{ field: columns.sales, direction: "desc" }],
-            },
-            slots: { axis: [columns.category], values: [columns.sales] },
-          }),
-          interactions: filterBy("category"),
+          ],
         },
       ),
       widget(
         "products",
-        "table",
-        5,
+        "ranking-list",
+        3,
         titles.products,
-        { phone: box(0, 16, 12, 5), wide: box(0, 10, 12, 5) },
+        [box(0, 4, 12, 2), box(0, 4, 6, 2), box(7, 2, 5, 2)],
         {
           options: {
+            look: "compact",
+            limit: NAMED_PRODUCTS,
+            decimals: 0,
+            signed: true,
+            detailFormat: "percent",
+            detailDecimals: 1,
+            names: [...categories, ...stores],
+          },
+          data: data({
+            shape: {
+              filters: chosenStore,
+              groupBy: [columns.product, columns.category],
+              measures,
+              calculated: [...calculated, weight],
+              sort: [{ field: weight.name, direction: "desc" }],
+              limit: { count: NAMED_PRODUCTS, rest: true },
+            },
+            slots: {
+              label: [columns.product],
+              value: [gap],
+              group: [columns.category],
+              detail: [ofGoal],
+            },
+            extra: {
+              about: {
+                shape: {
+                  filters: chosenStore,
+                  groupBy: [columns.store],
+                  measures,
+                  calculated: [over],
+                },
+                slots: { label: [columns.store], value: [gap] },
+              },
+            },
+          }),
+        },
+      ),
+      widget(
+        "short",
+        "table",
+        6,
+        titles.short,
+        [box(0, 6, 12, 3), box(0, 6, 12, 2), box(0, 4, 7, 2)],
+        {
+          options: {
+            ...quiet,
+            showHeader: false,
+            views: [
+              { label: standing.underGoal, column: 2, when: "below", value: 1 },
+              { label: standing.onGoal, column: 2, when: "atLeast", value: 1 },
+            ],
             columns: [
-              { label: labels.product, display: "tile" },
-              { label: labels.category },
-              { label: labels.sales },
-              { label: labels.units },
-              { label: labels.marginShare, format: "percent", decimals: 1 },
+              { label: labels.category, display: "glyph", names: categories },
+              { label: labels.store, display: "square", names: stores },
+              { label: labels.ofGoal, format: "percent", decimals: 1 },
+              {
+                label: labels.gap,
+                decimals: 0,
+                signed: true,
+                toneBy: 2,
+                rules: [behind, close],
+              },
             ],
           },
           data: data({
             shape: {
-              filters: every,
-              groupBy: [columns.product, columns.category],
-              measures: [sum(columns.sales), sum(columns.units), sum(columns.margin)],
-              calculated: [ratio(marginShare, columns.margin, columns.sales)],
-              sort: [{ field: columns.sales, direction: "desc" }],
+              groupBy: [columns.category, columns.store],
+              measures,
+              calculated,
+              sort: [up(gap)],
             },
-            slots: {
-              columns: [
-                columns.product,
-                columns.category,
-                columns.sales,
-                columns.units,
-                marginShare,
-              ],
-            },
-            compare: previous,
-            extra: {
-              totals: {
-                shape: {
-                  filters: every,
-                  measures: [sum(columns.sales), sum(columns.units), sum(columns.margin)],
-                  calculated: [ratio(marginShare, columns.margin, columns.sales)],
-                },
-                slots: { values: [columns.sales, columns.units, marginShare] },
-              },
-            },
+            slots: { columns: [columns.category, columns.store, ofGoal, gap] },
           }),
+        },
+      ),
+      widget(
+        "weeks",
+        "bar-chart",
+        2,
+        titles.weeks,
+        [box(0, 9, 12, 1), box(6, 4, 6, 1), box(7, 4, 5, 1)],
+        {
+          options: {
+            names: [labels.gap],
+            note: titles.weeksNote,
+            showLegend: false,
+            bySign: true,
+            showValueAxis: false,
+            decimals: 0,
+          },
+          data: data({
+            shape: {
+              groupBy: [columns.week],
+              measures,
+              calculated: [over],
+              sort: [up(columns.week)],
+            },
+            slots: { axis: [columns.week], values: [gap] },
+          }),
+        },
+      ),
+      widget(
+        "last_week",
+        "findings",
+        1,
+        titles.lastWeek,
+        [box(0, 10, 12, 1), box(6, 5, 6, 1), box(7, 5, 5, 1)],
+        {
+          options: { names: stores },
+          data: data(
+            against([columns.store, columns.week], {
+              member: [columns.store],
+              axis: [columns.week],
+            }),
+          ),
         },
       ),
     ],

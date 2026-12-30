@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrival, countSteps, countUp, inView, rowDelay } from "./entrance";
+import { arrival, countSteps, countUp, inTime, inView, rowTurnAt, turnAt } from "./entrance";
 
 describe("when the uncovering line reaches a place", () => {
   it("starts at the left edge, ends at the right one and never goes back", () => {
@@ -36,12 +36,18 @@ describe("whether a cell is seen", () => {
   });
 });
 
-describe("the turn of each row", () => {
-  it("goes one after the other and stops adding wait after twenty", () => {
-    expect([0, 1, 20, 21, 500].map((at) => rowDelay(at, "open"))).toEqual([0, 16, 320, 320, 320]);
+describe("the turn of each one", () => {
+  it("goes one after the other up to the fourth, and the rest come with it", () => {
+    expect([0, 1, 2, 3, 4, 500].map(turnAt)).toEqual([0, 35, 70, 100, 100, 100]);
+    expect([0, 1, 2, 3, 4, 500].map(rowTurnAt)).toEqual([0, 30, 60, 90, 90, 90]);
   });
-  it("is shorter when only the data changed", () => {
-    expect(rowDelay(10, "data")).toBe(90);
+});
+
+describe("everything ends before a second", () => {
+  it("a late turn comes sooner, and one that is in time is left alone", () => {
+    expect(inTime(900, 520)).toBe(460);
+    expect(inTime(100, 520)).toBe(100);
+    expect(inTime(5, 2000)).toBe(0);
   });
 });
 

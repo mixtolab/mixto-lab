@@ -257,6 +257,40 @@ export function chartPicks(
   return ({ row, series }) => selection.pick(row, series === null ? undefined : fieldOf(series));
 }
 
+/** What a widget needs so that one of its rows can be touched. */
+export interface RowSelection {
+  readonly pick: (row: number) => void;
+  /** Whether that row is the one the page shows today. */
+  readonly isChosen: (row: readonly unknown[]) => boolean;
+}
+
+/**
+ * How a row of a result is chosen, or `null` if the document gives no interactions to that event. A
+ * row is the chosen one when some variable the event writes from a field of the point is worth what
+ * the row says in that field (ADR 0311).
+ */
+export function rowSelection(
+  interactions: WidgetInteractions | undefined,
+  result: WidgetResult,
+  event: string = SELECT_EVENT,
+): RowSelection | null {
+  const use = interactions?.events[event];
+  if (!interactions || !use) return null;
+  const read = Object.entries(use.fields ?? {}).flatMap(([name, field]) => {
+    const variable = interactions.variables[name];
+    const at = result.columns.findIndex((column) => column.name === field);
+    return variable && at >= 0 ? [{ variable, at }] : [];
+  });
+  return {
+    pick: (row) => interactions.emit(event, { row }),
+    isChosen: (row) =>
+      read.some(
+        ({ variable, at }) =>
+          row[at] !== null && row[at] !== undefined && chosenValues(variable).includes(row[at]),
+      ),
+  };
+}
+
 /**
  * The button of a part that is chosen. It is its name, and its touch area covers the whole part
  * (the box that contains it carries `relative`): that way the figure is touched, but the screen

@@ -31,10 +31,11 @@ const minHeight = (h: number) => steps(h * GRID_ROW_STEPS + (h - 1) * GRID_GAP_S
 
 /**
  * A cell without a card (a control, ADR 0292) does not take the minimum height of its row: it
- * measures what its chip measures, and a filter row is left the height of a field.
+ * measures what its chip measures, and a filter row is left the height of a field. Neither does a
+ * sentence over the page (ADR 0311).
  */
 function place(id: string, box: ViewBox, frame: ViewFrame, inside: boolean): string {
-  const height = frame === "bare" ? "" : `;min-height:${minHeight(box.h)}`;
+  const height = frame === "bare" || frame === "text" ? "" : `;min-height:${minHeight(box.h)}`;
   const rule = `[data-mx-cell="${id}"]{grid-column:${box.x + 1}/span ${box.w};grid-row:${box.y + 1}/span ${box.h}${height}}`;
   // An area may run its cells as a line (the filter bar), where the position in the grid means
   // nothing: the same reading order, rows first, is what places them there.

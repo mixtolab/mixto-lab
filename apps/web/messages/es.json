@@ -2177,7 +2177,8 @@
       "skeleton": "Esqueleto de carga",
       "dataState": "Estados de los datos",
       "searchField": "Buscador",
-      "icon": "Ícono"
+      "icon": "Ícono",
+      "glyph": "Dibujo de un nombre"
     },
     "variants": {
       "primary": "Principal",
@@ -2442,7 +2443,30 @@
       "pick": "(mirar {name})"
     },
     "kpiRow": {
-      "empty": "Esta fila no tiene indicadores."
+      "empty": "Esta fila no tiene indicadores.",
+      "strip": {
+        "weeksBefore": "{change} sobre {count, plural, one {la semana anterior} other {las # semanas anteriores}}",
+        "daysBefore": "{change} sobre {count, plural, one {el día anterior} other {los # días anteriores}}",
+        "yearBefore": "{change} sobre el año anterior",
+        "versus": "{change} vs {value}",
+        "versusDates": "{change} vs {from} – {to}",
+        "short": "faltan {amount}",
+        "over": "{amount} sobre la meta",
+        "even": "justo en la meta",
+        "of": "de {total}",
+        "all": "todas",
+        "close": "{names} {count, plural, one {está} other {están}} cerca",
+        "far": "{names} todavía no",
+        "closeAndFar": "{close} {closeCount, plural, one {está} other {están}} cerca, {far} no",
+        "behind": "{text} bajo la meta",
+        "lastInRow": "las últimas {text} seguidas",
+        "noneInRow": "ninguna de las últimas {text}",
+        "everyOne": "todas",
+        "lastOne": "la última, sí",
+        "notLastOne": "la última, no"
+      },
+      "members": "En la meta",
+      "steps": "Veces en la meta"
     },
     "goalGauge": {
       "label": "Avance hacia la meta",
@@ -2485,7 +2509,8 @@
       "total": "Total",
       "label": "Ranking",
       "empty": "Esta lista no tiene qué ordenar.",
-      "more": "{count, plural, one {Y {text} más que no se muestra.} other {Y {text} más que no se muestran.}}"
+      "more": "{count, plural, one {Y {text} más que no se muestra.} other {Y {text} más que no se muestran.}}",
+      "left": "+{text} más"
     },
     "table": {
       "label": "Tabla de datos",
@@ -2544,7 +2569,9 @@
       "showAll": "Ver todas",
       "clearSelection": "Quitar selección",
       "selectRow": "Elegir {name}",
-      "selectAll": "Elegir todas las filas"
+      "selectAll": "Elegir todas las filas",
+      "balance": "{name}, paso a paso",
+      "views": "Qué filas ver"
     },
     "controls": {
       "unbound": "Este control no escribe ninguna variable de la página.",
@@ -2652,6 +2679,25 @@
     },
     "tabs": {
       "label": "Pestañas"
+    },
+    "findings": {
+      "empty": "Todavía no hay nada con una meta para comparar.",
+      "sentence": {
+        "short": "A <b>{name}</b> le faltan <b>{amount}</b>.",
+        "othersOver": "{count, plural, one {Al otro le sobran <b>{amount}</b>.} other {A los otros #, juntos, les sobran <b>{amount}</b>.}}",
+        "othersShort": "{count, plural, one {Al otro le faltan <b>{amount}</b>.} other {A los otros #, juntos, les faltan <b>{amount}</b>.}}",
+        "all": "{count, plural, one {Llegó a su meta y le sobran <b>{amount}</b>.} other {Los # llegaron a su meta y juntos les sobran <b>{amount}</b>.}}"
+      },
+      "facts": {
+        "lowest": "<b>{name}</b> tuvo <b>{step, select, day {su día más bajo} week {su semana más baja} month {su mes más bajo} quarter {su trimestre más bajo} year {su año más bajo} other {su vez más baja}}</b> en {step, select, day {{total, plural, one {# día} other {# días}}} week {{total, plural, one {# semana} other {# semanas}}} month {{total, plural, one {# mes} other {# meses}}} quarter {{total, plural, one {# trimestre} other {# trimestres}}} year {{total, plural, one {# año} other {# años}}} other {{total, plural, one {# vez} other {# veces}}}}",
+        "highest": "<b>{name}</b> tuvo <b>{step, select, day {su día más alto} week {su semana más alta} month {su mes más alto} quarter {su trimestre más alto} year {su año más alto} other {su vez más alta}}</b> en {step, select, day {{total, plural, one {# día} other {# días}}} week {{total, plural, one {# semana} other {# semanas}}} month {{total, plural, one {# mes} other {# meses}}} quarter {{total, plural, one {# trimestre} other {# trimestres}}} year {{total, plural, one {# año} other {# años}}} other {{total, plural, one {# vez} other {# veces}}}}",
+        "always": "<b>{name}</b> lleva <b>{times} de {total}</b>{more, plural, =0 {} other {, igual que {others}}}",
+        "never": "<b>{name}</b> <b>no ha llegado a su meta</b> en {step, select, day {{total, plural, one {# día} other {# días}}} week {{total, plural, one {# semana} other {# semanas}}} month {{total, plural, one {# mes} other {# meses}}} quarter {{total, plural, one {# trimestre} other {# trimestres}}} year {{total, plural, one {# año} other {# años}}} other {{total, plural, one {# vez} other {# veces}}}}{more, plural, =0 {} other {, igual que {others}}}",
+        "reaching": "<b>{name}</b> lleva <b>{step, select, day {{times, plural, one {# día} other {# días}}} week {{times, plural, one {# semana} other {# semanas}}} month {{times, plural, one {# mes} other {# meses}}} quarter {{times, plural, one {# trimestre} other {# trimestres}}} year {{times, plural, one {# año} other {# años}}} other {{times, plural, one {# vez} other {# veces}}}} sobre su meta</b>",
+        "missing": "<b>{name}</b> lleva <b>{step, select, day {{times, plural, one {# día} other {# días}}} week {{times, plural, one {# semana} other {# semanas}}} month {{times, plural, one {# mes} other {# meses}}} quarter {{times, plural, one {# trimestre} other {# trimestres}}} year {{times, plural, one {# año} other {# años}}} other {{times, plural, one {# vez} other {# veces}}}} bajo su meta</b>",
+        "reached": "<b>{name}</b> pasó su meta <b>por {times, plural, =1 {primera} =2 {segunda} =3 {tercera} other {#.ª}} vez</b> en {step, select, day {{total, plural, one {# día} other {# días}}} week {{total, plural, one {# semana} other {# semanas}}} month {{total, plural, one {# mes} other {# meses}}} quarter {{total, plural, one {# trimestre} other {# trimestres}}} year {{total, plural, one {# año} other {# años}}} other {{total, plural, one {# vez} other {# veces}}}}",
+        "missed": "<b>{name}</b> no llegó a su meta después de <b>{step, select, day {{times, plural, one {# día} other {# días}}} week {{times, plural, one {# semana} other {# semanas}}} month {{times, plural, one {# mes} other {# meses}}} quarter {{times, plural, one {# trimestre} other {# trimestres}}} year {{times, plural, one {# año} other {# años}}} other {{times, plural, one {# vez} other {# veces}}}}</b> llegando"
+      }
     }
   },
   "pages": {

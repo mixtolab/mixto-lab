@@ -23,6 +23,7 @@ import {
   type DeltaDirection,
   Dialog,
   DialogClose,
+  Glyph,
   Icon,
   Menu,
   NOTICE_TONES,
@@ -377,6 +378,20 @@ function IconDemo() {
   );
 }
 
+function GlyphDemo() {
+  return (
+    <Spec state="rest">
+      <span className="flex flex-wrap items-center gap-2 text-foreground">
+        {(["store", "waves", "mountain", "hammer", "lamp", "money", "target"] as const).map(
+          (name) => (
+            <Glyph key={name} name={name} />
+          ),
+        )}
+      </span>
+    </Spec>
+  );
+}
+
 function SearchFieldDemo() {
   const t = useTranslations("uiCatalog.sample");
   const [query, setQuery] = useState("");
@@ -643,6 +658,7 @@ const DEMOS: Record<UiComponentId, ComponentType> = {
   button: ButtonDemo,
   textField: TextFieldDemo,
   icon: IconDemo,
+  glyph: GlyphDemo,
   searchField: SearchFieldDemo,
   select: SelectDemo,
   dateInput: DateInputDemo,

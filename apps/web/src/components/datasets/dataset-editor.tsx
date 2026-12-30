@@ -811,22 +811,25 @@ export function DatasetEditor({
         />
       ) : null}
 
-      <SqlEditor
-        value={query}
-        onChange={setQuery}
-        onSave={() => void onSaveDraft()}
-        sources={sources}
-        catalog={catalog}
-        label={t("editor.label")}
-        placeholder={t("editor.placeholder")}
-        keyboardHint={t("editor.keyboardHint")}
-      />
+      <div data-enter="panel">
+        <SqlEditor
+          value={query}
+          onChange={setQuery}
+          onSave={() => void onSaveDraft()}
+          sources={sources}
+          catalog={catalog}
+          label={t("editor.label")}
+          placeholder={t("editor.placeholder")}
+          keyboardHint={t("editor.keyboardHint")}
+        />
+      </div>
 
       {dataset.schemaChange ? (
         <SchemaChangeNotice change={dataset.schemaChange} affected={affected} />
       ) : null}
 
       <section
+        data-enter="panel"
         aria-label={t("run.title")}
         className="flex flex-col gap-3 rounded-theme-large border bg-card p-4 text-card-foreground"
       >

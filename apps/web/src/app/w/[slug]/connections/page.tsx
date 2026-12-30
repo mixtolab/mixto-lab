@@ -46,7 +46,10 @@ export default async function ConnectionsPage({ params }: { params: Promise<{ sl
           <p className="text-body text-muted-foreground">{t("emptyBody")}</p>
         </section>
       ) : (
-        <div className="overflow-hidden rounded-theme-large border bg-card text-card-foreground">
+        <div
+          data-enter="panel"
+          className="overflow-hidden rounded-theme-large border bg-card text-card-foreground"
+        >
           <div
             aria-hidden
             className="hidden h-10 grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1.4fr)] items-center gap-3 px-4 text-caption font-emphasis text-muted-foreground sm:grid"
@@ -62,7 +65,7 @@ export default async function ConnectionsPage({ params }: { params: Promise<{ sl
                 ? toFormDefinition(manifest, locale).name
                 : c.connectorId;
               return (
-                <li key={c.id}>
+                <li key={c.id} data-enter="row">
                   <Link
                     href={`${base}/${encodeURIComponent(c.id)}`}
                     className="flex min-h-13 flex-wrap items-center gap-3 px-4 py-2 text-body hover:bg-muted sm:grid sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1.4fr)]"

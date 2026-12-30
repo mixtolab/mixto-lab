@@ -89,6 +89,28 @@ const WIDGETS = [
   total("far", "At the end", 20),
 ];
 
+/** The charts whose parts open: standing columns and the cells of a heat map. */
+const OPENING = [
+  widget(
+    "columns",
+    "bar-chart",
+    "Columns",
+    box(0, 0, 6, 3),
+    { names: ["Cost"] },
+    { groupBy: ["dia"], measures: [sum("costo")], sort: [{ field: "dia", direction: "asc" }] },
+    { axis: ["dia"], values: ["costo"] },
+  ),
+  widget(
+    "map",
+    "heatmap",
+    "Map",
+    box(6, 0, 6, 3),
+    { showValues: true },
+    { groupBy: ["dia", "region"], measures: [sum("costo")] },
+    { x: ["dia"], y: ["region"], value: ["costo"] },
+  ),
+];
+
 interface Noted {
   /** Each movement that was asked for: in which cell, of what and for how long. */
   readonly moves: { cell: string; what: string; ms: number }[];
@@ -180,8 +202,8 @@ async function arrived(page: Page, ...cells: string[]): Promise<void> {
 }
 
 /** What is painted in the chart, once it stops changing. */
-async function painted(page: Page): Promise<string> {
-  const canvas = celda(page, "By day").locator("canvas").first();
+async function painted(page: Page, title: string): Promise<string> {
+  const canvas = celda(page, title).locator("canvas").first();
   let last = "";
   await expect
     .poll(async () => {
@@ -197,9 +219,9 @@ async function painted(page: Page): Promise<string> {
 const whats = ({ moves }: Noted, cell: string) =>
   [...new Set(moves.filter((one) => one.cell === cell).map(({ what }) => what))].sort();
 
-async function publish(page: Page): Promise<void> {
+async function publish(page: Page, widgets: readonly object[] = WIDGETS): Promise<void> {
   const dataset = await prepararSeries(page);
-  await crearPagina(page, dataset, SLUG, WIDGETS, true, {
+  await crearPagina(page, dataset, SLUG, widgets, true, {
     least: { type: "number", label: "Least", default: 0 },
   });
 }
@@ -239,16 +261,24 @@ test("on opening, each piece arrives once and nothing is left behind", async ({ 
   expect(await noted(page)).toEqual({ moves: [], said: [] });
 });
 
-test("the chart ends up the same as without motion", async ({ page }) => {
-  await publish(page);
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto(rutaDe(SLUG));
-  const still = await painted(page);
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.reload();
-  // Halfway through, two looks in a row may see the same: what counts is where it ends.
-  await expect.poll(async () => (await painted(page)) === still).toBe(true);
-});
+for (const [widgets, titles] of [
+  [WIDGETS, ["By day"]],
+  [OPENING, ["Columns", "Map"]],
+] as const) {
+  test(`with and without motion it ends up the same: ${titles.join(", ")}`, async ({ page }) => {
+    await publish(page, widgets);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(rutaDe(SLUG));
+    const still = new Map<string, string>();
+    for (const title of titles) still.set(title, await painted(page, title));
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.reload();
+    // Halfway through, two looks in a row may see the same: what counts is where it ends.
+    for (const title of titles) {
+      await expect.poll(async () => (await painted(page, title)) === still.get(title)).toBe(true);
+    }
+  });
+}
 
 test("when the data change, the figures are there at once and only the drawings are redone", async ({
   page,
@@ -310,17 +340,35 @@ test("with reduced motion nothing travels, grows or counts", async ({ page }) =>
 
 test("on printing, everything is in its place, also what was not seen yet", async ({ page }) => {
   await publish(page);
+  await note(page);
   await page.goto(rutaDe(SLUG));
-  await expect(celda(page, "By region").getByRole("listitem")).toHaveCount(3);
-  const waiting = await page.evaluate(() => {
+  // Their data are in and their entrance is ready: without this there would be nothing to put in place.
+  const below = ["line", "middle", "far"];
+  await expect
+    .poll(async () => {
+      const { moves } = await noted(page);
+      return below.filter((name) => !moves.some(({ cell }) => cell === name));
+    })
+    .toEqual([]);
+  const { before, after } = await page.evaluate(() => {
+    /** The cells with something left to arrive. The shape of one still loading is not an entrance. */
+    const left = () => {
+      const moving = document
+        .getAnimations()
+        .filter(({ playState }) => playState !== "finished")
+        .map(({ effect }) => (effect as KeyframeEffect).target)
+        .filter((target) => target && !target.closest("[role=status]"));
+      const names = [...moving, ...document.querySelectorAll("[data-counting]")].map((one) =>
+        one?.closest("[data-mx-cell]")?.getAttribute("data-mx-cell"),
+      );
+      return [...new Set(names.filter((name) => name))];
+    };
+    const before = left();
     window.dispatchEvent(new Event("beforeprint"));
-    const moving = document.getAnimations().filter(({ effect, playState }) => {
-      const { target } = effect as KeyframeEffect;
-      return target?.closest("[data-mx-cell]") && playState !== "finished";
-    });
-    return moving.length + document.querySelectorAll("[data-counting]").length;
+    return { before, after: left() };
   });
-  expect(waiting).toBe(0);
+  expect(before).toContain("far");
+  expect(after).toEqual([]);
 });
 
 test.describe("on a phone", () => {
