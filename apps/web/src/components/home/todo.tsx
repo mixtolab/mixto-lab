@@ -112,11 +112,10 @@ export function TodoList({
       </p>
       {todos.length === 0 ? (
         <div
-          className={`flex flex-col items-center gap-1 border-t px-4 py-6 text-center text-body ${waiting ? "invisible" : ""}`}
+          className={`flex items-center gap-2 border-t px-4 py-3 text-body text-muted-foreground ${waiting ? "invisible" : ""}`}
         >
-          <Icon name="success" className="size-5 text-success" />
-          <p className="font-emphasis">{t("clear")}</p>
-          <p className="text-muted-foreground">{t("nothing")}</p>
+          <Icon name="success" className="size-4 text-success" />
+          {t("clear")}
         </div>
       ) : (
         <ul className="@container flex flex-col">

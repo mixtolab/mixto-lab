@@ -13,18 +13,11 @@ import {
   page,
   pageVersion,
   queryRun,
-  recordAudit,
 } from "@mixto/db";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import {
-  getHomeActivity,
-  getHomeCounts,
-  getHomeDatasets,
-  getHomePageDetails,
-  getHomeProgress,
-} from "./home";
+import { getHomeDatasets, getHomePageDetails, getHomeProgress } from "./home";
 import { addMember, insertUser, insertWorkspace } from "./test-helpers";
 
 let t: TestDatabase;
@@ -89,21 +82,6 @@ async function newPage(id: string, name?: string): Promise<string> {
   if (!row) throw new Error("no page");
   return row.id;
 }
-
-describe("las cifras de la portada", () => {
-  it("cuentan solo lo del espacio, sin lo que se está quitando, y solo a quien puede verlo", async () => {
-    const c = await newConnection(workspaceId);
-    await newConnection(workspaceId, true);
-    await newConnection(otherWorkspaceId);
-    await newDataset(workspaceId, c);
-    await newDataset(workspaceId, c);
-    expect(await getHomeCounts(db, admin, workspaceId)).toEqual({ connections: 1, datasets: 2 });
-    expect(await getHomeCounts(db, viewer, workspaceId)).toEqual({
-      connections: null,
-      datasets: null,
-    });
-  });
-});
 
 describe("el avance de la portada", () => {
   it("un espacio vacío no tiene nada hecho", async () => {
@@ -193,15 +171,15 @@ describe("the last version of each page of the home", () => {
       createdAt: at,
     });
 
-  it("its last version, with who saved it and when", async () => {
+  it("its last version and when it was saved", async () => {
     const id = await newPage(workspaceId);
     await version(id, 1, admin.userId, ago(30));
     await version(id, 2, editor.userId, ago(20));
     const orphan = await newPage(workspaceId);
     await version(orphan, 1, null, ago(5));
     const details = await getHomePageDetails(db, editor, workspaceId, [id, orphan]);
-    expect(details.get(id)).toMatchObject({ number: 2, person: "eli", savedAt: ago(20) });
-    expect(details.get(orphan)).toMatchObject({ number: 1, person: null });
+    expect(details.get(id)).toMatchObject({ number: 2, savedAt: ago(20) });
+    expect(details.get(orphan)).toMatchObject({ number: 1 });
   });
 
   it("nothing for whoever only reads, nor of a deleted page or of another workspace", async () => {
@@ -313,80 +291,5 @@ describe("how the data of the home are", () => {
     await newDataset(otherWorkspaceId, await newConnection(otherWorkspaceId));
     expect(await getHomeDatasets(db, viewer, workspaceId, NOW)).toEqual([]);
     expect(await getHomeDatasets(db, editor, workspaceId, NOW)).toHaveLength(1);
-  });
-});
-
-describe("what was done lately", () => {
-  const did = (
-    actor: Actor | null,
-    action: Parameters<typeof recordAudit>[1]["action"],
-    entityType: string,
-    entityId: string,
-    space = workspaceId,
-  ) =>
-    recordAudit(db, {
-      workspaceId: space,
-      actorId: actor?.userId ?? null,
-      action,
-      entityType,
-      entityId,
-    });
-  const told = async (actor: Actor, limit = 10) =>
-    (await getHomeActivity(db, actor, workspaceId, limit)).map(({ action, person, target }) => [
-      person?.self ? "self" : (person?.name ?? null),
-      action,
-      target.name,
-    ]);
-
-  it("newest first, each kind with its own permission", async () => {
-    const source = await newConnection(workspaceId);
-    const pageId = await newPage(workspaceId, "Tiendas");
-    const datasetId = await newDataset(workspaceId, source, "Pedidos");
-    await did(admin, "connection.created", "connection", source);
-    await did(admin, "dataset.created", "dataset", datasetId);
-    await did(editor, "page.created", "page", pageId);
-    const all = await told(admin);
-    expect(all.map(([who, action]) => [who, action])).toEqual([
-      ["eli", "page.created"],
-      ["self", "dataset.created"],
-      ["self", "connection.created"],
-    ]);
-    // Whoever edits does not see the connections; whoever only reads sees nothing.
-    expect(await told(editor)).toEqual([
-      ["self", "page.created", "Tiendas"],
-      ["ada", "dataset.created", "Pedidos"],
-    ]);
-    expect(await told(viewer)).toEqual([]);
-    expect(await told(admin, 1)).toHaveLength(1);
-  });
-
-  it("what one person does in a row to the same page is told once, with the last", async () => {
-    const pageId = await newPage(workspaceId, "Tiendas");
-    await did(admin, "page.created", "page", pageId);
-    await did(admin, "page.version_saved", "page", pageId);
-    await did(admin, "page.published", "page", pageId);
-    await did(editor, "page.version_saved", "page", pageId);
-    expect(await told(admin)).toEqual([
-      ["eli", "page.version_saved", "Tiendas"],
-      ["self", "page.published", "Tiendas"],
-    ]);
-  });
-
-  it("neither what was deleted, nor what is of another workspace, nor what is not of the home", async () => {
-    const gone = await newPage(workspaceId);
-    const elsewhere = await newPage(otherWorkspaceId);
-    await did(admin, "page.created", "page", gone);
-    await did(admin, "page.created", "page", elsewhere, otherWorkspaceId);
-    // A row that names a page of another workspace does not bring its name.
-    await did(admin, "page.created", "page", elsewhere);
-    await did(admin, "member.role_changed", "member", editor.userId);
-    await db.update(page).set({ deletedAt: new Date() }).where(eq(page.id, gone));
-    expect(await told(admin)).toEqual([]);
-  });
-
-  it("without the account of who did it, it is still told", async () => {
-    const pageId = await newPage(workspaceId, "Tiendas");
-    await did(null, "page.published", "page", pageId);
-    expect(await told(admin)).toEqual([[null, "page.published", "Tiendas"]]);
   });
 });

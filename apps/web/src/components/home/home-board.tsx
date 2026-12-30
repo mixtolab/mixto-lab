@@ -14,7 +14,7 @@ import { type HomePageRow, PageList } from "./page-list";
 import { type Todo, type TodoAct, TodoList } from "./todo";
 
 /**
- * The home of a workspace with pages (ADR 0306). One page is in sight with its figures; the list
+ * The home of a workspace with pages (ADR 0306). One page is in sight with what it is about; the list
  * chooses which; beside it, what needs someone. The three share what was read and what was solved.
  */
 export function HomeBoard({
@@ -27,7 +27,6 @@ export function HomeBoard({
   todos,
   editor,
   allHref,
-  fallback,
   children,
 }: {
   slug: string;
@@ -36,14 +35,12 @@ export function HomeBoard({
   /** The pages of the list, in its order. */
   rows: readonly HomePageRow[];
   leads: Readonly<Record<string, Lead>>;
-  /** The page that opens in sight, or `null` if none has figures. */
+  /** The page that opens in sight, or `null` if none has anything to show. */
   first: string | null;
   /** What the server already knows; the goals are added when the figures arrive. */
   todos: readonly Todo[];
   editor: boolean;
   allHref: string;
-  /** What goes in place of the page in sight when there is none. */
-  fallback: ReactNode;
   /** What goes under the list of what is left to do. */
   children: ReactNode;
 }) {
@@ -96,11 +93,12 @@ export function HomeBoard({
     top.current?.scrollIntoView({ block: "nearest" });
   }
 
+  const side = editor || left.length > 0 || children !== null;
   const main = state?.kind === "ready" ? state.figures[0] : undefined;
   const subtitle =
     state?.kind === "loading" ? (
       <Skeleton className="h-5 w-72 max-w-full" />
-    ) : (
+    ) : main?.change || left.length > 0 ? (
       <span>
         {main?.change ? (
           <>
@@ -111,25 +109,23 @@ export function HomeBoard({
             })}{" "}
           </>
         ) : null}
-        {editor
+        {left.length > 0
           ? t.rich("summary.todo", {
               count: left.length,
               b: (chunks) => <b className="font-emphasis text-foreground">{chunks}</b>,
             })
           : null}
       </span>
-    );
+    ) : null;
 
   return (
     <div ref={top} className="flex scroll-mt-20 flex-col gap-4">
       <PageHeader title={title} subtitle={subtitle} actions={actions} />
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_21rem]">
+      <div className={`grid items-start gap-4 ${side ? "lg:grid-cols-[minmax(0,1fr)_21rem]" : ""}`}>
         <div className="enter-block flex min-w-0 flex-col gap-4">
           {page !== undefined && lead !== undefined && state !== null ? (
-            <LeadPage key={page.id} page={page} lead={lead} state={state} />
-          ) : (
-            fallback
-          )}
+            <LeadPage key={page.id} slug={slug} page={page} lead={lead} state={state} />
+          ) : null}
           <PageList
             rows={rows}
             of={of}

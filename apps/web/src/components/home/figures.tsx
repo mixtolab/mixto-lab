@@ -25,15 +25,26 @@ import {
 } from "react";
 import { engineLocale } from "@/lib/engine-locale";
 import { httpDataSource } from "@/lib/viewer/data-source";
+import type { ViewVariable, ViewWidget } from "@/lib/viewer/model";
 import { DATA_PROTOCOL } from "@/lib/viewer/protocol";
 
-export interface Lead {
-  readonly versionId: string;
+export interface LeadFigures {
   readonly widget: string;
   readonly options: unknown;
   readonly count: number;
   readonly trend: boolean;
   readonly period: string | null;
+}
+
+export interface Drawing {
+  readonly widget: ViewWidget;
+  readonly variables: readonly ViewVariable[];
+}
+
+export interface Lead {
+  readonly versionId: string;
+  readonly figures: LeadFigures | null;
+  readonly drawing: Drawing | null;
 }
 
 interface Dates {
@@ -62,7 +73,9 @@ const Figures = createContext<{
   /** The same page over the dates it is compared with. */
   before: (pageId: string) => PageFigures;
   askBefore: (pageId: string) => void;
-}>({ of: () => NONE, ask: () => {}, before: () => NONE, askBefore: () => {} });
+  /** How the workspace writes its values. */
+  format: WidgetFormat | null;
+}>({ of: () => NONE, ask: () => {}, before: () => NONE, askBefore: () => {}, format: null });
 
 /** The place of a page over the dates it is compared with. */
 const past = (pageId: string) => `${pageId} before`;
@@ -109,15 +122,15 @@ export function FiguresProvider({
   /** Asks for a page once and leaves its figures under `key`. */
   const load = useCallback(
     (key: string, id: string, variables: Readonly<Record<string, unknown>>) => {
-      const lead = leads[id];
-      if (lead === undefined || asked.current.has(key)) return;
+      const { versionId, figures: lead } = leads[id] ?? {};
+      if (!versionId || !lead || asked.current.has(key)) return;
       const abort = new AbortController();
       asked.current.set(key, abort);
       const set = (value: PageFigures) => setFound((now) => ({ ...now, [key]: value }));
       let arrived = false;
       void httpDataSource(`/api/w/${encodeURIComponent(slug)}/pages/${encodeURIComponent(id)}/data`)
         .load(
-          { protocol: DATA_PROTOCOL, versionId: lead.versionId, variables, widgets: [lead.widget] },
+          { protocol: DATA_PROTOCOL, versionId, variables, widgets: [lead.widget] },
           (part) => {
             if (part.status !== "ok") return;
             const { main, extra } = part.data;
@@ -154,21 +167,22 @@ export function FiguresProvider({
   const askBefore = useCallback(
     (id: string) => {
       const now = found[id];
-      const period = leads[id]?.period;
-      if (now?.kind !== "ready" || !now.dates?.against || !period || !leads[id]?.trend) return;
-      load(past(id), id, { [period]: { kind: "fixed", ...now.dates.against } });
+      const lead = leads[id]?.figures;
+      if (now?.kind !== "ready" || !now.dates?.against || !lead?.period || !lead.trend) return;
+      load(past(id), id, { [lead.period]: { kind: "fixed", ...now.dates.against } });
     },
     [found, leads, load],
   );
 
   const value = useMemo(
     () => ({
-      of: (id: string) => (leads[id] === undefined ? NONE : (found[id] ?? LOADING)),
+      of: (id: string) => (!leads[id]?.figures ? NONE : (found[id] ?? LOADING)),
       ask,
       before: (id: string) => found[past(id)] ?? NONE,
       askBefore,
+      format,
     }),
-    [leads, found, ask, askBefore],
+    [leads, found, ask, askBefore, format],
   );
   return <Figures.Provider value={value}>{children}</Figures.Provider>;
 }
@@ -188,3 +202,5 @@ export function useFiguresBefore(pageId: string | null): PageFigures {
   }, [askBefore, pageId]);
   return pageId === null ? NONE : before(pageId);
 }
+
+export const useFiguresFormat = (): WidgetFormat | null => useContext(Figures).format;

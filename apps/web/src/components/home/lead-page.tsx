@@ -2,6 +2,7 @@
 
 import { Skeleton } from "@mixto/ui";
 import { ArrowUpRight } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
@@ -13,25 +14,33 @@ import { Change } from "./change";
 import { type Lead, type PageFigures, useFiguresBefore } from "./figures";
 import type { HomePageRow } from "./page-list";
 
+/** What draws a widget is only downloaded if a page needs it. */
+const LeadDrawing = dynamic(() => import("./lead-drawing").then((one) => one.LeadDrawing), {
+  loading: () => <Skeleton className="m-4 h-80" />,
+});
+
 /** How many figures fit in one row. */
 const MOST = 4;
 
 const COLUMNS: Readonly<Record<number, string>> = {
   1: "grid-cols-1",
   2: "grid-cols-2",
-  3: "grid-cols-2 @xl:grid-cols-3",
+  3: "grid-cols-2 *:last:col-span-2 @xl:grid-cols-3 @xl:*:last:col-span-1",
   4: "grid-cols-2 @xl:grid-cols-4",
 };
 
 /**
- * The page in sight (ADR 0306): its figures and how the chosen one is coming along. Its place is held
- * while it arrives; if it cannot be read, it says so, and nothing moves.
+ * The page in sight (ADR 0306): its figures, if it has any, and what draws its data: how the chosen
+ * figure is coming along or, without that, its first chart or table. Its place is held while it
+ * arrives; if nothing can be read, it says so.
  */
 export function LeadPage({
+  slug,
   page,
-  lead,
+  lead: { versionId, figures: lead, drawing },
   state,
 }: {
+  slug: string;
   page: HomePageRow;
   lead: Lead;
   state: PageFigures;
@@ -41,13 +50,13 @@ export function LeadPage({
   const [chosen, setChosen] = useState(0);
   const before = useFiguresBefore(state.kind === "ready" ? page.id : null);
   const figures = state.kind === "ready" ? state.figures.slice(0, MOST) : [];
-  const places = figures.length || Math.min(lead.count, MOST);
+  const places = figures.length || Math.min(lead?.count ?? 0, MOST);
   const at = chosen < places ? chosen : 0;
   const points = state.kind === "ready" ? (state.trends[at] ?? []) : [];
   const dates = state.kind === "ready" ? state.dates?.current : undefined;
   return (
     <section
-      aria-label={t("label", { page: page.name })}
+      aria-label={page.name}
       aria-busy={state.kind === "loading"}
       className="@container flex min-w-0 flex-col rounded-theme-large border bg-card text-card-foreground"
     >
@@ -69,11 +78,18 @@ export function LeadPage({
           <ArrowUpRight aria-hidden className="size-4" />
         </Link>
       </div>
-      {state.kind === "none" ? (
-        <p className="border-t px-4 py-6 text-body text-muted-foreground">{t("missing")}</p>
+      {state.kind !== "none" ? null : drawing !== null ? (
+        <div className="border-t" />
       ) : (
+        <p className="border-t px-4 py-6 text-body text-muted-foreground">{t("missing")}</p>
+      )}
+      {state.kind === "none" || lead === null ? null : (
         <>
-          <div className={`grid gap-px border-y bg-border ${COLUMNS[places] ?? ""}`}>
+          <div
+            className={`grid gap-px overflow-hidden border-t bg-border ${COLUMNS[places] ?? ""} ${
+              lead.trend || drawing !== null ? "border-b" : "rounded-b-theme-large"
+            }`}
+          >
             {Array.from({ length: places }, (_, place) => {
               const figure = figures[place];
               const on = place === at;
@@ -90,17 +106,15 @@ export function LeadPage({
                       {figure.label}
                     </span>
                     <span className="numeric truncate text-title font-strong">{figure.text}</span>
-                    <span className="truncate text-caption">
-                      {figure.change !== null ? (
+                    {figure.change !== null ? (
+                      <span className="truncate text-caption">
                         <Change change={figure.change} />
-                      ) : figure.goal !== null ? (
-                        <span className="text-muted-foreground">
-                          {t("goal", { percent: figure.goal.text })}
-                        </span>
-                      ) : (
-                        "\u00a0"
-                      )}
-                    </span>
+                      </span>
+                    ) : figure.goal !== null ? (
+                      <span className="truncate text-caption text-muted-foreground">
+                        {t("goal", { percent: figure.goal.text })}
+                      </span>
+                    ) : null}
                   </>
                 );
               const box = "flex min-w-0 flex-col items-start gap-0.5 bg-card px-4 py-3";
@@ -140,6 +154,9 @@ export function LeadPage({
             </div>
           )}
         </>
+      )}
+      {drawing === null ? null : (
+        <LeadDrawing slug={slug} page={page} versionId={versionId} drawing={drawing} />
       )}
     </section>
   );

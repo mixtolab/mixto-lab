@@ -19,13 +19,14 @@ export interface HomePageRow {
   readonly href: string;
   readonly status: PageStatus;
   readonly favorite: boolean;
-  /** Who saved it last and when, for whoever edits; for the others, its folder. */
-  readonly detail: string | null;
+  readonly folder: string | null;
+  /** It has something to show in sight without its figures. */
+  readonly drawn: boolean;
 }
 
 /**
- * The pages, each with its first figure (ADR 0306). Touching one with figures puts it in sight above;
- * one without them opens. The state is only told when something is left to do.
+ * The pages, each with its first figure (ADR 0306). Touching one with something to show puts it
+ * in sight above; the others open. The state is only told when something is left to do.
  */
 export function PageList({
   rows,
@@ -77,9 +78,9 @@ export function PageList({
                   </span>
                 ) : null}
               </span>
-              {row.detail === null ? null : (
+              {row.folder === null ? null : (
                 <span className="hidden max-w-60 shrink-0 truncate text-caption text-muted-foreground @xl:block">
-                  {row.detail}
+                  {row.folder}
                 </span>
               )}
               <span className="flex shrink-0 flex-col items-end @lg:min-w-46 @lg:flex-row @lg:items-center @lg:justify-end">
@@ -111,7 +112,7 @@ export function PageList({
                   : ""
               }`}
             >
-              {state.kind === "none" ? (
+              {state.kind === "none" && !row.drawn ? (
                 <Link href={row.href} className={`${box} pr-11`}>
                   {inside}
                 </Link>

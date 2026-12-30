@@ -86,7 +86,6 @@
     "connect": "Conectar datos",
     "newPage": "Nueva página",
     "figures": {
-      "label": "Cifras de {page}",
       "dates": "{from} – {to}",
       "open": "Abrir",
       "missing": "No se pudieron leer sus cifras. Ábrela para ver por qué.",
@@ -115,12 +114,6 @@
         "review": "Ver las páginas"
       }
     },
-    "stats": {
-      "label": "Cifras del espacio",
-      "connections": "Conexiones",
-      "datasets": "Datasets",
-      "pages": "Páginas"
-    },
     "sample": {
       "title": "Mira cómo funciona con datos de ejemplo",
       "body": "Crea una página lista, con gráficos, tabla y filtros, sobre ventas inventadas. Puedes cambiarla o borrarla.",
@@ -136,7 +129,7 @@
     },
     "next": {
       "title": "Para seguir",
-      "connect": "Conecta tus propios datos",
+      "connect": "Conecta más datos",
       "page": "Crea tu segunda página",
       "invite": "Invita a tu equipo"
     },
@@ -146,32 +139,9 @@
       "see": "Ver todas",
       "open": "Abrir {name}",
       "favorite": "Favorita",
-      "saved": "Guardada {when}",
-      "savedBy": "Guardada {when} por {person}",
       "states": {
         "draft": "Borrador",
         "changes": "Tiene cambios sin publicar"
-      }
-    },
-    "activity": {
-      "title": "Lo último del equipo",
-      "see": "Ver toda",
-      "someone": "Alguien",
-      "other": {
-        "pageCreated": "<who>{person}</who> creó <what>{target}</what>",
-        "pageSaved": "<who>{person}</who> cambió <what>{target}</what>",
-        "pagePublished": "<who>{person}</who> publicó <what>{target}</what>",
-        "datasetCreated": "<who>{person}</who> agregó los datos <what>{target}</what>",
-        "datasetPublished": "<who>{person}</who> actualizó los datos <what>{target}</what>",
-        "connectionCreated": "<who>{person}</who> conectó <what>{target}</what>"
-      },
-      "self": {
-        "pageCreated": "<who>Tú</who> creaste <what>{target}</what>",
-        "pageSaved": "<who>Tú</who> cambiaste <what>{target}</what>",
-        "pagePublished": "<who>Tú</who> publicaste <what>{target}</what>",
-        "datasetCreated": "<who>Tú</who> agregaste los datos <what>{target}</what>",
-        "datasetPublished": "<who>Tú</who> actualizaste los datos <what>{target}</what>",
-        "connectionCreated": "<who>Tú</who> conectaste <what>{target}</what>"
       }
     },
     "chart": {
@@ -183,7 +153,7 @@
     "summary": {
       "change": "{name}: <b>{change}</b> contra el período anterior.",
       "points": "{name}: <b>{change} pp</b> contra el período anterior.",
-      "todo": "{count, plural, =0 {No queda nada por resolver.} one {Tienes <b># cosa por resolver</b>.} other {Tienes <b># cosas por resolver</b>.}}"
+      "todo": "{count, plural, one {Tienes <b># cosa por resolver</b>.} other {Tienes <b># cosas por resolver</b>.}}"
     },
     "todo": {
       "title": "Por resolver",
@@ -206,9 +176,9 @@
       "goal": "{name} va en {percent} de su meta",
       "openPage": "Abrir página",
       "clear": "Todo al día",
-      "nothing": "No queda nada por resolver.",
       "done": "Listo: {title}",
-      "more": "Ver {count} más"
+      "more": "Ver {count} más",
+      "saved": "Último cambio {when}"
     },
     "emptySubtitle": "Conecta tus datos y arma tu primera página."
   },

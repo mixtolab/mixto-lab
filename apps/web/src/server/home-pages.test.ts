@@ -26,28 +26,59 @@ function withIndicator(change: (widget: Record<string, unknown>) => void) {
   return document;
 }
 
-describe("the first figure of a page", () => {
-  it("is that of its first indicator, with its options and how many it has", () => {
-    expect(leadOf(sample(), widgets)).toMatchObject({
-      widget: "indicators",
-      count: 4,
-      trend: true,
-      period: "periodo",
-      options: { indicators: expect.any(Array) },
+describe("what shows how a page is", () => {
+  const without = (...ids: string[]) => {
+    const { widgets: all, ...rest } = sample();
+    return { ...rest, widgets: all.filter((one) => !ids.includes(one.id)) };
+  };
+
+  it("its first indicator, with its options, how many figures it has and its history", () => {
+    expect(leadOf(sample(), widgets)).toEqual({
+      figures: {
+        widget: "indicators",
+        count: 4,
+        trend: true,
+        period: "periodo",
+        options: expect.objectContaining({ indicators: expect.any(Array) }),
+      },
+      // The history already is its chart.
+      drawing: null,
     });
   });
 
-  it("there is none without indicators, with one that is not seen or with a broken document", () => {
-    const { widgets: all, ...rest } = sample();
-    const without = { ...rest, widgets: all.filter((one) => one.id !== "indicators") };
-    expect(leadOf(without, widgets)).toBeNull();
+  it("without indicators, the first chart or table with data, never a filter", () => {
+    const lead = leadOf(without("indicators"), widgets);
+    expect(lead?.figures).toBeNull();
+    expect(lead?.drawing?.widget).toMatchObject({ id: "trend", hasData: true, interactions: [] });
+    const { widgets: left, ...rest } = without("indicators");
+    const filters = left.filter((one) => one.id === "filters" || one.layout.parent !== undefined);
+    expect(leadOf({ ...rest, widgets: filters }, widgets)).toBeNull();
+  });
+
+  it("the first one is by its place in the page, not by its order in the document", () => {
+    const { widgets: all, ...rest } = without("indicators");
+    const upside = leadOf({ ...rest, widgets: [...all].reverse() }, widgets);
+    expect(upside?.drawing?.widget.id).toBe("trend");
+  });
+
+  it("figures without history go with a chart below", () => {
+    const flat = withIndicator((one) => {
+      one.data = Object.assign({}, one.data, { extra: {} });
+    });
+    expect(leadOf(flat, widgets)).toMatchObject({
+      figures: { widget: "indicators", trend: false },
+      drawing: { widget: { id: "trend" } },
+    });
+  });
+
+  it("an indicator that is not seen does not count, nor a broken document", () => {
     const hidden = withIndicator((one) => {
       one.visibleWhen = [{ kind: "variable_in", name: "shown", values: ["yes"] }];
     });
     hidden.variables = { ...hidden.variables, shown: { type: "text", default: "no" } };
-    expect(leadOf(hidden, widgets)).toBeNull();
+    expect(leadOf(hidden, widgets)?.figures).toBeNull();
     hidden.variables = { ...hidden.variables, shown: { type: "text", default: "yes" } };
-    expect(leadOf(hidden, widgets)).toMatchObject({ widget: "indicators" });
+    expect(leadOf(hidden, widgets)?.figures).toMatchObject({ widget: "indicators" });
     expect(leadOf({ any: "thing" }, widgets)).toBeNull();
   });
 });

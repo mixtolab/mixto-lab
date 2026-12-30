@@ -21,6 +21,7 @@ import { engineLocale } from "@/lib/engine-locale";
 import { createDataController, type DataController } from "@/lib/viewer/data-controller";
 import { httpDataSource } from "@/lib/viewer/data-source";
 import type { PageDataState } from "@/lib/viewer/data-state";
+import { imageSourceOf } from "@/lib/viewer/image-source";
 import { resolveEvent } from "@/lib/viewer/interactions";
 import type { ViewMaxWidth, ViewPage, ViewWidget } from "@/lib/viewer/model";
 import { inReadingOrder } from "@/lib/viewer/reading-order";
@@ -93,19 +94,11 @@ export function PageViewer({
     [page.variables],
   );
   const url = useVariableUrl(page, stateUrl, pagesPath);
-  // The address of an image says which widget, which option and which row, never the address of the
-  // image: the server reads that one (ADR 0212). It carries the variables it is drawn with, as
-  // data.
-  const imageSource = useMemo(() => {
-    if (imagesUrl === undefined) return undefined;
-    const vars = JSON.stringify(variables);
-    return (widget: string, image: string, row?: number) => {
-      const query = new URLSearchParams({ version: page.versionId, widget, image });
-      if (row !== undefined) query.set("row", String(row));
-      if (vars !== "{}") query.set("variables", vars);
-      return `${imagesUrl}?${query.toString()}`;
-    };
-  }, [imagesUrl, page.versionId, variables]);
+  const imageSource = useMemo(
+    () =>
+      imagesUrl === undefined ? undefined : imageSourceOf(imagesUrl, page.versionId, variables),
+    [imagesUrl, page.versionId, variables],
+  );
 
   useEffect(() => {
     const next = createDataController({

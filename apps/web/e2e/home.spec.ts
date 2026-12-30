@@ -23,7 +23,7 @@ async function withSample(page: Page): Promise<void> {
 const sideways = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
-const sample = (page: Page) => page.getByRole("region", { name: "Cifras de Ventas de ejemplo" });
+const sample = (page: Page) => page.getByRole("region", { name: "Ventas de ejemplo", exact: true });
 const list = (page: Page) => page.getByRole("region", { name: "Tus páginas" });
 const todo = (page: Page) => page.getByRole("region", { name: "Por resolver" });
 
@@ -58,6 +58,38 @@ test("on a computer, a figure of the page in sight chooses what the chart shows"
   await expect(lead.getByRole("table")).toHaveCount(1);
   await lead.getByRole("link", { name: "Abrir" }).click();
   await page.waitForURL(`**${HOME}/p/ventas-de-ejemplo`);
+});
+
+test("a page without figures is shown by its first chart, drawn like in its page", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await withSample(page);
+  const api = `/api/w/${ESPACIO.direccion}/pages`;
+  const [first] = (await (await page.request.get(api)).json()) as { id: string }[];
+  const { document } = (await (await page.request.get(`${api}/${first?.id}`)).json()) as {
+    document: { title: string; widgets: { id: string }[] };
+  };
+  const { id, versionId } = await newPage(page, "Solo gráficos", "solo-graficos", {
+    ...document,
+    title: "Solo gráficos",
+    widgets: document.widgets.filter((one) => one.id !== "indicators"),
+  });
+  const published = await page.request.post(`${api}/${id}/versions/${versionId}/publish`, {
+    data: {},
+  });
+  expect(published.ok()).toBe(true);
+  await page.goto(HOME);
+  const row = list(page).getByRole("button", { name: "Solo gráficos" });
+  await row.click();
+  await expect(row).toHaveAttribute("aria-pressed", "true");
+  const lead = page.getByRole("region", { name: "Solo gráficos", exact: true });
+  await expect(lead.locator("canvas").first()).toBeVisible();
+  // It has no figures: neither in sight nor in its row.
+  await expect(
+    list(page).getByRole("listitem").filter({ hasText: "Solo gráficos" }),
+  ).not.toHaveText(/\d/);
+  expect(await sideways(page)).toBeLessThanOrEqual(0);
 });
 
 test("what is left to publish is published from the home", async ({ page }) => {

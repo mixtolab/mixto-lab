@@ -1,6 +1,6 @@
 /**
- * What the workspace home knows: which first steps are done, who works on each page and what was
- * done lately.
+ * What the workspace home knows: which first steps are done, what is left to publish and how the
+ * data are.
  *
  * Each step is a single `exists` query, without bringing rows. Only what the person can
  * see is counted: whoever does not have the permission of the step receives `null` (it is not
@@ -8,7 +8,6 @@
  */
 import { type Actor, can } from "@mixto/core";
 import {
-  auditLog,
   connection,
   type DatabaseExecutor,
   dataset,
@@ -17,9 +16,8 @@ import {
   page,
   pageVersion,
   queryRun,
-  user,
 } from "@mixto/db";
-import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 
 export interface HomeProgress {
   /** The workspace has at least one connection, or `null` if the person cannot see them. */
@@ -80,45 +78,16 @@ async function anyPage(db: DatabaseExecutor, workspaceId: string): Promise<boole
   return row?.found === true;
 }
 
-export interface HomeCounts {
-  /** How many connections there are, or `null` if the person cannot see them. */
-  connections: number | null;
-  /** How many datasets there are, or `null` if the person cannot see them. */
-  datasets: number | null;
-}
-
-/** The figures at the top of the home page, with the same permission rules as the steps. */
-export async function getHomeCounts(
-  db: DatabaseExecutor,
-  actor: Actor,
-  workspaceId: string,
-): Promise<HomeCounts> {
-  const canSeeConnections = can(actor, "connection.manage", { type: "connection", workspaceId });
-  const canSeeDatasets = can(actor, "query.edit", { type: "query", workspaceId });
-  const [connections, datasets] = await Promise.all([
-    canSeeConnections
-      ? db.$count(
-          connection,
-          and(eq(connection.workspaceId, workspaceId), isNull(connection.deletingAt)),
-        )
-      : null,
-    canSeeDatasets ? db.$count(dataset, eq(dataset.workspaceId, workspaceId)) : null,
-  ]);
-  return { connections, datasets };
-}
-
-/** The last version of a page: who saved it, when, and which one it is, to publish it. */
+/** The last version of a page: when it was saved and which one it is, to publish it. */
 export interface HomePageDetail {
   versionId: string;
   number: number;
   savedAt: Date;
-  /** `null` if the account no longer exists. */
-  person: string | null;
 }
 
 /**
- * The last version of each page. Only for whoever edits pages, like the author of a version
- * (`listPageVersions`): the others receive nothing.
+ * The last version of each page. Only for whoever edits pages: the others receive
+ * nothing.
  */
 export async function getHomePageDetails(
   db: DatabaseExecutor,
@@ -135,11 +104,9 @@ export async function getHomePageDetails(
       versionId: pageVersion.id,
       number: pageVersion.number,
       savedAt: pageVersion.createdAt,
-      person: user.name,
     })
     .from(pageVersion)
     .innerJoin(page, eq(page.id, pageVersion.pageId))
-    .leftJoin(user, eq(user.id, pageVersion.authorId))
     .where(
       and(
         eq(page.workspaceId, workspaceId),
@@ -237,113 +204,4 @@ export async function getHomeDatasets(
   return list
     .sort((a, b) => order[a.dataset.state] - order[b.dataset.state] || b.at - a.at)
     .map((one) => one.dataset);
-}
-
-/** What the home tells, with the permission that already shows it on another screen. */
-const PAGE_ACTIONS = ["page.created", "page.version_saved", "page.published"] as const;
-const DATASET_ACTIONS = ["dataset.created", "dataset.published"] as const;
-const CONNECTION_ACTIONS = ["connection.created"] as const;
-export type HomeAction =
-  | (typeof PAGE_ACTIONS)[number]
-  | (typeof DATASET_ACTIONS)[number]
-  | (typeof CONNECTION_ACTIONS)[number];
-
-export interface HomeActivity {
-  id: string;
-  at: Date;
-  action: HomeAction;
-  /** `null` if the account no longer exists. */
-  person: { name: string; self: boolean } | null;
-  /** The name it has today: what was deleted is not told. */
-  target: { id: string; name: string };
-}
-
-/** How many rows are read to fill the list once repeated ones become a single one. */
-const ACTIVITY_READ = 60;
-
-/**
- * The last things done with the pages, the datasets and the connections. Each kind asks for its own
- * permission, and neither the values of a change nor the address it came from leave here: those are
- * in the audit log, with `audit.view`. What one person does in a row to the same thing is told once, with the last.
- */
-export async function getHomeActivity(
-  db: DatabaseExecutor,
-  actor: Actor,
-  workspaceId: string,
-  limit: number,
-): Promise<HomeActivity[]> {
-  const kinds = [
-    can(actor, "page.edit", { type: "page", workspaceId })
-      ? and(eq(auditLog.entityType, "page"), inArray(auditLog.action, [...PAGE_ACTIONS]))
-      : undefined,
-    can(actor, "query.edit", { type: "query", workspaceId })
-      ? and(eq(auditLog.entityType, "dataset"), inArray(auditLog.action, [...DATASET_ACTIONS]))
-      : undefined,
-    can(actor, "connection.manage", { type: "connection", workspaceId })
-      ? and(
-          eq(auditLog.entityType, "connection"),
-          inArray(auditLog.action, [...CONNECTION_ACTIONS]),
-        )
-      : undefined,
-  ].filter((kind) => kind !== undefined);
-  if (kinds.length === 0) return [];
-  const name = sql<string>`coalesce(${page.name}, ${dataset.name}, ${connection.name})`;
-  const rows = await db
-    .select({
-      id: auditLog.id,
-      at: auditLog.at,
-      action: auditLog.action,
-      personId: auditLog.actorId,
-      person: user.name,
-      targetId: auditLog.entityId,
-      target: name,
-    })
-    .from(auditLog)
-    .leftJoin(user, eq(user.id, auditLog.actorId))
-    .leftJoin(
-      page,
-      and(
-        eq(auditLog.entityType, "page"),
-        eq(page.workspaceId, auditLog.workspaceId),
-        sql`${page.id}::text = ${auditLog.entityId}`,
-        isNull(page.deletedAt),
-      ),
-    )
-    .leftJoin(
-      dataset,
-      and(
-        eq(auditLog.entityType, "dataset"),
-        eq(dataset.workspaceId, auditLog.workspaceId),
-        sql`${dataset.id}::text = ${auditLog.entityId}`,
-      ),
-    )
-    .leftJoin(
-      connection,
-      and(
-        eq(auditLog.entityType, "connection"),
-        eq(connection.workspaceId, auditLog.workspaceId),
-        sql`${connection.id}::text = ${auditLog.entityId}`,
-        isNull(connection.deletingAt),
-      ),
-    )
-    .where(and(eq(auditLog.workspaceId, workspaceId), or(...kinds), sql`${name} is not null`))
-    .orderBy(desc(auditLog.at), desc(auditLog.id))
-    .limit(ACTIVITY_READ);
-  const told: HomeActivity[] = [];
-  let last = "";
-  for (const row of rows) {
-    const same = `${row.targetId} ${row.personId}`;
-    if (same === last || row.targetId === null) continue;
-    last = same;
-    told.push({
-      id: row.id,
-      at: row.at,
-      action: row.action as HomeAction,
-      person:
-        row.person === null ? null : { name: row.person, self: row.personId === actor.userId },
-      target: { id: row.targetId, name: row.target },
-    });
-    if (told.length === limit) break;
-  }
-  return told;
 }

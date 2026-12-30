@@ -5,7 +5,7 @@ format, currency and start of the week).
 
 ## What it covers
 
-- `home`: the figures and the chart of one page, the other pages, what is left to do and the latest from the team; without
+- `home`: one page by its figures or its first chart, the other pages and what is left to do; without
   pages, the sources to connect and the first steps.
 - `frame`: side bar, top bar, search box and the create menu.
 - `settings`: the entry to Settings, which leads to the first section the role allows.

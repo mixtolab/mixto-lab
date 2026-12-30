@@ -20,12 +20,16 @@ one has to open each thing.
 
 ## Decision
 
-Option 4. The home answers two questions: how is it going, and what do I have to do.
+Option 4. The home answers two questions: how is what I follow, and what needs something from me. A
+workspace may be about anything (a hospital, a school, a laboratory), so nothing here takes for granted
+that there are sales, nor even figures.
 
 - **A sentence says both** under the greeting: the change of the first figure and how many things are left.
-- **One page is in sight**, with up to four figures and one chart. Touching a figure changes the chart;
-  touching another page of the list puts it there. It opens with the first page with several figures,
-  favorites first.
+- **One page is in sight, by whatever it has.** Its figures, up to four, with one chart: touching a figure
+  changes the chart. A page without figures is shown by its first chart or table, drawn by its own type
+  like in the page; figures without history go with that chart below. A page of only texts is just opened.
+- **Touching another page of the list puts it there.** It opens with the first page that has something to
+  show, favorites first.
 - **The figures are those of the first indicator widget of the page**, as it opens. Nothing is declared
   apart. The app knows it by the category of the type and not by its name, and asks for it after drawing
   the home, through the same door as the viewer: same permission, same cache.
@@ -37,12 +41,11 @@ Option 4. The home answers two questions: how is it going, and what do I have to
   place.
 - **What is well is not listed.** A dataset only shows up when it stopped or is late; the state of a
   page, when it has something to publish.
-- **Each block has its own permission.** Drafts, who saved a page and the activity are for whoever edits;
-  the data, for whoever queries. Whoever only reads sees the published pages and their figures.
+- **Each block has its own permission.** Drafts are for whoever edits; the data, for whoever queries. Whoever only reads sees the published pages and their figures.
 - **A dataset is «stopped» if its last read from the source failed**, and «late» if its saved copy is
   older than what is expected of it. Attempts of a draft do not count: nobody depends on it.
-- **The activity is read from the audit log**, only what creates, changes or publishes something that
-  still exists. What one person does in a row to the same thing is told once.
+- **`StatStrip` (ADR 0240) goes away**: only the old home used it.
+- **What the team did lately is not told**: it answers neither question. It is in the activity log.
 - **Without pages, the home is where to start**: the sources to connect, the sample (ADR 0304) and the
   steps of ADR 0127. The steps go away with the first page.
 - **A page can have an icon**, out of a fixed list, chosen when creating or renaming it. It is saved by

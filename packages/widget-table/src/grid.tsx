@@ -429,10 +429,12 @@ export function Grid({
     </section>
   );
   // In a grid cell, the area takes the spare height, in whole rows; outside a cell the maximum
-  // height of the `height` option holds.
+  // height of the `height` option holds. Right under the header of a panel, the line of the panel is
+  // that of the table: it is the third piece when nothing in sight goes before (the width probe,
+  // which takes up one gap, and the status are always there).
   return (
     <div
-      className={`min-w-0 in-data-mx-cell:-mx-card ${flush ? "in-data-mx-cell:-mb-card" : ""} ${
+      className={`min-w-0 in-data-mx-cell:-mx-card in-data-mx-under-header:nth-3:-mt-[calc(var(--mx-card-padding)+--spacing(3))] in-data-mx-under-header:nth-3:*:border-t-0 ${flush ? "in-data-mx-cell:-mb-card" : ""} ${
         virtual
           ? "in-data-mx-cell:relative in-data-mx-cell:min-h-48 in-data-mx-cell:grow in-data-mx-cell:basis-0"
           : ""

@@ -1,17 +1,19 @@
 /**
- * What the home needs of a page to show its first figure (ADR 0306): its first indicator widget
- * that asks for data and is seen with the values the page opens with. The figure itself is asked
- * afterwards, by the browser, through the same door as the viewer.
+ * What the home needs of a page to show how it is (ADR 0306): the figures of its first indicator
+ * widget, if it has one, and the first widget that draws its data. A page may be about anything: one
+ * without figures is shown by its chart or its table. The data are asked afterwards, by the browser,
+ * through the same door as the viewer.
  */
 import type { Actor, Page, PageWidget } from "@mixto/core";
 import { page, pageVersion } from "@mixto/db";
-import { preparePageWidgets, type WidgetRegistry } from "@mixto/widgets";
+import { preparePageWidgets, type WidgetCategory, type WidgetRegistry } from "@mixto/widgets";
 import { and, eq, inArray, isNull } from "drizzle-orm";
+import type { ViewVariable, ViewWidget } from "@/lib/viewer/model";
 import { defaultValues, visibleWidgets } from "@/lib/viewer/visibility";
+import { loneWidget, viewVariables } from "./page-viewer";
 import { listPages, type PageDeps, type PageSummary } from "./pages";
 
-export interface PageLead {
-  readonly versionId: string;
+export interface PageLeadFigures {
   readonly widget: string;
   /** Its options, with those of its type: how each value is written. */
   readonly options: unknown;
@@ -22,6 +24,25 @@ export interface PageLead {
   /** The date variable its data go by: with other dates, it answers for another period. */
   readonly period: string | null;
 }
+
+export interface PageLead {
+  readonly versionId: string;
+  readonly figures: PageLeadFigures | null;
+  /** What draws the data of the page. Not sought if the figures already bring their chart. */
+  readonly drawing: {
+    readonly widget: ViewWidget;
+    readonly variables: readonly ViewVariable[];
+  } | null;
+}
+
+/** The kinds of widget that show how things are. The others filter, group or explain. */
+const DRAWN: ReadonlySet<string> = new Set([
+  "series",
+  "relation",
+  "composition",
+  "tables",
+  "free",
+] satisfies WidgetCategory[]);
 
 /** The variable the compared range comes from, or the only date range its data ask for. */
 function periodOf(data: PageWidget["data"], variables: Page["variables"]): string | null {
@@ -35,28 +56,71 @@ function periodOf(data: PageWidget["data"], variables: Page["variables"]): strin
   return found.length === 1 ? (found[0]?.name ?? null) : null;
 }
 
-/** The first indicator of a document, or `null`. */
+/** Where each widget is read on a desktop: the place of its containers first, then its own. */
+function readingOrder(widgets: readonly PageWidget[]): (a: PageWidget, b: PageWidget) => number {
+  const byId = new Map(widgets.map((one) => [one.id, one]));
+  const placeOf = (one: PageWidget): number[] => {
+    const out: number[] = [];
+    const seen = new Set<string>();
+    let at: PageWidget | undefined = one;
+    while (at !== undefined && !seen.has(at.id)) {
+      seen.add(at.id);
+      out.unshift(at.layout.desktop.y, at.layout.desktop.x);
+      at = at.layout.parent === undefined ? undefined : byId.get(at.layout.parent.widget);
+    }
+    return out;
+  };
+  const places = new Map(widgets.map((one) => [one.id, placeOf(one)]));
+  return (a, b) => {
+    const [one = [], other = []] = [places.get(a.id), places.get(b.id)];
+    const at = one.findIndex((n, i) => n !== other[i]);
+    return at < 0 ? one.length - other.length : (one[at] ?? 0) - (other[at] ?? 0);
+  };
+}
+
+/** What a document has to show how it is, or `null` if it has nothing with data. */
 export function leadOf(
   document: unknown,
   registry: WidgetRegistry,
 ): Omit<PageLead, "versionId"> | null {
   const prepared = preparePageWidgets(document, registry);
   if (!prepared.ok) return null;
-  const visible = visibleWidgets(prepared.page.widgets, defaultValues(prepared.page.variables));
-  for (const one of prepared.widgets) {
-    if (one.status !== "ready" || one.category !== "indicators") continue;
-    const slots = (one.widget.data ?? one.widget.modelData)?.slots;
-    const fields = slots?.values ?? slots?.value;
-    if (fields === undefined || fields.length === 0 || !visible.has(one.widget.id)) continue;
-    return {
-      widget: one.widget.id,
-      options: one.options,
-      count: fields.length,
-      trend: one.widget.data?.extra?.trend !== undefined,
-      period: periodOf(one.widget.data, prepared.page.variables),
+  const { variables } = prepared.page;
+  const values = defaultValues(variables);
+  const visible = visibleWidgets(prepared.page.widgets, values);
+  const order = readingOrder(prepared.page.widgets);
+  const shown = prepared.widgets
+    .flatMap((one) => (one.status === "ready" && visible.has(one.widget.id) ? [one] : []))
+    .sort((a, b) => order(a.widget, b.widget));
+  let figures: PageLeadFigures | null = null;
+  for (const { category, widget, options } of shown) {
+    if (category !== "indicators") continue;
+    const slots = (widget.data ?? widget.modelData)?.slots;
+    const count = (slots?.values ?? slots?.value)?.length ?? 0;
+    if (count === 0) continue;
+    figures = {
+      widget: widget.id,
+      options,
+      count,
+      trend: widget.data?.extra?.trend !== undefined,
+      period: periodOf(widget.data, variables),
     };
+    break;
   }
-  return null;
+  const drawn = figures?.trend
+    ? undefined
+    : shown.find(
+        ({ category, widget }) =>
+          DRAWN.has(category) && (widget.data !== undefined || widget.modelData !== undefined),
+      );
+  if (figures === null && drawn === undefined) return null;
+  return {
+    figures,
+    drawing:
+      drawn === undefined
+        ? null
+        : { widget: loneWidget(drawn), variables: viewVariables(variables, values) },
+  };
 }
 
 export interface HomePages {
@@ -71,7 +135,7 @@ export interface HomePages {
 }
 
 /**
- * The pages of the home, with the first figure of those that are shown. The document read is the
+ * The pages of the home, with what shows how each one is. The document read is the
  * published one, of pages `listPages` already lets the person see.
  */
 export async function getHomePages(
