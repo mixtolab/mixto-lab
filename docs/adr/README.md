@@ -296,4 +296,5 @@ closed afterwards: the code rules.
 | 0305 | The whole app moves with one voice                              | The team, 29-Dec      |
 | 0306 | The home says how things are                                    | The team, 29-Dec      |
 | 0308 | The desktop app keeps itself up to date                         | The team, 29-Dec      |
+| 0310 | Main does not test the same code twice                          | The team, 29-Dec      |
 | 0311 | A page that answers before it is read                           | The team, 29-Dec      |
