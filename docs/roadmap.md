@@ -10,7 +10,6 @@ There are no dates: this is the order, and it can change. Each thing to fix or t
 
 | What                                                                                                           | Where                                                  |
 | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| A summary table is checked against its detail before a figure comes out of it                                  | [#33](https://github.com/mixtolab/mixto-lab/issues/33) |
 | A comparison with another period no longer fails when the rows do not fit, and says why when it cannot be done | [#16](https://github.com/mixtolab/mixto-lab/issues/16) |
 
 ## Next, in this order
@@ -51,7 +50,7 @@ Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), wit
 ### The data model
 
 - **Works:** relations between tables, measures with a name, formulas, comparing periods, verified measures, versions, and summary tables that
-  the model picks by itself.
+  the model picks by itself, checked against their detail on each refresh.
 - **Missing:** the parts that can only be edited outside the screen ([#32](https://github.com/mixtolab/mixto-lab/issues/32)), a glossary, and
   seeing what uses each measure.
 - **To fix:** clearer errors in the formula editor ([#34](https://github.com/mixtolab/mixto-lab/issues/34) and
