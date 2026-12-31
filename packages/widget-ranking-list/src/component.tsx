@@ -1,37 +1,103 @@
 import type { WidgetColumn, WidgetResult, WidgetViewProps } from "@mixto/widgets";
 import { Bar, barShare, maxAbsOf } from "@mixto/widgets-kit/bar";
+import { periodName } from "@mixto/widgets-kit/compared-name";
+import { ComparisonNote, type ComparisonNoteProps } from "@mixto/widgets-kit/comparison-note";
 import { Delta } from "@mixto/widgets-kit/delta";
-import { writers as makeWriters, slotIndex, toNumber } from "@mixto/widgets-kit/numbers";
+import { type Contrast, measureOf } from "@mixto/widgets-kit/figures";
+import { pickRows, sortedBy } from "@mixto/widgets-kit/gathered";
+import { columnLabel } from "@mixto/widgets-kit/name";
+import {
+  comparedValue,
+  comparisonFailed,
+  comparisonPending,
+  writers as makeWriters,
+  slotIndex,
+  toNumber,
+  type Writers,
+} from "@mixto/widgets-kit/numbers";
+import { PLOT_NOTE } from "@mixto/widgets-kit/plot-columns";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo } from "react";
-import { Compact } from "./compact";
-import { readOptions } from "./options";
+import { About, Compact } from "./compact";
+import { Lines } from "./lines";
+import { type RankingOptions, readOptions } from "./options";
 
 /** With which shape the place of a line and the count of those not shown are written: an integer. */
 const COUNT: WidgetColumn = { name: "", type: "integer", role: null };
 
 /**
- * The ranking list (ADR 0191). Each row of the result is a line, in the order it arrives: the
- * place, the name (which breaks into lines, is never cut), the value and, below, the bar against
- * the largest of those shown and the change against its comparison. The first `limit` are shown; if
- * more arrive, the list says how many are left out. The «rest» row does not compete: it goes at the
- * end, without place or bar. States are drawn by the viewer; every text comes from the language
- * keys, every number from the format function and every color from the theme.
+ * The rows in the order whoever builds the page asked for (ADR 0366). When some did not arrive, the
+ * order they came in is the one that says who is here: another one would call first who is not.
+ */
+function inOrder(main: WidgetResult, { order }: RankingOptions): WidgetResult {
+  const names = main.rows.length - (main.restRow === null ? 0 : 1);
+  if (order === "given" || main.truncated || main.rowsBeforeLimit > names) return main;
+  return pickRows(main, sortedBy(main, measureOf(main, "value", 0).values, order === "highest"));
+}
+
+/** What each value is compared with: the period of the query first, and then the other measure. */
+function contrastIn(
+  main: WidgetResult,
+  chosen: RankingOptions,
+  write: Writers,
+  t: Parameters<typeof periodName>[3],
+): Contrast | null {
+  const own = measureOf(main, "value", 0);
+  const period = periodName(main, chosen.showPeriods, write, t, chosen.comparedName);
+  const values = main.rows.map((_, row) => comparedValue(main, row, main.slots.value?.[0] ?? ""));
+  if (period && values.some((value) => toNumber(value) !== null)) {
+    return { key: "comparison", ...period, position: null, column: own.column, values };
+  }
+  const other = measureOf(main, "against", 0);
+  // In another currency or unit there is no difference to say.
+  if (!other.column || !write.comparable(own.column, other.column)) return null;
+  const name = chosen.comparedName || columnLabel(other.column, other.column.name);
+  return { key: "against", name, lead: name, position: null, ...other };
+}
+
+/**
+ * The ranking list (ADR 0191). Since version 4 (ADR 0366) each name is a line with its figures in
+ * columns; the lists made before keep theirs: the place, the name (which breaks into lines, is never
+ * cut), the value and, below, the bar against the largest of those shown and the change against its
+ * comparison. The first `limit` are shown; if more arrive, the list says how many are left out. The
+ * «rest» row does not compete: it goes at the end, without place or bar. States are drawn by the
+ * viewer; every text comes from the language keys, every number from the format function and every
+ * color from the theme.
  */
 export default function RankingList({ data, format, options }: WidgetViewProps<ReactNode>) {
   const t = useTranslations("widgets.rankingList");
+  const f = useTranslations("widgets.figures");
   const shared = useTranslations("widgets.shared");
   const chosen = useMemo(() => readOptions(options), [options]);
   const write = useMemo(() => makeWriters(format), [format]);
-  if (!data) return null;
-  const main = data.main;
+  const given = data?.main;
+  const main = useMemo(() => (given ? inOrder(given, chosen) : null), [given, chosen]);
+  if (!data || !main) return null;
   const labelAt = slotIndex(main, "label");
   const valueAt = slotIndex(main, "value");
   if (labelAt < 0 || valueAt < 0) {
     return <p className="m-0 text-body text-muted-foreground">{t("empty")}</p>;
   }
-  if (chosen.look === "compact") return <Compact given={data} chosen={chosen} write={write} />;
-  const againstAt = chosen.showChange ? slotIndex(main, "against") : -1;
+  if (chosen.look === "compact") {
+    return <Compact given={{ ...data, main }} chosen={chosen} write={write} />;
+  }
+  const contrast = contrastIn(main, chosen, write, f);
+  if (chosen.look === "lines") {
+    return (
+      <>
+        <About given={data} chosen={chosen} write={write} />
+        <Lines main={main} chosen={chosen} contrast={contrast} write={write} />
+      </>
+    );
+  }
+  const period = contrast?.key === "comparison" ? contrast : null;
+  const pending = period !== null && comparisonPending(main);
+  const againstAt = slotIndex(main, "against");
+  // One made before says only the change: what it is against goes if whoever builds the page asked.
+  const against =
+    contrast && (period !== null || chosen.comparedName !== "")
+      ? shared("versus", { value: contrast.lead })
+      : null;
   const valueColumn = main.columns[valueAt];
   const name = write.of(main.columns[labelAt]);
   const value = write.value(valueColumn, chosen, chosen.signed);
@@ -60,23 +126,25 @@ export default function RankingList({ data, format, options }: WidgetViewProps<R
   };
   const tones = { good: shared("tone.good"), bad: shared("tone.bad") };
 
-  const change = (row: readonly unknown[]) => {
-    if (againstAt < 0) return null;
+  const change = (row: readonly unknown[], at: number) => {
+    if (!chosen.showChange || (period === null && againstAt < 0)) return null;
     const delta = write.change(
       valueColumn,
       chosen,
       row[valueAt],
-      row[againstAt],
-      main.columns[againstAt],
+      period ? period.values[at] : row[againstAt],
+      period ? period.column : main.columns[againstAt],
+      chosen.changeDecimals ?? undefined,
     );
     return (
       <Delta
         change={delta.change}
         text={delta.points ? shared("points", { value: delta.text }) : delta.text}
         goodWhen={chosen.goodWhen}
+        pending={pending && !chosen.judgeOpenPeriod}
         labels={labels}
         tones={tones}
-        note={null}
+        note={against}
       />
     );
   };
@@ -86,6 +154,11 @@ export default function RankingList({ data, format, options }: WidgetViewProps<R
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+      {chosen.showChange && comparisonFailed(main) ? (
+        <ComparisonNote result={main} write={write} t={shared as ComparisonNoteProps["t"]} />
+      ) : chosen.showChange && pending ? (
+        <p className={PLOT_NOTE}>{f("open")}</p>
+      ) : null}
       <ol aria-label={t("label")} className="m-0 flex min-w-0 list-none flex-col p-0">
         {shown.map(({ row, at }, place) => (
           <li key={at} data-enter="row" className="flex min-w-0 gap-3 py-2">
@@ -107,7 +180,7 @@ export default function RankingList({ data, format, options }: WidgetViewProps<R
                   className="h-1 w-full"
                 />
               ) : null}
-              {change(row)}
+              {change(row, at)}
             </div>
           </li>
         ))}
