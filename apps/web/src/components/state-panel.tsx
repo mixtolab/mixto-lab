@@ -13,16 +13,23 @@ export function StatePanel({
   body,
   action,
   role,
+  align = "center",
 }: {
   title: string;
   body: string;
   action?: ReactNode;
   role?: "alert" | "status";
+  /** `start`: where the forms go, in the frame of the public screens (ADR 0355). */
+  align?: "center" | "start";
 }) {
   return (
     <section
       role={role}
-      className="mx-auto flex max-w-md flex-col items-center gap-3 px-4 py-16 text-center"
+      className={
+        align === "start"
+          ? "flex flex-col items-start gap-3"
+          : "mx-auto flex max-w-md flex-col items-center gap-3 px-4 py-16 text-center"
+      }
     >
       <h1 className="text-heading font-strong">{title}</h1>
       <p className="text-muted-foreground">{body}</p>
