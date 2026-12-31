@@ -75,12 +75,12 @@ issue enters it by itself and a closed one moves to _Done_. The rest is set by h
 - **Status.** _In Progress_ while somebody is working on the issue, _Todo_ while nobody is.
 - **Prioridad** (priority), on every open issue. The pieces of a split issue take its priority.
 
-| Prioridad | When                                                              |
-| --------- | ----------------------------------------------------------------- |
-| 1 Urgente | Information is lost, a figure is wrong or the app cannot be used  |
-| 2 Alta    | Something in common use fails, or it is part of the current goal  |
-| 3 Media   | It annoys or limits, but one can go on                            |
-| 4 Baja    | A rare case, or an improvement that can wait                      |
+| Prioridad | When                                                             |
+| --------- | ---------------------------------------------------------------- |
+| 1 Urgente | Information is lost, a figure is wrong or the app cannot be used |
+| 2 Alta    | Something in common use fails, or it is part of the current goal |
+| 3 Media   | It annoys or limits, but one can go on                           |
+| 4 Baja    | A rare case, or an improvement that can wait                     |
 
 With the GitHub CLI and its `project` scope (`gh auth refresh -s project`):
 
