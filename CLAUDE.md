@@ -12,4 +12,5 @@ fix: one new file in `docs/lessons/`. Do not add it here nor to any index: [how]
 
 A decision is one new file in `docs/adr/`. Do not add it to any index: [how](docs/adr/README.md).
 
-The rules for contributing are in [CONTRIBUTING.md](CONTRIBUTING.md).
+The rules for contributing are in [CONTRIBUTING.md](CONTRIBUTING.md). Before you create or change an issue, a
+milestone or the project board, read [how they are run](CONTRIBUTING.md#issues-milestones-and-the-board).
