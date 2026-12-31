@@ -6,7 +6,8 @@ widgets is drawn or says what state it is in.
 ## What it covers
 
 - `list`: the workspace's pages, with search by name, folder and state.
-- `create`: name, address and folder; it starts empty and unpublished.
+- `create`: name, address and folder; it starts empty and unpublished. Beside it, the page with sample
+  data (`@home.sample.action`), until the workspace has it.
 - `manage`: from the list, each page's menu changes its name and folder (the address does not change),
   duplicates it (the copy starts unpublished) or deletes it asking for confirmation. What was deleted
   stays under "Borradas", below the list, and is restored.

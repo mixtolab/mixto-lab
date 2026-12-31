@@ -1,6 +1,7 @@
 /**
  * «See it with sample data» from the home of an empty workspace (ADR 0304): one click, and the page
- * is published and drawn. The figures are read from the file the sample itself says it uses.
+ * is published and drawn. The figures are read from the file the sample itself says it uses. It is
+ * also found with a page already made, and when creating one (ADR 0370).
  */
 import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
@@ -66,6 +67,72 @@ test("on a phone, one click leaves a drawn page and the home stops offering it",
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await walk(page);
+});
+
+const offer = (page: Page) => page.getByRole("button", { name: "Ver con datos de ejemplo" });
+const LEFTOVER = "Los datos del ejemplo anterior siguen en Conexiones: este trae otros aparte.";
+
+/** An empty page first, and from there to the sample. */
+async function emptyPageFirst(page: Page): Promise<void> {
+  await completarPrimerArranque(page);
+  await page.goto(`${HOME}/pages/new`);
+  // Where the empty page is made, the other way is in sight too.
+  await expect(offer(page)).toBeVisible();
+  await page.getByLabel("Nombre").fill("pruebas");
+  await page.getByRole("button", { name: "Crear página" }).click();
+  await page.waitForURL(/\/pages\/[0-9a-f-]{36}$/);
+
+  await page.goto(HOME);
+  await expect(page.getByText("pruebas", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Conecta tus datos" })).toBeVisible();
+  await openSample(page);
+
+  await page.goto(HOME);
+  await expect(page.getByRole("link", { name: /Metas del trimestre/ }).first()).toBeVisible();
+  await expect(offer(page)).toHaveCount(0);
+  await page.goto(`${HOME}/pages/new`);
+  await expect(page.getByRole("button", { name: "Crear página" })).toBeVisible();
+  await expect(offer(page)).toHaveCount(0);
+}
+
+test("on a computer, whoever made an empty page first still finds the sample", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await emptyPageFirst(page);
+});
+
+test("on a phone, whoever made an empty page first still finds the sample", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await emptyPageFirst(page);
+});
+
+test("asked for from two screens it is made once, and without its page it says what is left", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await completarPrimerArranque(page);
+  const other = await page.context().newPage();
+  await other.goto(`${HOME}/pages/new`);
+  await expect(offer(other)).toBeVisible();
+  await expect(other.getByText(LEFTOVER)).toHaveCount(0);
+  await openSample(page);
+  // This screen was open from before: it is taken to the same page.
+  await offer(other).click();
+  await other.waitForURL(`**${HOME}/p/metas-del-trimestre`);
+  await other.close();
+  await page.goto(`${HOME}/pages`);
+  await expect(
+    page.getByRole("table", { name: "Páginas del espacio" }).getByRole("row"),
+  ).toHaveCount(2);
+
+  await page.getByRole("button", { name: /Más acciones.*Metas del trimestre/ }).click();
+  await page.getByRole("menuitem", { name: "Borrar" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Borrar" }).click();
+  await expect(page.getByText("Todavía no hay páginas")).toBeVisible();
+  for (const place of [HOME, `${HOME}/pages/new`]) {
+    await page.goto(place);
+    await expect(offer(page)).toBeVisible();
+    await expect(page.getByText(LEFTOVER)).toBeVisible();
+  }
 });
 
 test("the page just made is already in the menu, and the bar above says where one is", async ({

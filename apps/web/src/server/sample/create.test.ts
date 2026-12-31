@@ -36,9 +36,10 @@ import {
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { LOCALES } from "@/i18n/locales";
+import { emptyPageDocument } from "@/lib/page-editor/document";
 import { INSTALLED_WIDGETS } from "@/widgets-generated/server";
 import type { DatasetDeps } from "../datasets";
-import { listPages, pageDatasetUsages } from "../pages";
+import { createPage, deletePage, listPages, pageDatasetUsages } from "../pages";
 import { fingerprintKey, runQuery } from "../query-run";
 import { STORED_SECRETS_PURPOSE } from "../secrets";
 import { ShapeRunner } from "../shape-runner";
@@ -48,6 +49,7 @@ import { buildWidgetRegistry } from "../widgets";
 import { SAMPLE_CONTENT } from "./content";
 import { createSample, type SampleDeps } from "./create";
 import { sampleDates, sampleFile } from "./file";
+import { findSample } from "./find";
 
 const COMPILED = await compiledWorker(SHAPE_WORKER);
 const NOW = new Date("2031-05-13T15:00:00Z");
@@ -130,6 +132,9 @@ async function person(role: string): Promise<Actor> {
   return addMember(db, workspaceId, user.id, role);
 }
 
+/** With two weeks of sales: what is looked at does not depend on how much the file brings. */
+const short = (): SampleDeps => ({ ...deps, weeks: 2 });
+
 /** What the workspace has of each thing the sample creates. */
 async function left() {
   const [connections, datasets, uploads, tables, pages] = await Promise.all([
@@ -201,15 +206,34 @@ describe("creating the sample", () => {
     );
   });
 
-  it("a second one takes other names and touches nothing of the first", async () => {
-    // The names do not depend on how much the file brings.
-    const short: SampleDeps = { ...deps, weeks: 2 };
-    const first = await createSample(short, owner, { workspaceId, locale: "en" });
-    const second = await createSample(short, owner, { workspaceId, locale: "en" });
-    expect([first.pageSlug, second.pageSlug]).toEqual([
-      "goals-this-quarter",
-      "goals-this-quarter-2",
+  it("asked for twice, the second answer is the page of the first and nothing is added", async () => {
+    const first = await createSample(short(), owner, { workspaceId, locale: "es" });
+    const before = await left();
+    const second = await createSample(short(), owner, { workspaceId, locale: "en" });
+    expect(second).toEqual(first);
+    expect(await left()).toEqual(before);
+  });
+
+  it("two asked for at once leave a single one", async () => {
+    const ask = () => createSample(short(), owner, { workspaceId, locale: "es" });
+    const [one, other] = await Promise.all([ask(), ask()]);
+    expect(one).toEqual(other);
+    const found = await left();
+    expect(found.pages.map((page) => page.slug)).toEqual([one.pageSlug]);
+    expect([found.connections, found.datasets, found.tables].map((list) => list.length)).toEqual([
+      1, 1, 1,
     ]);
+  });
+
+  it("with its page deleted, another one takes other names and touches nothing of the first", async () => {
+    const first = await createSample(short(), owner, { workspaceId, locale: "en" });
+    const [page] = (await left()).pages;
+    if (!page) throw new Error("no page");
+    await deletePage(deps.pages, owner, { workspaceId, pageId: page.id });
+    expect(await findSample(db, workspaceId)).toEqual({ pageSlug: null });
+    const second = await createSample(short(), owner, { workspaceId, locale: "en" });
+    // A deleted page leaves its address free.
+    expect(second).toEqual(first);
     const found = await left();
     expect(found.connections.map((c) => c.name).sort()).toEqual([
       "Sample: made-up sales",
@@ -220,6 +244,16 @@ describe("creating the sample", () => {
       "sample_sales_2",
     ]);
     expect(found.pages.every((page) => page.published !== null)).toBe(true);
+    expect(await findSample(db, workspaceId)).toEqual(second);
+  });
+
+  it("a page of somebody's own with that name is not the sample", async () => {
+    const mine = { workspaceId, name: "Metas del trimestre", slug: "metas-del-trimestre" };
+    await createPage(deps.pages, owner, { ...mine, document: emptyPageDocument(mine.name) });
+    expect(await findSample(db, workspaceId)).toBeNull();
+    const { pageSlug } = await createSample(short(), owner, { workspaceId, locale: "es" });
+    expect(pageSlug).toBe("metas-del-trimestre-2");
+    expect(await findSample(db, workspaceId)).toEqual({ pageSlug });
   });
 
   it("if a step fails, nothing is left halfway and the error is the one of that step", async () => {

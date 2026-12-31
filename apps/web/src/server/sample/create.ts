@@ -28,8 +28,9 @@ import {
 import { completeUpload, type FileDeps, loadUpload, putPart, startUpload } from "../files";
 import { createPage, deletePage, type PageDeps, publishPageVersion } from "../pages";
 import { sampleConnectorId } from "./connector";
-import { SAMPLE_CONTENT, type SampleContent } from "./content";
+import { SAMPLE_CONTENT, type SampleContent, sampleFileName } from "./content";
 import { sampleDates, sampleFile } from "./file";
+import { findSample } from "./find";
 import { sampleDefinition, samplePage, sampleQuery, sampleTypes } from "./page";
 
 export interface SampleDeps {
@@ -68,7 +69,17 @@ async function withFreeName<T>(
   }
 }
 
-/** Creates the sample and returns the address of its page, already published. */
+/** Somebody who asked at the same time finished first: theirs is the sample. */
+class AnotherFinishedFirst extends Error {
+  constructor(readonly pageSlug: string) {
+    super("Another sample finished first");
+  }
+}
+
+/**
+ * Creates the sample and returns the address of its page, already published. If the workspace has it
+ * already, it is that one: asking twice leaves no second copy.
+ */
 export async function createSample(
   deps: SampleDeps,
   actor: Actor,
@@ -83,6 +94,8 @@ export async function createSample(
   if (connectorId === undefined) {
     throw new AppError("not_found", "No installed connector takes a CSV file");
   }
+  const already = await findSample(deps.files.db, workspaceId);
+  if (already !== null && already.pageSlug !== null) return { pageSlug: already.pageSlug };
   const [space] = await deps.files.db
     .select({
       timezone: workspace.timezone,
@@ -111,7 +124,7 @@ export async function createSample(
     );
     const source = { workspaceId, connectionId: connection.id };
     undo.push(() => deleteConnection(deps.files, actor, source));
-    const uploadId = await uploadFile(deps.files, actor, source, `${words.table}.csv`, bytes);
+    const uploadId = await uploadFile(deps.files, actor, source, sampleFileName(words), bytes);
     // The name of a table belongs to the whole workspace, not to its connection.
     const table = await withFreeName("table_taken", async (attempt) => {
       const name = attempt === 1 ? words.table : `${words.table}_${attempt}`;
@@ -146,8 +159,10 @@ export async function createSample(
     });
     await saveVersion(deps.datasets, actor, { ...target, publish: true });
 
-    const created = await withFreeName("slug_taken", (attempt) =>
-      createPage(deps.pages, actor, {
+    const created = await withFreeName("slug_taken", async (attempt) => {
+      const other = await findSample(deps.files.db, workspaceId);
+      if (other !== null && other.pageSlug !== null) throw new AnotherFinishedFirst(other.pageSlug);
+      return createPage(deps.pages, actor, {
         workspaceId,
         name: content.page,
         slug: numberedSlug(content.pageSlug, attempt),
@@ -155,8 +170,8 @@ export async function createSample(
         icon: "trending-up",
         document: samplePage(content, dates, dataset.id),
         signal,
-      }),
-    );
+      });
+    });
     const page = { workspaceId, pageId: created.page.id };
     undo.push(() => deletePage(deps.pages, actor, page));
     await publishPageVersion(deps.pages, actor, {
@@ -172,6 +187,7 @@ export async function createSample(
         deps.logger.warn("sample.undo_failed", { code: toPublicError(failure).code });
       });
     }
+    if (error instanceof AnotherFinishedFirst) return { pageSlug: error.pageSlug };
     throw error;
   }
 }
