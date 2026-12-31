@@ -1,4 +1,18 @@
 {
+  "0.4.0": {
+    "en": [
+      { "title": "Editor", "text": "lines, tables and figures change from their own panel" },
+      { "title": "Move", "text": "drag a piece to place it or change its size" },
+      { "title": "Undo", "text": "every change of a page can be undone and redone" },
+      { "title": "Filters", "text": "the ones you add already filter the page" }
+    ],
+    "es": [
+      { "title": "Editor", "text": "líneas, tablas y cifras se cambian desde su panel" },
+      { "title": "Mover", "text": "arrastra una pieza para ubicarla o cambiar su tamaño" },
+      { "title": "Deshacer", "text": "cada cambio de una página se deshace y se rehace" },
+      { "title": "Filtros", "text": "los que agregas ya filtran la página" }
+    ]
+  },
   "0.3.1": {
     "en": [
       { "title": "Settings", "text": "saving no longer changes what you had chosen" },

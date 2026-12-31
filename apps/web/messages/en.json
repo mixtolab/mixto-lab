@@ -2927,6 +2927,12 @@
     }
   },
   "pages": {
+    "arrange": {
+      "move": "Move {name}: drag, or use the arrow keys",
+      "resize": "Resize {name}: drag, or use the arrow keys",
+      "untitled": "this widget",
+      "placed": "Column {column}, row {row}: {width} columns wide, {height} rows tall"
+    },
     "filters": {
       "title": "Page filters",
       "filters": "Filters {count} of {total} pieces",
