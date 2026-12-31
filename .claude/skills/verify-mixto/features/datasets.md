@@ -8,6 +8,8 @@ as a version and published.
 - `list`: the workspace's datasets, by folder.
 - `create`: name, folder and connection.
 - `editor-run`: write the query and see its rows.
+- `date-unit`: review the first draft run and confirm, change or skip the period for each date.
+  Edit or clear it later in Columns (ADR 0335).
 - `versions`: save a draft, save a version and publish it.
 - `tabs`: parameters, columns, cache, runs, versions and data. In `columns`, a currency one can
   choose its own and a number one, its unit.
@@ -38,6 +40,13 @@ First: the connection "Ventas de prueba" from [connections](connections.md), ove
   `V manejar --como ana abrir ruta=/w/espacio-de-prueba/datasets + clic rol=link "nombre=Pedidos del mes" parcial=si + llenar rol=textbox nombre=@datasets.editor.label "valor=select id, nombre, monto from pedidos_de_prueba order by id" + clic rol=button nombre=@datasets.run.button + ver "texto=Cliente inventado 1" + clic rol=button nombre=@datasets.actions.saveVersion + llenar dentro-rol=form dentro-nombre=@datasets.saveVersion.title etiqueta=@datasets.saveVersion.note "valor=Primera versión" + marcar dentro-rol=form dentro-nombre=@datasets.saveVersion.title etiqueta=@datasets.saveVersion.publish + clic dentro-rol=form dentro-nombre=@datasets.saveVersion.title rol=button nombre=@datasets.saveVersion.confirm + ver "texto=@datasets.header.published{number=1}" parcial=si + recargar + ver "texto=@datasets.header.published{number=1}" parcial=si`
   The rows are shown, and the published version is still there on reload.
 - **Second view.** `V base "select number from dataset_version"` gives version 1.
+- **Confirm a date unit on a phone.** Use a new dataset for each run.
+  `V manejar --como ana --telefono abrir ruta=/w/espacio-de-prueba/datasets + clic rol=link nombre=@datasets.list.new + llenar etiqueta=@datasets.new.name "valor=Balance diario" + clic rol=button nombre=@datasets.new.create + ver rol=heading "nombre=Balance diario" + llenar rol=textbox nombre=@datasets.editor.label "valor=select date '2028-02-25' + id as fecha, monto from pedidos_de_prueba order by id" + clic rol=button nombre=@datasets.run.button + ver texto=@datasets.dateUnit.reason.day plazo=30 + captura nombre-de-archivo=daily + clic rol=button "nombre=@datasets.dateUnit.confirmFor{column=fecha}" + ver texto=@datasets.notices.dateConfirmed + clic rol=button nombre=@datasets.actions.saveDraft + ver texto=@datasets.notices.draftSaved + recargar + clic rol=tab nombre=@datasets.tabs.columns + ver rol=combobox "nombre=@datasets.dateUnit.question{column=fecha}" + captura nombre-de-archivo=daily-saved`
+  After reload, the daily option is selected. Use `7 * id` instead of `id` in the date expression
+  for the weekly suggestion. For a gap, insert `where id <> 7` before `order by`, check
+  `@datasets.dateUnit.reason.irregular` and choose `@datasets.dateUnit.skipFor{column=fecha}`.
+  After saving, `V base "select definition->'columns'->0->>'dateUnit' from dataset_draft"`
+  shows `day` for the first dataset and null for the skipped choice.
 - **The column of a range.** Over a created dataset, in one batch:
   `V manejar --como ana abrir ruta=/w/espacio-de-prueba/datasets + clic rol=link "nombre=Pedidos del mes" parcial=si + llenar rol=textbox nombre=@datasets.editor.label "valor=select date '2031-03-01' + id as fecha_compra, date '2031-03-01' + id / 3 as fecha_alta, monto from pedidos_de_prueba where date '2031-03-01' + id between {{periodo.from}} and {{periodo.to}} order by id" + clic rol=tab nombre=@datasets.tabs.parameters + clic rol=button "nombre=@datasets.parameters.declare{name=periodo}" + elegir etiqueta=@datasets.parameters.type opcion=date_range + elegir etiqueta=@datasets.parameters.default opcion=fixed + llenar etiqueta=@datasets.parameters.from valor=2031-03-01 + llenar etiqueta=@datasets.parameters.to valor=2031-03-31 + clic rol=tab nombre=@datasets.tabs.results + clic rol=button nombre=@datasets.run.button + ver texto=fecha_alta parcial=si plazo=30 + clic rol=tab nombre=@datasets.tabs.parameters + elegir etiqueta=@datasets.parameters.rangeColumn opcion=fecha_compra + captura nombre-de-archivo=columna-del-rango`
   The list offers `fecha_compra` and `fecha_alta`, not `monto`. Second view, after saving the

@@ -285,6 +285,33 @@ describe("la matriz de permisos", () => {
   });
 });
 
+it("date review offers no hint for a hidden or masked date, or outside the requested columns", async () => {
+  const { owner, datasetId, workspaceId } = world.own;
+  const agent = await agentOf(owner);
+  const review = (columns?: string[]) =>
+    agent.call("query_dataset", { dataset: datasetId, reviewDates: true, columns });
+  expect((await review(["parcela"])).data).toMatchObject({ dateSuggestions: [] });
+  const original = [
+    { column: "encargado", class: "sensitive" as const },
+    { column: "nota", class: "hidden" as const },
+  ];
+  const target = { workspaceId, datasetId, rows: [] };
+  try {
+    for (const classification of ["sensitive", "hidden"] as const) {
+      await setDatasetAccess({ db }, owner, {
+        ...target,
+        columns: [...original, { column: "dia", class: classification }],
+      });
+      const reply = await review();
+      expect(reply.ok).toBe(true);
+      if (classification === "hidden") expect(reply.data).not.toHaveProperty("dateSuggestions");
+      else expect(reply.data).toMatchObject({ dateSuggestions: [] });
+    }
+  } finally {
+    await setDatasetAccess({ db }, owner, { ...target, columns: original });
+  }
+});
+
 describe("las columnas sensibles", () => {
   it("la dueña las ve en la app y su agente no, sin importar quién llenó la caché", async () => {
     const { owner, datasetId } = world.own;

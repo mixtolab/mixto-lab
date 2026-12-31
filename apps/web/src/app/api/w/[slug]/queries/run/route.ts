@@ -29,6 +29,7 @@ export async function POST(request: Request, { params }: Params) {
       confirmRead: body.confirmRead,
       origin: "editor",
       signal: request.signal,
+      reviewDates: !("skipDateReview" in body && body.skipDateReview),
     });
     return respond(runResultSchema, result);
   });

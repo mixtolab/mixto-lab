@@ -1163,6 +1163,7 @@
       "reload": "Load again"
     },
     "notices": {
+      "dateConfirmed": "Choice added to the draft. You can change it in Columns.",
       "draftSaved": "Draft saved.",
       "versionSaved": "Version {number} saved.",
       "versionUnchanged": "The draft is the same as version {number}: no new one was created.",
@@ -1383,6 +1384,31 @@
         "binary": "binary"
       }
     },
+    "dateUnit": {
+      "check": "Check all dates once to suggest what each row covers",
+      "question": "What does each row cover for {column}?",
+      "none": "No unit chosen",
+      "day": "One row per day",
+      "week": "One row per week",
+      "month": "One row per month",
+      "quarter": "One row per quarter",
+      "year": "One row per year",
+      "confirm": "Confirm",
+      "skip": "Skip",
+      "confirmFor": "Confirm for {column}",
+      "skipFor": "Skip {column}",
+      "impact": "When you publish, all pages will use this choice for comparisons unless the chart or a control sets its own unit.",
+      "reason": {
+        "day": "There is a date for every day. Confirm to use this suggestion.",
+        "week": "The dates are a week apart. Confirm only if each date represents the whole week.",
+        "tooFew": "There are fewer than four different dates. Choose a unit if you know it.",
+        "irregular": "The dates have gaps or different intervals. No unit suggested.",
+        "missing": "Some dates are missing. No unit suggested.",
+        "time": "These dates include times. Choose a unit if each row covers a whole period.",
+        "ambiguous": "Give each date column a unique name to choose a unit for {column}.",
+        "unavailable": "We couldn’t check all dates. You can choose a unit or continue without one."
+      }
+    },
     "columns": {
       "none": "No result has been measured yet. When you run the query, its columns are kept here.",
       "name": "Column",
@@ -1580,6 +1606,7 @@
       },
       "columnAdjusted": "{name} changed in {fields}",
       "columnFields": {
+        "dateUnit": "the period per row",
         "label": "the label",
         "format": "the format",
         "decimals": "the decimals",

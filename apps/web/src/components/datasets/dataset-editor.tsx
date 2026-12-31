@@ -43,6 +43,7 @@ import { helpText } from "@/lib/source-help";
 import { AccessPanel } from "./access-panel";
 import { CachePolicyForm } from "./cache-policy-form";
 import { ColumnsPanel } from "./columns-panel";
+import { DateReview, withDateUnit } from "./date-unit";
 import { DetailsForm } from "./details-form";
 import {
   EstimateNotice,
@@ -128,6 +129,11 @@ export function DatasetEditor({
   const [versions, setVersions] = useState<VersionSummaryDto[]>(initial.versions);
   const [query, setQuery] = useState(initial.draft.query);
   const [definition, setDefinition] = useState<DatasetDefinition>(initial.draft.definition);
+  const [reviewDates, setReviewDates] = useState(true);
+  const [review, setReview] = useState<{
+    query: string;
+    suggestions: NonNullable<RunResponseDto["dateSuggestions"]>;
+  } | null>(null);
   const [revision, setRevision] = useState(initial.draft.revision);
   const [saved, setSaved] = useState(() => ({
     query: initial.draft.query,
@@ -155,6 +161,7 @@ export function DatasetEditor({
   const [savingVersion, setSavingVersion] = useState(false);
   const [pendingRestore, setPendingRestore] = useState<VersionSummaryDto | null>(null);
   const [runSource, setRunSource] = useState<"draft" | "published">("draft");
+  const offerReview = !versions.length && !definition.columns.length && runSource === "draft";
   /** The parameters of the published version, which are those that hold on running it. */
   const [publishedParameters, setPublishedParameters] = useState<{
     versionId: string;
@@ -603,7 +610,10 @@ export function DatasetEditor({
               onJob: (jobId) => setBackground({ jobId }),
               signal: controller.signal,
             })
-          : await client.run(request, controller.signal);
+          : await client.run(
+              offerReview && reviewDates ? request : { ...request, skipDateReview: true },
+              controller.signal,
+            );
       if (!response.ok) {
         // The engine asks to confirm the read: nothing ran. What it said is shown and it waits.
         if (response.confirm) return setPending({ mode, ask: response.confirm });
@@ -627,6 +637,14 @@ export function DatasetEditor({
         runSource === "draft" ? measuredColumns(result.columns, definition.columns) : null;
       if (measured) {
         setRenamedColumns(measured.adjusted);
+        if (offerReview && reviewDates) {
+          const suggestions =
+            result.dateSuggestions ??
+            measured.columns
+              .filter((c) => c.type === "date" || c.type === "datetime")
+              .map((c) => ({ column: c.name, result: "unavailable" as const }));
+          setReview({ query, suggestions });
+        }
         if (JSON.stringify(measured.columns) !== JSON.stringify(definition.columns)) {
           setDefinition((d) => ({ ...d, columns: measured.columns }));
         }
@@ -833,6 +851,17 @@ export function DatasetEditor({
         aria-label={t("run.title")}
         className="flex flex-col gap-3 rounded-theme-large border bg-card p-4 text-card-foreground"
       >
+        {offerReview ? (
+          <label className="flex items-center gap-2 text-body">
+            <input
+              type="checkbox"
+              checked={reviewDates}
+              disabled={running}
+              onChange={(e) => setReviewDates(e.target.checked)}
+            />
+            {t("dateUnit.check")}
+          </label>
+        ) : null}
         <RunParameters parameters={runParameters} inputs={inputs} onChange={setInputs} />
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex flex-col gap-1">
@@ -957,6 +986,45 @@ export function DatasetEditor({
           {tab === "results" ? (
             last ? (
               <>
+                {review?.query === query && runSource === "draft" && !versions.length ? (
+                  <div className="mb-3 flex flex-col gap-2">
+                    {review.suggestions.map((suggestion, index) => {
+                      const column = definition.columns.find((c) => c.name === suggestion.column);
+                      if (
+                        column?.dateUnit ||
+                        (column && column.type !== "date" && column.type !== "datetime")
+                      )
+                        return null;
+                      if (
+                        suggestion.result === "ambiguous" &&
+                        review.suggestions.findIndex((s) => s.column === suggestion.column) !==
+                          index
+                      )
+                        return null;
+                      return (
+                        <DateReview
+                          key={suggestion.column}
+                          suggestion={suggestion}
+                          onChoose={(value) => {
+                            if (value) {
+                              setNotice({ kind: "ok", key: "dateConfirmed" });
+                              setDefinition((d) => ({
+                                ...d,
+                                columns: d.columns.map((c) =>
+                                  c.name === suggestion.column ? withDateUnit(c, value) : c,
+                                ),
+                              }));
+                            }
+                            setReview({
+                              ...review,
+                              suggestions: review.suggestions.filter((s) => s !== suggestion),
+                            });
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                ) : null}
                 <StaleNotice last={last} />
                 <ResultsGrid columns={last.columns} rows={last.rows} truncated={last.truncated} />
               </>

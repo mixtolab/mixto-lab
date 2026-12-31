@@ -111,6 +111,7 @@ export function mergeMeasuredColumns(
     return {
       ...column,
       label: old.label,
+      ...(old.type === column.type && old.dateUnit !== undefined ? { dateUnit: old.dateUnit } : {}),
       // Decimals are only valid with a number format: without it, they leave with the format.
       decimals: format !== null && isNumberFormat(format) ? old.decimals : null,
       // Currency and unit belong to their format: without it, they leave with it.

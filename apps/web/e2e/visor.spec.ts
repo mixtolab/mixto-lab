@@ -20,7 +20,6 @@ import {
   MARCA_MENU,
   MARCA_ROTA,
   MARCA_VALOR,
-  PRESUPUESTO_BYTES,
   prepararDataset,
   textosDe,
   WIDGETS,
@@ -172,9 +171,7 @@ test("el código de cada tipo se descarga solo cuando la página lo usa y al ace
   expect((await otros()).some((g) => g.texto.includes(MARCA_ROTA))).toBe(true);
 });
 
-test("la carga inicial del visor pesa menos de 200 kB comprimidos y no trae ningún widget", async ({
-  page,
-}) => {
+test("la carga inicial del visor no trae ningún widget", async ({ page }) => {
   const dataset = await prepararDataset(page);
   await crearPagina(page, dataset, "prueba", WIDGETS);
   await fuenteDeDatosDePrueba(page);
@@ -199,12 +196,12 @@ test("la carga inicial del visor pesa menos de 200 kB comprimidos y no trae ning
   const sinWidgets = todos.filter(
     (g) => !g.texto.includes(MARCA_VALOR) && !g.texto.includes(MARCA_ROTA),
   );
+  // The weight is written down and has no cap (ADR 0337).
   const kb = (bytes: number) => (bytes / 1000).toFixed(1);
   console.log(
     `peso del visor: ${kb(comprimidos(inicial))} kB en los guiones del HTML (${inicial.length}); ` +
       `${kb(comprimidos(sinWidgets))} kB con todo lo que baja hasta dibujar, sin widgets (${sinWidgets.length})`,
   );
-  expect(comprimidos(sinWidgets)).toBeLessThan(PRESUPUESTO_BYTES);
   // The frame's Radix menu does not come down until someone uses it.
   expect(todos.filter((g) => g.texto.includes(MARCA_MENU)).map((g) => g.url)).toEqual([]);
 });

@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl";
 import { useMemo } from "react";
 import { inputClass } from "@/components/forms/classes";
 import { parseDocument, writeDocument } from "@/lib/page-editor/document";
+import type { EditorDataset } from "@/lib/page-editor/model";
 import type { PageDataState } from "@/lib/viewer/data-state";
 
 /** A hint for the editor only. This never supplies a unit to the engine. */
@@ -57,6 +58,7 @@ function readPage(text: string): Page | null {
 }
 
 export function ComparisonNotes({
+  datasets,
   written,
   data,
   timeZone,
@@ -65,6 +67,7 @@ export function ComparisonNotes({
 }: {
   /** The page as it is written, saved or not: the preview draws it at once (ADR 0329). */
   written: string;
+  datasets?: readonly EditorDataset[];
   data: PageDataState;
   timeZone: string | undefined;
   disabled: boolean;
@@ -84,6 +87,7 @@ export function ComparisonNotes({
           granularityVariable(binding.params, page.variables)
         )
           return [];
+        const dataset = datasets?.find((d) => d.id === page.datasets[binding.dataset]?.id);
         const results = [
           { extra: null, result: state.data.main },
           ...Object.entries(state.data.extra).map(([extra, result]) => ({ extra, result })),
@@ -91,8 +95,13 @@ export function ComparisonNotes({
         return results.map(({ extra, result }) => {
           const target = extra === null ? binding : binding.extra?.[extra];
           const compare = target?.compare;
+          const range = dataset?.parameters.find(
+            (p) =>
+              p.type === "date_range" && (!compare?.rangeParam || compare.rangeParam === p.name),
+          );
           if (
             !compare ||
+            dataset?.columns.some((c) => c.name === range?.column && c.dateUnit) ||
             compare.unit ||
             compare.against.kind === "measure" ||
             !looksWeekly(result, timeZone)
@@ -133,6 +142,6 @@ export function ComparisonNotes({
           );
         });
       }),
-    [page, data, timeZone, disabled, edit, t, levels],
+    [page, data, datasets, timeZone, disabled, edit, t, levels],
   );
 }

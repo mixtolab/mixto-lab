@@ -1,5 +1,6 @@
 import { defineTool, TOOL_MAX_ROWS } from "@mixto/tools";
 import { z } from "zod";
+import { dateSuggestionDto } from "@/lib/dataset-api";
 import {
   cellOf,
   cellOutput,
@@ -34,6 +35,12 @@ export const tool = defineTool<AgentToolServices>()({
   input: z.strictObject({
     dataset: idInput("a dataset", "list_datasets"),
     params: paramsInput,
+    reviewDates: z
+      .boolean()
+      .optional()
+      .describe(
+        "Check the full dataset once for daily or weekly dates. Suggestions are unconfirmed. Ask the user before declaring a dateUnit.",
+      ),
     columns: z
       .array(z.string().min(1).max(200))
       .min(1)
@@ -45,8 +52,9 @@ export const tool = defineTool<AgentToolServices>()({
     columns: z.array(z.strictObject({ name: z.string(), type: typeOutput, masked: maskedOutput })),
     rows: z.array(z.array(cellOutput)),
     savedCopy: savedCopyOutput,
+    dateSuggestions: z.array(dateSuggestionDto).optional(),
   }),
-  async run({ dataset, params, columns }, { actor, services, signal, maxItems }) {
+  async run({ dataset, params, columns, reviewDates }, { actor, services, signal, maxItems }) {
     const result = await readingData(
       runQuery(services.query, actor, actor.workspaceId, {
         target: { kind: "dataset", datasetId: dataset, source: "published" },
@@ -54,6 +62,7 @@ export const tool = defineTool<AgentToolServices>()({
         origin: "agent",
         agentAnswer: { kind: "rows" },
         signal,
+        reviewDates: reviewDates === true,
       }),
     );
     const picked = pickColumns(result.columns, columns);
@@ -68,6 +77,13 @@ export const tool = defineTool<AgentToolServices>()({
           .slice(0, maxItems ?? TOOL_MAX_ROWS)
           .map((row) => picked.map(({ at }) => cellOf(row[at]))),
         savedCopy: savedCopyOf(result.saved),
+        ...(result.dateSuggestions
+          ? {
+              dateSuggestions: result.dateSuggestions.filter((s) =>
+                picked.some(({ column }) => column.name === s.column && !column.masked),
+              ),
+            }
+          : {}),
       },
       // A result the engine cut has more rows, and it is not known how many.
       total: result.truncated ? null : result.rows.length,
