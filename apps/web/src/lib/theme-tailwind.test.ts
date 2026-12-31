@@ -336,6 +336,24 @@ describe("los widgets no escriben medidas: se mira el CSS que compilan sus clase
     expect(css).toContain("var(--mx-layout-column-min)");
   });
 
+  it("a class that names a radius of the theme is one the theme has", async () => {
+    // One it does not have generates nothing: the corner comes out square and nobody is told.
+    const named = (text: string) =>
+      candidatesIn(text)
+        .map((word) => word.split(":").at(-1) ?? "")
+        .filter((word) => /^rounded(?:-[a-z]{1,2})?-theme(?:-|$)/.test(word));
+    const asked = [
+      ...new Set(
+        [...widgetSources(), ...everything()].flatMap((path) => named(readFileSync(path, "utf8"))),
+      ),
+    ];
+    expect(asked).toContain("rounded-theme-small");
+    expect(named('"p-1 hover:rounded-theme-medium"')).toEqual(["rounded-theme-medium"]);
+    const css = (await newCompiler()).build([...asked, "rounded-theme-medium"]);
+    expect(asked.filter((name) => !exists(css, name))).toEqual([]);
+    expect(exists(css, "rounded-theme-medium")).toBe(false);
+  });
+
   it.each([
     // The previous ones.
     "grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))]",

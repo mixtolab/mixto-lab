@@ -36,6 +36,11 @@ export interface WidgetPanel {
    * code. One the panel can draw does not go here.
    */
   readonly code?: readonly string[] | undefined;
+  /**
+   * The options that are a list with the settings of each field of a slot, in its order, and the
+   * slot. A loose list of them would not say which field each one is of, so it may go in `code`.
+   */
+  readonly byField?: Readonly<Record<string, string>> | undefined;
   /** Options about what it is compared with: they go beside it, and only while it compares. */
   readonly compared?: readonly string[] | undefined;
   /** A shorter name than that of `optionLabels`, which also has to be understood in the code. */
@@ -100,7 +105,9 @@ export type PanelValueControl =
       readonly kind: "choice";
       readonly required: boolean;
       readonly values: readonly string[];
-      readonly fallback: string;
+      /** It may be left without choosing any, and that says something: a name without an icon. */
+      readonly nullable: boolean;
+      readonly fallback: string | null;
     }
   | {
       readonly kind: "number";
@@ -153,8 +160,8 @@ function reader(root: unknown) {
 
 function valueControl(node: Dict, follow: ReturnType<typeof reader>): PanelValueControl | null {
   const required = node.default === undefined;
-  // A number or none: the only choice between shapes a person is offered. It is written in two ways,
-  // depending on whether the number has limits.
+  // A value or none: the only choice between shapes a person is offered. That of a number is written
+  // in two ways, depending on whether the number has limits.
   const shapes = Array.isArray(node.anyOf)
     ? node.anyOf.map(follow)
     : Array.isArray(node.type)
@@ -167,6 +174,9 @@ function valueControl(node: Dict, follow: ReturnType<typeof reader>): PanelValue
     // A text or none, only if leaving it out gives none: then an empty box is not written.
     if (inner?.kind === "text" && node.default === null)
       return { ...inner, required, fallback: "" };
+    // One of a list or none, also only if none is what leaving it out gives.
+    if (inner?.kind === "choice" && !inner.nullable && node.default === null)
+      return { ...inner, required, nullable: true, fallback: null };
     if (inner?.kind !== "number" || inner.nullable) return null;
     return { ...inner, required, nullable: true, fallback: limit(node.default) };
   }
@@ -178,7 +188,7 @@ function valueControl(node: Dict, follow: ReturnType<typeof reader>): PanelValue
     const [first] = values;
     if (first === undefined || values.length !== node.enum.length) return null;
     const fallback = typeof node.default === "string" ? node.default : first;
-    return { kind: "choice", required, values, fallback };
+    return { kind: "choice", required, values, nullable: false, fallback };
   }
   if (node.type === "number" || node.type === "integer") {
     return {
@@ -299,9 +309,14 @@ export function panelMisfits(
   panel.code?.forEach((option, i) => {
     const control = panelControl(version.options, option);
     const known = version.paths.has(option) && !option.includes(".");
-    // Values that go by field have no place without the fields they are of.
-    place(option, known && (control === null || control.kind === "values"), "code", i);
+    // What goes by field has no place without the fields it is of.
+    const byField = control?.kind === "values" || Object.hasOwn(panel.byField ?? {}, option);
+    place(option, known && (control === null || byField), "code", i);
   });
+  for (const [option, slot] of Object.entries(panel.byField ?? {})) {
+    const fits = panelControl(version.options, option)?.kind === "items";
+    if (!fits || !Object.hasOwn(version.slots, slot)) misfit("byField", option);
+  }
   for (const key of ["labels", "add", "slotValues", "empty"] as const) {
     for (const path of Object.keys(panel[key] ?? {})) {
       if (!version.paths.has(path)) misfit(key, path);

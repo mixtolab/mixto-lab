@@ -137,3 +137,23 @@ export const pickRows = (main: WidgetResult, rows: readonly number[]): WidgetRes
     main,
     rows.map((row) => ({ from: row, to: row })),
   ) ?? main;
+
+/** The rows in the order of a measure; the one that gathers the others stays last. */
+export function sortedBy(
+  main: WidgetResult,
+  values: readonly unknown[],
+  down: boolean,
+): readonly number[] {
+  const place = (row: number) => {
+    const known = toNumber(values[row]);
+    return known === null ? null : down ? -known : known;
+  };
+  return main.rows
+    .map((_, row) => row)
+    .sort((a, b) => {
+      if (a === main.restRow || b === main.restRow) return a === main.restRow ? 1 : -1;
+      const [one, other] = [place(a), place(b)];
+      if (one === null || other === null) return Number(one === null) - Number(other === null);
+      return one - other;
+    });
+}

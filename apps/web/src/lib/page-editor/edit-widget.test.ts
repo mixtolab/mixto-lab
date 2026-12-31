@@ -85,6 +85,7 @@ const color: PanelValueControl = {
   kind: "choice",
   required: false,
   values: ["auto", "chart1", "chart2"],
+  nullable: false,
   fallback: "auto",
 };
 const values = (option: string, item: PanelValueControl) => ({

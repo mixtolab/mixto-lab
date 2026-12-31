@@ -325,6 +325,7 @@ const v6: WidgetVersion = {
       { label: t("Minitendencias", "Sparklines"), options: ["showTrend", "smooth"] },
     ],
     code: ["indicators", "members", "steps"],
+    byField: { indicators: "values" },
     labels: {
       showChange: t("Variación", "Change"),
       showTrend: t("Mostrarlas", "Show them"),

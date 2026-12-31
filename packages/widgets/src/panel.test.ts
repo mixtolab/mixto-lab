@@ -108,6 +108,34 @@ describe("the control of an option", () => {
     expect(panelControl(written, "asked")).toBeNull();
   });
 
+  it("is a list that may be left without choosing, when leaving it out gives none", () => {
+    const icon = z.enum(["sun", "snow"]);
+    const written = z.toJSONSchema(
+      z.strictObject({
+        icon: icon.nullable().default(null),
+        named: icon.nullable().default("sun"),
+        asked: icon.nullable(),
+        looks: z.array(z.strictObject({ value: z.string(), icon: icon.nullable().default(null) })),
+      }),
+      { io: "input", target: "draft-2020-12" },
+    );
+    const chosen = {
+      kind: "choice",
+      required: false,
+      values: ["sun", "snow"],
+      nullable: true,
+      fallback: null,
+    };
+    expect(panelControl(written, "icon")).toEqual(chosen);
+    // An item of a list can have it too: without this, the whole list had no control.
+    expect(panelControl(written, "looks")).toMatchObject({
+      kind: "items",
+      fields: { icon: chosen },
+    });
+    expect(panelControl(written, "named")).toBeNull();
+    expect(panelControl(written, "asked")).toBeNull();
+  });
+
   it("says which part of a list item has no value of its own", () => {
     const goals = panelControl(options, "goals");
     expect(goals?.kind === "items" && goals.fields.value).toMatchObject({
@@ -147,6 +175,15 @@ describe("a panel and its type", () => {
     expect(misfits({ code: ["legend"] }, ["source"])).toEqual(["misfit code/0"]);
     expect(misfits({ code: ["names"] })).toEqual(["misfit code/0"]);
     expect(misfits({ code: ["nothing"] })).toEqual(["misfit code/0"]);
+    // A list with the settings of each field of a slot is not one to draw loose; the type says so.
+    const sections = [{ label, options: ["fill", "decimals", "note", "goal"] }];
+    const loose = { sections, code: ["goals"] };
+    expect(misfits(loose)).toEqual(["misfit code/0"]);
+    expect(misfits({ ...loose, byField: { goals: "values" } })).toEqual([]);
+    expect(misfits({ byField: { goals: "nothing", note: "values" } })).toEqual([
+      "misfit byField/goals",
+      "misfit byField/note",
+    ]);
   });
 
   it("do not fit if a list by place goes alone, or something else goes by place", () => {
