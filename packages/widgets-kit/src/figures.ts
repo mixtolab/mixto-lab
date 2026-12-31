@@ -282,6 +282,16 @@ export interface ColumnsTried {
   readonly corner: string | null;
   /** How wide each head needs its column, if it is not that of its text: a name breaks in lines. */
   readonly needs?: readonly number[] | undefined;
+  /** Each column is as wide as the rows it takes; without it, all are as wide. */
+  readonly byRows?: boolean | undefined;
+}
+
+/** How much room the columns need for each one to be as wide as it asks. */
+function roomFor(widths: readonly number[], groups: readonly ColumnGroup[], byRows: boolean) {
+  if (!byRows) return Math.max(0, ...widths) * groups.length;
+  const sizes = groups.map(({ from, to }) => to - from + 1);
+  const all = sizes.reduce((sum, size) => sum + size, 0);
+  return Math.max(0, ...widths.map((width, at) => (width * all) / (sizes[at] ?? 1)));
 }
 
 /** Writes a row of figures with the shape of a column. */
@@ -311,6 +321,8 @@ export interface StripAsked {
   readonly more?:
     | ((groups: readonly ColumnGroup[], row: RowWriter) => readonly PlotRow[])
     | undefined;
+  /** The name of its row says what nothing over it does: with almost no room, it stays. */
+  readonly named?: boolean | undefined;
 }
 
 /** The columns of the figures: all the drawings of a widget share them. */
@@ -672,11 +684,11 @@ function triedView(
   const [, another] = asked;
   const splitFor = (names: readonly string[], least = 0) =>
     splitOf(room, names, margins, least, another ? LONG_NAMES : undefined);
-  for (const { groups, heads, corner, needs } of columns) {
+  for (const { groups, heads, corner, needs, byRows = false } of columns) {
     for (const fit of FITS) {
       const strips = asked.map((strip) => {
         const written = rowsOf(strip, groups, write, environment, t, fit);
-        return fit === "narrow" && !another ? narrowed(written) : written;
+        return fit === "narrow" && !another && !strip.named ? narrowed(written) : written;
       });
       const own = [...strips.flatMap(({ above }) => above).map(nameOf), ...beside];
       const all = [...own, ...strips.flatMap(({ below }) => below).map(nameOf)];
@@ -700,7 +712,7 @@ function triedView(
         const figure = Math.max(0, ...figures.map(room.widthOf));
         return Math.max(named, figure + COLUMN_AIR[fit] * 2);
       });
-      const least = Math.max(0, ...widths) * groups.length;
+      const least = roomFor(widths, groups, byRows);
       const split = names.find(({ start, end }) => room.width - start - end >= least);
       if (split) return { split, groups, heads, corner, strips };
     }
