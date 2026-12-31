@@ -1,10 +1,17 @@
 /** What is said of a column when it is pointed at (ADR 0335). */
-import type { Writers } from "@mixto/widgets-kit/numbers";
-import { oneForm, toNumber } from "@mixto/widgets-kit/numbers";
-import { type CardLine, PlotCard, toneOf } from "@mixto/widgets-kit/plot-columns";
-import { useTranslations } from "next-intl";
-import { amountOf, type Contrast, rankOf, type ShownLine } from "./figures";
-import type { LineOptions } from "./options";
+
+import type { Differences, GoodWhen, ValueForm } from "./choices";
+import {
+  amountOf,
+  type Contrast,
+  type FigureTranslate,
+  rankOf,
+  type SharedTranslate,
+  type ShownLine,
+} from "./figures";
+import type { Writers } from "./numbers";
+import { oneForm, toNumber } from "./numbers";
+import { type CardLine, PlotCard, toneOf } from "./plot-columns";
 
 export function Pointed({
   row,
@@ -13,18 +20,30 @@ export function Pointed({
   contrast,
   chosen,
   write,
+  t,
+  shared,
+  note,
+  block,
 }: {
   row: number;
   /** The name of the column, whole. */
   title: string;
   lines: readonly ShownLine[];
-  /** What the only line there is goes against. */
+  /** What the only one there is goes against. */
   contrast: Contrast | null;
-  chosen: LineOptions;
+  chosen: {
+    readonly form: ValueForm;
+    readonly differences: Differences;
+    readonly goodWhen: GoodWhen;
+  };
   write: Writers;
+  t: FigureTranslate;
+  shared: SharedTranslate;
+  /** What is said at the end; without it, its place among all. */
+  note?: string | null | undefined;
+  /** Its values are areas and not strokes: the same as their swatches. */
+  block?: boolean | undefined;
 }) {
-  const t = useTranslations("widgets.lineChart");
-  const shared = useTranslations("widgets.shared");
   const { differences, goodWhen } = chosen;
   // A figure and what it differs by are written the same way: both abbreviated, or neither.
   const form = oneForm(
@@ -41,6 +60,7 @@ export function Pointed({
       name: goesOn && lines.length === 1 ? t("projection") : now,
       text: write.value(line.column, form)(goesOn ? projected : value),
       swatch: line.swatch ?? "bg-chart-1",
+      block,
       strong: !goesOn,
     };
   });
@@ -84,7 +104,7 @@ export function Pointed({
               tone: toneAloud(toneOf(change?.change ?? null, goodWhen)),
             }
       }
-      note={rank && t("rank", { ...rank })}
+      note={note === undefined ? rank && t("rank", { ...rank }) : note}
     />
   );
 }

@@ -8,6 +8,22 @@
 export const GOOD_WHEN = ["up", "down", "neither"] as const;
 export type GoodWhen = (typeof GOOD_WHEN)[number];
 
+/** Where the figures of a chart go: on an axis at the side, or each one with its point, in columns. */
+export const FIGURES = ["axis", "columns"] as const;
+export type Figures = (typeof FIGURES)[number];
+
+/** What is said large over a chart: nothing, its total or its last value. */
+export const HEADLINES = ["none", "total", "last"] as const;
+export type Headline = (typeof HEADLINES)[number];
+
+/** All the measures at once, or one at a time: whoever looks chooses which. */
+export const MEASURES = ["together", "single"] as const;
+export type Measures = (typeof MEASURES)[number];
+
+/** How much each value differs from what it is compared with. */
+export const DIFFERENCES = ["none", "amount", "percent", "both"] as const;
+export type Differences = (typeof DIFFERENCES)[number];
+
 /** The shape of the value. `auto` is the one the dataset column brings. */
 export const FORMATS = ["auto", "number", "percent", "currency"] as const;
 export type FormatChoice = (typeof FORMATS)[number];

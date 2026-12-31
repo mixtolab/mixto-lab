@@ -1,7 +1,7 @@
 /**
- * What a line says in figures (ADR 0335): its value in each column, what it is compared with and by
- * how much it differs. It writes nothing on the screen: `component.tsx` lays it out, and with what
- * the person who builds the page chose, never with what the data is about.
+ * What a chart says in figures (ADR 0335 and 0336): its value in each column, what it is compared
+ * with and by how much it differs. It writes nothing on the screen: each type lays it out, and with
+ * what the person who builds the page chose, never with what the data is about.
  */
 import {
   calendarWriter,
@@ -11,8 +11,8 @@ import {
   type ValueFormat,
 } from "@mixto/core/format";
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
-import { chartShape } from "@mixto/widgets-kit/chart-shape";
-import type { GoodWhen, ValueForm } from "@mixto/widgets-kit/choices";
+import { chartShape, largestOf } from "./chart-shape";
+import type { Differences, GoodWhen, ValueForm } from "./choices";
 import {
   type ColumnGroup,
   canGather,
@@ -22,7 +22,7 @@ import {
   gather,
   gatherPair,
   sizesOf,
-} from "@mixto/widgets-kit/columns";
+} from "./columns";
 import {
   comparedValue,
   decimalsIn,
@@ -30,7 +30,7 @@ import {
   toDecimals,
   toNumber,
   type Writers,
-} from "@mixto/widgets-kit/numbers";
+} from "./numbers";
 import {
   type FigureTone,
   nameWidth,
@@ -39,9 +39,19 @@ import {
   type PlotRoom,
   type PlotRow,
   toneOf,
-} from "@mixto/widgets-kit/plot-columns";
-import type { SeriesPart } from "@mixto/widgets-kit/series";
-import type { Differences } from "./options";
+} from "./plot-columns";
+import type { SeriesPart } from "./series";
+
+/** Writes the texts of the figures (`widgets.figures`): the kit does not know the language. */
+export type FigureTranslate = (
+  key: "headline" | "now" | "projection" | "difference" | "rank",
+  values?: Record<string, string | number>,
+) => string;
+/** The same for what every widget says (`widgets.shared`). */
+export type SharedTranslate = (
+  key: "points" | "tone.good" | "tone.bad",
+  values?: Record<string, string>,
+) => string;
 
 /** A measure of the result, row by row. */
 export interface Measure {
@@ -203,26 +213,52 @@ export function rankOf(values: readonly unknown[], row: number): Rank | null {
 interface RowShape {
   readonly shape: ValueFormat | null;
   readonly unit: string | undefined;
+  /** What each figure is divided by: in thousands, said in the name of the row. */
+  readonly by: number;
 }
+
+const THOUSAND = 1000;
+/** From this size on, in thousands, a decimal says nothing that is read in a narrow column. */
+const WHOLE_THOUSANDS = 100 * THOUSAND;
+/** And from this one, where not even a decimal fits: the column still says it whole when pointed at. */
+const NARROW_THOUSANDS = 10 * THOUSAND;
 
 export function rowShape(
   column: WidgetColumn | undefined,
   form: ValueForm,
   figures: readonly unknown[],
   { currency, locale }: FormatEnvironment,
+  thousands?: ((unit: string | undefined) => string) | undefined,
+  wholeFrom: number = WHOLE_THOUSANDS,
 ): RowShape {
-  const largest = figures.reduce<number>((top, v) => Math.max(top, Math.abs(toNumber(v) ?? 0)), 0);
+  const plain = unitApart(column, form, figures, { currency, locale });
+  const { shape, unit } = plain;
+  if (!thousands || shape?.kind !== "number" || shape.compact) return plain;
+  const largest = largestOf(figures.map((value) => toNumber(value) ?? 0));
+  if (largest < THOUSAND) return plain;
+  const decimals = largest < wholeFrom ? 1 : 0;
+  return { shape: { ...shape, decimals }, unit: thousands(unit), by: THOUSAND };
+}
+
+function unitApart(
+  column: WidgetColumn | undefined,
+  form: ValueForm,
+  figures: readonly unknown[],
+  { currency, locale }: Pick<FormatEnvironment, "currency" | "locale">,
+): RowShape {
+  const largest = largestOf(figures.map((value) => toNumber(value) ?? 0));
   const shape = chartShape(column, form, largest);
   if (shape?.kind === "number" && shape.unit !== undefined) {
-    return { shape: { ...shape, unit: undefined }, unit: shape.unit };
+    return { shape: { ...shape, unit: undefined }, unit: shape.unit, by: 1 };
   }
-  if (shape?.kind !== "currency") return { shape, unit: undefined };
+  if (shape?.kind !== "currency") return { shape, unit: undefined, by: 1 };
   const own = shape.currency ?? currency;
-  if (own === undefined) return { shape, unit: undefined };
+  if (own === undefined) return { shape, unit: undefined, by: 1 };
   const decimals = shape.decimals ?? (shape.compact ? null : currencyDecimals(own));
   return {
     shape: { kind: "number", decimals, compact: shape.compact },
     unit: currencySign(own, locale),
+    by: 1,
   };
 }
 
@@ -236,7 +272,27 @@ export interface ShownLine extends Measure {
   readonly swatch: string | undefined;
   /** What goes on where the line ends, in the same thing as it. */
   readonly projected: readonly unknown[] | null;
+  /** What choosing its row does, when it can be chosen. */
+  readonly choose?: PlotRow["choose"];
 }
+
+/** Some columns that can be tried, from the ones that say the most. */
+export interface ColumnsTried {
+  readonly groups: readonly ColumnGroup[];
+  readonly heads: readonly PlotHead[];
+  readonly corner: string | null;
+  /** How wide each head needs its column, if it is not that of its text: a name breaks in lines. */
+  readonly needs?: readonly number[] | undefined;
+}
+
+/** Writes a row of figures with the shape of a column. */
+export type RowWriter = (
+  column: WidgetColumn | undefined,
+  figures: readonly unknown[],
+  toneAt?: ((at: number) => FigureTone | undefined) | undefined,
+  /** The amounts of a difference are written as what they are the difference of. */
+  how?: { readonly withSign?: boolean; readonly like?: readonly unknown[] },
+) => Pick<PlotRow, "unit" | "figures">;
 
 export interface FiguresAsked {
   readonly lines: readonly ShownLine[];
@@ -249,6 +305,12 @@ export interface FiguresAsked {
   readonly form: ValueForm;
   readonly keys: readonly unknown[];
   readonly axis: WidgetColumn | undefined;
+  /** The columns to try, all as wide; without them, one per row or with some days together. */
+  readonly columns?: readonly ColumnsTried[] | undefined;
+  /** The rows of its own a type adds before the differences. */
+  readonly more?:
+    | ((groups: readonly ColumnGroup[], row: RowWriter) => readonly PlotRow[])
+    | undefined;
 }
 
 /** The texts of the rows, in the language of the screen. */
@@ -258,6 +320,10 @@ export interface FigureTexts {
   /** A name whose figures go in percentage points. */
   readonly inPoints: (name: string) => string;
   readonly choose: (name: string) => string;
+  /** What figures in thousands are in: «thousands of $». Without it, they are never cut that way. */
+  readonly thousands?: ((unit: string | undefined) => string) | undefined;
+  /** The sign of the percentages, when it does not fit beside each figure: it goes with the name. */
+  readonly inPercent?: string | undefined;
 }
 
 export interface FiguresView {
@@ -328,33 +394,47 @@ export function headsOf(
 /** A figure that could not be made is a dash: the reason is long, and it would not fit. */
 const NOTHING = "–";
 
+/**
+ * How the figures are written: whole; in thousands, with their sign in the name of the row; and, if
+ * that does not fit either, with the names cut to leave the room to the columns.
+ */
+const FITS = ["whole", "tight", "narrow"] as const;
+type Fit = (typeof FITS)[number];
+/** The narrowest place, of those the names can take, where a cut one is still told apart. */
+const NARROW_NAMES = 1;
+
 function rowsOf(
   asked: FiguresAsked,
   groups: readonly ColumnGroup[],
   write: Writers,
   environment: FormatEnvironment,
   t: FigureTexts,
+  fit: Fit = "whole",
 ): Pick<FiguresView, "above" | "below"> {
   const { lines, contrasts, chosen, choose, differences, goodWhen, form } = asked;
-  const row = (
-    column: WidgetColumn | undefined,
-    figures: readonly unknown[],
-    toneAt: (at: number) => FigureTone | undefined,
-    // The amounts of a difference are written as what they are the difference of.
-    { withSign = false, like = figures }: { withSign?: boolean; like?: readonly unknown[] } = {},
-  ) => {
-    const { shape, unit } = rowShape(column, form, like, environment);
+  const row: RowWriter = (column, figures, toneAt, { withSign = false, like = figures } = {}) => {
+    const { shape, unit, by } = rowShape(
+      column,
+      form,
+      like,
+      environment,
+      fit === "whole" ? undefined : t.thousands,
+      fit === "narrow" ? NARROW_THOUSANDS : WHOLE_THOUSANDS,
+    );
     const text = write.inShape(withSign ? signed(shape) : shape);
     return {
       unit,
-      figures: figures.map(
-        (value, at): PlotFigure => ({
-          text: toNumber(value) === null ? NOTHING : text(value),
-          tone: toNumber(value) === null ? "quiet" : toneAt(at),
-        }),
-      ),
+      figures: figures.map((value, at): PlotFigure => {
+        const known = toNumber(value);
+        return known === null
+          ? { text: NOTHING, tone: "quiet" }
+          : { text: text(by === 1 ? value : known / by), tone: toneAt?.(at) };
+      }),
     };
   };
+  /** In a narrow column the sign of the percentages goes once, in the name of their row. */
+  const bare = fit !== "whole" && t.inPercent !== undefined;
+  const unsigned = (text: string) => (bare ? text.replace(/[\s\u00a0\u202f]*%/, "") : text);
   const above = lines.map((line): PlotRow => {
     const { projected } = line;
     const goesOn = (at: number) =>
@@ -368,6 +448,7 @@ function rowsOf(
       name: line.name,
       swatch: line.swatch,
       strong: true,
+      choose: line.choose,
       ...row(
         line.column,
         groups.map((group) => gather(line.column, values, group)),
@@ -377,8 +458,9 @@ function rowsOf(
     };
   });
   const [line, another] = lines;
+  const below: PlotRow[] = [...(asked.more?.(groups, row) ?? [])];
   if (!line || another || contrasts.length === 0 || differences === "none") {
-    return { above, below: [] };
+    return { above, below };
   }
   const pairsOf = (contrast: Contrast) =>
     groups.map((group) => gatherPair(line.column, line.values, contrast.values, group));
@@ -399,7 +481,6 @@ function rowsOf(
           label: t.choose(name),
           run: () => choose(contrast.key),
         };
-  const below: PlotRow[] = [];
   if (differences === "both" && chosen && !inPoints) {
     below.push({ key: "difference", name: t.difference, ...amounts(chosen), strong: true });
   }
@@ -419,8 +500,9 @@ function rowsOf(
     );
     below.push({
       ...common,
+      ...(bare && !inPoints ? { unit: t.inPercent } : {}),
       figures: changes.map(({ change, text }) => ({
-        text: change === null ? NOTHING : text,
+        text: change === null ? NOTHING : unsigned(text),
         tone: contrast.key === chosen?.key ? toneOf(change, goodWhen) : "quiet",
       })),
     });
@@ -440,6 +522,7 @@ export function figuresView(
   // An instant has no column of its own: how far one is from another is what a time axis says.
   if (axis?.type === "datetime" || lines.length === 0 || room.width === 0) return null;
   const { locale } = environment;
+  if (asked.columns) return triedView(asked, asked.columns, room, write, environment, t);
   const known = new Map<readonly ColumnGroup[], ReturnType<typeof rowsOf>>();
   const rows = (groups: readonly ColumnGroup[]) => {
     const found = known.get(groups) ?? rowsOf(asked, groups, write, environment, t);
@@ -450,12 +533,7 @@ export function figuresView(
   const gathers = lines.every((line) => canGather(line.column));
   // The names do not depend on how many rows go together: they are measured with any of them.
   const all = rows(keys.map((_, at) => ({ from: at, to: at })));
-  const width = nameWidth(
-    room,
-    [...all.above, ...all.below].map(
-      ({ name, unit, swatch }) => `${swatch ? "—— " : ""}${name}${unit ? ` ${unit}` : ""}`,
-    ),
-  );
+  const width = nameWidth(room, [...all.above, ...all.below].map(nameOf));
   const groups = fitGroups({
     count: keys.length,
     width: room.width - width.start,
@@ -474,3 +552,58 @@ export function figuresView(
   if (!groups) return null;
   return { name: width, groups, ...headsOf(asked, groups, write, locale), ...rows(groups) };
 }
+
+/** The air at each side of a figure, and of its head, in columns that are all as wide. */
+const COLUMN_AIR: Readonly<Record<Fit, number>> = { whole: 3, tight: 3, narrow: 2 };
+const HEAD_AIR: Readonly<Record<Fit, number>> = { whole: 3, tight: 3, narrow: 1 };
+
+/**
+ * The names where there is almost no room for them. A row on its own is called as what is said over
+ * it: what is left to say is what its figures are in, and the rows under it are in the same.
+ */
+function narrowed({ above, below }: Pick<FiguresView, "above" | "below">) {
+  const [row, another] = above;
+  if (!row?.unit || another) return { above, below };
+  const { unit } = row;
+  const [first = "", ...rest] = unit;
+  return {
+    above: [{ ...row, name: first.toLocaleUpperCase() + rest.join(""), unit: undefined }],
+    below: below.map((one) => (one.unit === unit ? { ...one, unit: undefined } : one)),
+  };
+}
+
+/** The first columns whose figures and heads fit, whole or, if not, in thousands. */
+function triedView(
+  asked: FiguresAsked,
+  columns: readonly ColumnsTried[],
+  room: PlotRoom,
+  write: Writers,
+  environment: FormatEnvironment,
+  t: FigureTexts,
+): FiguresView | null {
+  for (const { groups, heads, corner, needs } of columns) {
+    for (const fit of FITS) {
+      const written = rowsOf(asked, groups, write, environment, t, fit);
+      const { above, below } = fit === "narrow" ? narrowed(written) : written;
+      const name =
+        fit === "narrow"
+          ? nameWidth(room, above.map(nameOf), NARROW_NAMES)
+          : nameWidth(room, [...above, ...below].map(nameOf));
+      const each = (room.width - name.start) / groups.length;
+      const fits = groups.every((_, at) => {
+        const head = heads[at];
+        const named =
+          needs?.[at] ?? Math.max(room.widthOf(head?.text ?? ""), room.widthOf(head?.under ?? ""));
+        const figures = [...above, ...below].map((row) => row.figures[at]?.text ?? "");
+        const widest = Math.max(0, ...figures.map(room.widthOf));
+        return each >= Math.max(named + HEAD_AIR[fit] * 2, widest + COLUMN_AIR[fit] * 2);
+      });
+      if (fits) return { name, groups, heads, corner, above, below };
+    }
+  }
+  return null;
+}
+
+/** The name of a row as wide as it is drawn, with its stroke and what its figures are in. */
+const nameOf = ({ name, unit, swatch }: PlotRow) =>
+  `${swatch ? "—— " : ""}${name}${unit ? ` ${unit}` : ""}`;

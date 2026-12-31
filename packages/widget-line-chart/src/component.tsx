@@ -1,25 +1,37 @@
-import { calendarWriter } from "@mixto/core/format";
 import type { WidgetResult, WidgetViewProps } from "@mixto/widgets";
 import { WidgetChart } from "@mixto/widgets-kit/chart";
 import { ACCENTS } from "@mixto/widgets-kit/choices";
 import { dayByDay, isShaded } from "@mixto/widgets-kit/columns";
-import { comparedName, comparedNames } from "@mixto/widgets-kit/compared-name";
+import { comparedNames, periodName } from "@mixto/widgets-kit/compared-name";
 import { ComparisonNote } from "@mixto/widgets-kit/comparison-note";
 import { pointSelection } from "@mixto/widgets-kit/control";
+import {
+  type Contrast,
+  companionsOf,
+  contrastsOf,
+  figuresView,
+  headsOf,
+  measureOf,
+  projectedOf,
+  type ShownLine,
+  summaryOf,
+} from "@mixto/widgets-kit/figures";
+import { Headline, MeasurePicker, type SaidSummary, saySummary } from "@mixto/widgets-kit/headline";
 import { ChartLegend, paletteFill } from "@mixto/widgets-kit/legend";
 import {
   comparisonFailed,
   comparisonPending,
   writers as makeWriters,
-  oneForm,
 } from "@mixto/widgets-kit/numbers";
 import {
+  EDGE_TO_EDGE,
+  PLOT_NOTE as NOTE,
   type PlotChart,
   PlotColumns,
   PlotRuler,
-  toneOf,
   usePlotRoom,
 } from "@mixto/widgets-kit/plot-columns";
+import { Pointed } from "@mixto/widgets-kit/pointed";
 import {
   type NameWithCalculation,
   partsOf,
@@ -32,28 +44,10 @@ import {
 } from "@mixto/widgets-kit/series";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo, useRef, useState } from "react";
-import {
-  amountOf,
-  type Contrast,
-  companionsOf,
-  contrastsOf,
-  figuresView,
-  headsOf,
-  measureOf,
-  projectedOf,
-  type ShownLine,
-  summaryOf,
-} from "./figures";
-import { Headline, MeasurePicker, type SaidSummary } from "./headline";
 import { type LineOptions, readOptions } from "./options";
-import { Pointed } from "./pointed";
 
-const NOTE = "m-0 text-caption text-muted-foreground";
 /** Between the name of a line and the first column. */
 const LEAD_AIR = 8;
-/** The figures and their lines take the cell from one edge to the other. */
-const EDGE_TO_EDGE =
-  "in-data-mx-cell:-mx-card in-data-mx-cell:-mb-card overflow-hidden rounded-b-theme-large";
 
 /** What is drawn: one line per column of `values`, with its projection if it has one. */
 export function linePlan(
@@ -124,6 +118,7 @@ export default function LineChart({
   interactions,
 }: WidgetViewProps<ReactNode>) {
   const t = useTranslations("widgets.lineChart");
+  const f = useTranslations("widgets.figures");
   const shared = useTranslations("widgets.shared");
   const chosen = useMemo(() => readOptions(options), [options]);
   const main = data?.main;
@@ -135,27 +130,10 @@ export default function LineChart({
   const { environment } = format;
 
   /** The names of what the query compares with: beside «vs», and as its line says it. */
-  const period = useMemo(() => {
-    const comparison = main?.comparison;
-    if (!main || !comparison || "failed" in comparison || !chosen.showCompared) return null;
-    const { kind, name } = comparedName(comparison, main, chosen.showPeriods);
-    const dates = chosen.showPeriods ? comparison.periods?.comparison : null;
-    // Of another year it says which: the same days of two years would read the same.
-    const current = comparison.periods?.current.from.slice(0, 4);
-    const range = dates
-      ? calendarWriter(environment.locale).range(
-          dates.from,
-          dates.to,
-          dates.from.slice(0, 4) !== current || dates.to.slice(0, 4) !== current,
-        )
-      : null;
-    if (kind === "measure") return { name, lead: name };
-    const short =
-      kind === "previous_period" || kind === "previous_year"
-        ? t(`against.${kind}`)
-        : (range ?? t("against.other"));
-    return { name: short, lead: range ?? short };
-  }, [main, chosen, environment, t]);
+  const period = useMemo(
+    () => (main && chosen.showCompared ? periodName(main, chosen.showPeriods, write, f) : null),
+    [main, chosen, write, f],
+  );
 
   // Each series with its comparison carries the name of what it is against (ADR 0264).
   const plan = useMemo(() => {
@@ -195,12 +173,12 @@ export default function LineChart({
 
   const texts = useMemo(
     () => ({
-      difference: t("difference"),
+      difference: f("difference"),
       versus: (name: string) => shared("versus", { value: name }),
-      inPoints: (name: string) => t("inPoints", { name }),
+      inPoints: (name: string) => f("inPoints", { name }),
       choose: (name: string) => t("drawContrast", { name }),
     }),
-    [t, shared],
+    [t, f, shared],
   );
   const keys = useMemo(() => (main ? measureOf(main, "axis", 0) : null), [main]);
   // While days are missing it is not said whether a change is good (ADR 0264).
@@ -251,7 +229,7 @@ export default function LineChart({
       const period = contrast?.position === null;
       return {
         ...part,
-        lead: contrast ? (period ? t("now") : part.name) : undefined,
+        lead: contrast ? (period ? f("now") : part.name) : undefined,
         // Only what is chosen is drawn beside it.
         compared: period ? part.compared : undefined,
         comparedLead: period ? (fits(contrast.lead) ? contrast.lead : contrast.name) : undefined,
@@ -262,7 +240,7 @@ export default function LineChart({
       ...planWith(plan, [...parts, ...others]),
       columns: { start: figures.name.start, inset: room.inset },
     };
-  }, [plan, seen, chosen, figures, room, t]);
+  }, [plan, seen, chosen, figures, room, f]);
 
   const { currency } = environment;
   const option = useMemo(
@@ -304,40 +282,24 @@ export default function LineChart({
     const [first, last] = [keys.values[0], keys.values.at(-1)];
     return keys.column?.type === "date" && typeof first === "string" && typeof last === "string"
       ? write.range(first, last)
-      : t("total");
+      : f("total");
   };
   /** What sums up a line, written: its figure, what it is compared with and the change. */
   const say = (part: SeriesPart, contrast: Contrast | null): SaidSummary | null => {
     const own = measureOf(main, part.slot, part.position);
     const summary = summaryOf(own, contrast, how);
     if (!summary) return null;
-    // The figure and what it differs by are written the same way: both abbreviated, or neither.
-    const form = oneForm(chosen.form, [summary.value, summary.pair?.base]);
-    const text = write.value(own.column, form);
-    const { pair } = summary;
-    const change = pair
-      ? write.change(own.column, chosen.form, pair.value, pair.base, contrast?.column)
-      : null;
-    const amount = pair ? amountOf(pair.value, pair.base) : null;
-    const changed =
-      change === null || change.change === null
-        ? null
-        : change.points
-          ? shared("points", { value: change.text })
-          : change.text;
-    return {
+    return saySummary({
       name: part.name,
       when: whenOf(summary.row),
-      single: summary.row !== null,
-      value: summary.value,
-      text,
-      base: pair && contrast ? { text: text(pair.base), name: contrast.name } : null,
-      amount:
-        amount === null || change?.points ? null : write.value(own.column, form, true)(amount),
-      change: changed,
-      tone: toneOf(change?.change ?? null, goodWhen),
-      partial: summary.partial,
-    };
+      own,
+      contrast,
+      summary,
+      form: chosen.form,
+      goodWhen,
+      write,
+      shared,
+    });
   };
   /** The lines that can be looked at one by one, each compared as the one that is seen. */
   const picks = seen.picked
@@ -372,7 +334,7 @@ export default function LineChart({
   const notes = (
     <>
       {projects ? <p className={NOTE}>{t("projected")}</p> : null}
-      {headline?.partial ? <p className={NOTE}>{t("partial")}</p> : null}
+      {headline?.partial ? <p className={NOTE}>{f("partial")}</p> : null}
     </>
   );
   return (
@@ -382,7 +344,7 @@ export default function LineChart({
     >
       <PlotRuler />
       <div className={`flex min-w-0 flex-col gap-1 pb-2 empty:hidden ${edges ? "px-card" : ""}`}>
-        {headline ? <Headline summary={headline} /> : null}
+        {headline ? <Headline summary={headline} t={f} shared={shared} /> : null}
         {!figures && chosen.showLegend && legend.length > 1 ? (
           <ChartLegend
             names={names}
@@ -395,7 +357,7 @@ export default function LineChart({
         {comparisonFailed(main) || (!figures && chosen.showCompared) ? (
           <ComparisonNote result={main} write={write} t={shared} showPeriods={chosen.showPeriods} />
         ) : figures && open ? (
-          <p className={NOTE}>{t("open")}</p>
+          <p className={NOTE}>{f("open")}</p>
         ) : null}
       </div>
       {figures && room ? (
@@ -406,7 +368,7 @@ export default function LineChart({
           groups={figures.groups}
           heads={figures.heads}
           corner={figures.corner}
-          label={t("figures", { series })}
+          label={f("figures", { series })}
           above={figures.above}
           below={figures.below}
           shaded={(row) => isShaded(chosen.shade, keys.values[row])}
@@ -418,6 +380,8 @@ export default function LineChart({
               contrast={figures.shown.length > 1 ? null : seen.contrast}
               chosen={{ ...chosen, goodWhen }}
               write={write}
+              t={f}
+              shared={shared}
             />
           )}
           chart={chart}
@@ -435,6 +399,8 @@ export default function LineChart({
           picks={picks}
           chosen={Math.min(measure, picks.length - 1)}
           onChoose={setMeasure}
+          t={f}
+          shared={shared}
         />
       ) : null}
     </div>

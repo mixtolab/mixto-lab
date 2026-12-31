@@ -6,7 +6,8 @@
  * again.
  */
 import type { LocalizedText } from "@mixto/widgets";
-import type { Abbreviate, Accent, FormatChoice, GoodWhen } from "./choices";
+import type { Abbreviate, Accent, Differences, FormatChoice, GoodWhen, Headline } from "./choices";
+import type { ShadedDays } from "./columns";
 
 const t = (es: string, en: string): LocalizedText => ({ es, en });
 
@@ -31,6 +32,31 @@ export const GOOD_WHEN_VALUE_LABELS = {
   down: t("Que baje", "Going down"),
   neither: t("Ninguna", "Neither"),
 } as const satisfies Record<GoodWhen, LocalizedText>;
+
+/** What is said large over a chart (`HEADLINES`). */
+export const HEADLINE_VALUE_LABELS = {
+  none: t("Ninguna", "None"),
+  total: t("Total, o el último valor si no se suma", "Total, or the last value if not added up"),
+  last: t("Último valor", "Last value"),
+} as const satisfies Record<Headline, LocalizedText>;
+
+/** How much each value differs from what it is compared with (`DIFFERENCES`). */
+export const DIFFERENCES_VALUE_LABELS = {
+  none: t("No", "No"),
+  amount: t("Cantidad", "Amount"),
+  percent: t("Porcentaje", "Percentage"),
+  both: t("Ambas", "Both"),
+} as const satisfies Record<Differences, LocalizedText>;
+
+/** Which days are told apart with a background (`SHADED_DAYS`). */
+export const SHADED_VALUE_LABELS = {
+  none: t("Ninguno", "None"),
+  saturday_sunday: t("Sábado y domingo", "Saturday and Sunday"),
+  friday_saturday: t("Viernes y sábado", "Friday and Saturday"),
+  thursday_friday: t("Jueves y viernes", "Thursday and Friday"),
+  sunday: t("Domingo", "Sunday"),
+  friday: t("Viernes", "Friday"),
+} as const satisfies Record<ShadedDays, LocalizedText>;
 
 /** The accent color, a place in the theme palette (`ACCENTS`). */
 export const ACCENT_VALUE_LABELS = {

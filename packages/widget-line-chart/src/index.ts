@@ -17,7 +17,12 @@ import {
   PERIOD_OPTIONS,
 } from "@mixto/widgets-kit/comparison-schema";
 import { SELECT_EVENT, SELECT_EVENT_DECLARATION } from "@mixto/widgets-kit/control";
-import { GOOD_WHEN_VALUE_LABELS } from "@mixto/widgets-kit/option-labels";
+import {
+  DIFFERENCES_VALUE_LABELS,
+  GOOD_WHEN_VALUE_LABELS,
+  HEADLINE_VALUE_LABELS,
+  SHADED_VALUE_LABELS,
+} from "@mixto/widgets-kit/option-labels";
 import { MAX_SERIES, SERIES_TONES } from "@mixto/widgets-kit/series";
 import {
   ABBREVIATE_VALUE_LABELS,
@@ -276,14 +281,7 @@ const v6: WidgetVersion = {
       axis: t("En un eje", "On an axis"),
       columns: t("Sobre cada punto", "Over each point"),
     },
-    headline: {
-      none: t("Ninguna", "None"),
-      total: t(
-        "Total, o el último valor si no se suma",
-        "Total, or the last value if not added up",
-      ),
-      last: t("Último valor", "Last value"),
-    },
+    headline: HEADLINE_VALUE_LABELS,
     measures: {
       together: t("Todas", "All"),
       single: t(
@@ -291,21 +289,9 @@ const v6: WidgetVersion = {
         "One at a time, each with the gray and dashed ones after it",
       ),
     },
-    differences: {
-      none: t("No", "No"),
-      amount: t("Cantidad", "Amount"),
-      percent: t("Porcentaje", "Percentage"),
-      both: t("Ambas", "Both"),
-    },
+    differences: DIFFERENCES_VALUE_LABELS,
     goodWhen: GOOD_WHEN_VALUE_LABELS,
-    shade: {
-      none: t("Ninguno", "None"),
-      saturday_sunday: t("Sábado y domingo", "Saturday and Sunday"),
-      friday_saturday: t("Viernes y sábado", "Friday and Saturday"),
-      thursday_friday: t("Jueves y viernes", "Thursday and Friday"),
-      sunday: t("Domingo", "Sunday"),
-      friday: t("Viernes", "Friday"),
-    },
+    shade: SHADED_VALUE_LABELS,
   },
   panel: v5.panel && {
     ...v5.panel,

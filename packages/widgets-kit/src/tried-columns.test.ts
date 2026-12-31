@@ -1,0 +1,110 @@
+/** Which columns fit under their figures, and what is given up first when they do not (ADR 0336). */
+import type { WidgetColumn } from "@mixto/widgets";
+import { describe, expect, it } from "vitest";
+import { DEFAULT_FORM } from "./choices";
+import { type ColumnsTried, type Contrast, type FiguresAsked, figuresView } from "./figures";
+import { writers } from "./numbers";
+import type { PlotRoom } from "./plot-columns";
+
+const environment = { locale: "en", timeZone: "UTC", currency: "EUR", weekStart: 1 } as const;
+const write = writers({ environment, reasonText: (reason) => `(${reason})` });
+const column: WidgetColumn = { name: "n", type: "integer", role: "measure", agg: "sum" };
+/** A box of `width`, where each letter takes seven. */
+const roomOf = (width: number): PlotRoom => ({
+  width,
+  inset: 20,
+  names: [64, 80, 96, 112, 128, 144],
+  widthOf: (text) => text.length * 7,
+});
+const texts = {
+  difference: "Difference",
+  versus: (name: string) => `vs ${name}`,
+  inPoints: (name: string) => `${name} (pp)`,
+  choose: (name: string) => `Draw ${name}`,
+  thousands: (unit: string | undefined) => (unit ? `thousands of ${unit}` : "thousands"),
+  inPercent: "%",
+};
+const values = [21400, 20100, 23800, 22950];
+const before: Contrast = {
+  key: "comparison",
+  name: "last year",
+  lead: "last year",
+  position: null,
+  column,
+  values: [19800, 20900, 22100, 22400],
+};
+const each = values.map((_, at) => ({ from: at, to: at }));
+const heads = ["Jan", "Feb", "Mar", "Apr"].map((text) => ({ text, full: text }));
+const rows: ColumnsTried = { groups: each, heads, corner: "2031" };
+const halves: ColumnsTried = {
+  groups: [
+    { from: 0, to: 1 },
+    { from: 2, to: 3 },
+  ],
+  heads: heads.slice(0, 2),
+  corner: null,
+};
+
+function viewIn(width: number, columns: readonly ColumnsTried[] = [rows], of = column) {
+  const asked: FiguresAsked = {
+    lines: [{ key: "own", name: "Trips", swatch: undefined, projected: null, column: of, values }],
+    contrasts: [before],
+    chosen: before,
+    choose: () => {},
+    differences: "both",
+    goodWhen: "up",
+    form: DEFAULT_FORM,
+    keys: ["a", "b", "c", "d"],
+    axis: { name: "month", type: "text", role: "dimension" },
+    columns,
+  };
+  const view = figuresView(asked, roomOf(width), write, environment, texts);
+  return (
+    view && {
+      start: view.name.start,
+      columns: view.groups.length,
+      rows: [...view.above, ...view.below].map(({ name, unit, figures }) => [
+        name,
+        unit,
+        figures[0]?.text,
+      ]),
+    }
+  );
+}
+
+describe("the figures of some columns", () => {
+  it("are written whole where they fit", () => {
+    expect(viewIn(600)?.rows).toEqual([
+      ["Trips", undefined, "21,400"],
+      ["Difference", undefined, "+1,600"],
+      ["vs last year", undefined, "+8%"],
+    ]);
+  });
+
+  it("go in thousands where they do not, and the name says it once", () => {
+    expect(viewIn(250)?.rows).toEqual([
+      ["Trips", "thousands", "21.4"],
+      ["Difference", "thousands", "+1.6"],
+      ["vs last year", "%", "+8"],
+    ]);
+  });
+
+  it("with almost no room the names give up theirs, and never what the figures are in", () => {
+    const view = viewIn(192);
+    expect(view?.rows).toEqual([
+      ["Thousands", undefined, "21"],
+      ["Difference", undefined, "+2"],
+      ["vs last year", "%", "+8"],
+    ]);
+  });
+
+  it("with less than that, other columns are tried, and then there are none", () => {
+    expect(viewIn(150, [rows, halves])?.columns).toBe(2);
+    expect(viewIn(110)).toBeNull();
+  });
+
+  it("the unit goes with the thousands", () => {
+    const energy = { ...column, unit: "kWh" };
+    expect(viewIn(330, [rows], energy)?.rows[0]?.[1]).toMatch(/kWh/);
+  });
+});

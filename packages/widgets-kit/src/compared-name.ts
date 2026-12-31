@@ -31,6 +31,40 @@ export function comparedName(
   return { kind, name: "" };
 }
 
+/** What the query compares with: as it is said after «vs», and whole, with its dates. */
+export interface PeriodName {
+  readonly name: string;
+  readonly lead: string;
+}
+
+/** `null` if the result compares nothing, or could not. */
+export function periodName(
+  main: WidgetResult,
+  showPeriods: boolean,
+  write: Writers,
+  t: (key: "against.previous_period" | "against.previous_year" | "against.other") => string,
+): PeriodName | null {
+  const { comparison } = main;
+  if (comparison === undefined || "failed" in comparison) return null;
+  const { kind, name } = comparedName(comparison, main, showPeriods);
+  if (kind === "measure") return { name, lead: name };
+  const dates = showPeriods ? comparison.periods?.comparison : null;
+  // Of another year it says which: the same days of two years would read the same.
+  const now = comparison.periods?.current.from.slice(0, 4);
+  const range = dates
+    ? write.range(
+        dates.from,
+        dates.to,
+        [dates.from, dates.to].some((day) => day.slice(0, 4) !== now),
+      )
+    : null;
+  const short =
+    kind === "previous_period" || kind === "previous_year"
+      ? t(`against.${kind}`)
+      : (range ?? t("against.other"));
+  return { name: short, lead: range ?? short };
+}
+
 /** Writes the name of a series with what it is compared with (`widgets.shared.comparedName`). */
 export type WriteCompared = (
   key: `comparedName.${ComparedName["kind"]}`,

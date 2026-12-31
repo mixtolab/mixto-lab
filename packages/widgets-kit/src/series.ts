@@ -9,7 +9,7 @@
  * layer with the theme (ADR 0194). The numbers of the axis and the tooltip come from the format
  * function with the shape each axis declares (`valueFormat`).
  */
-import type { ChartOption, ChartPick } from "@mixto/charts";
+import type { BarPieces, ChartOption, ChartPick, RestDrawn } from "@mixto/charts";
 import { resolveFormat, sameMagnitude, type ValueFormat } from "@mixto/core/format";
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
 import { ACCENTS, type Accent, choice, option, type ValueForm } from "./choices";
@@ -146,8 +146,20 @@ export interface SeriesPart {
   readonly color?: Accent | undefined;
   /** On bars without a stack: the colors of up and down, by the side of zero (ADR 0311). */
   readonly bySign?: boolean | undefined;
-  /** On a line, the name its comparison period is drawn with, if the result brings it. */
+  /** With `bySign`: what goes up is bad, and takes the color of going down (ADR 0336). */
+  readonly upIsBad?: boolean | undefined;
+  /** On bars that stand: what each one is measured against and how strong it goes (ADR 0336). */
+  readonly pieces?: BarPieces | undefined;
+  /**
+   * The name its comparison period is drawn with, if the result brings it. On bars, which paint it
+   * in themselves, it is only said when they are pointed at.
+   */
   readonly compared?: string | undefined;
+  /**
+   * On a line: the bars before it already say it in themselves, so it is not drawn and it is only
+   * said when they are pointed at (ADR 0336).
+   */
+  readonly unseen?: boolean | undefined;
   /** In a plot with columns, the name the line says on its first stretch (ADR 0335). */
   readonly lead?: string | undefined;
   /** The same for its comparison, which then goes in gray: with one line, the color says which. */
@@ -174,10 +186,26 @@ export interface SeriesPlan {
   readonly fromZero?: boolean | undefined;
   /** `false`: neither the value axis nor its lines are drawn; the pointer still says each value. */
   readonly showValueAxis?: boolean | undefined;
+  /** How far the value axis goes at least, if whoever builds the page says it (ADR 0336). */
+  readonly reach?: { readonly from: number | null; readonly to: number | null } | undefined;
   /** The plot shares its columns with its figures: how much is before the first one (ADR 0335). */
   readonly columns?: { readonly start: number; readonly inset: number } | undefined;
+  /** The category that gathers the others: what it is called and how its bar goes (ADR 0336). */
+  readonly rest?: { readonly name: string; readonly drawn: RestDrawn | "none" } | undefined;
   /** The lines curve between their points, without going over or under them. */
   readonly smooth?: boolean | undefined;
+}
+
+const ends = ({ from, to }: NonNullable<SeriesPlan["reach"]>) => ({
+  ...(from === null ? {} : { from }),
+  ...(to === null ? {} : { to }),
+});
+
+/** The name of the others, told apart from a value of the column that is called the same. */
+function restName(name: string, keys: readonly unknown[]): string {
+  let own = name;
+  while (keys.some((key) => written(key) === own)) own = `${own} …`;
+  return own;
 }
 
 /** The place of a column in the result, or `-1` if the slot does not have it. */
@@ -252,8 +280,14 @@ export function seriesOption(
     const parsed = typeof key === "string" ? Date.parse(key) : Number.NaN;
     return Number.isFinite(parsed) ? parsed : null;
   });
-  const categories = keys.map((key) =>
-    key === null || key === undefined || key === "" ? NO_CATEGORY : written(key),
+  // The others are not a value of the column: without a name of their own they read as one missing.
+  const restAt = plan.rest && !time ? result.restRow : null;
+  const categories = keys.map((key, row) =>
+    row === restAt
+      ? restName(plan.rest?.name ?? "", keys)
+      : key === null || key === undefined || key === ""
+        ? NO_CATEGORY
+        : written(key),
   );
   const xOf = (index: number) => (time ? instants[index] : categories[index]);
 
@@ -386,7 +420,8 @@ export function seriesOption(
     let last = -1;
     for (const [i, value] of real.entries()) if (value !== null) last = i;
     const tone = {
-      ...(part.tone === "muted" ? { muted: true } : {}),
+      ...(part.unseen ? { compared: true, unseen: true } : {}),
+      ...(part.tone === "muted" || part.unseen ? { muted: true } : {}),
       ...(part.tone === "target" ? { goalLine: true } : {}),
     };
     const curved = plan.smooth && part.type === "line" ? CURVE : {};
@@ -402,14 +437,20 @@ export function seriesOption(
       ...(part.area && part.tone === undefined ? { areaStyle: {} } : {}),
       ...tone,
       ...(part.color === undefined ? {} : { palettePlace: ACCENTS.indexOf(part.color) }),
-      ...(part.bySign && part.stack === null ? { bySign: true } : {}),
+      ...(part.bySign && part.stack === null
+        ? { bySign: true, ...(part.upIsBad ? { upIs: "bad" } : {}) }
+        : {}),
       ...(plan.endValues && part.tone !== "target" ? { lastValue: true } : {}),
       ...(valueFormat ? { valueFormat } : {}),
     };
+    const unplaced = new Set(withoutPlace(order));
+    // Its figure is said, but as long as all the others it would leave each of them without room.
+    if (restAt !== null && plan.rest?.drawn === "none" && part.type === "bar") unplaced.add(restAt);
     const drawn: DrawnSeries = {
       ...base,
+      ...(part.pieces && !plan.horizontal ? { pieces: part.pieces } : {}),
       ...(part.lead === undefined ? {} : { leadName: part.lead }),
-      data: pair(real, withoutPlace(order)),
+      data: pair(real, unplaced),
     };
     if (!firstOnAxis.has(part.valueAxis)) firstOnAxis.set(part.valueAxis, order);
     placed.push(series.length);
@@ -448,6 +489,7 @@ export function seriesOption(
         ...(valueFormat ? { valueFormat } : {}),
         ...curved,
         ...tone,
+        ...(part.type === "bar" ? { muted: true, unseen: true } : {}),
         ...(part.comparedLead === undefined
           ? {}
           : {
@@ -461,8 +503,14 @@ export function seriesOption(
     }
   });
 
+  const first = firstOnAxis.get(0) ?? 0;
+  const valuesOfFirst = () => {
+    const part = parts[first];
+    const values = part ? pointsOf(at(result, part.slot, part.position)) : [];
+    return values.filter((value, row): value is number => value !== null && row !== restAt);
+  };
   addMarks(series, plan, {
-    first: firstOnAxis.get(0) ?? 0,
+    first,
     keyOf: (raw) => {
       const index = keys.findIndex((key) => written(key) === raw);
       return index < 0 ? null : xOf(index);
@@ -474,6 +522,8 @@ export function seriesOption(
       return drawn?.top ?? null;
     },
     seriesAt: (order) => placed[order] ?? -1,
+    // All the others together are not one more of those an average is of.
+    values: restAt === null ? null : valuesOfFirst(),
   });
 
   const categoryAxisOption = time
@@ -482,6 +532,9 @@ export function seriesOption(
         type: "category",
         data: categories,
         ...(category.shape ? { valueFormat: category.shape } : {}),
+        ...(restAt === null || plan.rest === undefined || plan.rest.drawn === "none"
+          ? {}
+          : { rest: { at: restAt, drawn: plan.rest.drawn } }),
         ...(plan.horizontal ? { inverse: true } : {}),
       };
   const valueAxes = plan.valueAxes.map((axis, i) => {
@@ -500,6 +553,7 @@ export function seriesOption(
       ...(plan.showValueAxis === false ? { show: false } : {}),
       ...(plan.fromZero === false ? { scale: true } : {}),
       ...(shown ? { valueFormat: shown } : {}),
+      ...(i === 0 && plan.reach ? { reach: ends(plan.reach) } : {}),
       ...(i > 0 ? { splitLine: { show: false } } : {}),
     };
   });
@@ -517,7 +571,7 @@ export function seriesOption(
 /** The name of the comparison series of a part, or `null` if it carries none. */
 function comparedName(result: WidgetResult, part: SeriesPart): string | null {
   const field = result.slots[part.slot]?.[part.position];
-  if (part.compared === undefined || part.type !== "line" || field === undefined) return null;
+  if (part.compared === undefined || field === undefined) return null;
   // Without comparing (or without being able to), there is no value to ask for: `undefined`,
   // whether there are rows or not.
   return comparedValue(result, 0, field) === undefined ? null : part.compared;
@@ -581,6 +635,23 @@ interface MarkPlace {
   readonly keyOf: (raw: string) => unknown;
   readonly valueOf: (order: number, raw: string) => number | null;
   readonly seriesAt: (order: number) => number;
+  /** What a calculated line is of, when it is not all that is drawn. */
+  readonly values: readonly number[] | null;
+}
+
+/** What a reference line is worth when it comes from the values; `null` without any. */
+export function referenceOf(
+  kind: Exclude<ReferenceKind, "value">,
+  values: readonly number[],
+): number | null {
+  if (values.length === 0) return null;
+  if (kind === "min") return Math.min(...values);
+  if (kind === "max") return Math.max(...values);
+  if (kind === "average") return values.reduce((sum, value) => sum + value, 0) / values.length;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  const [before = 0, own = 0] = [sorted[middle - 1], sorted[middle]];
+  return sorted.length % 2 === 1 ? own : (before + own) / 2;
 }
 
 /**
@@ -595,11 +666,14 @@ function addMarks(series: DrawnSeries[], plan: SeriesPlan, place: MarkPlace): vo
   const valueKey = horizontal ? "xAxis" : "yAxis";
   const categoryKey = horizontal ? "yAxis" : "xAxis";
   const named = (label: string) => (label === "" ? {} : { name: label });
-  const lines = marks.references.map((line) =>
-    line.kind === "value"
-      ? { ...named(line.label), [valueKey]: line.value, valueIs: "entered" }
-      : { ...named(line.label), type: line.kind },
-  );
+  const lines = marks.references.flatMap((line): Record<string, unknown>[] => {
+    if (line.kind === "value") {
+      return [{ ...named(line.label), [valueKey]: line.value, valueIs: "entered" }];
+    }
+    if (place.values === null) return [{ ...named(line.label), type: line.kind }];
+    const value = referenceOf(line.kind, place.values);
+    return value === null ? [] : [{ ...named(line.label), [valueKey]: value, valueIs: "computed" }];
+  });
   const areas = [
     ...marks.valueBands.map((band) => [
       { ...named(band.label), [valueKey]: Math.min(band.from, band.to) },

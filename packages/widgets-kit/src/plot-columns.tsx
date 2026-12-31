@@ -12,6 +12,7 @@ import type { ChartPoint } from "@mixto/charts";
 import { deltaDirection, deltaTone } from "@mixto/ui";
 import {
   type MouseEvent,
+  type PointerEvent,
   type ReactNode,
   type RefObject,
   useContext,
@@ -48,6 +49,8 @@ export interface PlotRow {
   readonly strong?: boolean | undefined;
   /** The stroke of its line, when there is more than one. */
   readonly swatch?: string | undefined;
+  /** What it stands for is an area and not a stroke: so is its swatch. */
+  readonly block?: boolean | undefined;
   /** What choosing the row does, with what it says to a screen reader. */
   readonly choose?: { readonly chosen: boolean; readonly label: string; run(): void } | undefined;
 }
@@ -56,9 +59,21 @@ export interface PlotHead {
   readonly text: string;
   /** Over the text, in two letters: the day of the week. */
   readonly over?: string | undefined;
+  /** Under the text: what tells apart one that reads the same, or says how far it goes. */
+  readonly under?: string | undefined;
+  /** A name, which breaks in lines; a date never does. */
+  readonly breaks?: boolean | undefined;
+  /** The one of now, told apart from the others. */
+  readonly now?: boolean | undefined;
   /** The whole date, for a screen reader. */
   readonly full: string;
 }
+
+/** The figures and their drawing take the cell from one edge to the other. */
+export const EDGE_TO_EDGE =
+  "in-data-mx-cell:-mx-card in-data-mx-cell:-mb-card overflow-hidden rounded-b-theme-large";
+/** What is said in a few words around a plot. */
+export const PLOT_NOTE = "m-0 text-caption text-muted-foreground";
 
 /** The widths the column of the names can take, from the narrowest. */
 const NAME_WIDTHS = ["w-16", "w-20", "w-24", "w-28", "w-32", "w-36"] as const;
@@ -150,18 +165,22 @@ const NAME_AIR = 8;
 export function nameWidth(
   room: PlotRoom,
   names: readonly string[],
+  /** The first width that may be taken, by its place. */
+  least = 0,
 ): { readonly className: NameWidth; readonly start: number } {
   const needed = Math.max(0, ...names.map(room.widthOf)) + room.inset + NAME_AIR;
-  let best = 0;
+  let best = least;
   for (const [at, width] of room.names.entries()) {
-    if (at > 0 && width > room.width * NAME_SHARE) break;
+    if (at < least) continue;
+    if (at > least && width > room.width * NAME_SHARE) break;
     best = at;
     if (width >= needed) break;
   }
   return { className: NAME_WIDTHS[best] ?? NAME_WIDTHS[0], start: room.names[best] ?? 0 };
 }
 
-const TONES: Readonly<Record<FigureTone, string>> = {
+/** The color of each way a figure reads. */
+export const FIGURE_TONES: Readonly<Record<FigureTone, string>> = {
   up: "text-trend-up",
   down: "text-trend-down",
   quiet: "text-muted-foreground",
@@ -182,6 +201,16 @@ function Widths({ name, count }: { name: NameWidth; count: number }) {
 const TABLE = "w-full table-fixed border-collapse";
 const NAME_CELL = "truncate p-0 pl-card pr-1 text-left text-caption font-regular";
 
+/** The columns someone chose, and what choosing others does. */
+export interface PlotPicks {
+  readonly chosen: ColumnGroup | null;
+  /** What choosing one says to a screen reader, with its whole date or name. */
+  readonly label: (full: string) => string;
+  readonly run: (columns: ColumnGroup | null) => void;
+  /** What the second click does, if there is something inside. */
+  readonly open?: ((column: number) => void) | undefined;
+}
+
 interface Shared {
   readonly name: NameWidth;
   readonly count: number;
@@ -191,13 +220,80 @@ interface Shared {
   readonly placeOf: (group: ColumnGroup) => number;
 }
 
-function Heads({ heads, groups, placeOf, corner }: Shared & { corner: string | null }) {
-  const two = heads.some(({ over }) => over !== undefined);
+const same = (one: ColumnGroup | null, other: ColumnGroup) =>
+  one !== null && one.from === other.from && one.to === other.to;
+
+/** From one chosen before to this one, with the shift key; if not, this one, or none if it was it. */
+function pickOf(picks: PlotPicks, group: ColumnGroup, extend: boolean): ColumnGroup | null {
+  const { chosen } = picks;
+  if (extend && chosen) {
+    return { from: Math.min(chosen.from, group.from), to: Math.max(chosen.to, group.to) };
+  }
+  return same(chosen, group) ? null : group;
+}
+
+function Head({
+  head,
+  picks,
+  group,
+}: {
+  head: PlotHead | undefined;
+  picks: PlotPicks | undefined;
+  group: ColumnGroup;
+}) {
+  if (!head) return null;
+  const said = (
+    <span aria-hidden="true">
+      {head.over === undefined ? null : <span className="block">{head.over}</span>}
+      <span
+        className={
+          head.now
+            ? "numeric font-emphasis text-primary"
+            : head.breaks
+              ? ""
+              : "numeric font-emphasis text-foreground/80"
+        }
+      >
+        {head.text}
+      </span>
+      {head.under === undefined ? null : <span className="block">{head.under}</span>}
+    </span>
+  );
+  if (!picks) {
+    return (
+      <>
+        {said}
+        <span className="sr-only">{head.full}</span>
+      </>
+    );
+  }
+  const { chosen } = picks;
+  return (
+    <button
+      type="button"
+      aria-pressed={chosen !== null && chosen.from <= group.from && group.to <= chosen.to}
+      aria-label={picks.label(head.full)}
+      onClick={(event) => picks.run(pickOf(picks, group, event.shiftKey))}
+      className={`inline-block w-full cursor-pointer rounded-theme-small border-0 bg-transparent p-0 font-regular text-inherit text-caption hover:text-foreground max-md:min-h-touch ${head.breaks ? "break-words hyphens-auto" : ""}`}
+    >
+      {said}
+    </button>
+  );
+}
+
+function Heads({
+  heads,
+  groups,
+  placeOf,
+  corner,
+  picks,
+}: Shared & { corner: string | null; picks?: PlotPicks | undefined }) {
+  const two = heads.some(({ over, under }) => over !== undefined || under !== undefined);
+  const names = heads.some(({ breaks }) => breaks);
   return (
     <tr className={two ? "h-11" : "h-8"}>
       <td className={`${NAME_CELL} align-bottom pb-1.5 text-muted-foreground`}>{corner}</td>
       {groups.map((group, at) => {
-        const head = heads[at];
         return (
           <th
             key={group.from}
@@ -205,13 +301,9 @@ function Heads({ heads, groups, placeOf, corner }: Shared & { corner: string | n
             colSpan={spanOf(group)}
             data-enter="column"
             data-enter-at={placeOf(group)}
-            className="whitespace-nowrap p-0 pb-1.5 text-center align-bottom text-caption font-regular text-muted-foreground"
+            className={`pb-1.5 text-center align-bottom text-caption font-regular text-muted-foreground ${names ? "break-words hyphens-auto px-1 pt-2" : "whitespace-nowrap p-0"}`}
           >
-            <span aria-hidden="true">
-              {head?.over === undefined ? null : <span className="block">{head.over}</span>}
-              <span className="numeric font-emphasis text-foreground/80">{head?.text}</span>
-            </span>
-            <span className="sr-only">{head?.full}</span>
+            <Head head={heads[at]} group={group} picks={picks} />
           </th>
         );
       })}
@@ -221,17 +313,20 @@ function Heads({ heads, groups, placeOf, corner }: Shared & { corner: string | n
 
 function RowName({ row }: { row: PlotRow }) {
   const { choose } = row;
+  // A name is cut before what its figures are in: without it, they would be read as another thing.
   const said = (
-    <>
+    <span className="flex min-w-0 items-center">
       {row.swatch === undefined ? null : (
         <span
           aria-hidden="true"
-          className={`mr-1.5 inline-block h-0.5 w-2.5 rounded-pill align-middle ${row.swatch}`}
+          className={`mr-1.5 shrink-0 ${row.block ? "size-2 rounded-theme-small" : "h-0.5 w-2.5 rounded-pill"} ${row.swatch}`}
         />
       )}
-      {row.name}
-      {row.unit === undefined ? null : <span className="text-muted-foreground"> {row.unit}</span>}
-    </>
+      <span className="truncate">{row.name}</span>
+      {row.unit === undefined ? null : (
+        <span className="shrink-0 whitespace-pre text-muted-foreground"> {row.unit}</span>
+      )}
+    </span>
   );
   if (!choose) {
     return (
@@ -262,7 +357,7 @@ function Rows({ rows, groups, placeOf }: Shared & { rows: readonly PlotRow[] }) 
       <RowName row={row} />
       {groups.map((group, at) => {
         const figure = row.figures[at];
-        const tone = TONES[figure?.tone ?? (row.strong ? "plain" : "quiet")];
+        const tone = FIGURE_TONES[figure?.tone ?? (row.strong ? "plain" : "quiet")];
         return (
           <td
             key={group.from}
@@ -286,9 +381,11 @@ function Behind({
   groups,
   shaded,
   lit,
+  chosen,
 }: Pick<Shared, "name" | "count" | "groups"> & {
   shaded: (row: number) => boolean;
   lit: number | null;
+  chosen: ColumnGroup | null;
 }) {
   return (
     <table aria-hidden="true" className={`${TABLE} pointer-events-none absolute inset-0 h-full`}>
@@ -299,12 +396,14 @@ function Behind({
           {groups.map((group) => {
             const seen = lit !== null && group.from <= lit && lit <= group.to;
             const quiet = group.from === group.to && shaded(group.from);
+            const picked = chosen !== null && chosen.from <= group.from && group.to <= chosen.to;
             return (
               <td
                 key={group.from}
                 colSpan={spanOf(group)}
                 data-lit={seen ? "" : undefined}
-                className={`border-l-(length:--mx-border-thin) border-border/60 p-0 ${seen ? "bg-muted" : quiet ? "bg-muted/50" : ""}`}
+                data-chosen={picked ? "" : undefined}
+                className={`border-l-(length:--mx-border-thin) border-border/60 p-0 ${seen || picked ? "bg-muted" : quiet ? "bg-muted/50" : ""}`}
               />
             );
           })}
@@ -431,6 +530,7 @@ export interface CardLine {
   readonly name: string;
   readonly text: string;
   readonly swatch?: string | undefined;
+  readonly block?: boolean | undefined;
   readonly strong?: boolean | undefined;
   readonly tone?: FigureTone | undefined;
 }
@@ -447,14 +547,16 @@ export function PlotCard({
   outcome: CardLine | null;
   note: string | null;
 }) {
-  const said = ({ key, name, text, swatch, strong, tone }: CardLine) => (
+  const said = ({ key, name, text, swatch, block, strong, tone }: CardLine) => (
     <div key={key} className="flex items-center gap-2">
       {swatch === undefined ? null : (
-        <span className={`h-0.5 w-3 shrink-0 rounded-pill ${swatch}`} />
+        <span
+          className={`shrink-0 ${block ? "size-2 rounded-theme-small" : "h-0.5 w-3 rounded-pill"} ${swatch}`}
+        />
       )}
       <span className="min-w-0 truncate text-muted-foreground">{name}</span>
       <span
-        className={`numeric ml-auto whitespace-nowrap pl-3 ${strong ? "font-strong" : ""} ${TONES[tone ?? (strong ? "plain" : "quiet")]}`}
+        className={`numeric ml-auto whitespace-nowrap pl-3 ${strong ? "font-strong" : ""} ${FIGURE_TONES[tone ?? (strong ? "plain" : "quiet")]}`}
       >
         {text}
       </span>
@@ -493,6 +595,7 @@ export function PlotColumns({
   shaded,
   card,
   chart,
+  picks,
 }: {
   room: PlotRoom;
   name: ReturnType<typeof nameWidth>;
@@ -510,6 +613,8 @@ export function PlotColumns({
   /** What is said of a category when it is pointed at. */
   card: (row: number) => ReactNode;
   chart: (parts: PlotChart) => ReactNode;
+  /** What choosing one or more columns does, if they can be chosen. */
+  picks?: PlotPicks | undefined;
 }) {
   const [point, setPoint] = useState<ChartPoint | null>(null);
   const pointing = useRef<((index: number | null) => void) | null>(null);
@@ -528,15 +633,48 @@ export function PlotColumns({
     placeOf: ({ from, to }) =>
       Math.round(((name.start + ((from + to + 1) / 2) * each) / room.width) * 1000) / 1000,
   };
-  const over = (event: MouseEvent<HTMLDivElement>) => {
+  const columnAt = (event: MouseEvent<HTMLDivElement>) => {
     const at = event.clientX - event.currentTarget.getBoundingClientRect().left - name.start;
-    pointing.current?.(at < 0 ? null : Math.min(count - 1, Math.floor(at / each)));
+    return at < 0 ? null : Math.min(count - 1, Math.floor(at / each));
+  };
+  const over = (event: MouseEvent<HTMLDivElement>) => pointing.current?.(columnAt(event));
+  /** From which column someone is dragging, and whether they already left it. */
+  const drag = useRef<{ from: number; moved: boolean } | null>(null);
+  const dragging = picks && {
+    onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
+      const own = (event.target as Element).closest("button, [role=slider]");
+      const from = own || event.button !== 0 ? null : columnAt(event);
+      drag.current = from === null ? null : { from, moved: false };
+    },
+    onPointerMove: (event: PointerEvent<HTMLDivElement>) => {
+      const { current } = drag;
+      const at = columnAt(event);
+      // A finger that moves goes down the page.
+      if (!current || at === null || event.pointerType === "touch") return;
+      if (at === current.from && !current.moved) return;
+      current.moved = true;
+      picks.run({ from: Math.min(at, current.from), to: Math.max(at, current.from) });
+    },
+    onPointerUp: (event: PointerEvent<HTMLDivElement>) => {
+      const { current } = drag;
+      drag.current = null;
+      if (!current || current.moved) return;
+      const group = { from: current.from, to: current.from };
+      picks.run(pickOf(picks, group, event.shiftKey));
+    },
+    onPointerCancel: () => {
+      drag.current = null;
+    },
+    onDoubleClick: (event: MouseEvent<HTMLDivElement>) => {
+      const at = columnAt(event);
+      if (at !== null) picks.open?.(at);
+    },
   };
   const pointed = point !== null;
   // With a finger nothing leaves the plot: touching anywhere else closes what it said.
   useEffect(() => {
     if (!pointed) return;
-    const away = (event: PointerEvent) => {
+    const away = (event: globalThis.PointerEvent) => {
       if (!box.current?.contains(event.target as Node)) pointing.current?.(null);
     };
     document.addEventListener("pointerdown", away);
@@ -549,7 +687,8 @@ export function PlotColumns({
       ref={box}
       onMouseMove={over}
       onMouseLeave={() => pointing.current?.(null)}
-      className="relative flex min-h-0 min-w-0 flex-1 flex-col"
+      {...dragging}
+      className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${picks ? "select-none" : ""}`}
     >
       <Behind
         name={shared.name}
@@ -557,12 +696,13 @@ export function PlotColumns({
         groups={groups}
         shaded={shaded}
         lit={seen?.index ?? null}
+        chosen={picks?.chosen ?? null}
       />
       <table className={`${TABLE} relative`}>
         <caption className="sr-only">{label}</caption>
         <Widths name={shared.name} count={count} />
         <thead className="border-b-(length:--mx-border-thin)">
-          <Heads {...shared} corner={corner} />
+          <Heads {...shared} corner={corner} picks={picks} />
         </thead>
         <tbody>
           <Rows {...shared} rows={above} />

@@ -129,6 +129,7 @@ export function ChartCanvas({
   onPick,
   onPoint,
   pointing,
+  onReady,
 }: {
   option: ChartOption;
   values: ChartValues;
@@ -139,6 +140,8 @@ export function ChartCanvas({
   onPick?: ChartPickHandler | undefined;
   /** Each time another column is pointed at. Whoever draws the chart always passes it, or never. */
   onPoint?: ChartPointHandler | undefined;
+  /** Told of the chart once it is drawn, and of none when it goes: to ask it where a value is. */
+  onReady?: ((chart: ChartHandle | null) => void) | undefined;
   /** Where to leave how to point at a column from outside. */
   pointing?: RefObject<((index: number | null) => void) | null> | undefined;
 }) {
@@ -147,6 +150,8 @@ export function ChartCanvas({
   const box = useRef<HTMLDivElement>(null);
   const handle = useRef<ChartHandle | null>(null);
   const latest = useRef<CanvasLatest>({ theme, option, onPick, onPoint });
+  const ready = useRef(onReady);
+  ready.current = onReady;
   latest.current = { theme, option, onPick, onPoint };
   const listening = onPick !== undefined;
   const entrance = useContext(EntranceContext);
@@ -162,6 +167,7 @@ export function ChartCanvas({
         canvasSettings(latest, { values, language, motion }, listening),
       );
       sized.observe(element);
+      ready.current?.(handle.current);
     };
     // In a cell of the viewer it is drawn when it is seen, at the pace of the rest (ADR 0302).
     const forget = entrance?.whenSeen((duration) =>
@@ -173,6 +179,7 @@ export function ChartCanvas({
       sized.disconnect();
       handle.current?.dispose();
       handle.current = null;
+      ready.current?.(null);
     };
   }, [language, values, listening, entrance]);
 
@@ -203,6 +210,7 @@ export function WidgetChart({
   onPick,
   onPoint,
   pointing,
+  onReady,
   low = false,
 }: {
   option: ChartOption;
@@ -220,6 +228,7 @@ export function WidgetChart({
   /** Those of a plot with its figures in columns (`plot-columns.tsx`). */
   onPoint?: ChartPointHandler | undefined;
   pointing?: RefObject<((index: number | null) => void) | null> | undefined;
+  onReady?: ((chart: ChartHandle | null) => void) | undefined;
   /** A chart without a value axis says more or less, and needs less height (ADR 0311). */
   low?: boolean | undefined;
 }) {
@@ -234,6 +243,7 @@ export function WidgetChart({
         onPick={onPick}
         onPoint={onPoint}
         pointing={pointing}
+        onReady={onReady}
       />
     </figure>
   );
