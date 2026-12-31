@@ -27,6 +27,7 @@ import {
   sourceErrorClass,
   toSourceErrorData,
 } from "@mixto/connectors";
+import { isThrottled, retryAfterMs } from "@mixto/source-kit/http";
 import type { ApiSettings } from "./settings";
 
 /** Cap of what is read from a single response. A larger page is an error, not a cut. */
@@ -150,31 +151,12 @@ export async function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Pr
   }
 }
 
-/** How long the service asks to wait, in milliseconds, or `null` if it does not say. */
-export function retryAfterMs(headers: Headers, now = Date.now()): number | null {
-  const value = headers.get("retry-after")?.trim();
-  if (value === undefined || value === "") return null;
-  if (/^\d+$/.test(value)) return Number(value) * 1000;
-  const date = Date.parse(value);
-  return Number.isNaN(date) ? null : Math.max(0, date - now);
-}
-
 async function discard(response: Response): Promise<void> {
   try {
     await response.body?.cancel();
   } catch {
     // What it brought no longer matters.
   }
-}
-
-/**
- * The service asks to go slower: a 429, or a 503 with `Retry-After`. A single rule for both: `send`
- * decides with it whether to wait and `errorForStatus` whether the error is `limit_exceeded`. A 503
- * without `Retry-After` is an outage, not a request to wait.
- */
-export function isThrottled(status: number, headers: Headers): boolean {
-  if (status === 429) return true;
-  return status === 503 && headers.has("retry-after");
 }
 
 /**

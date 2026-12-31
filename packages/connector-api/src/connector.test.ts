@@ -1888,6 +1888,34 @@ describe("un servicio que pide ir más despacio", () => {
     expect(targets("/caido-503")).toHaveLength(1);
   });
 
+  it("un 503 con un Retry-After que no se puede leer es una caída, y no se reintenta", async () => {
+    const { service, open, targets } = await rig();
+    service.route("/ilegible-503", (_request, response) => {
+      response.writeHead(503, { "retry-after": "-1" });
+      response.end();
+    });
+    const session = await open();
+    const error = await rejection(() => readAll(session, { path: "/ilegible-503" }));
+    expect(sourceErrorClass(error)).toBe("unavailable");
+    expect(targets("/ilegible-503")).toHaveLength(1);
+  });
+
+  it("un 429 con un Retry-After negativo no se repite en el acto: espera antes", async () => {
+    const { service, open, targets } = await rig();
+    service.route("/negativo", (_request, response) => {
+      response.writeHead(429, { "retry-after": "-1" });
+      response.end();
+    });
+    const session = await open();
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new Error("cancelado")), 300);
+    const error = await rejection(() =>
+      readAll(session, { path: "/negativo" }, { signal: controller.signal }),
+    );
+    expect((error as Error).message).toBe("cancelado");
+    expect(targets("/negativo")).toHaveLength(1);
+  });
+
   it("la prueba de conexión sigue la misma regla", async () => {
     const { service, context, config } = await rig();
     service.route("/saturado-503", (_request, response) => {
