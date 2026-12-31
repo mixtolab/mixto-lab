@@ -1073,6 +1073,7 @@
         "oidc_rate_limited": "Hubo demasiados intentos de entrada con el proveedor desde tu red. Espera unos minutos o entra con tu correo y contraseña."
       },
       "forgot": "¿Olvidaste tu contraseña?",
+      "noAccount": "¿No tienes cuenta? Pide una invitación a quien administra tu espacio.",
       "passwordChanged": "Tu contraseña cambió. Entra con la nueva."
     },
     "link": {

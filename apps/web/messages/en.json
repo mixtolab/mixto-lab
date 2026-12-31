@@ -1073,6 +1073,7 @@
         "oidc_rate_limited": "There have been too many sign-in attempts with the provider from your network. Wait a few minutes, or sign in with your email and password."
       },
       "forgot": "Forgot your password?",
+      "noAccount": "No account? Ask whoever manages your workspace for an invitation.",
       "passwordChanged": "Your password was changed. Sign in with the new one."
     },
     "link": {

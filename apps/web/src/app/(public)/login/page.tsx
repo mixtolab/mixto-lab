@@ -66,6 +66,10 @@ export default async function LoginPage({
           </button>
         </form>
       ) : null}
+      {/* There is no sign-up (ADR 0009). The notice of the provider already says it. */}
+      {error === "oidc_no_account" ? null : (
+        <p className="text-balance text-center text-body text-muted-foreground">{t("noAccount")}</p>
+      )}
     </div>
   );
 }
