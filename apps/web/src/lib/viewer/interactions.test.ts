@@ -98,6 +98,71 @@ describe("resolveEvent", () => {
     expect(out.reset).toEqual(["ciudad"]);
   });
 
+  it("choosing again what is already chosen leaves the child, however the parent is written", () => {
+    const cascade = (parent: ViewVariable, detail: { value?: PageVariableValue; row?: number }) =>
+      resolveEvent({
+        interactions: [
+          {
+            on: "change",
+            action: "set_variable",
+            variable: parent.name,
+            from: detail.row === undefined ? null : "zona",
+          },
+          { on: "change", action: "clear_variables", variables: ["ciudad"] },
+        ],
+        event: "change",
+        detail,
+        result,
+        variables: [parent, ciudad],
+      });
+    const kept = [
+      cascade({ ...zona, value: "Sur" }, { value: "Sur" }),
+      // Nothing chosen, and «all» is chosen again.
+      cascade(zona, { value: null }),
+      cascade(variable("zonas", "list", ["Norte", "Sur"]), { value: ["Norte", "Sur"] }),
+      cascade(
+        variable("periodo", "date_range", {
+          kind: "relative",
+          preset: "this_month",
+          days: null,
+          previous: false,
+        }),
+        { value: { previous: false, days: null, preset: "this_month", kind: "relative" } },
+      ),
+    ];
+    for (const out of kept) {
+      expect([...out.changes]).toEqual([]);
+      expect(out.reset).toEqual([]);
+    }
+    // What does move the parent still returns the child to the value of the page: another value,
+    // the same list in another order, and a cell that is taken out by repeating it.
+    const moved = [
+      cascade({ ...zona, value: "Sur" }, { value: "Norte" }),
+      cascade(variable("zonas", "list", ["Norte", "Sur"]), { value: ["Sur", "Norte"] }),
+      cascade({ ...zona, value: "Sur" }, { row: 1 }),
+    ];
+    for (const out of moved) expect(out.reset).toEqual(["ciudad"]);
+  });
+
+  it("an event that writes two variables clears as soon as one moves", () => {
+    const run = (metric: string) =>
+      resolveEvent({
+        interactions: [
+          { on: "change", action: "set_variable", variable: "zona", from: null },
+          { on: "change", action: "set_variable", variable: "metrica", from: null },
+          { on: "change", action: "clear_variables", variables: ["ciudad", "zona"] },
+        ],
+        event: "change",
+        detail: { value: "Sur" },
+        result: null,
+        variables: [{ ...zona, value: "Sur" }, variable("metrica", "choice", metric), ciudad],
+      });
+    // Nothing moves: the other variable stays, and the one the event also names to clear is
+    // cleared, because the document asks for it by name.
+    expect(run("Sur").reset).toEqual(["zona"]);
+    expect(run("Norte").reset).toEqual(["ciudad", "zona"]);
+  });
+
   it("limpiar solo algunas de las que el evento nombra, nunca una que no nombra", () => {
     const out = resolveEvent({
       interactions: [{ on: "clear", action: "clear_variables", variables: ["zona", "ciudad"] }],
