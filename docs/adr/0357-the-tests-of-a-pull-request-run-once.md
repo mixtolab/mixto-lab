@@ -106,6 +106,7 @@ a round that was running (run 52982631350): its jobs were marked cancelled withi
   up, building and starting the installations), so more parts alone stop near six minutes. What could
   get there, all of it the owner's decision: more machines at once (the Team plan gives 60, at 4 USD a
   month for each member, with one member today), more parts to use them, and then either fewer tests for
-  each change or larger machines, which are paid by the minute also for a public repository.
+  each change or larger machines, which are paid by the minute also for a public repository. On
+  31-Dec the owner chose to stay on the free plan.
 - **Weighing the tests again** (`scripts/compuerta/reparto.mjs`) so that the parts come out more even:
   it is code of the gate and counts from the next pull request on.
