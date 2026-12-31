@@ -1,6 +1,6 @@
 # 0357. The tests of a pull request run once, and the long checks are split further
 
-Date: 2026-12-31. Status: proposed.
+Date: 2026-12-31. Status: accepted.
 
 Changes: 0301 and 0316 (where the tests run, and on how many machines).
 
