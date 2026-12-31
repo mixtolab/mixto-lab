@@ -937,6 +937,7 @@ function ItemFields({
                   control={field.control}
                   value={field.control.required ? item[field.key] : worth(field)}
                   valueLabels={field.valueLabels}
+                  placeholder={field.empty ? local(field.empty) : undefined}
                   numbers={numbers}
                   local={local}
                   onChange={set}

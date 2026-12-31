@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import RankingList from "./component";
+import { widget } from "./index";
 
 type Language = "es" | "en";
 
@@ -34,6 +35,10 @@ const result = (overrides: Partial<WidgetResult> = {}): WidgetResult => ({
   ...overrides,
 });
 
+/** A list made before version 4, as its page opens today: it has to look the same. */
+const madeBefore = (options: unknown): unknown =>
+  widget.upgrades?.[3]?.({ options: options as Record<string, unknown> }).options;
+
 function render(
   language: Language,
   main: WidgetResult,
@@ -44,7 +49,7 @@ function render(
   const props: WidgetViewProps<ReactNode> = {
     id: "a",
     type: "ranking-list",
-    options,
+    options: madeBefore(options),
     data: { main, extra },
     locale: language,
     format: {
