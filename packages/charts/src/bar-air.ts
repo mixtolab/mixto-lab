@@ -1,5 +1,5 @@
 /**
- * The air between neighbouring bars and between the parts of a stack (ADR 0335). It used to be a
+ * The air between neighbouring bars and between the parts of a stack (ADR 0336). It used to be a
  * border of the background color, and a border is painted over the bar: with many categories the bar
  * was thinner than its border and was not seen. Here nothing is painted: each bar is laid out a
  * little smaller, in proportion to what it measures, and never less than a pixel.

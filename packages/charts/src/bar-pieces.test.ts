@@ -1,9 +1,9 @@
 /**
- * Bars measured against something (ADR 0335): what is painted is what they have over it or what they
+ * Bars measured against something (ADR 0336): what is painted is what they have over it or what they
  * lack, and full color is only of the chosen ones. The drawing is looked at, not the option.
  */
 import { chartTheme, factoryTheme } from "@mixto/core";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BarPieces } from "./bar-pieces";
 import { openChart } from "./chart";
 import { type ChartOption, ChartOptionError, checkChartOption } from "./option";
@@ -159,6 +159,34 @@ describe("a bar measured against another amount", () => {
   });
 });
 
+describe("while the bars grow", () => {
+  afterEach(() => void vi.useRealTimers());
+  // Read on an axis, what went around them stayed where it was in the first frame: at zero.
+  it.each([
+    ["in columns", {}],
+    ["on an axis", { columns: undefined }],
+  ])("what goes around them follows them, %s", (_name, more) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    const { columns, ...rest } = measured([120, 60], { against: [100, 100] });
+    const given = "columns" in more ? rest : { columns, ...rest };
+    const motion = { duration: 800, easing: "linear" };
+    const settings = { theme, option: given, values: MARKED, language: "en", motion } as const;
+    const { chart } = openChart(null, settings, { ...SVG_SURFACE, width: WIDTH, height: HEIGHT });
+    for (let ms = 0; ms <= 1500; ms += 20) {
+      vi.setSystemTime(1_000_000 + ms);
+      chart.getZr().animation.update(true);
+    }
+    const level = chart.convertToPixel({ yAxisIndex: 0 }, 100);
+    const all = chart.getZr().storage.getDisplayList(true) as unknown as Piece[];
+    const lines = all.filter(({ type, z }) => type === "line" && z === 3);
+    expect(lines.map(({ shape }) => Math.round(shape.y1))).toEqual(
+      [1, 2].map(() => Math.round(level)),
+    );
+    chart.dispose();
+  });
+});
+
 describe("full color", () => {
   it("is only of the chosen ones", () => {
     const { bars } = drawn(measured([5, 6, 7, 8], { full: [3] }));
@@ -196,9 +224,9 @@ describe("the other things a bar is measured against", () => {
     expect(blocks.map(({ style }) => Array.isArray(style.lineDash))).toEqual([false, true]);
   });
 
-  it("a limit is one line for all, and what is missing takes the color of going down", () => {
+  it("a limit is one line for all, and what is missing says that it is bad only when it is", () => {
     const { blocks, lines } = drawn(
-      measured([90, 80, 70, 95], { against: [85, 85, 85, 85], kind: "limit" }),
+      measured([90, 80, 70, 95], { against: [85, 85, 85, 85], kind: "limit", bad: true }),
     );
     expect(lines.map(({ shape }) => [shape.x1, shape.x2])).toEqual([[START, WIDTH]]);
     expect(blocks).toHaveLength(2);

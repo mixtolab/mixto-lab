@@ -18,10 +18,11 @@
  *   it, that of its own place (ADR 0329).
  * - `series[i].bySign: true`, on bars without a stack: what is over zero and what is under it take the
  *   colors with which the theme says up and down (ADR 0311). `upIs: "bad"` turns them around: what
- *   grows is not always good (ADR 0335).
+ *   grows is not always good (ADR 0336).
  * - `xAxis.rest` or `yAxis.rest`: which category gathers the others, and how it is drawn.
+ * - `xAxis.reach` or `yAxis.reach`: how far a value axis goes at least (`reach.ts`, ADR 0336).
  * - `series[i].pieces`, on bars that stand: what each one is measured against and how
- *   strong it goes (`bar-pieces.ts`, ADR 0335).
+ *   strong it goes (`bar-pieces.ts`, ADR 0336).
  * - `series[i].lastValue: true`, on a line: its last value is written at its end.
  * - `series[i].leadName`, on a line of a plot with columns: the name it says on its first stretch,
  *   from the edge to its first point (ADR 0335).

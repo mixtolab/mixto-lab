@@ -1,5 +1,5 @@
 /**
- * What goes around the bars measured against something (`bar-pieces.ts`, ADR 0335): what they lack,
+ * What goes around the bars measured against something (`bar-pieces.ts`, ADR 0336): what they lack,
  * the level they are measured against and the line of zero. None of it is part of a bar, so it is
  * drawn beside it and follows it frame by frame, also while it grows.
  */
@@ -14,8 +14,9 @@ import {
 } from "./bar-pieces";
 import { block, type Drawing, type Loose, level, words } from "./lib";
 
-/** How visible what is missing is: in gray, or in the color of going down. */
-const MISSING = { compared: 0.42, goal: 0.42, limit: 0.2 } as const;
+/** How visible what is missing is: in gray, and in the color of going down. */
+const MISSING = 0.42;
+const BAD = 0.2;
 const MISSING_LEVEL = 0.7;
 /** The level on a bar that goes over it, and the mark of a goal. */
 const LEVEL_WIDTH = 1.5;
@@ -82,7 +83,7 @@ function grownBars(chart: PiecesChart, data: BarData, count: number): (Grown | n
 function around(chart: PiecesChart, series: BarSeries, look: PiecesLook): Loose[] {
   const pieces = series.get(PIECES) as Resolved | undefined;
   if (!pieces?.against) return [];
-  const { against, kind = "compared", open = [] } = pieces;
+  const { against, kind = "compared", open = [], bad = false } = pieces;
   const data = series.getData();
   const yAxisIndex = Number(series.get("yAxisIndex") ?? 0);
   const heightOf = (value: number) => chart.convertToPixel({ yAxisIndex }, value);
@@ -104,11 +105,11 @@ function around(chart: PiecesChart, series: BarSeries, look: PiecesLook): Loose[
       const shape = { left: bar.left, right: bar.right, from: tip, to: now };
       const still = open.includes(at);
       const round = kind === "compared" ? chartScale.barRadius : 0;
-      const fill = kind === "limit" ? look.down : look.muted;
+      const fill = bad ? look.down : look.muted;
       made.push(
         still
           ? block(shape, { fill: "none", stroke: look.guide, ...DASHED }, 1)
-          : block(shape, { fill: clear(fill, MISSING[kind]) }, 1, round),
+          : block(shape, { fill: clear(fill, bad ? BAD : MISSING) }, 1, round),
       );
       if (kind === "compared") {
         const color = clear(look.guide, MISSING_LEVEL);

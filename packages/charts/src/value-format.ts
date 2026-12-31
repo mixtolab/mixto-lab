@@ -632,7 +632,7 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
 
 /**
  * The library makes an axis as long as its data, and a goal over the largest value was not seen
- * (ADR 0335). Each line a person put goes too as a point that is not painted, at the first category:
+ * (ADR 0336). Each line a person put goes too as a point that is not painted, at the first category:
  * the axis reaches it.
  */
 function goalsInView(option: ChartOption): Dict[] {

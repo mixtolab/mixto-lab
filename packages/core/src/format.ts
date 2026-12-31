@@ -964,6 +964,8 @@ export function calendarWriter(locale: string): CalendarWriter {
       return date === null ? day : format.format(date);
     };
   };
+  const short = make({ month: "short" });
+  const year = make({ year: "numeric" });
   return {
     month: make({ month: "long", year: "numeric" }),
     weekdayShort: make({ weekday: "narrow" }),
@@ -971,9 +973,14 @@ export function calendarWriter(locale: string): CalendarWriter {
     dayNumber: make({ day: "numeric" }),
     full: make({ dateStyle: "full" }),
     date: make({ dateStyle: "medium" }),
-    year: make({ year: "numeric" }),
+    year,
     range: rangeWriter(locale),
-    months: periodWriter(locale, { month: "short" }),
+    months: (from, to) => {
+      const [first, last] = [short(from), short(to)];
+      // Joined by hand: for two months on their own some countries give the words of a whole date
+      // («ene. a el oct.»).
+      return first === last && year(from) === year(to) ? first : `${first}\u2009–\u2009${last}`;
+    },
   };
 }
 

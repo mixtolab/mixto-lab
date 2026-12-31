@@ -1,5 +1,5 @@
 /**
- * Bars as they are painted (ADR 0335): that they are seen however many there are, and
+ * Bars as they are painted (ADR 0336): that they are seen however many there are, and
  * how what gathers the others is told apart. All is measured on the drawing, in pixels.
  */
 import { chartTheme, createFormatter, factoryTheme } from "@mixto/core";

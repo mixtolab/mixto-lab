@@ -1,5 +1,5 @@
 /**
- * Bars measured against something (ADR 0335). A bar against another amount leaves a piece: what it
+ * Bars measured against something (ADR 0336). A bar against another amount leaves a piece: what it
  * has over it or what it lacks to get there. That piece is what is painted; what both have in common
  * goes soft, and full color is kept for the bar of now or the one someone chose.
  *
@@ -8,6 +8,7 @@
  */
 import { barAmount, DOWN, UP } from "./bar-ends";
 import { UNSPOKEN } from "./declared";
+import { endsOf } from "./reach";
 
 type Dict = Record<string, unknown>;
 
@@ -16,7 +17,7 @@ type Dict = Record<string, unknown>;
  * - `compared`: another amount of the same thing. Its level goes on the bar, and what is missing, in
  *   gray up to it.
  * - `goal`: the level each bar has to reach, a mark that goes past its sides.
- * - `limit`: one level for all, a dashed line; what is missing goes in the color of going down.
+ * - `limit`: one level for all, a dashed line.
  * - `peer`: the bar beside it: only what one has over the other is told apart.
  */
 export const PIECE_KINDS = ["compared", "goal", "limit", "peer"] as const;
@@ -32,6 +33,8 @@ export interface BarPieces {
   readonly strength?: "soft" | "part" | "behind" | undefined;
   /** What is under zero goes in gray: with a single series its side already says it. */
   readonly quietUnder?: boolean | undefined;
+  /** What a bar lacks is bad: it goes in the color of going down, and not in gray. */
+  readonly bad?: boolean | undefined;
   /** The categories that are not over: what they lack is still to come, and goes in dashes. */
   readonly open?: readonly number[] | undefined;
 }
@@ -122,6 +125,10 @@ export function drawPieces(
   };
 }
 
+/** Whether some bar is measured against something: then something goes around it. */
+export const hasPieces = (option: Dict): boolean =>
+  Array.isArray(option.series) && option.series.some((one) => isDict(one) && isDict(one[PIECES]));
+
 /** What the bars are measured against is always in view, also when it is over all of them. */
 export function levelsInView(series: readonly Dict[]): Dict[] {
   return series.flatMap((one): Dict[] => {
@@ -150,6 +157,7 @@ export function inBarColumns(option: Dict): Dict {
   const series = option.series as readonly Dict[];
   if (!series.some((one) => one.type === "bar")) return option;
   const [axis] = [option.xAxis].flat() as Dict[];
+  const scale = option.yAxis as Dict;
   const under = series.some((one) => {
     const { against } = (one[PIECES] as Resolved | undefined) ?? {};
     const own = Array.isArray(one.data) ? one.data.map((item) => barAmount(item, false)) : [];
@@ -162,9 +170,10 @@ export function inBarColumns(option: Dict): Dict {
     xAxis: { ...axis, axisPointer: { show: true, type: "none", label: { show: false } } },
     // Without a scale to read there are no round numbers to reach.
     yAxis: {
-      ...(option.yAxis as Dict),
-      min: ({ min }: { min: number }) => Math.min(0, min),
-      max: ({ max }: { max: number }) => Math.max(0, max),
+      ...scale,
+      reach: undefined,
+      min: (ends: { min: number; max: number }) => endsOf(scale, ends).min,
+      max: (ends: { min: number; max: number }) => endsOf(scale, ends).max,
     },
   };
 }

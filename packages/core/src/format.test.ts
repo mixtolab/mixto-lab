@@ -1059,5 +1059,13 @@ it("the months of a period are said without its year, and once if it is only one
   const { months } = calendarWriter("en");
   expect(months("2026-01-05", "2026-01-31")).toBe("Jan");
   expect(months("2026-01-05", "2026-03-31").replace(/\s/g, " ")).toBe("Jan – Mar");
-  expect(months("Q1", "Q2")).toBe("Q1 – Q2");
+  expect(months("Q1", "Q2").replace(/\s/g, " ")).toBe("Q1 – Q2");
+  // In every language they are two names and a dash, never the words that join two whole dates.
+  for (const locale of ["es", "es-CL", "es-MX", "pt-BR", "fr", "de", "ja"]) {
+    const { months: joined } = calendarWriter(locale);
+    const [first, last] = [joined("2026-01-05", "2026-01-05"), joined("2026-10-05", "2026-10-05")];
+    expect(joined("2026-01-05", "2026-10-05").replace(/\s/g, " "), locale).toBe(
+      `${first} – ${last}`,
+    );
+  }
 });

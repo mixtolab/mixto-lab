@@ -3,6 +3,7 @@
  */
 import type { ChartTheme } from "@mixto/core";
 import { barPieces, type PiecesChart } from "./bar-around";
+import { hasPieces } from "./bar-pieces";
 import { roundStackEnds } from "./bar-shape";
 import { categoryLabels, withoutNames } from "./category-labels";
 import type { PlotColumns } from "./columns";
@@ -54,6 +55,9 @@ export interface ChartHandle {
   resize(): void;
   /** Points at a category as the cursor would; `null` stops pointing. */
   point(index: number | null): void;
+  /** At which height of the box a value of the first axis goes, in pixels, and the other way. */
+  heightOf(value: number): number | null;
+  valueAt(height: number): number | null;
   dispose(): void;
 }
 
@@ -124,7 +128,8 @@ export function openChart(
   };
   let following = false;
   const keepEnds = () => {
-    if (!following && drawn.columns !== undefined) {
+    // What goes around the bars grows with them, also when they are read on an axis.
+    if (!following && (drawn.columns !== undefined || hasPieces(shown))) {
       following = true;
       chart.on("rendered", syncEnds);
     }
@@ -238,6 +243,14 @@ export function openChart(
       fitLabels();
     },
     point: (index) => pointAt(chart, index),
+    heightOf: (value) => {
+      const height: unknown = chart.convertToPixel({ yAxisIndex: 0 }, value);
+      return typeof height === "number" && Number.isFinite(height) ? height : null;
+    },
+    valueAt: (height) => {
+      const value: unknown = chart.convertFromPixel({ yAxisIndex: 0 }, height);
+      return typeof value === "number" && Number.isFinite(value) ? value : null;
+    },
     dispose() {
       element?.removeEventListener("pointerdown", settle, { capture: true });
       settle();

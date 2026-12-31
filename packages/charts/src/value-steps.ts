@@ -1,5 +1,5 @@
 /**
- * How many marks an axis of values that lies takes (ADR 0335). When its figures did not fit one
+ * How many marks an axis of values that lies takes (ADR 0336). When its figures did not fit one
  * beside the other, the library left out the ones in the way: «0, 5, 10, 20» has no order. Here it
  * is asked for fewer steps, until all fit.
  */

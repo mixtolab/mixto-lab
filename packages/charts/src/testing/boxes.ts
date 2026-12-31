@@ -1,6 +1,6 @@
 /**
  * What a chart really painted, in pixels: the bars, with their border already taken away, and the
- * texts. A bar can be in the drawing and not be seen (ADR 0335).
+ * texts. A bar can be in the drawing and not be seen (ADR 0336).
  */
 import type { ChartTheme } from "@mixto/core";
 import { openChart } from "../chart";

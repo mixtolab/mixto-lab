@@ -17,6 +17,7 @@ import { barsLie } from "./bar-shape";
 import { inColumns, type PlotColumns } from "./columns";
 import { type DeclaredTones, drawDeclared } from "./declared";
 import { isRow } from "./pick";
+import { isReach, reached } from "./reach";
 import { checkTimeAxes } from "./time-axis";
 import { bindValues, type ChartValues } from "./value-format";
 
@@ -93,7 +94,7 @@ const FLAG_KEYS = new Set([
   "shareStack",
   "filled",
 ]);
-/** Which colors a bar takes by its side of zero (ADR 0335): going up may be good or bad. */
+/** Which colors a bar takes by its side of zero (ADR 0336): going up may be good or bad. */
 const UP_IS = ["good", "bad"] as const;
 const UP_IS_PATH = /^series\[\d+\]\.upIs$/;
 /**
@@ -103,6 +104,7 @@ const UP_IS_PATH = /^series\[\d+\]\.upIs$/;
 export const REST_DRAWN = ["muted", "bar"] as const;
 export type RestDrawn = (typeof REST_DRAWN)[number];
 const REST_PATH = /^[xy]Axis\.rest$/;
+const REACH_PATH = /^[xy]Axis(?:\[\d+\])?\.reach$/;
 /**
  * What the label of each mark of a series says (ADR 0204): its value, its share of the whole or
  * only its name. It is the only declaration that is not a yes or a no: they are three different
@@ -134,7 +136,7 @@ export type MarkValueIs = (typeof MARK_VALUE_IS)[number];
 const MARK_VALUE_IS_PATH = /^series\[\d+\]\.(?:markLine|markPoint)\.data\[\d+\]\.valueIs$/;
 /** What bars are measured against (`bar-pieces.ts`). */
 const PIECES_PATH = /^series\[\d+\]\.pieces$/;
-const PIECES_KEYS = new Set(["against", "kind", "full", "strength", "quietUnder", "open"]);
+const PIECES_KEYS = new Set(["against", "kind", "bad", "full", "strength", "quietUnder", "open"]);
 const STRENGTHS = ["soft", "part", "behind"] as const;
 
 function checkPieces(value: unknown, path: string): void {
@@ -142,7 +144,7 @@ function checkPieces(value: unknown, path: string): void {
   for (const key of Object.keys(value)) {
     if (!PIECES_KEYS.has(key)) throw new ChartOptionError(`${path}.${key}`, "is not of a bar");
   }
-  const { against, kind, full, strength, quietUnder, open } = value as Record<
+  const { against, kind, bad, full, strength, quietUnder, open } = value as Record<
     keyof BarPieces,
     unknown
   >;
@@ -153,6 +155,7 @@ function checkPieces(value: unknown, path: string): void {
     (against !== undefined && !amounts(against) && "against") ||
     (kind !== undefined && !among(PIECE_KINDS, kind) && "kind") ||
     (full !== undefined && full !== true && !places(full) && "full") ||
+    (bad !== undefined && typeof bad !== "boolean" && "bad") ||
     (strength !== undefined && !among(STRENGTHS, strength) && "strength") ||
     (quietUnder !== undefined && typeof quietUnder !== "boolean" && "quietUnder") ||
     (open !== undefined && !places(open) && "open");
@@ -329,6 +332,11 @@ function walk(value: unknown, path: string, depth: number): void {
       if (!isRecord(inner) || !isRow(inner.at) || !among(REST_DRAWN, inner.drawn)) {
         throw new ChartOptionError(here, `is a place (at) and one of ${REST_DRAWN.join(", ")}`);
       }
+      continue;
+    }
+    if (key === "reach") {
+      if (!REACH_PATH.test(here)) throw new ChartOptionError(here, "goes on a value axis");
+      if (!isReach(inner)) throw new ChartOptionError(here, "is up to where it goes (from, to)");
       continue;
     }
     if (key === "pieces") {
@@ -677,6 +685,17 @@ export interface DrawMotion {
   readonly easing: string;
 }
 
+/** The axes with how far each one goes, whether there is one or two on a side. */
+function axesReached(option: Record<string, unknown>): Record<string, unknown> {
+  const sides = (["xAxis", "yAxis"] as const).filter((side) => option[side] !== undefined);
+  return Object.fromEntries(
+    sides.map((side) => {
+      const axis = option[side] as Record<string, unknown> | Record<string, unknown>[];
+      return [side, Array.isArray(axis) ? axis.map(reached) : reached(axis)];
+    }),
+  );
+}
+
 /**
  * The option the library receives. The tooltip always goes as drawn text (`richText`): the HTML one
  * writes `style` attributes, which the app's content policy blocks.
@@ -718,6 +737,7 @@ export function drawableOption(
   const tooltip = placed.tooltip as Record<string, unknown> | undefined;
   return {
     ...placed,
+    ...axesReached(placed),
     // Between one value and another of the summary goes a semicolon: the comma is the decimal of
     // many languages.
     aria: { enabled: true, label: { data: { separator: { middle: "; " } } } },
