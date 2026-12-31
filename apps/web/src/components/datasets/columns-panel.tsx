@@ -15,6 +15,8 @@ import type { ReactNode } from "react";
 import { inputClass } from "@/components/forms/field";
 import { useCurrencyOptions } from "@/lib/use-currency-options";
 
+import { DateUnitChoice, withDateUnit } from "./date-unit";
+
 function Labeled({ id, label, children }: { id: string; label: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-1">
@@ -72,6 +74,7 @@ export function ColumnsPanel({
   onChange: (columns: DatasetColumn[]) => void;
 }) {
   const t = useTranslations("datasets.columns");
+  const date = useTranslations("datasets.dateUnit");
   const tTypes = useTranslations("datasets.grid.types");
 
   if (columns.length === 0) {
@@ -101,6 +104,21 @@ export function ColumnsPanel({
                 </span>
                 <span className="text-caption text-muted-foreground">{tTypes(c.type)}</span>
               </div>
+              {c.type === "date" || c.type === "datetime" ? (
+                <div className="flex flex-col gap-1">
+                  {columns.some((other, at) => at !== index && other.name === c.name) &&
+                  !c.dateUnit ? (
+                    <p>{date("reason.ambiguous", { column: c.name })}</p>
+                  ) : (
+                    <DateUnitChoice
+                      column={c.name}
+                      value={c.dateUnit}
+                      onChange={(value) => replace(index, withDateUnit(c, value))}
+                    />
+                  )}
+                  <p className="text-caption text-muted-foreground">{date("impact")}</p>
+                </div>
+              ) : null}
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <Labeled id={`${id}-label`} label={t("label")}>
                   <input

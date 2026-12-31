@@ -459,6 +459,8 @@ export interface QueryRunRequest {
    * version.
    */
   pushdownColumns?: QueryRunResponse["columns"] | undefined;
+  /** Check the exact dataset and source of a one-off date review before opening it (ADR 0335). */
+  onReviewSource?: (target: StoredTarget, canReview: boolean) => void;
   /** The dialect of whoever answers: the source or, with a saved copy, the store. */
   onDialect?: ((dialect: SqlDialect) => void) | undefined;
 }
@@ -2111,6 +2113,16 @@ async function runOnce(
     outcome.hash = hash;
     assertAgentOutput(deps, row, request);
     request.onAccess?.(stamp);
+    if (request.onReviewSource) {
+      request.onReviewSource(
+        resolved,
+        row.queryConfirmReadMb === null &&
+          (querySource.kind === "store" ||
+            !querySource.connector.manifest.capabilities.includes("async_jobs")) &&
+          querySource.dialect.grouping !== undefined &&
+          querySource.dialect.formulas !== undefined,
+      );
+    }
     const { pushdown } = request;
     if (pushdown !== undefined && (background || request.driver !== undefined)) {
       throw new AppError("internal", "A grouped query only runs within the request");

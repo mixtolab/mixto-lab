@@ -1163,6 +1163,7 @@
       "reload": "Cargar de nuevo"
     },
     "notices": {
+      "dateConfirmed": "Opción agregada al borrador. Puedes cambiarla en Columnas.",
       "draftSaved": "Borrador guardado.",
       "versionSaved": "Quedó guardada la versión {number}.",
       "versionUnchanged": "El borrador es igual a la versión {number}: no se creó otra.",
@@ -1383,6 +1384,31 @@
         "binary": "binario"
       }
     },
+    "dateUnit": {
+      "check": "Revisar todas las fechas una vez para sugerir qué representa cada fila",
+      "question": "¿Qué representa cada fila de {column}?",
+      "none": "Sin elegir",
+      "day": "Una fila por día",
+      "week": "Una fila por semana",
+      "month": "Una fila por mes",
+      "quarter": "Una fila por trimestre",
+      "year": "Una fila por año",
+      "confirm": "Confirmar",
+      "skip": "Omitir",
+      "confirmFor": "Confirmar para {column}",
+      "skipFor": "Omitir {column}",
+      "impact": "Al publicar, todas las páginas usarán esta opción al comparar, salvo que el gráfico o un control indiquen otra unidad.",
+      "reason": {
+        "day": "Hay una fecha por cada día. Confirma para usar la sugerencia.",
+        "week": "Las fechas están separadas por una semana. Confirma solo si cada fecha representa la semana completa.",
+        "tooFew": "Hay menos de cuatro fechas distintas. Elige una unidad si la conoces.",
+        "irregular": "Hay saltos o intervalos distintos entre fechas. No hay una sugerencia.",
+        "missing": "Faltan fechas en algunas filas. No hay una sugerencia.",
+        "time": "Estas fechas incluyen la hora. Elige una unidad si cada fila representa un período completo.",
+        "ambiguous": "Usa nombres distintos para las fechas antes de elegir una unidad para {column}.",
+        "unavailable": "No se pudieron revisar todas las fechas. Puedes elegir una unidad o seguir sin elegir."
+      }
+    },
     "columns": {
       "none": "Todavía no se mide ningún resultado. Al ejecutar la consulta, sus columnas quedan aquí.",
       "name": "Columna",
@@ -1580,6 +1606,7 @@
       },
       "columnAdjusted": "En {name} cambió {fields}",
       "columnFields": {
+        "dateUnit": "el período de cada fila",
         "label": "la etiqueta",
         "format": "el formato",
         "decimals": "los decimales",

@@ -80,6 +80,8 @@ export interface FormulaColumn {
 }
 
 export interface FormulaSourceRequest {
+  /** Remove repeated inputs after access checks, before evaluating date profile formulas. */
+  readonly distinctInputs?: true | undefined;
   /**
    * All the columns the source query really delivers, also the hidden ones, with the type the source said
    * on reading it. Not those the dataset declares: with them it is decided whether the access policy can
@@ -228,7 +230,7 @@ export function sourceWithFormulas(
   return {
     source: {
       sql:
-        `${head}SELECT ${selected.join(", ")}\nFROM (\nSELECT ${columns.join(", ")}\n` +
+        `${head}SELECT ${selected.join(", ")}\nFROM (\nSELECT ${request.distinctInputs ? "DISTINCT " : ""}${columns.join(", ")}\n` +
         `FROM (\n${inner}\n) AS d\n) AS f${tail}`,
       params: params(),
     },

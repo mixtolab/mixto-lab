@@ -702,6 +702,7 @@ export function PageEditor({
                     <PreviewNotes.Provider
                       value={(data, timeZone) => (
                         <ComparisonNotes
+                          datasets={sources.datasets}
                           written={text}
                           data={data}
                           timeZone={timeZone}

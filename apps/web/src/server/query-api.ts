@@ -9,6 +9,7 @@ import {
   queryParameterSchema,
 } from "@mixto/core";
 import { z } from "zod";
+import { dateSuggestionDto } from "@/lib/dataset-api";
 import type { QueryRunTarget } from "./query-run";
 
 const limit = z.number().int().min(1).optional();
@@ -49,7 +50,7 @@ const datasetFields = {
 
 /** Two bodies: a dataset (its draft or its published version) or a loose query. */
 export const runBodySchema = z.union([
-  z.strictObject({ ...datasetFields, confirmRead }),
+  z.strictObject({ ...datasetFields, confirmRead, skipDateReview: z.boolean().optional() }),
   z.strictObject({ ...adHocFields, confirmRead }),
 ]);
 export type RunBody = z.output<typeof runBodySchema>;
@@ -118,6 +119,11 @@ export const runResultSchema = z.strictObject({
       late: z.boolean(),
     })
     .nullable(),
+});
+
+/** A direct draft run can also return a separate, unconfirmed date review. */
+export const editorRunResultSchema = runResultSchema.extend({
+  dateSuggestions: z.array(dateSuggestionDto).optional(),
 });
 
 /** The state of a long query, with its result if it ended well. */

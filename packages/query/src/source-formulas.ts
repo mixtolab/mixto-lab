@@ -28,6 +28,8 @@ import type { DatetimeKind } from "./source-shape";
 
 /** The formulas of a query. It is only data: it goes into the cache key as is. */
 export interface PushdownFormulas {
+  /** Date profiles only need to know which tuples occur, including nulls (ADR 0335). */
+  readonly distinctInputs?: true | undefined;
   /** One more column per row, after `fields`: to order by it. */
   readonly calculated: readonly FormulaColumn[];
   /** One more summary per group, after `measures`. An `AVERAGE` brings its sum and its count. */
@@ -119,6 +121,7 @@ export function compileShapeQuery(
         keep: plainColumns(plain),
         calculated,
         summaries,
+        distinctInputs: formulas.distinctInputs,
         kinds,
         datetimes: Object.fromEntries(
           Object.entries(formulas.datetimes).map(([name, kind]) => [

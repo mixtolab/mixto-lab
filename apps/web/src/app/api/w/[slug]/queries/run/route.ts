@@ -1,6 +1,6 @@
 import { handleApi, readBody, requestIdOf, respond } from "@/server/api";
-import { runBodySchema, runResultSchema, targetOf } from "@/server/query-api";
-import { runQuery } from "@/server/query-run";
+import { runWithDateReview } from "@/server/dataset-dates";
+import { editorRunResultSchema, runBodySchema, targetOf } from "@/server/query-api";
 import { getQueryRunDeps } from "@/server/query-run-deps";
 
 export const dynamic = "force-dynamic";
@@ -22,14 +22,20 @@ export async function POST(request: Request, { params }: Params) {
   return handleApi(request, slug, async (ctx) => {
     const body = await readBody(request, runBodySchema);
     const deps = getQueryRunDeps(requestIdOf(request));
-    const result = await runQuery(deps, ctx.actor, ctx.workspaceId, {
-      target: targetOf(body),
-      params: body.params,
-      limits: body.limits,
-      confirmRead: body.confirmRead,
-      origin: "editor",
-      signal: request.signal,
-    });
-    return respond(runResultSchema, result);
+    const result = await runWithDateReview(
+      deps,
+      ctx.actor,
+      ctx.workspaceId,
+      {
+        target: targetOf(body),
+        params: body.params,
+        limits: body.limits,
+        confirmRead: body.confirmRead,
+        origin: "editor",
+        signal: request.signal,
+      },
+      "skipDateReview" in body && body.skipDateReview === true,
+    );
+    return respond(editorRunResultSchema, result);
   });
 }

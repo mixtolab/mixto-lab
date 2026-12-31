@@ -159,7 +159,15 @@ function keyedColumns(columns: readonly DatasetColumn[]): Map<string, DatasetCol
 }
 
 /** The settings of a column that whoever edits can change. */
-const COLUMN_SETTINGS = ["label", "format", "decimals", "currency", "unit", "role"] as const;
+const COLUMN_SETTINGS = [
+  "label",
+  "format",
+  "decimals",
+  "currency",
+  "unit",
+  "dateUnit",
+  "role",
+] as const;
 
 /** Do the keys that are on both sides go in the same order? */
 function sameOrder(a: ReadonlyMap<string, unknown>, b: ReadonlyMap<string, unknown>): boolean {

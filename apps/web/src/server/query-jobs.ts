@@ -166,7 +166,10 @@ const storedRequestFields = {
         version: z.number().int().nullable(),
         source: z.enum(["draft", "published"]),
         published: z
-          .strictObject({ versionId: z.string(), columns: z.array(datasetColumnSchema) })
+          .strictObject({
+            versionId: z.string(),
+            columns: z.array(datasetColumnSchema.omit({ dateUnit: true })),
+          })
           .nullable(),
       })
       .nullable(),
@@ -545,7 +548,12 @@ export async function enqueue(
               published:
                 dataset.published === null
                   ? null
-                  : { ...dataset.published, columns: [...dataset.published.columns] },
+                  : {
+                      ...dataset.published,
+                      columns: dataset.published.columns.map(
+                        ({ dateUnit: _unit, ...column }) => column,
+                      ),
+                    },
             },
     },
     params: request.params,

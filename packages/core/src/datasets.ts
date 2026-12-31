@@ -252,7 +252,7 @@ const datasetColumnV2Schema = z.strictObject({
   role: z.enum(DATASET_COLUMN_ROLES),
 });
 
-export const datasetColumnSchema = z.strictObject({
+const datasetColumnV4Schema = z.strictObject({
   /** Name as the source gives it (see `normalizeResultColumns` for empty and long ones). */
   name: z.string().min(1).max(DATASET_COLUMN_NAME_MAX_LENGTH),
   type: z.enum(DATASET_COLUMN_TYPES),
@@ -275,6 +275,11 @@ export const datasetColumnSchema = z.strictObject({
    */
   unit: z.string().min(1).max(DATASET_COLUMN_UNIT_MAX_LENGTH).nullable(),
   role: z.enum(DATASET_COLUMN_ROLES),
+});
+/** Calendar units of points already produced by the dataset (ADR 0335). */
+export const DATASET_DATE_UNITS = ["day", "week", "month", "quarter", "year"] as const;
+export const datasetColumnSchema = datasetColumnV4Schema.extend({
+  dateUnit: z.enum(DATASET_DATE_UNITS).optional(),
 });
 export type DatasetColumn = z.output<typeof datasetColumnSchema>;
 
@@ -347,7 +352,7 @@ const datasetDefinitionV3Schema = z.strictObject({
 const datasetDefinitionV4Schema = z.strictObject({
   parameters: z.array(datasetParameterSchema).max(DATASET_MAX_PARAMETERS),
   /** Columns of the last measured result. Empty as long as none has been measured. */
-  columns: z.array(datasetColumnSchema).max(DATASET_MAX_COLUMNS),
+  columns: z.array(datasetColumnV4Schema).max(DATASET_MAX_COLUMNS),
 });
 
 // ── Datasets that read from others (F4 task 4, ADR 0275) ───────────────────────────────
@@ -445,16 +450,20 @@ export type DatasetSummaryOf = z.output<typeof datasetSummaryOfSchema>;
 /**
  * Version 5 (F4 task 4, ADR 0275): the dataset can read from other saved datasets (`references`,
  * each with the table name it is written with in the query) and declare itself a summary of one
- * (`summaryOf`). If later it adds a `duration` format (ADR 0164), that goes in a version 6 with its
- * conversion.
+ * (`summaryOf`).
  */
-export const datasetDefinitionSchema = z.strictObject({
+const datasetDefinitionV5Schema = z.strictObject({
   parameters: z.array(datasetParameterSchema).max(DATASET_MAX_PARAMETERS),
   /** Columns of the last measured result. Empty as long as none has been measured. */
-  columns: z.array(datasetColumnSchema).max(DATASET_MAX_COLUMNS),
+  columns: z.array(datasetColumnV4Schema).max(DATASET_MAX_COLUMNS),
   /** Empty in a dataset that queries a connection. */
   references: z.array(datasetReferenceSchema).max(DATASET_MAX_REFERENCES),
   summaryOf: datasetSummaryOfSchema.nullable(),
+});
+
+/** Version 6: only a confirmed date unit belongs to the definition. */
+export const datasetDefinitionSchema = datasetDefinitionV5Schema.extend({
+  columns: z.array(datasetColumnSchema).max(DATASET_MAX_COLUMNS),
 });
 
 export type DatasetDefinition = z.output<typeof datasetDefinitionSchema>;
@@ -507,7 +516,8 @@ export const datasetDefinitionDocument = defineDocument({
     2: datasetDefinitionV2Schema,
     3: datasetDefinitionV3Schema,
     4: datasetDefinitionV4Schema,
-    5: datasetDefinitionSchema,
+    5: datasetDefinitionV5Schema,
+    6: datasetDefinitionSchema,
   },
   current: datasetDefinitionSchema,
   upgrades: {
@@ -515,6 +525,8 @@ export const datasetDefinitionDocument = defineDocument({
     2: upgradeDefinitionV2,
     3: upgradeDefinitionV3,
     4: upgradeDefinitionV4,
+    // The optional declaration stays absent on every old column.
+    5: (previous) => datasetDefinitionV5Schema.parse(previous),
   },
 });
 
@@ -749,6 +761,13 @@ export function checkDatasetDefinition(definition: DatasetDefinition): DatasetPr
   // but the route receives whatever it is sent.
   definition.columns.forEach((c, index) => {
     const at = `columns[${index}]`;
+    if (c.dateUnit !== undefined) {
+      if (!DATE_TYPES.includes(c.type))
+        out.push({ path: `${at}.dateUnit`, problem: "date_unit_not_date" });
+      else if (definition.columns.some((other, i) => i !== index && other.name === c.name)) {
+        out.push({ path: `${at}.dateUnit`, problem: "date_unit_ambiguous" });
+      }
+    }
     if (c.format !== null && !formatFitsType(c.format, c.type)) {
       out.push({ path: `${at}.format`, problem: "format_mismatch" });
     }

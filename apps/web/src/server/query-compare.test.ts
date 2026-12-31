@@ -52,6 +52,7 @@ import { setDatasetCachePolicy } from "./cache-settings";
 import { createComparisonRule } from "./comparison-rules";
 import { createConnection } from "./connections";
 import { createUserAttribute, setAttributeGrant, setDatasetAccess } from "./data-access";
+import { datePattern, runWithDateReview } from "./dataset-dates";
 import {
   createDataset,
   deleteDataset,
@@ -431,6 +432,109 @@ const calendarRule = (datasetId: string): ComparisonAlignment => ({
 const COMMERCIAL = { kind: "rule", name: "comercial" } as const;
 const TWO_DAYS = { periodo: { kind: "fixed", from: "2031-03-28", to: "2031-03-29" } };
 
+it("checks distinct dates, complete coverage and the weekday independently", () => {
+  expect(datePattern(0, 0, 0, null, null, 0)).toBe("tooFew");
+  expect(datePattern(6, 6, 1, "2032-02-29", "2032-02-29", 1)).toBe("tooFew");
+  expect(datePattern(3, 3, 3, "2032-03-03", "2032-03-17", 1)).toBe("tooFew");
+  expect(datePattern(4, 4, 4, "2032-02-27", "2032-03-01", 4)).toBe("day");
+  expect(datePattern(10, 10, 4, "2032-03-03", "2032-03-24", 1)).toBe("week");
+  expect(datePattern(10, 10, 4, "2032-03-03", "2032-03-24", 2)).toBe("irregular");
+  expect(datePattern(4, 4, 4, "2032-03-03", "2032-03-31", 1)).toBe("irregular");
+  expect(datePattern(4, 4, 4, "2032-02-27", "2032-03-02", 4)).toBe("irregular");
+  expect(datePattern(5, 4, 4, "2032-02-27", "2032-03-01", 4)).toBe("missing");
+  expect(datePattern(5, 5, 5, null, null, null)).toBe("unavailable");
+});
+
+it("keeps a successful preview when review fails or is skipped", async () => {
+  for (const skip of [false, true]) {
+    const created = await createDataset({ db }, ana, {
+      workspaceId,
+      connectionId: main.connectionId,
+      name: uuidv7(),
+      query: "select date '2032-02-28' + i as event_date from generate_series(0, 4) i",
+    });
+    duringNextQuery = async () => {
+      duringNextQuery = async () => {
+        throw new Error("Review unavailable");
+      };
+    };
+    const result = await runWithDateReview(
+      makeDeps(),
+      ana,
+      workspaceId,
+      {
+        target: { kind: "dataset", datasetId: created.id, source: "draft" },
+        origin: "editor",
+        params: {},
+      },
+      skip,
+    );
+    expect(result.rows).toHaveLength(5);
+    expect(result.dateSuggestions).toEqual(
+      skip ? undefined : [{ column: "event_date", result: "unavailable" }],
+    );
+    expect(duringNextQuery === null).toBe(!skip);
+    duringNextQuery = null;
+  }
+});
+
+it("an agent can ask for the same review without changing the published dataset", async () => {
+  const datasetId = await dataset(
+    ana,
+    workspaceId,
+    main.connectionId,
+    "select date '2032-03-03' + i * 7 as dia from generate_series(0, 4) i",
+    [],
+    [plainColumn("dia", "date")],
+  );
+  const result = await runWithDateReview({ ...makeDeps(), agentOutput: "rows" }, ana, workspaceId, {
+    target: { kind: "dataset", datasetId, source: "published" },
+    origin: "agent",
+    agentAnswer: { kind: "rows" },
+    params: {},
+    limits: { maxRows: 1 },
+  });
+  expect(result.dateSuggestions).toEqual([{ column: "dia", result: "week" }]);
+  expect(result.rows).toHaveLength(1);
+  expect((await openDraft({ db }, ana, { workspaceId, datasetId })).definition.columns).toEqual([
+    plainColumn("dia", "date"),
+  ]);
+});
+
+it("reviews the entire new draft once, beyond both the preview and its chosen range", async () => {
+  const created = await createDataset({ db }, ana, {
+    workspaceId,
+    connectionId: main.connectionId,
+    name: "Delivery dates",
+    query: `select date '2026-01-01' + i * 7 as dispatched, date '2026-01-01' + i as received,
+      case when i = 12 then date '2026-03-27' else date '2026-01-01' + i * 7 end as mixed,
+      now() as recorded, null::date as unknown
+      from generate_series(0, 12) i cross join generate_series(1, 3) copies
+      where date '2026-01-01' + i * 7 between {{periodo.from}} and {{periodo.to}}`,
+    definition: { ...emptyDatasetDefinition(), parameters: [{ ...PERIOD, column: null }] },
+  });
+  const run = () =>
+    runWithDateReview(makeDeps(), ana, workspaceId, {
+      target: { kind: "dataset", datasetId: created.id, source: "draft" },
+      origin: "editor",
+      params: { periodo: { kind: "fixed", from: "2026-01-01", to: "2026-01-15" } },
+      limits: { maxRows: 2 },
+    });
+  const result = await run();
+  expect(result.truncated).toBe(true);
+  expect(result.dateSuggestions).toEqual([
+    { column: "dispatched", result: "week" },
+    { column: "received", result: "day" },
+    { column: "mixed", result: "irregular" },
+    { column: "recorded", result: "time" },
+    { column: "unknown", result: "missing" },
+  ]);
+  expect(
+    (await openDraft({ db }, ana, { workspaceId, datasetId: created.id })).definition.columns,
+  ).toEqual([]);
+  expect((await run()).dateSuggestions).toBeUndefined();
+});
+
 describe("contra otro período", () => {
   it("pide el mismo dataset con el rango desplazado y compara total y serie", async () => {
     const response = await ask({ total: kpi(monthBefore), dias: byDay(monthBefore) });
@@ -759,6 +863,39 @@ describe("con más filas que el tope, lo resume la fuente (ADR 0312)", () => {
   ): ComparedShapeRequest => ({
     shape: { shape, slots: { value } },
     compare: { spec: { against }, path: PATH },
+  });
+
+  it("a page inherits the weekly dataset column unless the result overrides it", async () => {
+    const datasetId = await dataset(
+      ana,
+      workspaceId,
+      main.connectionId,
+      `select dia, monto::numeric(14,2) as monto
+       from (values (date '2026-03-09', 10), (date '2026-03-16', 10), (date '2026-03-23', 10),
+                    (date '2025-03-10', 5), (date '2025-03-17', 5), (date '2025-03-24', 5)) points(dia, monto)
+       cross join generate_series(1, 10)
+       where dia between {{periodo.from}} and {{periodo.to}}`,
+      [PERIOD],
+      [{ ...plainColumn("dia", "date"), dateUnit: "week" }, plainColumn("monto", "decimal")],
+    );
+    const series = (unit?: PageCompare["unit"]): ComparedShapeRequest => ({
+      shape: {
+        shape: { groupBy: ["dia"], measures: [SUM], sort: [{ field: "dia", direction: "asc" }] },
+        slots: { value: ["total"], axis: ["dia"] },
+      },
+      compare: { spec: { against: { kind: "previous_year" }, unit }, path: PATH },
+    });
+    const { whole, summarized } = await both(
+      { inherited: series(), daily: series("day"), weekly: series("week") },
+      5,
+      { datasetId, params: { periodo: { kind: "fixed", from: "2026-03-01", to: "2026-03-31" } } },
+    );
+    expect(numbers(summarized)).toEqual(numbers(whole));
+    expect(numbers(whole)).toMatchObject({
+      inherited: { compared: [50, 50, 50] },
+      daily: { compared: [null, null, null] },
+      weekly: { compared: [50, 50, 50] },
+    });
   });
 
   it("the declared unit survives source aggregation and the shape thread", async () => {

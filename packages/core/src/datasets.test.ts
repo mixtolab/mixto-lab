@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { mergeMeasuredColumns } from "./dataset-schema";
 import {
   checkDatasetDefinition,
   type DatasetDefinition,
@@ -70,7 +71,7 @@ describe("dataset-definition: de la versión 1 a la 2", () => {
       },
     ]);
     // It goes through 2 and reaches today's.
-    expect(datasetDefinitionDocument.serialize(opened.value).schemaVersion).toBe(5);
+    expect(datasetDefinitionDocument.serialize(opened.value).schemaVersion).toBe(6);
   });
 
   it("un formato que no calza con el tipo, o decimales sin formato de número, no se guardan como versión", () => {
@@ -142,7 +143,7 @@ describe("dataset-definition: de la versión 2 a la 3", () => {
     // Without a column there is nothing to check: it can still be saved as a version.
     expect(checkDatasetDefinition(opened.value)).toEqual([]);
     const again = datasetDefinitionDocument.serialize(opened.value);
-    expect(again.schemaVersion).toBe(5);
+    expect(again.schemaVersion).toBe(6);
     expect(datasetDefinitionDocument.parse(again)).toEqual({
       value: opened.value,
       upgradedFrom: null,
@@ -385,10 +386,59 @@ describe("dataset-definition: de la versión 4 a la 5 (ADR 0275)", () => {
   });
 });
 
+it("remeasuring a v5 date leaves it undeclared and keeps its label", () => {
+  const date = plainColumn("event", "date");
+  const labeled = { ...date, label: "Delivery" };
+  const old = { ...emptyDatasetDefinition(), columns: [labeled], schemaVersion: 5 };
+  const opened = datasetDefinitionDocument.parse(old);
+  const measured = mergeMeasuredColumns(opened.value.columns, [date]);
+  expect(measured).toEqual([labeled]);
+  expect(measured[0]).not.toHaveProperty("dateUnit");
+});
+
+it("opens v5 without a date unit and validates explicit declarations in v6", () => {
+  const date = plainColumn("day", "date");
+  const old = { ...emptyDatasetDefinition(), columns: [date], schemaVersion: 5 };
+  const opened = datasetDefinitionDocument.parse(old);
+  expect(opened.upgradedFrom).toBe(5);
+  expect(opened.value.columns).toEqual([date]);
+  const weekly = { ...date, dateUnit: "week" as const };
+  const definition = { ...opened.value, columns: [weekly] };
+  expect(mergeMeasuredColumns([weekly], [date])).toEqual([weekly]);
+  expect(mergeMeasuredColumns([weekly], [plainColumn("day", "datetime")])[0]).not.toHaveProperty(
+    "dateUnit",
+  );
+  expect(
+    datasetDefinitionDocument.parse(datasetDefinitionDocument.serialize(definition)).value,
+  ).toEqual(definition);
+  expect(() => datasetDefinitionDocument.parse({ ...old, columns: [weekly] })).toThrow();
+  expect(() =>
+    datasetDefinitionDocument.parse({
+      ...old,
+      schemaVersion: 6,
+      columns: [{ ...date, dateUnit: "invalid" }],
+    }),
+  ).toThrow();
+  expect(checkDatasetDefinition(definition)).toEqual([]);
+  expect(
+    checkDatasetDefinition({
+      ...definition,
+      columns: [weekly, date, { ...weekly, name: "total", type: "integer" }],
+    }),
+  ).toEqual([
+    { path: "columns[0].dateUnit", problem: "date_unit_ambiguous" },
+    { path: "columns[2].dateUnit", problem: "date_unit_not_date" },
+  ]);
+  expect(
+    compareDatasetContents({ query: "", definition: opened.value }, { query: "", definition })
+      .columns.adjusted,
+  ).toEqual([{ name: "day", fields: ["dateUnit"] }]);
+});
+
 describe("documento del dataset", () => {
   it("se guarda con su versión de esquema y se lee igual", () => {
     const saved = datasetDefinitionDocument.serialize(defOf(text("region")));
-    expect(saved).toMatchObject({ schemaVersion: 5 });
+    expect(saved).toMatchObject({ schemaVersion: 6 });
     expect(datasetDefinitionDocument.parse(saved)).toEqual({
       value: defOf(text("region")),
       upgradedFrom: null,

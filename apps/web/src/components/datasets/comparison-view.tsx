@@ -26,7 +26,15 @@ const FIELDS = [
 type Field = (typeof FIELDS)[number];
 const isField = (name: string): name is Field => (FIELDS as readonly string[]).includes(name);
 
-const COLUMN_FIELDS = ["label", "format", "decimals", "currency", "unit", "role"] as const;
+const COLUMN_FIELDS = [
+  "label",
+  "format",
+  "decimals",
+  "currency",
+  "unit",
+  "dateUnit",
+  "role",
+] as const;
 type ColumnField = (typeof COLUMN_FIELDS)[number];
 const isColumnField = (name: string): name is ColumnField =>
   (COLUMN_FIELDS as readonly string[]).includes(name);

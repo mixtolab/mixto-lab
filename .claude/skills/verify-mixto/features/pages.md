@@ -76,6 +76,8 @@ widgets is drawn or says what state it is in.
   with 50 each. The exact dates have no matches. Only the editor suggests Week.
   `V manejar --como ana abrir ruta=/w/espacio-de-prueba/pages/<id> + ver "texto=@pages.editor.weeklyHint{name=Serie}" + elegir rol=combobox "nombre=@pages.editor.comparisonUnit{name=Serie}" opcion=week + clic rol=button nombre=@pages.editor.save + ver texto=@pages.editor.saved parcial=si + recargar + ver rol=table + no-ver "texto=@pages.editor.weeklyHint{name=Serie}"`
   Each row now shows a 100% increase. Publish and check the same figures at the page address.
+  With the week confirmed on the published dataset's range column, the same figures appear even
+  without the page unit and the editor no longer offers the weekly hint (ADR 0335).
 - **A widget over a model** (model recipe in [models](models.md)):
   `... + clic rol=button "nombre=@pages.gallery.add{name=Barras}" + elegir rol=combobox nombre=@pages.gallery.source opcion=<modelo> + elegir rol=combobox "nombre=Eje: Corte" opcion=<corte> + elegir rol=combobox "nombre=Valores: Métrica" "opcion=<métrica>" + clic rol=button nombre=@pages.gallery.confirm`
   With a published model, the data list is called `@pages.gallery.source`; without any,
