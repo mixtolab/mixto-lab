@@ -200,6 +200,7 @@ describe("documentos válidos", () => {
     },
   );
 
+  // Nor what was saved in 6: no control says what it filters and no rule appears.
   it.each([
     "v6-five-widgets",
     "v6-all-parts",
@@ -209,7 +210,37 @@ describe("documentos válidos", () => {
     "v6-date-level",
   ])("%s valida", (name) => {
     const result = validatePage(fixture(name));
+    expect(result.ok && result.upgradedFrom).toBe(6);
+    const { schemaVersion, ...same } = fixture(name);
+    expect(schemaVersion).toBe(6);
+    expect(result.ok && result.page).toEqual(same);
+  });
+
+  it.each([
+    "v7-five-widgets",
+    "v7-all-parts",
+    "v7-empty",
+    "v7-formulas",
+    "v7-same-point",
+    "v7-date-level",
+  ])("%s valida", (name) => {
+    const result = validatePage(fixture(name));
     expect(result.ok && result.upgradedFrom).toBe(null);
+  });
+
+  it("un control dice qué columna filtra, desde la versión 7 y de un dataset de la página", () => {
+    const saying = (dataset: string, version = 7) =>
+      page((d) => {
+        toCurrent(d);
+        d.schemaVersion = version;
+        widget(d, 0).filtersBy = { dataset, column: "zona" };
+      });
+    const [alias = ""] = Object.keys(obj(page(() => {}).datasets));
+    expect(validatePage(saying(alias)).ok).toBe(true);
+    expect(pathAndReason(saying(alias, 6))).toEqual([["/widgets/0/filtersBy", "unknown_key"]]);
+    expect(pathAndReason(saying("otro"))).toEqual([
+      ["/widgets/0/filtersBy/dataset", "unknown_dataset"],
+    ]);
   });
 
   it("un widget enlazado a un modelo valida", () => {
@@ -1532,11 +1563,11 @@ describe("un documento inválido devuelve la ruta y la razón de cada error", ()
 
 describe("versión del esquema", () => {
   it("una versión más nueva que la app no se acepta, y se dice", () => {
-    expect(problems(page((d) => (d.schemaVersion = 7)))).toEqual([
+    expect(problems(page((d) => (d.schemaVersion = 8)))).toEqual([
       {
         path: "/schemaVersion",
         reason: "newer_version",
-        params: { schemaVersion: 7, currentVersion: 6 },
+        params: { schemaVersion: 8, currentVersion: 7 },
       },
     ]);
   });

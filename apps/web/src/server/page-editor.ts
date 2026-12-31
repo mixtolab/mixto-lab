@@ -14,6 +14,8 @@ import {
 import {
   type DataModel,
   dataModelDatasetIds,
+  dataModelMeasureRowTables,
+  dataModelPaths,
   isFormulaMeasure,
   usesComparison,
 } from "@mixto/core/data-model";
@@ -208,6 +210,7 @@ export function editorWidgetTypes(registry: WidgetRegistry): EditorWidgetType[] 
         },
         writes: version.events.change?.value ?? [],
         panel: panelOf(version, optionSchema),
+        clears: version.events.clear !== undefined,
         optionSchema,
       },
     ];
@@ -266,6 +269,8 @@ export async function editorDatasets(
           itemType: p.type === "list" ? p.itemType : null,
           needsValue: p.required && p.default === null,
           hasDefault: p.default !== null,
+          ...(p.default === null ? {} : { default: p.default }),
+          ...(p.type === "date_range" && p.column !== null ? { column: p.column } : {}),
           label: p.label,
           choices: p.type === "choice" ? p.options : [],
         })),
@@ -278,6 +283,40 @@ export async function editorDatasets(
 const PERIOD_LEVELS: readonly EditorModelLevel[] = GRANULARITIES.filter(
   (level) => level !== "hour",
 ).map((name) => ({ name, label: null, type: "date" }));
+
+/**
+ * For one metric, the dimensions that reach all the tables it computes over, each with the dataset
+ * columns it is there: a dimension is one column, and the common date, the date of each table.
+ */
+function cutsOf(model: DataModel): (measure: string) => NonNullable<EditorModelField["cuts"]> {
+  const pathBetween = dataModelPaths(model);
+  const sourceOf = (table: string, column: string) => {
+    const datasetId = model.tables[table]?.datasetId;
+    return datasetId === undefined ? null : { datasetId: datasetId.toLowerCase(), column };
+  };
+  return (measure) => {
+    const tables = dataModelMeasureRowTables(model, measure) ?? [];
+    if (tables.length === 0) return {};
+    const cuts = Object.entries(model.dimensions).flatMap(([name, dimension]) => {
+      const reached = tables.every((from) => pathBetween(from, dimension.table).kind === "one");
+      const source = sourceOf(dimension.table, dimension.column);
+      return reached && source !== null ? [[name, [source]] as const] : [];
+    });
+    const { time } = model;
+    const dates = tables.map((table) => {
+      const found = model.tables[table];
+      const column = found === undefined || !("date" in found) ? undefined : found.date?.column;
+      return column === undefined ? null : sourceOf(table, column);
+    });
+    const dated = dates.flatMap((one) => (one === null ? [] : [one]));
+    return Object.fromEntries([
+      ...cuts,
+      ...(time !== undefined && dated.length === tables.length
+        ? [[time.dimension, dated] as const]
+        : []),
+    ]);
+  };
+}
 
 /**
  * The metrics and breakdowns of a model, as whoever builds a page chooses them: by their visible name,
@@ -300,6 +339,7 @@ export function modelFields(
   // A widget does not yet say which period to compare with: the metrics that ask for it are not
   // offered.
   const offered = Object.entries(model.measures).filter(([name]) => !usesComparison(model, name));
+  const cutsFor = cutsOf(model);
   const measures = offered.map(([name, measure]): EditorModelField => {
     // Offers to choose a currency: an amount from a formula, or one whose currency changes per row.
     const money = isFormulaMeasure(measure)
@@ -314,6 +354,7 @@ export function modelFields(
       levels: [],
       levelRequired: false,
       money,
+      cuts: cutsFor(name),
     };
   });
   const { time } = model;

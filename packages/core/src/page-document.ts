@@ -1,8 +1,10 @@
 /**
- * The page document, version 3 (ADR 0151, 0246 and 0274). Version 2 lets a widget ask for the
- * measures of a data model, and 3, compute a formula. Earlier ones are converted without changing
- * anything. A page is a JSON document and is the only source of truth: the viewer draws it as is, the
- * F3 builder edits it and the F5 agent writes it.
+ * The page document, version 7 (ADR 0151, 0246, 0274, 0312, 0325, 0330 and 0332). Version 2 lets a
+ * widget ask for the measures of a data model; 3, compute a formula; 4, compare up to the same point;
+ * 5, say the unit of the points compared; 6, group a date by a level; and 7 lets a control say which
+ * column it filters. Earlier ones are converted without changing anything. A page is a JSON document
+ * and is the only source of truth: the viewer draws it as is, the F3 builder edits it and the F5 agent
+ * writes it.
  *
  * Parts: header (title, description, icon, settings), datasets (local alias → dataset id), models
  * (local alias → model id), variables, and widgets (each one with its layout per breakpoint, its data
@@ -665,9 +667,17 @@ const pageWidgetV5Schema = pageWidgetV4Schema.extend({
   /** From 5 on, a comparison says the unit of its points. */
   data: dataWith(shapeV3Schema, compareSchema).optional(),
 });
-export const pageWidgetSchema = pageWidgetV5Schema.extend({
+const pageWidgetV6Schema = pageWidgetV5Schema.extend({
   /** From 6 on, a date can be grouped by a level. */
   data: dataWith(shapeSchema, compareSchema).optional(),
+});
+export const pageWidgetSchema = pageWidgetV6Schema.extend({
+  /**
+   * From 7 on, a control says which column of which dataset it filters (ADR 0325). It filters
+   * nothing by itself: the rules are in the widgets (`shape.filters`, `modelData.filters`). It is
+   * what the editor reads to write those rules in the widgets added afterwards.
+   */
+  filtersBy: z.strictObject({ dataset: nameSchema, column: fieldSchema }).optional(),
 });
 export type PageWidget = z.output<typeof pageWidgetSchema>;
 
@@ -703,9 +713,12 @@ export const pageV5Schema = pageV4Schema.extend({
   widgets: z.array(pageWidgetV5Schema).max(PAGE_MAX_WIDGETS),
 });
 export const pageV6Schema = pageV5Schema.extend({
+  widgets: z.array(pageWidgetV6Schema).max(PAGE_MAX_WIDGETS),
+});
+export const pageV7Schema = pageV6Schema.extend({
   widgets: z.array(pageWidgetSchema).max(PAGE_MAX_WIDGETS),
 });
-export type Page = z.output<typeof pageV6Schema>;
+export type Page = z.output<typeof pageV7Schema>;
 
 /** A single granularity control passed to the dataset already declares the grouping unit.
  * Plain text parameters (even one whose value happens to be "week") do not. */
@@ -732,8 +745,9 @@ export const pageDocument = defineDocument({
     4: pageV4Schema,
     5: pageV5Schema,
     6: pageV6Schema,
+    7: pageV7Schema,
   },
-  current: pageV6Schema,
+  current: pageV7Schema,
   // A version 1 page names no models. The rest of what is new in 2 is optional. 3 only adds one
   // class of calculated field and 4 one optional key: what was saved before is valid as is, and it
   // keeps comparing against the whole period.
@@ -745,6 +759,8 @@ export const pageDocument = defineDocument({
     4: (previous) => previous,
     // 6 only adds one way of writing a grouping column: a plain name keeps grouping by it whole.
     5: (previous) => previous,
+    // 7 only adds what a control says it filters: no rule or control saved before changes.
+    6: (previous) => previous,
   },
 });
 
@@ -1789,6 +1805,11 @@ export function checkPage(page: Page): PageProblem[] {
 
   page.widgets.forEach((w, i) => {
     const at: PropertyKey[] = ["widgets", i];
+    if (w.filtersBy && !Object.hasOwn(page.datasets, w.filtersBy.dataset)) {
+      out.push(
+        problem([...at, "filtersBy", "dataset"], "unknown_dataset", { name: w.filtersBy.dataset }),
+      );
+    }
     if (Object.keys(w.options).length > MAX_OPTION_KEYS) {
       out.push(problem([...at, "options"], "too_many", { maximum: MAX_OPTION_KEYS }));
     }
