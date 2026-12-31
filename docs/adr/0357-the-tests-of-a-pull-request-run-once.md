@@ -81,19 +81,20 @@ last. Of the last 20 pull requests merged, the walks could not see one.
 
 ## What was measured on GitHub
 
-The first round with 8 and 4 parts (run 52976006451), with three other pull requests running:
+The first round with 8 and 4 parts (run 52976006451) ran with three other pull requests; the second
+(run 52982832810) with the gate already joined in `Pruebas`, when fewer jobs were waiting:
 
-|                                       | Before, three rounds | First round after |
-| ------------------------------------- | -------------------- | ----------------- |
-| Longest part of the gate (average)    | 9.4 (7.9)            | 7.6 (6.5)         |
-| Longest part of the walks (average)   | 9.8 (8.2)            | 8.1 (7.4)         |
-| Minutes of machine                    | 115 to 118           | 90                |
-| Minutes from the push until mergeable | 11.3 to 12.9         | 40.6              |
+|                                       | Before, three rounds | First after | Second after |
+| ------------------------------------- | -------------------- | ----------- | ------------ |
+| Longest part of the gate (average)    | 9.4 (7.9)            | 7.6 (6.5)   | 8.0 (6.4)    |
+| Longest part of the walks (average)   | 9.8 (8.2)            | 8.1 (7.4)   | 7.6 (7.2)    |
+| Minutes of machine                    | 115 to 118           | 90          | 89           |
+| Minutes from the push until mergeable | 11.3 to 12.9         | 40.6        | 19.3         |
 
-The last row does not compare like with like: that round spent most of its time waiting for one of
-the 20 machines (the median job waited 8 minutes, the worst 23), and after the last part of the gate
-`Compuerta` waited 3 and a half minutes and then `Pruebas` 5 and a half. Hence the two decisions
-about waiting.
+The last row does not compare like with like: the rounds of before had the machines almost to
+themselves and the two after did not. In the first the median job waited 8 minutes for one of the 20
+machines and the worst 23; in the second, 2 and 8, and `Pruebas` alone waited 4. The second replaced
+a round that was running (run 52982631350): its jobs were marked cancelled within seconds of the push.
 
 ## Left out
 
