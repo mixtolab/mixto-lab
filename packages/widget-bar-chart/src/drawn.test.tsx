@@ -244,8 +244,8 @@ describe("the axes of the page", () => {
       const { asked, plan, chosen, contrasts } = read(months, { figures });
       const upright = { ...asked, view: months, own: null, contrasts, tried: [] };
       const more = { onContrast: () => {}, onTell: () => {} };
-      const name = { className: "w-16" as const, start: 64 };
-      const shape = { groups: each(3), level: "row" as const, name };
+      const split = { names: "w-16" as const, after: null, start: 64, end: 0 };
+      const shape = { groups: each(3), level: "row" as const, split };
       return columnsPlan({ ...upright, ...more, chosen }, shape, plan, null, 20).columns;
     };
     expect(scaleOf("both")).toEqual({ start: 64, inset: 20, scale: true });
@@ -294,6 +294,7 @@ describe("the bars that lie", () => {
     width,
     inset: 20,
     names: [64, 80, 96, 112, 128, 144],
+    margins: { none: 0, tiny: 8, small: 16, medium: 32, large: 64, huge: 144 },
     widthOf: (text) => text.length * 7,
   });
   function columnsOf(options: object): readonly RowColumn[] {

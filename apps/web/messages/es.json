@@ -2614,6 +2614,7 @@
       "empty": "Este gráfico no tiene series.",
       "projected": "Punteada: proyección.",
       "drawContrast": "{name}: dibujar su línea",
+      "begins": "Empieza en {value}",
       "measures": "Elegir qué línea se ve"
     },
     "barChart": {

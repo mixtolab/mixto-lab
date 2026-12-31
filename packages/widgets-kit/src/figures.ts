@@ -29,14 +29,15 @@ import {
 import { comparedValue, oneForm, slotIndex, toNumber, type Writers } from "./numbers";
 import {
   type FigureTone,
-  nameWidth,
   type PlotFigure,
   type PlotHead,
   type PlotRoom,
   type PlotRow,
+  type PlotSplit,
+  splitOf,
   toneOf,
 } from "./plot-columns";
-import type { AxesChoice, SeriesPart } from "./series";
+import type { AxesChoice, MarginsChoice, SeriesPart } from "./series";
 
 /** Writes the texts of the figures (`widgets.figures`): the kit does not know the language. */
 export type FigureTranslate = (
@@ -312,6 +313,8 @@ export interface FiguresAsked {
   readonly more?:
     | ((groups: readonly ColumnGroup[], row: RowWriter) => readonly PlotRow[])
     | undefined;
+  /** What a person wrote for the names and for what is after the last column. */
+  readonly margins: Pick<MarginsChoice, "left" | "right">;
 }
 
 /** The texts of the rows, in the language of the screen. */
@@ -337,7 +340,7 @@ export const calledDifference = (
 ): string => (alone && called) || versus(name);
 
 export interface FiguresView {
-  readonly name: ReturnType<typeof nameWidth>;
+  readonly split: PlotSplit;
   readonly groups: readonly ColumnGroup[];
   readonly heads: readonly PlotHead[];
   readonly corner: string | null;
@@ -551,13 +554,17 @@ export function figuresView(
   const gathers = lines.every((line) => canGather(line.column));
   // The names do not depend on how many rows go together: they are measured with any of them.
   const all = rows(keys.map((_, at) => ({ from: at, to: at })));
-  const width = nameWidth(room, [...[...all.above, ...all.below].map(nameOf), ...beside]);
+  const split = splitOf(
+    room,
+    [...[...all.above, ...all.below].map(nameOf), ...beside],
+    asked.margins,
+  );
   const headsIn = (given: readonly ColumnGroup[], piled: boolean) =>
     headsOf(asked, given, write, locale, daily, piled);
   const fitted = (piled: boolean) =>
     fitGroups({
       count: keys.length,
-      width: room.width - width.start,
+      width: room.width - split.start - split.end,
       sizes: sizesOf(daily, gathers, asked.columnDays, keys.length),
       widest: (given) => {
         const { above, below } = rows(given);
@@ -574,7 +581,7 @@ export function figuresView(
   const inOneLine = fitted(false);
   const groups = inOneLine ?? fitted(true);
   if (!groups) return null;
-  return { name: width, groups, ...headsIn(groups, inOneLine === null), ...rows(groups) };
+  return { split, groups, ...headsIn(groups, inOneLine === null), ...rows(groups) };
 }
 
 /** The widest marks a scale beside the columns may write: how much room they take. */
@@ -630,8 +637,11 @@ function triedView(
       // With almost no room the names under the bars are cut, but only if whole they do not fit.
       const names =
         fit === "narrow"
-          ? [nameWidth(room, all, NARROW_NAMES), nameWidth(room, own, NARROW_NAMES)]
-          : [nameWidth(room, all)];
+          ? [
+              splitOf(room, all, asked.margins, NARROW_NAMES),
+              splitOf(room, own, asked.margins, NARROW_NAMES),
+            ]
+          : [splitOf(room, all, asked.margins)];
       const widths = groups.map((_, at) => {
         const head = heads[at];
         // A name that breaks in lines already counts the padding of its head.
@@ -644,8 +654,8 @@ function triedView(
         return Math.max(named, widest + COLUMN_AIR[fit] * 2);
       });
       const least = Math.max(0, ...widths) * groups.length;
-      const name = names.find(({ start }) => room.width - start >= least);
-      if (name) return { name, groups, heads, corner, above, below };
+      const split = names.find(({ start, end }) => room.width - start - end >= least);
+      if (split) return { split, groups, heads, corner, above, below };
     }
   }
   return null;

@@ -2614,6 +2614,7 @@
       "empty": "This chart has no series.",
       "projected": "Dashed: projection.",
       "drawContrast": "{name}: draw its line",
+      "begins": "Starts at {value}",
       "measures": "Choose which line is shown"
     },
     "barChart": {

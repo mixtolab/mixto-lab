@@ -14,6 +14,7 @@ const roomOf = (width: number): PlotRoom => ({
   width,
   inset: 20,
   names: [64, 80, 96, 112, 128, 144],
+  margins: { none: 0, tiny: 8, small: 16, medium: 32, large: 64, huge: 144 },
   widthOf: (text) => text.length * 7,
 });
 const texts = {
@@ -61,6 +62,7 @@ const askedFor = (
   form: DEFAULT_FORM,
   keys: ["a", "b", "c", "d"],
   axis: { name: "month", type: "text", role: "dimension" },
+  margins: { left: null, right: null },
   columns,
   ...of,
 });
@@ -77,7 +79,7 @@ function viewIn(
   const view = figuresView(asked, roomOf(width), write, environment, texts, beside);
   return (
     view && {
-      start: view.name.start,
+      start: view.split.start,
       columns: view.groups.length,
       rows: [...view.above, ...view.below].map(({ name, unit, figures }) => [
         name,

@@ -12,6 +12,7 @@ import {
   COMPARED_STROKES,
   FILL_STRENGTHS,
   LINE_THICKNESSES,
+  MARGINS,
   MAX_AXIS_TITLE,
   MAX_MARK_LABEL,
   MAX_MARKS,
@@ -130,6 +131,40 @@ export const AXES_OPTION_LABELS = {
   categoryTitle: t("Título del eje horizontal", "Horizontal axis title"),
   gridLines: t("Líneas de fondo", "Grid lines"),
 } as const satisfies Record<keyof typeof AXES_OPTIONS, LocalizedText>;
+
+const MARGIN = z.enum(MARGINS).default("auto");
+
+/** The room a person leaves around a drawing (`MarginsChoice`, ADR 0335). */
+export const MARGIN_OPTIONS = {
+  marginTop: MARGIN,
+  marginBottom: MARGIN,
+  marginLeft: MARGIN,
+  marginRight: MARGIN,
+} as const;
+
+export const MARGIN_OPTION_LABELS = {
+  marginTop: t("Espacio sobre el dibujo", "Room over the drawing"),
+  marginBottom: t("Espacio bajo el dibujo", "Room under the drawing"),
+  marginLeft: t("Espacio a la izquierda del dibujo", "Room at the left of the drawing"),
+  marginRight: t("Espacio a la derecha del dibujo", "Room at the right of the drawing"),
+} as const satisfies Record<keyof typeof MARGIN_OPTIONS, LocalizedText>;
+
+const MARGIN_NAMES = {
+  auto: t("Automático", "Automatic"),
+  none: t("Sin espacio", "No room"),
+  tiny: t("Muy chico", "Very small"),
+  small: t("Chico", "Small"),
+  medium: t("Mediano", "Medium"),
+  large: t("Grande", "Large"),
+  huge: t("Muy grande", "Very large"),
+} as const satisfies Record<(typeof MARGINS)[number], LocalizedText>;
+
+export const MARGIN_VALUE_LABELS = {
+  marginTop: MARGIN_NAMES,
+  marginBottom: MARGIN_NAMES,
+  marginLeft: MARGIN_NAMES,
+  marginRight: MARGIN_NAMES,
+} as const satisfies Record<keyof typeof MARGIN_OPTIONS, typeof MARGIN_NAMES>;
 
 /** The names of the series of a slot, in their order; empty, that of the column. */
 export const NAMES = z.array(z.string().max(MAX_SERIES_NAME)).max(MAX_SERIES).default([]);

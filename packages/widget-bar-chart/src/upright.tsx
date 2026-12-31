@@ -121,6 +121,7 @@ export function columnsFor(
       keys: keys.values,
       axis: keys.column,
       columns: tried,
+      margins: { left: null, right: null },
       more: (groups, row) => {
         const rows: PlotRow[] = [];
         const column = own?.measure.column ?? lines[0]?.column;
@@ -271,7 +272,7 @@ export function barsPlan(
 /** The same, over the figures of its columns. */
 export function columnsPlan(
   asked: UprightAsked,
-  { groups, level, name }: Pick<FiguresView, "groups" | "name"> & Pick<TriedLevel, "level">,
+  { groups, level, split }: Pick<FiguresView, "groups" | "split"> & Pick<TriedLevel, "level">,
   plan: SeriesPlan,
   picked: ColumnGroup | null,
   inset: number,
@@ -291,7 +292,7 @@ export function columnsPlan(
       ...bars.marks,
       references: bars.marks.references.filter((_, at) => drawn !== `reference:${at}`),
     },
-    columns: { start: name.start, inset, scale: chosen.figures === "both" },
+    columns: { start: split.start, inset, scale: chosen.figures === "both" },
     // Whether it is seen is said by the columns.
     showValueAxis: true,
   };
@@ -547,7 +548,7 @@ export function Upright({
       {scaled ? pieces : null}
       <PlotColumns
         room={room}
-        name={figures.name}
+        split={figures.split}
         count={groups.length}
         groups={single}
         heads={figures.heads}
@@ -602,7 +603,7 @@ export function Upright({
               <Limit
                 chart={chart}
                 room={room}
-                start={figures.name.start}
+                start={figures.split.start}
                 value={value}
                 name={contrast.name}
                 text={write.value(contrast.column, chosen.form)(value)}

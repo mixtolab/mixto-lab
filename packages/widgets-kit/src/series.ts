@@ -157,6 +157,33 @@ export interface AxesChoice {
   readonly gridLines: boolean;
 }
 
+/**
+ * How much a person leaves from the edge of its card to a drawing. They are steps of the theme and
+ * not pixels: they grow and shrink with it (`MARGIN_WIDTHS` of `plot-columns.tsx`).
+ */
+export const MARGIN_STEPS = ["none", "tiny", "small", "medium", "large", "huge"] as const;
+export type MarginStep = (typeof MARGIN_STEPS)[number];
+export const MARGINS = ["auto", ...MARGIN_STEPS] as const;
+
+/** What goes at each side of a drawing; `null`, as it comes. */
+export interface Around<Room> {
+  readonly top: Room | null;
+  readonly right: Room | null;
+  readonly bottom: Room | null;
+  readonly left: Room | null;
+}
+export type MarginsChoice = Around<MarginStep>;
+
+export function readMargins(options: unknown): MarginsChoice {
+  const side = (key: string) => MARGIN_STEPS.find((step) => step === option(options, key)) ?? null;
+  return {
+    top: side("marginTop"),
+    right: side("marginRight"),
+    bottom: side("marginBottom"),
+    left: side("marginLeft"),
+  };
+}
+
 export function readAxes(options: unknown): AxesChoice {
   const minimum = finite(option(options, "axisMin"));
   const maximum = finite(option(options, "axisMax"));
@@ -247,10 +274,18 @@ export interface SeriesPlan {
   readonly reach?: { readonly from: number | null; readonly to: number | null } | undefined;
   /** The plot shares its columns with its figures: how much is before the first one (ADR 0335). */
   readonly columns?:
-    | { readonly start: number; readonly inset: number; readonly scale?: boolean | undefined }
+    | {
+        readonly start: number;
+        readonly inset: number;
+        readonly scale?: boolean | undefined;
+        /** How it is said where the values begin, with `{value}` in it. */
+        readonly begins?: string | undefined;
+      }
     | undefined;
   /** The category that gathers the others: what it is called and how its bar goes (ADR 0336). */
   readonly rest?: { readonly name: string; readonly drawn: RestDrawn | "none" } | undefined;
+  /** The room around a drawing that goes up to the edges of its card, in pixels (ADR 0335). */
+  readonly margins?: (Around<number> & { readonly inset: number }) | undefined;
   /** What a person says of the axes. Only the first value axis takes it. */
   readonly axes?: AxesChoice | undefined;
   /** How its lines look. Without it, as the layer draws them. */
@@ -467,25 +502,6 @@ export function seriesOption(
     return found;
   };
 
-  /**
-   * The stacks where some part has no value in a row where another does. Its curve bends in another
-   * way than the one below, and the fill between them would come off it: they go straight.
-   */
-  const uneven = new Set(
-    parts.flatMap(({ stack, slot, position }) => {
-      if (stack === null) return [];
-      const own = pointsOf(at(result, slot, position));
-      const others = parts.filter((other) => other.stack === stack);
-      return others.some((other) =>
-        pointsOf(at(result, other.slot, other.position)).some(
-          (value, row) => (value === null) !== (own[row] === null),
-        ),
-      )
-        ? [stack]
-        : [];
-    }),
-  );
-
   const { comparedColor, comparedStroke } = plan.look ?? {};
   const series: DrawnSeries[] = [];
   const firstOnAxis = new Map<0 | 1, number>();
@@ -510,8 +526,7 @@ export function seriesOption(
       ...(part.tone === "target" ? { goalLine: true } : {}),
     };
     const stroke = part.type === "line" ? strokeOf(plan.look) : {};
-    const bends = plan.smooth && part.type === "line" && !uneven.has(part.stack ?? "");
-    const curved = bends ? CURVE : {};
+    const curved = plan.smooth && part.type === "line" ? CURVE : {};
     const base = {
       type: part.type,
       name: part.name,
@@ -668,6 +683,7 @@ export function seriesOption(
   const values = valueAxes.length === 1 ? valueAxes[0] : valueAxes;
   return {
     ...(plan.columns ? { columns: plan.columns } : {}),
+    ...(plan.margins ? { margins: plan.margins } : {}),
     // A click picks the category the tooltip is on: without its text, it still has to be there.
     tooltip: { trigger: "axis", ...(plan.pointed === false ? { showContent: false } : {}) },
     ...(plan.horizontal

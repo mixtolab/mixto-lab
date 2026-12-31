@@ -212,6 +212,7 @@ describe("the columns some rows can take", () => {
     width: 600,
     inset: 20,
     names: [64, 80, 96, 112, 128, 144],
+    margins: { none: 0, tiny: 8, small: 16, medium: 32, large: 64, huge: 144 },
     widthOf: (text) => text.length * 7,
   };
   /** The thin spaces of a span, as any other. */

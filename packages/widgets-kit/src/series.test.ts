@@ -551,9 +551,9 @@ describe("the curve of a line", () => {
     expect(drawn(["1", "2", "3", null], ["1", "2", "3", null], "values")).toEqual([true, true]);
   });
 
-  it("is not in a stack cut in only one of its parts: the fill would come off the one below", () => {
-    expect(drawn(["1", "2", "3", "4"], ["1", null, "3", "4"], "values")).toEqual([false, false]);
-    // Without a stack each one goes on its own.
+  it("is there also in a stack with a gap in only one of its parts: nobody asked for it straight", () => {
+    expect(drawn(["1", "2", "3", "4"], ["1", null, "3", "4"], "values")).toEqual([true, true]);
+    expect(drawn(["1", null, "3", "4"], ["1", "2", "3", "4"], "values")).toEqual([true, true]);
     expect(drawn(["1", "2", "3", "4"], ["1", null, "3", "4"], null)).toEqual([true, true]);
   });
 });

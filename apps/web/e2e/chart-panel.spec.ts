@@ -163,6 +163,25 @@ test("the axes, the figures and the lines are changed without any code", async (
   await panel.getByRole("switch", { name: "Fila con los valores" }).click();
   await expect(value).toBeVisible();
 
+  // The room around the drawing: the table and the plot keep sharing their columns.
+  await openSection(page, "Espacio alrededor del dibujo");
+  const widthOf = async () => (await value.boundingBox())?.width ?? 0;
+  const lastFigure = value.locator("xpath=following-sibling::td[last()]");
+  const rightOf = async () => {
+    const box = await lastFigure.boundingBox();
+    return (box?.x ?? 0) + (box?.width ?? 0);
+  };
+  const [names, right] = [await widthOf(), await rightOf()];
+  await choose("A la izquierda", "Muy grande");
+  await expect.poll(widthOf).toBeGreaterThan(names + 20);
+  await choose("A la derecha", "Grande");
+  await expect.poll(rightOf).toBeLessThan(right - 40);
+  const drawing = await canvasOf(today);
+  await choose("Arriba", "Grande");
+  await expect.poll(() => canvasOf(today)).not.toBe(drawing);
+  for (const side of ["Arriba", "A la izquierda", "A la derecha"]) await choose(side, "Automático");
+  await expect.poll(widthOf).toBeCloseTo(names, 0);
+
   // The axis: what it is called, only while there is one, and where it ends.
   await openSection(page, "Ejes");
   await expect(field("Título del eje de valores")).toHaveCount(0);
@@ -184,10 +203,10 @@ test("the axes, the figures and the lines are changed without any code", async (
   // Two lines change places, and each one keeps its name.
   await panel.getByRole("button", { name: "Agregar línea", exact: true }).click();
   await field("Nombre en el gráfico").fill("Second");
-  const names = () => today.getByRole("listitem").allTextContents();
-  await expect.poll(names).toEqual(["venta", "Second"]);
+  const lines = () => today.getByRole("listitem").allTextContents();
+  await expect.poll(lines).toEqual(["venta", "Second"]);
   await panel.getByRole("button", { name: t.moveUp, exact: true }).click();
-  await expect.poll(names).toEqual(["Second", "venta"]);
+  await expect.poll(lines).toEqual(["Second", "venta"]);
 });
 
 test("changes recovered on coming back can be discarded, and that is undone too", async ({

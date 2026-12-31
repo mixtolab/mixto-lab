@@ -6,12 +6,14 @@ import { barPieces, type PiecesChart } from "./bar-around";
 import { hasPieces } from "./bar-pieces";
 import { roundStackEnds } from "./bar-shape";
 import { categoryLabels, withoutNames } from "./category-labels";
+import { toHex } from "./color";
 import type { PlotColumns } from "./columns";
 import { type EndLabels, endLabels } from "./end-labels";
 import { chartAfterFonts, type FontFaceLike } from "./fonts";
 import { type ColumnsChart, levelEnds } from "./level-ends";
 import { drawingOf, init, textWidth } from "./lib";
 import { bringPoints, type LineTipModels, leadLines, lineTips } from "./line-tip";
+import { type PlotEdges, type PlotMargins, plotEdges } from "./margins";
 import { type ChartOption, type DrawMotion, drawableOption } from "./option";
 import { type ChartPick, listenPicks } from "./pick";
 import { type ChartPoint, listenPoints, pointAt } from "./point";
@@ -61,8 +63,11 @@ export interface ChartHandle {
   dispose(): void;
 }
 
-/** The same room at the right, still without writing anything in it. */
-const withoutEnds = ({ grid, series }: EndLabels): EndLabels => ({
+/** What is set on a drawn chart once its size is known. */
+type PlotRoom = { readonly grid: Partial<PlotEdges>; readonly series?: EndLabels["series"] };
+
+/** The same room, still without writing anything in it. */
+const withoutEnds = ({ grid, series = [] }: PlotRoom): PlotRoom => ({
   grid,
   series: series.map(({ endLabel }) =>
     endLabel === undefined ? {} : { endLabel: { ...endLabel, show: false } },
@@ -117,7 +122,14 @@ export function openChart(
   const syncEnds = () => {
     const columns = (drawn.columns as PlotColumns | undefined) ?? null;
     const tones = declaredTones(theme);
-    ends.sync(columns, { font, ink: inkOf(theme), ground: tones.ground });
+    ends.sync(columns, {
+      font,
+      ink: inkOf(theme),
+      ground: tones.ground,
+      quiet: tones.guide,
+      rule: toHex(theme.axis),
+      widthOf: measured,
+    });
     around({
       ...tones,
       font,
@@ -135,8 +147,24 @@ export function openChart(
     }
     syncEnds();
   };
-  const roomForEnds = () =>
-    endLabels(shown, { width: chart.getWidth(), margin: theme.space, widthOf: measured });
+  /** The room of the values at the end of the lines, and the margins somebody asked for. */
+  const roomForPlot = (): PlotRoom | null => {
+    const width = chart.getWidth();
+    const margins = drawn.margins as PlotMargins | undefined;
+    if (!margins) return endLabels(shown, { width, margin: theme.space, widthOf: measured });
+    const columns = drawn.columns as PlotColumns | undefined;
+    const box = { width, height: chart.getHeight() };
+    // Bars take all the height of their columns and lines do not: what each one keeps is in its grid.
+    const kept = columns ? (shown.grid as Partial<PlotEdges>) : undefined;
+    const grid = plotEdges(margins, columns, theme.space, box, kept);
+    // What is at the edge of the box is not of the drawing: the values fit in what is left.
+    const margin = margins.right === null && !columns ? theme.space : 0;
+    const outside = grid.right - margin;
+    const inner = width - outside - (grid.left - margin);
+    const ends = endLabels(shown, { width: inner, margin, widthOf: measured });
+    if (!ends) return { grid };
+    return { grid: { ...grid, right: outside + ends.grid.right }, series: ends.series };
+  };
   const box = () => ({
     width: chart.getWidth(),
     height: chart.getHeight(),
@@ -168,8 +196,8 @@ export function openChart(
       return;
     }
     // The room for what is written beside the data comes first: it narrows the plot.
-    const ends = roomForEnds();
-    later(ends && leading ? withoutEnds(ends) : ends);
+    const room = roomForPlot();
+    later(room && leading ? withoutEnds(room) : room);
     fitNames();
     valueSteps(shown, models, (steps) => chart.setOption(steps), measured);
     keepEnds();

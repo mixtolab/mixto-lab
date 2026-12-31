@@ -37,9 +37,11 @@ import {
   LINE_THICKNESSES,
   type LineLook,
   MAX_SERIES,
+  type MarginsChoice,
   type Marks,
   readAxes,
   readColors,
+  readMargins,
   readMarks,
   readNames,
   SERIES_TONES,
@@ -101,6 +103,9 @@ export interface LineOptions {
   /** And how high its value is among all of them. */
   readonly showRank: boolean;
   readonly axes: AxesChoice;
+  /** Say where the line of zero is, or where the values begin if it is not at zero. */
+  readonly showStart: boolean;
+  readonly margins: MarginsChoice;
   readonly look: LineLook;
 }
 
@@ -142,6 +147,8 @@ export function readOptions(options: unknown): LineOptions {
     showCard: flag(option(options, "showCard"), true),
     showRank: flag(option(options, "showRank"), true),
     axes: readAxes(options),
+    showStart: flag(option(options, "showStart"), true),
+    margins: readMargins(options),
     look: {
       thickness: choice(LINE_THICKNESSES, option(options, "thickness"), "normal"),
       strength: choice(FILL_STRENGTHS, option(options, "areaStrength"), "soft"),

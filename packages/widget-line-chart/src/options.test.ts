@@ -40,6 +40,8 @@ const DEFAULTS: LineOptions = {
     categoryTitle: "",
     gridLines: true,
   },
+  showStart: true,
+  margins: { top: null, right: null, bottom: null, left: null },
   look: {
     thickness: "normal",
     strength: "soft",
@@ -66,6 +68,8 @@ describe("las opciones de la línea", () => {
       { areaStrength: "strong", comparedColor: "chart3", comparedStroke: "dashed" },
       { axisMin: -5, axisMax: 40, valueTitle: "Degrees", categoryTitle: "Day" },
       { showCategories: false, gridLines: false, axisMin: 3 },
+      { showStart: false, marginTop: "none", marginRight: "large", marginLeft: "huge" },
+      { marginBottom: "tiny", marginTop: "auto" },
     ]) {
       expect(readOptions(given)).toEqual(readOptions(schema?.parse(given)));
     }
@@ -81,6 +85,12 @@ describe("las opciones de la línea", () => {
     expect(
       schema?.safeParse({ names: Array.from({ length: MAX_SERIES + 1 }, () => "") }).success,
     ).toBe(false);
+  });
+
+  it("a margin that is not one of the steps goes back to the one it had", () => {
+    expect(readOptions({ marginTop: "wide", marginLeft: 20 }).margins).toEqual(DEFAULTS.margins);
+    expect(schema?.safeParse({ marginTop: "wide" }).success).toBe(false);
+    expect(schema?.safeParse({ marginTop: 20 }).success).toBe(false);
   });
 
   it("an axis that would end before it starts goes where the data asks for", () => {
