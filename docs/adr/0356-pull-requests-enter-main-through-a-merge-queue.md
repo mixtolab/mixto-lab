@@ -95,14 +95,13 @@ The nine required checks stay as they are. The repository already allows rebase 
 - **Leaving the gate out of the queue.** It would judge each pull request against the `main` of when it
   was checked, which today it cannot.
 
-## Not tried
+## Seen, and not tried
 
-No `merge_group` run exists yet: the workflow is tested by reading it (`scripts/ci-test-jobs.test.mjs`).
-To look at with the first small pull request that goes through the queue:
+Seen with the first pull request that went through (122, 31-Dec): the run of the queue took 47 seconds
+and reused the proof; the commit that landed on `main` is the head of the queue's branch; each commit
+kept its author, and who saved it is who queued it; no run of CodeQL was listed for the queue; and
+`gh pr merge` failed because the repository does not allow auto-merge.
 
-- that the commit that lands on `main` is the head of the queue's branch, which the 3-minute wait relies
-  on; if it is another one, everything runs again on `main`, which costs time and nothing else;
-- what GitHub writes as who saved a rebased commit;
-- whether the private list of words reaches the queue's run of a pull request from a fork. If it does
-  not, it is looked at on `main`, as today;
-- that CodeQL's default setup reports in the queue, before ever requiring its results.
+Not tried: a run of the queue after `main` moved, where everything runs and the gate judges; and whether
+the private list of words reaches the queue's run of a pull request from a fork. If it does not, it is
+looked at on `main`, as today.

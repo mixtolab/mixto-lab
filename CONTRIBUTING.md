@@ -34,9 +34,16 @@ If it finishes, starts or changes the order of something in the [roadmap](docs/r
 ## How a pull request enters main
 
 Through the merge queue ([ADR 0356](docs/adr/0356-pull-requests-enter-main-through-a-merge-queue.md)).
-When its checks are green, press **Merge when ready** or run `gh pr merge <number>`. The queue
-tests it on the `main` it is going to enter, so do not bring `main` into your branch only because `main`
-moved.
+When its checks are green, press **Merge when ready** on the pull request. The queue tests it on the
+`main` it is going to enter, so do not bring `main` into your branch only because `main` moved.
+
+`gh pr merge` does not work here: it asks for auto-merge, which the repository does not allow. From the
+command line:
+
+```sh
+gh api graphql -f id="$(gh pr view <number> --json id --jq .id)" \
+  -f query='mutation($id:ID!){enqueuePullRequest(input:{pullRequestId:$id}){mergeQueueEntry{position}}}'
+```
 
 If it conflicts with `main`, do not merge `main` into it: the queue merges by rebase and cannot replay a
 merge that solved conflicts. Without rebasing or force-pushing what you already pushed, start a new
