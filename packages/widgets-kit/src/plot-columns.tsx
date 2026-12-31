@@ -198,6 +198,13 @@ function Widths({ name, count }: { name: NameWidth; count: number }) {
   );
 }
 
+/** In the place of what does not fit: a column that says nothing would look like a mistake. */
+const UNTOLD = (
+  <span aria-hidden="true" className="text-muted-foreground">
+    ·
+  </span>
+);
+
 const TABLE = "w-full table-fixed border-collapse";
 const NAME_CELL = "truncate p-0 pl-card pr-1 text-left text-caption font-regular";
 
@@ -242,7 +249,9 @@ function Head({
   group: ColumnGroup;
 }) {
   if (!head) return null;
-  const said = (
+  const said = group.untold ? (
+    UNTOLD
+  ) : (
     <span aria-hidden="true">
       {head.over === undefined ? null : <span className="block">{head.over}</span>}
       <span
@@ -366,7 +375,14 @@ function Rows({ rows, groups, placeOf }: Shared & { rows: readonly PlotRow[] }) 
             data-enter-at={placeOf(group)}
             className={`numeric whitespace-nowrap p-0 text-center text-caption ${row.strong ? "font-emphasis" : ""} ${tone}`}
           >
-            {figure?.text}
+            {group.untold ? (
+              <>
+                {UNTOLD}
+                <span className="sr-only">{figure?.text}</span>
+              </>
+            ) : (
+              figure?.text
+            )}
           </td>
         );
       })}
