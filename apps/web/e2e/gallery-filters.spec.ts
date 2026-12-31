@@ -305,6 +305,30 @@ test("a filter that filters nothing is named before publishing, and the panel co
   await expect(page.getByText(idle)).toHaveCount(0);
 });
 
+test("adding filters one after another does not load the editor again", async ({ page }) => {
+  await prepare(page);
+  await newPage(page, "Seguidos");
+  const { search } = new URL(page.url());
+  const loaded: string[] = [];
+  page.on("request", (request) => {
+    if (request.isNavigationRequest()) loaded.push(request.url());
+  });
+  for (const [title, column] of [
+    ["Zona", "zona"],
+    ["Tienda", "tienda"],
+  ] as const) {
+    await add(page, "Selector", title, async () => {
+      await dataset(page, "Ventas");
+      await firstColumn(page, column);
+    });
+    await expect(cell(page, title)).toBeVisible();
+  }
+  await expect(page.getByText(es.pages.editor.previewOf.replace("{number}", "3"))).toBeVisible();
+  // An address written behind the router's back is what made it load everything again.
+  expect(new URL(page.url()).search).toBe(search);
+  expect(loaded).toEqual([]);
+});
+
 for (const order of ["before", "after"] as const) {
   test(`the filters fill the parameters of the dataset, added ${order} the figures`, async ({
     page,
