@@ -1035,7 +1035,7 @@ interface ClosedRun {
  * no longer has them.
  */
 async function recordClosed(deps: QueryJobDeps, run: ClosedRun, error: PublicError) {
-  const since = (run.startedAt ?? run.createdAt).getTime();
+  const since = (run.startedAt ?? run.createdAt).toISOString();
   try {
     await deps.db
       .insert(queryRun)
@@ -1047,7 +1047,9 @@ async function recordClosed(deps: QueryJobDeps, run: ClosedRun, error: PublicErr
         connectionId: run.connectionId,
         status: "failed",
         fromCache: false,
-        durationMs: Math.max(0, Math.round(Date.now() - since)),
+        // With the database clock, like the instant it is counted from: that of this instance may
+        // be ahead or behind.
+        durationMs: sql`greatest(0, round(extract(epoch from (now() - ${since}::timestamptz)) * 1000))::int`,
         errorCode: error.code,
         error: error.details ?? null,
       })
@@ -1159,8 +1161,6 @@ interface Claimed {
   /** It is the refresh of what expired for a cache key (background). */
   refresh: boolean;
   queryMaxConcurrent: number | null;
-  /** The database time on taking it. */
-  now: Date;
   /**
    * It stays waiting in the same process, or releases the call between one question and another.
    */
@@ -1250,9 +1250,6 @@ async function claim(
   // In `read committed`, like all the queue transactions (ADR 0118, "The order of the locks"):
   // each statement sees what the others committed, and `skip locked` skips what is taken.
   return deps.db.transaction(async (tx) => {
-    const clock = await tx.execute<{ now: Date | string }>(sql`select now() as now`);
-    const at = clock.rows[0]?.now;
-    const now = at instanceof Date ? at : new Date(String(at));
     const pending = async (family: "whole" | "async", limit: number) => {
       const preferred = electedSql(want.elected);
       const claimable = and(
@@ -1358,7 +1355,6 @@ async function claim(
         cancelRequested: job.cancelRequestedAt !== null,
         refresh: job.refreshKey !== null,
         queryMaxConcurrent,
-        now,
         whole: !isAsync(deps, connectorId),
       });
     }
@@ -1785,7 +1781,15 @@ async function work(
     });
     if (slot === null) {
       // Without a slot: it stays in the queue. It does not wait inside the call.
-      if (Date.now() - job.createdAt.getTime() > deps.jobTimeoutMs) {
+      // How long it has waited is asked of the database, which is who noted when it was asked: with
+      // the clock of an instance ahead or behind, it was given up too early or too late.
+      const [age] = await deps.db
+        .select({
+          waitedTooLong: sql<boolean>`${queryJob.createdAt} < now() - ${interval(deps.jobTimeoutMs)}`,
+        })
+        .from(queryJob)
+        .where(eq(queryJob.id, job.id));
+      if (age?.waitedTooLong === true) {
         return fail(
           {
             code: "rate_limited",
@@ -1839,9 +1843,10 @@ async function work(
       .where(eq(queryJob.id, job.id))
       .returning({
         remainingMs: sql<number>`floor(extract(epoch from (${queryJob.deadlineAt} - now())) * 1000)::bigint`,
+        /** What it has been since it started, in this or in earlier calls. */
+        priorMs: sql<number>`floor(extract(epoch from (now() - ${queryJob.startedAt})) * 1000)::bigint`,
       });
     const remainingMs = Math.max(0, Number(timing?.remainingMs ?? totalMs));
-    const startedAt = job.startedAt ?? job.now;
 
     const actor = await findCurrentActor(deps, job);
     if (actor === null) {
@@ -1849,7 +1854,7 @@ async function work(
       return await fail({ code: "forbidden", message: "Not allowed: query.edit" });
     }
 
-    const priorMs = Math.max(0, Date.now() - startedAt.getTime());
+    const priorMs = Math.max(0, Number(timing?.priorMs ?? 0));
     // A source that already launched its job and went past its time needs a few seconds to stop it.
     const limits: LowerLimits = {
       ...request.limits,
