@@ -144,6 +144,12 @@ export function resolveEvent(input: EventInput): EventOutcome {
   };
   let open: EventOutcome["open"] = null;
   let missingTarget = false;
+  // What the event writes, also what stays as it was: it says whether something was really chosen.
+  const written = new Map<string, PageVariableValue>();
+  const write = (name: string, value: PageVariableValue) => {
+    written.set(name, value);
+    set(name, value);
+  };
   const valueAfter = (name: string): PageVariableValue | undefined => {
     const variable = byName.get(name);
     if (!variable) return undefined;
@@ -158,13 +164,13 @@ export function resolveEvent(input: EventInput): EventOutcome {
       if (!variable) continue;
       if (action.from === null) {
         if (detail.value !== undefined && fitsVariable(variable, detail.value)) {
-          set(variable.name, detail.value);
+          write(variable.name, detail.value);
         }
         continue;
       }
       const cell = cellOf(result, detail.row, action.from);
-      const written = cell === undefined ? null : valueFromCell(variable, cell);
-      if (written) set(variable.name, written.value);
+      const fromPoint = cell === undefined ? null : valueFromCell(variable, cell);
+      if (fromPoint) write(variable.name, fromPoint.value);
     } else if (action.action === "clear_variables") {
       for (const name of action.variables) {
         if (!byName.has(name) || (detail.only && !detail.only.includes(name))) continue;
@@ -189,6 +195,14 @@ export function resolveEvent(input: EventInput): EventOutcome {
       }
       open = { slug: action.slug, pass };
     }
+  }
+  // Choosing again what is already chosen moves nothing, so what depends on it keeps its value
+  // (ADR 0374). An event that opens a page passes the values as before.
+  const unmoved =
+    written.size > 0 &&
+    [...written].every(([name, value]) => sameValue(byName.get(name)?.value ?? null, value));
+  if (unmoved && !open) {
+    for (const name of reset) if (!written.has(name)) reset.delete(name);
   }
   // What stays the same as it was is not a change: it does not navigate or get remembered.
   for (const [name, value] of changes) {

@@ -65,7 +65,18 @@ const written = (list: readonly Entry[]): string =>
   new URLSearchParams(list.map(([k, v]) => [k, v])).toString();
 
 export const sameValue = (a: PageVariableValue, b: PageVariableValue): boolean =>
-  JSON.stringify(a) === JSON.stringify(b);
+  sameText(a) === sameText(b);
+
+/**
+ * The text of a value with the keys of its parts in one order: the same range written by a control
+ * and read from the address is one value, as for the control. The order of a list does count.
+ */
+const sameText = (value: PageVariableValue): string =>
+  JSON.stringify(value, (_key, part: unknown) =>
+    typeof part === "object" && part !== null && !Array.isArray(part)
+      ? Object.fromEntries(Object.entries(part).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : part,
+  );
 
 export const isVariableParam = (key: string): boolean =>
   key.startsWith(VARIABLE_PREFIX) ||
