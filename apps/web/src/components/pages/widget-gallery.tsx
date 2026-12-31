@@ -102,7 +102,7 @@ export function WidgetGallery({
     buttons.current.get(returnTo)?.focus();
     setReturnTo(null);
   }, [chosen, returnTo]);
-  // Seeing several drawn (ADR 0374): with which data. It stays while one of them is being set up.
+  // Seeing several drawn (ADR 0375): with which data. It stays while one of them is being set up.
   const [seeing, setSeeing] = useState<Seeing | null>(null);
   const [seenFrom, setSeenFrom] = useState<string | null>(null);
   const noFocus = useCallback(() => setSeenFrom(null), []);

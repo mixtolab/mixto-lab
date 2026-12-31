@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Charts drawn with the same data, to choose one by seeing it (ADR 0374). No type is named: every
+ * Charts drawn with the same data, to choose one by seeing it (ADR 0375). No type is named: every
  * one whose columns the data can propose is drawn, each when it comes into view.
  */
 import { useTranslations } from "next-intl";

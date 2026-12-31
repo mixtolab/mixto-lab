@@ -1,4 +1,4 @@
-# 0374. A chart is chosen among those drawn with your data
+# 0375. A chart is chosen among those drawn with your data
 
 Date: 2026-12-31. Status: proposed (issue #134, second part).
 
