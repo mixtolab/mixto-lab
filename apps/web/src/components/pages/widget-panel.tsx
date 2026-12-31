@@ -35,6 +35,7 @@ import {
   setPlaceValue,
   setTitle,
   widgetIn,
+  worthOf,
 } from "@/lib/page-editor/edit-widget";
 import {
   type Aggregation,
@@ -426,9 +427,11 @@ function SeriesList({
                 ? placeValue(widget, option.option, index, option.control.item)
                 : null,
           }));
-          const applies = ({ when }: EditorPanelOption) =>
-            when === null ||
-            values.find((one) => one.option.option === when.option)?.value === when.is;
+          const applies = ({ when }: EditorPanelOption) => {
+            if (when === null) return true;
+            const beside = values.find((one) => one.option.option === when.option);
+            return (beside ? beside.value : worthOf(widget, type.panel, when.option)) === when.is;
+          };
           // The name a person gave is a text; what they left empty is that of its column.
           const own = values.find(
             ({ option, value }) =>
@@ -615,11 +618,11 @@ function ComparisonFields({ editing }: { editing: Editing }) {
 // ── The options ────────────────────────────────────────────────────────────────────────
 
 function OptionField({ editing, option }: { editing: Editing; option: EditorPanelOption }) {
-  const { document, id, widget, numbers, local, change } = editing;
+  const { document, id, type, widget, numbers, local, change } = editing;
   const { control, when } = option;
   if (control.kind === "values") return null;
   if (control.kind === "items") return <ItemsField editing={editing} option={option} />;
-  if (when !== null && optionOf(widget, when.option) !== when.is) return null;
+  if (when !== null && worthOf(widget, type.panel, when.option) !== when.is) return null;
   return (
     <PanelValue
       label={local(option.label)}
