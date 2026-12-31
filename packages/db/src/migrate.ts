@@ -13,6 +13,7 @@ import {
   type JournalRow,
   lastAppliedMillis,
   MigrationJournalError,
+  repeatedRows,
 } from "./migrate-journal";
 import { withQueryDeadline } from "./pool";
 
@@ -35,6 +36,7 @@ const CREATE_JOURNAL = `CREATE TABLE IF NOT EXISTS "drizzle"."__drizzle_migratio
   created_at bigint
 )`;
 const JOURNAL = `"drizzle"."__drizzle_migrations"`;
+const READ_JOURNAL = `select hash, created_at::text as created_at from ${JOURNAL} order by created_at, id`;
 
 /**
  * A migration is noted only once (ADR 0054, "Changes from the review"). The turn orders those who
@@ -141,19 +143,18 @@ async function applyPending(
   await client.query("set local statement_timeout to default");
 
   // With the turn taken, no one else creates the index at the same time. If the journal already
-  // brings a migration noted twice, creating fails (23505) and nothing is applied.
+  // brings a migration noted twice, the index cannot be created: it says which one and what to do,
+  // and nothing is applied.
   if ((await client.query(JOURNAL_ONCE_PRESENT)).rowCount === 0) {
+    const repeated = repeatedRows((await client.query<JournalRow>(READ_JOURNAL)).rows, expected);
+    if (repeated.length > 0) throw new MigrationJournalError(repeated);
     await client.query(CREATE_JOURNAL_ONCE);
   }
 
   // With the turn taken no one notes anything in between: what is read here is what there is until
   // this transaction ends. If something does not match, nothing is applied. It goes after the
   // index: with the dates already unique, each row has at most one file to be compared with.
-  const journal = (
-    await client.query<JournalRow>(
-      `select hash, created_at::text as created_at from ${JOURNAL} order by created_at, id`,
-    )
-  ).rows;
+  const journal = (await client.query<JournalRow>(READ_JOURNAL)).rows;
   const problems = compareJournal(journal, expected);
   if (problems.length > 0) throw new MigrationJournalError(problems);
 
