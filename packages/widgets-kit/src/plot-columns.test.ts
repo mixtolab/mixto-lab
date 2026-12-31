@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   aroundOf,
   cardPlace,
+  LONG_NAMES,
   PlotColumns,
   type PlotRoom,
   type PlotStrip,
@@ -34,6 +35,14 @@ describe("the room of the names", () => {
     expect(splitOf(room(360), long, NONE).start).toBe(112);
     // The narrowest one is always there.
     expect(splitOf(room(100), long, NONE).start).toBe(64);
+  });
+
+  it("is wider when only the name of a row says what its figures are", () => {
+    const wide = { ...room(1200), names: [...room(1200).names, 160, 176, 192, 208, 224] };
+    const long = ["Cost of each one reached"];
+    expect(splitOf(wide, long, NONE).start).toBe(144);
+    expect(splitOf(wide, long, NONE, 0, LONG_NAMES).start).toBe(208);
+    expect(splitOf(wide, ["Total"], NONE, 0, LONG_NAMES).start).toBe(64);
   });
 
   it("is the one a person chose, and so is what is after the last column", () => {
@@ -86,6 +95,17 @@ describe("where the card of a column goes", () => {
       side: "right",
       height: "middle",
     });
+  });
+
+  it("only at the bottom, over several drawings, even if it is taller than the last one", () => {
+    for (const place of [plot, { width: 600, height: 60 }]) {
+      const over = [{ x: 230, y: place.height - 20 }];
+      // It would cover the line at its right: it goes to the other side, and not higher.
+      expect(cardPlace(point(200, over), card, place, ["bottom"])).toMatchObject({
+        side: "left",
+        height: "bottom",
+      });
+    }
   });
 
   it("in the opposite corner when it fits on neither side", () => {

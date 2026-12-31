@@ -256,7 +256,7 @@ describe("a plot that shares its columns with a table", () => {
       option(series, { columns: { start: -1, inset: 0 } }),
       option(series, { columns: { start: 10 } }),
       option(series, { xAxis: { type: "time" } }),
-      option(series, { yAxis: [{ type: "value" }, { type: "value" }] }),
+      option(series, { yAxis: [{ type: "value" }, { type: "value" }, { type: "value" }] }),
       option([{ type: "scatter", data: [[1, 1]] }]),
       option([{ type: "bar", data: [1], leadName: "Name" }]),
     ]) {

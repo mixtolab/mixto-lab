@@ -40,12 +40,14 @@ const COMPARED_OPACITY = 0.85;
  */
 function between(series: unknown, ground: string): unknown {
   const { endLabel: _written, labelLayout: _apart, ...given } = series as Dict;
+  // What is only said is not seen here either, nor on pointing at its column.
+  if ((given.itemStyle as Dict | undefined)?.opacity === 0) return given;
   const ring = { borderColor: ground, borderWidth: chartScale.endPointRing, opacity: 1 };
   const one = {
     ...given,
     emphasis: { ...(given.emphasis as Dict), itemStyle: ring },
   } as Dict;
-  // What is only said, or goes on stems, has no line here either.
+  // What goes on stems has no line here either.
   const hidden = (one.lineStyle as Dict | undefined)?.opacity === 0;
   if (one[FOLLOWS] !== true || hidden) return one;
   return { ...one, z: 2, lineStyle: { ...(one.lineStyle as Dict), opacity: COMPARED_OPACITY } };

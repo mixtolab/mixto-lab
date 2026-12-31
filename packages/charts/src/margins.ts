@@ -14,7 +14,8 @@ export type PlotMargins = Readonly<Record<Side, number | null>> & {
   readonly inset: number;
   /**
    * Where the plot itself starts, with its scale in that room, instead of its scale at `left`: two
-   * drawings one under the other start at the same place, however long the figures of each scale are.
+   * drawings one under the other start at the same place, as long as the figures of each scale fit
+   * in it: one that does not moves its plot, and is never cut.
    */
   readonly start?: number | undefined;
 };
@@ -62,7 +63,7 @@ export function plotEdges(
 
 /**
  * What is written around a plot that says where it starts takes its room from inside the box, and
- * the plot does not move: up to `bottom` from its edge.
+ * the plot does not move if it fits: up to `bottom` from its edge.
  */
 export const outerRoom = (
   { start, bottom }: PlotMargins,

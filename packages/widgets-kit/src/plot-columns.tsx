@@ -486,9 +486,17 @@ function RowName({ row }: { row: PlotRow }) {
   );
 }
 
+/** A measure after the differences of another one: some air tells whose they are. */
+const startsMeasure = (rows: readonly PlotRow[], at: number) =>
+  at > 0 && rows[at]?.swatch !== undefined && rows[at - 1]?.swatch === undefined;
+
 function Rows({ rows, groups, placeOf }: Shared & { rows: readonly PlotRow[] }) {
-  return rows.map((row) => (
-    <tr key={row.key} data-plot-row={row.key} className={row.strong ? "h-7" : "h-6"}>
+  return rows.map((row, order) => (
+    <tr
+      key={row.key}
+      data-plot-row={row.key}
+      className={startsMeasure(rows, order) ? "h-9 *:pt-2" : row.strong ? "h-7" : "h-6"}
+    >
       <RowName row={row} />
       {groups.map((group, at) => {
         const figure = row.figures[at];
@@ -564,6 +572,7 @@ function Behind({
 
 const SIDES = ["right", "left"] as const;
 const HEIGHTS = ["top", "middle", "bottom"] as const;
+const LOW = ["bottom"] as const;
 interface CardPlace {
   /** Beside the column, or in a corner of the plot if it does not fit beside it. */
   readonly beside: boolean;
@@ -578,6 +587,7 @@ export function cardPlace(
   point: ChartPoint,
   card: { readonly width: number; readonly height: number },
   plot: { readonly width: number; readonly height: number },
+  heights: readonly CardPlace["height"][] = HEIGHTS,
 ): CardPlace {
   const lefts = { right: point.x + CARD_GAP, left: point.x - CARD_GAP - card.width };
   const tops = {
@@ -589,7 +599,7 @@ export function cardPlace(
   for (const side of SIDES) {
     const left = lefts[side];
     if (left < 0 || left + card.width > plot.width) continue;
-    for (const height of HEIGHTS) {
+    for (const height of heights) {
       const top = tops[height];
       const covered = point.marks.filter(
         ({ x, y }) =>
@@ -618,8 +628,14 @@ function Card({
   split,
   count,
   point,
+  low = false,
   children,
-}: Pick<Shared, "split" | "count"> & { point: ChartPoint; children: ReactNode }) {
+}: Pick<Shared, "split" | "count"> & {
+  point: ChartPoint;
+  /** Only at the bottom: over several drawings, what is above them is their figures. */
+  low?: boolean;
+  children: ReactNode;
+}) {
   const card = useRef<HTMLDivElement>(null);
   const plot = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<CardPlace | null>(null);
@@ -630,9 +646,10 @@ function Card({
       point,
       { width, height },
       { width: plot.current.clientWidth, height: plot.current.clientHeight },
+      low ? LOW : HEIGHTS,
     );
     setPlace(next);
-  }, [point]);
+  }, [point, low]);
   const { beside = true, side = "right", height = "top" } = place ?? {};
   const box = (
     <div
@@ -929,6 +946,8 @@ export function PlotColumns({
   }, [pointed, pointers]);
   const seen = point && point.index < count ? point : null;
   // What is said of a column goes on the tallest drawing, and the lines of it tell where it fits.
+  // With several, none has to be as tall as what is said: it goes over all of them.
+  const several = strips.length > 1;
   const spoken = strips.find(({ height }) => height === undefined) ?? strips.at(-1);
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the figures are read in the table; pointing only lights their column.
@@ -973,13 +992,13 @@ export function PlotColumns({
               />
             )}
             <div
-              className={`relative flex flex-col ${height ? `${STRIP_HEIGHTS[height]} shrink-0` : `${strips.length > 1 ? "min-h-32" : "min-h-44"} flex-1`}`}
+              className={`relative flex flex-col ${height ? `${STRIP_HEIGHTS[height]} shrink-0` : `${several ? "min-h-32" : "min-h-44"} flex-1`}`}
             >
               {chart({
                 onPoint: key === spoken?.key ? setPoint : ignore,
                 pointing: pointers.of(key),
               })}
-              {seen && card && key === spoken?.key ? (
+              {seen && card && !several && key === spoken?.key ? (
                 <Card split={split} count={count} point={seen}>
                   {card(seen.index)}
                 </Card>
@@ -998,6 +1017,11 @@ export function PlotColumns({
           </Fragment>
         );
       })}
+      {seen && card && several ? (
+        <Card split={split} count={count} point={seen} low>
+          {card(seen.index)}
+        </Card>
+      ) : null}
     </div>
   );
 }
