@@ -23,7 +23,7 @@ order: it is in the lists by area or under the project itself, further down.
 2. **Connect your own agent.** The key of an agent is already created from the screen. What is missing is that the agent can ask
    what a person is looking at on a page ([#28](https://github.com/mixtolab/mixto-lab/issues/28)).
 3. **A visual editor of pages.** Today a page is built from a gallery, its pieces are moved and resized on it, several of them (line and
-   bar charts, donut, treemap and heatmap among them) are configured by clicking on them, and the rest is changed in its document.
+   bar charts, donut, treemap, heatmap, goal gauge, 100% bars and scatter among them) are configured by clicking on them, and the rest is changed in its document.
    What is missing is configuring the other pieces the same way ([#133](https://github.com/mixtolab/mixto-lab/issues/133)), choosing a chart by seeing it
    drawn with your own data ([#134](https://github.com/mixtolab/mixto-lab/issues/134)) and starting a page from the data
    ([#135](https://github.com/mixtolab/mixto-lab/issues/135)).

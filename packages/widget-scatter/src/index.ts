@@ -135,6 +135,64 @@ export const widget: WidgetDefinition = {
         maxGroups: t("Grupos a la vista (el resto se junta)", "Groups shown (the rest are merged)"),
       },
       valueLabels: { xLine: lineLabels, yLine: lineLabels },
+      // Configured on screen (ADR 0362).
+      panel: {
+        sections: [
+          {
+            label: t("Cuadrantes", "Quadrants"),
+            options: [
+              "xLine",
+              "xValue",
+              "yLine",
+              "yValue",
+              "topRight",
+              "topLeft",
+              "bottomLeft",
+              "bottomRight",
+              "showCounts",
+            ],
+          },
+          {
+            label: t("Apariencia", "Appearance"),
+            options: ["showLegend", "maxPoints", "maxGroups"],
+          },
+          { label: t("Números", "Numbers"), options: ["xDecimals", "yDecimals"] },
+        ],
+        labels: {
+          xLine: t("Corte del eje horizontal", "Horizontal axis split"),
+          yLine: t("Corte del eje vertical", "Vertical axis split"),
+          xValue: t("Valor del corte horizontal", "Horizontal split value"),
+          yValue: t("Valor del corte vertical", "Vertical split value"),
+          topRight: t("Nombre arriba a la derecha", "Top right name"),
+          topLeft: t("Nombre arriba a la izquierda", "Top left name"),
+          bottomLeft: t("Nombre abajo a la izquierda", "Bottom left name"),
+          bottomRight: t("Nombre abajo a la derecha", "Bottom right name"),
+          showCounts: t("Puntos por cuadrante", "Points per quadrant"),
+          showLegend: t("Lista de grupos", "List of groups"),
+          xDecimals: t("Decimales horizontales", "Horizontal decimals"),
+          yDecimals: t("Decimales verticales", "Vertical decimals"),
+        },
+        // A value is only read when its axis is split by hand, and a quadrant needs both splits.
+        when: {
+          xValue: { option: "xLine", is: "value" },
+          yValue: { option: "yLine", is: "value" },
+          ...Object.fromEntries(
+            ["topRight", "topLeft", "bottomLeft", "bottomRight", "showCounts"].map((option) => [
+              option,
+              ["xLine", "yLine"].map((axis) => ({
+                option: axis,
+                is: ["average", "median", "value"],
+              })),
+            ]),
+          ),
+        },
+        empty: Object.fromEntries(
+          ["topRight", "topLeft", "bottomLeft", "bottomRight"].map((option) => [
+            option,
+            t("Sin nombre", "No name"),
+          ]),
+        ),
+      },
     },
   },
   upgrades: {},
