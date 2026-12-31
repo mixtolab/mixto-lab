@@ -7,7 +7,7 @@ going back to the number. It was seen as a walk that failed once, in a pull requ
 
 **Cause.** The number asked for the focus with `requestAnimationFrame`, taking for granted that the button would be there by
 then. After waiting for the server, React draws when its turn comes, and a frame may come first: there was no button yet
-and nothing said so. Delaying the drawing by 100 ms makes it fail every time.
+and nothing said so. Delaying the drawing by two frames makes it fail every time.
 
 **Since then.** The focus is given in an effect, that runs after drawing. No other place in the app or the packages gives the
 focus on a frame or a timer.

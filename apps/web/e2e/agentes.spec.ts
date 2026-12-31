@@ -128,11 +128,11 @@ test("the focus comes back to the number even if the page draws late", async ({ 
   await crearLlaveDeAgente(FLOWS_WITH_TEST_CONNECTORS);
   await page.goto(SCREEN);
   await page.getByRole("button", { name: "Llamadas al día de cada agente: 5000. Cambiar" }).click();
-  // A busy computer: React hears its turn to draw several frames after asking for it.
+  // A busy computer: React hears its turn to draw two frames after asking for it.
   await page.evaluate(() => {
     const post = MessagePort.prototype.postMessage;
     MessagePort.prototype.postMessage = function (...given: [unknown]) {
-      setTimeout(() => post.apply(this, given), 100);
+      requestAnimationFrame(() => requestAnimationFrame(() => post.apply(this, given)));
     };
   });
   const cap = page.getByRole("textbox", { name: "Llamadas al día de cada agente" });
