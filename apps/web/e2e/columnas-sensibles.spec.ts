@@ -232,6 +232,68 @@ test("quien administra el acceso marca una columna como sensible y la desmarca",
   await deBeto.close();
 });
 
+test("a column known by its place is blocked when the query changes, until someone confirms it", async ({
+  page,
+}) => {
+  await completarPrimerArranque(page);
+  const conexion = await conectarFuente(page.request, FUENTE, "Ventas con clases");
+  const dataset = await publicarDataset(page.request, conexion, "Ventas con documento");
+  const publish = async (query: string) => {
+    const draft = (await (await page.request.get(`${API}/datasets/${dataset}/draft`)).json()) as {
+      revision: number;
+    };
+    const columns = [plainColumn("column_1", "text"), plainColumn("total", "integer")];
+    const saved = await page.request.put(`${API}/datasets/${dataset}/draft`, {
+      data: {
+        query,
+        definition: { parameters: [], columns, references: [], summaryOf: null },
+        expectedRevision: draft.revision,
+      },
+    });
+    expect(saved.status()).toBe(200);
+    const version = await page.request.post(`${API}/datasets/${dataset}/versions`, {
+      data: { publish: true },
+    });
+    expect(version.status()).toBe(201);
+  };
+  const read = () =>
+    page.request.post(`${API}/queries/run`, { data: { datasetId: dataset, source: "published" } });
+  const openAccess = async () => {
+    await page.goto(`/w/${ESPACIO.direccion}/datasets/${dataset}`);
+    await page.getByRole("tab", { name: "Acceso" }).click();
+  };
+  const panel = page.getByRole("tabpanel");
+  const confirm = panel.getByRole("button", { name: "Es la misma columna" });
+
+  await publish(`select documento as column_1, total from ${ESQUEMA}.ventas order by total`);
+  await openAccess();
+  await panel.getByLabel("Clase de column_1").selectOption({ label: "Oculta" });
+  await panel.getByRole("button", { name: "Guardar clases" }).click();
+  await panel.getByRole("button", { name: "Guardar igual" }).click();
+  await expect(panel.getByText("Guardado.")).toBeVisible();
+  await expect(confirm).toHaveCount(0);
+  expect((await read()).status()).toBe(200);
+
+  // Another query: in that place there could now be another column. Nothing comes out.
+  await publish(`select region as column_1, total from ${ESQUEMA}.ventas order by total`);
+  const refused = await read();
+  expect(refused.status()).toBe(409);
+  expect(await refused.text()).not.toContain("DOC-900");
+
+  // The screen says it. What is chosen and not saved stays when confirming.
+  await openAccess();
+  await expect(panel.getByText("cambió después de proteger column_1")).toBeVisible();
+  await panel.getByLabel("Clase de total").selectOption({ label: "Sensible" });
+  await confirm.click();
+  await expect(panel.getByText("Confirmado: el dataset vuelve a entregar datos.")).toBeVisible();
+  await expect(panel.getByText("Guardado.")).toHaveCount(0);
+  await expect(confirm).toHaveCount(0);
+  await expect(panel.getByLabel("Clase de total")).toHaveValue("sensitive");
+  await expect(panel.getByText("Un cambio sin guardar")).toBeVisible();
+  const again = (await (await read()).json()) as Respuesta;
+  expect(again.columns.map((column) => column.name)).toEqual(["total"]);
+});
+
 test("quien va a «Acceso» mientras la consulta corre se queda ahí; quien ejecuta desde «Acceso» sin moverse pasa a Resultados", async ({
   page,
 }) => {

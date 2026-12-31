@@ -227,7 +227,7 @@ describe("pantalla de las clases de columna", () => {
     expect(html).toMatch(/role="alert"[^>]*>La versión publicada no trae/);
   });
 
-  it("dice cuando un nombre se repite o pudo ajustarse", () => {
+  it("says when a name is repeated or is recognized by its place", () => {
     const html = render(
       form(
         sheetOf({
@@ -237,7 +237,26 @@ describe("pantalla de las clases de columna", () => {
     );
     expect(count(html, "<select")).toBe(2);
     expect(html).toContain("aparece 2 veces: la clase vale para todas");
-    expect(html).toContain("la fuente puede entregarla con otro nombre");
+    expect(html).toContain("se reconoce por su lugar en el resultado");
+    expect(html).not.toContain("Es la misma columna");
+  });
+
+  it("asks to confirm a place after the query changed, or says what is missing to be able to", () => {
+    const marked = {
+      columns: [{ column: "column_1", class: "hidden" as const }],
+      unconfirmed: ["column_1"],
+      governed: true,
+    };
+    const html = render(
+      form(sheetOf({ ...marked, published: { number: 2, columns: [col("column_1")] } })),
+    );
+    expect(html).toContain("cambió después de proteger column_1");
+    expect(html).toContain("el dataset no entrega datos");
+    expect(html).toContain("Es la misma columna");
+
+    const unknown = render(form(sheetOf({ ...marked, published: { number: 2, columns: null } })));
+    expect(unknown).toContain("La versión publicada no guardó sus columnas");
+    expect(unknown).not.toContain("Es la misma columna");
   });
 
   it("sin versión publicada, o sin conocer sus columnas, lo dice y ofrece las del borrador", () => {

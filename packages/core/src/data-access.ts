@@ -23,6 +23,7 @@
  *
  * This file does not read the database or know SQL: it receives the facts and decides.
  */
+import { isPositionalColumnName } from "./dataset-schema";
 
 // ── User attributes ────────────────────────────────────────────────────────────────────
 
@@ -163,6 +164,13 @@ export const ACCESS_COLUMN_NAME_MAX_LENGTH = 300;
 export const DATASET_MAX_ROW_POLICIES = 20;
 export const DATASET_MAX_COLUMN_CLASSES = 1000;
 
+/**
+ * For a rule on a name that says a place (`isPositionalColumnName`): the columns of the result, in
+ * order, among which someone confirmed that it is that one. `null` or absent: nobody has confirmed
+ * it for what is published today, and nothing is delivered until someone does (ADR 0349).
+ */
+export type ConfirmedColumns = readonly string[] | null;
+
 /** A row policy: the result column and the attribute it is compared with. */
 export interface RowPolicy {
   /** Name of the column in the result, as the source gives it. */
@@ -171,12 +179,14 @@ export interface RowPolicy {
   readonly attribute: string;
   readonly attributeType: UserAttributeType;
   readonly operator: RowPolicyOperator;
+  readonly confirmedAmong?: ConfirmedColumns;
 }
 
 /** The class of a result column that is not normal. */
 export interface ColumnClassRule {
   readonly column: string;
   readonly class: ProtectedColumnClass;
+  readonly confirmedAmong?: ConfirmedColumns;
 }
 
 /** Everything a dataset declares about who sees what. */
@@ -281,6 +291,14 @@ export interface AccessDecision {
    * wildcard.
    */
   readonly compared: readonly { readonly column: string; readonly type: UserAttributeType }[];
+  /**
+   * The columns the policy names by their place, each with the result it was confirmed for. Absent
+   * if there are none. It does not depend on who asks.
+   */
+  readonly positional?: readonly {
+    readonly column: string;
+    readonly among: ConfirmedColumns;
+  }[];
 }
 
 const filterOrder = (a: RowFilter, b: RowFilter) =>
@@ -346,7 +364,18 @@ export function decideAccess(
     });
   }
 
+  // Two rules may name the same place: it is confirmed only if it is for both.
+  const places = new Map<string, ConfirmedColumns>();
+  for (const { column, confirmedAmong = null } of [...policy.rows, ...policy.columns]) {
+    if (!isPositionalColumnName(column)) continue;
+    places.set(column, places.get(column) === null ? null : confirmedAmong);
+  }
+  const positional = [...places]
+    .map(([column, among]) => ({ column, among }))
+    .sort((a, b) => byText(a.column, b.column));
+
   return {
+    ...(positional.length === 0 ? {} : { positional }),
     rows,
     masked: [...masked].sort(byText),
     hidden: [...hidden].sort(byText),
@@ -381,6 +410,8 @@ export type AccessKey = {
   /** What the policy demands of the result: its columns and the types they are compared with. */
   readonly required: readonly string[];
   readonly compared: readonly { readonly column: string; readonly type: UserAttributeType }[];
+  /** Only if the policy names a column by its place: the other keys stay as they were. */
+  readonly positional?: AccessDecision["positional"];
 };
 
 /**
@@ -427,6 +458,7 @@ export function accessKey(decision: AccessDecision | null): AccessKey | null {
     compared: [...compared.values()].sort(
       (a, b) => byText(a.column, b.column) || byText(a.type, b.type),
     ),
+    ...(decision.positional === undefined ? {} : { positional: decision.positional }),
   };
 }
 

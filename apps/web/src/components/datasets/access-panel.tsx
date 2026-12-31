@@ -17,6 +17,7 @@ import {
   brokenColumns,
   changedRows,
   classesToSave,
+  columnsToConfirm,
   confirmationOf,
   fitsClassLimit,
   type KnownColumn,
@@ -27,6 +28,8 @@ import { useAppFormat } from "@/lib/use-format";
 type Status =
   | { kind: "idle" }
   | { kind: "saved" }
+  /** It was confirmed that the columns known by their place are still the same (ADR 0349). */
+  | { kind: "confirmed" }
   /** Another person changed the policy while looking: nothing was saved. */
   | { kind: "stale" }
   | { kind: "invalid" }
@@ -271,15 +274,14 @@ export function AccessForm({
   const changes = changedRows(rows);
   const toSave = classesToSave(rows);
   const broken = brokenColumns(sheet, rows);
+  const toConfirm = columnsToConfirm(sheet, rows);
   const ask = confirmationOf(sheet, rows);
   const fits = fitsClassLimit(rows);
   const names = (list: readonly string[]) => format.list(list);
 
   const touch = () => {
     setConfirming(false);
-    if (status.kind === "saved" || status.kind === "invalid" || status.kind === "error") {
-      setStatus({ kind: "idle" });
-    }
+    if (status.kind !== "stale") setStatus({ kind: "idle" });
   };
 
   const choose = (row: AccessRow, chosen: ColumnClass) => {
@@ -313,11 +315,21 @@ export function AccessForm({
     setAddProblem(null);
   };
 
-  const save = () => {
+  /**
+   * Saves what was chosen or, with `confirm`, only that those columns are still the ones that were
+   * protected: what is chosen and not saved stays on screen.
+   */
+  const save = (confirm?: readonly string[]) => {
     setConfirming(false);
     onDraft((previous) => ({ ...previous, saving: true }));
     void client
-      .setColumnClasses(datasetId, { expectedRevision: sheet.revision, columns: toSave })
+      .setColumnClasses(datasetId, {
+        expectedRevision: sheet.revision,
+        columns: confirm === undefined ? toSave : sheet.columns,
+        ...(confirm === undefined ? {} : { confirm: [...confirm] }),
+        // What is confirmed is what is on screen, even if someone has published another since.
+        ...(sheet.published === null ? {} : { version: sheet.published.number }),
+      })
       .then((result) => {
         // What follows holds also if whoever saved already left the tab: the save belongs to the
         // editor. What this screen says (saved, or why not) is seen only by whoever is still on it.
@@ -328,8 +340,12 @@ export function AccessForm({
           return setStatus({ kind: "error", key: errorKey(result) });
         }
         // While saving nothing can be chosen, so what was chosen is exactly what was saved.
-        onDraft(() => ({ sheet: result.value, added: [], choices: new Map(), saving: false }));
-        setStatus({ kind: "saved" });
+        onDraft((previous) =>
+          confirm === undefined
+            ? { sheet: result.value, added: [], choices: new Map(), saving: false }
+            : { ...previous, sheet: result.value, saving: false },
+        );
+        setStatus({ kind: confirm === undefined ? "saved" : "confirmed" });
       });
   };
 
@@ -387,6 +403,36 @@ export function AccessForm({
         </p>
       ) : null}
 
+      {toConfirm.length > 0 ? (
+        <div
+          role="alert"
+          className="flex flex-col gap-2 rounded-theme border border-warning px-3 py-3 text-body"
+        >
+          <p>{t("unconfirmed.body", { count: toConfirm.length, columns: names(toConfirm) })}</p>
+          {sheet.published?.columns ? (
+            <>
+              <p>{t("unconfirmed.other")}</p>
+              <div>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => save(toConfirm)}
+                  className={`${buttonSecondary} h-8 px-3`}
+                >
+                  {t("unconfirmed.confirm", { count: toConfirm.length })}
+                </button>
+              </div>
+            </>
+          ) : (
+            <p>{t("unconfirmed.unknown")}</p>
+          )}
+        </div>
+      ) : status.kind === "confirmed" ? (
+        <p role="status" className="text-body text-muted-foreground">
+          {t("unconfirmed.confirmed")}
+        </p>
+      ) : null}
+
       <form
         className="flex flex-col gap-4"
         onSubmit={(event) => {
@@ -428,8 +474,8 @@ export function AccessForm({
                     {row.origin === "added" ? (
                       <StatusChip tone="neutral">{t("flags.added")}</StatusChip>
                     ) : null}
-                    {row.adjusted ? (
-                      <StatusChip tone="warning">{t("flags.adjusted")}</StatusChip>
+                    {row.byPosition ? (
+                      <StatusChip tone="warning">{t("flags.byPosition")}</StatusChip>
                     ) : null}
                     {row.times > 1 ? (
                       <StatusChip tone="neutral">

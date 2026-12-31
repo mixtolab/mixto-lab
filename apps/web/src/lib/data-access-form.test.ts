@@ -9,6 +9,7 @@ import {
   brokenColumns,
   changedRows,
   classesToSave,
+  columnsToConfirm,
   confirmationOf,
   EMPTY_ACCESS_DRAFT,
   type KnownColumn,
@@ -26,6 +27,7 @@ function sheetOf(change: {
   columns?: DatasetAccessDto["columns"];
   published?: DatasetAccessDto["published"];
   governed?: boolean;
+  unconfirmed?: string[];
 }): DatasetAccessDto {
   return {
     revision: "huella",
@@ -42,6 +44,7 @@ function sheetOf(change: {
       open: { total: 0, datasets: [], next: null },
     },
     viewer: { seesSensitive: true },
+    ...(change.unconfirmed ? { unconfirmed: change.unconfirmed } : {}),
   };
 }
 
@@ -101,7 +104,7 @@ describe("las filas de la lista", () => {
     ]);
   });
 
-  it("marca los nombres que pudieron ajustarse al guardar las columnas", () => {
+  it("marks the names that say a place, wherever they are", () => {
     const long = "x".repeat(DATASET_COLUMN_NAME_MAX_LENGTH);
     const rows = accessRows(
       stateOf(
@@ -112,7 +115,7 @@ describe("las filas de la lista", () => {
               col("id"),
               // The name the dataset gives the second column if the source gives it none.
               col(`${UNNAMED_COLUMN_PREFIX}2`),
-              // The same pattern in another place is a name of the source.
+              // A file without a header row that lost columns: it still says a place.
               col(`${UNNAMED_COLUMN_PREFIX}9`),
               col(long),
             ],
@@ -120,7 +123,22 @@ describe("las filas de la lista", () => {
         }),
       ),
     );
-    expect(rows.map((row) => row.adjusted)).toEqual([false, true, false, true]);
+    expect(rows.map((row) => row.byPosition)).toEqual([false, true, true, false]);
+  });
+
+  it("asks to confirm the places again, without repeating those the version no longer brings", () => {
+    const sheet = sheetOf({
+      columns: [
+        { column: "column_1", class: "hidden" },
+        { column: "column_7", class: "hidden" },
+      ],
+      published: { number: 2, columns: [col("column_1"), col("id")] },
+      unconfirmed: ["column_1", "column_7"],
+    });
+    const rows = accessRows(stateOf(sheet));
+    expect(columnsToConfirm(sheet, rows)).toEqual(["column_1"]);
+    expect(brokenColumns(sheet, rows)).toEqual(["column_7"]);
+    expect(columnsToConfirm(sheetOf({}), rows)).toEqual([]);
   });
 
   it("sin versión publicada, o sin saber sus columnas, la lista sale del borrador", () => {
@@ -221,15 +239,12 @@ describe("lo que se avisa antes de guardar", () => {
     });
   });
 
-  it("una columna cuyo nombre pudo ajustarse, o una versión publicada sin columnas conocidas", () => {
+  it("una columna sin nombre en la fuente se marca sin confirmar; con columnas desconocidas, no", () => {
     const adjusted = sheetOf({
       governed: true,
       published: { number: 1, columns: [col(`${UNNAMED_COLUMN_PREFIX}1`)] },
     });
-    expect(confirmationOf(adjusted, choose(`${UNNAMED_COLUMN_PREFIX}1`, adjusted))).toEqual({
-      firstProtection: false,
-      unconfirmed: [`${UNNAMED_COLUMN_PREFIX}1`],
-    });
+    expect(confirmationOf(adjusted, choose(`${UNNAMED_COLUMN_PREFIX}1`, adjusted))).toBeNull();
     const unknown = sheetOf({ governed: true, published: { number: 1, columns: null } });
     const rows = choose("monto", unknown, { draftColumns: [col("monto")] });
     expect(confirmationOf(unknown, rows)?.unconfirmed).toEqual(["monto"]);
