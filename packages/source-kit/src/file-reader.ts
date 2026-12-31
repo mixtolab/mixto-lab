@@ -40,8 +40,11 @@ import { createJsonColumns } from "./json-table";
 import { MAX_BATCH_CHARS, PARSED_BATCH_ROWS, type TextRow } from "./limits";
 import { openSheet } from "./workbook";
 
-/** How much text is looked at to know which separator the file uses. */
-const SAMPLE_BYTES = 64 * 1024;
+/**
+ * How much text is looked at to know which separator the file uses: exactly this much, however the
+ * file is split into chunks (ADR 0345).
+ */
+const SAMPLE_CHARS = 64 * 1024;
 
 // The cap of what a batch weighs lives in `limits.ts`, with the other caps.
 export { MAX_BATCH_CHARS, PARSED_BATCH_ROWS, type TextRow };
@@ -201,7 +204,7 @@ export async function* textRows(
   try {
     // Until there is something to decide the separator with, the chunks wait.
     const head: string[] = [];
-    let headBytes = 0;
+    let headChars = 0;
     let ended = false;
     let first = "";
     while (parser === undefined) {
@@ -209,17 +212,18 @@ export async function* textRows(
       if (step.done === true) {
         ended = true;
       } else {
-        head.push(decode(step.value, false));
-        headBytes += step.value.byteLength;
+        const piece = decode(step.value, false);
+        head.push(piece);
+        headChars += piece.length;
       }
-      if (ended || options.delimiter !== "auto" || headBytes >= SAMPLE_BYTES) {
+      if (ended || options.delimiter !== "auto" || headChars > SAMPLE_CHARS) {
         if (ended) head.push(decode(new Uint8Array(0), true));
         const text = head.join("");
-        // `ended`: the sample is the whole file, so its last row (without a line break) also
-        // counts. If not, it was cut anywhere and the last row is half done.
+        // When the sample is the whole file, its last row (without a line break) also counts.
+        // If not, it was cut anywhere and the last row is half done.
         const delimiter =
           options.delimiter === "auto"
-            ? detectDelimiter(text, ended)
+            ? detectDelimiter(text.slice(0, SAMPLE_CHARS), ended && text.length <= SAMPLE_CHARS)
             : DELIMITER_CHARS[options.delimiter];
         parser = startParser(delimiter);
         first = text;
