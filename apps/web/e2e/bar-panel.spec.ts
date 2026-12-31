@@ -87,7 +87,12 @@ test("the axes, the colors and the table of figures are changed on the page", as
   await openSection(panel, "Diferencias");
   await panel.getByRole("textbox", { name: "Nombre de la diferencia" }).fill("Holgura");
   await expect(row("Holgura")).toBeVisible();
-  await panel.getByRole("combobox", { name: "Cómo se dice" }).selectOption("none");
+  // On its own, the percentage takes the name that was written.
+  const how = panel.getByRole("combobox", { name: "Cómo se dice" });
+  await how.selectOption("percent");
+  await expect(row("vs margen")).toHaveCount(0);
+  await expect(row("Holgura")).toBeVisible();
+  await how.selectOption("none");
   await expect(row("Holgura")).toHaveCount(0);
 
   // The axes: the days told apart only go with the figures in columns, which is how one starts.

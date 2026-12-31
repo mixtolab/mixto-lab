@@ -273,6 +273,7 @@ describe("the bars that lie", () => {
     const own = { name: "Sold", measure: measureOf(names, "values", 0) };
     return rowColumns(names, seen, null, own, contrasts, sayer(options, false), {
       share: "Share",
+      called: readOptions(options).words.difference,
       versus: (name) => `vs ${name}`,
     });
   }
@@ -314,6 +315,11 @@ describe("the bars that lie", () => {
     expect(columns.map(({ text }) => text(0))).toEqual(["10", "+25%", "10.0%", "8"]);
     // Of several together, the change is that of what they add up to.
     expect(columns[1]?.together([0, 1])).toBe("+43%");
+  });
+
+  it("their change is called as it was written", () => {
+    const columns = columnsOf({ differenceName: "Gap" });
+    expect(columns.map(({ name }) => name)).toEqual(["Sold", "Gap", "Share", "goal"]);
   });
 
   it("the figures that are not wanted are not there", () => {

@@ -189,6 +189,7 @@ export default function LineChart({
   const texts = useMemo(
     () => ({
       difference: chosen.words.difference || f("difference"),
+      called: chosen.words.difference,
       versus: (name: string) => shared("versus", { value: name }),
       inPoints: (name: string) => f("inPoints", { name }),
       choose: (name: string) => t("drawContrast", { name }),

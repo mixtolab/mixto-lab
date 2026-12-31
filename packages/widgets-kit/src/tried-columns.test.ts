@@ -45,27 +45,35 @@ const halves: ColumnsTried = {
   corner: null,
 };
 
+const askedFor = (
+  columns: readonly ColumnsTried[],
+  of: Partial<FiguresAsked> = {},
+): FiguresAsked => ({
+  lines: [{ key: "own", name: "Trips", swatch: undefined, projected: null, column, values }],
+  contrasts: [before],
+  chosen: before,
+  choose: () => {},
+  differences: "both",
+  showValues: true,
+  columnDays: "auto",
+  changeDecimals: null,
+  goodWhen: "up",
+  form: DEFAULT_FORM,
+  keys: ["a", "b", "c", "d"],
+  axis: { name: "month", type: "text", role: "dimension" },
+  columns,
+  ...of,
+});
+
 function viewIn(
   width: number,
   columns: readonly ColumnsTried[] = [rows],
   of = column,
   beside: readonly string[] = [],
 ) {
-  const asked: FiguresAsked = {
+  const asked = askedFor(columns, {
     lines: [{ key: "own", name: "Trips", swatch: undefined, projected: null, column: of, values }],
-    contrasts: [before],
-    chosen: before,
-    choose: () => {},
-    differences: "both",
-    showValues: true,
-    columnDays: "auto",
-    changeDecimals: null,
-    goodWhen: "up",
-    form: DEFAULT_FORM,
-    keys: ["a", "b", "c", "d"],
-    axis: { name: "month", type: "text", role: "dimension" },
-    columns,
-  };
+  });
   const view = figuresView(asked, roomOf(width), write, environment, texts, beside);
   return (
     view && {
@@ -79,6 +87,33 @@ function viewIn(
     }
   );
 }
+
+describe("what the rows of a difference are called", () => {
+  const goal: Contrast = { ...before, key: "goal", name: "goal", position: 1 };
+  const names = (of: Partial<FiguresAsked>, called?: string) => {
+    const asked = askedFor([rows], { contrasts: [before], ...of });
+    const view = figuresView(asked, roomOf(900), write, environment, { ...texts, called });
+    return view?.below.map(({ name }) => name);
+  };
+
+  it("with nothing written, each one says what it goes against", () => {
+    expect(names({ differences: "both" })).toEqual(["Difference", "vs last year"]);
+    expect(names({ differences: "percent" })).toEqual(["vs last year"]);
+  });
+
+  it("the only one takes the name that was written, as an amount or as a percentage", () => {
+    expect(names({ differences: "percent" }, "Change")).toEqual(["Change"]);
+    expect(names({ differences: "amount" }, "Change")).toEqual(["Change"]);
+  });
+
+  it("with more than one, each says against what: two rows cannot be called the same", () => {
+    expect(names({ differences: "both" }, "Change")).toEqual(["Difference", "vs last year"]);
+    expect(names({ differences: "percent", contrasts: [before, goal] }, "Change")).toEqual([
+      "vs last year",
+      "vs goal",
+    ]);
+  });
+});
 
 describe("the figures of some columns", () => {
   it("are written whole where they fit", () => {

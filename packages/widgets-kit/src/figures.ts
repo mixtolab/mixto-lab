@@ -317,6 +317,8 @@ export interface FiguresAsked {
 /** The texts of the rows, in the language of the screen. */
 export interface FigureTexts {
   readonly difference: string;
+  /** How whoever builds the page calls the difference; empty if nothing was written. */
+  readonly called?: string | undefined;
   readonly versus: (name: string) => string;
   /** A name whose figures go in percentage points. */
   readonly inPoints: (name: string) => string;
@@ -326,6 +328,13 @@ export interface FigureTexts {
   /** The sign of the percentages, when it does not fit beside each figure: it goes with the name. */
   readonly inPercent?: string | undefined;
 }
+
+/** A row that is the only one to say a difference takes its name; if not, it says against what. */
+export const calledDifference = (
+  { called, versus }: Pick<FigureTexts, "called" | "versus">,
+  name: string,
+  alone: boolean,
+): string => (alone && called) || versus(name);
 
 export interface FiguresView {
   readonly name: ReturnType<typeof nameWidth>;
@@ -490,8 +499,9 @@ function rowsOf(
   if (differences === "both" && chosen && !inPoints) {
     below.push({ key: "difference", name: t.difference, ...amounts(chosen), strong: true });
   }
+  const alone = contrasts.length < 2 && (differences !== "both" || inPoints);
   for (const contrast of contrasts) {
-    const name = t.versus(contrast.name);
+    const name = calledDifference(t, contrast.name, alone);
     const common = {
       key: contrast.key,
       name: inPoints ? t.inPoints(name) : name,

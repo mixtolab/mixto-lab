@@ -7,6 +7,8 @@ import type { GoodWhen } from "@mixto/widgets-kit/choices";
 import { type ColumnGroup, canTotal } from "@mixto/widgets-kit/columns";
 import {
   amountOf,
+  calledDifference,
+  type FigureTexts,
   type Measure,
   type SharedTranslate,
   type Summary,
@@ -142,7 +144,7 @@ export function rowColumns(
   own: { readonly name: string; readonly measure: Measure } | null,
   contrasts: readonly BarContrast[],
   sayer: Sayer,
-  texts: { readonly share: string; readonly versus: (name: string) => string },
+  texts: { readonly share: string } & Pick<FigureTexts, "called" | "versus">,
 ): readonly RowColumn[] {
   const { write, chosen, goodWhen, shared } = sayer;
   const value = (key: string, name: string, { column, values }: Measure): RowColumn => {
@@ -186,7 +188,7 @@ export function rowColumns(
       const each = values.map((one, row) => between(one, contrast.values[row]));
       found.push({
         key: `change:${contrast.key}`,
-        name: texts.versus(contrast.name),
+        name: calledDifference(texts, contrast.name, contrasts.length < 2),
         values: each.map((one) => one?.size ?? null),
         bars: values,
         text: (row) => each[row]?.text ?? NOTHING,

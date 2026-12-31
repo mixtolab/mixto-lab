@@ -214,6 +214,7 @@ export default function BarChart({
     (): UprightTexts => ({
       figures: {
         difference: chosen.words.difference || f("difference"),
+        called: chosen.words.difference,
         versus: (name) => shared("versus", { value: name }),
         inPoints: (name) => f("inPoints", { name }),
         choose: (name) => t("goAgainst", { name }),
@@ -530,6 +531,7 @@ export default function BarChart({
   } else if (lying && room) {
     const all = rowColumns(view, seen, told, own, contrasts, sayer, {
       share: f("share"),
+      called: chosen.words.difference,
       versus: (name) => shared("versus", { value: name }),
     });
     const fit = columnsThatFit(all, view.rows.length, room);
