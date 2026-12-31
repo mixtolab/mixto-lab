@@ -6,7 +6,7 @@
  * settings where the gallery is, and what is changed is seen without saving it (ADR 0329). It saves
  * and publishes through the same routes as any other client.
  */
-import { breakpointScale } from "@mixto/core";
+import { breakpointScale, type PageBreakpoint, sameJson } from "@mixto/core";
 import { iconButtonClass, Notice } from "@mixto/ui";
 import { Redo2, Undo2 } from "lucide-react";
 import Link from "next/link";
@@ -20,6 +20,7 @@ import { StatusChip } from "@/components/status-chip";
 import { PreviewNotes } from "@/components/viewer/preview-notes";
 import { leavesPage } from "@/lib/leave-guard";
 import { workspaceHref } from "@/lib/nav";
+import { type Arrangement, arrangeWidget } from "@/lib/page-editor/arrange";
 import {
   createPageClient,
   type PageApiFailure,
@@ -49,7 +50,7 @@ import {
   undo,
   type Written,
 } from "@/lib/page-editor/history";
-import { addWidget, type WidgetChoice } from "@/lib/page-editor/insert-widget";
+import { addWidget, isBox, type WidgetChoice } from "@/lib/page-editor/insert-widget";
 import { rangeOfPointer } from "@/lib/page-editor/json-tree";
 import type { DocumentObject, EditorModel, EditorWidgetType } from "@/lib/page-editor/model";
 import { pageHref } from "@/lib/page-href";
@@ -416,7 +417,7 @@ export function PageEditor({
     // The server converts it, and only what it converted from this same widget is good.
     const { converted } = drawn?.view.widgets.find((widget) => widget.id === selected) ?? {};
     const from = widgetIn(drawn?.document ?? savedDocument, selected);
-    if (!converted || JSON.stringify(from) !== JSON.stringify(chosen)) return null;
+    if (!converted || !sameButPlace(from, chosen)) return null;
     return convert(document, selected, converted);
   }, [document, selected, chosen, chosenType, drawn, savedDocument]);
   const configuring = view === "preview" && selected !== null && configurable !== null;
@@ -445,6 +446,27 @@ export function PageEditor({
     if (window.matchMedia(`(min-width: ${breakpointScale.lg}px)`).matches) return;
     cellOf(previewArea.current, selected)?.scrollIntoView({ block: "start" });
   }, [configuring, selected]);
+
+  const arrangeText = useTranslations("pages.arrange");
+  /** Where the last widget moved or resized ended up, for whoever does not see it. */
+  const [arranged, setArranged] = useState("");
+  const arrange = useCallback(
+    (id: string, breakpoint: PageBreakpoint, asked: Arrangement) => {
+      // Over what is written now: arrows are pressed faster than the page is drawn.
+      const written = current.current.written.document;
+      if (written === null) return;
+      const type = sources.widgets.find((one) => one.type === widgetIn(written, id)?.type);
+      const least = type?.minSizes[breakpoint] ?? { w: 1, h: 1 };
+      const next = arrangeWidget(written, id, breakpoint, asked, least);
+      const box = next === null ? null : boxOf(next, id, breakpoint);
+      if (next === null || box === null) return;
+      edit(writeDocument(next));
+      setArranged(
+        arrangeText("placed", { column: box.x + 1, row: box.y + 1, width: box.w, height: box.h }),
+      );
+    },
+    [sources.widgets, edit, arrangeText],
+  );
 
   // A failure is said at the top: whoever is further down the page has to see it.
   useEffect(() => {
@@ -697,6 +719,9 @@ export function PageEditor({
                     {t(`behind.${behind}`)}
                   </p>
                 )}
+                <p role="status" className="sr-only">
+                  {arranged}
+                </p>
                 <div className="border-t bg-background p-3">
                   {drawn === null ? (
                     <p role="alert">{t("previewBroken")}</p>
@@ -722,6 +747,7 @@ export function PageEditor({
                         area={previewArea}
                         selected={configuring ? selected : null}
                         onSelect={setSelected}
+                        onArrange={arrange}
                       />
                     </PreviewNotes.Provider>
                   )}
@@ -831,6 +857,18 @@ const indexOfWidget = (document: DocumentObject | null, id: string): number =>
   Array.isArray(document?.widgets)
     ? document.widgets.findIndex((widget: { id?: unknown } | null) => widget?.id === id)
     : -1;
+
+/** Whether it is the same widget, wherever it is on the grid: converting it does not look there. */
+const sameButPlace = (a: object | null, b: object | null): boolean =>
+  sameJson({ ...a, layout: null }, { ...b, layout: null });
+
+/** Where a widget is on that screen. */
+const boxOf = (document: DocumentObject, id: string, breakpoint: PageBreakpoint) => {
+  const box = (widgetIn(document, id)?.layout as Partial<Record<PageBreakpoint, unknown>>)?.[
+    breakpoint
+  ];
+  return isBox(box) ? box : null;
+};
 
 /** The widget `addWidget` just put: the last of the document. */
 function lastWidgetId(document: DocumentObject): string | undefined {

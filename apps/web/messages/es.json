@@ -2962,6 +2962,12 @@
     }
   },
   "pages": {
+    "arrange": {
+      "move": "Mover {name}: arrastra o usa las flechas",
+      "resize": "Cambiar el tamaño de {name}: arrastra o usa las flechas",
+      "untitled": "este widget",
+      "placed": "Columna {column}, fila {row}: {width} columnas de ancho, {height} filas de alto"
+    },
     "filters": {
       "title": "Filtros de la página",
       "filters": "Filtra {count} de {total} piezas",

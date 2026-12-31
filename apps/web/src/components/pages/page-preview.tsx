@@ -5,6 +5,7 @@
  * changes, each one is drawn by the server too, over the document that has not been saved. A chart is
  * chosen here by clicking on it, and what was written and cannot be drawn leaves the page as it was.
  */
+import { breakpointScale, type PageBreakpoint } from "@mixto/core";
 import type { WidgetFormatEnvironment } from "@mixto/widgets";
 import { useSearchParams } from "next/navigation";
 import {
@@ -19,6 +20,7 @@ import {
 import { GridStyle } from "@/components/viewer/grid-style";
 import { PageViewer, type ViewerEditing } from "@/components/viewer/page-viewer";
 import { workspaceHref } from "@/lib/nav";
+import type { Arrangement } from "@/lib/page-editor/arrange";
 import type { PageClient } from "@/lib/page-editor/client";
 import { editingController } from "@/lib/page-editor/editing-controller";
 import {
@@ -32,7 +34,7 @@ import type { DocumentObject } from "@/lib/page-editor/model";
 import { httpDataSource, type WidgetDataSource } from "@/lib/viewer/data-source";
 import { gridCss, PREVIEW_BREAKPOINTS } from "@/lib/viewer/grid-css";
 import type { ViewPage } from "@/lib/viewer/model";
-import { cellEditing } from "./cell-editing";
+import { type Arrange, cellEditing } from "./cell-editing";
 
 /** The name of the container the preview decides its layout with. */
 const PREVIEW_CONTAINER = "preview";
@@ -125,6 +127,7 @@ export function PagePreview({
   area,
   selected,
   onSelect,
+  onArrange,
 }: {
   slug: string;
   pageId: string;
@@ -135,6 +138,8 @@ export function PagePreview({
   area: RefObject<HTMLDivElement | null>;
   selected: string | null;
   onSelect: (widget: string) => void;
+  /** Moves or resizes a widget on the screen being looked at. */
+  onArrange: (widget: string, breakpoint: PageBreakpoint, asked: Arrangement) => void;
 }) {
   const { view, document } = shown;
   // The data are asked for with what is drawn, and not with what was written since. Before the
@@ -157,12 +162,21 @@ export function PagePreview({
     [client, pageId],
   );
   const controller = useMemo(() => editingController(source), [source]);
+  // The layout on screen is the one that changes. The preview goes from the phone one to the
+  // computer one at this width (`PREVIEW_BREAKPOINTS`).
+  const arrange = useCallback<Arrange>(
+    (widget, asked) => {
+      const wide = (area.current?.clientWidth ?? 0) >= breakpointScale.sm;
+      onArrange(widget, wide ? "desktop" : "phone", asked);
+    },
+    [area, onArrange],
+  );
   const editing = useMemo<ViewerEditing>(
     () => ({
       controller,
-      cell: (widget) => cellEditing(widget, widget.id === selected, onSelect),
+      cell: (widget) => cellEditing(widget, widget.id === selected, onSelect, arrange),
     }),
-    [controller, selected, onSelect],
+    [controller, selected, onSelect, arrange],
   );
 
   // The whole cell is clicked, and its button is there for the keyboard (`cell-editing.tsx`).
