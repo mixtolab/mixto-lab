@@ -27,6 +27,7 @@ import {
 import {
   aroundOf,
   EDGE_TO_EDGE,
+  LONG_NAMES,
   PLOT_NOTE as NOTE,
   type PlotChart,
   PlotColumns,
@@ -140,7 +141,13 @@ export default function ComboChart({
         : null;
     // The bar that is looked at goes in full color: the last date or, over names, the one that is
     // said to be the highest of the line.
-    const full = dated ? [main.rows.length - 1] : relation?.kind === "highest" ? relation.rows : [];
+    const full = dated
+      ? main.rows.length === 0
+        ? []
+        : [main.rows.length - 1]
+      : relation?.kind === "highest"
+        ? relation.rows
+        : [];
     const asked: DrawnAsked = {
       main,
       parts,
@@ -282,7 +289,9 @@ export default function ComboChart({
     }
     if (!room || !scales) return null;
     const split: PlotSplit =
-      figures?.split ?? splitOf(room, [...scales.bars, ...scales.lines], chosen.margins);
+      figures?.split ??
+      // What a scale writes is never cut to look tidier: it takes what it needs.
+      splitOf(room, [...scales.bars, ...scales.lines], chosen.margins, 0, LONG_NAMES);
     const { start, end } = split;
     const { top, bottom } = aroundOf(room, chosen.margins);
     const columns = { start, inset: room.inset, scale, within: true };
@@ -391,9 +400,11 @@ export default function ComboChart({
   const label = t("label", { series: listed(all) });
 
   const head = (
-    <div className={`flex min-w-0 flex-col gap-1 pb-3 empty:hidden ${edges ? "px-card" : ""}`}>
+    <div
+      className={`flex min-w-0 flex-col empty:hidden ${edges ? "px-card" : ""} ${drawn?.how === "axes" ? "gap-2 pb-2" : "gap-1 pb-3"}`}
+    >
       {said.bars || said.lines || together ? (
-        <div className="flex min-w-0 flex-wrap items-start gap-x-10 gap-y-2">
+        <div className="flex min-w-0 flex-wrap items-start gap-x-6 gap-y-2 md:gap-x-10">
           {said.bars ? (
             <Headline
               summary={said.bars}

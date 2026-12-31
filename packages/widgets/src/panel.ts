@@ -5,26 +5,27 @@
  */
 import type { LocalizedText } from "./manifest";
 
-export interface WidgetPanel {
+/** A slot whose fields are configured one by one: each with its field and what is only its own. */
+export interface PanelSeries {
+  readonly slot: string;
+  /** What one is called: «Line». */
+  readonly name: LocalizedText;
+  readonly add: LocalizedText;
+  readonly remove: LocalizedText;
+  /** The options that are a list with one value per field, in the order of the slot. */
+  readonly options: readonly string[];
+  /** The slots whose fields go by place with those of this one: they leave with it. */
+  readonly paired?: readonly string[] | undefined;
   /**
-   * The slot whose fields are configured one by one, like the lines of a chart: each one with its
-   * field and with what is only its own.
+   * The options that name one by its place, from 0 (`annotations.*.series`). With several lists the
+   * places go on from one to the next, in their order (ADR 0361).
    */
-  readonly series?:
-    | {
-        readonly slot: string;
-        /** What one is called: «Line». */
-        readonly name: LocalizedText;
-        readonly add: LocalizedText;
-        readonly remove: LocalizedText;
-        /** The options that are a list with one value per field, in the order of the slot. */
-        readonly options: readonly string[];
-        /** The slots whose fields go by place with those of this one: they leave with it. */
-        readonly paired?: readonly string[] | undefined;
-        /** The options that name one by its place, from 0 (`annotations.*.series`). */
-        readonly places?: readonly string[] | undefined;
-      }
-    | undefined;
+  readonly places?: readonly string[] | undefined;
+}
+
+export interface WidgetPanel {
+  /** The lines of a chart, or its bars and its lines: one list, or several. */
+  readonly series?: PanelSeries | readonly PanelSeries[] | undefined;
   /** The rest of the options, by what they are about. */
   readonly sections: readonly {
     readonly label: LocalizedText;
@@ -53,6 +54,13 @@ export interface WidgetPanel {
   /** The options whose value is one of the column of a slot: a point of the axis. */
   readonly slotValues?: Readonly<Record<string, string>> | undefined;
 }
+
+const isOne = (series: PanelSeries | readonly PanelSeries[]): series is PanelSeries =>
+  "slot" in series;
+
+/** The lists of what is configured one by one, in their order. */
+export const seriesLists = ({ series }: WidgetPanel): readonly PanelSeries[] =>
+  series === undefined ? [] : isOne(series) ? [series] : series;
 
 export interface PanelCondition {
   readonly option: string;
@@ -252,21 +260,27 @@ export function panelMisfits(
     if (!fits || placed.has(option)) misfit(...path);
     placed.add(option);
   };
-  const { series } = panel;
-  if (series) {
-    if (!Object.hasOwn(version.slots, series.slot)) misfit("series", "slot");
+  /** A slot is configured in one place: twice, one list would undo what the other did. */
+  const taken = new Set<string>();
+  const takes = (slot: string) => {
+    const fits = Object.hasOwn(version.slots, slot) && !taken.has(slot);
+    taken.add(slot);
+    return fits;
+  };
+  seriesLists(panel).forEach((series, at) => {
+    const own = Array.isArray(panel.series) ? ["series", at] : ["series"];
+    if (!takes(series.slot)) misfit(...own, "slot");
     series.options.forEach((option, i) => {
       const fits = panelControl(version.options, option)?.kind === "values";
-      place(option, fits, "series", "options", i);
+      place(option, fits, ...own, "options", i);
     });
     series.paired?.forEach((slot, i) => {
-      if (!Object.hasOwn(version.slots, slot) || slot === series.slot)
-        misfit("series", "paired", i);
+      if (!takes(slot)) misfit(...own, "paired", i);
     });
     series.places?.forEach((path, i) => {
-      if (!version.paths.has(path)) misfit("series", "places", i);
+      if (!version.paths.has(path)) misfit(...own, "places", i);
     });
-  }
+  });
   panel.compared?.forEach((option, i) => {
     const control = panelControl(version.options, option);
     place(option, control !== null && control.kind !== "values", "compared", i);

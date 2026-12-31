@@ -272,7 +272,10 @@ export function drawDeclared(series: Dict, tones?: DeclaredTones, horizontal = f
             ...faint,
           }),
           itemStyle: over(toned?.itemStyle, faint),
-          ...(unseen === true ? { silent: true, emphasis: { disabled: true } } : {}),
+          // Pointing at its column lights every point there, also of what does not answer to it.
+          ...(unseen === true
+            ? { silent: true, emphasis: { disabled: true, itemStyle: { opacity: 0 } } }
+            : {}),
           showSymbol: false,
           // Gray, it still fills if it asked to: the two fills tell which one is over the other.
           ...(rest.areaStyle === undefined ? {} : { areaStyle: rest.areaStyle }),

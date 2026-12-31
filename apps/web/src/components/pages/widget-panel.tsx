@@ -22,9 +22,11 @@ import {
   comparedPeriod,
   comparisonOf,
   fieldsOf,
+  firstPlace,
   heightOf,
   isGrouped,
   levelIn,
+  makeRoomIn,
   modelChoiceOf,
   moveSeries,
   nextField,
@@ -56,6 +58,7 @@ import type {
   EditorModel,
   EditorPanelField,
   EditorPanelOption,
+  EditorSeries,
   EditorSlot,
   EditorWidgetType,
   LocalizedName,
@@ -326,12 +329,11 @@ const DATA_SECTION = "data";
 function DataSection({ editing, opened }: { editing: Editing; opened: Opened }) {
   const { type, widget, dataset, choice, local } = editing;
   const t = useTranslations("pages.panel");
-  const series = type.panel?.series ?? null;
+  const lists = type.panel?.series ?? [];
+  const inLists = new Set(lists.flatMap(({ slot, paired }) => [slot, ...paired]));
   const readable = dataset !== null || choice !== null;
   const bound = isDict(widget.data) || isDict(widget.modelData);
-  const others = (type.data?.slots ?? []).filter(
-    (slot) => slot.name !== series?.slot && !series?.paired.includes(slot.name),
-  );
+  const others = (type.data?.slots ?? []).filter((slot) => !inLists.has(slot.name));
   return (
     <Folding name={DATA_SECTION} title={t("data")} opened={opened}>
       {bound && !readable ? <p className="text-muted-foreground">{t("notReadable")}</p> : null}
@@ -349,7 +351,9 @@ function DataSection({ editing, opened }: { editing: Editing; opened: Opened }) 
           />
         )),
       )}
-      {series === null ? null : <SeriesList editing={editing} series={series} />}
+      {lists.map((series) => (
+        <SeriesList key={series.slot} editing={editing} series={series} />
+      ))}
       <ComparisonFields editing={editing} />
     </Folding>
   );
@@ -481,13 +485,7 @@ function useFieldNames({ dataset, choice }: Pick<Editing, "dataset" | "choice">)
     });
 }
 
-function SeriesList({
-  editing,
-  series,
-}: {
-  editing: Editing;
-  series: NonNullable<NonNullable<EditorWidgetType["panel"]>["series"]>;
-}) {
+function SeriesList({ editing, series }: { editing: Editing; series: EditorSeries }) {
   const { document, id, type, widget, dataset, choice, numbers, local, change } = editing;
   const t = useTranslations("pages.panel");
   const [open, setOpen] = useState<number | null>(null);
@@ -500,10 +498,12 @@ function SeriesList({
   const next = dataset === null ? null : nextField(slot, dataset, fields, isGrouped(widget));
   const nextMetric =
     choice === null || fields.length >= slot.max ? null : nextModelPick(slot, choice);
+  const first = firstPlace(widget, series);
   const add = () => {
-    if (next) change(setField(document, id, slot.name, fields.length, next));
+    const roomy = makeRoomIn(document, id, series);
+    if (next) change(setField(roomy, id, slot.name, fields.length, next));
     else if (choice && nextMetric) {
-      change(setModelField(document, id, type, choice, slot.name, fields.length, nextMetric));
+      change(setModelField(roomy, id, type, choice, slot.name, fields.length, nextMetric));
     } else return;
     setOpen(fields.length);
   };
@@ -549,7 +549,12 @@ function SeriesList({
                 className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-accent hover:text-accent-foreground focus-visible:-outline-offset-2"
                 onClick={() => setOpen(isOpen ? null : index)}
               >
-                <SeriesMark place={index} values={values} applies={applies} isGray={isGray} />
+                <SeriesMark
+                  place={first + index}
+                  values={values}
+                  applies={applies}
+                  isGray={isGray}
+                />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate font-emphasis">
                     {typeof own === "string" ? own : name}
@@ -582,7 +587,7 @@ function SeriesList({
                         control={control.item}
                         value={value}
                         valueLabels={option.valueLabels}
-                        place={isGray(option) ? null : index}
+                        place={isGray(option) ? null : first + index}
                         placeholder={name}
                         numbers={numbers}
                         local={local}
@@ -892,7 +897,7 @@ function ItemFields({
   const t = useTranslations("pages.panel");
   const names = useFieldNames(editing);
   const worth = (field: EditorPanelField) => item[field.key] ?? field.control.fallback;
-  const series = type.panel?.series;
+  const lists = type.panel?.series ?? [];
   const holds = (condition: EditorCondition) =>
     conditionHolds(condition, (name) => {
       const other = option.fields.find((one) => name.endsWith(`.${one.key}`));
@@ -910,14 +915,13 @@ function ItemFields({
           const alone = field.control.kind === "text" && field.slot === null;
           return (
             <div key={field.key} className={alone ? "col-span-2" : "min-w-0"}>
-              {field.place && series ? (
+              {field.place && lists.length > 0 ? (
                 <PanelSelect
                   label={label}
                   value={String(worth(field) ?? 0)}
-                  options={names(fieldsOf(widget, series.slot)).map(({ name }, index) => ({
-                    value: String(index),
-                    label: name,
-                  }))}
+                  options={lists
+                    .flatMap(({ slot }) => names(fieldsOf(widget, slot)))
+                    .map(({ name }, index) => ({ value: String(index), label: name }))}
                   onChange={(value) => set(Number(value))}
                 />
               ) : field.slot !== null ? (

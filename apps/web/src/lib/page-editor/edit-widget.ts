@@ -22,6 +22,7 @@ import type {
   EditorDataset,
   EditorModel,
   EditorPanel,
+  EditorSeries,
   EditorSlot,
   EditorWidgetType,
 } from "./model";
@@ -375,6 +376,38 @@ export function nextField(
   return null;
 }
 
+/** The place of the first field of a list among those of all the lists. */
+export const firstPlace = (widget: Dict | null, { before }: EditorSeries): number =>
+  before.reduce((sum, slot) => sum + fieldsOf(widget, slot).length, 0);
+
+/** What names one of them by its place, with the place it has now; `null`, it is not there. */
+function renumber(widget: Dict, series: EditorSeries, to: (place: number) => number | null): void {
+  for (const path of series.places) {
+    const [option = "", , key = ""] = path.split(".");
+    const items = list(optionOf(widget, option)).map(record);
+    const left = items.flatMap((item) => {
+      const place = to(Number(item[key] ?? 0));
+      return place === null ? [] : [{ ...item, [key]: place }];
+    });
+    if (items.length > 0) writeOption(widget, option, left, []);
+  }
+}
+
+/**
+ * Makes room for one more at the end of a list: what names one of the next lists by its place says
+ * the one after. It is asked before the field is there.
+ */
+export function makeRoomIn(
+  document: DocumentObject,
+  id: string,
+  series: EditorSeries,
+): DocumentObject {
+  return changed(document, id, (widget) => {
+    const end = firstPlace(widget, series) + fieldsOf(widget, series.slot).length;
+    renumber(widget, series, (place) => (place >= end ? place + 1 : place));
+  });
+}
+
 /**
  * Moves one of the fields configured one by one to another place, with everything that is its own.
  * The place says something: which one is drawn first, and which gray ones go with which.
@@ -382,7 +415,7 @@ export function nextField(
 export function moveSeries(
   document: DocumentObject,
   id: string,
-  series: NonNullable<EditorPanel["series"]>,
+  series: EditorSeries,
   from: number,
   to: number,
 ): DocumentObject {
@@ -409,12 +442,8 @@ export function moveSeries(
       while (values.length < count) values.push(item.fallback);
       writeOption(widget, option, upToChosen(moved(values), item), []);
     }
-    for (const path of series.places) {
-      const [option = "", , key = ""] = path.split(".");
-      const items = list(optionOf(widget, option)).map(record);
-      const placed = items.map((item) => ({ ...item, [key]: placeAfter(Number(item[key] ?? 0)) }));
-      if (items.length > 0) writeOption(widget, option, placed, []);
-    }
+    const first = firstPlace(widget, series);
+    renumber(widget, series, (place) => first + placeAfter(place - first));
     for (const slot of [series.slot, ...series.paired]) {
       if (list(slots[slot]).length > 0) slots[slot] = moved(list(slots[slot]));
     }
@@ -422,7 +451,7 @@ export function moveSeries(
 }
 
 /** Whether they can change places: what goes with them by place has to be complete. */
-export function canMoveSeries(widget: Dict, series: NonNullable<EditorPanel["series"]>): boolean {
+export function canMoveSeries(widget: Dict, series: EditorSeries): boolean {
   const count = fieldsOf(widget, series.slot).length;
   return (
     count > 1 && series.paired.every((slot) => [0, count].includes(fieldsOf(widget, slot).length))
@@ -436,7 +465,7 @@ export function canMoveSeries(widget: Dict, series: NonNullable<EditorPanel["ser
 export function removeSeries(
   document: DocumentObject,
   id: string,
-  series: NonNullable<EditorPanel["series"]>,
+  series: EditorSeries,
   index: number,
 ): DocumentObject {
   return changed(document, id, (widget) => {
@@ -445,17 +474,11 @@ export function removeSeries(
       if (index >= values.length || control.kind !== "values") continue;
       writeOption(widget, option, upToChosen(values.toSpliced(index, 1), control.item), []);
     }
-    for (const path of series.places) {
-      const [option = "", , key = ""] = path.split(".");
-      const items = list(optionOf(widget, option)).map(record);
-      const left = items.flatMap((item) => {
-        const at = Number(item[key] ?? 0);
-        // What was said of it says nothing of another one.
-        if (at === index) return [];
-        return [at > index ? { ...item, [key]: at - 1 } : item];
-      });
-      writeOption(widget, option, left, []);
-    }
+    const gonePlace = firstPlace(widget, series) + index;
+    // What was said of it says nothing of another one.
+    renumber(widget, series, (place) =>
+      place === gonePlace ? null : place > gonePlace ? place - 1 : place,
+    );
     const bound = isRecord(widget.modelData) ? widget.modelData : record(widget.data);
     const slots = record(bound.slots);
     const gone: unknown[] = [];

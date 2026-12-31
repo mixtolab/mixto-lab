@@ -220,8 +220,11 @@ export function overPlan(asked: DrawnAsked): SeriesPlan {
     look,
     // The ends of the bars say up to where they go at least: one that is cut says another amount.
     axes: { ...leftAxes, minimum: null, maximum: null },
-    reach: { from: leftAxes.minimum, to: leftAxes.maximum },
-    rest: { name: restName, drawn: "bar" },
+    ...(leftAxes.minimum === null && leftAxes.maximum === null
+      ? {}
+      : { reach: { from: leftAxes.minimum, to: leftAxes.maximum } }),
+    // Among soft bars, a gray one says that it is not one more of them.
+    rest: { name: restName, drawn: chosen.fill === "soft" ? "muted" : "bar" },
     pointed: chosen.showCard,
   };
 }

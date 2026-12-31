@@ -389,18 +389,19 @@ const oneConditionSchema = z.strictObject({
 });
 /** A condition, or another that is enough in its place: only one, so that it always ends. */
 const conditionSchema = oneConditionSchema.extend({ or: oneConditionSchema.optional() });
+const panelSeriesSchema = z.strictObject({
+  slot: nameSchema,
+  name: localizedSchema,
+  add: localizedSchema,
+  remove: localizedSchema,
+  options: z.array(optionPathSchema).max(WIDGET_MAX_PANEL_OPTIONS),
+  paired: z.array(nameSchema).max(WIDGET_MAX_PANEL_OPTIONS).optional(),
+  places: z.array(optionPathSchema).max(WIDGET_MAX_PANEL_OPTIONS).optional(),
+});
 /** The panel of a version (ADR 0329). */
 const panelSchema = z.strictObject({
   series: z
-    .strictObject({
-      slot: nameSchema,
-      name: localizedSchema,
-      add: localizedSchema,
-      remove: localizedSchema,
-      options: z.array(optionPathSchema).max(WIDGET_MAX_PANEL_OPTIONS),
-      paired: z.array(nameSchema).max(WIDGET_MAX_PANEL_OPTIONS).optional(),
-      places: z.array(optionPathSchema).max(WIDGET_MAX_PANEL_OPTIONS).optional(),
-    })
+    .union([panelSeriesSchema, z.array(panelSeriesSchema).min(1).max(WIDGET_MAX_PANEL_OPTIONS)])
     .optional(),
   sections: z
     .array(

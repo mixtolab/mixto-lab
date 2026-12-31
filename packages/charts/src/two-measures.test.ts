@@ -8,9 +8,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import { openChart } from "./chart";
 import { toHex } from "./color";
 import { type ChartOption, ChartOptionError, checkChartOption } from "./option";
+import { pointAt } from "./point";
 import { declaredTones } from "./style";
 import { MARKED } from "./testing/marked-values";
-import { SVG_SURFACE } from "./testing/svg";
+import { SVG_SURFACE, svgOf } from "./testing/svg";
 
 const theme = chartTheme(factoryTheme, "light", "card");
 const START = 100;
@@ -31,24 +32,35 @@ const bars = { type: "bar", name: "Pieces", data: [40, 80, 20, 60] };
 const line = { type: "line", name: "Minutes", data: [5, 6, 4.5, 5.5] };
 const TWO = [{ type: "value" }, { type: "value", scale: true }];
 
+interface Rect {
+  readonly y: number;
+  readonly height: number;
+}
 interface Piece {
   readonly type: string;
   readonly z: number;
   readonly shape: Record<string, number> & { points?: ArrayLike<number> };
   readonly style: Record<string, unknown> & { text?: string; stroke?: string; fill?: unknown };
+  readonly transform?: readonly number[] | null;
+  getBoundingRect(): Rect & { clone(): Rect & { applyTransform(by: readonly number[]): void } };
 }
 const opened: { dispose(): void }[] = [];
 afterEach(() => {
   for (const one of opened.splice(0)) one.dispose();
 });
 
-function drawn(given: ChartOption) {
+function drawn(given: ChartOption, pointed?: number) {
   const { chart, handle } = openChart(
     null,
     { theme, option: given, values: MARKED, language: "en", motion: false },
     { ...SVG_SURFACE, ...BOX },
   );
   opened.push(handle);
+  if (pointed !== undefined) {
+    pointAt(chart, pointed);
+    // What is lit takes its look on being painted.
+    svgOf(chart);
+  }
   const pieces = chart.getZr().storage.getDisplayList(true) as unknown as Piece[];
   const model = chart as unknown as {
     getModel(): {
@@ -107,6 +119,36 @@ describe("points that are not joined", () => {
   });
 });
 
+describe("what is only said, because the bars already draw it", () => {
+  const seen = (pieces: readonly Piece[]) =>
+    pieces.filter(({ type, style }) => /line|path|circle/.test(type) && style.opacity !== 0);
+  const said = {
+    type: "line",
+    name: "Before",
+    data: [45, 70, 30, 50],
+    compared: true,
+    unseen: true,
+  };
+
+  it("is not drawn, nor on pointing at its column", () => {
+    for (const pointed of [undefined, 1]) {
+      const alone = seen(drawn(option([bars]), pointed).pieces);
+      expect(seen(drawn(option([bars, said]), pointed).pieces)).toHaveLength(alone.length);
+    }
+    // The same line, if it is seen, is there: what is counted does see it.
+    const shown = drawn(option([bars, { ...said, unseen: false }]), 1);
+    expect(seen(shown.pieces).length).toBeGreaterThan(
+      seen(drawn(option([bars]), 1).pieces).length + 1,
+    );
+  });
+
+  it("points on stems have no border of the ground either: nothing would be under it", () => {
+    const plain = lines(drawn(option([{ ...line, stems: true }])).pieces);
+    const asked = { ...line, stems: true, halo: true };
+    expect(lines(drawn(option([asked])).pieces)).toHaveLength(plain.length);
+  });
+});
+
 describe("a line over bars", () => {
   const over = (one: object = { halo: true }) =>
     drawn(option([bars, { ...line, yAxisIndex: 1, ...one }], { yAxis: TWO }));
@@ -130,6 +172,19 @@ describe("a line over bars", () => {
       expect(points[at * 2]).toBeCloseTo(START + each * (at + 0.5));
       expect(points[at * 2 + 1]).toBeLessThan(plot.y + plot.height * 0.6);
     });
+  });
+
+  it("the lowest mark of each scale is whole over the bottom of the box", () => {
+    const columns = { start: START, inset: 16, within: true, scale: true };
+    const { pieces } = drawn(option([bars, { ...line, yAxisIndex: 1 }], { yAxis: TWO, columns }));
+    const written = pieces.filter(({ style }) => style.text !== undefined);
+    const bottoms = written.map((piece) => {
+      const rect = piece.getBoundingRect().clone();
+      if (piece.transform) rect.applyTransform(piece.transform);
+      return rect.y + rect.height;
+    });
+    expect(written.length).toBeGreaterThan(6);
+    expect(Math.max(...bottoms)).toBeLessThanOrEqual(BOX.height);
   });
 
   it("from zero, stands on the same floor as the bars", () => {

@@ -103,16 +103,21 @@ export type EditorPanelOption = EditorPanelNames & {
   readonly fields: readonly EditorPanelField[];
 };
 
+/** A slot whose fields are configured one by one: the lines of a chart, or its bars. */
+export interface EditorSeries {
+  readonly slot: string;
+  readonly name: LocalizedName;
+  readonly add: LocalizedName;
+  readonly remove: LocalizedName;
+  readonly options: readonly EditorPanelOption[];
+  readonly paired: readonly string[];
+  readonly places: readonly string[];
+  /** The slots of the lists that go before: the places of this one go on from theirs. */
+  readonly before: readonly string[];
+}
+
 export interface EditorPanel {
-  readonly series: {
-    readonly slot: string;
-    readonly name: LocalizedName;
-    readonly add: LocalizedName;
-    readonly remove: LocalizedName;
-    readonly options: readonly EditorPanelOption[];
-    readonly paired: readonly string[];
-    readonly places: readonly string[];
-  } | null;
+  readonly series: readonly EditorSeries[];
   readonly sections: readonly {
     readonly label: LocalizedName;
     readonly options: readonly EditorPanelOption[];

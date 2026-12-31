@@ -107,6 +107,25 @@ describe("the margins of a plot", () => {
     expect(none).toEqual({ ...before, top: 0 });
   });
 
+  it("one that says where it starts does, however long what its scale writes is", () => {
+    const margins = { inset: 24, ...NONE, start: 140 };
+    const short = around(option({ margins }));
+    const long = around(option({ margins }, { data: [3_000_000, 5_000_000, 4_000_000] }));
+    expect(short.left).toBeCloseTo(140);
+    expect(long).toEqual(short);
+    // Without it, each one leaves what its own figures need.
+    const free = (data: readonly number[]) =>
+      around(option({ margins: { inset: 24, ...NONE } }, { data })).left;
+    expect(free([3_000_000, 5_000_000])).toBeGreaterThan(free([3, 5]) + 10);
+  });
+
+  it("the names under it leave the margin of the bottom, and stay in the box", () => {
+    const start = (bottom: number | null) => ({ inset: 24, ...NONE, start: 90, bottom });
+    const own = around(option({ margins: start(null) })).bottom;
+    expect(own).toBeGreaterThan(theme.font.size);
+    expect(around(option({ margins: start(40) })).bottom).toBeGreaterThanOrEqual(40);
+  });
+
   it("always leaves a drawing", () => {
     const all = { inset: 24, top: 100, right: 100, bottom: 100, left: 100 };
     const small = plotEdges(all, undefined, theme.space, { width: 150, height: 90 });
@@ -120,6 +139,7 @@ describe("the margins of a plot", () => {
       {},
       { inset: 24, ...NONE, top: -1 },
       { inset: 24, ...NONE, left: "3" },
+      { inset: 24, ...NONE, start: -1 },
     ]) {
       expect(() => checkChartOption(option({ margins }))).toThrow(ChartOptionError);
     }

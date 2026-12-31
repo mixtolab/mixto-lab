@@ -568,16 +568,18 @@ export function seriesOption(
       ...(part.tone === "muted" || part.unseen ? { muted: true } : {}),
       ...(part.tone === "target" ? { goalLine: true } : {}),
     };
-    const stroke = part.type === "line" ? strokeOf(plan.look) : {};
-    const curved = plan.smooth && part.type === "line" ? CURVE : {};
+    /** Points on stems have no stroke of their own to choose. */
+    const joined = part.type === "line" && !part.stems;
+    const stroke = joined ? strokeOf(plan.look) : {};
+    const curved = plan.smooth && joined ? CURVE : {};
     const base = {
       type: part.type,
       name: part.name,
       ...curved,
       ...stroke,
-      ...(plan.look?.points && part.type === "line" ? { everyPoint: true } : {}),
+      ...(plan.look?.points && joined ? { everyPoint: true } : {}),
       ...(part.stems && part.type === "line" ? { stems: true } : {}),
-      ...(part.halo && part.type === "line" ? { halo: true } : {}),
+      ...(part.halo && joined ? { halo: true } : {}),
       ...(plan.valueAxes.length > 1
         ? { [plan.horizontal ? "xAxisIndex" : "yAxisIndex"]: part.valueAxis }
         : {}),
