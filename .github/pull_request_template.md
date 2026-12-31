@@ -11,5 +11,6 @@
 <!--
 Before opening it: the commands in CONTRIBUTING.md pass, the texts of the screen are in English and Spanish, and
 docs/roadmap.md is updated if this finishes something of it.
+If this fixes something that should not have failed, its lesson is in docs/lessons/.
 If you change or delete a test that is in main, the CI asks you to declare it and gives you the exact line.
 -->
