@@ -290,7 +290,9 @@ function Folding({
 const among = ({ is }: EditorCondition, value: unknown) => is.some((one) => one === value);
 
 const isShown = (editing: Editing, { when }: EditorPanelOption) =>
-  when.every((condition) => among(condition, worthOf(editing.widget, editing.type.panel, condition.option)));
+  when.every((condition) =>
+    among(condition, worthOf(editing.widget, editing.type.panel, condition.option)),
+  );
 
 function PanelSections({ editing, opened }: { editing: Editing; opened: Opened }) {
   const { type, local } = editing;
