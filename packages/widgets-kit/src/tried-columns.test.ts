@@ -106,6 +106,26 @@ describe("the figures of some columns", () => {
     ]);
   });
 
+  it("a name that breaks in lines already counts its own padding", () => {
+    // Four columns of 72 and names of 112: nothing is left over.
+    const broken = { ...rows, needs: [72, 72, 72, 72] };
+    expect(viewIn(400, [broken])).toMatchObject({
+      start: 112,
+      rows: [["Trips", undefined, "21,400"], expect.anything(), expect.anything()],
+    });
+  });
+
+  it("the names under the bars are cut only if whole they do not fit", () => {
+    const eleven = Array.from({ length: 11 }, (_, at) => at % 4);
+    const many: ColumnsTried = {
+      groups: eleven.map((at) => ({ from: at, to: at })),
+      heads: eleven.map((at) => heads[at] ?? { text: "", full: "" }),
+      corner: null,
+    };
+    expect(viewIn(390, [many])?.start).toBe(112);
+    expect(viewIn(350, [many])?.start).toBe(96);
+  });
+
   it("with less than that, other columns are tried, and then there are none", () => {
     expect(viewIn(150, [rows, halves])?.columns).toBe(2);
     expect(viewIn(110)).toBeNull();

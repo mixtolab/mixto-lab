@@ -615,20 +615,27 @@ function triedView(
     for (const fit of FITS) {
       const written = rowsOf(asked, groups, write, environment, t, fit);
       const { above, below } = fit === "narrow" ? narrowed(written) : written;
-      const name =
+      const own = [...above.map(nameOf), ...beside];
+      const all = [...own, ...below.map(nameOf)];
+      // With almost no room the names under the bars are cut, but only if whole they do not fit.
+      const names =
         fit === "narrow"
-          ? nameWidth(room, [...above.map(nameOf), ...beside], NARROW_NAMES)
-          : nameWidth(room, [...[...above, ...below].map(nameOf), ...beside]);
-      const each = (room.width - name.start) / groups.length;
-      const fits = groups.every((_, at) => {
+          ? [nameWidth(room, all, NARROW_NAMES), nameWidth(room, own, NARROW_NAMES)]
+          : [nameWidth(room, all)];
+      const widths = groups.map((_, at) => {
         const head = heads[at];
+        // A name that breaks in lines already counts the padding of its head.
         const named =
-          needs?.[at] ?? Math.max(room.widthOf(head?.text ?? ""), room.widthOf(head?.under ?? ""));
+          needs?.[at] ??
+          Math.max(room.widthOf(head?.text ?? ""), room.widthOf(head?.under ?? "")) +
+            HEAD_AIR[fit] * 2;
         const figures = [...above, ...below].map((row) => row.figures[at]?.text ?? "");
         const widest = Math.max(0, ...figures.map(room.widthOf));
-        return each >= Math.max(named + HEAD_AIR[fit] * 2, widest + COLUMN_AIR[fit] * 2);
+        return Math.max(named, widest + COLUMN_AIR[fit] * 2);
       });
-      if (fits) return { name, groups, heads, corner, above, below };
+      const least = Math.max(0, ...widths) * groups.length;
+      const name = names.find(({ start }) => room.width - start >= least);
+      if (name) return { name, groups, heads, corner, above, below };
     }
   }
   return null;
