@@ -39,6 +39,7 @@ export function GalleryPreview({
   client,
   saved,
   document,
+  label,
 }: {
   slug: string;
   pageId: string;
@@ -46,6 +47,8 @@ export function GalleryPreview({
   saved: SavedPreview;
   /** The page with only the widget that is going to be added. */
   document: DocumentObject;
+  /** Drawn among others: what names this one, for whoever does not see which is which. */
+  label?: string | undefined;
 }) {
   const t = useTranslations("pages.gallery");
   const heading = useId();
@@ -97,8 +100,8 @@ export function GalleryPreview({
 
   return (
     <section aria-labelledby={heading} className="flex flex-col gap-2">
-      <h4 id={heading} className="font-strong">
-        {t("preview")}
+      <h4 id={heading} className={label === undefined ? "font-strong" : "sr-only"}>
+        {label === undefined ? t("preview") : t("previewOf", { name: label })}
       </h4>
       {problem !== null ? (
         <p role="status" className="text-caption text-muted-foreground">

@@ -7,7 +7,7 @@
  */
 import { type WrittenNumbers, writtenNumbers } from "@mixto/core/format";
 import { useLocale, useTranslations } from "next-intl";
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { buttonPrimary, buttonSecondary, inputClass } from "@/components/forms/classes";
 import { engineLocale } from "@/lib/engine-locale";
 import {
@@ -46,7 +46,13 @@ import {
   missingModelSlots,
   offersCurrency,
 } from "@/lib/page-editor/model-widget";
+import {
+  PROPOSED_COMPARISON,
+  type ProposedSource,
+  proposedChoice,
+} from "@/lib/page-editor/proposed-choice";
 import { categoryLook } from "./category-look";
+import { type DrawnOption, GalleryCompare } from "./gallery-compare";
 import { ModelFields } from "./model-fields";
 
 export function WidgetGallery({
@@ -74,8 +80,8 @@ export function WidgetGallery({
   disabled: boolean;
   /** It is being saved or published: adding saves, so it waits. */
   busy: boolean;
-  /** How what is chosen looks with its data, before it is added. */
-  preview: (type: EditorWidgetType, choice: WidgetChoice) => ReactNode;
+  /** How what is chosen looks with its data, before it is added; `label` names it among others. */
+  preview: (type: EditorWidgetType, choice: WidgetChoice, label?: string) => ReactNode;
   onAdd: (type: EditorWidgetType, choice: WidgetChoice) => void;
 }) {
   const t = useTranslations("pages.gallery");
@@ -96,8 +102,20 @@ export function WidgetGallery({
     buttons.current.get(returnTo)?.focus();
     setReturnTo(null);
   }, [chosen, returnTo]);
+  // Seeing several drawn (ADR 0374): with which data. It stays while one of them is being set up.
+  const [seeing, setSeeing] = useState<Seeing | null>(null);
+  const [seenFrom, setSeenFrom] = useState<string | null>(null);
+  const noFocus = useCallback(() => setSeenFrom(null), []);
+  const seeButton = useRef<HTMLButtonElement | null>(null);
+  const [leftSeeing, setLeftSeeing] = useState(false);
+  useEffect(() => {
+    if (!leftSeeing || seeing !== null) return;
+    seeButton.current?.focus();
+    setLeftSeeing(false);
+  }, [leftSeeing, seeing]);
   const back = () => {
-    setReturnTo(chosen?.type ?? null);
+    if (seeing === null) setReturnTo(chosen?.type ?? null);
+    else setSeenFrom(chosen?.type ?? null);
     setChosen(null);
   };
 
@@ -117,12 +135,38 @@ export function WidgetGallery({
         local={local}
         busy={busy}
         preview={preview}
+        from={seeing}
         onBack={back}
         onAdd={(choice) => {
           onAdd(chosen, choice);
           const title = choice.title.trim();
           setAdded({ type: chosen.type, name: title === "" ? choice.typeName : title });
-          back();
+          setSeeing(null);
+          setReturnTo(chosen.type);
+          setChosen(null);
+        }}
+      />
+    );
+  }
+  if (seeing !== null) {
+    return (
+      <SeeingForm
+        widgets={widgets}
+        datasets={datasets}
+        models={models}
+        variables={variables}
+        supplied={supplied}
+        numbers={numbers}
+        local={local}
+        seeing={seeing}
+        onSeeing={setSeeing}
+        preview={preview}
+        onChoose={setChosen}
+        focusOn={seenFrom}
+        onFocused={noFocus}
+        onBack={() => {
+          setSeeing(null);
+          setLeftSeeing(true);
         }}
       />
     );
@@ -136,6 +180,21 @@ export function WidgetGallery({
   return (
     <div>
       <p className="px-4 py-3 text-caption text-muted-foreground">{t("intro")}</p>
+      {datasets.length === 0 && models.length === 0 ? null : (
+        <div className="px-4 pb-3">
+          <button
+            ref={seeButton}
+            type="button"
+            className={buttonSecondary}
+            onClick={() => {
+              setAdded(null);
+              setSeeing({ source: "", written: {} });
+            }}
+          >
+            {t("see")}
+          </button>
+        </div>
+      )}
       {categories.map((category) => {
         const { Icon, tint } = categoryLook(category);
         return (
@@ -190,6 +249,163 @@ export function WidgetGallery({
   );
 }
 
+/** The data several are being seen with: its value in the list, and what was written for it. */
+interface Seeing {
+  readonly source: string;
+  readonly written: Readonly<Record<string, string>>;
+}
+
+/** The dataset or model a value of the source list names. */
+function sourceOf(
+  value: string,
+  datasets: readonly EditorDataset[],
+  models: readonly EditorModel[],
+): ProposedSource | null {
+  const dataset = datasets.find((d) => `dataset:${d.id}` === value);
+  if (dataset) return { dataset };
+  const model = models.find((m) => `model:${m.id}` === value);
+  return model ? { model } : null;
+}
+
+/** A model without metrics has nothing to be asked. */
+const askable = (models: readonly EditorModel[]) =>
+  models.filter((m) => m.fields.some((f) => f.role === "measure"));
+
+function SourceOptions({
+  datasets,
+  models,
+}: {
+  datasets: readonly EditorDataset[];
+  models: readonly EditorModel[];
+}) {
+  const t = useTranslations("pages.gallery");
+  const options = datasets.map((d) => (
+    <option key={d.id} value={`dataset:${d.id}`}>
+      {d.name}
+    </option>
+  ));
+  if (models.length === 0) return options;
+  return (
+    <>
+      <optgroup label={t("modelsGroup")}>
+        {models.map((m) => (
+          <option key={m.id} value={`model:${m.id}`}>
+            {m.name}
+          </option>
+        ))}
+      </optgroup>
+      {datasets.length > 0 ? <optgroup label={t("datasetsGroup")}>{options}</optgroup> : null}
+    </>
+  );
+}
+
+function SeeingForm({
+  widgets,
+  datasets,
+  models,
+  variables,
+  supplied,
+  numbers,
+  local,
+  seeing,
+  onSeeing,
+  preview,
+  onChoose,
+  focusOn,
+  onFocused,
+  onBack,
+}: {
+  widgets: readonly EditorWidgetType[];
+  datasets: readonly EditorDataset[];
+  models: readonly EditorModel[];
+  variables: unknown;
+  supplied: (dataset: EditorDataset) => readonly string[];
+  numbers: WrittenNumbers;
+  local: (text: LocalizedName) => string;
+  seeing: Seeing;
+  onSeeing: (seeing: Seeing) => void;
+  preview: (type: EditorWidgetType, choice: WidgetChoice, label?: string) => ReactNode;
+  onChoose: (type: EditorWidgetType) => void;
+  focusOn: string | null;
+  onFocused: () => void;
+  onBack: () => void;
+}) {
+  const t = useTranslations("pages.gallery");
+  const select = useRef<HTMLSelectElement | null>(null);
+  // Coming back from one of them, the focus belongs to its button.
+  const returning = useRef(focusOn !== null);
+  useEffect(() => {
+    if (!returning.current) select.current?.focus();
+  }, []);
+  const usable = askable(models);
+  const source = sourceOf(seeing.source, datasets, usable);
+  const dataset = source !== null && "dataset" in source ? source.dataset : null;
+  const pending = dataset === null ? [] : pendingParameters(variables, dataset, supplied(dataset));
+  const values = Object.fromEntries(
+    pending.map((p) => [p.name, parameterInput(p, seeing.written[p.name] ?? "", numbers)]),
+  );
+  const complete = pending.every((p) => values[p.name] !== undefined);
+  const options: DrawnOption[] =
+    source === null
+      ? []
+      : widgets.flatMap((type) => {
+          const name = local(type.name);
+          const choice = proposedChoice(type, source, name);
+          return choice === null ? [] : [{ type, name, choice: { ...choice, values } }];
+        });
+  return (
+    <div className="flex flex-col gap-4 p-4 text-body">
+      <button type="button" className={`self-start ${buttonSecondary}`} onClick={onBack}>
+        {t("back")}
+      </button>
+      <h3 className="text-subtitle font-strong">{t("see")}</h3>
+      <label className="flex flex-col gap-1">
+        <span className="font-strong">{t(usable.length > 0 ? "source" : "dataset")}</span>
+        <select
+          ref={select}
+          className={inputClass}
+          value={seeing.source}
+          onChange={(event) => onSeeing({ source: event.target.value, written: {} })}
+        >
+          <option value="">{t(usable.length > 0 ? "chooseSource" : "chooseDataset")}</option>
+          <SourceOptions datasets={datasets} models={usable} />
+        </select>
+      </label>
+      {pending.map((parameter) => (
+        <ParameterField
+          key={parameter.name}
+          parameter={parameter}
+          value={seeing.written[parameter.name] ?? ""}
+          unreadable={
+            (seeing.written[parameter.name] ?? "").trim() !== "" &&
+            values[parameter.name] === undefined
+          }
+          numbers={numbers}
+          onChange={(value) =>
+            onSeeing({ ...seeing, written: { ...seeing.written, [parameter.name]: value } })
+          }
+        />
+      ))}
+      {source === null || !complete ? null : (
+        <>
+          <p role="status" className="text-caption text-muted-foreground">
+            {t(options.length === 0 ? "seeNone" : "seeRest")}
+          </p>
+          <GalleryCompare
+            // With other data everything is drawn again, from the ones in view.
+            key={seeing.source}
+            options={options}
+            preview={preview}
+            onChoose={onChoose}
+            focusOn={focusOn}
+            onFocused={onFocused}
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
 function WidgetForm({
   type,
   datasets,
@@ -200,6 +416,7 @@ function WidgetForm({
   local,
   busy,
   preview,
+  from,
   onBack,
   onAdd,
 }: {
@@ -212,17 +429,25 @@ function WidgetForm({
   local: (text: LocalizedName) => string;
   busy: boolean;
   preview: (type: EditorWidgetType, choice: WidgetChoice) => ReactNode;
+  /** Chosen among those drawn: it starts with the data it was seen with. */
+  from: Seeing | null;
   onBack: () => void;
   onAdd: (choice: WidgetChoice) => void;
 }) {
   const t = useTranslations("pages.gallery");
   const [title, setTitle] = useState("");
-  const [datasetId, setDatasetId] = useState("");
-  const [fields, setFields] = useState<Readonly<Record<string, readonly FieldPick[]>>>({});
-  const [asked, setAsked] = useState<ModelChoice | null>(null);
-  const [written, setWritten] = useState<Readonly<Record<string, string>>>({});
+  const [start] = useState(() => (from === null ? null : sourceOf(from.source, datasets, models)));
+  const startDataset = start !== null && "dataset" in start ? start.dataset : null;
+  const [datasetId, setDatasetId] = useState(startDataset?.id ?? "");
+  const [fields, setFields] = useState<Readonly<Record<string, readonly FieldPick[]>>>(() =>
+    startDataset === null ? {} : initialPicks(type, startDataset),
+  );
+  const [asked, setAsked] = useState<ModelChoice | null>(() =>
+    start !== null && "model" in start ? initialModelChoice(type, start.model) : null,
+  );
+  const [written, setWritten] = useState<Readonly<Record<string, string>>>(from?.written ?? {});
   // `null`: what is proposed for the chosen dataset; the person can change it or remove it.
-  const [against, setAgainst] = useState<CompareChoice["against"] | "none">("previous_period");
+  const [against, setAgainst] = useState<CompareChoice["against"] | "none">(PROPOSED_COMPARISON);
   const [period, setPeriod] = useState<string | null>(null);
   const [followed, setFollowed] = useState<string | null>(null);
   /** What was changed of the options of the whole widget; that of each field goes in the field. */
@@ -231,11 +456,7 @@ function WidgetForm({
   const [filtered, setFiltered] = useState({ datasetId: "", column: "" });
   const titleField = useRef<HTMLInputElement | null>(null);
   useEffect(() => titleField.current?.focus(), []);
-  // A model without metrics has nothing to be asked.
-  const usable =
-    type.data?.model === true
-      ? models.filter((m) => m.fields.some((f) => f.role === "measure"))
-      : [];
+  const usable = type.data?.model === true ? askable(models) : [];
   const dataset = datasets.find((d) => d.id === datasetId) ?? null;
   const periods = type.data?.compare && dataset !== null ? periodParameters(dataset) : [];
   const rangeParam = period ?? periods[0]?.name;
@@ -312,12 +533,6 @@ function WidgetForm({
     setFields(next ? initialPicks(type, next) : {});
   };
 
-  const datasetOptions = datasets.map((d) => (
-    <option key={d.id} value={`dataset:${d.id}`}>
-      {d.name}
-    </option>
-  ));
-
   return (
     <form
       className="flex flex-col gap-4 p-4 text-body"
@@ -356,22 +571,7 @@ function WidgetForm({
                   ? t(usable.length > 0 ? "chooseSource" : "chooseDataset")
                   : t("noDataset")}
               </option>
-              {usable.length === 0 ? (
-                datasetOptions
-              ) : (
-                <>
-                  <optgroup label={t("modelsGroup")}>
-                    {usable.map((m) => (
-                      <option key={m.id} value={`model:${m.id}`}>
-                        {m.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                  {datasets.length > 0 ? (
-                    <optgroup label={t("datasetsGroup")}>{datasetOptions}</optgroup>
-                  ) : null}
-                </>
-              )}
+              <SourceOptions datasets={datasets} models={usable} />
             </select>
           </label>
           {asked !== null ? (
