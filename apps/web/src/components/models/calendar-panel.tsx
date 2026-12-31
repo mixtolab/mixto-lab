@@ -1,7 +1,7 @@
 "use client";
 
 import { DATASET_COLUMN_LABEL_MAX_LENGTH } from "@mixto/core";
-import { calendarNames } from "@mixto/core/format";
+import { calendarNames } from "@mixto/core/calendar";
 import { Button, Select, TextField } from "@mixto/ui";
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo } from "react";

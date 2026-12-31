@@ -1,5 +1,7 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { cardPlace, nameWidth, type PlotRoom, toneOf } from "./plot-columns";
+import { cardPlace, nameWidth, PlotColumns, type PlotRoom, toneOf } from "./plot-columns";
 
 const room = (width: number): PlotRoom => ({
   width,
@@ -73,5 +75,57 @@ describe("how a change reads", () => {
       "quiet",
       "quiet",
     ]);
+  });
+});
+
+describe("the table around the plot", () => {
+  const row = (key: string) => ({ key, name: key, figures: [{ text: `${key}!` }] });
+  const html = (more: Partial<Parameters<typeof PlotColumns>[0]>) =>
+    renderToStaticMarkup(
+      createElement(PlotColumns, {
+        room: room(600),
+        name: { className: "w-16", start: 64 },
+        count: 1,
+        groups: [{ from: 0, to: 0 }],
+        heads: [{ text: "3", full: "March 3" }],
+        corner: { title: "", text: "Mar" },
+        label: "Figures",
+        above: [row("value")],
+        below: [row("difference")],
+        shaded: () => false,
+        card: null,
+        chart: () => "PLOT",
+        ...more,
+      }),
+    );
+  /** What is written, in order, without what is only behind it. */
+  const order = (markup: string) =>
+    ["Mar<", "value!", "PLOT", "difference!"]
+      .map((text) => ({ text, at: markup.indexOf(text) }))
+      .sort((a, b) => a.at - b.at)
+      .map(({ text }) => text);
+
+  it("goes around it, or whole on the side that was chosen", () => {
+    expect(order(html({}))).toEqual(["Mar<", "value!", "PLOT", "difference!"]);
+    expect(order(html({ place: "top" }))).toEqual(["Mar<", "value!", "difference!", "PLOT"]);
+    expect(order(html({ place: "bottom" }))).toEqual(["PLOT", "Mar<", "value!", "difference!"]);
+  });
+
+  it("without the dates on sight, a screen reader still says them", () => {
+    const hidden = html({ dated: false });
+    expect(hidden).not.toContain("Mar<");
+    expect(hidden).toContain("March 3");
+    expect(hidden.match(/<thead class="sr-only">/g)).toHaveLength(2);
+    expect(html({}).match(/<thead class="sr-only">/g)).toHaveLength(1);
+  });
+
+  it("says what the columns are over what they share", () => {
+    expect(html({ corner: { title: "Day", text: "Mar" } })).toMatch(/Day<\/span>Mar/);
+    expect(html({ corner: { title: "Day", text: null } })).toContain(">Day<");
+  });
+
+  it("has a line between columns unless it is told not to", () => {
+    expect(html({})).toContain("border-l-");
+    expect(html({ ruled: false })).not.toContain("border-l-");
   });
 });

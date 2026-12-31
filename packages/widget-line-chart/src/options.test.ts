@@ -25,6 +25,28 @@ const DEFAULTS: LineOptions = {
   judgeOpenPeriod: false,
   shade: "none",
   smooth: true,
+  tablePlace: "around",
+  columnDays: "auto",
+  showValues: true,
+  words: { current: "", compared: "", difference: "" },
+  changeDecimals: null,
+  showCard: true,
+  showRank: true,
+  axes: {
+    minimum: null,
+    maximum: null,
+    valueTitle: "",
+    showCategories: true,
+    categoryTitle: "",
+    gridLines: true,
+  },
+  look: {
+    thickness: "normal",
+    strength: "soft",
+    points: false,
+    comparedColor: undefined,
+    comparedStroke: "solid",
+  },
 };
 
 describe("las opciones de la línea", () => {
@@ -38,6 +60,12 @@ describe("las opciones de la línea", () => {
       { colors: ["auto", "chart5"] },
       { figures: "axis", headline: "last", measures: "single", differences: "amount" },
       { goodWhen: "down", judgeOpenPeriod: true, shade: "friday_saturday", smooth: false },
+      { figures: "both", tablePlace: "bottom", columnDays: "7", showValues: false },
+      { currentName: "This week", comparedName: "Plan", differenceName: "Gap", changeDecimals: 2 },
+      { showCard: false, showRank: false, showPoints: true, thickness: "thick" },
+      { areaStrength: "strong", comparedColor: "chart3", comparedStroke: "dashed" },
+      { axisMin: -5, axisMax: 40, valueTitle: "Degrees", categoryTitle: "Day" },
+      { showCategories: false, gridLines: false, axisMin: 3 },
     ]) {
       expect(readOptions(given)).toEqual(readOptions(schema?.parse(given)));
     }
@@ -53,5 +81,16 @@ describe("las opciones de la línea", () => {
     expect(
       schema?.safeParse({ names: Array.from({ length: MAX_SERIES + 1 }, () => "") }).success,
     ).toBe(false);
+  });
+
+  it("an axis that would end before it starts goes where the data asks for", () => {
+    const limits = (options: object) => {
+      const { minimum, maximum } = readOptions(options).axes;
+      return [minimum, maximum];
+    };
+    expect(limits({ axisMin: 10, axisMax: 5 })).toEqual([null, null]);
+    expect(limits({ axisMin: 5, axisMax: 5 })).toEqual([null, null]);
+    expect(limits({ axisMin: 10 })).toEqual([10, null]);
+    expect(limits({ axisMin: 0, axisMax: 5 })).toEqual([0, 5]);
   });
 });

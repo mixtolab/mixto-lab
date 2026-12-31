@@ -2,6 +2,7 @@
  * Configuring a chart on screen (ADR 0329): it is clicked on the page, each change is seen without
  * saving, it can be undone, and only what is saved is what the published page shows.
  */
+import type { Locator } from "@playwright/test";
 import es from "../messages/es.json" with { type: "json" };
 import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
@@ -53,6 +54,19 @@ const chart = (page: Page, name: string) =>
   page.getByRole("region", { name: editor.previewLabel }).getByRole("region", { name });
 const settings = (page: Page) =>
   page.getByRole("region", { name: t.label.replace("{name}", "Línea y área") });
+
+const canvasOf = (cell: Locator) =>
+  cell
+    .locator("canvas")
+    .first()
+    .evaluate((one) => (one as HTMLCanvasElement).toDataURL());
+
+/** Only the data is open at first: the rest is opened by its name. */
+async function openSection(page: Page, name: string) {
+  const section = settings(page).getByRole("button", { name, exact: true });
+  await expect(section).toHaveAttribute("aria-expanded", "false");
+  await section.click();
+}
 
 test("a chart is clicked, changes at once, is undone and is saved when asked", async ({ page }) => {
   await openEditor(page);
@@ -107,12 +121,67 @@ test("one of an earlier version is configured too, with the keyboard", async ({ 
   const panel = settings(page);
   await expect(panel).toBeVisible();
   // It keeps what it had: that version was filled without saying so.
-  await expect(panel.getByRole("button", { name: "Suave" })).toHaveAttribute(
+  await openSection(page, "Aspecto de las líneas");
+  await expect(panel.getByRole("button", { name: "Relleno", exact: true })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
   await panel.getByRole("textbox", { name: t.title }).fill("With another title");
   await expect(chart(page, "With another title")).toBeVisible();
+});
+
+test("the axes, the figures and the lines are changed without any code", async ({ page }) => {
+  await openEditor(page);
+  const today = chart(page, "Of today");
+  await today.locator("canvas").first().click();
+  const panel = settings(page);
+  const choose = (name: string, label: string) =>
+    panel.getByRole("combobox", { name, exact: true }).selectOption({ label });
+  const field = (name: string) => panel.getByRole("textbox", { name, exact: true });
+
+  // The figures, all under the chart and without the row of the values.
+  await openSection(page, "Tabla");
+  const value = today.getByRole("rowheader", { name: "venta" });
+  const isBelow = async () => {
+    const [plot, figures] = await Promise.all([
+      today.locator("canvas").first().boundingBox(),
+      value.boundingBox(),
+    ]);
+    return (figures?.y ?? 0) > (plot?.y ?? 0);
+  };
+  expect(await isBelow()).toBe(false);
+  await choose("Dónde va", "Toda abajo del gráfico");
+  await expect.poll(isBelow).toBe(true);
+  await panel.getByRole("switch", { name: "Fila con los valores" }).click();
+  await expect(value).toHaveCount(0);
+  await panel.getByRole("switch", { name: "Fila con los valores" }).click();
+  await expect(value).toBeVisible();
+
+  // The axis: what it is called, only while there is one, and where it ends.
+  await openSection(page, "Ejes");
+  await expect(field("Título del eje de valores")).toHaveCount(0);
+  await openSection(page, "Cifras");
+  await choose("Dónde van las cifras", "En un eje");
+  await expect(value).toHaveCount(0);
+  await expect(field("Título del eje de valores")).toBeVisible();
+  const before = await canvasOf(today);
+  await field("Máximo").fill("5000000");
+  await field("Máximo").press("Tab");
+  await expect.poll(() => canvasOf(today)).not.toBe(before);
+  // A written minimum rules over starting at zero, which is no longer offered.
+  const zero = panel.getByRole("switch", { name: "El eje empieza en cero" });
+  await expect(zero).toBeVisible();
+  await field("Mínimo").fill("1000");
+  await field("Mínimo").press("Tab");
+  await expect(zero).toHaveCount(0);
+
+  // Two lines change places, and each one keeps its name.
+  await panel.getByRole("button", { name: "Agregar línea", exact: true }).click();
+  await field("Nombre en el gráfico").fill("Second");
+  const names = () => today.getByRole("listitem").allTextContents();
+  await expect.poll(names).toEqual(["venta", "Second"]);
+  await panel.getByRole("button", { name: t.moveUp, exact: true }).click();
+  await expect.poll(names).toEqual(["Second", "venta"]);
 });
 
 test("changes recovered on coming back can be discarded, and that is undone too", async ({

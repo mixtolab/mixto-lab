@@ -67,6 +67,15 @@ describe("the color of each series", () => {
     ).toEqual([1, 4]);
   });
 
+  it("of what it is compared with is the one it asks for, without moving the others", () => {
+    expect(placesOf([{}, { compared: true, palettePlace: 4 }, {}])).toEqual([0, 1, 4]);
+  });
+
+  it("of a goal is the one it asks for: without asking, it is gray", () => {
+    expect(placesOf([{ goalLine: true, palettePlace: 3 }])).toEqual([3]);
+    expect(placesOf([{ goalLine: true }])).toEqual([]);
+  });
+
   it("does not come back to a gray line in its projection nor in what it is compared with", () => {
     const gray = { muted: true };
     expect(

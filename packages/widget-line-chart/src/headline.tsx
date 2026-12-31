@@ -16,7 +16,7 @@ export interface SaidSummary {
   readonly single: boolean;
   readonly value: unknown;
   readonly text: (value: unknown) => string;
-  readonly base: { readonly text: string; readonly name: string } | null;
+  readonly base: { readonly text: string; readonly name: string; readonly swatch: string } | null;
   readonly amount: string | null;
   readonly change: string | null;
   readonly tone: FigureTone;
@@ -56,7 +56,7 @@ export function Headline({ summary }: { summary: SaidSummary }) {
         <Figure text={text(value)} count={countUp(value, text)} wholeUnit />
         {base ? (
           <span className="numeric flex min-w-0 items-center gap-2 text-body text-muted-foreground">
-            <span aria-hidden="true" className="h-0.5 w-3 shrink-0 rounded-pill bg-chart-guide" />
+            <span aria-hidden="true" className={base.swatch} />
             {base.text} {base.name}
           </span>
         ) : null}

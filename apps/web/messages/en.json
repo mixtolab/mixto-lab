@@ -3298,6 +3298,8 @@
       "noPeriod": "To compare, this chart needs figures and a dataset with a period parameter.",
       "automatic": "Automatic",
       "remove": "Remove",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
       "incomplete": "It is drawn once you fill in: {fields}.",
       "codeOnly": "This widget is still configured in the code.",
       "seeCode": "See its code",
