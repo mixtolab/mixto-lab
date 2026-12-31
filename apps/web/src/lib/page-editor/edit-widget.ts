@@ -12,6 +12,7 @@ import {
   columnsFor,
   type FieldPick,
   GALLERY_COMPARISONS,
+  isBox,
   newMeasureName,
   parameterVariable,
   periodParameters,
@@ -48,6 +49,50 @@ function changed(
   const widget = widgetIn(next, id);
   if (widget) change(widget, next);
   return next;
+}
+
+const LAYOUTS = ["phone", "tablet", "desktop"] as const;
+
+/** The boxes of the same grid as the widget: those of the page, or those of its container. */
+function besideIn(document: DocumentObject, widget: Dict, layout: (typeof LAYOUTS)[number]) {
+  const { parent } = record(widget.layout);
+  return list(document.widgets).flatMap((one) => {
+    const placed = record(record(one).layout);
+    const box = placed[layout];
+    return isBox(box) && same(placed.parent, parent) ? [box] : [];
+  });
+}
+
+/** How many rows of the grid the widget takes on a computer; `null` if its layout does not say. */
+export function heightOf(widget: Readonly<Dict>): number | null {
+  const box = record(widget.layout).desktop;
+  return isBox(box) ? box.h : null;
+}
+
+/**
+ * Gives a widget that many rows, on every screen. Those that go beside it with its same height
+ * keep it, so that the row stays even, and what is under them moves by as much: neither a gap nor
+ * one over another.
+ */
+export function setHeight(document: DocumentObject, id: string, rows: number): DocumentObject {
+  return changed(document, id, (widget, next) => {
+    for (const layout of LAYOUTS) {
+      const own = record(widget.layout)[layout];
+      if (!isBox(own)) continue;
+      const { y, h } = own;
+      const all = besideIn(next, widget, layout);
+      const row = all.filter((box) => box.y === y && box.h === h);
+      const under = all.filter((box) => box.y >= y + h);
+      const top = Math.min(...under.map((box) => box.y));
+      // One of another height at its side may reach lower: nothing goes up over it.
+      const reach = Math.max(
+        ...all.filter((box) => !row.includes(box) && !under.includes(box)).map((b) => b.y + b.h),
+      );
+      const move = Math.max(rows - h, Math.min(0, reach - top));
+      for (const box of row) box.h = rows;
+      for (const box of under) box.y += move;
+    }
+  });
 }
 
 /** The widget in today's version of its type: the server converted it (`ViewWidget.converted`). */

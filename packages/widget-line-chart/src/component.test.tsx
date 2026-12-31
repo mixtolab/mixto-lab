@@ -18,7 +18,7 @@ type Language = "es" | "en";
  * is how it is drawn. In columns nothing is drawn until the box is measured, and `figures.test.ts`
  * tries what each column says.
  */
-const ON_AN_AXIS = { area: "none", fromZero: false, figures: "axis", headline: "none" };
+const ON_AN_AXIS = { area: "none", axisStart: "values", figures: "axis", headline: "none" };
 const onAnAxis = (options: unknown) => ({ ...ON_AN_AXIS, ...(options as object) });
 const readOptions = (options: unknown) => readAny(onAnAxis(options));
 
@@ -281,7 +281,7 @@ describe("how each line is told apart (version 3, ADR 0296)", () => {
 
   it("fits the axis to the data unless it is asked to start at zero, or stacked", () => {
     expect(drawn({}).yAxis.scale).toBe(true);
-    expect(drawn({ fromZero: true }).yAxis.scale).toBeUndefined();
+    expect(drawn({ axisStart: "zero" }).yAxis.scale).toBeUndefined();
     expect(drawn({ area: "stacked" }).yAxis.scale).toBeUndefined();
   });
 

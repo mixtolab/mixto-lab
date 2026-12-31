@@ -106,7 +106,7 @@ export function MeasurePicker({
             </span>
             {summary ? (
               <span className="flex flex-wrap items-baseline gap-x-2">
-                <span className="numeric text-title font-figure text-foreground">
+                <span className="numeric text-subtitle font-figure text-foreground">
                   {summary.text(summary.value)}
                 </span>
                 {summary.change === null ? null : (

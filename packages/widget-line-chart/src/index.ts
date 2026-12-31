@@ -40,7 +40,16 @@ import {
 } from "@mixto/widgets-kit/series-schema";
 import { z } from "zod";
 import { load } from "./client";
-import { AREAS, DIFFERENCES, FIGURES, HEADLINES, MAX_WORD, MEASURES } from "./options";
+import {
+  AREAS,
+  AXIS_STARTS,
+  DIFFERENCES,
+  FIGURES,
+  FILLS,
+  HEADLINES,
+  MAX_WORD,
+  MEASURES,
+} from "./options";
 
 const t = (es: string, en: string): LocalizedText => ({ es, en });
 const OPTIONS = z.strictObject({
@@ -241,10 +250,17 @@ const v5: WidgetVersion = {
   },
 };
 
+/** With its figures over and under it, a plot needs one more row to have the height of before. */
+const V6_SIZE = {
+  phone: { min: { w: 12, h: 3 }, recommended: { w: 12, h: 4 } },
+  tablet: { min: { w: 4, h: 3 }, recommended: { w: 8, h: 4 } },
+  desktop: { min: { w: 4, h: 3 }, recommended: { w: 6, h: 4 } },
+} as const;
+
 const WORD = z.string().max(MAX_WORD).default("");
 const V6_FIELDS = {
-  area: z.enum(AREAS).default("filled"),
-  fromZero: z.boolean().default(true),
+  area: z.enum(FILLS).default("auto"),
+  axisStart: z.enum(AXIS_STARTS).default("auto"),
   figures: z.enum(FIGURES).default("columns"),
   headline: z.enum(HEADLINES).default("total"),
   measures: z.enum(MEASURES).default("together"),
@@ -270,16 +286,22 @@ const V6_FIELDS = {
 const TABLE = { option: "figures", is: ["columns", "both"] } as const;
 const AXIS = { option: "figures", is: ["axis", "both"] } as const;
 
+const { fromZero: _yesOrNo, ...KEPT_FIELDS } = V3_FIELDS;
+const { fromZero: _its, ...KEPT_LABELS } = v5.optionLabels;
+
 /**
- * Version 6 (ADR 0335): each figure goes over its point, with what it is compared with under it. An
- * area starts at zero, so that the height of what is filled says how much there is. Everything that
- * is seen can be changed on screen: the axes, the table, the colors and the words.
+ * Version 6 (ADR 0335): each figure goes over its point, with what it is compared with under it. A
+ * fill starts at zero, so that its height says how much there is; values that barely move are seen
+ * from close by and without it. Everything that is seen can be changed on screen: the axes, the
+ * table, the colors and the words.
  */
 const v6: WidgetVersion = {
   ...v5,
-  options: OPTIONS_V2.extend({ ...V3_FIELDS, colors: COLORS, ...V6_FIELDS }),
+  options: OPTIONS_V2.extend({ ...KEPT_FIELDS, colors: COLORS, ...V6_FIELDS }),
+  size: V6_SIZE,
   optionLabels: {
-    ...v5.optionLabels,
+    ...KEPT_LABELS,
+    axisStart: t("Dónde empieza el eje de valores", "Where the value axis starts"),
     ...CHANGE_OPTION_LABELS,
     ...AXES_OPTION_LABELS,
     ...LINE_LOOK_OPTION_LABELS,
@@ -325,9 +347,15 @@ const v6: WidgetVersion = {
     ...v5.valueLabels,
     ...LINE_LOOK_VALUE_LABELS,
     area: {
+      auto: t("Automático: si parte en cero", "Automatic: if it starts at zero"),
       none: t("Ninguno", "None"),
       filled: t("Relleno", "Filled"),
       stacked: t("Apilado", "Stacked"),
+    },
+    axisStart: {
+      auto: t("Automático, según los datos", "Automatic, by the data"),
+      zero: t("En cero", "At zero"),
+      values: t("Cerca de los valores", "Close to the values"),
     },
     figures: {
       columns: t("En una tabla, sobre cada punto", "In a table, over each point"),
@@ -395,7 +423,7 @@ const v6: WidgetVersion = {
         options: [
           "axisMin",
           "axisMax",
-          "fromZero",
+          "axisStart",
           "valueTitle",
           "showCategories",
           "categoryTitle",
@@ -435,6 +463,7 @@ const v6: WidgetVersion = {
       differenceName: t("Nombre de la diferencia", "Name of the difference"),
       shade: t("Distinguir días", "Tell days apart"),
       judgeOpenPeriod: t("También con el período en curso", "Also while the period is open"),
+      axisStart: t("Dónde empieza", "Where it starts"),
       axisMin: t("Mínimo", "Minimum"),
       axisMax: t("Máximo", "Maximum"),
       valueTitle: t("Título del eje de valores", "Value axis title"),
@@ -463,12 +492,12 @@ const v6: WidgetVersion = {
       differenceName: { option: "differences", is: ["amount", "percent", "both"] },
       judgeOpenPeriod: { option: "goodWhen", is: ["up", "down"] },
       // A stack is read by its height, so it always has its zero; and a written minimum rules.
-      fromZero: [
-        { option: "area", is: ["none", "filled"] },
+      axisStart: [
+        { option: "area", is: ["auto", "none", "filled"] },
         { option: "axisMin", is: null },
       ],
       valueTitle: AXIS,
-      areaStrength: { option: "area", is: ["filled", "stacked"] },
+      areaStrength: { option: "area", is: ["auto", "filled", "stacked"] },
       endValues: { option: "figures", is: ["axis", "none"] },
       showRank: { option: "showCard", is: true },
       comparedColor: { option: "showCompared", is: true },
@@ -519,16 +548,16 @@ export const widget: WidgetDefinition = {
     // Without a chosen color, each line keeps that of its place.
     4: (previous) => previous,
     // One made before keeps its axis and how it was drawn: nothing in it moves on its own.
-    5: (previous) => ({
+    5: ({ options: { fromZero = false, ...options }, ...previous }) => ({
       ...previous,
       options: {
         area: "none",
-        fromZero: false,
+        axisStart: fromZero === true ? "zero" : "values",
         figures: "axis",
         headline: "none",
         differences: "none",
         smooth: false,
-        ...previous.options,
+        ...options,
       },
     }),
   },

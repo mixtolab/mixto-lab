@@ -197,8 +197,8 @@ describe("la galería", () => {
       { gray: { option: "styles", is: ["target"] }, when: [{ is: ["solid", "target"] }] },
     ]);
     // A written minimum rules over a zero, and a stack always has its own.
-    expect(of("fromZero")).toMatchObject([
-      { when: [{ is: ["none", "filled"] }, { option: "axisMin", is: [null] }] },
+    expect(of("axisStart")).toMatchObject([
+      { when: [{ is: ["auto", "none", "filled"] }, { option: "axisMin", is: [null] }] },
     ]);
     expect(of("categoryTitle")).toMatchObject([{ empty: { es: "Sin título" }, gray: null }]);
     expect(of("comparedName")).toMatchObject([{ empty: null }]);
@@ -616,7 +616,7 @@ describe("what is written and not saved (ADR 0329)", () => {
     const asks = async (one: unknown) => (await draw(one)).widgets[0]?.asks;
     const before = await asks(document);
     expect(before).toEqual(expect.any(String));
-    expect(await asks(change({ title: "Another", options: { fromZero: true } }))).toBe(before);
+    expect(await asks(change({ title: "Another", options: { axisStart: "zero" } }))).toBe(before);
     const data = widget.data as Record<string, unknown>;
     // Another calculation is another question to the source.
     const shape = data.shape as { measures: { name: string }[] };

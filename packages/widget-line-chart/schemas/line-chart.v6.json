@@ -4,9 +4,9 @@
     "type": "object",
     "properties": {
       "area": {
-        "default": "filled",
+        "default": "auto",
         "type": "string",
-        "enum": ["none", "filled", "stacked"]
+        "enum": ["auto", "none", "filled", "stacked"]
       },
       "names": {
         "default": [],
@@ -168,10 +168,6 @@
         "default": true,
         "type": "boolean"
       },
-      "fromZero": {
-        "default": true,
-        "type": "boolean"
-      },
       "colors": {
         "default": [],
         "maxItems": 6,
@@ -180,6 +176,11 @@
           "type": "string",
           "enum": ["auto", "chart1", "chart2", "chart3", "chart4", "chart5", "chart6"]
         }
+      },
+      "axisStart": {
+        "default": "auto",
+        "type": "string",
+        "enum": ["auto", "zero", "values"]
       },
       "figures": {
         "default": "columns",
@@ -335,9 +336,10 @@
     },
     "shape": {
       "area": {
-        "defaultValue": "filled",
+        "defaultValue": "auto",
         "innerType": {
           "entries": {
+            "auto": "auto",
             "none": "none",
             "filled": "filled",
             "stacked": "stacked"
@@ -698,13 +700,6 @@
         },
         "type": "default"
       },
-      "fromZero": {
-        "defaultValue": true,
-        "innerType": {
-          "type": "boolean"
-        },
-        "type": "default"
-      },
       "colors": {
         "defaultValue": [],
         "innerType": {
@@ -727,6 +722,18 @@
             "type": "enum"
           },
           "type": "array"
+        },
+        "type": "default"
+      },
+      "axisStart": {
+        "defaultValue": "auto",
+        "innerType": {
+          "entries": {
+            "auto": "auto",
+            "zero": "zero",
+            "values": "values"
+          },
+          "type": "enum"
         },
         "type": "default"
       },
