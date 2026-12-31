@@ -27,6 +27,7 @@ import {
 import {
   areasOf,
   type SlotDeclaration,
+  WIDGET_RULE_REASONS,
   type WidgetDefinition,
   type WidgetParts,
   type WidgetVersion,
@@ -66,6 +67,8 @@ export const WIDGET_PAGE_PROBLEM_REASONS = [
    * the document.
    */
   "type_upgrade_failed",
+  /** What the `check` of the type says it could not draw (ADR 0346). */
+  ...WIDGET_RULE_REASONS,
 ] as const;
 export type WidgetPageProblemReason = (typeof WIDGET_PAGE_PROBLEM_REASONS)[number];
 export type WidgetPageProblem = DocumentProblem<string>;
@@ -361,6 +364,21 @@ function interactionProblems(
   });
 }
 
+/** What the type says it could not draw, with the options that passed and the slots as bound. */
+function ruleProblems(
+  version: WidgetVersion,
+  widget: PageWidget,
+  options: unknown,
+  at: PropertyKey[],
+  out: WidgetPageProblem[],
+): void {
+  if (!version.check) return;
+  const slots = widget.data?.slots ?? widget.modelData?.slots ?? {};
+  for (const found of version.check({ options, slots })) {
+    out.push(problem([...at, ...found.path], found.reason, found.params));
+  }
+}
+
 /** The areas: the parent is a container with that area, and a container does not repeat an area. */
 function areaProblems(
   page: Page,
@@ -408,6 +426,7 @@ export function checkWidgets(
   raw: unknown,
   registry: WidgetRegistry,
   onError?: (index: number, error: unknown) => void,
+  { drawingRules = true }: { readonly drawingRules?: boolean } = {},
 ): { problems: WidgetPageProblem[]; resolved: (Resolved | null)[] } {
   const out: WidgetPageProblem[] = [];
   const check = (widget: PageWidget, i: number): Resolved | null => {
@@ -432,6 +451,7 @@ export function checkWidgets(
     optionReferences(widget, page, at, out);
     dataProblems(version, widget, page, at, out);
     interactionProblems(version, widget, page, at, out);
+    if (drawingRules && options.ok) ruleProblems(version, widget, options.value, at, out);
     return {
       definition,
       version,
