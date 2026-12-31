@@ -92,6 +92,12 @@ Each technical decision goes in one new file, `docs/adr/NNNN-topic.md`, and nowh
 index to edit. [How it starts and what is checked](docs/adr/README.md). A new connector starts from
 [the guide](docs/connectors/guide.md).
 
+## Mistakes
+
+What went wrong and what is done since is in [`docs/lessons/`](docs/lessons/README.md), one file per
+mistake. Read the list before you start (`node scripts/check-lessons.mjs --list`). A pull request that
+fixes something that should not have failed brings its lesson, with the test that guards it.
+
 ## License
 
 Your contributions are licensed under [Apache 2.0](LICENSE), as its section 5 states.
