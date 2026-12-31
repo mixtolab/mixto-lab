@@ -7,7 +7,7 @@
  */
 import { type WrittenNumbers, writtenNumbers } from "@mixto/core/format";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { buttonPrimary, buttonSecondary, inputClass } from "@/components/forms/classes";
 import { engineLocale } from "@/lib/engine-locale";
 import {
@@ -58,6 +58,7 @@ export function WidgetGallery({
   formatLocale,
   disabled,
   busy,
+  preview,
   onAdd,
 }: {
   widgets: readonly EditorWidgetType[];
@@ -73,6 +74,8 @@ export function WidgetGallery({
   disabled: boolean;
   /** It is being saved or published: adding saves, so it waits. */
   busy: boolean;
+  /** How what is chosen looks with its data, before it is added. */
+  preview: (type: EditorWidgetType, choice: WidgetChoice) => ReactNode;
   onAdd: (type: EditorWidgetType, choice: WidgetChoice) => void;
 }) {
   const t = useTranslations("pages.gallery");
@@ -113,6 +116,7 @@ export function WidgetGallery({
         numbers={numbers}
         local={local}
         busy={busy}
+        preview={preview}
         onBack={back}
         onAdd={(choice) => {
           onAdd(chosen, choice);
@@ -195,6 +199,7 @@ function WidgetForm({
   numbers,
   local,
   busy,
+  preview,
   onBack,
   onAdd,
 }: {
@@ -206,6 +211,7 @@ function WidgetForm({
   numbers: WrittenNumbers;
   local: (text: LocalizedName) => string;
   busy: boolean;
+  preview: (type: EditorWidgetType, choice: WidgetChoice) => ReactNode;
   onBack: () => void;
   onAdd: (choice: WidgetChoice) => void;
 }) {
@@ -518,6 +524,7 @@ function WidgetForm({
           {t("needsMetric")}
         </p>
       ) : null}
+      {ready && usesData ? preview(type, { ...choice, values }) : null}
       <button type="submit" className={buttonPrimary} disabled={!ready || busy}>
         {t("confirm")}
       </button>

@@ -3206,6 +3206,9 @@
       "how": "Cómo entra",
       "group": "Agrupar por ella",
       "confirm": "Agregar a la página",
+      "preview": "Así se ve con tus datos",
+      "previewInvalid": "Con estas opciones no se puede dibujar.",
+      "previewFailed": "No se pudo dibujar. Puedes agregarlo igual.",
       "added": "Agregado: {name}.",
       "missing": "Falta elegir: {slots}",
       "agg": {
