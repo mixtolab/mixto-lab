@@ -2,7 +2,7 @@
 
 /** What publishing would change of the page people see now (ADR 0353). */
 import { validatePage } from "@mixto/core";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
 import { buttonSecondary } from "@/components/forms/classes";
 import { Panel } from "@/components/panel";
@@ -10,6 +10,7 @@ import { noChanges, type PageChanges, pageChanges } from "@/lib/page-editor/chan
 import type { PageClient } from "@/lib/page-editor/client";
 import { pageOf, type Written } from "@/lib/page-editor/history";
 import type { EditorDataset, EditorModel, EditorWidgetType } from "@/lib/page-editor/model";
+import { useAppFormat } from "@/lib/use-format";
 import { useControlName } from "./filters-panel";
 
 type Published =
@@ -116,9 +117,8 @@ export function ChangeLines({
   models,
 }: { changes: PageChanges } & Names) {
   const t = useTranslations("pages.changes");
-  const locale = useLocale();
   const nameOf = useControlName(widgets);
-  const list = new Intl.ListFormat(locale);
+  const format = useAppFormat();
   const named = changes.widgets.map((widget) => nameOf(widget));
   /** Two widgets may be called the same: then each one says which it is. */
   const repeated = new Set(named.filter((name, at) => named.indexOf(name) !== at));
@@ -131,7 +131,7 @@ export function ChangeLines({
     <ul className="flex flex-col gap-1">
       {changes.page.length === 0 ? null : (
         <li>
-          {t("page", { parts: list.format(changes.page.map((part) => t(`pageParts.${part}`))) })}
+          {t("page", { parts: format.list(changes.page.map((part) => t(`pageParts.${part}`))) })}
         </li>
       )}
       {changes.widgets.map((widget, at) => {
@@ -140,7 +140,7 @@ export function ChangeLines({
           <li key={widget.id}>
             {t(`widget.${widget.change}`, {
               name: repeated.has(name) ? `${name} (${widget.id})` : name,
-              parts: list.format(widget.parts.map((part) => t(`parts.${part}`))),
+              parts: format.list(widget.parts.map((part) => t(`parts.${part}`))),
             })}
           </li>
         );
