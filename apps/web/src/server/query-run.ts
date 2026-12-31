@@ -2334,6 +2334,13 @@ async function runOnce(
       ) {
         throw new QueryRefreshSkipped("limits_changed");
       }
+      // It may have waited in the queue (#14). With the option off nobody receives the expired, and
+      // the text sealed with the request is that of a version that may not be published any more:
+      // in neither case is the source asked.
+      if (!plan.today.staleOption) throw new QueryRefreshSkipped("option_off");
+      if (resolved.dataset?.published?.versionId !== plan.today.publishedVersionId) {
+        throw new QueryRefreshSkipped("version_changed");
+      }
       outcome.result = await refreshInCache(plan, () => fromSource(performance.now()));
     } else if (background) {
       // The queue looks at the cache before going to the source and saves on finishing, with the
