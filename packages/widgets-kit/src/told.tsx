@@ -2,6 +2,7 @@
  * Something a widget found in its own figures, said large beside them (ADR 0361 and 0366). When it is
  * about some of what is drawn, choosing it tells apart which.
  */
+import type { ReactNode } from "react";
 import { FIGURE_TONES, type FigureTone } from "./plot-columns";
 
 export interface Finding {
@@ -10,6 +11,8 @@ export interface Finding {
   /** What the figure counts, or its value; empty, nothing. */
   readonly unit: string;
   readonly tone?: FigureTone | undefined;
+  /** The sample of what it is of, as it is drawn. */
+  readonly swatch?: ReactNode;
 }
 
 /** From how many letters a figure is a name that would take several lines at the size of a number. */
@@ -20,6 +23,7 @@ export function Told({
   marked,
   onMark,
   hint,
+  small = false,
 }: {
   said: Finding;
   marked: boolean;
@@ -27,20 +31,25 @@ export function Told({
   onMark: (() => void) | null;
   /** What choosing it does. */
   hint: string;
+  /** Beside one that rules: its figure is not as large. */
+  small?: boolean;
 }) {
   const inside = (
     <>
-      <span className="block min-w-0 truncate text-caption text-muted-foreground">
-        {said.label}
+      <span className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
+        {said.swatch}
+        <span className="min-w-0 truncate">{said.label}</span>
       </span>
       <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
         <span
-          className={`numeric line-clamp-2 min-w-0 break-words font-figure text-foreground ${said.figure.length > LONG ? "text-heading" : "text-display-small"}`}
+          className={`numeric line-clamp-2 min-w-0 break-words font-figure text-foreground ${said.figure.length > LONG ? "text-heading" : small ? "text-body-large" : "text-display-small"}`}
         >
           {said.figure}
         </span>
         {said.unit === "" ? null : (
-          <span className={`numeric text-body ${FIGURE_TONES[said.tone ?? "quiet"]}`}>
+          <span
+            className={`numeric ${small ? "text-caption" : "text-body"} ${FIGURE_TONES[said.tone ?? "quiet"]}`}
+          >
             {said.unit}
           </span>
         )}

@@ -49,6 +49,8 @@ export interface PlotRow {
   readonly unit?: string | undefined;
   /** One per group. */
   readonly figures: readonly PlotFigure[];
+  /** What it comes to, after the last column (`endsWith`). */
+  readonly end?: PlotFigure | undefined;
   readonly strong?: boolean | undefined;
   /** The sample of what it is of, as it is drawn, when there is more than one. */
   readonly swatch?: string | undefined;
@@ -64,6 +66,8 @@ export interface PlotHead {
   readonly under?: string | undefined;
   /** A name, which breaks in lines; a date never does. */
   readonly breaks?: boolean | undefined;
+  /** Wider than its column, over those beside it that say nothing. */
+  readonly loose?: boolean | undefined;
   /** The one of now, told apart from the others. */
   readonly now?: boolean | undefined;
   /** The whole date, for a screen reader. */
@@ -209,7 +213,7 @@ const NAME_AIR = 8;
 export interface PlotSplit {
   readonly names: NameWidth | MarginWidth;
   /** `null`, the last column gets to the edge. */
-  readonly after: MarginWidth | null;
+  readonly after: MarginWidth | NameWidth | null;
   /** Where the first column starts and what is after the last one, in pixels. */
   readonly start: number;
   readonly end: number;
@@ -241,6 +245,13 @@ export function splitOf(
     if (width >= needed) break;
   }
   return { names: NAME_WIDTHS[best] ?? NAME_WIDTHS[0], after, start: room.names[best] ?? 0, end };
+}
+
+/** The narrowest width where what goes after the last column fits, and how much it takes. */
+export function endsWith(room: PlotRoom, needed: number): Pick<PlotSplit, "after" | "end"> {
+  const found = room.names.findIndex((width) => width >= needed);
+  const at = found < 0 ? room.names.length - 1 : found;
+  return { after: NAME_WIDTHS[at] ?? NAME_WIDTHS[0], end: room.names[at] ?? 0 };
 }
 
 /** The same room around what is not a drawing, like rows that go up to the edges of their card. */
@@ -368,7 +379,7 @@ function Head({
   const said = group.untold ? (
     UNTOLD
   ) : (
-    <span aria-hidden="true">
+    <span aria-hidden="true" className={head.loose ? "flex justify-center" : undefined}>
       {head.over === undefined ? null : <span className="block">{head.over}</span>}
       <span
         className={
@@ -417,8 +428,13 @@ function Heads({
   groups,
   placeOf,
   corner,
+  end,
   picks,
-}: Shared & { corner: PlotCorner | null; picks?: PlotPicks | undefined }) {
+}: Shared & {
+  corner: PlotCorner | null;
+  end: string | undefined;
+  picks?: PlotPicks | undefined;
+}) {
   const both = corner !== null && corner.title !== "" && corner.text !== null;
   const two = both || heads.some(({ over, under }) => over !== undefined || under !== undefined);
   const names = heads.some(({ breaks }) => breaks);
@@ -445,6 +461,16 @@ function Heads({
           </th>
         );
       })}
+      {end === undefined ? null : (
+        <th
+          scope="col"
+          data-enter="column"
+          data-enter-at={1}
+          className="whitespace-nowrap p-0 pb-1.5 text-center align-bottom text-caption font-regular text-muted-foreground"
+        >
+          {end}
+        </th>
+      )}
     </tr>
   );
 }
@@ -520,6 +546,15 @@ function Rows({ rows, groups, placeOf }: Shared & { rows: readonly PlotRow[] }) 
           </td>
         );
       })}
+      {row.end === undefined ? null : (
+        <td
+          data-enter="column"
+          data-enter-at={1}
+          className={`numeric whitespace-nowrap p-0 text-center text-caption ${row.strong ? "font-emphasis" : ""} ${FIGURE_TONES[row.end.tone ?? "plain"]}`}
+        >
+          {row.end.text}
+        </td>
+      )}
     </tr>
   ));
 }
@@ -749,6 +784,7 @@ export function PlotCard({
 /** The figures over a drawing or under it. Their dates are always said to a screen reader. */
 function Figures({
   corner,
+  end,
   dated,
   label,
   rows,
@@ -758,6 +794,7 @@ function Figures({
   ...shared
 }: Shared & {
   corner: PlotCorner | null;
+  end: string | undefined;
   picks?: PlotPicks | undefined;
   /** The dates are seen here. */
   dated: boolean;
@@ -787,7 +824,7 @@ function Figures({
               : "sr-only"
         }
       >
-        <Heads {...shared} corner={dated ? corner : null} picks={picks} />
+        <Heads {...shared} corner={dated ? corner : null} end={end} picks={picks} />
       </thead>
       <tbody>
         <Rows {...shared} rows={rows} />
@@ -848,6 +885,7 @@ export function PlotColumns({
   groups,
   heads,
   corner,
+  end,
   place = "around",
   dated = true,
   ruled = true,
@@ -864,6 +902,8 @@ export function PlotColumns({
   groups: readonly ColumnGroup[];
   heads: readonly PlotHead[];
   corner: PlotCorner | null;
+  /** What goes after the last column is called, if its rows bring one (`PlotRow.end`). */
+  end?: string | undefined;
   /** Where the figures go. The dates go with the first of them. */
   place?: TablePlace;
   /** `false`: the dates are only said to a screen reader. */
@@ -971,7 +1011,7 @@ export function PlotColumns({
       {strips.map(({ key, label, above, below, title, height, chart }, order) => {
         const all = [...above, ...below];
         const first = order === 0;
-        const own = { ...shared, corner, label };
+        const own = { ...shared, corner, end, label };
         return (
           <Fragment key={key}>
             {title === undefined ? null : (

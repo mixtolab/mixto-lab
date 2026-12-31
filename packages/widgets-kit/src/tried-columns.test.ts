@@ -46,6 +46,17 @@ const halves: ColumnsTried = {
   corner: null,
 };
 
+/** A first column of one row, and another of three. */
+const uneven = (byRows: boolean): ColumnsTried => ({
+  groups: [
+    { from: 0, to: 0 },
+    { from: 1, to: 3 },
+  ],
+  heads: heads.slice(0, 2),
+  corner: null,
+  byRows,
+});
+
 const askedFor = (
   columns: readonly ColumnsTried[],
   of: Partial<FiguresAsked> = {},
@@ -89,6 +100,15 @@ function viewIn(
     }
   );
 }
+
+describe("columns as wide as the rows they take", () => {
+  it("ask for more room when one takes few rows, and go in thousands before being cut", () => {
+    const first = (byRows: boolean) => viewIn(240, [uneven(byRows)])?.rows[0]?.[2];
+    expect(first(false)).toBe("21,400");
+    expect(first(true)).toBe("21.4");
+    expect(viewIn(600, [uneven(true)])?.rows[0]?.[2]).toBe("21,400");
+  });
+});
 
 describe("what the rows of a difference are called", () => {
   const goal: Contrast = { ...before, key: "goal", name: "goal", position: 1 };
