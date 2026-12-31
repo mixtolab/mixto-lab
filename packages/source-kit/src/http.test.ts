@@ -136,6 +136,36 @@ describe("los estados de error", () => {
     );
     expect(retryAfterMs(new Headers())).toBeNull();
   });
+
+  it.each([
+    ["fecha preferida", "Wed, 01 Jan 2031 00:00:02 GMT", 2000],
+    ["fecha de RFC 850", "Wednesday, 01-Jan-31 00:00:02 GMT", 2000],
+    ["fecha de asctime, que no dice su zona", "Wed Jan  1 00:00:02 2031", 2000],
+    ["fecha ya pasada", "Wed, 01 Jan 2030 00:00:00 GMT", 0],
+    ["cero", "0", 0],
+    ["ceros delante", "007", 7000],
+  ])("lee un valor válido: %s", (_form, value, expected) => {
+    const now = Date.parse("2031-01-01T00:00:00Z");
+    expect(retryAfterMs(new Headers({ "retry-after": value }), now)).toBe(expected);
+  });
+
+  it.each([
+    ["vacío", ""],
+    ["negativo", "-1"],
+    ["decimal", "1.5"],
+    ["con signo", "+5"],
+    ["exponente", "1e3"],
+    ["con unidad", "5s"],
+    ["repetido", "1, 2"],
+    ["texto", "soon"],
+    ["fecha que no es de HTTP", "2031-01-01T00:00:02Z"],
+    ["fecha imposible", "Wed, 99 Jan 2031 00:00:02 GMT"],
+  ])("no entiende un Retry-After %s: un 429 espera igual y un 503 es una caída", (_form, value) => {
+    const headers = new Headers({ "retry-after": value });
+    expect(retryAfterMs(headers)).toBeNull();
+    expect(errorForStatus(429, headers, "x").errorClass).toBe("limit_exceeded");
+    expect(errorForStatus(503, headers, "x").errorClass).toBe("unavailable");
+  });
 });
 
 describe("leer el cuerpo", () => {
