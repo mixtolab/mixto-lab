@@ -30,7 +30,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
     getSession(),
   ]);
   if (!invitation) {
-    return <StatePanel title={t("invalidTitle")} body={t("invalidBody")} />;
+    return <StatePanel align="start" title={t("invalidTitle")} body={t("invalidBody")} />;
   }
 
   const action = acceptInvitationAction.bind(null, token);

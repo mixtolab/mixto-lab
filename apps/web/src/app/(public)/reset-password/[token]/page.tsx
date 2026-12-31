@@ -36,6 +36,7 @@ export default async function ResetPasswordPage({
   if (!reset) {
     return (
       <StatePanel
+        align="start"
         title={t("invalidTitle")}
         body={t("invalidBody")}
         action={

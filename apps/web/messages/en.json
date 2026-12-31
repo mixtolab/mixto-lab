@@ -1044,6 +1044,10 @@
     "invalidBody": "The invitation expired, was already used or was revoked. Ask the person who invited you for a new one."
   },
   "auth": {
+    "backdrop": {
+      "pause": "Pause the background motion",
+      "resume": "Resume the background motion"
+    },
     "signOutFailed": {
       "title": "We could not sign you out",
       "body": "Your session is still open in this browser. Try again in a moment, and do not consider this device signed out until you see the sign-in screen.",
@@ -1073,6 +1077,7 @@
         "oidc_rate_limited": "There have been too many sign-in attempts with the provider from your network. Wait a few minutes, or sign in with your email and password."
       },
       "forgot": "Forgot your password?",
+      "noAccount": "No account? Ask whoever manages your workspace for an invitation.",
       "passwordChanged": "Your password was changed. Sign in with the new one."
     },
     "link": {
