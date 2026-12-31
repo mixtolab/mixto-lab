@@ -16,11 +16,19 @@ describe("the news of a version", () => {
     }
   });
 
-  it("go one number after the other, unless the team asked for more", () => {
+  it("go one number after the other, or say why they go up by more", () => {
     expect(skippedIn(JSON.parse(readFileSync(here("../news.json"), "utf8")))).toEqual([]);
-    expect(skippedIn({ "0.5.0": {}, "0.4.1": {}, "0.4.0": {} }, [])).toEqual(["0.5.0"]);
-    expect(skippedIn({ "0.4.3": {}, "0.4.1": {} })).toEqual(["0.4.3"]);
-    expect(skippedIn({ "0.5.0": {}, "0.4.1": {} }, ["0.5.0"])).toEqual([]);
+    expect(skippedIn({ "0.4.10": {}, "0.4.9": {} }, {})).toEqual([]);
+    expect(skippedIn({ "0.5.0": {}, "0.4.1": {} }, {})).toEqual(["0.5.0"]);
+    expect(skippedIn({ "0.5.0": {}, "0.4.1": {} }, { "0.5.0": " " })).toEqual(["0.5.0"]);
+    expect(skippedIn({ "0.5.0": {}, "0.4.1": {} }, { "0.5.0": "connect again" })).toEqual([]);
+    expect(skippedIn({ "1.0.0": {}, "0.9.3": {} }, { "1.0.0": "not a preview" })).toEqual([]);
+  });
+
+  it("do not skip a number even with a reason", () => {
+    const reasons = { "0.4.3": "a reason", "0.6.0": "a reason" };
+    expect(skippedIn({ "0.4.3": {}, "0.4.1": {} }, reasons)).toEqual(["0.4.3"]);
+    expect(skippedIn({ "0.6.0": {}, "0.4.1": {} }, reasons)).toEqual(["0.6.0"]);
   });
 
   it("stop a version that does not say what it brings, or says it in one language only", () => {

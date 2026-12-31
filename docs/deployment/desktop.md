@@ -59,9 +59,16 @@ git tag desktop-v0.4.2 && git push origin desktop-v0.4.2
 The `Desktop app` workflow builds it, signs it, publishes it as a release and, at the end, tells the installed apps.
 The version is the one in the tag.
 
-**Each version adds one to the last number, whatever it brings:** after 0.4.1 goes 0.4.2. The number in the middle only
-goes up when the team asks for it, and then it is written in `ASKED`, in `apps/desktop/scripts/news.mjs`: without that,
-the tests stop a version that skips a number.
+Which number goes up does not depend on how much a version brings, but on what it asks of whoever has the app:
+
+| Number | When it goes up                                                                                  | Example       |
+| ------ | ------------------------------------------------------------------------------------------------ | ------------- |
+| Last   | In every version, with something new or with a fix                                               | 0.4.1 → 0.4.2 |
+| Middle | When it makes them do something, such as making their pages again or connecting their data again | 0.4.9 → 0.5.0 |
+| First  | When it stops being a preview                                                                    | 0.9.3 → 1.0.0 |
+
+No number is skipped. For the middle or the first one, write why in `LARGER`, in `apps/desktop/scripts/news.mjs`: without
+that, the tests stop the version.
 
 The reasoning is in [ADR 0308](../adr/0308-the-desktop-app-keeps-itself-up-to-date.md) and
 [ADR 0319](../adr/0319-a-newer-version-is-announced-inside-the-app.md).
