@@ -212,6 +212,7 @@ export function WidgetChart({
   pointing,
   onReady,
   low = false,
+  boxed = false,
 }: {
   option: ChartOption;
   label: string;
@@ -231,10 +232,15 @@ export function WidgetChart({
   onReady?: ((chart: ChartHandle | null) => void) | undefined;
   /** A chart without a value axis says more or less, and needs less height (ADR 0311). */
   low?: boolean | undefined;
+  /** Where it goes already says how tall it is: it asks for no height of its own (ADR 0361). */
+  boxed?: boolean | undefined;
 }) {
   const values = useChartValues(format.environment, format.reasonText);
   return (
-    <figure aria-label={label} className={low ? WIDGET_CHART_LOW : WIDGET_CHART}>
+    <figure
+      aria-label={label}
+      className={boxed ? WIDGET_CHART_BOXED : low ? WIDGET_CHART_LOW : WIDGET_CHART}
+    >
       <ChartCanvas
         option={option}
         values={values}
@@ -252,3 +258,4 @@ export function WidgetChart({
 /** The classes of the figure of `WidgetChart`. The minimum height goes in theme space units. */
 export const WIDGET_CHART = "relative m-0 min-h-32 min-w-0 flex-1";
 const WIDGET_CHART_LOW = "relative m-0 min-h-24 min-w-0 flex-1";
+const WIDGET_CHART_BOXED = "relative m-0 min-h-0 min-w-0 flex-1";

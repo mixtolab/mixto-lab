@@ -19,8 +19,10 @@ type Dict = Record<string, unknown>;
  * - `goal`: the level each bar has to reach, a mark that goes past its sides.
  * - `limit`: one level for all, a dashed line.
  * - `peer`: the bar beside it: only what one has over the other is told apart.
+ * - `level`: only its level, a mark over the bar, which keeps its color whole: with another drawing
+ *   beside it, how much it is over or under is read in its figures (ADR 0361).
  */
-export const PIECE_KINDS = ["compared", "goal", "limit", "peer"] as const;
+export const PIECE_KINDS = ["compared", "goal", "limit", "peer", "level"] as const;
 export type PieceKind = (typeof PIECE_KINDS)[number];
 
 export interface BarPieces {
@@ -94,7 +96,9 @@ export function drawPieces(
 ): Dict {
   const { pieces, ...rest } = series;
   if (!isDict(pieces)) return series;
-  const { against, kind, full, quietUnder } = pieces as BarPieces;
+  const { kind, full, quietUnder } = pieces as BarPieces;
+  // Only its level is drawn: the bar goes as if it were measured against nothing.
+  const against = kind === "level" ? undefined : (pieces as BarPieces).against;
   const { strength = against ? "soft" : "alone" } = pieces as BarPieces;
   const items: readonly unknown[] = Array.isArray(rest.data) ? rest.data : [];
   const stacked = rest.stack !== undefined;
@@ -138,12 +142,23 @@ export function inBarColumns(option: Dict, { scale: scaled = false }: PlotColumn
   const series = option.series as readonly Dict[];
   if (!series.some((one) => one.type === "bar")) return option;
   const [axis] = [option.xAxis].flat() as Dict[];
-  const scale = option.yAxis as Dict;
+  const [scale = {}, ...others] = [option.yAxis].flat() as Dict[];
   const under = series.some((one) => {
     const { against } = (one[PIECES] as Resolved | undefined) ?? {};
+    // A line that goes over them on an axis of its own says nothing of where they stand.
+    if (Number(one.yAxisIndex ?? 0) > 0) return false;
     const own = Array.isArray(one.data) ? one.data.map((item) => barAmount(item, false)) : [];
     return [...own, ...(against ?? [])].some((value) => value !== null && value < 0);
   });
+  const own = scaled
+    ? scale
+    : {
+        ...scale,
+        show: false,
+        reach: undefined,
+        min: (ends: { min: number; max: number }) => endsOf(scale, ends).min,
+        max: (ends: { min: number; max: number }) => endsOf(scale, ends).max,
+      };
   return {
     ...option,
     // What a scale is called goes over it.
@@ -156,15 +171,7 @@ export function inBarColumns(option: Dict, { scale: scaled = false }: PlotColumn
     xAxis: { ...axis, axisPointer: { show: true, type: "none", label: { show: false } } },
     // Without a scale to read there are no round numbers to reach, and what is at the bottom needs
     // no saying: bars always start at zero.
-    yAxis: scaled
-      ? scale
-      : {
-          ...scale,
-          show: false,
-          reach: undefined,
-          min: (ends: { min: number; max: number }) => endsOf(scale, ends).min,
-          max: (ends: { min: number; max: number }) => endsOf(scale, ends).max,
-        },
+    yAxis: others.length > 0 ? [own, ...others] : own,
   };
 }
 

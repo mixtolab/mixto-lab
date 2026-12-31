@@ -11,6 +11,7 @@
 import type { ChartPoint } from "@mixto/charts";
 import { deltaDirection, deltaTone } from "@mixto/ui";
 import {
+  Fragment,
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
@@ -18,6 +19,7 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -505,12 +507,14 @@ function Behind({
   shaded,
   ruled,
   lit,
+  marked,
   chosen,
 }: Pick<Shared, "split" | "count" | "groups"> & {
   shaded: (row: number) => boolean;
   /** A line between one column and the next. */
   ruled: boolean;
   lit: number | null;
+  marked: ((row: number) => boolean) | undefined;
   chosen: ColumnGroup | null;
 }) {
   return (
@@ -523,13 +527,15 @@ function Behind({
             const seen = lit !== null && group.from <= lit && lit <= group.to;
             const quiet = group.from === group.to && shaded(group.from);
             const picked = chosen !== null && chosen.from <= group.from && group.to <= chosen.to;
+            const told = group.from === group.to && marked?.(group.from) === true;
             return (
               <td
                 key={group.from}
                 colSpan={spanOf(group)}
                 data-lit={seen ? "" : undefined}
                 data-chosen={picked ? "" : undefined}
-                className={`${ruled ? "border-l-(length:--mx-border-thin) border-border/60" : ""} p-0 ${seen || picked ? "bg-muted" : quiet ? "bg-muted/50" : ""}`}
+                data-marked={told ? "" : undefined}
+                className={`${ruled ? "border-l-(length:--mx-border-thin) border-border/60" : ""} p-0 ${seen || picked ? "bg-muted" : told ? "bg-primary/10" : quiet ? "bg-muted/50" : ""}`}
               />
             );
           })}
@@ -697,13 +703,14 @@ export function PlotCard({
   );
 }
 
-/** The figures over the plot or under it. Their dates are always said to a screen reader. */
+/** The figures over a drawing or under it. Their dates are always said to a screen reader. */
 function Figures({
   corner,
   dated,
   label,
   rows,
   under,
+  apart = under,
   picks,
   ...shared
 }: Shared & {
@@ -714,6 +721,8 @@ function Figures({
   label: string;
   rows: readonly PlotRow[];
   under: boolean;
+  /** A line tells them apart from what is over them. */
+  apart?: boolean;
 }) {
   // Only borders that collapse are drawn under the dates, and those leave no air of their own.
   const edge = dated
@@ -721,7 +730,7 @@ function Figures({
     : `border-separate border-spacing-0 ${rows.length === 0 ? "" : "py-1.5"}`;
   return (
     <table
-      className={`relative w-full table-fixed ${edge} ${under ? "border-t-(length:--mx-border-thin)" : ""}`}
+      className={`relative w-full table-fixed ${edge} ${apart ? "border-t-(length:--mx-border-thin)" : ""}`}
     >
       <caption className="sr-only">{label}</caption>
       <Widths split={shared.split} count={shared.count} />
@@ -750,6 +759,45 @@ export interface PlotChart {
   readonly pointing: RefObject<((index: number | null) => void) | null>;
 }
 
+/** How tall a drawing is when another one goes with it, in the space of the theme. */
+const STRIP_HEIGHTS = { small: "h-16", medium: "h-24", large: "h-36" } as const;
+export type StripHeight = keyof typeof STRIP_HEIGHTS;
+
+/** One of the drawings that share their columns, with its figures (ADR 0361). */
+export interface PlotStrip {
+  readonly key: string;
+  /** What its table is, for a screen reader. */
+  readonly label: string;
+  readonly above: readonly PlotRow[];
+  readonly below: readonly PlotRow[];
+  /** What it is, in the place of its figures when they are read on a scale. */
+  readonly title?: ReactNode;
+  /** Without it, it takes what the others leave: one of them has to. */
+  readonly height?: StripHeight | undefined;
+  readonly chart: (parts: PlotChart) => ReactNode;
+}
+
+type Pointer = PlotChart["pointing"];
+const ignore = () => {};
+
+/** How to point at a column in every drawing at once. */
+function usePointers() {
+  const known = useRef(new Map<string, Pointer>());
+  return useMemo(
+    () => ({
+      of: (key: string): Pointer => {
+        const found = known.current.get(key) ?? { current: null };
+        known.current.set(key, found);
+        return found;
+      },
+      point: (index: number | null) => {
+        for (const { current } of known.current.values()) current?.(index);
+      },
+    }),
+    [],
+  );
+}
+
 export function PlotColumns({
   room,
   split,
@@ -760,12 +808,10 @@ export function PlotColumns({
   place = "around",
   dated = true,
   ruled = true,
-  label,
-  above,
-  below,
+  strips,
   shaded,
+  marked,
   card,
-  chart,
   picks,
 }: {
   room: PlotRoom;
@@ -781,19 +827,18 @@ export function PlotColumns({
   dated?: boolean;
   /** `false`: without a line between the columns. */
   ruled?: boolean;
-  /** What the table is, for a screen reader. */
-  label: string;
-  above: readonly PlotRow[];
-  below: readonly PlotRow[];
+  /** The drawings, one under another. */
+  strips: readonly PlotStrip[];
   shaded: (row: number) => boolean;
+  /** The rows somebody asked to tell apart. */
+  marked?: ((row: number) => boolean) | undefined;
   /** What is said of a category when it is pointed at; `null`, it is only marked. */
   card: ((row: number) => ReactNode) | null;
-  chart: (parts: PlotChart) => ReactNode;
   /** What choosing one or more columns does, if they can be chosen. */
   picks?: PlotPicks | undefined;
 }) {
   const [point, setPoint] = useState<ChartPoint | null>(null);
-  const pointing = useRef<((index: number | null) => void) | null>(null);
+  const pointers = usePointers();
   const box = useRef<HTMLDivElement>(null);
   const entrance = useContext(EntranceContext);
   // Its columns are known once the box is measured: they were not there when the cell began.
@@ -813,7 +858,7 @@ export function PlotColumns({
     const at = event.clientX - event.currentTarget.getBoundingClientRect().left - split.start;
     return at < 0 ? null : Math.min(count - 1, Math.floor(at / each));
   };
-  const over = (event: MouseEvent<HTMLDivElement>) => pointing.current?.(columnAt(event));
+  const over = (event: MouseEvent<HTMLDivElement>) => pointers.point(columnAt(event));
   /** From which column someone is dragging, and whether they already left it. */
   const drag = useRef<{ from: number; moved: boolean } | null>(null);
   const dragging = picks && {
@@ -851,19 +896,20 @@ export function PlotColumns({
   useEffect(() => {
     if (!pointed) return;
     const away = (event: globalThis.PointerEvent) => {
-      if (!box.current?.contains(event.target as Node)) pointing.current?.(null);
+      if (!box.current?.contains(event.target as Node)) pointers.point(null);
     };
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
-  }, [pointed]);
+  }, [pointed, pointers]);
   const seen = point && point.index < count ? point : null;
-  const all = [...above, ...below];
+  // What is said of a column goes on the tallest drawing, and the lines of it tell where it fits.
+  const spoken = strips.find(({ height }) => height === undefined) ?? strips.at(-1);
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the figures are read in the table; pointing only lights their column.
     <div
       ref={box}
       onMouseMove={over}
-      onMouseLeave={() => pointing.current?.(null)}
+      onMouseLeave={() => pointers.point(null)}
       {...dragging}
       className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${picks ? "select-none" : ""}`}
     >
@@ -874,38 +920,58 @@ export function PlotColumns({
         shaded={shaded}
         ruled={ruled}
         lit={seen?.index ?? null}
+        marked={marked}
         chosen={picks?.chosen ?? null}
       />
-      {place === "bottom" ? null : (
-        <Figures
-          {...shared}
-          corner={corner}
-          dated={dated}
-          picks={picks}
-          label={label}
-          rows={place === "top" ? all : above}
-          under={false}
-        />
-      )}
-      <div className="relative flex min-h-44 flex-1 flex-col">
-        {chart({ onPoint: setPoint, pointing })}
-        {seen && card ? (
-          <Card split={split} count={count} point={seen}>
-            {card(seen.index)}
-          </Card>
-        ) : null}
-      </div>
-      {place === "bottom" || (place === "around" && below.length > 0) ? (
-        <Figures
-          {...shared}
-          corner={corner}
-          dated={dated && place === "bottom"}
-          picks={place === "bottom" ? picks : undefined}
-          label={label}
-          rows={place === "bottom" ? all : below}
-          under
-        />
-      ) : null}
+      {strips.map(({ key, label, above, below, title, height, chart }, order) => {
+        const all = [...above, ...below];
+        const first = order === 0;
+        const own = { ...shared, corner, label };
+        return (
+          <Fragment key={key}>
+            {title === undefined ? null : (
+              <div
+                className={`relative px-card pt-2 ${first ? "" : "border-t-(length:--mx-border-thin)"}`}
+              >
+                {title}
+              </div>
+            )}
+            {place === "bottom" || title !== undefined ? null : (
+              <Figures
+                {...own}
+                dated={dated && first}
+                picks={first ? picks : undefined}
+                rows={place === "top" ? all : above}
+                under={false}
+                apart={!first}
+              />
+            )}
+            <div
+              className={`relative flex flex-col ${height ? `${STRIP_HEIGHTS[height]} shrink-0` : `${strips.length > 1 ? "min-h-32" : "min-h-44"} flex-1`}`}
+            >
+              {chart({
+                onPoint: key === spoken?.key ? setPoint : ignore,
+                pointing: pointers.of(key),
+              })}
+              {seen && card && key === spoken?.key ? (
+                <Card split={split} count={count} point={seen}>
+                  {card(seen.index)}
+                </Card>
+              ) : null}
+            </div>
+            {title === undefined &&
+            (place === "bottom" || (place === "around" && below.length > 0)) ? (
+              <Figures
+                {...own}
+                dated={dated && first && place === "bottom"}
+                picks={first && place === "bottom" ? picks : undefined}
+                rows={place === "bottom" ? all : below}
+                under
+              />
+            ) : null}
+          </Fragment>
+        );
+      })}
     </div>
   );
 }

@@ -22,6 +22,10 @@ export interface PlotColumns {
    * the value. With zero inside the plot, what is drawn is the line of zero. Without it, neither.
    */
   readonly begins?: string | undefined;
+  /** Nothing of the lines goes in the room of the names: they start at the first column. */
+  readonly within?: boolean | undefined;
+  /** The names of the categories go under the drawing: no table over it says them. */
+  readonly categories?: boolean | undefined;
 }
 
 /** The room over the highest point: its mark and the name of a line fit. */
@@ -63,10 +67,31 @@ const scaleIn = (axis: Dict, { start, inset }: PlotColumns): Dict => ({
   nameTruncate: { maxWidth: Math.max(0, start - inset - SCALE_AIR), ellipsis: "…" },
 });
 
+/** How much room is left under a line that goes over bars, of what its values take. */
+const LIFT = 1.1;
+
+/**
+ * The second value axis: that of the lines that go over the bars of the first. Without a scale at
+ * its side, a line that does not start at zero goes in the upper half, so that it is not read
+ * against the feet of the bars.
+ */
+const secondIn = (axis: Dict, scale: boolean): Dict => {
+  if (scale) return { ...axis, nameLocation: "end", nameGap: PLOT_TOP / 3 };
+  if (axis.scale !== true || axis.min !== undefined) return { ...axis, show: false };
+  return {
+    ...axis,
+    show: false,
+    min: ({ min, max }: { min: number; max: number }) =>
+      min - (max - min || Math.abs(max) || 1) * LIFT,
+  };
+};
+
 /** The option of the library with its plot in columns. */
 export function inColumns(option: Dict, columns: PlotColumns, ground: string): Dict {
-  const { start, scale = false } = columns;
-  const values = option.yAxis as Dict;
+  const { start, scale = false, categories = false } = columns;
+  const [values = {}, second] = [option.yAxis].flat() as Dict[];
+  // Without a scale, where the values begin is said by `level-ends.ts`.
+  const own = scale ? scaleIn(values, columns) : { ...values, show: false };
   return {
     ...option,
     // What is behind the columns is of whoever writes them: it has to be seen.
@@ -78,18 +103,18 @@ export function inColumns(option: Dict, columns: PlotColumns, ground: string): D
       top: PLOT_TOP,
       // The line at the bottom is seen whole.
       bottom: chartScale.lineWidth / 2,
-      outerBoundsMode: "none",
+      // What is written under the drawing takes its room from it, and never from its columns.
+      outerBoundsMode: categories ? "auto" : "none",
     },
     // What a column says is written outside: the library only marks where it is.
     tooltip: undefined,
     xAxis: {
       ...(option.xAxis as Dict),
-      show: false,
+      show: categories,
       boundaryGap: true,
       axisPointer: { show: true, type: "line", label: { show: false } },
     },
-    // Without a scale, where the values begin is said by `level-ends.ts`.
-    yAxis: scale ? scaleIn(values, columns) : { ...values, show: false },
+    yAxis: second ? [own, secondIn(second, scale)] : own,
     series: (option.series as readonly unknown[]).map((one) => between(one, ground)),
   };
 }

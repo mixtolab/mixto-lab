@@ -19,6 +19,7 @@ import { type ChartOption, type DrawMotion, drawableOption } from "./option";
 import { type ChartPick, listenPicks } from "./pick";
 import { type ChartPoint, listenPoints, pointAt } from "./point";
 import { sameOption, snapshot } from "./same-option";
+import { hasStems, type StemsChart, stems } from "./stems";
 import { chartStyle, declaredTones, inkOf } from "./style";
 import { type Unfolding, type UnfoldModels, unfold } from "./unfold";
 import type { ChartValues } from "./value-format";
@@ -80,7 +81,8 @@ const LINE_HEIGHT = 1.2;
 
 /** How the axis of the values writes zero. */
 function zeroOf({ yAxis }: Record<string, unknown>): string {
-  const { axisLabel } = (yAxis ?? {}) as { axisLabel?: { formatter?: (value: number) => string } };
+  const [axis] = [yAxis].flat();
+  const { axisLabel } = (axis ?? {}) as { axisLabel?: { formatter?: (value: number) => string } };
   return axisLabel?.formatter?.(0) ?? "0";
 }
 
@@ -120,6 +122,7 @@ export function openChart(
   const measured = (text: string) => textWidth(text, `${font.size}px ${font.family}`);
   const ends = levelEnds(chart as unknown as ColumnsChart, drawingOf(chart));
   const around = barPieces(chart as unknown as PiecesChart, drawingOf(chart));
+  const standing = stems(chart as unknown as StemsChart, drawingOf(chart));
   /** The ends of the lines and what goes around the bars go with them, frame by frame. */
   const syncEnds = () => {
     const columns = (drawn.columns as PlotColumns | undefined) ?? null;
@@ -140,11 +143,12 @@ export function openChart(
       start: columns?.start ?? null,
       zero: zeroOf(shown),
     });
+    standing();
   };
   let following = false;
   const keepEnds = () => {
     // What goes around the bars grows with them, also when they are read on an axis.
-    if (!following && (drawn.columns !== undefined || hasPieces(shown))) {
+    if (!following && (drawn.columns !== undefined || hasPieces(shown) || hasStems(shown))) {
       following = true;
       chart.on("rendered", syncEnds);
     }
