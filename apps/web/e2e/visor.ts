@@ -276,10 +276,8 @@ export async function textosDe(idioma: "es" | "en"): Promise<Textos> {
 
 export const MARCA_VALOR = "mx-marca-prueba-valor";
 export const MARCA_ROTA = "mx-marca-prueba-rota";
-/** The F2 budget: the viewer's initial load, compressed, under 200 kB. */
 /** An attribute only the Radix menu writes: it says which script brings it. */
 export const MARCA_MENU = "data-radix-menu-content";
-export const PRESUPUESTO_BYTES = 200_000;
 
 /** The compressed (gzip) bytes of these scripts. */
 export const comprimidos = (guiones: readonly Guion[]) =>
