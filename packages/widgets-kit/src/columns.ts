@@ -4,7 +4,7 @@
  * calculation allows it: a sum of sums is a sum, but the average of two averages is not the average
  * of the two days.
  */
-import { roundAsWritten } from "@mixto/core";
+import { roundAsWritten } from "@mixto/core/format";
 import type { WidgetColumn } from "@mixto/widgets";
 import { toNumber } from "./numbers";
 

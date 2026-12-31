@@ -4,18 +4,15 @@
  * that responds to it.
  */
 import type { ChartTheme } from "@mixto/core";
-import { SVGRenderer } from "echarts/renderers";
 import { vi } from "vitest";
 import { openChart } from "../chart";
-import { env, init, use } from "../lib";
+import { env, init } from "../lib";
 import type { ChartOption } from "../option";
 import type { ChartValues } from "../value-format";
 import { MARKED } from "./marked-values";
+import { SIZE, SVG_SURFACE, svgOf } from "./svg";
 
-use([SVGRenderer]);
-
-const SIZE = { width: 700, height: 460 };
-export const SVG_SURFACE = { renderer: "svg", ssr: true, ...SIZE } as const;
+export { SVG_SURFACE, svgOf };
 
 /**
  * In Node the library does not build the tooltip. It is told it is not in Node and that it has a
@@ -34,14 +31,6 @@ export function withTooltip(): () => void {
 }
 
 type Chart = ReturnType<typeof openChart>["chart"];
-
-export function svgOf(chart: Chart): string {
-  // The highlight is applied to the pieces on the next animation frame, and in Node there are no
-  // frames: without this, no highlight reaches the drawing.
-  chart.getZr().animation.trigger("frame", 16);
-  chart.getZr().flush();
-  return chart.renderToSVGString();
-}
 
 interface Pointer {
   dispatch(name: string, event: object): void;

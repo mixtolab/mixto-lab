@@ -58,12 +58,26 @@ export interface PanelCondition {
   readonly option: string;
   /** Its value, or any of several; `null`, a number left empty. */
   readonly is: PanelConditionValue | readonly PanelConditionValue[];
+  /** Another one that is enough when this one does not hold. */
+  readonly or?: Omit<PanelCondition, "or"> | undefined;
 }
 export type PanelConditionValue = string | boolean | null;
 
 /** The values with which a condition holds. */
 export const conditionValues = ({ is }: PanelCondition): readonly PanelConditionValue[] =>
   typeof is === "object" && is !== null ? is : [is];
+
+/** Whether a condition holds, by what each option is worth. */
+export const conditionHolds = (
+  condition: PanelCondition,
+  worth: (option: string) => unknown,
+): boolean =>
+  conditionValues(condition).some((value) => value === worth(condition.option)) ||
+  (condition.or !== undefined && conditionHolds(condition.or, worth));
+
+/** A condition and the ones that are enough in its place. */
+const eitherOf = (condition: PanelCondition): readonly PanelCondition[] =>
+  condition.or === undefined ? [condition] : [condition, condition.or];
 
 /** Everything an option asks of the others: all of it has to hold. */
 export const conditionsOf = (
@@ -281,10 +295,14 @@ export function panelMisfits(
   }
   const conditions = [
     ...Object.entries(panel.when ?? {}).flatMap(([path, declared]) =>
-      conditionsOf(declared).map((condition) => ["when", path, condition] as const),
+      conditionsOf(declared)
+        .flatMap(eitherOf)
+        .map((condition) => ["when", path, condition] as const),
     ),
-    ...Object.entries(panel.gray ?? {}).map(
-      ([path, condition]) => ["gray", path, condition] as const,
+    ...Object.entries(panel.gray ?? {}).flatMap(([path, condition]) =>
+      (condition === null ? [null] : eitherOf(condition)).map(
+        (one) => ["gray", path, one] as const,
+      ),
     ),
   ];
   for (const [key, path, condition] of conditions) {

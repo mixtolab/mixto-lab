@@ -2646,6 +2646,28 @@
         "other": "{series} (comparación)"
       }
     },
+    "figures": {
+      "now": "Actual",
+      "difference": "Diferencia",
+      "projection": "Proyección",
+      "total": "total",
+      "headline": "{name}, {when}",
+      "against": {
+        "previous_period": "anterior",
+        "previous_year": "año anterior",
+        "other": "comparación"
+      },
+      "inPoints": "{name} (pp)",
+      "figures": "Cifras de {series}",
+      "open": "Período en curso: aún faltan datos.",
+      "partial": "Se compara solo donde hay ambos datos.",
+      "rank": "{kind, select, highest {El más alto de {count}} lowest {El más bajo de {count}} other {{place}.º más alto de {count}}}",
+      "sum": "Total",
+      "share": "Del total",
+      "thousands": "miles",
+      "thousandsOf": "miles de {unit}",
+      "inPercent": "%"
+    },
     "kpiCard": {
       "pick": "(mirar {name})"
     },
@@ -2692,28 +2714,41 @@
       "label": "Gráfico de líneas de {series}",
       "empty": "Este gráfico no tiene series.",
       "projected": "Punteada: proyección.",
-      "now": "Actual",
-      "difference": "Diferencia",
-      "projection": "Proyección",
-      "total": "total",
-      "headline": "{name}, {when}",
-      "against": {
-        "previous_period": "anterior",
-        "previous_year": "año anterior",
-        "other": "comparación"
-      },
-      "inPoints": "{name} (pp)",
       "drawContrast": "{name}: dibujar su línea",
       "begins": "Empieza en {value}",
-      "measures": "Elegir qué línea se ve",
-      "figures": "Cifras de {series}",
-      "open": "Período en curso: aún faltan datos.",
-      "partial": "Se compara solo donde hay ambos datos.",
-      "rank": "{kind, select, highest {El más alto de {count}} lowest {El más bajo de {count}} other {{place}.º más alto de {count}}}"
+      "measures": "Elegir qué línea se ve"
     },
     "barChart": {
       "label": "Gráfico de barras de {series}",
-      "empty": "Este gráfico no tiene series."
+      "empty": "Este gráfico no tiene series.",
+      "goAgainst": "{name}: comparar con esto",
+      "over": "Más",
+      "under": "Menos",
+      "pick": "Elegir {name}",
+      "tell": "Destacar {name}",
+      "reference": "referencia",
+      "several": "{count} elegidos",
+      "clear": "Quitar",
+      "open": "Ver los días de {name}",
+      "before": "Anterior",
+      "after": "Siguiente",
+      "back": "Volver",
+      "parts": "Elegir qué parte se destaca",
+      "name": "Nombre",
+      "sortBy": "Ordenar por {name}",
+      "othersCount": "Otros {count}",
+      "seeAll": "Ver todos",
+      "seeFewer": "Ver menos",
+      "restHidden": "Sin contar lo que se junta en «{name}».",
+      "measures": "Elegir qué medida se ve",
+      "metOf": "de {count}",
+      "metOver": "llegan a {name}",
+      "metUnder": "no pasan de {name}",
+      "notLess": "igual o más que {name}",
+      "notMore": "igual o menos que {name}",
+      "spare": "Sobra",
+      "short": "Falta",
+      "notOver": "en curso"
     },
     "comboChart": {
       "label": "Gráfico combinado de {series}",

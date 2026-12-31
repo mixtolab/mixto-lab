@@ -8,7 +8,7 @@ import type {
   WidgetDefinition,
   WidgetVersion,
 } from "@mixto/widgets";
-import { GOOD_WHEN, MAX_DECIMALS } from "@mixto/widgets-kit/choices";
+import { GOOD_WHEN, MAX_DECIMALS, MAX_WORD } from "@mixto/widgets-kit/choices";
 import { COLUMN_DAYS, SHADED_DAYS, TABLE_PLACES } from "@mixto/widgets-kit/columns";
 import {
   CHANGE_OPTION_LABELS,
@@ -17,7 +17,13 @@ import {
   PERIOD_OPTIONS,
 } from "@mixto/widgets-kit/comparison-schema";
 import { SELECT_EVENT, SELECT_EVENT_DECLARATION } from "@mixto/widgets-kit/control";
-import { GOOD_WHEN_VALUE_LABELS } from "@mixto/widgets-kit/option-labels";
+import {
+  DIFFERENCES_VALUE_LABELS,
+  GOOD_WHEN_VALUE_LABELS,
+  HEADLINE_VALUE_LABELS,
+  SHADED_VALUE_LABELS,
+  TABLE_PLACE_VALUE_LABELS,
+} from "@mixto/widgets-kit/option-labels";
 import { MAX_SERIES, SERIES_TONES } from "@mixto/widgets-kit/series";
 import {
   ABBREVIATE_VALUE_LABELS,
@@ -26,6 +32,7 @@ import {
   AXIS_SLOT,
   COLOR_VALUE_LABELS,
   COLORS,
+  FIGURES_SIZE,
   FORM_FIELDS,
   FORMAT_VALUE_LABELS,
   LINE_LOOK_OPTION_LABELS,
@@ -46,16 +53,8 @@ import {
 } from "@mixto/widgets-kit/series-schema";
 import { z } from "zod";
 import { load } from "./client";
-import {
-  AREAS,
-  AXIS_STARTS,
-  DIFFERENCES,
-  FIGURES,
-  FILLS,
-  HEADLINES,
-  MAX_WORD,
-  MEASURES,
-} from "./options";
+
+import { AREAS, AXIS_STARTS, DIFFERENCES, FIGURES, FILLS, HEADLINES, MEASURES } from "./options";
 
 const t = (es: string, en: string): LocalizedText => ({ es, en });
 const OPTIONS = z.strictObject({
@@ -240,13 +239,6 @@ const v5: WidgetVersion = {
   },
 };
 
-/** With its figures over and under it, a plot needs one more row to have the height of before. */
-const V6_SIZE = {
-  phone: { min: { w: 12, h: 3 }, recommended: { w: 12, h: 4 } },
-  tablet: { min: { w: 4, h: 3 }, recommended: { w: 8, h: 4 } },
-  desktop: { min: { w: 4, h: 3 }, recommended: { w: 6, h: 4 } },
-} as const;
-
 const WORD = z.string().max(MAX_WORD).default("");
 const V6_FIELDS = {
   area: z.enum(FILLS).default("auto"),
@@ -290,7 +282,7 @@ const { fromZero: _its, ...KEPT_LABELS } = v5.optionLabels;
 const v6: WidgetVersion = {
   ...v5,
   options: OPTIONS_V2.extend({ ...KEPT_FIELDS, colors: COLORS, ...V6_FIELDS }),
-  size: V6_SIZE,
+  size: FIGURES_SIZE,
   optionLabels: {
     ...KEPT_LABELS,
     axisStart: t("Dónde empieza el eje de valores", "Where the value axis starts"),
@@ -361,14 +353,7 @@ const v6: WidgetVersion = {
       both: t("En una tabla y en un eje", "In a table and on an axis"),
       none: t("En ninguna parte", "Nowhere"),
     },
-    headline: {
-      none: t("Ninguna", "None"),
-      total: t(
-        "Total, o el último valor si no se suma",
-        "Total, or the last value if not added up",
-      ),
-      last: t("Último valor", "Last value"),
-    },
+    headline: HEADLINE_VALUE_LABELS,
     measures: {
       together: t("Todas", "All"),
       single: t(
@@ -376,11 +361,7 @@ const v6: WidgetVersion = {
         "One at a time, each with the gray and dashed ones after it",
       ),
     },
-    tablePlace: {
-      around: t("Valores arriba y diferencias abajo", "Values above and differences below"),
-      top: t("Toda arriba del gráfico", "All above the chart"),
-      bottom: t("Toda abajo del gráfico", "All below the chart"),
-    },
+    tablePlace: TABLE_PLACE_VALUE_LABELS,
     columnDays: {
       auto: t("Automático: los que quepan", "Automatic: as many as fit"),
       "1": t("Cada día", "Each day"),
@@ -388,21 +369,9 @@ const v6: WidgetVersion = {
       "14": t("14 días", "14 days"),
       "28": t("28 días", "28 days"),
     },
-    differences: {
-      none: t("No", "No"),
-      amount: t("Cantidad", "Amount"),
-      percent: t("Porcentaje", "Percentage"),
-      both: t("Ambas", "Both"),
-    },
+    differences: DIFFERENCES_VALUE_LABELS,
     goodWhen: GOOD_WHEN_VALUE_LABELS,
-    shade: {
-      none: t("Ninguno", "None"),
-      saturday_sunday: t("Sábado y domingo", "Saturday and Sunday"),
-      friday_saturday: t("Viernes y sábado", "Friday and Saturday"),
-      thursday_friday: t("Jueves y viernes", "Thursday and Friday"),
-      sunday: t("Domingo", "Sunday"),
-      friday: t("Viernes", "Friday"),
-    },
+    shade: SHADED_VALUE_LABELS,
   },
   panel: v5.panel && {
     ...v5.panel,
@@ -508,10 +477,10 @@ const v6: WidgetVersion = {
       valueTitle: AXIS,
       areaStrength: { option: "area", is: ["auto", "filled", "stacked"] },
       endValues: { option: "figures", is: ["axis", "none"] },
-      showRank: { option: "showCard", is: true },
+      showRank: [TABLE, { option: "showCard", is: true }],
       comparedColor: { option: "showCompared", is: true },
       comparedStroke: { option: "showCompared", is: true },
-      currentName: { option: "showCompared", is: true },
+      currentName: [TABLE, { option: "showCompared", is: true }],
       comparedName: { option: "showCompared", is: true },
     },
     empty: {

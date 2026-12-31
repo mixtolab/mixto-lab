@@ -26,6 +26,9 @@ export function chartAfterModules(
   const serves = (have: ReadonlySet<ChartModule>) =>
     modulesOf(latest.option).every((module) => have.has(module));
 
+  /** The chart, if it is that of the latest data: a previous drawing has another scale. */
+  const current = () => (serves(known) ? chart : null);
+
   const paint = () => {
     // A chart made again only changes its data: it does not come in a second time.
     const motion = chart && typeof latest.motion === "object" ? true : latest.motion;
@@ -70,6 +73,8 @@ export function chartAfterModules(
     },
     resize: () => chart?.resize(),
     point: (index) => chart?.point(index),
+    heightOf: (value) => current()?.heightOf(value) ?? null,
+    valueAt: (height) => current()?.valueAt(height) ?? null,
     dispose() {
       disposed = true;
       chart?.dispose();

@@ -152,7 +152,7 @@ export interface Writers {
   /** Joins the elements of a list as the workspace language does: «a, b y c». */
   readonly list: (items: readonly string[]) => string;
   /** A short period of two calendar days, as the workspace writes its dates: «14–20 dic». */
-  readonly range: (from: string, to: string) => string;
+  readonly range: (from: string, to: string, withYear?: boolean) => string;
   /** Writes a value of this column, with its shape (the dataset setting, and the change on top). */
   readonly of: (
     column: WidgetColumn | undefined,
@@ -252,7 +252,7 @@ export function writers({ environment, reasonText }: WidgetFormat): Writers {
   return {
     comparable,
     list: (items) => formatter.list(items),
-    range: (from, to) => formatter.dateRange(from, to),
+    range: (from, to, withYear) => formatter.dateRange(from, to, withYear),
     of,
     inShape,
     isPercent: (column, form) => kindOf(column, form) === "percent",

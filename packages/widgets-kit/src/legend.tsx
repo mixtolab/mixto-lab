@@ -67,6 +67,10 @@ export function lineSample({
   return `h-0.5 w-3 shrink-0 rounded-pill ${place === null ? GRAY_FILLS[gray] : paletteFill(place)}`;
 }
 
+/** A sample of what is an area and not a stroke: a bar, or a part of one. */
+export const barSample = (color: Accent): string =>
+  `size-2 shrink-0 rounded-theme-small ${paletteFill(ACCENTS.indexOf(color))}`;
+
 /**
  * `details` goes with each name with what the widget wants to say of that part (its value, its
  * share of the total), in the same order; `null` or nothing, only the name. With `list` one part

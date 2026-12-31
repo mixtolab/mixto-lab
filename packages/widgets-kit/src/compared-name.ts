@@ -1,0 +1,121 @@
+/**
+ * How what a series is compared with is named (ADR 0264 and 0339). Apart from the components to test
+ * it with what the server really delivers.
+ */
+import type { WidgetComparison, WidgetResult } from "@mixto/widgets";
+import { columnLabel } from "./name";
+import type { Writers } from "./numbers";
+
+export interface ComparedName {
+  /** The key under `widgets.shared.comparedName`: never one that is not true. */
+  readonly kind: WidgetComparison["against"]["kind"] | "other";
+  /** That of the measure compared against; empty in the rest. */
+  readonly name: string;
+}
+
+export function comparedName(
+  comparison: WidgetComparison,
+  main: WidgetResult,
+  showPeriods: boolean,
+): ComparedName {
+  const { kind, field } = comparison.against;
+  if (kind === "measure") {
+    // Without a label, by its field: that is also how its own series is named.
+    const column = main.columns.find((c) => c.name === field);
+    const name = columnLabel(column, field ?? null);
+    return name === null ? { kind: "other", name: "" } : { kind, name };
+  }
+  // A loose stretch or an own calendar can only be told by its dates.
+  const dated = kind === "shift" || kind === "calendar";
+  if (dated && !(showPeriods && comparison.periods?.comparison)) return { kind: "other", name: "" };
+  return { kind, name: "" };
+}
+
+/** What the query compares with: as it is said after «vs», and whole, with its dates. */
+export interface PeriodName {
+  readonly name: string;
+  readonly lead: string;
+}
+
+/**
+ * `null` if the result compares nothing, or could not. What whoever builds the page wrote (`called`)
+ * is what it is called everywhere.
+ */
+export function periodName(
+  main: WidgetResult,
+  showPeriods: boolean,
+  write: Writers,
+  t: (key: "against.previous_period" | "against.previous_year" | "against.other") => string,
+  called = "",
+): PeriodName | null {
+  const { comparison } = main;
+  if (comparison === undefined || "failed" in comparison) return null;
+  if (called !== "") return { name: called, lead: called };
+  const { kind, name } = comparedName(comparison, main, showPeriods);
+  if (kind === "measure") return { name, lead: name };
+  const dates = showPeriods ? comparison.periods?.comparison : null;
+  // Of another year it says which: the same days of two years would read the same.
+  const now = comparison.periods?.current.from.slice(0, 4);
+  const range = dates
+    ? write.range(
+        dates.from,
+        dates.to,
+        [dates.from, dates.to].some((day) => day.slice(0, 4) !== now),
+      )
+    : null;
+  const short =
+    kind === "previous_period" || kind === "previous_year"
+      ? t(`against.${kind}`)
+      : (range ?? t("against.other"));
+  return { name: short, lead: range ?? short };
+}
+
+/** Writes the name of a series with what it is compared with (`widgets.shared.comparedName`). */
+export type WriteCompared = (
+  key: `comparedName.${ComparedName["kind"]}`,
+  values: { series: string; from: string; to: string; name: string },
+) => string;
+
+/**
+ * The name of a series with what it is compared with: «Sales (previous period)». `null` if the
+ * result compares nothing, or could not.
+ */
+export function comparedNames(
+  main: WidgetResult,
+  showPeriods: boolean,
+  write: Writers,
+  t: WriteCompared,
+  called = "",
+): ((series: string) => string) | null {
+  const { comparison } = main;
+  if (comparison === undefined || "failed" in comparison) return null;
+  if (called !== "") {
+    return (series) => t("comparedName.measure", { series, from: "", to: "", name: called });
+  }
+  const { kind, name } = comparedName(comparison, main, showPeriods);
+  const writeDay = write.of({ name: "from", type: "date", role: null });
+  const day = (value: string | undefined) => (value === undefined ? "" : writeDay(value));
+  const from = day(comparison.periods?.comparison?.from);
+  const to = day(comparison.periods?.comparison?.to);
+  return (series) => t(`comparedName.${kind}`, { series, from, to, name });
+}
+
+/**
+ * The dates of the two periods that are compared, short: «1–28 oct» and «1–28 sept». Each with its
+ * year if without it they would read the same or are of two years. `null` without both periods.
+ */
+export function periodNames(
+  main: WidgetResult,
+  write: Writers,
+): { readonly current: string; readonly compared: string } | null {
+  const { comparison } = main;
+  if (comparison === undefined || "failed" in comparison) return null;
+  if (!comparison.periods?.comparison) return null;
+  const { current, comparison: other } = comparison.periods;
+  const year = (day: string) => day.slice(0, 4);
+  const withYear = new Set([current.from, current.to, other.from, other.to].map(year)).size > 1;
+  return {
+    current: write.range(current.from, current.to, withYear),
+    compared: write.range(other.from, other.to, withYear),
+  };
+}
