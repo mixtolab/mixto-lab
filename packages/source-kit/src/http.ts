@@ -71,12 +71,29 @@ export async function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Pr
   }
 }
 
-/** How long the source asks to wait, in milliseconds, or `null` if it does not say. */
+/**
+ * The three ways of writing a date that HTTP accepts (RFC 9110, 5.6.7). `Date.parse` alone takes
+ * much more than these: it reads `-1` or `1.5` as dates long gone, which asks for no wait at all.
+ */
+const IMF_DATE = /^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/;
+const RFC_850_DATE = /^[A-Z][a-z]{5,8}, \d{2}-[A-Z][a-z]{2}-\d{2} \d{2}:\d{2}:\d{2} GMT$/;
+const ASCTIME_DATE = /^[A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2} \d{4}$/;
+
+function httpDate(value: string): number {
+  if (IMF_DATE.test(value) || RFC_850_DATE.test(value)) return Date.parse(value);
+  // It does not name its zone, and it is GMT: without saying so it would be read as local time.
+  return ASCTIME_DATE.test(value) ? Date.parse(`${value} GMT`) : Number.NaN;
+}
+
+/**
+ * How long the source asks to wait, in milliseconds, or `null` if it does not say: no `Retry-After`,
+ * or one that is neither whole seconds nor an HTTP date.
+ */
 export function retryAfterMs(headers: Headers, now = Date.now()): number | null {
   const value = headers.get("retry-after")?.trim();
-  if (value === undefined || value === "") return null;
+  if (value === undefined) return null;
   if (/^\d+$/.test(value)) return Number(value) * 1000;
-  const date = Date.parse(value);
+  const date = httpDate(value);
   return Number.isNaN(date) ? null : Math.max(0, date - now);
 }
 
@@ -89,9 +106,9 @@ export async function discardBody(response: Response): Promise<void> {
   }
 }
 
-/** A 429, or a 503 with `Retry-After`: the source asks to go slower. */
+/** A 429, or a 503 with a `Retry-After` that can be read: the source asks to go slower. */
 export function isThrottled(status: number, headers: Headers): boolean {
-  return status === 429 || (status === 503 && headers.has("retry-after"));
+  return status === 429 || (status === 503 && retryAfterMs(headers) !== null);
 }
 
 export interface RequestInit {

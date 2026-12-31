@@ -19,6 +19,7 @@ import {
   SourceError,
   type SourceErrorClass,
 } from "@mixto/connectors";
+import { isThrottled, retryAfterMs } from "@mixto/source-kit/http";
 
 /** Cap of what is read from a response. A larger sheet is an error, not a cut. */
 export const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
@@ -69,15 +70,6 @@ export async function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Pr
   }
 }
 
-/** How long the provider asks to wait, in milliseconds, or `null` if it does not say. */
-export function retryAfterMs(headers: Headers, now = Date.now()): number | null {
-  const value = headers.get("retry-after")?.trim();
-  if (value === undefined || value === "") return null;
-  if (/^\d+$/.test(value)) return Number(value) * 1000;
-  const date = Date.parse(value);
-  return Number.isNaN(date) ? null : Math.max(0, date - now);
-}
-
 /** Releases the body of a response that no longer matters. */
 export async function discardBody(response: Response): Promise<void> {
   try {
@@ -85,11 +77,6 @@ export async function discardBody(response: Response): Promise<void> {
   } catch {
     // What it brought no longer matters.
   }
-}
-
-/** A 429, or a 503 with `Retry-After`: the provider asks to go slower. */
-export function isThrottled(status: number, headers: Headers): boolean {
-  return status === 429 || (status === 503 && headers.has("retry-after"));
 }
 
 /**
