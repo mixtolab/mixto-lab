@@ -7,7 +7,7 @@
  * publishes, deletes or renames, and all go through the same services as the app routes, with their
  * permissions and their checks.
  */
-import { type DocumentProblem, isAppError, type PageChangeProblem } from "@mixto/core";
+import { type DocumentProblem, isAppError, jsonPointer, type PageChangeProblem } from "@mixto/core";
 import { openValue, type ToolLimits, toolError } from "@mixto/tools";
 import { z } from "zod";
 import { pageDepsFor } from "../page-api";
@@ -90,12 +90,29 @@ export function reasonOf(error: unknown): string | null {
  * problems with their path, and here what to do is added to them. What is not that goes its way.
  */
 export function explainInvalidPage(error: unknown): unknown {
-  if (!isAppError(error) || reasonOf(error) !== "invalid_page") return error;
+  if (!isAppError(error) || reasonOf(error) !== "invalid_page") return explainInvalidFields(error);
   const { problems } = error.details;
   return toolError("validation_failed", "The page document is not valid and nothing was saved", {
     reason: "invalid_page",
     hint: "Fix each problem at its path and send the document again. validate_page checks it without saving; get_page_schema says what is accepted.",
     ...(Array.isArray(problems) ? { problems: problems as DocumentProblem<string>[] } : {}),
+  });
+}
+
+/**
+ * What the page service says of the name, folder or note, with the field as a path: a reply only
+ * carries problems that have one.
+ */
+export function explainInvalidFields(error: unknown): unknown {
+  if (!isAppError(error) || reasonOf(error) !== "invalid_fields") return error;
+  const { problems } = error.details;
+  return toolError("validation_failed", "A field of the page is not valid and nothing was saved", {
+    reason: "invalid_fields",
+    hint: "Fix each field listed in problems and call the tool again.",
+    problems: (Array.isArray(problems)
+      ? (problems as { field: string; problem: string }[])
+      : []
+    ).map(({ field, problem }) => ({ path: jsonPointer([field]), reason: problem, params: {} })),
   });
 }
 
@@ -105,22 +122,4 @@ export function staleError(latest: number | null) {
     reason: "stale_page",
     hint: `Nothing was saved. Call get_page again${latest === null ? "" : ` (its last version is number ${latest})`}, apply your change to what is there and send it with that version number as base.`,
   });
-}
-
-const LETTERS = /[^a-z0-9]+/g;
-
-/**
- * A short address for a page, taken from its name: without accents or capitals, with hyphens.
- * Without letters or digits to use, `page`. It is never unique: whoever uses it tries with a
- * number.
- */
-export function slugFrom(name: string, maxLength: number): string {
-  const folded = name
-    .normalize("NFD")
-    .replace(/\p{Mark}/gu, "")
-    .toLowerCase()
-    .replace(LETTERS, "-")
-    .replace(/^-+|-+$/g, "");
-  const cut = folded.slice(0, maxLength).replace(/-+$/g, "");
-  return cut === "" ? "page" : cut;
 }

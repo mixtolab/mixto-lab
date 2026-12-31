@@ -65,6 +65,12 @@ export function AgentDetail({
   const count = page.rows.length;
   const empty = count === 0 && reasons.size === 0;
 
+  /** A reason in words; one without them yet keeps its code. */
+  const reasonText = (reason: string) => {
+    const key = `reasons.${reason}` as Parameters<typeof t.has>[0];
+    return t.has(key) ? t(key) : reason;
+  };
+
   /** What is worth saying of a call: nothing, if it went well. */
   const notes = (row: AgentCallRow): { text: string; tone: string }[] => {
     const out: { text: string; tone: string }[] = [];
@@ -75,7 +81,7 @@ export function AgentDetail({
     } else if (row.outcome !== "ok") {
       const outcome = t(`outcomes.${row.outcome}`);
       out.push({
-        text: row.reason ? `${outcome} · ${row.reason}` : outcome,
+        text: row.reason ? `${outcome} · ${reasonText(row.reason)}` : outcome,
         tone: "text-danger",
       });
     }

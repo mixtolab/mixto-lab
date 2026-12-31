@@ -5,6 +5,7 @@
  */
 import { COMMON_TYPES, type CommonValue } from "@mixto/connectors";
 import { type AgentOutputLevel, type DocumentProblem, isAppError, jsonPointer } from "@mixto/core";
+import type { SourceShapeCause } from "@mixto/query";
 import { closestNames, openValue, TOOL_MAX_ROWS, type ToolLimits, toolError } from "@mixto/tools";
 import { z } from "zod";
 import type { SavedReading } from "../query-run";
@@ -64,6 +65,14 @@ const LEVEL_HINTS: typeof LEVEL_MESSAGES = {
   aggregates: `Ask for figures instead: profile_dataset, or preview_widget_data with groupBy or measures. ${WHO_DECIDES}`,
   structure: `Tell the person. Do not try other tools for this dataset's values. ${WHO_DECIDES}`,
 };
+
+/** The causes of a cut result (ADR 0226) that another order gets around. */
+const ORDER_CAUSES: ReadonlySet<unknown> = new Set([
+  "order_not_in_source",
+  "query_order_not_kept",
+] satisfies SourceShapeCause[]);
+const ORDER_HINT =
+  "The source cannot give this order. Ask for an order by a figure: sort by one of the widget's measures and keep its limit. Or narrow the dataset with its parameters.";
 
 /** What the agent can correct, by the reason a service rejects it with. */
 const EXPLAINED: Readonly<Record<string, { readonly message: string; readonly hint: string }>> = {
@@ -157,7 +166,9 @@ export function explained(error: unknown): unknown {
   if (reason === "shape_not_applicable") {
     return toolError(code, "That cannot be computed from this dataset", {
       reason,
-      hint: "Check the field names and types with get_dataset. With truncated_input, narrow the dataset with its parameters.",
+      hint: ORDER_CAUSES.has(details.cause)
+        ? ORDER_HINT
+        : "Check the field names and types with get_dataset. With truncated_input, narrow the dataset with its parameters.",
       problems: [shapeProblem(details)],
     });
   }

@@ -1,6 +1,6 @@
 import { PAGE_FIELD_ROLES, type PageVariableValues, variableValuesFrom } from "@mixto/core";
 import { workspace } from "@mixto/db";
-import { calendarDateIn } from "@mixto/query";
+import { calendarDateIn, type ShapedResult } from "@mixto/query";
 import { closestNames, defineTool, openValue, TOOL_MAX_ROWS, toolError } from "@mixto/tools";
 import { validatePageWidgets } from "@mixto/widgets";
 import { eq } from "drizzle-orm";
@@ -24,6 +24,18 @@ import { variablesMisfit } from "../../page-viewer";
 
 /** The main shape of the widget; the others are asked for by their name in `data.extra`. */
 const MAIN = "main";
+
+const NOTICE_CODES = ["comparison_required", "empty_operands", "empty_variable"] as const;
+
+/** What the engine says of the formulas, once each and without the counts over the data. */
+function noticesOf(notices: NonNullable<ShapedResult["notices"]>) {
+  const said = notices.map((notice) => ({
+    code: notice.code,
+    field: notice.field,
+    variable: notice.code === "empty_variable" ? notice.variable : null,
+  }));
+  return [...new Map(said.map((one) => [JSON.stringify(one), one])).values()];
+}
 
 export const tool = defineTool<AgentToolServices>()({
   manifest: {
@@ -80,6 +92,17 @@ export const tool = defineTool<AgentToolServices>()({
       .int()
       .describe(
         "Figures sent as null because they come from fewer values than this connection allows.",
+      ),
+    notices: z
+      .array(
+        z.strictObject({
+          code: z.enum(NOTICE_CODES),
+          field: z.string().describe("The formula it is about."),
+          variable: z.string().nullable().describe("With empty_variable, the page variable."),
+        }),
+      )
+      .describe(
+        "Why a formula may come out empty. comparison_required: it looks at the period compared with, and no comparison is included here. empty_variable: it uses a variable with nothing chosen. empty_operands: some value it needs is empty.",
       ),
     savedCopy: savedCopyOutput,
   }),
@@ -177,6 +200,7 @@ export const tool = defineTool<AgentToolServices>()({
         restWithheld,
         withheldGroups: withheld,
         withheldValues,
+        notices: noticesOf(result.notices ?? []),
         savedCopy: savedCopyOf(run.saved),
       },
       total: result.truncated ? null : result.rows.length,

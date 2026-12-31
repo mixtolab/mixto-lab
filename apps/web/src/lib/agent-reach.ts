@@ -38,6 +38,8 @@ export interface AgentReach {
   levels: LevelUse[];
   /** All its calls, also those of a tool that does not exist. */
   calls: number;
+  /** Those no level of the track counts: beyond what the key reaches, or of no tool. All refused. */
+  outside: number;
   /** The tool of its first call; undefined if it has made none. */
   firstTool: string | null | undefined;
 }
@@ -55,23 +57,22 @@ export function agentReach(
     (found, row) => (found && found.firstAt <= row.firstAt ? found : row),
     undefined,
   );
-  return {
-    calls: sum(own, "calls"),
-    firstTool: first?.tool,
-    levels: REACH_LEVELS.map((level, index) => {
-      const rows = own.filter((row) => row.effect === LEVEL_EFFECT[level]);
-      return {
-        level,
-        allowed: index <= limit,
-        calls: sum(rows, "calls"),
-        succeeded: sum(rows, "succeeded"),
-        rows: sum(rows, "rows"),
-        tools: rows
-          .flatMap((row) => (row.tool === null ? [] : [{ tool: row.tool, calls: row.calls }]))
-          .sort((a, b) => b.calls - a.calls || a.tool.localeCompare(b.tool)),
-      };
-    }),
-  };
+  const levels = REACH_LEVELS.map((level, index): LevelUse => {
+    const rows = own.filter((row) => row.effect === LEVEL_EFFECT[level]);
+    return {
+      level,
+      allowed: index <= limit,
+      calls: sum(rows, "calls"),
+      succeeded: sum(rows, "succeeded"),
+      rows: sum(rows, "rows"),
+      tools: rows
+        .flatMap((row) => (row.tool === null ? [] : [{ tool: row.tool, calls: row.calls }]))
+        .sort((a, b) => b.calls - a.calls || a.tool.localeCompare(b.tool)),
+    };
+  });
+  const calls = sum(own, "calls");
+  const drawn = levels.reduce((total, one) => total + (one.allowed ? one.calls : 0), 0);
+  return { calls, outside: calls - drawn, firstTool: first?.tool, levels };
 }
 
 /** The drafts agents started, of every key: also of those that no longer get in. */

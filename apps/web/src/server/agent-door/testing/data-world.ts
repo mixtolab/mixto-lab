@@ -242,6 +242,7 @@ export function pageWith(
     shape?: Readonly<Record<string, unknown>>;
     params?: Readonly<Record<string, unknown>>;
     extra?: Readonly<Record<string, unknown>>;
+    compare?: Readonly<Record<string, unknown>>;
     options?: Readonly<Record<string, unknown>>;
   },
   variables: Readonly<Record<string, unknown>> = {},
