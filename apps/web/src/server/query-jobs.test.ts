@@ -58,6 +58,7 @@ import {
   expect,
   it,
   onTestFinished,
+  vi,
 } from "vitest";
 import { createConnection, updateConnection } from "./connections";
 import { createDataset, saveVersion } from "./datasets";
@@ -923,6 +924,74 @@ describe("una fuente que no lanza trabajos: la llamada la corre entera", () => {
     const [run] = await db.select().from(queryRun).where(eq(queryRun.id, view.jobId));
     expect(run).toMatchObject({ status: "failed", errorCode: "rate_limited" });
     await held?.release();
+  });
+
+  describe("an instance whose clock does not agree with that of the database (issue 13)", () => {
+    const HOUR = 60 * 60_000;
+    afterEach(() => vi.restoreAllMocks());
+
+    /** From here on this instance believes it is `ms` later (or earlier) than it is. */
+    function skew(ms: number) {
+      const real = Date.now.bind(Date);
+      vi.spyOn(Date, "now").mockImplementation(() => real() + ms);
+    }
+
+    async function queuedWithoutPlace() {
+      await db
+        .update(connection)
+        .set({ queryMaxConcurrent: 1 })
+        .where(eq(connection.id, inlineConnection));
+      const held = await acquireSlot(db, inlineConnection, makeDeps().concurrency, {
+        userId: editor.userId,
+        holdMs: 60_000,
+        wait: false,
+      });
+      const view = await submitQueryJob(
+        makeDeps(),
+        editor,
+        workspaceId,
+        request(inlineConnection, INLINE_CUSTOMERS),
+      );
+      return { held, view };
+    }
+
+    it("ahead, it does not give up a query that just arrived", async () => {
+      const { held, view } = await queuedWithoutPlace();
+      skew(HOUR);
+      expect(await tick()).toMatchObject({ claimed: 1, waiting: 1, failed: 0 });
+      expect((await rowOf(view.jobId)).status).toBe("queued");
+      await held?.release();
+    });
+
+    it("behind, it gives up the one that waited too long, and notes how long by the database", async () => {
+      const { held, view } = await queuedWithoutPlace();
+      await db.execute(sql`update query_job set created_at = now() - interval '2 minutes'`);
+      skew(-HOUR);
+      expect(await tick()).toMatchObject({ claimed: 1, failed: 1 });
+      const [run] = await db.select().from(queryRun).where(eq(queryRun.id, view.jobId));
+      expect(run).toMatchObject({ status: "failed", errorCode: "rate_limited" });
+      expect(run?.durationMs).toBeGreaterThanOrEqual(2 * 60_000);
+      expect(run?.durationMs).toBeLessThan(HOUR);
+      await held?.release();
+    });
+
+    it.each([HOUR, -HOUR])(
+      "the history of one that ran does not add the difference of %i ms",
+      async (ms) => {
+        const view = await submitQueryJob(
+          makeDeps(),
+          editor,
+          workspaceId,
+          request(inlineConnection, INLINE_CUSTOMERS),
+        );
+        await db.execute(sql`update query_job set started_at = now() - interval '5 seconds'`);
+        skew(ms);
+        expect(await tick()).toMatchObject({ claimed: 1, succeeded: 1 });
+        const [run] = await db.select().from(queryRun).where(eq(queryRun.id, view.jobId));
+        expect(run?.durationMs).toBeGreaterThanOrEqual(5000);
+        expect(run?.durationMs).toBeLessThan(60_000);
+      },
+    );
   });
 
   it("con la conexión llena espera su turno en la cola sin gastar su tiempo", async () => {
