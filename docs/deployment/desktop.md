@@ -1,16 +1,27 @@
-# Building the desktop app
+# The desktop app
 
 A window with a whole Mixto Lab inside: its own Postgres, the server and the scheduler. It needs no
-Docker. It is a preview: it is built from the code, and for now only on a Mac with an Apple chip. The reasoning
+Docker. It is a preview, and for now only for Macs with an Apple chip and macOS 13 or later. The reasoning
 behind it is in [ADR 0303](../adr/0303-a-desktop-app-with-everything-inside.md).
 
-## What you need
+## Installing it
+
+1. [Download the disk image](https://github.com/mixtolab/mixto-lab/releases/download/desktop-latest/mixto-lab-mac-arm64.dmg).
+   That address always has the last version, signed and checked by Apple.
+2. Open it and drag Mixto Lab to Applications.
+3. Open it from Applications. The first time, it asks you to create your account, which stays on your computer.
+
+What each version brings is in the [releases](https://github.com/mixtolab/mixto-lab/releases).
+
+## Building it from the code
+
+Only to change it or to try what is not published yet. You need:
 
 - Node.js 24 and pnpm 10.
 - [Rust](https://rustup.rs), up to date.
 - The Xcode command line tools (`xcode-select --install`).
 
-## Steps
+Then:
 
 ```sh
 pnpm install
@@ -21,8 +32,8 @@ pnpm --filter @mixto/desktop run runtime
 pnpm --filter @mixto/desktop run app
 ```
 
-The last command prints where it left `Mixto Lab.app`. It only opens on the computer that built it: it does not
-have Apple's signature yet. `pnpm --filter @mixto/desktop run dmg` puts it in a disk image.
+The last command prints where it left `Mixto Lab.app`. What you build this way only opens on your computer, because it
+does not have Apple's signature. `pnpm --filter @mixto/desktop run dmg` puts it in a disk image.
 
 ## Updates
 
