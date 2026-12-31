@@ -2603,6 +2603,7 @@
       },
       "inPoints": "{name} (pp)",
       "drawContrast": "{name}: dibujar su línea",
+      "begins": "Empieza en {value}",
       "measures": "Elegir qué línea se ve",
       "figures": "Cifras de {series}",
       "open": "Período en curso: aún faltan datos.",

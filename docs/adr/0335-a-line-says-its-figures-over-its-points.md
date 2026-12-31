@@ -33,10 +33,18 @@ comparison there were two curves and the subtraction was left to whoever looked.
   measure at the foot takes the place of the one that is seen. It is not saved.
 - **The axis starts at zero only if what moves is seen from there.** Values that vary less than a
   quarter of the way to zero are, from it, a flat line on top of a full box: then the axis stays
-  close to them. A fill says how much there is, so on its own it goes only over a zero. Without a
-  scale, the value at the bottom is written when it is not zero. Whoever builds the page can say
-  where it starts and whether it is filled. A stack always has its zero, and with a gap in only one
-  of its parts it goes straight: a curve would come off the one below.
+  close to them. A fill says how much there is, so on its own it goes only over a zero. Whoever
+  builds the page can say where it starts and whether it is filled. A stack always has its zero.
+- **A value alone says nothing.** Without a scale, zero inside the plot is a line with its name like
+  any other, and an axis that begins somewhere else says it in words. The number of its lowest mark,
+  on its own at the bottom, was read as a mistake.
+- **Straight or curved is chosen, and always obeyed.** A curve is level at each point, also at the two
+  ends of each piece, so a stretch depends only on its two points and the bottom of a fill is the
+  very line under it. The library does not level the ends: in a stack with a gap in one part the
+  fill came off, and the layer draws the curve itself.
+- **The room around the drawing is chosen side by side**, from the edge of the card, in steps of the
+  theme and not in pixels: they follow its space, and the figures keep over their points because
+  the table takes the same ones. Two margins never leave a chart without a drawing.
 - **A plot is as tall as it needs.** The type asks for four rows of the grid, and the rows of any
   widget are changed in its panel: its neighbors in the row keep the same height and what is under
   them makes room.

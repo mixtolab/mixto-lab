@@ -58,6 +58,7 @@ const roomOf = (width: number): PlotRoom => ({
   width,
   inset: 20,
   names: [64, 80, 96, 112, 128, 144],
+  margins: { none: 0, tiny: 8, small: 16, medium: 32, large: 64, huge: 144 },
   widthOf: (text) => text.length * 7,
 });
 const texts = {
@@ -91,6 +92,7 @@ function askedOf(main: WidgetResult, more: Partial<FiguresAsked> = {}): FiguresA
     form: DEFAULT_FORM,
     keys: measureOf(main, "axis", 0).values,
     axis: main.columns[0],
+    margins: { left: null, right: null },
     ...more,
   };
 }
@@ -416,7 +418,7 @@ describe("the figures in the columns that fit", () => {
 
   it("leaves room beside the names for the marks of a scale", () => {
     const start = (beside: readonly string[]) =>
-      figuresView(askedOf(few), roomOf(900), write, environment, texts, beside)?.name.start;
+      figuresView(askedOf(few), roomOf(900), write, environment, texts, beside)?.split.start;
     expect(start([])).toBe(64);
     expect(start(["$1,250,000"])).toBe(112);
   });

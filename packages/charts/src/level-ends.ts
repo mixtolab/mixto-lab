@@ -1,14 +1,19 @@
 /**
  * The ends of the lines of a plot with columns (ADR 0335). A line is level from the edge of the box
  * to its first point, and from its last one to the other edge if it gets to the last column. On
- * that first stretch each line says its name (`leadName`), where nothing crosses it.
+ * that first stretch each line says its name (`leadName`), where nothing crosses it. There it is also
+ * said where the values begin: the line of zero, with its name like any other, if zero is inside
+ * the plot; and in words if they begin somewhere else, because a value alone at the bottom does not
+ * say what it is.
  */
-import { PLOT_TOP, type PlotColumns } from "./columns";
+import type { PlotColumns } from "./columns";
 import { LEAD_NAME } from "./declared";
 import { type Drawing, type Loose, level, under, words } from "./lib";
 
 /** Between a line and its name. */
 const NAME_GAP = 6;
+/** From one line of text to the next, of its size. */
+const LEADING = 1.3;
 
 type Style = Readonly<Record<string, unknown>>;
 
@@ -31,17 +36,32 @@ interface LineSeries {
   get(key: string): unknown;
 }
 
+interface Box {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+interface ValueAxis {
+  readonly scale: { getExtent(): readonly number[] };
+  getViewLabels(): readonly {
+    readonly formattedLabel: string;
+    readonly tick: { readonly value: number };
+  }[];
+  toGlobalCoord(at: number): number;
+  dataToCoord(value: number): number;
+}
+
 /** What is used of the library's chart. */
 export interface ColumnsChart {
   getModel(): {
     get(key: string): unknown;
     eachSeriesByType(type: "line", each: (series: LineSeries) => void): void;
+    getComponent(type: "yAxis"): { readonly axis?: ValueAxis } | null | undefined;
     getComponent(
-      type: "yAxis",
-    ):
-      | { readonly axis?: { readonly scale: { getExtent(): readonly number[] } } }
-      | null
-      | undefined;
+      type: "grid",
+    ): { readonly coordinateSystem?: { getRect(): Box } } | null | undefined;
   };
   getViewOfSeriesModel(series: LineSeries): {
     readonly group: { traverse(each: (piece: LinePiece) => void): void };
@@ -63,7 +83,35 @@ interface Stretch {
 interface LeadName {
   readonly text: string;
   readonly y: number;
+  /** The color of its line; `null`, the one of what is only a reference. */
   readonly stroke: unknown;
+}
+
+/** Where the values begin: at a zero that is inside the plot, or somewhere else. */
+type Beginning =
+  | { readonly zero: true; readonly y: number; readonly text: string }
+  | {
+      readonly zero: false;
+      readonly text: string;
+      /** The same with the value in a line of its own, for when one is not enough. */
+      readonly apart: string;
+    };
+
+/** What has to be said of where the values begin; at zero, nothing. */
+function beginningOf(axis: ValueAxis | undefined, begins: string): Beginning | null {
+  const [low = 0, high = 0] = axis?.scale.getExtent() ?? [];
+  if (!axis || low === 0) return null;
+  const zero = low < 0 && high >= 0;
+  const at = zero ? 0 : low;
+  const text = axis.getViewLabels().find(({ tick }) => tick.value === at)?.formattedLabel;
+  if (text === undefined || text === "") return null;
+  return zero
+    ? { zero, y: axis.toGlobalCoord(axis.dataToCoord(at)), text }
+    : {
+        zero,
+        text: begins.replace("{value}", () => text),
+        apart: begins.replace(/\s*\{value\}\s*/, () => `\n${text}\n`).trim(),
+      };
 }
 
 const finite = (value: number | undefined): value is number =>
@@ -76,12 +124,12 @@ const finite = (value: number | undefined): value is number =>
 function readLines(
   chart: ColumnsChart,
   { start, scale }: PlotColumns,
+  plot: Box,
 ): { stretches: Stretch[]; names: LeadName[] } {
   const stretches: Stretch[] = [];
   const names: LeadName[] = [];
-  const width = chart.getWidth();
-  const height = chart.getHeight();
-  const within = (y: number) => y >= PLOT_TOP - 1 && y <= height + 1;
+  const width = plot.x + plot.width;
+  const within = (y: number) => y >= plot.y - 1 && y <= plot.y + plot.height + 1;
   chart.getModel().eachSeriesByType("line", (series) => {
     let line: LinePiece | null = null;
     let area: LinePiece | null = null;
@@ -151,6 +199,10 @@ export interface ColumnsLook {
   /** The color of a line as a letter. */
   readonly ink: (stroke: unknown) => string;
   readonly ground: string;
+  /** The color of what is written as a reference, and the one of the line of an axis. */
+  readonly quiet: string;
+  readonly rule: string;
+  readonly widthOf: (text: string) => number;
 }
 
 /**
@@ -170,15 +222,22 @@ export function levelEnds(chart: ColumnsChart, drawing: Drawing) {
       if (pieces.length > 0) clear();
       return;
     }
-    const { stretches, names } = readLines(chart, columns);
+    const model = chart.getModel();
     const height = chart.getHeight();
-    const startsAtZero = chart.getModel().getComponent("yAxis")?.axis?.scale.getExtent()[0] === 0;
+    const plot = model.getComponent("grid")?.coordinateSystem?.getRect();
+    if (!plot) return;
+    const { stretches, names } = readLines(chart, columns, plot);
+    const beginning =
+      columns.begins === undefined
+        ? null
+        : beginningOf(model.getComponent("yAxis")?.axis, columns.begins);
     const now = JSON.stringify([
       columns,
       stretches,
       names,
       height,
-      startsAtZero,
+      plot,
+      beginning,
       look.font,
       look.ground,
     ]);
@@ -189,21 +248,35 @@ export function levelEnds(chart: ColumnsChart, drawing: Drawing) {
       if (fill) pieces.push(under({ from, to, y, floor: fill.floor }, fill.style, z));
       pieces.push(level({ from, to, y }, stroke, z));
     }
-    // At the very bottom goes the value the plot starts at, if it is not zero.
-    const taken = startsAtZero ? 0 : look.font.size + NAME_GAP;
-    const places = namePlaces(names, look.font.size, height - taken);
-    names.forEach(({ text, stroke }, index) => {
-      pieces.push(
-        words(text, {
-          x: columns.inset,
-          y: places[index] ?? 0,
-          width: Math.max(0, columns.start - columns.inset - NAME_GAP),
-          fill: look.ink(stroke),
-          stroke: look.ground,
-          fontFamily: look.font.family,
-          fontSize: look.font.size,
-        }),
-      );
+    const written = {
+      x: columns.inset,
+      width: Math.max(0, columns.start - columns.inset - NAME_GAP),
+      stroke: look.ground,
+      fontFamily: look.font.family,
+      fontSize: look.font.size,
+    };
+    // Beside a scale it is already said: only the line of zero is missing.
+    const said = columns.scale === true ? null : beginning;
+    const named = said?.zero ? [...names, { text: said.text, y: said.y, stroke: null }] : names;
+    if (beginning?.zero) {
+      const { y } = beginning;
+      const from = columns.scale ? columns.start : 0;
+      pieces.push(level({ from, to: plot.x + plot.width, y }, { stroke: look.rule }, 1));
+    }
+    // At the very bottom goes where the values begin, if it is not zero.
+    let taken = 0;
+    if (said && !said.zero) {
+      const text = look.widthOf(said.text) > written.width ? said.apart : said.text;
+      const lines = text.split("\n").length;
+      const lineHeight = look.font.size * LEADING;
+      taken = lines * lineHeight + NAME_GAP;
+      const y = height - lines * lineHeight;
+      pieces.push(words(text, { ...written, y, lineHeight, fill: look.quiet }));
+    }
+    const places = namePlaces(named, look.font.size, height - taken);
+    named.forEach(({ text, stroke }, index) => {
+      const fill = stroke === null ? look.quiet : look.ink(stroke);
+      pieces.push(words(text, { ...written, y: places[index] ?? 0, fill }));
     });
     for (const piece of pieces) drawing.add(piece);
   };

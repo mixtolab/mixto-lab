@@ -303,6 +303,30 @@
         "default": true,
         "type": "boolean"
       },
+      "showStart": {
+        "default": true,
+        "type": "boolean"
+      },
+      "marginTop": {
+        "default": "auto",
+        "type": "string",
+        "enum": ["auto", "none", "tiny", "small", "medium", "large", "huge"]
+      },
+      "marginBottom": {
+        "default": "auto",
+        "type": "string",
+        "enum": ["auto", "none", "tiny", "small", "medium", "large", "huge"]
+      },
+      "marginLeft": {
+        "default": "auto",
+        "type": "string",
+        "enum": ["auto", "none", "tiny", "small", "medium", "large", "huge"]
+      },
+      "marginRight": {
+        "default": "auto",
+        "type": "string",
+        "enum": ["auto", "none", "tiny", "small", "medium", "large", "huge"]
+      },
       "thickness": {
         "default": "normal",
         "type": "string",
@@ -1000,6 +1024,77 @@
         "defaultValue": true,
         "innerType": {
           "type": "boolean"
+        },
+        "type": "default"
+      },
+      "showStart": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "marginTop": {
+        "defaultValue": "auto",
+        "innerType": {
+          "entries": {
+            "auto": "auto",
+            "none": "none",
+            "tiny": "tiny",
+            "small": "small",
+            "medium": "medium",
+            "large": "large",
+            "huge": "huge"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "marginBottom": {
+        "defaultValue": "auto",
+        "innerType": {
+          "entries": {
+            "auto": "auto",
+            "none": "none",
+            "tiny": "tiny",
+            "small": "small",
+            "medium": "medium",
+            "large": "large",
+            "huge": "huge"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "marginLeft": {
+        "defaultValue": "auto",
+        "innerType": {
+          "entries": {
+            "auto": "auto",
+            "none": "none",
+            "tiny": "tiny",
+            "small": "small",
+            "medium": "medium",
+            "large": "large",
+            "huge": "huge"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "marginRight": {
+        "defaultValue": "auto",
+        "innerType": {
+          "entries": {
+            "auto": "auto",
+            "none": "none",
+            "tiny": "tiny",
+            "small": "small",
+            "medium": "medium",
+            "large": "large",
+            "huge": "huge"
+          },
+          "type": "enum"
         },
         "type": "default"
       },

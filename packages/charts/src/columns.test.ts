@@ -40,6 +40,7 @@ function open(drawn: ChartOption, onPoint?: (point: ChartPoint | null) => void) 
 
 interface Piece {
   readonly type: string;
+  readonly z: number;
   readonly shape: Record<string, number> & { points?: ArrayLike<number> };
   readonly style: { text?: string; stroke?: string; fill?: string; x?: number; y?: number };
   transformCoordToGlobal(x: number, y: number): number[];
@@ -63,32 +64,78 @@ describe("a plot that shares its columns with a table", () => {
     opened.handle.dispose();
   });
 
-  it("says the value at its bottom when it is not zero, and no other", () => {
-    const said = (yAxis: object, data: number[]) => {
-      const opened = open(
-        option([{ data, leadName: "Now" }], { yAxis: { type: "value", ...yAxis } }),
-      );
-      const texts = piecesOf(opened)
-        .filter(({ type, style }) => (type === "text" || type === "tspan") && style.text)
-        .map((piece) => {
-          const { y, height } = piece.getBoundingRect();
-          const [, top = 0] = piece.transformCoordToGlobal(0, y);
-          return { text: piece.style.text, top, bottom: top + height };
-        });
-      opened.handle.dispose();
-      return [...new Map(texts.map((one) => [one.text, one])).values()];
-    };
-    expect(said({}, [10, 30, 20, 40]).map(({ text }) => text)).toEqual(["Now"]);
-    const close = said({ scale: true }, [84, 93, 86, 87]);
-    expect(close.map(({ text }) => text).sort()).toEqual(["Now", expect.stringContaining("84")]);
-    expect(said({ min: 50 }, [84, 93, 86, 87])).toHaveLength(2);
+  /** What is written in a plot, with where each text starts and ends. */
+  const writtenIn = (given: ChartOption) => {
+    const opened = open(given);
+    const texts = piecesOf(opened)
+      .filter(({ type, style }) => (type === "text" || type === "tspan") && style.text)
+      .map((piece) => {
+        const { y, height } = piece.getBoundingRect();
+        const [, top = 0] = piece.transformCoordToGlobal(0, y);
+        return { text: String(piece.style.text), top, bottom: top + height };
+      });
+    opened.handle.dispose();
+    return [...new Map(texts.map((one) => [one.text, one])).values()];
+  };
+  const asked = (more: object, yAxis: object, ...data: number[][]) =>
+    option(
+      data.map((one, at) => ({ data: one, leadName: `Line ${at + 1}` })),
+      { yAxis: { type: "value", ...yAxis }, columns: { start: 300, inset: 24, ...more } },
+    );
+  const BEGINS = { begins: "Starts at {value}" };
+
+  it("says in words where the values begin when it is not zero, and never a value alone", () => {
+    const said = (more: object, yAxis: object, ...data: number[][]) =>
+      writtenIn(asked(more, yAxis, ...data)).map(({ text }) => text);
+    expect(said(BEGINS, {}, [10, 30, 20, 40])).toEqual(["Line 1"]);
+    const close = writtenIn(asked(BEGINS, { scale: true }, [84, 93, 86, 87]));
+    expect(close.map(({ text }) => text).sort()).toEqual([
+      "Line 1",
+      expect.stringMatching(/^Starts at .*84/),
+    ]);
     // The name of a line that starts at the very bottom does not go over it.
-    const [name, bottom] = [
-      close.find(({ text }) => text === "Now"),
-      close.find(({ text }) => text !== "Now"),
+    const [name, words] = [
+      close.find(({ text }) => text === "Line 1"),
+      close.find(({ text }) => text !== "Line 1"),
     ];
-    expect(name?.bottom).toBeLessThanOrEqual(bottom?.top ?? 0);
-    // From zero nothing is written there, and the name of the lowest line goes under it.
+    expect(name?.bottom).toBeLessThanOrEqual(words?.top ?? 0);
+    // Without room for one line it takes two, and the name goes over both.
+    const narrow = writtenIn(asked({ ...BEGINS, start: 90 }, { scale: true }, [84, 93, 86, 87]));
+    expect(narrow).toHaveLength(3);
+    const [first, ...others] = narrow.sort((a, b) => a.top - b.top);
+    expect(first?.text).toBe("Line 1");
+    expect(first?.bottom).toBeLessThanOrEqual(others[0]?.top ?? 0);
+    // Nobody asked for it, or a scale beside it already says it.
+    expect(said({}, { scale: true }, [84, 93, 86, 87])).toEqual(["Line 1"]);
+    expect(said({ ...BEGINS, scale: true }, { scale: true }, [84, 93, 86, 87])).not.toContainEqual(
+      expect.stringContaining("Starts"),
+    );
+  });
+
+  it("draws the line of zero when it is inside the plot, with its name like any other", () => {
+    const rules = (more: object, ...data: number[][]) => {
+      const opened = open(asked(more, {}, ...data));
+      const zero = piecesOf(opened).filter(({ type, z }) => type === "line" && z === 1);
+      const height = opened.chart.getHeight();
+      const at = zero.map(({ shape }) => (shape as unknown as { y1: number }).y1);
+      opened.handle.dispose();
+      return at.map((y) => y > 0 && y < height);
+    };
+    expect(rules(BEGINS, [21, 14, -1], [34, 20, 15])).toEqual([true]);
+    expect(rules({ ...BEGINS, scale: true }, [21, 14, -1])).toEqual([true]);
+    expect(rules(BEGINS, [21, 14, 1])).toEqual([]);
+    expect(rules({}, [21, 14, -1])).toEqual([]);
+    const texts = writtenIn(asked(BEGINS, {}, [21, 14, -1], [34, 20, 15]));
+    expect(texts).toHaveLength(3);
+    expect(texts.map(({ text }) => text)).not.toContainEqual(expect.stringContaining("Starts"));
+    // None of the three goes over another.
+    const order = texts.sort((a, b) => a.top - b.top);
+    for (const [at, one] of order.entries()) {
+      expect(one.bottom).toBeLessThanOrEqual((order[at + 1]?.top ?? Number.POSITIVE_INFINITY) + 1);
+    }
+  });
+
+  it("gives the name of the lowest line the room under it when the values begin at zero", () => {
     const two = open(
       option(
         [

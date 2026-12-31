@@ -29,14 +29,15 @@ import {
 import { comparedValue, slotIndex, toNumber, type Writers } from "@mixto/widgets-kit/numbers";
 import {
   type FigureTone,
-  nameWidth,
   type PlotFigure,
   type PlotHead,
   type PlotRoom,
   type PlotRow,
+  type PlotSplit,
+  splitOf,
   toneOf,
 } from "@mixto/widgets-kit/plot-columns";
-import type { SeriesPart } from "@mixto/widgets-kit/series";
+import type { MarginsChoice, SeriesPart } from "@mixto/widgets-kit/series";
 import type { Differences } from "./options";
 
 /** A measure of the result, row by row. */
@@ -250,6 +251,8 @@ export interface FiguresAsked {
   readonly form: ValueForm;
   readonly keys: readonly unknown[];
   readonly axis: WidgetColumn | undefined;
+  /** What a person wrote for the names and for what is after the last column. */
+  readonly margins: Pick<MarginsChoice, "left" | "right">;
 }
 
 /** The texts of the rows, in the language of the screen. */
@@ -262,7 +265,7 @@ export interface FigureTexts {
 }
 
 export interface FiguresView {
-  readonly name: ReturnType<typeof nameWidth>;
+  readonly split: PlotSplit;
   readonly groups: readonly ColumnGroup[];
   readonly heads: readonly PlotHead[];
   readonly corner: string | null;
@@ -458,18 +461,22 @@ export function figuresView(
   const gathers = lines.every((line) => canGather(line.column));
   // The names do not depend on how many rows go together: they are measured with any of them.
   const all = rows(keys.map((_, at) => ({ from: at, to: at })));
-  const width = nameWidth(room, [
-    ...[...all.above, ...all.below].map(
-      ({ name, unit, swatch }) => `${swatch ? "—— " : ""}${name}${unit ? ` ${unit}` : ""}`,
-    ),
-    ...beside,
-  ]);
+  const split = splitOf(
+    room,
+    [
+      ...[...all.above, ...all.below].map(
+        ({ name, unit, swatch }) => `${swatch ? "—— " : ""}${name}${unit ? ` ${unit}` : ""}`,
+      ),
+      ...beside,
+    ],
+    asked.margins,
+  );
   const headsIn = (given: readonly ColumnGroup[], piled: boolean) =>
     headsOf(asked, given, write, locale, daily, piled);
   const fitted = (piled: boolean) =>
     fitGroups({
       count: keys.length,
-      width: room.width - width.start,
+      width: room.width - split.start - split.end,
       sizes: sizesOf(daily, gathers, asked.columnDays, keys.length),
       widest: (given) => {
         const { above, below } = rows(given);
@@ -486,5 +493,5 @@ export function figuresView(
   const inOneLine = fitted(false);
   const groups = inOneLine ?? fitted(true);
   if (!groups) return null;
-  return { name: width, groups, ...headsIn(groups, inOneLine === null), ...rows(groups) };
+  return { split, groups, ...headsIn(groups, inOneLine === null), ...rows(groups) };
 }

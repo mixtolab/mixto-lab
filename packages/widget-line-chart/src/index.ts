@@ -31,6 +31,9 @@ import {
   LINE_LOOK_OPTION_LABELS,
   LINE_LOOK_OPTIONS,
   LINE_LOOK_VALUE_LABELS,
+  MARGIN_OPTION_LABELS,
+  MARGIN_OPTIONS,
+  MARGIN_VALUE_LABELS,
   MARK_OPTION_LABELS,
   MARK_OPTIONS,
   MARK_VALUE_LABELS,
@@ -279,6 +282,8 @@ const V6_FIELDS = {
   showCard: z.boolean().default(true),
   showRank: z.boolean().default(true),
   ...AXES_OPTIONS,
+  showStart: z.boolean().default(true),
+  ...MARGIN_OPTIONS,
   ...LINE_LOOK_OPTIONS,
 };
 
@@ -304,6 +309,11 @@ const v6: WidgetVersion = {
     axisStart: t("Dónde empieza el eje de valores", "Where the value axis starts"),
     ...CHANGE_OPTION_LABELS,
     ...AXES_OPTION_LABELS,
+    showStart: t(
+      "Señalar el cero, o decir dónde empieza el eje si no es en cero",
+      "Mark zero, or say where the axis starts if it is not at zero",
+    ),
+    ...MARGIN_OPTION_LABELS,
     ...LINE_LOOK_OPTION_LABELS,
     figures: t("Dónde van las cifras", "Where the figures go"),
     headline: t("Cifra principal", "Main figure"),
@@ -346,6 +356,7 @@ const v6: WidgetVersion = {
   valueLabels: {
     ...v5.valueLabels,
     ...LINE_LOOK_VALUE_LABELS,
+    ...MARGIN_VALUE_LABELS,
     area: {
       auto: t("Automático: si parte en cero", "Automatic: if it starts at zero"),
       none: t("Ninguno", "None"),
@@ -424,6 +435,7 @@ const v6: WidgetVersion = {
           "axisMin",
           "axisMax",
           "axisStart",
+          "showStart",
           "valueTitle",
           "showCategories",
           "categoryTitle",
@@ -441,6 +453,10 @@ const v6: WidgetVersion = {
           "showLegend",
           "endValues",
         ],
+      },
+      {
+        label: t("Espacio alrededor del dibujo", "Room around the drawing"),
+        options: ["marginTop", "marginBottom", "marginLeft", "marginRight"],
       },
       ...v5.panel.sections
         .filter(({ options }) => options.includes("format"))
@@ -464,6 +480,11 @@ const v6: WidgetVersion = {
       shade: t("Distinguir días", "Tell days apart"),
       judgeOpenPeriod: t("También con el período en curso", "Also while the period is open"),
       axisStart: t("Dónde empieza", "Where it starts"),
+      showStart: t("Señalar el cero o el inicio", "Mark zero or the start"),
+      marginTop: t("Arriba", "Above"),
+      marginBottom: t("Abajo", "Below"),
+      marginLeft: t("A la izquierda", "At the left"),
+      marginRight: t("A la derecha", "At the right"),
       axisMin: t("Mínimo", "Minimum"),
       axisMax: t("Máximo", "Maximum"),
       valueTitle: t("Título del eje de valores", "Value axis title"),
@@ -496,6 +517,7 @@ const v6: WidgetVersion = {
         { option: "area", is: ["auto", "none", "filled"] },
         { option: "axisMin", is: null },
       ],
+      showStart: TABLE,
       valueTitle: AXIS,
       areaStrength: { option: "area", is: ["auto", "filled", "stacked"] },
       endValues: { option: "figures", is: ["axis", "none"] },
