@@ -336,3 +336,8 @@ exhausted: the list of classes above ("5xx `unavailable`") applies to a 5xx with
 How the service address is joined with a path, and what happens with a `//` in the address, is covered
 by [ADR 0155](0155-a-single-slash-between-service-address-and-path.md): an address without a path built
 `//ruta`.
+
+## Note of 2026-12-31
+
+A `Retry-After` counts only if it is whole seconds or an HTTP date (RFC 9110). Any other value is as
+if there were none: a 429 waits its own time before asking again, and a 503 is `unavailable`.
