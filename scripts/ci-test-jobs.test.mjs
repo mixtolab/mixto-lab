@@ -5,10 +5,12 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, matchesGlob } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
+import { packagesWithVitest } from "./compuerta/ejecutar.mjs";
+import { isNodeTest } from "./compuerta/lado-de-pruebas.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const TURBO = join(ROOT, "node_modules", ".bin", "turbo");
@@ -98,6 +100,72 @@ describe("the parts of the suite add up to `pnpm test`", () => {
   });
 });
 
+// On a pull request and in the queue the suite does not run (ADR 0357): these hold what makes the gate
+// run the same tests.
+describe("the gate runs everything that the suite would", () => {
+  const manifestOf = (folder) =>
+    JSON.parse(readFileSync(join(ROOT, folder, "package.json"), "utf8"));
+
+  it("the gate finds every package that `pnpm test` tests", () => {
+    assert.deepEqual(
+      packagesWithVitest(ROOT)
+        .map((folder) => manifestOf(folder).name)
+        .sort(),
+      packagesOf([]).sort(),
+    );
+  });
+
+  // The gate takes the steps before vitest from the script, and runs vitest on its own: an option
+  // said there would be lost.
+  it("no package says to vitest, nor around it, something the gate would not do", () => {
+    for (const folder of packagesWithVitest(ROOT)) {
+      const { scripts } = manifestOf(folder);
+      assert.match(
+        scripts.test,
+        /^(node [\w./-]+( [\w./-]+)* && )*vitest run( --passWithNoTests)?$/,
+        folder,
+      );
+      assert.deepEqual([scripts.pretest, scripts.posttest], [undefined, undefined], folder);
+    }
+  });
+
+  it("the gate takes as script tests the same files as `pnpm test`", () => {
+    const { test } = manifestOf(".").scripts;
+    const globs = test.split(" && ")[0].slice("node --test ".length).split(" ");
+    const tracked = execFileSync("git", ["ls-files"], { cwd: ROOT, encoding: "utf8" }).split("\n");
+    const run = tracked.filter((file) => globs.some((glob) => matchesGlob(file, glob)));
+    assert.ok(run.length > 20);
+    assert.deepEqual(run, tracked.filter(isNodeTest));
+  });
+
+  it("the conformance command still runs on every pull request", () => {
+    const step = job("gate-part")
+      .split(/^ {6}- /m)
+      .find((s) => /run: pnpm conformance:connectors$/m.test(s));
+    assert.ok(step, "no step of the gate runs it");
+    const only = Number(/^ {8}if: matrix\.part == (\d+)$/m.exec(step)?.[1]);
+    const parts = JSON.parse(/^ {8}part: (\[.+\])$/m.exec(job("gate-part"))?.[1] ?? "[]");
+    assert.ok(parts.includes(only), `there is no part ${only}`);
+  });
+
+  it("is red, not skipped, on a base that has no gate", () => {
+    const step = job("gate")
+      .split(/^ {6}- /m)
+      .find((s) => s.startsWith("name: Test gate"));
+    const script = /^ {8}run: \|\n((?:(?: {10}.*)?\n?)+)/m.exec(step)?.[1].replace(/^ {10}/gm, "");
+    const folder = mkdtempSync(join(tmpdir(), "no-gate-"));
+    try {
+      writeFileSync(join(folder, "git"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+      const { status } = spawnSync("bash", ["-e", "-c", script], {
+        env: { PATH: `${folder}:${process.env.PATH}`, PR_BASE: "B", RUNNER_TEMP: folder },
+      });
+      assert.equal(status, 1);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("the walks run in parts", () => {
   it("each machine takes its share out of as many as there are", () => {
     const text = job("flows-part");
@@ -111,6 +179,56 @@ describe("the walks run in parts", () => {
       text,
       /run: pnpm --filter @mixto\/web test:e2e --shard=\$\{\{ matrix\.part \}\}\/\$\{\{ strategy\.job-total \}\}$/m,
     );
+  });
+
+  /** The steps of the job, each with the text that follows its `- `. */
+  const steps = () =>
+    job("flows-part")
+      .split(/^ {6}- /m)
+      .slice(1);
+
+  it("a change that cannot affect them installs and runs nothing", () => {
+    const all = steps();
+    const decision = all.findIndex((step) => /^ {8}id: decide$/m.test(step));
+    assert.ok(decision > 0, "there is no decision after the checkout");
+    assert.match(all[0], /fetch-depth: 0/);
+    for (const step of all.slice(decision + 1)) {
+      // The report of a failure is kept by whoever failed.
+      if (step.startsWith("name: Keep the report")) continue;
+      assert.match(step, /^ {8}if: steps\.decide\.outputs\.run == 'yes'$/m, step.split("\n")[0]);
+    }
+  });
+
+  /** What the decision writes, with a `node` that answers what it is told. */
+  function decided({ base, answer }) {
+    const step = steps().find((s) => /^ {8}id: decide$/m.test(s));
+    const script = /^ {8}run: \|\n((?:(?: {10}.*)?\n?)+)/m.exec(step)?.[1].replace(/^ {10}/gm, "");
+    const folder = mkdtempSync(join(tmpdir(), "walks-"));
+    try {
+      writeFileSync(join(folder, "node"), `#!/bin/sh\n${answer}\n`, { mode: 0o755 });
+      const output = join(folder, "output");
+      const { status } = spawnSync("bash", ["-e", "-c", script], {
+        env: {
+          PATH: `${folder}:${process.env.PATH}`,
+          GITHUB_OUTPUT: output,
+          PR_BASE: base,
+          PR_HEAD: "H",
+        },
+      });
+      assert.equal(status, 0);
+      return readFileSync(output, "utf8").trim();
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  }
+
+  it("only an exact `no` about a pull request leaves them out", () => {
+    assert.equal(decided({ base: "B", answer: "echo no" }), "run=no");
+    for (const answer of ["echo yes", "echo nope", "true", "exit 1", "echo no; echo no"]) {
+      assert.equal(decided({ base: "B", answer }), "run=yes", answer);
+    }
+    // A push to main carries no base: they run, whatever would be answered.
+    assert.equal(decided({ base: "", answer: "echo no" }), "run=yes");
   });
 
   it("`Flujos` waits for all of them and is green only if they are", () => {
@@ -133,8 +251,10 @@ describe("`Pruebas` is green only if everything is", () => {
   const script = scriptOf(text);
   const run = (env) =>
     spawnSync("bash", ["-e", "-c", script], { env: { PATH: process.env.PATH, ...env } }).status;
+  /** A pull request and the queue: the gate runs the tests and the suite does not (ADR 0357). */
   const green = {
-    SUITE: "success",
+    SUITE: "skipped",
+    SUITE_EXPECTED: "skipped",
     GATE_PART: "success",
     GATE: "success",
     GATE_EXPECTED: "success",
@@ -150,15 +270,24 @@ describe("`Pruebas` is green only if everything is", () => {
     assert.equal(run(green), 0);
     for (const name of ["SUITE", "GATE_PART", "GATE"]) {
       for (const result of ["failure", "cancelled", "skipped", ""]) {
+        if (name === "SUITE" && result === "skipped") continue;
         assert.notEqual(run({ ...green, [name]: result }), 0, `${name}=${result}`);
       }
     }
   });
 
   it("on a push to main the gate does not run, and the suite still counts", () => {
-    const push = { ...green, GATE_PART: "skipped", GATE: "skipped", GATE_EXPECTED: "skipped" };
+    const push = {
+      SUITE: "success",
+      SUITE_EXPECTED: "success",
+      GATE_PART: "skipped",
+      GATE: "skipped",
+      GATE_EXPECTED: "skipped",
+    };
     assert.equal(run(push), 0);
-    assert.notEqual(run({ ...push, SUITE: "failure" }), 0);
+    for (const result of ["failure", "cancelled", "skipped", ""]) {
+      assert.notEqual(run({ ...push, SUITE: result }), 0, result);
+    }
   });
 });
 
@@ -222,16 +351,20 @@ describe("which jobs run", () => {
     }
   });
 
-  it("on a pull request, all of them: there `reviewed` never answers", () => {
+  it("on a pull request all but the suite, whose tests the gate runs, and `reviewed`", () => {
     assert.deepEqual(
       running({ event: "pull_request" }),
-      names.filter((n) => n !== "reviewed"),
+      names.filter((n) => n !== "reviewed" && n !== "suite"),
     );
   });
 
-  it("in the merge queue with code not tested yet, all of them, the gate too", () => {
+  it("in the merge queue with code not tested yet, the same ones, after asking", () => {
     for (const same of ["no", "", undefined]) {
-      assert.deepEqual(running({ event: "merge_group", same }), names, `same=${same}`);
+      assert.deepEqual(
+        running({ event: "merge_group", same }),
+        names.filter((n) => n !== "suite"),
+        `same=${same}`,
+      );
     }
   });
 
@@ -289,7 +422,7 @@ describe("which jobs run", () => {
     const others = names.filter((n) => n !== "reviewed" && n !== "tested");
     assert.deepEqual(needsOf("tested"), others);
     for (const event of ["pull_request", "merge_group"]) {
-      for (const name of others) {
+      for (const name of others.filter((n) => n !== "suite")) {
         for (const result of ["failure", "cancelled", "skipped"]) {
           const ran = running({ event, ended: { [name]: result } });
           assert.ok(!ran.includes("tested"), `${event}: ${name}=${result}`);
@@ -338,20 +471,25 @@ describe("each event says what is compared with what", () => {
 
   it("the base and the head, also in the merge queue", () => {
     const base = { pull_request: "B", merge_group: "B", push: "" };
-    for (const name of ["gate-part", "gate", "migrations", "image"]) {
+    for (const name of ["gate-part", "gate", "migrations", "image", "flows-part"]) {
       for (const values of valuesOf(name, "PR_BASE")) assert.deepEqual(values, base, name);
     }
-    assert.deepEqual(valuesOf("image", "PR_HEAD"), [
-      { pull_request: "H", merge_group: "H", push: "" },
-    ]);
+    for (const name of ["image", "flows-part"]) {
+      assert.deepEqual(valuesOf(name, "PR_HEAD"), [
+        { pull_request: "H", merge_group: "H", push: "" },
+      ]);
+    }
     const all = (value) => ({ pull_request: value, merge_group: value, push: value });
     assert.deepEqual(valuesOf("agnostic", "DESDE"), [all("B")]);
     assert.deepEqual(valuesOf("agnostic", "HASTA"), [all("H")]);
   });
 
-  it("the gate is expected wherever there is a pull request to judge", () => {
+  it("the gate is expected wherever there is a pull request to judge, and the suite elsewhere", () => {
     assert.deepEqual(valuesOf("test", "GATE_EXPECTED"), [
       { pull_request: "success", merge_group: "success", push: "skipped" },
+    ]);
+    assert.deepEqual(valuesOf("test", "SUITE_EXPECTED"), [
+      { pull_request: "skipped", merge_group: "skipped", push: "success" },
     ]);
   });
 

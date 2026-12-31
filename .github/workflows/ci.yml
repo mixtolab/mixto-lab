@@ -61,7 +61,7 @@ jobs:
           # With the history: the last step looks at the commits of the PR or of the push.
           fetch-depth: 0
       # Neither check uses a dependency of the repo, so nothing is installed. The tests of `scripts/`
-      # run in `suite`, once (ADR 0316).
+      # run once, in the gate or, on a push to main, in `suite` (ADR 0357).
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
@@ -138,12 +138,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
 
-  # The tests, on several machines at once (ADR 0301). `Pruebas`, at the end, is the check that main
-  # requires: it is green only if every one of these is.
+  # The tests, on several machines at once (ADR 0301), on a push to main whose code no run tested.
+  # On a pull request and in the queue the gate runs every one of them, with stricter rules, so they
+  # are not run a second time here (ADR 0357).
   suite:
     name: "Suite: ${{ matrix.part }}"
     needs: reviewed
-    if: ${{ !cancelled() && needs.reviewed.outputs.same != 'yes' }}
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.reviewed.outputs.same != 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -234,7 +235,7 @@ jobs:
       pull-requests: read
     strategy:
       matrix:
-        part: [1, 2, 3, 4, 5, 6]
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
     env: *test-env
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -301,6 +302,12 @@ jobs:
           path: ${{ runner.temp }}/parts
           if-no-files-found: ignore
           retention-days: 1
+      # The command that the author of a connector runs, on every connector (ADR 0044). The test of
+      # each connector makes the same checks in the gate; this one watches the command itself. On a
+      # push to main it runs in `suite` (ADR 0357).
+      - name: The conformance command, on every connector
+        if: matrix.part == 1
+        run: pnpm conformance:connectors
 
   gate:
     name: Compuerta
@@ -353,9 +360,10 @@ jobs:
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
+          # The gate is what runs the tests of a pull request: without it nothing did, and that is red.
           if ! git cat-file -e "$PR_BASE:scripts/compuerta/lanzador.sh" 2>/dev/null; then
-            echo "main does not carry the test gate yet: it does not run."
-            exit 0
+            echo "::error::The base does not carry the test gate: no test of this pull request ran."
+            exit 1
           fi
           git show "$PR_BASE:scripts/compuerta/lanzador.sh" > "$RUNNER_TEMP/lanzador.sh"
           # The gate that runs is main's and it rejects a service it does not know: it is given the
@@ -384,11 +392,13 @@ jobs:
           SUITE: ${{ needs.suite.result }}
           GATE_PART: ${{ needs.gate-part.result }}
           GATE: ${{ needs.gate.result }}
-          # On a push to main there is no pull request to judge, and the gate does not run.
+          # The tests run once (ADR 0357): in the gate where there is a pull request to judge, and in
+          # the suite on a push to main, where there is none.
+          SUITE_EXPECTED: ${{ github.event_name == 'push' && 'success' || 'skipped' }}
           GATE_EXPECTED: ${{ github.event_name == 'push' && 'skipped' || 'success' }}
         run: |
-          echo "suite: $SUITE; gate parts: $GATE_PART; gate: $GATE (expected: $GATE_EXPECTED)"
-          [ "$SUITE" = "success" ] && [ "$GATE_PART" = "$GATE_EXPECTED" ] && [ "$GATE" = "$GATE_EXPECTED" ]
+          echo "suite: $SUITE (expected: $SUITE_EXPECTED); gate parts: $GATE_PART; gate: $GATE (expected: $GATE_EXPECTED)"
+          [ "$SUITE" = "$SUITE_EXPECTED" ] && [ "$GATE_PART" = "$GATE_EXPECTED" ] && [ "$GATE" = "$GATE_EXPECTED" ]
 
   build:
     name: Build
@@ -503,8 +513,11 @@ jobs:
         if: steps.decide.outputs.run == 'yes'
         run: node --test deploy/server/image-connectors.test.mjs
 
-  # The walks, on three machines (ADR 0301). They can be split because each one starts with an empty
-  # installation. `Flujos`, at the end, is the check that main requires.
+  # The walks, on four machines (ADR 0301 and 0357). They can be split because each one starts with an
+  # empty installation. `Flujos`, at the end, is the check that main requires.
+  #
+  # A change that cannot affect them does not run them: each part says so and stays green, like the
+  # image (`scripts/walks-affected.mjs`). On a push to main whose code no run tested they always run.
   flows-part:
     name: "Flujos: parte ${{ matrix.part }}"
     needs: reviewed
@@ -515,7 +528,7 @@ jobs:
       # A failure in one does not hide what the others have to say.
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4]
     env:
       FLOWS_ADMIN_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
       TEST_REDIS_URL: redis://localhost:6379
@@ -531,26 +544,51 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          # The script compares the base with the tip: it needs both commits.
+          fetch-depth: 0
+      # With the Node the machine brings, to answer before installing anything. Anything that is not
+      # exactly `no` runs the walks.
+      - name: Can the change affect the walks?
+        id: decide
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: |
+          # On a push to main there is no pull request, and they run.
+          if [ -n "$PR_BASE" ] && [ "$(node scripts/walks-affected.mjs "$PR_BASE" "$PR_HEAD" || true)" = "no" ]; then
+            echo "run=no" >> "$GITHUB_OUTPUT"
+            echo "Nothing that changed can affect the walks: they do not run."
+          else
+            echo "run=yes" >> "$GITHUB_OUTPUT"
+          fi
       # In the background, while the job installs (ADR 0316).
       - name: Start the services
+        if: steps.decide.outputs.run == 'yes'
         run: scripts/ci-services.sh start postgres redis s3
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        if: steps.decide.outputs.run == 'yes'
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: steps.decide.outputs.run == 'yes'
         with:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+        if: steps.decide.outputs.run == 'yes'
       # The walks use the test widgets: only this build carries them (ADR 0166).
       - run: pnpm build
+        if: steps.decide.outputs.run == 'yes'
         env:
           MIXTO_BUILD_TEST_WIDGETS: "1"
       # The browser runs in Playwright's official image, pinned: the reference screenshots are
       # compared against what that image draws and not the machine of the day (ADR 0260).
       - name: Start the test browser
+        if: steps.decide.outputs.run == 'yes'
         run: node scripts/e2e-browser.mjs
       - name: Wait for the services
+        if: steps.decide.outputs.run == 'yes'
         run: scripts/ci-services.sh wait
       - name: End-to-end walks
+        if: steps.decide.outputs.run == 'yes'
         run: pnpm --filter @mixto/web test:e2e --shard=${{ matrix.part }}/${{ strategy.job-total }}
       - name: Keep the report if something fails
         if: failure()
@@ -603,7 +641,7 @@ jobs:
       && needs.lint.result == 'success'
       && needs.supply.result == 'success'
       && needs.typecheck.result == 'success'
-      && needs.suite.result == 'success'
+      && needs.suite.result == 'skipped'
       && needs.gate-part.result == 'success'
       && needs.gate.result == 'success'
       && needs.test.result == 'success'
