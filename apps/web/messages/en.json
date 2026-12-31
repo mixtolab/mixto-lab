@@ -1540,7 +1540,7 @@
         "draft": "only in your draft",
         "absent": "not in the published version",
         "added": "added by name",
-        "adjusted": "the source may deliver it under another name",
+        "byPosition": "if the source gives it no name, the class follows its position",
         "repeated": "{count, plural, other {appears # times: the class applies to all of them}}",
         "unsaved": "not saved"
       },

@@ -47,6 +47,22 @@ function cutText(text: string, max: number): string {
   return text.slice(0, splitsPair ? max - 1 : max);
 }
 
+/** Why a name is not stored as the source gave it, or `null` if it is. */
+function columnNameAdjustment(name: string): ColumnNameAdjustment | null {
+  if (name.trim() === "") return "empty";
+  return name.length > DATASET_COLUMN_NAME_MAX_LENGTH ? "too_long" : null;
+}
+
+/**
+ * The name under which a dataset stores the column that the source delivers as `name` at
+ * `position` (from 0). It is the name an access policy knows it by (ADR 0349).
+ */
+export function storedColumnName(name: string, position: number): string {
+  const reason = columnNameAdjustment(name);
+  if (reason === "empty") return `${UNNAMED_COLUMN_PREFIX}${position + 1}`;
+  return reason === "too_long" ? cutText(name, DATASET_COLUMN_NAME_MAX_LENGTH) : name;
+}
+
 /**
  * Leaves the columns of a result the way they are stored. Rules (ADR 0038):
  * - An empty name, or one of only spaces, becomes `column_<position>` (the position counts from 1).
@@ -63,15 +79,9 @@ export function normalizeResultColumns(
   if (measured.length > DATASET_MAX_COLUMNS) return null;
   const adjusted: NormalizedColumns["adjusted"] = [];
   const columns = measured.map((column, position) => {
-    let name = column.name;
-    if (name.trim() === "") {
-      adjusted.push({ position, reason: "empty" });
-      name = `${UNNAMED_COLUMN_PREFIX}${position + 1}`;
-    } else if (name.length > DATASET_COLUMN_NAME_MAX_LENGTH) {
-      adjusted.push({ position, reason: "too_long" });
-      name = cutText(name, DATASET_COLUMN_NAME_MAX_LENGTH);
-    }
-    return plainColumn(name, column.type);
+    const reason = columnNameAdjustment(column.name);
+    if (reason !== null) adjusted.push({ position, reason });
+    return plainColumn(storedColumnName(column.name, position), column.type);
   });
   return { columns, adjusted };
 }

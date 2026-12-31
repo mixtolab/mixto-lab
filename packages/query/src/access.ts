@@ -17,7 +17,13 @@
  * does not stay silently unprotected.
  */
 import type { ColumnInfo, CommonType, Row } from "@mixto/connectors";
-import { type AccessDecision, AppError, rowFilterTest, type UserAttributeType } from "@mixto/core";
+import {
+  type AccessDecision,
+  AppError,
+  rowFilterTest,
+  storedColumnName,
+  type UserAttributeType,
+} from "@mixto/core";
 
 /** A column of the result. `masked` goes only on those that arrive empty because of their class. */
 export interface ResultColumn extends ColumnInfo {
@@ -67,8 +73,13 @@ export interface AccessGate {
  * Builds the gate for a result with these columns. Throws `access_policy_not_applicable` if the
  * policy cannot be applied whole.
  *
- * A column is looked up by its exact name. If the result brings two with the same name, the rule
- * holds for both: a row passes only if it passes in both, and both are emptied or removed.
+ * A column is looked up by its exact name and by the name its dataset stores it under
+ * (`storedColumnName`), which differs for a column without a name or with a very long one. If two
+ * columns answer to a name, the rule holds for both: a row passes only if it passes in both, and
+ * both are emptied or removed.
+ *
+ * A column without a name that comes out after a removed one takes its stored name: that name says
+ * its place in the source, and whoever reads the result could not work it out any more.
  */
 export function openAccessGate(
   decision: AccessDecision,
@@ -76,9 +87,11 @@ export function openAccessGate(
 ): AccessGate {
   const positions = new Map<string, number[]>();
   columns.forEach((column, index) => {
-    const found = positions.get(column.name);
-    if (found === undefined) positions.set(column.name, [index]);
-    else found.push(index);
+    for (const name of new Set([column.name, storedColumnName(column.name, index)])) {
+      const found = positions.get(name);
+      if (found === undefined) positions.set(name, [index]);
+      else found.push(index);
+    }
   });
 
   // What the decision uses has to be there, whether `required` declares it or not. The decision
@@ -119,8 +132,10 @@ export function openAccessGate(
   const readsRows = decision.rows.kind !== "none";
 
   return {
-    columns: kept.map((index): ResultColumn => {
-      const column = columns[index] ?? { name: "", type: "text" };
+    columns: kept.map((index, place): ResultColumn => {
+      const source = columns[index] ?? { name: "", type: "text" };
+      const moved = place !== index && source.name.trim() === "";
+      const column = moved ? { ...source, name: storedColumnName(source.name, index) } : source;
       return masked.has(index) ? { ...column, nullable: true, masked: true } : column;
     }),
     readsRows,

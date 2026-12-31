@@ -4,9 +4,11 @@ import {
   datasetSchemaChangeDocument,
   mergeMeasuredColumns,
   normalizeResultColumns,
+  storedColumnName,
 } from "./dataset-schema";
 import {
   checkDatasetDefinition,
+  DATASET_COLUMN_NAME_MAX_LENGTH,
   DATASET_MAX_COLUMNS,
   datasetDefinitionDocument,
   emptyDatasetDefinition,
@@ -218,5 +220,25 @@ describe("compareResultSchemas", () => {
       changes,
     });
     expect(datasetSchemaChangeDocument.parse(doc).value.changes).toEqual(changes);
+  });
+});
+
+describe("el nombre con que un dataset guarda una columna (ADR 0349)", () => {
+  it("es el de `normalizeResultColumns`, y aplicarlo otra vez no lo cambia", () => {
+    const long = "l".repeat(DATASET_COLUMN_NAME_MAX_LENGTH);
+    const names = ["id", " con espacios ", "", "   ", long, `${long}x`, `${long.slice(1)}😀`];
+    const stored = names.map(storedColumnName);
+    expect(stored).toEqual([
+      "id",
+      " con espacios ",
+      "column_3",
+      "column_4",
+      long,
+      long,
+      long.slice(1),
+    ]);
+    expect(stored.map(storedColumnName)).toEqual(stored);
+    const measured = names.map((name) => ({ name, type: "text" as const }));
+    expect(normalizeResultColumns(measured)?.columns.map((column) => column.name)).toEqual(stored);
   });
 });

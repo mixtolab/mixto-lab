@@ -428,8 +428,8 @@ export function AccessForm({
                     {row.origin === "added" ? (
                       <StatusChip tone="neutral">{t("flags.added")}</StatusChip>
                     ) : null}
-                    {row.adjusted ? (
-                      <StatusChip tone="warning">{t("flags.adjusted")}</StatusChip>
+                    {row.byPosition ? (
+                      <StatusChip tone="warning">{t("flags.byPosition")}</StatusChip>
                     ) : null}
                     {row.times > 1 ? (
                       <StatusChip tone="neutral">

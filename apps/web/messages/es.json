@@ -1540,7 +1540,7 @@
         "draft": "solo en tu borrador",
         "absent": "no está en la versión publicada",
         "added": "agregada por nombre",
-        "adjusted": "la fuente puede entregarla con otro nombre",
+        "byPosition": "si la fuente no le pone nombre, la clase sigue su posición",
         "repeated": "{count, plural, other {aparece # veces: la clase vale para todas}}",
         "unsaved": "sin guardar"
       },

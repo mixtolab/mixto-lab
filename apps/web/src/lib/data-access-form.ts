@@ -5,7 +5,6 @@
  */
 import {
   type ColumnClass,
-  DATASET_COLUMN_NAME_MAX_LENGTH,
   DATASET_MAX_COLUMN_CLASSES,
   type DatasetColumnType,
   isAccessColumnName,
@@ -35,7 +34,7 @@ export interface AccessRow {
    * the dataset gave it another. The policy looks for the name the source delivers, so a class on
    * this name may not match.
    */
-  adjusted: boolean;
+  byPosition: boolean;
   /** The saved class. */
   stored: ColumnClass;
   /** The class chosen on screen. */
@@ -84,10 +83,9 @@ export const EMPTY_ACCESS_DRAFT: AccessDraft = {
   saving: false,
 };
 
-/** Could this name have come from an adjustment on saving the columns? It depends on its place. */
-const mayBeAdjusted = (name: string, position: number): boolean =>
-  name === `${UNNAMED_COLUMN_PREFIX}${position + 1}` ||
-  name.length >= DATASET_COLUMN_NAME_MAX_LENGTH;
+/** Could this be the name of a column the source did not name? Then it says its place. */
+const mayFollowPosition = (name: string, position: number): boolean =>
+  name === `${UNNAMED_COLUMN_PREFIX}${position + 1}`;
 
 /**
  * The rows of the list, without repeating a name: first those of the published version in its
@@ -106,7 +104,7 @@ export function accessRows(state: AccessFormState): AccessRow[] {
       // count.
       if (found.origin === origin) {
         found.times += 1;
-        found.adjusted ||= mayBeAdjusted(column.name, position);
+        found.byPosition ||= mayFollowPosition(column.name, position);
       }
       return;
     }
@@ -116,7 +114,7 @@ export function accessRows(state: AccessFormState): AccessRow[] {
       label: column.label,
       origin,
       times: 1,
-      adjusted: mayBeAdjusted(column.name, position),
+      byPosition: mayFollowPosition(column.name, position),
       stored: stored.get(column.name) ?? "normal",
       chosen: "normal",
     });
@@ -135,7 +133,7 @@ export function accessRows(state: AccessFormState): AccessRow[] {
       label: null,
       origin,
       times: 1,
-      adjusted: false,
+      byPosition: false,
       stored: stored.get(column) ?? "normal",
       chosen: "normal",
     });
@@ -219,9 +217,7 @@ export function confirmationOf(
       : rows
           .filter(
             (row) =>
-              row.stored === "normal" &&
-              row.chosen !== "normal" &&
-              (row.origin !== "published" || row.adjusted),
+              row.stored === "normal" && row.chosen !== "normal" && row.origin !== "published",
           )
           .map((row) => row.name);
   return firstProtection || unconfirmed.length > 0 ? { firstProtection, unconfirmed } : null;

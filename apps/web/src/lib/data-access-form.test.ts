@@ -101,7 +101,7 @@ describe("las filas de la lista", () => {
     ]);
   });
 
-  it("marca los nombres que pudieron ajustarse al guardar las columnas", () => {
+  it("marca las columnas cuya clase sigue la posición: las del nombre que se pone a una sin nombre", () => {
     const long = "x".repeat(DATASET_COLUMN_NAME_MAX_LENGTH);
     const rows = accessRows(
       stateOf(
@@ -120,7 +120,7 @@ describe("las filas de la lista", () => {
         }),
       ),
     );
-    expect(rows.map((row) => row.adjusted)).toEqual([false, true, false, true]);
+    expect(rows.map((row) => row.byPosition)).toEqual([false, true, false, false]);
   });
 
   it("sin versión publicada, o sin saber sus columnas, la lista sale del borrador", () => {
@@ -221,15 +221,12 @@ describe("lo que se avisa antes de guardar", () => {
     });
   });
 
-  it("una columna cuyo nombre pudo ajustarse, o una versión publicada sin columnas conocidas", () => {
+  it("una columna sin nombre en la fuente se marca sin confirmar; con columnas desconocidas, no", () => {
     const adjusted = sheetOf({
       governed: true,
       published: { number: 1, columns: [col(`${UNNAMED_COLUMN_PREFIX}1`)] },
     });
-    expect(confirmationOf(adjusted, choose(`${UNNAMED_COLUMN_PREFIX}1`, adjusted))).toEqual({
-      firstProtection: false,
-      unconfirmed: [`${UNNAMED_COLUMN_PREFIX}1`],
-    });
+    expect(confirmationOf(adjusted, choose(`${UNNAMED_COLUMN_PREFIX}1`, adjusted))).toBeNull();
     const unknown = sheetOf({ governed: true, published: { number: 1, columns: null } });
     const rows = choose("monto", unknown, { draftColumns: [col("monto")] });
     expect(confirmationOf(unknown, rows)?.unconfirmed).toEqual(["monto"]);

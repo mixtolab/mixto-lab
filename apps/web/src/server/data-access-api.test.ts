@@ -457,12 +457,10 @@ describe("marcar y desmarcar una columna", () => {
     expect((await run(beto)).rows).toHaveLength(3);
   });
 
-  it("una columna que la fuente entrega sin nombre no se alcanza con el nombre que le pone el dataset", async () => {
-    // The dataset saves that column with a name of its own and the policy looks for the source's
-    // (ADR 0273, "What remains open"). Marking it fails closed: nobody receives anything, and it
-    // is fixed by unmarking or giving it an alias in the query.
+  it("una columna que la fuente entrega sin nombre se marca con el nombre que le pone el dataset", async () => {
     const saved = normalizeResultColumns(UNNAMED.columns)?.columns ?? [];
-    expect(saved.map((column) => column.name)).toEqual([`${UNNAMED_COLUMN_PREFIX}1`, "region"]);
+    const name = `${UNNAMED_COLUMN_PREFIX}1`;
+    expect(saved.map((column) => column.name)).toEqual([name, "region"]);
     const created = await createDataset({ db }, ana, {
       workspaceId,
       connectionId: shop,
@@ -471,22 +469,24 @@ describe("marcar y desmarcar una columna", () => {
       definition: { parameters: [], columns: saved, references: [], summaryOf: null },
     });
     await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
-    expect((await run(beto, created.id)).rows).toHaveLength(2);
 
-    const marked = await change(
-      ana,
-      NO_POLICY,
-      [{ column: `${UNNAMED_COLUMN_PREFIX}1`, class: "hidden" }],
-      created.id,
-    );
+    const marked = await change(ana, NO_POLICY, [{ column: name, class: "sensitive" }], created.id);
+    const masked = await run(beto, created.id);
+    expect(masked.columns[0]).toMatchObject({ masked: true });
+    expect(masked.rows).toEqual([
+      [null, "norte"],
+      [null, "sur"],
+    ]);
+    expect((await run(ana, created.id)).rows[0]).toEqual([2, "norte"]);
+
+    await change(ana, marked.revision, [{ column: name, class: "hidden" }], created.id);
     for (const actor of [ana, beto]) {
-      expect(toPublicError(await failure(run(actor, created.id)))).toMatchObject({
-        code: "conflict",
-        details: { reason: "access_policy_not_applicable", problem: "column_missing" },
-      });
+      const hidden = await run(actor, created.id);
+      expect(hidden.columns.map((column) => column.name)).toEqual(["region"]);
+      expect(hidden.rows).toEqual([["norte"], ["sur"]]);
     }
-    await change(ana, marked.revision, [], created.id);
-    expect((await run(beto, created.id)).rows).toHaveLength(2);
+    // The hidden column is not reported as one the source stopped delivering.
+    expect((await sheet(ana, created.id)).published?.columns).toHaveLength(2);
   });
 
   it("cada cambio deja su fila de auditoría con el antes y el después; uno que no cambia nada, ninguna", async () => {
