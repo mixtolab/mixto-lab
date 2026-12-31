@@ -30,6 +30,12 @@ Measured in three rounds of checks of 31-Dec (runs 52966079398, 52967527884 and 
 - **The walks do not run for a change that cannot affect them**: every changed file in `docs/`, a
   `*.md` of the root, `apps/desktop/` or `apps/chart-gallery/` (`scripts/walks-affected.mjs`). The
   four jobs stay and report green, as the image does. On a push to main they always run.
+- **`Pruebas` joins and judges the gate.** There is no `Compuerta` job: after the last part, one job
+  waits for a machine, not two.
+- **No job runs in a cancelled run.** `Pruebas`, `Flujos` and `Everything passed` said `always()`, so
+  GitHub ran them also in a run that a newer push had cancelled. They waited for a machine like any
+  other job, and the new run waited for the old one to end: 3 minutes 50 seconds in run
+  52973811716, 2 and a half in 52974402073. They say `!cancelled()`.
 - **The gate is red on a base that does not carry it.** It used to be green, which was harmless while
   the suite ran the tests anyway.
 
@@ -49,7 +55,8 @@ The gate is now the only place where the tests of a pull request run before it e
 copy, so a pull request cannot change what reviews it. `scripts/ci-test-jobs.test.mjs` adds what the
 second run gave without saying it: that the gate finds every package that `pnpm test` tests, that no
 `test` script says something the gate would not do, that it takes the same script tests, and that the
-conformance command has its step. `scripts/walks-affected.test.mjs` holds that nothing the web app is
+conformance command has its step; also that no job runs in a cancelled run and that the gate is only
+joined once its parts are green. `scripts/walks-affected.test.mjs` holds that nothing the web app is
 built from uses what the walks leave aside.
 
 What is lost: a second, independent run. A test that passes once by chance has one chance less of
@@ -72,11 +79,29 @@ replayed is 2 minutes short of what was measured: compare the rows with each oth
 Taking the second run out frees machines and little time: the time comes from splitting what ends
 last. Of the last 20 pull requests merged, the walks could not see one.
 
-To be measured in the first runs.
+## What was measured on GitHub
+
+The first round with 8 and 4 parts (run 52976006451), with three other pull requests running:
+
+|                                       | Before, three rounds | First round after |
+| ------------------------------------- | -------------------- | ----------------- |
+| Longest part of the gate (average)    | 9.4 (7.9)            | 7.6 (6.5)         |
+| Longest part of the walks (average)   | 9.8 (8.2)            | 8.1 (7.4)         |
+| Minutes of machine                    | 115 to 118           | 90                |
+| Minutes from the push until mergeable | 11.3 to 12.9         | 40.6              |
+
+The last row does not compare like with like: that round spent most of its time waiting for one of
+the 20 machines (the median job waited 8 minutes, the worst 23), and after the last part of the gate
+`Compuerta` waited 3 and a half minutes and then `Pruebas` 5 and a half. Hence the two decisions
+about waiting.
 
 ## Left out
 
 - **Running in the gate only the tests of what a change can reach.** It would cut what most changes
   wait for, and it changes what the gate demands (ADR 0119): it is the owner's decision.
+- **Under five minutes from the push until mergeable.** This does not get there. With 20 machines at
+  once, a few pull requests pushed together ask for more than there is, in whatever order; and alone,
+  the walks and the gate still take some nine minutes. It needs fewer tests for each change, more
+  machines at once, or both: the owner's decision.
 - **Weighing the tests again** (`scripts/compuerta/reparto.mjs`) so that the parts come out more even:
   it is code of the gate and counts from the next pull request on.
