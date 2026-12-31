@@ -2974,6 +2974,53 @@
     }
   },
   "pages": {
+    "changes": {
+      "button": "Changes",
+      "title": "Changes against version {number}, the published one",
+      "loading": "Comparing…",
+      "failed": "The published version could not be read.",
+      "retry": "Try again",
+      "invalid": "Fix the code to compare the page.",
+      "none": "Nothing changes against the published page.",
+      "unsaved": "It includes what you have not saved yet.",
+      "page": "The page changes its {parts}.",
+      "reordered": "The widgets come in another order in the code.",
+      "pageParts": {
+        "title": "title",
+        "description": "description",
+        "icon": "icon",
+        "settings": "settings"
+      },
+      "parts": {
+        "type": "type",
+        "title": "title",
+        "data": "data",
+        "settings": "options",
+        "place": "position or size",
+        "visibility": "when it is shown",
+        "clicks": "what a click does"
+      },
+      "widget": {
+        "added": "Added: {name}",
+        "removed": "Removed: {name}",
+        "changed": "Changed: {name} ({parts})"
+      },
+      "dataset": {
+        "added": "New dataset on the page: {name}",
+        "removed": "The page no longer uses the dataset {name}",
+        "changed": "The page reads another dataset as {name}"
+      },
+      "model": {
+        "added": "New data model on the page: {name}",
+        "removed": "The page no longer uses the data model {name}",
+        "changed": "The page reads another data model as {name}"
+      },
+      "variable": {
+        "added": "New filter value: {name}",
+        "removed": "Removed filter value: {name}",
+        "changed": "Changed filter value: {name}"
+      }
+    },
     "arrange": {
       "move": "Move {name}: drag, or use the arrow keys",
       "resize": "Resize {name}: drag, or use the arrow keys",

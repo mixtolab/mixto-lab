@@ -2974,6 +2974,53 @@
     }
   },
   "pages": {
+    "changes": {
+      "button": "Cambios",
+      "title": "Cambios frente a la versión {number}, la publicada",
+      "loading": "Comparando…",
+      "failed": "No se pudo leer la versión publicada.",
+      "retry": "Reintentar",
+      "invalid": "Corrige el código para comparar la página.",
+      "none": "Nada cambia frente a la página publicada.",
+      "unsaved": "Incluye lo que todavía no has guardado.",
+      "page": "La página cambia {parts}.",
+      "reordered": "Las piezas van en otro orden en el código.",
+      "pageParts": {
+        "title": "el título",
+        "description": "la descripción",
+        "icon": "el icono",
+        "settings": "los ajustes"
+      },
+      "parts": {
+        "type": "tipo",
+        "title": "título",
+        "data": "datos",
+        "settings": "opciones",
+        "place": "posición o tamaño",
+        "visibility": "cuándo se ve",
+        "clicks": "qué hace un clic"
+      },
+      "widget": {
+        "added": "Se agrega: {name}",
+        "removed": "Se quita: {name}",
+        "changed": "Cambia: {name} ({parts})"
+      },
+      "dataset": {
+        "added": "Dataset nuevo en la página: {name}",
+        "removed": "La página deja de usar el dataset {name}",
+        "changed": "La página lee otro dataset como {name}"
+      },
+      "model": {
+        "added": "Modelo de datos nuevo en la página: {name}",
+        "removed": "La página deja de usar el modelo de datos {name}",
+        "changed": "La página lee otro modelo de datos como {name}"
+      },
+      "variable": {
+        "added": "Valor de filtro nuevo: {name}",
+        "removed": "Se quita el valor de filtro: {name}",
+        "changed": "Cambia el valor de filtro: {name}"
+      }
+    },
     "arrange": {
       "move": "Mover {name}: arrastra o usa las flechas",
       "resize": "Cambiar el tamaño de {name}: arrastra o usa las flechas",

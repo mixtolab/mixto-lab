@@ -58,6 +58,7 @@ import { ComparisonNotes } from "./comparison-notes";
 import { FiltersPanel, useControlName } from "./filters-panel";
 import { type EditorJump, JsonEditor } from "./json-editor";
 import { PagePreview, type SavedPreview, usePagePreview } from "./page-preview";
+import { PublishedChanges } from "./published-changes";
 import { Segmented } from "./segmented";
 import { type VersionItem, VersionList } from "./version-list";
 import { WidgetFormulasPanel } from "./widget-formulas-panel";
@@ -129,6 +130,7 @@ export function PageEditor({
   const t = useTranslations("pages.editor");
   const side = useTranslations("pages.side");
   const gallery = useTranslations("pages.gallery");
+  const changesText = useTranslations("pages.changes");
   const router = useRouter();
   const client = useMemo(() => createPageClient(slug), [slug]);
   /** What is written and what can be undone of it: it only changes through `put`. */
@@ -169,7 +171,11 @@ export function PageEditor({
     () => !sameWritten(now.written, saved.written),
     [now.written, saved.written],
   );
-  const published = versions.find((v) => v.published)?.number ?? null;
+  const live = versions.find((v) => v.published) ?? null;
+  const published = live?.number ?? null;
+  /** There is something that publishing would change, or would once saved. */
+  const ahead = live !== null && (dirty || live.number !== saved.number);
+  const [comparing, setComparing] = useState(false);
   const publishable = review.kind === "checked" && review.check.publishable;
   const idle = useMemo(() => (document === null ? [] : idleControls(document)), [document]);
   const controlName = useControlName(sources.widgets);
@@ -564,6 +570,16 @@ export function PageEditor({
                 {t("open")}
               </Link>
             )}
+            {ahead ? (
+              <button
+                type="button"
+                className={`${buttonSecondary} shadow-raised`}
+                aria-expanded={comparing}
+                onClick={() => setComparing((open) => !open)}
+              >
+                {changesText("button")}
+              </button>
+            ) : null}
             <span className="flex">
               {(
                 [
@@ -651,6 +667,18 @@ export function PageEditor({
           }
         />
       )}
+      {ahead && comparing ? (
+        <PublishedChanges
+          client={client}
+          pageId={page.id}
+          version={live}
+          written={now.written}
+          unsaved={dirty}
+          widgets={sources.widgets}
+          datasets={sources.datasets}
+          models={models}
+        />
+      ) : null}
       {idle.map((control) => (
         <Notice
           key={control.id}
