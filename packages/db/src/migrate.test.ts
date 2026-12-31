@@ -592,8 +592,10 @@ describe("el turno de las migraciones", () => {
           `insert into drizzle.__drizzle_migrations (hash, created_at)
            select hash, created_at from drizzle.__drizzle_migrations order by id desc limit 1`,
         );
+        const twice = (await journalOf(repeated.db)).at(-1)?.created_at;
         await expect(runMigrations(repeated.db, extra.folder)).rejects.toMatchObject({
-          code: "23505",
+          name: "MigrationJournalError",
+          problems: [{ kind: "repeated", tag: EXPECTED.at(-1)?.tag, createdAt: twice, times: 2 }],
         });
         expect(await tableExists(repeated.db, "mixto_prueba_una_mas")).toBe(false);
         expect((await journalOf(repeated.db)).length).toBe(MIGRATIONS.length + 1);

@@ -49,7 +49,17 @@ if (runMode === "serverless") {
     // server): only its class and code.
     const logger = createLogger();
     if (isAppError(error)) {
-      logger.error("app.migrations_mismatch", { error: error.name });
+      // "Does not match" only when it was compared: whoever watches the log acts differently on
+      // a database of another version than on one that could not be read.
+      if (error.name === "MigrationJournalError") {
+        logger.error("app.migrations_mismatch", { error: error.name });
+      } else {
+        const { code } = error.details;
+        logger.error("app.migrations_check_failed", {
+          error: error.name,
+          ...(typeof code === "string" ? { errorCode: code } : {}),
+        });
+      }
       process.stderr.write(`${error.message}\n`);
     } else {
       logger.error("app.migrations_check_failed", unexpectedErrorFields(error));
@@ -72,6 +82,6 @@ function unexpectedErrorFields(error: unknown): { errorClass?: string; errorCode
     fields.errorClass = constructorName;
   }
   const code: unknown = "code" in error ? error.code : undefined;
-  if (typeof code === "string" && /^[0-9A-Z_]{3,40}$/.test(code)) fields.errorCode = code;
+  if (typeof code === "string" && /^[0-9A-Z_]{3,48}$/.test(code)) fields.errorCode = code;
   return fields;
 }

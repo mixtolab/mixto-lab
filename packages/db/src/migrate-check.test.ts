@@ -299,6 +299,23 @@ describe("lo que dice la comprobación no trae secretos ni la dirección de la b
     DB_TIMEOUT_MS,
   );
 
+  it.each(["DEPTH_ZERO_SELF_SIGNED_CERT", "UNABLE_TO_GET_ISSUER_CERT_LOCALLY"])(
+    "keeps the TLS code %s, which says what is wrong with the certificate",
+    async (code) => {
+      const failure = Object.assign(new Error("certificate of db.internal"), { code });
+      const error = await checkMigrations({
+        query: (() => Promise.reject(failure)) as Pool["query"],
+      }).then(
+        () => undefined,
+        (thrown: unknown) => thrown,
+      );
+      expect(error).toBeInstanceOf(MigrationCheckError);
+      if (!(error instanceof MigrationCheckError)) throw new Error("unreachable");
+      expect(error.details).toEqual({ code });
+      expect(error.message).not.toContain("db.internal");
+    },
+  );
+
   it("si los archivos de migraciones no están, no comprueba y no dice la ruta", async () => {
     const missing = join(tmpdir(), `mixto-sin-migraciones-${randomBytes(4).toString("hex")}`);
     const error = await checkMigrations(

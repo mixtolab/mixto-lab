@@ -57,6 +57,16 @@ export type JournalProblem =
       readonly expectedHash: string;
     }
   /**
+   * A date the database recorded more than once. Only `repeatedRows` returns it, for `migrate`,
+   * which cannot go on over it; `tag` is empty if these files have no migration with that date.
+   */
+  | {
+      readonly kind: "repeated";
+      readonly tag: string;
+      readonly createdAt: string;
+      readonly times: number;
+    }
+  /**
    * A migration of the files that the database does not have yet. `compareJournal` never returns it
    * (for `migrate` it is normal: it is what it is going to apply); `compareAtStart` asks for it,
    * for the app that does not migrate (ADR 0065).
@@ -204,6 +214,30 @@ export function compareAtStart(
   return problems;
 }
 
+/**
+ * The dates the database recorded more than once (a previous version migrating at the same time as
+ * another could leave them, ADR 0054). Rows without a date are not counted: the unique index admits
+ * them.
+ */
+export function repeatedRows(
+  rows: readonly JournalRow[],
+  expected: readonly ExpectedMigration[],
+): JournalProblem[] {
+  const times = new Map<string, number>();
+  for (const { created_at } of rows) {
+    if (created_at !== null) times.set(created_at, (times.get(created_at) ?? 0) + 1);
+  }
+  const tags = new Map(expected.map((migration) => [migration.createdAt, migration.tag]));
+  return [...times]
+    .filter(([, count]) => count > 1)
+    .map(([createdAt, count]) => ({
+      kind: "repeated",
+      tag: tags.get(createdAt) ?? "",
+      createdAt,
+      times: count,
+    }));
+}
+
 function shownHash(hash: string): string {
   return SHA256_HEX.test(hash) ? hash : JSON.stringify(hash.slice(0, FOREIGN_HASH_LENGTH));
 }
@@ -225,6 +259,8 @@ function describeProblem(problem: JournalProblem): string {
       return `- The database recorded a migration (date ${problem.createdAt ?? "missing"}, hash ${shownHash(problem.foundHash)}) that this version has no file for.`;
     case "skipped":
       return `- Migration ${shownName(problem.tag, problem.createdAt)} (hash ${shownHash(problem.expectedHash)}) is older than the last one the database applied, but the database never recorded it, so it would never be applied.`;
+    case "repeated":
+      return `- Migration ${shownName(problem.tag, problem.createdAt)} is recorded ${problem.times} times in the database, and it has to be recorded once.`;
     case "pending":
       return `- Migration ${shownName(problem.tag, problem.createdAt)} (hash ${shownHash(problem.expectedHash)}) is not applied in the database yet.`;
   }
@@ -247,6 +283,11 @@ function advice(problems: readonly JournalProblem[]): string[] {
   if (kinds.has("skipped")) {
     lines.push(
       "Skipped migration: the database was migrated from a source that did not have that file. Create the database again, or restore a backup that is older than the last migration it recorded.",
+    );
+  }
+  if (kinds.has("repeated")) {
+    lines.push(
+      'Repeated migration: its SQL may have run more than once. Check what that migration changed and repair it, or restore a backup from before it was repeated. When the data is right, leave a single row with that date (column created_at) in "drizzle"."__drizzle_migrations" and run the migration again.',
     );
   }
   if (kinds.has("pending")) {

@@ -64,7 +64,11 @@ export class MigrationCheckError extends AppError {
   }
 }
 
-const SAFE_CODE = /^[0-9A-Z_]{3,20}$/;
+/**
+ * A code that can be written: the shape of a system, TLS or Postgres one. The TLS ones are long
+ * (`UNABLE_TO_GET_ISSUER_CERT_LOCALLY`), and without them a certificate failure says nothing.
+ */
+const SAFE_CODE = /^[0-9A-Z_]{3,48}$/;
 
 function codeOf(error: unknown): string | undefined {
   if (typeof error !== "object" || error === null || !("code" in error)) return undefined;
