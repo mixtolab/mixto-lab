@@ -3,6 +3,7 @@
  * and the published datasets and models the person can use. Plain data: they cross to the browser.
  */
 import type {
+  DatasetColumn,
   DatasetColumnFormat,
   DatasetColumnRole,
   DatasetColumnType,
@@ -189,6 +190,7 @@ export interface EditorDataset {
     readonly format?: DatasetColumnFormat | null;
     readonly decimals?: number | null;
     readonly unit?: string | null;
+    readonly dateUnit?: DatasetColumn["dateUnit"];
   }[];
   readonly parameters: readonly EditorParameter[];
 }

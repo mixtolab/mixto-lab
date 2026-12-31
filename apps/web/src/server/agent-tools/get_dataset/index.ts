@@ -3,6 +3,7 @@ import {
   DATASET_COLUMN_FORMATS,
   DATASET_COLUMN_ROLES,
   DATASET_COLUMN_TYPES,
+  DATASET_DATE_UNITS,
 } from "@mixto/core";
 import { defineTool } from "@mixto/tools";
 import { z } from "zod";
@@ -20,6 +21,7 @@ const column = z.strictObject({
   decimals: z.int().nullable(),
   currency: z.string().nullable(),
   unit: z.string().nullable(),
+  dateUnit: z.enum(DATASET_DATE_UNITS).optional(),
 });
 
 const parameter = z.strictObject({

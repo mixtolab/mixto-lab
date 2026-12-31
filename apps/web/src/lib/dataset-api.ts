@@ -192,6 +192,21 @@ export const chainDto = z.array(chainDatasetDto);
 
 // ── Execution ──────────────────────────────────────────────────────────────────────────
 
+export const dateSuggestionDto = z.strictObject({
+  column: z.string(),
+  result: z.enum([
+    "day",
+    "week",
+    "tooFew",
+    "irregular",
+    "missing",
+    "time",
+    "ambiguous",
+    "unavailable",
+  ]),
+});
+export type DateSuggestion = z.output<typeof dateSuggestionDto>;
+
 /**
  * A column of a result, as the source delivers it (ADR 0022): the name can come empty or repeat,
  * because rows go by position. Whatever extra the engine sends (the type in the source, whether it
@@ -210,6 +225,7 @@ export type RunColumnDto = z.output<typeof runColumnDto>;
  * it: values already come in the common form of each type.
  */
 export const runResponseDto = z.object({
+  dateSuggestions: z.array(dateSuggestionDto).optional(),
   runId: z.string().optional(),
   columns: z.array(runColumnDto),
   rows: z.array(z.array(z.unknown())),
@@ -259,6 +275,7 @@ export const jobDto = z.object({
 export type JobDto = z.output<typeof jobDto>;
 
 export interface RunRequest {
+  skipDateReview?: boolean;
   datasetId: string;
   source: "draft" | "published";
   params: Record<string, unknown>;

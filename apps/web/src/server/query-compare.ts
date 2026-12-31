@@ -704,7 +704,9 @@ async function compareRows(
       const spec = request.results.get(name)?.compare?.spec;
       const samePoint = spec?.until === "same_point" && today <= range.to;
       const until = samePoint && today < range.to ? { until: today } : {};
-      const period = { current: range, unit: spec?.unit, ...until };
+      // Page bindings have already resolved any granularity variable (ADR 0330).
+      const unit = spec?.unit ?? definition?.columns.find((c) => c.name === rangeColumn)?.dateUnit;
+      const period = { current: range, unit, ...until };
       let plan: ComparePlanSpec;
       if (samePoint && today < range.from) {
         // It has not started: no day has anything to be compared with, whatever the rule.

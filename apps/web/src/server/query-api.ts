@@ -9,6 +9,7 @@ import {
   queryParameterSchema,
 } from "@mixto/core";
 import { z } from "zod";
+import { dateSuggestionDto } from "@/lib/dataset-api";
 import type { QueryRunTarget } from "./query-run";
 
 const limit = z.number().int().min(1).optional();
@@ -49,7 +50,7 @@ const datasetFields = {
 
 /** Two bodies: a dataset (its draft or its published version) or a loose query. */
 export const runBodySchema = z.union([
-  z.strictObject({ ...datasetFields, confirmRead }),
+  z.strictObject({ ...datasetFields, confirmRead, skipDateReview: z.boolean().optional() }),
   z.strictObject({ ...adHocFields, confirmRead }),
 ]);
 export type RunBody = z.output<typeof runBodySchema>;
@@ -81,6 +82,8 @@ export function targetOf(
  * arrives empty to whoever asks says so with `masked` (ADR 0032).
  */
 export const runResultSchema = z.strictObject({
+  /** Only direct previews can carry an unconfirmed review. */
+  dateSuggestions: z.array(dateSuggestionDto).optional(),
   runId: z.string(),
   columns: z.array(
     z.strictObject({
