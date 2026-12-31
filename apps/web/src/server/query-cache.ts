@@ -85,6 +85,8 @@ export interface CacheContext {
    * `manual` one does not expire, and the life cap of the installation always rules.
    */
   staleMs: number;
+  /** The version published today, or `null` if there is none: a waiting refresh is checked with it. */
+  publishedVersionId: string | null;
 }
 
 /**
@@ -146,6 +148,7 @@ export async function cacheContextOf(
       datasetSeconds: dataset.cacheSeconds,
       datasetDailyAt: dataset.cacheDailyAt,
       datasetStaleSeconds: dataset.cacheStaleSeconds,
+      publishedVersionId: dataset.publishedVersionId,
       connectionPolicy: connection.cachePolicy,
       connectionSeconds: connection.cacheSeconds,
       connectionDailyAt: connection.cacheDailyAt,
@@ -176,6 +179,7 @@ export async function cacheContextOf(
   return {
     policy,
     source,
+    publishedVersionId: row.publishedVersionId,
     timezone: row.timezone,
     connectionStamp: connectionStamp({ ...row, secrets }),
     staleMs:

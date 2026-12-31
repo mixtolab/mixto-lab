@@ -78,6 +78,11 @@ export interface CachePlan {
    * the cache (ADR 0111). Zero: the expired is neither delivered nor kept longer.
    */
   staleMs: number;
+  /**
+   * What a refresh looks at when its turn comes (#14): whether the dataset still has the option on,
+   * whoever runs the queue, and which version is published.
+   */
+  today: { staleOption: boolean; publishedVersionId: string | null };
   logger: Logger;
   /**
    * Whether what was just calculated can be saved under this key. Only on file connections: what is
@@ -193,6 +198,10 @@ export async function planCache(
     // Without someone to refresh, or with a source whose refresh would not save, the expired is not
     // delivered.
     staleMs: deps.refresh !== undefined && run.staleAllowed ? context.staleMs : 0,
+    today: {
+      staleOption: context.staleMs > 0,
+      publishedVersionId: context.publishedVersionId,
+    },
     logger: deps.logger,
     keep,
   };

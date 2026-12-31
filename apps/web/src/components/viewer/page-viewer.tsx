@@ -77,6 +77,7 @@ export function PageViewer({
   pagesPath,
   fallbackLocale,
   actions,
+  bare = false,
 }: {
   page: ViewPage;
   /** Where the data of a published page are asked for. */
@@ -97,6 +98,8 @@ export function PageViewer({
   fallbackLocale: string;
   /** What can be done with the published page: it goes in its header. */
   actions?: ReactNode;
+  /** Only the widgets, which change nothing outside: the drawing of the gallery (ADR 0373). */
+  bare?: boolean | undefined;
 }) {
   const previewNotes = useContext(PreviewNotes);
   const t = useTranslations("viewer");
@@ -175,6 +178,7 @@ export function PageViewer({
   const { apply, open, latest } = url;
   const emit = useCallback(
     (widget: ViewWidget, event: string, detail: WidgetEventDetail, result: WidgetResult | null) => {
+      if (bare) return;
       const outcome = resolveEvent({
         interactions: widget.interactions,
         event,
@@ -186,7 +190,7 @@ export function PageViewer({
       else if (outcome.missingTarget) open(null, new Map());
       else apply(outcome.changes, outcome.reset);
     },
-    [latest, apply, open],
+    [bare, latest, apply, open],
   );
 
   const children = useMemo(() => {
@@ -240,7 +244,7 @@ export function PageViewer({
 
   return (
     <article className={`mx-auto flex w-full flex-col gap-4 ${MAX_WIDTH[page.maxWidth]}`}>
-      {pagesPath === undefined ? (
+      {bare ? null : pagesPath === undefined ? (
         <PageHeader title={page.title} subtitle={subtitle} actions={actions} />
       ) : (
         // Inside the editor, the screen title is its own: this is a second-level one.
@@ -250,7 +254,7 @@ export function PageViewer({
         </header>
       )}
       {pagesPath === undefined ? null : previewNotes?.(data, timeZone)}
-      <VariableBar page={page} url={url} withReset={status === null} />
+      {bare ? null : <VariableBar page={page} url={url} withReset={status === null} />}
       {page.widgets.length === 0 ? (
         <AppDataState kind="empty" body={t("noWidgets")} />
       ) : (

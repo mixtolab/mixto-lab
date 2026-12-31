@@ -50,12 +50,18 @@ import {
   undo,
   type Written,
 } from "@/lib/page-editor/history";
-import { addWidget, isBox, type WidgetChoice } from "@/lib/page-editor/insert-widget";
+import {
+  addWidget,
+  isBox,
+  previewDocument,
+  type WidgetChoice,
+} from "@/lib/page-editor/insert-widget";
 import { rangeOfPointer } from "@/lib/page-editor/json-tree";
 import type { DocumentObject, EditorModel, EditorWidgetType } from "@/lib/page-editor/model";
 import { pageHref } from "@/lib/page-href";
 import { ComparisonNotes } from "./comparison-notes";
 import { FiltersPanel, useControlName } from "./filters-panel";
+import { GalleryPreview } from "./gallery-preview";
 import { type EditorJump, JsonEditor } from "./json-editor";
 import { PagePreview, type SavedPreview, usePagePreview } from "./page-preview";
 import { PublishedChanges } from "./published-changes";
@@ -839,6 +845,20 @@ export function PageEditor({
                     formatLocale={formatLocale}
                     disabled={document === null}
                     busy={busy !== null}
+                    preview={(type, choice) =>
+                      document === null ? null : (
+                        <GalleryPreview
+                          slug={slug}
+                          pageId={page.id}
+                          client={client}
+                          saved={preview}
+                          document={previewDocument(document, type, choice, sources.widgets, {
+                            datasets: sources.datasets,
+                            models,
+                          })}
+                        />
+                      )
+                    }
                     onAdd={add}
                   />
                 ) : panel === "formulas" ? (

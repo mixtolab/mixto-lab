@@ -6,7 +6,8 @@ format, currency and start of the week).
 ## What it covers
 
 - `home`: one page by its figures or its first chart, the other pages and what is left to do; without
-  pages, the sources to connect and the first steps.
+  pages, the sources to connect and the first steps. While there is no page or no data, it offers a page
+  with sample data (`@home.sample.action`), also under the list of pages.
 - `frame`: side bar, top bar, search box and the create menu.
 - `settings`: the entry to Settings, which leads to the first section the role allows.
 - `general`: change the workspace's details.
@@ -22,6 +23,8 @@ format, currency and start of the week).
 ## How to drive it
 
 - **Home.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba + ver rol=heading nombre=Ana parcial=si`
+- **Sample data, with an empty page made first.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba/pages/new + llenar etiqueta=@pages.new.name valor=pruebas + clic rol=button nombre=@pages.new.create + ver rol=heading nombre=pruebas + abrir ruta=/w/espacio-de-prueba + clic rol=button nombre=@home.sample.action + ver rol=heading "nombre=Metas del trimestre" plazo=30`
+  Afterwards neither the home nor `/pages/new` offers it.
 - **Search box.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba + tecla tecla=Control+k + ver rol=dialog nombre=@shell.search.title`
 - **Create.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba + clic rol=button nombre=@shell.create.label + ver rol=menuitem nombre=@shell.create.connection`
 - **General.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba/settings/general + ver etiqueta=@forms.workspace.name`

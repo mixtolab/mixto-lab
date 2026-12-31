@@ -96,6 +96,9 @@ export interface SampleContent {
   readonly products: readonly SampleProduct[];
 }
 
+/** The name its file is uploaded with. A sample that already exists is recognized by it. */
+export const sampleFileName = (content: SampleContent): string => `${content.table}.csv`;
+
 /** The figures of the company, the same in every language. */
 const STORES = [
   { size: 1.35, growth: 0.22, icon: "building", accent: "chart1" },
