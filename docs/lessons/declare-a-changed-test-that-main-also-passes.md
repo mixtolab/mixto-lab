@@ -15,6 +15,10 @@ value each, and asked for the whole of the factory options. The code of `main` l
 not know, so it gave the same. What had been run was the tests of `main` with the new code, which is the
 other way around.
 
+**And once more,** the same day, with new tests, that asked that the case with no mix of languages stay
+as it was. They had been seen passing with the code of `main`, and were not declared: a new test that
+passes there is declared too.
+
 **Why it kept getting through.** Nothing said it before opening the pull request: the gate could not run
 that part alone, and doing it by hand is several steps that are easy to do the wrong way round. Each time, the
 whole round of the CI ran again.
