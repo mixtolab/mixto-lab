@@ -68,12 +68,12 @@ before evaluating weekday gave the following times in milliseconds, with a singl
 and a weekly suggestion every time.
 
 | Round | Creation and preview | With review | Summary query |
-| --- | ---: | ---: | ---: |
-| 1 | 45 | 181 | 152 |
-| 2 | 50 | 215 | 183 |
-| 3 | 35 | 209 | 167 |
-| 4 | 35 | 187 | 152 |
-| 5 | 25 | 206 | 167 |
+| ----- | -------------------: | ----------: | ------------: |
+| 1     |                   45 |         181 |           152 |
+| 2     |                   50 |         215 |           183 |
+| 3     |                   35 |         209 |           167 |
+| 4     |                   35 |         187 |           152 |
+| 5     |                   25 |         206 |           167 |
 
 Median paired increase, 165 ms. Other sources, many date columns or many distinct tuples can
 cost more and may reach the deadline.
