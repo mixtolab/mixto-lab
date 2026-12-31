@@ -1,14 +1,16 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   createWidgetRegistry,
   type DataDeclaration,
   optionFieldRef,
   optionVariableRef,
+  preparePageWidgets,
   resolveWidgetOptions,
   validatePageWidgets,
   WIDGET_PAGE_PROBLEM_REASONS,
+  WIDGET_RULE_REASONS,
   type WidgetDefinition,
   type WidgetRegistry,
   type WidgetUpgrade,
@@ -676,6 +678,18 @@ describe("la página contra los tipos de widget", () => {
         },
       ],
     },
+    ...WIDGET_RULE_REASONS.map((reason) => ({
+      rule: reason,
+      name: "lo que el tipo dice que no podría dibujar",
+      raw: () => fixture("v1-five-widgets"),
+      registry: () =>
+        replaced(
+          withV1(kpiCard, {
+            check: () => [{ reason, path: ["options", "format"], params: {} }],
+          }),
+        ),
+      problems: [{ path: "/widgets/0/options/format", reason, params: {} }],
+    })),
   ];
 
   it.each(CASES.map((c) => [c.rule, c.name, c] as const))("%s: %s", (_rule, _name, c) => {
@@ -685,6 +699,41 @@ describe("la página contra los tipos de widget", () => {
   it("tiene al menos un caso por cada razón propia", () => {
     const covered = new Set(CASES.map((c) => c.rule));
     expect(WIDGET_PAGE_PROBLEM_REASONS.filter((r) => !covered.has(r))).toEqual([]);
+  });
+
+  it("las reglas del tipo reciben las opciones ya validadas y las ranuras de su widget", () => {
+    const check = vi.fn(() => []);
+    expect(problemsOf(fixture("v1-five-widgets"), replaced(withV1(kpiCard, { check })))).toEqual(
+      [],
+    );
+    const first = w(fixture("v1-five-widgets") as { widgets: Json[] }, 0);
+    // Twice: the page as it arrived and, because its bar is upgraded, the converted one.
+    const input = { options: { format: "currency", goal: null }, slots: slotsOf(first) };
+    expect(check.mock.calls).toEqual([[input], [input]]);
+  });
+
+  it("con opciones que no pasan el esquema, las reglas del tipo no se corren", () => {
+    const check = vi.fn(() => []);
+    const raw = edited("v1-five-widgets", (p) => {
+      w(p, 0).options = { format: "euros" };
+    });
+    expect(problemsOf(raw, replaced(withV1(kpiCard, { check })))).toHaveLength(1);
+    expect(check).not.toHaveBeenCalled();
+  });
+
+  it("para dibujar no se corren: el componente dice en su celda qué falla", () => {
+    const check = vi.fn(() => [{ reason: "mixed_stack" as const, path: ["options"], params: {} }]);
+    const prepared = preparePageWidgets(
+      fixture("v1-five-widgets"),
+      replaced(withV1(kpiCard, { check })),
+    );
+    expect(prepared.ok && prepared.widgets[0]?.status).toBe("ready");
+    expect(check).not.toHaveBeenCalled();
+  });
+
+  it("unas reglas que no son una función no entran al registro", () => {
+    const check = "no" as unknown as NonNullable<WidgetVersion["check"]>;
+    expect(() => replaced(withV1(kpiCard, { check }))).toThrow(/does not meet the contract/);
   });
 
   it("un tipo que no está no se acepta en silencio, aunque la página sea válida en lo demás", () => {
