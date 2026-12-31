@@ -32,15 +32,16 @@ describe("las opciones de la lista de ranking", () => {
     expect(
       readOptions({ look: "tiny", names: [{ icon: "sun" }, "x"], detailFormat: "bytes" }),
     ).toEqual(DEFAULT_OPTIONS);
-    expect(
-      readOptions({
-        order: "random",
-        barPlace: 3,
-        strongBars: null,
-        rowHeight: "huge",
-        showHalf: 1,
-      }),
-    ).toEqual(DEFAULT_OPTIONS);
+    for (const [key, wrong, factory] of [
+      ["order", "random", "highest"],
+      ["barPlace", 3, "auto"],
+      ["strongBars", null, "main"],
+      ["rowHeight", "huge", "normal"],
+      ["showHalf", 1, true],
+    ] as const) {
+      expect(readOptions({ [key]: wrong })[key], key).toBe(factory);
+      expect(schema?.safeParse({ [key]: wrong }).success, key).toBe(false);
+    }
     expect(schema?.safeParse({ names: [{ value: "a", icon: "rocket" }] }).success).toBe(false);
     for (const limit of [MIN_LIMIT - 1, MAX_LIMIT + 1, 2.5, "10"]) {
       expect(readOptions({ limit }).limit).toBe(DEFAULT_OPTIONS.limit);
