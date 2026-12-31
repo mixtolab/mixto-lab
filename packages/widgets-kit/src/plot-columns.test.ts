@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   aroundOf,
   cardPlace,
+  endsWith,
   LONG_NAMES,
   PlotColumns,
   type PlotRoom,
@@ -68,6 +69,14 @@ describe("the room of the names", () => {
       left: null,
       inset: 20,
     });
+  });
+});
+
+describe("what goes after the last column", () => {
+  it("takes the narrowest width where it fits, and the widest there is if it fits in none", () => {
+    expect(endsWith(room(1200), 70)).toEqual({ after: "w-20", end: 80 });
+    expect(endsWith(room(1200), 64)).toEqual({ after: "w-16", end: 64 });
+    expect(endsWith(room(1200), 900)).toMatchObject({ after: "w-36" });
   });
 });
 
@@ -194,6 +203,17 @@ describe("the table around the plot", () => {
     expect(new Set(given)).toEqual(
       new Set(['<colgroup><col class="w-36"/><col span="1"/><col class="w-8"/></colgroup>']),
     );
+  });
+
+  it("says what each row comes to after the last column, under what it is called", () => {
+    const ended = html({
+      end: "At the end",
+      split: { names: "w-16", after: "w-20", start: 64, end: 80 },
+      strips: [strip("figures", { above: [{ ...row("value"), end: { text: "900" } }] })],
+    });
+    expect(ended).toMatch(/<th scope="col"[^>]*>At the end<\/th><\/tr>/);
+    expect(ended).toMatch(/value![\s\S]*?<td[^>]*>900<\/td><\/tr>/);
+    expect(html({})).not.toContain("At the end");
   });
 
   it("has a line between columns unless it is told not to", () => {

@@ -117,7 +117,27 @@ export function spanIn(
   return `${months(first, first)} ${year(first)} – ${months(last, last)} ${year(last)}`;
 }
 
-/** The columns that can be tried, from the ones that say the most: each row, its week, its month. */
+const WEEK_DAYS = 7;
+
+/**
+ * The weeks of some days, where each column is as wide as its days: with less than half a week at an
+ * end nothing would fit in it, so it goes with the week beside it.
+ */
+function withoutShortEnds(weeks: readonly ColumnGroup[]): readonly ColumnGroup[] {
+  const short = (week: ColumnGroup | undefined) =>
+    week !== undefined && (week.to - week.from + 1) * 2 < WEEK_DAYS;
+  const joined = [...weeks];
+  const [first, second] = joined;
+  if (first && second && short(first)) joined.splice(0, 2, { from: first.from, to: second.to });
+  const [before, last] = joined.slice(-2);
+  if (before && last && short(last)) joined.splice(-2, 2, { from: before.from, to: last.to });
+  return joined;
+}
+
+/**
+ * The columns that can be tried, from the ones that say the most: each row, its week, its month. All
+ * are as wide, or as wide as the rows they take if they go over a drawing that has one place per row.
+ */
 export function columnsIn(
   main: WidgetResult,
   axis: Measure,
@@ -125,6 +145,7 @@ export function columnsIn(
   room: PlotRoom,
   { locale, weekStart }: Pick<FormatEnvironment, "locale"> & { readonly weekStart: number },
   write: Writers,
+  byRows = false,
 ): readonly TriedLevel[] {
   const daily = dayByDay(axis.values);
   const calendar = calendarWriter(locale);
@@ -134,7 +155,9 @@ export function columnsIn(
   const each = (room.width - (room.names[1] ?? 0)) / Math.max(1, axis.values.length);
   // A column is of all the measures: with one that cannot be gathered, none is.
   const gathers = main.columns.every((column) => column.role !== "measure" || canGather(column));
-  return levelsOf(axis.values, gathers, weekStart).map(({ level, groups }): TriedLevel => {
+  return levelsOf(axis.values, gathers, weekStart).map((tried): TriedLevel => {
+    const { level } = tried;
+    const groups = byRows && level === "week" ? withoutShortEnds(tried.groups) : tried.groups;
     if (level === "row") {
       const said = headsIn(axis, write, locale);
       if (axis.column?.type === "date") return { level, groups, ...said };
@@ -159,7 +182,7 @@ export function columnsIn(
       const year = oneYear ? undefined : calendar.year(start);
       return { text: months, under: year, full: calendar.month(start) };
     });
-    return { level, groups, heads, corner: oneYear ? calendar.year(day(0)) : null };
+    return { level, groups, heads, corner: oneYear ? calendar.year(day(0)) : null, byRows };
   });
 }
 

@@ -1,0 +1,372 @@
+{
+  "options": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "goal": {
+        "default": null,
+        "type": ["number", "null"]
+      },
+      "format": {
+        "default": "auto",
+        "type": "string",
+        "enum": ["auto", "number", "percent", "currency"]
+      },
+      "decimals": {
+        "default": null,
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "abbreviate": {
+        "default": "auto",
+        "type": "string",
+        "enum": ["auto", "always", "never"]
+      },
+      "showValue": {
+        "default": true,
+        "type": "boolean"
+      },
+      "accent": {
+        "default": "chart1",
+        "type": "string",
+        "enum": ["chart1", "chart2", "chart3", "chart4", "chart5", "chart6"]
+      },
+      "highlightReached": {
+        "default": true,
+        "type": "boolean"
+      },
+      "form": {
+        "default": "auto",
+        "type": "string",
+        "enum": ["auto", "path", "band", "arc", "plain"]
+      },
+      "fill": {
+        "default": true,
+        "type": "boolean"
+      },
+      "goalName": {
+        "default": "",
+        "type": "string",
+        "maxLength": 40
+      },
+      "target": {
+        "default": "reach",
+        "type": "string",
+        "enum": ["reach", "limit"]
+      },
+      "goalRows": {
+        "default": "auto",
+        "type": "string",
+        "enum": ["auto", "each", "whole"]
+      },
+      "until": {
+        "default": "auto",
+        "type": "string",
+        "enum": ["auto", "data", "week", "month", "quarter", "year"]
+      },
+      "showPace": {
+        "default": true,
+        "type": "boolean"
+      },
+      "close": {
+        "default": "average",
+        "type": "string",
+        "enum": ["average", "last", "none"]
+      },
+      "showRange": {
+        "default": true,
+        "type": "boolean"
+      },
+      "showSummary": {
+        "default": true,
+        "type": "boolean"
+      },
+      "lead": {
+        "default": "value",
+        "type": "string",
+        "enum": ["value", "share"]
+      },
+      "figures": {
+        "default": "table",
+        "type": "string",
+        "enum": ["table", "axis", "none"]
+      },
+      "showCard": {
+        "default": true,
+        "type": "boolean"
+      }
+    },
+    "additionalProperties": false
+  },
+  "optionRules": {
+    "catchall": {
+      "type": "never"
+    },
+    "shape": {
+      "goal": {
+        "defaultValue": null,
+        "innerType": {
+          "innerType": {
+            "checks": [],
+            "type": "number"
+          },
+          "type": "nullable"
+        },
+        "type": "default"
+      },
+      "format": {
+        "defaultValue": "auto",
+        "innerType": {
+          "entries": {
+            "auto": "auto",
+            "number": "number",
+            "percent": "percent",
+            "currency": "currency"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "decimals": {
+        "defaultValue": null,
+        "innerType": {
+          "innerType": {
+            "checks": [
+              {
+                "abort": false,
+                "check": "number_format",
+                "format": "safeint",
+                "type": "number"
+              },
+              {
+                "check": "greater_than",
+                "inclusive": true,
+                "value": 0
+              },
+              {
+                "check": "less_than",
+                "inclusive": true,
+                "value": 10
+              }
+            ],
+            "type": "number"
+          },
+          "type": "nullable"
+        },
+        "type": "default"
+      },
+      "abbreviate": {
+        "defaultValue": "auto",
+        "innerType": {
+          "entries": {
+            "auto": "auto",
+            "always": "always",
+            "never": "never"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "showValue": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "accent": {
+        "defaultValue": "chart1",
+        "innerType": {
+          "entries": {
+            "chart1": "chart1",
+            "chart2": "chart2",
+            "chart3": "chart3",
+            "chart4": "chart4",
+            "chart5": "chart5",
+            "chart6": "chart6"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "highlightReached": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "form": {
+        "defaultValue": "auto",
+        "innerType": {
+          "entries": {
+            "auto": "auto",
+            "path": "path",
+            "band": "band",
+            "arc": "arc",
+            "plain": "plain"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "fill": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "goalName": {
+        "defaultValue": "",
+        "innerType": {
+          "checks": [
+            {
+              "check": "max_length",
+              "maximum": 40
+            }
+          ],
+          "type": "string"
+        },
+        "type": "default"
+      },
+      "target": {
+        "defaultValue": "reach",
+        "innerType": {
+          "entries": {
+            "reach": "reach",
+            "limit": "limit"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "goalRows": {
+        "defaultValue": "auto",
+        "innerType": {
+          "entries": {
+            "auto": "auto",
+            "each": "each",
+            "whole": "whole"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "until": {
+        "defaultValue": "auto",
+        "innerType": {
+          "entries": {
+            "auto": "auto",
+            "data": "data",
+            "week": "week",
+            "month": "month",
+            "quarter": "quarter",
+            "year": "year"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "showPace": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "close": {
+        "defaultValue": "average",
+        "innerType": {
+          "entries": {
+            "average": "average",
+            "last": "last",
+            "none": "none"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "showRange": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "showSummary": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "lead": {
+        "defaultValue": "value",
+        "innerType": {
+          "entries": {
+            "value": "value",
+            "share": "share"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "figures": {
+        "defaultValue": "table",
+        "innerType": {
+          "entries": {
+            "table": "table",
+            "axis": "axis",
+            "none": "none"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "showCard": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      }
+    },
+    "type": "object"
+  },
+  "data": {
+    "required": true,
+    "compare": false,
+    "slots": {
+      "value": {
+        "min": 1,
+        "max": 1,
+        "roles": ["measure"],
+        "types": ["integer", "decimal", "float"]
+      },
+      "goal": {
+        "min": 0,
+        "max": 1,
+        "roles": ["measure"],
+        "types": ["integer", "decimal", "float"]
+      },
+      "axis": {
+        "min": 0,
+        "max": 1,
+        "roles": ["dimension"],
+        "types": ["date"]
+      }
+    },
+    "extra": {}
+  },
+  "events": {},
+  "areas": null
+}
