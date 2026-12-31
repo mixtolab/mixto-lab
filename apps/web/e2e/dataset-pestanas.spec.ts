@@ -69,6 +69,9 @@ test("what is typed in a tab stays until it is saved, and leaving asks", async (
   await open(page, "Guardado");
   await expect(page.getByLabel("Tope de filas")).toHaveValue("5");
 
+  // Running measured the columns: with the query draft saved, what asks now is the tabs.
+  await page.getByRole("button", { name: "Guardar borrador" }).click();
+  await expect(page.getByTestId("draft-state")).not.toHaveText("Cambios sin guardar");
   expect(await tryToLeave(page)).toContain("Hay cambios sin guardar");
   await expect(page).toHaveURL(new RegExp(`/datasets/${dataset}$`));
 
