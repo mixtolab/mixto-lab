@@ -29,7 +29,7 @@ export function usePageStatus(
   // first paint agree.
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => setNow(new Date()), []);
-  const { locale, weekStart, timeZone } = format.environment;
+  const { locale, words, weekStart, timeZone } = format.environment;
   const period = pagePeriod(page.variables);
   if (timeZone === undefined || (period === null && !page.widgets.some((w) => w.hasData))) {
     return null;
@@ -39,6 +39,7 @@ export function usePageStatus(
   if (period !== null) {
     const summary = periodSummary(period, controls, writers(format).of, {
       locale,
+      words,
       weekStart,
       today: zoneClock(timeZone).dateAt(now.getTime()),
     });

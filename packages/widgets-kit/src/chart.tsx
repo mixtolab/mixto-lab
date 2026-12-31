@@ -62,9 +62,10 @@ export function useChartValues(
   environment: ChartEnvironment,
   reasonText: (reason: FormatReason) => string,
 ): ChartValues {
-  const { locale, timeZone, currency, weekStart } = environment;
+  const { locale, words, timeZone, currency, weekStart } = environment;
   const written = JSON.stringify({
     locale,
+    words,
     timeZone,
     currency,
     weekStart,

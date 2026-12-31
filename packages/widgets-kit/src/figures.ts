@@ -9,6 +9,7 @@ import {
   currencySign,
   type FormatEnvironment,
   type ValueFormat,
+  type WrittenIn,
 } from "@mixto/core/format";
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
 import { chartShape, largestOf } from "./chart-shape";
@@ -369,7 +370,7 @@ export function headsOf(
   { keys, axis }: Pick<TableAsked, "keys" | "axis">,
   groups: readonly ColumnGroup[],
   write: Writers,
-  locale: string,
+  writtenIn: WrittenIn,
   daily = dayByDay(keys),
   /** The first day of a column over the last one, when one beside the other does not fit. */
   piled = false,
@@ -382,7 +383,7 @@ export function headsOf(
       corner: null,
     };
   }
-  const calendar = calendarWriter(locale);
+  const calendar = calendarWriter(writtenIn);
   const days = keys as readonly string[];
   const day = (row: number) => days[row] ?? "";
   const [first, last] = [day(0), day(days.length - 1)];
@@ -582,7 +583,6 @@ export function stripsView(
   const lines = asked.flatMap((strip) => strip.lines);
   // An instant has no column of its own: how far one is from another is what a time axis says.
   if (axis?.type === "datetime" || lines.length === 0 || room.width === 0) return null;
-  const { locale } = environment;
   if (table.columns) {
     return triedView(table, asked, table.columns, room, write, environment, t, beside);
   }
@@ -599,7 +599,7 @@ export function stripsView(
   const all = rowsIn(rows(keys.map((_, at) => ({ from: at, to: at }))));
   const split = splitOf(room, [...all.map(nameOf), ...beside], table.margins);
   const headsIn = (given: readonly ColumnGroup[], piled: boolean) =>
-    headsOf(table, given, write, locale, daily, piled);
+    headsOf(table, given, write, environment, daily, piled);
   const fitted = (piled: boolean) =>
     fitGroups({
       count: keys.length,

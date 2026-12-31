@@ -23,7 +23,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { engineLocale } from "@/lib/engine-locale";
+import { useWidgetFormat } from "@/lib/use-widget-format";
 import { httpDataSource } from "@/lib/viewer/data-source";
 import type { ViewVariable, ViewWidget } from "@/lib/viewer/model";
 import { DATA_PROTOCOL } from "@/lib/viewer/protocol";
@@ -93,23 +93,9 @@ export function FiguresProvider({
   fallbackLocale: string;
   children: ReactNode;
 }) {
-  const reasons = useTranslations("format.reasons");
   const [found, setFound] = useState<Readonly<Record<string, PageFigures>>>({});
   const asked = useRef(new Map<string, AbortController>());
-  const { locale, timeZone, currency, weekStart } = environment;
-  const format = useMemo<WidgetFormat>(
-    () => ({
-      environment: {
-        locale: engineLocale(locale, fallbackLocale),
-        timeZone,
-        currency,
-        weekStart,
-        language: fallbackLocale,
-      },
-      reasonText: (reason) => reasons(reason),
-    }),
-    [locale, fallbackLocale, timeZone, currency, weekStart, reasons],
-  );
+  const format = useWidgetFormat(environment, fallbackLocale);
 
   useEffect(() => {
     const open = asked.current;

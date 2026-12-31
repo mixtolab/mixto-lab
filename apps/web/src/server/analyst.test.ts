@@ -109,7 +109,7 @@ function page(parts: WidgetDataPart[], filters: Filter[] = [], widgets: object[]
   };
 }
 
-function ask(engine: ScriptedEngine, question?: string) {
+function ask(engine: ScriptedEngine, question?: string, locale = "en-US") {
   const deps = {
     page: { db: database() },
     query: {},
@@ -117,7 +117,7 @@ function ask(engine: ScriptedEngine, question?: string) {
     engineFor: () => engine,
     parallel: 1,
     registerDenied: () => {},
-    environment: { locale: "en-US", timeZone: "UTC" },
+    environment: { locale, timeZone: "UTC" },
     screen: async () => ({ language: "en", reasonText: (reason: string) => reason }),
   } as unknown as AnalystDeps;
   return askAnalyst(
@@ -140,6 +140,18 @@ async function sent(engine = scriptedEngine("Fine.")) {
 }
 
 beforeEach(() => page([]));
+
+it("reads the dates in the screen language and the figures in the workspace format", async () => {
+  const month = { name: "month", type: "date", label: "Month", role: "dimension" } as const;
+  const table = result([month, amount], [["2026-12-26", "1234.5"]]);
+  page([ok("w", table)]);
+  const engine = scriptedEngine("Fine.");
+  await ask(engine, undefined, "en-IN");
+  expect(engine.requests[0]?.message).toContain("26 Dec 2026 | 1,234.5");
+  // France says its month with a word: the analyst reads it in English.
+  await ask(engine, undefined, "fr-FR");
+  expect(engine.requests[1]?.message).toContain("Dec 26, 2026 | 1");
+});
 
 describe("the value of a filter leaves only if its column does", () => {
   const NAME = "Ana Example";

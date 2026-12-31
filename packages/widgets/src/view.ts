@@ -192,7 +192,10 @@ export interface WidgetFormatEnvironment extends FormatEnvironment {
  * with the initial load. It is built with `tolerantFormatter(environment)`.
  */
 export interface WidgetFormat {
-  /** The language, time zone and currency **of the workspace**, not those of whoever looks. */
+  /**
+   * The format, time zone and currency **of the workspace**, not those of whoever looks. Only the
+   * words of a date (`words`) go in the language of the screen (ADR 0372).
+   */
   readonly environment: WidgetFormatEnvironment;
   /** The text of a value that cannot be written, in the screen language. */
   readonly reasonText: (reason: FormatReason) => string;

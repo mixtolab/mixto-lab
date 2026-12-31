@@ -291,11 +291,11 @@ export default function BarChart({
       </CellAside>
     );
   /** What each row is called, whole, and what some of them are together. */
-  const names = namesIn(view, keys, restName, write, environment.locale);
+  const names = namesIn(view, keys, restName, write, environment);
   const when = (range: ColumnGroup | null): string => {
     const all = { from: 0, to: keys.values.length - 1 };
     const { from, to } = range ?? all;
-    const span = spanIn(keys, { from, to }, write, environment.locale);
+    const span = spanIn(keys, { from, to }, write, environment);
     if (span !== null) return span;
     // «Total, total» says nothing.
     if (range === null) return seen.together === "stack" && !told ? "" : f("total");

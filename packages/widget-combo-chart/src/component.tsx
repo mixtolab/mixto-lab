@@ -351,9 +351,9 @@ export default function ComboChart({
     return <p className="m-0 text-body text-muted-foreground">{t("empty")}</p>;
   }
 
-  const names = namesIn(main, keys, restName, write, environment.locale);
+  const names = namesIn(main, keys, restName, write, environment);
   const last = Math.max(0, main.rows.length - 1);
-  const span = spanIn(keys, { from: 0, to: last }, write, environment.locale) ?? f("total");
+  const span = spanIn(keys, { from: 0, to: last }, write, environment) ?? f("total");
   const sayer: Sayer = { main, dated, chosen, names, span, write, t, shared };
   const wholeName = chosen.leftAxes.valueTitle || f("sum");
   const barsName = bars?.part?.name ?? wholeName;
