@@ -156,6 +156,14 @@ interface Level {
 const level = ({ from, to, y }: Level, style: Look, z: number): Loose =>
   new graphic.Line({ shape: { x1: from, y1: y, x2: to, y2: y }, style, silent: true, z, z2: 10 });
 
+/** A stretch that stands, from one height to another. */
+const stem = (
+  { x, from, to }: { readonly x: number; readonly from: number; readonly to: number },
+  style: Look,
+  z: number,
+): Loose =>
+  new graphic.Line({ shape: { x1: x, y1: from, x2: x, y2: to }, style, silent: true, z, z2: 10 });
+
 /** What is filled between a level stretch and `floor`. */
 const under = ({ from, to, y, floor }: Level & { floor: number }, style: Look, z: number): Loose =>
   new graphic.Rect({
@@ -198,4 +206,4 @@ const words = (
     z: 9,
   });
 
-export { block, cssEasing, dot, drawingOf, env, init, level, textWidth, under, use, words };
+export { block, cssEasing, dot, drawingOf, env, init, level, stem, textWidth, under, use, words };

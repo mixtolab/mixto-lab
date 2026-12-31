@@ -109,6 +109,27 @@ describe("el gráfico de un widget de series", () => {
     expect(() => checkChartOption(option)).not.toThrow();
   });
 
+  it("two drawings of the same instants go from and to the same ones, whatever each draws", () => {
+    const at = ["2026-03-01T10:00:00Z", "2026-03-01T11:00:00Z", "2026-03-01T14:00:00Z"];
+    const timed = result("datetime", at, { venta: ["1", "2", "3"] }, { values: ["venta"] });
+    const axisOf = (type: "line" | "bar", rows = timed) => {
+      const series = partsOf(rows, "values", [], { ...LINE, type });
+      const option = seriesOption(rows, { ...plan(), series, sameInstants: true });
+      expect(() => checkChartOption(option)).not.toThrow();
+      return option.xAxis;
+    };
+    // Half the shortest step around them.
+    expect(axisOf("line")).toMatchObject({
+      type: "time",
+      min: Date.parse("2026-03-01T09:30:00Z"),
+      max: Date.parse("2026-03-01T14:30:00Z"),
+    });
+    expect(axisOf("bar")).toEqual(axisOf("line"));
+    // With a single one there is no step to go by.
+    const lone = result("datetime", at.slice(0, 1), { venta: ["1"] }, { values: ["venta"] });
+    expect(axisOf("line", lone)).not.toHaveProperty("min");
+  });
+
   it("una fila sin valor en el eje se dibuja como «sin dato», no se pierde", () => {
     const gaps = result(
       "text",

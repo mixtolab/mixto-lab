@@ -14,11 +14,12 @@ import { askLegendRoom } from "./legend-room";
 import { type ColumnsChart, levelEnds } from "./level-ends";
 import { drawingOf, init, textWidth } from "./lib";
 import { bringPoints, type LineTipModels, leadLines, lineTips } from "./line-tip";
-import { type PlotEdges, type PlotMargins, plotEdges } from "./margins";
+import { outerRoom, type PlotEdges, type PlotMargins, plotEdges } from "./margins";
 import { type ChartOption, type DrawMotion, drawableOption } from "./option";
 import { type ChartPick, listenPicks } from "./pick";
 import { type ChartPoint, listenPoints, pointAt } from "./point";
 import { sameOption, snapshot } from "./same-option";
+import { hasStems, type StemsChart, stems } from "./stems";
 import { chartStyle, declaredTones, inkOf } from "./style";
 import { type Unfolding, type UnfoldModels, unfold } from "./unfold";
 import type { ChartValues } from "./value-format";
@@ -80,7 +81,8 @@ const LINE_HEIGHT = 1.2;
 
 /** How the axis of the values writes zero. */
 function zeroOf({ yAxis }: Record<string, unknown>): string {
-  const { axisLabel } = (yAxis ?? {}) as { axisLabel?: { formatter?: (value: number) => string } };
+  const [axis] = [yAxis].flat();
+  const { axisLabel } = (axis ?? {}) as { axisLabel?: { formatter?: (value: number) => string } };
   return axisLabel?.formatter?.(0) ?? "0";
 }
 
@@ -120,6 +122,7 @@ export function openChart(
   const measured = (text: string) => textWidth(text, `${font.size}px ${font.family}`);
   const ends = levelEnds(chart as unknown as ColumnsChart, drawingOf(chart));
   const around = barPieces(chart as unknown as PiecesChart, drawingOf(chart));
+  const standing = stems(chart as unknown as StemsChart, drawingOf(chart));
   /** The ends of the lines and what goes around the bars go with them, frame by frame. */
   const syncEnds = () => {
     const columns = (drawn.columns as PlotColumns | undefined) ?? null;
@@ -140,11 +143,12 @@ export function openChart(
       start: columns?.start ?? null,
       zero: zeroOf(shown),
     });
+    standing();
   };
   let following = false;
   const keepEnds = () => {
     // What goes around the bars grows with them, also when they are read on an axis.
-    if (!following && (drawn.columns !== undefined || hasPieces(shown))) {
+    if (!following && (drawn.columns !== undefined || hasPieces(shown) || hasStems(shown))) {
       following = true;
       chart.on("rendered", syncEnds);
     }
@@ -159,7 +163,8 @@ export function openChart(
     const box = { width, height: chart.getHeight() };
     // Bars take all the height of their columns and lines do not: what each one keeps is in its grid.
     const kept = columns ? (shown.grid as Partial<PlotEdges>) : undefined;
-    const grid = plotEdges(margins, columns, theme.space, box, kept);
+    const edges = plotEdges(margins, columns, theme.space, box, kept);
+    const grid = { ...edges, ...outerRoom(margins, columns) };
     // What is at the edge of the box is not of the drawing: the values fit in what is left.
     const margin = margins.right === null && !columns ? theme.space : 0;
     const outside = grid.right - margin;

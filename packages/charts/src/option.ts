@@ -16,6 +16,7 @@ import { type BarPieces, drawPieces, inBarColumns, PIECE_KINDS } from "./bar-pie
 import { barsLie } from "./bar-shape";
 import { inColumns, type PlotColumns } from "./columns";
 import { AREA_STRENGTHS, type DeclaredTones, drawDeclared, LINE_WEIGHTS } from "./declared";
+import { halosOf } from "./halo";
 import { addedInView } from "./in-view";
 import { marginsProblem } from "./margins";
 import { isRow } from "./pick";
@@ -83,7 +84,7 @@ const DECLARATION = /^(?:(?:xAxis|yAxis|visualMap)(?:\[\d+\])?|series\[\d+\])\.v
 const PALETTE_PLACE = /^series\[\d+\]\.palettePlace$/;
 /** What a series declares with a yes or a no, and `declared.ts` draws (ADR 0194). */
 const FLAG =
-  /^series\[\d+\]\.(?:projected|compared|unseen|muted|goalLine|bySign|lastValue|dashed|everyPoint|spacer|shareStack|markArea\.filled)$/;
+  /^series\[\d+\]\.(?:projected|compared|unseen|muted|goalLine|bySign|lastValue|dashed|everyPoint|stems|halo|spacer|shareStack|markArea\.filled)$/;
 const FLAG_KEYS = new Set([
   "projected",
   "compared",
@@ -94,6 +95,8 @@ const FLAG_KEYS = new Set([
   "lastValue",
   "dashed",
   "everyPoint",
+  "stems",
+  "halo",
   "spacer",
   "shareStack",
   "filled",
@@ -336,7 +339,7 @@ function walk(value: unknown, path: string, depth: number): void {
       if (!FLAG.test(here)) {
         throw new ChartOptionError(
           here,
-          "goes on a series (projected, compared, muted, goalLine, bySign, lastValue, dashed, everyPoint, spacer, shareStack) or on its markArea",
+          "goes on a series (projected, compared, muted, goalLine, bySign, lastValue, dashed, everyPoint, stems, halo, spacer, shareStack) or on its markArea",
         );
       }
       if (typeof inner !== "boolean") throw new ChartOptionError(here, "is true or false");
@@ -622,8 +625,20 @@ function checkColumns(option: ChartOption): void {
   if (columns.begins !== undefined && typeof columns.begins !== "string") {
     throw new ChartOptionError("columns.begins", "is a text with {value} in it");
   }
-  if (!isRecord(option.xAxis) || option.xAxis.type !== "category" || !isRecord(option.yAxis)) {
-    throw new ChartOptionError("columns", "takes one category axis and one value axis");
+  if (columns.categories !== undefined && typeof columns.categories !== "boolean") {
+    throw new ChartOptionError("columns.categories", "is true or false");
+  }
+  if (columns.within !== undefined && typeof columns.within !== "boolean") {
+    throw new ChartOptionError("columns.within", "is true or false");
+  }
+  const values = [option.yAxis].flat();
+  if (
+    !isRecord(option.xAxis) ||
+    option.xAxis.type !== "category" ||
+    values.length > 2 ||
+    !values.every(isRecord)
+  ) {
+    throw new ChartOptionError("columns", "takes one category axis and one or two of values");
   }
   if (option.series.some(({ type }) => type !== "line" && type !== "bar")) {
     throw new ChartOptionError("columns", "takes lines and bars");
@@ -662,6 +677,8 @@ function checkDeclared(series: Series, path: string): void {
     "dashed",
     "everyPoint",
     "areaStrength",
+    "stems",
+    "halo",
   ] as const) {
     if (series[flag] !== undefined && series[flag] !== false && series.type !== "line") {
       throw new ChartOptionError(`${path}.${flag}`, "only a line takes this");
@@ -778,6 +795,9 @@ export function drawableOption(
         : drawDeclared(one)),
     })),
   };
+  if (tones) {
+    bound.series.push(...halosOf(option.series, bound.series.slice(), tones.ground));
+  }
   bound.series.push(...addedInView(option));
   const placed =
     columns === undefined || !tones

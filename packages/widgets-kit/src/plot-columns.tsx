@@ -11,6 +11,7 @@
 import type { ChartPoint } from "@mixto/charts";
 import { deltaDirection, deltaTone } from "@mixto/ui";
 import {
+  Fragment,
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
@@ -18,6 +19,7 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -75,7 +77,23 @@ export const EDGE_TO_EDGE =
 export const PLOT_NOTE = "m-0 text-caption text-muted-foreground";
 
 /** The widths the column of the names can take, from the narrowest. */
-const NAME_WIDTHS = ["w-16", "w-20", "w-24", "w-28", "w-32", "w-36"] as const;
+const NAME_WIDTHS = [
+  "w-16",
+  "w-20",
+  "w-24",
+  "w-28",
+  "w-32",
+  "w-36",
+  "w-40",
+  "w-44",
+  "w-48",
+  "w-52",
+  "w-56",
+] as const;
+/** Up to which of them goes a single drawing: its rows are about one thing, which is said over it. */
+const COMMON_NAMES = 6;
+/** With more than one, only the name of a row says what its figures are (ADR 0361). */
+export const LONG_NAMES = NAME_WIDTHS.length;
 type NameWidth = (typeof NAME_WIDTHS)[number];
 
 /** How much each step a person can choose for a margin takes, in the space of the theme. */
@@ -205,8 +223,9 @@ export function splitOf(
   room: PlotRoom,
   names: readonly string[],
   given: Pick<MarginsChoice, "left" | "right">,
-  /** The first width that may be taken, by its place. */
+  /** The first width that may be taken, by its place, and how many there are. */
   least = 0,
+  most = COMMON_NAMES,
 ): PlotSplit {
   const after = given.right === null ? null : MARGIN_WIDTHS[given.right];
   const end = given.right === null ? 0 : room.margins[given.right];
@@ -215,7 +234,7 @@ export function splitOf(
   }
   const needed = Math.max(0, ...names.map(room.widthOf)) + room.inset + NAME_AIR;
   let best = least;
-  for (const [at, width] of room.names.entries()) {
+  for (const [at, width] of room.names.slice(0, most).entries()) {
     if (at < least) continue;
     if (at > least && width > room.width * NAME_SHARE) break;
     best = at;
@@ -467,9 +486,17 @@ function RowName({ row }: { row: PlotRow }) {
   );
 }
 
+/** A measure after the differences of another one: some air tells whose they are. */
+const startsMeasure = (rows: readonly PlotRow[], at: number) =>
+  at > 0 && rows[at]?.swatch !== undefined && rows[at - 1]?.swatch === undefined;
+
 function Rows({ rows, groups, placeOf }: Shared & { rows: readonly PlotRow[] }) {
-  return rows.map((row) => (
-    <tr key={row.key} data-plot-row={row.key} className={row.strong ? "h-7" : "h-6"}>
+  return rows.map((row, order) => (
+    <tr
+      key={row.key}
+      data-plot-row={row.key}
+      className={startsMeasure(rows, order) ? "h-9 *:pt-2" : row.strong ? "h-7" : "h-6"}
+    >
       <RowName row={row} />
       {groups.map((group, at) => {
         const figure = row.figures[at];
@@ -505,12 +532,14 @@ function Behind({
   shaded,
   ruled,
   lit,
+  marked,
   chosen,
 }: Pick<Shared, "split" | "count" | "groups"> & {
   shaded: (row: number) => boolean;
   /** A line between one column and the next. */
   ruled: boolean;
   lit: number | null;
+  marked: ((row: number) => boolean) | undefined;
   chosen: ColumnGroup | null;
 }) {
   return (
@@ -523,13 +552,15 @@ function Behind({
             const seen = lit !== null && group.from <= lit && lit <= group.to;
             const quiet = group.from === group.to && shaded(group.from);
             const picked = chosen !== null && chosen.from <= group.from && group.to <= chosen.to;
+            const told = group.from === group.to && marked?.(group.from) === true;
             return (
               <td
                 key={group.from}
                 colSpan={spanOf(group)}
                 data-lit={seen ? "" : undefined}
                 data-chosen={picked ? "" : undefined}
-                className={`${ruled ? "border-l-(length:--mx-border-thin) border-border/60" : ""} p-0 ${seen || picked ? "bg-muted" : quiet ? "bg-muted/50" : ""}`}
+                data-marked={told ? "" : undefined}
+                className={`${ruled ? "border-l-(length:--mx-border-thin) border-border/60" : ""} p-0 ${seen || picked ? "bg-muted" : told ? "bg-primary/10" : quiet ? "bg-muted/50" : ""}`}
               />
             );
           })}
@@ -541,6 +572,7 @@ function Behind({
 
 const SIDES = ["right", "left"] as const;
 const HEIGHTS = ["top", "middle", "bottom"] as const;
+const LOW = ["bottom"] as const;
 interface CardPlace {
   /** Beside the column, or in a corner of the plot if it does not fit beside it. */
   readonly beside: boolean;
@@ -555,6 +587,7 @@ export function cardPlace(
   point: ChartPoint,
   card: { readonly width: number; readonly height: number },
   plot: { readonly width: number; readonly height: number },
+  heights: readonly CardPlace["height"][] = HEIGHTS,
 ): CardPlace {
   const lefts = { right: point.x + CARD_GAP, left: point.x - CARD_GAP - card.width };
   const tops = {
@@ -566,7 +599,7 @@ export function cardPlace(
   for (const side of SIDES) {
     const left = lefts[side];
     if (left < 0 || left + card.width > plot.width) continue;
-    for (const height of HEIGHTS) {
+    for (const height of heights) {
       const top = tops[height];
       const covered = point.marks.filter(
         ({ x, y }) =>
@@ -595,8 +628,14 @@ function Card({
   split,
   count,
   point,
+  low = false,
   children,
-}: Pick<Shared, "split" | "count"> & { point: ChartPoint; children: ReactNode }) {
+}: Pick<Shared, "split" | "count"> & {
+  point: ChartPoint;
+  /** Only at the bottom: over several drawings, what is above them is their figures. */
+  low?: boolean;
+  children: ReactNode;
+}) {
   const card = useRef<HTMLDivElement>(null);
   const plot = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<CardPlace | null>(null);
@@ -607,9 +646,10 @@ function Card({
       point,
       { width, height },
       { width: plot.current.clientWidth, height: plot.current.clientHeight },
+      low ? LOW : HEIGHTS,
     );
     setPlace(next);
-  }, [point]);
+  }, [point, low]);
   const { beside = true, side = "right", height = "top" } = place ?? {};
   const box = (
     <div
@@ -658,6 +698,8 @@ export interface CardLine {
   readonly swatch?: string | undefined;
   readonly strong?: boolean | undefined;
   readonly tone?: FigureTone | undefined;
+  /** How much it moved, beside its figure. The card says since when. */
+  readonly moved?: string | undefined;
 }
 
 /** What is said of a column: its values and, under a line, what comes out of comparing them. */
@@ -672,7 +714,8 @@ export function PlotCard({
   outcome: CardLine | null;
   note: string | null;
 }) {
-  const said = ({ key, name, text, swatch, strong, tone }: CardLine) => (
+  const moves = lines.some(({ moved }) => moved !== undefined);
+  const said = ({ key, name, text, swatch, strong, tone, moved }: CardLine) => (
     <div key={key} className="flex items-center gap-2">
       {swatch === undefined ? null : <span aria-hidden="true" className={swatch} />}
       <span className="min-w-0 truncate text-muted-foreground">{name}</span>
@@ -681,6 +724,12 @@ export function PlotCard({
       >
         {text}
       </span>
+      {/* Every line keeps its room, so that the figures stay one under another. */}
+      {moves ? (
+        <span className="numeric min-w-12 whitespace-nowrap text-right text-muted-foreground">
+          {moved}
+        </span>
+      ) : null}
     </div>
   );
   return (
@@ -697,13 +746,14 @@ export function PlotCard({
   );
 }
 
-/** The figures over the plot or under it. Their dates are always said to a screen reader. */
+/** The figures over a drawing or under it. Their dates are always said to a screen reader. */
 function Figures({
   corner,
   dated,
   label,
   rows,
   under,
+  apart = under,
   picks,
   ...shared
 }: Shared & {
@@ -714,6 +764,8 @@ function Figures({
   label: string;
   rows: readonly PlotRow[];
   under: boolean;
+  /** A line tells them apart from what is over them. */
+  apart?: boolean;
 }) {
   // Only borders that collapse are drawn under the dates, and those leave no air of their own.
   const edge = dated
@@ -721,7 +773,7 @@ function Figures({
     : `border-separate border-spacing-0 ${rows.length === 0 ? "" : "py-1.5"}`;
   return (
     <table
-      className={`relative w-full table-fixed ${edge} ${under ? "border-t-(length:--mx-border-thin)" : ""}`}
+      className={`relative w-full table-fixed ${edge} ${apart ? "border-t-(length:--mx-border-thin)" : ""}`}
     >
       <caption className="sr-only">{label}</caption>
       <Widths split={shared.split} count={shared.count} />
@@ -750,6 +802,45 @@ export interface PlotChart {
   readonly pointing: RefObject<((index: number | null) => void) | null>;
 }
 
+/** How tall a drawing is when another one goes with it, in the space of the theme. */
+const STRIP_HEIGHTS = { small: "h-16", medium: "h-24", large: "h-36" } as const;
+export type StripHeight = keyof typeof STRIP_HEIGHTS;
+
+/** One of the drawings that share their columns, with its figures (ADR 0361). */
+export interface PlotStrip {
+  readonly key: string;
+  /** What its table is, for a screen reader. */
+  readonly label: string;
+  readonly above: readonly PlotRow[];
+  readonly below: readonly PlotRow[];
+  /** What it is, in the place of its figures when they are read on a scale. */
+  readonly title?: ReactNode;
+  /** Without it, it takes what the others leave: one of them has to. */
+  readonly height?: StripHeight | undefined;
+  readonly chart: (parts: PlotChart) => ReactNode;
+}
+
+type Pointer = PlotChart["pointing"];
+const ignore = () => {};
+
+/** How to point at a column in every drawing at once. */
+function usePointers() {
+  const known = useRef(new Map<string, Pointer>());
+  return useMemo(
+    () => ({
+      of: (key: string): Pointer => {
+        const found = known.current.get(key) ?? { current: null };
+        known.current.set(key, found);
+        return found;
+      },
+      point: (index: number | null) => {
+        for (const { current } of known.current.values()) current?.(index);
+      },
+    }),
+    [],
+  );
+}
+
 export function PlotColumns({
   room,
   split,
@@ -760,12 +851,10 @@ export function PlotColumns({
   place = "around",
   dated = true,
   ruled = true,
-  label,
-  above,
-  below,
+  strips,
   shaded,
+  marked,
   card,
-  chart,
   picks,
 }: {
   room: PlotRoom;
@@ -781,19 +870,18 @@ export function PlotColumns({
   dated?: boolean;
   /** `false`: without a line between the columns. */
   ruled?: boolean;
-  /** What the table is, for a screen reader. */
-  label: string;
-  above: readonly PlotRow[];
-  below: readonly PlotRow[];
+  /** The drawings, one under another. */
+  strips: readonly PlotStrip[];
   shaded: (row: number) => boolean;
+  /** The rows somebody asked to tell apart. */
+  marked?: ((row: number) => boolean) | undefined;
   /** What is said of a category when it is pointed at; `null`, it is only marked. */
   card: ((row: number) => ReactNode) | null;
-  chart: (parts: PlotChart) => ReactNode;
   /** What choosing one or more columns does, if they can be chosen. */
   picks?: PlotPicks | undefined;
 }) {
   const [point, setPoint] = useState<ChartPoint | null>(null);
-  const pointing = useRef<((index: number | null) => void) | null>(null);
+  const pointers = usePointers();
   const box = useRef<HTMLDivElement>(null);
   const entrance = useContext(EntranceContext);
   // Its columns are known once the box is measured: they were not there when the cell began.
@@ -813,7 +901,7 @@ export function PlotColumns({
     const at = event.clientX - event.currentTarget.getBoundingClientRect().left - split.start;
     return at < 0 ? null : Math.min(count - 1, Math.floor(at / each));
   };
-  const over = (event: MouseEvent<HTMLDivElement>) => pointing.current?.(columnAt(event));
+  const over = (event: MouseEvent<HTMLDivElement>) => pointers.point(columnAt(event));
   /** From which column someone is dragging, and whether they already left it. */
   const drag = useRef<{ from: number; moved: boolean } | null>(null);
   const dragging = picks && {
@@ -851,19 +939,22 @@ export function PlotColumns({
   useEffect(() => {
     if (!pointed) return;
     const away = (event: globalThis.PointerEvent) => {
-      if (!box.current?.contains(event.target as Node)) pointing.current?.(null);
+      if (!box.current?.contains(event.target as Node)) pointers.point(null);
     };
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
-  }, [pointed]);
+  }, [pointed, pointers]);
   const seen = point && point.index < count ? point : null;
-  const all = [...above, ...below];
+  // What is said of a column goes on the tallest drawing, and the lines of it tell where it fits.
+  // With several, none has to be as tall as what is said: it goes over all of them.
+  const several = strips.length > 1;
+  const spoken = strips.find(({ height }) => height === undefined) ?? strips.at(-1);
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the figures are read in the table; pointing only lights their column.
     <div
       ref={box}
       onMouseMove={over}
-      onMouseLeave={() => pointing.current?.(null)}
+      onMouseLeave={() => pointers.point(null)}
       {...dragging}
       className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${picks ? "select-none" : ""}`}
     >
@@ -874,37 +965,62 @@ export function PlotColumns({
         shaded={shaded}
         ruled={ruled}
         lit={seen?.index ?? null}
+        marked={marked}
         chosen={picks?.chosen ?? null}
       />
-      {place === "bottom" ? null : (
-        <Figures
-          {...shared}
-          corner={corner}
-          dated={dated}
-          picks={picks}
-          label={label}
-          rows={place === "top" ? all : above}
-          under={false}
-        />
-      )}
-      <div className="relative flex min-h-44 flex-1 flex-col">
-        {chart({ onPoint: setPoint, pointing })}
-        {seen && card ? (
-          <Card split={split} count={count} point={seen}>
-            {card(seen.index)}
-          </Card>
-        ) : null}
-      </div>
-      {place === "bottom" || (place === "around" && below.length > 0) ? (
-        <Figures
-          {...shared}
-          corner={corner}
-          dated={dated && place === "bottom"}
-          picks={place === "bottom" ? picks : undefined}
-          label={label}
-          rows={place === "bottom" ? all : below}
-          under
-        />
+      {strips.map(({ key, label, above, below, title, height, chart }, order) => {
+        const all = [...above, ...below];
+        const first = order === 0;
+        const own = { ...shared, corner, label };
+        return (
+          <Fragment key={key}>
+            {title === undefined ? null : (
+              <div
+                className={`relative px-card pt-2 ${first ? "" : "border-t-(length:--mx-border-thin)"}`}
+              >
+                {title}
+              </div>
+            )}
+            {place === "bottom" || title !== undefined ? null : (
+              <Figures
+                {...own}
+                dated={dated && first}
+                picks={first ? picks : undefined}
+                rows={place === "top" ? all : above}
+                under={false}
+                apart={!first}
+              />
+            )}
+            <div
+              className={`relative flex flex-col ${height ? `${STRIP_HEIGHTS[height]} shrink-0` : `${several ? "min-h-32" : "min-h-44"} flex-1`}`}
+            >
+              {chart({
+                onPoint: key === spoken?.key ? setPoint : ignore,
+                pointing: pointers.of(key),
+              })}
+              {seen && card && !several && key === spoken?.key ? (
+                <Card split={split} count={count} point={seen}>
+                  {card(seen.index)}
+                </Card>
+              ) : null}
+            </div>
+            {title === undefined &&
+            (place === "bottom" || (place === "around" && below.length > 0)) ? (
+              <Figures
+                {...own}
+                dated={dated && first && place === "bottom"}
+                picks={first && place === "bottom" ? picks : undefined}
+                rows={place === "bottom" ? all : below}
+                under
+              />
+            ) : null}
+          </Fragment>
+        );
+      })}
+      {seen && card && several ? (
+        <Card split={split} count={count} point={seen} low>
+          {card(seen.index)}
+        </Card>
       ) : null}
     </div>
   );

@@ -8,6 +8,7 @@ import { factoryTheme } from "@mixto/core";
 import {
   conditionHolds,
   conditionsOf,
+  seriesLists,
   type WidgetColumn,
   type WidgetResult,
   type WidgetViewProps,
@@ -300,7 +301,7 @@ function draw(name: string, options: Readonly<Record<string, unknown>>): string 
 }
 
 const controls = [
-  ...(panel.series?.options ?? []),
+  ...seriesLists(panel).flatMap(({ options }) => options),
   ...(panel.compared ?? []),
   ...panel.sections.flatMap(({ options }) => options),
 ];

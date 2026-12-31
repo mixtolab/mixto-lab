@@ -208,7 +208,7 @@ describe("la galería", () => {
   it("gives the panel ready to draw, with what was declared in one word or in a list", () => {
     const line = editorWidgetTypes(registry).find(({ type }) => type === "line-chart");
     const options = [
-      ...(line?.panel?.series?.options ?? []),
+      ...(line?.panel?.series ?? []).flatMap((series) => series.options),
       ...(line?.panel?.compare ?? []),
       ...(line?.panel?.sections ?? []).flatMap((section) => section.options),
     ];

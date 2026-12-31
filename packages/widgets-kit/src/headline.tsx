@@ -116,13 +116,19 @@ function Word({ tone, shared }: { tone: FigureTone; shared: SharedTranslate }) {
   return <span className="sr-only"> {shared(tone === "up" ? "tone.good" : "tone.bad")}</span>;
 }
 
+const HeadlineName = ({ name, cut }: { name: string; cut: boolean }) =>
+  cut ? <span className="truncate">{name}</span> : name;
+
 export function Headline({
   summary,
+  swatch,
   t,
   shared,
   children,
 }: {
   summary: SaidSummary;
+  /** The sample of what it is of, as it is drawn, when more than one thing is. */
+  swatch?: string | undefined;
   t: FigureTranslate;
   shared: SharedTranslate;
   /** What can be done with what it says, at its end. */
@@ -132,8 +138,11 @@ export function Headline({
   const changed = [amount, change].filter((one) => one !== null).join(" · ");
   return (
     <div className="flex min-w-0 flex-col">
-      <p className="m-0 min-w-0 truncate text-caption text-muted-foreground">
-        {when === "" ? name : t("headline", { name, when })}
+      <p
+        className={`m-0 min-w-0 truncate text-caption text-muted-foreground ${swatch === undefined ? "" : "flex items-center gap-1.5"}`}
+      >
+        {swatch === undefined ? null : <span aria-hidden="true" className={swatch} />}
+        <HeadlineName name={when === "" ? name : t("headline", { name, when })} cut={!!swatch} />
       </p>
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
         <Figure text={text(value)} count={countUp(value, text)} wholeUnit />

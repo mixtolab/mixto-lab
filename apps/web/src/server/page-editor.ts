@@ -27,6 +27,7 @@ import {
   type DataDeclaration,
   type PanelCondition,
   panelControl,
+  seriesLists,
   type WidgetRegistry,
   type WidgetVersion,
 } from "@mixto/widgets";
@@ -138,7 +139,8 @@ function panelOf(version: WidgetVersion, schema: unknown): EditorPanel | null {
     gray: grayOf(path),
     empty: panel.empty?.[path] ?? null,
   });
-  const places = panel.series?.places ?? [];
+  const lists = seriesLists(panel);
+  const places = lists.flatMap((one) => one.places ?? []);
   const read = (options: readonly string[]): EditorPanelOption[] =>
     options.flatMap((option) => {
       const control = panelControl(schema, option);
@@ -163,19 +165,18 @@ function panelOf(version: WidgetVersion, schema: unknown): EditorPanel | null {
         },
       ];
     });
-  const { series } = panel;
   return {
-    series: series
-      ? {
-          slot: series.slot,
-          name: series.name,
-          add: series.add,
-          remove: series.remove,
-          options: read(series.options),
-          paired: series.paired ?? [],
-          places,
-        }
-      : null,
+    series: lists.map((series, at) => ({
+      slot: series.slot,
+      name: series.name,
+      add: series.add,
+      remove: series.remove,
+      options: read(series.options),
+      paired: series.paired ?? [],
+      // What names one by its place counts them all: one that goes moves those of the next lists.
+      places: [...new Set(places)],
+      before: lists.slice(0, at).map(({ slot }) => slot),
+    })),
     sections: panel.sections.map(({ label, options }) => ({ label, options: read(options) })),
     compare: read([...(version.askOnAdd?.compare ?? []), ...(panel.compared ?? [])]),
     code: (panel.code ?? []).map((option) => names(option).label),

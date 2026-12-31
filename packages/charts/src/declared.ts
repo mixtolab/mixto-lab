@@ -29,6 +29,9 @@
  * - `series[i].weight`, on a line: thinner or thicker than usual. `series[i].dashed: true`: its stroke is
  *   cut. `series[i].everyPoint: true`: all its values have their point. `series[i].areaStrength`: its
  *   fill is seen more (ADR 0339). They are closed lists: how much is each one, the theme says.
+ * - `series[i].stems: true`, on a line: its points are not joined, and each one stands on a stem from
+ *   zero (`stems.ts`, ADR 0361). `series[i].halo: true`: it goes over bars, and is kept apart from
+ *   them (`halo.ts`).
  * - `series[i].spacer: true`, on stacked bars and without a name: it only holds up those that go on
  *   top (the base of a waterfall). It is not painted, does not respond to the cursor, does not
  *   appear in the tooltip, in the legend or in the screen reader summary.
@@ -79,6 +82,9 @@ export interface Rest {
 
 /** The key with which a line says that all its values have their point (`line-end.ts`). */
 export const EVERY_POINT = "mxEveryPoint";
+
+/** The key with which a line says that its points stand on stems and are not joined (`stems.ts`). */
+export const STEMS = "mxStems";
 
 /** The key with which a line says how much its fill is seen (`line-end.ts`). */
 export const AREA_STRENGTH = "mxAreaStrength";
@@ -201,6 +207,8 @@ export function drawDeclared(series: Dict, tones?: DeclaredTones, horizontal = f
     dashed,
     everyPoint,
     areaStrength,
+    stems,
+    halo: _drawnApart,
     spacer,
     labelShows: _written,
     shareStack: _drawn,
@@ -264,11 +272,24 @@ export function drawDeclared(series: Dict, tones?: DeclaredTones, horizontal = f
             ...faint,
           }),
           itemStyle: over(toned?.itemStyle, faint),
-          ...(unseen === true ? { silent: true, emphasis: { disabled: true } } : {}),
+          // Pointing at its column lights every point there, also of what does not answer to it.
+          ...(unseen === true
+            ? { silent: true, emphasis: { disabled: true, itemStyle: { opacity: 0 } } }
+            : {}),
           showSymbol: false,
           // Gray, it still fills if it asked to: the two fills tell which one is over the other.
           ...(rest.areaStyle === undefined ? {} : { areaStyle: rest.areaStyle }),
           [FOLLOWS]: true,
+        }
+      : {}),
+    ...(stems === true
+      ? {
+          [STEMS]: true,
+          [EVERY_POINT]: true,
+          lineStyle: { opacity: 0 },
+          areaStyle: undefined,
+          smooth: false,
+          ...(projected === true ? { [CONTINUES]: true } : {}),
         }
       : {}),
     ...(spacer === true

@@ -6,6 +6,7 @@
  */
 import { chartScale } from "@mixto/core";
 import { durationScale } from "@mixto/core/motion";
+import { STEMS } from "./declared";
 import { cssEasing, type Drawing, dot } from "./lib";
 
 /** The look of a point, as the library keeps it. */
@@ -21,7 +22,7 @@ export interface LineTipModels {
   eachSeriesByType(
     type: "line",
     each: (series: {
-      get(key: "showSymbol" | "smooth" | "step"): unknown;
+      get(key: "showSymbol" | "smooth" | "step" | typeof STEMS): unknown;
       getBaseAxis(): { dim: string };
       /** The area of the plot. */
       readonly coordinateSystem: { getArea(): { readonly x: number; readonly width: number } };
@@ -65,6 +66,8 @@ export function lineTips(models: LineTipModels): LineTip[] {
   const tips: LineTip[] = [];
   models.eachSeriesByType("line", (series) => {
     if (series.get("showSymbol") === false || series.get("smooth") || series.get("step")) return;
+    // Its points are not joined: there is no line to go at the tip of.
+    if (series.get(STEMS) === true) return;
     if (series.getBaseAxis().dim !== "x") return;
     const data = series.getData();
     const points = data.getLayout("points");

@@ -7,7 +7,9 @@ import {
   comparisonOf,
   convert,
   fieldsOf,
+  firstPlace,
   heightOf,
+  makeRoomIn,
   modelChoiceOf,
   moveSeries,
   nextField,
@@ -28,6 +30,7 @@ import type {
   EditorDataset,
   EditorModel,
   EditorPanel,
+  EditorSeries,
   EditorSlot,
   EditorWidgetType,
 } from "./model";
@@ -91,7 +94,7 @@ const values = (option: string, item: PanelValueControl) => ({
   add: null,
   fields: [],
 });
-const SERIES: NonNullable<EditorPanel["series"]> = {
+const SERIES: EditorSeries = {
   slot: "values",
   name,
   add: name,
@@ -99,6 +102,7 @@ const SERIES: NonNullable<EditorPanel["series"]> = {
   options: [values("names", text), values("colors", color)],
   paired: ["projection"],
   places: ["notes.*.series"],
+  before: [],
 };
 
 const measures = [
@@ -581,5 +585,35 @@ describe("what an option is worth", () => {
   it("is nothing for one the panel does not have", () => {
     expect(worthOf(chart(page()), panel, "gone")).toBeUndefined();
     expect(worthOf(chart(page()), null, "figures")).toBeUndefined();
+  });
+});
+
+describe("the second list of a panel", () => {
+  // The bars go first: the places of the lines go on from theirs (ADR 0361).
+  const BARS: EditorSeries = { ...SERIES, slot: "bars", options: [], paired: [] };
+  const LINES: EditorSeries = { ...SERIES, slot: "lines", options: [], before: ["bars"] };
+  const notes = (...places: number[]) => places.map((series) => ({ series }));
+  const both = page({
+    data: {
+      ...dataOf(page()),
+      slots: { axis: ["day"], bars: ["low", "high"], lines: ["goal", "mean"] },
+    },
+    options: { notes: notes(0, 1, 2, 3) },
+  });
+  const left = (next: DocumentObject) => (chart(next).options as Record<string, unknown>).notes;
+
+  it("counts from the first one: what named a line goes on naming it", () => {
+    expect(firstPlace(chart(both), BARS)).toBe(0);
+    expect(firstPlace(chart(both), LINES)).toBe(2);
+    // One bar more, or one less, moves the lines; one line more moves nothing.
+    expect(left(makeRoomIn(both, "chart", BARS))).toEqual(notes(0, 1, 3, 4));
+    expect(left(makeRoomIn(both, "chart", LINES))).toEqual(notes(0, 1, 2, 3));
+    expect(left(removeSeries(both, "chart", BARS, 0))).toEqual(notes(0, 1, 2));
+    expect(left(removeSeries(both, "chart", LINES, 0))).toEqual(notes(0, 1, 2));
+  });
+
+  it("moves only its own", () => {
+    expect(left(moveSeries(both, "chart", LINES, 0, 1))).toEqual(notes(0, 1, 3, 2));
+    expect(left(moveSeries(both, "chart", BARS, 1, 0))).toEqual(notes(1, 0, 2, 3));
   });
 });

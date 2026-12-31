@@ -5,8 +5,10 @@ import {
   conditionHolds,
   optionFieldRef,
   optionPaths,
+  type PanelSeries,
   panelControl,
   panelMisfits,
+  seriesLists,
   type WidgetPanel,
 } from "./index";
 
@@ -39,15 +41,16 @@ const options = z.toJSONSchema(
 const label = { es: "Uno", en: "One" };
 const slots = { axis: {}, values: {}, projection: {} };
 
+const lines: PanelSeries = {
+  slot: "values",
+  name: label,
+  add: label,
+  remove: label,
+  options: ["names", "strokes"],
+  paired: ["projection"],
+};
 const panel: WidgetPanel = {
-  series: {
-    slot: "values",
-    name: label,
-    add: label,
-    remove: label,
-    options: ["names", "strokes"],
-    paired: ["projection"],
-  },
+  series: lines,
   sections: [{ label, options: ["fill", "decimals", "note", "goals", "goal"] }],
   labels: { names: label },
   add: { goals: label },
@@ -127,7 +130,7 @@ describe("a panel and its type", () => {
   });
 
   it("do not fit if a list by place goes alone, or something else goes by place", () => {
-    const series = panel.series && { ...panel.series, options: ["names", "fill"] };
+    const series = { ...lines, options: ["names", "fill"] };
     const sections = [{ label, options: ["strokes", "decimals", "note", "goals", "goal"] }];
     expect(misfits({ series, sections })).toEqual([
       "misfit series/options/1",
@@ -135,9 +138,26 @@ describe("a panel and its type", () => {
     ]);
   });
 
+  it("fit with a list of each thing, if no slot and no option is in two of them", () => {
+    const names: PanelSeries = { ...lines, options: ["names"], paired: undefined };
+    const strokes: PanelSeries = { ...lines, slot: "projection", options: ["strokes"] };
+    expect(misfits({ series: [names, { ...strokes, paired: undefined }] })).toEqual([]);
+    expect(seriesLists({ ...panel, series: [names, strokes] })).toEqual([names, strokes]);
+    expect(seriesLists(panel)).toEqual([lines]);
+    expect(seriesLists({ ...panel, series: undefined })).toEqual([]);
+    // The second list would undo what the first one did.
+    expect(misfits({ series: [names, { ...strokes, paired: ["values"] }] })).toEqual([
+      "misfit series/1/paired/0",
+    ]);
+    expect(misfits({ series: [names, { ...names, options: ["strokes", "names"] }] })).toEqual([
+      "misfit series/1/slot",
+      "misfit series/1/options/1",
+    ]);
+  });
+
   it("do not fit with a slot, a name or a condition that does not exist", () => {
-    const series = panel.series && {
-      ...panel.series,
+    const series = {
+      ...lines,
       slot: "bars",
       paired: ["goal"],
       places: ["goals.*.series"],

@@ -1,7 +1,16 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { aroundOf, cardPlace, PlotColumns, type PlotRoom, splitOf, toneOf } from "./plot-columns";
+import {
+  aroundOf,
+  cardPlace,
+  LONG_NAMES,
+  PlotColumns,
+  type PlotRoom,
+  type PlotStrip,
+  splitOf,
+  toneOf,
+} from "./plot-columns";
 
 const room = (width: number): PlotRoom => ({
   width,
@@ -26,6 +35,14 @@ describe("the room of the names", () => {
     expect(splitOf(room(360), long, NONE).start).toBe(112);
     // The narrowest one is always there.
     expect(splitOf(room(100), long, NONE).start).toBe(64);
+  });
+
+  it("is wider when only the name of a row says what its figures are", () => {
+    const wide = { ...room(1200), names: [...room(1200).names, 160, 176, 192, 208, 224] };
+    const long = ["Cost of each one reached"];
+    expect(splitOf(wide, long, NONE).start).toBe(144);
+    expect(splitOf(wide, long, NONE, 0, LONG_NAMES).start).toBe(208);
+    expect(splitOf(wide, ["Total"], NONE, 0, LONG_NAMES).start).toBe(64);
   });
 
   it("is the one a person chose, and so is what is after the last column", () => {
@@ -80,6 +97,17 @@ describe("where the card of a column goes", () => {
     });
   });
 
+  it("only at the bottom, over several drawings, even if it is taller than the last one", () => {
+    for (const place of [plot, { width: 600, height: 60 }]) {
+      const over = [{ x: 230, y: place.height - 20 }];
+      // It would cover the line at its right: it goes to the other side, and not higher.
+      expect(cardPlace(point(200, over), card, place, ["bottom"])).toMatchObject({
+        side: "left",
+        height: "bottom",
+      });
+    }
+  });
+
   it("in the opposite corner when it fits on neither side", () => {
     const narrow = { width: 180, height: 200 };
     expect(cardPlace(point(80), card, narrow)).toEqual({
@@ -108,6 +136,14 @@ describe("how a change reads", () => {
 
 describe("the table around the plot", () => {
   const row = (key: string) => ({ key, name: key, figures: [{ text: `${key}!` }] });
+  const strip = (key: string, more: Partial<PlotStrip> = {}): PlotStrip => ({
+    key,
+    label: `Figures of ${key}`,
+    above: [row("value")],
+    below: [row("difference")],
+    chart: () => "PLOT",
+    ...more,
+  });
   const html = (more: Partial<Parameters<typeof PlotColumns>[0]>) =>
     renderToStaticMarkup(
       createElement(PlotColumns, {
@@ -117,12 +153,9 @@ describe("the table around the plot", () => {
         groups: [{ from: 0, to: 0 }],
         heads: [{ text: "3", full: "March 3" }],
         corner: { title: "", text: "Mar" },
-        label: "Figures",
-        above: [row("value")],
-        below: [row("difference")],
+        strips: [strip("figures")],
         shaded: () => false,
         card: null,
-        chart: () => "PLOT",
         ...more,
       }),
     );
@@ -166,5 +199,44 @@ describe("the table around the plot", () => {
   it("has a line between columns unless it is told not to", () => {
     expect(html({})).toContain("border-l-");
     expect(html({ ruled: false })).not.toContain("border-l-");
+  });
+
+  it("several drawings go one under another, each with its figures, and only the first says the columns", () => {
+    const two = html({
+      strips: [
+        strip("top", { above: [row("one")], below: [], height: "small", chart: () => "FIRST" }),
+        strip("rest", { above: [row("two")], below: [row("three")], chart: () => "SECOND" }),
+      ],
+    });
+    const at = ["Mar<", "one!", "FIRST", "two!", "SECOND", "three!"].map((text) =>
+      two.indexOf(text),
+    );
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(at).not.toContain(-1);
+    expect(two.match(/Mar</g)).toHaveLength(1);
+    // Every table says its columns to a screen reader.
+    expect(two.match(/<thead class="sr-only">/g)).toHaveLength(2);
+    expect(two).toContain("Figures of top");
+    expect(two).toContain("Figures of rest");
+    expect(two.match(/h-16/g)).toHaveLength(1);
+  });
+
+  it("a drawing read on a scale says what it is where its figures would go", () => {
+    const named = html({ strips: [strip("scale", { title: "Pieces per lathe" })] });
+    expect(named).toContain("Pieces per lathe");
+    expect(named).not.toContain("value!");
+    expect(named).toContain("PLOT");
+  });
+
+  it("tells apart the rows somebody asked for, and never one of several together", () => {
+    const marks = (groups: readonly { from: number; to: number }[]) =>
+      html({ count: groups.length, groups, marked: (at) => at === 1 }).match(/data-marked/g) ?? [];
+    expect(
+      marks([
+        { from: 0, to: 0 },
+        { from: 1, to: 1 },
+      ]),
+    ).toHaveLength(1);
+    expect(marks([{ from: 0, to: 1 }])).toHaveLength(0);
   });
 });

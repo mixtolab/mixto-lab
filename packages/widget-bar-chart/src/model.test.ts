@@ -1,20 +1,18 @@
 /** What some bars are measured against, how they go together and which columns they can take (ADR 0336). */
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
 import { measureOf } from "@mixto/widgets-kit/figures";
+import { columnsIn, nameNeeds, spanIn } from "@mixto/widgets-kit/named-columns";
 import { writers } from "@mixto/widgets-kit/numbers";
 import type { PlotRoom } from "@mixto/widgets-kit/plot-columns";
 import { describe, expect, it } from "vitest";
 import {
   chosenIn,
-  columnsIn,
   contrastsIn,
   metOf,
-  nameNeeds,
   partsIn,
   seenIn,
   sharesOf,
   sortedBy,
-  spanIn,
   sumOf,
   withoutRest,
 } from "./model";

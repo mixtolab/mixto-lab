@@ -2765,7 +2765,27 @@
     "comboChart": {
       "label": "Combined chart of {series}",
       "empty": "This chart has no series.",
-      "projected": "Dashed: projection."
+      "projected": "Dashed: projection.",
+      "bars": "Bars of {series}",
+      "lines": "Lines of {series}",
+      "projectedFrom": "Dashed: estimated from {from} on.",
+      "highestAt": "the highest, in {name}",
+      "estimated": "{name}, estimated",
+      "opposite": "They move in opposite ways",
+      "same": "They move together",
+      "oppositeNamed": "{bars} and {line} move in opposite ways",
+      "sameNamed": "{bars} and {line} move together",
+      "highest": "The highest in {line}",
+      "highestLowest": "The highest in {line}, the lowest in {bars}",
+      "times": "{count} of {of}",
+      "steps": "{step, select, day {{count, plural, one {day} other {days}}} week {{count, plural, one {week} other {weeks}}} month {{count, plural, one {month} other {months}}} year {{count, plural, one {year} other {years}}} other {{count, plural, one {time} other {times}}}}",
+      "tell": "Tell apart which ones",
+      "since": {
+        "opposite": "One went up and the other down since {when}",
+        "up": "Both went up since {when}",
+        "down": "Both went down since {when}",
+        "other": "Change since {when}"
+      }
     },
     "declarativeChart": {
       "label": "Declarative chart of {series}",
