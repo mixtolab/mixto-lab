@@ -1,4 +1,4 @@
-# 0340. The dataset editor holds what is typed in its tabs
+# 0341. The dataset editor holds what is typed in its tabs
 
 Date: 2026-12-30. Status: accepted.
 
