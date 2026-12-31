@@ -1,0 +1,17 @@
+# Declare a removed test also as a change of behaviour, when the one of main fails with the new code
+
+Date: 2026-12-31
+
+**What happened.** A pull request took out a test that asked for the old behaviour, and declared it as
+removed (`quita`). The gate went red all the same.
+
+**Cause.** The gate puts the tests of `main` back and runs them against the new code. The removed one
+failed there, because what it asked for had changed on purpose. That it is gone and that what it asked
+for changed are two things, and each has its line: `quita` and `cambia-conducta`.
+
+**Since then.** Before opening it, the files of tests that change are run as they are on `main` with the
+new code. Each test that fails there is declared with `cambia-conducta`, whether it is still in the pull
+request or not, and the ones that are gone also with `quita`.
+
+**Guarded by.** `scripts/compuerta.test.mjs`: each thing the gate finds asks for its own line, and what is
+left without one is red.
