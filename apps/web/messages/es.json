@@ -1297,7 +1297,7 @@
       "limit_time": "La consulta no terminó dentro del tiempo permitido. Puedes ejecutarla en segundo plano, donde tiene más tiempo.",
       "limit_bytes_read": "La consulta lee más datos de los permitidos.",
       "data_access_restricted": "Esta conexión tiene datos que no puedes ver completos. Por eso no puedes ejecutar SQL libre sobre ella, ni publicar, mover o borrar sus datasets. Puedes ejecutar la versión publicada.",
-      "access_policy_not_applicable": "La política de acceso de este dataset no calza con su resultado: nombra una columna que la consulta ya no entrega, o que tiene otro tipo. Hasta que se arregle, el dataset no entrega datos.",
+      "access_policy_not_applicable": "La política de acceso de este dataset no calza con su resultado: nombra una columna que la consulta ya no entrega, que tiene otro tipo, o que no tiene nombre propio y hay que confirmar de nuevo en «Quién recibe cada columna». Si lo que cambió fue la fuente, publica antes el dataset otra vez. Hasta que se arregle, el dataset no entrega datos.",
       "access_changed": "Las reglas de acceso cambiaron desde que corrió esta consulta, así que su resultado ya no se entrega. Ejecútala de nuevo.",
       "unavailable": "Todavía no se pueden ejecutar consultas en esta instalación.",
       "unexpected": "Algo salió mal. Inténtalo de nuevo.",
@@ -1538,6 +1538,13 @@
         "known": "Estas son las columnas de la versión {number}, la publicada."
       },
       "broken": "{count, plural, one {La versión publicada no trae la columna {columns}, que está marcada. Mientras siga marcada, esa versión no le entrega datos a nadie.} other {La versión publicada no trae las columnas {columns}, que están marcadas. Mientras sigan marcadas, esa versión no le entrega datos a nadie.}}",
+      "unconfirmed": {
+        "body": "{count, plural, one {La consulta o la fuente cambió después de proteger {columns}. No tiene nombre propio, así que ahora puede ser otra columna. Hasta que confirmes que es la misma, el dataset no entrega datos.} other {La consulta o la fuente cambió después de proteger {columns}. No tienen nombre propio, así que ahora pueden ser otras columnas. Hasta que confirmes que son las mismas, el dataset no entrega datos.}}",
+        "other": "Si ya no es así, cambia la clase en la lista. Con un alias en la consulta no hay que volver a confirmar.",
+        "confirm": "{count, plural, one {Es la misma columna} other {Son las mismas columnas}}",
+        "confirmed": "Confirmado: el dataset vuelve a entregar datos.",
+        "unknown": "La versión publicada no guardó sus columnas. Ejecuta la consulta y publícala de nuevo para poder confirmar."
+      },
       "noColumns": "Todavía no se conoce ninguna columna. Ejecuta la consulta para verlas aquí, o agrega una por su nombre.",
       "columnsLabel": "Columnas y su clase",
       "classFor": "Clase de {column}",
@@ -1545,7 +1552,7 @@
         "draft": "solo en tu borrador",
         "absent": "no está en la versión publicada",
         "added": "agregada por nombre",
-        "adjusted": "la fuente puede entregarla con otro nombre",
+        "byPosition": "se reconoce por su lugar en el resultado",
         "repeated": "{count, plural, other {aparece # veces: la clase vale para todas}}",
         "unsaved": "sin guardar"
       },

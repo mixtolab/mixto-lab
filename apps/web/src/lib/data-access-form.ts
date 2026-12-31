@@ -5,11 +5,10 @@
  */
 import {
   type ColumnClass,
-  DATASET_COLUMN_NAME_MAX_LENGTH,
   DATASET_MAX_COLUMN_CLASSES,
   type DatasetColumnType,
   isAccessColumnName,
-  UNNAMED_COLUMN_PREFIX,
+  isPositionalColumnName,
 } from "@mixto/core";
 import type { ColumnClassesInput, DatasetAccessDto } from "./data-access-api";
 
@@ -31,11 +30,10 @@ export interface AccessRow {
   /** How many columns of the result carry this name. The class holds for all (ADR 0032). */
   times: number;
   /**
-   * The name may have changed on saving the columns: the source delivered it empty or too long and
-   * the dataset gave it another. The policy looks for the name the source delivers, so a class on
-   * this name may not match.
+   * The name says a place and not a column: if the query or the source changes, it has to be
+   * confirmed again (ADR 0349).
    */
-  adjusted: boolean;
+  byPosition: boolean;
   /** The saved class. */
   stored: ColumnClass;
   /** The class chosen on screen. */
@@ -84,11 +82,6 @@ export const EMPTY_ACCESS_DRAFT: AccessDraft = {
   saving: false,
 };
 
-/** Could this name have come from an adjustment on saving the columns? It depends on its place. */
-const mayBeAdjusted = (name: string, position: number): boolean =>
-  name === `${UNNAMED_COLUMN_PREFIX}${position + 1}` ||
-  name.length >= DATASET_COLUMN_NAME_MAX_LENGTH;
-
 /**
  * The rows of the list, without repeating a name: first those of the published version in its
  * order, then those only in the draft, those that have a saved class and are in neither, and at the
@@ -99,15 +92,12 @@ export function accessRows(state: AccessFormState): AccessRow[] {
     state.sheet.columns.map((rule) => [rule.column, rule.class]),
   );
   const rows = new Map<string, AccessRow>();
-  const see = (column: KnownColumn, position: number, origin: "published" | "draft") => {
+  const see = (column: KnownColumn, origin: "published" | "draft") => {
     const found = rows.get(column.name);
     if (found !== undefined) {
       // The same column in the draft is not another row; a repeated name in the same result does
       // count.
-      if (found.origin === origin) {
-        found.times += 1;
-        found.adjusted ||= mayBeAdjusted(column.name, position);
-      }
+      if (found.origin === origin) found.times += 1;
       return;
     }
     rows.set(column.name, {
@@ -116,17 +106,13 @@ export function accessRows(state: AccessFormState): AccessRow[] {
       label: column.label,
       origin,
       times: 1,
-      adjusted: mayBeAdjusted(column.name, position),
+      byPosition: isPositionalColumnName(column.name),
       stored: stored.get(column.name) ?? "normal",
       chosen: "normal",
     });
   };
-  (state.sheet.published?.columns ?? []).forEach((column, i) => {
-    see(column, i, "published");
-  });
-  state.draftColumns.forEach((column, i) => {
-    see(column, i, "draft");
-  });
+  for (const column of state.sheet.published?.columns ?? []) see(column, "published");
+  for (const column of state.draftColumns) see(column, "draft");
   const name = (column: string, origin: "stored" | "added") => {
     if (rows.has(column)) return;
     rows.set(column, {
@@ -135,7 +121,7 @@ export function accessRows(state: AccessFormState): AccessRow[] {
       label: null,
       origin,
       times: 1,
-      adjusted: false,
+      byPosition: isPositionalColumnName(column),
       stored: stored.get(column) ?? "normal",
       chosen: "normal",
     });
@@ -188,6 +174,15 @@ export function brokenColumns(sheet: DatasetAccessDto, rows: readonly AccessRow[
     .map((row) => row.name);
 }
 
+/**
+ * The columns named by their place that have to be confirmed again, without those that are already
+ * told as missing. While there is one, the dataset delivers nothing (ADR 0349).
+ */
+export function columnsToConfirm(sheet: DatasetAccessDto, rows: readonly AccessRow[]): string[] {
+  const broken = brokenColumns(sheet, rows);
+  return (sheet.unconfirmed ?? []).filter((name) => !broken.includes(name));
+}
+
 /** What has to be said before saving. */
 export interface SaveConfirmation {
   /**
@@ -219,9 +214,7 @@ export function confirmationOf(
       : rows
           .filter(
             (row) =>
-              row.stored === "normal" &&
-              row.chosen !== "normal" &&
-              (row.origin !== "published" || row.adjusted),
+              row.stored === "normal" && row.chosen !== "normal" && row.origin !== "published",
           )
           .map((row) => row.name);
   return firstProtection || unconfirmed.length > 0 ? { firstProtection, unconfirmed } : null;

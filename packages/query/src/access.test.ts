@@ -14,12 +14,13 @@ import {
   type AccessDecision,
   type AccessSubject,
   type AttributeGrant,
+  DATASET_COLUMN_NAME_MAX_LENGTH,
   type DataAccessPolicy,
   decideAccess,
   isAppError,
 } from "@mixto/core";
 import { describe, expect, it } from "vitest";
-import { openAccessGate } from "./access";
+import { assertConfirmedColumns, openAccessGate } from "./access";
 import { executeQuery, type QueryLimits } from "./execute";
 
 const LIMITS: QueryLimits = {
@@ -532,5 +533,121 @@ describe("la puerta, sola", () => {
       problem: "column_type",
       columns: ["sucursal"],
     });
+  });
+});
+
+describe("las columnas que el dataset guarda con otro nombre (ADR 0349)", () => {
+  const long = "l".repeat(DATASET_COLUMN_NAME_MAX_LENGTH);
+  const bare = { masked: [], hidden: [], required: [], compared: [] };
+  const all = { kind: "all" } as const;
+  const text = (name: string): ColumnInfo => ({ name, type: "text" });
+
+  it("una columna sin nombre, o de solo espacios, se alcanza con el nombre de su posición", () => {
+    for (const unnamed of ["", "   "]) {
+      const gate = openAccessGate({ ...bare, rows: all, masked: ["column_2"] }, [
+        text("id"),
+        text(unnamed),
+      ]);
+      expect(gate.admit(["1", "secreto"])).toEqual(["1", null]);
+      expect(gate.columns[1]).toMatchObject({ name: unnamed, masked: true });
+    }
+  });
+
+  it("un nombre de más de 300 caracteres se alcanza cortado, sin partir un par", () => {
+    for (const [source, stored] of [
+      [`${long}resto`, long],
+      [`${long.slice(1)}😀`, long.slice(1)],
+    ] as const) {
+      const gate = openAccessGate({ ...bare, rows: all, hidden: [stored] }, [
+        text("id"),
+        text(source),
+      ]);
+      expect(gate.columns.map((column) => column.name)).toEqual(["id"]);
+      expect(gate.admit(["1", "secreto"])).toEqual(["1"]);
+    }
+  });
+
+  it("dos columnas que responden al mismo nombre se protegen las dos", () => {
+    const columns = [text("column_2"), text(""), text(`${long}a`), text(`${long}b`)];
+    const gate = openAccessGate({ ...bare, rows: all, masked: ["column_2", long] }, columns);
+    expect(gate.admit(["a", "b", "c", "d"])).toEqual([null, null, null, null]);
+  });
+
+  it("una política por el nombre exacto de la fuente sigue protegiendo la misma columna", () => {
+    const gate = openAccessGate({ ...bare, rows: all, masked: ["  "] }, [text("id"), text("  ")]);
+    expect(gate.admit(["1", "secreto"])).toEqual(["1", null]);
+  });
+
+  it("un filtro de filas también llega a la columna sin nombre", () => {
+    const gate = openAccessGate(
+      {
+        ...bare,
+        rows: {
+          kind: "filtered",
+          filters: [{ column: "column_1", type: "text", values: ["norte"] }],
+        },
+      },
+      [text(""), text("monto")],
+    );
+    expect(gate.admit(["norte", "1"])).toEqual(["norte", "1"]);
+    expect(gate.admit(["sur", "1"])).toBeNull();
+  });
+
+  it("la columna sin nombre que se corre de lugar sale con el que dice su posición en la fuente", () => {
+    const gate = openAccessGate({ ...bare, rows: all, hidden: ["column_1"] }, [
+      text(""),
+      text("region"),
+      text(""),
+    ]);
+    expect(gate.columns.map((column) => column.name)).toEqual(["region", "column_3"]);
+    expect(gate.admit(["x", "norte", "y"])).toEqual(["norte", "y"]);
+  });
+
+  it("si en esa posición ya no hay una columna sin nombre, no se entrega nada", () => {
+    expect(() =>
+      openAccessGate({ ...bare, rows: all, masked: ["column_2"] }, [text("id"), text("total")]),
+    ).toThrow("cannot be applied");
+  });
+
+  it("a name that says a place holds only for the result it was confirmed for", () => {
+    const decision = {
+      ...bare,
+      rows: all,
+      masked: ["column_2"],
+      positional: [{ column: "column_2", among: ["id", "column_2"] }],
+    };
+    const gate = openAccessGate(decision, [text("id"), text("")]);
+    expect(gate.admit(["1", "secret"])).toEqual(["1", null]);
+    // One more column, one less, another name and another order: another may be in the place.
+    for (const columns of [
+      [text("id"), text(""), text("")],
+      [text("new"), text("")],
+      [text(""), text("")],
+    ]) {
+      expect(() => openAccessGate(decision, columns)).toThrow(
+        expect.objectContaining({
+          code: "conflict",
+          details: {
+            reason: "access_policy_not_applicable",
+            problem: "column_unconfirmed",
+            columns: ["column_2"],
+          },
+        }),
+      );
+    }
+  });
+
+  it("what nobody has confirmed is cut without needing to know what the result brings", () => {
+    const positional = [
+      { column: "column_1", among: ["column_1", "column_2"] },
+      { column: "column_2", among: null },
+    ];
+    expect(() => assertConfirmedColumns({ positional })).toThrow(
+      expect.objectContaining({
+        details: expect.objectContaining({ problem: "column_unconfirmed", columns: ["column_2"] }),
+      }),
+    );
+    expect(() => assertConfirmedColumns({ positional: positional.slice(0, 1) })).not.toThrow();
+    expect(() => assertConfirmedColumns({}, [text("id")])).not.toThrow();
   });
 });
