@@ -48,7 +48,9 @@ export async function comprobarIndicadores(page: Page, idioma: "es" | "en"): Pro
     con(w.shared.trendSummary, { from: "41", to: "52", min: "40", max: "52" }),
   );
   await expect(venta.getByRole("row")).toHaveCount(14);
-  await expect(venta.getByRole("rowheader").first()).toHaveText("1 mar 2026");
+  // The words of a date are of the screen, not of the format (ADR 0372).
+  const primerDia = { es: "1 mar 2026", en: "Mar 1, 2026" }[idioma];
+  await expect(venta.getByRole("rowheader").first()).toHaveText(primerDia);
 
   // Under a million, whole.
   expect(await llano(page, "Unidades")).toContain("182.430");
