@@ -1902,13 +1902,13 @@ describe("un servicio que pide ir más despacio", () => {
 
   it("un 429 con un Retry-After negativo no se repite en el acto: espera antes", async () => {
     const { service, open, targets } = await rig();
+    const controller = new AbortController();
     service.route("/negativo", (_request, response) => {
       response.writeHead(429, { "retry-after": "-1" });
-      response.end();
+      // Counted from the answer, not from the start: a slow machine does not cancel too early.
+      response.end(() => setTimeout(() => controller.abort(new Error("cancelado")), 300));
     });
     const session = await open();
-    const controller = new AbortController();
-    setTimeout(() => controller.abort(new Error("cancelado")), 300);
     const error = await rejection(() =>
       readAll(session, { path: "/negativo" }, { signal: controller.signal }),
     );
