@@ -12,7 +12,6 @@ import {
   leadFigures,
   leadTrends,
 } from "@mixto/widgets-kit/lead-figures";
-import { useTranslations } from "next-intl";
 import {
   createContext,
   type ReactNode,
