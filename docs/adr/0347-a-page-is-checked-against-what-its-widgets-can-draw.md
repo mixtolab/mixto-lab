@@ -1,4 +1,4 @@
-# 0346. A page is checked against what its widgets can draw
+# 0347. A page is checked against what its widgets can draw
 
 Phase and task: Fix
 

@@ -225,7 +225,7 @@ export interface WidgetVersion<S extends z.ZodType = z.ZodType> {
   readonly panel?: WidgetPanel | undefined;
   /**
    * The rules of what can be drawn that no option says alone: they need several options, or the
-   * columns bound to the slots (ADR 0346). The page check runs it with the options already
+   * columns bound to the slots (ADR 0347). The page check runs it with the options already
    * validated, so a page that breaks one cannot be published. It may refuse only what the component
    * cannot draw: it does not go in the frozen copy, and tightening it needs no new version only
    * while that holds. The viewer does not run it: the component says in its cell what fails.

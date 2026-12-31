@@ -558,7 +558,7 @@ describe("the curve of a line", () => {
   });
 });
 
-describe("the axis of a mark (ADR 0347)", () => {
+describe("the axis of a mark (ADR 0348)", () => {
   const two = (marks: Marks, parts = 2) => {
     const all = [
       { type: "bar", valueAxis: 0 },

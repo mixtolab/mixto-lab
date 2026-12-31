@@ -32,7 +32,7 @@ export type ReferenceKind = (typeof REFERENCE_KINDS)[number];
 /** The two value axes of a chart that has two: the mark of the left one says nothing. */
 export const MARK_SIDES = ["left", "right"] as const;
 
-/** The value axis a line or a band is measured on, when it is not the first one (ADR 0347). */
+/** The value axis a line or a band is measured on, when it is not the first one (ADR 0348). */
 export interface OnAxis {
   readonly axis?: 1 | undefined;
 }
