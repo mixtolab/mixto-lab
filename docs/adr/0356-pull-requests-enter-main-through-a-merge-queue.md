@@ -2,8 +2,8 @@
 
 Phase and task: The team, 31-Dec
 
-Date: 2026-12-31. Status: proposed, not reviewed. The queue is turned on in the settings of GitHub and
-is off until someone does it. It changes [ADR 0310](0310-main-does-not-test-the-same-code-twice.md) (who
+Date: 2026-12-31. Status: accepted. The queue is turned on in the settings of GitHub, and has been on
+since 31-Dec. It changes [ADR 0310](0310-main-does-not-test-the-same-code-twice.md) (who
 reuses a proof and which proofs count), [ADR 0119](0119-the-test-gate-from-main.md) (the gate runs in the
 queue too) and [ADR 0321](0321-who-merges-with-the-button-is-not-looked-at.md) (the queue too).
 
