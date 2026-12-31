@@ -208,6 +208,11 @@ function shownHash(hash: string): string {
   return SHA256_HEX.test(hash) ? hash : JSON.stringify(hash.slice(0, FOREIGN_HASH_LENGTH));
 }
 
+function boundedHash(problem: JournalProblem): JournalProblem {
+  if (!("foundHash" in problem)) return problem;
+  return { ...problem, foundHash: problem.foundHash.slice(0, FOREIGN_HASH_LENGTH) };
+}
+
 function shownName(tag: string, createdAt: string): string {
   return tag === "" ? `with date ${createdAt}` : `${tag} (date ${createdAt})`;
 }
@@ -231,7 +236,7 @@ function advice(problems: readonly JournalProblem[]): string[] {
   const lines: string[] = [];
   if (kinds.has("edited")) {
     lines.push(
-      "Edited migration: a migration that is already applied must never change (ADR 0048). Put the file back as it was (git checkout) and make the change in a new migration at the end of the journal. If the database was migrated by another version of Mixto Lab, run that version.",
+      "Edited migration: a migration that is already applied must never change (ADR 0048). Put the file back as it was (git checkout) and make the change in a new migration at the end of the journal. If the database was migrated by another version of Mixto Lab, run that version. If every applied migration looks edited, check the line endings of the .sql files: the fingerprint is of the file byte by byte, so a checkout or a copy that turns LF into CRLF changes all of them.",
     );
   }
   if (kinds.has("unknown")) {
@@ -271,8 +276,11 @@ export class MigrationJournalError extends AppError {
       ...(more > 0 ? [`- And ${more} more.`] : []),
       ...advice(problems),
     ].join("\n");
-    super("conflict", message, { details: { problems } });
+    // The details are logged whole: what the database holds in place of a fingerprint is cut there
+    // too.
+    const bounded = problems.map(boundedHash);
+    super("conflict", message, { details: { problems: bounded } });
     this.name = "MigrationJournalError";
-    this.problems = problems;
+    this.problems = bounded;
   }
 }
