@@ -28,6 +28,39 @@ const PER_FILE = {
   "falla-con-carga": "falla-con-carga-archivo",
 };
 
+/** Groups failures by file: more than three in one are declared through the whole file. */
+export function findingsByFile(items, testKind, fileKind, text) {
+  const perFile = new Map();
+  for (const item of items) {
+    const list = perFile.get(item.file) ?? [];
+    list.push(item);
+    perFile.set(item.file, list);
+  }
+  const findings = [];
+  for (const [file, list] of perFile) {
+    if (list.length > 3) {
+      findings.push({
+        kind: fileKind,
+        key: file,
+        file,
+        message:
+          `${text} in ${file}: ${list.length} tests (the first: ${list[0].name})` +
+          (list[0].where ? `\n      ${list.map((i) => i.where).join("\n      ")}` : ""),
+      });
+    } else {
+      for (const item of list) {
+        findings.push({
+          kind: testKind,
+          key: item.id,
+          file,
+          message: `${text}: ${item.id}${item.message ? `\n      ${item.message.split("\n")[0]}` : ""}`,
+        });
+      }
+    }
+  }
+  return findings;
+}
+
 /**
  * A failure with the machine loaded may not repeat. Its declaration is not left "unused" because this
  * time the test passed: it is enough that what it names has run under load. Marks those declarations

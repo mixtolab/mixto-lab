@@ -36,7 +36,7 @@ import {
   restoreFromMain,
 } from "./arboles.mjs";
 import { startLoad } from "./carga.mjs";
-import { crossCheck, readDeclarations, useUnderLoadOnes } from "./declaracion.mjs";
+import { crossCheck, findingsByFile, readDeclarations, useUnderLoadOnes } from "./declaracion.mjs";
 import { readDescription, UnreadableDescription } from "./descripcion.mjs";
 import {
   dependentsOf,
@@ -59,19 +59,27 @@ import {
   resolve,
 } from "./git.mjs";
 import { failed, failedNode, saveFailures } from "./guardar.mjs";
-import { passWithMain, touchedLines } from "./igual-con-main.mjs";
+import {
+  flaggedFindings,
+  flaggedInFile,
+  idOnMain,
+  leaveOutNewPackages,
+  leaveOutNotJudged,
+  readNodeRun,
+  readPackageRun,
+  testsForMain,
+  unknownFinding,
+} from "./igual-con-main.mjs";
 import {
   isNodeTest,
   isTestFile,
   isTestSide,
   isVitestConfig,
   isWalk,
-  packageFolder,
   packageOf,
   packagesNotOnMain,
 } from "./lado-de-pruebas.mjs";
 import { runNode } from "./nodetest.mjs";
-import { testsNotJudged } from "./paquetes-nuevos.mjs";
 import { listWalks } from "./recorridos.mjs";
 import {
   createSplit,
@@ -173,39 +181,6 @@ function closeWithoutDescription(reason) {
 function truncate(lines) {
   if (lines.length <= LINE_CAP) return lines;
   return [...lines.slice(0, LINE_CAP), `… and ${lines.length - LINE_CAP} more`];
-}
-
-/** Groups failures by file: more than three in one are declared through the whole file. */
-function findingsByFile(items, testKind, fileKind, text) {
-  const perFile = new Map();
-  for (const item of items) {
-    const list = perFile.get(item.file) ?? [];
-    list.push(item);
-    perFile.set(item.file, list);
-  }
-  const findings = [];
-  for (const [file, list] of perFile) {
-    if (list.length > 3) {
-      findings.push({
-        kind: fileKind,
-        key: file,
-        file,
-        message:
-          `${text} in ${file}: ${list.length} tests (the first: ${list[0].name})` +
-          (list[0].where ? `\n      ${list.map((i) => i.where).join("\n      ")}` : ""),
-      });
-    } else {
-      for (const item of list) {
-        findings.push({
-          kind: testKind,
-          key: item.id,
-          file,
-          message: `${text}: ${item.id}${item.message ? `\n      ${item.message.split("\n")[0]}` : ""}`,
-        });
-      }
-    }
-  }
-  return findings;
 }
 
 /** What has to be removed come what may, also if the gate is cut by a signal. */
@@ -829,60 +804,19 @@ async function execute() {
     // main" and the tests that also pass without the change (K1, ADR 0139): since the result depends
     // on this, not being able to run or read them is red.
     phase("C: the new or changed tests against main's code");
-    const fromPr = new Map();
-    const filesC = new Map();
-    const nodeC = [];
-    let walksNotChecked = 0;
-    // Test files of the PR that are not of a package with vitest nor node:test ones of `scripts/` or
-    // `deploy/` (for example, `deploy/server/…`): the gate runs them in no step, and the summary says
-    // so instead of counting them as if they did not exist.
-    const notRun = [];
-    for (const c of changes) {
-      if (c.status === "D" || !isTestFile(c.filePath)) continue;
-      if (isWalk(c.filePath)) {
-        walksNotChecked += 1;
-        continue;
-      }
-      if (isNodeTest(c.filePath)) {
-        fromPr.set(c.filePath, c);
-        nodeC.push(c.filePath);
-        continue;
-      }
-      const pkg = packageOf(c.filePath, tipPackages);
-      if (pkg === null) {
-        notRun.push(c.filePath);
-        continue;
-      }
-      fromPr.set(c.filePath, c);
-      const list = filesC.get(pkg) ?? [];
-      list.push(c.filePath.slice(pkg.length + 1));
-      filesC.set(pkg, list);
-    }
-    // Of a package main does not have (not one file in its folder) there is no code of main to run
-    // its tests against: it is said and not run here; they already ran in P. Nor are they in tree C.
-    // One main does have and whose package.json cannot be read is red: it is not the same as not
-    // existing.
-    const notOnMain = [];
-    const filesNotOnMain = new Map();
-    for (const pkg of [...filesC.keys()]) {
-      if (newPackages.has(pkg)) {
-        notOnMain.push(pkg);
-        filesNotOnMain.set(
-          pkg,
-          (filesC.get(pkg) ?? []).map((a) => `${pkg}/${a}`),
-        );
-        filesC.delete(pkg);
-        continue;
-      }
-      try {
-        JSON.parse(readFileSync(join(treeC, pkg, "package.json"), "utf8"));
-      } catch (error) {
-        reds.push(
-          `C: ${pkg} exists on main and its package.json cannot be read there: ${error.message}`,
-        );
-        filesC.delete(pkg);
-      }
-    }
+    // Which files run against main's code, and which test files the gate runs in no step (the summary
+    // names those instead of counting them as if they did not exist).
+    const selected = testsForMain(changes, tipPackages);
+    const { fromPr, nodeOnes: nodeC, walks: walksNotChecked, notRun } = selected;
+    const onlyOnMain = leaveOutNewPackages({
+      treeC,
+      byPackage: selected.byPackage,
+      newPackages,
+    });
+    const { filesNotOnMain } = onlyOnMain;
+    let { byPackage: filesC } = onlyOnMain;
+    const notOnMain = [...filesNotOnMain.keys()];
+    reds.push(...onlyOnMain.reds);
     for (const pkg of notOnMain) {
       report.push(
         `C: ${pkg} does not exist on main, so there is no code of main to run its tests against ` +
@@ -916,52 +850,20 @@ async function execute() {
       const unknownFiles = new Set();
       const markUnknown = (file, reason) => {
         unknownFiles.add(file);
-        findings.push({
-          kind: "igual-con-main-archivo",
-          key: file,
-          file,
-          message: `It could not be known which tests of ${file} pass with main's code: ${reason}`,
-        });
+        findings.push(unknownFinding(file, reason));
       };
-      // A test of a package main has that names something of the test side of a package main does not
-      // have fails in C because that did not reach the tree, not because of main's code: it does not
-      // count as failing with main, and the PR gives its reason (ADR 0179). It is not run.
-      const unjudged = testsNotJudged({
-        tree: headDir,
-        tests: [
-          ...[...filesC].flatMap(([p, testPaths]) => testPaths.map((a) => `${p}/${a}`)),
-          ...nodeC,
-        ],
-        // The support files the PR adds or changes. Neither other tests nor what is in `e2e/`: C does
-        // not run end-to-end tests, and what only they use does not change what C judges.
-        changedOnes: changes
-          .filter(
-            (c) =>
-              c.status !== "D" &&
-              isTestSide(c.filePath) &&
-              !isTestFile(c.filePath) &&
-              !/(^|\/)e2e\//.test(c.filePath) &&
-              !newPackages.has(packageFolder(c.filePath)),
-          )
-          .map((c) => c.filePath),
+      const judged = leaveOutNotJudged({
+        headDir,
+        changes,
+        byPackage: filesC,
+        nodeOnes: nodeC,
         newPackages,
-        prFiles: new Set(tipFiles),
+        tipFiles,
       });
-      for (const [file, reason] of unjudged.tests) markUnknown(file, reason);
-      for (const { file, reason } of unjudged.supports) {
-        findings.push({
-          kind: "igual-con-main-archivo",
-          key: file,
-          file,
-          message: reason,
-        });
-      }
-      for (const [pkg, files] of [...filesC]) {
-        const remaining = files.filter((a) => !unjudged.tests.has(`${pkg}/${a}`));
-        if (remaining.length === 0) filesC.delete(pkg);
-        else filesC.set(pkg, remaining);
-      }
-      const nodeToJudge = nodeC.filter((a) => !unjudged.tests.has(a));
+      for (const [file, reason] of judged.unknown) markUnknown(file, reason);
+      findings.push(...judged.supportFindings);
+      filesC = judged.byPackage;
+      const nodeToJudge = judged.nodeOnes;
       const outputC = join(tmp, "salida-c");
       const jobsC = [...filesC];
       const runsC = await runPackages(
@@ -971,22 +873,11 @@ async function execute() {
         { tree: treeC, withLocation: true, outputFolder: outputC },
       );
       const flaggedOnes = [];
-      const check = ({ file, tests, onMain }) => {
+      const check = ({ file, tests, ids }) => {
         const change = fromPr.get(file);
-        const isTouched =
-          change.status === "A"
-            ? () => true
-            : touchedLines({
-                cwd: tree,
-                main,
-                tip,
-                filePath: file,
-                previousPath: change.previousPath,
-              });
-        flaggedOnes.push(...passWithMain({ tests, onMain, isTouched }));
+        const onMain = (p) => ids.has(idOnMain(fromPr, p));
+        flaggedOnes.push(...flaggedInFile({ cwd: tree, main, tip, change, tests, onMain }));
       };
-      // The name a test had on main: its file may have moved.
-      const idOnMain = (p) => `${fromPr.get(p.file)?.previousPath ?? p.file} :: ${p.name}`;
       let notPassing = 0;
       let notLoading = 0;
       // The node:test ones are counted by what ran in P: a file that does not load with main's code
@@ -997,22 +888,19 @@ async function execute() {
         const [pkg, files] = jobsC[i];
         // Here a test failing with main's code is the expected thing: it is not a failure to save.
         recordFailure("C", pkg, run, { failuresCount: false });
-        if (run.notFinished || run.unexplained) {
-          const reason = run.notFinished
-            ? notFinishedReason(pkg, [run.notFinished])
-            : run.problem.split("\n")[0];
+        const reasonOfUnfinished = (entry) => notFinishedReason(pkg, [entry]);
+        const read = readPackageRun({ pkg, files, run, reasonOfUnfinished });
+        if (read.unknown !== undefined) {
           notices.push(...(run.notFinished?.notices ?? []));
-          for (const a of files) markUnknown(`${pkg}/${a}`, reason);
+          for (const file of read.unknown) markUnknown(file, read.reason);
           return;
         }
-        if (run.problem) {
-          reds.push(`It could not be checked which tests pass with main's code: ${run.problem}`);
+        if (read.problem !== undefined) {
+          reds.push(`It could not be checked which tests pass with main's code: ${read.problem}`);
           return;
         }
-        const brokenSet = new Set(run.failedFiles.map((f) => f.file));
-        for (const file of files.map((a) => `${pkg}/${a}`)) {
-          const tests = run.tests.filter((p) => p.file === file);
-          if (brokenSet.has(file)) {
+        for (const { file, tests, broken } of read.files) {
+          if (broken !== null) {
             notLoading += testsP.filter((p) => p.file === file).length;
           } else if (tests.length === 0) {
             reds.push(
@@ -1020,59 +908,39 @@ async function execute() {
             );
           }
           notPassing += tests.filter((p) => p.status === "failed").length;
-          check({ file, tests, onMain: (p) => mainIds.has(idOnMain(p)) });
+          check({ file, tests, ids: mainIds });
         }
       });
       if (nodeToJudge.length > 0) {
-        const {
-          tests,
-          problems,
-          incomplete,
-          files: nodeFilesC,
-        } = await runNodeFiles("node-C", {
+        const run = await runNodeFiles("node-C", {
           tree: treeC,
           files: nodeToJudge,
           withLines: true,
           outputFolder: join(tmp, "salida-node-c"),
         });
         // As in vitest: here a test failing with main's code is the expected thing.
-        recordNodeFailures("C", nodeFilesC, { failuresCount: false });
-        for (const { file, problem } of incomplete) {
-          markUnknown(file, problem.split("\n")[0]);
-        }
-        const declarable = new Set(incomplete.map((i) => i.problem));
+        recordNodeFailures("C", run.files, { failuresCount: false });
+        const namesInPr = (file) => new Set(nodeTestsOfFile(file).map((p) => p.name));
+        const read = readNodeRun({ files: nodeToJudge, run, namesInPr });
+        for (const { file, reason } of read.unknown) markUnknown(file, reason);
         reds.push(
-          ...problems
-            .filter((p) => !declarable.has(p))
-            .map((p) => `It could not be checked which tests pass with main's code: ${p}`),
+          ...read.problems.map(
+            (p) => `It could not be checked which tests pass with main's code: ${p}`,
+          ),
         );
-        for (const file of nodeToJudge) {
-          if (incomplete.some((i) => i.file === file)) continue;
-          const inC = tests.filter((p) => p.file === file);
-          const namesP = new Set(nodeTestsOfFile(file).map((p) => p.name));
-          // It did not load: with main's code none of the tests that ran in P ran (node leaves in
-          // their place a failure with the file's name). It counts its own, not that one.
-          if (namesP.size > 0 && !inC.some((p) => namesP.has(p.name))) {
-            notLoading += namesP.size;
+        for (const { file, tests, loaded } of read.files) {
+          // It did not load: it counts the tests that ran in P, not the failure node leaves for it.
+          if (!loaded) {
+            notLoading += namesInPr(file).size;
             continue;
           }
-          notPassing += inC.filter((p) => p.status === "failed").length;
-          check({ file, tests: inC, onMain: (p) => nodeMainIds.has(idOnMain(p)) });
+          notPassing += tests.filter((p) => p.status === "failed").length;
+          check({ file, tests, ids: nodeMainIds });
         }
       }
       for (const file of [...filesNotOnMain.values()].flat())
         notLoading += testsP.filter((p) => p.file === file).length;
-      findings.push(
-        ...findingsByFile(
-          flaggedOnes.map((p) => {
-            const where = `${p.file}:${p.line} (${p.reason})`;
-            return { ...p, message: where, where };
-          }),
-          "igual-con-main",
-          "igual-con-main-archivo",
-          "A new or changed test also passes with main's code",
-        ),
-      );
+      findings.push(...flaggedFindings(flaggedOnes));
       const totalM = testsP.filter((p) => fromPr.has(p.file)).length + totalNode;
       const unknownTests = [...testsP, ...nodeTestsP].filter((p) =>
         unknownFiles.has(p.file),
