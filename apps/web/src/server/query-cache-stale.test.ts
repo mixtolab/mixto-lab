@@ -1240,6 +1240,71 @@ function defineTests(adapter: "postgres" | "memory" | "redis") {
     });
   });
 
+  describe("a refresh still waiting in the queue runs only if it is still wanted (#14)", () => {
+    /** Leaves one refresh queued and returns how many runs the history had at that moment. */
+    async function queuedRefresh(): Promise<number> {
+      await expired();
+      expect((await read(beto)).refresh).toBe("started");
+      return (await history()).length;
+    }
+
+    /** Publishes a version of the dataset that reads only the north. */
+    async function saveNorthOnly(publish: boolean) {
+      const draft = await openDraft({ db }, ana, { workspaceId, datasetId: sales });
+      await saveDraft({ db }, ana, {
+        workspaceId,
+        datasetId: sales,
+        query: 'select * from "tienda"."ventas" where region = \'norte\'',
+        definition: draft.definition,
+        expectedRevision: draft.revision,
+      });
+      await saveVersion({ db }, ana, { workspaceId, datasetId: sales, publish });
+    }
+
+    async function skipped(runsBefore: number) {
+      await drain();
+      expect((await jobs()).map((job) => job.status)).toEqual(["succeeded"]);
+      // A run of the source leaves its row in the history: there is none.
+      expect(await history()).toHaveLength(runsBefore);
+    }
+
+    it("turning the option off while it waits: the source is not asked", async () => {
+      const before = await queuedRefresh();
+      await stale(sales, null);
+      await skipped(before);
+    });
+
+    it("publishing another version while it waits: the old text is not run", async () => {
+      const before = await queuedRefresh();
+      await saveNorthOnly(true);
+      await skipped(before);
+    });
+
+    it("turned off and on again before it runs: it refreshes", async () => {
+      const before = await queuedRefresh();
+      await stale(sales, null);
+      await stale(sales, 10 * 60);
+      changeSource("tarde");
+      await drain();
+      expect(await history()).toHaveLength(before + 1);
+      expect(regions((await read(caro)).rows)).toEqual(["tarde"]);
+    });
+
+    it("saving a version without publishing it: it refreshes", async () => {
+      const before = await queuedRefresh();
+      await saveNorthOnly(false);
+      await drain();
+      expect(await history()).toHaveLength(before + 1);
+    });
+
+    it("a queue without someone to ask for more refreshes still runs this one", async () => {
+      const before = await queuedRefresh();
+      const { refresh: _, ...withoutRefresh } = jobDeps;
+      await drain(withoutRefresh);
+      expect(await history()).toHaveLength(before + 1);
+    });
+  });
+
   describe("una invalidación, una versión nueva o un cambio de fuente cortan lo vencido", () => {
     it.each(["dataset", "connection", "all"] as const)(
       "invalidar a mano (%s) deja de entregar lo vencido",
