@@ -166,7 +166,7 @@ export function rowColumns(
   if (main) {
     const { column, values } = main.measure;
     found.push(value("own", main.name, main.measure));
-    for (const contrast of chosen.differences === "none" ? [] : contrasts) {
+    for (const contrast of contrasts) {
       const amounts = chosen.differences === "amount";
       const between = (one: unknown, base: unknown) => {
         const change = write.change(
@@ -186,7 +186,7 @@ export function rowColumns(
         return { size: change.change, text, change };
       };
       const each = values.map((one, row) => between(one, contrast.values[row]));
-      found.push({
+      const apart: RowColumn = {
         key: `change:${contrast.key}`,
         name: calledDifference(texts, contrast.name, contrasts.length < 2),
         values: each.map((one) => one?.size ?? null),
@@ -204,7 +204,8 @@ export function rowColumns(
             null
           );
         },
-      });
+      };
+      if (chosen.differences !== "none") found.push(apart);
       if (chosen.showComparedValue) {
         found.push(value(`base:${contrast.key}`, contrast.lead, contrast));
       }

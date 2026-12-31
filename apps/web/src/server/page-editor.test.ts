@@ -204,6 +204,14 @@ describe("la galería", () => {
     expect(of("comparedName")).toMatchObject([{ empty: null }]);
   });
 
+  it("gives the condition that is enough when the first one does not hold", () => {
+    const bar = editorWidgetTypes(registry).find(({ type }) => type === "bar-chart");
+    const options = (bar?.panel?.sections ?? []).flatMap((section) => section.options);
+    expect(options.find(({ option }) => option === "showLegend")?.when).toEqual([
+      { option: "figures", is: ["axis"], or: { option: "horizontal", is: [false] } },
+    ]);
+  });
+
   it("cada tipo instalado se agrega y queda listo para publicar", async () => {
     const { types, dataset } = await editorContext();
     for (const type of types) {

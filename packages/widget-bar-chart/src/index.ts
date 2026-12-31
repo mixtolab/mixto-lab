@@ -127,7 +127,10 @@ const WORD = z.string().max(MAX_WORD).default("");
 /** With the figures in columns, and with an axis; the columns, only while the bars stand. */
 const TABLE = { option: "figures", is: ["columns", "both"] } as const;
 const AXIS = { option: "figures", is: ["axis", "both"] } as const;
-const UPRIGHT = [TABLE, { option: "horizontal", is: false }] as const;
+const STANDING = { option: "horizontal", is: false } as const;
+const UPRIGHT = [TABLE, STANDING] as const;
+/** On a plot: bars that lie beside their figures are a table, and only on an axis they have one. */
+const PLOT = { option: "figures", is: "axis", or: STANDING } as const;
 
 /**
  * Version 3 (ADR 0336): each bar says its figure in its own column, and what it has over what it is
@@ -459,12 +462,26 @@ const v3: WidgetVersion = {
       columnsBy: UPRIGHT,
       shade: UPRIGHT,
       tablePlace: UPRIGHT,
+      // How strong a bar that lies on an axis goes is not chosen: nothing is measured on it.
+      fill: { ...TABLE, or: STANDING },
+      lastInFull: STANDING,
       showRank: [...UPRIGHT, { option: "showCard", is: true }],
-      showValues: TABLE,
+      // The table of the bars that lie starts with their value.
+      showValues: UPRIGHT,
+      showComparedValue: TABLE,
+      showShare: TABLE,
+      measures: { option: "stacked", is: false },
+      showLegend: PLOT,
+      valueBands: PLOT,
+      periodBands: PLOT,
+      annotations: PLOT,
+      showCard: PLOT,
+      limitMoves: UPRIGHT,
       rows: [TABLE, { option: "horizontal", is: true }],
       restName: { option: "rest", is: ["none", "muted", "bar"] },
-      changeDecimals: { option: "differences", is: ["percent", "both"] },
-      differenceName: { option: "differences", is: ["amount", "percent", "both"] },
+      // The figure over the bars says its change too, whatever the table has.
+      differences: TABLE,
+      differenceName: [TABLE, { option: "differences", is: ["amount", "percent", "both"] }],
       judgeOpenPeriod: { option: "goodWhen", is: ["up", "down"] },
       // It is only said on pointing at a column.
       currentName: [

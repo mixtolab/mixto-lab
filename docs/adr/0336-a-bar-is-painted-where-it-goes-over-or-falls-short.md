@@ -42,6 +42,9 @@ skipped out of order.
   and have no axis beside them.
 - **Whoever looks may move the level** if the page allows it, choose a column or a part, open a month
   or a week into its days, and go against another thing. None of it is saved.
+- **A control is offered where it does something**, and nowhere else. A panel may ask for one condition or
+  for another (`or`). What does not fit goes by itself to a table or to an axis, and the controls of
+  that form come on choosing it.
 - **No figure is on its own.** The level that is moved has its name beside its figure, and the parts
   of a total have theirs also when the list of them is not wanted.
 - **It asks for four rows**, as the line chart does: with its figures over and under them the bars

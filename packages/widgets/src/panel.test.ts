@@ -1,7 +1,14 @@
 /** What is configured on screen (ADR 0329): each option with the control its schema asks for. */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { optionFieldRef, optionPaths, panelControl, panelMisfits, type WidgetPanel } from "./index";
+import {
+  conditionHolds,
+  optionFieldRef,
+  optionPaths,
+  panelControl,
+  panelMisfits,
+  type WidgetPanel,
+} from "./index";
 
 const options = z.toJSONSchema(
   z.strictObject({
@@ -151,6 +158,7 @@ describe("a panel and its type", () => {
         ],
       },
       { logo: { option: "fill", is: "none" } },
+      { note: { option: "legend", is: true, or: { option: "fill", is: "thick" } } },
     ]) {
       expect(misfits({ when })).toHaveLength(1);
     }
@@ -168,9 +176,23 @@ describe("a panel and its type", () => {
           { option: "decimals", is: null },
         ],
       },
+      { note: { option: "legend", is: true, or: { option: "fill", is: "none" } } },
     ]) {
       expect(misfits({ when })).toEqual([]);
     }
+  });
+
+  it("a condition holds by itself or by the one that is enough in its place", () => {
+    const on = {
+      option: "legend",
+      is: true,
+      or: { option: "fill", is: ["none", "soft"] },
+    } as const;
+    const holds = (worth: Readonly<Record<string, unknown>>) =>
+      conditionHolds(on, (option) => worth[option]);
+    expect(holds({ legend: true, fill: "full" })).toBe(true);
+    expect(holds({ legend: false, fill: "soft" })).toBe(true);
+    expect(holds({ legend: false, fill: "full" })).toBe(false);
   });
 
   it("take what is only of a comparison beside it, and each option only once", () => {

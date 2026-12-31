@@ -68,6 +68,8 @@ export type EditorAsked = AskedOption & {
 export interface EditorCondition {
   readonly option: string;
   readonly is: readonly PanelConditionValue[];
+  /** Another one that is enough when this one does not hold. */
+  readonly or?: Omit<EditorCondition, "or"> | undefined;
 }
 
 /** What an option of the panel is called, and the names of its values if it is a closed list. */

@@ -123,6 +123,7 @@ function panelOf(version: WidgetVersion, schema: unknown): EditorPanel | null {
   const condition = (declared: PanelCondition): EditorCondition => ({
     option: declared.option,
     is: conditionValues(declared),
+    or: declared.or && condition(declared.or),
   });
   const grayOf = (path: string) => {
     const declared = panel.gray?.[path];
