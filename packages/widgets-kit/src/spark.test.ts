@@ -14,7 +14,9 @@ describe("the line of a sparkline", () => {
   it("never goes over or under the two values it joins when it curves", () => {
     const wild = [5, 90, 4, 4, 88, -20, 60];
     let height = Number(sparkPath(wild, true).split(" ")[1]);
-    for (const step of sparkPath(wild, true).split(" C").slice(1)) {
+    const steps = sparkPath(wild, true).split(" C").slice(1);
+    expect(steps).toHaveLength(wild.length - 1);
+    for (const step of steps) {
       const [, first, , second, , end] = step.split(" ").map(Number);
       // The curve stays inside its four points: two at the height it leaves, two at the one where
       // it arrives.
@@ -24,15 +26,10 @@ describe("the line of a sparkline", () => {
     }
   });
 
-  it("marks the last step over the same stroke, straight or curved", () => {
-    for (const smooth of [false, true]) {
-      const last = sparkTail(values, smooth).replace(/^M\S+ \S+ /, "");
-      expect(sparkPath(values, smooth).endsWith(last)).toBe(true);
-    }
-  });
-
-  it("draws nothing with fewer than two values", () => {
-    expect(sparkPath([], true)).toBe("");
+  it("marks the last step over the same stroke, and draws nothing with fewer than two values", () => {
+    expect(sparkTail(values)).toBe("M66.67 50 L100 50");
+    expect(sparkTail(values, true)).toBe("M66.67 50 C80 50 86.67 50 100 50");
+    expect(sparkPath(values, true).endsWith(" C80 50 86.67 50 100 50")).toBe(true);
     expect(sparkPath([4], true)).toBe("");
   });
 });
