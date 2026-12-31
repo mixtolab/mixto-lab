@@ -26,7 +26,7 @@ const drawn = (main: WidgetResult, options: object = {}) => {
 const FAR = { fromZero: true, filled: true };
 const CLOSE = { fromZero: false, filled: false };
 
-describe("where the value axis starts (ADR 0335)", () => {
+describe("where the value axis starts (ADR 0339)", () => {
   it("is zero when what moves is seen from there, and close to the values when it is not", () => {
     expect(drawn(daily([76, 180, 268]))).toEqual(FAR);
     // A line at three quarters of the plot over a fill that says nothing.

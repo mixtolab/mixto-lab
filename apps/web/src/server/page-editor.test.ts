@@ -181,6 +181,30 @@ describe("la galería", () => {
     expect(pageJsonSchema()).toMatchObject({ properties: { widgets: {} } });
   });
 
+  it("offers whether a line is straight or curved in every type that draws one", () => {
+    const types = editorWidgetTypes(registry).filter(({ optionSchema }) =>
+      Object.hasOwn((optionSchema as { properties?: object }).properties ?? {}, "smooth"),
+    );
+    expect(types.map(({ type }) => type).sort()).toEqual([
+      "combo-chart",
+      "kpi-card",
+      "kpi-row",
+      "line-chart",
+      "table",
+    ]);
+    for (const { type, panel } of types) {
+      const offered = (panel?.sections ?? []).flatMap(({ options }) => options);
+      expect([type, offered.find(({ option }) => option === "smooth")?.control]).toEqual([
+        type,
+        { kind: "boolean", required: false, fallback: true },
+      ]);
+    }
+    // What no control can change is said by its name, to go and change it in the code.
+    const code = (name: string) => types.find(({ type }) => type === name)?.panel?.code;
+    expect(code("kpi-card")).toEqual([]);
+    expect(code("table")?.map(({ en }) => en)).toEqual(["settings of each column"]);
+  });
+
   it("gives the panel ready to draw, with what was declared in one word or in a list", () => {
     const line = editorWidgetTypes(registry).find(({ type }) => type === "line-chart");
     const options = [

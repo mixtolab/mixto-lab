@@ -203,11 +203,14 @@ export function WidgetPanel({
             />
           ) : null}
         </Section>
-        {editing?.type.panel ? (
-          <PanelSections editing={editing} opened={opened} />
-        ) : (
+        {editing?.type.panel ? <PanelSections editing={editing} opened={opened} /> : null}
+        {type?.panel?.code.length === 0 ? null : (
           <Section>
-            <p className="text-muted-foreground">{t("codeOnly")}</p>
+            <p className="text-muted-foreground">
+              {type?.panel
+                ? t("restInCode", { options: type.panel.code.map(local).join(", ") })
+                : t("codeOnly")}
+            </p>
             <button type="button" className={`self-start ${buttonSecondary}`} onClick={onCode}>
               {t("seeCode")}
             </button>
@@ -384,7 +387,7 @@ function FieldChoice({
     const set = (name: string, level?: string) =>
       change(setModelField(document, id, type, choice, slot.name, index, name, level));
     return (
-      <div className={levels.length > 0 ? "grid grid-cols-2 gap-2" : "grid"}>
+      <div className={levels.length > 0 ? "grid grid-cols-2 items-end gap-2" : "grid"}>
         <PanelSelect
           label={label}
           value={field.name}
@@ -424,7 +427,7 @@ function FieldChoice({
   // A column that left the dataset is still said, so that it is seen what has to be changed.
   const known = columns.some((column) => column.name === field.column);
   return (
-    <div className={calculations.length > 1 ? "grid grid-cols-2 gap-2" : "grid"}>
+    <div className={calculations.length > 1 ? "grid grid-cols-2 items-end gap-2" : "grid"}>
       <PanelSelect
         label={label}
         value={field.column}

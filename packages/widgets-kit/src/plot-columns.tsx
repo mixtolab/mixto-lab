@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * A plot with its figures in columns (ADR 0335): the date, the point and what it is compared with
+ * A plot with its figures in columns (ADR 0339): the date, the point and what it is compared with
  * go one over another, so nobody has to follow a mark to a scale. The figures are a table, for
  * whoever looks and for a screen reader; the plot shares its columns (`columns` of the chart
  * layer) because both split the same room evenly.

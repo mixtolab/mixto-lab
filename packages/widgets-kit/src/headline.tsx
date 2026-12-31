@@ -1,5 +1,5 @@
 /**
- * What sums up a chart (ADR 0335 and 0336): the figure over it, with what it is compared with, and
+ * What sums up a chart (ADR 0336 and 0339): the figure over it, with what it is compared with, and
  * those of the measures that are looked at one at a time.
  */
 

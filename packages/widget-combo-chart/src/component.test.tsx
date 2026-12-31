@@ -126,6 +126,19 @@ describe("el combinado", () => {
       ["lines", "percent"],
     ]);
   });
+
+  it("the lines curve between their points, or go straight when asked", () => {
+    const curves = (own: object) =>
+      (
+        seriesOption(main, comboPlan(main, readOptions(own))).series as readonly {
+          smooth?: number;
+        }[]
+      ).map((part) => (part.smooth ?? 0) > 0);
+    // The bars first, then the line with its projection.
+    expect(curves({})[0]).toBe(false);
+    expect(curves({}).slice(1)).not.toContain(false);
+    expect(curves({ smooth: false })).not.toContain(true);
+  });
 });
 
 describe("las marcas del combinado (ADR 0194, punto 4)", () => {

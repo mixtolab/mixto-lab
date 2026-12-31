@@ -1,5 +1,5 @@
 /**
- * The column someone points at (ADR 0335), for whoever writes something about it outside the chart:
+ * The column someone points at (ADR 0339), for whoever writes something about it outside the chart:
  * its place, where it is, and where every line goes, so as not to cover them.
  */
 import type { init } from "./lib";

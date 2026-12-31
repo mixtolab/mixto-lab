@@ -1,5 +1,5 @@
 /**
- * How far a plot goes from the edges of its box, when whoever builds the page says so (ADR 0335).
+ * How far a plot goes from the edges of its box, when whoever builds the page says so (ADR 0339).
  * A side nobody wrote keeps the room the layer leaves: that of the box plus one theme space unit,
  * or, in a plot with columns, what its table needs.
  */

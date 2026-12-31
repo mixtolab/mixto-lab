@@ -1,5 +1,5 @@
 /**
- * A line with its figures over its points (ADR 0335), for the walks of a computer and of a phone:
+ * A line with its figures over its points (ADR 0339), for the walks of a computer and of a phone:
  * what it is, and what has to be true at any width. The data is made up.
  */
 import type { Locator } from "@playwright/test";

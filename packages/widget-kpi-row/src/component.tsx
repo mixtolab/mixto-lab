@@ -214,6 +214,7 @@ export default function KpiRow({
                     writeAxis={write.of(history.columns[trend.axisColumn])}
                     writeValue={writePoint}
                     accent={ACCENT_STROKE[own.accent]}
+                    smooth={chosen.smooth}
                     className="h-7 w-full max-w-40"
                   />
                 ) : null}

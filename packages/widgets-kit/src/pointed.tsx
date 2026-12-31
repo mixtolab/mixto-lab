@@ -1,4 +1,4 @@
-/** What is said of a column when it is pointed at (ADR 0335). */
+/** What is said of a column when it is pointed at (ADR 0339). */
 
 import type { Differences, GoodWhen, ValueForm } from "./choices";
 import {

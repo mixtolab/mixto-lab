@@ -1,5 +1,5 @@
 /**
- * A plot that shares its columns with what is written over and under it (ADR 0335): a date, its
+ * A plot that shares its columns with what is written over and under it (ADR 0339): a date, its
  * point and its figures go one over another. The chart takes the whole box, without axes or
  * margins: `start` is the room of the names at the left and the rest is split evenly among the
  * categories, as a table with columns of the same width does. The ends of its lines are in

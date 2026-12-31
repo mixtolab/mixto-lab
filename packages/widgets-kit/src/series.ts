@@ -12,7 +12,7 @@
 import type { BarPieces, ChartOption, ChartPick, RestDrawn } from "@mixto/charts";
 import { resolveFormat, sameMagnitude, type ValueFormat } from "@mixto/core/format";
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
-import { ACCENTS, type Accent, choice, flag, option, type ValueForm } from "./choices";
+import { ACCENTS, type Accent, choice, flag, LINE_BEND, option, type ValueForm } from "./choices";
 import type { PointSelection } from "./control";
 import { columnLabel } from "./name";
 import { ABBREVIATE_FROM, comparedValue, slotIndex, toNumber } from "./numbers";
@@ -124,7 +124,7 @@ export function readColors(options: unknown, key: string): readonly (Accent | un
     : [];
 }
 
-/** How thick the lines are, how much their fill is seen and how a comparison is drawn (ADR 0335). */
+/** How thick the lines are, how much their fill is seen and how a comparison is drawn (ADR 0339). */
 export const LINE_THICKNESSES = ["thin", "normal", "thick"] as const;
 export type LineThickness = (typeof LINE_THICKNESSES)[number];
 export const FILL_STRENGTHS = ["soft", "medium", "strong"] as const;
@@ -146,7 +146,7 @@ export interface LineLook {
 /** Maximum length of the title of an axis. */
 export const MAX_AXIS_TITLE = 60;
 
-/** What a person says of the two axes, over what the data gives (ADR 0335). */
+/** What a person says of the two axes, over what the data gives (ADR 0339). */
 export interface AxesChoice {
   /** Where the value axis starts and ends; `null`, where the data asks for. */
   readonly minimum: number | null;
@@ -246,7 +246,7 @@ export interface SeriesPart {
    * said when they are pointed at (ADR 0336).
    */
   readonly unseen?: boolean | undefined;
-  /** In a plot with columns, the name the line says on its first stretch (ADR 0335). */
+  /** In a plot with columns, the name the line says on its first stretch (ADR 0339). */
   readonly lead?: string | undefined;
   /** The same for its comparison. */
   readonly comparedLead?: string | undefined;
@@ -276,7 +276,7 @@ export interface SeriesPlan {
   readonly showValueAxis?: boolean | undefined;
   /** How far the value axis goes at least, if whoever builds the page says it (ADR 0336). */
   readonly reach?: { readonly from: number | null; readonly to: number | null } | undefined;
-  /** The plot shares its columns with its figures: how much is before the first one (ADR 0335). */
+  /** The plot shares its columns with its figures: how much is before the first one (ADR 0339). */
   readonly columns?:
     | {
         readonly start: number;
@@ -288,7 +288,7 @@ export interface SeriesPlan {
     | undefined;
   /** The category that gathers the others: what it is called and how its bar goes (ADR 0336). */
   readonly rest?: { readonly name: string; readonly drawn: RestDrawn | "none" } | undefined;
-  /** The room around a drawing that goes up to the edges of its card, in pixels (ADR 0335). */
+  /** The room around a drawing that goes up to the edges of its card, in pixels (ADR 0339). */
   readonly margins?: (Around<number> & { readonly inset: number }) | undefined;
   /** What a person says of the axes. Only the first value axis takes it. */
   readonly axes?: AxesChoice | undefined;
@@ -753,7 +753,7 @@ const strokeOf = (look: LineLook | undefined) => ({
 });
 
 /** A curve that keeps to its points: between two of them it never goes over or under both. */
-const CURVE = { smooth: 0.4, smoothMonotone: "x" };
+const CURVE = { smooth: LINE_BEND, smoothMonotone: "x" };
 
 /** The stack of the projections of a stack: apart, so as not to add on top of the real series. */
 const projectionStack = (stack: string) => `${stack}:projection`;

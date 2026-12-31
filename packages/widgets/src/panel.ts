@@ -30,6 +30,11 @@ export interface WidgetPanel {
     readonly label: LocalizedText;
     readonly options: readonly string[];
   }[];
+  /**
+   * The options there is no control for yet: the panel says their names and takes the person to the
+   * code. One the panel can draw does not go here.
+   */
+  readonly code?: readonly string[] | undefined;
   /** Options about what it is compared with: they go beside it, and only while it compares. */
   readonly compared?: readonly string[] | undefined;
   /** A shorter name than that of `optionLabels`, which also has to be understood in the code. */
@@ -225,8 +230,8 @@ const siblings = (path: string, other: string): boolean =>
 
 /**
  * What does not fit between a panel and its version. Every option has to be somewhere: in a section,
- * in what is each field's own, or in what is asked when comparing. One that is only in the code is
- * one that whoever does not write code does not know exists.
+ * in what is each field's own, in what is asked when comparing, or among those said to be in the
+ * code. One the panel is silent about is one that whoever does not write code does not know exists.
  */
 export function panelMisfits(
   panel: WidgetPanel,
@@ -273,6 +278,12 @@ export function panelMisfits(
       const fits = control !== null && control.kind !== "values";
       place(option, fits, "sections", i, "options", j);
     });
+  });
+  panel.code?.forEach((option, i) => {
+    const control = panelControl(version.options, option);
+    const known = version.paths.has(option) && !option.includes(".");
+    // Values that go by field have no place without the fields they are of.
+    place(option, known && (control === null || control.kind === "values"), "code", i);
   });
   for (const key of ["labels", "add", "slotValues", "empty"] as const) {
     for (const path of Object.keys(panel[key] ?? {})) {

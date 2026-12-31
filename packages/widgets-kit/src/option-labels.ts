@@ -68,7 +68,7 @@ export const ACCENT_VALUE_LABELS = {
   chart6: t("Color 6 del tema", "Theme color 6"),
 } as const satisfies Record<Accent, LocalizedText>;
 
-/** Where the table of figures goes, of the charts that have one (ADR 0335). */
+/** Where the table of figures goes, of the charts that have one (ADR 0339). */
 export const TABLE_PLACE_VALUE_LABELS = {
   around: t("Valores arriba y diferencias abajo", "Values above and differences below"),
   top: t("Toda arriba del gráfico", "All above the chart"),

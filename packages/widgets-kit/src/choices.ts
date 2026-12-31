@@ -113,3 +113,6 @@ export function readWords(options: unknown): FigureWords {
     difference: word("differenceName"),
   };
 }
+
+/** How far a curved line goes level from each of its points, of the way to the next one. */
+export const LINE_BEND = 0.4;

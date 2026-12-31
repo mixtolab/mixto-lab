@@ -157,6 +157,7 @@ export default function KpiCard({
           writeAxis={writeAxis}
           writeValue={writePoint}
           accent={ACCENT_STROKE[chosen.accent]}
+          smooth={chosen.smooth}
           className="mt-2 max-h-20 min-h-7 w-full max-w-80 flex-1"
         />
       ) : null}

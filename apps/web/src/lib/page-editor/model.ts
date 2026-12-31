@@ -119,6 +119,8 @@ export interface EditorPanel {
   }[];
   /** What only makes sense while comparing. */
   readonly compare: readonly EditorPanelOption[];
+  /** The names of what is still changed in the code. */
+  readonly code: readonly LocalizedName[];
 }
 
 /** An installed widget type, with what is needed to add it to a page. */

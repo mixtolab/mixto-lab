@@ -104,7 +104,7 @@ export const FORM_FIELDS = {
  */
 export { ABBREVIATE_VALUE_LABELS, FORMAT_VALUE_LABELS } from "./option-labels";
 
-/** What a person says of the two axes (`AxesChoice`, ADR 0335). */
+/** What a person says of the two axes (`AxesChoice`, ADR 0339). */
 export const AXES_OPTIONS = {
   axisMin: z.number().nullable().default(null),
   axisMax: z.number().nullable().default(null),
@@ -134,7 +134,7 @@ export const AXES_OPTION_LABELS = {
 
 const MARGIN = z.enum(MARGINS).default("auto");
 
-/** The room a person leaves around a drawing (`MarginsChoice`, ADR 0335). */
+/** The room a person leaves around a drawing (`MarginsChoice`, ADR 0339). */
 export const MARGIN_OPTIONS = {
   marginTop: MARGIN,
   marginBottom: MARGIN,
@@ -172,13 +172,46 @@ export const NAMES = z.array(z.string().max(MAX_SERIES_NAME)).max(MAX_SERIES).de
 /** The colors of the series of a slot, in their order (ADR 0329). */
 export const COLORS = z.array(z.enum(SERIES_COLORS)).max(MAX_SERIES).default([]);
 
+/** The marks in the panel (ADR 0329), for any widget whose `axis` slot is the axis they go on. */
+export const MARKS_SECTION = {
+  label: t("Metas y referencias", "Goals and references"),
+  options: ["references", "valueBands", "periodBands", "annotations"],
+};
+export const MARKS_PANEL = {
+  labels: {
+    "references.*.kind": t("De dónde sale", "Where it comes from"),
+    "references.*.value": t("Valor", "Value"),
+    "periodBands.*.from": t("Desde", "From"),
+    "periodBands.*.to": t("Hasta", "To"),
+    "annotations.*.at": t("Punto del eje", "Point of the axis"),
+  },
+  add: {
+    references: t("Agregar línea de referencia", "Add a reference line"),
+    valueBands: t("Agregar banda de valores", "Add a band of values"),
+    periodBands: t("Agregar banda en el eje", "Add a band on the axis"),
+    annotations: t("Agregar anotación", "Add an annotation"),
+  },
+  when: { "references.*.value": { option: "references.*.kind", is: "value" } },
+  slotValues: {
+    "periodBands.*.from": "axis",
+    "periodBands.*.to": "axis",
+    "annotations.*.at": "axis",
+  },
+} as const;
+
+/** The name of `smooth`, in every widget that draws a line. */
+export const SMOOTH_LABEL = t(
+  "Líneas curvas entre los puntos",
+  "Lines that curve between their points",
+);
+
 /** The names of each color of a series, for `valueLabels`. */
 export const COLOR_VALUE_LABELS = {
   auto: t("El de su lugar", "That of its place"),
   ...ACCENT_VALUE_LABELS,
 } as const satisfies Record<(typeof SERIES_COLORS)[number], LocalizedText>;
 
-/** How the lines look, all of them (`LineLook`, ADR 0335). */
+/** How the lines look, all of them (`LineLook`, ADR 0339). */
 export const LINE_LOOK_OPTIONS = {
   thickness: z.enum(LINE_THICKNESSES).default("normal"),
   areaStrength: z.enum(FILL_STRENGTHS).default("soft"),

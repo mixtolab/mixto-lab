@@ -211,6 +211,8 @@ export interface TableOptions {
   readonly showTotals: boolean;
   /** Each column's name carries the icon of what it holds. */
   readonly headerIcons: boolean;
+  /** The sparklines of the rows curve between their points. */
+  readonly smooth: boolean;
   /** Whoever looks can hide and show columns. */
   readonly chooseColumns: boolean;
   /** The groups start open. */
@@ -245,6 +247,7 @@ export const DEFAULT_OPTIONS: TableOptions = {
   sortable: true,
   showTotals: true,
   headerIcons: true,
+  smooth: true,
   chooseColumns: true,
   expanded: false,
   search: true,
@@ -350,6 +353,7 @@ export function readOptions(options: unknown): TableOptions {
     sortable: flag(option(options, "sortable"), DEFAULT_OPTIONS.sortable),
     showTotals: flag(option(options, "showTotals"), DEFAULT_OPTIONS.showTotals),
     headerIcons: flag(option(options, "headerIcons"), DEFAULT_OPTIONS.headerIcons),
+    smooth: flag(option(options, "smooth"), DEFAULT_OPTIONS.smooth),
     chooseColumns: flag(option(options, "chooseColumns"), DEFAULT_OPTIONS.chooseColumns),
     expanded: flag(option(options, "expanded"), DEFAULT_OPTIONS.expanded),
     search: flag(option(options, "search"), DEFAULT_OPTIONS.search),

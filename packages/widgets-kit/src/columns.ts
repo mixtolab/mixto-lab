@@ -1,5 +1,5 @@
 /**
- * What is written in the columns of a plot (ADR 0335): which rows go together in each one when they
+ * What is written in the columns of a plot (ADR 0339): which rows go together in each one when they
  * do not all fit, and what their figures are then. A figure is only gathered from others when its
  * calculation allows it: a sum of sums is a sum, but the average of two averages is not the average
  * of the two days.
@@ -76,7 +76,7 @@ const split = (count: number, size: number): ColumnGroup[] => {
   return left === 0 ? whole : [{ from: 0, to: left - 1 }, ...whole];
 };
 
-/** Where the figures go: around the plot, or all of them on one side of it (ADR 0335). */
+/** Where the figures go: around the plot, or all of them on one side of it (ADR 0339). */
 export const TABLE_PLACES = ["around", "top", "bottom"] as const;
 export type TablePlace = (typeof TABLE_PLACES)[number];
 

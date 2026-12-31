@@ -155,6 +155,10 @@ describe("la fila de indicadores", () => {
     // From the oldest to the newest, and each with the figures of its indicator.
     expect(html).toContain("Tendencia de 600 a 900, entre 600 y 900");
     expect(html).toContain("Tendencia de 9 a 7");
+    // They curve, unless straight ones are asked for.
+    expect(html).toContain('d="M0 100 C40 100 60 0 100 0"');
+    const straight = render("es", result(), { smooth: false }, [], undefined, { trend });
+    expect(straight).toContain('d="M0 100 L100 0"');
     const off = render("es", result(), { showTrend: false }, [], undefined, { trend });
     expect(off).not.toContain('role="img" aria-label="Tendencia');
   });

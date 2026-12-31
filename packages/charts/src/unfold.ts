@@ -3,7 +3,7 @@
  *
  * - **bars** grow from their base toward their tip, the first ones one after the other: from left to
  *   right if they stand, from top to bottom if they lie. A stack grows as one bar. In a plot with
- *   columns (ADR 0335) each one goes with its figures, which arrive as a line would get to them.
+ *   columns (ADR 0339) each one goes with its figures, which arrive as a line would get to them.
  * - **a ring** closes clockwise in a single turn, so that the parts are read in their order.
  * - **the cells of a heat map** rise and appear, column by column.
  *

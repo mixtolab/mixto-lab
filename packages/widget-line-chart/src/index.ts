@@ -44,9 +44,12 @@ import {
   MARK_OPTION_LABELS,
   MARK_OPTIONS,
   MARK_VALUE_LABELS,
+  MARKS_PANEL,
+  MARKS_SECTION,
   measuresSlot,
   NAMES,
   SERIES_SIZE,
+  SMOOTH_LABEL,
 } from "@mixto/widgets-kit/series-schema";
 import { z } from "zod";
 import { load } from "./client";
@@ -211,12 +214,10 @@ const v5: WidgetVersion = {
     sections: [
       { label: t("Apariencia", "Appearance"), options: ["area", "showLegend", "endValues"] },
       { label: t("Números", "Numbers"), options: ["fromZero", "format", "decimals", "abbreviate"] },
-      {
-        label: t("Metas y referencias", "Goals and references"),
-        options: ["references", "valueBands", "periodBands", "annotations"],
-      },
+      MARKS_SECTION,
     ],
     labels: {
+      ...MARKS_PANEL.labels,
       area: t("Relleno bajo las líneas", "Fill under the lines"),
       names: t("Nombre en el gráfico", "Name on the chart"),
       styles: t("Trazo", "Stroke"),
@@ -226,29 +227,15 @@ const v5: WidgetVersion = {
       format: t("Formato", "Format"),
       decimals: t("Decimales", "Decimals"),
       abbreviate: t("Abreviar los valores del eje", "Abbreviate the axis values"),
-      "references.*.kind": t("De dónde sale", "Where it comes from"),
-      "references.*.value": t("Valor", "Value"),
-      "periodBands.*.from": t("Desde", "From"),
-      "periodBands.*.to": t("Hasta", "To"),
-      "annotations.*.at": t("Punto del eje", "Point of the axis"),
       "annotations.*.series": t("Línea", "Line"),
     },
-    add: {
-      references: t("Agregar línea de referencia", "Add a reference line"),
-      valueBands: t("Agregar banda de valores", "Add a band of values"),
-      periodBands: t("Agregar banda en el eje", "Add a band on the axis"),
-      annotations: t("Agregar anotación", "Add an annotation"),
-    },
+    add: MARKS_PANEL.add,
     when: {
       // A gray line or a goal has no color of its own.
       colors: { option: "styles", is: "solid" },
-      "references.*.value": { option: "references.*.kind", is: "value" },
+      ...MARKS_PANEL.when,
     },
-    slotValues: {
-      "periodBands.*.from": "axis",
-      "periodBands.*.to": "axis",
-      "annotations.*.at": "axis",
-    },
+    slotValues: MARKS_PANEL.slotValues,
   },
 };
 
@@ -287,7 +274,7 @@ const { fromZero: _yesOrNo, ...KEPT_FIELDS } = V3_FIELDS;
 const { fromZero: _its, ...KEPT_LABELS } = v5.optionLabels;
 
 /**
- * Version 6 (ADR 0335): each figure goes over its point, with what it is compared with under it. A
+ * Version 6 (ADR 0339): each figure goes over its point, with what it is compared with under it. A
  * fill starts at zero, so that its height says how much there is; values that barely move are seen
  * from close by and without it. Everything that is seen can be changed on screen: the axes, the
  * table, the colors and the words.
@@ -338,7 +325,7 @@ const v6: WidgetVersion = {
     ),
     goodWhen: t("Qué variación es buena", "Which change is good"),
     shade: t("Días que se distinguen con un fondo", "Days told apart with a background"),
-    smooth: t("Líneas curvas entre los puntos", "Lines that curve between their points"),
+    smooth: SMOOTH_LABEL,
     showCard: t("Detalle al señalar un punto", "Details on pointing at a point"),
     showRank: t(
       "Decir en el detalle el lugar del valor entre todos",

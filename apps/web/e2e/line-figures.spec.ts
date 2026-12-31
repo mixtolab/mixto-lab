@@ -1,4 +1,4 @@
-/** Whoever looks at a line chooses what it is compared with and which one is seen (ADR 0335). */
+/** Whoever looks at a line chooses what it is compared with and which one is seen (ADR 0339). */
 import type { Locator } from "@playwright/test";
 import es from "../messages/es.json" with { type: "json" };
 import { resetInstallation } from "./db";

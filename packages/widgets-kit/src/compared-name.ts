@@ -1,5 +1,5 @@
 /**
- * How what a series is compared with is named (ADR 0264 and 0335). Apart from the components to test
+ * How what a series is compared with is named (ADR 0264 and 0339). Apart from the components to test
  * it with what the server really delivers.
  */
 import type { WidgetComparison, WidgetResult } from "@mixto/widgets";

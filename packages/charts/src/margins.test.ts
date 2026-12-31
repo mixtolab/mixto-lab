@@ -1,5 +1,5 @@
 /**
- * The margins a person asks for (ADR 0335): where the drawing is, looked at in the library, and that
+ * The margins a person asks for (ADR 0339): where the drawing is, looked at in the library, and that
  * no written pair of them leaves a chart without a drawing.
  */
 import { chartTheme, factoryTheme } from "@mixto/core";

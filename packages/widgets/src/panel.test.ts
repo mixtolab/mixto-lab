@@ -116,6 +116,16 @@ describe("a panel and its type", () => {
     ).toEqual(["misfit sections/1/options/0"]);
   });
 
+  it("say what is still in the code, only of what no control can change", () => {
+    // A reference has no control, and a list by field has no place without its fields.
+    expect(misfits({ code: ["source"] }, ["legend"])).toEqual([]);
+    expect(misfits({ series: undefined, code: ["names", "strokes"] })).toEqual([]);
+    // What a control can change, what is somewhere else and what does not exist are not.
+    expect(misfits({ code: ["legend"] }, ["source"])).toEqual(["misfit code/0"]);
+    expect(misfits({ code: ["names"] })).toEqual(["misfit code/0"]);
+    expect(misfits({ code: ["nothing"] })).toEqual(["misfit code/0"]);
+  });
+
   it("do not fit if a list by place goes alone, or something else goes by place", () => {
     const series = panel.series && { ...panel.series, options: ["names", "fill"] };
     const sections = [{ label, options: ["strokes", "decimals", "note", "goals", "goal"] }];

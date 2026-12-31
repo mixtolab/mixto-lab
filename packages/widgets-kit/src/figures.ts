@@ -1,5 +1,5 @@
 /**
- * What a chart says in figures (ADR 0335 and 0336): its value in each column, what it is compared
+ * What a chart says in figures (ADR 0336 and 0339): its value in each column, what it is compared
  * with and by how much it differs. It writes nothing on the screen: each type lays it out, and with
  * what the person who builds the page chose, never with what the data is about.
  */

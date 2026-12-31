@@ -2,7 +2,7 @@
 
 Date: 2026-12-30. Status: accepted. The drawing was approved by the team before building it. It
 changes how a bar chart is drawn by default (ADR 0192) and adds to its panel (ADR 0329). It uses the
-columns of ADR 0335.
+columns of ADR 0339.
 
 ## Context
 
@@ -62,4 +62,4 @@ chart in `widgets-kit`; what a bar goes against is in the bar.
   them.
 - In columns nothing is drawn until the box is measured, as with the line.
 - What was chosen while looking is lost on reloading.
-- A page still compares with one period (ADR 0335).
+- A page still compares with one period (ADR 0339).

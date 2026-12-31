@@ -209,6 +209,55 @@ test("the axes, the figures and the lines are changed without any code", async (
   await expect.poll(lines).toEqual(["Second", "venta"]);
 });
 
+test("a chart that still has something in the code is changed on screen, and says what is left", async ({
+  page,
+}) => {
+  const dataset = await prepararDataset(page);
+  const box = { x: 0, y: 0, w: 12, h: 3 };
+  const { pageId } = await crearPagina(page, dataset, "two-axes", [
+    {
+      id: "both",
+      type: "combo-chart",
+      typeVersion: 2,
+      title: "Bars and a line",
+      layout: { phone: box, tablet: box, desktop: box },
+      options: {},
+      data: {
+        dataset: "ventas",
+        params: {},
+        shape: {
+          groupBy: ["tienda"],
+          measures: [
+            { name: "venta", agg: "sum", field: "venta" },
+            { name: "media", agg: "avg", field: "venta" },
+          ],
+          sort: [{ field: "tienda", direction: "asc" }],
+        },
+        slots: { axis: ["tienda"], bars: ["venta"], lines: ["media"] },
+      },
+    },
+  ]);
+  await page.goto(`/w/${ESPACIO.direccion}/pages/${pageId}`);
+  const both = chart(page, "Bars and a line");
+  await both.locator("canvas").first().click();
+  const panel = page.getByRole("region", {
+    name: t.label.replace("{name}", "Combinado de dos ejes"),
+  });
+  await panel.getByRole("button", { name: "Apariencia", exact: true }).click();
+  const curved = await canvasOf(both);
+  const smooth = panel.getByRole("switch", { name: "Líneas curvas entre los puntos" });
+  await expect(smooth).toBeChecked();
+  await smooth.click();
+  await expect.poll(() => canvasOf(both)).not.toBe(curved);
+  // What no control changes yet is said by its name, with the way to it.
+  await expect(
+    panel.getByText(
+      t.restInCode.replace("{options}", "nombre de cada barra, nombre de cada línea"),
+    ),
+  ).toBeVisible();
+  await expect(panel.getByRole("button", { name: t.seeCode })).toBeVisible();
+});
+
 test("changes recovered on coming back can be discarded, and that is undone too", async ({
   page,
 }) => {

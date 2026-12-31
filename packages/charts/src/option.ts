@@ -175,7 +175,7 @@ function checkPieces(value: unknown, path: string): void {
   if (wrong) throw new ChartOptionError(`${path}.${wrong}`, "cannot be read");
 }
 
-/** What a line chooses from a closed list of the layer (ADR 0335). */
+/** What a line chooses from a closed list of the layer (ADR 0339). */
 const LINE_CHOICE = /^series\[\d+\]\.(?:weight|areaStrength)$/;
 const LINE_CHOICES: Readonly<Record<string, readonly string[]>> = {
   weight: Object.keys(LINE_WEIGHTS),

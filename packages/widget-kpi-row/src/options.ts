@@ -82,6 +82,8 @@ export interface RowOptions {
   readonly highlightFirst: boolean;
   /** Draw how each value is coming along, if the page brings its `trend` shape. */
   readonly showTrend: boolean;
+  /** The mini trends curve between their points. */
+  readonly smooth: boolean;
   /** Say which dates it compares with, and judge the change with the unfinished period. */
   readonly showPeriods: boolean;
   readonly judgeOpenPeriod: boolean;
@@ -99,6 +101,7 @@ export const DEFAULT_OPTIONS: RowOptions = {
   dividers: true,
   highlightFirst: true,
   showTrend: true,
+  smooth: true,
   showPeriods: true,
   judgeOpenPeriod: false,
   showComparedValue: true,
@@ -149,6 +152,7 @@ export function readOptions(options: unknown): RowOptions {
     dividers: flag(option(options, "dividers"), DEFAULT_OPTIONS.dividers),
     highlightFirst: flag(option(options, "highlightFirst"), DEFAULT_OPTIONS.highlightFirst),
     showTrend: flag(option(options, "showTrend"), DEFAULT_OPTIONS.showTrend),
+    smooth: flag(option(options, "smooth"), DEFAULT_OPTIONS.smooth),
     showPeriods: flag(option(options, "showPeriods"), DEFAULT_OPTIONS.showPeriods),
     judgeOpenPeriod: flag(option(options, "judgeOpenPeriod"), DEFAULT_OPTIONS.judgeOpenPeriod),
     showComparedValue: flag(

@@ -1,5 +1,5 @@
 /**
- * The names of a category axis (ADR 0241 and 0335). By default the library hides those that do not
+ * The names of a category axis (ADR 0241 and 0339). By default the library hides those that do not
  * fit and bars are left without a name, cuts the last one at the edge of the canvas and, on the
  * vertical axis, the start of a long one.
  *

@@ -33,6 +33,8 @@ import {
   MARK_OPTION_LABELS,
   MARK_OPTIONS,
   MARK_VALUE_LABELS,
+  MARKS_PANEL,
+  MARKS_SECTION,
   measuresSlot,
   NAMES,
   SERIES_SIZE,
@@ -388,7 +390,7 @@ const v3: WidgetVersion = {
         options: ["showCard", "showRank"],
       },
       {
-        label: t("Metas y referencias", "Goals and references"),
+        label: MARKS_SECTION.label,
         options: ["references", "limitMoves", "valueBands", "periodBands", "annotations"],
       },
     ],
@@ -441,19 +443,10 @@ const v3: WidgetVersion = {
       showCard: t("Mostrar el detalle", "Show the details"),
       showRank: t("Decir su lugar entre todos", "Say its place among all"),
       limitMoves: t("Dejar mover la referencia", "Let the reference be moved"),
-      "references.*.kind": t("De dónde sale", "Where it comes from"),
-      "references.*.value": t("Valor", "Value"),
-      "periodBands.*.from": t("Desde", "From"),
-      "periodBands.*.to": t("Hasta", "To"),
-      "annotations.*.at": t("Punto del eje", "Point of the axis"),
+      ...MARKS_PANEL.labels,
       "annotations.*.series": t("Barras", "Bars"),
     },
-    add: {
-      references: t("Agregar línea de referencia", "Add a reference line"),
-      valueBands: t("Agregar banda de valores", "Add a band of values"),
-      periodBands: t("Agregar banda en el eje", "Add a band on the axis"),
-      annotations: t("Agregar anotación", "Add an annotation"),
-    },
+    add: MARKS_PANEL.add,
     when: {
       // A comparison or a goal is not what is looked at.
       highlighted: { option: "styles", is: "solid" },
@@ -492,7 +485,7 @@ const v3: WidgetVersion = {
       comparedColor: { option: "showCompared", is: true },
       comparedName: { option: "showCompared", is: true },
       showParts: [TABLE, { option: "stacked", is: true }],
-      "references.*.value": { option: "references.*.kind", is: "value" },
+      ...MARKS_PANEL.when,
     },
     // Left on its own, what a bar is compared with is gray.
     gray: { colors: { option: "styles", is: ["muted", "target"] }, comparedColor: null },
@@ -500,11 +493,7 @@ const v3: WidgetVersion = {
       valueTitle: t("Sin título", "No title"),
       categoryTitle: t("Sin título", "No title"),
     },
-    slotValues: {
-      "periodBands.*.from": "axis",
-      "periodBands.*.to": "axis",
-      "annotations.*.at": "axis",
-    },
+    slotValues: MARKS_PANEL.slotValues,
   },
 };
 

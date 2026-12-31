@@ -74,6 +74,7 @@ export function useVariableUrl(
 ): VariableUrl {
   const router = useRouter();
   const pathname = usePathname();
+  const shared = stateUrl !== null;
   const [omitted, setOmitted] = useState<readonly string[]>([]);
   const [blocked, setBlocked] = useState<readonly string[]>([]);
   const [notSaved, setNotSaved] = useState(false);
@@ -103,6 +104,11 @@ export function useVariableUrl(
     setOmitted(canonical.omitted);
     setBlocked([]);
     if (canonical.search === current) return;
+    // The address says every value so that it can be shared, and the editor's is not. There it would
+    // also be in the way: Next does not learn what is written here, so the refresh after each save
+    // brings another address than the one it remembers. It asks again, and at the second time in a
+    // row it loads the whole page and what was being filled in is lost.
+    if (!shared) return;
     let stale = false;
     // Next intercepts `history.replaceState` in an effect of the router, which is a parent of this
     // one. If both are mounted in the same paint, this one runs before: the call would erase the
@@ -121,7 +127,7 @@ export function useVariableUrl(
     return () => {
       stale = true;
     };
-  }, [page.variables, pending]);
+  }, [page.variables, pending, shared]);
 
   // Back and forward are ruled by the history entry, not by what is pending.
   useEffect(() => {

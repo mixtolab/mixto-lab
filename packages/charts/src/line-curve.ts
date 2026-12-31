@@ -1,5 +1,5 @@
 /**
- * How a curved line is drawn (ADR 0335). Between two points it leaves one and arrives at the other
+ * How a curved line is drawn (ADR 0339). Between two points it leaves one and arrives at the other
  * level, so it never goes over or under both, and the stretch depends only on those two. The
  * library levels the inner points but not the first and the last of each piece: in a stack where one
  * part has a gap, the fill above it was cut in pieces the line below did not have, and it came off

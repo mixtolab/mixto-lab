@@ -118,7 +118,7 @@ export function planWith(plan: SeriesPlan, parts: readonly SeriesPart[]): Series
 
 /**
  * Line and area (ADR 0192). The figures go in columns, each one over its point, with what it is
- * compared with under it (ADR 0335); without room for them, or if whoever builds the page prefers
+ * compared with under it (ADR 0339); without room for them, or if whoever builds the page prefers
  * it, on an axis at the side, with the legend on top. States are drawn by the viewer; colors, the
  * dotting of the projection and mark style, by the layer with the theme; numbers, by the format
  * function (ADR 0194).

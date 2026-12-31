@@ -49,6 +49,7 @@ export function comboPlan(
     ],
     horizontal: false,
     marks: chosen.marks,
+    smooth: chosen.smooth,
   };
 }
 
