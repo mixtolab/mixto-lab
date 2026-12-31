@@ -130,6 +130,24 @@ describe("a bar measured against another amount", () => {
     expect([gap?.shape.r].flat().some(Boolean)).toBe(true);
   });
 
+  it("both have the color that was chosen for them, and it changes nothing else", () => {
+    const against = [150, 100, 100, 100];
+    const pieces = { against, kind: "compared" as const };
+    const gray = drawn(measured([200, 50, 100, 100], pieces));
+    const own = drawn(measured([200, 50, 100, 100], { ...pieces, place: 1 }));
+    const [gap] = own.blocks;
+    expect(String(gap?.style.fill).startsWith(green)).toBe(true);
+    expect(own.lines.map(({ style }) => style.stroke)).toEqual([green, green, green, green]);
+    expect(gray.lines.some(({ style }) => String(style.stroke).startsWith(green))).toBe(false);
+    expect(own.bars(0).map((bar) => bar?.style.fill)).toEqual(
+      gray.bars(0).map((bar) => bar?.style.fill),
+    );
+    // What is bad to lack still says so.
+    const bad = drawn(measured([50, 50, 50, 50], { against, kind: "goal", bad: true, place: 1 }));
+    expect(String(bad.blocks[0]?.style.fill).startsWith(tones.down)).toBe(true);
+    expect(bad.lines[0]?.style.stroke).toBe(green);
+  });
+
   it("what it is measured against is always in view", () => {
     const { lines } = drawn(measured([1, 2, 1, 2], { against: [90, 90, 90, 90], kind: "goal" }));
     expect(lines).toHaveLength(4);
@@ -322,6 +340,7 @@ describe("a declaration that cannot be read is rejected", () => {
     ["series[0].pieces", option([{ type: "line", data: [1], pieces: {} }])],
     ["series[0].pieces.against", measured([1], { against: ["2"] } as never)],
     ["series[0].pieces.kind", measured([1], { kind: "best" } as never)],
+    ["series[0].pieces.place", measured([1], { place: 1.5 })],
     ["series[0].pieces.full", measured([1], { full: [-1] })],
     ["series[0].pieces.color", measured([1], { color: 3 } as never)],
   ])("%s", (path, wrong) => {

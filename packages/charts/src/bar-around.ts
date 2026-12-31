@@ -14,9 +14,9 @@ import {
 } from "./bar-pieces";
 import { block, type Drawing, type Loose, level, words } from "./lib";
 
-/** How visible what is missing is: in gray, and in the color of going down. */
+/** How visible what is missing is: in gray, and in a color, be it chosen or the one of going down. */
 const MISSING = 0.42;
-const BAD = 0.2;
+const TINTED = 0.2;
 const MISSING_LEVEL = 0.7;
 /** The level on a bar that goes over it, and the mark of a goal. */
 const LEVEL_WIDTH = 1.5;
@@ -37,6 +37,8 @@ export interface PiecesLook {
   readonly muted: string;
   readonly guide: string;
   readonly down: string;
+  /** The colors of the series, in their order. */
+  readonly palette: readonly string[];
   readonly font: { readonly family: string; readonly size: number };
   readonly text: string;
   /** Where the columns start; `null`, the plot has its axis. */
@@ -83,7 +85,11 @@ function grownBars(chart: PiecesChart, data: BarData, count: number): (Grown | n
 function around(chart: PiecesChart, series: BarSeries, look: PiecesLook): Loose[] {
   const pieces = series.get(PIECES) as Resolved | undefined;
   if (!pieces?.against) return [];
-  const { against, kind = "compared", open = [], bad = false } = pieces;
+  const { against, kind = "compared", place, open = [], bad = false } = pieces;
+  const chosen = place === undefined ? undefined : look.palette[place % look.palette.length];
+  /** What is measured against has the color somebody chose or, if nobody did, a gray. */
+  const tint = bad ? look.down : chosen;
+  const mark = chosen ?? look.text;
   const data = series.getData();
   const yAxisIndex = Number(series.get("yAxisIndex") ?? 0);
   const heightOf = (value: number) => chart.convertToPixel({ yAxisIndex }, value);
@@ -105,21 +111,25 @@ function around(chart: PiecesChart, series: BarSeries, look: PiecesLook): Loose[
       const shape = { left: bar.left, right: bar.right, from: tip, to: now };
       const still = open.includes(at);
       const round = kind === "compared" ? chartScale.barRadius : 0;
-      const fill = bad ? look.down : look.muted;
       made.push(
         still
-          ? block(shape, { fill: "none", stroke: look.guide, ...DASHED }, 1)
-          : block(shape, { fill: clear(fill, bad ? BAD : MISSING) }, 1, round),
+          ? block(shape, { fill: "none", stroke: chosen ?? look.guide, ...DASHED }, 1)
+          : block(
+              shape,
+              { fill: tint ? clear(tint, TINTED) : clear(look.muted, MISSING) },
+              1,
+              round,
+            ),
       );
       if (kind === "compared") {
-        const color = clear(look.guide, MISSING_LEVEL);
+        const color = chosen ?? clear(look.guide, MISSING_LEVEL);
         line(bar.left + round / 2, bar.right - round / 2, now, color, LEVEL_WIDTH);
       }
     } else if (kind === "compared") {
-      line(bar.left, bar.right, now, look.guide, LEVEL_WIDTH);
+      line(bar.left, bar.right, now, chosen ?? look.guide, LEVEL_WIDTH);
     }
     if (kind === "goal") {
-      line(bar.left - GOAL_REACH, bar.right + GOAL_REACH, now, look.text, GOAL_WIDTH);
+      line(bar.left - GOAL_REACH, bar.right + GOAL_REACH, now, mark, GOAL_WIDTH);
     }
   });
   if (kind === "limit" && look.start !== null) {

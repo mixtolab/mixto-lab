@@ -6,7 +6,7 @@
 import type { ChartHandle, ChartPick } from "@mixto/charts";
 import type { WidgetResult, WidgetViewProps } from "@mixto/widgets";
 import { WidgetChart } from "@mixto/widgets-kit/chart";
-import type { GoodWhen } from "@mixto/widgets-kit/choices";
+import { ACCENTS, type GoodWhen } from "@mixto/widgets-kit/choices";
 import { type ColumnGroup, gather, isShaded } from "@mixto/widgets-kit/columns";
 import {
   amountOf,
@@ -20,9 +20,10 @@ import {
   type ShownLine,
 } from "@mixto/widgets-kit/figures";
 import type { ColumnLevel } from "@mixto/widgets-kit/gathered";
-import { lineSample } from "@mixto/widgets-kit/legend";
+import { barSample, lineSample, paletteFill } from "@mixto/widgets-kit/legend";
 import { toNumber, type Writers } from "@mixto/widgets-kit/numbers";
 import {
+  aroundOf,
   type CardLine,
   PlotCard,
   type PlotChart,
@@ -31,7 +32,7 @@ import {
   type PlotRow,
 } from "@mixto/widgets-kit/plot-columns";
 import { Pointed } from "@mixto/widgets-kit/pointed";
-import { type SeriesPart, type SeriesPlan, seriesOption } from "@mixto/widgets-kit/series";
+import { isRoomy, type SeriesPart, type SeriesPlan, seriesOption } from "@mixto/widgets-kit/series";
 import { type ReactNode, useMemo, useState } from "react";
 import { Limit } from "./limit";
 import {
@@ -121,7 +122,7 @@ export function columnsFor(
       keys: keys.values,
       axis: keys.column,
       columns: tried,
-      margins: { left: null, right: null },
+      margins: chosen.margins,
       more: (groups, row) => {
         const rows: PlotRow[] = [];
         const column = own?.measure.column ?? lines[0]?.column;
@@ -216,7 +217,7 @@ export function barsPlan(
   const [one, other] = seen.shown;
   const against = (
     part: BarPart,
-  ): Pick<NonNullable<SeriesPart["pieces"]>, "against" | "kind" | "bad"> => {
+  ): Pick<NonNullable<SeriesPart["pieces"]>, "against" | "kind" | "place" | "bad"> => {
     if (seen.together === "pair" && one && other) {
       // With all of them in full color, each one is its color and nothing else.
       if (chosen.fill === "full") return {};
@@ -229,6 +230,7 @@ export function barsPlan(
       against: levelsAgainst(part.own, what, groups),
       // One level for each day is not one for each week: each column has to reach its own.
       kind: what.kind === "limit" && level !== "row" ? "goal" : what.kind,
+      place: what.color && ACCENTS.indexOf(what.color),
       bad: what.kind === "limit" && goodWhen === "up",
     };
   };
@@ -368,6 +370,7 @@ function UprightCard({
   if (together === "one" && own && drawn.own) {
     const open = chosen.lastIsOpen && at === drawn.rows.rows.length - 1;
     const swatch = shown[0]?.swatch;
+    const againstSample = lineSample({ inColumns: true, color: drawn.contrast?.color });
     return (
       <Pointed
         row={at}
@@ -375,7 +378,7 @@ function UprightCard({
         lines={[{ ...drawn.own, key: "own", name: own.name, swatch, projected: null }]}
         // Its dates are those of all the columns, and this is only one of them.
         contrast={drawn.contrast && { ...drawn.contrast, lead: drawn.contrast.name }}
-        swatches={{ own: swatch ?? "", against: lineSample({ inColumns: true }) }}
+        swatches={{ own: swatch ?? "", against: againstSample }}
         chosen={{ ...chosen, goodWhen: open ? "neither" : goodWhen }}
         write={write}
         t={t}
@@ -441,6 +444,7 @@ function PieceKey({
   texts: UprightTexts;
 }) {
   const goal = contrast.kind === "goal";
+  const { color } = contrast;
   return (
     <ul
       aria-hidden="true"
@@ -448,7 +452,9 @@ function PieceKey({
     >
       {goal ? (
         <li className="flex items-center gap-2">
-          <span className="h-0.5 w-2 shrink-0 bg-foreground" />
+          <span
+            className={`h-0.5 w-2 shrink-0 ${color ? paletteFill(ACCENTS.indexOf(color)) : "bg-foreground"}`}
+          />
           <span className="truncate">{contrast.name}</span>
         </li>
       ) : null}
@@ -457,7 +463,13 @@ function PieceKey({
         {texts.over(goal)}
       </li>
       <li className="flex items-center gap-2">
-        <span className="size-2 shrink-0 rounded-theme-small border-t-(length:--mx-border-thin) border-chart-guide bg-chart-muted/40" />
+        <span
+          className={
+            color
+              ? `${barSample(color)} opacity-30`
+              : "size-2 shrink-0 rounded-theme-small border-t-(length:--mx-border-thin) border-chart-guide bg-chart-muted/40"
+          }
+        />
         {texts.under(goal)}
       </li>
     </ul>
@@ -521,7 +533,10 @@ export function Upright({
     () => columnsPlan(asked, figures, plan, picked, room.inset),
     [asked, figures, plan, picked, room.inset],
   );
-  const option = useMemo(() => seriesOption(drawn.rows, bars, currency), [drawn, bars, currency]);
+  const option = useMemo(() => {
+    const margins = isRoomy(chosen.margins) ? aroundOf(room, chosen.margins) : undefined;
+    return seriesOption(drawn.rows, { ...bars, margins }, currency);
+  }, [drawn, bars, currency, room, chosen.margins]);
   const single = groups.map((_, at) => ({ from: at, to: at }));
   const inside = groups.flatMap(({ from, to }, at) =>
     picked && picked.from <= from && to <= picked.to ? [at] : [],
@@ -534,7 +549,7 @@ export function Upright({
     seen.together === "one" && !limit && drawn.contrast?.values.some((one) => one !== null);
   const scaled = chosen.figures === "both";
   const pieces =
-    paints && contrast ? (
+    paints && contrast && chosen.showLegend ? (
       <PieceKey
         place={scaled ? "over" : "names"}
         contrast={contrast}

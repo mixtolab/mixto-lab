@@ -230,6 +230,26 @@
         "default": true,
         "type": "boolean"
       },
+      "marginTop": {
+        "default": "auto",
+        "type": "string",
+        "enum": ["auto", "none", "tiny", "small", "medium", "large", "huge"]
+      },
+      "marginBottom": {
+        "default": "auto",
+        "type": "string",
+        "enum": ["auto", "none", "tiny", "small", "medium", "large", "huge"]
+      },
+      "marginLeft": {
+        "default": "auto",
+        "type": "string",
+        "enum": ["auto", "none", "tiny", "small", "medium", "large", "huge"]
+      },
+      "marginRight": {
+        "default": "auto",
+        "type": "string",
+        "enum": ["auto", "none", "tiny", "small", "medium", "large", "huge"]
+      },
       "shade": {
         "default": "none",
         "type": "string",
@@ -307,6 +327,10 @@
           }
         ]
       },
+      "showParts": {
+        "default": true,
+        "type": "boolean"
+      },
       "showShare": {
         "default": true,
         "type": "boolean"
@@ -320,6 +344,11 @@
       "showCompared": {
         "default": true,
         "type": "boolean"
+      },
+      "comparedColor": {
+        "default": "auto",
+        "type": "string",
+        "enum": ["auto", "chart1", "chart2", "chart3", "chart4", "chart5", "chart6"]
       },
       "currentName": {
         "default": "",
@@ -880,6 +909,70 @@
         },
         "type": "default"
       },
+      "marginTop": {
+        "defaultValue": "auto",
+        "innerType": {
+          "entries": {
+            "auto": "auto",
+            "none": "none",
+            "tiny": "tiny",
+            "small": "small",
+            "medium": "medium",
+            "large": "large",
+            "huge": "huge"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "marginBottom": {
+        "defaultValue": "auto",
+        "innerType": {
+          "entries": {
+            "auto": "auto",
+            "none": "none",
+            "tiny": "tiny",
+            "small": "small",
+            "medium": "medium",
+            "large": "large",
+            "huge": "huge"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "marginLeft": {
+        "defaultValue": "auto",
+        "innerType": {
+          "entries": {
+            "auto": "auto",
+            "none": "none",
+            "tiny": "tiny",
+            "small": "small",
+            "medium": "medium",
+            "large": "large",
+            "huge": "huge"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "marginRight": {
+        "defaultValue": "auto",
+        "innerType": {
+          "entries": {
+            "auto": "auto",
+            "none": "none",
+            "tiny": "tiny",
+            "small": "small",
+            "medium": "medium",
+            "large": "large",
+            "huge": "huge"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
       "shade": {
         "defaultValue": "none",
         "innerType": {
@@ -1042,6 +1135,13 @@
         },
         "type": "default"
       },
+      "showParts": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
       "showShare": {
         "defaultValue": true,
         "innerType": {
@@ -1078,6 +1178,22 @@
         "defaultValue": true,
         "innerType": {
           "type": "boolean"
+        },
+        "type": "default"
+      },
+      "comparedColor": {
+        "defaultValue": "auto",
+        "innerType": {
+          "entries": {
+            "auto": "auto",
+            "chart1": "chart1",
+            "chart2": "chart2",
+            "chart3": "chart3",
+            "chart4": "chart4",
+            "chart5": "chart5",
+            "chart6": "chart6"
+          },
+          "type": "enum"
         },
         "type": "default"
       },

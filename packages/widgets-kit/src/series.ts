@@ -174,6 +174,10 @@ export interface Around<Room> {
 }
 export type MarginsChoice = Around<MarginStep>;
 
+/** Whether somebody said how far the drawing goes from the edges of its card. */
+export const isRoomy = (margins: MarginsChoice): boolean =>
+  Object.values(margins).some((side) => side !== null);
+
 export function readMargins(options: unknown): MarginsChoice {
   const side = (key: string) => MARGIN_STEPS.find((step) => step === option(options, key)) ?? null;
   return {

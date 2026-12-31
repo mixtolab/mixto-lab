@@ -634,6 +634,10 @@ function triedView(
       const { above, below } = fit === "narrow" ? narrowed(written) : written;
       const own = [...above.map(nameOf), ...beside];
       const all = [...own, ...below.map(nameOf)];
+      const widest = splitOf(room, all, asked.margins);
+      // One that is cut in the widest column takes no room from the figures to be cut a bit less.
+      const fits = (name: string) => room.widthOf(name) <= widest.start - room.inset;
+      const whole = all.filter((name) => beside.includes(name) || fits(name));
       // With almost no room the names under the bars are cut, but only if whole they do not fit.
       const names =
         fit === "narrow"
@@ -641,7 +645,7 @@ function triedView(
               splitOf(room, all, asked.margins, NARROW_NAMES),
               splitOf(room, own, asked.margins, NARROW_NAMES),
             ]
-          : [splitOf(room, all, asked.margins)];
+          : [widest, ...(whole.length < all.length ? [splitOf(room, whole, asked.margins)] : [])];
       const widths = groups.map((_, at) => {
         const head = heads[at];
         // A name that breaks in lines already counts the padding of its head.
@@ -650,8 +654,8 @@ function triedView(
           Math.max(room.widthOf(head?.text ?? ""), room.widthOf(head?.under ?? "")) +
             HEAD_AIR[fit] * 2;
         const figures = [...above, ...below].map((row) => row.figures[at]?.text ?? "");
-        const widest = Math.max(0, ...figures.map(room.widthOf));
-        return Math.max(named, widest + COLUMN_AIR[fit] * 2);
+        const figure = Math.max(0, ...figures.map(room.widthOf));
+        return Math.max(named, figure + COLUMN_AIR[fit] * 2);
       });
       const least = Math.max(0, ...widths) * groups.length;
       const split = names.find(({ start, end }) => room.width - start - end >= least);

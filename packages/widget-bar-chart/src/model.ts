@@ -83,6 +83,8 @@ export interface BarPart {
   readonly part: SeriesPart;
   readonly own: Measure;
   readonly accent: Accent;
+  /** The color somebody chose for it; without one, `accent` is the one of its place. */
+  readonly asked: Accent | undefined;
   readonly swatch: string;
 }
 
@@ -99,6 +101,7 @@ export function partsIn(
       part: { ...part, color, tone: chosen.styles[part.position] },
       own: measureOf(main, part.slot, part.position),
       accent: color,
+      asked: part.color,
       swatch: barSample(color),
     };
   });
@@ -180,11 +183,15 @@ export function sumOf(measures: readonly (readonly unknown[])[]): readonly unkno
 /** What some bars are measured against, and how it is drawn on them. */
 export interface BarContrast extends Contrast {
   readonly kind: PieceKind;
+  /** The color somebody chose for its level; without one it is gray. */
+  readonly color?: Accent | undefined;
 }
 
 /** What some bars are measured against, in the texts of the screen. */
 export interface ContrastNames {
   readonly period: PeriodName | null;
+  /** The color of the level of that period, if somebody chose one. */
+  readonly color?: Accent | undefined;
   /** What a reference without a name of its own is called. */
   readonly reference: string;
 }
@@ -223,9 +230,10 @@ export function contrastsIn(
       column: own.column,
       values: before,
       kind: "compared",
+      color: names.color,
     });
   }
-  for (const { key, part, own: other } of quiet) {
+  for (const { key, part, own: other, asked } of quiet) {
     // In another currency or unit there is no difference to say.
     if (!comparable(own.column, other.column)) continue;
     found.push({
@@ -235,6 +243,7 @@ export function contrastsIn(
       position: part.position,
       ...other,
       kind: part.tone === "target" ? "goal" : "compared",
+      color: asked,
     });
   }
   // All the others together are not one more of those an average is of.

@@ -35,6 +35,7 @@ import {
 } from "@mixto/widgets-kit/plot-columns";
 import { Pointed } from "@mixto/widgets-kit/pointed";
 import {
+  isRoomy,
   type NameWithCalculation,
   partsOf,
   type SeriesPart,
@@ -207,7 +208,7 @@ export default function LineChart({
   const inTable = chosen.figures === "columns" || chosen.figures === "both";
   const { margins } = chosen;
   /** Somebody said how far the drawing goes from the edges of the card. */
-  const roomy = Object.values(margins).some((side) => side !== null);
+  const roomy = isRoomy(margins);
   /** The figures in columns, if they are asked for and fit. */
   const figures = useMemo(() => {
     if (!main || !seen || !keys || !room || !inTable) return null;

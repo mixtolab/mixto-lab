@@ -224,6 +224,45 @@ export function splitOf(
   return { names: NAME_WIDTHS[best] ?? NAME_WIDTHS[0], after, start: room.names[best] ?? 0, end };
 }
 
+/** The same room around what is not a drawing, like rows that go up to the edges of their card. */
+const MARGIN_PADS = {
+  top: { none: "pt-0", tiny: "pt-2", small: "pt-4", medium: "pt-8", large: "pt-16", huge: "pt-36" },
+  right: {
+    none: "pr-0",
+    tiny: "pr-2",
+    small: "pr-4",
+    medium: "pr-8",
+    large: "pr-16",
+    huge: "pr-36",
+  },
+  bottom: {
+    none: "pb-0",
+    tiny: "pb-2",
+    small: "pb-4",
+    medium: "pb-8",
+    large: "pb-16",
+    huge: "pb-36",
+  },
+  left: {
+    none: "pl-0",
+    tiny: "pl-2",
+    small: "pl-4",
+    medium: "pl-8",
+    large: "pl-16",
+    huge: "pl-36",
+  },
+} as const satisfies Record<keyof MarginsChoice, Record<MarginStep, string>>;
+
+export const padsOf = ({ top, right, bottom, left }: MarginsChoice): string =>
+  [
+    top && MARGIN_PADS.top[top],
+    right && MARGIN_PADS.right[right],
+    bottom && MARGIN_PADS.bottom[bottom],
+    left && MARGIN_PADS.left[left],
+  ]
+    .filter(Boolean)
+    .join(" ");
+
 /** What a person chose for each side, in the pixels it takes in this theme. */
 export const aroundOf = (room: PlotRoom, { top, right, bottom, left }: MarginsChoice) => {
   const taken = (step: MarginStep | null) => (step === null ? null : room.margins[step]);

@@ -15,7 +15,7 @@ import {
   SHADED_VALUE_LABELS,
   TABLE_PLACE_VALUE_LABELS,
 } from "@mixto/widgets-kit/option-labels";
-import { MAX_SERIES, SERIES_TONES } from "@mixto/widgets-kit/series";
+import { MAX_SERIES, SERIES_COLORS, SERIES_TONES } from "@mixto/widgets-kit/series";
 import {
   ABBREVIATE_VALUE_LABELS,
   AXES_OPTION_LABELS,
@@ -26,6 +26,10 @@ import {
   FIGURES_SIZE,
   FORM_FIELDS,
   FORMAT_VALUE_LABELS,
+  LINE_LOOK_VALUE_LABELS,
+  MARGIN_OPTION_LABELS,
+  MARGIN_OPTIONS,
+  MARGIN_VALUE_LABELS,
   MARK_OPTION_LABELS,
   MARK_OPTIONS,
   MARK_VALUE_LABELS,
@@ -141,6 +145,7 @@ const v3: WidgetVersion = {
     columnsBy: z.enum(COLUMNS_BY).default("auto"),
     order: z.enum(ORDERS).default("given"),
     ...AXES_OPTIONS,
+    ...MARGIN_OPTIONS,
     shade: z.enum(SHADED_DAYS).default("none"),
     rest: z.enum(REST_LOOKS).default("none"),
     restName: z.string().max(MAX_NAME).default(""),
@@ -154,9 +159,11 @@ const v3: WidgetVersion = {
     tablePlace: z.enum(TABLE_PLACES).default("around"),
     differences: z.enum(DIFFERENCES).default("both"),
     changeDecimals: z.number().int().min(0).max(MAX_DECIMALS).nullable().default(null),
+    showParts: z.boolean().default(true),
     showShare: z.boolean().default(true),
     rows: z.number().int().min(1).max(ROWS.max).default(ROWS.default),
     showCompared: z.boolean().default(true),
+    comparedColor: z.enum(SERIES_COLORS).default("auto"),
     currentName: WORD,
     comparedName: WORD,
     differenceName: WORD,
@@ -170,6 +177,11 @@ const v3: WidgetVersion = {
     ...v2.optionLabels,
     ...CHANGE_OPTION_LABELS,
     ...AXES_OPTION_LABELS,
+    ...MARGIN_OPTION_LABELS,
+    showLegend: t(
+      "Mostrar los nombres de las barras y qué es cada parte de una",
+      "Show the names of the bars and what each part of one is",
+    ),
     styles: t(
       "Qué es cada serie, en el orden de los valores",
       "What each series is, in the order of the values",
@@ -226,12 +238,20 @@ const v3: WidgetVersion = {
       "Decimales de los porcentajes de diferencia (vacío: automático)",
       "Decimals of the difference percentages (empty: automatic)",
     ),
+    showParts: t(
+      "Las partes del total, sobre sus columnas, con las barras apiladas",
+      "The parts of the total, over their columns, with stacked bars",
+    ),
     showShare: t("Qué parte del total es cada uno", "What part of the total each one is"),
     rows: t(
       "Cuántas filas se ven antes de pedir las demás, con las barras de lado",
       "How many rows are seen before asking for the rest, with sideways bars",
     ),
     showCompared: t("Comparar cada barra", "Compare each bar"),
+    comparedColor: t(
+      "Color de lo que se compara, y de lo que le falta a cada barra para llegar",
+      "Color of what is compared, and of what each bar lacks to get there",
+    ),
     currentName: t(
       "Cómo se llama cada barra junto a lo que se compara (vacío: Actual)",
       "What each bar is called beside what it is compared with (empty: Current)",
@@ -260,6 +280,8 @@ const v3: WidgetVersion = {
   },
   valueLabels: {
     ...v2.valueLabels,
+    ...MARGIN_VALUE_LABELS,
+    comparedColor: LINE_LOOK_VALUE_LABELS.comparedColor,
     "styles.*": {
       solid: t("Barra", "Bar"),
       muted: t("Comparación", "Comparison"),
@@ -333,6 +355,10 @@ const v3: WidgetVersion = {
           "gridLines",
         ],
       },
+      {
+        label: t("Espacio alrededor del dibujo", "Room around the drawing"),
+        options: ["marginTop", "marginBottom", "marginLeft", "marginRight"],
+      },
       { label: t("Colores", "Colors"), options: ["fill", "lastInFull", "bySign", "shade"] },
       {
         label: t("Tabla", "Table"),
@@ -351,7 +377,7 @@ const v3: WidgetVersion = {
       },
       {
         label: t("Títulos", "Titles"),
-        options: ["headline", "measures", "showLegend", "note"],
+        options: ["headline", "measures", "showParts", "showLegend", "note"],
       },
       { label: t("Números", "Numbers"), options: ["format", "decimals", "abbreviate"] },
       {
@@ -363,7 +389,7 @@ const v3: WidgetVersion = {
         options: ["references", "limitMoves", "valueBands", "periodBands", "annotations"],
       },
     ],
-    compared: ["currentName", "comparedName"],
+    compared: ["comparedColor", "currentName", "comparedName"],
     labels: {
       names: t("Nombre en el gráfico", "Name on the chart"),
       styles: t("Qué es", "What it is"),
@@ -371,6 +397,10 @@ const v3: WidgetVersion = {
       highlighted: t("Destacar al abrir", "Highlight on opening"),
       stacked: t("Apiladas", "Stacked"),
       horizontal: t("De lado", "Sideways"),
+      marginTop: t("Arriba", "Above"),
+      marginBottom: t("Abajo", "Below"),
+      marginLeft: t("A la izquierda", "At the left"),
+      marginRight: t("A la derecha", "At the right"),
       axisMin: t("Mínimo (el cero siempre se ve)", "Minimum (zero is always seen)"),
       axisMax: t("Máximo (no corta barras)", "Maximum (it cuts no bar)"),
       valueTitle: t("Título del eje de valores", "Value axis title"),
@@ -389,14 +419,16 @@ const v3: WidgetVersion = {
       showComparedValue: t("Valor con que se compara", "Compared value"),
       tablePlace: t("Dónde va", "Where it goes"),
       currentName: t("Nombre de lo actual", "Name of the current one"),
+      comparedColor: t("Color de lo anterior", "Color of the previous one"),
       comparedName: t("Nombre de lo anterior", "Name of the previous one"),
       differences: t("Cómo se dice", "How it is said"),
       changeDecimals: t("Decimales del porcentaje", "Decimals of the percentage"),
       differenceName: t("Nombre de la diferencia", "Name of the difference"),
-      showShare: t("Parte del total", "Share of the total"),
+      showParts: t("Partes del total", "Parts of the total"),
+      showShare: t("Porcentaje del total", "Percentage of the total"),
       rows: t("Filas a la vista, de lado", "Rows in view, sideways"),
       measures: t("Barras a la vez", "Bars at once"),
-      showLegend: t("Leyenda", "Legend"),
+      showLegend: t("Nombres y qué es cada color", "Names and what each color is"),
       note: t("Nota junto al título", "Note beside the title"),
       format: t("Formato", "Format"),
       decimals: t("Decimales", "Decimals"),
@@ -420,8 +452,7 @@ const v3: WidgetVersion = {
       annotations: t("Agregar anotación", "Add an annotation"),
     },
     when: {
-      // A comparison or a goal has no color of its own, and is not what is looked at.
-      colors: { option: "styles", is: "solid" },
+      // A comparison or a goal is not what is looked at.
       highlighted: { option: "styles", is: "solid" },
       showValueAxis: { option: "figures", is: "axis" },
       valueTitle: AXIS,
@@ -441,9 +472,13 @@ const v3: WidgetVersion = {
         { option: "showCard", is: true },
         { option: "showCompared", is: true },
       ],
+      comparedColor: { option: "showCompared", is: true },
       comparedName: { option: "showCompared", is: true },
+      showParts: [TABLE, { option: "stacked", is: true }],
       "references.*.value": { option: "references.*.kind", is: "value" },
     },
+    // Left on its own, what a bar is compared with is gray.
+    gray: { colors: { option: "styles", is: ["muted", "target"] }, comparedColor: null },
     empty: {
       valueTitle: t("Sin título", "No title"),
       categoryTitle: t("Sin título", "No title"),

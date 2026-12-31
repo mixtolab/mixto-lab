@@ -28,6 +28,8 @@ export interface BarPieces {
   /** The amount each bar is measured against, one per category. */
   readonly against?: readonly (number | null)[] | undefined;
   readonly kind?: PieceKind | undefined;
+  /** The color of the palette of that level and of what is missing, from 0; without it, gray. */
+  readonly place?: number | undefined;
   /** The categories whose bar goes in full color; `true`, all of them. */
   readonly full?: true | readonly number[] | undefined;
   /** How strong the others are: `part` for those of a stack, which are told apart by their color. */

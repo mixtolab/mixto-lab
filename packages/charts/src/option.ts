@@ -139,7 +139,16 @@ export type MarkValueIs = (typeof MARK_VALUE_IS)[number];
 const MARK_VALUE_IS_PATH = /^series\[\d+\]\.(?:markLine|markPoint)\.data\[\d+\]\.valueIs$/;
 /** What bars are measured against (`bar-pieces.ts`). */
 const PIECES_PATH = /^series\[\d+\]\.pieces$/;
-const PIECES_KEYS = new Set(["against", "kind", "bad", "full", "strength", "quietUnder", "open"]);
+const PIECES_KEYS = new Set([
+  "against",
+  "kind",
+  "place",
+  "bad",
+  "full",
+  "strength",
+  "quietUnder",
+  "open",
+]);
 const STRENGTHS = ["soft", "part", "behind"] as const;
 
 function checkPieces(value: unknown, path: string): void {
@@ -147,7 +156,7 @@ function checkPieces(value: unknown, path: string): void {
   for (const key of Object.keys(value)) {
     if (!PIECES_KEYS.has(key)) throw new ChartOptionError(`${path}.${key}`, "is not of a bar");
   }
-  const { against, kind, bad, full, strength, quietUnder, open } = value as Record<
+  const { against, kind, place, bad, full, strength, quietUnder, open } = value as Record<
     keyof BarPieces,
     unknown
   >;
@@ -157,6 +166,7 @@ function checkPieces(value: unknown, path: string): void {
   const wrong =
     (against !== undefined && !amounts(against) && "against") ||
     (kind !== undefined && !among(PIECE_KINDS, kind) && "kind") ||
+    (place !== undefined && !isRow(place) && "place") ||
     (full !== undefined && full !== true && !places(full) && "full") ||
     (bad !== undefined && typeof bad !== "boolean" && "bad") ||
     (strength !== undefined && !among(STRENGTHS, strength) && "strength") ||

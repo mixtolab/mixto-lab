@@ -152,13 +152,25 @@ describe("the figures of some columns", () => {
     });
   });
 
-  it("the names under the bars are cut only if whole they do not fit", () => {
-    const eleven = Array.from({ length: 11 }, (_, at) => at % 4);
-    const many: ColumnsTried = {
-      groups: eleven.map((at) => ({ from: at, to: at })),
-      heads: eleven.map((at) => heads[at] ?? { text: "", full: "" }),
-      corner: null,
+  const eleven = Array.from({ length: 11 }, (_, at) => at % 4);
+  const many: ColumnsTried = {
+    groups: eleven.map((at) => ({ from: at, to: at })),
+    heads: eleven.map((at) => heads[at] ?? { text: "", full: "" }),
+    corner: null,
+  };
+
+  it("a name that is cut in any case does not leave the figures in thousands", () => {
+    const long = { ...before, lead: "x", name: "the longest wait that the rules allow for" };
+    const seen = (contrast: Contrast) => {
+      const asked = askedFor([many], { contrasts: [contrast], chosen: contrast });
+      const view = figuresView(asked, roomOf(650), write, environment, texts);
+      return [view?.split.start, view?.above[0]?.name, view?.above[0]?.figures[0]?.text];
     };
+    expect(seen(before)).toEqual([112, "Trips", "21,400"]);
+    expect(seen(long)).toEqual(seen(before));
+  });
+
+  it("the names under the bars are cut only if whole they do not fit", () => {
     expect(viewIn(390, [many])?.start).toBe(112);
     expect(viewIn(350, [many])?.start).toBe(96);
   });

@@ -76,7 +76,7 @@ export function sayRows(
     contrast,
     summary,
     // What a bar goes against is a level: it is drawn as a line.
-    swatch: lineSample({ inColumns: true }),
+    swatch: lineSample({ inColumns: true, color: contrast?.color }),
     form: chosen.form,
     changeDecimals: chosen.changeDecimals,
     goodWhen,

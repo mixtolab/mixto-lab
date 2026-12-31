@@ -71,12 +71,27 @@ test("the axes, the colors and the table of figures are changed on the page", as
   await panel.getByRole("button", { name: /margen/i }).click();
   await panel.getByRole("combobox", { name: "Qué es" }).selectOption("target");
   await expect(row("Diferencia")).toBeVisible();
-  // A goal has no color of its own to choose, and the one that is looked at does.
+  // The goal takes a color too, and the sample beside its figure is of that one.
   const color = panel.getByRole("button", { name: "Color 5 del tema" });
-  await expect(color).toHaveCount(0);
+  await panel.getByRole("button", { name: "Color 3 del tema" }).click();
+  await expect(chart.locator(".bg-chart-3").first()).toBeVisible();
   await panel.getByRole("button", { name: /costo/i }).click();
   await color.click();
   await expect(color).toHaveAttribute("aria-pressed", "true");
+
+  // What each piece of a bar is, and the room before the first one.
+  const lacks = chart.getByText(es.widgets.barChart.short, { exact: true });
+  await expect(lacks).toBeVisible();
+  await openSection(panel, "Títulos");
+  await panel.getByLabel("Nombres y qué es cada color", { exact: true }).click();
+  await expect(lacks).toHaveCount(0);
+  const first = chart.getByRole("columnheader").nth(1);
+  const before = (await first.boundingBox())?.x ?? 0;
+  await openSection(panel, "Espacio alrededor del dibujo");
+  await panel
+    .getByRole("combobox", { name: "A la izquierda" })
+    .selectOption({ label: "Muy grande" });
+  await expect.poll(async () => (await first.boundingBox())?.x ?? 0).toBeGreaterThan(before);
 
   // The table: a row that comes, and one that leaves.
   await openSection(panel, "Tabla");
@@ -120,6 +135,20 @@ test("the axes, the colors and the table of figures are changed on the page", as
     "Pesos",
   );
   await expect(panel.getByLabel("Líneas de fondo", { exact: true })).not.toBeChecked();
+});
+
+test("the parts of a total are asked for or not, and their colors are always said", async ({
+  page,
+}) => {
+  const { chart, panel } = await openEditor(page, { names: ["Cost", "Margin"] }, 3);
+  await openSection(panel, "Forma y orden");
+  await panel.getByLabel("Apiladas", { exact: true }).click();
+  const part = chart.getByRole("button", { name: /^Cost/ });
+  await expect(part).toBeVisible();
+  await openSection(panel, "Títulos");
+  await panel.getByLabel("Partes del total", { exact: true }).click();
+  await expect(part).toHaveCount(0);
+  await expect(chart.getByText("Cost", { exact: true })).toBeVisible();
 });
 
 test("one made before keeps its axis, and takes the new figures when asked", async ({ page }) => {

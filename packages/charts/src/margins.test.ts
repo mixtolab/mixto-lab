@@ -97,6 +97,16 @@ describe("the margins of a plot", () => {
     );
   });
 
+  it("bars stand on the bottom of their columns, whatever side is chosen", () => {
+    const bars = { series: [{ type: "bar", data: [3, 5, 4], pieces: {} }], columns };
+    const before = around(option(bars));
+    expect(before.bottom).toBeCloseTo(0);
+    const wide = around(option({ ...bars, margins: { inset: 24, ...NONE, right: 40 } }));
+    expect(wide).toEqual({ ...before, right: 40 });
+    const none = around(option({ ...bars, margins: { inset: 24, ...NONE, top: 0, bottom: 0 } }));
+    expect(none).toEqual({ ...before, top: 0 });
+  });
+
   it("always leaves a drawing", () => {
     const all = { inset: 24, top: 100, right: 100, bottom: 100, left: 100 };
     const small = plotEdges(all, undefined, theme.space, { width: 150, height: 90 });

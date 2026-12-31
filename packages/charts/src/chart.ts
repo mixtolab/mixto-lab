@@ -132,6 +132,7 @@ export function openChart(
     });
     around({
       ...tones,
+      palette: theme.categorical.map(toHex),
       font,
       text: tones.ink,
       start: columns?.start ?? null,

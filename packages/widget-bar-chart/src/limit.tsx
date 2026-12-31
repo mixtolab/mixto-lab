@@ -11,6 +11,16 @@ import { type PointerEvent, useEffect, useRef, useState } from "react";
 const HEIGHT = 22;
 const AIR = 7;
 const GRIP = 10;
+/** From its figure to the middle of what the level is called: over it or, up at the top, under it. */
+const NAME_AWAY = 20;
+
+/** A name in the room it has, with an ellipsis if it is cut. */
+export function cutTo(name: string, width: number, widthOf: (text: string) => number): string {
+  if (widthOf(name) <= width) return name;
+  const letters = Array.from(name);
+  while (letters.length > 0 && widthOf(`${letters.join("")}…`) > width) letters.pop();
+  return letters.length === 0 ? "" : `${letters.join("").trimEnd()}…`;
+}
 /** Into how many steps the height of the plot is split. */
 const STEPS = 100;
 
@@ -85,6 +95,15 @@ export function Limit({
   const pill = `M${left + 5} ${-HEIGHT / 2}h${width - 10}q5 0 5 5v${HEIGHT - 10}q0 5 -5 5h${10 - width}q-5 0 -5 -5v${10 - HEIGHT}q0 -5 5 -5z`;
   const drawn = (
     <>
+      <text
+        x={left + width - AIR}
+        y={y !== null && y < NAME_AWAY + HEIGHT / 2 ? NAME_AWAY : -NAME_AWAY}
+        dy="0.35em"
+        textAnchor="end"
+        className="fill-muted-foreground text-caption"
+      >
+        {cutTo(name, left + width - AIR - room.inset / 2, room.widthOf)}
+      </text>
       <path d={pill} className="fill-card stroke-border-strong stroke-(length:--mx-border-thin)" />
       {onMove ? (
         <path
@@ -107,7 +126,7 @@ export function Limit({
     <svg
       ref={box}
       aria-hidden={onMove ? undefined : "true"}
-      className="pointer-events-none absolute inset-0 size-full"
+      className="pointer-events-none absolute inset-0 size-full overflow-visible"
     >
       {y === null ? null : onMove && range ? (
         <g
@@ -120,7 +139,7 @@ export function Limit({
           aria-valuenow={value}
           aria-valuetext={text}
           transform={`translate(0 ${y})`}
-          className="pointer-events-auto cursor-ns-resize touch-none outline-none focus-visible:[&>path:first-child]:stroke-ring focus-visible:[&>path:first-child]:stroke-(length:--mx-border-thick)"
+          className="pointer-events-auto cursor-ns-resize touch-none outline-none focus-visible:[&>path:first-of-type]:stroke-ring focus-visible:[&>path:first-of-type]:stroke-(length:--mx-border-thick)"
           onPointerDown={(event) => {
             event.preventDefault();
             event.stopPropagation();

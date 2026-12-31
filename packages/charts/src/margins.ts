@@ -35,14 +35,14 @@ export function plotEdges(
   /** What the layer already keeps in a plot with columns: it depends on what it draws. */
   kept: Partial<PlotEdges> = {},
 ): PlotEdges {
-  // The line at the very bottom is seen whole.
+  // A line at the very bottom is seen whole; a bar that stands on it is not cut.
   const line = chartScale.lineWidth / 2;
   const own: PlotEdges = columns
     ? { top: PLOT_TOP, right: 0, bottom: line, ...kept, left: columns.start }
     : { top: space, right: inset + space, bottom: inset + space, left: inset + space };
   const [top, bottom] = facing(
     given.top ?? own.top,
-    Math.max(line, given.bottom ?? own.bottom),
+    Math.max(Math.min(line, own.bottom), given.bottom ?? own.bottom),
     box.height,
   );
   // The table with the same columns already split its width: here it is not moved.

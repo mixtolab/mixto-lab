@@ -9,7 +9,7 @@ import { seriesOption } from "@mixto/widgets-kit/series";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { widget } from "./index";
-import { stepFor } from "./limit";
+import { cutTo, stepFor } from "./limit";
 import { type BarContrast, barPlan, chosenIn, contrastsIn, partsIn, seenIn } from "./model";
 import { readOptions } from "./options";
 import { columnsThatFit, type RowColumn, Rows } from "./rows";
@@ -35,6 +35,21 @@ const months: WidgetResult = {
   restRow: null,
   rowsBeforeLimit: 3,
   truncated: false,
+};
+/** The same months, against those of the year before. */
+const compared: WidgetResult = {
+  ...months,
+  slots: { axis: ["month"], values: ["sold"] },
+  comparison: {
+    measures: ["sold"],
+    values: [["9"], ["9"], ["9"]],
+    against: { kind: "previous_year" },
+    periods: {
+      current: { from: "2031-01-01", to: "2031-03-31" },
+      comparison: { from: "2030-01-01", to: "2030-03-31" },
+      inProgress: false,
+    },
+  },
 };
 const names: WidgetResult = {
   ...months,
@@ -94,6 +109,34 @@ describe("what the bars are painted against", () => {
       ["line", true],
     ]);
     expect(() => checkChartOption(seriesOption(months, drawn))).not.toThrow();
+  });
+
+  it("a goal takes the color chosen for its series, and it is gray without one", () => {
+    const pieces = (colors: readonly string[]) => {
+      const { asked, plan } = read(months, { styles: ["solid", "target"], colors });
+      const groups = { groups: each(3), level: "row" as const };
+      const [bar] = barsPlan(asked, groups, plan, null).series;
+      return [bar?.color, bar?.pieces?.place];
+    };
+    expect(pieces(["auto", "chart4"])).toEqual(["chart1", 3]);
+    expect(pieces([])).toEqual(["chart1", undefined]);
+    expect(pieces(["chart2"])).toEqual(["chart2", undefined]);
+  });
+
+  it("the other period takes its own color, wherever it is said", () => {
+    const against = (color?: "chart5") => {
+      const [first] = partsIn(compared, readOptions({}));
+      if (!first) throw new Error("no series");
+      const period = { name: "last year", lead: "last year" };
+      const names = { period, color, reference: "reference" };
+      const comparable = write.comparable;
+      const [what] = contrastsIn(compared, [first], first.own, [], [], comparable, names);
+      return { what, said: sayRows("sold", first.own, what ?? null, null, sayer({}, true)) };
+    };
+    const { what, said } = against("chart5");
+    expect(what).toMatchObject({ kind: "compared", color: "chart5", values: ["9", "9", "9"] });
+    expect(said?.base?.swatch).toContain("bg-chart-5");
+    expect(against().said?.base?.swatch).not.toMatch(/bg-chart-\d/);
   });
 
   it("whatever is chosen can be drawn, with a goal or without a single row", () => {
@@ -390,6 +433,14 @@ describe("the bars that lie", () => {
     expect(html.match(/<th[^>]*scope="col"/g)?.length).toBe(5);
     expect(html.match(/<th[^>]*scope="row"/g)?.length).toBe(4);
   });
+});
+
+it("what a level is called is cut only where it does not fit", () => {
+  const widthOf = (text: string) => text.length * 7;
+  expect(cutTo("Maximum", 49, widthOf)).toBe("Maximum");
+  expect(cutTo("The longest wait", 70, widthOf)).toBe("The longe…");
+  expect(cutTo("The longest wait", 35, widthOf)).toBe("The…");
+  expect(cutTo("Maximum", 3, widthOf)).toBe("");
 });
 
 describe("the step of a level that is moved", () => {

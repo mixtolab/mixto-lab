@@ -16,13 +16,21 @@ import {
   writers as makeWriters,
 } from "@mixto/widgets-kit/numbers";
 import {
+  aroundOf,
   EDGE_TO_EDGE,
   FIGURE_TONES,
   PLOT_NOTE as NOTE,
   PlotRuler,
+  padsOf,
   usePlotRoom,
 } from "@mixto/widgets-kit/plot-columns";
-import { type SeriesPlan, seriesFields, seriesOption, seriesPick } from "@mixto/widgets-kit/series";
+import {
+  isRoomy,
+  type SeriesPlan,
+  seriesFields,
+  seriesOption,
+  seriesPick,
+} from "@mixto/widgets-kit/series";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { Met } from "./met";
@@ -167,6 +175,7 @@ export default function BarChart({
       period: chosen.showCompared
         ? periodName(view, chosen.showPeriods, write, f, chosen.words.compared)
         : null,
+      color: chosen.comparedColor,
       reference: t("reference"),
     };
     const { references } = chosen.marks;
@@ -432,7 +441,7 @@ export default function BarChart({
         })
       : [];
   const said =
-    seen.together === "stack" && own
+    seen.together === "stack" && own && chosen.showParts
       ? sayParts(
           view,
           seen.shown,
@@ -455,9 +464,13 @@ export default function BarChart({
 
   const lying =
     columns && !figures && room && (chosen.horizontal || !dated) && view.rows.length > 0;
+  /** Somebody said how far the drawing goes from the edges of the card. */
+  const roomy = isRoomy(chosen.margins);
   // The room is that of the whole cell, also when what fits in it is an axis: measured without its
   // edges, the figures would never have them to fit in.
-  const edges = columns || picks.length > 0;
+  const edges = columns || picks.length > 0 || roomy;
+  // Over its figures each series has its name in its row, and those of a total have a single one.
+  const unnamed = figures ? seen.together === "stack" && own !== null : !lying;
   const head = (
     <div className={`flex min-w-0 flex-col gap-1 pb-3 empty:hidden ${edges ? "px-card" : ""}`}>
       {met && contrast ? (
@@ -484,11 +497,7 @@ export default function BarChart({
           onChoose={(key) => setTelling(key)}
         />
       ) : null}
-      {!figures &&
-      !lying &&
-      chosen.showLegend &&
-      seen.shown.length > 1 &&
-      (!columns || said.length === 0) ? (
+      {unnamed && chosen.showLegend && seen.shown.length > 1 && (!columns || said.length === 0) ? (
         <ChartLegend
           names={seen.shown.map(({ part }) => part.name)}
           colors={seen.shown.map(({ part }) => part.color)}
@@ -534,11 +543,13 @@ export default function BarChart({
       called: chosen.words.difference,
       versus: (name) => shared("versus", { value: name }),
     });
-    const fit = columnsThatFit(all, view.rows.length, room);
+    const { left, right } = aroundOf(room, chosen.margins);
+    const width = room.width - (left ?? 0) - (right ?? 0);
+    const fit = columnsThatFit(all, view.rows.length, { ...room, width });
     const lead = told ?? one;
     const onRow = pick(view, barPlan(view, chosen, named));
     body = (
-      <>
+      <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${padsOf(chosen.margins)}`}>
         <Rows
           view={view}
           names={names}
@@ -581,9 +592,9 @@ export default function BarChart({
             ))}
           </dl>
         ) : null}
-      </>
+      </div>
     );
-  } else if (!columns || room) {
+  } else if ((!columns && !roomy) || room) {
     const compared = chosen.showCompared
       ? comparedNames(view, chosen.showPeriods, write, shared, chosen.words.compared)
       : null;
@@ -593,11 +604,14 @@ export default function BarChart({
       barPlan(view, chosen, named),
       period ? compared : null,
     );
+    const margins = roomy && room ? aroundOf(room, chosen.margins) : undefined;
     const label = t("label", { series: parts.map(({ part }) => part.name).join(", ") });
     body = (
-      <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${edges ? "px-card pb-card" : ""}`}>
+      <div
+        className={`flex min-h-0 min-w-0 flex-1 flex-col ${edges && !roomy ? "px-card pb-card" : ""}`}
+      >
         <WidgetChart
-          option={seriesOption(view, plan, environment.currency)}
+          option={seriesOption(view, { ...plan, margins }, environment.currency)}
           // Until task 22 the chart is not chosen with the keyboard, and the name says so.
           label={selection ? shared("pickByPointer", { chart: label }) : label}
           locale={locale}

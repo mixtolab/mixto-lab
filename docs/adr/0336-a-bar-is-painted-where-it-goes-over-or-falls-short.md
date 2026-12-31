@@ -33,7 +33,8 @@ skipped out of order.
 - **What is not added up is not summed.** A rate for each name has no total: it is said how many get
   to what they go against. A date that is not over is not judged unless the page asks for it.
 - **Everything is chosen in the panel**: the axes, how far they go, their titles, their names and the
-  lines behind; the color of each series and how strong the bars are; where the table of figures goes,
+  lines behind; the room at each side of the drawing; the color of each series, of what it is
+  compared with and how strong the bars are; the names of the colors and the parts of a total; where the table of figures goes,
   on its own or beside an axis, which rows it has, what they are called and with how many decimals;
   what the others are called and how they go; and what is said on pointing at a column. The options
   the line chart has too are the same ones, with the same names. An axis always has its zero and its
@@ -41,6 +42,8 @@ skipped out of order.
   and have no axis beside them.
 - **Whoever looks may move the level** if the page allows it, choose a column or a part, open a month
   or a week into its days, and go against another thing. None of it is saved.
+- **No figure is on its own.** The level that is moved has its name beside its figure, and the parts
+  of a total have theirs also when the list of them is not wanted.
 - **It asks for four rows**, as the line chart does: with its figures over and under them the bars
   need one more to be as tall as before.
 - **Version 3 of the type.** One made before keeps its axis, its colors and its bars: the conversion

@@ -3,6 +3,7 @@
  * `index.ts` uses; `options.test.ts` checks that both give the same.
  */
 import {
+  ACCENTS,
   type Accent,
   choice,
   DIFFERENCES,
@@ -31,9 +32,11 @@ import {
   type AxesChoice,
   MAX_MARK_LABEL,
   MAX_SERIES,
+  type MarginsChoice,
   type Marks,
   readAxes,
   readColors,
+  readMargins,
   readMarks,
   readNames,
   SERIES_TONES,
@@ -79,6 +82,7 @@ export interface BarOptions {
   readonly horizontal: boolean;
   /** The name of each series, in the order of `values`. Empty: that of its column. */
   readonly names: readonly string[];
+  /** The names of the series, and what each piece of a bar is. */
   readonly showLegend: boolean;
   /** Since version 2: what is over zero and what is under it, with the colors of up and down. */
   readonly bySign: boolean;
@@ -90,6 +94,8 @@ export interface BarOptions {
   /** Since version 3: whether each series is what is looked at, what it goes against or its goal. */
   readonly styles: readonly (SeriesTone | undefined)[];
   readonly colors: readonly (Accent | undefined)[];
+  /** The color of the level of the other period, and of what a bar lacks to get to it. */
+  readonly comparedColor: Accent | undefined;
   readonly figures: Figures;
   readonly columnsBy: ColumnsBy;
   readonly order: Order;
@@ -98,6 +104,7 @@ export interface BarOptions {
    * to its maximum, because a bar that is cut says another amount.
    */
   readonly axes: AxesChoice;
+  readonly margins: MarginsChoice;
   /** Which days of the week are told apart behind the bars. */
   readonly shade: ShadedDays;
   readonly fill: Fill;
@@ -129,6 +136,8 @@ export interface BarOptions {
   readonly highlighted: readonly boolean[];
   /** Whoever looks may move the reference line, only for them. */
   readonly limitMoves: boolean;
+  /** The parts of a total, over its columns: how much each one is and how much it changed. */
+  readonly showParts: boolean;
   readonly showShare: boolean;
   /** On pointing at a column, a card says it whole. */
   readonly showCard: boolean;
@@ -168,10 +177,12 @@ export function readOptions(options: unknown): BarOptions {
     marks: readMarks(options),
     styles: readStyles(options),
     colors: readColors(options, "colors"),
+    comparedColor: ACCENTS.find((accent) => accent === option(options, "comparedColor")),
     figures: choice(FIGURES, option(options, "figures"), "columns"),
     columnsBy: choice(COLUMNS_BY, option(options, "columnsBy"), "auto"),
     order: choice(ORDERS, option(options, "order"), "given"),
     axes: readAxes(options),
+    margins: readMargins(options),
     shade: choice(SHADED_DAYS, option(options, "shade"), "none"),
     fill: choice(FILLS, option(options, "fill"), "soft"),
     headline: choice(BAR_HEADLINES, option(options, "headline"), "total"),
@@ -192,6 +203,7 @@ export function readOptions(options: unknown): BarOptions {
     lastIsOpen: flag(option(options, "lastIsOpen"), false),
     highlighted: readFlags(option(options, "highlighted")),
     limitMoves: flag(option(options, "limitMoves"), false),
+    showParts: flag(option(options, "showParts"), true),
     showShare: flag(option(options, "showShare"), true),
     showCard: flag(option(options, "showCard"), true),
     showRank: flag(option(options, "showRank"), true),
