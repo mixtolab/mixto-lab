@@ -4,11 +4,18 @@
  * what each thing is comes from what whoever builds the page chose and from the result.
  */
 import type { PieceKind } from "@mixto/charts";
+import { type CalendarWriter, calendarWriter } from "@mixto/core/calendar";
 import type { FormatEnvironment } from "@mixto/core/format";
-import { type CalendarWriter, calendarWriter } from "@mixto/core/format";
 import type { WidgetResult } from "@mixto/widgets";
 import { ACCENTS, type Accent } from "@mixto/widgets-kit/choices";
-import { type ColumnGroup, canGather, canTotal, dayByDay } from "@mixto/widgets-kit/columns";
+import {
+  type ColumnGroup,
+  canGather,
+  canTotal,
+  dayByDay,
+  decimalsIn,
+  toDecimals,
+} from "@mixto/widgets-kit/columns";
 import type { PeriodName } from "@mixto/widgets-kit/compared-name";
 import {
   type ColumnsTried,
@@ -26,14 +33,8 @@ import {
   pickRows,
   startsOf,
 } from "@mixto/widgets-kit/gathered";
-import { paletteFill } from "@mixto/widgets-kit/legend";
-import {
-  comparedValue,
-  decimalsIn,
-  toDecimals,
-  toNumber,
-  type Writers,
-} from "@mixto/widgets-kit/numbers";
+import { barSample } from "@mixto/widgets-kit/legend";
+import { comparedValue, toNumber, type Writers } from "@mixto/widgets-kit/numbers";
 import type { PlotHead, PlotRoom } from "@mixto/widgets-kit/plot-columns";
 import {
   type NameWithCalculation,
@@ -70,6 +71,9 @@ export function barPlan(
     horizontal: chosen.horizontal,
     marks: chosen.marks,
     showValueAxis: chosen.showValueAxis,
+    // Its ends say up to where it goes at least: a bar that is cut says another amount.
+    axes: { ...chosen.axes, minimum: null, maximum: null },
+    pointed: chosen.showCard,
   };
 }
 
@@ -95,7 +99,7 @@ export function partsIn(
       part: { ...part, color, tone: chosen.styles[part.position] },
       own: measureOf(main, part.slot, part.position),
       accent: color,
-      swatch: paletteFill(ACCENTS.indexOf(color)),
+      swatch: barSample(color),
     };
   });
 }

@@ -86,7 +86,7 @@ export function Parts({
             onClick={() => onChoose(chosen === key ? null : key)}
             className="-mx-1.5 flex min-w-0 cursor-pointer items-center gap-2 rounded-theme-small px-1.5 py-1 text-left text-body hover:bg-muted aria-pressed:bg-muted aria-pressed:font-emphasis max-md:min-h-touch"
           >
-            <span aria-hidden="true" className={`size-2 shrink-0 rounded-theme-small ${swatch}`} />
+            <span aria-hidden="true" className={swatch} />
             <span className="min-w-0 flex-1 truncate">{name}</span>
             <span className="numeric shrink-0 font-emphasis">{text}</span>
             {shareText === null ? null : (

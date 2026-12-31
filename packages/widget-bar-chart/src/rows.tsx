@@ -87,6 +87,8 @@ export function Rows({
   reach,
   rest,
   most,
+  named,
+  ruled,
   chosen,
   onChoose,
   texts,
@@ -105,6 +107,10 @@ export function Rows({
   rest: RestLook;
   /** How many rows are seen before asking for the others. */
   most: number;
+  /** The names, written; without them they are still read out loud. */
+  named: boolean;
+  /** A line between one row and the next. */
+  ruled: boolean;
   chosen: ColumnGroup | null;
   onChoose: (row: number) => void;
   texts: RowTexts;
@@ -126,6 +132,7 @@ export function Rows({
   const own = order.filter((row) => row !== view.restRow);
   const drawn = (rest === "bar" || rest === "muted" ? order : own).map((row) => bars[row]);
   const longest = Math.max(reach, maxAbsOf(drawn));
+  const line = ruled ? "border-b-(length:--mx-border-thin) border-border/60" : "";
   const turn = (key: string) =>
     setSort((before) => {
       if (before?.key !== key) return { key, down: true };
@@ -141,7 +148,7 @@ export function Rows({
               scope="col"
               className="border-b-(length:--mx-border-thin) py-2 pl-card text-left font-regular"
             >
-              {texts.head}
+              <span className={named ? undefined : "sr-only"}>{texts.head}</span>
             </th>
             {columns.map((column) => {
               const sorted = column.key === sort?.key;
@@ -184,7 +191,7 @@ export function Rows({
               >
                 <th
                   scope="row"
-                  className="w-full max-w-0 border-b-(length:--mx-border-thin) border-border/60 py-2 pl-card text-left font-regular"
+                  className={`w-full max-w-0 py-2 pl-card text-left font-regular ${line}`}
                 >
                   {value === null || bare ? null : (
                     <progress
@@ -201,7 +208,7 @@ export function Rows({
                     onClick={() => onChoose(row)}
                     className={`cursor-pointer break-words hyphens-auto [hyphenate-limit-chars:10_4_4] text-left after:absolute after:inset-0 ${others ? "text-muted-foreground" : ""} ${picked ? "font-emphasis" : ""}`}
                   >
-                    <span className="relative">{names[row]}</span>
+                    <span className={named ? "relative" : "sr-only"}>{names[row]}</span>
                   </button>
                 </th>
                 {columns.map((column) => {
@@ -209,7 +216,7 @@ export function Rows({
                   return (
                     <td
                       key={column.key}
-                      className={`${FIGURE_CELL} pointer-events-none border-b-(length:--mx-border-thin) border-border/60 ${column.key === led.key ? "font-emphasis" : ""} ${FIGURE_TONES[others ? "quiet" : tone]}`}
+                      className={`${FIGURE_CELL} pointer-events-none ${line} ${column.key === led.key ? "font-emphasis" : ""} ${FIGURE_TONES[others ? "quiet" : tone]}`}
                     >
                       {column.text(row)}
                     </td>

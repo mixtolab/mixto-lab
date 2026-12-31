@@ -14,7 +14,7 @@ import { type BarContrast, barPlan, chosenIn, contrastsIn, partsIn, seenIn } fro
 import { readOptions } from "./options";
 import { columnsThatFit, type RowColumn, Rows } from "./rows";
 import { rowColumns, type Sayer, sayRows, within } from "./said";
-import { axisPlan, type BarsAsked, barsPlan } from "./upright";
+import { axisPlan, type BarsAsked, barsPlan, columnsPlan } from "./upright";
 
 const environment = { locale: "en", timeZone: "UTC", currency: "EUR", weekStart: 1 } as const;
 const write = writers({ environment, reasonText: (reason) => `(${reason})` });
@@ -170,6 +170,61 @@ describe("what the bars are painted against", () => {
   });
 });
 
+describe("the axes of the page", () => {
+  const drawn = (options: object) => {
+    const { asked, plan } = read(months, { figures: "axis", ...options });
+    const option = seriesOption(months, axisPlan(asked, 3, plan, null));
+    expect(() => checkChartOption(option)).not.toThrow();
+    return { xAxis: option.xAxis, yAxis: option.yAxis };
+  };
+  const said = {
+    axisMin: 4,
+    axisMax: 60,
+    valueTitle: "Trips",
+    categoryTitle: "Month",
+    showCategories: false,
+    gridLines: false,
+  };
+
+  it("say their title, up to where they go, and what is seen of them, also sideways", () => {
+    const { xAxis, yAxis } = drawn(said);
+    const lying = drawn({ ...said, horizontal: true });
+    for (const [names, values] of [
+      [xAxis, yAxis],
+      [lying.yAxis, lying.xAxis],
+    ]) {
+      expect(names).toMatchObject({ type: "category", name: "Month", axisLabel: { show: false } });
+      expect(values).toMatchObject({ name: "Trips", splitLine: { show: false } });
+      // An end that cut the bars would say another amount: they only make the axis longer.
+      expect(values).toMatchObject({ reach: { from: 4, to: 60 } });
+      expect(values).not.toHaveProperty("min");
+      expect(values).not.toHaveProperty("max");
+    }
+  });
+
+  it("of which nothing was said are left as they were", () => {
+    const { xAxis, yAxis } = drawn({});
+    for (const axis of [xAxis, yAxis]) {
+      expect(axis).not.toHaveProperty("name");
+      expect(axis).not.toHaveProperty("splitLine");
+      expect(axis).not.toHaveProperty("axisLabel");
+    }
+  });
+
+  it("go beside the columns too, if both are asked for", () => {
+    const scaleOf = (figures: string) => {
+      const { asked, plan, chosen, contrasts } = read(months, { figures });
+      const upright = { ...asked, view: months, own: null, contrasts, tried: [] };
+      const more = { onContrast: () => {}, onTell: () => {} };
+      const name = { className: "w-16" as const, start: 64 };
+      const shape = { groups: each(3), level: "row" as const, name };
+      return columnsPlan({ ...upright, ...more, chosen }, shape, plan, null, 20).columns;
+    };
+    expect(scaleOf("both")).toEqual({ start: 64, inset: 20, scale: true });
+    expect(scaleOf("columns")).toMatchObject({ scale: false });
+  });
+});
+
 const sayer = (options: object, dated: boolean): Sayer => ({
   chosen: readOptions(options),
   goodWhen: "up",
@@ -230,9 +285,11 @@ describe("the bars that lie", () => {
         tint="text-chart-1"
         strong={false}
         signs={null}
-        reach={Math.abs(readOptions(options).axisMax ?? 0)}
+        reach={Math.abs(readOptions(options).axes.maximum ?? 0)}
         rest={readOptions(options).rest}
         most={most}
+        named={readOptions(options).axes.showCategories}
+        ruled={readOptions(options).axes.gridLines}
         chosen={null}
         onChoose={() => {}}
         texts={{
@@ -262,6 +319,7 @@ describe("the bars that lie", () => {
   it("the figures that are not wanted are not there", () => {
     const columns = columnsOf({ differences: "none", showShare: false });
     expect(columns.map(({ name }) => name)).toEqual(["Sold", "goal"]);
+    expect(columnsOf({ changeDecimals: 2 })[1]?.text(1)).toBe("+50.00%");
   });
 
   it("the first one stays, and the others go while they fit", () => {
@@ -281,6 +339,14 @@ describe("the bars that lie", () => {
     expect(longest(draw())).toBe("33.3");
     expect(longest(draw({ axisMax: 100 }))).toBe("10");
     expect(longest(draw({ axisMax: 5 }))).toBe("33.3");
+  });
+
+  it("without names or lines, the names are still heard", () => {
+    const bare = draw({ showCategories: false, gridLines: false });
+    expect(said(bare)).toBe(said(draw()));
+    expect(bare).toMatch(/<span class="sr-only">North<\/span>/);
+    expect(bare).not.toContain("border-border/60");
+    expect(draw()).toContain("border-border/60");
   });
 
   it("are a table: whoever does not see it hears the head of each figure", () => {

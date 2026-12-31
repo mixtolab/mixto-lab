@@ -3,19 +3,42 @@
  * `index.ts` uses; `options.test.ts` checks that both give the same.
  */
 import {
+  ACCENTS,
   type Accent,
   choice,
+  DIFFERENCES,
+  type Differences,
+  decimalsOf,
+  type FigureWords,
   flag,
   formOf,
   GOOD_WHEN,
   type GoodWhen,
+  HEADLINES,
+  type Headline,
+  MEASURES,
+  type Measures,
   option,
+  readWords,
   type ValueForm,
 } from "@mixto/widgets-kit/choices";
-import { SHADED_DAYS, type ShadedDays } from "@mixto/widgets-kit/columns";
 import {
+  COLUMN_DAYS,
+  type ColumnDays,
+  SHADED_DAYS,
+  type ShadedDays,
+  TABLE_PLACES,
+  type TablePlace,
+} from "@mixto/widgets-kit/columns";
+import {
+  type AxesChoice,
+  COMPARED_STROKES,
+  FILL_STRENGTHS,
+  LINE_THICKNESSES,
+  type LineLook,
   MAX_SERIES,
   type Marks,
+  readAxes,
   readColors,
   readMarks,
   readNames,
@@ -23,27 +46,15 @@ import {
   type SeriesTone,
 } from "@mixto/widgets-kit/series";
 
-export { MAX_SERIES };
+export { DIFFERENCES, HEADLINES, MAX_SERIES, MEASURES };
 
 /** Without fill, each filled down to zero, or stacked: each one over the previous one. */
 export const AREAS = ["none", "filled", "stacked"] as const;
 export type Area = (typeof AREAS)[number];
 
-/** Where the figures go: on an axis at the side, or each one over its point, in columns. */
-export const FIGURES = ["axis", "columns"] as const;
+/** Where the figures go: in a table, each one over its point, on an axis at the side, or both. */
+export const FIGURES = ["columns", "axis", "both", "none"] as const;
 export type Figures = (typeof FIGURES)[number];
-
-/** What is said large over the lines: nothing, their total or their last value. */
-export const HEADLINES = ["none", "total", "last"] as const;
-export type Headline = (typeof HEADLINES)[number];
-
-/** All the lines at once, or one at a time: whoever looks chooses which. */
-export const MEASURES = ["together", "single"] as const;
-export type Measures = (typeof MEASURES)[number];
-
-/** How much the line differs from what it is compared with, in each column. */
-export const DIFFERENCES = ["none", "amount", "percent", "both"] as const;
-export type Differences = (typeof DIFFERENCES)[number];
 
 export interface LineOptions {
   readonly area: Area;
@@ -72,6 +83,19 @@ export interface LineOptions {
   readonly judgeOpenPeriod: boolean;
   readonly shade: ShadedDays;
   readonly smooth: boolean;
+  readonly tablePlace: TablePlace;
+  readonly columnDays: ColumnDays;
+  /** The row of the table with the values themselves. */
+  readonly showValues: boolean;
+  readonly words: FigureWords;
+  /** The decimals of the percentages of a difference; `null`, as many as each place takes. */
+  readonly changeDecimals: number | null;
+  /** On pointing at a column, a card says it whole. */
+  readonly showCard: boolean;
+  /** And how high its value is among all of them. */
+  readonly showRank: boolean;
+  readonly axes: AxesChoice;
+  readonly look: LineLook;
 }
 
 function readStyles(options: unknown): (SeriesTone | undefined)[] {
@@ -104,5 +128,20 @@ export function readOptions(options: unknown): LineOptions {
     judgeOpenPeriod: flag(option(options, "judgeOpenPeriod"), false),
     shade: choice(SHADED_DAYS, option(options, "shade"), "none"),
     smooth: flag(option(options, "smooth"), true),
+    tablePlace: choice(TABLE_PLACES, option(options, "tablePlace"), "around"),
+    columnDays: choice(COLUMN_DAYS, option(options, "columnDays"), "auto"),
+    showValues: flag(option(options, "showValues"), true),
+    words: readWords(options),
+    changeDecimals: decimalsOf(option(options, "changeDecimals")),
+    showCard: flag(option(options, "showCard"), true),
+    showRank: flag(option(options, "showRank"), true),
+    axes: readAxes(options),
+    look: {
+      thickness: choice(LINE_THICKNESSES, option(options, "thickness"), "normal"),
+      strength: choice(FILL_STRENGTHS, option(options, "areaStrength"), "soft"),
+      points: flag(option(options, "showPoints"), false),
+      comparedColor: ACCENTS.find((accent) => accent === option(options, "comparedColor")),
+      comparedStroke: choice(COMPARED_STROKES, option(options, "comparedStroke"), "solid"),
+    },
   };
 }

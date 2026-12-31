@@ -3,8 +3,8 @@
  * with and by how much it differs. It writes nothing on the screen: each type lays it out, and with
  * what the person who builds the page chose, never with what the data is about.
  */
+import { calendarWriter } from "@mixto/core/calendar";
 import {
-  calendarWriter,
   currencyDecimals,
   currencySign,
   type FormatEnvironment,
@@ -14,23 +14,19 @@ import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
 import { chartShape, largestOf } from "./chart-shape";
 import type { Differences, GoodWhen, ValueForm } from "./choices";
 import {
+  type ColumnDays,
   type ColumnGroup,
   canGather,
   canTotal,
   dayByDay,
+  decimalsIn,
   fitGroups,
   gather,
   gatherPair,
   sizesOf,
-} from "./columns";
-import {
-  comparedValue,
-  decimalsIn,
-  slotIndex,
   toDecimals,
-  toNumber,
-  type Writers,
-} from "./numbers";
+} from "./columns";
+import { comparedValue, oneForm, slotIndex, toNumber, type Writers } from "./numbers";
 import {
   type FigureTone,
   nameWidth,
@@ -40,7 +36,7 @@ import {
   type PlotRow,
   toneOf,
 } from "./plot-columns";
-import type { SeriesPart } from "./series";
+import type { AxesChoice, SeriesPart } from "./series";
 
 /** Writes the texts of the figures (`widgets.figures`): the kit does not know the language. */
 export type FigureTranslate = (
@@ -301,6 +297,11 @@ export interface FiguresAsked {
   readonly chosen: Contrast | null;
   readonly choose: (key: string) => void;
   readonly differences: Differences;
+  /** The row of each line with its values. */
+  readonly showValues: boolean;
+  readonly columnDays: ColumnDays;
+  /** Those of the percentages; `null`, none. */
+  readonly changeDecimals: number | null;
   readonly goodWhen: GoodWhen;
   readonly form: ValueForm;
   readonly keys: readonly unknown[];
@@ -342,6 +343,8 @@ export function headsOf(
   write: Writers,
   locale: string,
   daily = dayByDay(keys),
+  /** The first day of a column over the last one, when one beside the other does not fit. */
+  piled = false,
 ): { readonly heads: readonly PlotHead[]; readonly corner: string | null } {
   const text = write.of(axis);
   const said = (key: unknown) => text(key === "" ? null : key);
@@ -382,9 +385,12 @@ export function headsOf(
     };
   }
   const oneYear = days.every((key) => key.slice(0, 4) === first.slice(0, 4));
+  const alone = (row: number) => calendar.range(day(row), day(row), !oneYear);
   return {
     heads: groups.map(({ from, to }) => ({
-      text: calendar.range(day(from), day(to), !oneYear),
+      ...(piled && from < to
+        ? { over: `${alone(from)} –`, text: alone(to) }
+        : { text: calendar.range(day(from), day(to), !oneYear) }),
       full: full(from, to),
     })),
     corner: oneYear ? calendar.year(first) : null,
@@ -435,7 +441,7 @@ function rowsOf(
   /** In a narrow column the sign of the percentages goes once, in the name of their row. */
   const bare = fit !== "whole" && t.inPercent !== undefined;
   const unsigned = (text: string) => (bare ? text.replace(/[\s\u00a0\u202f]*%/, "") : text);
-  const above = lines.map((line): PlotRow => {
+  const above = (asked.showValues ? lines : []).map((line): PlotRow => {
     const { projected } = line;
     const goesOn = (at: number) =>
       projected !== null && toNumber(line.values[at]) === null && toNumber(projected[at]) !== null;
@@ -496,7 +502,7 @@ function rowsOf(
       continue;
     }
     const changes = pairsOf(contrast).map(({ value, base }) =>
-      write.change(line.column, form, value, base, contrast.column, 0),
+      write.change(line.column, form, value, base, contrast.column, asked.changeDecimals ?? 0),
     );
     below.push({
       ...common,
@@ -517,12 +523,14 @@ export function figuresView(
   write: Writers,
   environment: FormatEnvironment,
   t: FigureTexts,
+  /** What else has to fit where the names go: the marks of a scale. */
+  beside: readonly string[] = [],
 ): FiguresView | null {
   const { keys, axis, lines } = asked;
   // An instant has no column of its own: how far one is from another is what a time axis says.
   if (axis?.type === "datetime" || lines.length === 0 || room.width === 0) return null;
   const { locale } = environment;
-  if (asked.columns) return triedView(asked, asked.columns, room, write, environment, t);
+  if (asked.columns) return triedView(asked, asked.columns, room, write, environment, t, beside);
   const known = new Map<readonly ColumnGroup[], ReturnType<typeof rowsOf>>();
   const rows = (groups: readonly ColumnGroup[]) => {
     const found = known.get(groups) ?? rowsOf(asked, groups, write, environment, t);
@@ -533,24 +541,45 @@ export function figuresView(
   const gathers = lines.every((line) => canGather(line.column));
   // The names do not depend on how many rows go together: they are measured with any of them.
   const all = rows(keys.map((_, at) => ({ from: at, to: at })));
-  const width = nameWidth(room, [...all.above, ...all.below].map(nameOf));
-  const groups = fitGroups({
-    count: keys.length,
-    width: room.width - width.start,
-    sizes: sizesOf(daily, gathers),
-    widest: (given) => {
-      const { above, below } = rows(given);
-      const { heads } = headsOf(asked, given, write, locale);
-      return given.map((_, at) =>
-        Math.max(
-          room.widthOf(heads[at]?.text ?? ""),
-          ...[...above, ...below].map((row) => room.widthOf(row.figures[at]?.text ?? "")),
-        ),
-      );
-    },
-  });
+  const width = nameWidth(room, [...[...all.above, ...all.below].map(nameOf), ...beside]);
+  const headsIn = (given: readonly ColumnGroup[], piled: boolean) =>
+    headsOf(asked, given, write, locale, daily, piled);
+  const fitted = (piled: boolean) =>
+    fitGroups({
+      count: keys.length,
+      width: room.width - width.start,
+      sizes: sizesOf(daily, gathers, asked.columnDays, keys.length),
+      widest: (given) => {
+        const { above, below } = rows(given);
+        const { heads } = headsIn(given, piled);
+        return given.map((_, at) =>
+          Math.max(
+            room.widthOf(heads[at]?.text ?? ""),
+            room.widthOf(heads[at]?.over ?? ""),
+            ...[...above, ...below].map((row) => room.widthOf(row.figures[at]?.text ?? "")),
+          ),
+        );
+      },
+    });
+  const inOneLine = fitted(false);
+  const groups = inOneLine ?? fitted(true);
   if (!groups) return null;
-  return { name: width, groups, ...headsOf(asked, groups, write, locale), ...rows(groups) };
+  return { name: width, groups, ...headsIn(groups, inOneLine === null), ...rows(groups) };
+}
+
+/** The widest marks a scale beside the columns may write: how much room they take. */
+export function marksOf(
+  lines: readonly ShownLine[],
+  form: ValueForm,
+  { minimum, maximum }: Pick<AxesChoice, "minimum" | "maximum">,
+  write: Writers,
+): readonly string[] {
+  const [line] = lines;
+  const values = lines.flatMap(({ values }) => values.map(toNumber));
+  const ends = [...values, minimum, maximum].filter((value) => value !== null);
+  if (!line || ends.length === 0) return [];
+  const edges = [Math.min(0, ...ends), Math.max(...ends)];
+  return edges.map(write.value(line.column, oneForm(form, edges)));
 }
 
 /** The air at each side of a figure, and of its head, in columns that are all as wide. */
@@ -580,6 +609,7 @@ function triedView(
   write: Writers,
   environment: FormatEnvironment,
   t: FigureTexts,
+  beside: readonly string[],
 ): FiguresView | null {
   for (const { groups, heads, corner, needs } of columns) {
     for (const fit of FITS) {
@@ -587,8 +617,8 @@ function triedView(
       const { above, below } = fit === "narrow" ? narrowed(written) : written;
       const name =
         fit === "narrow"
-          ? nameWidth(room, above.map(nameOf), NARROW_NAMES)
-          : nameWidth(room, [...above, ...below].map(nameOf));
+          ? nameWidth(room, [...above.map(nameOf), ...beside], NARROW_NAMES)
+          : nameWidth(room, [...[...above, ...below].map(nameOf), ...beside]);
       const each = (room.width - name.start) / groups.length;
       const fits = groups.every((_, at) => {
         const head = heads[at];

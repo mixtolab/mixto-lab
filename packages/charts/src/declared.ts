@@ -26,6 +26,9 @@
  * - `series[i].lastValue: true`, on a line: its last value is written at its end.
  * - `series[i].leadName`, on a line of a plot with columns: the name it says on its first stretch,
  *   from the edge to its first point (ADR 0335).
+ * - `series[i].weight`, on a line: thinner or thicker than usual. `series[i].dashed: true`: its stroke is
+ *   cut. `series[i].everyPoint: true`: all its values have their point. `series[i].areaStrength`: its
+ *   fill is seen more (ADR 0335). They are closed lists: how much is each one, the theme says.
  * - `series[i].spacer: true`, on stacked bars and without a name: it only holds up those that go on
  *   top (the base of a waterfall). It is not painted, does not respond to the cursor, does not
  *   appear in the tooltip, in the legend or in the screen reader summary.
@@ -73,6 +76,26 @@ export interface Rest {
   readonly at: number;
   readonly drawn: "muted" | "bar";
 }
+
+/** The key with which a line says that all its values have their point (`line-end.ts`). */
+export const EVERY_POINT = "mxEveryPoint";
+
+/** The key with which a line says how much its fill is seen (`line-end.ts`). */
+export const AREA_STRENGTH = "mxAreaStrength";
+
+/** The width of a line that is not the usual one. */
+export const LINE_WEIGHTS = {
+  thin: chartScale.thinLineWidth,
+  thick: chartScale.thickLineWidth,
+} as const;
+export type LineWeight = keyof typeof LINE_WEIGHTS;
+
+/** How much a fill is seen when it is not the usual. */
+export const AREA_STRENGTHS = {
+  medium: chartScale.mediumAreaOpacity,
+  strong: chartScale.strongAreaOpacity,
+} as const;
+export type AreaStrength = keyof typeof AREA_STRENGTHS;
 
 /**
  * The marks are support: they do not respond to the cursor or open a tooltip. What they say goes in
@@ -137,9 +160,10 @@ function signed(
   });
 }
 
-const toneStyle = (color: string, style: Dict) => ({
-  lineStyle: { color, ...style },
-  itemStyle: { color },
+/** Without a color, that of its place of the palette. */
+const toneStyle = (color: string | null, style: Dict) => ({
+  lineStyle: { ...(color === null ? {} : { color }), ...style },
+  itemStyle: color === null ? {} : { color },
   areaStyle: undefined,
 });
 
@@ -173,26 +197,50 @@ export function drawDeclared(series: Dict, tones?: DeclaredTones, horizontal = f
     upIs,
     lastValue,
     leadName,
+    weight,
+    dashed,
+    everyPoint,
+    areaStrength,
     spacer,
     labelShows: _written,
     shareStack: _drawn,
     ...rest
   } = series;
+  const width = LINE_WEIGHTS[weight as LineWeight] ?? chartScale.lineWidth;
+  // What goes with a line is never thicker than it.
+  const besideWidth = Math.min(width, chartScale.comparedLineWidth);
   // A gray line stays gray in its projection and in what it is compared with.
   const toned =
     muted === true && tones
       ? toneStyle(tones.muted, {})
       : goalLine === true && tones
-        ? toneStyle(tones.guide, { type: "dashed", width: chartScale.comparedLineWidth })
+        ? toneStyle(palettePlace === undefined ? tones.guide : null, {
+            type: "dashed",
+            width: besideWidth,
+          })
         : null;
+  /** What was chosen for its stroke. A goal keeps its own. */
+  const stroke = {
+    ...(weight === undefined || goalLine === true ? {} : { width }),
+    ...(dashed === true ? { type: "dashed" } : {}),
+  };
   const bar = rest.type === "bar";
-  const opacity = unseen === true ? 0 : chartScale.comparedOpacity;
+  // The color chosen for a comparison is seen as it was chosen. One that is not seen is only said.
+  const faint =
+    unseen === true
+      ? { opacity: 0 }
+      : palettePlace === undefined
+        ? { opacity: chartScale.comparedOpacity }
+        : {};
   if (bySign === true && tones) rest.data = signed(rest.data, tones, horizontal, upIs === "bad");
   return {
     ...rest,
     ...(bar && tones ? quietRest(rest, tones) : {}),
     ...(palettePlace === undefined ? {} : { [PLACE]: palettePlace }),
     ...toned,
+    ...(Object.keys(stroke).length === 0 ? {} : { lineStyle: over(toned?.lineStyle, stroke) }),
+    ...(everyPoint === true ? { [EVERY_POINT]: true, symbolSize: 2 * chartScale.pointRadius } : {}),
+    ...(areaStrength === undefined ? {} : { [AREA_STRENGTH]: areaStrength }),
     ...(leadName === undefined ? {} : { [LEAD_NAME]: leadName }),
     ...(goalLine === true && tones ? { showSymbol: false } : {}),
     ...(lastValue === true
@@ -206,15 +254,16 @@ export function drawDeclared(series: Dict, tones?: DeclaredTones, horizontal = f
     ...quietMark(rest, "markArea"),
     ...quietMark(rest, "markPoint"),
     ...(projected === true
-      ? { lineStyle: over(toned?.lineStyle, { type: "dashed" }), [CONTINUES]: true }
+      ? { lineStyle: over(toned?.lineStyle, { ...stroke, type: "dashed" }), [CONTINUES]: true }
       : {}),
     ...(compared === true
       ? {
           lineStyle: over(toned?.lineStyle, {
-            width: chartScale.comparedLineWidth,
-            opacity,
+            ...stroke,
+            width: besideWidth,
+            ...faint,
           }),
-          itemStyle: over(toned?.itemStyle, { opacity }),
+          itemStyle: over(toned?.itemStyle, faint),
           ...(unseen === true ? { silent: true, emphasis: { disabled: true } } : {}),
           showSymbol: false,
           // Gray, it still fills if it asked to: the two fills tell which one is over the other.

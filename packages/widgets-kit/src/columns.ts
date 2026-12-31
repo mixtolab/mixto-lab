@@ -4,8 +4,9 @@
  * calculation allows it: a sum of sums is a sum, but the average of two averages is not the average
  * of the two days.
  */
+import { roundAsWritten } from "@mixto/core/format";
 import type { WidgetColumn } from "@mixto/widgets";
-import { decimalsIn, toDecimals, toNumber } from "./numbers";
+import { toNumber } from "./numbers";
 
 /** The rows of a column, from the first to the last. */
 export interface ColumnGroup {
@@ -45,8 +46,25 @@ export function dayByDay(keys: readonly unknown[]): boolean {
 const DAYS = [1, 7, 14, 28] as const;
 const ALONE = [1] as const;
 
-export const sizesOf = (daily: boolean, gathers: boolean): readonly number[] =>
-  daily && gathers ? DAYS : ALONE;
+/** How many days whoever builds the page wants in each column: as many as fit, or at least these. */
+export const COLUMN_DAYS = ["auto", "1", "7", "14", "28"] as const;
+export type ColumnDays = (typeof COLUMN_DAYS)[number];
+
+/**
+ * The sizes that can be tried, from what was asked: if its figures do not fit, more days go
+ * together. With fewer days than those asked for, the largest size they reach.
+ */
+export function sizesOf(
+  daily: boolean,
+  gathers: boolean,
+  asked: ColumnDays = "auto",
+  count = Number.POSITIVE_INFINITY,
+): readonly number[] {
+  if (!daily || !gathers) return ALONE;
+  const wanted = asked === "auto" ? 1 : Number(asked);
+  const from = DAYS.findLast((size) => size <= wanted && size < count) ?? 1;
+  return DAYS.filter((size) => size >= from);
+}
 
 /** Groups of one size up to the last row, so that the latest is whole: what is left goes first. */
 const split = (count: number, size: number): ColumnGroup[] => {
@@ -57,6 +75,10 @@ const split = (count: number, size: number): ColumnGroup[] => {
   }));
   return left === 0 ? whole : [{ from: 0, to: left - 1 }, ...whole];
 };
+
+/** Where the figures go: around the plot, or all of them on one side of it (ADR 0335). */
+export const TABLE_PLACES = ["around", "top", "bottom"] as const;
+export type TablePlace = (typeof TABLE_PLACES)[number];
 
 /** The air at each side of a figure. */
 const AIR = 3;
@@ -96,6 +118,18 @@ export function fitGroups({
   }
   return null;
 }
+
+/** The most decimals any of some values brings. */
+export const decimalsIn = (values: readonly unknown[]): number =>
+  values.reduce<number>((most, value) => {
+    const [, decimals = "", power = "0"] =
+      /(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(String(value)) ?? [];
+    return Math.max(most, decimals.length - Number(power));
+  }, 0);
+
+/** What a calculation gave, without the noise beyond the decimals of what it was made with. */
+export const toDecimals = (value: number, decimals: number): number =>
+  roundAsWritten(value, Math.min(20, Math.max(0, decimals)));
 
 /** With the decimals of what is added: a sum of prices does not end in 0.30000000000000004. */
 const add = (values: readonly number[]) =>

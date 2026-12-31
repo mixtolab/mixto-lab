@@ -295,3 +295,103 @@ describe("how each line is told apart (version 3, ADR 0296)", () => {
     expect(html).not.toContain("bg-chart-2");
   });
 });
+
+describe("what whoever builds the page changes on screen (version 6, ADR 0335)", () => {
+  type Dict = Record<string, unknown>;
+  const compared: WidgetResult = {
+    ...main(false),
+    slots: { axis: ["dia"], values: ["venta"] },
+    comparison: {
+      measures: ["venta"],
+      values: [["8"], ["15"], ["9"]],
+      against: { kind: "previous_period" },
+      periods: null,
+    },
+  } as unknown as WidgetResult;
+  const drawn = (given: object, data: WidgetResult = main(false), before?: string) => {
+    const plan = linePlan(data, readOptions(given));
+    const option = seriesOption(
+      data,
+      { ...plan, series: plan.series.map((part) => ({ ...part, compared: before })) },
+      "EUR",
+    );
+    checkChartOption(option);
+    return option as unknown as { xAxis: Dict; yAxis: Dict; tooltip: Dict; series: Dict[] };
+  };
+
+  it("the axes: where they start and end, what they are called and what is seen of them", () => {
+    const { xAxis, yAxis } = drawn({
+      axisMin: 5,
+      axisMax: 50,
+      valueTitle: "Degrees",
+      categoryTitle: "Day",
+      showCategories: false,
+      gridLines: false,
+    });
+    expect(yAxis).toMatchObject({ min: 5, max: 50, name: "Degrees", splitLine: { show: false } });
+    expect(xAxis).toMatchObject({ name: "Day", axisLabel: { show: false } });
+    const untouched = drawn({});
+    for (const key of ["min", "max", "name", "splitLine", "show"]) {
+      expect(untouched.yAxis).not.toHaveProperty(key);
+    }
+    expect(untouched.xAxis).not.toHaveProperty("name");
+    expect(untouched.xAxis).not.toHaveProperty("axisLabel");
+    expect(drawn({ figures: "none" }).yAxis).toMatchObject({ show: false });
+  });
+
+  it("the lines: how thick they are, how much is filled and a point on each value", () => {
+    const [line] = drawn({
+      area: "filled",
+      thickness: "thick",
+      areaStrength: "strong",
+      showPoints: true,
+    }).series;
+    expect(line).toMatchObject({ weight: "thick", areaStrength: "strong", everyPoint: true });
+    const [plain] = drawn({ area: "filled" }).series;
+    for (const key of ["weight", "areaStrength", "everyPoint"]) {
+      expect(plain).not.toHaveProperty(key);
+    }
+  });
+
+  it("what it is compared with: its color and its stroke", () => {
+    const chosen = { comparedColor: "chart3", comparedStroke: "dashed" };
+    const [, before] = drawn(chosen, compared, "before").series;
+    expect(before).toMatchObject({ compared: true, palettePlace: 2, dashed: true });
+    const [, untouched] = drawn({}, compared, "before").series;
+    expect(untouched).not.toHaveProperty("palettePlace");
+    expect(untouched).not.toHaveProperty("dashed");
+  });
+
+  it("a dashed line may take a color, and a gray one is always gray", () => {
+    const html = (styles: string[]) =>
+      render("en", { main: main(false), extra: {} }, { styles, colors: ["chart4", "chart5"] });
+    expect(html(["target", "solid"])).toContain("border-chart-4");
+    expect(html(["muted", "solid"])).not.toContain("chart-4");
+    expect(render("en", { main: main(false), extra: {} }, { styles: ["target"] })).toContain(
+      "border-chart-guide",
+    );
+  });
+
+  it("the card: without it a click still picks the category under the pointer", () => {
+    expect(drawn({ showCard: false }).tooltip).toEqual({ trigger: "axis", showContent: false });
+    expect(drawn({}).tooltip).toEqual({ trigger: "axis" });
+  });
+
+  it("the words: what it is compared with is called as it was written", () => {
+    const html = plain(
+      render("en", { main: compared, extra: {} }, { headline: "total", comparedName: "Plan" }),
+    );
+    expect(html).toContain("Plan");
+    expect(html).not.toContain("previous");
+  });
+
+  it("the sample beside the figure is as its line: the same color and the same dashes", () => {
+    const html = (more: object) =>
+      render("en", { main: compared, extra: {} }, { headline: "total", ...more });
+    expect(html({})).toContain("bg-chart-muted");
+    expect(html({ comparedColor: "chart3" })).toContain("bg-chart-3");
+    expect(html({ comparedColor: "chart3", comparedStroke: "dashed" })).toContain(
+      "border-dashed border-chart-3",
+    );
+  });
+});

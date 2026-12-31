@@ -130,9 +130,39 @@ describe("a plot that shares its columns with a table", () => {
     handle.dispose();
   });
 
+  it("with a scale, its marks go before the first column and the lines start there", () => {
+    const columns = { start: START, inset: 16, scale: true };
+    const opened = open(
+      option([{ data: [1, 3, 2, 4] }], { columns, yAxis: { type: "value", name: "Degrees" } }),
+    );
+    const written = piecesOf(opened)
+      .map(({ style }) => style.text)
+      .filter((text) => text !== undefined);
+    expect(written).toContain("Degrees");
+    expect(written.length).toBeGreaterThan(3);
+    const from = piecesOf(opened)
+      .filter(({ type, shape }) => type === "line" && shape.x2 === middle(0))
+      .map(({ shape }) => shape.x1);
+    expect(from).toEqual([START]);
+    opened.handle.dispose();
+  });
+
+  it("does not take to an edge a line the axis leaves out", () => {
+    const limited = open(option([{ data: [1, 3, 2, 9] }], { yAxis: { type: "value", max: 5 } }));
+    expect(level(limited)).toEqual([[0, middle(0)]]);
+    limited.handle.dispose();
+    const named = open(
+      option([{ data: [9, 3, 2, 1], leadName: "Name" }], { yAxis: { type: "value", max: 5 } }),
+    );
+    expect(level(named)).toEqual([[middle(3), WIDTH]]);
+    expect(svgOf(named.chart)).not.toContain("Name");
+    named.handle.dispose();
+  });
+
   it("rejects what has no columns to share", () => {
     const series = [{ data: [1] }];
     for (const bad of [
+      option(series, { columns: { start: 10, inset: 0, scale: "yes" } }),
       option(series, { columns: { start: -1, inset: 0 } }),
       option(series, { columns: { start: 10 } }),
       option(series, { xAxis: { type: "time" } }),

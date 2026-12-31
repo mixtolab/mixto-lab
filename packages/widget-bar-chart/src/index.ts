@@ -4,7 +4,8 @@
  * on screen: the axes, the colors and the figures under the bars.
  */
 import type { LocalizedText, WidgetDefinition, WidgetVersion } from "@mixto/widgets";
-import { GOOD_WHEN } from "@mixto/widgets-kit/choices";
+import { GOOD_WHEN, MAX_DECIMALS, MAX_WORD } from "@mixto/widgets-kit/choices";
+import { TABLE_PLACES } from "@mixto/widgets-kit/columns";
 import { CHANGE_OPTION_LABELS, CHANGE_OPTIONS } from "@mixto/widgets-kit/comparison-schema";
 import { SELECT_EVENT, SELECT_EVENT_DECLARATION } from "@mixto/widgets-kit/control";
 import {
@@ -12,10 +13,13 @@ import {
   GOOD_WHEN_VALUE_LABELS,
   HEADLINE_VALUE_LABELS,
   SHADED_VALUE_LABELS,
+  TABLE_PLACE_VALUE_LABELS,
 } from "@mixto/widgets-kit/option-labels";
 import { MAX_SERIES, SERIES_TONES } from "@mixto/widgets-kit/series";
 import {
   ABBREVIATE_VALUE_LABELS,
+  AXES_OPTION_LABELS,
+  AXES_OPTIONS,
   AXIS_SLOT,
   COLOR_VALUE_LABELS,
   COLORS,
@@ -36,7 +40,6 @@ import {
   DIFFERENCES,
   FIGURES,
   FILLS,
-  MAX_AXIS_TITLE,
   MAX_NAME,
   MAX_NOTE,
   MEASURES,
@@ -114,6 +117,13 @@ const v2 = {
   },
 } satisfies WidgetVersion;
 
+const WORD = z.string().max(MAX_WORD).default("");
+
+/** With the figures in columns, and with an axis; the columns, only while the bars stand. */
+const TABLE = { option: "figures", is: ["columns", "both"] } as const;
+const AXIS = { option: "figures", is: ["axis", "both"] } as const;
+const UPRIGHT = [TABLE, { option: "horizontal", is: false }] as const;
+
 /**
  * Version 3 (ADR 0336): each bar says its figure in its own column, and what it has over what it is
  * compared with, or lacks to get there, is what is painted.
@@ -128,12 +138,7 @@ const v3: WidgetVersion = {
     figures: z.enum(FIGURES).default("columns"),
     columnsBy: z.enum(COLUMNS_BY).default("auto"),
     order: z.enum(ORDERS).default("given"),
-    axisMin: z.number().nullable().default(null),
-    axisMax: z.number().nullable().default(null),
-    valueTitle: z.string().max(MAX_AXIS_TITLE).default(""),
-    showCategories: z.boolean().default(true),
-    categoryTitle: z.string().max(MAX_AXIS_TITLE).default(""),
-    gridLines: z.boolean().default(true),
+    ...AXES_OPTIONS,
     shade: z.enum(SHADED_DAYS).default("none"),
     rest: z.enum(REST_LOOKS).default("none"),
     restName: z.string().max(MAX_NAME).default(""),
@@ -144,18 +149,25 @@ const v3: WidgetVersion = {
     measures: z.enum(MEASURES).default("together"),
     showValues: z.boolean().default(true),
     showComparedValue: z.boolean().default(false),
+    tablePlace: z.enum(TABLE_PLACES).default("around"),
     differences: z.enum(DIFFERENCES).default("both"),
+    changeDecimals: z.number().int().min(0).max(MAX_DECIMALS).nullable().default(null),
     showShare: z.boolean().default(true),
     rows: z.number().int().min(1).max(ROWS.max).default(ROWS.default),
     showCompared: z.boolean().default(true),
-    comparedName: z.string().max(MAX_NAME).default(""),
+    currentName: WORD,
+    comparedName: WORD,
+    differenceName: WORD,
     ...CHANGE_OPTIONS,
     lastIsOpen: z.boolean().default(false),
     limitMoves: z.boolean().default(false),
+    showCard: z.boolean().default(true),
+    showRank: z.boolean().default(true),
   }),
   optionLabels: {
     ...v2.optionLabels,
     ...CHANGE_OPTION_LABELS,
+    ...AXES_OPTION_LABELS,
     styles: t(
       "Qué es cada serie, en el orden de los valores",
       "What each series is, in the order of the values",
@@ -179,7 +191,6 @@ const v3: WidgetVersion = {
       "Hasta qué valor llega el eje, al menos (vacío: el de los datos)",
       "Up to which value the axis goes, at least (empty: that of the data)",
     ),
-    valueTitle: t("Título del eje de valores", "Value axis title"),
     showCategories: t(
       "Mostrar los nombres, o las fechas, en su eje",
       "Show the names, or the dates, on their axis",
@@ -188,7 +199,6 @@ const v3: WidgetVersion = {
       "Título del eje de los nombres o las fechas",
       "Title of the axis of names or dates",
     ),
-    gridLines: t("Líneas de fondo", "Grid lines"),
     shade: t("Días que se distinguen con un fondo", "Days told apart with a background"),
     rest: t("Cómo se ve lo que junta a los demás", "How what gathers the others looks"),
     restName: t(
@@ -209,15 +219,28 @@ const v3: WidgetVersion = {
       "Diferencia con lo que se compara, en cada columna",
       "Difference with what it is compared with, in each column",
     ),
+    tablePlace: t("Dónde va la tabla de cifras", "Where the table of figures goes"),
+    changeDecimals: t(
+      "Decimales de los porcentajes de diferencia (vacío: automático)",
+      "Decimals of the difference percentages (empty: automatic)",
+    ),
     showShare: t("Qué parte del total es cada uno", "What part of the total each one is"),
     rows: t(
       "Cuántas filas se ven antes de pedir las demás, con las barras de lado",
       "How many rows are seen before asking for the rest, with sideways bars",
     ),
     showCompared: t("Comparar cada barra", "Compare each bar"),
+    currentName: t(
+      "Cómo se llama cada barra junto a lo que se compara (vacío: Actual)",
+      "What each bar is called beside what it is compared with (empty: Current)",
+    ),
     comparedName: t(
-      "Nombre de lo que se compara (vacío: el del período)",
-      "Name of what it is compared with (empty: that of the period)",
+      "Cómo se llama lo que se compara (vacío: automático)",
+      "What it is compared with is called (empty: automatic)",
+    ),
+    differenceName: t(
+      "Cómo se llama la diferencia (vacío: Diferencia)",
+      "What the difference is called (empty: Difference)",
     ),
     lastIsOpen: t(
       "La última columna todavía no termina: no se marca mejor ni peor",
@@ -226,6 +249,11 @@ const v3: WidgetVersion = {
     limitMoves: t(
       "Quien mira puede mover la línea de referencia",
       "Whoever looks may move the reference line",
+    ),
+    showCard: t("Detalle al señalar una columna", "Details on pointing at a column"),
+    showRank: t(
+      "Decir en el detalle el lugar del valor entre todos",
+      "Say in the details the place of the value among all",
     ),
   },
   valueLabels: {
@@ -237,9 +265,11 @@ const v3: WidgetVersion = {
     },
     "colors.*": COLOR_VALUE_LABELS,
     figures: {
+      columns: t("En una tabla, sobre cada barra", "In a table, over each bar"),
       axis: t("En un eje", "On an axis"),
-      columns: t("Sobre cada barra", "Over each bar"),
+      both: t("En una tabla y en un eje", "In a table and on an axis"),
     },
+    tablePlace: TABLE_PLACE_VALUE_LABELS,
     columnsBy: {
       auto: t("Lo que quepa", "Whatever fits"),
       row: t("Como vienen", "As they come"),
@@ -285,35 +315,36 @@ const v3: WidgetVersion = {
     },
     sections: [
       {
+        label: t("Barras", "Bars"),
+        options: ["horizontal", "stacked", "columnsBy", "order", "rows", "rest", "restName"],
+      },
+      {
         label: t("Ejes", "Axes"),
         options: [
-          "horizontal",
-          "stacked",
           "figures",
           "showValueAxis",
           "axisMin",
           "axisMax",
           "valueTitle",
-          "gridLines",
           "showCategories",
           "categoryTitle",
-          "columnsBy",
-          "shade",
-          "order",
-          "rest",
-          "restName",
+          "gridLines",
         ],
       },
-      { label: t("Colores", "Colors"), options: ["fill", "lastInFull", "goodWhen", "bySign"] },
+      { label: t("Colores", "Colors"), options: ["fill", "lastInFull", "bySign", "shade"] },
       {
-        label: t("Tabla de cifras", "Table of figures"),
+        label: t("Tabla", "Table"),
+        options: ["tablePlace", "showValues", "showComparedValue", "showShare"],
+      },
+      {
+        label: t("Diferencias", "Differences"),
         options: [
-          "showValues",
-          "showComparedValue",
-          "comparedName",
           "differences",
-          "showShare",
-          "rows",
+          "changeDecimals",
+          "differenceName",
+          "goodWhen",
+          "judgeOpenPeriod",
+          "lastIsOpen",
         ],
       },
       {
@@ -322,14 +353,15 @@ const v3: WidgetVersion = {
       },
       { label: t("Números", "Numbers"), options: ["format", "decimals", "abbreviate"] },
       {
-        label: t("Período en curso", "Open period"),
-        options: ["lastIsOpen", "judgeOpenPeriod"],
+        label: t("Al señalar una columna", "On pointing at a column"),
+        options: ["showCard", "showRank"],
       },
       {
         label: t("Metas y referencias", "Goals and references"),
         options: ["references", "limitMoves", "valueBands", "periodBands", "annotations"],
       },
     ],
+    compared: ["currentName", "comparedName"],
     labels: {
       names: t("Nombre en el gráfico", "Name on the chart"),
       styles: t("Qué es", "What it is"),
@@ -353,8 +385,12 @@ const v3: WidgetVersion = {
       bySign: t("Verde sobre cero y rojo bajo cero", "Green above zero and red below it"),
       showValues: t("Valor de cada barra", "Value of each bar"),
       showComparedValue: t("Valor con que se compara", "Compared value"),
-      comparedName: t("Nombre de la comparación", "Name of the comparison"),
-      differences: t("Diferencia", "Difference"),
+      tablePlace: t("Dónde va", "Where it goes"),
+      currentName: t("Nombre de lo actual", "Name of the current one"),
+      comparedName: t("Nombre de lo anterior", "Name of the previous one"),
+      differences: t("Cómo se dice", "How it is said"),
+      changeDecimals: t("Decimales del porcentaje", "Decimals of the percentage"),
+      differenceName: t("Nombre de la diferencia", "Name of the difference"),
       showShare: t("Parte del total", "Share of the total"),
       rows: t("Filas a la vista, de lado", "Rows in view, sideways"),
       measures: t("Barras a la vez", "Bars at once"),
@@ -364,7 +400,9 @@ const v3: WidgetVersion = {
       decimals: t("Decimales", "Decimals"),
       abbreviate: t("Abreviar los valores del eje", "Abbreviate the axis values"),
       lastIsOpen: t("La última columna no ha terminado", "The last column is not over"),
-      judgeOpenPeriod: t("Marcar mejor o peor igual", "Mark better or worse anyway"),
+      judgeOpenPeriod: t("También con el período en curso", "Also while the period is open"),
+      showCard: t("Mostrar el detalle", "Show the details"),
+      showRank: t("Decir su lugar entre todos", "Say its place among all"),
       limitMoves: t("Dejar mover la referencia", "Let the reference be moved"),
       "references.*.kind": t("De dónde sale", "Where it comes from"),
       "references.*.value": t("Valor", "Value"),
@@ -384,13 +422,24 @@ const v3: WidgetVersion = {
       colors: { option: "styles", is: "solid" },
       highlighted: { option: "styles", is: "solid" },
       showValueAxis: { option: "figures", is: "axis" },
-      valueTitle: { option: "figures", is: "axis" },
-      gridLines: { option: "figures", is: "axis" },
-      showCategories: { option: "figures", is: "axis" },
-      categoryTitle: { option: "figures", is: "axis" },
-      columnsBy: { option: "figures", is: "columns" },
-      shade: { option: "figures", is: "columns" },
+      valueTitle: AXIS,
+      columnsBy: UPRIGHT,
+      shade: UPRIGHT,
+      tablePlace: UPRIGHT,
+      showRank: [...UPRIGHT, { option: "showCard", is: true }],
+      showValues: TABLE,
+      rows: [TABLE, { option: "horizontal", is: true }],
+      restName: { option: "rest", is: ["none", "muted", "bar"] },
+      changeDecimals: { option: "differences", is: ["percent", "both"] },
+      differenceName: { option: "differences", is: ["amount", "percent", "both"] },
+      judgeOpenPeriod: { option: "goodWhen", is: ["up", "down"] },
+      currentName: { option: "showCompared", is: true },
+      comparedName: { option: "showCompared", is: true },
       "references.*.value": { option: "references.*.kind", is: "value" },
+    },
+    empty: {
+      valueTitle: t("Sin título", "No title"),
+      categoryTitle: t("Sin título", "No title"),
     },
     slotValues: {
       "periodBands.*.from": "axis",

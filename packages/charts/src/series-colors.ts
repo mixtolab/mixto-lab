@@ -95,7 +95,7 @@ const placeOf = new WeakMap<PaletteSeries, number>();
  * before. The gray ones count too: the legend of a widget paints by place, and a line that turns
  * gray does not change the color of the others (ADR 0329). A projection takes that of the series it
  * continues: the earlier one with its same name (`CONTINUES`); a comparison one, that of the series
- * right before (`FOLLOWS`); what only holds up other bars (`spacer`) has no place.
+ * right before (`FOLLOWS`), or the one it asks for; what only holds up other bars (`spacer`) has no place.
  *
  * It runs before the library's handout, which gives a color to whoever asks first and asks for the
  * color of each series without a scope (`scope`); that of each data item carries that of its series
@@ -108,15 +108,17 @@ export function colorSeriesByPlace(models: PaletteModels): void {
   let next = 0;
   models.eachRawSeries((series) => {
     if (series.get(UNSPOKEN) === true) return;
+    const asked = series.get(PLACE);
     const continued =
       series.get(CONTINUES) === true
         ? earlier.findLast((one) => one.name === series.name)?.place
         : series.get(FOLLOWS) === true
-          ? earlier.at(-1)?.place
+          ? typeof asked === "number"
+            ? asked
+            : earlier.at(-1)?.place
           : undefined;
     let place = continued;
     if (place === undefined) {
-      const asked = series.get(PLACE);
       place = typeof asked === "number" ? asked : next;
       earlier.push({ name: series.name, place });
       next += 1;

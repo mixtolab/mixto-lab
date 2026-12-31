@@ -15,7 +15,7 @@ import {
 import { type BarPieces, drawPieces, inBarColumns, levelsInView, PIECE_KINDS } from "./bar-pieces";
 import { barsLie } from "./bar-shape";
 import { inColumns, type PlotColumns } from "./columns";
-import { type DeclaredTones, drawDeclared } from "./declared";
+import { AREA_STRENGTHS, type DeclaredTones, drawDeclared, LINE_WEIGHTS } from "./declared";
 import { isRow } from "./pick";
 import { isReach, reached } from "./reach";
 import { checkTimeAxes } from "./time-axis";
@@ -81,7 +81,7 @@ const DECLARATION = /^(?:(?:xAxis|yAxis|visualMap)(?:\[\d+\])?|series\[\d+\])\.v
 const PALETTE_PLACE = /^series\[\d+\]\.palettePlace$/;
 /** What a series declares with a yes or a no, and `declared.ts` draws (ADR 0194). */
 const FLAG =
-  /^series\[\d+\]\.(?:projected|compared|unseen|muted|goalLine|bySign|lastValue|spacer|shareStack|markArea\.filled)$/;
+  /^series\[\d+\]\.(?:projected|compared|unseen|muted|goalLine|bySign|lastValue|dashed|everyPoint|spacer|shareStack|markArea\.filled)$/;
 const FLAG_KEYS = new Set([
   "projected",
   "compared",
@@ -90,6 +90,8 @@ const FLAG_KEYS = new Set([
   "goalLine",
   "bySign",
   "lastValue",
+  "dashed",
+  "everyPoint",
   "spacer",
   "shareStack",
   "filled",
@@ -162,6 +164,12 @@ function checkPieces(value: unknown, path: string): void {
   if (wrong) throw new ChartOptionError(`${path}.${wrong}`, "cannot be read");
 }
 
+/** What a line chooses from a closed list of the layer (ADR 0335). */
+const LINE_CHOICE = /^series\[\d+\]\.(?:weight|areaStrength)$/;
+const LINE_CHOICES: Readonly<Record<string, readonly string[]>> = {
+  weight: Object.keys(LINE_WEIGHTS),
+  areaStrength: Object.keys(AREA_STRENGTHS),
+};
 /** The name a line says on its first stretch, in a plot with columns (`columns.ts`). */
 const LEAD_NAME_PATH = /^series\[\d+\]\.leadName$/;
 /**
@@ -316,7 +324,7 @@ function walk(value: unknown, path: string, depth: number): void {
       if (!FLAG.test(here)) {
         throw new ChartOptionError(
           here,
-          "goes on a series (projected, compared, muted, goalLine, bySign, lastValue, spacer, shareStack) or on its markArea",
+          "goes on a series (projected, compared, muted, goalLine, bySign, lastValue, dashed, everyPoint, spacer, shareStack) or on its markArea",
         );
       }
       if (typeof inner !== "boolean") throw new ChartOptionError(here, "is true or false");
@@ -347,6 +355,14 @@ function walk(value: unknown, path: string, depth: number): void {
     if (key === "leadName") {
       if (!LEAD_NAME_PATH.test(here)) throw new ChartOptionError(here, "goes on a series");
       if (typeof inner !== "string") throw new ChartOptionError(here, "is a text");
+      continue;
+    }
+    const choices = Object.hasOwn(LINE_CHOICES, key) ? LINE_CHOICES[key] : undefined;
+    if (choices) {
+      if (!LINE_CHOICE.test(here)) throw new ChartOptionError(here, "goes on a series");
+      if (!among(choices, inner)) {
+        throw new ChartOptionError(here, `is one of ${choices.join(", ")}`);
+      }
       continue;
     }
     if (key === "palettePlace") {
@@ -582,6 +598,9 @@ function checkColumns(option: ChartOption): void {
   if (!isRecord(columns) || !isRoom(columns.start) || !isRoom(columns.inset)) {
     throw new ChartOptionError("columns", "says its room in pixels: start and inset");
   }
+  if (columns.scale !== undefined && typeof columns.scale !== "boolean") {
+    throw new ChartOptionError("columns.scale", "is true or false");
+  }
   if (!isRecord(option.xAxis) || option.xAxis.type !== "category" || !isRecord(option.yAxis)) {
     throw new ChartOptionError("columns", "takes one category axis and one value axis");
   }
@@ -613,7 +632,16 @@ function checkDeclared(series: Series, path: string): void {
   if (series.pieces !== undefined && series.type !== "bar") {
     throw new ChartOptionError(`${path}.pieces`, "only bars are measured this way");
   }
-  for (const flag of ["muted", "goalLine", "lastValue", "leadName"] as const) {
+  for (const flag of [
+    "muted",
+    "goalLine",
+    "lastValue",
+    "leadName",
+    "weight",
+    "dashed",
+    "everyPoint",
+    "areaStrength",
+  ] as const) {
     if (series[flag] !== undefined && series[flag] !== false && series.type !== "line") {
       throw new ChartOptionError(`${path}.${flag}`, "only a line takes this");
     }

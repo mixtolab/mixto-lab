@@ -187,6 +187,25 @@ describe("while the bars grow", () => {
   });
 });
 
+describe("a scale beside the columns", () => {
+  const topOf = (scale: boolean) => {
+    const columns = { start: START, inset: 16, scale };
+    const { chart, handle } = open(option([{ data: [12, 31, 20, 47] }], { columns }));
+    const tallest = { top: chart.convertToPixel({ yAxisIndex: 0 }, 47) };
+    const written = svgOf(chart).match(/<text[^>]*>[^<]*<\/text>/g)?.length ?? 0;
+    handle.dispose();
+    return { ...tallest, written };
+  };
+
+  it("ends in a round number, and without it the tallest bar takes all the height", () => {
+    const [bare, scaled] = [topOf(false), topOf(true)];
+    expect(bare.written).toBe(0);
+    expect(scaled.written).toBeGreaterThan(3);
+    // Its last mark is 50: over 47 there is what is left to get there.
+    expect(scaled.top).toBeGreaterThan(bare.top);
+  });
+});
+
 describe("full color", () => {
   it("is only of the chosen ones", () => {
     const { bars } = drawn(measured([5, 6, 7, 8], { full: [3] }));

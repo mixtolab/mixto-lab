@@ -14,11 +14,13 @@ import {
   type FigureTranslate,
   figuresView,
   type Measure,
+  marksOf,
   measureOf,
   type SharedTranslate,
   type ShownLine,
 } from "@mixto/widgets-kit/figures";
 import type { ColumnLevel } from "@mixto/widgets-kit/gathered";
+import { lineSample } from "@mixto/widgets-kit/legend";
 import { toNumber, type Writers } from "@mixto/widgets-kit/numbers";
 import {
   type CardLine,
@@ -111,6 +113,9 @@ export function columnsFor(
       chosen: contrast,
       choose: asked.onContrast,
       differences: chosen.differences,
+      showValues: chosen.showValues,
+      columnDays: "auto",
+      changeDecimals: chosen.changeDecimals,
       goodWhen,
       form: chosen.form,
       keys: keys.values,
@@ -159,11 +164,10 @@ export function columnsFor(
     write,
     environment,
     texts.figures,
+    chosen.figures === "both" ? marksOf(lines, chosen.form, chosen.axes, write) : [],
   );
   if (!found) return null;
   const level = tried.find(({ groups }) => groups === found.groups)?.level ?? "row";
-  const block = (rows: readonly PlotRow[]) => rows.map((row) => ({ ...row, block: true }));
-  const values = chosen.showValues ? block(found.above) : [];
   // What is not over is not judged: what it lacks is still to come.
   const open = chosen.lastIsOpen ? found.groups.length - 1 : null;
   const below = found.below.map((row) => ({
@@ -182,8 +186,8 @@ export function columnsFor(
       ...(at === open ? { under: texts.open } : {}),
     })),
     // With several, each one is told by its color: they go under the bars, beside each other.
-    above: own ? values : [],
-    below: own ? below : [...values, ...below],
+    above: own ? found.above : [],
+    below: own ? below : [...found.above, ...below],
   };
 }
 
@@ -260,7 +264,7 @@ export function barsPlan(
           }
         : all,
     rest: { name: asked.restName, drawn: chosen.rest === "hidden" ? "none" : chosen.rest },
-    reach: { from: chosen.axisMin, to: chosen.axisMax },
+    reach: { from: chosen.axes.minimum, to: chosen.axes.maximum },
   };
 }
 
@@ -287,8 +291,8 @@ export function columnsPlan(
       ...bars.marks,
       references: bars.marks.references.filter((_, at) => drawn !== `reference:${at}`),
     },
-    columns: { start: name.start, inset },
-    // Each bar already says its figure over it.
+    columns: { start: name.start, inset, scale: chosen.figures === "both" },
+    // Whether it is seen is said by the columns.
     showValueAxis: true,
   };
 }
@@ -368,12 +372,12 @@ function UprightCard({
         lines={[{ ...drawn.own, key: "own", name: own.name, swatch, projected: null }]}
         // Its dates are those of all the columns, and this is only one of them.
         contrast={drawn.contrast && { ...drawn.contrast, lead: drawn.contrast.name }}
+        swatches={{ own: swatch ?? "", against: lineSample({ inColumns: true }) }}
         chosen={{ ...chosen, goodWhen: open ? "neither" : goodWhen }}
         write={write}
         t={t}
         shared={shared}
         note={at === drawn.rows.restRow ? null : undefined}
-        block
       />
     );
   }
@@ -390,7 +394,6 @@ function UprightCard({
       key: one.key,
       name: one.part.name,
       swatch: one.swatch,
-      block: true,
       strong: asked.told === null || asked.told === one,
       text: share === null ? amount : `${amount} · ${write.share(share)}`,
     };
@@ -439,9 +442,7 @@ function PieceKey({
         </li>
       ) : null}
       <li className="flex items-center gap-2">
-        <span
-          className={`size-2 shrink-0 rounded-theme-small ${strong ? "" : "opacity-50"} ${swatch}`}
-        />
+        <span className={`${strong ? "" : "opacity-50"} ${swatch}`} />
         {texts.over(goal)}
       </li>
       <li className="flex items-center gap-2">
@@ -526,7 +527,10 @@ export function Upright({
       count={groups.length}
       groups={single}
       heads={figures.heads}
-      corner={figures.corner}
+      corner={{ title: chosen.axes.categoryTitle, text: figures.corner }}
+      place={chosen.tablePlace}
+      dated={chosen.axes.showCategories}
+      ruled={chosen.axes.gridLines}
       label={texts.label}
       above={figures.above}
       below={figures.below}
@@ -540,18 +544,22 @@ export function Upright({
         },
         open: level === "row" ? undefined : onOpen,
       }}
-      card={(at) => (
-        <UprightCard
-          asked={asked}
-          drawn={drawn}
-          at={at}
-          title={figures.heads[at]?.full ?? ""}
-          write={write}
-          t={t}
-          shared={shared}
-          texts={texts}
-        />
-      )}
+      card={
+        chosen.showCard
+          ? (at) => (
+              <UprightCard
+                asked={asked}
+                drawn={drawn}
+                at={at}
+                title={figures.heads[at]?.full ?? ""}
+                write={write}
+                t={t}
+                shared={shared}
+                texts={texts}
+              />
+            )
+          : null
+      }
       chart={({ onPoint, pointing }: PlotChart) => (
         <>
           <WidgetChart

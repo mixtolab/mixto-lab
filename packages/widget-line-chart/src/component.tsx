@@ -11,13 +11,14 @@ import {
   contrastsOf,
   figuresView,
   headsOf,
+  marksOf,
   measureOf,
   projectedOf,
   type ShownLine,
   summaryOf,
 } from "@mixto/widgets-kit/figures";
 import { Headline, MeasurePicker, type SaidSummary, saySummary } from "@mixto/widgets-kit/headline";
-import { ChartLegend, paletteFill } from "@mixto/widgets-kit/legend";
+import { ChartLegend, lineSample } from "@mixto/widgets-kit/legend";
 import {
   comparisonFailed,
   comparisonPending,
@@ -79,8 +80,22 @@ export function linePlan(
     // A stack is read by its height, so it keeps its zero.
     fromZero: chosen.fromZero || chosen.area === "stacked",
     smooth: chosen.smooth,
+    axes: chosen.axes,
+    look: chosen.look,
+    showValueAxis: chosen.figures !== "none",
+    pointed: chosen.showCard,
   };
 }
+
+/**
+ * Each line with the color of its place among all of them, as the panel shows it: seen on its own,
+ * or before a gray one, it does not take that of another.
+ */
+const withPlaces = (parts: readonly SeriesPart[]): SeriesPart[] =>
+  parts.map((part, place) => ({
+    ...part,
+    color: part.color ?? (part.tone === undefined ? ACCENTS[place % ACCENTS.length] : undefined),
+  }));
 
 /** The plan with only some of its parts, in the order given: the marks follow their line. */
 export function planWith(plan: SeriesPlan, parts: readonly SeriesPart[]): SeriesPlan {
@@ -96,12 +111,6 @@ export function planWith(plan: SeriesPlan, parts: readonly SeriesPart[]): Series
     },
   };
 }
-
-/** The stroke of each line as a class of the theme, as the layer gives them their color. */
-const swatchOf = (part: SeriesPart, order: number): string => {
-  if (part.tone !== undefined) return "bg-chart-guide";
-  return paletteFill(part.color === undefined ? order : ACCENTS.indexOf(part.color));
-};
 
 /**
  * Line and area (ADR 0192). The figures go in columns, each one over its point, with what it is
@@ -131,17 +140,21 @@ export default function LineChart({
 
   /** The names of what the query compares with: beside «vs», and as its line says it. */
   const period = useMemo(
-    () => (main && chosen.showCompared ? periodName(main, chosen.showPeriods, write, f) : null),
+    () =>
+      main && chosen.showCompared
+        ? periodName(main, chosen.showPeriods, write, f, chosen.words.compared)
+        : null,
     [main, chosen, write, f],
   );
 
   // Each series with its comparison carries the name of what it is against (ADR 0264).
   const plan = useMemo(() => {
     if (!main) return null;
-    const drawn = linePlan(main, chosen, (name, agg) => shared("seriesCalculation", { name, agg }));
+    const asked = linePlan(main, chosen, (name, agg) => shared("seriesCalculation", { name, agg }));
+    const drawn = { ...asked, series: withPlaces(asked.series) };
     // Without `compared`, the comparison line is not drawn.
     const compared = chosen.showCompared
-      ? comparedNames(main, chosen.showPeriods, write, shared)
+      ? comparedNames(main, chosen.showPeriods, write, shared, chosen.words.compared)
       : null;
     if (!compared) return drawn;
     return {
@@ -173,26 +186,32 @@ export default function LineChart({
 
   const texts = useMemo(
     () => ({
-      difference: f("difference"),
+      difference: chosen.words.difference || f("difference"),
       versus: (name: string) => shared("versus", { value: name }),
       inPoints: (name: string) => f("inPoints", { name }),
       choose: (name: string) => t("drawContrast", { name }),
     }),
-    [t, f, shared],
+    [t, f, shared, chosen],
   );
   const keys = useMemo(() => (main ? measureOf(main, "axis", 0) : null), [main]);
   // While days are missing it is not said whether a change is good (ADR 0264).
   const open = seen?.contrast?.position === null && !!main && comparisonPending(main);
   const goodWhen = open && !chosen.judgeOpenPeriod ? "neither" : chosen.goodWhen;
 
+  /** The lines say their names where they start: beside a scale there is no room for them. */
+  const named = chosen.showLegend && chosen.figures === "columns";
+  const inTable = chosen.figures === "columns" || chosen.figures === "both";
   /** The figures in columns, if they are asked for and fit. */
   const figures = useMemo(() => {
-    if (!main || !seen || !keys || !room || chosen.figures !== "columns") return null;
-    const shown: ShownLine[] = [...seen.lines, ...seen.apart].map((part, order) => ({
+    if (!main || !seen || !keys || !room || !inTable) return null;
+    const shown: ShownLine[] = [...seen.lines, ...seen.apart].map((part) => ({
       ...measureOf(main, part.slot, part.position),
       key: `${part.slot}:${part.position}`,
       name: part.name,
-      swatch: seen.lines.length + seen.apart.length > 1 ? swatchOf(part, order) : undefined,
+      swatch:
+        seen.lines.length + seen.apart.length > 1
+          ? lineSample({ ...part, inColumns: true })
+          : undefined,
       projected: projectedOf(main, part, write.comparable),
     }));
     const view = figuresView(
@@ -202,6 +221,9 @@ export default function LineChart({
         chosen: seen.contrast,
         choose: setAgainst,
         differences: chosen.differences,
+        showValues: chosen.showValues,
+        columnDays: chosen.columnDays,
+        changeDecimals: chosen.changeDecimals,
         goodWhen,
         form: chosen.form,
         keys: keys.values,
@@ -211,13 +233,25 @@ export default function LineChart({
       write,
       environment,
       texts,
+      chosen.figures === "both" ? marksOf(shown, chosen.form, chosen.axes, write) : [],
     );
     return view && { ...view, shown };
-  }, [main, seen, keys, room, chosen, goodWhen, write, environment, texts]);
+  }, [main, seen, keys, room, inTable, chosen, goodWhen, write, environment, texts]);
+
+  const inColumns = figures !== null;
+  /** The stroke of what the line is compared with. */
+  const contrastSwatch = !seen?.contrast
+    ? ""
+    : lineSample({
+        ...(seen.contrast.position === null
+          ? { color: chosen.look.comparedColor, dashed: chosen.look.comparedStroke === "dashed" }
+          : seen.quiet.find((part) => part.position === seen.contrast?.position)),
+        inColumns,
+      });
 
   const drawn = useMemo(() => {
     // Whether the figures fit is not known until the box is measured.
-    if (!plan || !seen || (chosen.figures === "columns" && !room)) return null;
+    if (!plan || !seen || (inTable && !room)) return null;
     if (!figures || !room)
       return seen.picked ? planWith(plan, [...seen.lines, ...seen.quiet]) : plan;
     const { contrast } = seen;
@@ -225,22 +259,32 @@ export default function LineChart({
     const one = seen.lines.length === 1 && seen.apart.length === 0;
     const beside = seen.quiet.filter((part) => part.position === contrast?.position);
     const parts = seen.lines.map((part) => {
-      if (!one) return { ...part, lead: part.name };
+      if (!one) return { ...part, lead: named ? part.name : undefined };
       const period = contrast?.position === null;
       return {
         ...part,
-        lead: contrast ? (period ? f("now") : part.name) : undefined,
+        lead:
+          contrast && named ? (period ? chosen.words.current || f("now") : part.name) : undefined,
         // Only what is chosen is drawn beside it.
         compared: period ? part.compared : undefined,
-        comparedLead: period ? (fits(contrast.lead) ? contrast.lead : contrast.name) : undefined,
+        comparedQuiet: period,
+        comparedLead:
+          period && named ? (fits(contrast.lead) ? contrast.lead : contrast.name) : undefined,
       };
     });
-    const others = [...beside, ...seen.apart].map((part) => ({ ...part, lead: part.name }));
+    const others = [...beside, ...seen.apart].map((part) => ({
+      ...part,
+      lead: named ? part.name : undefined,
+    }));
     return {
       ...planWith(plan, [...parts, ...others]),
-      columns: { start: figures.name.start, inset: room.inset },
+      columns: {
+        start: figures.name.start,
+        inset: room.inset,
+        scale: chosen.figures === "both",
+      },
     };
-  }, [plan, seen, chosen, figures, room, f]);
+  }, [plan, seen, chosen, inTable, named, figures, room, f]);
 
   const { currency } = environment;
   const option = useMemo(
@@ -295,7 +339,9 @@ export default function LineChart({
       own,
       contrast,
       summary,
+      swatch: contrastSwatch,
       form: chosen.form,
+      changeDecimals: chosen.changeDecimals,
       goodWhen,
       write,
       shared,
@@ -345,16 +391,17 @@ export default function LineChart({
       <PlotRuler />
       <div className={`flex min-w-0 flex-col gap-1 pb-2 empty:hidden ${edges ? "px-card" : ""}`}>
         {headline ? <Headline summary={headline} t={f} shared={shared} /> : null}
-        {!figures && chosen.showLegend && legend.length > 1 ? (
+        {!(figures && named) && chosen.showLegend && legend.length > 1 ? (
           <ChartLegend
             names={names}
             lines={legend.map((part) => part.tone)}
-            colors={legend.map((part) => part.color)}
+            inColumns={inColumns}
+            colors={legend.map((part) => (part.tone === "muted" ? undefined : part.color))}
           />
         ) : null}
         {notes}
         {/* The dates it compares with are said by its line; without it, or without figures, here. */}
-        {comparisonFailed(main) || (!figures && chosen.showCompared) ? (
+        {comparisonFailed(main) || (!(figures && named) && chosen.showCompared) ? (
           <ComparisonNote result={main} write={write} t={shared} showPeriods={chosen.showPeriods} />
         ) : figures && open ? (
           <p className={NOTE}>{f("open")}</p>
@@ -367,23 +414,31 @@ export default function LineChart({
           count={keys.values.length}
           groups={figures.groups}
           heads={figures.heads}
-          corner={figures.corner}
+          corner={{ title: chosen.axes.categoryTitle, text: figures.corner }}
+          place={chosen.tablePlace}
+          dated={chosen.axes.showCategories}
+          ruled={chosen.axes.gridLines}
           label={f("figures", { series })}
           above={figures.above}
           below={figures.below}
           shaded={(row) => isShaded(chosen.shade, keys.values[row])}
-          card={(row) => (
-            <Pointed
-              row={row}
-              title={headOf(row)?.full ?? ""}
-              lines={figures.shown}
-              contrast={figures.shown.length > 1 ? null : seen.contrast}
-              chosen={{ ...chosen, goodWhen }}
-              write={write}
-              t={f}
-              shared={shared}
-            />
-          )}
+          card={
+            chosen.showCard
+              ? (row) => (
+                  <Pointed
+                    row={row}
+                    title={headOf(row)?.full ?? ""}
+                    lines={figures.shown}
+                    contrast={figures.shown.length > 1 ? null : seen.contrast}
+                    swatches={{ own: only ? lineSample(only) : "", against: contrastSwatch }}
+                    chosen={{ ...chosen, goodWhen }}
+                    write={write}
+                    t={f}
+                    shared={shared}
+                  />
+                )
+              : null
+          }
           chart={chart}
         />
       ) : (

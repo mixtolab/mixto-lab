@@ -4,7 +4,7 @@
  * them.
  */
 import type { ChartHandle } from "@mixto/charts";
-import { toDecimals } from "@mixto/widgets-kit/numbers";
+import { toDecimals } from "@mixto/widgets-kit/columns";
 import type { PlotRoom } from "@mixto/widgets-kit/plot-columns";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 

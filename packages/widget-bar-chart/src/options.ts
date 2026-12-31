@@ -7,8 +7,8 @@ import {
   choice,
   DIFFERENCES,
   type Differences,
-  FIGURES,
-  type Figures,
+  decimalsOf,
+  type FigureWords,
   flag,
   formOf,
   GOOD_WHEN,
@@ -17,14 +17,22 @@ import {
   MEASURES,
   type Measures,
   option,
+  readWords,
   type ValueForm,
 } from "@mixto/widgets-kit/choices";
-import { SHADED_DAYS, type ShadedDays } from "@mixto/widgets-kit/columns";
+import {
+  SHADED_DAYS,
+  type ShadedDays,
+  TABLE_PLACES,
+  type TablePlace,
+} from "@mixto/widgets-kit/columns";
 import { COLUMN_LEVELS } from "@mixto/widgets-kit/gathered";
 import {
+  type AxesChoice,
   MAX_MARK_LABEL,
   MAX_SERIES,
   type Marks,
+  readAxes,
   readColors,
   readMarks,
   readNames,
@@ -32,7 +40,11 @@ import {
   type SeriesTone,
 } from "@mixto/widgets-kit/series";
 
-export { DIFFERENCES, FIGURES, MAX_SERIES, MEASURES, SHADED_DAYS };
+export { DIFFERENCES, MAX_SERIES, MEASURES, SHADED_DAYS };
+
+/** Where the figures go: each one with its bar, on an axis at the side, or both. */
+export const FIGURES = ["columns", "axis", "both"] as const;
+export type Figures = (typeof FIGURES)[number];
 
 /** What is said large over the bars; `met`, how many reach what they are measured against. */
 export const BAR_HEADLINES = [...HEADLINES, "met"] as const;
@@ -55,10 +67,8 @@ export const FILLS = ["soft", "full"] as const;
 export type Fill = (typeof FILLS)[number];
 
 export const MAX_NOTE = 60;
-/** The names whoever builds the page writes: that of the comparison and that of the others. */
+/** What the others are called by whoever builds the page. */
 export const MAX_NAME = MAX_MARK_LABEL;
-/** Maximum length of the title of an axis. */
-export const MAX_AXIS_TITLE = 60;
 /** How many rows of bars that lie are seen before asking for the others. */
 export const ROWS = { default: 12, max: 100 } as const;
 
@@ -80,34 +90,31 @@ export interface BarOptions {
   /** Since version 3: whether each series is what is looked at, what it goes against or its goal. */
   readonly styles: readonly (SeriesTone | undefined)[];
   readonly colors: readonly (Accent | undefined)[];
-  /** On an axis at the side, or each one with its bar. */
   readonly figures: Figures;
   readonly columnsBy: ColumnsBy;
   readonly order: Order;
-  /** How far the value axis goes at least; `null`, what its values take. */
-  readonly axisMin: number | null;
-  readonly axisMax: number | null;
-  /** What each axis is called; empty, nothing. */
-  readonly valueTitle: string;
-  readonly categoryTitle: string;
-  /** The names, or the dates, written along their axis. */
-  readonly showCategories: boolean;
-  /** The lines of the value axis, behind the bars. */
-  readonly gridLines: boolean;
+  /**
+   * What each axis is called and what is seen of it. The value axis goes at least from its minimum
+   * to its maximum, because a bar that is cut says another amount.
+   */
+  readonly axes: AxesChoice;
   /** Which days of the week are told apart behind the bars. */
   readonly shade: ShadedDays;
   readonly fill: Fill;
   readonly headline: BarHeadline;
   readonly measures: Measures;
   readonly showCompared: boolean;
-  /** What the comparison is called; empty, what it is: the previous year, some dates. */
-  readonly comparedName: string;
   /** Say which dates it compares with. */
   readonly showPeriods: boolean;
   /** The rows of figures: how much each bar is, and how much what it goes against. */
   readonly showValues: boolean;
   readonly showComparedValue: boolean;
+  /** Where the rows of figures go when the bars stand. */
+  readonly tablePlace: TablePlace;
   readonly differences: Differences;
+  /** Those of the percentages of a difference; `null`, as many as each place takes. */
+  readonly changeDecimals: number | null;
+  readonly words: FigureWords;
   /** Which way is good: it colors the differences. By default none is, because nobody said it. */
   readonly goodWhen: GoodWhen;
   readonly judgeOpenPeriod: boolean;
@@ -123,14 +130,15 @@ export interface BarOptions {
   /** Whoever looks may move the reference line, only for them. */
   readonly limitMoves: boolean;
   readonly showShare: boolean;
+  /** On pointing at a column, a card says it whole. */
+  readonly showCard: boolean;
+  /** And how high its value is among all of them. */
+  readonly showRank: boolean;
   readonly rows: number;
 }
 
 const textOf = (given: unknown, max: number): string =>
   typeof given === "string" ? given.slice(0, max) : "";
-
-const numberOf = (given: unknown): number | null =>
-  typeof given === "number" && Number.isFinite(given) ? given : null;
 
 const whole = (given: unknown, max: number): number | null =>
   typeof given === "number" && Number.isInteger(given) && given >= 1 && given <= max ? given : null;
@@ -163,22 +171,19 @@ export function readOptions(options: unknown): BarOptions {
     figures: choice(FIGURES, option(options, "figures"), "columns"),
     columnsBy: choice(COLUMNS_BY, option(options, "columnsBy"), "auto"),
     order: choice(ORDERS, option(options, "order"), "given"),
-    axisMin: numberOf(option(options, "axisMin")),
-    axisMax: numberOf(option(options, "axisMax")),
-    valueTitle: textOf(option(options, "valueTitle"), MAX_AXIS_TITLE).trim(),
-    categoryTitle: textOf(option(options, "categoryTitle"), MAX_AXIS_TITLE).trim(),
-    showCategories: flag(option(options, "showCategories"), true),
-    gridLines: flag(option(options, "gridLines"), true),
+    axes: readAxes(options),
     shade: choice(SHADED_DAYS, option(options, "shade"), "none"),
     fill: choice(FILLS, option(options, "fill"), "soft"),
     headline: choice(BAR_HEADLINES, option(options, "headline"), "total"),
     measures: choice(MEASURES, option(options, "measures"), "together"),
     showCompared: flag(option(options, "showCompared"), true),
-    comparedName: textOf(option(options, "comparedName"), MAX_NAME),
     showValues: flag(option(options, "showValues"), true),
     showComparedValue: flag(option(options, "showComparedValue"), false),
     showPeriods: flag(option(options, "showPeriods"), true),
+    tablePlace: choice(TABLE_PLACES, option(options, "tablePlace"), "around"),
     differences: choice(DIFFERENCES, option(options, "differences"), "both"),
+    changeDecimals: decimalsOf(option(options, "changeDecimals")),
+    words: readWords(options),
     goodWhen: choice(GOOD_WHEN, option(options, "goodWhen"), "neither"),
     judgeOpenPeriod: flag(option(options, "judgeOpenPeriod"), false),
     rest: choice(REST_LOOKS, option(options, "rest"), "none"),
@@ -188,6 +193,8 @@ export function readOptions(options: unknown): BarOptions {
     highlighted: readFlags(option(options, "highlighted")),
     limitMoves: flag(option(options, "limitMoves"), false),
     showShare: flag(option(options, "showShare"), true),
+    showCard: flag(option(options, "showCard"), true),
+    showRank: flag(option(options, "showRank"), true),
     rows: whole(option(options, "rows"), ROWS.max) ?? ROWS.default,
   };
 }

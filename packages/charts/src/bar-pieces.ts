@@ -169,12 +169,15 @@ export function inBarColumns(option: Dict): Dict {
     // A column is lit from behind by whoever writes its figures: over a bar no line is needed.
     xAxis: { ...axis, axisPointer: { show: true, type: "none", label: { show: false } } },
     // Without a scale to read there are no round numbers to reach.
-    yAxis: {
-      ...scale,
-      reach: undefined,
-      min: (ends: { min: number; max: number }) => endsOf(scale, ends).min,
-      max: (ends: { min: number; max: number }) => endsOf(scale, ends).max,
-    },
+    yAxis:
+      scale.show === false
+        ? {
+            ...scale,
+            reach: undefined,
+            min: (ends: { min: number; max: number }) => endsOf(scale, ends).min,
+            max: (ends: { min: number; max: number }) => endsOf(scale, ends).max,
+          }
+        : scale,
   };
 }
 

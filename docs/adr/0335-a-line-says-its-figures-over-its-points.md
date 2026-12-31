@@ -33,6 +33,22 @@ comparison there were two curves and the subtraction was left to whoever looked.
   measure at the foot takes the place of the one that is seen. It is not saved.
 - **An area starts at zero by default**, so that its height says how much there is. A stack with a
   gap in only one of its parts goes straight: a curve would come off the one below.
+- **All that is seen is changed on screen.** Where the figures go and how many days are in each
+  column; where the value axis starts and ends, what each axis is called and what is seen of it; how
+  thick, filled or marked the lines are, their order, the color of each one and of what it is
+  compared with; the words for the current, the previous and the difference; what the card says. A
+  limit that would leave an axis upside down is not obeyed. Left untouched, each of them says
+  «automatic», and what it would do.
+- **A value axis may go beside the table**, in the room of the names. A line outside the limits of its
+  axis is cut there, and is not taken to the edges.
+- **Every sample of a line is drawn by one function**, for the legend, the table, the card and the
+  summary: its color, its gray or its dashes are never at odds with the drawing.
+- **The panel folds by section**, with the data open: with so much to choose, what there is has to be
+  seen at a glance. A type declares, besides, what only makes sense while comparing (`compared`,
+  beside the comparison), which color is a gray when left alone (`gray`) and conditions that several
+  values meet, or several at once. A condition looks at the value that is in force, also when
+  nobody has written it. **What would do nothing is not offered**: with a written minimum, starting
+  the axis at zero is gone from the panel.
 - **Version 6 of the type.** One made before keeps its axis and how it was drawn: nothing in a page
   moves on its own.
 
@@ -46,4 +62,7 @@ a line is, in the line. The chart layer only learns to share its columns (`colum
 - A page can compare with one period. Saying «previous» and «a year ago» at once needs the query to
   bring both.
 - Grouping dates by month needs the dataset to declare its level.
+- The colors are those of the palette of the workspace, which today is only read in its settings:
+  another color needs that palette to be edited, not a color written in a chart.
+- One value axis: two measures in very different units are looked at one at a time.
 - The other charts follow one by one.

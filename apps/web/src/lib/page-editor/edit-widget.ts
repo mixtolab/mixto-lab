@@ -331,6 +331,60 @@ export function nextField(
 }
 
 /**
+ * Moves one of the fields configured one by one to another place, with everything that is its own.
+ * The place says something: which one is drawn first, and which gray ones go with which.
+ */
+export function moveSeries(
+  document: DocumentObject,
+  id: string,
+  series: NonNullable<EditorPanel["series"]>,
+  from: number,
+  to: number,
+): DocumentObject {
+  const moved = (values: readonly unknown[]) => {
+    const [one] = values.slice(from, from + 1);
+    return values.toSpliced(from, 1).toSpliced(to, 0, one);
+  };
+  const placeAfter = (at: number) => {
+    if (at === from) return to;
+    if (from < at && at <= to) return at - 1;
+    return to <= at && at < from ? at + 1 : at;
+  };
+  return changed(document, id, (widget) => {
+    const bound = isRecord(widget.modelData) ? widget.modelData : record(widget.data);
+    const slots = record(bound.slots);
+    const count = list(slots[series.slot]).length;
+    if (from === to || from < 0 || to < 0 || from >= count || to >= count) return;
+    // What goes with each one by its place only moves if every one has its own.
+    if (series.paired.some((slot) => ![0, count].includes(list(slots[slot]).length))) return;
+    for (const { option, control } of series.options) {
+      if (control.kind !== "values") continue;
+      const { item } = control;
+      const values = [...list(optionOf(widget, option))];
+      while (values.length < count) values.push(item.fallback);
+      writeOption(widget, option, upToChosen(moved(values), item), []);
+    }
+    for (const path of series.places) {
+      const [option = "", , key = ""] = path.split(".");
+      const items = list(optionOf(widget, option)).map(record);
+      const placed = items.map((item) => ({ ...item, [key]: placeAfter(Number(item[key] ?? 0)) }));
+      if (items.length > 0) writeOption(widget, option, placed, []);
+    }
+    for (const slot of [series.slot, ...series.paired]) {
+      if (list(slots[slot]).length > 0) slots[slot] = moved(list(slots[slot]));
+    }
+  });
+}
+
+/** Whether they can change places: what goes with them by place has to be complete. */
+export function canMoveSeries(widget: Dict, series: NonNullable<EditorPanel["series"]>): boolean {
+  const count = fieldsOf(widget, series.slot).length;
+  return (
+    count > 1 && series.paired.every((slot) => [0, count].includes(fieldsOf(widget, slot).length))
+  );
+}
+
+/**
  * Takes out one of the fields configured one by one, with everything that is only its own: its place
  * in each list, the field that goes with it in another slot, and what named it.
  */

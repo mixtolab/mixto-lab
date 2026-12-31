@@ -142,11 +142,13 @@ export function PanelNumber({
   label,
   value,
   control,
+  placeholder,
   numbers,
   onChange,
 }: {
   label: string;
   value: number | null;
+  placeholder?: string | undefined;
   control: Extract<PanelValueControl, { kind: "number" }>;
   numbers: WrittenNumbers;
   onChange: (value: number | null) => void;
@@ -183,6 +185,7 @@ export function PanelNumber({
         className={fieldClass}
         inputMode="decimal"
         value={text}
+        placeholder={placeholder}
         aria-invalid={unreadable}
         aria-describedby={unreadable ? `${id}-hint` : undefined}
         onChange={(event) => {
@@ -207,24 +210,29 @@ function PanelColors({
 }: {
   label: string;
   value: string;
-  /** The one it has if none is chosen: that of its place. */
-  own: number;
+  /** The one it has if none is chosen: that of its place, or a gray (`null`). */
+  own: number | null;
   names: (value: string) => string;
   onChange: (value: string) => void;
 }) {
-  const chosen = ACCENTS.find((accent) => accent === value) ?? ACCENTS[own % ACCENTS.length];
+  const asked = ACCENTS.find((accent) => accent === value);
+  const chosen = asked ?? (own === null ? AUTOMATIC : ACCENTS[own % ACCENTS.length]);
+  const colors: readonly { readonly name: string; readonly fill: string }[] = [
+    ...(own === null ? [{ name: AUTOMATIC, fill: "bg-chart-guide" }] : []),
+    ...ACCENTS.map((name, index) => ({ name, fill: paletteFill(index) })),
+  ];
   return (
     <fieldset className="flex min-w-0 flex-col gap-1">
       <legend className="mb-1 text-caption text-muted-foreground">{label}</legend>
       <div className="flex flex-wrap gap-2">
-        {ACCENTS.map((accent, index) => (
+        {colors.map(({ name: accent, fill }) => (
           <button
             key={accent}
             type="button"
             aria-label={names(accent)}
             aria-pressed={accent === chosen}
             title={names(accent)}
-            className={`inline-flex size-6 items-center justify-center rounded-pill max-md:size-9 ${paletteFill(index)} ${
+            className={`inline-flex size-6 items-center justify-center rounded-pill max-md:size-9 ${fill} ${
               accent === chosen
                 ? "outline-2 outline-offset-2 outline-foreground"
                 : "hover:outline-1 hover:outline-offset-2 hover:outline-input-border"
@@ -239,9 +247,12 @@ function PanelColors({
   );
 }
 
+/** The value of a color nobody chose. */
+const AUTOMATIC = "auto";
+
 const isPalette = (values: readonly string[]): boolean =>
   values.length > 1 &&
-  values.every((value) => value === "auto" || ACCENTS.some((accent) => accent === value));
+  values.every((value) => value === AUTOMATIC || ACCENTS.some((accent) => accent === value));
 
 /** The control of one value of the options. */
 export function PanelValue({
@@ -259,8 +270,8 @@ export function PanelValue({
   control: PanelValueControl;
   value: unknown;
   valueLabels: Readonly<Record<string, LocalizedName>>;
-  /** Its place in the list it belongs to: from there comes the color nobody chose. */
-  place?: number;
+  /** Its place in the list it belongs to: from there comes the color nobody chose; `null`, a gray. */
+  place?: number | null;
   placeholder?: string | undefined;
   numbers: WrittenNumbers;
   local: Local;
@@ -290,6 +301,7 @@ export function PanelValue({
         <PanelNumber
           label={label}
           value={number}
+          placeholder={control.nullable ? t("automatic") : undefined}
           control={control}
           numbers={numbers}
           onChange={(next) => {

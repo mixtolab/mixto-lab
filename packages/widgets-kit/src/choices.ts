@@ -8,10 +8,6 @@
 export const GOOD_WHEN = ["up", "down", "neither"] as const;
 export type GoodWhen = (typeof GOOD_WHEN)[number];
 
-/** Where the figures of a chart go: on an axis at the side, or each one with its point, in columns. */
-export const FIGURES = ["axis", "columns"] as const;
-export type Figures = (typeof FIGURES)[number];
-
 /** What is said large over a chart: nothing, its total or its last value. */
 export const HEADLINES = ["none", "total", "last"] as const;
 export type Headline = (typeof HEADLINES)[number];
@@ -92,5 +88,28 @@ export function formOf(options: unknown): ValueForm {
     format: choice(FORMATS, option(options, "format"), DEFAULT_FORM.format),
     decimals: decimalsOf(option(options, "decimals")),
     abbreviate: choice(ABBREVIATE, option(options, "abbreviate"), DEFAULT_FORM.abbreviate),
+  };
+}
+
+/** Maximum length of the words whoever builds the page puts in the place of ours. */
+export const MAX_WORD = 40;
+
+/** What the figures and the card call things. Empty, as the widget says it in each language. */
+export interface FigureWords {
+  /** What is looked at, beside what it is compared with. */
+  readonly current: string;
+  readonly compared: string;
+  readonly difference: string;
+}
+
+export function readWords(options: unknown): FigureWords {
+  const word = (key: string) => {
+    const given = option(options, key);
+    return typeof given === "string" ? given.trim().slice(0, MAX_WORD) : "";
+  };
+  return {
+    current: word("currentName"),
+    compared: word("comparedName"),
+    difference: word("differenceName"),
   };
 }

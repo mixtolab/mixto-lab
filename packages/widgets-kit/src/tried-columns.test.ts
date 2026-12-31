@@ -45,20 +45,28 @@ const halves: ColumnsTried = {
   corner: null,
 };
 
-function viewIn(width: number, columns: readonly ColumnsTried[] = [rows], of = column) {
+function viewIn(
+  width: number,
+  columns: readonly ColumnsTried[] = [rows],
+  of = column,
+  beside: readonly string[] = [],
+) {
   const asked: FiguresAsked = {
     lines: [{ key: "own", name: "Trips", swatch: undefined, projected: null, column: of, values }],
     contrasts: [before],
     chosen: before,
     choose: () => {},
     differences: "both",
+    showValues: true,
+    columnDays: "auto",
+    changeDecimals: null,
     goodWhen: "up",
     form: DEFAULT_FORM,
     keys: ["a", "b", "c", "d"],
     axis: { name: "month", type: "text", role: "dimension" },
     columns,
   };
-  const view = figuresView(asked, roomOf(width), write, environment, texts);
+  const view = figuresView(asked, roomOf(width), write, environment, texts, beside);
   return (
     view && {
       start: view.name.start,
@@ -101,6 +109,11 @@ describe("the figures of some columns", () => {
   it("with less than that, other columns are tried, and then there are none", () => {
     expect(viewIn(150, [rows, halves])?.columns).toBe(2);
     expect(viewIn(110)).toBeNull();
+  });
+
+  it("a scale beside them has its own room, however long what it writes is", () => {
+    const wide = viewIn(900, [rows], column, ["1,000,000,000"]);
+    expect(wide?.start).toBeGreaterThan(viewIn(900)?.start ?? 0);
   });
 
   it("the unit goes with the thousands", () => {

@@ -22,7 +22,7 @@ import {
   useState,
 } from "react";
 import type { GoodWhen } from "./choices";
-import type { ColumnGroup } from "./columns";
+import type { ColumnGroup, TablePlace } from "./columns";
 import { EntranceContext } from "./entrance";
 
 /** How a figure reads: for, against or without saying it. */
@@ -47,10 +47,8 @@ export interface PlotRow {
   /** One per group. */
   readonly figures: readonly PlotFigure[];
   readonly strong?: boolean | undefined;
-  /** The stroke of its line, when there is more than one. */
+  /** The sample of what it is of, as it is drawn, when there is more than one. */
   readonly swatch?: string | undefined;
-  /** What it stands for is an area and not a stroke: so is its swatch. */
-  readonly block?: boolean | undefined;
   /** What choosing the row does, with what it says to a screen reader. */
   readonly choose?: { readonly chosen: boolean; readonly label: string; run(): void } | undefined;
 }
@@ -290,18 +288,31 @@ function Head({
   );
 }
 
+/** What goes before the dates: what the columns are, if somebody said it, and what they all share. */
+export interface PlotCorner {
+  readonly title: string;
+  readonly text: string | null;
+}
+
 function Heads({
   heads,
   groups,
   placeOf,
   corner,
   picks,
-}: Shared & { corner: string | null; picks?: PlotPicks | undefined }) {
-  const two = heads.some(({ over, under }) => over !== undefined || under !== undefined);
+}: Shared & { corner: PlotCorner | null; picks?: PlotPicks | undefined }) {
+  const both = corner !== null && corner.title !== "" && corner.text !== null;
+  const two = both || heads.some(({ over, under }) => over !== undefined || under !== undefined);
   const names = heads.some(({ breaks }) => breaks);
   return (
     <tr className={two ? "h-11" : "h-8"}>
-      <td className={`${NAME_CELL} align-bottom pb-1.5 text-muted-foreground`}>{corner}</td>
+      <td
+        title={corner?.title || undefined}
+        className={`${NAME_CELL} align-bottom pb-1.5 text-muted-foreground`}
+      >
+        {both ? <span className="block truncate">{corner.title}</span> : null}
+        {both ? corner.text : corner?.title || corner?.text}
+      </td>
       {groups.map((group, at) => {
         return (
           <th
@@ -326,10 +337,7 @@ function RowName({ row }: { row: PlotRow }) {
   const said = (
     <span className="flex min-w-0 items-center">
       {row.swatch === undefined ? null : (
-        <span
-          aria-hidden="true"
-          className={`mr-1.5 shrink-0 ${row.block ? "size-2 rounded-theme-small" : "h-0.5 w-2.5 rounded-pill"} ${row.swatch}`}
-        />
+        <span aria-hidden="true" className={`mr-1.5 ${row.swatch}`} />
       )}
       <span className="truncate">{row.name}</span>
       {row.unit === undefined ? null : (
@@ -396,10 +404,13 @@ function Behind({
   count,
   groups,
   shaded,
+  ruled,
   lit,
   chosen,
 }: Pick<Shared, "name" | "count" | "groups"> & {
   shaded: (row: number) => boolean;
+  /** A line between one column and the next. */
+  ruled: boolean;
   lit: number | null;
   chosen: ColumnGroup | null;
 }) {
@@ -419,7 +430,7 @@ function Behind({
                 colSpan={spanOf(group)}
                 data-lit={seen ? "" : undefined}
                 data-chosen={picked ? "" : undefined}
-                className={`border-l-(length:--mx-border-thin) border-border/60 p-0 ${seen || picked ? "bg-muted" : quiet ? "bg-muted/50" : ""}`}
+                className={`${ruled ? "border-l-(length:--mx-border-thin) border-border/60" : ""} p-0 ${seen || picked ? "bg-muted" : quiet ? "bg-muted/50" : ""}`}
               />
             );
           })}
@@ -546,7 +557,6 @@ export interface CardLine {
   readonly name: string;
   readonly text: string;
   readonly swatch?: string | undefined;
-  readonly block?: boolean | undefined;
   readonly strong?: boolean | undefined;
   readonly tone?: FigureTone | undefined;
 }
@@ -563,13 +573,9 @@ export function PlotCard({
   outcome: CardLine | null;
   note: string | null;
 }) {
-  const said = ({ key, name, text, swatch, block, strong, tone }: CardLine) => (
+  const said = ({ key, name, text, swatch, strong, tone }: CardLine) => (
     <div key={key} className="flex items-center gap-2">
-      {swatch === undefined ? null : (
-        <span
-          className={`shrink-0 ${block ? "size-2 rounded-theme-small" : "h-0.5 w-3 rounded-pill"} ${swatch}`}
-        />
-      )}
+      {swatch === undefined ? null : <span aria-hidden="true" className={swatch} />}
       <span className="min-w-0 truncate text-muted-foreground">{name}</span>
       <span
         className={`numeric ml-auto whitespace-nowrap pl-3 ${strong ? "font-strong" : ""} ${FIGURE_TONES[tone ?? (strong ? "plain" : "quiet")]}`}
@@ -592,6 +598,53 @@ export function PlotCard({
   );
 }
 
+/** The figures over the plot or under it. Their dates are always said to a screen reader. */
+function Figures({
+  corner,
+  dated,
+  label,
+  rows,
+  under,
+  picks,
+  ...shared
+}: Shared & {
+  corner: PlotCorner | null;
+  picks?: PlotPicks | undefined;
+  /** The dates are seen here. */
+  dated: boolean;
+  label: string;
+  rows: readonly PlotRow[];
+  under: boolean;
+}) {
+  // Only borders that collapse are drawn under the dates, and those leave no air of their own.
+  const edge = dated
+    ? `border-collapse ${under ? "mb-1.5" : ""}`
+    : `border-separate border-spacing-0 ${rows.length === 0 ? "" : "py-1.5"}`;
+  return (
+    <table
+      className={`relative w-full table-fixed ${edge} ${under ? "border-t-(length:--mx-border-thin)" : ""}`}
+    >
+      <caption className="sr-only">{label}</caption>
+      <Widths name={shared.name} count={shared.count} />
+      <thead
+        className={
+          dated
+            ? "border-b-(length:--mx-border-thin)"
+            : picks
+              ? // What is chosen with the keyboard has to be seen while it is.
+                "sr-only focus-within:not-sr-only"
+              : "sr-only"
+        }
+      >
+        <Heads {...shared} corner={dated ? corner : null} picks={picks} />
+      </thead>
+      <tbody>
+        <Rows {...shared} rows={rows} />
+      </tbody>
+    </table>
+  );
+}
+
 export interface PlotChart {
   readonly onPoint: (point: ChartPoint | null) => void;
   /** Where the chart leaves how to point at a column from outside. */
@@ -605,6 +658,9 @@ export function PlotColumns({
   groups,
   heads,
   corner,
+  place = "around",
+  dated = true,
+  ruled = true,
   label,
   above,
   below,
@@ -619,15 +675,20 @@ export function PlotColumns({
   count: number;
   groups: readonly ColumnGroup[];
   heads: readonly PlotHead[];
-  /** What goes before the dates: what they all share. */
-  corner: string | null;
+  corner: PlotCorner | null;
+  /** Where the figures go. The dates go with the first of them. */
+  place?: TablePlace;
+  /** `false`: the dates are only said to a screen reader. */
+  dated?: boolean;
+  /** `false`: without a line between the columns. */
+  ruled?: boolean;
   /** What the table is, for a screen reader. */
   label: string;
   above: readonly PlotRow[];
   below: readonly PlotRow[];
   shaded: (row: number) => boolean;
-  /** What is said of a category when it is pointed at. */
-  card: (row: number) => ReactNode;
+  /** What is said of a category when it is pointed at; `null`, it is only marked. */
+  card: ((row: number) => ReactNode) | null;
   chart: (parts: PlotChart) => ReactNode;
   /** What choosing one or more columns does, if they can be chosen. */
   picks?: PlotPicks | undefined;
@@ -697,6 +758,7 @@ export function PlotColumns({
     return () => document.removeEventListener("pointerdown", away);
   }, [pointed]);
   const seen = point && point.index < count ? point : null;
+  const all = [...above, ...below];
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the figures are read in the table; pointing only lights their column.
     <div
@@ -711,41 +773,40 @@ export function PlotColumns({
         count={count}
         groups={groups}
         shaded={shaded}
+        ruled={ruled}
         lit={seen?.index ?? null}
         chosen={picks?.chosen ?? null}
       />
-      <table className={`${TABLE} relative`}>
-        <caption className="sr-only">{label}</caption>
-        <Widths name={shared.name} count={count} />
-        <thead className="border-b-(length:--mx-border-thin)">
-          <Heads {...shared} corner={corner} picks={picks} />
-        </thead>
-        <tbody>
-          <Rows {...shared} rows={above} />
-        </tbody>
-      </table>
+      {place === "bottom" ? null : (
+        <Figures
+          {...shared}
+          corner={corner}
+          dated={dated}
+          picks={picks}
+          label={label}
+          rows={place === "top" ? all : above}
+          under={false}
+        />
+      )}
       <div className="relative flex min-h-44 flex-1 flex-col">
         {chart({ onPoint: setPoint, pointing })}
-        {seen ? (
+        {seen && card ? (
           <Card name={shared.name} count={count} point={seen}>
             {card(seen.index)}
           </Card>
         ) : null}
       </div>
-      {below.length === 0 ? null : (
-        <table
-          className={`${TABLE} relative border-t-(length:--mx-border-thin) border-separate border-spacing-0 py-1.5`}
-        >
-          <caption className="sr-only">{label}</caption>
-          <Widths name={shared.name} count={count} />
-          <thead className="sr-only">
-            <Heads {...shared} corner={null} />
-          </thead>
-          <tbody>
-            <Rows {...shared} rows={below} />
-          </tbody>
-        </table>
-      )}
+      {place === "bottom" || (place === "around" && below.length > 0) ? (
+        <Figures
+          {...shared}
+          corner={corner}
+          dated={dated && place === "bottom"}
+          picks={place === "bottom" ? picks : undefined}
+          label={label}
+          rows={place === "bottom" ? all : below}
+          under
+        />
+      ) : null}
     </div>
   );
 }

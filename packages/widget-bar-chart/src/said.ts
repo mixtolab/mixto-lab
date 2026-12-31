@@ -13,6 +13,7 @@ import {
   summaryOf,
 } from "@mixto/widgets-kit/figures";
 import { type SaidSummary, saySummary } from "@mixto/widgets-kit/headline";
+import { lineSample } from "@mixto/widgets-kit/legend";
 import { toNumber, type Writers } from "@mixto/widgets-kit/numbers";
 import { toneOf } from "@mixto/widgets-kit/plot-columns";
 import { type BarContrast, type BarPart, type Seen, sharesOf } from "./model";
@@ -72,7 +73,10 @@ export function sayRows(
     own,
     contrast,
     summary,
+    // What a bar goes against is a level: it is drawn as a line.
+    swatch: lineSample({ inColumns: true }),
     form: chosen.form,
+    changeDecimals: chosen.changeDecimals,
     goodWhen,
     write,
     shared,
@@ -96,7 +100,14 @@ export function sayParts(
     const { part, own, key, swatch, accent } = one;
     const share = shares?.[at] ?? null;
     const change = said?.pair
-      ? write.change(own.column, chosen.form, said.pair.value, said.pair.base, own.column, 0)
+      ? write.change(
+          own.column,
+          chosen.form,
+          said.pair.value,
+          said.pair.base,
+          own.column,
+          chosen.changeDecimals ?? 0,
+        )
       : null;
     const tone = toneOf(change?.change ?? null, goodWhen);
     return {
@@ -156,7 +167,14 @@ export function rowColumns(
     for (const contrast of chosen.differences === "none" ? [] : contrasts) {
       const amounts = chosen.differences === "amount";
       const between = (one: unknown, base: unknown) => {
-        const change = write.change(column, chosen.form, one, base, contrast.column, 0);
+        const change = write.change(
+          column,
+          chosen.form,
+          one,
+          base,
+          contrast.column,
+          chosen.changeDecimals ?? 0,
+        );
         const amount = amountOf(one, base);
         if (change.change === null || amount === null) return null;
         if (amounts && !change.points) {

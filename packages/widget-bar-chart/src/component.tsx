@@ -25,7 +25,6 @@ import {
 import { type SeriesPlan, seriesFields, seriesOption, seriesPick } from "@mixto/widgets-kit/series";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo, useRef, useState } from "react";
-import { withAxes } from "./axes";
 import { Met } from "./met";
 import {
   type BarContrast,
@@ -100,7 +99,7 @@ export default function BarChart({
     [shared],
   );
   const restName = chosen.restName === "" ? shared("others") : chosen.restName;
-  const columns = chosen.figures === "columns";
+  const columns = chosen.figures !== "axis";
 
   /** The rows that are looked at: without the others if they are not wanted, and in their order. */
   const main = useMemo(() => {
@@ -164,12 +163,10 @@ export default function BarChart({
                 }
               : null
           : null;
-    const found = chosen.showCompared ? periodName(view, chosen.showPeriods, write, f) : null;
     const names = {
-      period:
-        found && chosen.comparedName !== ""
-          ? { name: chosen.comparedName, lead: chosen.comparedName }
-          : found,
+      period: chosen.showCompared
+        ? periodName(view, chosen.showPeriods, write, f, chosen.words.compared)
+        : null,
       reference: t("reference"),
     };
     const { references } = chosen.marks;
@@ -216,7 +213,7 @@ export default function BarChart({
   const texts = useMemo(
     (): UprightTexts => ({
       figures: {
-        difference: f("difference"),
+        difference: chosen.words.difference || f("difference"),
         versus: (name) => shared("versus", { value: name }),
         inPoints: (name) => f("inPoints", { name }),
         choose: (name) => t("goAgainst", { name }),
@@ -235,7 +232,7 @@ export default function BarChart({
       pick: (full) => t("pick", { name: full }),
       tell: (name) => t("tell", { name }),
     }),
-    [f, t, shared, read],
+    [f, t, shared, read, chosen],
   );
 
   const asked = useMemo((): UprightAsked | null => {
@@ -553,9 +550,11 @@ export default function BarChart({
                 : { over: FIGURE_TONES.up, under: FIGURE_TONES.down }
               : null
           }
-          reach={Math.max(Math.abs(chosen.axisMin ?? 0), Math.abs(chosen.axisMax ?? 0))}
+          reach={Math.max(Math.abs(chosen.axes.minimum ?? 0), Math.abs(chosen.axes.maximum ?? 0))}
           rest={chosen.rest}
           most={chosen.rows}
+          named={chosen.axes.showCategories}
+          ruled={chosen.axes.gridLines}
           chosen={range}
           onChoose={(row) => {
             setPicked(range?.from === row ? null : { from: row, to: row });
@@ -563,7 +562,7 @@ export default function BarChart({
           }}
           texts={{
             caption: texts.label,
-            head: keys.column?.label ?? t("name"),
+            head: chosen.axes.categoryTitle || keys.column?.label || t("name"),
             sortBy: (name) => t("sortBy", { name }),
             others: (count) => t("othersCount", { count }),
             all: t("seeAll"),
@@ -584,7 +583,7 @@ export default function BarChart({
     );
   } else if (!columns || room) {
     const compared = chosen.showCompared
-      ? comparedNames(view, chosen.showPeriods, write, shared)
+      ? comparedNames(view, chosen.showPeriods, write, shared, chosen.words.compared)
       : null;
     const plan = axisPlan(
       { ...read, chosen, goodWhen, restName },
@@ -596,7 +595,7 @@ export default function BarChart({
     body = (
       <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${edges ? "px-card pb-card" : ""}`}>
         <WidgetChart
-          option={withAxes(seriesOption(view, plan, environment.currency), chosen)}
+          option={seriesOption(view, plan, environment.currency)}
           // Until task 22 the chart is not chosen with the keyboard, and the name says so.
           label={selection ? shared("pickByPointer", { chart: label }) : label}
           locale={locale}

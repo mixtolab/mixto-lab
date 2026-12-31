@@ -3286,6 +3286,8 @@
       "noPeriod": "Para comparar, este gráfico necesita cifras y un dataset con un parámetro de período.",
       "automatic": "Automático",
       "remove": "Quitar",
+      "moveUp": "Subir",
+      "moveDown": "Bajar",
       "incomplete": "Se dibuja cuando completes: {fields}.",
       "codeOnly": "Este widget todavía se configura en el código.",
       "seeCode": "Ver su código",

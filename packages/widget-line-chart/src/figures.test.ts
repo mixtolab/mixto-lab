@@ -84,6 +84,9 @@ function askedOf(main: WidgetResult, more: Partial<FiguresAsked> = {}): FiguresA
     chosen: null,
     choose: () => undefined,
     differences: "both",
+    showValues: true,
+    columnDays: "auto",
+    changeDecimals: null,
     goodWhen: "neither",
     form: DEFAULT_FORM,
     keys: measureOf(main, "axis", 0).values,
@@ -277,6 +280,32 @@ describe("the figures in the columns that fit", () => {
     expect(viewOf(askedOf(main), 90)).toBeNull();
   });
 
+  it("go by the days whoever builds the page asked for, or by more if they do not fit", () => {
+    const sizes = (columnDays: FiguresAsked["columnDays"], width: number, given = main) =>
+      viewOf(askedOf(given, { columnDays }), width)?.groups.map(({ from, to }) => to - from + 1);
+    expect(sizes("7", 1200)).toEqual([7, 7, 7, 7]);
+    expect(sizes("14", 1200)).toEqual([14, 14]);
+    // With room for four columns, each day cannot have its own.
+    expect(sizes("1", 400)).toEqual([7, 7, 7, 7]);
+    // Fewer days than those asked for: the most that go together.
+    expect(sizes("28", 1200)).toEqual([14, 14]);
+    // What is not added up has no other way than its own day.
+    expect(sizes("7", 1200, result([DAY, averaged("a")], values))).toHaveLength(28);
+  });
+
+  it("put the first day of a column over the last one before giving up on the table", () => {
+    const year = result(
+      [DAY, summed("a")],
+      daysFrom("2031-01-01", 364).map((day) => [day, 3]),
+    );
+    const heads = (width: number) =>
+      viewOf(askedOf(year), width)?.heads.map(({ over, text }) => [over, text])[0];
+    // The spaces of a period are thin ones, as the language writes them.
+    expect(heads(1700)?.[1]?.replace(/\s/g, " ")).toBe("Jan 1 – 28");
+    expect(heads(900)).toEqual(["Jan 1 –", "Jan 28"]);
+    expect(viewOf(askedOf(year), 500)).toBeNull();
+  });
+
   it("are not put together when they are not added up", () => {
     const average = result([DAY, averaged("a")], values);
     expect(viewOf(askedOf(average), 1200)?.groups).toHaveLength(28);
@@ -370,6 +399,26 @@ describe("the figures in the columns that fit", () => {
     expect(below("none")).toEqual([]);
     expect(below("amount")?.map(said)).toEqual([["+10", "-10", "–"]]);
     expect(below("percent")?.map(said)).toEqual([["+10%", "-10%", "–"]]);
+  });
+
+  it("leaves out the row of the values, and writes the percentages with the decimals asked", () => {
+    const asked = askedOf(few, {
+      contrasts: [before],
+      chosen: before,
+      differences: "percent",
+      showValues: false,
+      changeDecimals: 1,
+    });
+    const view = viewOf(asked, 900);
+    expect(view?.above).toEqual([]);
+    expect(view?.below.map(said)).toEqual([["+10.0%", "-10.0%", "–"]]);
+  });
+
+  it("leaves room beside the names for the marks of a scale", () => {
+    const start = (beside: readonly string[]) =>
+      figuresView(askedOf(few), roomOf(900), write, environment, texts, beside)?.name.start;
+    expect(start([])).toBe(64);
+    expect(start(["$1,250,000"])).toBe(112);
   });
 
   it("between percentages the difference goes in points, and is said once", () => {

@@ -30,20 +30,41 @@ export interface WidgetPanel {
     readonly label: LocalizedText;
     readonly options: readonly string[];
   }[];
+  /** Options about what it is compared with: they go beside it, and only while it compares. */
+  readonly compared?: readonly string[] | undefined;
   /** A shorter name than that of `optionLabels`, which also has to be understood in the code. */
   readonly labels?: Readonly<Record<string, LocalizedText>> | undefined;
   /** What the button that adds one to a list says. */
   readonly add?: Readonly<Record<string, LocalizedText>> | undefined;
-  /** An option that only does something while another one, beside it, has a value. */
-  readonly when?: Readonly<Record<string, PanelCondition>> | undefined;
+  /** An option that only does something while another one, beside it, has a value; or several do. */
+  readonly when?: Readonly<Record<string, PanelCondition | readonly PanelCondition[]>> | undefined;
+  /**
+   * The colors that, left on their own, are the gray of what is compared against and not that of
+   * their place: always (`null`), or while another option has a value.
+   */
+  readonly gray?: Readonly<Record<string, PanelCondition | null>> | undefined;
+  /** What a text left empty says it is worth, if it is not something the type decides: «No title». */
+  readonly empty?: Readonly<Record<string, LocalizedText>> | undefined;
   /** The options whose value is one of the column of a slot: a point of the axis. */
   readonly slotValues?: Readonly<Record<string, string>> | undefined;
 }
 
 export interface PanelCondition {
   readonly option: string;
-  readonly is: string;
+  /** Its value, or any of several; `null`, a number left empty. */
+  readonly is: PanelConditionValue | readonly PanelConditionValue[];
 }
+export type PanelConditionValue = string | boolean | null;
+
+/** The values with which a condition holds. */
+export const conditionValues = ({ is }: PanelCondition): readonly PanelConditionValue[] =>
+  typeof is === "object" && is !== null ? is : [is];
+
+/** Everything an option asks of the others: all of it has to hold. */
+export const conditionsOf = (
+  declared: PanelCondition | readonly PanelCondition[] | undefined,
+): readonly PanelCondition[] =>
+  declared === undefined ? [] : "option" in declared ? [declared] : declared;
 
 /** What a value of the options can be changed with. `required`: it has no value of its own. */
 export type PanelValueControl =
@@ -227,6 +248,10 @@ export function panelMisfits(
       if (!version.paths.has(path)) misfit("series", "places", i);
     });
   }
+  panel.compared?.forEach((option, i) => {
+    const control = panelControl(version.options, option);
+    place(option, control !== null && control.kind !== "values", "compared", i);
+  });
   panel.sections.forEach((section, i) => {
     section.options.forEach((option, j) => {
       const control = panelControl(version.options, option);
@@ -235,7 +260,7 @@ export function panelMisfits(
       place(option, fits, "sections", i, "options", j);
     });
   });
-  for (const key of ["labels", "add", "slotValues"] as const) {
+  for (const key of ["labels", "add", "slotValues", "empty"] as const) {
     for (const path of Object.keys(panel[key] ?? {})) {
       if (!version.paths.has(path)) misfit(key, path);
     }
@@ -243,8 +268,21 @@ export function panelMisfits(
   for (const [path, slot] of Object.entries(panel.slotValues ?? {})) {
     if (!Object.hasOwn(version.slots, slot)) misfit("slotValues", path);
   }
-  for (const [path, { option, is }] of Object.entries(panel.when ?? {})) {
-    const [top = "", star, key = ""] = option.split(".");
+  const conditions = [
+    ...Object.entries(panel.when ?? {}).flatMap(([path, declared]) =>
+      conditionsOf(declared).map((condition) => ["when", path, condition] as const),
+    ),
+    ...Object.entries(panel.gray ?? {}).map(
+      ([path, condition]) => ["gray", path, condition] as const,
+    ),
+  ];
+  for (const [key, path, condition] of conditions) {
+    if (condition === null) {
+      if (!version.paths.has(path)) misfit(key, path);
+      continue;
+    }
+    const { option } = condition;
+    const [top = "", star, inner = ""] = option.split(".");
     const control = panelControl(version.options, top);
     const other =
       star === undefined
@@ -252,11 +290,18 @@ export function panelMisfits(
           ? control.item
           : control
         : control?.kind === "items"
-          ? control.fields[key]
+          ? control.fields[inner]
           : undefined;
-    const known = other?.kind === "choice" && other.values.includes(is);
-    if (!version.paths.has(path) || path === option || !siblings(path, option) || !known) {
-      misfit("when", path);
+    const known = (is: PanelConditionValue) =>
+      other?.kind === "choice"
+        ? other.values.some((value) => value === is)
+        : other?.kind === "number"
+          ? other.nullable && is === null
+          : other?.kind === "boolean" && typeof is === "boolean";
+    const values = conditionValues(condition);
+    const fits = values.length > 0 && values.every(known);
+    if (!version.paths.has(path) || path === option || !siblings(path, option) || !fits) {
+      misfit(key, path);
     }
   }
   const top = [...version.paths].filter((path) => !path.includes("."));

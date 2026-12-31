@@ -27,7 +27,7 @@ export interface SaidSummary {
   readonly single: boolean;
   readonly value: unknown;
   readonly text: (value: unknown) => string;
-  readonly base: { readonly text: string; readonly name: string } | null;
+  readonly base: { readonly text: string; readonly name: string; readonly swatch: string } | null;
   readonly amount: string | null;
   readonly change: string | null;
   readonly tone: FigureTone;
@@ -41,7 +41,9 @@ export function saySummary({
   own,
   contrast,
   summary,
+  swatch,
   form,
+  changeDecimals,
   goodWhen,
   write,
   shared,
@@ -51,7 +53,11 @@ export function saySummary({
   own: Measure;
   contrast: Contrast | null;
   summary: Summary;
+  /** The sample of what it is compared with, as it is drawn. */
+  swatch: string;
   form: ValueForm;
+  /** Those of the percentages; `null`, as many as this place takes. */
+  changeDecimals: number | null;
   goodWhen: GoodWhen;
   write: Writers;
   shared: SharedTranslate;
@@ -61,7 +67,14 @@ export function saySummary({
   const one = oneForm(form, [summary.value, pair?.base]);
   const text = write.value(own.column, one);
   const change = pair
-    ? write.change(own.column, form, pair.value, pair.base, contrast?.column)
+    ? write.change(
+        own.column,
+        form,
+        pair.value,
+        pair.base,
+        contrast?.column,
+        changeDecimals ?? undefined,
+      )
     : null;
   const amount = pair ? amountOf(pair.value, pair.base) : null;
   return {
@@ -70,7 +83,7 @@ export function saySummary({
     single: summary.row !== null,
     value: summary.value,
     text,
-    base: pair && contrast ? { text: text(pair.base), name: contrast.name } : null,
+    base: pair && contrast ? { text: text(pair.base), name: contrast.name, swatch } : null,
     // Between two percentages the difference already is in points.
     amount: amount === null || change?.points ? null : write.value(own.column, one, true)(amount),
     change:
@@ -126,7 +139,7 @@ export function Headline({
         <Figure text={text(value)} count={countUp(value, text)} wholeUnit />
         {base ? (
           <span className="numeric flex min-w-0 items-center gap-2 text-body text-muted-foreground">
-            <span aria-hidden="true" className="h-0.5 w-3 shrink-0 rounded-pill bg-chart-guide" />
+            <span aria-hidden="true" className={base.swatch} />
             {base.text} {base.name}
           </span>
         ) : null}

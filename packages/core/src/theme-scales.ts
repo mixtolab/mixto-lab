@@ -211,11 +211,19 @@ export const layoutScale = {
 export const chartScale = {
   /** The width of a line, with round joins. */
   lineWidth: px[2],
+  /** The other two a person can choose for it (ADR 0335). */
+  thinLineWidth: 1.25,
+  thickLineWidth: 3,
   /** The dot at the end of a line: its radius and the ring of the sheet's color around it. */
   endPointRadius: px[4],
   endPointRing: px[2],
+  /** The dot of each value, when all of them are seen. */
+  pointRadius: 3,
   /** How visible the fill under a line is, from 0 to 1. */
   areaOpacity: 0.1,
+  /** The other two a person can choose for it (ADR 0335). */
+  mediumAreaOpacity: 0.2,
+  strongAreaOpacity: 0.35,
   /** The series of the period being compared with: the same color, fainter and thinner. */
   comparedOpacity: 0.45,
   comparedLineWidth: 1.5,

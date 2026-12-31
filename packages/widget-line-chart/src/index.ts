@@ -8,8 +8,8 @@ import type {
   WidgetDefinition,
   WidgetVersion,
 } from "@mixto/widgets";
-import { GOOD_WHEN } from "@mixto/widgets-kit/choices";
-import { SHADED_DAYS } from "@mixto/widgets-kit/columns";
+import { GOOD_WHEN, MAX_DECIMALS, MAX_WORD } from "@mixto/widgets-kit/choices";
+import { COLUMN_DAYS, SHADED_DAYS, TABLE_PLACES } from "@mixto/widgets-kit/columns";
 import {
   CHANGE_OPTION_LABELS,
   CHANGE_OPTIONS,
@@ -22,15 +22,21 @@ import {
   GOOD_WHEN_VALUE_LABELS,
   HEADLINE_VALUE_LABELS,
   SHADED_VALUE_LABELS,
+  TABLE_PLACE_VALUE_LABELS,
 } from "@mixto/widgets-kit/option-labels";
 import { MAX_SERIES, SERIES_TONES } from "@mixto/widgets-kit/series";
 import {
   ABBREVIATE_VALUE_LABELS,
+  AXES_OPTION_LABELS,
+  AXES_OPTIONS,
   AXIS_SLOT,
   COLOR_VALUE_LABELS,
   COLORS,
   FORM_FIELDS,
   FORMAT_VALUE_LABELS,
+  LINE_LOOK_OPTION_LABELS,
+  LINE_LOOK_OPTIONS,
+  LINE_LOOK_VALUE_LABELS,
   MARK_OPTION_LABELS,
   MARK_OPTIONS,
   MARK_VALUE_LABELS,
@@ -241,22 +247,39 @@ const v5: WidgetVersion = {
   },
 };
 
+const WORD = z.string().max(MAX_WORD).default("");
 const V6_FIELDS = {
   area: z.enum(AREAS).default("filled"),
   fromZero: z.boolean().default(true),
   figures: z.enum(FIGURES).default("columns"),
   headline: z.enum(HEADLINES).default("total"),
   measures: z.enum(MEASURES).default("together"),
+  tablePlace: z.enum(TABLE_PLACES).default("around"),
+  columnDays: z.enum(COLUMN_DAYS).default("auto"),
+  showValues: z.boolean().default(true),
   differences: z.enum(DIFFERENCES).default("both"),
+  changeDecimals: z.number().int().min(0).max(MAX_DECIMALS).nullable().default(null),
+  currentName: WORD,
+  comparedName: WORD,
+  differenceName: WORD,
   goodWhen: z.enum(GOOD_WHEN).default("neither"),
   ...CHANGE_OPTIONS,
   shade: z.enum(SHADED_DAYS).default("none"),
   smooth: z.boolean().default(true),
+  showCard: z.boolean().default(true),
+  showRank: z.boolean().default(true),
+  ...AXES_OPTIONS,
+  ...LINE_LOOK_OPTIONS,
 };
+
+/** The two ways of showing the figures that have a table, and the two that have an axis. */
+const TABLE = { option: "figures", is: ["columns", "both"] } as const;
+const AXIS = { option: "figures", is: ["axis", "both"] } as const;
 
 /**
  * Version 6 (ADR 0335): each figure goes over its point, with what it is compared with under it. An
- * area starts at zero, so that the height of what is filled says how much there is.
+ * area starts at zero, so that the height of what is filled says how much there is. Everything that
+ * is seen can be changed on screen: the axes, the table, the colors and the words.
  */
 const v6: WidgetVersion = {
   ...v5,
@@ -264,22 +287,59 @@ const v6: WidgetVersion = {
   optionLabels: {
     ...v5.optionLabels,
     ...CHANGE_OPTION_LABELS,
+    ...AXES_OPTION_LABELS,
+    ...LINE_LOOK_OPTION_LABELS,
     figures: t("Dónde van las cifras", "Where the figures go"),
     headline: t("Cifra principal", "Main figure"),
     measures: t("Cuántas líneas se ven a la vez", "How many lines are seen at once"),
+    tablePlace: t("Dónde va la tabla de cifras", "Where the table of figures goes"),
+    columnDays: t(
+      "Días que se juntan en cada columna, si los datos son diarios",
+      "Days put together in each column, if the data is daily",
+    ),
+    showValues: t("Fila de la tabla con los valores", "Row of the table with the values"),
     differences: t(
       "Diferencia con lo que se compara, en cada columna",
       "Difference with what it is compared with, in each column",
     ),
+    changeDecimals: t(
+      "Decimales de los porcentajes de diferencia (vacío: automático)",
+      "Decimals of the difference percentages (empty: automatic)",
+    ),
+    currentName: t(
+      "Cómo se llama la línea junto a su comparación (vacío: Actual)",
+      "What the line is called beside its comparison (empty: Current)",
+    ),
+    comparedName: t(
+      "Cómo se llama lo que se compara (vacío: automático)",
+      "What it is compared with is called (empty: automatic)",
+    ),
+    differenceName: t(
+      "Cómo se llama la diferencia (vacío: Diferencia)",
+      "What the difference is called (empty: Difference)",
+    ),
     goodWhen: t("Qué variación es buena", "Which change is good"),
     shade: t("Días que se distinguen con un fondo", "Days told apart with a background"),
     smooth: t("Líneas curvas entre los puntos", "Lines that curve between their points"),
+    showCard: t("Detalle al señalar un punto", "Details on pointing at a point"),
+    showRank: t(
+      "Decir en el detalle el lugar del valor entre todos",
+      "Say in the details the place of the value among all",
+    ),
   },
   valueLabels: {
     ...v5.valueLabels,
+    ...LINE_LOOK_VALUE_LABELS,
+    area: {
+      none: t("Ninguno", "None"),
+      filled: t("Relleno", "Filled"),
+      stacked: t("Apilado", "Stacked"),
+    },
     figures: {
+      columns: t("En una tabla, sobre cada punto", "In a table, over each point"),
       axis: t("En un eje", "On an axis"),
-      columns: t("Sobre cada punto", "Over each point"),
+      both: t("En una tabla y en un eje", "In a table and on an axis"),
+      none: t("En ninguna parte", "Nowhere"),
     },
     headline: HEADLINE_VALUE_LABELS,
     measures: {
@@ -289,6 +349,14 @@ const v6: WidgetVersion = {
         "One at a time, each with the gray and dashed ones after it",
       ),
     },
+    tablePlace: TABLE_PLACE_VALUE_LABELS,
+    columnDays: {
+      auto: t("Automático: los que quepan", "Automatic: as many as fit"),
+      "1": t("Cada día", "Each day"),
+      "7": t("7 días", "7 days"),
+      "14": t("14 días", "14 days"),
+      "28": t("28 días", "28 days"),
+    },
     differences: DIFFERENCES_VALUE_LABELS,
     goodWhen: GOOD_WHEN_VALUE_LABELS,
     shade: SHADED_VALUE_LABELS,
@@ -296,32 +364,107 @@ const v6: WidgetVersion = {
   panel: v5.panel && {
     ...v5.panel,
     sections: [
+      { label: t("Cifras", "Figures"), options: ["figures", "headline", "measures"] },
       {
-        label: t("Cifras", "Figures"),
-        options: ["figures", "headline", "measures"],
+        label: t("Tabla", "Table"),
+        options: ["tablePlace", "columnDays", "showValues", "shade"],
       },
       {
-        label: t("Comparación", "Comparison"),
-        options: ["differences", "goodWhen", "judgeOpenPeriod"],
+        label: t("Diferencias", "Differences"),
+        options: ["differences", "changeDecimals", "differenceName", "goodWhen", "judgeOpenPeriod"],
       },
       {
-        label: t("Apariencia", "Appearance"),
-        options: ["area", "smooth", "shade", "showLegend", "endValues"],
+        label: t("Ejes", "Axes"),
+        options: [
+          "axisMin",
+          "axisMax",
+          "fromZero",
+          "valueTitle",
+          "showCategories",
+          "categoryTitle",
+          "gridLines",
+        ],
       },
-      ...v5.panel.sections.slice(1),
+      {
+        label: t("Aspecto de las líneas", "How the lines look"),
+        options: [
+          "area",
+          "areaStrength",
+          "smooth",
+          "thickness",
+          "showPoints",
+          "showLegend",
+          "endValues",
+        ],
+      },
+      ...v5.panel.sections
+        .filter(({ options }) => options.includes("format"))
+        .map(({ label }) => ({ label, options: ["format", "decimals", "abbreviate"] })),
+      {
+        label: t("Al señalar un punto", "On pointing at a point"),
+        options: ["showCard", "showRank"],
+      },
+      ...v5.panel.sections.filter(({ options }) => options.includes("references")),
     ],
+    compared: ["comparedColor", "comparedStroke", "currentName", "comparedName"],
     labels: {
       ...v5.panel.labels,
       measures: t("Líneas a la vez", "Lines at once"),
-      differences: t("Diferencia en cada columna", "Difference in each column"),
+      tablePlace: t("Dónde va", "Where it goes"),
+      columnDays: t("Días en cada columna", "Days in each column"),
+      showValues: t("Fila con los valores", "Row with the values"),
+      differences: t("Cómo se dice", "How it is said"),
+      changeDecimals: t("Decimales del porcentaje", "Decimals of the percentage"),
+      differenceName: t("Nombre de la diferencia", "Name of the difference"),
       shade: t("Distinguir días", "Tell days apart"),
-      smooth: t("Líneas curvas", "Curved lines"),
       judgeOpenPeriod: t("También con el período en curso", "Also while the period is open"),
+      axisMin: t("Mínimo", "Minimum"),
+      axisMax: t("Máximo", "Maximum"),
+      valueTitle: t("Título del eje de valores", "Value axis title"),
+      showCategories: t("Nombres del eje horizontal", "Names of the horizontal axis"),
+      categoryTitle: t("Título del eje horizontal", "Horizontal axis title"),
+      areaStrength: t("Intensidad del relleno", "Fill strength"),
+      smooth: t("Líneas curvas", "Curved lines"),
+      thickness: t("Grosor", "Thickness"),
+      showPoints: t("Un punto en cada valor", "A point on each value"),
+      showLegend: t("Nombres de las líneas", "Names of the lines"),
+      showCard: t("Mostrar el detalle", "Show the details"),
+      showRank: t("Decir su lugar entre todos", "Say its place among all"),
+      comparedColor: t("Color de esa línea", "Color of that line"),
+      comparedStroke: t("Trazo de esa línea", "Stroke of that line"),
+      currentName: t("Nombre de lo actual", "Name of the current one"),
+      comparedName: t("Nombre de lo anterior", "Name of the previous one"),
     },
     when: {
       ...v5.panel.when,
-      shade: { option: "figures", is: "columns" },
+      // A gray line has no color of its own.
+      colors: { option: "styles", is: ["solid", "target"] },
+      tablePlace: TABLE,
+      columnDays: TABLE,
+      showValues: TABLE,
+      shade: TABLE,
+      differenceName: { option: "differences", is: ["amount", "percent", "both"] },
+      judgeOpenPeriod: { option: "goodWhen", is: ["up", "down"] },
+      // A stack is read by its height, so it always has its zero; and a written minimum rules.
+      fromZero: [
+        { option: "area", is: ["none", "filled"] },
+        { option: "axisMin", is: null },
+      ],
+      valueTitle: AXIS,
+      areaStrength: { option: "area", is: ["filled", "stacked"] },
+      endValues: { option: "figures", is: ["axis", "none"] },
+      showRank: { option: "showCard", is: true },
+      comparedColor: { option: "showCompared", is: true },
+      comparedStroke: { option: "showCompared", is: true },
+      currentName: { option: "showCompared", is: true },
+      comparedName: { option: "showCompared", is: true },
     },
+    empty: {
+      valueTitle: t("Sin título", "No title"),
+      categoryTitle: t("Sin título", "No title"),
+    },
+    // Left on its own, a goal and what a line is compared with are gray.
+    gray: { colors: { option: "styles", is: "target" }, comparedColor: null },
   },
 };
 

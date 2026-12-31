@@ -7,7 +7,7 @@
  */
 import type { LocalizedText } from "@mixto/widgets";
 import type { Abbreviate, Accent, Differences, FormatChoice, GoodWhen, Headline } from "./choices";
-import type { ShadedDays } from "./columns";
+import type { ShadedDays, TablePlace } from "./columns";
 
 const t = (es: string, en: string): LocalizedText => ({ es, en });
 
@@ -67,3 +67,10 @@ export const ACCENT_VALUE_LABELS = {
   chart5: t("Color 5 del tema", "Theme color 5"),
   chart6: t("Color 6 del tema", "Theme color 6"),
 } as const satisfies Record<Accent, LocalizedText>;
+
+/** Where the table of figures goes, of the charts that have one (ADR 0335). */
+export const TABLE_PLACE_VALUE_LABELS = {
+  around: t("Valores arriba y diferencias abajo", "Values above and differences below"),
+  top: t("Toda arriba del gráfico", "All above the chart"),
+  bottom: t("Toda abajo del gráfico", "All below the chart"),
+} as const satisfies Record<TablePlace, LocalizedText>;

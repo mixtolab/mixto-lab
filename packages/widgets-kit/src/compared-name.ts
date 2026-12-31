@@ -37,15 +37,20 @@ export interface PeriodName {
   readonly lead: string;
 }
 
-/** `null` if the result compares nothing, or could not. */
+/**
+ * `null` if the result compares nothing, or could not. What whoever builds the page wrote (`called`)
+ * is what it is called everywhere.
+ */
 export function periodName(
   main: WidgetResult,
   showPeriods: boolean,
   write: Writers,
   t: (key: "against.previous_period" | "against.previous_year" | "against.other") => string,
+  called = "",
 ): PeriodName | null {
   const { comparison } = main;
   if (comparison === undefined || "failed" in comparison) return null;
+  if (called !== "") return { name: called, lead: called };
   const { kind, name } = comparedName(comparison, main, showPeriods);
   if (kind === "measure") return { name, lead: name };
   const dates = showPeriods ? comparison.periods?.comparison : null;
@@ -80,9 +85,13 @@ export function comparedNames(
   showPeriods: boolean,
   write: Writers,
   t: WriteCompared,
+  called = "",
 ): ((series: string) => string) | null {
   const { comparison } = main;
   if (comparison === undefined || "failed" in comparison) return null;
+  if (called !== "") {
+    return (series) => t("comparedName.measure", { series, from: "", to: "", name: called });
+  }
   const { kind, name } = comparedName(comparison, main, showPeriods);
   const writeDay = write.of({ name: "from", type: "date", role: null });
   const day = (value: string | undefined) => (value === undefined ? "" : writeDay(value));
