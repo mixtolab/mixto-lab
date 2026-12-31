@@ -65,10 +65,23 @@ const straight = (all: Readonly<Record<string, WidgetExample>>): Record<string, 
 describe("combo-chart", () => {
   it("pasa la suite del contrato de widget", async () => {
     const report = await checkWidgetContract(widget, {
-      frozen: { 1: frozenOf(1), 2: frozenOf(2) },
+      frozen: { 1: frozenOf(1), 2: frozenOf(2), 3: frozenOf(3) },
       examples: {
         1: examples,
         2: { ...straight(examples), curved: { parts: { options: { smooth: true }, data } } },
+        3: {
+          ...straight(examples),
+          curved: { parts: { options: { smooth: true }, data } },
+          sided: {
+            parts: {
+              options: {
+                references: [{ label: "Meta", kind: "value", value: 40, axis: "right" }],
+                valueBands: [{ label: "Sano", from: 10, to: 20, axis: "left" }],
+              },
+              data,
+            },
+          },
+        },
       },
     });
     expect(report).toEqual([]);
