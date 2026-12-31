@@ -259,6 +259,10 @@ export interface SeriesPart {
    * said when they are pointed at (ADR 0336).
    */
   readonly unseen?: boolean | undefined;
+  /** On a line: its points are not joined, and each one stands on a stem from zero (ADR 0361). */
+  readonly stems?: boolean | undefined;
+  /** On a line that goes over bars: the ground is seen around it (ADR 0361). */
+  readonly halo?: boolean | undefined;
   /** In a plot with columns, the name the line says on its first stretch (ADR 0339). */
   readonly lead?: string | undefined;
   /** The same for its comparison. */
@@ -271,6 +275,13 @@ export interface SeriesPart {
 export interface ValueAxisPlan {
   readonly slot: string;
   readonly form: ValueForm;
+  /** What is said of the second axis: what a plan says of its axes is about the first one. */
+  readonly own?:
+    | (Pick<AxesChoice, "minimum" | "maximum"> & {
+        readonly title: string;
+        readonly fromZero: boolean;
+      })
+    | undefined;
 }
 
 export interface SeriesPlan {
@@ -297,13 +308,28 @@ export interface SeriesPlan {
         readonly scale?: boolean | undefined;
         /** How it is said where the values begin, with `{value}` in it. */
         readonly begins?: string | undefined;
+        /** Its lines start at the first column, and not in the room of the names. */
+        readonly within?: boolean | undefined;
+        /** The names of the categories go under the drawing. */
+        readonly categories?: boolean | undefined;
       }
     | undefined;
   /** The category that gathers the others: what it is called and how its bar goes (ADR 0336). */
   readonly rest?: { readonly name: string; readonly drawn: RestDrawn | "none" } | undefined;
   /** The room around a drawing that goes up to the edges of its card, in pixels (ADR 0339). */
-  readonly margins?: (Around<number> & { readonly inset: number }) | undefined;
-  /** What a person says of the axes. Only the first value axis takes it. */
+  readonly margins?:
+    | (Around<number> & {
+        readonly inset: number;
+        /** Where the plot itself starts, with its scale in that room (ADR 0361). */
+        readonly start?: number | undefined;
+      })
+    | undefined;
+  /**
+   * On a time axis: it goes from half a step before the first instant to half a step after the last
+   * one, whatever is drawn. Two drawings of the same rows then share their instants (ADR 0361).
+   */
+  readonly sameInstants?: boolean | undefined;
+  /** What a person says of the axes; of those of values, of the first one (`own`, the second). */
   readonly axes?: AxesChoice | undefined;
   /** How its lines look. Without it, as the layer draws them. */
   readonly look?: LineLook | undefined;
@@ -550,6 +576,8 @@ export function seriesOption(
       ...curved,
       ...stroke,
       ...(plan.look?.points && part.type === "line" ? { everyPoint: true } : {}),
+      ...(part.stems && part.type === "line" ? { stems: true } : {}),
+      ...(part.halo && part.type === "line" ? { halo: true } : {}),
       ...(plan.valueAxes.length > 1
         ? { [plan.horizontal ? "xAxisIndex" : "yAxisIndex"]: part.valueAxis }
         : {}),
@@ -582,7 +610,14 @@ export function seriesOption(
       // written like it.
       const joins = sameMagnitude([column, projectedColumn], currency);
       const continued = projected.map((value, i) =>
-        i < last ? null : i === last && joins ? (real[i] ?? null) : value,
+        i < last
+          ? null
+          : i === last && joins
+            ? // Points that are not joined have nothing to go on from.
+              part.stems
+              ? null
+              : (real[i] ?? null)
+            : value,
       );
       const otherFormat = joins
         ? null
@@ -620,6 +655,7 @@ export function seriesOption(
             }
           : {}),
         ...(part.comparedLead === undefined ? {} : { leadName: part.comparedLead }),
+        ...(part.stems && part.type === "line" ? { stems: true } : {}),
         compared: true,
         data: pair(rows.map((_, row) => toNumber(comparedValue(result, row, field)))),
       });
@@ -650,7 +686,11 @@ export function seriesOption(
   });
 
   const categoryAxisOption = time
-    ? { type: "time", ...(category.shape ? { valueFormat: category.shape } : {}) }
+    ? {
+        type: "time",
+        ...(category.shape ? { valueFormat: category.shape } : {}),
+        ...(plan.sameInstants ? halfStepAround(instants) : {}),
+      }
     : {
         type: "category",
         data: categories,
@@ -679,22 +719,23 @@ export function seriesOption(
       one ? axis.form : { ...axis.form, format: "number" },
       largest(i === 0 ? 0 : 1),
     );
+    const said = i > 0 ? axis.own : axes && { ...axes, title: axes.valueTitle };
     // With two value axes, the grid is that of the first: two grids do not coincide and one does
     // not know which to look at (ADR 0215).
     return {
       type: "value",
       ...(plan.showValueAxis === false ? { show: false } : {}),
-      ...(plan.fromZero === false ? { scale: true } : {}),
+      ...((axis.own?.fromZero ?? plan.fromZero) === false ? { scale: true } : {}),
       ...(shown ? { valueFormat: shown } : {}),
       ...(i === 0 && plan.reach ? { reach: ends(plan.reach) } : {}),
       ...(i > 0 || axes?.gridLines === false ? { splitLine: { show: false } } : {}),
-      ...(i > 0 || !axes
-        ? {}
-        : {
-            ...titled(axes.valueTitle),
-            ...(axes.minimum === null ? {} : { min: axes.minimum }),
-            ...(axes.maximum === null ? {} : { max: axes.maximum }),
-          }),
+      ...(said
+        ? {
+            ...titled(said.title),
+            ...(said.minimum === null ? {} : { min: said.minimum }),
+            ...(said.maximum === null ? {} : { max: said.maximum }),
+          }
+        : {}),
     };
   });
   const values = valueAxes.length === 1 ? valueAxes[0] : valueAxes;
@@ -708,6 +749,19 @@ export function seriesOption(
       : { xAxis: categoriesShown, yAxis: values }),
     series,
   };
+}
+
+/** From half the shortest step before the first instant to half of it after the last one. */
+function halfStepAround(instants: readonly (number | null)[]) {
+  const known = instants.filter((one): one is number => one !== null).sort((a, b) => a - b);
+  const steps = known.flatMap((one, at) => {
+    const step = one - (known[at - 1] ?? one);
+    return step > 0 ? [step] : [];
+  });
+  const [first, last] = [known[0], known.at(-1)];
+  if (first === undefined || last === undefined || steps.length === 0) return {};
+  const half = Math.min(...steps) / 2;
+  return { min: first - half, max: last + half, containShape: false };
 }
 
 /** The name of the comparison series of a part, or `null` if it carries none. */

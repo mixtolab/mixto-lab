@@ -77,7 +77,23 @@ export const EDGE_TO_EDGE =
 export const PLOT_NOTE = "m-0 text-caption text-muted-foreground";
 
 /** The widths the column of the names can take, from the narrowest. */
-const NAME_WIDTHS = ["w-16", "w-20", "w-24", "w-28", "w-32", "w-36"] as const;
+const NAME_WIDTHS = [
+  "w-16",
+  "w-20",
+  "w-24",
+  "w-28",
+  "w-32",
+  "w-36",
+  "w-40",
+  "w-44",
+  "w-48",
+  "w-52",
+  "w-56",
+] as const;
+/** Up to which of them goes a single drawing: its rows are about one thing, which is said over it. */
+const COMMON_NAMES = 6;
+/** With more than one, only the name of a row says what its figures are (ADR 0361). */
+export const LONG_NAMES = NAME_WIDTHS.length;
 type NameWidth = (typeof NAME_WIDTHS)[number];
 
 /** How much each step a person can choose for a margin takes, in the space of the theme. */
@@ -207,8 +223,9 @@ export function splitOf(
   room: PlotRoom,
   names: readonly string[],
   given: Pick<MarginsChoice, "left" | "right">,
-  /** The first width that may be taken, by its place. */
+  /** The first width that may be taken, by its place, and how many there are. */
   least = 0,
+  most = COMMON_NAMES,
 ): PlotSplit {
   const after = given.right === null ? null : MARGIN_WIDTHS[given.right];
   const end = given.right === null ? 0 : room.margins[given.right];
@@ -217,7 +234,7 @@ export function splitOf(
   }
   const needed = Math.max(0, ...names.map(room.widthOf)) + room.inset + NAME_AIR;
   let best = least;
-  for (const [at, width] of room.names.entries()) {
+  for (const [at, width] of room.names.slice(0, most).entries()) {
     if (at < least) continue;
     if (at > least && width > room.width * NAME_SHARE) break;
     best = at;
@@ -664,6 +681,8 @@ export interface CardLine {
   readonly swatch?: string | undefined;
   readonly strong?: boolean | undefined;
   readonly tone?: FigureTone | undefined;
+  /** How much it moved, beside its figure. The card says since when. */
+  readonly moved?: string | undefined;
 }
 
 /** What is said of a column: its values and, under a line, what comes out of comparing them. */
@@ -678,7 +697,8 @@ export function PlotCard({
   outcome: CardLine | null;
   note: string | null;
 }) {
-  const said = ({ key, name, text, swatch, strong, tone }: CardLine) => (
+  const moves = lines.some(({ moved }) => moved !== undefined);
+  const said = ({ key, name, text, swatch, strong, tone, moved }: CardLine) => (
     <div key={key} className="flex items-center gap-2">
       {swatch === undefined ? null : <span aria-hidden="true" className={swatch} />}
       <span className="min-w-0 truncate text-muted-foreground">{name}</span>
@@ -687,6 +707,12 @@ export function PlotCard({
       >
         {text}
       </span>
+      {/* Every line keeps its room, so that the figures stay one under another. */}
+      {moves ? (
+        <span className="numeric min-w-12 whitespace-nowrap text-right text-muted-foreground">
+          {moved}
+        </span>
+      ) : null}
     </div>
   );
   return (

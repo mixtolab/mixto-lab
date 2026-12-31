@@ -22,7 +22,8 @@ export const halosOf = (
   ground: string,
 ): Dict[] =>
   drawn.flatMap((line, at) => {
-    if (given[at]?.halo !== true) return [];
+    // Points on stems join nothing: under them there is no line to keep apart.
+    if (given[at]?.halo !== true || given[at]?.stems === true) return [];
     const { width = chartScale.lineWidth } = (line.lineStyle ?? {}) as { width?: number };
     const { type, data, smooth, smoothMonotone, xAxisIndex, yAxisIndex } = line;
     return [
