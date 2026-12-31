@@ -81,7 +81,7 @@ describe("the test services are called the same everywhere", () => {
     const withTests = ciJobs().filter((t) => /lanzador\.sh|matrix\.command/.test(t.text));
     assert.deepEqual(
       withTests.map((t) => t.name),
-      ["suite", "gate-part", "gate"],
+      ["suite", "gate-part", "test"],
       "I did not find in ci.yml the jobs that run the tests",
     );
     for (const { name, env } of withTests) {
@@ -112,7 +112,7 @@ describe("the test services are called the same everywhere", () => {
     const commands = {
       suite: "{ matrix.command }}",
       "gate-part": 'sh "$RUNNER_TEMP/lanzador.sh"',
-      gate: 'sh "$RUNNER_TEMP/lanzador.sh"',
+      test: 'sh "$RUNNER_TEMP/lanzador.sh"',
       "flows-part": "test:e2e --shard",
     };
     const demanding = ciJobs().filter((t) => LIST_VARIABLE in t.env);
@@ -129,7 +129,7 @@ describe("the test services are called the same everywhere", () => {
   });
 
   it("ci.yml finds in the gate the line that says that joining uses no service", () => {
-    const line = /grep -qx '(.+)'; then$/m.exec(ciJobs().find((t) => t.name === "gate").text)?.[1];
+    const line = /grep -qx '(.+)'; then$/m.exec(ciJobs().find((t) => t.name === "test").text)?.[1];
     const gate = readFileSync(join(ROOT, "scripts/compuerta/servicios.mjs"), "utf8");
     assert.ok(gate.split("\n").includes(line), line);
     assert.equal(JOINING_NEEDS_SERVICES, false);

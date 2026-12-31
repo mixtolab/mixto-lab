@@ -91,10 +91,10 @@ function changedFiles(base, tip, cwd) {
 }
 
 /**
- * The decision for two commits. It never throws: if it cannot look (a commit it cannot find, a missing
- * argument, `git` fails), it says yes. Returns `{ affects, reasons }`.
+ * What `judge` answers about the files that changed between two commits. It never throws: if it cannot
+ * look (a commit it cannot find, a missing argument, `git` fails), it says yes.
  */
-export function imageAffected(base, tip, cwd = process.cwd()) {
+export function affectedBetween(judge, base, tip, cwd = process.cwd()) {
   if (!base || !tip) {
     return { affects: true, reasons: ["the base or the head is missing: it runs just in case"] };
   }
@@ -106,11 +106,16 @@ export function imageAffected(base, tip, cwd = process.cwd()) {
     };
   }
   try {
-    return decide(changedFiles(base, tip, cwd));
+    return judge(changedFiles(base, tip, cwd));
   } catch (error) {
     const detail = error instanceof Error ? error.message.split("\n")[0] : String(error);
     return { affects: true, reasons: [`${base} could not be compared with ${tip}: ${detail}`] };
   }
+}
+
+/** The decision for two commits. Returns `{ affects, reasons }`. */
+export function imageAffected(base, tip, cwd = process.cwd()) {
+  return affectedBetween(decide, base, tip, cwd);
 }
 
 if (calledDirectly(import.meta.url)) {
