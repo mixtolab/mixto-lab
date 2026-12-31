@@ -4,7 +4,8 @@
  */
 
 export type { BarPieces, PieceKind } from "./bar-pieces";
-export { type ChartHandle, type ChartLanguage, type ChartSettings, createChart } from "./chart";
+export { createChart } from "./create";
+export type { ChartHandle, ChartLanguage, ChartSettings } from "./open";
 export {
   CHART_SERIES_TYPES,
   type ChartOption,

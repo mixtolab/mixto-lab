@@ -20,8 +20,7 @@ Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), wit
    copy their rows no longer enter the app. What is missing is using less memory for each one without a copy
    ([#15](https://github.com/mixtolab/mixto-lab/issues/15)).
 2. **Connect your own agent.** The key of an agent is already created from the screen. What is missing is that the agent can ask
-   what a person is looking at on a page ([#28](https://github.com/mixtolab/mixto-lab/issues/28)), and that the errors of its tools
-   say what to change ([#30](https://github.com/mixtolab/mixto-lab/issues/30)).
+   what a person is looking at on a page ([#28](https://github.com/mixtolab/mixto-lab/issues/28)).
 3. **A visual editor of pages.** Today a page is built from a gallery, line and bar charts are configured by clicking on them, and the rest is
    changed in its document. What is missing is configuring the other pieces the same way, moving and resizing them, and starting a page from the data
    ([#58](https://github.com/mixtolab/mixto-lab/issues/58)).
@@ -52,7 +51,7 @@ Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), wit
 - **Works:** SQL with parameters, versions, cache, saved copies that change all at once, datasets that read from others, and
   sensitive or hidden columns.
 - **Missing:** scheduled refresh, bringing only what is new, and building a query without writing SQL.
-- **To fix:** changes that are lost in some tabs ([#20](https://github.com/mixtolab/mixto-lab/issues/20)), columns without a name
+- **To fix:** columns without a name
   ([#21](https://github.com/mixtolab/mixto-lab/issues/21)) and the cache ([#14](https://github.com/mixtolab/mixto-lab/issues/14)).
 
 ### The data model
@@ -73,7 +72,7 @@ Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), wit
   ([#26](https://github.com/mixtolab/mixto-lab/issues/26)); exporting to CSV, Excel and image
   ([#23](https://github.com/mixtolab/mixto-lab/issues/23)); and everything that can be done with the keyboard
   ([#24](https://github.com/mixtolab/mixto-lab/issues/24)).
-- **To fix:** charts ([#18](https://github.com/mixtolab/mixto-lab/issues/18)), page documents
+- **To fix:** page documents
   ([#17](https://github.com/mixtolab/mixto-lab/issues/17)) and small defects of the screens
   ([#19](https://github.com/mixtolab/mixto-lab/issues/19) and [#35](https://github.com/mixtolab/mixto-lab/issues/35)).
 - **Later:** your own colors, logo and type, edited from the app; and exploring the data without being an editor.
@@ -85,7 +84,7 @@ Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), wit
   It has only been tried with a simulated model.
 - **Missing:** signing in from the agent instead of pasting a key, keys for whoever does not manage the workspace, trying the analyst with a real provider, and knowing how old the data
   is ([#28](https://github.com/mixtolab/mixto-lab/issues/28)).
-- **To fix:** [#30](https://github.com/mixtolab/mixto-lab/issues/30), [#31](https://github.com/mixtolab/mixto-lab/issues/31) and
+- **To fix:** [#31](https://github.com/mixtolab/mixto-lab/issues/31) and
   [#42](https://github.com/mixtolab/mixto-lab/issues/42).
 - **Later:** the analyst queries the model on its own, answers with charts and keeps its conversations.
 

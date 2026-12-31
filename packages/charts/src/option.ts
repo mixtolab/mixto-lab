@@ -22,7 +22,7 @@ import { isReach, reached } from "./reach";
 import { checkTimeAxes } from "./time-axis";
 import { bindValues, type ChartValues } from "./value-format";
 
-/** The series types the layer registers. `lib.ts` loads them and the drawing test walks them. */
+/** The series types the layer draws. `modules.ts` loads them and the drawing test walks them. */
 export const CHART_SERIES_TYPES = [
   "line",
   "bar",

@@ -25,6 +25,7 @@ import {
   type TestDatabase,
   testDatabaseAdminUrl,
 } from "./test-database";
+import { startStallingProxy } from "./test-proxy";
 
 const DB_TIMEOUT_MS = 30_000;
 /** The real migrations, as drizzle reads them. */
@@ -195,6 +196,54 @@ async function withEmptyDatabase(work: (t: TestDatabase) => Promise<void>): Prom
 }
 
 describe("el turno de las migraciones", () => {
+  // A process that is stopped, not dead, keeps its connection open and answers nothing: the database
+  // does not take it for gone. What ends its turn is the idle deadline of the session (issue #12).
+  it(
+    "a process stopped with the turn loses it, and the one waiting migrates",
+    async () => {
+      const pending = migrationsFolderWith([
+        {
+          tag: "9000_held",
+          sql: `CREATE TABLE "mixto_prueba_parada" (n integer);\n--> statement-breakpoint\nSELECT pg_advisory_xact_lock_shared(${GATE});`,
+        },
+      ]);
+      const t = await createTestDatabase();
+      const proxy = await startStallingProxy(t.url, { keepServerOpen: true });
+      const stopped = createDatabase(proxy.url, { poolMax: 1, idleInTransactionTimeoutMs: 1_000 });
+      const waiting = createDatabase(t.url, { poolMax: 1 });
+      const gate = await t.db.$client.connect();
+      try {
+        await gate.query("select pg_advisory_lock($1)", [GATE]);
+        const first = runMigrations(stopped, pending.folder);
+        first.catch(() => {});
+        await waitFor("the first to stop at the gate with the turn", () =>
+          atLeast(1, waitingOn(t.db, "%pg_advisory_xact_lock_shared%")),
+        );
+        proxy.stall();
+        const second = runMigrations(waiting, pending.folder);
+        second.catch(() => {});
+        await waitFor("the second to wait for its turn", () =>
+          atLeast(1, waitingOn(t.db, "lock table%")),
+        );
+        await gate.query("select pg_advisory_unlock($1)", [GATE]);
+        await second;
+        expect((await journalOf(t.db)).length).toBe(MIGRATIONS.length + 1);
+        expect(await tableExists(t.db, "mixto_prueba_parada")).toBe(true);
+        proxy.cut();
+        await expect(first).rejects.toThrow();
+      } finally {
+        await gate.query("select pg_advisory_unlock_all()").catch(() => {});
+        gate.release();
+        await proxy.close();
+        await closeDatabase(stopped);
+        await closeDatabase(waiting);
+        pending.remove();
+        await t.drop();
+      }
+    },
+    DB_TIMEOUT_MS,
+  );
+
   // The three ways of starting at once on an empty database. In the last two, a third connection
   // creates what the turn needs and does not commit: both instances stay waiting in their own
   // creation and, on committing, both find that another already created it.
@@ -925,6 +974,9 @@ describe("las huellas de lo ya aplicado", () => {
         const second = createDatabase(t.url, { poolMax: 1 });
         const gate = await t.db.$client.connect();
         try {
+          // The app's pool asks for `read committed` (issue #12). The turn does not lean on that: this
+          // connection, the only one of its pool, is left with the database's level.
+          await second.$client.query(`set default_transaction_isolation = '${level}'`);
           const isolation = await second.$client.query("show transaction_isolation");
           expect(isolation.rows).toEqual([{ transaction_isolation: level }]);
           await gate.query("select pg_advisory_lock($1)", [GATE]);

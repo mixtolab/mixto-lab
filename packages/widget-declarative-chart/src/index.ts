@@ -27,7 +27,8 @@ import {
 } from "@mixto/widgets-kit/series-schema";
 import { z } from "zod";
 import { load } from "./client";
-import type { LAYER_KINDS } from "./options";
+import { type LAYER_KINDS, readOptions } from "./options";
+import { ruleProblems, VALUES_SLOT } from "./rules";
 
 const t = (es: string, en: string): LocalizedText => ({ es, en });
 
@@ -112,6 +113,15 @@ export const widget: WidgetDefinition = {
         format: FORMAT_VALUE_LABELS,
         abbreviate: ABBREVIATE_VALUE_LABELS,
         ...MARK_VALUE_LABELS,
+      },
+      // Without columns there is nothing to count yet: the slot itself is already asked for.
+      check: ({ options, slots }) => {
+        const columns = slots[VALUES_SLOT]?.length ?? 0;
+        if (columns === 0) return [];
+        return ruleProblems(readOptions(options), options, columns).map((found) => ({
+          ...found,
+          path: ["options", ...found.path],
+        }));
       },
     },
   },

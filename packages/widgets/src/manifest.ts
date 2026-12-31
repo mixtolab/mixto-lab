@@ -223,6 +223,38 @@ export interface WidgetVersion<S extends z.ZodType = z.ZodType> {
    * copy.
    */
   readonly panel?: WidgetPanel | undefined;
+  /**
+   * The rules of what can be drawn that no option says alone: they need several options, or the
+   * columns bound to the slots (ADR 0347). The page check runs it with the options already
+   * validated, so a page that breaks one cannot be published. It may refuse only what the component
+   * cannot draw: it does not go in the frozen copy, and tightening it needs no new version only
+   * while that holds. The viewer does not run it: the component says in its cell what fails.
+   */
+  readonly check?: ((input: WidgetRuleInput) => readonly WidgetRuleProblem[]) | undefined;
+}
+
+export interface WidgetRuleInput {
+  /** The options as the schema of the version gives them back. */
+  readonly options: unknown;
+  /** The fields bound to each slot, from the data or from the model of the widget. */
+  readonly slots: Readonly<Record<string, readonly unknown[]>>;
+}
+
+/** The closed list of what a `check` may say. Each one has its phrase in the language keys. */
+export const WIDGET_RULE_REASONS = [
+  /** The layers are not one per column of their slot. `params.layers`, `columns`. */
+  "layers_mismatch",
+  /** A mark names a series that does not exist. `params.series`, `layers`. */
+  "unknown_series",
+  /** A stack joins layers of different kinds. `params.stack`. */
+  "mixed_stack",
+] as const;
+
+export interface WidgetRuleProblem {
+  readonly reason: (typeof WIDGET_RULE_REASONS)[number];
+  /** Inside the widget: `["options", "layers"]`. */
+  readonly path: readonly (string | number)[];
+  readonly params: Readonly<Record<string, string | number>>;
 }
 
 export interface AskOnAdd {
@@ -442,6 +474,9 @@ const versionSchema = z.strictObject({
     .optional(),
   plainWhen: z.strictObject({ option: optionPathSchema, is: z.string().max(1000) }).optional(),
   panel: panelSchema.optional(),
+  check: z
+    .custom<NonNullable<WidgetVersion["check"]>>((value) => typeof value === "function")
+    .optional(),
 });
 
 // ── Reasons of the contract itself ───────────────────────────────────────────────────────
@@ -1991,9 +2026,12 @@ export function copyWidgetDefinition<Component>(
   for (const [n, { declaration, optionRules }] of reviewed.versions) {
     const rules = deepFreeze(jsonCopy(optionRules));
     validators.set(n, optionSchemaFromRules(rules));
-    const data = deepFreeze(structuredClone(declaration));
+    // `check` is code, like the conversions: it is kept as it is.
+    const { check, ...declared } = declaration;
+    const data = deepFreeze(structuredClone(declared));
     versions[n] = Object.freeze({
       ...data,
+      ...(check ? { check } : {}),
       get options() {
         return optionSchemaFromRules(rules);
       },

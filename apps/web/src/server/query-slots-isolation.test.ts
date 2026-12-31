@@ -22,8 +22,17 @@ beforeAll(async () => {
   await t.db.execute(
     sql.raw(`alter database "${name}" set default_transaction_isolation = 'repeatable read'`),
   );
-  // The connections opened from now on are born in `repeatable read`.
-  for (let i = 0; i < 3; i++) instances.push(createDatabase(t.url, { poolMax: 2 }));
+  // The app's pool asks for `read committed` on its connections (issue #12). The distribution does
+  // not lean on that: these are left in `repeatable read`.
+  for (let i = 0; i < 3; i++) {
+    const instance = createDatabase(t.url, { poolMax: 2 });
+    const clients = [await instance.$client.connect(), await instance.$client.connect()];
+    for (const client of clients) {
+      await client.query("set default_transaction_isolation = 'repeatable read'");
+      client.release();
+    }
+    instances.push(instance);
+  }
 });
 afterAll(async () => {
   for (const instance of instances) await closeDatabase(instance);

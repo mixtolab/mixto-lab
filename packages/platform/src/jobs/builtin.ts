@@ -167,9 +167,6 @@ export async function housekeeping(
     .delete(jobRun)
     .where(and(eq(jobRun.status, "failed"), lt(jobRun.startedAt, before(RETENTION.failedRunsMs))))
     .returning({ id: jobRun.id });
-  const cacheEntries = cache ? await cache.prune() : 0;
-  const tempFiles = files?.prune ? await files.prune(before(RETENTION.tempFilesMs)) : 0;
-  const resultFiles = cache && files ? await pruneResultFiles(cache, files) : 0;
   // The abort signal reaches the batches: a run that the scheduler gave up as failed stops deleting
   // (ADR 0135).
   const pruneOptions = { ...(logger ? { logger } : {}), ...(signal ? { signal } : {}) };
@@ -177,6 +174,11 @@ export async function housekeeping(
   const agentCalls = await pruneAgentActivity(db, now);
   // The days that already ended leave their audit row (one per day and per workspace, ADR 0116).
   await closePruneDays(db, now, pruneOptions);
+  // The cache and the files go last: a cache that does not answer fails the run here, after what
+  // only needs the database is done (ADR 0346).
+  const cacheEntries = cache ? await cache.prune() : 0;
+  const tempFiles = files?.prune ? await files.prune(before(RETENTION.tempFilesMs)) : 0;
+  const resultFiles = cache && files ? await pruneResultFiles(cache, files) : 0;
   return {
     sessions: sessions.length,
     invitations: invitations.length,

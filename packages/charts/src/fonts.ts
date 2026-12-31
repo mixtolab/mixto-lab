@@ -10,7 +10,7 @@
  * and only then measured. That holds however late it arrives: the deadline only decides when to
  * stop waiting (ADR 0142).
  */
-import type { ChartHandle, ChartSettings } from "./chart";
+import type { ChartHandle, ChartSettings } from "./open";
 import { checkChartOption } from "./option";
 
 /** What is used of a `document.fonts` face. */

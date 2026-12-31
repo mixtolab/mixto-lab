@@ -37,3 +37,100 @@ declare module "echarts/lib/scale/Time.js" {
   const TimeScale: { prototype: TimeScaleInstance };
   export default TimeScale;
 }
+
+declare module "echarts/lib/util/number.js" {
+  export function parseDate(value: string | number | Date): Date;
+}
+
+declare module "echarts/lib/chart/bar/install.js" {
+  export const install: (registers: unknown) => void;
+}
+
+declare module "echarts/lib/chart/boxplot/install.js" {
+  export const install: (registers: unknown) => void;
+}
+
+declare module "echarts/lib/chart/funnel/install.js" {
+  export const install: (registers: unknown) => void;
+}
+
+declare module "echarts/lib/chart/heatmap/install.js" {
+  export const install: (registers: unknown) => void;
+}
+
+declare module "echarts/lib/chart/line/install.js" {
+  export const install: (registers: unknown) => void;
+}
+
+declare module "echarts/lib/chart/pie/install.js" {
+  export const install: (registers: unknown) => void;
+}
+
+declare module "echarts/lib/chart/radar/install.js" {
+  export const install: (registers: unknown) => void;
+}
+
+declare module "echarts/lib/chart/sankey/install.js" {
+  export const install: (registers: unknown) => void;
+}
+
+declare module "echarts/lib/chart/scatter/install.js" {
+  export const install: (registers: unknown) => void;
+}
+
+declare module "echarts/lib/chart/tree/install.js" {
+  export const install: (registers: unknown) => void;
+}
+
+declare module "echarts/lib/chart/treemap/install.js" {
+  export const install: (registers: unknown) => void;
+}
+
+declare module "echarts/lib/component/dataZoom/installDataZoomInside.js" {
+  export const install: (registers: unknown) => void;
+}
+
+declare module "echarts/lib/component/legend/installLegendPlain.js" {
+  export const install: (registers: unknown) => void;
+}
+
+declare module "echarts/lib/component/marker/installMarkArea.js" {
+  export const install: (registers: unknown) => void;
+}
+
+declare module "echarts/lib/component/marker/installMarkLine.js" {
+  export const install: (registers: unknown) => void;
+}
+
+declare module "echarts/lib/component/marker/installMarkPoint.js" {
+  export const install: (registers: unknown) => void;
+}
+
+declare module "echarts/lib/component/radar/install.js" {
+  export const install: (registers: unknown) => void;
+}
+
+declare module "echarts/lib/component/visualMap/installVisualMapContinuous.js" {
+  export const install: (registers: unknown) => void;
+}
+
+declare module "echarts/lib/component/aria/install.js" {
+  export const install: Extract<
+    Parameters<typeof import("echarts/core").use>[0],
+    (...args: never) => unknown
+  >;
+}
+
+declare module "echarts/lib/component/grid/install.js" {
+  export const install: Extract<
+    Parameters<typeof import("echarts/core").use>[0],
+    (...args: never) => unknown
+  >;
+}
+
+declare module "echarts/lib/component/tooltip/install.js" {
+  export const install: Extract<
+    Parameters<typeof import("echarts/core").use>[0],
+    (...args: never) => unknown
+  >;
+}

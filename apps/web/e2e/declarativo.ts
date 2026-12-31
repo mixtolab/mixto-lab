@@ -1,9 +1,9 @@
 /**
  * What is common to the declarative chart walkthroughs (task 16 of F2, ADR 0210): over the
  * sales-by-day dataset of the series widgets, a page with two valid specifications (a line with an
- * area and its marks; stacked bars) and two that cannot be drawn with what arrives (one layer too
- * many; a stack that mixes classes). The valid ones are drawn; the others say in their cell which
- * field fails and why, in the screen's language. Everything is made up.
+ * area and its marks; stacked bars), which are drawn in the screen's language. Two that cannot be
+ * drawn (one layer too many; a stack that mixes classes) are saved and refused on publishing (ADR
+ * 0347); what their cell would say is in `component.test.tsx`. Everything is made up.
  */
 import { createTranslator } from "next-intl";
 import { expect, type Page } from "./fixtures";
@@ -50,8 +50,8 @@ export const TITULOS = {
 } as const;
 
 /**
- * The page: on top the two valid ones, below the two that are not drawn. On desktop, six columns of
- * twelve each; on a phone, full width and one below another.
+ * The page: the two valid ones. On desktop, six columns of twelve each; on a phone, full width and
+ * one below another.
  */
 export const WIDGETS_DECLARATIVOS = [
   declarativo(
@@ -82,32 +82,42 @@ export const WIDGETS_DECLARATIVOS = [
     caja(6, 0, 6),
     caja(0, 3, 12),
   ),
-  declarativo(
-    "sobra",
-    TITULOS.sobra,
-    {
-      layers: [
-        { kind: "line", name: "Venta" },
-        { kind: "line", name: "Costo" },
-      ],
-    },
-    { shape: POR_DIA, slots: { axis: ["dia"], values: ["venta"] } },
-    caja(0, 3, 6),
-    caja(0, 6, 12),
-  ),
-  declarativo(
-    "mezcla",
-    TITULOS.mezcla,
-    {
-      layers: [
-        { kind: "area", name: "Venta", stack: "total" },
-        { kind: "bar", name: "Costo", stack: "total" },
-      ],
-    },
-    { shape: POR_REGION, slots: { axis: ["region"], values: ["venta", "costo"] } },
-    caja(6, 3, 6),
-    caja(0, 9, 12),
-  ),
+];
+
+/** Each with the problem that stops its page from being published. */
+const NO_SE_PUBLICAN = [
+  {
+    problem: { path: "/widgets/0/options/layers", reason: "layers_mismatch" },
+    widget: declarativo(
+      "sobra",
+      TITULOS.sobra,
+      {
+        layers: [
+          { kind: "line", name: "Venta" },
+          { kind: "line", name: "Costo" },
+        ],
+      },
+      { shape: POR_DIA, slots: { axis: ["dia"], values: ["venta"] } },
+      caja(0, 3, 6),
+      caja(0, 6, 12),
+    ),
+  },
+  {
+    problem: { path: "/widgets/0/options/layers/1/stack", reason: "mixed_stack" },
+    widget: declarativo(
+      "mezcla",
+      TITULOS.mezcla,
+      {
+        layers: [
+          { kind: "area", name: "Venta", stack: "total" },
+          { kind: "bar", name: "Costo", stack: "total" },
+        ],
+      },
+      { shape: POR_REGION, slots: { axis: ["region"], values: ["venta", "costo"] } },
+      caja(6, 3, 6),
+      caja(0, 9, 12),
+    ),
+  },
 ];
 
 /**
@@ -156,8 +166,7 @@ async function traductor(idioma: "es" | "en") {
 
 /**
  * The two valid ones are drawn with their legend and their numbers written with the workspace
- * language (`es`); the two invalid ones show the catalog's error state with the field and the why,
- * and do not draw.
+ * language (`es`).
  */
 export async function comprobarDeclarativos(page: Page, idioma: "es" | "en"): Promise<void> {
   const t = await traductor(idioma);
@@ -176,26 +185,14 @@ export async function comprobarDeclarativos(page: Page, idioma: "es" | "en"): Pr
   await expect.poll(() => resumen(page, TITULOS.linea)).toContain("19.600");
   await expect.poll(() => resumen(page, TITULOS.pila)).toContain("48.000");
   expect(await resumen(page, TITULOS.pila)).toContain("37.000");
-
-  for (const [titulo, cuerpo] of [
-    [TITULOS.sobra, t("problems.layers_mismatch", { field: "/layers", layers: 2, columns: 1 })],
-    [TITULOS.mezcla, t("problems.mixed_stack", { field: "/layers/1/stack", stack: "total" })],
-  ] as const) {
-    const caja = celda(page, titulo);
-    await caja.scrollIntoViewIfNeeded();
-    const aviso = caja.getByRole("alert");
-    await expect(aviso).toBeVisible();
-    await expect(aviso.getByText(t("problemTitle"), { exact: true })).toBeVisible();
-    await expect(aviso.getByText(cuerpo, { exact: true })).toBeVisible();
-    await expect(caja.locator("[data-chart]")).toHaveCount(0);
-  }
 }
 
 /**
  * What can never be drawn does not reach the viewer: a specification with a formatter (a library
- * function written as text) is saved as a draft with its problem, the path and the reason of the
- * page document, and publishing it is refused with the same problem (ADR 0157 and 0159: a draft
- * with problems is saved; publishing demands the whole page).
+ * function written as text), one with a layer too many and one with a stack that mixes classes are
+ * saved as drafts with their problem, the path and the reason of the page document, and publishing
+ * them is refused with the same problem (ADR 0157, 0159 and 0347: a draft with problems is saved;
+ * publishing demands the whole page).
  */
 export async function comprobarRechazoAlPublicar(page: Page, datasetId: string): Promise<void> {
   const [primero] = WIDGETS_DECLARATIVOS;
@@ -204,41 +201,47 @@ export async function comprobarRechazoAlPublicar(page: Page, datasetId: string):
     ...primero,
     options: { ...primero.options, formatter: "function (v) { return v; }" },
   };
-  const problema = expect.objectContaining({
-    path: "/widgets/0/options/formatter",
-    reason: "unknown_key",
-  });
-  const creada = await page.request.post(`/api/w/${ESPACIO.direccion}/pages`, {
-    data: {
-      name: "Página con formateador",
-      slug: "con-formateador",
-      document: {
-        schemaVersion: 1,
-        title: "Ventas de prueba",
-        datasets: { ventas: { id: datasetId } },
-        variables: {},
-        widgets: [conFormateador],
-      },
+  const casos = [
+    {
+      widget: conFormateador,
+      problem: { path: "/widgets/0/options/formatter", reason: "unknown_key" },
     },
-  });
-  expect(creada.status()).toBe(201);
-  const cuerpo = (await creada.json()) as {
-    page: { id: string };
-    version: { id: string };
-    check: { publishable: boolean; problems: unknown[] };
-  };
-  expect(cuerpo.check.publishable).toBe(false);
-  expect(cuerpo.check.problems).toContainEqual(problema);
-  const publicada = await page.request.post(
-    `/api/w/${ESPACIO.direccion}/pages/${cuerpo.page.id}/versions/${cuerpo.version.id}/publish`,
-    { data: {} },
-  );
-  expect(publicada.status()).toBe(400);
-  const negada = (await publicada.json()) as {
-    error: { details: { reason: string; problems: unknown[] } };
-  };
-  expect(negada.error.details.reason).toBe("page_not_publishable");
-  expect(negada.error.details.problems).toContainEqual(problema);
+    ...NO_SE_PUBLICAN,
+  ];
+  for (const [i, { widget, problem }] of casos.entries()) {
+    const problema = expect.objectContaining(problem);
+    const creada = await page.request.post(`/api/w/${ESPACIO.direccion}/pages`, {
+      data: {
+        name: `Página que no se publica ${i}`,
+        slug: `no-se-publica-${i}`,
+        document: {
+          schemaVersion: 1,
+          title: "Ventas de prueba",
+          datasets: { ventas: { id: datasetId } },
+          variables: {},
+          widgets: [widget],
+        },
+      },
+    });
+    expect(creada.status()).toBe(201);
+    const cuerpo = (await creada.json()) as {
+      page: { id: string };
+      version: { id: string };
+      check: { publishable: boolean; problems: unknown[] };
+    };
+    expect(cuerpo.check.publishable).toBe(false);
+    expect(cuerpo.check.problems).toContainEqual(problema);
+    const publicada = await page.request.post(
+      `/api/w/${ESPACIO.direccion}/pages/${cuerpo.page.id}/versions/${cuerpo.version.id}/publish`,
+      { data: {} },
+    );
+    expect(publicada.status()).toBe(400);
+    const negada = (await publicada.json()) as {
+      error: { details: { reason: string; problems: unknown[] } };
+    };
+    expect(negada.error.details.reason).toBe("page_not_publishable");
+    expect(negada.error.details.problems).toContainEqual(problema);
+  }
 }
 
 /** Saves a capture in the folder `CAPTURAS_DEL_DECLARATIVO` says, if there is one. */

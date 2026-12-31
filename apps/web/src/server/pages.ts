@@ -864,6 +864,25 @@ export interface SavedPageVersion {
   check: PageCheck;
 }
 
+/**
+ * The first address not used by a live page of the workspace: `base`, or `base` with a number. It
+ * reserves nothing: whoever saves with it can still find it taken.
+ */
+export async function freePageSlug(
+  db: DatabaseExecutor,
+  workspaceId: string,
+  base: string,
+): Promise<string> {
+  const live = await db
+    .select({ slug: page.slug })
+    .from(page)
+    .where(and(eq(page.workspaceId, workspaceId), isNull(page.deletedAt)));
+  const taken = new Set(live.map((each) => each.slug));
+  let slug = base;
+  for (let n = 2; taken.has(slug); n += 1) slug = numberedSlug(base, n);
+  return slug;
+}
+
 /** Creates a page with its first version, unpublished. */
 export async function createPage(
   deps: PageDeps,
@@ -1177,13 +1196,7 @@ async function restoreRow(
     const { value } = pageDocument.parse(published.document);
     await assertReadsReferences(tx, current, row.workspaceId, value);
   }
-  const live = await tx
-    .select({ slug: page.slug })
-    .from(page)
-    .where(and(eq(page.workspaceId, row.workspaceId), isNull(page.deletedAt)));
-  const taken = new Set(live.map((each) => each.slug));
-  let slug = row.slug;
-  for (let n = 2; taken.has(slug); n += 1) slug = numberedSlug(row.slug, n);
+  const slug = await freePageSlug(tx, row.workspaceId, row.slug);
   await tx
     .update(page)
     .set({ deletedAt: null, slug, updatedAt: new Date() })

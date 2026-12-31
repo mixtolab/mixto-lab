@@ -1,6 +1,13 @@
-import { PAGE_SLUG_MAX_LENGTH, PAGE_SLUG_PATTERN } from "@mixto/core";
+import {
+  PAGE_FOLDER_MAX_LENGTH,
+  PAGE_NOTE_MAX_LENGTH,
+  PAGE_SLUG_MAX_LENGTH,
+  PAGE_SLUG_PATTERN,
+  PAGE_TITLE_NAME_MAX_LENGTH,
+} from "@mixto/core";
 import { defineTool, openValue, toolError } from "@mixto/tools";
 import { z } from "zod";
+import { slugFromName } from "../../../lib/page-editor/document";
 import {
   checkOutput,
   checkReply,
@@ -8,13 +15,12 @@ import {
   explainInvalidPage,
   pageDeps,
   reasonOf,
-  slugFrom,
 } from "../../agent-door/drafting";
 import type { AgentToolServices } from "../../agent-door/services";
-import { createPage } from "../../pages";
+import { createPage, freePageSlug } from "../../pages";
 
 /**
- * How many addresses are tried when the one derived from the name is already used by another page.
+ * How many times a free address is looked up again when another page takes it first.
  */
 const SLUG_TRIES = 20;
 
@@ -31,7 +37,11 @@ export const tool = defineTool<AgentToolServices>()({
     list: null,
   },
   input: z.strictObject({
-    name: z.string().min(1).max(200).describe("The name people see in the page list."),
+    name: z
+      .string()
+      .min(1)
+      .max(PAGE_TITLE_NAME_MAX_LENGTH)
+      .describe("The name people see in the page list."),
     document: openValue("The whole page document. See get_page_schema."),
     slug: z
       .string()
@@ -43,10 +53,14 @@ export const tool = defineTool<AgentToolServices>()({
       .optional(),
     folder: z
       .string()
-      .max(300)
+      .max(PAGE_FOLDER_MAX_LENGTH)
       .describe("The folder of the page list. Without it, none.")
       .optional(),
-    note: z.string().max(500).describe("A note for the people who review the draft.").optional(),
+    note: z
+      .string()
+      .max(PAGE_NOTE_MAX_LENGTH)
+      .describe("A note for the people who review the draft.")
+      .optional(),
   }),
   output: z.strictObject({
     page: z.strictObject({
@@ -63,10 +77,9 @@ export const tool = defineTool<AgentToolServices>()({
   }),
   async run({ name, document, slug, folder, note }, { actor, services, signal }) {
     const deps = pageDeps(services);
-    const derived = slug === undefined ? slugFrom(name, PAGE_SLUG_MAX_LENGTH - 4) : null;
-    for (let attempt = 1; attempt <= (derived === null ? 1 : SLUG_TRIES); attempt += 1) {
-      const wanted = slug ?? (attempt === 1 ? derived : `${derived}-${attempt}`);
-      if (wanted === null) break;
+    const base = slugFromName(name) || "page";
+    let wanted = slug ?? base;
+    for (let attempt = 1; attempt <= SLUG_TRIES; attempt += 1) {
       try {
         const saved = await createPage(deps, actor, {
           workspaceId: actor.workspaceId,
@@ -94,11 +107,12 @@ export const tool = defineTool<AgentToolServices>()({
             hint: "Choose another slug, or leave it out so one is made from the name.",
           });
         }
+        wanted = await freePageSlug(services.db, actor.workspaceId, base);
       }
     }
-    throw toolError("conflict", "Every address made from that name is taken", {
+    throw toolError("conflict", "Other pages keep taking the address made from that name", {
       reason: "slug_taken",
-      hint: "Send a slug of your own.",
+      hint: "Call the tool again, or send a slug of your own.",
     });
   },
 });

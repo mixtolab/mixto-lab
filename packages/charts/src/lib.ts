@@ -1,33 +1,9 @@
 /// <reference path="./lang.d.ts" />
 /**
- * What the layer uses of the library, registered by modules: the app only loads this. A new module
- * brings default colors of its own, so it goes in with its case in `drawn.test.ts`.
+ * What every chart uses of the library, and what the layer adds to it. The series types and the
+ * pieces that only some charts have are in `modules.ts`, which loads them on demand (ADR 0350).
  */
-import {
-  BarChart,
-  BoxplotChart,
-  FunnelChart,
-  HeatmapChart,
-  LineChart,
-  PieChart,
-  RadarChart,
-  SankeyChart,
-  ScatterChart,
-  TreeChart,
-  TreemapChart,
-} from "echarts/charts";
-import {
-  AriaComponent,
-  DataZoomInsideComponent,
-  GridComponent,
-  LegendPlainComponent,
-  MarkAreaComponent,
-  MarkLineComponent,
-  MarkPointComponent,
-  RadarComponent,
-  TooltipComponent,
-  VisualMapContinuousComponent,
-} from "echarts/components";
+
 import {
   env,
   format,
@@ -42,10 +18,14 @@ import {
 } from "echarts/core";
 import { LabelLayout } from "echarts/features";
 import langES from "echarts/i18n/langES-obj.js";
+import { install as AriaComponent } from "echarts/lib/component/aria/install.js";
+import { install as GridComponent } from "echarts/lib/component/grid/install.js";
+import { install as TooltipComponent } from "echarts/lib/component/tooltip/install.js";
 import { CanvasRenderer } from "echarts/renderers";
 import { airBars, type BarAirModels } from "./bar-air";
 import { type PieceModels, shadeBars } from "./bar-pieces";
 import { type BarShapeModels, roundBarEnds } from "./bar-shape";
+import { keepLegendRoom, type RoomBox, type RoomModels } from "./legend-room";
 import { type CurveModels, type CurveViews, curveLines } from "./line-curve";
 import { type LineAreaModels, type LineEndModels, showLineEnds, softenLineAreas } from "./line-end";
 import { keepLineColors, type LineModels } from "./line-highlight";
@@ -65,29 +45,11 @@ import {
 import "./time-scale";
 import "./tooltip-font";
 
+// What every chart needs. The rest is loaded when an option asks for it (`modules.ts`).
 use([
-  BarChart,
-  BoxplotChart,
-  FunnelChart,
-  HeatmapChart,
-  LineChart,
-  PieChart,
-  RadarChart,
-  SankeyChart,
-  ScatterChart,
-  TreeChart,
-  TreemapChart,
   AriaComponent,
-  DataZoomInsideComponent,
   GridComponent,
-  LegendPlainComponent,
-  // The marks over a series: reference lines, bands and annotations (ADR 0194).
-  MarkAreaComponent,
-  MarkLineComponent,
-  MarkPointComponent,
-  RadarComponent,
   TooltipComponent,
-  VisualMapContinuousComponent,
   // What pushes apart two labels (`labelLayout`). `echarts/core` registers it on loading, but its
   // package does not declare that effect and a bundler drops it: the app was left without it.
   LabelLayout,
@@ -95,18 +57,16 @@ use([
   CanvasRenderer,
 ]);
 registerLocale("ES", langES);
+/** Behind the color encoding of a visual map, however late that module arrives. */
+const AFTER_ENCODING = PRIORITY.VISUAL.COMPONENT + 0.5;
 // Right before the library hands out the series colors.
 registerVisual(PRIORITY.VISUAL.GLOBAL - 1, (models: unknown) =>
   colorSeriesByPlace(models as PaletteModels),
 );
 // After the library hands out the colors and before it builds the pieces.
-registerVisual(PRIORITY.VISUAL.COMPONENT, (models: unknown) =>
-  keepLineColors(models as LineModels),
-);
+registerVisual(AFTER_ENCODING, (models: unknown) => keepLineColors(models as LineModels));
 
-registerVisual(PRIORITY.VISUAL.COMPONENT, (models: unknown) =>
-  paintSankeyNodes(models as ColorModels),
-);
+registerVisual(AFTER_ENCODING, (models: unknown) => paintSankeyNodes(models as ColorModels));
 // The radar hands out a color per figure, and that happens later than the handout per series.
 registerVisual(PRIORITY.VISUAL.CHART_ITEM + 1, (models: unknown) =>
   keepRadarColors(models as ColorModels),
@@ -117,15 +77,11 @@ registerLayout(PRIORITY.VISUAL.PROGRESSIVE_LAYOUT + 1, (models: unknown) =>
   airBars(models as BarAirModels),
 );
 // The tip of each bar, according to where it grows.
-registerVisual(PRIORITY.VISUAL.COMPONENT, (models: unknown) =>
-  roundBarEnds(models as BarShapeModels),
-);
+registerVisual(AFTER_ENCODING, (models: unknown) => roundBarEnds(models as BarShapeModels));
 // How strong each bar measured against something is, once its color is known.
-registerVisual(PRIORITY.VISUAL.COMPONENT, (models: unknown) => shadeBars(models as PieceModels));
+registerVisual(AFTER_ENCODING, (models: unknown) => shadeBars(models as PieceModels));
 // The fill under a line, on the series that asked for it.
-registerVisual(PRIORITY.VISUAL.COMPONENT, (models: unknown) =>
-  softenLineAreas(models as LineAreaModels),
-);
+registerVisual(AFTER_ENCODING, (models: unknown) => softenLineAreas(models as LineAreaModels));
 // Of the points of a line only the last is seen: it goes after the handout of color per point.
 registerVisual(PRIORITY.VISUAL.CHART_ITEM + 1, (models: unknown) =>
   showLineEnds(models as LineEndModels),
@@ -145,6 +101,11 @@ registerVisual(PRIORITY.VISUAL.ARIA + 1, (models: unknown) =>
 // Once the pieces of the lines are there and before they are painted.
 registerUpdateLifecycle("series:afterupdate", (models: unknown, views: unknown) =>
   curveLines(models as CurveModels<unknown>, views as CurveViews<unknown>),
+);
+
+// Once the grid exists and before it is laid out: the drawing leaves room for the library legend.
+registerUpdateLifecycle("coordsys:aftercreate", (models: unknown, box: unknown) =>
+  keepLegendRoom(models as RoomModels, box as RoomBox, textWidth),
 );
 
 /** How wide a text is with that font (`"12px Geist"`), measured as the drawing measures it. */

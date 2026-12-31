@@ -6,10 +6,10 @@ import {
   DATASET_NAME_MAX_LENGTH,
 } from "@mixto/core";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
 import { inputClass } from "@/components/forms/field";
 import { buttonPrimary } from "@/components/state-panel";
 import type { ConnectionChoiceDto, DatasetSummaryDto } from "@/lib/dataset-api";
+import { type TabDraftState, useTabDraft } from "@/lib/use-tab-draft";
 
 export interface DetailsChange {
   name: string;
@@ -19,34 +19,56 @@ export interface DetailsChange {
   connectionId?: string;
 }
 
+/** What is typed in the form: the texts as they are in their fields. */
+export interface DetailsFields {
+  name: string;
+  description: string;
+  folder: string;
+  connectionId: string | null;
+}
+
+const fieldsOf = (dataset: DatasetSummaryDto): DetailsFields => ({
+  name: dataset.name,
+  description: dataset.description ?? "",
+  folder: dataset.folder ?? "",
+  connectionId: dataset.connectionId,
+});
+
+const changeOf = ({ name, description, folder, connectionId }: DetailsFields): DetailsChange => ({
+  name,
+  description: description.trim() === "" ? null : description,
+  folder: folder.trim() === "" ? null : folder,
+  ...(connectionId === null ? {} : { connectionId }),
+});
+
 /** Name, description, folder and connection of the dataset. */
 export function DetailsForm({
   dataset,
   connections,
   busy,
   onSave,
+  draft,
 }: {
   dataset: DatasetSummaryDto;
   connections: ConnectionChoiceDto[];
   busy: boolean;
-  onSave: (change: DetailsChange) => void;
+  /** Answers whether it was saved. */
+  onSave: (change: DetailsChange) => Promise<boolean>;
+  draft?: TabDraftState<DetailsFields>;
 }) {
   const t = useTranslations("datasets.details");
-  const [name, setName] = useState(dataset.name);
-  const [description, setDescription] = useState(dataset.description ?? "");
-  const [folder, setFolder] = useState(dataset.folder ?? "");
-  const [connectionId, setConnectionId] = useState(dataset.connectionId);
+  const stored = fieldsOf(dataset);
+  const tab = useTabDraft(stored, draft, changeOf);
+  const form = tab.form ?? stored;
+  const { name, description, folder, connectionId } = form;
 
   return (
     <form
       className="flex max-w-xl flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
-        onSave({
-          name,
-          description: description.trim() === "" ? null : description,
-          folder: folder.trim() === "" ? null : folder,
-          ...(connectionId === null ? {} : { connectionId }),
+        void onSave(changeOf(form)).then((done) => {
+          if (done) tab.saved(form);
         });
       }}
     >
@@ -58,7 +80,7 @@ export function DetailsForm({
           id="details-name"
           value={name}
           maxLength={DATASET_NAME_MAX_LENGTH}
-          onChange={(e) => setName(e.target.value)}
+          onChange={(e) => tab.change({ name: e.target.value })}
           className={inputClass}
         />
       </div>
@@ -71,7 +93,7 @@ export function DetailsForm({
           rows={3}
           value={description}
           maxLength={DATASET_DESCRIPTION_MAX_LENGTH}
-          onChange={(e) => setDescription(e.target.value)}
+          onChange={(e) => tab.change({ description: e.target.value })}
           className={`${inputClass} h-auto py-2`}
         />
       </div>
@@ -82,7 +104,7 @@ export function DetailsForm({
         <input
           id="details-folder"
           value={folder}
-          onChange={(e) => setFolder(e.target.value)}
+          onChange={(e) => tab.change({ folder: e.target.value })}
           aria-describedby="details-folder-hint"
           className={inputClass}
         />
@@ -100,7 +122,7 @@ export function DetailsForm({
           <select
             id="details-connection"
             value={connectionId}
-            onChange={(e) => setConnectionId(e.target.value)}
+            onChange={(e) => tab.change({ connectionId: e.target.value })}
             className={inputClass}
           >
             {connections.map((c) => (

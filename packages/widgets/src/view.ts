@@ -374,7 +374,9 @@ export function preparePageWidgets(raw: unknown, registry: WidgetRegistry): Prep
     if (i >= 0 && !broken.has(i)) broken.set(i, reasonOf(reason));
   };
 
-  const first = checkWidgets(base.page, raw, registry, failed);
+  // The rules of what can be drawn stay out: the component says in its cell what fails (ADR 0347).
+  const asDrawn = { drawingRules: false };
+  const first = checkWidgets(base.page, raw, registry, failed, asDrawn);
   for (const found of first.problems) mark(found.path, found.reason);
 
   // Convert what is in an earlier version. A conversion that leaves the page invalid is discarded
@@ -405,7 +407,7 @@ export function preparePageWidgets(raw: unknown, registry: WidgetRegistry): Prep
     const again = validatePage(converted);
     let found: readonly { readonly path: string }[];
     if (again.ok) {
-      const second = checkWidgets(again.page, converted, registry, failed);
+      const second = checkWidgets(again.page, converted, registry, failed, asDrawn);
       const stale = second.resolved.flatMap((r, i) =>
         r && r.typeVersion !== r.definition.manifest.version ? [{ path: `/widgets/${i}` }] : [],
       );

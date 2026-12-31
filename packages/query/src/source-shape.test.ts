@@ -7,8 +7,9 @@ import type { CommonType } from "@mixto/connectors";
 import { AppError, isAppError } from "@mixto/core";
 import { parseFormula } from "@mixto/core/formula";
 import { describe, expect, it } from "vitest";
+import type { PushdownQuery } from "./pushdown";
 import { type ShapeContext, type ShapeRequest, shapeResult } from "./shape";
-import { shapeInSource } from "./source-shape";
+import { type SourceShapeInput, shapeInSource } from "./source-shape";
 
 const CONTEXT: ShapeContext = {
   timezone: "UTC",
@@ -117,5 +118,103 @@ describe("la fila del resto en una fuente que admite pocos valores (ADR 0287)", 
   it("cualquier otra falla sale tal cual", async () => {
     const other = new Error("otra cosa");
     expect(await asked(other)).toBe(other);
+  });
+});
+
+describe("a minimum of rows without a requested order (ADR 0282)", () => {
+  // By year: the source answers in its own order, which could follow a value that is not delivered.
+  const request = (limit?: number): ShapeRequest => ({
+    shape: {
+      groupBy: ["anio"],
+      measures: [{ name: "filas", agg: "count_rows" as const }],
+      ...(limit === undefined ? {} : { limit: { count: limit, rest: false } }),
+    },
+    slots: { x: ["anio"], y: ["filas"] },
+    minimum: { rows: 2, groupRows: "filas", valueRows: {}, whole: false },
+  });
+
+  async function asked(
+    type: "integer" | "text",
+    limit: number | undefined,
+    answer: (query: PushdownQuery) => Awaited<ReturnType<SourceShapeInput["run"]>>,
+  ) {
+    const queries: PushdownQuery[] = [];
+    const prepared = await shapeInSource({
+      columns: [{ name: "anio", type }],
+      datetimeKinds: {},
+      request: request(limit),
+      context: CONTEXT,
+      run: async (query) => {
+        queries.push(query);
+        return answer(query);
+      },
+      shape: async (input, one) => shapeResult(input, one, CONTEXT),
+    });
+    return { queries, rows: shapeResult(prepared.input, prepared.request, CONTEXT).rows };
+  }
+
+  const year = (type: "integer" | "text", at: number) => (type === "text" ? `a${at}` : 2000 + at);
+
+  it.each<["integer" | "text"]>([["integer"], ["text"]])(
+    "does not ask for the arrival order when everything fits, with %s keys",
+    async (type) => {
+      const { queries, rows } = await asked(type, undefined, () => ({
+        rows: [
+          [year(type, 3), 5],
+          [year(type, 1), 2],
+          [year(type, 2), 1],
+        ],
+        truncated: false,
+      }));
+      expect(queries.map((query) => query.keepOrder)).toEqual([false]);
+      // The group under the minimum is out and the rest goes by its keys.
+      expect(rows).toEqual([
+        [year(type, 1), 2],
+        [year(type, 3), 5],
+      ]);
+    },
+  );
+
+  it("gives no rows for no rows, and one for one", async () => {
+    const none = await asked("integer", undefined, () => ({ rows: [], truncated: false }));
+    expect(none.rows).toEqual([]);
+    const one = await asked("integer", undefined, () => ({
+      rows: [[2001, 2]],
+      truncated: false,
+    }));
+    expect(one.rows).toEqual([[2001, 2]]);
+  });
+
+  it("cuts by the keys at the source when not all the groups fit", async () => {
+    const { queries, rows } = await asked("integer", 2, (query) => {
+      if (query.minimum?.countsBelow) return { rows: [[1]], truncated: false };
+      if (query.top === undefined) return { rows: [], truncated: true };
+      // The last column is how many groups there are.
+      return {
+        rows: [
+          [2001, 4, 3],
+          [2002, 3, 3],
+        ],
+        truncated: false,
+      };
+    });
+    const cut = queries.find((query) => query.top !== undefined);
+    expect(cut).toMatchObject({
+      top: 2,
+      keepOrder: false,
+      order: [{ output: "key", index: 0, direction: "asc" }],
+      minimum: { rows: 2 },
+    });
+    expect(queries.every((query) => query.keepOrder === false)).toBe(true);
+    expect(rows).toEqual([
+      [2001, 4],
+      [2002, 3],
+    ]);
+  });
+
+  it("cannot cut by a text key, which the source orders its own way", async () => {
+    await expect(asked("text", 2, () => ({ rows: [], truncated: true }))).rejects.toMatchObject({
+      details: { cause: "order_not_in_source" },
+    });
   });
 });

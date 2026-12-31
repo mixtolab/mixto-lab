@@ -29,8 +29,18 @@ export const MAX_MARK_LABEL = 40;
 export const REFERENCE_KINDS = ["value", "average", "median", "min", "max"] as const;
 export type ReferenceKind = (typeof REFERENCE_KINDS)[number];
 
-/** A reference line on the value axis (a goal, an average). */
-export interface ReferenceLine {
+/** The two value axes of a chart that has two: the mark of the left one says nothing. */
+export const MARK_SIDES = ["left", "right"] as const;
+
+/** The value axis a line or a band is measured on, when it is not the first one (ADR 0348). */
+export interface OnAxis {
+  readonly axis?: 1 | undefined;
+}
+
+const onAxis = (given: unknown): OnAxis => (option(given, "axis") === "right" ? { axis: 1 } : {});
+
+/** A reference line on a value axis (a goal, an average). */
+export interface ReferenceLine extends OnAxis {
   readonly label: string;
   readonly kind: ReferenceKind;
   /** The value, only with `kind: "value"`. */
@@ -38,7 +48,7 @@ export interface ReferenceLine {
 }
 
 /** A band on the value axis: a healthy range, an alert zone. */
-export interface ValueBand {
+export interface ValueBand extends OnAxis {
   readonly label: string;
   readonly from: number;
   readonly to: number;
@@ -85,12 +95,15 @@ export function readMarks(options: unknown): Marks {
     const kind = choice(REFERENCE_KINDS, option(given, "kind"), "value");
     const value = finite(option(given, "value"));
     if (kind === "value" && value === null) return [];
-    return [{ label: text(option(given, "label")), kind, value: kind === "value" ? value : null }];
+    const label = text(option(given, "label"));
+    return [{ label, kind, value: kind === "value" ? value : null, ...onAxis(given) }];
   });
   const valueBands = listOf(option(options, "valueBands")).flatMap((given) => {
     const from = finite(option(given, "from"));
     const to = finite(option(given, "to"));
-    return from === null || to === null ? [] : [{ label: text(option(given, "label")), from, to }];
+    return from === null || to === null
+      ? []
+      : [{ label: text(option(given, "label")), from, to, ...onAxis(given) }];
   });
   const periodBands = listOf(option(options, "periodBands")).flatMap((given) => {
     const from = option(given, "from");
@@ -613,14 +626,14 @@ export function seriesOption(
     }
   });
 
-  const first = firstOnAxis.get(0) ?? 0;
-  const valuesOfFirst = () => {
-    const part = parts[first];
+  const valuesOf = (order: number) => {
+    const part = parts[order];
     const values = part ? pointsOf(at(result, part.slot, part.position)) : [];
     return values.filter((value, row): value is number => value !== null && row !== restAt);
   };
   addMarks(series, plan, {
-    first,
+    first: firstOnAxis.get(0) ?? 0,
+    second: firstOnAxis.get(1) ?? null,
     keyOf: (raw) => {
       const index = keys.findIndex((key) => written(key) === raw);
       return index < 0 ? null : xOf(index);
@@ -633,7 +646,7 @@ export function seriesOption(
     },
     seriesAt: (order) => placed[order] ?? -1,
     // All the others together are not one more of those an average is of.
-    values: restAt === null ? null : valuesOfFirst(),
+    valuesOf: restAt === null ? null : valuesOf,
   });
 
   const categoryAxisOption = time
@@ -766,12 +779,14 @@ const DEFAULT_SERIES_FORM: ValueForm = { format: "auto", decimals: null, abbrevi
 interface MarkPlace {
   /** The part the lines and bands go on: the first of the left axis. */
   readonly first: number;
+  /** The part those of the right axis go on: its first; `null` if nothing is drawn on it. */
+  readonly second: number | null;
   /** The axis value of a row, by how the person writes it; `null` if there is no such row. */
   readonly keyOf: (raw: string) => unknown;
   readonly valueOf: (order: number, raw: string) => number | null;
   readonly seriesAt: (order: number) => number;
-  /** What a calculated line is of, when it is not all that is drawn. */
-  readonly values: readonly number[] | null;
+  /** What a calculated line of a part is of, when it is not all that is drawn. */
+  readonly valuesOf: ((order: number) => readonly number[]) | null;
 }
 
 /** What a reference line is worth when it comes from the values; `null` without any. */
@@ -801,30 +816,41 @@ function addMarks(series: DrawnSeries[], plan: SeriesPlan, place: MarkPlace): vo
   const valueKey = horizontal ? "xAxis" : "yAxis";
   const categoryKey = horizontal ? "yAxis" : "xAxis";
   const named = (label: string) => (label === "" ? {} : { name: label });
-  const lines = marks.references.flatMap((line): Record<string, unknown>[] => {
-    if (line.kind === "value") {
-      return [{ ...named(line.label), [valueKey]: line.value, valueIs: "entered" }];
-    }
-    if (place.values === null) return [{ ...named(line.label), type: line.kind }];
-    const value = referenceOf(line.kind, place.values);
-    return value === null ? [] : [{ ...named(line.label), [valueKey]: value, valueIs: "computed" }];
+  /** The lines and bands measured on one axis go on its series: the library takes its scale. */
+  const put = (order: number, axis: 1 | undefined, periods: readonly unknown[]) => {
+    const lines = marks.references
+      .filter((line) => line.axis === axis)
+      .flatMap((line): Record<string, unknown>[] => {
+        const name = named(line.label);
+        if (line.kind === "value") return [{ ...name, [valueKey]: line.value, valueIs: "entered" }];
+        if (place.valuesOf === null) return [{ ...name, type: line.kind }];
+        const value = referenceOf(line.kind, place.valuesOf(order));
+        return value === null ? [] : [{ ...name, [valueKey]: value, valueIs: "computed" }];
+      });
+    const areas = [
+      ...marks.valueBands
+        .filter((band) => band.axis === axis)
+        .map((band) => [
+          { ...named(band.label), [valueKey]: Math.min(band.from, band.to) },
+          { [valueKey]: Math.max(band.from, band.to) },
+        ]),
+      ...periods,
+    ];
+    const target = series[place.seriesAt(order)];
+    if (target && lines.length > 0) target.markLine = { data: lines };
+    if (target && areas.length > 0) target.markArea = { data: areas };
+  };
+  // A band over the categories belongs to no value axis: it goes with those of the first.
+  const periods = marks.periodBands.flatMap((band) => {
+    const from = place.keyOf(band.from);
+    const to = place.keyOf(band.to);
+    return from === null || to === null
+      ? []
+      : [[{ ...named(band.label), [categoryKey]: from }, { [categoryKey]: to }]];
   });
-  const areas = [
-    ...marks.valueBands.map((band) => [
-      { ...named(band.label), [valueKey]: Math.min(band.from, band.to) },
-      { [valueKey]: Math.max(band.from, band.to) },
-    ]),
-    ...marks.periodBands.flatMap((band) => {
-      const from = place.keyOf(band.from);
-      const to = place.keyOf(band.to);
-      return from === null || to === null
-        ? []
-        : [[{ ...named(band.label), [categoryKey]: from }, { [categoryKey]: to }]];
-    }),
-  ];
-  const target = series[place.seriesAt(place.first)];
-  if (target && lines.length > 0) target.markLine = { data: lines };
-  if (target && areas.length > 0) target.markArea = { data: areas };
+  put(place.first, undefined, periods);
+  // Without a series on the right axis there is no scale to measure them on: they are not drawn.
+  if (place.second !== null) put(place.second, 1, []);
   const points = new Map<number, Record<string, unknown>[]>();
   for (const note of marks.annotations) {
     const key = place.keyOf(note.at);
