@@ -10,6 +10,7 @@ import { buttonPrimary, buttonSecondary } from "@/components/state-panel";
 import { StatusChip } from "@/components/status-chip";
 import { tabItemClass } from "@/components/tabs";
 import type { Messages } from "@/i18n/messages";
+import type { PolicyFormState, StaleFormState } from "@/lib/cache-policy-form";
 import { createCatalogLookup } from "@/lib/catalog-client";
 import { createDataAccessClient } from "@/lib/data-access-client";
 import { type AccessDraft, EMPTY_ACCESS_DRAFT, unsavedClasses } from "@/lib/data-access-form";
@@ -39,12 +40,14 @@ import {
   type RunInputs,
   undeclaredParameters,
 } from "@/lib/parameter-form";
+import type { SavedFormState } from "@/lib/saved-form";
 import { helpText } from "@/lib/source-help";
+import { noDraft, type TabDraft } from "@/lib/tab-draft";
 import { AccessPanel } from "./access-panel";
 import { CachePolicyForm } from "./cache-policy-form";
 import { ColumnsPanel } from "./columns-panel";
 import { DateReview, withDateUnit } from "./date-unit";
-import { DetailsForm } from "./details-form";
+import { type DetailsFields, DetailsForm } from "./details-form";
 import {
   EstimateNotice,
   type EstimateState,
@@ -213,8 +216,20 @@ export function DatasetEditor({
     () => unsavedClasses(accessDraft, definition.columns),
     [accessDraft, definition.columns],
   );
-  /** Something would be lost on leaving the page: of the draft or of the column classes. */
-  const unsaved = localDirty || accessUnsaved > 0;
+  // What is typed and not saved in the tabs that save on their own (ADR 0340). Like the access
+  // draft, it lives here.
+  const detailsDraft = useState<TabDraft<DetailsFields>>(noDraft);
+  const policyDraft = useState<TabDraft<PolicyFormState>>(noDraft);
+  const staleCacheDraft = useState<TabDraft<StaleFormState>>(noDraft);
+  const savedCopyDraft = useState<TabDraft<SavedFormState>>(noDraft);
+  const unsavedTabs: Partial<Record<EditorTab, boolean>> = {
+    [ACCESS_TAB]: accessUnsaved > 0,
+    cache: policyDraft[0].unsaved || staleCacheDraft[0].unsaved,
+    saved: savedCopyDraft[0].unsaved,
+    details: detailsDraft[0].unsaved,
+  };
+  /** Something would be lost on leaving the page: of the query draft or of a tab. */
+  const unsaved = localDirty || Object.values(unsavedTabs).some(Boolean);
   const problems = useMemo(() => definitionProblems(definition), [definition]);
   const definitionValid = problems.length === 0;
   const undeclared = useMemo(
@@ -510,13 +525,17 @@ export function DatasetEditor({
     else void restore(version, false);
   };
 
-  const onSaveDetails = (change: Parameters<typeof client.update>[1]) =>
-    guarded(async () => {
+  const onSaveDetails = async (change: Parameters<typeof client.update>[1]) => {
+    let done = false;
+    await guarded(async () => {
       const response = await client.update(datasetId, change);
       if (!response.ok) return fail(response);
       setDataset(response.value);
       setNotice({ kind: "ok", key: "detailsSaved" });
+      done = true;
     });
+    return done;
+  };
 
   const reload = () => {
     window.location.reload();
@@ -969,7 +988,7 @@ export function DatasetEditor({
                   className={tabItemClass(selected)}
                 >
                   {id === ACCESS_TAB ? t("access.tab") : t(`tabs.${id}`)}
-                  {id === ACCESS_TAB && accessUnsaved > 0 ? (
+                  {unsavedTabs[id] ? (
                     // It is seen from any tab: what was chosen is still there and still has to be
                     // saved.
                     <span className="ml-2">
@@ -1099,7 +1118,12 @@ export function DatasetEditor({
           ) : null}
           {tab === "cache" ? (
             <div className="flex flex-col gap-8">
-              <CachePolicyForm client={client} datasetId={datasetId} />
+              <CachePolicyForm
+                client={client}
+                datasetId={datasetId}
+                policyDraft={policyDraft}
+                staleDraft={staleCacheDraft}
+              />
               <CacheInfo last={last} />
             </div>
           ) : null}
@@ -1110,6 +1134,7 @@ export function DatasetEditor({
               chain={chain}
               derived={derived}
               onSettingsSaved={() => setSavedChanges((count) => count + 1)}
+              draft={savedCopyDraft}
             />
           ) : null}
           {tab === "runs" ? (
@@ -1139,7 +1164,8 @@ export function DatasetEditor({
               dataset={dataset}
               connections={connections}
               busy={busy}
-              onSave={(change) => void onSaveDetails(change)}
+              onSave={onSaveDetails}
+              draft={detailsDraft}
             />
           ) : null}
         </div>

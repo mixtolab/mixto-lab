@@ -18,6 +18,7 @@ import {
   staleNotices,
 } from "@/lib/cache-policy-form";
 import { type DatasetClient, type ErrorKey, errorKey } from "@/lib/dataset-client";
+import { type TabDraftState, useTabDraft } from "@/lib/use-tab-draft";
 
 /**
  * The cache policy of the dataset: which one rules today and where it comes from, and the form to
@@ -26,20 +27,22 @@ import { type DatasetClient, type ErrorKey, errorKey } from "@/lib/dataset-clien
 export function CachePolicyForm({
   client,
   datasetId,
+  policyDraft,
+  staleDraft,
 }: {
   client: DatasetClient;
   datasetId: string;
+  policyDraft?: TabDraftState<PolicyFormState>;
+  staleDraft?: TabDraftState<StaleFormState>;
 }) {
   const t = useTranslations("datasets.cache.policy");
   const errors = useTranslations("datasets.errors");
   const [settings, setSettings] = useState<CacheSettingsDto | null>(null);
-  const [form, setForm] = useState<PolicyFormState>(() => policyFormOf(null));
   const [state, setState] = useState<
     { kind: "loading" } | { kind: "idle" } | { kind: "saved" } | { kind: "error"; key: ErrorKey }
   >({ kind: "loading" });
   const [saving, setSaving] = useState(false);
   const [prewarmSaved, setPrewarmSaved] = useState(false);
-  const [staleForm, setStaleForm] = useState<StaleFormState>(() => staleFormOf(null));
   const [staleState, setStaleState] = useState<"idle" | "saving" | "saved">("idle");
   const staleT = useTranslations("datasets.cache.stale");
 
@@ -49,8 +52,6 @@ export function CachePolicyForm({
       if (!live) return;
       if (!result.ok) return setState({ kind: "error", key: errorKey(result) });
       setSettings(result.value);
-      setForm(policyFormOf(result.value.own));
-      setStaleForm(staleFormOf(result.value.stale?.seconds ?? null));
       setState({ kind: "idle" });
     });
     return () => {
@@ -60,6 +61,14 @@ export function CachePolicyForm({
 
   const summarize = usePolicySummary();
 
+  const policy = useTabDraft(settings && policyFormOf(settings.own), policyDraft, policyFromForm);
+  const form = policy.form ?? policyFormOf(null);
+  const stale = useTabDraft(
+    settings && staleFormOf(settings.stale?.seconds ?? null),
+    staleDraft,
+    staleFromForm,
+  );
+  const staleForm = stale.form ?? staleFormOf(null);
   const next = policyFromForm(form);
 
   return (
@@ -96,7 +105,7 @@ export function CachePolicyForm({
                 setSaving(false);
                 if (!result.ok) return setState({ kind: "error", key: errorKey(result) });
                 setSettings(result.value);
-                setForm(policyFormOf(result.value.own));
+                policy.saved(form);
                 setState({ kind: "saved" });
               });
             }}
@@ -105,7 +114,7 @@ export function CachePolicyForm({
               form={form}
               onChange={(updated) => {
                 setState({ kind: "idle" });
-                setForm(updated);
+                policy.change(updated);
               }}
               choiceLabel={t("choice")}
               inheritLabel={t("kinds.inherit")}
@@ -136,7 +145,7 @@ export function CachePolicyForm({
                     return setState({ kind: "error", key: errorKey(result) });
                   }
                   setSettings(result.value);
-                  setStaleForm(staleFormOf(result.value.stale?.seconds ?? null));
+                  stale.saved(staleForm);
                   setStaleState("saved");
                 });
               }}
@@ -152,7 +161,7 @@ export function CachePolicyForm({
                   disabled={!settings.stale.available && !staleForm.on}
                   onChange={(event) => {
                     setStaleState("idle");
-                    setStaleForm({ ...staleForm, on: event.target.checked });
+                    stale.change({ on: event.target.checked });
                   }}
                 />
                 {staleT("enable")}
@@ -170,7 +179,7 @@ export function CachePolicyForm({
                       value={staleForm.amount}
                       onChange={(e) => {
                         setStaleState("idle");
-                        setStaleForm({ ...staleForm, amount: e.target.value });
+                        stale.change({ amount: e.target.value });
                       }}
                       className={inputClass}
                     />
@@ -179,7 +188,7 @@ export function CachePolicyForm({
                       value={staleForm.unit}
                       onChange={(e) => {
                         setStaleState("idle");
-                        setStaleForm({ ...staleForm, unit: e.target.value as DurationUnit });
+                        stale.change({ unit: e.target.value as DurationUnit });
                       }}
                       className={inputClass}
                     >
