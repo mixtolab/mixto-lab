@@ -3,8 +3,10 @@
  * (`modules.ts`).
  */
 import type { ChartTheme } from "@mixto/core";
+import { barPieces, type PiecesChart } from "./bar-around";
+import { hasPieces } from "./bar-pieces";
 import { roundStackEnds } from "./bar-shape";
-import { categoryLabels } from "./category-labels";
+import { categoryLabels, withoutNames } from "./category-labels";
 import { toHex } from "./color";
 import type { PlotColumns } from "./columns";
 import { type EndLabels, endLabels } from "./end-labels";
@@ -20,6 +22,7 @@ import { sameOption, snapshot } from "./same-option";
 import { chartStyle, declaredTones, inkOf } from "./style";
 import { type Unfolding, type UnfoldModels, unfold } from "./unfold";
 import type { ChartValues } from "./value-format";
+import { type StepModels, valueSteps } from "./value-steps";
 
 export type ChartLanguage = "es" | "en";
 
@@ -55,6 +58,9 @@ export interface ChartHandle {
   resize(): void;
   /** Points at a category as the cursor would; `null` stops pointing. */
   point(index: number | null): void;
+  /** At which height of the box a value of the first axis goes, in pixels, and the other way. */
+  heightOf(value: number): number | null;
+  valueAt(height: number): number | null;
   dispose(): void;
 }
 
@@ -68,6 +74,15 @@ const withoutEnds = ({ grid, series = [] }: PlotRoom): PlotRoom => ({
     endLabel === undefined ? {} : { endLabel: { ...endLabel, show: false } },
   ),
 });
+
+/** The height of a line of text, in letters. */
+const LINE_HEIGHT = 1.2;
+
+/** How the axis of the values writes zero. */
+function zeroOf({ yAxis }: Record<string, unknown>): string {
+  const { axisLabel } = (yAxis ?? {}) as { axisLabel?: { formatter?: (value: number) => string } };
+  return axisLabel?.formatter?.(0) ?? "0";
+}
 
 /** The option as it is delivered to the library, with the tip of each stack of bars. */
 function finished(settings: ChartSettings, option: ChartOption, theme: ChartTheme) {
@@ -101,22 +116,35 @@ export function openChart(
   let unfolding: Unfolding | null = null;
   // The library hands its model to its own extensions, but not in its types.
   const models = () =>
-    (chart as unknown as { getModel(): LineTipModels & UnfoldModels }).getModel();
+    (chart as unknown as { getModel(): LineTipModels & UnfoldModels & StepModels }).getModel();
   const measured = (text: string) => textWidth(text, `${font.size}px ${font.family}`);
   const ends = levelEnds(chart as unknown as ColumnsChart, drawingOf(chart));
-  /** The ends of the lines go with them, frame by frame (`level-ends.ts`). */
-  const syncEnds = () =>
-    ends.sync((drawn.columns as PlotColumns | undefined) ?? null, {
+  const around = barPieces(chart as unknown as PiecesChart, drawingOf(chart));
+  /** The ends of the lines and what goes around the bars go with them, frame by frame. */
+  const syncEnds = () => {
+    const columns = (drawn.columns as PlotColumns | undefined) ?? null;
+    const tones = declaredTones(theme);
+    ends.sync(columns, {
       font,
       ink: inkOf(theme),
-      ground: declaredTones(theme).ground,
-      quiet: declaredTones(theme).guide,
+      ground: tones.ground,
+      quiet: tones.guide,
       rule: toHex(theme.axis),
       widthOf: measured,
     });
+    around({
+      ...tones,
+      palette: theme.categorical.map(toHex),
+      font,
+      text: tones.ink,
+      start: columns?.start ?? null,
+      zero: zeroOf(shown),
+    });
+  };
   let following = false;
   const keepEnds = () => {
-    if (!following && drawn.columns !== undefined) {
+    // What goes around the bars grows with them, also when they are read on an axis.
+    if (!following && (drawn.columns !== undefined || hasPieces(shown))) {
       following = true;
       chart.on("rendered", syncEnds);
     }
@@ -129,7 +157,9 @@ export function openChart(
     if (!margins) return endLabels(shown, { width, margin: theme.space, widthOf: measured });
     const columns = drawn.columns as PlotColumns | undefined;
     const box = { width, height: chart.getHeight() };
-    const grid = plotEdges(margins, columns, theme.space, box);
+    // Bars take all the height of their columns and lines do not: what each one keeps is in its grid.
+    const kept = columns ? (shown.grid as Partial<PlotEdges>) : undefined;
+    const grid = plotEdges(margins, columns, theme.space, box, kept);
     // What is at the edge of the box is not of the drawing: the values fit in what is left.
     const margin = margins.right === null && !columns ? theme.space : 0;
     const outside = grid.right - margin;
@@ -138,28 +168,49 @@ export function openChart(
     if (!ends) return { grid };
     return { grid: { ...grid, right: outside + ends.grid.right }, series: ends.series };
   };
+  const box = () => ({
+    width: chart.getWidth(),
+    height: chart.getHeight(),
+    margin: theme.space,
+    line: Math.round(font.size * LINE_HEIGHT),
+    widthOf: measured,
+  });
+  /** Left with the library, that draws it with what comes next. */
+  const later = (more: Record<string, unknown> | null | undefined) => {
+    if (more) chart.setOption(more, { lazyUpdate: true });
+  };
+  const fitNames = () => {
+    chart.setOption(withoutNames(shown));
+    const names = categoryLabels(shown, {
+      ...box(),
+      positionOf: (index, axis) => chart.convertToPixel({ [`${axis}Index`]: 0 }, index),
+      weekStart: settings.values.weekStart,
+    });
+    if (names) chart.setOption(names);
+  };
   /**
-   * How many names fit on the axis depends on the width and the font: it is adjusted on drawing, on
-   * measuring again and on changing theme (which is also when the font arrives).
+   * What fits written depends on the width and the font: it is adjusted on drawing, on measuring
+   * again and on changing theme (which is also when the font arrives).
    */
   const fitLabels = () => {
-    // The room for the values at the end of the lines comes first: it narrows the plot.
+    // In a box without size, as a hidden tab leaves it, there is nothing to measure yet.
+    if (chart.getWidth() === 0 || chart.getHeight() === 0) {
+      chart.setOption({});
+      return;
+    }
+    // The room for what is written beside the data comes first: it narrows the plot.
     const room = roomForPlot();
-    if (room) chart.setOption(leading ? withoutEnds(room) : room);
-    const labels = categoryLabels(shown, {
-      positionOf: (index) => chart.convertToPixel({ xAxisIndex: 0 }, index),
-      widthOf: measured,
-    });
-    if (labels) chart.setOption(labels);
+    later(room && leading ? withoutEnds(room) : room);
+    fitNames();
+    valueSteps(shown, models, (steps) => chart.setOption(steps), measured);
     keepEnds();
   };
   /**
-   * Draws the whole option. If its lines write a value at their end, or it has margins of its own,
-   * it is only left with the library, and that room draws both at once: drawn before, the plot
-   * would narrow in full view.
+   * Draws the whole option. It is only left with the library, and the room for what is written draws
+   * both at once: drawn before, the plot would narrow in full view.
    */
   const draw = () => {
-    chart.setOption(shown, { notMerge: true, lazyUpdate: roomForPlot() !== null });
+    chart.setOption(shown, { notMerge: true, lazyUpdate: true });
     fitLabels();
   };
   draw();
@@ -178,7 +229,10 @@ export function openChart(
     else fitLabels();
   };
   if (typeof settings.motion === "object") {
-    unfolding = unfold(models, drawingOf(chart), settings.motion);
+    unfolding = unfold(models, drawingOf(chart), {
+      ...settings.motion,
+      across: drawn.columns === undefined ? undefined : chart.getWidth(),
+    });
     const tips = lineTips(models());
     if (tips.length > 0) clearTips = leadLines(drawingOf(chart), tips, settings.motion, arrived);
     else arrived();
@@ -220,6 +274,14 @@ export function openChart(
       fitLabels();
     },
     point: (index) => pointAt(chart, index),
+    heightOf: (value) => {
+      const height: unknown = chart.convertToPixel({ yAxisIndex: 0 }, value);
+      return typeof height === "number" && Number.isFinite(height) ? height : null;
+    },
+    valueAt: (height) => {
+      const value: unknown = chart.convertFromPixel({ yAxisIndex: 0 }, height);
+      return typeof value === "number" && Number.isFinite(value) ? value : null;
+    },
     dispose() {
       element?.removeEventListener("pointerdown", settle, { capture: true });
       settle();

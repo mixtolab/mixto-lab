@@ -1,9 +1,5 @@
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
 import { DEFAULT_FORM } from "@mixto/widgets-kit/choices";
-import { writers } from "@mixto/widgets-kit/numbers";
-import type { PlotRoom } from "@mixto/widgets-kit/plot-columns";
-import { describe, expect, it } from "vitest";
-import { linePlan } from "./component";
 import {
   amountOf,
   companionsOf,
@@ -16,7 +12,11 @@ import {
   rankOf,
   rowShape,
   summaryOf,
-} from "./figures";
+} from "@mixto/widgets-kit/figures";
+import { writers } from "@mixto/widgets-kit/numbers";
+import type { PlotRoom } from "@mixto/widgets-kit/plot-columns";
+import { describe, expect, it } from "vitest";
+import { linePlan } from "./component";
 import { readOptions } from "./options";
 
 const environment = { locale: "en", timeZone: "UTC", currency: "EUR", weekStart: 1 } as const;

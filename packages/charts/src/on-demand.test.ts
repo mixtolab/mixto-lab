@@ -28,6 +28,8 @@ function library(have: readonly ChartModule[] = []) {
       setTheme: () => told.push(`${at} theme`),
       resize: () => told.push(`${at} resize`),
       point: () => told.push(`${at} point`),
+      heightOf: (value) => at * 100 + value,
+      valueAt: (height) => at * 100 - height,
       dispose: () => told.push(`${at} dispose`),
     };
   };
@@ -106,7 +108,15 @@ describe("a chart drawn when its modules are there", () => {
       settings(),
       (given) => {
         opened.push(given);
-        return { setOption() {}, setTheme() {}, resize() {}, point() {}, dispose() {} };
+        return {
+          setOption() {},
+          setTheme() {},
+          resize() {},
+          point() {},
+          heightOf: () => null,
+          valueAt: () => null,
+          dispose() {},
+        };
       },
       () => Promise.reject(new Error("nothing to load")),
       () => new Set(registered),
@@ -136,6 +146,22 @@ describe("a chart drawn when its modules are there", () => {
     await settle();
     expect(asked).toEqual([["line"], ["line"]]);
     expect(opened.map(({ option }) => option)).toEqual([more]);
+  });
+
+  it("says where a value goes only on the drawing of the latest data", async () => {
+    const { chart, settle } = library();
+    const handle = chart();
+    const read = () => [handle.heightOf(7), handle.valueAt(7)];
+    expect(read()).toEqual([null, null]);
+    await settle();
+    expect(read()).toEqual([7, -7]);
+    handle.setOption(more);
+    expect(read()).toEqual([7, -7]);
+    // What is still seen is the previous drawing, with another scale.
+    handle.setOption(bar);
+    expect(read()).toEqual([null, null]);
+    await settle();
+    expect(read()).toEqual([107, 93]);
   });
 
   it("rejects when asked for an option that cannot be drawn", () => {

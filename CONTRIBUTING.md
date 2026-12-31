@@ -26,6 +26,8 @@ pnpm check:agnostic
 If the PR changes or deletes a test that exists on `main`, the CI test gate asks you to declare it
 ([ADR 0119](docs/adr/0119-the-test-gate-from-main.md)). Its message includes the exact
 line to paste into the PR description, inside a `compuerta` block; you only write the reason.
+More than three tests of one file are declared together, with the line of the whole file. CI reads the
+description as it was at the last push: correct it first, then push.
 
 If it finishes, starts or changes the order of something in the [roadmap](docs/roadmap.md), update it in the same pull request.
 

@@ -2646,6 +2646,28 @@
         "other": "{series} (comparison)"
       }
     },
+    "figures": {
+      "now": "Current",
+      "difference": "Difference",
+      "projection": "Projection",
+      "total": "total",
+      "headline": "{name}, {when}",
+      "against": {
+        "previous_period": "previous",
+        "previous_year": "previous year",
+        "other": "comparison"
+      },
+      "inPoints": "{name} (pp)",
+      "figures": "Figures of {series}",
+      "open": "Period still in progress: some data is missing.",
+      "partial": "Compared only where both have data.",
+      "rank": "{kind, select, highest {Highest of {count}} lowest {Lowest of {count}} other {{place, selectordinal, one {#st} two {#nd} few {#rd} other {#th}} highest of {count}}}",
+      "sum": "Total",
+      "share": "Of the total",
+      "thousands": "thousands",
+      "thousandsOf": "thousands of {unit}",
+      "inPercent": "%"
+    },
     "kpiCard": {
       "pick": "(show {name})"
     },
@@ -2692,28 +2714,41 @@
       "label": "Line chart of {series}",
       "empty": "This chart has no series.",
       "projected": "Dashed: projection.",
-      "now": "Current",
-      "difference": "Difference",
-      "projection": "Projection",
-      "total": "total",
-      "headline": "{name}, {when}",
-      "against": {
-        "previous_period": "previous",
-        "previous_year": "previous year",
-        "other": "comparison"
-      },
-      "inPoints": "{name} (pp)",
       "drawContrast": "{name}: draw its line",
       "begins": "Starts at {value}",
-      "measures": "Choose which line is shown",
-      "figures": "Figures of {series}",
-      "open": "Period still in progress: some data is missing.",
-      "partial": "Compared only where both have data.",
-      "rank": "{kind, select, highest {Highest of {count}} lowest {Lowest of {count}} other {{place, selectordinal, one {#st} two {#nd} few {#rd} other {#th}} highest of {count}}}"
+      "measures": "Choose which line is shown"
     },
     "barChart": {
       "label": "Bar chart of {series}",
-      "empty": "This chart has no series."
+      "empty": "This chart has no series.",
+      "goAgainst": "{name}: compare with this",
+      "over": "More",
+      "under": "Less",
+      "pick": "Choose {name}",
+      "tell": "Highlight {name}",
+      "reference": "reference",
+      "several": "{count} chosen",
+      "clear": "Clear",
+      "open": "See the days of {name}",
+      "before": "Previous",
+      "after": "Next",
+      "back": "Back",
+      "parts": "Choose which part is highlighted",
+      "name": "Name",
+      "sortBy": "Sort by {name}",
+      "othersCount": "{count} others",
+      "seeAll": "See all",
+      "seeFewer": "See fewer",
+      "restHidden": "Without what is gathered in “{name}”.",
+      "measures": "Choose which measure is shown",
+      "metOf": "of {count}",
+      "metOver": "reach {name}",
+      "metUnder": "stay within {name}",
+      "notLess": "same as or over {name}",
+      "notMore": "same as or under {name}",
+      "spare": "Spare",
+      "short": "Missing",
+      "notOver": "so far"
     },
     "comboChart": {
       "label": "Combined chart of {series}",

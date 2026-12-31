@@ -8,14 +8,21 @@
  *   of the series it continues: the earlier one with the same `name` (`CONTINUES`,
  *   `series-colors.ts`). Outside that, each series takes its color by its place, even if it is
  *   called like another.
- * - `series[i].compared: true`, on a line: it is the period the earlier series is compared with. It
- *   takes its color (`FOLLOWS`, `series-colors.ts`), muted, without fill and without points.
+ * - `series[i].compared: true`: it is the period the earlier series is compared with. A line takes
+ *   its color (`FOLLOWS`, `series-colors.ts`), muted, without fill and without points. With
+ *   `unseen: true` it is not drawn, because the bars already say it with their `pieces`: it is only
+ *   named when they are pointed at and in the summary.
  * - `series[i].muted: true`, on a line: what the others are compared against, in a quiet gray.
  * - `series[i].goalLine: true`, on a line: a goal to reach, dashed and gray (ADR 0296).
  * - `series[i].palettePlace: n`, on a line or a bar: the color of the palette it takes, from 0. Without
  *   it, that of its own place (ADR 0329).
  * - `series[i].bySign: true`, on bars without a stack: what is over zero and what is under it take the
- *   colors with which the theme says up and down (ADR 0311).
+ *   colors with which the theme says up and down (ADR 0311). `upIs: "bad"` turns them around: what
+ *   grows is not always good (ADR 0336).
+ * - `xAxis.rest` or `yAxis.rest`: which category gathers the others, and how it is drawn.
+ * - `xAxis.reach` or `yAxis.reach`: how far a value axis goes at least (`reach.ts`, ADR 0336).
+ * - `series[i].pieces`, on bars that stand: what each one is measured against and how
+ *   strong it goes (`bar-pieces.ts`, ADR 0336).
  * - `series[i].lastValue: true`, on a line: its last value is written at its end.
  * - `series[i].leadName`, on a line of a plot with columns: the name it says on its first stretch,
  *   from the edge to its first point (ADR 0339).
@@ -38,7 +45,7 @@
  */
 
 import { chartScale } from "@mixto/core";
-import { BACKWARDS, DOWN, SIDEWAYS, UP } from "./bar-ends";
+import { BACKWARDS, barAmount, DOWN, SIDEWAYS, UP } from "./bar-ends";
 
 type Dict = Record<string, unknown>;
 
@@ -62,6 +69,13 @@ export const LEAD_NAME = "mxLeadName";
 
 /** The key with which a series says which color of the palette it takes. */
 export const PLACE = "mxPlace";
+
+/** The category that gathers the others, in the axis and in each of its series. */
+export const REST = "mxRest";
+export interface Rest {
+  readonly at: number;
+  readonly drawn: "muted" | "bar";
+}
 
 /** The key with which a line says that all its values have their point (`line-end.ts`). */
 export const EVERY_POINT = "mxEveryPoint";
@@ -122,24 +136,27 @@ export interface DeclaredTones {
   readonly down: string;
   /** The background the chart goes on. */
   readonly ground: string;
+  /** The color of the text. */
+  readonly ink: string;
 }
 
 /** Each bar with the color of its side of zero, and its tip rounded on that side. */
-function signed(data: unknown, tones: DeclaredTones, horizontal: boolean): unknown {
+function signed(
+  data: unknown,
+  tones: DeclaredTones,
+  horizontal: boolean,
+  upIsBad: boolean,
+): unknown {
   if (!Array.isArray(data)) return data;
   return data.map((item: unknown) => {
-    const given = isDict(item) ? item.value : item;
-    // On a time axis the value goes in a pair with its instant.
-    const value = Array.isArray(given) ? given[horizontal ? 0 : 1] : given;
-    if (typeof value !== "number") return item;
+    const value = barAmount(item, horizontal);
+    if (value === null) return item;
     const under = value < 0;
     const itemStyle = {
-      color: under ? tones.down : tones.up,
-      // Without the border that parts one bar from the next: they start at the line of zero.
-      borderWidth: 0,
+      color: under === upIsBad ? tones.up : tones.down,
       borderRadius: horizontal ? (under ? BACKWARDS : SIDEWAYS) : under ? DOWN : UP,
     };
-    return isDict(item) ? { ...item, itemStyle } : { value: given, itemStyle };
+    return isDict(item) ? { ...item, itemStyle } : { value: item, itemStyle };
   });
 }
 
@@ -153,6 +170,18 @@ const toneStyle = (color: string | null, style: Dict) => ({
 /** One style over another, for a line that is two things at once: a gray one and a projection. */
 const over = (style: unknown, more: Dict): Dict => ({ ...(isDict(style) ? style : {}), ...more });
 
+/** The bar of the category that gathers the others: gray, it is not one more of them. */
+function quietRest(series: Dict, tones: DeclaredTones): Dict {
+  const rest = series[REST] as Rest | undefined;
+  if (rest?.drawn !== "muted" || !Array.isArray(series.data)) return {};
+  const data = series.data.map((item: unknown, index) => {
+    if (index !== rest.at) return item;
+    const one = isDict(item) ? item : { value: item };
+    return { ...one, itemStyle: over(one.itemStyle, { color: tones.muted }) };
+  });
+  return { data };
+}
+
 /**
  * The series as the library receives it: without the declarations and with what each one asks for.
  */
@@ -160,10 +189,12 @@ export function drawDeclared(series: Dict, tones?: DeclaredTones, horizontal = f
   const {
     projected,
     compared,
+    unseen,
     muted,
     goalLine,
     palettePlace,
     bySign,
+    upIs,
     lastValue,
     leadName,
     weight,
@@ -193,11 +224,18 @@ export function drawDeclared(series: Dict, tones?: DeclaredTones, horizontal = f
     ...(weight === undefined || goalLine === true ? {} : { width }),
     ...(dashed === true ? { type: "dashed" } : {}),
   };
-  // The color chosen for a comparison is seen as it was chosen.
-  const faint = palettePlace === undefined ? { opacity: chartScale.comparedOpacity } : {};
+  const bar = rest.type === "bar";
+  // The color chosen for a comparison is seen as it was chosen. One that is not seen is only said.
+  const faint =
+    unseen === true
+      ? { opacity: 0 }
+      : palettePlace === undefined
+        ? { opacity: chartScale.comparedOpacity }
+        : {};
+  if (bySign === true && tones) rest.data = signed(rest.data, tones, horizontal, upIs === "bad");
   return {
     ...rest,
-    ...(bySign === true && tones ? { data: signed(rest.data, tones, horizontal) } : {}),
+    ...(bar && tones ? quietRest(rest, tones) : {}),
     ...(palettePlace === undefined ? {} : { [PLACE]: palettePlace }),
     ...toned,
     ...(Object.keys(stroke).length === 0 ? {} : { lineStyle: over(toned?.lineStyle, stroke) }),
@@ -226,6 +264,7 @@ export function drawDeclared(series: Dict, tones?: DeclaredTones, horizontal = f
             ...faint,
           }),
           itemStyle: over(toned?.itemStyle, faint),
+          ...(unseen === true ? { silent: true, emphasis: { disabled: true } } : {}),
           showSymbol: false,
           // Gray, it still fills if it asked to: the two fills tell which one is over the other.
           ...(rest.areaStyle === undefined ? {} : { areaStyle: rest.areaStyle }),

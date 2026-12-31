@@ -6,12 +6,20 @@ import {
   ACCENTS,
   type Accent,
   choice,
+  DIFFERENCES,
+  type Differences,
   decimalsOf,
+  type FigureWords,
   flag,
   formOf,
   GOOD_WHEN,
   type GoodWhen,
+  HEADLINES,
+  type Headline,
+  MEASURES,
+  type Measures,
   option,
+  readWords,
   type ValueForm,
 } from "@mixto/widgets-kit/choices";
 import {
@@ -40,7 +48,7 @@ import {
   type SeriesTone,
 } from "@mixto/widgets-kit/series";
 
-export { MAX_SERIES };
+export { DIFFERENCES, HEADLINES, MAX_SERIES, MEASURES };
 
 /** Without fill, each filled down to zero, or stacked: each one over the previous one. */
 export const AREAS = ["none", "filled", "stacked"] as const;
@@ -55,29 +63,6 @@ export type AxisStart = (typeof AXIS_STARTS)[number];
 /** Where the figures go: in a table, each one over its point, on an axis at the side, or both. */
 export const FIGURES = ["columns", "axis", "both", "none"] as const;
 export type Figures = (typeof FIGURES)[number];
-
-/** What is said large over the lines: nothing, their total or their last value. */
-export const HEADLINES = ["none", "total", "last"] as const;
-export type Headline = (typeof HEADLINES)[number];
-
-/** All the lines at once, or one at a time: whoever looks chooses which. */
-export const MEASURES = ["together", "single"] as const;
-export type Measures = (typeof MEASURES)[number];
-
-/** How much the line differs from what it is compared with, in each column. */
-export const DIFFERENCES = ["none", "amount", "percent", "both"] as const;
-export type Differences = (typeof DIFFERENCES)[number];
-
-/** Maximum length of the words whoever builds the page puts in the place of ours. */
-export const MAX_WORD = 40;
-
-/** What the rows and the card call things. Empty, as the widget says it in each language. */
-export interface LineWords {
-  /** The line itself, beside what it is compared with. */
-  readonly current: string;
-  readonly compared: string;
-  readonly difference: string;
-}
 
 export interface LineOptions {
   readonly area: Area;
@@ -110,7 +95,7 @@ export interface LineOptions {
   readonly columnDays: ColumnDays;
   /** The row of the table with the values themselves. */
   readonly showValues: boolean;
-  readonly words: LineWords;
+  readonly words: FigureWords;
   /** The decimals of the percentages of a difference; `null`, as many as each place takes. */
   readonly changeDecimals: number | null;
   /** On pointing at a column, a card says it whole. */
@@ -123,11 +108,6 @@ export interface LineOptions {
   readonly margins: MarginsChoice;
   readonly look: LineLook;
 }
-
-const word = (options: unknown, key: string): string => {
-  const given = option(options, key);
-  return typeof given === "string" ? given.trim().slice(0, MAX_WORD) : "";
-};
 
 function readStyles(options: unknown): (SeriesTone | undefined)[] {
   const given = option(options, "styles");
@@ -162,11 +142,7 @@ export function readOptions(options: unknown): LineOptions {
     tablePlace: choice(TABLE_PLACES, option(options, "tablePlace"), "around"),
     columnDays: choice(COLUMN_DAYS, option(options, "columnDays"), "auto"),
     showValues: flag(option(options, "showValues"), true),
-    words: {
-      current: word(options, "currentName"),
-      compared: word(options, "comparedName"),
-      difference: word(options, "differenceName"),
-    },
+    words: readWords(options),
     changeDecimals: decimalsOf(option(options, "changeDecimals")),
     showCard: flag(option(options, "showCard"), true),
     showRank: flag(option(options, "showRank"), true),

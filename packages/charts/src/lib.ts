@@ -10,6 +10,7 @@ import {
   graphic,
   init,
   PRIORITY,
+  registerLayout,
   registerLocale,
   registerUpdateLifecycle,
   registerVisual,
@@ -21,6 +22,8 @@ import { install as AriaComponent } from "echarts/lib/component/aria/install.js"
 import { install as GridComponent } from "echarts/lib/component/grid/install.js";
 import { install as TooltipComponent } from "echarts/lib/component/tooltip/install.js";
 import { CanvasRenderer } from "echarts/renderers";
+import { airBars, type BarAirModels } from "./bar-air";
+import { type PieceModels, shadeBars } from "./bar-pieces";
 import { type BarShapeModels, roundBarEnds } from "./bar-shape";
 import { keepLegendRoom, type RoomBox, type RoomModels } from "./legend-room";
 import { type CurveModels, type CurveViews, curveLines } from "./line-curve";
@@ -69,8 +72,14 @@ registerVisual(PRIORITY.VISUAL.CHART_ITEM + 1, (models: unknown) =>
   keepRadarColors(models as ColorModels),
 );
 
+// The air between bars, once the library knows where each one goes.
+registerLayout(PRIORITY.VISUAL.PROGRESSIVE_LAYOUT + 1, (models: unknown) =>
+  airBars(models as BarAirModels),
+);
 // The tip of each bar, according to where it grows.
 registerVisual(AFTER_ENCODING, (models: unknown) => roundBarEnds(models as BarShapeModels));
+// How strong each bar measured against something is, once its color is known.
+registerVisual(AFTER_ENCODING, (models: unknown) => shadeBars(models as PieceModels));
 // The fill under a line, on the series that asked for it.
 registerVisual(AFTER_ENCODING, (models: unknown) => softenLineAreas(models as LineAreaModels));
 // Of the points of a line only the last is seen: it goes after the handout of color per point.
@@ -157,6 +166,27 @@ const under = ({ from, to, y, floor }: Level & { floor: number }, style: Look, z
     z2: 0,
   });
 
+/** A rectangle between two heights, round at the end it goes to. */
+const block = (
+  { left, right, from, to }: Record<"left" | "right" | "from" | "to", number>,
+  style: Look,
+  z: number,
+  round = 0,
+): Loose =>
+  new graphic.Rect({
+    shape: {
+      x: left,
+      y: Math.min(from, to),
+      width: right - left,
+      height: Math.abs(to - from),
+      r: to < from ? [round, round, 0, 0] : [0, 0, round, round],
+    },
+    style,
+    silent: true,
+    z,
+    z2: 0,
+  });
+
 /** A text over everything else, with each of its lines cut with an ellipsis where it does not fit. */
 const words = (
   text: string,
@@ -168,4 +198,4 @@ const words = (
     z: 9,
   });
 
-export { cssEasing, dot, drawingOf, env, init, level, textWidth, under, use, words };
+export { block, cssEasing, dot, drawingOf, env, init, level, textWidth, under, use, words };

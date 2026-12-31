@@ -120,6 +120,22 @@ export function setTitle(document: DocumentObject, id: string, title: string): D
 export const optionOf = (widget: Dict | null, option: string): unknown =>
   record(widget?.options)[option];
 
+/** What an option is worth: what the page says or, if it does not say it, its factory value. */
+export function worthOf(
+  widget: Dict | null,
+  panel: EditorPanel | null | undefined,
+  option: string,
+): unknown {
+  const given = optionOf(widget, option);
+  if (given !== undefined) return given;
+  const placed = [
+    ...(panel?.sections.flatMap(({ options }) => options) ?? []),
+    ...(panel?.compare ?? []),
+  ];
+  const control = placed.find((one) => one.option === option)?.control;
+  return control === undefined || !("fallback" in control) ? undefined : control.fallback;
+}
+
 /** An option with its value; that of the factory is not written, so that the document says only what was chosen. */
 export function setOption(
   document: DocumentObject,

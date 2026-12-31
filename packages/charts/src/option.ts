@@ -12,10 +12,14 @@ import {
   TIME_STYLES,
   VALUE_FORMAT_KINDS,
 } from "@mixto/core";
+import { type BarPieces, drawPieces, inBarColumns, PIECE_KINDS } from "./bar-pieces";
+import { barsLie } from "./bar-shape";
 import { inColumns, type PlotColumns } from "./columns";
 import { AREA_STRENGTHS, type DeclaredTones, drawDeclared, LINE_WEIGHTS } from "./declared";
+import { addedInView } from "./in-view";
 import { marginsProblem } from "./margins";
 import { isRow } from "./pick";
+import { isReach, reached } from "./reach";
 import { checkTimeAxes } from "./time-axis";
 import { bindValues, type ChartValues } from "./value-format";
 
@@ -79,10 +83,11 @@ const DECLARATION = /^(?:(?:xAxis|yAxis|visualMap)(?:\[\d+\])?|series\[\d+\])\.v
 const PALETTE_PLACE = /^series\[\d+\]\.palettePlace$/;
 /** What a series declares with a yes or a no, and `declared.ts` draws (ADR 0194). */
 const FLAG =
-  /^series\[\d+\]\.(?:projected|compared|muted|goalLine|bySign|lastValue|dashed|everyPoint|spacer|shareStack|markArea\.filled)$/;
+  /^series\[\d+\]\.(?:projected|compared|unseen|muted|goalLine|bySign|lastValue|dashed|everyPoint|spacer|shareStack|markArea\.filled)$/;
 const FLAG_KEYS = new Set([
   "projected",
   "compared",
+  "unseen",
   "muted",
   "goalLine",
   "bySign",
@@ -93,6 +98,17 @@ const FLAG_KEYS = new Set([
   "shareStack",
   "filled",
 ]);
+/** Which colors a bar takes by its side of zero (ADR 0336): going up may be good or bad. */
+const UP_IS = ["good", "bad"] as const;
+const UP_IS_PATH = /^series\[\d+\]\.upIs$/;
+/**
+ * The category that gathers the ones that are not drawn one by one («Others»), by its place on the
+ * axis, and how it is drawn: in gray or like the others.
+ */
+export const REST_DRAWN = ["muted", "bar"] as const;
+export type RestDrawn = (typeof REST_DRAWN)[number];
+const REST_PATH = /^[xy]Axis\.rest$/;
+const REACH_PATH = /^[xy]Axis(?:\[\d+\])?\.reach$/;
 /**
  * What the label of each mark of a series says (ADR 0204): its value, its share of the whole or
  * only its name. It is the only declaration that is not a yes or a no: they are three different
@@ -122,6 +138,44 @@ const LABEL_SHOWS_BY_TYPE: Partial<Record<ChartSeriesType, readonly LabelShows[]
 export const MARK_VALUE_IS = ["entered", "computed"] as const;
 export type MarkValueIs = (typeof MARK_VALUE_IS)[number];
 const MARK_VALUE_IS_PATH = /^series\[\d+\]\.(?:markLine|markPoint)\.data\[\d+\]\.valueIs$/;
+/** What bars are measured against (`bar-pieces.ts`). */
+const PIECES_PATH = /^series\[\d+\]\.pieces$/;
+const PIECES_KEYS = new Set([
+  "against",
+  "kind",
+  "place",
+  "bad",
+  "full",
+  "strength",
+  "quietUnder",
+  "open",
+]);
+const STRENGTHS = ["soft", "part", "behind"] as const;
+
+function checkPieces(value: unknown, path: string): void {
+  if (!isRecord(value)) throw new ChartOptionError(path, "says what its bars are measured against");
+  for (const key of Object.keys(value)) {
+    if (!PIECES_KEYS.has(key)) throw new ChartOptionError(`${path}.${key}`, "is not of a bar");
+  }
+  const { against, kind, place, bad, full, strength, quietUnder, open } = value as Record<
+    keyof BarPieces,
+    unknown
+  >;
+  const places = (given: unknown) => Array.isArray(given) && given.every(isRow);
+  const amounts = (given: unknown) =>
+    Array.isArray(given) && given.every((one) => one === null || Number.isFinite(one));
+  const wrong =
+    (against !== undefined && !amounts(against) && "against") ||
+    (kind !== undefined && !among(PIECE_KINDS, kind) && "kind") ||
+    (place !== undefined && !isRow(place) && "place") ||
+    (full !== undefined && full !== true && !places(full) && "full") ||
+    (bad !== undefined && typeof bad !== "boolean" && "bad") ||
+    (strength !== undefined && !among(STRENGTHS, strength) && "strength") ||
+    (quietUnder !== undefined && typeof quietUnder !== "boolean" && "quietUnder") ||
+    (open !== undefined && !places(open) && "open");
+  if (wrong) throw new ChartOptionError(`${path}.${wrong}`, "cannot be read");
+}
+
 /** What a line chooses from a closed list of the layer (ADR 0339). */
 const LINE_CHOICE = /^series\[\d+\]\.(?:weight|areaStrength)$/;
 const LINE_CHOICES: Readonly<Record<string, readonly string[]>> = {
@@ -286,6 +340,28 @@ function walk(value: unknown, path: string, depth: number): void {
         );
       }
       if (typeof inner !== "boolean") throw new ChartOptionError(here, "is true or false");
+      continue;
+    }
+    if (key === "upIs") {
+      if (!UP_IS_PATH.test(here)) throw new ChartOptionError(here, "goes on a series");
+      if (!among(UP_IS, inner)) throw new ChartOptionError(here, `is one of ${UP_IS.join(", ")}`);
+      continue;
+    }
+    if (key === "rest") {
+      if (!REST_PATH.test(here)) throw new ChartOptionError(here, "goes on a category axis");
+      if (!isRecord(inner) || !isRow(inner.at) || !among(REST_DRAWN, inner.drawn)) {
+        throw new ChartOptionError(here, `is a place (at) and one of ${REST_DRAWN.join(", ")}`);
+      }
+      continue;
+    }
+    if (key === "reach") {
+      if (!REACH_PATH.test(here)) throw new ChartOptionError(here, "goes on a value axis");
+      if (!isReach(inner)) throw new ChartOptionError(here, "is up to where it goes (from, to)");
+      continue;
+    }
+    if (key === "pieces") {
+      if (!PIECES_PATH.test(here)) throw new ChartOptionError(here, "goes on a series");
+      checkPieces(inner, here);
       continue;
     }
     if (key === "leadName") {
@@ -532,6 +608,10 @@ function checkMargins({ margins }: ChartOption): void {
  */
 function checkColumns(option: ChartOption): void {
   const { columns } = option;
+  const measured = option.series.findIndex(({ pieces }) => pieces !== undefined);
+  if (measured >= 0 && barsLie(option)) {
+    throw new ChartOptionError(`series[${measured}].pieces`, "only bars that stand take this");
+  }
   if (columns === undefined) return;
   if (!isRecord(columns) || !isRoom(columns.start) || !isRoom(columns.inset)) {
     throw new ChartOptionError("columns", "says its room in pixels: start and inset");
@@ -562,7 +642,16 @@ function checkDeclared(series: Series, path: string): void {
     throw new ChartOptionError(`${path}.projected`, "only a line can be a projection");
   }
   if (series.compared === true && (series.type !== "line" || series.projected === true)) {
-    throw new ChartOptionError(`${path}.compared`, "only a line that is not a projection");
+    throw new ChartOptionError(
+      `${path}.compared`,
+      "only a line that is not a projection can be one",
+    );
+  }
+  if (series.unseen === true && series.compared !== true) {
+    throw new ChartOptionError(`${path}.unseen`, "only a comparison is said without being drawn");
+  }
+  if (series.pieces !== undefined && series.type !== "bar") {
+    throw new ChartOptionError(`${path}.pieces`, "only bars are measured this way");
   }
   for (const flag of [
     "muted",
@@ -583,6 +672,9 @@ function checkDeclared(series: Series, path: string): void {
   }
   if (series.bySign === true && (series.type !== "bar" || series.stack !== undefined)) {
     throw new ChartOptionError(`${path}.bySign`, "only bars without a stack take this");
+  }
+  if (series.upIs !== undefined && series.bySign !== true) {
+    throw new ChartOptionError(`${path}.upIs`, "only bars colored by their sign take this");
   }
   checkLabelShows(series, path);
   checkMarkValues(series, path);
@@ -642,6 +734,17 @@ export interface DrawMotion {
   readonly easing: string;
 }
 
+/** The axes with how far each one goes, whether there is one or two on a side. */
+function axesReached(option: Record<string, unknown>): Record<string, unknown> {
+  const sides = (["xAxis", "yAxis"] as const).filter((side) => option[side] !== undefined);
+  return Object.fromEntries(
+    sides.map((side) => {
+      const axis = option[side] as Record<string, unknown> | Record<string, unknown>[];
+      return [side, Array.isArray(axis) ? axis.map(reached) : reached(axis)];
+    }),
+  );
+}
+
 /**
  * The option the library receives. The tooltip always goes as drawn text (`richText`): the HTML one
  * writes `style` attributes, which the app's content policy blocks.
@@ -664,23 +767,29 @@ export function drawableOption(
   // With its figures in columns, what it is compared with is read and not only felt: it goes in the
   // gray of what is written, which is seen over the fill.
   const drawn = tones && columns !== undefined ? { ...tones, muted: tones.guide } : tones;
-  const [categories] = [written.yAxis].flat() as unknown[];
-  const sideways = isRecord(categories) && categories.type === "category";
+  const sideways = barsLie(written);
   const bound: Record<string, unknown> & { series: Record<string, unknown>[] } = {
     ...pace,
     ...written,
     series: (written.series as Record<string, unknown>[]).map((one) => ({
       ...pace,
-      ...drawDeclared(one, drawn, sideways),
+      ...(tones
+        ? drawPieces(drawDeclared(one, drawn, sideways), tones, columns !== undefined)
+        : drawDeclared(one)),
     })),
   };
+  bound.series.push(...addedInView(option));
   const placed =
     columns === undefined || !tones
       ? bound
-      : (inColumns(bound, columns as PlotColumns, tones.ground) as typeof bound);
+      : (inBarColumns(
+          inColumns(bound, columns as PlotColumns, tones.ground),
+          columns as PlotColumns,
+        ) as typeof bound);
   const tooltip = placed.tooltip as Record<string, unknown> | undefined;
   return {
     ...placed,
+    ...axesReached(placed),
     // Between one value and another of the summary goes a semicolon: the comma is the decimal of
     // many languages.
     aria: { enabled: true, label: { data: { separator: { middle: "; " } } } },
