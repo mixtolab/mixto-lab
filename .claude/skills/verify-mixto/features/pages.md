@@ -17,6 +17,9 @@ widgets is drawn or says what state it is in.
   `@pages.side.formulas`, the calculated fields of each widget that reads a dataset are written with
   the formula editor; "Aplicar" leaves them in the document and "Guardar" saves them. The new field
   does not go into the widget's slots on its own.
+- `arrange`: in `editor`, the chosen widget has `@pages.arrange.move` and `@pages.arrange.resize`:
+  dragged, or pushed with the arrows; what it lands on goes below, undo takes back one step or one
+  drag, and it stays so after saving (`apps/web/e2e/editor-arrange.spec.ts`).
 - `view`: open a published page.
 - `states`: each widget says whether it is loading, without data, with an error, without permission or
   out of date.
