@@ -427,15 +427,62 @@ describe("a comparison by level of points that are stretches (ADR 0330 and 0332)
     ]);
   });
 
-  it.each<PeriodLevel>(["month", "quarter", "year"])(
-    "does not add up weeks by %s, which they do not fit in",
-    (level) => {
-      const plan = planShift(year, weekly, weekly.to, "week");
-      expect(reasonOf(() => compared(level, plan, weeks, weeksBefore))).toBe(
-        "date_stretches_not_aligned",
-      );
-    },
-  );
+  // A week belongs to the period of its first day, and each one brings the week it is paired with.
+  // The date said is the first of the calendar that can be compared, with data that day or not.
+  it.each<[PeriodLevel, string, string]>([
+    ["month", "2025-12-01", "2026-01-01"],
+    ["quarter", "2025-10-01", "2026-01-01"],
+    ["year", "2025-01-01", "2026-01-01"],
+  ])("adds up by %s the weeks that are paired", (level, alone, paired) => {
+    const plan = planShift(year, weekly, weekly.to, "week");
+    expect(compared(level, plan, weeks, weeksBefore)).toEqual([
+      [alone, null, 1, null],
+      [paired, "2025-01-02", 6, 48],
+    ]);
+  });
+
+  it("adds up by month every week of whole ranges, with its own on the other side", () => {
+    const range = { from: "2026-01-05", to: "2026-02-01" };
+    const plan = planShift({ kind: "previous_period" }, range, range.to, "week");
+    const current: Row[] = [
+      ["2026-01-05", 1],
+      ["2026-01-12", 2],
+      ["2026-01-19", 4],
+      ["2026-01-26", 8],
+    ];
+    const before: Row[] = [
+      ["2025-12-08", 16],
+      ["2025-12-15", 32],
+      ["2025-12-22", 64],
+      ["2025-12-29", 128],
+    ];
+    expect(compared("month", plan, current, before)).toEqual([
+      ["2026-01-01", "2025-12-04", 15, 240],
+    ]);
+  });
+
+  // Whoever builds the page decides whether to compare it (ADR 0332): the weeks cut at the edges
+  // count in their month, and bring nothing from the other side.
+  it("compares a month that holds weeks with no pair", () => {
+    const range = { from: "2026-01-15", to: "2026-02-01" };
+    const plan = planShift(year, range, range.to, "week");
+    const current: Row[] = [
+      ["2026-01-12", 1],
+      ["2026-01-19", 2],
+      ["2026-01-26", 4],
+    ];
+    const before: Row[] = [
+      ["2025-01-13", 8],
+      ["2025-01-20", 16],
+      ["2025-01-27", 32],
+    ];
+    expect(compared("week", plan, current, before)).toEqual([
+      ["2026-01-12", null, 1, null],
+      ["2026-01-19", "2025-01-20", 2, 16],
+      ["2026-01-26", null, 4, null],
+    ]);
+    expect(compared("month", plan, current, before)).toEqual([["2026-01-01", "2025-01-16", 7, 16]]);
+  });
 
   // The quarter of the range begins with a month that began before it.
   const monthly = { from: "2026-01-15", to: "2026-03-31" };
@@ -463,8 +510,8 @@ describe("a comparison by level of points that are stretches (ADR 0330 and 0332)
   });
 
   // A calendar of one's own pairs the days of the range and no more: the month begun before it has
-  // no pair, and by quarter it would be added up on this side only.
-  it("does not add up with the others a month begun before the range that nothing pairs", () => {
+  // no pair, and by quarter it counts on this side only.
+  it("compares a quarter with a month begun before the range that nothing pairs", () => {
     const pairs = new Map(
       daysBetween(monthly.from, monthly.to).map((day) => [day, addDays(day, -365)]),
     );
@@ -480,9 +527,9 @@ describe("a comparison by level of points that are stretches (ADR 0330 and 0332)
       ["2026-02-01", "2025-02-01", 2, 16],
       ["2026-03-01", "2025-03-01", 4, 32],
     ]);
-    expect(reasonOf(() => compared("quarter", plan, months, monthsBefore.slice(1)))).toBe(
-      "date_stretches_not_aligned",
-    );
+    expect(compared("quarter", plan, months, monthsBefore.slice(1))).toEqual([
+      ["2026-01-01", "2025-01-15", 7, 48],
+    ]);
   });
 
   it("says that a shift by days does not keep the months, grouped or not", () => {

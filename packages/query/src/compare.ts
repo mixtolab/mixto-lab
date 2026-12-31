@@ -17,7 +17,6 @@ import {
   groupField,
   groupLevel,
   type PageShape,
-  PERIOD_LEVELS,
   type PeriodLevel,
 } from "@mixto/core";
 import { FORMULA_FUNCTIONS, type FormulaNode } from "@mixto/core/formula";
@@ -34,7 +33,7 @@ import { type ComparedValue, compareValues, uncompared } from "./compare-variati
 import { type PlacedDates, periodReader } from "./date-levels";
 import { addDays, type DateRange, dayNumber, rangeLength } from "./dates";
 import type { QueryResult } from "./execute";
-import { daysBetween, periodStart } from "./model/time";
+import { daysBetween } from "./model/time";
 import {
   resolveField,
   type ShapeComparedPeriod,
@@ -221,28 +220,19 @@ export function leveledPairs(
   const level = levelOf(input.request.shape, date);
   if (level === null) return null;
   const stretch = plan.unit === "hour" || plan.unit === "day" ? undefined : plan.unit;
-  const { from, to } = plan.current;
-  // A period that holds several stretches can add up, on this side only, one with nothing to be
-  // compared with: a week at the edges of a month, which weeks do not fit in, or the stretch begun
-  // before the range when no rule reaches it, as in a calendar of one's own.
-  const unmatched = () => {
-    if (stretch === undefined) return false;
-    if (PERIOD_LEVELS.indexOf(level) <= PERIOD_LEVELS.indexOf(stretch)) return false;
-    if (stretch === "week") return true;
-    const begunOn = periodStart(from, stretch, { weekStart: 1, yearStartMonth: 1 });
-    return begunOn < from && plan.pairOf(begunOn) === null;
-  };
-  if (plan.incompatible || unmatched()) {
+  if (plan.incompatible) {
     throw comparisonProblem(input.path, "date_stretches_not_aligned", {
       name: input.rangeColumn ?? "",
     });
   }
+  const { from, to } = plan.current;
   const before =
     stretch === undefined
       ? 0
       : Math.min(BEGUN_DAYS[stretch], dayNumber(from) - dayNumber("0001-01-01"));
   const { exact, near } = pairedDays(daysBetween(addDays(from, -before), to), plan);
-  // Days are placed as in a model (ADR 0255); a stretch only goes with the one it is paired with.
+  // Days are placed as in a model (ADR 0255); a stretch only goes with the one it is paired with. One
+  // with no pair, as a week cut at the edge of the range, counts in its period on its side only.
   const pairs = stretch === undefined && ofWholeMonths(level) ? near : exact;
   const periodOf = periodReader(level, input.context);
   const first = new Map<string, string>();

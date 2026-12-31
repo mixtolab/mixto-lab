@@ -540,7 +540,7 @@ describe.each(SERVICES)("%s", (_where, service, variable, start) => {
     // ways place them the same, the one begun before the range too.
     it("compares points that are stretches the same as with every row", async () => {
       const previous = planShift({ kind: "previous_period" }, WEEKS, WEEKS.to, "week");
-      for (const level of ["day", "week"] as const) {
+      for (const level of ["day", "week", "month", "quarter", "year"] as const) {
         const found = await compared("dia", level, previous, {}, 1);
         expect(found.rows.some((row) => row.values[0]?.comparison !== null)).toBe(true);
       }
