@@ -8,6 +8,7 @@ import { categoryLabels } from "./category-labels";
 import { toHex } from "./color";
 import type { PlotColumns } from "./columns";
 import { type EndLabels, endLabels } from "./end-labels";
+import { askLegendRoom } from "./legend-room";
 import { type ColumnsChart, levelEnds } from "./level-ends";
 import { drawingOf, init, textWidth } from "./lib";
 import { bringPoints, type LineTipModels, leadLines, lineTips } from "./line-tip";
@@ -70,9 +71,10 @@ const withoutEnds = ({ grid, series = [] }: PlotRoom): PlotRoom => ({
 
 /** The option as it is delivered to the library, with the tip of each stack of bars. */
 function finished(settings: ChartSettings, option: ChartOption, theme: ChartTheme) {
-  return roundStackEnds(
-    drawableOption(option, settings.motion, settings.values, declaredTones(theme)),
-  );
+  const drawable = drawableOption(option, settings.motion, settings.values, declaredTones(theme));
+  // Margins somebody asked for already say where the drawing goes (ADR 0339).
+  const roomy = option.margins === undefined ? askLegendRoom(drawable, theme.space) : drawable;
+  return roundStackEnds(roomy);
 }
 
 /**

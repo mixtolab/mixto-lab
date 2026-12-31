@@ -22,6 +22,7 @@ import { install as GridComponent } from "echarts/lib/component/grid/install.js"
 import { install as TooltipComponent } from "echarts/lib/component/tooltip/install.js";
 import { CanvasRenderer } from "echarts/renderers";
 import { type BarShapeModels, roundBarEnds } from "./bar-shape";
+import { keepLegendRoom, type RoomBox, type RoomModels } from "./legend-room";
 import { type CurveModels, type CurveViews, curveLines } from "./line-curve";
 import { type LineAreaModels, type LineEndModels, showLineEnds, softenLineAreas } from "./line-end";
 import { keepLineColors, type LineModels } from "./line-highlight";
@@ -91,6 +92,11 @@ registerVisual(PRIORITY.VISUAL.ARIA + 1, (models: unknown) =>
 // Once the pieces of the lines are there and before they are painted.
 registerUpdateLifecycle("series:afterupdate", (models: unknown, views: unknown) =>
   curveLines(models as CurveModels<unknown>, views as CurveViews<unknown>),
+);
+
+// Once the grid exists and before it is laid out: the drawing leaves room for the library legend.
+registerUpdateLifecycle("coordsys:aftercreate", (models: unknown, box: unknown) =>
+  keepLegendRoom(models as RoomModels, box as RoomBox, textWidth),
 );
 
 /** How wide a text is with that font (`"12px Geist"`), measured as the drawing measures it. */
