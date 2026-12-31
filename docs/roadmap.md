@@ -14,7 +14,8 @@ There are no dates: this is the order, and it can change. Each thing to fix or t
 
 ## Next, in this order
 
-Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), with its issues.
+Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), with its issues. An issue without a milestone is not in this
+order: it is in the lists by area or under the project itself, further down.
 
 1. **Pages that always load.** The large datasets of a page already wait their turn instead of leaving a figure out, and with a saved
    copy their rows no longer enter the app. What is missing is using less memory for each one without a copy
@@ -32,6 +33,15 @@ Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), wit
    [Try the whole chain of drafts](https://github.com/mixtolab/mixto-lab/issues/78) and see the result before publishing in one review.
    See the [accepted design](builder.md).
 5. **Refreshing on its own.** Saved datasets are refreshed by hand ([#59](https://github.com/mixtolab/mixto-lab/issues/59)). Schedules come first, and alerts and sending pages by email rest on them.
+
+## Versions and 1.0.0
+
+A milestone is a goal and a version is a delivery of the app, so they do not go one to one. When a milestone is done, its description says
+in which version it shipped. How the number of a version goes up is in [publishing a version](deployment/desktop.md#publishing-a-version).
+
+1.0.0 is the first version that is not a trial. It needs these milestones done: pages that always load, connect your own agent, a visual
+editor of pages, and refreshing on its own. The builder inside the app can come after
+([ADR 0363](adr/0363-what-1-0-0-needs.md)).
 
 ## By area
 
@@ -51,8 +61,7 @@ Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), wit
 - **Works:** SQL with parameters, versions, cache, saved copies that change all at once, datasets that read from others, and
   sensitive or hidden columns.
 - **Missing:** scheduled refresh, bringing only what is new, and building a query without writing SQL.
-- **To fix:** columns without a name
-  ([#21](https://github.com/mixtolab/mixto-lab/issues/21)) and the cache ([#14](https://github.com/mixtolab/mixto-lab/issues/14)).
+- **To fix:** the cache ([#14](https://github.com/mixtolab/mixto-lab/issues/14)).
 
 ### The data model
 
@@ -60,8 +69,7 @@ Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), wit
   the model picks by itself, checked against their detail on each refresh.
 - **Missing:** the parts that can only be edited outside the screen ([#32](https://github.com/mixtolab/mixto-lab/issues/32)), a glossary, and
   seeing what uses each measure.
-- **To fix:** clearer errors in the formula editor ([#34](https://github.com/mixtolab/mixto-lab/issues/34) and
-  [#43](https://github.com/mixtolab/mixto-lab/issues/43)).
+- **To fix:** clearer errors in the formula editor ([#34](https://github.com/mixtolab/mixto-lab/issues/34)).
 
 ### Pages
 
@@ -96,9 +104,9 @@ Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), wit
 
 ### Installing it
 
-- **Works:** a server with one command, HTTPS and a daily backup; serverless; and a preview of a desktop app for Macs with an Apple chip, which
+- **Works:** a server with one command, HTTPS and a daily backup; serverless; and a preview of a desktop app to download, signed for any Mac with an Apple chip, which
   updates itself.
-- **Missing:** the desktop app for Windows and Linux, opening a server from it (which is what phones need), and Apple's account: signing it for any Mac is ready and waits for one.
+- **Missing:** the desktop app for Windows and Linux, and opening a server from it, which is what phones need.
 - **Later:** published versions of the server, a second factor, SAML, and separate environments to try and to publish.
 
 ### Writing and sharing outside

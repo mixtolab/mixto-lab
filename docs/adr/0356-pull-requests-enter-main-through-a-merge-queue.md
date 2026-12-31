@@ -2,8 +2,9 @@
 
 Phase and task: The team, 31-Dec
 
-Date: 2026-12-31. Status: proposed, not reviewed. The queue is turned on in the settings of GitHub and
-is off until someone does it. It changes [ADR 0310](0310-main-does-not-test-the-same-code-twice.md) (who
+Date: 2026-12-31. Status: accepted; its build concurrency is replaced by [ADR 0365](0365-the-merge-queue-builds-two-at-once.md).
+The queue is turned on in the settings of GitHub, and has been on
+since 31-Dec. It changes [ADR 0310](0310-main-does-not-test-the-same-code-twice.md) (who
 reuses a proof and which proofs count), [ADR 0119](0119-the-test-gate-from-main.md) (the gate runs in the
 queue too) and [ADR 0321](0321-who-merges-with-the-button-is-not-looked-at.md) (the queue too).
 
@@ -45,6 +46,9 @@ up. CodeQL is not among the required checks today, so nothing waits for it.
   red. A description edited after the checks of the pull request is the one that counts.
 - **In the queue, as in `main`, who GitHub says saved a commit is not looked at** (ADR 0321). Author and
   message are.
+- **A pull request is compared with the `main` it was merged into** (the first parent of what is checked
+  out), not with the base the event names, which stays where `main` was when it was opened. With the queue
+  a pull request no longer holds the latest `main`.
 - **Each push to `main` has its own concurrency group**, so that two entries in a row do not cancel each
   other. A push waits up to 3 minutes for the queue's run of that same commit to leave its proof.
 
@@ -95,14 +99,13 @@ The nine required checks stay as they are. The repository already allows rebase 
 - **Leaving the gate out of the queue.** It would judge each pull request against the `main` of when it
   was checked, which today it cannot.
 
-## Not tried
+## Seen, and not tried
 
-No `merge_group` run exists yet: the workflow is tested by reading it (`scripts/ci-test-jobs.test.mjs`).
-To look at with the first small pull request that goes through the queue:
+Seen with the first pull request that went through (122, 31-Dec): the run of the queue took 47 seconds
+and reused the proof; the commit that landed on `main` is the head of the queue's branch; each commit
+kept its author, and who saved it is who queued it; no run of CodeQL was listed for the queue; and
+`gh pr merge` failed because the repository does not allow auto-merge.
 
-- that the commit that lands on `main` is the head of the queue's branch, which the 3-minute wait relies
-  on; if it is another one, everything runs again on `main`, which costs time and nothing else;
-- what GitHub writes as who saved a rebased commit;
-- whether the private list of words reaches the queue's run of a pull request from a fork. If it does
-  not, it is looked at on `main`, as today;
-- that CodeQL's default setup reports in the queue, before ever requiring its results.
+Not tried: a run of the queue after `main` moved, where everything runs and the gate judges; and whether
+the private list of words reaches the queue's run of a pull request from a fork. If it does not, it is
+looked at on `main`, as today.

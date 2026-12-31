@@ -30,3 +30,20 @@ export function newsOf(
   }
   return news;
 }
+
+/** The versions that went up by more than one in the last number, and what they ask of whoever has the app. */
+const LARGER = { "0.4.0": "nothing: it is from before the rule" };
+
+/**
+ * The versions that skip a number. Each one adds one to the last number of the one before it. It may go on to the
+ * next middle or first number only if it is in `larger`, with its reason.
+ */
+export function skippedIn(all, larger = LARGER) {
+  const versions = Object.keys(all);
+  return versions.slice(0, -1).filter((version, at) => {
+    const [first, middle, last] = versions[at + 1].split(".").map(Number);
+    if (version === `${first}.${middle}.${last + 1}`) return false;
+    const next = [`${first}.${middle + 1}.0`, `${first + 1}.0.0`];
+    return !(next.includes(version) && larger[version]?.trim());
+  });
+}

@@ -128,12 +128,14 @@ and files. Then delete the `backups` folder and the `.env` file, which holds the
 
 ### As a desktop app, without Docker
 
-A window with a whole Mixto Lab inside: its own database, the server and the scheduled tasks. Everything
-runs on your computer, only your computer can reach it, and it stops when you close the window.
+**[Download it for Mac](https://github.com/mixtolab/mixto-lab/releases/download/desktop-latest/mixto-lab-mac-arm64.dmg)**.
+It is for Macs with an Apple chip and macOS 13 or later. Open the file, drag Mixto Lab to Applications and
+open it from there. The first time, it asks you to create your account, which stays on your computer.
 
-It is a preview for Macs with an Apple chip and macOS 13 or later. For now you build it yourself from the
-code, because it does not have Apple's signature yet and only opens on the computer that built it. The
-[desktop guide](docs/deployment/desktop.md) has the steps, where your data is kept and how it updates.
+It is a window with a whole Mixto Lab inside: its own database, the server and the scheduled tasks. Everything
+runs on your computer, only your computer can reach it, and it stops when you close the window. It is a
+preview, signed and checked by Apple, and it updates itself. The [desktop guide](docs/deployment/desktop.md)
+says where your data is kept, how it updates and how to build it from the code.
 
 ## Where it is going
 

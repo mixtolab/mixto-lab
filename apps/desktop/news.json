@@ -1,4 +1,18 @@
 {
+  "0.4.2": {
+    "en": [
+      { "title": "Sign-in", "text": "light comes in through the arches of the logo" },
+      { "title": "Bars", "text": "each one says what it has over or lacks" },
+      { "title": "Bars and lines", "text": "two measures in one chart, and how they relate" },
+      { "title": "Publishing", "text": "see what will change on the page before you do it" }
+    ],
+    "es": [
+      { "title": "Entrada", "text": "la luz entra por los arcos del logo" },
+      { "title": "Barras", "text": "cada una dice cuánto le sobra o le falta" },
+      { "title": "Barras y líneas", "text": "dos medidas en un gráfico, y si se mueven juntas" },
+      { "title": "Publicar", "text": "ves qué va a cambiar en la página antes de hacerlo" }
+    ]
+  },
   "0.4.1": {
     "en": [{ "title": "Installer", "text": "checked by Apple, for any Mac with an Apple chip" }],
     "es": [

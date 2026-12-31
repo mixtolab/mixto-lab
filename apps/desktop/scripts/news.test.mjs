@@ -1,7 +1,7 @@
 /** What a version says it brings, and the languages the app declares (ADR 0319). */
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { LANGUAGES, newsOf } from "./news.mjs";
+import { LANGUAGES, newsOf, skippedIn } from "./news.mjs";
 
 const here = (path) => new URL(path, import.meta.url);
 const item = { title: "Tables", text: "choose the order of the rows" };
@@ -14,6 +14,21 @@ describe("the news of a version", () => {
       expect(version).toMatch(/^\d+\.\d+\.\d+$/);
       expect(Object.keys(newsOf(version)).toSorted()).toEqual(LANGUAGES);
     }
+  });
+
+  it("go one number after the other, or say why they go up by more", () => {
+    expect(skippedIn(JSON.parse(readFileSync(here("../news.json"), "utf8")))).toEqual([]);
+    expect(skippedIn({ "0.4.10": {}, "0.4.9": {} }, {})).toEqual([]);
+    expect(skippedIn({ "0.5.0": {}, "0.4.1": {} }, {})).toEqual(["0.5.0"]);
+    expect(skippedIn({ "0.5.0": {}, "0.4.1": {} }, { "0.5.0": " " })).toEqual(["0.5.0"]);
+    expect(skippedIn({ "0.5.0": {}, "0.4.1": {} }, { "0.5.0": "connect again" })).toEqual([]);
+    expect(skippedIn({ "1.0.0": {}, "0.9.3": {} }, { "1.0.0": "not a preview" })).toEqual([]);
+  });
+
+  it("do not skip a number even with a reason", () => {
+    const reasons = { "0.4.3": "a reason", "0.6.0": "a reason" };
+    expect(skippedIn({ "0.4.3": {}, "0.4.1": {} }, reasons)).toEqual(["0.4.3"]);
+    expect(skippedIn({ "0.6.0": {}, "0.4.1": {} }, reasons)).toEqual(["0.6.0"]);
   });
 
   it("stop a version that does not say what it brings, or says it in one language only", () => {

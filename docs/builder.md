@@ -531,7 +531,7 @@ per success including failed attempts. A budget stop leaves the evaluation incom
 
 ## Delivery order
 
-Fourth in [Next](roadmap.md#next-in-this-order), after the [visual page editor](https://github.com/mixtolab/mixto-lab/issues/58)
+Fourth in [Next](roadmap.md#next-in-this-order), after the [visual page editor](https://github.com/mixtolab/mixto-lab/milestone/3)
 and before [Refreshing on its own](https://github.com/mixtolab/mixto-lab/issues/59).
 Design draft references and the two decisions in stage 1. Prove them on published inputs
 before adding free SQL and finally connecting all three editors.

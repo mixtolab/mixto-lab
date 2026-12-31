@@ -33,15 +33,17 @@ If it finishes, starts or changes the order of something in the [roadmap](docs/r
 
 ## How a pull request enters main
 
-Once its checks are green and it holds the latest `main`: when `main` moved, merge it into your branch,
-never rebase.
+Through the merge queue ([ADR 0356](docs/adr/0356-pull-requests-enter-main-through-a-merge-queue.md)).
+When its checks are green, press **Merge when ready** on the pull request. The queue tests it on the
+`main` it is going to enter, so do not bring `main` into your branch only because `main` moved.
 
-The workflows are ready for a merge queue ([ADR 0356](docs/adr/0356-pull-requests-enter-main-through-a-merge-queue.md))
-that is **not turned on yet**. The rest of this section counts from the day it is.
+`gh pr merge` does not work here: it asks for auto-merge, which the repository does not allow. From the
+command line:
 
-When the checks are green, press **Merge when ready** or run `gh pr merge <number> --auto`. The queue
-tests it on the `main` it is going to enter, so do not bring `main` into your branch only because `main`
-moved.
+```sh
+gh api graphql -f id="$(gh pr view <number> --json id --jq .id)" \
+  -f query='mutation($id:ID!){enqueuePullRequest(input:{pullRequestId:$id}){mergeQueueEntry{position}}}'
+```
 
 If it conflicts with `main`, do not merge `main` into it: the queue merges by rebase and cannot replay a
 merge that solved conflicts. Without rebasing or force-pushing what you already pushed, start a new
