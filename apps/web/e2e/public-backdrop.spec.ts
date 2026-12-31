@@ -34,9 +34,23 @@ const pause = (page: Page) => page.getByRole("button", { name: "Pausar el movimi
 const arches = (page: Page) =>
   page.screenshot({ clip: { x: 700, y: 100, width: 300, height: 400 } });
 
+/** Lets the browser draw that many times. If the light is on, each other one changes the drawing. */
+const drawn = (page: Page, frames: number) =>
+  page.evaluate(
+    (total) =>
+      new Promise<void>((done) => {
+        const next = (left: number) => {
+          if (left === 0) done();
+          else requestAnimationFrame(() => next(left - 1));
+        };
+        next(total);
+      }),
+    frames,
+  );
+
 async function moves(page: Page): Promise<boolean> {
   const before = await arches(page);
-  await page.waitForTimeout(700);
+  await drawn(page, 12);
   return !before.equals(await arches(page));
 }
 
@@ -83,7 +97,7 @@ test("public screens: the light moves, it is stopped with a button and what is t
   const resume = page.getByRole("button", { name: "Reanudar el movimiento del fondo" });
   await expect(resume).toBeVisible();
   // The frame that was already on its way.
-  await page.waitForTimeout(200);
+  await drawn(page, 2);
   expect(await moves(page)).toBe(false);
   await expect(page.getByLabel("Tu nombre")).toHaveValue("Ana Prueba");
 
