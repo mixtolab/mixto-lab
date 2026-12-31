@@ -52,7 +52,7 @@ import { setDatasetCachePolicy } from "./cache-settings";
 import { createComparisonRule } from "./comparison-rules";
 import { createConnection } from "./connections";
 import { createUserAttribute, setAttributeGrant, setDatasetAccess } from "./data-access";
-import { datePattern, runWithDateReview } from "./dataset-dates";
+import { datePattern } from "./dataset-dates";
 import {
   createDataset,
   deleteDataset,
@@ -64,7 +64,7 @@ import {
 import { groupWidgets, pageDataProvider } from "./page-data";
 import { openPageData } from "./page-viewer";
 import { createPage, publishPageVersion } from "./pages";
-import { runBodySchema } from "./query-api";
+import { runBodySchema, runResultSchema } from "./query-api";
 import {
   type ComparedOutcome,
   type ComparedQueryDeps,
@@ -458,17 +458,12 @@ it("keeps a successful preview when review fails or is skipped", async () => {
         throw new Error("Review unavailable");
       };
     };
-    const result = await runWithDateReview(
-      makeDeps(),
-      ana,
-      workspaceId,
-      {
-        target: { kind: "dataset", datasetId: created.id, source: "draft" },
-        origin: "editor",
-        params: {},
-      },
-      skip,
-    );
+    const result = await runQuery(makeDeps(), ana, workspaceId, {
+      target: { kind: "dataset", datasetId: created.id, source: "draft" },
+      origin: "editor",
+      params: {},
+      reviewDates: !skip,
+    });
     expect(result.rows).toHaveLength(5);
     expect(result.dateSuggestions).toEqual(
       skip ? undefined : [{ column: "event_date", result: "unavailable" }],
@@ -487,10 +482,11 @@ it("an agent can ask for the same review without changing the published dataset"
     [],
     [plainColumn("dia", "date")],
   );
-  const result = await runWithDateReview({ ...makeDeps(), agentOutput: "rows" }, ana, workspaceId, {
+  const result = await runQuery({ ...makeDeps(), agentOutput: "rows" }, ana, workspaceId, {
     target: { kind: "dataset", datasetId, source: "published" },
     origin: "agent",
     agentAnswer: { kind: "rows" },
+    reviewDates: true,
     params: {},
     limits: { maxRows: 1 },
   });
@@ -514,15 +510,16 @@ it("reviews the entire new draft once, beyond both the preview and its chosen ra
     definition: { ...emptyDatasetDefinition(), parameters: [{ ...PERIOD, column: null }] },
   });
   const run = () =>
-    runWithDateReview(makeDeps(), ana, workspaceId, {
+    runQuery(makeDeps(), ana, workspaceId, {
       target: { kind: "dataset", datasetId: created.id, source: "draft" },
       origin: "editor",
+      reviewDates: true,
       params: { periodo: { kind: "fixed", from: "2026-01-01", to: "2026-01-15" } },
       limits: { maxRows: 2 },
     });
   const result = await run();
   expect(result.truncated).toBe(true);
-  expect(result.dateSuggestions).toEqual([
+  expect(runResultSchema.parse(result).dateSuggestions).toEqual([
     { column: "dispatched", result: "week" },
     { column: "received", result: "day" },
     { column: "mixed", result: "irregular" },

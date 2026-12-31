@@ -82,6 +82,8 @@ export function targetOf(
  * arrives empty to whoever asks says so with `masked` (ADR 0032).
  */
 export const runResultSchema = z.strictObject({
+  /** Only direct previews can carry an unconfirmed review. */
+  dateSuggestions: z.array(dateSuggestionDto).optional(),
   runId: z.string(),
   columns: z.array(
     z.strictObject({
@@ -119,11 +121,6 @@ export const runResultSchema = z.strictObject({
       late: z.boolean(),
     })
     .nullable(),
-});
-
-/** A direct draft run can also return a separate, unconfirmed date review. */
-export const editorRunResultSchema = runResultSchema.extend({
-  dateSuggestions: z.array(dateSuggestionDto).optional(),
 });
 
 /** The state of a long query, with its result if it ended well. */

@@ -10,14 +10,12 @@ import { datasetVersion, queryRun } from "@mixto/db";
 import { dayNumber, isCalendarDate, type SourceMeasure, todayOf } from "@mixto/query";
 import { and, eq, isNull } from "drizzle-orm";
 import type { DateSuggestion } from "@/lib/dataset-api";
-import {
-  type QueryRunDeps,
-  type QueryRunRequest,
-  type QueryRunResponse,
-  queryContextOf,
-  runQuery,
-  type StoredTarget,
-} from "./query-run";
+import { queryContextOf } from "./query-context";
+import type { QueryRunDeps, QueryRunRequest, QueryRunResponse, StoredTarget } from "./query-run";
+
+type Read = (
+  request: Omit<QueryRunRequest, "target" | "origin" | "agentAnswer">,
+) => Promise<QueryRunResponse>;
 
 const REVIEW_MS = 2000;
 type Result = DateSuggestion["result"];
@@ -96,6 +94,7 @@ async function summarize(
   columns: Columns,
   dates: Columns,
   signal: AbortSignal,
+  read: Read,
 ): Promise<DateSuggestion[]> {
   // Never profile only the period that happened to be previewed. Respect parameter validation.
   const params: Record<string, unknown> = {};
@@ -116,10 +115,7 @@ async function summarize(
     });
   }
   signal.throwIfAborted();
-  const result = await runQuery(deps, actor, workspaceId, {
-    target: request.target,
-    origin: request.origin,
-    agentAnswer: request.agentAnswer,
+  const result = await read({
     params,
     signal,
     limits: {
@@ -178,18 +174,11 @@ export async function runWithDateReview(
   actor: Actor,
   workspaceId: string,
   request: QueryRunRequest,
-  skip = false,
-): Promise<QueryRunResponse & { dateSuggestions?: DateSuggestion[] }> {
+  read: Read,
+): Promise<QueryRunResponse> {
   const { target } = request;
-  if (
-    skip ||
-    target.kind !== "dataset" ||
-    (target.source !== "draft" && request.origin !== "agent")
-  ) {
-    return runQuery(deps, actor, workspaceId, request);
-  }
   let source: StoredTarget | undefined;
-  const preview = await runQuery(deps, actor, workspaceId, {
+  const preview = await read({
     ...request,
     onReviewSource: (resolved, allowed) => {
       if (allowed) source = resolved;
@@ -204,13 +193,24 @@ export async function runWithDateReview(
   const signal = request.signal ? AbortSignal.any([timeout, request.signal]) : timeout;
   const review = async () => {
     if (
+      target.kind === "dataset" &&
       target.source === "draft" &&
       !(await firstDraftRun(deps, actor, target.datasetId, preview.runId))
     )
       return preview;
     const suggestions =
       source && candidates.length
-        ? await summarize(deps, actor, workspaceId, request, source, columns, candidates, signal)
+        ? await summarize(
+            deps,
+            actor,
+            workspaceId,
+            request,
+            source,
+            columns,
+            candidates,
+            signal,
+            read,
+          )
         : [];
     return answer(suggestions);
   };

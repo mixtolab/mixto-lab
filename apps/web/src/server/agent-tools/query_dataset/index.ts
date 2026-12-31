@@ -15,7 +15,7 @@ import {
 } from "../../agent-door/data";
 import { idInput } from "../../agent-door/reading";
 import type { AgentToolServices } from "../../agent-door/services";
-import { runWithDateReview } from "../../dataset-dates";
+import { runQuery } from "../../query-run";
 
 export const tool = defineTool<AgentToolServices>()({
   manifest: {
@@ -56,19 +56,14 @@ export const tool = defineTool<AgentToolServices>()({
   }),
   async run({ dataset, params, columns, reviewDates }, { actor, services, signal, maxItems }) {
     const result = await readingData(
-      runWithDateReview(
-        services.query,
-        actor,
-        actor.workspaceId,
-        {
-          target: { kind: "dataset", datasetId: dataset, source: "published" },
-          params: params ?? {},
-          origin: "agent",
-          agentAnswer: { kind: "rows" },
-          signal,
-        },
-        !reviewDates,
-      ),
+      runQuery(services.query, actor, actor.workspaceId, {
+        target: { kind: "dataset", datasetId: dataset, source: "published" },
+        params: params ?? {},
+        origin: "agent",
+        agentAnswer: { kind: "rows" },
+        signal,
+        reviewDates: reviewDates === true,
+      }),
     );
     const picked = pickColumns(result.columns, columns);
     return {

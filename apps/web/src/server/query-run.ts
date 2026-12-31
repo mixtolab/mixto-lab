@@ -132,6 +132,7 @@ import {
   withoutSeparator,
 } from "@mixto/query";
 import { and, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import type { DateSuggestion } from "@/lib/dataset-api";
 import { calendarRuleNames, versionNamesRule } from "./comparison-rules";
 import { openConnectionSession, sealedSecretsStamp } from "./connection-vault";
 import {
@@ -148,6 +149,7 @@ import {
   chainStamp,
   chainStatement,
 } from "./dataset-chain";
+import { runWithDateReview } from "./dataset-dates";
 import { observeResultSchema } from "./dataset-schema";
 import { resolveDataset } from "./datasets";
 import { versionDeclaresModel } from "./page-models";
@@ -360,6 +362,8 @@ export class QuerySuspended extends Error {
 }
 
 export interface QueryRunRequest {
+  /** Only direct draft previews and agent row requests opt in (ADR 0335). */
+  reviewDates?: boolean;
   target: QueryRunTarget;
   /** The values, unchecked. */
   params: unknown;
@@ -466,6 +470,7 @@ export interface QueryRunRequest {
 }
 
 export interface QueryRunResponse {
+  dateSuggestions?: DateSuggestion[];
   runId: string;
   /** `masked` goes only on the columns that arrive empty because of their class (ADR 0032). */
   columns: { name: string; type: CommonType; masked?: true }[];
@@ -1862,6 +1867,33 @@ export async function checkRunRequest(
 
 /** Runs a query with the permissions of whoever asks and leaves its trace in the history. */
 export async function runQuery(
+  deps: QueryRunDeps,
+  actor: Actor,
+  workspaceId: string,
+  request: QueryRunRequest,
+): Promise<QueryRunResponse> {
+  const { target } = request;
+  if (
+    request.reviewDates &&
+    target.kind === "dataset" &&
+    ((request.origin === "editor" && target.source === "draft") ||
+      (request.origin === "agent" && request.agentAnswer?.kind === "rows"))
+  ) {
+    // Both reads enter here with the same actor, dataset and agent policy. Only the preview
+    // can use an accepted read estimate. The summary must pass the access checks again.
+    return runWithDateReview(deps, actor, workspaceId, request, (read) =>
+      runSingle(deps, actor, workspaceId, {
+        ...read,
+        target,
+        origin: request.origin,
+        agentAnswer: request.agentAnswer,
+      }),
+    );
+  }
+  return runSingle(deps, actor, workspaceId, request);
+}
+
+async function runSingle(
   deps: QueryRunDeps,
   actor: Actor,
   workspaceId: string,
