@@ -162,6 +162,30 @@ export const widget: WidgetDefinition = {
       options: OPTIONS_V3.extend({ smooth: z.boolean().default(true) }),
       optionLabels: { ...v3.optionLabels, smooth: t("Minigráfico curvo", "Curved sparkline") },
       askOnAdd: { ...v3.askOnAdd, trend: ["accent", "smooth"] },
+      panel: {
+        sections: [
+          { label: t("Números", "Numbers"), options: ["format", "decimals", "abbreviate"] },
+          { label: t("Qué se ve", "What is seen"), options: ["showChange", "showGoal"] },
+          {
+            label: t("Minigráfico", "Sparkline"),
+            options: ["showTrend", "smooth", "accent"],
+          },
+        ],
+        labels: {
+          format: t("Formato", "Format"),
+          decimals: t("Decimales", "Decimals"),
+          abbreviate: t("Abreviar", "Abbreviate"),
+          showChange: t("Variación", "Change"),
+          showGoal: t("Meta", "Goal"),
+          showTrend: t("Mostrarlo", "Show it"),
+          smooth: t("Línea curva entre los puntos", "Line that curves between its points"),
+          accent: t("Color", "Color"),
+        },
+        when: {
+          smooth: { option: "showTrend", is: true },
+          accent: { option: "showTrend", is: true },
+        },
+      },
     },
   },
   // Nothing of an earlier version stops being valid: the conversion leaves the widget as it was. One

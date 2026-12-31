@@ -3305,6 +3305,7 @@
       "height": "Alto",
       "rows": "{count, plural, one {# fila} other {# filas}}",
       "codeOnly": "Este widget todavía se configura en el código.",
+      "restInCode": "Esto todavía se cambia en el código: {options}.",
       "seeCode": "Ver su código",
       "notReadable": "Los datos de este gráfico no están entre los que puedes usar, así que aquí no se pueden cambiar. Lo demás sí."
     }

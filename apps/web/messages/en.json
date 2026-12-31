@@ -3305,6 +3305,7 @@
       "height": "Height",
       "rows": "{count, plural, one {# row} other {# rows}}",
       "codeOnly": "This widget is still configured in the code.",
+      "restInCode": "This is still changed in the code: {options}.",
       "seeCode": "See its code",
       "notReadable": "The data of this chart are not among those you can use, so they cannot be changed here. The rest can."
     }

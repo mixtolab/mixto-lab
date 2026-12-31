@@ -316,6 +316,34 @@ const v6: WidgetVersion = {
   options: OPTIONS_V5.extend({ smooth: z.boolean().default(true) }),
   optionLabels: { ...v5.optionLabels, smooth: t("Minitendencias curvas", "Curved sparklines") },
   askOnAdd: { ...v5.askOnAdd, trend: ["indicators.*.accent", "smooth"] },
+  panel: {
+    sections: [
+      {
+        label: t("Apariencia", "Appearance"),
+        options: ["look", "highlightFirst", "dividers", "abbreviate", "showChange"],
+      },
+      { label: t("Minitendencias", "Sparklines"), options: ["showTrend", "smooth"] },
+    ],
+    code: ["indicators", "members", "steps"],
+    labels: {
+      showChange: t("Variación", "Change"),
+      showTrend: t("Mostrarlas", "Show them"),
+      smooth: t("Líneas curvas entre los puntos", "Lines that curve between their points"),
+      indicators: t("ajustes de cada indicador", "settings of each indicator"),
+      members: t("cuántos llegan a su meta", "how many reach their goal"),
+      steps: t("cuántas veces se llegó a la meta", "how many times the goal was reached"),
+    },
+    when: {
+      // A strip is compact: its cells are the same size and draw no trend.
+      highlightFirst: { option: "look", is: "row" },
+      dividers: { option: "look", is: "row" },
+      showTrend: { option: "look", is: "row" },
+      smooth: [
+        { option: "look", is: "row" },
+        { option: "showTrend", is: true },
+      ],
+    },
+  },
 };
 
 export const widget: WidgetDefinition = {

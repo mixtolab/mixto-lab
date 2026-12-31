@@ -177,6 +177,7 @@ function panelOf(version: WidgetVersion, schema: unknown): EditorPanel | null {
       : null,
     sections: panel.sections.map(({ label, options }) => ({ label, options: read(options) })),
     compare: read([...(version.askOnAdd?.compare ?? []), ...(panel.compared ?? [])]),
+    code: (panel.code ?? []).map((option) => names(option).label),
   };
 }
 
