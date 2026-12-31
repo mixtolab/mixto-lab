@@ -1,5 +1,7 @@
 # 0094. The code the app takes from a connector always comes from its `src/`
 
+Phase and task: F1
+
 Date: 2026-11-21. Status: accepted, reviewed. Minor 6 of the review of boundary F1-2. It touches
 sensitive routes (`scripts/connectors-installed.cjs`) and went through its own review: five serious
 findings, all maintenance-level. Four were fixed; the fifth (the app's configuration can divert a

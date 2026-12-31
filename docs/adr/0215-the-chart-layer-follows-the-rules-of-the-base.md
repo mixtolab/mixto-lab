@@ -1,5 +1,7 @@
 # 0215. The chart layer follows the rules of the base
 
+Phase and task: -
+
 Date: 2026-11-30. Status: accepted. It applies the "Chart
 rules" of [ADR 0198](0198-redesign-of-the-page-and-its-widgets.md) with the measures of
 [ADR 0214](0214-the-scales-of-the-new-base.md).

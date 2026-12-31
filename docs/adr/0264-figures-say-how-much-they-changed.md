@@ -1,5 +1,7 @@
 # 0264. A figure says how much it changed, against what and how it is coming
 
+Phase and task: -
+
 Date: 2026-12-27. Status: proposed. It closes what ADR 0183 left open for the widgets of a
 page.
 

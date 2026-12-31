@@ -1,5 +1,5 @@
 /**
- * Of the points of a line only the last is seen, with a ring of the background color (ADR 0198 and
+ * Of the points of a line only the last is seen, and those alone between two gaps, with a ring of the background color (ADR 0198 and
  * 0215). A theme cannot say it: it speaks to the whole series, not to a point. Here, after the
  * library hands out the colors, each point receives its own style: the last one, opaque and with
  * its ring; the others, transparent.
@@ -56,11 +56,12 @@ export interface LineEndModels {
   ): void;
 }
 
+const isValue = (value: unknown) => typeof value === "number" && Number.isFinite(value);
+
 /** The last point with a value of the series, or -1 if it has none. */
 function lastWithValue(count: number, valueAt: (index: number) => unknown): number {
   for (let index = count - 1; index >= 0; index -= 1) {
-    const value = valueAt(index);
-    if (typeof value === "number" && Number.isFinite(value)) return index;
+    if (isValue(valueAt(index))) return index;
   }
   return -1;
 }
@@ -71,9 +72,13 @@ export function showLineEnds(models: LineEndModels): void {
     const data = series.getData();
     const valueDimension = data.mapDimension(series.getBaseAxis().dim === "x" ? "y" : "x");
     const last = lastWithValue(data.count(), (index) => data.get(valueDimension, index));
+    const hasValue = (index: number) =>
+      index >= 0 && index < data.count() && isValue(data.get(valueDimension, index));
     for (let index = 0; index < data.count(); index += 1) {
       const style = data.ensureUniqueItemVisual(index, "style");
-      if (index === last) {
+      // A point alone between two gaps has no line on either side: without its mark it is not seen.
+      const alone = hasValue(index) && !hasValue(index - 1) && !hasValue(index + 1);
+      if (index === last || alone) {
         style.opacity = 1;
         style.stroke = background;
         style.lineWidth = chartScale.endPointRing;

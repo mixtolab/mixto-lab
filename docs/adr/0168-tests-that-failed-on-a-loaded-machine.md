@@ -1,5 +1,7 @@
 # 0168. The tests that failed by themselves on a loaded machine
 
+Phase and task: Fix
+
 Date: 2026-11-26. Status: accepted, reviewed. Fix (N3). Related: another change
 ([ADR 0158](0158-the-queue-deadline-only-stops-a-hang.md)), another change
 ([ADR 0153](0153-a-deadline-is-measured-with-the-clock-that-counts-it.md)) and

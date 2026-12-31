@@ -14,6 +14,8 @@ import { MAX_SERIES, SERIES_TONES } from "@mixto/widgets-kit/series";
 import {
   ABBREVIATE_VALUE_LABELS,
   AXIS_SLOT,
+  COLOR_VALUE_LABELS,
+  COLORS,
   FORM_FIELDS,
   FORMAT_VALUE_LABELS,
   MARK_OPTION_LABELS,
@@ -100,17 +102,19 @@ const v2: WidgetVersion = {
   askOnAdd: { compare: ["showCompared", "showPeriods"] },
 };
 
+const V3_FIELDS = {
+  styles: z.array(z.enum(SERIES_TONES)).max(MAX_SERIES).default([]),
+  endValues: z.boolean().default(true),
+  fromZero: z.boolean().default(false),
+};
+
 /**
  * Version 3 (ADR 0296): a series may be a quiet gray to compare against or a dashed goal, lines
  * say their last value, and the axis fits the data.
  */
 const v3: WidgetVersion = {
   ...v2,
-  options: OPTIONS_V2.extend({
-    styles: z.array(z.enum(SERIES_TONES)).max(MAX_SERIES).default([]),
-    endValues: z.boolean().default(true),
-    fromZero: z.boolean().default(false),
-  }),
+  options: OPTIONS_V2.extend(V3_FIELDS),
   optionLabels: {
     ...v2.optionLabels,
     styles: t(
@@ -130,11 +134,105 @@ const v3: WidgetVersion = {
   },
 };
 
+const V4_AREA = z.enum(AREAS).default("none");
+
+/**
+ * Version 4 (ADR 0323): without fill if nothing else is said. The axis fits the data since version
+ * 3, and a fill that does not start at zero makes a small difference look large.
+ */
+const v4: WidgetVersion = {
+  ...v3,
+  options: OPTIONS_V2.extend({ ...V3_FIELDS, area: V4_AREA }),
+};
+
+/**
+ * Version 5 (ADR 0329): each line may take another color of the theme, and all of it is configured
+ * on screen.
+ */
+const v5: WidgetVersion = {
+  ...v4,
+  options: OPTIONS_V2.extend({ ...V3_FIELDS, area: V4_AREA, colors: COLORS }),
+  optionLabels: {
+    ...v4.optionLabels,
+    colors: t(
+      "Color de cada serie, en el orden de los valores",
+      "Color of each series, in the order of the values",
+    ),
+  },
+  // Short, to choose them side by side: the name of the option already says what they are about.
+  valueLabels: {
+    ...v4.valueLabels,
+    area: {
+      none: t("Ninguno", "None"),
+      filled: t("Suave", "Soft"),
+      stacked: t("Apilado", "Stacked"),
+    },
+    "styles.*": {
+      solid: t("Continuo", "Solid"),
+      target: t("Punteado", "Dashed"),
+      muted: t("Gris", "Gray"),
+    },
+    "colors.*": COLOR_VALUE_LABELS,
+  },
+  panel: {
+    series: {
+      slot: "values",
+      name: t("Líneas", "Lines"),
+      add: t("Agregar línea", "Add a line"),
+      remove: t("Quitar esta línea", "Remove this line"),
+      options: ["names", "styles", "colors"],
+      paired: ["projection"],
+      places: ["annotations.*.series"],
+    },
+    sections: [
+      { label: t("Apariencia", "Appearance"), options: ["area", "showLegend", "endValues"] },
+      { label: t("Números", "Numbers"), options: ["fromZero", "format", "decimals", "abbreviate"] },
+      {
+        label: t("Metas y referencias", "Goals and references"),
+        options: ["references", "valueBands", "periodBands", "annotations"],
+      },
+    ],
+    labels: {
+      area: t("Relleno bajo las líneas", "Fill under the lines"),
+      names: t("Nombre en el gráfico", "Name on the chart"),
+      styles: t("Trazo", "Stroke"),
+      colors: t("Color", "Color"),
+      showLegend: t("Leyenda", "Legend"),
+      endValues: t("Último valor de cada línea", "Last value of each line"),
+      format: t("Formato", "Format"),
+      decimals: t("Decimales", "Decimals"),
+      abbreviate: t("Abreviar los valores del eje", "Abbreviate the axis values"),
+      "references.*.kind": t("De dónde sale", "Where it comes from"),
+      "references.*.value": t("Valor", "Value"),
+      "periodBands.*.from": t("Desde", "From"),
+      "periodBands.*.to": t("Hasta", "To"),
+      "annotations.*.at": t("Punto del eje", "Point of the axis"),
+      "annotations.*.series": t("Línea", "Line"),
+    },
+    add: {
+      references: t("Agregar línea de referencia", "Add a reference line"),
+      valueBands: t("Agregar banda de valores", "Add a band of values"),
+      periodBands: t("Agregar banda en el eje", "Add a band on the axis"),
+      annotations: t("Agregar anotación", "Add an annotation"),
+    },
+    when: {
+      // A gray line or a goal has no color of its own.
+      colors: { option: "styles", is: "solid" },
+      "references.*.value": { option: "references.*.kind", is: "value" },
+    },
+    slotValues: {
+      "periodBands.*.from": "axis",
+      "periodBands.*.to": "axis",
+      "annotations.*.at": "axis",
+    },
+  },
+};
+
 export const widget: WidgetDefinition = {
   manifest: {
     contract: 1,
     type: "line-chart",
-    version: 3,
+    version: 5,
     name: t("Línea y área", "Line and area"),
     description: t(
       "Una o más medidas a lo largo de un eje de fechas o de categorías, con proyección, referencias, bandas y anotaciones.",
@@ -144,7 +242,7 @@ export const widget: WidgetDefinition = {
     category: "series",
     exports: [],
   },
-  versions: { 1: v1, 2: v2, 3: v3 },
+  versions: { 1: v1, 2: v2, 3: v3, 4: v4, 5: v5 },
   // A line of version 1 without a chosen fill stays without it: in 2 it is filled by default.
   upgrades: {
     1: (previous) => ({
@@ -156,6 +254,13 @@ export const widget: WidgetDefinition = {
       ...previous,
       options: { endValues: false, fromZero: true, ...previous.options },
     }),
+    // One made before without a chosen fill keeps the one it had.
+    3: (previous) => ({
+      ...previous,
+      options: { area: "filled", ...previous.options },
+    }),
+    // Without a chosen color, each line keeps that of its place.
+    4: (previous) => previous,
   },
   load,
 };

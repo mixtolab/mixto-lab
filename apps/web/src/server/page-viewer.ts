@@ -29,8 +29,8 @@ import type {
 import type { WidgetDataPart } from "@/lib/viewer/protocol";
 import { resolveVariables, type VariableResolution } from "@/lib/viewer/variables-resolve";
 import { defaultValues, visibleWidgets } from "@/lib/viewer/visibility";
-import { pagePeriodDates } from "./page-data";
-import { getPage, getPageVersion, type PageDeps, type PageTarget } from "./pages";
+import { dataFingerprint, pagePeriodDates } from "./page-data";
+import { getPage, getPageVersion, openPageDraft, type PageDeps, type PageTarget } from "./pages";
 
 const notFound = () => new AppError("not_found", "Page not found");
 
@@ -255,6 +255,29 @@ export async function loadDraftPage(
     versionId: version.id,
     document: version.document,
     resolve,
+    editing: true,
+  });
+}
+
+/**
+ * A document that is not saved, for the editor to draw it as it is written (ADR 0329). It is as
+ * open as saving it (`openPageDraft`), and its data are asked for with the permission of whoever
+ * looks, like those of a saved version.
+ */
+export async function loadWrittenPage(
+  deps: PageDeps,
+  actor: Actor,
+  target: PageTarget & { document: unknown },
+  resolve: VariableResolver = resolveVariables,
+): Promise<ViewerResult> {
+  const document = await openPageDraft(deps, actor, target, target.document);
+  return drawn(deps, target, {
+    name: "",
+    // It is no version: what is written names its page.
+    versionId: target.pageId,
+    document,
+    resolve,
+    editing: true,
   });
 }
 
@@ -267,9 +290,11 @@ async function drawn(
     versionId: string;
     document: Record<string, unknown>;
     resolve: VariableResolver;
+    /** It is for the editor: each widget says when what it asks for changed. */
+    editing?: boolean;
   },
 ): Promise<ViewerResult> {
-  const { name, versionId, document, resolve } = source;
+  const { name, versionId, document, resolve, editing = false } = source;
   const prepared = preparePageWidgets(document, deps.widgets);
   if (!prepared.ok) return { kind: "broken", name };
   const declared = prepared.page.variables;
@@ -282,6 +307,7 @@ async function drawn(
     shown.flatMap((w) => (w.status === "ready" ? [w.widget] : [])),
   );
   const period = await periodOf(deps.db, target.workspaceId, declared, values);
+  const written = new Map(editing ? versionsIn(document) : []);
   return {
     kind: "published",
     name,
@@ -296,7 +322,17 @@ async function drawn(
       title: prepared.page.title,
       description: prepared.page.description ?? null,
       maxWidth: prepared.page.settings?.maxWidth ?? "full",
-      widgets: shown.map((w) => viewWidget(w, slugs)),
+      widgets: shown.map((w) => {
+        const view = viewWidget(w, slugs);
+        if (!editing || w.status !== "ready") return view;
+        return {
+          ...view,
+          ...(view.hasData ? { asks: dataFingerprint(prepared.page, w.widget) } : {}),
+          ...(written.get(w.widget.id) === w.widget.typeVersion
+            ? {}
+            : { converted: convertedParts(w.widget) }),
+        };
+      }),
       variables: viewVariables(declared, values),
       period,
       rejected: [...rejected].sort().map((name) => declared[name]?.label ?? name),
@@ -310,6 +346,27 @@ async function drawn(
     errors: prepared.errors,
   };
 }
+
+/** With which version of its type each widget is written. */
+const versionsIn = (document: Record<string, unknown>): [unknown, unknown][] =>
+  Array.isArray(document.widgets)
+    ? document.widgets.map((widget: Partial<PageWidget>) => [widget.id, widget.typeVersion])
+    : [];
+
+/** The parts of a widget its type may change on converting it to its latest version. */
+const convertedParts = ({
+  typeVersion,
+  options,
+  data,
+  modelData,
+  interactions,
+}: PageWidget): Record<string, unknown> => ({
+  typeVersion,
+  options,
+  ...(data ? { data } : {}),
+  ...(modelData ? { modelData } : {}),
+  ...(interactions ? { interactions } : {}),
+});
 
 /** The workspace page with that short address. It does not say whether whoever asks can see it. */
 export async function findPageIdBySlug(
@@ -434,6 +491,19 @@ export function openDraftData(
   return openData((resolve) => loadDraftPage(deps, actor, target, resolve), ask);
 }
 
+/** The door of what is written and not saved (ADR 0329): the links come from that document. */
+export function openWrittenData(
+  deps: PageDeps,
+  actor: Actor,
+  target: PageTarget & { document: unknown },
+  ask: Omit<DataAsk, "versionId">,
+): Promise<OpenPageData> {
+  return openData((resolve) => loadWrittenPage(deps, actor, target, resolve), {
+    ...ask,
+    versionId: target.pageId,
+  });
+}
+
 async function openData(
   load: (resolve: VariableResolver) => Promise<ViewerResult>,
   ask: DataAsk,
@@ -496,6 +566,17 @@ export async function serveDraftData(
   provide: PageDataProvider,
 ): Promise<AsyncIterable<WidgetDataPart>> {
   return partsOf(await openDraftData(deps, actor, target, ask), provide);
+}
+
+/** Like `servePageData`, for a document that is not saved. */
+export async function serveWrittenData(
+  deps: PageDeps,
+  actor: Actor,
+  target: PageTarget & { document: unknown },
+  ask: Omit<DataAsk, "versionId">,
+  provide: PageDataProvider,
+): Promise<AsyncIterable<WidgetDataPart>> {
+  return partsOf(await openWrittenData(deps, actor, target, ask), provide);
 }
 
 /** Only the parts of the widgets asked for come out. */

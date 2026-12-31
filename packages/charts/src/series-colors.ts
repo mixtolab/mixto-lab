@@ -8,14 +8,14 @@
  *   order, and the palette starts again when it runs out.
  * - **Series.** The library hands out a color per series name: two series with the same name came
  *   out with the same color, and the layer's legend, which paints by place, said something else.
- *   Here each series asks for its color by its place, before the handout (`colorSeriesByPlace`).
+ *   Here each series takes its color by its place, before the handout (`colorSeriesByPlace`).
  * - **Radar.** On highlighting a figure the library lightens its stroke, and the series cannot say
  *   which color it is left in because each figure has its own. Here each figure receives, for the
  *   highlight, the color the library assigned to it. That also holds for the symbols, if the option
  *   asks for them: without this stage their fill is lightened too.
  */
 
-import { CONTINUES, FOLLOWS } from "./declared";
+import { CONTINUES, FOLLOWS, PLACE, UNSPOKEN } from "./declared";
 
 interface Visuals {
   setVisual(key: string, value: unknown): void;
@@ -76,9 +76,8 @@ export function keepRadarColors(models: ColorModels): void {
 
 /** What is used of each series for the handout by place. */
 interface PaletteSeries {
-  seriesIndex: number;
   name: string;
-  get(key: typeof CONTINUES | typeof FOLLOWS): unknown;
+  get(key: typeof CONTINUES | typeof FOLLOWS | typeof PLACE | typeof UNSPOKEN | "color"): unknown;
   getColorFromPalette(name: string, scope: unknown, count?: number): unknown;
 }
 
@@ -87,44 +86,53 @@ export interface PaletteModels {
   eachRawSeries(each: (series: PaletteSeries) => void): void;
 }
 
-/** With which key each series asks for its color in this drawing. */
-const placeOf = new WeakMap<PaletteSeries, string>();
+/** Which color of the palette each series takes in this drawing. */
+const placeOf = new WeakMap<PaletteSeries, number>();
 
 /**
- * Each series asks for its color of the palette by its place, not by its name. A projection asks
- * for that of the series it continues: the earlier one with its same name (`CONTINUES`,
- * `declared.ts`); a comparison one, that of the series right before (`FOLLOWS`). It runs before the
- * library's handout, which asks for the color of each series without a scope (`scope`); that of
- * each data item carries that of its series and still goes by name. A series that already brings
- * its color does not ask (a base, `spacer`), and therefore does not spend a place of the palette.
- * The series is the same between one redraw and another: it is wrapped only once, and the key is
- * calculated on each drawing.
+ * Each series takes the color of the palette of its place, not that of its name: the one it asks
+ * for (`PLACE`, `declared.ts`) or, without one, the one that follows from how many series go
+ * before. The gray ones count too: the legend of a widget paints by place, and a line that turns
+ * gray does not change the color of the others (ADR 0329). A projection takes that of the series it
+ * continues: the earlier one with its same name (`CONTINUES`); a comparison one, that of the series
+ * right before (`FOLLOWS`); what only holds up other bars (`spacer`) has no place.
  *
- * It walks all the series, also the turned off ones: the library asks for the color of all of them
- * (`seriesStyleTask` runs over the unfiltered series). An unwrapped series would ask by its name,
- * and that name would get mixed with the place keys (a turned off series called `serie 0` would
- * take the color of series 0) or with that of another series of the same name. With all of them
- * wrapped, in the series handout nobody asks by name: the library only asks without a scope there.
+ * It runs before the library's handout, which gives a color to whoever asks first and asks for the
+ * color of each series without a scope (`scope`); that of each data item carries that of its series
+ * and still goes by name. The series is the same between one redraw and another: it is wrapped only
+ * once, and its place is calculated on each drawing. It walks all the series, also the turned off
+ * ones, because the library asks for the color of all of them.
  */
 export function colorSeriesByPlace(models: PaletteModels): void {
-  const earlier: Array<{ name: string; place: string }> = [];
+  const earlier: Array<{ name: string; place: number }> = [];
+  let next = 0;
   models.eachRawSeries((series) => {
-    const own = `serie ${series.seriesIndex}`;
+    if (series.get(UNSPOKEN) === true) return;
     const continued =
       series.get(CONTINUES) === true
         ? earlier.findLast((one) => one.name === series.name)?.place
         : series.get(FOLLOWS) === true
           ? earlier.at(-1)?.place
           : undefined;
-    if (continued === undefined) earlier.push({ name: series.name, place: own });
+    let place = continued;
+    if (place === undefined) {
+      const asked = series.get(PLACE);
+      place = typeof asked === "number" ? asked : next;
+      earlier.push({ name: series.name, place });
+      next += 1;
+    }
     const wrapped = placeOf.has(series);
-    placeOf.set(series, continued ?? own);
+    placeOf.set(series, place);
     if (wrapped) return;
     const original = series.getColorFromPalette;
     series.getColorFromPalette = function (name, scope, count) {
-      const place = placeOf.get(this);
-      const key = (scope === null || scope === undefined) && place !== undefined ? place : name;
-      return original.call(this, key, scope, count);
+      const own = placeOf.get(this);
+      const palette = this.get("color");
+      if ((scope === null || scope === undefined) && own !== undefined && Array.isArray(palette)) {
+        const color: unknown = palette[own % palette.length];
+        if (color !== undefined) return color;
+      }
+      return original.call(this, name, scope, count);
     };
   });
 }

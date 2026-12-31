@@ -1,5 +1,7 @@
 # 0201. The allocation step looks at everything in a single statement
 
+Phase and task: Fix
+
 Date: 2026-11-29. Status: accepted, not reviewed. Fix. It touches only
 `apps/web/src/server/query-slots.ts` and a test of `query-signal.test.ts`. No migrations. It does not
 change what ADRs 0034, 0114 and 0118 promise: the caps, the order of the locks, who receives

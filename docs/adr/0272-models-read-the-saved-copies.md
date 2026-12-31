@@ -1,5 +1,7 @@
 # 0272. Data models read the saved copies
 
+Phase and task: F5a · 7
+
 Date: 2026-12-27. Status: proposed. First part of task 7 of F5a. It joins the model engine (ADR
 [0237](0237-the-engine-that-computes-with-the-model.md) and 0246) with saved datasets (ADR
 [0269](0269-saved-datasets.md)). The choices here were made by Claude with the recommended value; none is an

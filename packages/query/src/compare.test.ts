@@ -70,10 +70,10 @@ const input = (
 const span = (from: string, to: string): DateRange => ({ from, to });
 const monthBefore = (range: DateRange) =>
   planShift({ kind: "shift", amount: 1, unit: "month" }, range);
-const yearBefore = (range: DateRange) =>
-  planShift({ kind: "shift", amount: 1, unit: "year" }, range);
-const daysBefore = (amount: number, range: DateRange) =>
-  planShift({ kind: "shift", amount, unit: "day" }, range);
+const yearBefore = (range: DateRange, unit?: PeriodPlan["unit"]) =>
+  planShift({ kind: "shift", amount: 1, unit: "year" }, range, range.to, unit);
+const daysBefore = (amount: number, range: DateRange, unit?: PeriodPlan["unit"]) =>
+  planShift({ kind: "shift", amount, unit: "day" }, range, range.to, unit);
 
 /** `[value, comparison, ratio, state]` of the first measure. */
 const brief = (v: ComparedValue | undefined) => [
@@ -106,6 +106,29 @@ const failure = (run: () => unknown): unknown => {
 };
 
 describe("una serie por día", () => {
+  it("a third Monday cannot change the previous two daily comparisons", () => {
+    const plan = yearBefore(span("2026-03-01", "2026-03-31"));
+    for (const count of [0, 1, 2, 3]) {
+      const dates = ["09", "16", "23"].slice(0, count);
+      const result = comparePeriod(
+        input(daily),
+        sales(dates.map((day) => [`2026-03-${day}`, "a", "100"])),
+        sales(dates.map((day) => [`2025-03-${Number(day) + 1}`, "a", "50"])),
+        plan,
+      );
+      expect(series(result)).toEqual(
+        dates.map((day) => [
+          `2026-03-${day}`,
+          `2025-03-${day}`,
+          "100",
+          null,
+          null,
+          "no_comparison",
+        ]),
+      );
+    }
+  });
+
   it("fines de marzo contra febrero: 29 a 31 no tienen pareja y no repiten el 28", () => {
     const range = span("2031-03-27", "2031-03-31");
     const result = comparePeriod(
@@ -236,12 +259,19 @@ describe("cambios de hora", () => {
       ],
       rows,
     );
-  const compareHours = (zone: string, day: string, back: number, now: Row[], then: Row[]) =>
+  const compareHours = (
+    zone: string,
+    day: string,
+    back: number,
+    now: Row[],
+    then: Row[],
+    unit?: PeriodPlan["unit"],
+  ) =>
     comparePeriod(
       input(hourly, { timezone: zone, rangeColumn: "momento" }),
       events(now),
       events(then),
-      daysBefore(back, span(day, day)),
+      daysBefore(back, span(day, day), unit),
     );
   const pairs = (result: ComparedResult) =>
     result.rows.map((row, i) => [
@@ -307,9 +337,18 @@ describe("cambios de hora", () => {
       7,
       [["2031-09-07T04:00:00Z", 8]],
       [["2031-08-31T04:00:00Z", 4]],
+      "day",
     );
     expect(pairs(result)).toEqual([["2031-09-07T04:00:00Z", 4, "ok"]]);
     expect(result.comparisonOnly).toEqual([]);
+  });
+
+  it("an undeclared instant always keeps its local time, even if it is the only one", () => {
+    const start: Row = ["2031-09-07T04:00:00Z", 8];
+    for (const now of [[start], [start, ["2031-09-07T05:00:00Z", 9]]]) {
+      const result = compareHours(SOUTH, "2031-09-07", 7, now, [["2031-08-31T04:00:00Z", 4]]);
+      expect(pairs(result)[0]).toEqual([start[0], null, "no_comparison"]);
+    }
   });
 
   it("una serie por hora no se junta por día aunque tenga su medianoche", () => {
@@ -411,9 +450,62 @@ describe("una serie por semana o por mes", () => {
       plan,
     );
 
+  it.each([
+    ["2020-12-28", "2019-12-30"], // ISO week 53
+    ["2026-03-08", "2025-03-09"], // Sunday
+    ["2024-02-29", "2023-03-02"], // Thursday
+  ])("a single week starting %s aligns with or without rows on the other side", (now, then) => {
+    const plan = yearBefore(span(addDays(now, -14), addDays(now, 14)), "week");
+    const one = sales([[now, "a", "100"]]);
+    const zero = sales([[then, "a", "0"]]);
+    expect(series(comparePeriod(input(daily), one, zero, plan))).toEqual([
+      [now, then, "100", "0", null, "zero_base"],
+    ]);
+    expect(series(comparePeriod(input(daily), one, sales([]), plan))).toEqual([
+      [now, then, "100", null, null, "no_comparison"],
+    ]);
+    expect(loose(comparePeriod(input(daily), sales([]), zero, plan))[0]?.slice(0, 2)).toEqual([
+      then,
+      now,
+    ]);
+  });
+
+  it("a partial week is paired only when both sides cover the same weekdays", () => {
+    const range = span("2026-03-01", "2026-03-31");
+    const plan = planShift({ kind: "shift", amount: 1, unit: "year" }, range, "2026-03-19", "week");
+    expect(plan.fetch?.to).toBe("2025-03-19");
+    expect(plan.pairOf("2026-03-09")).toBe("2025-03-10");
+    expect(plan.pairOf("2026-03-16")).toBeNull();
+    expect(plan.pairOf("2026-03-23")).toBeNull();
+  });
+
+  it("sparse daily groups keep exact dates across ordering, nulls and a limit", () => {
+    const plan = yearBefore(span("2026-03-01", "2026-03-31"), "day");
+    const many = Array.from(
+      { length: 3000 },
+      (_, i): Row => [
+        ["2026-03-09", "2026-03-16", "2026-03-23"][i % 3] ?? null,
+        "a",
+        i % 3 === 0 ? null : "1",
+      ],
+    );
+    const prior = sales([
+      ["2025-03-10", "a", "50"],
+      ["2025-03-17", "a", "50"],
+      ["2025-03-24", "a", "50"],
+    ]);
+    const run = (rows: Row[], count: number) =>
+      series(
+        comparePeriod(input({ ...daily, limit: { count, rest: false } }), sales(rows), prior, plan),
+      );
+    const all = run(many, 3);
+    expect(all.map((row) => row[1])).toEqual(["2025-03-09", "2025-03-16", "2025-03-23"]);
+    expect(run(many.reverse(), 2)).toEqual(all.slice(0, 2));
+  });
+
   it("contra el año anterior, cada semana entera se compara con la de 52 semanas antes", () => {
     const range = span("2026-03-01", "2026-03-31");
-    const result = compareStretches(monday, range, yearBefore(range));
+    const result = compareStretches(monday, range, yearBefore(range, "week"));
     const rows = result.rows.map((row, i) => [
       result.current.rows[i]?.[0],
       row.comparedWith,
@@ -447,7 +539,7 @@ describe("una serie por semana o por mes", () => {
       for (const length of [45, 91, 366]) {
         for (const rule of units) {
           const range = span(from, addDays(from, length - 1));
-          const plan = planShift(rule, range);
+          const plan = planShift(rule, range, range.to, "week");
           const result = compareStretches(monday, range, plan);
           const used = result.rows.flatMap((row) => row.comparedWith ?? []);
           expect(new Set(used).size).toBe(used.length);
@@ -472,7 +564,7 @@ describe("una serie por semana o por mes", () => {
 
   it("una fórmula con COMPARED lee la misma semana que la comparación de siempre", () => {
     const range = span("2026-03-01", "2026-03-31");
-    const plan = yearBefore(range);
+    const plan = yearBefore(range, "week");
     const parsed = parseFormula("COMPARED([venta_total])", {
       kind: "dataset",
       isMeasure: (one) => one === "venta_total",
@@ -531,7 +623,7 @@ describe("una serie por semana o por mes", () => {
 
   it("semanas contra tantas semanas antes siguen con su fecha", () => {
     const range = span("2026-03-04", "2026-03-31");
-    const result = compareStretches(monday, range, daysBefore(28, range));
+    const result = compareStretches(monday, range, daysBefore(28, range, "week"));
     expect(result.rows.map((row) => row.comparedWith)).toEqual([
       "2026-02-02",
       "2026-02-09",
@@ -545,18 +637,24 @@ describe("una serie por semana o por mes", () => {
     const range = span("2026-01-15", "2026-03-20");
     expect(
       failure(() =>
-        compareStretches(firstOfMonth, range, planShift({ kind: "previous_period" }, range)),
+        compareStretches(
+          firstOfMonth,
+          range,
+          planShift({ kind: "previous_period" }, range, range.to, "month"),
+        ),
       ),
     ).toBe("date_stretches_not_aligned");
     // Against the year before, each month has its own.
     expect(
-      compareStretches(firstOfMonth, range, yearBefore(range)).rows.map((row) => row.comparedWith),
+      compareStretches(firstOfMonth, range, yearBefore(range, "month")).rows.map(
+        (row) => row.comparedWith,
+      ),
     ).toEqual(["2025-01-01", "2025-02-01", "2025-03-01"]);
   });
 
   it("sin filas en uno de los dos períodos no hay nada que calzar", () => {
     const range = span("2026-03-01", "2026-03-31");
-    const plan = yearBefore(range);
+    const plan = yearBefore(range, "week");
     const none = comparePeriod(input(daily), sales([]), cutBy(monday, plan.fetch ?? range), plan);
     expect(none.rows).toEqual([]);
     const before = comparePeriod(input(daily), cutBy(monday, range), sales([]), plan);

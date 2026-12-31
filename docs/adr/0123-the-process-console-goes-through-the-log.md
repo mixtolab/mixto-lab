@@ -1,5 +1,7 @@
 # 0123. The process console goes through the log
 
+Phase and task: F1
+
 Date: 2026-11-23. Status: accepted, reviewed. Fix (N4, boundary F1-5), from minor finding 3 of the
 review (ADR 0117). It touches F1 criterion "No secret comes out through the API, logs, errors or audit".
 It touches no path in `docs/templates/sensitive-routes.md`. Anything marked as a proposal was not

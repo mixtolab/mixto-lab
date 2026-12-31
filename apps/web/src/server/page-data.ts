@@ -31,10 +31,13 @@
  *   them and brings them back when there is room (`ShapeRunner.inTurn`). And the ones already known
  *   not to fit together are not asked for at once: that way the source does not answer twice.
  */
+import { createHash } from "node:crypto";
 import {
   type Actor,
   AppError,
   filterOperand,
+  GRANULARITIES,
+  granularityVariable,
   isAppError,
   PAGE_MAX_VARIABLES,
   PAGE_MAX_WIDGETS,
@@ -43,6 +46,7 @@ import {
   type PageWidget,
   pageComparisonRuleNames,
   pageVariableSchema,
+  widgetDataVariables,
 } from "@mixto/core";
 import { type DataModel, type DataModelAnswer, measureDivides } from "@mixto/core/data-model";
 import { formulaDivides } from "@mixto/core/formula";
@@ -68,6 +72,7 @@ import {
   type WithheldFromAgent,
 } from "@/lib/viewer/protocol";
 import { type AgentShapeOutcome, agentOutputOf, isSummary, runAgentShapes } from "./agent-data";
+import { columnFormats } from "./column-formats";
 import { comparisonFailure } from "./comparison-failure";
 import { older, runAsOf } from "./data-as-of";
 import { variableTypesOf } from "./formula-context";
@@ -303,6 +308,23 @@ export function optionFields(options: unknown): string[] {
   return out;
 }
 
+/**
+ * What the data of a widget depend on, besides the values of its variables: two drafts with the same
+ * one ask for the same, and moving a widget or renaming it does not read its data again (ADR 0329).
+ */
+export function dataFingerprint(page: Page, widget: PageWidget): string {
+  const { data, modelData } = widget;
+  const asked = canonical([
+    data,
+    data && page.datasets[data.dataset],
+    modelData,
+    modelData && page.models[modelData.model],
+    widgetDataVariables(widget).map((name) => page.variables[name]),
+    [...pointFields(widget), ...optionFields(widget.options)].sort(),
+  ]);
+  return createHash("sha256").update(asked).digest("base64url");
+}
+
 /** The fields of the chosen point that the widget interactions use. */
 function pointFields(widget: PageWidget): string[] {
   const out: string[] = [];
@@ -351,6 +373,7 @@ export function groupWidgets(
   widgets: readonly PageWidget[],
   datasets: Page["datasets"],
   params: Record<string, unknown>,
+  variables: Variables = {},
 ): Group[] {
   const groups = new Map<string, Group>();
   for (const widget of widgets) {
@@ -375,7 +398,18 @@ export function groupWidgets(
       };
       groups.set(key, group);
     }
-    const add = (request: ShapeRequest, compare: PageCompare | undefined, path: string): string => {
+    const control = granularityVariable(data.params, variables);
+    const unit =
+      control === undefined ? undefined : GRANULARITIES.find((u) => u === params[control]);
+    const add = (
+      request: ShapeRequest,
+      declared: PageCompare | undefined,
+      path: string,
+    ): string => {
+      const compare =
+        unit !== undefined && declared && !declared.unit && declared.against.kind !== "measure"
+          ? { ...declared, unit }
+          : declared;
       // The same shape compared in another way (another range parameter) is another one.
       const shapeKey = canonical(compare === undefined ? request : [request, compare]);
       group.shapes.set(shapeKey, request);
@@ -397,61 +431,8 @@ export function groupWidgets(
   return [...groups.values()];
 }
 
-// ── The format of each column ─────────────────────────────────────────────────────────
-
-/** The aggregations whose result is still what the column was: a sum of amounts is an amount. */
-const KEEPS_MEANING = new Set(["sum", "avg", "min", "max"]);
-
-/**
- * The setting of each output column of a shape that keeps the meaning of the dataset column it
- * comes from (ADR 0166, «Format (task 8)»): the column itself (without grouping, in a grouping or
- * in `keep`), a sum, an average, a minimum or a maximum of it, and the running total of one of
- * those. A count, a share or a ratio do not keep it: without a setting, the type rules. The label
- * travels with the same rule (ADR 0193): the sum of «Ventas» is called «Ventas», and a count is
- * left without a label. A formula carries the currency or unit given by the columns it uses
- * (`ShapedColumn.magnitude`, ADR 0274), and nothing else: none lends it its label or its decimals.
- */
-export function columnFormats(
-  request: ShapeRequest,
-  settings: readonly ColumnSettings[],
-  columns: ShapedResult["columns"] = [],
-): Map<string, ColumnSettings> {
-  const byName = new Map(settings.map((s) => [s.name, s]));
-  const out = new Map<string, ColumnSettings>();
-  const inherit = (name: string, from: string, source: ReadonlyMap<string, ColumnSettings>) => {
-    const found = source.get(from);
-    if (found !== undefined) out.set(name, { ...found, name });
-  };
-  const shape = request.shape;
-  if (shape?.groupBy === undefined && shape?.measures === undefined) {
-    // Without grouping or aggregating, the result columns are the dataset's.
-    for (const [name, found] of byName) out.set(name, found);
-  }
-  for (const field of [...(shape?.groupBy ?? []), ...(request.keep ?? [])]) {
-    inherit(field, field, byName);
-  }
-  for (const measure of shape?.measures ?? []) {
-    if (measure.agg !== "count_rows" && KEEPS_MEANING.has(measure.agg)) {
-      inherit(measure.name, measure.field, byName);
-    }
-  }
-  for (const { name, magnitude } of columns) {
-    if (magnitude === undefined) continue;
-    const money = magnitude.kind === "currency";
-    out.set(name, {
-      name,
-      label: null,
-      format: money ? "currency" : "number",
-      decimals: null,
-      currency: money ? magnitude.name : null,
-      unit: money ? null : magnitude.name,
-    });
-  }
-  for (const calculated of shape?.calculated ?? []) {
-    if (calculated.op === "cumulative") inherit(calculated.name, calculated.field, out);
-  }
-  return out;
-}
+// `columnFormats` lives in `column-formats.ts`: the page check reads it too.
+export { columnFormats };
 
 /**
  * Where each output column comes from (`WidgetColumn.agg`, ADR 0243): without grouping or
@@ -829,7 +810,7 @@ async function* serve(
   });
   const variableTypes = variableTypesOf(variables);
   const fields: ShapeContext["fields"] = fieldChoices(variables, values.shape);
-  const groups = groupWidgets(open.widgets, open.page.document.datasets, values.param);
+  const groups = groupWidgets(open.widgets, open.page.document.datasets, values.param, variables);
   const modelGroups = groupModelWidgets(open.widgets, open.page.document.models, values.shape);
 
   /** The error of a group as that of its widgets. A cancellation cuts the whole request. */

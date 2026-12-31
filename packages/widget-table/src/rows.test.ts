@@ -1,4 +1,5 @@
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
+import { partKey } from "@mixto/widgets-kit/parts";
 import { describe, expect, it } from "vitest";
 import {
   columnStats,
@@ -196,11 +197,11 @@ describe("los grupos", () => {
 
   it("junta las filas por su llave, en el orden de los subtotales, y no pierde ninguna", () => {
     expect(groups.map((group) => [group.key, group.summary, [...group.rows]])).toEqual([
-      ["sur", 0, [1]],
-      ["norte", 1, [0, 2]],
-      ["este", 2, []],
-      ["oeste", -1, [3]],
-      ["", -1, [4]],
+      [partKey("sur"), 0, [1]],
+      [partKey("norte"), 1, [0, 2]],
+      [partKey("este"), 2, []],
+      [partKey("oeste"), -1, [3]],
+      [partKey(null), -1, [4]],
     ]);
     expect(groups.reduce((sum, group) => sum + group.rows.length, 0)).toBe(rows.length);
   });
@@ -209,11 +210,13 @@ describe("los grupos", () => {
     const order = groups.map((_, g) => g);
     const same = (list: Uint32Array) => list;
     expect([...groupEntries(groups, order, new Set(), same)]).toEqual([-1, -2, -3, -4, -5]);
-    expect([...groupEntries(groups, order, new Set(["norte", ""]), same)]).toEqual([
+    expect([...groupEntries(groups, order, new Set(["norte", null].map(partKey)), same)]).toEqual([
       -1, -2, 0, 2, -3, -4, -5, 4,
     ]);
     expect([
-      ...groupEntries(groups, [1, 0], new Set(["norte"]), (list) => list.slice().reverse()),
+      ...groupEntries(groups, [1, 0], new Set([partKey("norte")]), (list) =>
+        list.slice().reverse(),
+      ),
     ]).toEqual([-2, 2, 0, -1]);
   });
 });

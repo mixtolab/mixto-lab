@@ -1,5 +1,7 @@
 # 0227. The data model schema in code
 
+Phase and task: F5a · 1
+
 Date: 2026-12-26. Status: built, not reviewed. F5a task 1. It puts into code points 1 and 2 of
 [ADR 0225](0225-data-model-contract.md), which the team approved. Here goes only what that ADR leaves
 open and how it was settled; it changes none of its decisions. What is marked as **proposal** was not

@@ -15,7 +15,7 @@ import { CheckMenu } from "@mixto/widgets-kit/check-menu";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo } from "react";
 import type { TableColumn } from "./cell";
-import { choiceKey, distinctValues, type Filter, filterKind, isActive } from "./filter";
+import { distinctValues, type Filter, filterKind, isActive } from "./filter";
 import { isMissing } from "./rows";
 
 /** The text and look of a filter's chip: its column and, if something is chosen, what. */
@@ -98,8 +98,8 @@ function ColumnControl({
         }))}
         onCheckedChange={(key, checked) => {
           const values = new Set(chosen);
-          if (checked) values.add(choiceKey(key));
-          else values.delete(choiceKey(key));
+          if (checked) values.add(key);
+          else values.delete(key);
           onChange({ kind: "choices", values });
         }}
       />

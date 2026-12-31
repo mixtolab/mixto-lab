@@ -1,5 +1,7 @@
 # 0280. An agent creates and changes page drafts
 
+Phase and task: F2b t7
+
 Date: 28-Dec-2026. Status: proposed, not reviewed.
 
 ## Context

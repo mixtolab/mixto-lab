@@ -16,6 +16,8 @@ import { DATA_PROTOCOL } from "./protocol";
 export interface DataWidget {
   readonly id: string;
   readonly uses: readonly string[];
+  /** While a page is being edited, what it asks for (`ViewWidget.asks`): the editor's reads it. */
+  readonly asks?: string | undefined;
 }
 
 /** The values a widget's data depend on. Two equal ones ask for the same. */

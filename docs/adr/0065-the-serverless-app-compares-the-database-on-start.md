@@ -1,5 +1,7 @@
 # 0065. The serverless app compares the database with its migrations on start
 
+Phase and task: F1
+
 Date: 2026-11-20. Status: accepted, reviewed. Fix (N2), which comes from "What remains open" in another
 change and in its review (ADR 0061, "What is assumed"). It touches a sensitive route
 (`packages/db/src/migrate*`): it carries a review of its own. Anything marked as a proposal was not

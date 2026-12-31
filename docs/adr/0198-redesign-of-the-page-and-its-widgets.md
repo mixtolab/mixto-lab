@@ -1,5 +1,7 @@
 # 0198. Redesign of the page and its widgets: a new base for the design system
 
+Phase and task: -
+
 Date: 2026-11-28. Status: accepted, approved by the team on 28-Nov-2026. It touches no
 app code: the base is in `docs/brand/rediseno/` and is applied in separate tasks.
 

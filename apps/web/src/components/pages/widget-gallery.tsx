@@ -6,19 +6,6 @@
  * definition.
  */
 import { type WrittenNumbers, writtenNumbers } from "@mixto/core/format";
-import {
-  ChartColumn,
-  ChartPie,
-  ChartScatter,
-  Gauge,
-  LayoutDashboard,
-  LayoutPanelTop,
-  type LucideIcon,
-  Shapes,
-  SlidersHorizontal,
-  Table2,
-  Type,
-} from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { buttonPrimary, buttonSecondary, inputClass } from "@/components/forms/classes";
@@ -38,6 +25,7 @@ import {
   parameterInput,
   pendingParameters,
   periodParameters,
+  pickOf,
   trendColumns,
   type WidgetChoice,
 } from "@/lib/page-editor/insert-widget";
@@ -57,21 +45,8 @@ import {
   missingModelSlots,
   offersCurrency,
 } from "@/lib/page-editor/model-widget";
+import { categoryLook } from "./category-look";
 import { ModelFields } from "./model-fields";
-
-/** The drawing and tint by which each category is recognized; the classes go whole for Tailwind. */
-const CATEGORY_LOOKS: Readonly<Record<string, { Icon: LucideIcon; tint: string }>> = {
-  indicators: { Icon: Gauge, tint: "bg-muted text-chart-1" },
-  series: { Icon: ChartColumn, tint: "bg-muted text-chart-2" },
-  composition: { Icon: ChartPie, tint: "bg-muted text-chart-3" },
-  relation: { Icon: ChartScatter, tint: "bg-muted text-chart-4" },
-  tables: { Icon: Table2, tint: "bg-muted text-chart-5" },
-  controls: { Icon: SlidersHorizontal, tint: "bg-muted text-chart-6" },
-  content: { Icon: Type, tint: "bg-muted text-muted-foreground" },
-  structure: { Icon: LayoutPanelTop, tint: "bg-muted text-muted-foreground" },
-  free: { Icon: Shapes, tint: "bg-muted text-muted-foreground" },
-};
-const OTHER_LOOK = { Icon: LayoutDashboard, tint: "bg-muted text-muted-foreground" };
 
 export function WidgetGallery({
   widgets,
@@ -153,7 +128,7 @@ export function WidgetGallery({
     <div>
       <p className="px-4 py-3 text-caption text-muted-foreground">{t("intro")}</p>
       {categories.map((category) => {
-        const { Icon, tint } = CATEGORY_LOOKS[category] ?? OTHER_LOOK;
+        const { Icon, tint } = categoryLook(category);
         return (
           <section key={category}>
             <h3 className="border-t bg-muted px-4 py-1.5 text-caption font-strong text-muted-foreground">
@@ -685,7 +660,8 @@ function SlotFields({
 }) {
   const t = useTranslations("pages.gallery");
   const columns = columnsFor(slot, dataset);
-  const next = picks.length < slot.max ? nextPick(slot, dataset, picks) : null;
+  const room = picks.length < slot.max;
+  const next = room ? nextPick(slot, dataset, picks) : null;
   const columnLabel = (name: string) => columns.find((c) => c.name === name)?.label ?? name;
   return (
     <fieldset className="flex flex-col gap-2">
@@ -752,6 +728,24 @@ function SlotFields({
         >
           {t("addField")}
         </button>
+      ) : room && columns.length > 0 ? (
+        // The dataset does not say which column serves: the person chooses it.
+        <select
+          className={inputClass}
+          aria-label={`${label}: ${t("addField")}`}
+          value=""
+          onChange={(event) => {
+            const picked = columns.find((c) => c.name === event.target.value);
+            if (picked) onChange([...picks, pickOf(slot, picked)]);
+          }}
+        >
+          <option value="">{t("chooseColumn")}</option>
+          {columns.map((c) => (
+            <option key={c.name} value={c.name}>
+              {c.label ?? c.name}
+            </option>
+          ))}
+        </select>
       ) : null}
     </fieldset>
   );

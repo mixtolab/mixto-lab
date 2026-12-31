@@ -1,5 +1,7 @@
 # 0300. The analyst on the screen: a first slice
 
+Phase and task: The team, 28-Dec
+
 Date: 2026-12-28. Status: accepted: the analyst panel and «Ask» of the approved sample, that each
 company sets the key of its own model and pays for it, and this summary, which F5a asks for before
 its engine contract is built.

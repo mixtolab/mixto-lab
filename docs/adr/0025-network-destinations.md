@@ -1,5 +1,7 @@
 # 0025. Connector network destinations
 
+Phase and task: F1 · 4
+
 Date: 2026-11-18. Status: the builder's proposal, reviewed in another session on the same day
 (see "Changes from the review", at the end). Task 4 of F1. What is marked as a proposal was not
 asked for. Brought up to date on 2026-11-23 with rule 3 of the plan (ADR 0121): see "The

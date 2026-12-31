@@ -1,5 +1,7 @@
 # 0132. Portability is measured by combination of mode and cache adapter
 
+Phase and task: F1
+
 Date: 2026-11-24. Status: in main, not reviewed. F1 task 21 (N2), part two: measurement at close. It
 touches no sensitive paths. It follows [ADR 0124](0124-how-each-phase-1-criterion-is-measured.md).
 

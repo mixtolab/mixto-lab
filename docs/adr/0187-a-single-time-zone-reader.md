@@ -1,5 +1,7 @@
 # 0187. A single reader of a zone's time, in core
 
+Phase and task: Fix
+
 Date: 2026-11-27. Status: accepted, reviewed. Fix. It touches a sensitive path:
 `packages/query/src/` (`dates.ts`, `cache-expiry.ts`, `compare-times.ts`); it does not change SQL or what
 reaches a source.

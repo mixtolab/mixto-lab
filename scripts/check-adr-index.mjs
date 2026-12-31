@@ -1,116 +1,133 @@
-// Every ADR in `docs/adr/` has its row in the index (`docs/adr/README.md`), and every row points at
-// a file that exists (class K6c, ADR 0140).
+// The decisions in `docs/adr/` are their own index: no table of them is stored (class K6c, ADR 0140
+// and ADR 0328). This looks that each file can be listed on its own.
 //
-// Usage: node scripts/check-adr-index.mjs
-// It is compared file by file, by number: the rows carry no links. It goes red if two
-// files or two rows repeat a number. It also goes red if it cannot look (K14): the folder or the
-// index cannot be read, there is no table, the table is broken (cut off, with no header or with a row that is not
-// understood) or in `docs/adr/` there is something that is neither `README.md` nor `NNNN-topic.md`. It does not look at the order
-// of the rows.
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+// Usage: node scripts/check-adr-index.mjs [--list]
+// It goes red if a file is not named `NNNN-topic.md`, two files carry the same number, a decision
+// lacks its title (`# NNNN. Title`), date or status, a link to another decision points at no file, or
+// `README.md` carries rows of decisions again. It also goes red if it cannot look (K14). With
+// `--list` it prints the table of decisions.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join, posix } from "node:path";
 import { calledDirectly } from "../deploy/direct-call.mjs";
 
 const FOLDER = "docs/adr";
-const INDEX = `${FOLDER}/README.md`;
+const README = `${FOLDER}/README.md`;
 const NAME = /^(\d{4})-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/;
-const SEPARATOR = /^\|(?:\s*:?-{3,}:?\s*\|){3}\s*$/;
-const NUMBER = /^\d{4}$/;
+// Decisions already write the number with a dot or with a middle dot.
+const TITLE = /^# (\d{4})(?:\.| ·) +(\S.*)$/;
+const DATE = /^(?:- )?Date: +(\d{4}-\d{2}-\d{2}|\d{1,2}-[A-Z][a-z]{2}-\d{4})\b/m;
+const STATUS = /\b(?:Status|State): +\S/;
+const PHASE = /^Phase and task: +(\S.*)$/m;
+const INDEX_ROW = /^\s*\|?\s*\[?\d{4}\b[^|]*\|/;
+const LINK = /\]\(\s*<?([^)\s>]+)/g;
 
-/** The cells of a table line (`| a | b |`); `\|` is text. Null if it does not close with `|`. */
-function cells(line) {
-  const parts = line.trimEnd().split(/(?<!\\)\|/);
-  if (parts.length < 3 || parts[0] !== "" || parts.at(-1) !== "") return null;
-  return parts.slice(1, -1).map((cell) => cell.trim());
+/** The text with its code blocks and code spans blanked, keeping the lines where they were. */
+function withoutCode(text) {
+  const blank = (code) => code.replace(/[^\n]/g, " ");
+  return text.replace(/^ *```[\s\S]*?^ *```/gm, blank).replace(/`[^`\n]*`/g, blank);
 }
 
-/** The rows of the index table (`{ number, line }`) and what could not be read from it. */
-export function indexRows(text) {
-  const rows = [];
-  const problems = [];
-  const lines = text.split("\n");
-  const mark = (i, what) => problems.push(`${INDEX}:${i + 1}: ${what}`);
-  const start = lines.findIndex((l) => l.startsWith("|"));
-  if (start === -1) return { rows, problems: [`${INDEX}:1: there is no table of decisions`] };
-  if (cells(lines[start])?.[0] !== "No." || !SEPARATOR.test(lines[start + 1] ?? "")) {
-    mark(start, "the table does not start with its header (`| No. | … | … |`) and its separator");
-    return { rows, problems };
-  }
-  let i = start + 2;
-  for (; i < lines.length && lines[i].startsWith("|"); i += 1) {
-    const parts = cells(lines[i]);
-    if (parts?.length !== 3 || !NUMBER.test(parts[0]) || parts.slice(1).includes("")) {
-      mark(i, "row not understood: it has to be `| NNNN | decision | phase and task |`");
-    } else {
-      rows.push({ number: parts[0], line: i + 1 });
-    }
-  }
-  for (; i < lines.length; i += 1) {
-    if (/^\s*\|/.test(lines[i]) || /^\s*\d{4}\s*\|/.test(lines[i])) {
-      mark(i, "row outside the table: the table is cut off or the leading bar is missing");
-    }
-  }
-  if (rows.length === 0) mark(start, "the table has no row that can be understood");
-  return { rows, problems };
+/** What a decision says of itself. What it lacks is null. The date and status are above its parts. */
+function readDecision(text) {
+  const [first] = text.split("\n", 1);
+  const title = TITLE.exec(first.trimEnd());
+  const head = text.split(/^## /m, 1)[0];
+  return {
+    titleNumber: title?.[1] ?? null,
+    title: title?.[2] ?? null,
+    date: DATE.exec(head)?.[1] ?? null,
+    hasStatus: STATUS.test(head),
+    phase: PHASE.exec(head)?.[1] ?? null,
+  };
 }
 
-/** What was looked at in the repo at `root` and its problems, one line for each. */
+/** The links of a decision to other decisions that lead to no file, with their line. */
+function brokenLinks(root, text) {
+  const broken = [];
+  withoutCode(text)
+    .split("\n")
+    .forEach((line, i) => {
+      for (const [, link] of line.matchAll(LINK)) {
+        const target = link.split("#")[0];
+        if (/^[a-z]+:/i.test(target) || !NAME.test(posix.basename(target))) continue;
+        const path = target.startsWith("/") ? target.slice(1) : posix.join(FOLDER, target);
+        if (!existsSync(join(root, path))) broken.push({ line: i + 1, link });
+      }
+    });
+  return broken;
+}
+
+/** The decisions of the repo at `root` and their problems, one line for each. */
 export function reviewAdrIndex(root) {
-  let names;
-  let text;
-  try {
-    names = readdirSync(join(root, FOLDER)).sort();
-    text = readFileSync(join(root, INDEX), "utf8");
-  } catch (error) {
-    return {
-      files: 0,
-      rows: 0,
-      problems: [`${INDEX}:1: the index could not be looked at: ${error.message}`],
-    };
-  }
-  const { rows, problems } = indexRows(text);
+  const problems = [];
+  const decisions = [];
   const byNumber = new Map();
-  let files = 0;
-  for (const name of names) {
-    if (name === "README.md") continue;
-    const number = NAME.exec(name)?.[1];
-    if (number === undefined) {
-      problems.push(`${FOLDER}/${name}:1: is not named \`NNNN-topic.md\``);
-      continue;
+  try {
+    for (const name of readdirSync(join(root, FOLDER)).sort()) {
+      if (name === "README.md") continue;
+      const path = `${FOLDER}/${name}`;
+      const number = NAME.exec(name)?.[1];
+      if (number === undefined) {
+        problems.push(`${path}:1: is not named \`NNNN-topic.md\``);
+        continue;
+      }
+      if (byNumber.has(number)) {
+        problems.push(
+          `${path}:1: two decisions use the number ${number}: this one and ${byNumber.get(number)}. ` +
+            "Give the one that is not in main yet the next free number, in its name, heading and links",
+        );
+      } else {
+        byNumber.set(number, name);
+      }
+      const text = readFileSync(join(root, path), "utf8");
+      const decision = readDecision(text);
+      decisions.push({ number, name, ...decision });
+      if (decision.title === null) {
+        problems.push(`${path}:1: has no title: the first line has to be \`# ${number}. Title\``);
+      } else if (decision.titleNumber !== number) {
+        problems.push(`${path}:1: its heading says ${decision.titleNumber}, its name ${number}`);
+      }
+      if (decision.date === null) problems.push(`${path}:1: has no \`Date: YYYY-MM-DD\``);
+      if (!decision.hasStatus) problems.push(`${path}:1: has no \`Status:\``);
+      for (const { line, link } of brokenLinks(root, text)) {
+        problems.push(`${path}:${line}: links to a decision that does not exist: ${link}`);
+      }
     }
-    files += 1;
-    if (byNumber.has(number)) {
-      problems.push(`${FOLDER}/${name}:1: repeats the number of ${byNumber.get(number)}`);
-    } else {
-      byNumber.set(number, name);
-    }
+    readFileSync(join(root, README), "utf8")
+      .split("\n")
+      .forEach((line, i) => {
+        if (INDEX_ROW.test(line)) {
+          problems.push(
+            `${README}:${i + 1}: remove this row: no index of decisions is kept (ADR 0328)`,
+          );
+        }
+      });
+  } catch (error) {
+    problems.push(`${FOLDER}:1: the decisions could not be looked at: ${error.message}`);
   }
-  if (files === 0) problems.push(`${INDEX}:1: no ADR was found in ${FOLDER}`);
-  const withRow = new Map();
-  for (const { number, line } of rows) {
-    if (withRow.has(number)) {
-      problems.push(`${INDEX}:${line}: ${number} already has a row at line ${withRow.get(number)}`);
-      continue;
-    }
-    withRow.set(number, line);
-    if (!byNumber.has(number)) {
-      problems.push(`${INDEX}:${line}: the row of ${number} has no file in ${FOLDER}`);
-    }
-  }
-  for (const [number, name] of byNumber) {
-    if (!withRow.has(number)) {
-      problems.push(`${FOLDER}/${name}:1: has no row in ${INDEX}`);
-    }
-  }
-  return { files, rows: rows.length, problems };
+  if (decisions.length === 0) problems.push(`${FOLDER}:1: no ADR was found`);
+  return { files: decisions.length, decisions, problems };
+}
+
+/** The table of decisions, made from the files. */
+export function listDecisions(decisions) {
+  const cell = (text) => (text ?? "").replaceAll("|", "\\|");
+  return [
+    "| No. | Decision | Date | Phase and task |",
+    "| --- | --- | --- | --- |",
+    ...decisions.map(
+      (d) => `| ${d.number} | ${cell(d.title)} | ${cell(d.date)} | ${cell(d.phase)} |`,
+    ),
+  ].join("\n");
 }
 
 if (calledDirectly(import.meta.url)) {
-  const { files, rows, problems } = reviewAdrIndex(process.cwd());
+  const { files, decisions, problems } = reviewAdrIndex(process.cwd());
+  if (process.argv.includes("--list")) console.log(listDecisions(decisions));
   if (problems.length > 0) {
-    console.error(`The index of ${FOLDER} does not match its files:`);
+    console.error(`The decisions of ${FOLDER} have problems:`);
     for (const problem of problems) console.error(`  - ${problem}`);
     process.exit(1);
   }
-  console.log(`ADR index up to date: ${files} files and ${rows} rows.`);
+  if (!process.argv.includes("--list")) console.log(`Decisions in order: ${files} files.`);
 }

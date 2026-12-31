@@ -113,13 +113,20 @@ const v1 = {
         roles: ["dimension", "measure"],
         types: ANY,
       },
-      against: measures(
-        t(
-          "Medidas de comparación, para las columnas de variación",
-          "Comparison measures, for the change columns",
+      against: {
+        ...measures(
+          t(
+            "Medidas de comparación, para las columnas de variación",
+            "Comparison measures, for the change columns",
+          ),
+          0,
         ),
-        0,
-      ),
+        // In a column drawn as progress, its comparison measure is its goal (ADR 0324).
+        goalOf: {
+          slot: "columns",
+          chosen: { option: "columns", key: "against", where: { display: "progress" } },
+        },
+      },
     },
     extra: {
       totals: {

@@ -1,5 +1,9 @@
 # 0171. Pull request trains in the local control and frozen maintenance
 
+Phase and task: Method
+
+Date: 2026-11-26.
+
 Status: accepted (the team, 26-Nov-2026).
 
 ## Context

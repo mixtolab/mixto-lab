@@ -3,7 +3,7 @@
  * error or function crosses to the thread, and the engine errors come back as `ShapeFailure`.
  */
 import type { CommonValue } from "@mixto/connectors";
-import type { ErrorCode, Page } from "@mixto/core";
+import type { ComparisonUnit, ErrorCode, Page } from "@mixto/core";
 import type {
   CalendarAlignment,
   DateRange,
@@ -30,6 +30,7 @@ export interface ShapeJob {
  * cross.
  */
 export type ComparePlanSpec = {
+  readonly unit?: ComparisonUnit | undefined;
   readonly current: DateRange;
   /** Up to the same point (ADR 0312): the last current day that is compared. */
   readonly until?: string | undefined;

@@ -10,14 +10,14 @@
  * access.
  */
 import type { CommonValue, Row } from "@mixto/connectors";
-import { AppError, calculatedInputs, type PageShape } from "@mixto/core";
+import { AppError, type ComparisonUnit, calculatedInputs, type PageShape } from "@mixto/core";
 import { FORMULA_FUNCTIONS, type FormulaNode } from "@mixto/core/formula";
 import {
   CALENDAR_MAX_DAYS,
   type CalendarAlignment,
   shiftDate,
   shiftRange,
-  wholeWeeksOf,
+  weeklyAlignment,
 } from "./compare-dates";
 import { comparisonProblem, type PeriodAlignment, shiftOf } from "./compare-rules";
 import { clockTurns, type TimePoint, timeKey, timeReader } from "./compare-times";
@@ -54,12 +54,10 @@ export interface PeriodPlan {
    * pairs). `null`: the comparison is the whole `fetch`.
    */
   readonly only: ReadonlySet<string> | null;
-  /**
-   * How many whole weeks back is closest to the shift, for a series of weeks whose shift does not
-   * fall on the start of another week (a year, a month). `null`: the shift is already of whole
-   * weeks, or the pairs come from a calendar.
-   */
-  readonly weeks: number | null;
+  /** The declared unit of a point, independent of the distance between periods. */
+  readonly unit: ComparisonUnit | undefined;
+  /** A fixed shift that cannot preserve the declared calendar buckets. */
+  readonly incompatible?: boolean;
   /** The last current day that is compared: the end of the range or, up to the same point, today. */
   readonly until: string;
 }
@@ -73,24 +71,39 @@ export function planShift(
   alignment: Exclude<PeriodAlignment, { kind: "calendar" }>,
   current: DateRange,
   until: string = current.to,
+  unit?: ComparisonUnit,
 ): PeriodPlan {
   const rule = shiftOf(alignment, current);
   const pairOf = (date: string) => shiftDate(date, rule);
   const whole = shiftRange(current, rule);
-  const plan = { current, only: null, weeks: wholeWeeksOf(current, rule) };
-  if (until >= current.to) return { ...plan, fetch: whole, pairOf, until: current.to };
-  // The last day with a pair: 30 March against February goes up to the 28th.
-  let last: string | null = null;
-  for (let offset = 0; offset < 4 && last === null; offset += 1) {
-    const day = addDays(until, -offset);
-    if (day < current.from) break;
-    last = pairOf(day);
+  const end = until < current.to ? until : current.to;
+  let fetch = whole;
+  if (until < current.to && whole !== null) {
+    // The last day with a pair: 30 March against February goes up to the 28th.
+    let last: string | null = null;
+    for (let offset = 0; offset < 4 && last === null; offset += 1) {
+      const day = addDays(until, -offset);
+      if (day < current.from) break;
+      last = pairOf(day);
+    }
+    fetch = last === null || last < whole.from ? null : { ...whole, to: last };
   }
+  const months = unit === "year" ? 12 : unit === "quarter" ? 3 : unit === "month" ? 1 : null;
   return {
-    ...plan,
-    fetch: whole === null || last === null || last < whole.from ? null : { ...whole, to: last },
-    pairOf: (date) => (date > until ? null : pairOf(date)),
-    until,
+    current,
+    only: null,
+    unit,
+    until: end,
+    fetch,
+    incompatible:
+      months !== null &&
+      (rule.unit === "day" ||
+        rule.unit === "week" ||
+        (rule.unit === "month" && rule.amount % months !== 0)),
+    pairOf:
+      unit === "week"
+        ? weeklyAlignment(current, rule, end, fetch)
+        : (date) => (date > end ? null : pairOf(date)),
   };
 }
 
@@ -99,6 +112,7 @@ export function planCalendar(
   alignment: CalendarAlignment,
   current: DateRange,
   until: string = current.to,
+  unit?: ComparisonUnit,
 ): PeriodPlan {
   return {
     until: until < current.to ? until : current.to,
@@ -106,7 +120,7 @@ export function planCalendar(
     fetch: alignment.range,
     pairOf: (date) => alignment.pairs.get(date) ?? null,
     only: alignment.contiguous ? null : new Set(alignment.pairs.values()),
-    weeks: null,
+    unit,
   };
 }
 
@@ -426,95 +440,32 @@ function assertRangeColumn(input: CompareInput, dateDimension: string | undefine
   }
 }
 
-/** How the points of a date series find their pair, decided over those of both periods. */
-interface Series {
-  /**
-   * Whether the series is by days: every point, on both sides, is the beginning of its day.
-   */
-  readonly byDay: boolean;
-  /** Some point falls before its range: it is the start of a stretch (a week, a month). */
-  readonly stretches: boolean;
-  /** The date a point is compared with, or `null` if it has none. */
-  readonly pairOf: (value: CommonValue, point: TimePoint) => string | null;
-}
-
-const WEEK = 7;
-const weekdayOf = (date: string): number => ((dayNumber(date) % WEEK) + WEEK) % WEEK;
-
-/** Which days of the week that starts on `date` fall in the range, from 0 to 6. */
-const daysInside = (date: string, range: DateRange): string => {
-  const first = Math.max(0, dayNumber(range.from) - dayNumber(date));
-  const last = Math.min(WEEK - 1, dayNumber(range.to) - dayNumber(date));
-  return `${first}-${last}`;
-};
-
-/**
- * The pairs of a series of weeks when the shift does not fall on the start of another week: 2 March
- * 2026 is a Monday and 2 March 2025 a Sunday, so no week of one period would find its own in the
- * other. All go back the same whole number of weeks, the closest to the shift: that way it stays one
- * to one. `null` if it is not a series of weeks, or if it already pairs as well as it is.
- *
- * It is one if every point of both periods falls on the same day of the week and it does not look
- * like a coincidence: some point falls before its range (only the start of a stretch does), or one
- * of the periods has at least three. A series of days with sales on a single day of the week passes
- * for one: it is compared with the closest of those days, which is of the same range.
- */
-function weeklyPairs(
-  plan: PeriodPlan,
-  pairOf: (day: string) => string | null,
-  current: ReadonlySet<string>,
-  other: ReadonlySet<string>,
-  stretches: boolean,
-): ((day: string) => string | null) | null {
-  const { weeks, fetch } = plan;
-  if (weeks === null || fetch === null || current.size === 0 || other.size === 0) return null;
-  if (new Set([...current, ...other].map(weekdayOf)).size !== 1) return null;
-  if (!stretches && Math.max(current.size, other.size) < 3) return null;
-  const back = (day: string) => addDays(day, -weeks * WEEK);
-  const met = (pair: (day: string) => string | null) =>
-    [...current].filter((day) => other.has(pair(day) ?? "")).length;
-  if (met(back) <= met(pairOf)) return null;
-  return (day) => {
-    const target = back(day);
-    // The week of an edge may bring two days on one side and one on the other: comparing them would
-    // give a false change.
-    const elapsed = { from: plan.current.from, to: plan.until };
-    return daysInside(day, elapsed) === daysInside(target, fetch) ? target : null;
-  };
-}
-
+/** One key policy for formulas, result rows and source summaries. Never sample the rows. */
 function seriesOf(
   plan: PeriodPlan,
-  timezone: string,
+  input: CompareInput,
+  dateType: string | undefined,
   pairOf: (day: string) => string | null,
-  current: readonly (TimePoint | null)[],
-  other: readonly (TimePoint | null)[],
-): Series {
-  const daysOf = (points: readonly (TimePoint | null)[]) =>
-    new Set(points.flatMap((point) => (point === null ? [] : [point.date])));
-  const starts = (points: readonly (TimePoint | null)[]) =>
-    points.every((point) => point?.dayStart !== false);
-  const byDay = starts(current) && starts(other);
-  const [here, there] = [daysOf(current), daysOf(other)];
-  const { fetch } = plan;
-  const stretches =
-    [...here].some((day) => day < plan.current.from) ||
-    (fetch !== null && [...there].some((day) => day < fetch.from));
-  const weekly = byDay ? weeklyPairs(plan, pairOf, here, there, stretches) : null;
-  const turns = clockTurns(timezone);
+) {
+  if (dateType !== undefined && plan.incompatible) {
+    throw comparisonProblem(input.path, "date_stretches_not_aligned", {
+      name: input.rangeColumn ?? "",
+    });
+  }
+  // Undeclared points retain the precision of their column (ADR 0330).
+  const byDay = (plan.unit ?? (dateType === "datetime" ? "hour" : "day")) !== "hour";
+  const turns = clockTurns(input.context.timezone);
   return {
     byDay,
-    stretches,
-    pairOf: (value, point) => {
-      if (weekly !== null) return weekly(point.date);
+    pairOf: (value: CommonValue, point: TimePoint) => {
       const target = pairOf(point.date);
       if (target === null || byDay) return target;
-      // The hour that repeats, or the one the clock skips, may not exist on the other day.
       const instant = typeof value === "string" && value.endsWith("Z");
       return instant && turns(target, point.time) <= point.turn ? null : target;
     },
   };
 }
+type Series = ReturnType<typeof seriesOf>;
 
 /** Whether a formula looks at other rows of the response: a `TOTAL` or a running one. */
 const looksOutside = (node: FormulaNode): boolean =>
@@ -539,9 +490,14 @@ function inverseOf(plan: PeriodPlan): (date: string) => string | null {
       inverse = new Map();
       // More than a hundred years of days are not walked: those points are left without their
       // current date.
+      // A weekly label can precede the range by up to six days.
+      const before =
+        plan.unit === "week"
+          ? Math.min(6, dayNumber(plan.current.from) - dayNumber("0001-01-01"))
+          : 0;
       const length = rangeLength(plan.current);
       if (length <= CALENDAR_MAX_DAYS) {
-        for (let offset = 0; offset < length; offset += 1) {
+        for (let offset = -before; offset < length; offset += 1) {
           const day = addDays(plan.current.from, offset);
           const pair = plan.pairOf(day);
           if (pair !== null) inverse.set(pair, day);
@@ -559,16 +515,14 @@ interface BeforeShaping {
   readonly period: ShapeComparedPeriod;
   /** The date dimension that goes through the rule, if the shape cuts by one. */
   readonly date: string | undefined;
-  /** How the dates are paired, looking at every point of both periods, before cutting. */
+  /** How the declared time dimension is paired before cutting. */
   readonly series: Series;
   readonly source: Raw | null;
 }
 
 /**
  * The date it is paired by and the key of each group, so that `COMPARED` and `CHANGE` read their pair before
- * ordering and cutting. It is the same rule that pairs the rows afterwards (`keyOf`). Whether the series is
- * by days is looked at over all the groups, not only those left under the limit: what a formula gives does
- * not change with the limit.
+ * ordering and cutting. It uses the very same rule as the result rows.
  */
 function beforeShaping(
   input: CompareInput,
@@ -578,7 +532,7 @@ function beforeShaping(
   plan: PeriodPlan,
   pairOf: (day: string) => string | null,
 ): BeforeShaping {
-  const { path, context } = input;
+  const { path } = input;
   const groupBy = input.request.shape?.groupBy ?? [];
   const typeOf = (name: string) => current.columns.find((c) => c.name === name)?.type;
   const times = groupBy.filter((name) => {
@@ -592,17 +546,7 @@ function beforeShaping(
   assertRangeColumn(input, date);
   const source = onlyCompared(date);
 
-  /** The dates of the groups of a period, before cutting. */
-  const datesOf = (raw: Raw): readonly CommonValue[] => {
-    if (date === undefined) return [];
-    const { filters } = input.request.shape ?? {};
-    const shape = { ...(filters === undefined ? {} : { filters }), groupBy: [date] };
-    return shapeResult(raw, { shape, slots: { date: [date] } }, context).rows.map(
-      (row) => row[0] ?? null,
-    );
-  };
-  const pointsOf = (raw: Raw | null) => (raw === null ? [] : datesOf(raw).map(read));
-  const series = seriesOf(plan, context.timezone, pairOf, pointsOf(current), pointsOf(source));
+  const series = seriesOf(plan, input, date === undefined ? undefined : typeOf(date), pairOf);
 
   const key = (
     values: readonly CommonValue[],
@@ -859,15 +803,7 @@ function align(
       assertDatesOfRange(input, date.name, there, plan.fetch);
     }
   }
-  const series =
-    side.series ??
-    seriesOf(
-      plan,
-      input.context.timezone,
-      side.pairOf,
-      here.map((one) => one.point),
-      there.map((one) => one.point),
-    );
+  const series = side.series ?? seriesOf(plan, input, date?.column.type, side.pairOf);
 
   /** The key of a row; with `pair`, the one its pair has to have. `null`: it has none. */
   const keyOf = (
@@ -944,15 +880,6 @@ function align(
       values: compareRow(row, found === undefined ? undefined : other.rows[found], at),
     };
   });
-
-  // Stretches that start on different days in each period (months, against so many days back) find
-  // no pair at all: every point would say "no data" of a period that has it.
-  if (series.stretches && other !== null && here.length > 0 && there.length > 0) {
-    const days = new Set(there.map((one) => one.point?.date));
-    if (!rows.some((row) => row.comparedWith !== null && days.has(row.comparedWith))) {
-      throw comparisonProblem(path, "date_stretches_not_aligned", { name: date?.name ?? "" });
-    }
-  }
 
   const restRow = shaped.restRow;
   if (restRow !== null) {

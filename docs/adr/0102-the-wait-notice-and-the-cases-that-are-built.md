@@ -1,5 +1,7 @@
 # 0102. The waiting notice and test cases that are verified as set up
 
+Phase and task: F1
+
 Date: 2026-11-22. Status: in main, not reviewed. Fix (N2, what another change left open). It is test
 maintenance: it touches `packages/db/src/test-gate*.ts`, which is not in [the list of sensitive
 routes](../templates/sensitive-routes.md). It completes [ADR

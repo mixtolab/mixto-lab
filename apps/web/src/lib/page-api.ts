@@ -5,6 +5,7 @@
  */
 import { PAGE_ICONS, PAGE_MAX_BYTES, PAGE_MAX_VARIABLES, PAGE_NOTE_MAX_LENGTH } from "@mixto/core";
 import { z } from "zod";
+import type { ViewPage } from "./viewer/model";
 
 /** The document at its cap, plus the envelope: name, address, folder and note. */
 export const PAGE_MAX_BODY_BYTES = PAGE_MAX_BYTES + 16 * 1024;
@@ -67,6 +68,24 @@ export const pageValidateInput = z.strictObject({
   document: z.unknown(),
   /** The page being edited, if it already exists: it serves for navigation to itself. */
   pageId: z.uuid().optional(),
+});
+
+/** The longest the address of the editor can be: there go the values of the variables. */
+const SEARCH_MAX = 16 * 1024;
+
+/** What is written and not saved, to see it drawn (ADR 0329). */
+export const pageDraftInput = z.strictObject({
+  document: z.unknown(),
+  /** The part of the address after the `?`: the variables it is looked at with. */
+  search: z.string().max(SEARCH_MAX),
+});
+
+/**
+ * What is drawn of a document, or `null` if there is nothing to draw. It is the same the server
+ * hands to its own screens, built field by field (`server/page-viewer.ts`).
+ */
+export const pageDraftDto = z.strictObject({
+  view: z.custom<ViewPage>((value) => typeof value === "object" && value !== null).nullable(),
 });
 
 const problemDto = z.strictObject({

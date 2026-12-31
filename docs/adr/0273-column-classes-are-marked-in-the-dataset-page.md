@@ -1,5 +1,7 @@
 # 0273. Column classes are marked in the dataset page
 
+Phase and task: F4 · 38
+
 Date: 2026-12-27. Status: proposed. Task 38 of F4, which comes out of tasks 17 and 18 and is brought forward. It uses
 [ADR 0032](0032-data-access-contract.md) (the data access contract, approved by the team), which does not change.
 

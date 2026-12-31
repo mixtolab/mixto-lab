@@ -4,6 +4,7 @@
  * server.
  */
 import type { WidgetColumn } from "@mixto/widgets";
+import { partKey } from "@mixto/widgets-kit/parts";
 import { isMissing, isNumeric, numeric } from "./rows";
 
 /** With more distinct values than this, a text column is filtered by typing. */
@@ -20,12 +21,10 @@ export type Filter =
 export type FilterKind = Filter["kind"];
 
 export interface Choice {
+  /** With its type (`partKey`): a missing value and an empty text are two choices (ADR 0324). */
   readonly key: string;
   readonly value: unknown;
 }
-
-/** The key of a value: what is compared on choosing it from a list. */
-export const choiceKey = (value: unknown): string => (isMissing(value) ? "" : String(value));
 
 /** The distinct values of a column in the order they appear, or `null` if they are too many. */
 export function distinctValues(
@@ -36,7 +35,7 @@ export function distinctValues(
   const seen = new Map<string, unknown>();
   for (const row of rows) {
     const value = row[at];
-    const key = choiceKey(value);
+    const key = partKey(value);
     if (seen.has(key)) continue;
     if (seen.size === max) return null;
     seen.set(key, value);
@@ -90,7 +89,7 @@ function matches(
   const value = row[at];
   switch (filter.kind) {
     case "choices":
-      return filter.values.has(choiceKey(value));
+      return filter.values.has(partKey(value));
     case "text":
       return fold(write(value), locale).includes(fold(filter.text.trim(), locale));
     case "range": {

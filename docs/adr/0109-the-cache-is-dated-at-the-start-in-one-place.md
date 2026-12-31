@@ -1,5 +1,7 @@
 # 0109. The result cache timestamps at the start, in one place
 
+Phase and task: F1
+
 Date: 2026-11-22. Status: accepted, reviewed (boundary F1-3). N3, with the team's decision of
 22-Nov-2026: **timestamp at the start** (it is written in [ADR 0041](0041-result-cache.md), "Team
 decision on the direct path"). It comes from the review of its own. It touches no sensitive routes:

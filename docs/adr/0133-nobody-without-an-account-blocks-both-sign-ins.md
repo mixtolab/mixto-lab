@@ -1,5 +1,7 @@
 # 0133. Someone without an account does not block the two sign-ins
 
+Phase and task: F1
+
 Date: 2026-11-24. Status: accepted, reviewed. Fix (serious finding 2 of boundary F1-5, N4), also closing
 another change. It touches sensitive paths: `apps/web/src/server/auth/` (`oidc.ts`, `rate-limit.ts`,
 `policy.ts`, `password-hash.ts`, `auth.ts`, `throttle.ts`, `security-log.ts`, `service.ts`,

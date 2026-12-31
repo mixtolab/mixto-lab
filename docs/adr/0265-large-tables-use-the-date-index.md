@@ -1,5 +1,7 @@
 # 0265. Calculations over large tables use the date index
 
+Phase and task: F3 · 23
+
 Date: 2026-12-27. Status: proposed. Task 23 of F3. Follows [ADR 0226](0226-large-tables-are-summarized-at-the-source.md)
 (summarizing in the source) and [ADR 0237](0237-the-engine-that-computes-with-the-model.md) (model engine).
 

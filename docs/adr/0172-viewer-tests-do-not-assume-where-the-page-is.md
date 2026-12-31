@@ -1,5 +1,7 @@
 # 0172. The viewer walks do not assume where the page is
 
+Phase and task: Fix
+
 Date: 2026-11-26. Status: in main, not reviewed. Fix, on task 9 (ADR 0166).
 It only changes walks: `apps/web/e2e/visor.ts`, `visor-telefono.spec.ts` and `visor.spec.ts`.
 

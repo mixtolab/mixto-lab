@@ -1,5 +1,7 @@
 # 0157. The widget contract, its registry and its suite
 
+Phase and task: F2 · 4
+
 Date: 2026-11-25. Status: accepted, reviewed (boundary F2-1). F2 task 4, a one-off contract. The first
 separate review approved the summary with changes (the team, 25-Nov-2026); the second approved it with
 changes again and required two serious findings closed before merging, done 2026-11-26 (see "Second

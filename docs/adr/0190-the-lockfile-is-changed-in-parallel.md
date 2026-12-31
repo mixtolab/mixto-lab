@@ -1,5 +1,7 @@
 # 0190. `pnpm-lock.yaml` is changed in parallel and goes in one at a time
 
+Phase and task: Orchestrator
+
 Date: 2026-11-27. Status: accepted (the team, 27-Nov-2026). It does not touch product code.
 
 ## Context

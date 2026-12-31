@@ -1,5 +1,7 @@
 # 0177. Publishing runs the shape engine over the columns of the dataset
 
+Phase and task: Fix
+
 Date: 2026-11-26. Status: accepted, reviewed. Fix. What is marked as a proposal was not
 asked for by the issue.
 

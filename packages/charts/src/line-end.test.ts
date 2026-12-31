@@ -55,6 +55,12 @@ describe("el punto final de una línea", () => {
     expect(line.styles.map((style) => style.opacity)).toEqual([0, 1, 0, 0]);
   });
 
+  it("a point alone between two gaps is also seen: no line passes by it", () => {
+    const line = lineOf([5, null, 10, null, 20, 30, null, 40]);
+    showLineEnds(models(line));
+    expect(line.styles.map((style) => style.opacity)).toEqual([1, 0, 1, 0, 0, 0, 0, 1]);
+  });
+
   it("una serie sin ningún valor no muestra ningún punto", () => {
     const line = lineOf([null, null]);
     showLineEnds(models(line));

@@ -1,5 +1,7 @@
 # 0115. Tests that do not depend on machine speed (2): cleanups, the large reservation and pool deadlines
 
+Phase and task: F1
+
 Date: 2026-11-22. Status: in main, not reviewed. Fix for other pending items and point 3 of another
 change (N3, maintenance). It follows [ADR 0092](0092-tests-that-do-not-depend-on-machine-speed.md) (wait
 for the fact, not the clock) and [ADR 0042](0042-test-deadlines.md) (no deadline is raised). It touches

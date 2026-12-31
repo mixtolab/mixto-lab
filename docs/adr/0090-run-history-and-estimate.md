@@ -1,5 +1,7 @@
 # 0090. Run history and estimate before running
 
+Phase and task: F1
+
 Date: 2026-11-21. Status: accepted, reviewed. Task 30 of F1 (N3). It touches sensitive routes
 (`apps/web/src/server/query-run.ts`, which now also estimates and enforces the threshold,
 `apps/web/src/server/connections.ts`, which saves it, and `packages/query/src/execute.ts`, where it is

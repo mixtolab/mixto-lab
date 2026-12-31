@@ -1,0 +1,146 @@
+/** What is configured on screen (ADR 0329): each option with the control its schema asks for. */
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { optionFieldRef, optionPaths, panelControl, panelMisfits, type WidgetPanel } from "./index";
+
+const options = z.toJSONSchema(
+  z.strictObject({
+    legend: z.boolean().default(true),
+    fill: z.enum(["none", "soft"]).default("none"),
+    decimals: z.number().int().min(0).max(10).nullable().default(null),
+    goal: z.number().nullable().default(null),
+    note: z.string().max(80).default(""),
+    names: z.array(z.string().max(60)).max(6).default([]),
+    strokes: z
+      .array(z.enum(["solid", "gray"]))
+      .max(6)
+      .default([]),
+    goals: z
+      .array(
+        z.strictObject({
+          label: z.string().max(40).default(""),
+          kind: z.enum(["value", "average"]).default("value"),
+          value: z.number(),
+        }),
+      )
+      .max(6)
+      .default([]),
+    source: optionFieldRef().nullable().default(null),
+  }),
+  { io: "input", target: "draft-2020-12" },
+);
+const label = { es: "Uno", en: "One" };
+const slots = { axis: {}, values: {}, projection: {} };
+
+const panel: WidgetPanel = {
+  series: {
+    slot: "values",
+    name: label,
+    add: label,
+    remove: label,
+    options: ["names", "strokes"],
+    paired: ["projection"],
+  },
+  sections: [{ label, options: ["fill", "decimals", "note", "goals", "goal"] }],
+  labels: { names: label },
+  add: { goals: label },
+  when: { "goals.*.value": { option: "goals.*.kind", is: "value" } },
+};
+const misfits = (patch: Partial<WidgetPanel>, elsewhere = ["legend", "source"]) =>
+  panelMisfits(
+    { ...panel, ...patch },
+    { slots, options, paths: new Set(optionPaths(options)), elsewhere },
+  ).map(({ path, kind }) => `${kind} ${path.join("/")}`);
+
+describe("the control of an option", () => {
+  it("comes from its schema", () => {
+    expect(panelControl(options, "legend")).toEqual({
+      kind: "boolean",
+      required: false,
+      fallback: true,
+    });
+    expect(panelControl(options, "fill")).toMatchObject({ kind: "choice", fallback: "none" });
+    expect(panelControl(options, "decimals")).toEqual({
+      kind: "number",
+      required: false,
+      integer: true,
+      minimum: 0,
+      maximum: 10,
+      nullable: true,
+      fallback: null,
+    });
+    expect(panelControl(options, "goal")).toMatchObject({ kind: "number", nullable: true });
+    expect(panelControl(options, "note")).toMatchObject({ kind: "text", maximum: 80 });
+    expect(panelControl(options, "names")).toMatchObject({
+      kind: "values",
+      maximum: 6,
+      item: { kind: "text" },
+    });
+  });
+
+  it("says which part of a list item has no value of its own", () => {
+    const goals = panelControl(options, "goals");
+    expect(goals?.kind === "items" && goals.fields.value).toMatchObject({
+      kind: "number",
+      required: true,
+      minimum: null,
+    });
+    expect(goals?.kind === "items" && goals.fields.label).toMatchObject({ required: false });
+  });
+
+  it("is none for what cannot be changed with one: a reference, or what does not exist", () => {
+    expect(panelControl(options, "source")).toBeNull();
+    expect(panelControl(options, "color")).toBeNull();
+    expect(panelControl(null, "legend")).toBeNull();
+  });
+});
+
+describe("a panel and its type", () => {
+  it("fit when every option is in one place", () => {
+    expect(misfits({})).toEqual([]);
+  });
+
+  it("do not fit with an option left out, repeated or without a control", () => {
+    expect(misfits({}, ["source"])).toEqual(["missing sections/legend"]);
+    expect(misfits({}, ["legend"])).toEqual(["missing sections/source"]);
+    expect(misfits({}, ["legend", "source", "note"])).toEqual(["misfit sections/0/options/2"]);
+    expect(
+      misfits({ sections: [...panel.sections, { label, options: ["source"] }] }, ["legend"]),
+    ).toEqual(["misfit sections/1/options/0"]);
+  });
+
+  it("do not fit if a list by place goes alone, or something else goes by place", () => {
+    const series = panel.series && { ...panel.series, options: ["names", "fill"] };
+    const sections = [{ label, options: ["strokes", "decimals", "note", "goals", "goal"] }];
+    expect(misfits({ series, sections })).toEqual([
+      "misfit series/options/1",
+      "misfit sections/0/options/0",
+    ]);
+  });
+
+  it("do not fit with a slot, a name or a condition that does not exist", () => {
+    const series = panel.series && {
+      ...panel.series,
+      slot: "bars",
+      paired: ["goal"],
+      places: ["goals.*.series"],
+    };
+    expect(misfits({ series })).toEqual([
+      "misfit series/slot",
+      "misfit series/paired/0",
+      "misfit series/places/0",
+    ]);
+    expect(misfits({ labels: { logo: label }, slotValues: { note: "bars" } })).toEqual([
+      "misfit labels/logo",
+      "misfit slotValues/note",
+    ]);
+    for (const when of [
+      { "goals.*.value": { option: "goals.*.kind", is: "median" } },
+      { "goals.*.value": { option: "fill", is: "none" } },
+      { note: { option: "legend", is: "true" } },
+      { logo: { option: "fill", is: "none" } },
+    ]) {
+      expect(misfits({ when })).toHaveLength(1);
+    }
+  });
+});

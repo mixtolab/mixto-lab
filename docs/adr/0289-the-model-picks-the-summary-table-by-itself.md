@@ -1,5 +1,7 @@
 # 0289. The model picks the summary table by itself, and reads datasets that read from others
 
+Phase and task: F5a · 7
+
 Date: 2026-12-28. Status: proposed. Rest of task 7 of F5a. Follows ADR
 [0272](0272-models-read-the-saved-copies.md) (the model reads copies) and
 [0275](0275-datasets-that-read-from-others.md) (chained datasets and `summaryOf`). The choices here were made by

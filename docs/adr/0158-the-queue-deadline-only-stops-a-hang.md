@@ -1,5 +1,7 @@
 # 0158. In the queue with a full connection, the deadline only catches a hang
 
+Phase and task: Fix
+
 Date: 2026-11-26. Status: accepted, reviewed. Fix (N3). Touches a sensitive path: changes tests of
 `apps/web/src/server/query-jobs.test.ts`. The product is unchanged.
 

@@ -222,7 +222,7 @@ describe("las marcas de la línea (ADR 0194, punto 4)", () => {
 });
 
 describe("how each line is told apart (version 3, ADR 0296)", () => {
-  const options = { styles: ["solid", "muted"] };
+  const options = { area: "filled", styles: ["solid", "muted"] };
   const drawn = (given: unknown) => {
     const data = main(false);
     return seriesOption(data, linePlan(data, readOptions(given)), "EUR") as unknown as {
@@ -238,9 +238,23 @@ describe("how each line is told apart (version 3, ADR 0296)", () => {
     expect(second).not.toHaveProperty("areaStyle");
   });
 
+  it("fills nothing if nobody asked: an axis that fits the data would exaggerate the fill", () => {
+    for (const one of drawn({}).series) expect(one).not.toHaveProperty("areaStyle");
+  });
+
   it("fits the axis to the data unless it is asked to start at zero, or stacked", () => {
     expect(drawn({}).yAxis.scale).toBe(true);
     expect(drawn({ fromZero: true }).yAxis.scale).toBeUndefined();
     expect(drawn({ area: "stacked" }).yAxis.scale).toBeUndefined();
+  });
+
+  it("takes the chosen color in the drawing and in the legend (version 5, ADR 0329)", () => {
+    const [first, second] = drawn({ colors: ["auto", "chart5"] }).series;
+    expect(first).not.toHaveProperty("palettePlace");
+    expect(second).toMatchObject({ palettePlace: 4 });
+    const html = render("en", { main: main(false), extra: {} }, { colors: ["auto", "chart5"] });
+    expect(html).toContain("bg-chart-1");
+    expect(html).toContain("bg-chart-5");
+    expect(html).not.toContain("bg-chart-2");
   });
 });

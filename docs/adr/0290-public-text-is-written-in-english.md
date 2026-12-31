@@ -1,5 +1,7 @@
 # 0290. Public text is written in English
 
+Phase and task: Publishing
+
 Date: 2026-12-28. Status: proposed.
 
 ## Context

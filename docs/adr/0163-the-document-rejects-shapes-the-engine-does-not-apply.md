@@ -1,5 +1,7 @@
 # 0163. The page document rejects the shapes the engine does not apply
 
+Phase and task: Fix
+
 Date: 2026-11-26. Status: accepted, reviewed. Fix: corrects F2 task 3's contract (ADR 0151, page
 document v1). Anything marked as a proposal was not requested by the issue. The review added a fourth
 shape and a second test corpus ("Changes from the review").

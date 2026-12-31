@@ -12,8 +12,9 @@
 import type { ChartOption, ChartPick } from "@mixto/charts";
 import { resolveFormat, sameMagnitude, type ValueFormat } from "@mixto/core/format";
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
-import { choice, option, type ValueForm } from "./choices";
+import { ACCENTS, type Accent, choice, option, type ValueForm } from "./choices";
 import type { PointSelection } from "./control";
+import { columnLabel } from "./name";
 import { ABBREVIATE_FROM, comparedValue, slotIndex, toNumber } from "./numbers";
 
 /** Cap of series of a series widget: the `max` of its measure slots. */
@@ -112,6 +113,17 @@ export function readMarks(options: unknown): Marks {
 export const SERIES_TONES = ["solid", "muted", "target"] as const;
 export type SeriesTone = Exclude<(typeof SERIES_TONES)[number], "solid">;
 
+/** The color of a series: that of its place, or one of the theme's palette (ADR 0329). */
+export const SERIES_COLORS = ["auto", ...ACCENTS] as const;
+
+/** The colors the person gave the series of a slot, in their order; `undefined`, that of its place. */
+export function readColors(options: unknown, key: string): readonly (Accent | undefined)[] {
+  const given = option(options, key);
+  return Array.isArray(given)
+    ? given.slice(0, MAX_SERIES).map((color) => ACCENTS.find((accent) => accent === color))
+    : [];
+}
+
 /** A series the widget asks to draw. */
 export interface SeriesPart {
   readonly type: "line" | "bar";
@@ -130,6 +142,8 @@ export interface SeriesPart {
   readonly area: boolean;
   /** On a line: a quiet gray to compare against, or a dashed goal. Absent, its theme color. */
   readonly tone?: SeriesTone | undefined;
+  /** The color of the palette it takes. Absent, that of its place; a line with a tone has none. */
+  readonly color?: Accent | undefined;
   /** On bars without a stack: the colors of up and down, by the side of zero (ADR 0311). */
   readonly bySign?: boolean | undefined;
   /** On a line, the name its comparison period is drawn with, if the result brings it. */
@@ -341,6 +355,10 @@ export function seriesOption(
     // The projection starts at the last real point: the line is not cut between the two.
     let last = -1;
     for (const [i, value] of real.entries()) if (value !== null) last = i;
+    const tone = {
+      ...(part.tone === "muted" ? { muted: true } : {}),
+      ...(part.tone === "target" ? { goalLine: true } : {}),
+    };
     const base = {
       type: part.type,
       name: part.name,
@@ -350,8 +368,8 @@ export function seriesOption(
       ...(part.stack === null ? {} : { stack: part.stack }),
       // Only the data itself is filled under.
       ...(part.area && part.tone === undefined ? { areaStyle: {} } : {}),
-      ...(part.tone === "muted" ? { muted: true } : {}),
-      ...(part.tone === "target" ? { goalLine: true } : {}),
+      ...tone,
+      ...(part.color === undefined ? {} : { palettePlace: ACCENTS.indexOf(part.color) }),
       ...(part.bySign && part.stack === null ? { bySign: true } : {}),
       ...(plan.endValues && part.tone !== "target" ? { lastValue: true } : {}),
       ...(valueFormat ? { valueFormat } : {}),
@@ -392,6 +410,7 @@ export function seriesOption(
           ? { [plan.horizontal ? "xAxisIndex" : "yAxisIndex"]: part.valueAxis }
           : {}),
         ...(valueFormat ? { valueFormat } : {}),
+        ...tone,
         compared: true,
         data: pair(rows.map((_, row) => toNumber(comparedValue(result, row, field)))),
       });
@@ -576,6 +595,9 @@ export function readNames(options: unknown, key: string): readonly string[] {
     : [];
 }
 
+const columnOf = (result: WidgetResult, slot: string, position: number) =>
+  result.columns[at(result, slot, position)];
+
 /** The parts of a measure slot: one per column, with its name. */
 export function partsOf(
   result: WidgetResult,
@@ -585,8 +607,41 @@ export function partsOf(
 ): SeriesPart[] {
   return (result.slots[slot] ?? []).slice(0, MAX_SERIES).map((field, position) => ({
     ...part,
-    name: names[position] || field,
+    name: names[position] || columnLabel(columnOf(result, slot, position), field),
     slot,
     position,
   }));
+}
+
+/** Writes the name of a column with the calculation it comes from: «Temperature (maximum)». */
+export type NameWithCalculation = (name: string, agg: Calculation) => string;
+type Calculation = Exclude<NonNullable<WidgetColumn["agg"]>, "value">;
+
+/**
+ * Two series of the same column (its lowest and its highest) have the same label: each one says its
+ * calculation. If that does not tell them apart either, the technical name does, which is unique.
+ * The name a person gave is not touched.
+ */
+export function tellApart(
+  result: WidgetResult,
+  parts: readonly SeriesPart[],
+  withCalculation?: NameWithCalculation,
+): SeriesPart[] {
+  const repeated = (list: readonly SeriesPart[], { name }: SeriesPart) =>
+    list.filter((part) => part.name === name).length > 1;
+  const columnFor = (part: SeriesPart) => columnOf(result, part.slot, part.position);
+  const labelled = (part: SeriesPart) => part.name === columnLabel(columnFor(part), null);
+  const said = parts.map((part) => {
+    const agg = columnFor(part)?.agg;
+    if (!labelled(part) || !repeated(parts, part)) return part;
+    if (!withCalculation || agg === undefined || agg === "value") return part;
+    return { ...part, name: withCalculation(part.name, agg) };
+  });
+  return said.map((part, index) => {
+    const original = parts[index];
+    const column = columnFor(part);
+    return original && column && labelled(original) && repeated(said, part)
+      ? { ...part, name: column.name }
+      : part;
+  });
 }

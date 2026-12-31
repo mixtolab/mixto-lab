@@ -1,5 +1,7 @@
 # 0005. Schema version in saved documents
 
+Phase and task: F0 · 18
+
 Date: 2026-11-17. Status: accepted. Adjusted in the review of 2026-11-17.
 
 ## Decision

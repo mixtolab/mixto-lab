@@ -448,13 +448,19 @@ const compareV1Schema = z.strictObject({
   /** The date range parameter that is shifted, if the dataset has more than one. */
   rangeParam: nameSchema.optional(),
 });
-const compareSchema = compareV1Schema.extend({
+const compareV4Schema = compareV1Schema.extend({
   /**
    * How far the other period goes while the current one has not ended (ADR 0312). Without it, whole:
    * twelve days of March against all of February. `same_point`: up to the day that corresponds to
    * today, twelve days of each.
    */
   until: z.literal("same_point").optional(),
+});
+
+export type ComparisonUnit = (typeof GRANULARITIES)[number];
+const compareSchema = compareV4Schema.extend({
+  /** Unit of the returned points, independent of the shift in `against` (ADR 0330). */
+  unit: z.enum(GRANULARITIES).optional(),
 });
 
 /** Which fields go to each slot of the widget. The slots are declared by its type (task 4). */
@@ -637,8 +643,11 @@ const pageWidgetV3Schema = pageWidgetV2Schema.extend({
   /** From 3 on, a calculated field can be a formula. */
   data: dataWith(shapeSchema, compareV1Schema).optional(),
 });
-export const pageWidgetSchema = pageWidgetV3Schema.extend({
+const pageWidgetV4Schema = pageWidgetV3Schema.extend({
   /** From 4 on, a comparison says how far the other period goes. */
+  data: dataWith(shapeSchema, compareV4Schema).optional(),
+});
+export const pageWidgetSchema = pageWidgetV4Schema.extend({
   data: dataWith(shapeSchema, compareSchema).optional(),
 });
 export type PageWidget = z.output<typeof pageWidgetSchema>;
@@ -669,14 +678,33 @@ export const pageV3Schema = pageV2Schema.extend({
   widgets: z.array(pageWidgetV3Schema).max(PAGE_MAX_WIDGETS),
 });
 export const pageV4Schema = pageV3Schema.extend({
+  widgets: z.array(pageWidgetV4Schema).max(PAGE_MAX_WIDGETS),
+});
+export const pageV5Schema = pageV4Schema.extend({
   widgets: z.array(pageWidgetSchema).max(PAGE_MAX_WIDGETS),
 });
-export type Page = z.output<typeof pageV4Schema>;
+export type Page = z.output<typeof pageV5Schema>;
+
+/** A single granularity control passed to the dataset already declares the grouping unit.
+ * Plain text parameters (even one whose value happens to be "week") do not. */
+export function granularityVariable(
+  params: NonNullable<PageWidget["data"]>["params"],
+  variables: Page["variables"],
+): string | undefined {
+  const names = new Set(
+    Object.values(params).flatMap((param) =>
+      param.kind === "variable" && variables[param.name]?.type === "granularity"
+        ? [param.name]
+        : [],
+    ),
+  );
+  return names.size === 1 ? [...names][0] : undefined;
+}
 
 export const pageDocument = defineDocument({
   kind: "page",
-  versions: { 1: pageV1Schema, 2: pageV2Schema, 3: pageV3Schema, 4: pageV4Schema },
-  current: pageV4Schema,
+  versions: { 1: pageV1Schema, 2: pageV2Schema, 3: pageV3Schema, 4: pageV4Schema, 5: pageV5Schema },
+  current: pageV5Schema,
   // A version 1 page names no models. The rest of what is new in 2 is optional. 3 only adds one
   // class of calculated field and 4 one optional key: what was saved before is valid as is, and it
   // keeps comparing against the whole period.
@@ -684,6 +712,8 @@ export const pageDocument = defineDocument({
     1: (previous) => ({ ...(previous as z.output<typeof pageV1Schema>), models: {} }),
     2: (previous) => previous,
     3: (previous) => previous,
+    // No saved data can tell a weekly series from sparse daily observations.
+    4: (previous) => previous,
   },
 });
 

@@ -25,12 +25,20 @@ const agregar = (page: Page, nombre: string) =>
     exact: true,
   });
 
-async function agregarWidget(page: Page, nombre: string, titulo: string) {
+/** `column` is chosen where the dataset does not say which one to add up (ADR 0326). */
+async function agregarWidget(page: Page, nombre: string, titulo: string, column?: string) {
   await agregar(page, nombre).click();
   await page.getByRole("textbox", { name: es.pages.gallery.title }).fill(titulo);
   await page
     .getByRole("combobox", { name: es.pages.gallery.dataset })
     .selectOption({ label: "Ventas por tienda" });
+  if (column !== undefined) {
+    const confirm = page.getByRole("button", { name: es.pages.gallery.confirm });
+    await expect(confirm).toBeDisabled();
+    await page
+      .getByRole("combobox", { name: new RegExp(`: ${es.pages.gallery.addField}$`) })
+      .selectOption(column);
+  }
   await page.getByRole("button", { name: es.pages.gallery.confirm }).click();
   // Adding saves, and the drawn page brings into view what was just put.
   const aviso = es.pages.gallery.addedSaved.replace("{name}", titulo);
@@ -52,7 +60,7 @@ test("se arma y publica una página nueva completa sin salir de la app", async (
   await page.getByRole("button", { name: es.pages.new.create }).click();
   await expect(page.getByRole("heading", { level: 1, name: NOMBRE })).toBeVisible();
 
-  await agregarWidget(page, "Barras", "Venta por tienda");
+  await agregarWidget(page, "Barras", "Venta por tienda", "venta");
   await agregarWidget(page, "Tabla", "Detalle");
   // It opens on the drawn page: the code stays in its tab.
   await expect(page.getByRole("textbox", { name: es.pages.editor.documentLabel })).toBeHidden();

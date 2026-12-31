@@ -93,6 +93,13 @@ function useWidgetComponent(
   return { loaded, retry: () => setLoaded({ kind: "loading" }) };
 }
 
+/** What the page editor puts on a cell, drawn by the editor's own code (ADR 0329). */
+export interface CellEditing {
+  readonly className: string;
+  /** The way to choose the widget without a pointer. */
+  readonly control: ReactNode;
+}
+
 export interface WidgetCellProps {
   readonly widget: ViewWidget;
   /** How its data are going; without data, `undefined`. */
@@ -118,6 +125,8 @@ export interface WidgetCellProps {
   readonly imageSource?: ((widget: string, image: string, row?: number) => string) | undefined;
   /** The dates the page is showing (ADR 0297). */
   readonly period?: WidgetPeriod | null | undefined;
+  /** Only in the page editor. */
+  readonly editing?: CellEditing | undefined;
   /** It goes inside a panel that already is its card (the home, ADR 0306). */
   readonly inPanel?: boolean | undefined;
 }
@@ -169,7 +178,7 @@ export const TITLE_CLASS =
   "min-w-0 text-body font-strong peer-[:not(:empty)]:ml-auto peer-[:not(:empty)]:text-caption peer-[:not(:empty)]:font-regular peer-[:not(:empty)]:text-muted-foreground";
 
 export function WidgetCell(props: WidgetCellProps) {
-  const { widget } = props;
+  const { widget, editing } = props;
   const ref = useRef<HTMLElement>(null);
   const heading = useId();
   const near = useNearViewport(ref);
@@ -190,8 +199,9 @@ export function WidgetCell(props: WidgetCellProps) {
       // Nothing between the header of the panel and the piece: a table goes up to its line.
       data-mx-under-header={props.inPanel && widget.title === null ? "" : undefined}
       aria-labelledby={widget.title === null ? undefined : heading}
-      className={frame.className}
+      className={editing ? `${frame.className} ${editing.className}` : frame.className}
     >
+      {editing?.control}
       {widget.title === null ? null : bare ? (
         <h2 id={heading} className="sr-only">
           {widget.title}
@@ -244,6 +254,12 @@ function WidgetBody({
       emit: (event, detail = {}) => onEmit(widget, event, detail, result),
     }),
     [widget, variables, onEmit, result],
+  );
+  // Other data or other options may well be drawn, even if the previous ones could not.
+  const drawnData = view?.data ?? null;
+  const attempt = useMemo(
+    () => ({ drawnData, options: widget.options }),
+    [drawnData, widget.options],
   );
   const images = useMemo<WidgetImages | undefined>(
     () =>
@@ -410,7 +426,7 @@ function WidgetBody({
     <>
       {beside}
       <WidgetBoundary
-        resetKey={view?.data ?? null}
+        resetKey={attempt}
         fallback={(again) => withOrphans(broken(t("crashed"), again))}
       >
         {/* A component that suspends (a load of its own, a piece of data it waits for) stays loading

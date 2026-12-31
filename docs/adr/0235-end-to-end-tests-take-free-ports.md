@@ -1,5 +1,7 @@
 # 0235. The walks take free ports
 
+Phase and task: Minor, another change
+
 Date: 2026-12-27. Status: in PR.
 
 ## Context

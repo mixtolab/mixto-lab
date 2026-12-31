@@ -1,8 +1,10 @@
 # 0318. The agents screen answers who gets in and how far
 
+Phase and task: The team, 30-Dec
+
 Date: 30-Dec-2026. Status: proposed, not reviewed. It goes on top of
 [ADR 0317](0317-an-agent-is-connected-by-following-the-screen.md) and changes its points 1, 2, 4 and 6,
-and the screen of [ADR 0281](0281-agents-are-off-until-they-are-turned-on.md). It adds no migration, no
+and the screen of [ADR 0281](0281-switch-limits-and-activity-of-agents.md). It adds no migration, no
 dependency and no route.
 
 ## Context

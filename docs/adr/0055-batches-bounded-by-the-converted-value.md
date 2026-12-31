@@ -1,5 +1,7 @@
 # 0055. File batches are bounded by the already converted value
 
+Phase and task: F1
+
 Date: 2026-11-19. Status: accepted, reviewed (see "Changes from the review"). Fix (two Codex findings
 on task 17: P1 of another change and P2 of another change). It touches `packages/connector-files/src/`, a
 sensitive route. Anything marked as a proposal was not requested.

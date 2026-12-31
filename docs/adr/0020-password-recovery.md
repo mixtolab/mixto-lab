@@ -1,5 +1,7 @@
 # 0020. Password recovery and minimal email sending
 
+Phase and task: F0 · 20
+
 Date: 2026-11-18. Status: accepted. Task 20 of F0. Anything marked as a proposal was not requested.
 Since [ADR 0060](0060-account-screen.md), using the link closes the sessions with `closeSessions`, which
 takes them with a lock in the order of their identifier. Since [ADR

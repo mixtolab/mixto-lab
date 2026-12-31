@@ -1,5 +1,7 @@
 # 0209. The bullet indicator and the highlighted number with text
 
+Phase and task: Task
+
 Date: 2026-11-29. Status: proposed. F2 task 12, second batch. It touches no sensitive
 paths: it adds two packages in `packages/`, a file, an entry and `BaseFigure` in
 `packages/widgets-kit/`, five color classes in `apps/web/src/app/globals.css`,

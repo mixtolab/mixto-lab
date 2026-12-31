@@ -1,5 +1,7 @@
 # 0305. The whole app moves with one voice
 
+Phase and task: The team, 29-Dec
+
 Date: 2026-12-29. Status: proposed. Asked by the team: outside a published page nothing moved, and in
 it the ring and the bars came out at once.
 

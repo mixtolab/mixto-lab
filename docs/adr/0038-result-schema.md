@@ -1,5 +1,7 @@
 # 0038. Result schema, per-column adjustments and change warning
 
+Phase and task: F1 · 14
+
 Date: 2026-11-18. Status: the builder's proposal. Task 14 of F1. Anything marked as a proposal was not
 requested.
 

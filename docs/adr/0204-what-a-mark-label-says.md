@@ -1,5 +1,7 @@
 # 0204. What the label of a mark says: the value, the share or the name
 
+Phase and task: F2 · 15
+
 Date: 2026-11-29. Status: proposed, in another change. F2 task 15. It touches no sensitive paths.
 
 ## What was missing

@@ -1,5 +1,7 @@
 # 0263. The test threads start already compiled
 
+Phase and task: -
+
 Date: 2026-12-27. Status: accepted. Touches only tests: not the product, nor
 `pnpm-lock.yaml`, nor migrations.
 

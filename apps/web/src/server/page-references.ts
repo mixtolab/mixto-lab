@@ -25,8 +25,10 @@ import {
   shapeFieldRoles,
 } from "@mixto/core";
 import { type DataModel, usesComparison, validateDataModelQuestion } from "@mixto/core/data-model";
+import { type FormattedColumn, sameMagnitude } from "@mixto/core/format";
 import type { ShapedResult } from "@mixto/query";
-import type { SlotDeclaration, WidgetRegistry } from "@mixto/widgets";
+import type { GoalOf, SlotDeclaration, WidgetRegistry } from "@mixto/widgets";
+import { columnFormats } from "./column-formats";
 import { calendarDatasetProblems } from "./comparison-calendar";
 import {
   checkShape,
@@ -112,6 +114,11 @@ export const PAGE_REFERENCE_REASONS = [
   "no_common_value",
   /** The slot does not accept the column type. `params.expected`, `actual`, `name`. */
   "wrong_column_type",
+  /**
+   * A goal is in another currency or unit than its value: there is no figure to say of the two
+   * (ADR 0324). `params.name`, the goal field; `against`, the value field.
+   */
+  "goal_other_magnitude",
   /** The group does not exist in the workspace. `params.id`. */
   "unknown_group",
   /** The model does not exist in the workspace. `params.name` is the page alias. */
@@ -365,6 +372,88 @@ function checkSlotTypes(
   }
 }
 
+/** The pairs of fields, value and goal, a slot declares, with the position of the goal. */
+function goalPairs(
+  goalOf: GoalOf,
+  goals: readonly string[],
+  values: readonly string[],
+  options: unknown,
+): { value: string; goal: string; at: number }[] {
+  const pair = (value: string | undefined, at: number) => {
+    const goal = goals[at];
+    return value === undefined || goal === undefined ? [] : [{ value, goal, at }];
+  };
+  const { chosen } = goalOf;
+  if (chosen === undefined) return goals.flatMap((_, at) => pair(values[at], at));
+  // The options as saved: one that is not there is not a chosen pair.
+  const list = isRecord(options) ? options[chosen.option] : undefined;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((item: unknown, i) => {
+    if (!isRecord(item)) return [];
+    const at = item[chosen.key];
+    const holds = Object.entries(chosen.where).every(([key, value]) => item[key] === value);
+    return holds && typeof at === "number" ? pair(values[i], at) : [];
+  });
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+/**
+ * A goal in another currency or unit than its value is not published (ADR 0324). The settings are
+ * those the result will carry on screen.
+ */
+function checkGoals(
+  result: Result,
+  declared: Slots,
+  at: PropertyKey[],
+  applied: readonly ShapedResult[],
+  definition: DatasetDefinition,
+  options: unknown,
+  keep: readonly string[],
+  currency: string,
+  add: Add,
+): void {
+  for (const [name, slot] of Object.entries(declared)) {
+    const { goalOf } = slot;
+    if (goalOf === undefined) continue;
+    const said = new Set<number>();
+    for (const shaped of applied) {
+      const formats = columnFormats(
+        { shape: result.shape, slots: result.slots, keep },
+        definition.columns,
+        shaped.columns,
+      );
+      const column = (field: string): FormattedColumn | undefined => {
+        const found = formats.get(field);
+        const type = shaped.columns.find((c) => c.name === field)?.type;
+        if (found === undefined || type === undefined) return undefined;
+        return {
+          type,
+          format: found.format ?? undefined,
+          currency: found.currency ?? undefined,
+          unit: found.unit ?? undefined,
+        };
+      };
+      const pairs = goalPairs(
+        goalOf,
+        shaped.slots[name] ?? [],
+        shaped.slots[goalOf.slot] ?? [],
+        options,
+      );
+      for (const found of pairs) {
+        if (said.has(found.at)) continue;
+        if (sameMagnitude([column(found.value), column(found.goal)], currency)) continue;
+        said.add(found.at);
+        add([...at, "slots", name, found.at], "goal_other_magnitude", {
+          name: found.goal,
+          against: found.value,
+        });
+      }
+    }
+  }
+}
+
 function checkData(
   page: Page,
   widget: PageWidget,
@@ -463,7 +552,19 @@ function checkData(
       crossing.rowForms.push(...checked.rowForms.map((use) => ({ ...use, dataset: id })));
     }
     for (const problem of checked.problems) add(problem.path, problem.reason, problem.params);
-    if (slots) checkSlotTypes(result, slots, resultAt, checked.applied, add);
+    if (!slots) continue;
+    checkSlotTypes(result, slots, resultAt, checked.applied, add);
+    checkGoals(
+      result,
+      slots,
+      resultAt,
+      checked.applied,
+      definition,
+      widget.options,
+      keep,
+      facts.settings.currency,
+      add,
+    );
   }
   if (unmeasured) add([...dataAt, "dataset"], "dataset_not_measured", { name: data.dataset });
 }
@@ -497,10 +598,72 @@ interface Crossing {
   readonly rowForms: DatasetRowForm[];
 }
 
-/** The widgets with data. From the type registry only the slots are taken: the rest are functions. */
+/**
+ * What a measure of a model is in, as far as its definition says it without reading anything; what
+ * it takes from a column is only known on calculating, and the widget looks at it again then.
+ */
+function measureColumn(
+  model: DataModel,
+  name: string,
+  chosen: string | null,
+  workspaceCurrency: string,
+): FormattedColumn | undefined {
+  const measure = Object.hasOwn(model.measures, name) ? model.measures[name] : undefined;
+  const format = measure?.format;
+  if (format?.kind === "number" && format.unit !== undefined) {
+    return { type: "decimal", format: "number", unit: format.unit };
+  }
+  // That of a formula does not name its currency: it comes from what the formula uses.
+  if (format?.kind !== "currency" || !("currency" in format)) return undefined;
+  const { currency } = format;
+  const code =
+    chosen ??
+    (currency.kind === "fixed"
+      ? currency.currency
+      : currency.kind === "workspace"
+        ? workspaceCurrency
+        : null);
+  return code === null ? undefined : { type: "decimal", format: "currency", currency: code };
+}
+
+/** The same rule as `checkGoals`, for a widget that asks a model. */
+function checkModelGoals(
+  page: Page,
+  widget: PageWidget,
+  declared: Slots,
+  at: PropertyKey[],
+  facts: PageFacts,
+  add: Add,
+): void {
+  const data = widget.modelData;
+  if (data === undefined) return;
+  const id = page.models[data.model]?.id;
+  const model = id === undefined ? null : facts.models.get(id)?.published;
+  if (!model) return;
+  const { currency } = facts.settings;
+  const column = (field: string) => measureColumn(model, field, data.currency ?? null, currency);
+  const fields = (slot: string) =>
+    (data.slots[slot] ?? []).map((ref) => (typeof ref === "string" ? ref : ""));
+  for (const [name, { goalOf }] of Object.entries(declared)) {
+    if (goalOf === undefined) continue;
+    const pairs = goalPairs(goalOf, fields(name), fields(goalOf.slot), widget.options);
+    for (const found of pairs) {
+      if (sameMagnitude([column(found.value), column(found.goal)], currency)) continue;
+      add([...at, "slots", name, found.at], "goal_other_magnitude", {
+        name: found.goal,
+        against: found.value,
+      });
+    }
+  }
+}
+
+/**
+ * The widgets with data, and those of a model that have a goal to check. From the type registry
+ * only the slots are taken: the rest are functions.
+ */
 export function widgetDataTasks(page: Page, registry: WidgetRegistry): WidgetDataTask[] {
   return page.widgets.flatMap((widget, index) => {
-    if (!widget.data) return [];
+    if (!widget.data && !widget.modelData) return [];
     const data = registry.get(widget.type)?.versions[widget.typeVersion]?.data;
     const declared: DeclaredData | undefined = data
       ? {
@@ -510,7 +673,8 @@ export function widgetDataTasks(page: Page, registry: WidgetRegistry): WidgetDat
           ),
         }
       : undefined;
-    return [{ index, declared }];
+    const goals = Object.values(declared?.slots ?? {}).some((slot) => slot.goalOf !== undefined);
+    return widget.data || goals ? [{ index, declared }] : [];
   });
 }
 
@@ -525,6 +689,10 @@ export function checkWidgetData(
   const crossing: Crossing = { uses: [], rowForms: [] };
   if (widget?.data) {
     checkData(page, widget, widget.data, ["widgets", index], facts, declared, add, crossing);
+  }
+  if (widget?.modelData && declared) {
+    const at = ["widgets", index, "modelData"];
+    checkModelGoals(page, widget, declared.slots, at, facts, add);
   }
   return { problems, ...crossing };
 }

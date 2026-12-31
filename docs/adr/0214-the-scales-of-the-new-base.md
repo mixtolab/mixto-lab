@@ -1,5 +1,7 @@
 # 0214. The scales of the new base
 
+Phase and task: -
+
 Date: 2026-11-30. Status: accepted. It applies
 [ADR 0198](0198-redesign-of-the-page-and-its-widgets.md) after
 [ADR 0213](0213-the-factory-theme-moves-to-the-new-base.md).

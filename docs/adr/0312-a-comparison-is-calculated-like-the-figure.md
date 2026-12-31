@@ -1,5 +1,7 @@
 # 0312. A comparison is calculated like the figure it goes with
 
+Phase and task: The team, 29-Dec
+
 - State: accepted
 - Date: 2026-12-29
 - Changes: 0264 (its «Limits»), 0162 (weeks, repeated hours and the month in progress), 0183 (point 3) and the

@@ -38,6 +38,7 @@ import {
   registerVisual,
   use,
 } from "echarts/core";
+import { LabelLayout } from "echarts/features";
 import langES from "echarts/i18n/langES-obj.js";
 import { CanvasRenderer } from "echarts/renderers";
 import { type BarShapeModels, roundBarEnds } from "./bar-shape";
@@ -82,6 +83,9 @@ use([
   RadarComponent,
   TooltipComponent,
   VisualMapContinuousComponent,
+  // What pushes apart two labels (`labelLayout`). `echarts/core` registers it on loading, but its
+  // package does not declare that effect and a bundler drops it: the app was left without it.
+  LabelLayout,
   // Canvas only: the library's vector drawing writes the font as a `style` attribute.
   CanvasRenderer,
 ]);

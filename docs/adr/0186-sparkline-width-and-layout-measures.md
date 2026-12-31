@@ -1,5 +1,7 @@
 # 0186. The sparkline thickness and the layout measures of the widgets, in the theme scales
 
+Phase and task: Fix
+
 Date: 2026-11-27. Status: accepted, reviewed. Fix (N3), before task 13. It
 touches no sensitive paths: the change is in `packages/core/src/theme-scales.ts`,
 `apps/web/src/lib/theme-css.ts`, `apps/web/src/lib/token-catalog.ts`, `apps/web/src/app/globals.css`,

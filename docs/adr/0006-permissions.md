@@ -1,5 +1,7 @@
 # 0006. Permissions: roles as lists and a single question
 
+Phase and task: F0 · 7
+
 Date: 2026-11-17. Status: approved by the team on 2026-11-17, with the four proposals (a
 one-time contract).
 

@@ -1,5 +1,7 @@
 # 0118. A long query takes its turn in its connection's queue
 
+Phase and task: F1
+
 Date: 2026-11-23. Status: accepted, reviewed (both rounds; the second, under "Second round" at the end,
 replaces the turn row with the signal). Fix (N3, from boundary F1-4). It has its own review: it touches
 `apps/web/src/server/query-run.ts` (the engine, `docs/templates/sensitive-routes.md`), besides

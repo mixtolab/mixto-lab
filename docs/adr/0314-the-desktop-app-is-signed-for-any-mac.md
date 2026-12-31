@@ -1,5 +1,7 @@
 # 0314. The desktop app is signed for any Mac
 
+Phase and task: The team, 30-Dec
+
 - State: accepted
 - Date: 2026-12-30
 

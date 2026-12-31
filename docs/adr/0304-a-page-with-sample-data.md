@@ -1,5 +1,7 @@
 # 0304. A page with sample data
 
+Phase and task: The team, 29-Dec
+
 - State: accepted
 - Date: 2026-12-29
 

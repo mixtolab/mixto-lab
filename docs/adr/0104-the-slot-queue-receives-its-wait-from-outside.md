@@ -1,5 +1,7 @@
 # 0104. The slot queue receives its wait from outside
 
+Phase and task: F1
+
 Date: 2026-11-22. Status: accepted, reviewed (see "Changes from the review", at the end). Fix (N2, the
 review's minor findings). It touches `apps/web/src/server/query-slots.ts`, which is not in [the list of
 sensitive routes](../templates/sensitive-routes.md); the same fix changes a test of

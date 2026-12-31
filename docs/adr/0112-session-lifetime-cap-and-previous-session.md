@@ -1,5 +1,7 @@
 # 0112. Sessions: maximum lifetime, per-account cap, and signing in again closes the previous one
 
+Phase and task: F1
+
 Date: 2026-11-22. Status: accepted, reviewed. Fix (N4, SA-12 and SA-13 of the [control
 list](../security/checklist.md)), with the note: on a password change, the session making it gets a new
 token. It touches sensitive paths: `apps/web/src/server/auth/` (`session-lifecycle.ts` and

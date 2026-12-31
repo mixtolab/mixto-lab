@@ -1,5 +1,7 @@
 # 0230. The product is called Mixto Lab
 
+Phase and task: Publishing
+
 Date: 2026-12-26. Status: accepted, not reviewed.
 
 ## Context

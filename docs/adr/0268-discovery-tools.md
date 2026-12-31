@@ -1,5 +1,7 @@
 # 0268. The discovery tools
 
+Phase and task: F2b · 5
+
 Date: 27-Dec-2026. Status: in force. Task 5 of F2b. Touches sensitive paths
 (`server/agent-door/`, `server/agent-tools/`, `app/api/mcp/`). It adds no migrations or dependencies and
 does not change the tool contract. What is marked as a proposal was not asked for by the plan.

@@ -1,5 +1,7 @@
 # 0014. Secret encryption with key rotation
 
+Phase and task: F0 · 11
+
 Date: 2026-11-17. Status: accepted. Task 11 of F0. Anything marked as a proposal was not requested.
 
 Numbers 0012 and 0013 are left free for the tasks being built in parallel.

@@ -1,5 +1,7 @@
 # 0181. A reader's cells do not hold on to their chunk
 
+Phase and task: Fix
+
 Date: 2026-11-27. Status: accepted, reviewed. Fix (minor item of the third review). What is marked as a proposal was not asked for by the issue.
 
 ## Context

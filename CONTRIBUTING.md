@@ -88,8 +88,9 @@ global configuration.
 
 ## Decisions
 
-Each technical decision goes in a short document in `docs/adr`, with its row in [the
-index](docs/adr/README.md). A new connector starts from [the guide](docs/connectors/guide.md).
+Each technical decision goes in one new file, `docs/adr/NNNN-topic.md`, and nowhere else: there is no
+index to edit. [How it starts and what is checked](docs/adr/README.md). A new connector starts from
+[the guide](docs/connectors/guide.md).
 
 ## License
 

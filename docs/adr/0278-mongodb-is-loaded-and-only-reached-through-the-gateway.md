@@ -1,5 +1,7 @@
 # 0278. MongoDB is loaded into the store, and each server is reached through the network gateway
 
+Phase and task: F1b · 5
+
 Date: 2026-12-28. Task 5 of F1b. Status: **proposed**. It does not change the connector contract, the app
 or the database. What is marked as a proposal was not asked for.
 

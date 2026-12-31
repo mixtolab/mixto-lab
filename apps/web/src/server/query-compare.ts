@@ -700,20 +700,21 @@ async function compareRows(
       const { alignment } = comparison;
       const rangeColumn = picked?.column ?? null;
       const inProgress = range.from <= today && today <= range.to;
-      const samePoint =
-        request.results.get(name)?.compare?.spec.until === "same_point" && today <= range.to;
+      const spec = request.results.get(name)?.compare?.spec;
+      const samePoint = spec?.until === "same_point" && today <= range.to;
       const until = samePoint && today < range.to ? { until: today } : {};
+      const period = { current: range, unit: spec?.unit, ...until };
       let plan: ComparePlanSpec;
       if (samePoint && today < range.from) {
         // It has not started: no day has anything to be compared with, whatever the rule.
-        plan = { kind: "shift", alignment: { kind: "previous_period" }, current: range, ...until };
+        plan = { kind: "shift", alignment: { kind: "previous_period" }, ...period };
       } else if (alignment.kind === "calendar") {
         // The calendar only has to bring the days that are compared.
         const days = { ...range, ...(samePoint ? { to: today } : {}) };
         const calendar = await calendarOf(alignment, days, path);
-        plan = { kind: "calendar", calendar, current: range, ...until };
+        plan = { kind: "calendar", calendar, ...period };
       } else {
-        plan = { kind: "shift", alignment, current: range, ...until };
+        plan = { kind: "shift", alignment, ...period };
       }
       const { fetch } = planOf(plan);
       if (until.until !== undefined && fetch !== null) {

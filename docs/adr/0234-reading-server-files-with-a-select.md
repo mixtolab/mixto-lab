@@ -1,5 +1,7 @@
 # 0234. An account that reaches the server's files does not query
 
+Phase and task: F1 · arreglo
+
 Date: 2026-12-27. Status: built and reviewed. Security fix of the Postgres
 connector (F1 task 5). What is marked as proposal was not approved by the team.
 

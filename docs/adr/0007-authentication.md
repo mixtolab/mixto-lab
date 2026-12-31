@@ -1,5 +1,7 @@
 # 0007. Authentication: email and password, sessions in the database and attempt limit
 
+Phase and task: F0 · 5
+
 Date: 2026-11-17. Status: accepted; two points changed by [ADR
 0058](0058-security-headers-and-content-policy.md): signing out is a route and not an action, and over
 https the session cookie carries `__Host-`. [ADR 0060](0060-account-screen.md) adds the account screens

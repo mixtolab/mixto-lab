@@ -1,5 +1,7 @@
 # 0060. Account screen: password, open sessions and closing by an administrator
 
+Phase and task: F1
+
 Date: 2026-11-20. Status: accepted, reviewed. Fix (SA-03 and SA-15 of the [control
 list](../security/checklist.md)). It touches sensitive routes: `apps/web/src/server/auth/`
 (`account.ts`, new; `users.ts`, `password-reset.ts`, `paths.ts`, `reset-mail.ts` and the test

@@ -1,5 +1,7 @@
 # 0116. Cleanup audit: one row per day; and no prewarming without a value
 
+Phase and task: F1
+
 Date: 2026-11-23. Status: accepted, reviewed (boundary F1-3). Fix, points 1 and 3 (team decision of
 22-Nov-2026; point 2 is closed by another change and needs no code here). N3, boundary F1-3. One new
 migration (0035). No new variables or dependencies, and no sensitive route touched. Anything marked as a

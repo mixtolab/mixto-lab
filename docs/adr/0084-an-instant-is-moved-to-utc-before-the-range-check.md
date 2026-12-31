@@ -1,5 +1,7 @@
 # 0084. An instant is converted to UTC before checking whether it fits the range
 
+Phase and task: F1
+
 Date: 2026-11-20. Status: accepted, reviewed (boundary F1-2; see "Changes from the review", at the end). Fix (level N2, boundary F1-2). It touches `packages/connectors/src/values.ts` (a sensitive route):
 it carries a review of its own.
 

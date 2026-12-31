@@ -1,5 +1,7 @@
 # 0240. The shell of the screens
 
+Phase and task: The team, 26-Dec
+
 Date: 26-Dec-2026. Status: in force.
 
 ## Context

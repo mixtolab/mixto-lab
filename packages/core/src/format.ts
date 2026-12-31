@@ -720,6 +720,50 @@ function dateAxisLabels(
   };
 }
 
+/** What a mark of a time axis is of, and what changes in it relative to the mark before. */
+export interface AxisMark {
+  readonly unit: "year" | "month" | "day" | "hour" | "minute" | "second" | "millisecond";
+  readonly newYear?: boolean | undefined;
+  readonly newDay?: boolean | undefined;
+  /** It is the instant its day starts: the day says it all. */
+  readonly startOfDay?: boolean | undefined;
+}
+
+/**
+ * The marks of a time axis: like those of a date axis, what repeats is said once. The year goes
+ * where it changes; among hours, the day goes where it starts and on the first mark. `null` if
+ * there is no zone or no way of saying it shorter: the axis writes it with its shape.
+ */
+function markLabels(
+  locale: string,
+  timeZone: string | undefined,
+): (value: unknown, mark: AxisMark) => string | null {
+  if (timeZone === undefined) return () => null;
+  const built = new Map<string, Intl.DateTimeFormat>();
+  const write = (date: Date, shape: Intl.DateTimeFormatOptions) => {
+    const key = JSON.stringify(shape);
+    const format =
+      built.get(key) ??
+      new Intl.DateTimeFormat(locale, { calendar: "gregory", timeZone, ...shape });
+    built.set(key, format);
+    return format.format(date);
+  };
+  const day = { day: "numeric", month: "short" } as const;
+  return (value, { unit, newYear, newDay, startOfDay }) => {
+    if (typeof value !== "number" || unit === "millisecond") return null;
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime()) || !yearInRange(date, timeZone)) return null;
+    const year = newYear ? ({ year: "numeric" } as const) : {};
+    if (unit === "year") return write(date, { year: "numeric" });
+    if (unit === "month") return write(date, { month: "short", ...year });
+    if (unit === "day") return write(date, { ...day, ...year });
+    if (newDay && startOfDay) return write(date, day);
+    const time = write(date, { timeStyle: unit === "second" ? "medium" : "short" });
+    // The day goes under its hour: beside it, the mark would be so wide that it would be left out.
+    return newDay ? `${time}\n${write(date, day)}` : time;
+  };
+}
+
 // ── A number written by a person ───────────────────────────────────────────────────────
 
 export interface WrittenNumbers {
@@ -948,6 +992,8 @@ export interface Formatter {
    * `yearKnown`, dates of a single year do not say it at all: it is already said beside the chart.
    */
   dateAxis(values: readonly unknown[], yearKnown?: boolean): ((value: unknown) => string) | null;
+  /** A mark of a time axis, without repeating what the one before said (`markLabels`). */
+  markLabel(value: unknown, mark: AxisMark): string | null;
   /** A short period of two calendar days, without year: «14–20 dic». */
   dateRange(from: string, to: string): string;
   /** «3 minutes ago», «in 2 days»: from `value` (an instant) relative to `now`. */
@@ -974,6 +1020,7 @@ export function createFormatter(environment: FormatEnvironment): Formatter {
   return {
     timeZone,
     dateAxis: (values, yearKnown = false) => dateAxisLabels(locale, values, yearKnown),
+    markLabel: markLabels(locale, timeZone),
     dateRange: (from, to) => rangeWriter(locale)(from, to, false),
     of(format) {
       switch (format.kind) {
