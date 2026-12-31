@@ -44,9 +44,11 @@ On a Mac with an Apple chip and macOS 27.2, on 2026-12-30, with the protections 
 A local signature has no team, and macOS does not let a protected program load libraries without one. For that test Node
 and Postgres were allowed to. With the real certificate all of it has the same team and that permission is not needed.
 
+With the account of Apple, version 0.4.1 was the first one published this way, on 2026-12-31. Signing the app and waiting
+for its answer took 114 seconds, and the image 115. Downloaded on a Mac with an Apple chip, macOS accepts both, each
+carries its answer, and the app opened without that permission.
+
 ## What is missing
 
-- **The account of Apple.** Until it is there, neither the real signature, nor the answer of Apple, nor that step of
-  the workflow has been tried.
 - Opening the downloaded image on a Mac that never had the app.
 - Macs with an Intel chip, Windows and Linux.

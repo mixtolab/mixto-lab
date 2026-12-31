@@ -96,9 +96,9 @@ Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), wit
 
 ### Installing it
 
-- **Works:** a server with one command, HTTPS and a daily backup; serverless; and a preview of a desktop app for Macs with an Apple chip, which
+- **Works:** a server with one command, HTTPS and a daily backup; serverless; and a preview of a desktop app to download, signed for any Mac with an Apple chip, which
   updates itself.
-- **Missing:** the desktop app for Windows and Linux, opening a server from it (which is what phones need), and Apple's account: signing it for any Mac is ready and waits for one.
+- **Missing:** the desktop app for Windows and Linux, and opening a server from it, which is what phones need.
 - **Later:** published versions of the server, a second factor, SAML, and separate environments to try and to publish.
 
 ### Writing and sharing outside
