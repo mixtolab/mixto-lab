@@ -1,20 +1,25 @@
 /**
  * The calculations of a calendar over days without time (`yyyy-mm-dd`): there is no time zone to
- * apply, because a calendar day is the same in all of them (ADR 0187). Everything goes through
- * `Date.UTC` and is read in UTC; never in the browser's zone.
+ * apply, because a calendar day is the same in all of them (ADR 0187). Everything is counted and
+ * read in UTC; never in the browser's zone.
  */
 
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MS_PER_DAY = 86_400_000;
+
+/** Like `Date.UTC`, which would read a year under 100 as one of the twentieth century. */
+function utcTime(year: number, month: number, date: number): number {
+  return new Date(0).setUTCFullYear(year, month, date);
+}
 
 /** The day number since 1-1-1970, or `null` if the text is not a day that exists. */
 export function dayNumber(day: string): number | null {
   const match = DAY.exec(day);
   if (!match) return null;
   const [year, month, date] = [Number(match[1]), Number(match[2]), Number(match[3])];
-  const time = Date.UTC(year, month - 1, date);
+  const time = utcTime(year, month - 1, date);
   const back = new Date(time);
-  // 31 February does not exist: `Date.UTC` would move it to March.
+  // 31 February does not exist: it would move to March.
   if (back.getUTCFullYear() !== year || back.getUTCMonth() !== month - 1) return null;
   if (back.getUTCDate() !== date) return null;
   return time / MS_PER_DAY;
@@ -40,11 +45,11 @@ export function addMonths(day: string, count: number): string {
   const number = dayNumber(day);
   if (number === null) return day;
   const date = new Date(number * MS_PER_DAY);
-  const target = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + count, 1);
+  const target = utcTime(date.getUTCFullYear(), date.getUTCMonth() + count, 1);
   const first = new Date(target);
-  const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  const last = new Date(utcTime(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
   return dayText(
-    Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), Math.min(date.getUTCDate(), last)) /
+    utcTime(first.getUTCFullYear(), first.getUTCMonth(), Math.min(date.getUTCDate(), last)) /
       MS_PER_DAY,
   );
 }

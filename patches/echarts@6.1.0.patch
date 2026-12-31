@@ -1131,6 +1131,34 @@ index a924186..8a3bde1 100644
          if (isData) {
            result.push(+i);
          } else {
+diff --git a/lib/util/number.js b/lib/util/number.js
+index b1b8c0e..28b834e 100644
+--- a/lib/util/number.js
++++ b/lib/util/number.js
+@@ -442,7 +442,10 @@ export function parseDate(value) {
+     if (!match[8]) {
+       // match[n] can only be string or undefined.
+       // But take care of '12' + 1 => '121'.
+-      return new Date(+match[1], +(match[2] || 1) - 1, +match[3] || 1, +match[4] || 0, +(match[5] || 0), +match[6] || 0, match[7] ? +match[7].substring(0, 3) : 0);
++      var local = new Date(+match[1], +(match[2] || 1) - 1, +match[3] || 1, +match[4] || 0, +(match[5] || 0), +match[6] || 0, match[7] ? +match[7].substring(0, 3) : 0);
++      // A year under 100 is read as one of the twentieth century: it is set again.
++      if (+match[1] < 100) local.setFullYear(+match[1], +(match[2] || 1) - 1, +match[3] || 1);
++      return local;
+     }
+     // Timezoneoffset of Javascript Date has considered DST (Daylight Saving Time,
+     // https://tc39.github.io/ecma262/#sec-daylight-saving-time-adjustment).
+@@ -456,7 +459,10 @@ export function parseDate(value) {
+       if (match[8].toUpperCase() !== 'Z') {
+         hour -= +match[8].slice(0, 3);
+       }
+-      return new Date(Date.UTC(+match[1], +(match[2] || 1) - 1, +match[3] || 1, hour, +(match[5] || 0), +match[6] || 0, match[7] ? +match[7].substring(0, 3) : 0));
++      var utc = new Date(Date.UTC(+match[1], +(match[2] || 1) - 1, +match[3] || 1, hour, +(match[5] || 0), +match[6] || 0, match[7] ? +match[7].substring(0, 3) : 0));
++      // The same here. The hour of an offset may move the date, so the year goes back whole.
++      if (+match[1] < 100) utc.setUTCFullYear(utc.getUTCFullYear() - 1900);
++      return utc;
+     }
+   } else if (value == null) {
+     return new Date(NaN);
 diff --git a/lib/util/vendor.js b/lib/util/vendor.js
 index 8d61abf..1a698c3 100644
 --- a/lib/util/vendor.js
