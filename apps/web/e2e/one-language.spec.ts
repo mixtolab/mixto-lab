@@ -47,6 +47,7 @@ async function walk(page: Page): Promise<void> {
 
   const main = page.getByRole("main");
   // Each widget asks for its data when it comes into sight, and the line waits for all of them.
+  await expect(main.getByRole("region", { name: "Last week", exact: true })).toBeVisible();
   for (const region of await main.getByRole("region").all()) {
     await region.scrollIntoViewIfNeeded();
     await expect(region.getByText("Loading data…")).toHaveCount(0);
