@@ -126,6 +126,7 @@
     "sample": {
       "title": "See how it works with sample data",
       "body": "Creates a ready page, with charts, a table and filters, over made-up sales. You can change it or delete it.",
+      "again": "The data of the earlier sample is still in Connections: this one brings its own.",
       "action": "See it with sample data",
       "creating": "Getting it ready…",
       "failed": "The sample could not be created. Try again in a moment."
@@ -138,6 +139,7 @@
     },
     "next": {
       "title": "What comes next",
+      "connectFirst": "Connect your data",
       "connect": "Connect more data",
       "page": "Create your second page",
       "invite": "Invite your team"
