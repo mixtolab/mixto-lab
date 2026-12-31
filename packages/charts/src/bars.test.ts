@@ -85,6 +85,33 @@ describe("the air between bars", () => {
     }
   });
 
+  it.each(["light", "dark"] as const)("120 days in 402 px are seen, in %s", (mode) => {
+    // One was 0.9 px wide and its border, of the color of the background, 1 px: nothing was left.
+    const paper = { width: 402, height: 300, theme: chartTheme(factoryTheme, mode) };
+    const count = 120;
+    const days = Array.from({ length: count }, (_, i) => `d${i}`);
+    const warm = days.map((_, i) => 18 + 6 * Math.sin(i / 14));
+    const one = [bar(warm)];
+    const stacked = [bar(warm, { stack: "s" }), bar(warm, { stack: "s", name: "b" })];
+    for (const series of [one, stacked]) {
+      for (const [option, thick, long] of [
+        [upright(days, series), "width", "height"],
+        [lying(days, series), "height", "width"],
+      ] as const) {
+        const { bars } = paint(option, paper);
+        expect(bars).toHaveLength(series.length);
+        for (const part of bars) {
+          expect(part).toHaveLength(count);
+          // What is left of each one, without its border: a pixel, or most of what it is given.
+          for (const box of part) {
+            expect(box[thick]).toBeGreaterThanOrEqual(0.9);
+            expect(box[long]).toBeGreaterThan(10);
+          }
+        }
+      }
+    }
+  });
+
   it("few bars keep the air they had, and start on the axis", () => {
     const series = [bar([5, 8], { name: "a" }), bar([3, 4], { name: "b" })];
     const { bars } = paint(upright(["x", "y"], series));
