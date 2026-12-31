@@ -40,6 +40,7 @@ import {
   measuresSlot,
   NAMES,
   SERIES_SIZE,
+  SMOOTH_LABEL,
 } from "@mixto/widgets-kit/series-schema";
 import { z } from "zod";
 import { load } from "./client";
@@ -346,7 +347,7 @@ const v6: WidgetVersion = {
     ),
     goodWhen: t("Qué variación es buena", "Which change is good"),
     shade: t("Días que se distinguen con un fondo", "Days told apart with a background"),
-    smooth: t("Líneas curvas entre los puntos", "Lines that curve between their points"),
+    smooth: SMOOTH_LABEL,
     showCard: t("Detalle al señalar un punto", "Details on pointing at a point"),
     showRank: t(
       "Decir en el detalle el lugar del valor entre todos",

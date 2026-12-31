@@ -4,12 +4,13 @@ import { describe, expect, it } from "vitest";
 import { widget } from "./index";
 import { type ComboOptions, MAX_SERIES, readOptions } from "./options";
 
-const schema = widget.versions[1]?.options;
+const schema = widget.versions[2]?.options;
 const DEFAULTS: ComboOptions = {
   stacked: false,
   barNames: [],
   lineNames: [],
   showLegend: true,
+  smooth: true,
   leftForm: DEFAULT_FORM,
   rightForm: DEFAULT_FORM,
   marks: NO_MARKS,
@@ -20,6 +21,7 @@ describe("las opciones del combinado", () => {
     expect(schema).toBeDefined();
     for (const given of [
       {},
+      { smooth: false },
       { stacked: true, showLegend: false, barNames: ["Venta"], lineNames: ["", "Tasa"] },
       { leftFormat: "currency", leftDecimals: 0, rightFormat: "percent", rightAbbreviate: "never" },
       { references: [{ kind: "average" }], annotations: [{ at: "2026-03-02", series: 1 }] },

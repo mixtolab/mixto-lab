@@ -172,6 +172,12 @@ export const NAMES = z.array(z.string().max(MAX_SERIES_NAME)).max(MAX_SERIES).de
 /** The colors of the series of a slot, in their order (ADR 0329). */
 export const COLORS = z.array(z.enum(SERIES_COLORS)).max(MAX_SERIES).default([]);
 
+/** The name of `smooth`, in every widget that draws a line. */
+export const SMOOTH_LABEL = t(
+  "Líneas curvas entre los puntos",
+  "Lines that curve between their points",
+);
+
 /** The names of each color of a series, for `valueLabels`. */
 export const COLOR_VALUE_LABELS = {
   auto: t("El de su lugar", "That of its place"),

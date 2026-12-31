@@ -517,6 +517,7 @@ export default function Table({ data, format, options, interactions }: WidgetVie
     abbreviate: chosen.abbreviate,
     trends: trend.trends,
     trendKeyAt: trend.keyAt,
+    smooth: chosen.smooth,
     trendMax: trend.max,
   };
   const groupView: GroupView | null = grouping

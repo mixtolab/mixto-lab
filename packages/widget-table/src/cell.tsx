@@ -67,6 +67,8 @@ export interface CellContext {
   readonly trends: ReadonlyMap<string, readonly number[]> | null;
   /** The place in the result of the column that identifies the row for the sparkline, or -1. */
   readonly trendKeyAt: number;
+  /** The sparkline curves between its points. */
+  readonly smooth: boolean;
   /** The largest of all those values, without its sign: the scale the rows share. */
   readonly trendMax: number;
 }
@@ -343,7 +345,7 @@ function Drawn({
     case "trend": {
       const key = context.trendKeyAt < 0 ? undefined : row[context.trendKeyAt];
       const values = context.trends?.get(partKey(key)) ?? [];
-      const path = sparkPath(values);
+      const path = sparkPath(values, context.smooth);
       if (path === "") return <span className="text-muted-foreground">{col.write(null)}</span>;
       return (
         <svg

@@ -16,6 +16,8 @@ export interface SparklineProps {
   readonly writeValue: (value: unknown) => ReactNode;
   /** The color class of the last step and its point; the rest of the line is muted. */
   readonly accent: string;
+  /** The line curves between its points. */
+  readonly smooth: boolean;
   /** The size of the box: the drawing fills it. */
   readonly className: string;
 }
@@ -28,6 +30,7 @@ export function Sparkline({
   writeAxis,
   writeValue,
   accent,
+  smooth,
   className,
 }: SparklineProps) {
   const levels = trend.points.map((point) => point.value);
@@ -43,7 +46,7 @@ export function Sparkline({
           className="block size-full overflow-visible fill-none"
         >
           <path
-            d={sparkPath(levels)}
+            d={sparkPath(levels, smooth)}
             strokeLinecap="round"
             strokeLinejoin="round"
             vectorEffect="non-scaling-stroke"
@@ -51,7 +54,7 @@ export function Sparkline({
           />
           {levels.length < 2 ? null : (
             <path
-              d={sparkTail(levels)}
+              d={sparkTail(levels, smooth)}
               strokeLinecap="round"
               vectorEffect="non-scaling-stroke"
               className={`stroke-(length:--mx-stroke-spark) ${accent}`}
