@@ -1,5 +1,7 @@
 # 0182. The state panel takes up the widget cell
 
+Phase and task: Fix
+
 Date: 2026-11-27. Status: in main, not reviewed. Fix, on the viewer (ADR 0166) and the
 state catalog (ADR 0161). What is marked as a proposal was not asked for by the issue.
 

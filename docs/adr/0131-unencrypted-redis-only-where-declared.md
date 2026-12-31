@@ -1,5 +1,7 @@
 # 0131. Unencrypted Redis only where declared
 
+Phase and task: F1
+
 Date: 2026-11-24. Status: in main, not reviewed. Fix (N2, maintenance), arising from serious finding 1
 of boundary F1-5 (the internal log, section 2); it closes point SC-07, which [ADR
 0120](0120-tls-on-the-installation-connections.md) left open for Redis. It touches no path in

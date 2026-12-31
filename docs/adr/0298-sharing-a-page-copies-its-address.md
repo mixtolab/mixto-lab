@@ -1,5 +1,7 @@
 # 0298. Sharing a page copies its address
 
+Phase and task: The team, 28-Dec
+
 Date: 2026-12-28. Status: proposed. It is one of the five features of the approved sample.
 
 ## Context

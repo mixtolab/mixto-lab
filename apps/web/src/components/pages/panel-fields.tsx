@@ -1,0 +1,336 @@
+"use client";
+
+import type { WrittenNumbers } from "@mixto/core/format";
+/**
+ * The controls of the panel of a widget (ADR 0329). Which one goes with each option comes from its
+ * schema: a switch, some options together, a list, a number, a text or the colors of the theme.
+ */
+import { Switch } from "@mixto/ui";
+import type { PanelValueControl } from "@mixto/widgets";
+import { ACCENTS } from "@mixto/widgets-kit/choices";
+import { paletteFill } from "@mixto/widgets-kit/legend";
+import { Check } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { type ReactNode, useId, useState } from "react";
+import { inputClass } from "@/components/forms/classes";
+import type { LocalizedName } from "@/lib/page-editor/model";
+import { Segmented } from "./segmented";
+
+export type Local = (text: LocalizedName) => string;
+
+/** So few options, and so short, that they are seen better together than inside a list. */
+const TOGETHER = { options: 3, characters: 10 };
+/** Two fields go side by side here: with less air inside, a date and a common name fit whole. */
+const fieldClass = `${inputClass} px-2!`;
+/** A whole number with so few values is chosen, not written. */
+const FEW_VALUES = 11;
+
+export function PanelField({
+  label,
+  htmlFor,
+  hint,
+  hintId,
+  children,
+}: {
+  label: string;
+  htmlFor?: string | undefined;
+  hint?: string | null | undefined;
+  hintId?: string | undefined;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      {htmlFor === undefined ? (
+        <span className="text-caption text-muted-foreground">{label}</span>
+      ) : (
+        <label htmlFor={htmlFor} className="text-caption text-muted-foreground">
+          {label}
+        </label>
+      )}
+      {children}
+      {hint ? (
+        <span id={hintId} className="text-caption text-danger">
+          {hint}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+export function PanelSwitch({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <Switch
+      label={label}
+      checked={checked}
+      className="[&>label]:flex-row-reverse [&>label]:justify-between"
+      onChange={(event) => onChange(event.target.checked)}
+    />
+  );
+}
+
+export function PanelSelect({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: readonly { readonly value: string; readonly label: string }[];
+  onChange: (value: string) => void;
+}) {
+  const id = useId();
+  return (
+    <PanelField label={label} htmlFor={id}>
+      <select
+        id={id}
+        className={fieldClass}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </PanelField>
+  );
+}
+
+export function PanelText({
+  label,
+  value,
+  placeholder,
+  maximum,
+  type = "text",
+  onChange,
+}: {
+  label: string;
+  value: string;
+  placeholder?: string | undefined;
+  maximum?: number | null | undefined;
+  type?: "text" | "date";
+  onChange: (value: string) => void;
+}) {
+  const id = useId();
+  return (
+    <PanelField label={label} htmlFor={id}>
+      <input
+        id={id}
+        type={type}
+        className={fieldClass}
+        value={value}
+        placeholder={placeholder}
+        maxLength={maximum ?? undefined}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </PanelField>
+  );
+}
+
+/** A number as the workspace writes them (ADR 0229). What cannot be read yet is not kept. */
+export function PanelNumber({
+  label,
+  value,
+  control,
+  numbers,
+  onChange,
+}: {
+  label: string;
+  value: number | null;
+  control: Extract<PanelValueControl, { kind: "number" }>;
+  numbers: WrittenNumbers;
+  onChange: (value: number | null) => void;
+}) {
+  const t = useTranslations("pages.gallery");
+  const id = useId();
+  const write = (one: number | null) =>
+    one === null ? "" : String(one).replace(".", numbers.decimal);
+  const [text, setText] = useState(() => write(value));
+  // What it is worth can change from outside (undoing): then it is written again.
+  const [kept, setKept] = useState(value);
+  if (value !== kept) {
+    setKept(value);
+    setText(write(value));
+  }
+  const read = (written: string): number | null | undefined => {
+    if (written.trim() === "") return null;
+    const found = numbers.read(written);
+    if (found === null || (control.integer && !Number.isInteger(found))) return undefined;
+    if (control.minimum !== null && found < control.minimum) return undefined;
+    if (control.maximum !== null && found > control.maximum) return undefined;
+    return found;
+  };
+  const unreadable = read(text) === undefined;
+  return (
+    <PanelField
+      label={label}
+      htmlFor={id}
+      hintId={`${id}-hint`}
+      hint={unreadable ? t("numberExample", { example: numbers.example }) : null}
+    >
+      <input
+        id={id}
+        className={fieldClass}
+        inputMode="decimal"
+        value={text}
+        aria-invalid={unreadable}
+        aria-describedby={unreadable ? `${id}-hint` : undefined}
+        onChange={(event) => {
+          setText(event.target.value);
+          const found = read(event.target.value);
+          if (found === undefined) return;
+          setKept(found);
+          onChange(found);
+        }}
+      />
+    </PanelField>
+  );
+}
+
+/** The colors of the theme, and not any other: they change with it and with dark mode. */
+function PanelColors({
+  label,
+  value,
+  own,
+  names,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  /** The one it has if none is chosen: that of its place. */
+  own: number;
+  names: (value: string) => string;
+  onChange: (value: string) => void;
+}) {
+  const chosen = ACCENTS.find((accent) => accent === value) ?? ACCENTS[own % ACCENTS.length];
+  return (
+    <fieldset className="flex min-w-0 flex-col gap-1">
+      <legend className="mb-1 text-caption text-muted-foreground">{label}</legend>
+      <div className="flex flex-wrap gap-2">
+        {ACCENTS.map((accent, index) => (
+          <button
+            key={accent}
+            type="button"
+            aria-label={names(accent)}
+            aria-pressed={accent === chosen}
+            title={names(accent)}
+            className={`inline-flex size-6 items-center justify-center rounded-pill max-md:size-9 ${paletteFill(index)} ${
+              accent === chosen
+                ? "outline-2 outline-offset-2 outline-foreground"
+                : "hover:outline-1 hover:outline-offset-2 hover:outline-input-border"
+            }`}
+            onClick={() => onChange(accent)}
+          >
+            {accent === chosen ? <Check aria-hidden className="size-4 text-background" /> : null}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+const isPalette = (values: readonly string[]): boolean =>
+  values.length > 1 &&
+  values.every((value) => value === "auto" || ACCENTS.some((accent) => accent === value));
+
+/** The control of one value of the options. */
+export function PanelValue({
+  label,
+  control,
+  value,
+  valueLabels,
+  place = 0,
+  placeholder,
+  numbers,
+  local,
+  onChange,
+}: {
+  label: string;
+  control: PanelValueControl;
+  value: unknown;
+  valueLabels: Readonly<Record<string, LocalizedName>>;
+  /** Its place in the list it belongs to: from there comes the color nobody chose. */
+  place?: number;
+  placeholder?: string | undefined;
+  numbers: WrittenNumbers;
+  local: Local;
+  onChange: (value: unknown) => void;
+}) {
+  const t = useTranslations("pages.panel");
+  if (control.kind === "boolean") {
+    return <PanelSwitch label={label} checked={value === true} onChange={onChange} />;
+  }
+  if (control.kind === "text") {
+    return (
+      <PanelText
+        label={label}
+        value={typeof value === "string" ? value : ""}
+        placeholder={placeholder}
+        maximum={control.maximum}
+        onChange={onChange}
+      />
+    );
+  }
+  if (control.kind === "number") {
+    const { minimum, maximum } = control;
+    const number = typeof value === "number" ? value : null;
+    const few = minimum !== null && maximum !== null && maximum - minimum < FEW_VALUES;
+    if (!control.integer || !few) {
+      return (
+        <PanelNumber
+          label={label}
+          value={number}
+          control={control}
+          numbers={numbers}
+          onChange={(next) => {
+            if (next !== null || control.nullable) onChange(next);
+          }}
+        />
+      );
+    }
+    const values = Array.from({ length: maximum - minimum + 1 }, (_, i) => String(minimum + i));
+    return (
+      <PanelSelect
+        label={label}
+        value={number === null ? "" : String(number)}
+        options={[
+          ...(control.nullable ? [{ value: "", label: t("automatic") }] : []),
+          ...values.map((one) => ({ value: one, label: one })),
+        ]}
+        onChange={(next) => onChange(next === "" ? null : Number(next))}
+      />
+    );
+  }
+  const nameOf = (one: string) => {
+    const name = valueLabels[one];
+    return name ? local(name) : one;
+  };
+  const chosen = typeof value === "string" ? value : control.fallback;
+  if (isPalette(control.values)) {
+    return (
+      <PanelColors label={label} value={chosen} own={place} names={nameOf} onChange={onChange} />
+    );
+  }
+  const options = control.values.map((one) => ({ value: one, label: nameOf(one) }));
+  if (
+    options.length <= TOGETHER.options &&
+    options.every((option) => option.label.length <= TOGETHER.characters)
+  ) {
+    return (
+      <PanelField label={label}>
+        <Segmented wide label={label} options={options} value={chosen} onChange={onChange} />
+      </PanelField>
+    );
+  }
+  return <PanelSelect label={label} value={chosen} options={options} onChange={onChange} />;
+}

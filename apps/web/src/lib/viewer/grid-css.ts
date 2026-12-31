@@ -21,6 +21,13 @@ export const GRID_BREAKPOINTS = {
   desktop: breakpointScale.lg,
 } as const;
 
+/**
+ * Those of the editor preview. The published page decides its layout by the window width; the preview
+ * only has the space the gallery leaves it. With the same widths it would show the phone one on a
+ * computer, so it switches to the desktop one earlier (ADR 0236).
+ */
+export const PREVIEW_BREAKPOINTS = { tablet: breakpointScale.sm, desktop: breakpointScale.sm };
+
 const steps = (n: number) => `calc(var(--spacing) * ${n})`;
 
 /**

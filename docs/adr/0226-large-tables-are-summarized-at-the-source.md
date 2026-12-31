@@ -1,5 +1,7 @@
 # 0226. Large tables are summarized at the source
 
+Phase and task: F2 38
+
 Date: 2026-12-26. Status: proposed. F2 task 38. The new piece of data of the connector contract was
 approved by the team on 26-Dec-2026.
 

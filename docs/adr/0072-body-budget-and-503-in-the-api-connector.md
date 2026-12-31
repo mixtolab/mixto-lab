@@ -1,5 +1,7 @@
 # 0072. The body budget and the 503 in the API connector
 
+Phase and task: F1
+
 Date: 2026-11-20. Status: accepted, reviewed. Fix (N3). It touches a sensitive route
 (`packages/connector-api/src/`): it carries a review of its own. Anything marked as a proposal was not
 requested.

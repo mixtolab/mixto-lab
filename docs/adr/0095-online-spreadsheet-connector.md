@@ -1,5 +1,7 @@
 # 0095. Online spreadsheet connector: a sheet and its range as a table
 
+Phase and task: F1
+
 Date: 2026-11-21. Status: accepted, reviewed. Task 23 of F1 (N3). It touches sensitive routes
 (`packages/connector-*/src/`: it opens connections and stores a credential) and went through its own
 review: two serious findings, fixed (the weight of a batch and the dependency on two other connectors,

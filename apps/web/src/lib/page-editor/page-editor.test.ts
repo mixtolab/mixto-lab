@@ -16,12 +16,14 @@ import { emptyPageDocument, sameDocument, slugFromName, writeDocument } from "./
 import {
   addWidget,
   initialPicks,
+  nextPick,
   parameterInput,
   pendingParameters,
+  pickOf,
   placeBox,
 } from "./insert-widget";
 import { cursorContext, rangeOfPointer, readJson, valueOfNode } from "./json-tree";
-import type { EditorWidgetType } from "./model";
+import type { EditorDataset, EditorSlot, EditorWidgetType } from "./model";
 
 /** The text with `|` where the cursor is. */
 function at(marked: string) {
@@ -177,6 +179,90 @@ describe("lo que propone la galería", () => {
   });
 });
 
+describe("what the gallery does not propose adding up (ADR 0326)", () => {
+  type Column = EditorDataset["columns"][number];
+  const column = (name: string, type: Column["type"], declared: Partial<Column> = {}): Column => ({
+    name,
+    type,
+    label: null,
+    role: type === "text" || type === "date" ? "dimension" : "measure",
+    ...declared,
+  });
+  const dataset = (...columns: Column[]): EditorDataset => ({
+    id: "0197a000-0000-7000-8000-000000000001",
+    name: "Invented sales",
+    columns,
+    parameters: [],
+  });
+  const slot = (...roles: ("dimension" | "measure")[]): EditorSlot => ({
+    name: "value",
+    label: { es: "Valor", en: "Value" },
+    min: 1,
+    max: 3,
+    roles,
+    types: ["integer", "decimal", "float", "text", "date"],
+  });
+  const measure = slot("measure");
+  const category = slot("dimension");
+  const id = column("id", "integer");
+
+  it("passes over an identifier that comes first", () => {
+    const data = dataset(id, column("amount", "decimal"));
+    expect(nextPick(measure, data, [])).toEqual({ column: "amount", agg: "sum" });
+  });
+
+  it("takes a whole number that the dataset declares as a measure in any way", () => {
+    for (const declared of [{ format: "number" }, { unit: "kg" }, { decimals: 0 }] as const) {
+      const data = dataset(id, column("units", "integer", declared));
+      expect(nextPick(measure, data, [])).toEqual({ column: "units", agg: "sum" });
+    }
+  });
+
+  it("asks when nothing says which column is a measure", () => {
+    const unknown = [
+      dataset(id),
+      dataset(id, column("quantity", "integer")),
+      dataset(column("region", "text"), column("day", "date")),
+      dataset(column("year", "integer", { format: "plain" })),
+      dataset(column("rate", "decimal", { format: "plain" })),
+      dataset(column("code", "decimal", { role: "dimension" })),
+    ];
+    for (const data of unknown) expect(nextPick(measure, data, [])).toBeNull();
+  });
+
+  it("does not repeat an identifier once the measures are taken", () => {
+    const data = dataset(id, column("amount", "decimal"));
+    const taken = [{ column: "amount", agg: "sum" as const }];
+    expect(nextPick(measure, data, taken)).toEqual({ column: "amount", agg: "sum" });
+  });
+
+  it("proposes no identifier as category, and puts words before declared numbers", () => {
+    expect(nextPick(category, dataset(id), [])).toBeNull();
+    const year = column("year", "integer", { role: "dimension" });
+    expect(nextPick(category, dataset(id, year), [])).toEqual({ column: "year", agg: null });
+    const region = column("region", "text");
+    expect(nextPick(category, dataset(id, year, region), [])).toEqual({
+      column: "region",
+      agg: null,
+    });
+  });
+
+  it("groups or adds in a slot that takes both, by what the column is", () => {
+    const both = slot("dimension", "measure");
+    const data = dataset(id, column("amount", "decimal"), column("region", "text"));
+    expect(nextPick(both, data, [])).toEqual({ column: "amount", agg: "sum" });
+    expect(nextPick(both, dataset(id, column("region", "text")), [])).toEqual({
+      column: "region",
+      agg: null,
+    });
+  });
+
+  it("groups a chosen identifier where the slot allows it", () => {
+    expect(pickOf(slot("dimension", "measure"), id)).toEqual({ column: "id", agg: null });
+    expect(pickOf(measure, id)).toEqual({ column: "id", agg: "sum" });
+  });
+});
+
 describe("cada problema que puede llegar tiene su frase", () => {
   const reasons = [
     ...STRUCTURE_PROBLEM_REASONS,
@@ -188,6 +274,11 @@ describe("cada problema que puede llegar tiene su frase", () => {
     it(`en ${language}`, () => {
       const known = new Set(Object.keys(messages.pages.problem));
       expect([...new Set(reasons)].filter((reason) => !known.has(reason))).toEqual([]);
+    });
+
+    it(`en ${language}, sin huecos: el editor no les pasa parámetros`, () => {
+      const open = Object.entries(messages.pages.problem).filter(([, text]) => text.includes("{"));
+      expect(open.map(([reason]) => reason)).toEqual([]);
     });
   }
 });

@@ -1,5 +1,7 @@
 # 0046. Connector dependencies in the server mode image
 
+Phase and task: F1
+
 Date: 2026-11-19. Status: accepted, reviewed (F1-1 boundary). Fix (finding 13 of the review of F1 task
 20). Anything marked as a proposal was not requested.
 

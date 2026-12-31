@@ -68,8 +68,8 @@ export function timeReader(timezone: string): (value: string) => TimePoint | nul
 }
 
 /**
- * The key two points are paired with. With `byDay` only the date counts: it is for a series where
- * all the points, on both sides, are the first instant of their day.
+ * The key two points are paired with. With `byDay` only the date counts, even when a local
+ * day starts after midnight.
  */
 export function timeKey(point: TimePoint, date: string, byDay: boolean): string {
   return byDay ? date : `${date} ${point.time} ${point.turn}`;

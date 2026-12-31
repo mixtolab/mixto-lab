@@ -188,13 +188,25 @@ describe("documentos válidos", () => {
     },
   );
 
+  // Nor what was saved in 5: it keeps grouping by whole columns.
+  it.each(["v5-five-widgets", "v5-all-parts", "v5-empty", "v5-formulas", "v5-same-point"])(
+    "%s valida",
+    (name) => {
+      const result = validatePage(fixture(name));
+      expect(result.ok && result.upgradedFrom).toBe(5);
+      const { schemaVersion, ...same } = fixture(name);
+      expect(schemaVersion).toBe(5);
+      expect(result.ok && result.page).toEqual(same);
+    },
+  );
+
   it.each([
-    "v5-five-widgets",
-    "v5-all-parts",
-    "v5-empty",
-    "v5-formulas",
-    "v5-same-point",
-    "v5-date-level",
+    "v6-five-widgets",
+    "v6-all-parts",
+    "v6-empty",
+    "v6-formulas",
+    "v6-same-point",
+    "v6-date-level",
   ])("%s valida", (name) => {
     const result = validatePage(fixture(name));
     expect(result.ok && result.upgradedFrom).toBe(null);
@@ -213,6 +225,14 @@ describe("hasta dónde llega el otro período (ADR 0312)", () => {
       data(d, 1).compare = compare;
     });
   const against = { kind: "previous_period" };
+
+  it("version 5 records the point unit independently of the shift", () => {
+    const compare = { against: { kind: "shift", unit: "year", amount: 1 }, unit: "week" };
+    const result = validatePage(comparing(compare, 5));
+    expect(result.ok && result.page.widgets[1]?.data?.compare).toEqual(compare);
+    expect(validatePage(comparing(compare, 4)).ok).toBe(false);
+    expect(validatePage(comparing({ against, unit: "unknown" }, 5)).ok).toBe(false);
+  });
 
   it("sin decirlo es entero, y se puede pedir hasta el mismo punto", () => {
     expect(validatePage(comparing({ against })).ok).toBe(true);
@@ -233,7 +253,7 @@ describe("hasta dónde llega el otro período (ADR 0312)", () => {
 
 describe("a date grouped by a level (ADR 0332)", () => {
   const monthly = { field: "vendida_el", level: "month" };
-  const grouping = (groupBy: unknown[], version = 5) =>
+  const grouping = (groupBy: unknown[], version = 6) =>
     page((d) => {
       toCurrent(d);
       d.schemaVersion = version;
@@ -264,7 +284,8 @@ describe("a date grouped by a level (ADR 0332)", () => {
     expect(validatePage(grouping([{ field: "vendida_el" }])).ok).toBe(false);
   });
 
-  it("did not exist before version 5", () => {
+  it("did not exist before version 6", () => {
+    expect(validatePage(grouping([monthly], 5)).ok).toBe(false);
     expect(validatePage(grouping([monthly], 4)).ok).toBe(false);
   });
 });
@@ -1511,11 +1532,11 @@ describe("un documento inválido devuelve la ruta y la razón de cada error", ()
 
 describe("versión del esquema", () => {
   it("una versión más nueva que la app no se acepta, y se dice", () => {
-    expect(problems(page((d) => (d.schemaVersion = 6)))).toEqual([
+    expect(problems(page((d) => (d.schemaVersion = 7)))).toEqual([
       {
         path: "/schemaVersion",
         reason: "newer_version",
-        params: { schemaVersion: 6, currentVersion: 5 },
+        params: { schemaVersion: 7, currentVersion: 6 },
       },
     ]);
   });

@@ -1,5 +1,7 @@
 # 0043. Manual invalidation, prewarming, history retention and F1 audit
 
+Phase and task: F1 · 19
+
 Date: 2026-11-19. Status: accepted, reviewed. Task 19 of F1. Anything marked as a proposal was not
 requested.
 

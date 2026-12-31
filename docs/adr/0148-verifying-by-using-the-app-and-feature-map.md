@@ -1,5 +1,7 @@
 # 0148. Verifying by using the app: own instance, steps by role and a feature map
 
+Phase and task: Pass
+
 Date: 2026-11-25. Status: in main, not reviewed. It does not touch sensitive paths or product code.
 
 ## Context

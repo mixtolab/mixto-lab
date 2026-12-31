@@ -7,7 +7,15 @@
 import type { LocalizedText, SlotDeclaration } from "@mixto/widgets";
 import { z } from "zod";
 import { ABBREVIATE, FORMATS, MAX_DECIMALS } from "./choices";
-import { MAX_MARK_LABEL, MAX_MARKS, MAX_SERIES, MAX_SERIES_NAME, REFERENCE_KINDS } from "./series";
+import { ACCENT_VALUE_LABELS } from "./option-labels";
+import {
+  MAX_MARK_LABEL,
+  MAX_MARKS,
+  MAX_SERIES,
+  MAX_SERIES_NAME,
+  REFERENCE_KINDS,
+  SERIES_COLORS,
+} from "./series";
 
 const t = (es: string, en: string): LocalizedText => ({ es, en });
 const label = z.string().max(MAX_MARK_LABEL).default("");
@@ -93,6 +101,15 @@ export { ABBREVIATE_VALUE_LABELS, FORMAT_VALUE_LABELS } from "./option-labels";
 
 /** The names of the series of a slot, in their order; empty, that of the column. */
 export const NAMES = z.array(z.string().max(MAX_SERIES_NAME)).max(MAX_SERIES).default([]);
+
+/** The colors of the series of a slot, in their order (ADR 0329). */
+export const COLORS = z.array(z.enum(SERIES_COLORS)).max(MAX_SERIES).default([]);
+
+/** The names of each color of a series, for `valueLabels`. */
+export const COLOR_VALUE_LABELS = {
+  auto: t("El de su lugar", "That of its place"),
+  ...ACCENT_VALUE_LABELS,
+} as const satisfies Record<(typeof SERIES_COLORS)[number], LocalizedText>;
 
 /** The axis of a series widget: dates, instants or categories. */
 export const AXIS_SLOT: SlotDeclaration = {

@@ -1,5 +1,7 @@
 # 0009. First startup and closed sign-up
 
+Phase and task: F0 · 6
+
 Date: 2026-11-17. Status: accepted. Task 6 of F0.
 
 ## Decision

@@ -1,5 +1,7 @@
 # 0228. Contract of the formula language
 
+Phase and task: F3 · 23
+
 Date: 2026-12-26. Status: **approved by the team** (26-Dec-2026), under construction. It is the one-time
 contract of F3 task 23. What is marked as **proposal** was not asked for. The team approved the
 four recommendations of its summary: an empty value does not count as zero and is warned of; it is written the same in

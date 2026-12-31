@@ -1,5 +1,7 @@
 # 0078. Version of the catalog index and trimming before cleaning
 
+Phase and task: F1
+
 Date: 2026-11-20. Status: accepted, reviewed (see "Changes from the review"). The decision on the index
 version is the one the review left, not the original PR's. The trigger is an addition by the review that
 nobody asked for: it is marked as a proposal.

@@ -1,5 +1,7 @@
 # 0097. The cache in Redis
 
+Phase and task: F1
+
 Date: 2026-11-22. Status: accepted, reviewed (boundary F1-3). Task 29 of F1 (level N3). No route of
 `docs/templates/sensitive-routes.txt` changes. They touch files other tasks share: `pnpm-lock.yaml` (the
 Redis client, authorized by the task), `.github/workflows/ci.yml` (the Redis service) and

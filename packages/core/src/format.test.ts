@@ -814,6 +814,32 @@ describe("el número como queda escrito (ADR 0184)", () => {
   });
 });
 
+describe("the marks of a time axis", () => {
+  const { markLabel } = createFormatter({ locale: "es", timeZone: "America/Santiago" });
+  const at = Date.parse("2026-08-10T16:00:00Z");
+  const midnight = Date.parse("2026-08-11T04:00:00Z");
+  const same = { newYear: false, newDay: false, startOfDay: false };
+
+  it("say the year where it changes, and the day where it starts", () => {
+    expect(markLabel(midnight, { unit: "year", ...same })).toBe("2026");
+    expect(markLabel(midnight, { unit: "month", ...same })).toBe("ago");
+    expect(markLabel(midnight, { unit: "month", ...same, newYear: true })).toBe("ago 2026");
+    expect(markLabel(midnight, { unit: "day", ...same })).toBe("11 ago");
+    expect(markLabel(midnight, { unit: "day", ...same, newYear: true })).toBe("11 ago 2026");
+    expect(
+      markLabel(midnight, { unit: "minute", newYear: false, newDay: true, startOfDay: true }),
+    ).toBe("11 ago");
+    expect(markLabel(at, { unit: "minute", ...same })).toBe("12:00");
+    expect(markLabel(at, { unit: "minute", ...same, newDay: true })).toBe("12:00\n10 ago");
+    expect(markLabel(at + 5_000, { unit: "second", ...same })).toBe("12:00:05");
+  });
+
+  it("without a zone, or with what is not a date, say nothing", () => {
+    expect(createFormatter({ locale: "es" }).markLabel(at, { unit: "day", ...same })).toBeNull();
+    expect(markLabel(Number.NaN, { unit: "day", ...same })).toBeNull();
+  });
+});
+
 describe("los rótulos de un eje de fechas", () => {
   const axis = createFormatter({ locale: "es" }).dateAxis;
   const texts = (values: string[]) => {

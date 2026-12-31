@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 5,
+  "schemaVersion": 6,
   "title": "Ventas por mes",
   "datasets": {
     "ventas_diarias": {

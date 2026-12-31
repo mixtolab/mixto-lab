@@ -1,5 +1,7 @@
 # 0178. Page variables: web address, per-person preference and selective recalculation
 
+Phase and task: F2 · 10
+
 Date: 2026-11-26. Status: accepted, reviewed. F2 task 10 (N3). It adds to what ADRs
 0151 (the document variables) and 0166 (the viewer) left.
 

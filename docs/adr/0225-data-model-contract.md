@@ -1,5 +1,7 @@
 # 0225. Contract of the data model
 
+Phase and task: F5a · 1
+
 Date: 2026-12-26. Status: **approved by the team** (26-Dec-2026), not built. It is a one-time
 contract (F5a task 1). What is marked as **proposal** was not asked for. The computation rules
 asked for are in the internal record, "Computation rules of the model".

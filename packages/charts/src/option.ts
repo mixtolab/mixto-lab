@@ -73,6 +73,8 @@ const ROOT_KEYS = new Set(["baseOption", "media", "options", "timeline", "useUTC
 const FORMATTING_KEY = /formatter|precision/i;
 /** The only places where an option declares a shape. */
 const DECLARATION = /^(?:(?:xAxis|yAxis|visualMap)(?:\[\d+\])?|series\[\d+\])\.valueFormat$/;
+/** Which color of the palette a series takes, from 0 (ADR 0329). It is a place, never a color. */
+const PALETTE_PLACE = /^series\[\d+\]\.palettePlace$/;
 /** What a series declares with a yes or a no, and `declared.ts` draws (ADR 0194). */
 const FLAG =
   /^series\[\d+\]\.(?:projected|compared|muted|goalLine|bySign|lastValue|spacer|shareStack|markArea\.filled)$/;
@@ -272,6 +274,11 @@ function walk(value: unknown, path: string, depth: number): void {
         );
       }
       if (typeof inner !== "boolean") throw new ChartOptionError(here, "is true or false");
+      continue;
+    }
+    if (key === "palettePlace") {
+      if (!PALETTE_PLACE.test(here)) throw new ChartOptionError(here, "goes on a series");
+      if (!isRow(inner)) throw new ChartOptionError(here, "is a place of the palette, from zero");
       continue;
     }
     if (key === "valueIs") {
@@ -502,6 +509,9 @@ function checkDeclared(series: Series, path: string): void {
     if (series[flag] === true && series.type !== "line") {
       throw new ChartOptionError(`${path}.${flag}`, "only a line takes this");
     }
+  }
+  if (series.palettePlace !== undefined && series.type !== "line" && series.type !== "bar") {
+    throw new ChartOptionError(`${path}.palettePlace`, "only a line or a bar takes this");
   }
   if (series.bySign === true && (series.type !== "bar" || series.stack !== undefined)) {
     throw new ChartOptionError(`${path}.bySign`, "only bars without a stack take this");

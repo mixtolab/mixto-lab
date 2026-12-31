@@ -1,5 +1,7 @@
 # 0107. Real-service suites are not skipped silently
 
+Phase and task: F1
+
 Date: 2026-11-22. Status: accepted, reviewed (boundary F1-3). It came out of task 29 (Redis, other
 pending, ADR 0097) and applies to every suite that needs a real service. A new decision, not requested
 by the plan; what is marked as a proposal was not asked for.

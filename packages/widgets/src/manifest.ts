@@ -39,6 +39,7 @@ import {
   WIDGET_TYPE_PATTERN,
 } from "@mixto/core";
 import { z } from "zod";
+import { panelMisfits, type WidgetPanel } from "./panel";
 
 /** Version of this contract. A type says which one it was written for. */
 export const WIDGET_CONTRACT_VERSION = 1;
@@ -103,6 +104,29 @@ export interface SlotDeclaration {
    * Which column types it accepts. The document does not know them: saving checks them (task 5).
    */
   readonly types: readonly DatasetColumnType[];
+  /**
+   * The fields of this slot are goals of those of another, so the two have to be in the same
+   * currency or unit (ADR 0324). The page check looks at it before publishing and the widget again
+   * before calculating. It is not part of the frozen copy: the document it admits is the same.
+   */
+  readonly goalOf?: GoalOf | undefined;
+}
+
+/**
+ * Which values a goal slot is compared with. Without `chosen`, those of `slot` in the same
+ * position. With it, the pair is chosen in an option: the item `i` of the list `chosen.option`
+ * says, in `chosen.key`, which field of this slot is the goal of the field `i` of `slot`, if the
+ * item has every value of `chosen.where`.
+ */
+export interface GoalOf {
+  readonly slot: string;
+  readonly chosen?:
+    | {
+        readonly option: string;
+        readonly key: string;
+        readonly where: Readonly<Record<string, string>>;
+      }
+    | undefined;
 }
 
 /** An additional shape of the same dataset (`data.extra`) the type knows how to draw. */
@@ -193,6 +217,12 @@ export interface WidgetVersion<S extends z.ZodType = z.ZodType> {
    * page, for example. It is about how it looks, so it does not go in the frozen copy.
    */
   readonly plainWhen?: { readonly option: string; readonly is: string } | undefined;
+  /**
+   * How what is configured on screen is laid out (ADR 0329). Without it, the type is configured in
+   * the code of the page. It says nothing new about the options, so it does not go in the frozen
+   * copy.
+   */
+  readonly panel?: WidgetPanel | undefined;
 }
 
 export interface AskOnAdd {
@@ -212,6 +242,8 @@ export type AskedOption =
 
 /** The most a type asks about for each thing that is added. */
 export const WIDGET_MAX_ASKED = 20;
+/** The most sections of a panel, and options in each one. */
+export const WIDGET_MAX_PANEL_OPTIONS = 50;
 
 /**
  * The option of `path` in the JSON Schema of the options, if it can be asked about: `key` or
@@ -289,6 +321,18 @@ const slotSchema = z.strictObject({
   max: z.number().int().min(1).max(PAGE_SLOT_MAX_FIELDS),
   roles: z.array(z.enum(PAGE_FIELD_ROLES)).min(1).max(PAGE_FIELD_ROLES.length),
   types: z.array(z.enum(DATASET_COLUMN_TYPES)).min(1).max(DATASET_COLUMN_TYPES.length),
+  goalOf: z
+    .strictObject({
+      slot: nameSchema,
+      chosen: z
+        .strictObject({
+          option: nameSchema,
+          key: nameSchema,
+          where: z.record(nameSchema, z.string().max(64)),
+        })
+        .optional(),
+    })
+    .optional(),
 });
 const slotsSchema = z.record(nameSchema, slotSchema);
 
@@ -304,6 +348,37 @@ const optionPathSchema = z
   .regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}(\.(\*|[a-zA-Z][a-zA-Z0-9_]{0,63}))*$/);
 
 /** The declaration of a version, minus `options`, which is checked apart. */
+const panelSchema = z.strictObject({
+  series: z
+    .strictObject({
+      slot: nameSchema,
+      name: localizedSchema,
+      add: localizedSchema,
+      remove: localizedSchema,
+      options: z.array(optionPathSchema).max(WIDGET_MAX_PANEL_OPTIONS),
+      paired: z.array(nameSchema).max(WIDGET_MAX_PANEL_OPTIONS).optional(),
+      places: z.array(optionPathSchema).max(WIDGET_MAX_PANEL_OPTIONS).optional(),
+    })
+    .optional(),
+  sections: z
+    .array(
+      z.strictObject({
+        label: localizedSchema,
+        options: z.array(optionPathSchema).min(1).max(WIDGET_MAX_PANEL_OPTIONS),
+      }),
+    )
+    .max(WIDGET_MAX_PANEL_OPTIONS),
+  labels: z.record(optionPathSchema, localizedSchema).optional(),
+  add: z.record(optionPathSchema, localizedSchema).optional(),
+  when: z
+    .record(
+      optionPathSchema,
+      z.strictObject({ option: optionPathSchema, is: z.string().max(1000) }),
+    )
+    .optional(),
+  slotValues: z.record(optionPathSchema, nameSchema).optional(),
+});
+
 const versionSchema = z.strictObject({
   size: z.strictObject({ phone: breakpointSize, tablet: breakpointSize, desktop: breakpointSize }),
   data: z
@@ -351,6 +426,7 @@ const versionSchema = z.strictObject({
     })
     .optional(),
   plainWhen: z.strictObject({ option: optionPathSchema, is: z.string().max(1000) }).optional(),
+  panel: panelSchema.optional(),
 });
 
 // ── Reasons of the contract itself ───────────────────────────────────────────────────────
@@ -422,6 +498,13 @@ export const WIDGET_DEFINITION_REASONS = [
   "unaskable_option",
   /** `plainWhen` names an option that is not a closed list, or a value it does not have (ADR 0311). */
   "unknown_frame_option",
+  /**
+   * The panel (`panel`) names an option or a slot that does not exist or repeats, or one there is no
+   * control for (ADR 0329).
+   */
+  "bad_panel",
+  /** An option that is in no place of the panel: on screen nobody would know it exists (ADR 0329). */
+  "option_out_of_panel",
 ] as const;
 export type WidgetDefinitionReason = (typeof WIDGET_DEFINITION_REASONS)[number];
 export type DefinitionProblem = DocumentProblem<string>;
@@ -1536,6 +1619,22 @@ function optionSchemaProblems(
       typeof option === "string" && Object.hasOwn(values, option) ? values[option] : [];
     if (!listed?.some((value) => value === is)) {
       out.push(problem([...at, "plainWhen"], "unknown_frame_option"));
+    }
+  }
+  // One that does not fit its shape already comes out with the rest of the declaration.
+  const panel = panelSchema.safeParse(version.panel);
+  if (panel.success) {
+    const misfits = panelMisfits(panel.data, {
+      slots: isRecord(version.data) && isRecord(version.data.slots) ? version.data.slots : {},
+      options: frozen,
+      paths: tree.paths,
+      elsewhere: (Array.isArray(asked.compare) ? asked.compare : []).filter(
+        (path) => typeof path === "string" && !path.includes("."),
+      ),
+    });
+    for (const { path, kind } of misfits) {
+      const reason = kind === "missing" ? "option_out_of_panel" : "bad_panel";
+      out.push(problem([...at, "panel", ...path], reason));
     }
   }
   for (const [path, list] of Object.entries(values)) {

@@ -1,5 +1,7 @@
 # 0218. A text is never the key of an ordinary object in the chart library
 
+Phase and task: Fix
+
 Date: 2026-11-30. Status: accepted, reviewed. Fix (security). It extends ADR 0142 ("The chart
 layer") and 0076 ("Watched override in the workspace").
 
@@ -141,3 +143,4 @@ and in Chromium with the probe of the review:
 - **Left open, minor:** a category called `min` or `max` still shifts the band or the
   annotation. There the key is the library's and not `Object.prototype`'s: it is a word it
   reserves for a coordinate. It is closed in the layer, by giving it the place of the category and not its text.
+  Closed in the patch instead: [ADR 0331](0331-a-redrawn-tree-a-flat-box-and-a-category-called-max.md).

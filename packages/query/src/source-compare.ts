@@ -176,7 +176,7 @@ export async function compareInSource(
           ...leveled.placed,
           level: leveled.level,
           check: (values: readonly CommonValue[]) =>
-            assertRawDates(compare, leveled.placed.field, values, fetch),
+            assertRawDates(compare, leveled.placed.field, values, fetch, leveled.stretches),
         };
   // With a level, the days that are compared are already those of the calendar.
   const dates =

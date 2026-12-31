@@ -422,7 +422,7 @@ void everyCalculatedOp;
 
 /** A date column grouped by the period of `level` it falls in (ADR 0332). */
 const leveledFieldSchema = z.strictObject({ field: fieldSchema, level: z.enum(PERIOD_LEVELS) });
-/** A column to group by: as it is, or, from page version 5 on, a date by one of its levels. */
+/** A column to group by: as it is, or, from page version 6 on, a date by one of its levels. */
 const groupEntrySchema = z.union([fieldSchema, leveledFieldSchema]);
 export type GroupEntry = z.output<typeof groupEntrySchema>;
 export const groupField = (entry: GroupEntry): string =>
@@ -462,13 +462,19 @@ const compareV1Schema = z.strictObject({
   /** The date range parameter that is shifted, if the dataset has more than one. */
   rangeParam: nameSchema.optional(),
 });
-const compareSchema = compareV1Schema.extend({
+const compareV4Schema = compareV1Schema.extend({
   /**
    * How far the other period goes while the current one has not ended (ADR 0312). Without it, whole:
    * twelve days of March against all of February. `same_point`: up to the day that corresponds to
    * today, twelve days of each.
    */
   until: z.literal("same_point").optional(),
+});
+
+export type ComparisonUnit = (typeof GRANULARITIES)[number];
+const compareSchema = compareV4Schema.extend({
+  /** Unit of the returned points, independent of the shift in `against` (ADR 0330). */
+  unit: z.enum(GRANULARITIES).optional(),
 });
 
 /** Which fields go to each slot of the widget. The slots are declared by its type (task 4). */
@@ -653,10 +659,14 @@ const pageWidgetV3Schema = pageWidgetV2Schema.extend({
 });
 const pageWidgetV4Schema = pageWidgetV3Schema.extend({
   /** From 4 on, a comparison says how far the other period goes. */
+  data: dataWith(shapeV3Schema, compareV4Schema).optional(),
+});
+const pageWidgetV5Schema = pageWidgetV4Schema.extend({
+  /** From 5 on, a comparison says the unit of its points. */
   data: dataWith(shapeV3Schema, compareSchema).optional(),
 });
-export const pageWidgetSchema = pageWidgetV4Schema.extend({
-  /** From 5 on, a date can be grouped by a level. */
+export const pageWidgetSchema = pageWidgetV5Schema.extend({
+  /** From 6 on, a date can be grouped by a level. */
   data: dataWith(shapeSchema, compareSchema).optional(),
 });
 export type PageWidget = z.output<typeof pageWidgetSchema>;
@@ -690,9 +700,28 @@ export const pageV4Schema = pageV3Schema.extend({
   widgets: z.array(pageWidgetV4Schema).max(PAGE_MAX_WIDGETS),
 });
 export const pageV5Schema = pageV4Schema.extend({
+  widgets: z.array(pageWidgetV5Schema).max(PAGE_MAX_WIDGETS),
+});
+export const pageV6Schema = pageV5Schema.extend({
   widgets: z.array(pageWidgetSchema).max(PAGE_MAX_WIDGETS),
 });
-export type Page = z.output<typeof pageV5Schema>;
+export type Page = z.output<typeof pageV6Schema>;
+
+/** A single granularity control passed to the dataset already declares the grouping unit.
+ * Plain text parameters (even one whose value happens to be "week") do not. */
+export function granularityVariable(
+  params: NonNullable<PageWidget["data"]>["params"],
+  variables: Page["variables"],
+): string | undefined {
+  const names = new Set(
+    Object.values(params).flatMap((param) =>
+      param.kind === "variable" && variables[param.name]?.type === "granularity"
+        ? [param.name]
+        : [],
+    ),
+  );
+  return names.size === 1 ? [...names][0] : undefined;
+}
 
 export const pageDocument = defineDocument({
   kind: "page",
@@ -702,17 +731,20 @@ export const pageDocument = defineDocument({
     3: pageV3Schema,
     4: pageV4Schema,
     5: pageV5Schema,
+    6: pageV6Schema,
   },
-  current: pageV5Schema,
+  current: pageV6Schema,
   // A version 1 page names no models. The rest of what is new in 2 is optional. 3 only adds one
-  // class of calculated field, 4 one optional key and 5 one way of writing a grouping column: what
-  // was saved before is valid as is, it keeps comparing against the whole period and it keeps
-  // grouping by the whole column.
+  // class of calculated field and 4 one optional key: what was saved before is valid as is, and it
+  // keeps comparing against the whole period.
   upgrades: {
     1: (previous) => ({ ...(previous as z.output<typeof pageV1Schema>), models: {} }),
     2: (previous) => previous,
     3: (previous) => previous,
+    // No saved data can tell a weekly series from sparse daily observations.
     4: (previous) => previous,
+    // 6 only adds one way of writing a grouping column: a plain name keeps grouping by it whole.
+    5: (previous) => previous,
   },
 });
 

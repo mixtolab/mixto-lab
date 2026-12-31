@@ -181,7 +181,7 @@ describe("al publicar se revisa la forma contra las columnas reales", () => {
 
   it("un nivel de fecha sobre una columna (ADR 0332)", () => {
     const by = (field: string): Case => ({
-      version: 5,
+      version: 6,
       shape: {
         groupBy: [{ field, level: "month" }],
         measures: [{ name: "m", agg: "sum", field: "venta" }],

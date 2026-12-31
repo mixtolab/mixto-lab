@@ -1,5 +1,7 @@
 # 0044. Guide and template for writing a connector
 
+Phase and task: F1 · 20
+
 Date: 2026-11-19. Status: built and reviewed (see "Changes from the review"). Task 20 of F1. Anything
 marked as a proposal was not requested.
 

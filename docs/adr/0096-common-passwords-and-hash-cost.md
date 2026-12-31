@@ -1,5 +1,7 @@
 # 0096. Common passwords and hash cost
 
+Phase and task: F1
+
 Date: 2026-11-21. Status: accepted, reviewed (see "Changes from the review", at the end); one point replaced by ADR 0207. Fix (level N4), which comes from the
 security walkthrough (`SA-04` in the internal log). It changes a point of
 [ADR 0007](0007-authentication.md) (how the password is saved) and one of

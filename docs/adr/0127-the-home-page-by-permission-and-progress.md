@@ -1,5 +1,7 @@
 # 0127. Space home page: steps with links, by permission and progress
 
+Phase and task: F1
+
 Date: 2026-11-23. Status: in main, not reviewed. F1 fix, N2. It touches no sensitive paths.
 
 ## Decision

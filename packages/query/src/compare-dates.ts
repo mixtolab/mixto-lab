@@ -156,12 +156,12 @@ export function previousPeriodRule(range: DateRange): ShiftRule {
 
 /**
  * How many whole weeks back is closest to a shift, measured on the first date of the range that has
- * a pair. A year is 52 weeks and one or two days; a month, 4 and up to three. `null` if the shift is
- * of whole weeks (there is nothing to approximate), if it is of less than half a week (the closest
+ * a pair. A year is 52 weeks and one or two days; a month, 4 and up to three.
+ * `null` if the shift is of less than half a week (the closest
  * would be the same week) or if no date of the range has a pair.
  */
 export function wholeWeeksOf(range: DateRange, rule: ShiftRule): number | null {
-  if (rule.unit === "week" || (rule.unit === "day" && rule.amount % 7 === 0)) return null;
+  if (rule.unit === "week") return rule.amount;
   // Four days are enough: in months and years, only 29 to 31 can be without a pair.
   for (let offset = 0; offset < Math.min(rangeLength(range), 4); offset += 1) {
     const date = addDays(range.from, offset);
@@ -171,6 +171,38 @@ export function wholeWeeksOf(range: DateRange, rule: ShiftRule): number | null {
     return weeks === 0 ? null : weeks;
   }
   return null;
+}
+
+/**
+ * A source labels each weekly bucket with its first date, whatever weekday it uses. Keep that
+ * weekday across year boundaries (including week 53). At either edge both buckets must cover
+ * exactly the same offsets from their respective starts.
+ */
+export function weeklyAlignment(
+  current: DateRange,
+  rule: ShiftRule,
+  until: string,
+  fetch: DateRange | null,
+): (label: string) => string | null {
+  const weeks = wholeWeeksOf(current, rule);
+  if (weeks === null || fetch === null) return () => null;
+  const back = weeks * 7;
+  const from = dayNumber(current.from);
+  const to = dayNumber(until);
+  const otherFrom = dayNumber(fetch.from);
+  const otherTo = dayNumber(fetch.to);
+  return (label) => {
+    const start = dayNumber(label);
+    const target = start - back;
+    if (
+      start > to ||
+      start + 6 < from ||
+      Math.max(0, from - start) !== Math.max(0, otherFrom - target) ||
+      Math.min(6, to - start) !== Math.min(6, otherTo - target)
+    )
+      return null;
+    return fromDayNumber(target);
+  };
 }
 
 // ── Own calendar ──────────────────────────────────────────────────────────────────

@@ -397,6 +397,109 @@ index 24dae28..0c5c44a 100644
            timeValueKeys[timeValue] = k;
            data[rawDataLength] = [timeValue, 0, name_1];
            rawDataLength++;
+diff --git a/lib/chart/tree/TreeView.js b/lib/chart/tree/TreeView.js
+index 6d01101..95d3c0c 100644
+--- a/lib/chart/tree/TreeView.js
++++ b/lib/chart/tree/TreeView.js
+@@ -141,10 +141,13 @@ var TreeView = /** @class */function (_super) {
+     this._updateViewCoordSys(seriesModel, api);
+     updateRoamControllerSimply(seriesModel, api, this._controller, createIsInSelfByPointerCheckerEl(this.group), null);
+     var oldData = this._data;
++    // What goes, goes before anything is drawn: a removal takes edges with it, and a node that
++    // stays has to draw its own again afterwards.
++    var draws = [];
+     data.diff(oldData).add(function (newIdx) {
+       if (symbolNeedsDraw(data, newIdx)) {
+         // Create node and edge
+-        updateNode(data, newIdx, null, group, seriesModel);
++        draws.push([newIdx, null]);
+       }
+     }).update(function (newIdx, oldIdx) {
+       var symbolEl = oldData.getItemGraphicEl(oldIdx);
+@@ -153,7 +156,7 @@ var TreeView = /** @class */function (_super) {
+         return;
+       }
+       // Update node and edge
+-      updateNode(data, newIdx, symbolEl, group, seriesModel);
++      draws.push([newIdx, symbolEl]);
+     }).remove(function (oldIdx) {
+       var symbolEl = oldData.getItemGraphicEl(oldIdx);
+       // When remove a collapsed node of subtree, since the collapsed
+@@ -165,6 +168,9 @@ var TreeView = /** @class */function (_super) {
+         removeNode(oldData, oldIdx, symbolEl, group, seriesModel);
+       }
+     }).execute();
++    zrUtil.each(draws, function (draw) {
++      updateNode(data, draw[0], draw[1], group, seriesModel);
++    });
+     this._updateNodeAndLinkScale(seriesModel);
+     if (seriesModel.get('expandAndCollapse') === true) {
+       data.eachItemGraphicEl(function (el, dataIndex) {
+@@ -363,6 +369,12 @@ function drawEdge(seriesModel, node, virtualRoot, symbolEl, sourceOldLayout, sou
+   var edgeForkPosition = seriesModel.get('edgeForkPosition');
+   var lineStyle = itemModel.getModel('lineStyle').getLineStyle();
+   var edge = symbolEl.__edge;
++  // A node kept by name may no longer have the edge it had: it is the root now, or has no children.
++  var keepsEdge = edgeShape === 'curve' ? node.parentNode && node.parentNode !== virtualRoot : node.children.length !== 0 && node.isExpand === true;
++  if (edge && !keepsEdge) {
++    group.remove(edge);
++    edge = symbolEl.__edge = null;
++  }
+   // curve edge from node -> parent
+   // polyline edge from node -> children
+   if (edgeShape === 'curve') {
+@@ -429,17 +441,23 @@ function removeNodeEdge(node, data, group, seriesModel, removeAnimationOpt) {
+     return;
+   }
+   var sourceSymbolEl = data.getItemGraphicEl(source.dataIndex);
+-  var sourceEdge = sourceSymbolEl.__edge;
++  // The source may be gone already, removed before this node.
++  var sourceEdge = sourceSymbolEl && sourceSymbolEl.__edge;
+   // 1. when expand the sub tree, delete the children node should delete the edge of
+   // the source at the same time. because the polyline edge shape is only owned by the source.
+   // 2.when the node is the only children of the source, delete the node should delete the edge of
+   // the source at the same time. the same reason as above.
+-  var edge = symbolEl.__edge || (source.isExpand === false || source.children.length === 1 ? sourceEdge : undefined);
+   var edgeShape = seriesModel.get('edgeShape');
++  // Only a polyline edge belongs to the source: a curve one of the source goes to its own parent.
++  var fromSource = edgeShape === 'polyline' && (source.isExpand === false || source.children.length === 1);
++  var edge = symbolEl.__edge || (fromSource ? sourceEdge : undefined);
+   var layoutOpt = seriesModel.get('layout');
+   var orient = seriesModel.get('orient');
+   var curvature = seriesModel.get(['lineStyle', 'curveness']);
+   if (edge) {
++    // Whoever owned it forgets it: a node that stays draws a new one.
++    var owner = symbolEl.__edge ? symbolEl : sourceSymbolEl;
++    owner.__edge = null;
+     if (edgeShape === 'curve') {
+       graphic.removeElement(edge, {
+         shape: getEdgeShape(layoutOpt, orient, curvature, sourceLayout, sourceLayout),
+@@ -490,6 +508,12 @@ function removeNode(data, dataIndex, symbolEl, group, seriesModel) {
+     duration: seriesModel.get('animationDurationUpdate'),
+     easing: seriesModel.get('animationEasingUpdate')
+   };
++  // remove edge as parent node
++  zrUtil.each(node.children, function (childNode) {
++    removeNodeEdge(childNode, data, group, seriesModel, removeAnimationOpt);
++  });
++  // remove edge as child node
++  removeNodeEdge(node, data, group, seriesModel, removeAnimationOpt);
+   graphic.removeElement(symbolEl, {
+     x: sourceLayout.x + 1,
+     y: sourceLayout.y + 1
+@@ -504,12 +528,6 @@ function removeNode(data, dataIndex, symbolEl, group, seriesModel) {
+     fadeLabel: true,
+     animation: removeAnimationOpt
+   });
+-  // remove edge as parent node
+-  zrUtil.each(node.children, function (childNode) {
+-    removeNodeEdge(childNode, data, group, seriesModel, removeAnimationOpt);
+-  });
+-  // remove edge as child node
+-  removeNodeEdge(node, data, group, seriesModel, removeAnimationOpt);
+ }
+ function getEdgeShape(layoutOpt, orient, curvature, sourceLayout, targetLayout) {
+   var cpx1;
 diff --git a/lib/component/brush/BrushModel.js b/lib/component/brush/BrushModel.js
 index e178b58..af040b1 100644
 --- a/lib/component/brush/BrushModel.js
@@ -563,7 +666,7 @@ index de6418a..cadd63b 100644
    return selectedMap;
  }
 diff --git a/lib/component/marker/markerHelper.js b/lib/component/marker/markerHelper.js
-index b085b46..4d303fd 100644
+index b085b46..1a462fe 100644
 --- a/lib/component/marker/markerHelper.js
 +++ b/lib/component/marker/markerHelper.js
 @@ -70,12 +70,13 @@ function markerTypeCalculatorWithExtent(markerType, data, axisDim, otherDataDim,
@@ -586,6 +689,17 @@ index b085b46..4d303fd 100644
  /**
   * Transform markPoint data item to format used in List by do the following
   * 1. Calculate statistic like `max`, `min`, `average`
+@@ -124,7 +125,9 @@ export function dataTransform(seriesModel, item) {
+     // Each coord support max, min, average
+     var coord = item.coord;
+     for (var i = 0; i < 2; i++) {
+-      if (markerTypeCalculator[coord[i]]) {
++      // On a category axis a text is a category, also one called `min` or `max`.
++      var axis = coordSys && coordSys.getAxis && coordSys.getAxis(dims[i]);
++      if (!(axis && axis.type === 'category') && markerTypeCalculator[coord[i]]) {
+         coord[i] = numCalculate(data, data.mapDimension(dims[i]), coord[i]);
+       }
+     }
 diff --git a/lib/component/timeline/preprocessor.js b/lib/component/timeline/preprocessor.js
 index de7863a..9c6987e 100644
 --- a/lib/component/timeline/preprocessor.js
@@ -663,6 +777,20 @@ index 69080cc..6059c6d 100644
 +  return obj && obj.hasOwnProperty && Object.prototype.hasOwnProperty.call(obj, name);
  }
 \ No newline at end of file
+diff --git a/lib/coord/View.js b/lib/coord/View.js
+index 3ec49a0..f0a1ef4 100644
+--- a/lib/coord/View.js
++++ b/lib/coord/View.js
+@@ -365,7 +365,8 @@ function viewCoordSysUpdateOverallTrans(viewInner) {
+   var overallTrans = trans[VIEW_COORD_SYS_TRANS_OVERALL];
+   calcOverallTrans(overallTrans, rawTrans, roamTrans);
+   var mtOverall = transformableGetLocalTransform(overallTrans, viewInner.mtOverall);
+-  var mtOverallInv = matrixInvert(viewInner.mtOverallInv, mtOverall);
++  // A view flattened to nothing (a box without size) has no inverse: the last one stays.
++  var mtOverallInv = matrixInvert(viewInner.mtOverallInv, mtOverall) || viewInner.mtOverallInv;
+   legacyCopyOverallTrans(viewInner, overallTrans, mtOverall, mtOverallInv);
+   legacyCopyOverallTrans(viewInner.lgGeo, overallTrans, mtOverall, mtOverallInv);
+ }
 diff --git a/lib/coord/axisHelper.js b/lib/coord/axisHelper.js
 index 4afce77..16d2b5c 100644
 --- a/lib/coord/axisHelper.js

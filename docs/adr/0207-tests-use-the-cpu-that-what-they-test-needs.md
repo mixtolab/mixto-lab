@@ -1,5 +1,7 @@
 # 0207. Tests spend the CPU that what they test needs
 
+Phase and task: Part
+
 Date: 2026-11-29. Status: accepted. Extends ADR 0096 ("Tests").
 
 ## What was happening

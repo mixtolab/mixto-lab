@@ -40,7 +40,7 @@ export const widget: WidgetDefinition = {
         compare: false,
         slots: {
           value: measure(t("Valor", "Value"), 1),
-          goal: measure(t("Meta", "Goal"), 0),
+          goal: { ...measure(t("Meta", "Goal"), 0), goalOf: { slot: "value" } },
         },
         extra: {},
       },

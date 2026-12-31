@@ -13,12 +13,24 @@ import type {
   WidgetResult,
 } from "@mixto/widgets";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { PageHeader } from "@/components/page-header";
 import { AppDataState } from "@/components/states/app-data-state";
 import { createComponentLoader } from "@/lib/component-loader";
 import { engineLocale } from "@/lib/engine-locale";
-import { createDataController, type DataController } from "@/lib/viewer/data-controller";
+import {
+  createDataController,
+  type DataController,
+  type DataControllerOptions,
+} from "@/lib/viewer/data-controller";
 import { httpDataSource } from "@/lib/viewer/data-source";
 import type { PageDataState } from "@/lib/viewer/data-state";
 import { imageSourceOf } from "@/lib/viewer/image-source";
@@ -26,9 +38,10 @@ import { resolveEvent } from "@/lib/viewer/interactions";
 import type { ViewMaxWidth, ViewPage, ViewWidget } from "@/lib/viewer/model";
 import { inReadingOrder } from "@/lib/viewer/reading-order";
 import { WIDGET_LOADERS } from "@/widgets-generated/client";
+import { PreviewNotes } from "./preview-notes";
 import { usePageStatus } from "./use-page-status";
 import { ResetValues, useVariableUrl, VariableBar } from "./variable-bar";
-import { type ViewComponent, WidgetCell } from "./widget-cell";
+import { type CellEditing, type ViewComponent, WidgetCell } from "./widget-cell";
 
 /** The maximum width of the page: a theme size, never a measurement. */
 const MAX_WIDTH: Readonly<Record<ViewMaxWidth, string>> = {
@@ -43,9 +56,21 @@ const MAX_NESTING = 10;
 
 const loader = createComponentLoader<ViewComponent>(WIDGET_LOADERS);
 
+/** What the page editor adds to the page it is drawing (ADR 0329). */
+export interface ViewerEditing {
+  /**
+   * The data controller of the editor: what is drawn may not be saved, and a widget keeps what it
+   * shows while its new data arrive. It is the same function always.
+   */
+  readonly controller: (options: Omit<DataControllerOptions, "source">) => DataController;
+  /** What goes on the cell of each widget: its mark and the way to choose it. */
+  readonly cell: (widget: ViewWidget) => CellEditing;
+}
+
 export function PageViewer({
   page,
-  dataUrl,
+  dataUrl = "",
+  editing,
   imagesUrl,
   stateUrl,
   environment,
@@ -54,7 +79,10 @@ export function PageViewer({
   actions,
 }: {
   page: ViewPage;
-  dataUrl: string;
+  /** Where the data of a published page are asked for. */
+  dataUrl?: string | undefined;
+  /** Only in the editor. */
+  editing?: ViewerEditing | undefined;
   /** The route of the page images (ADR 0212). Without it, widgets show no images. */
   imagesUrl?: string | undefined;
   /** Where the preference of whoever looks is saved; `null` in the editor preview. */
@@ -70,6 +98,7 @@ export function PageViewer({
   /** What can be done with the published page: it goes in its header. */
   actions?: ReactNode;
 }) {
+  const previewNotes = useContext(PreviewNotes);
   const t = useTranslations("viewer");
   const reasons = useTranslations("format.reasons");
   const { locale, timeZone, currency, weekStart } = environment;
@@ -100,16 +129,18 @@ export function PageViewer({
     [imagesUrl, page.versionId, variables],
   );
 
+  // In the editor the page changes with each thing that is written, and it is still the same one: its
+  // widgets keep their data and ask again only if they ask for something else.
+  const edited = editing?.controller;
+  const versionId = edited === undefined ? page.versionId : page.id;
   useEffect(() => {
-    const next = createDataController({
-      source: httpDataSource(dataUrl),
-      versionId: page.versionId,
-      variables: {},
-      onChange: setData,
-    });
+    const options = { versionId, variables: {}, onChange: setData };
+    const next = edited
+      ? edited(options)
+      : createDataController({ ...options, source: httpDataSource(dataUrl) });
     controller.current = next;
     return () => next.stop();
-  }, [dataUrl, page.versionId]);
+  }, [edited, dataUrl, versionId]);
 
   // It goes after the effect that creates the controller: React runs them in this order. That
   // effect only repeats if the page changes, and then `page.widgets` changes too.
@@ -194,6 +225,7 @@ export function PageViewer({
             onEmit={emit}
             imageSource={imageSource}
             period={page.period ?? null}
+            editing={editing?.cell(widget)}
             areas={areas}
             orphans={
               inside.length === 0
@@ -217,6 +249,7 @@ export function PageViewer({
           {subtitle === null ? null : <p className="text-body text-muted-foreground">{subtitle}</p>}
         </header>
       )}
+      {pagesPath === undefined ? null : previewNotes?.(data, timeZone)}
       <VariableBar page={page} url={url} withReset={status === null} />
       {page.widgets.length === 0 ? (
         <AppDataState kind="empty" body={t("noWidgets")} />

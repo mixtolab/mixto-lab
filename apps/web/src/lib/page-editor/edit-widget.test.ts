@@ -1,0 +1,440 @@
+/** What the panel changes of a widget (ADR 0329): that one thing, and nothing it does not say. */
+import type { PanelValueControl } from "@mixto/widgets";
+import { describe, expect, it } from "vitest";
+import {
+  comparedPeriod,
+  comparisonOf,
+  convert,
+  fieldsOf,
+  modelChoiceOf,
+  nextField,
+  placeValue,
+  removeSeries,
+  setComparison,
+  setField,
+  setModelField,
+  setOption,
+  setPlaceValue,
+  setTitle,
+  widgetIn,
+} from "./edit-widget";
+import type {
+  DocumentObject,
+  EditorDataset,
+  EditorModel,
+  EditorPanel,
+  EditorSlot,
+  EditorWidgetType,
+} from "./model";
+
+const name = { es: "Uno", en: "One" };
+const AXIS: EditorSlot = {
+  name: "axis",
+  label: name,
+  min: 1,
+  max: 1,
+  roles: ["dimension"],
+  types: ["date", "text"],
+};
+const VALUES: EditorSlot = {
+  name: "values",
+  label: name,
+  min: 1,
+  max: 6,
+  roles: ["measure"],
+  types: ["integer", "decimal"],
+};
+const TYPE = {
+  type: "lines",
+  category: "series",
+  data: { slots: [AXIS, VALUES], compare: true },
+} as unknown as EditorWidgetType;
+
+const period = {
+  name: "period",
+  type: "date_range",
+  itemType: null,
+  needsValue: false,
+  hasDefault: false,
+  label: null,
+  choices: [],
+} as const;
+const DATASET: EditorDataset = {
+  id: "d",
+  name: "Readings",
+  columns: [
+    { name: "day", type: "date", label: "Day" },
+    { name: "station", type: "text", label: null },
+    { name: "temperature", type: "decimal", label: null },
+    { name: "humidity", type: "decimal", label: null },
+  ],
+  parameters: [period],
+};
+
+const names = { label: name, valueLabels: {}, when: null };
+const text: PanelValueControl = { kind: "text", required: false, maximum: 60, fallback: "" };
+const color: PanelValueControl = {
+  kind: "choice",
+  required: false,
+  values: ["auto", "chart1", "chart2"],
+  fallback: "auto",
+};
+const values = (option: string, item: PanelValueControl) => ({
+  option,
+  control: { kind: "values" as const, maximum: 6, item },
+  ...names,
+  add: null,
+  fields: [],
+});
+const SERIES: NonNullable<EditorPanel["series"]> = {
+  slot: "values",
+  name,
+  add: name,
+  remove: name,
+  options: [values("names", text), values("colors", color)],
+  paired: ["projection"],
+  places: ["notes.*.series"],
+};
+
+const measures = [
+  { name: "min_temperature", agg: "min", field: "temperature" },
+  { name: "max_temperature", agg: "max", field: "temperature" },
+];
+/** Two lines by day, the second one with its name, and a second widget nobody touches. */
+const page = (patch: Record<string, unknown> = {}): DocumentObject => ({
+  title: "Station",
+  variables: {},
+  widgets: [
+    {
+      id: "chart",
+      type: "lines",
+      typeVersion: 5,
+      title: "Temperature",
+      data: {
+        dataset: "readings",
+        params: {},
+        shape: { groupBy: ["day"], measures },
+        slots: { axis: ["day"], values: ["min_temperature", "max_temperature"] },
+      },
+      options: { names: ["", "Highest"] },
+      ...patch,
+    },
+    { id: "other", type: "text", options: { body: "Hello" } },
+  ],
+});
+const chart = (document: DocumentObject) => widgetIn(document, "chart") ?? {};
+const dataOf = (document: DocumentObject) =>
+  chart(document).data as {
+    shape: Record<string, unknown>;
+    slots: Record<string, unknown>;
+    params: unknown;
+    compare?: unknown;
+  };
+
+describe("the title and the options", () => {
+  it("change that widget and leave the document they receive as it was", () => {
+    const before = page();
+    const next = setTitle(before, "chart", "By day");
+    expect(chart(next).title).toBe("By day");
+    expect(before).toEqual(page());
+    expect(widgetIn(next, "other")).toEqual(widgetIn(before, "other"));
+    expect(chart(setTitle(before, "chart", "  "))).not.toHaveProperty("title");
+    expect(setTitle(before, "missing", "By day")).toEqual(before);
+  });
+
+  it("what is left as it comes is not written", () => {
+    const filled = setOption(page(), "chart", "area", "filled", "none");
+    expect(chart(filled).options).toEqual({ names: ["", "Highest"], area: "filled" });
+    expect(setOption(filled, "chart", "area", "none", "none")).toEqual(page());
+  });
+
+  it("a list by place fills what is before it, and ends in the last one chosen", () => {
+    const third = setPlaceValue(page(), "chart", "colors", 2, "chart2", color);
+    expect(chart(third).options).toMatchObject({ colors: ["auto", "auto", "chart2"] });
+    expect(placeValue(chart(third), "colors", 1, color)).toBe("auto");
+    expect(placeValue(chart(third), "colors", 9, color)).toBe("auto");
+    expect(setPlaceValue(third, "chart", "colors", 2, "auto", color)).toEqual(page());
+    // Without the name of the second one, there is no name to write.
+    const nameless = setPlaceValue(page(), "chart", "names", 1, "", text);
+    expect(chart(nameless).options).toEqual({});
+  });
+
+  it("a widget of an earlier version takes its parts of today, and loses what it no longer has", () => {
+    const next = convert(page({ typeVersion: 3, interactions: [{ on: "select" }] }), "chart", {
+      typeVersion: 5,
+      options: { area: "filled" },
+      data: { dataset: "readings" },
+    });
+    expect(chart(next)).toEqual({
+      id: "chart",
+      type: "lines",
+      title: "Temperature",
+      typeVersion: 5,
+      options: { area: "filled" },
+      data: { dataset: "readings" },
+    });
+  });
+});
+
+describe("the fields of a dataset", () => {
+  it("say from which column each one comes and what is not chosen here", () => {
+    const document = page({
+      data: {
+        shape: {
+          groupBy: ["day"],
+          measures: [...measures, { name: "rows", agg: "count_rows" }],
+          calculated: [{ name: "range", op: "ratio" }],
+        },
+        slots: { axis: ["day"], values: ["min_temperature", "rows", "range", { name: "metric" }] },
+      },
+    });
+    expect(fieldsOf(chart(document), "axis")).toEqual([
+      { kind: "column", column: "day", agg: null },
+    ]);
+    expect(fieldsOf(chart(document), "values")).toEqual([
+      { kind: "column", column: "temperature", agg: "min" },
+      { kind: "fixed", name: "rows" },
+      { kind: "fixed", name: "range" },
+      { kind: "fixed", name: "metric" },
+    ]);
+  });
+
+  it("another calculation takes the place of the one before, which is not asked for anymore", () => {
+    const next = setField(page(), "chart", "values", 1, { column: "temperature", agg: "avg" });
+    expect(dataOf(next).slots.values).toEqual(["min_temperature", "avg_temperature"]);
+    expect(dataOf(next).shape.measures).toEqual([
+      measures[0],
+      { name: "avg_temperature", agg: "avg", field: "temperature" },
+    ]);
+  });
+
+  it("what is used elsewhere is left where it was", () => {
+    const calculated = [
+      { name: "ratio", op: "ratio", numerator: "min_temperature", denominator: "max_temperature" },
+    ];
+    const document = page({
+      data: {
+        shape: { groupBy: ["day"], measures, calculated },
+        slots: { axis: ["day"], values: ["min_temperature", "max_temperature", "ratio"] },
+      },
+    });
+    const next = setField(document, "chart", "values", 1, { column: "humidity", agg: "max" });
+    expect(dataOf(next).shape.measures).toHaveLength(3);
+    expect(dataOf(next).shape.calculated).toEqual(calculated);
+  });
+
+  it("another axis groups by it, and orders and points with it where it did with the other", () => {
+    const document = page({
+      data: {
+        shape: {
+          groupBy: ["day"],
+          measures,
+          sort: [
+            { field: "day", direction: "asc" },
+            { field: "min_temperature", direction: "desc" },
+          ],
+        },
+        slots: { axis: ["day"], values: ["min_temperature"] },
+      },
+      interactions: [
+        {
+          on: "select",
+          action: "set_variable",
+          variable: "v",
+          from: { kind: "field", field: "day" },
+        },
+      ],
+    });
+    const next = setField(document, "chart", "axis", 0, { column: "station", agg: null });
+    expect(dataOf(next).shape).toMatchObject({
+      groupBy: ["station"],
+      sort: [
+        { field: "station", direction: "asc" },
+        { field: "min_temperature", direction: "desc" },
+      ],
+    });
+    expect(chart(next).interactions).toMatchObject([{ from: { field: "station" } }]);
+  });
+
+  it("proposes a column that is not there and, if all are, another calculation", () => {
+    const fields = fieldsOf(chart(page()), "values");
+    expect(nextField(VALUES, DATASET, fields, true)).toEqual({ column: "humidity", agg: "sum" });
+    const both = [...fields, { kind: "column", column: "humidity", agg: "sum" } as const];
+    expect(nextField(VALUES, DATASET, both, true)).toEqual({ column: "temperature", agg: "sum" });
+    expect(nextField({ ...VALUES, max: 2 }, DATASET, fields, true)).toBeNull();
+    const added = setField(page(), "chart", "values", 2, { column: "humidity", agg: "sum" });
+    expect(dataOf(added).slots.values).toEqual(["min_temperature", "max_temperature", "humidity"]);
+    expect(dataOf(added).shape.measures).toHaveLength(3);
+  });
+
+  it("rows that come as they are only change column", () => {
+    const document = page({
+      data: { slots: { axis: ["day"], values: ["temperature"] } },
+      options: {},
+    });
+    const next = setField(document, "chart", "values", 0, { column: "humidity", agg: null });
+    expect(chart(next).data).toEqual({ slots: { axis: ["day"], values: ["humidity"] } });
+    const fields = fieldsOf(chart(document), "values");
+    expect(nextField(VALUES, DATASET, fields, false)).toEqual({ column: "humidity", agg: null });
+  });
+});
+
+describe("taking out a line", () => {
+  it("takes with it everything that was only its own", () => {
+    const document = page({
+      data: {
+        shape: {
+          groupBy: ["day"],
+          measures: [...measures, { name: "next", agg: "avg", field: "humidity" }],
+          sort: [{ field: "min_temperature", direction: "asc" }],
+        },
+        slots: {
+          axis: ["day"],
+          values: ["min_temperature", "max_temperature"],
+          projection: ["next"],
+        },
+      },
+      options: {
+        names: ["Lowest", "Highest"],
+        colors: ["chart2"],
+        notes: [{ at: "1" }, { at: "2", series: 1 }],
+      },
+    });
+    const next = removeSeries(document, "chart", SERIES, 0);
+    expect(dataOf(next)).toEqual({
+      shape: { groupBy: ["day"], measures: [measures[1]] },
+      slots: { axis: ["day"], values: ["max_temperature"] },
+    });
+    expect(chart(next).options).toEqual({ names: ["Highest"], notes: [{ at: "2", series: 0 }] });
+  });
+
+  it("the last one leaves the others as they were", () => {
+    const next = removeSeries(page(), "chart", SERIES, 1);
+    expect(dataOf(next).slots).toEqual({ axis: ["day"], values: ["min_temperature"] });
+    expect(dataOf(next).shape.measures).toEqual([measures[0]]);
+    expect(chart(next).options).toEqual({});
+  });
+});
+
+describe("a model", () => {
+  const field = (id: string, role: "measure" | "dimension") => ({
+    name: id,
+    label: id,
+    description: null,
+    role,
+    type: role === "measure" ? ("decimal" as const) : ("date" as const),
+    levels:
+      role === "measure"
+        ? []
+        : (["day", "month"] as const).map((level) => ({
+            name: level,
+            label: null,
+            type: "date" as const,
+          })),
+    levelRequired: role === "dimension",
+    money: false,
+  });
+  const MODEL: EditorModel = {
+    id: "m",
+    name: "Climate",
+    fields: [field("heat", "measure"), field("rain", "measure"), field("date", "dimension")],
+    currencies: [],
+  };
+  const asking = (patch: Record<string, unknown> = {}) => {
+    const { data: _data, ...rest } = chart(page()) as Record<string, unknown>;
+    return {
+      widgets: [
+        {
+          ...rest,
+          options: {},
+          modelData: {
+            model: "climate",
+            measures: ["heat"],
+            by: [{ dimension: "date", level: "day" }],
+            filters: [{ field: "date", op: "not_null" }],
+            sort: [{ field: "heat", direction: "desc" }],
+            slots: { axis: ["date"], values: ["heat"] },
+            ...patch,
+          },
+        },
+      ],
+    } as DocumentObject;
+  };
+
+  it("changes the metric and how often, and keeps its filters and its order", () => {
+    const document = asking();
+    const choice = modelChoiceOf(chart(document), MODEL);
+    if (choice === null) throw new Error("no choice");
+    const rain = setModelField(document, "chart", TYPE, choice, "values", 0, "rain");
+    expect(chart(rain).modelData).toEqual({
+      model: "climate",
+      measures: ["rain"],
+      by: [{ dimension: "date", level: "day" }],
+      filters: [{ field: "date", op: "not_null" }],
+      sort: [{ field: "rain", direction: "desc" }],
+      slots: { axis: ["date"], values: ["rain"] },
+    });
+    const monthly = setModelField(document, "chart", TYPE, choice, "axis", 0, "date", "month");
+    expect(chart(monthly).modelData).toMatchObject({
+      by: [{ dimension: "date", level: "month" }],
+      measures: ["heat"],
+    });
+    const two = setModelField(document, "chart", TYPE, choice, "values", 1, "rain");
+    expect(chart(two).modelData).toMatchObject({
+      measures: ["heat", "rain"],
+      slots: { values: ["heat", "rain"] },
+    });
+    const one = removeSeries(two, "chart", SERIES, 0);
+    expect(chart(one).modelData).toEqual({
+      model: "climate",
+      measures: ["rain"],
+      by: [{ dimension: "date", level: "day" }],
+      filters: [{ field: "date", op: "not_null" }],
+      slots: { axis: ["date"], values: ["rain"] },
+    });
+  });
+
+  it("is not written again if it asks for something that is not offered", () => {
+    const hidden = asking({ measures: ["secret"], slots: { axis: ["date"], values: ["secret"] } });
+    expect(modelChoiceOf(chart(hidden), MODEL)).toBeNull();
+    expect(modelChoiceOf(chart(asking()), null)).toBeNull();
+  });
+});
+
+describe("comparing", () => {
+  it("takes a period of the page, and stopping leaves the figures as they were", () => {
+    const before = page();
+    expect(comparedPeriod(TYPE, chart(before), DATASET)).toBe("period");
+    expect(comparisonOf(chart(before))).toBeNull();
+    const next = setComparison(before, "chart", DATASET, "previous_year", "period");
+    expect(comparisonOf(chart(next))).toBe("previous_year");
+    expect(dataOf(next).compare).toEqual({ against: { kind: "previous_year" } });
+    expect(dataOf(next).params).toEqual({ period: { kind: "variable", name: "period" } });
+    expect(next.variables).toMatchObject({ period: { type: "date_range" } });
+    const off = setComparison(next, "chart", DATASET, null, "period");
+    expect(dataOf(off)).not.toHaveProperty("compare");
+  });
+
+  it("with two periods says which, and does not touch a value that is already given", () => {
+    const dataset = { ...DATASET, parameters: [period, { ...period, name: "other" }] };
+    const given = { other: { kind: "value", value: null } };
+    const document = page({ data: { ...dataOf(page()), params: given } });
+    const next = setComparison(document, "chart", dataset, "previous_period", "other");
+    expect(dataOf(next).compare).toEqual({
+      against: { kind: "previous_period" },
+      rangeParam: "other",
+    });
+    expect(dataOf(next).params).toEqual(given);
+    expect(comparedPeriod(TYPE, chart(next), dataset)).toBe("other");
+  });
+
+  it("is not offered without a period, without figures or if the type does not show it", () => {
+    const none = { ...DATASET, parameters: [] };
+    expect(comparedPeriod(TYPE, chart(page()), none)).toBeNull();
+    expect(comparedPeriod(TYPE, chart(page({ data: { shape: {} } })), DATASET)).toBeNull();
+    const plain = { ...TYPE, data: { ...TYPE.data, compare: false } } as EditorWidgetType;
+    expect(comparedPeriod(plain, chart(page()), DATASET)).toBeNull();
+    const code = page({ data: { ...dataOf(page()), compare: { against: { kind: "variable" } } } });
+    expect(comparisonOf(chart(code))).toBe("other");
+  });
+});

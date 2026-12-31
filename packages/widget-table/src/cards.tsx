@@ -110,7 +110,11 @@ export function Cards({
       if (!group || !groupView) continue;
       const summary = groupView.subtotals(group);
       items.push(
-        <li key={`g:${group.key}`} data-group={group.key} className={`${card} bg-muted`}>
+        <li
+          key={`g:${group.key}`}
+          data-group={String(group.value ?? "")}
+          className={`${card} bg-muted`}
+        >
           <GroupToggle view={groupView} group={group} />
           <Pairs cols={rest} value={(col) => summary.get(col.id) ?? null} />
         </li>,

@@ -144,7 +144,7 @@ export function GroupToggle({
   still?: boolean;
 }): ReactNode {
   const open = view.open.has(group.key);
-  const name = view.keyColumn ? view.keyColumn.write(group.value) : group.key;
+  const name = view.keyColumn ? view.keyColumn.write(group.value) : String(group.value ?? "");
   const Box = still ? "span" : "button";
   return (
     <Box
@@ -237,7 +237,7 @@ export function Grid({
         <TableRow
           key={`g:${group.key}`}
           aria-rowindex={index}
-          data-group={group.key}
+          data-group={String(group.value ?? "")}
           data-enter="row"
         >
           {cols.map((col, c) => (

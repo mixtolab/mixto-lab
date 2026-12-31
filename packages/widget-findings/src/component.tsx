@@ -1,6 +1,6 @@
 import type { WidgetResult, WidgetViewProps } from "@mixto/widgets";
 import { CellAside } from "@mixto/widgets-kit/cell-head";
-import { stepName } from "@mixto/widgets-kit/goal";
+import { goalComparable, stepName } from "@mixto/widgets-kit/goal";
 import { LookTile } from "@mixto/widgets-kit/look";
 import {
   writers as makeWriters,
@@ -8,6 +8,7 @@ import {
   slotIndex,
   type Writers,
 } from "@mixto/widgets-kit/numbers";
+import { partKey } from "@mixto/widgets-kit/parts";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo } from "react";
 import { type Fact, factsOf, lastStep, summaryOf } from "./facts";
@@ -26,6 +27,7 @@ export default function Findings({ data, format, options }: WidgetViewProps<Reac
   const chosen = useMemo(() => readOptions(options), [options]);
   const write = useMemo(() => makeWriters(format), [format]);
   if (!data) return null;
+  if (!goalComparable(data.main, write.comparable)) return <NotComparable />;
   return chosen.look === "sentence" ? (
     <Sentence main={data.main} write={write} chosen={chosen} />
   ) : (
@@ -39,6 +41,19 @@ function Nothing() {
   return <p className="m-0 text-body text-muted-foreground">{t("empty")}</p>;
 }
 
+/** A value and a goal in different things: no figure, and why. */
+function NotComparable() {
+  const t = useTranslations("widgets.shared");
+  return <p className="m-0 text-body text-muted-foreground">{t("goalNotComparable")}</p>;
+}
+
+/** The name of a member as it is read: an empty one says so, apart from a missing one. */
+function useNames(main: WidgetResult, write: Writers): (value: unknown) => string {
+  const t = useTranslations("widgets.shared");
+  const name = write.of(main.columns[slotIndex(main, "member")]);
+  return (value) => (value === "" ? t("emptyText") : name(value));
+}
+
 interface PartProps {
   main: WidgetResult;
   write: Writers;
@@ -47,9 +62,13 @@ interface PartProps {
 
 function Sentence({ main, write, chosen }: PartProps) {
   const t = useTranslations("widgets.findings.sentence");
-  const summary = useMemo(() => summaryOf(main), [main]);
+  const whole = useTranslations("widgets.findings");
+  const summary = useMemo(() => summaryOf(main, write.comparable), [main, write]);
+  const nameOf = useNames(main, write);
   if (summary === null) return <Nothing />;
-  const nameOf = write.of(main.columns[slotIndex(main, "member")]);
+  if (summary === "not_additive") {
+    return <p className="m-0 text-body text-muted-foreground">{whole("cannotAdd")}</p>;
+  }
   const { worst, rest, count } = summary;
   const form = { format: "auto", decimals: null, abbreviate: chosen.abbreviate } as const;
   const amount = write.value(
@@ -75,10 +94,13 @@ function Sentence({ main, write, chosen }: PartProps) {
 
 function List({ main, write, chosen }: PartProps) {
   const t = useTranslations("widgets.findings");
-  const facts = useMemo(() => factsOf(main, chosen.limit), [main, chosen.limit]);
+  const facts = useMemo(
+    () => factsOf(main, chosen.limit, write.comparable),
+    [main, chosen.limit, write],
+  );
   const dates = useMemo(() => lastStep(main), [main]);
+  const nameOf = useNames(main, write);
   if (facts.length === 0) return <Nothing />;
-  const nameOf = write.of(main.columns[slotIndex(main, "member")]);
   const step = stepName(dates);
   const last = dates.reduce<unknown>(
     (latest, date) =>
@@ -109,7 +131,7 @@ function List({ main, write, chosen }: PartProps) {
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
         {facts.map((fact) => (
           <li
-            key={String(fact.member)}
+            key={partKey(fact.member)}
             data-enter="row"
             data-fact={fact.kind}
             className="flex min-w-0 items-start gap-2.5"

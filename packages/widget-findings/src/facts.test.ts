@@ -24,8 +24,11 @@ const result = (stores: Record<string, readonly (number | null)[]>): WidgetResul
   };
 };
 
+/** Every column of these results is in the same thing. */
+const same = () => true;
+
 const kinds = (stores: Record<string, readonly (number | null)[]>, limit = 10) =>
-  factsOf(result(stores), limit).map((fact) => [fact.member, fact.kind, fact.times]);
+  factsOf(result(stores), limit, same).map((fact) => [fact.member, fact.kind, fact.times]);
 
 describe("what is worth saying of each one (ADR 0311)", () => {
   it("says the first that holds, from the rarest to the most common", () => {
@@ -48,7 +51,7 @@ describe("what is worth saying of each one (ADR 0311)", () => {
   });
 
   it("joins those that did it every time, told by the one that did best the last time", () => {
-    const facts = factsOf(result({ a: [110, 110, 110, 105], b: [120, 120, 120, 121] }), 10);
+    const facts = factsOf(result({ a: [110, 110, 110, 105], b: [120, 120, 120, 121] }), 10, same);
     expect(facts).toHaveLength(1);
     expect(facts[0]).toMatchObject({ member: "b", kind: "always", also: ["a"], share: 1.21 });
   });
@@ -63,13 +66,13 @@ describe("what is worth saying of each one (ADR 0311)", () => {
     expect(kinds({ a: [null, 120, 110, 105], b: [null, null, null, null] })).toEqual([
       ["a", "always", 3],
     ]);
-    expect(factsOf(result({}), 10)).toEqual([]);
+    expect(factsOf(result({}), 10, same)).toEqual([]);
   });
 });
 
 describe("all of them in one sentence", () => {
   it("names the one furthest under its goal, and adds up the others", () => {
-    const summary = summaryOf(result({ a: [80, 80], b: [110, 120], c: [95, 100] }));
+    const summary = summaryOf(result({ a: [80, 80], b: [110, 120], c: [95, 100] }), same);
     expect(summary).toEqual({
       worst: { member: "a", gap: -40 },
       rest: { gap: 25, count: 2 },
@@ -78,12 +81,12 @@ describe("all of them in one sentence", () => {
   });
 
   it("names none when all reach it, and says nothing without figures", () => {
-    expect(summaryOf(result({ a: [110], b: [100] }))).toEqual({
+    expect(summaryOf(result({ a: [110], b: [100] }), same)).toEqual({
       worst: null,
       rest: { gap: 10, count: 2 },
       count: 2,
     });
-    expect(summaryOf(result({ a: [null] }))).toBeNull();
+    expect(summaryOf(result({ a: [null] }), same)).toBeNull();
   });
 });
 

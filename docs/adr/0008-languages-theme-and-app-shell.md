@@ -1,5 +1,7 @@
 # 0008. Languages, theme from the database and a frame that adapts
 
+Phase and task: F0 · 8
+
 Date: 2026-11-17. Status: accepted. Tasks 8 and D3 of F0.
 
 ## Decision

@@ -1,5 +1,7 @@
 # 0071. The walkthroughs do not require a superuser
 
+Phase and task: F1
+
 Date: 2026-11-20. Status: accepted, reviewed (see "Changes from the review").
 
 Another pending item. Emptying the walkthroughs' database used `session_replication_role = replica`,

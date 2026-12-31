@@ -4,28 +4,35 @@ import { WidgetChart } from "@mixto/widgets-kit/chart";
 import { pointSelection } from "@mixto/widgets-kit/control";
 import { ChartLegend } from "@mixto/widgets-kit/legend";
 import {
+  type NameWithCalculation,
   partsOf,
   type SeriesPlan,
   seriesFields,
   seriesOption,
   seriesPick,
+  tellApart,
 } from "@mixto/widgets-kit/series";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo } from "react";
 import { type BarOptions, readOptions } from "./options";
 
 /** What is drawn: one series of bars per column of `values`. */
-export function barPlan(main: WidgetResult, chosen: BarOptions): SeriesPlan {
+export function barPlan(
+  main: WidgetResult,
+  chosen: BarOptions,
+  withCalculation?: NameWithCalculation,
+): SeriesPlan {
+  const parts = partsOf(main, "values", chosen.names, {
+    type: "bar",
+    projection: null,
+    valueAxis: 0,
+    stack: chosen.stacked ? "values" : null,
+    area: false,
+    bySign: chosen.bySign,
+  });
   return {
     axis: "axis",
-    series: partsOf(main, "values", chosen.names, {
-      type: "bar",
-      projection: null,
-      valueAxis: 0,
-      stack: chosen.stacked ? "values" : null,
-      area: false,
-      bySign: chosen.bySign,
-    }),
+    series: tellApart(main, parts, withCalculation),
     valueAxes: [{ slot: "values", form: chosen.form }],
     horizontal: chosen.horizontal,
     marks: chosen.marks,
@@ -49,7 +56,13 @@ export default function BarChart({
   const shared = useTranslations("widgets.shared");
   const chosen = useMemo(() => readOptions(options), [options]);
   const main = data?.main;
-  const plan = useMemo(() => (main ? barPlan(main, chosen) : null), [main, chosen]);
+  const plan = useMemo(
+    () =>
+      main
+        ? barPlan(main, chosen, (name, agg) => shared("seriesCalculation", { name, agg }))
+        : null,
+    [main, chosen, shared],
+  );
   const { currency } = format.environment;
   const option = useMemo(
     () => (main && plan ? seriesOption(main, plan, currency) : null),

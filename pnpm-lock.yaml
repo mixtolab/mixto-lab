@@ -11,7 +11,7 @@ pnpmfileChecksum: sha256-I6G4XycmuY4zgTXV2sjhJo58nfbWzvPoQQ9Z8AvL9xk=
 
 patchedDependencies:
   echarts@6.1.0:
-    hash: ca20c8fe4703f96b81f97c5220674afd535b6a52b0814829afa365749313ac19
+    hash: c4f3d35194f2b08b3fd46393a716b8e4347c763242b660164ac0cb4a8e0bc780
     path: patches/echarts@6.1.0.patch
   next@16.4.6:
     hash: 6ba4383ff7e213905a86f7e2d3ea3e195a9eb76a1138ae684e3305ccecfdc93e
@@ -50,7 +50,7 @@ importers:
     dependencies:
       echarts:
         specifier: 6.1.0
-        version: 6.1.0(patch_hash=ca20c8fe4703f96b81f97c5220674afd535b6a52b0814829afa365749313ac19)
+        version: 6.1.0(patch_hash=c4f3d35194f2b08b3fd46393a716b8e4347c763242b660164ac0cb4a8e0bc780)
       vega:
         specifier: 6.4.0
         version: 6.4.0
@@ -331,7 +331,7 @@ importers:
         version: link:../core
       echarts:
         specifier: 6.1.0
-        version: 6.1.0(patch_hash=ca20c8fe4703f96b81f97c5220674afd535b6a52b0814829afa365749313ac19)
+        version: 6.1.0(patch_hash=c4f3d35194f2b08b3fd46393a716b8e4347c763242b660164ac0cb4a8e0bc780)
     devDependencies:
       esbuild:
         specifier: 0.25.12
@@ -7193,7 +7193,7 @@ snapshots:
     dependencies:
       safe-buffer: 5.2.1
 
-  echarts@6.1.0(patch_hash=ca20c8fe4703f96b81f97c5220674afd535b6a52b0814829afa365749313ac19):
+  echarts@6.1.0(patch_hash=c4f3d35194f2b08b3fd46393a716b8e4347c763242b660164ac0cb4a8e0bc780):
     dependencies:
       tslib: 2.3.0
       zrender: 6.1.0(patch_hash=7074035562c3855834968bbbfdd682c6a26676334a26a0779acc515c2b898461)

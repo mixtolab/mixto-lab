@@ -1,5 +1,7 @@
 # 0317. An agent is connected by following the screen
 
+Phase and task: The team, 30-Dec
+
 Date: 30-Dec-2026. Status: proposed, not reviewed. Issue
 [#29](https://github.com/mixtolab/mixto-lab/issues/29), task 13 of F2b. Touches sensitive paths
 (`apps/web/src/server/auth/oidc.ts`, `oidc-http.ts` and the route `app/api/auth/oidc/start`). It adds

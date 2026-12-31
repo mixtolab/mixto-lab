@@ -1,5 +1,7 @@
 # 0037. Connection catalog and explorer
 
+Phase and task: F1 · 7
+
 Date: 2026-11-18. Status: the builder's proposal. Task 7 of F1. Anything marked as a proposal was not
 requested.
 

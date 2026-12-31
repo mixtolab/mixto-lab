@@ -13,6 +13,7 @@ import { Figure } from "@mixto/widgets-kit/figure";
 import {
   CLOSE_FROM,
   type GoalStep,
+  goalComparable,
   goalSteps,
   inTime,
   reaches,
@@ -243,15 +244,28 @@ export function Strip({
     return { text: s(reached ? "lastOne" : "notLastOne"), tone: "plain" };
   };
 
+  /** A count of goals in another currency or unit: no number, and why. */
+  const notCounted = (id: "members" | "steps", result: WidgetResult): Cell => ({
+    id,
+    name: chosen[id].label || columnLabel(result.columns[slotIndex(result, "goal")], t(id)),
+    icon: chosen[id].icon,
+    figure: whole(null),
+    line: { text: shared("goalNotComparable"), tone: "plain" },
+  });
+
   const { members, steps } = given.extra;
-  if (members) {
-    const reached = goalSteps(members);
+  if (members && !goalComparable(members, write.comparable)) {
+    cells.push(notCounted("members", members));
+  } else if (members) {
+    const reached = goalSteps(members, write.comparable);
     if (reached.length > 0) {
       cells.push(counted("members", members, reached, missing(members, reached)));
     }
   }
-  if (steps) {
-    const reached = inTime(steps, goalSteps(steps));
+  if (steps && !goalComparable(steps, write.comparable)) {
+    cells.push(notCounted("steps", steps));
+  } else if (steps) {
+    const reached = inTime(steps, goalSteps(steps, write.comparable));
     if (reached.length > 0) cells.push(counted("steps", steps, reached, lately(reached)));
   }
   if (cells.length === 0) {

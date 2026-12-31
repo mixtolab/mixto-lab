@@ -1,5 +1,7 @@
 # 0045. Shared connection cap for the store and leak control in tests
 
+Phase and task: Maintenance
+
 Date: 2026-11-19. Status: the builder's proposal, reviewed (see "Changes from the review"). Maintenance.
 
 ## What was happening

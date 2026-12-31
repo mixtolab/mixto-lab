@@ -38,4 +38,14 @@ describe("la leyenda de un gráfico", () => {
     expect(items[0]).toContain(">40 · 25,0 %</span>");
     expect(items[1]?.match(/<span/g)).toHaveLength(2);
   });
+
+  it("paints the color each one asked for, and that of its place for the rest (ADR 0329)", () => {
+    const html = renderToStaticMarkup(
+      <ChartLegend names={["North", "South", "East"]} colors={["chart5", undefined]} />,
+    );
+    const items = [...html.matchAll(/<li[^>]*>(.*?)<\/li>/g)].map(([, inner = ""]) => inner);
+    expect(items[0]).toContain("bg-chart-5");
+    expect(items[1]).toContain("bg-chart-2");
+    expect(items[2]).toContain("bg-chart-3");
+  });
 });

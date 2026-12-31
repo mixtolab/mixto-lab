@@ -1,5 +1,7 @@
 # 0238. An old load is still read as it was read
 
+Phase and task: Review
+
 Date: 2026-12-27. Status: proposed. It corrects ADR 0224 in what was already saved.
 
 ## Context

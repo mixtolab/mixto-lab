@@ -1,5 +1,7 @@
 # 0093. The image test runs unless everything that changed is known to be exempt
 
+Phase and task: F1
+
 Date: 2026-11-21. Status: accepted, reviewed (boundary F1-2; see "Changes from the review", at the end).
 Fix (level N2, serious 1 of the review of boundary F1-2). It corrects ADR 0087. It touches
 `scripts/image-affected.mjs` and its test.

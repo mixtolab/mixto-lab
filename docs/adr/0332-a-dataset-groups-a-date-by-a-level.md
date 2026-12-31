@@ -2,7 +2,7 @@
 
 - State: proposed
 - Date: 2026-12-30
-- Changes: the page document of 0151, which goes to version 5; how the periods of 0237 are written for a source.
+- Changes: the page document of 0151, which goes to version 6; how the periods of 0237 are written for a source.
 
 ## Context
 
@@ -42,7 +42,7 @@ Option 1 and option 2.
 - The column of the result keeps the name of the field, so `slots` and `sort` do not change. Its type is `date` and its
   value the first day of the period. The label of the column travels with it; its format and decimals do not, because a
   period is no longer the column.
-- A text entry means what it meant. Page version 5 adds the object, and versions 1 to 4 open as they are.
+- A text entry means what it meant. Page version 6 adds the object, and versions 1 to 5 open as they are.
 
 ### Which calendar
 
@@ -74,10 +74,29 @@ is the rule of a model (0255) and its function (`pairedDays`):
 - By day and by week, a date with no pair goes in no period. By month, quarter and year a month is compared whole: March
   holds the 31 days of March.
 - The dates that the query brings have to fall in the range asked for, on both sides, with the reasons of a daily series.
-  In the other period not even one stretch begun before its range is taken: a date before it has nothing to be compared
-  with, and would be left out without a word. A query that already gives one row per month is compared without a level.
+  Without a declared unit of stretches, in the other period not even one stretch begun before its range is taken: a date
+  before it has nothing to be compared with, and would be left out without a word.
 
 The range that is asked for, the rules and calendars, and the comparisons of a shape without a level do not change.
+
+### Points that are stretches (0330)
+
+A comparison can declare the unit of the points the dataset brings (`compare.unit`, 0330). The unit says which point
+goes with which, the same with a level as without it; the level only says how the paired ones are added up.
+
+| Unit of the points    | Which goes with which                      | Levels it can be grouped by               |
+| --------------------- | ------------------------------------------ | ----------------------------------------- |
+| None, `hour` or `day` | Each day with its day, as above            | All                                       |
+| `week`                | Whole weeks, the same number of weeks back | `day` and `week`                          |
+| `month`, `quarter`    | The stretch the rule moves it to           | All; a shift that breaks them is an error |
+| `year`                | The year the rule moves it to              | All, under the same condition             |
+
+- With a unit of stretches, the other period may bring the one begun before its range, and it is compared. A period with
+  no point from the other side says no date it was compared with.
+- Weeks added up by month, quarter or year are `date_stretches_not_aligned`: the week at an edge of the range can have no
+  pair (it began on a different number of days before), and the month would hold one week more on this side. The same for
+  a month or a quarter begun before the range that a calendar of one's own does not pair.
+- The hours that a change of time skips do not count here: with a level the points are added up by day or more.
 
 ### The cache
 
@@ -110,7 +129,10 @@ to 256 periods the text is the same as before.
 - Choosing a point of a grouped date gives the first day of the period, and a filter on the raw column takes that day
   only. It is what happens with a model today.
 - The settings panel does not offer the level here. It is being built apart and will use this.
-- Two other branches also add a page version 5. Whichever arrives second renumbers its own.
+- Weeks by month are not compared at all, even when the ranges are of whole weeks and every week has its pair. Telling
+  those apart needs the labels of the weeks the dataset brings, which the source path does not read.
+- In the source only the first and last date are read, so two stretches begun before the range are not told apart. In the
+  app they are refused.
 
 ## How it was checked
 
@@ -122,7 +144,9 @@ to 256 periods the text is the same as before.
   source, in Postgres, the saved copy, MySQL, MariaDB and SQL Server: each level over a date, a date and time and an
   instant, in UTC, Santiago and Auckland, each first day of the week, filters, the rest row and comparisons. Writing the
   edges of an instant in another zone, not dropping the days without a pair and not casting a time to its date each make
-  it fail.
+  it fail. Points read as stretches give the same in both too, the one begun before the range included.
+- The crossing with the declared unit: with the two branches only joined as text, seven tests of its section in
+  `date-levels.test.ts` fail; the one with a calendar of one's own failed before its case was written.
 - Through the app: the saved copy and both comparisons get the first day of the week, publishing rejects a level on
   what is not a date and says where, and the editor completes an entry with a level.
 - Not tried: BigQuery and MongoDB, which do not group at the source; how long a `CASE` of thousands of periods takes; and

@@ -1,5 +1,7 @@
 # 0142. The chart layer: the only door to ECharts, with the style of the active theme
 
+Phase and task: F2 · 2
+
 Date: 2026-11-25. Status: accepted, reviewed (boundary F2-1). F2 task 2 (N3). It does not touch sensitive
 paths.
 

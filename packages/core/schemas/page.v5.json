@@ -1126,38 +1126,9 @@
                     "maxItems": 10,
                     "type": "array",
                     "items": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 300
-                        },
-                        {
-                          "type": "object",
-                          "properties": {
-                            "field": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 300
-                            },
-                            "level": {
-                              "type": "string",
-                              "enum": [
-                                "day",
-                                "week",
-                                "month",
-                                "quarter",
-                                "year"
-                              ]
-                            }
-                          },
-                          "required": [
-                            "field",
-                            "level"
-                          ],
-                          "additionalProperties": false
-                        }
-                      ]
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 300
                     }
                   },
                   "measures": {
@@ -1563,6 +1534,17 @@
                   "until": {
                     "type": "string",
                     "const": "same_point"
+                  },
+                  "unit": {
+                    "type": "string",
+                    "enum": [
+                      "hour",
+                      "day",
+                      "week",
+                      "month",
+                      "quarter",
+                      "year"
+                    ]
                   }
                 },
                 "required": [
@@ -1847,38 +1829,9 @@
                           "maxItems": 10,
                           "type": "array",
                           "items": {
-                            "anyOf": [
-                              {
-                                "type": "string",
-                                "minLength": 1,
-                                "maxLength": 300
-                              },
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "field": {
-                                    "type": "string",
-                                    "minLength": 1,
-                                    "maxLength": 300
-                                  },
-                                  "level": {
-                                    "type": "string",
-                                    "enum": [
-                                      "day",
-                                      "week",
-                                      "month",
-                                      "quarter",
-                                      "year"
-                                    ]
-                                  }
-                                },
-                                "required": [
-                                  "field",
-                                  "level"
-                                ],
-                                "additionalProperties": false
-                              }
-                            ]
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 300
                           }
                         },
                         "measures": {
@@ -2284,6 +2237,17 @@
                         "until": {
                           "type": "string",
                           "const": "same_point"
+                        },
+                        "unit": {
+                          "type": "string",
+                          "enum": [
+                            "hour",
+                            "day",
+                            "week",
+                            "month",
+                            "quarter",
+                            "year"
+                          ]
                         }
                       },
                       "required": [

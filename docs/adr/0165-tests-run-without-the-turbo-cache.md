@@ -1,5 +1,7 @@
 # 0165. Tests run without the turbo cache
 
+Phase and task: Fix
+
 Date: 2026-11-26. Status: accepted, reviewed. Fix (G1 of the review of boundary F2-1). It replaces the
 entry that another change put in `packages/core/turbo.json` (ADR 0149).
 

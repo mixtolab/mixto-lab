@@ -1,5 +1,7 @@
 # 0169. The marks of a time axis, in the workspace's zone
 
+Phase and task: Fix
+
 Date: 2026-11-26. Status: accepted, reviewed. Fix. No sensitive path touched.
 
 ## Context

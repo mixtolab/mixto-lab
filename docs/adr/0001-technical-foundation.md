@@ -1,5 +1,7 @@
 # 0001. Technical foundation
 
+Phase and task: F0 · 1
+
 Date: 2026-11-17. Status: accepted.
 
 ## Decision

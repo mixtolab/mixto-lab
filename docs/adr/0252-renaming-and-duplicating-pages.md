@@ -1,5 +1,7 @@
 # 0252. Renaming, duplicating and deleting a page
 
+Phase and task: F2 37
+
 Date: 27-Dec-2026. Status: in force. Proposal chosen by the coordination, not by the team.
 
 ## Context

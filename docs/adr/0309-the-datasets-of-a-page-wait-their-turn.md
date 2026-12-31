@@ -1,5 +1,7 @@
 # 0309. The datasets of a page wait their turn
 
+Phase and task: The team, 29-Dec
+
 - State: accepted
 - Date: 2026-12-29
 - Changes: 0175 (the total deadline, and what happens to a request that does not fit) and 0183 (point 5)

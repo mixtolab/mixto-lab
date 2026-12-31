@@ -1,5 +1,7 @@
 # 0167. The origins of a cap are a closed table, and the list of sensitive paths has a test
 
+Phase and task: Fix
+
 Date: 2026-11-26. Status: accepted, reviewed. Fix: minor items M1 and M2 of the review of boundary F2-1.
 M3 was already solved by ADR 0081. What is marked as a proposal was not asked for by the issue.
 

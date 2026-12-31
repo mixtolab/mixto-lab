@@ -1,7 +1,7 @@
 /**
  * The document as editor text: a new one, how it is written and the address proposed from the name.
  */
-import { PAGE_SLUG_MAX_LENGTH, pageDocument } from "@mixto/core";
+import { PAGE_SLUG_MAX_LENGTH, pageDocument, sameJson } from "@mixto/core";
 import type { DocumentObject } from "./model";
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -95,7 +95,7 @@ export function sameDocument(a: string, b: string): boolean {
   if (a === b) return true;
   const x = parseDocument(a);
   const y = parseDocument(b);
-  return x !== null && y !== null && writeDocument(x) === writeDocument(y);
+  return x !== null && y !== null && sameJson(x, y);
 }
 
 /**

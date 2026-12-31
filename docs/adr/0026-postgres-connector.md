@@ -1,5 +1,7 @@
 # 0026. Postgres connector
 
+Phase and task: F1 · 5
+
 Date: 2026-11-18. Status: the builder's proposal, reviewed cold on 2026-11-18 (see
 "Changes from the review", at the end). Task 5 of F1. What is marked as a proposal was not asked for.
 

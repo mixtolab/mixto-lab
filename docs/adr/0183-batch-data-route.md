@@ -1,5 +1,7 @@
 # 0183. The batch data route
 
+Phase and task: F2 · 8
+
 Date: 2026-11-27. Status: accepted, reviewed. F2 task 8. It touches the engine
 (`query-run.ts`) and the shape entry: it carries its own review. What is marked as a proposal was not
 asked for by the plan.

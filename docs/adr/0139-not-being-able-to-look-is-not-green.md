@@ -1,5 +1,7 @@
 # 0139. The checks of the pass: not being able to look is not green
 
+Phase and task: Pass
+
 Date: 2026-11-24. Status: accepted, reviewed. Another pending item (track (a) of the F1–F2 pass), with
 another change. It follows [ADR 0119](0119-the-test-gate-from-main.md). It touches the sensitive path
 `scripts/compuerta/`. The track has four parts (K14, K1, K2 and K3); this ADR grows with each.

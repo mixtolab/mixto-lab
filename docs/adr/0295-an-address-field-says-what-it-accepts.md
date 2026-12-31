@@ -1,5 +1,7 @@
 # 0295. An address field says what it accepts
 
+Phase and task: Connectors
+
 Date: 2026-12-28. Status: **approved**: the optional piece of data in the connector contract, its three
 forms, and that what is already stored is read as before. What is marked as a proposal was not part of
 that approval.

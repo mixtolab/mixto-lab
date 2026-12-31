@@ -1,4 +1,5 @@
 import type { WidgetColumn } from "@mixto/widgets";
+import { partKey } from "@mixto/widgets-kit/parts";
 import { describe, expect, it } from "vitest";
 import {
   type ColumnFilter,
@@ -90,7 +91,9 @@ describe("el buscador y los filtros de la tabla", () => {
   });
 
   it("una elección deja los valores elegidos, y varias condiciones se cumplen todas", () => {
-    expect(filtered(0, { kind: "choices", values: new Set(["Martillo", ""]) })).toEqual([2, 3]);
+    expect(
+      filtered(0, { kind: "choices", values: new Set(["Martillo", null].map(partKey)) }),
+    ).toEqual([2, 3]);
     const filters: ColumnFilter[] = [
       { ...text(1), filter: { kind: "range", min: "0", max: "" }, scale: 1 },
       { ...text(0), filter: { kind: "text", text: "art" }, scale: 1 },
@@ -102,11 +105,11 @@ describe("el buscador y los filtros de la tabla", () => {
 
   it("cada tipo de columna se filtra a su manera", () => {
     const some = distinctValues(rows, 0);
-    expect(some?.map((choice) => choice.key)).toEqual([
+    expect(some?.map((choice) => choice.value)).toEqual([
       "Sartén",
       "Cortina de baño",
       "Martillo",
-      "",
+      null,
     ]);
     expect(distinctValues(rows, 0, 3)).toBeNull();
     expect(filterKind(column("text"), some)).toBe("choices");
@@ -117,5 +120,43 @@ describe("el buscador y los filtros de la tabla", () => {
     expect(filterKind(column("datetime"), some)).toBe("text");
     expect(isActive({ kind: "choices", values: new Set() })).toBe(false);
     expect(isActive({ kind: "dates", from: "", to: "2026-01-01" })).toBe(true);
+  });
+});
+
+describe("a missing value and an empty text (ADR 0324)", () => {
+  const values = [[null], [""], ["a"], ["null"], [null], [""]];
+
+  it("are two choices", () => {
+    expect(distinctValues(values, 0)?.map((choice) => choice.value)).toEqual([
+      null,
+      "",
+      "a",
+      "null",
+    ]);
+  });
+
+  it("and choosing one does not bring the other", () => {
+    for (const [value, rowsFound] of [
+      [null, [0, 4]],
+      ["", [1, 5]],
+    ] as const) {
+      const choice = distinctValues(values, 0)?.find((one) => one.value === value);
+      const result = matching(values, {
+        filters: [
+          {
+            at: 0,
+            write: String,
+            scale: 1,
+            filter: { kind: "choices", values: new Set([choice?.key ?? "none"]) },
+          },
+        ],
+        search: "",
+        columns: [],
+        only: null,
+        locale: "en",
+        written: [],
+      });
+      expect([...(result?.mask ?? [])].flatMap((on, i) => (on ? [i] : []))).toEqual(rowsFound);
+    }
   });
 });

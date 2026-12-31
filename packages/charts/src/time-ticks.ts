@@ -185,3 +185,27 @@ export function timeTicks(
   const unique = new Set(values.filter((value) => value >= low && value <= high));
   return { unit: step.unit, values: [...unique].sort((a, b) => a - b) };
 }
+
+/** What changes at a mark relative to the one before it. At the first, everything. */
+export interface TickTurn {
+  readonly newYear: boolean;
+  readonly newDay: boolean;
+  /** The mark is the instant its day starts, which is not always midnight. */
+  readonly startOfDay: boolean;
+}
+
+export function tickTurns(values: readonly number[], calendar: TickCalendar): TickTurn[] {
+  const zone = zoneClock(calendar.timeZone);
+  let before: { readonly day: number; readonly year: number } | null = null;
+  return values.map((value) => {
+    const day = dayOf(zone, value);
+    const year = new Date(day * DAY).getUTCFullYear();
+    const turn = {
+      newYear: year !== before?.year,
+      newDay: day !== before?.day,
+      startOfDay: zone.startOfDay(day) === value,
+    };
+    before = { day, year };
+    return turn;
+  });
+}

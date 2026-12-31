@@ -1,5 +1,7 @@
 # 0173. The indicator widgets and the mold for adding a widget
 
+Phase and task: F2 · 12
+
 Date: 2026-11-26. Status: accepted, reviewed. F2 task 12 (N3). It touches no sensitive
 paths (`packages/widget-*/src/` is not in `docs/templates/sensitive-routes.md`; the change is
 new in `packages/`, in `apps/web/messages/` and in `apps/web/e2e/`). It depends on task 9 (ADR 0166).

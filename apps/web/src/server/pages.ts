@@ -557,11 +557,13 @@ async function referencesOf(
   return incomplete({ limit, max });
 }
 
-function assertValid(result: Review): asserts result is Extract<Review, { valid: true }> {
-  if (result.valid) return;
-  throw new AppError("validation_failed", "The page document is not valid", {
-    details: { reason: "invalid_page", problems: result.problems },
+const invalidDocument = (problems: readonly PageProblem[]) =>
+  new AppError("validation_failed", "The page document is not valid", {
+    details: { reason: "invalid_page", problems },
   });
+
+function assertValid(result: Review): asserts result is Extract<Review, { valid: true }> {
+  if (!result.valid) throw invalidDocument(result.problems);
 }
 
 /** Checks a document without saving it. */
@@ -585,6 +587,29 @@ export async function validatePageDraft(
   return result.valid
     ? { valid: true, ...result.check }
     : { valid: false, publishable: false, problems: result.problems, warnings: [] };
+}
+
+/**
+ * A document the browser sends to see it drawn, before saving it (ADR 0329). It goes through the
+ * same door as saving it: `page.edit`, a valid document, and being able to read today everything it
+ * declares. Whoever passes could save it and ask for the data of that version; whoever does not,
+ * gets here no more than there.
+ */
+export async function openPageDraft(
+  deps: PageDeps,
+  actor: Actor,
+  target: PageTarget,
+  document: unknown,
+): Promise<PageDocumentContent> {
+  const current = await assertPage(deps.db, actor, "page.edit", target.workspaceId, target.pageId);
+  await findRow(deps.db, target);
+  const base = validatePage(document);
+  if (!base.ok) throw invalidDocument(base.problems);
+  const page = lowerIds(base.page);
+  assertReadsDatasets(current, target.workspaceId, declaredDatasetIds(page));
+  await assertReadsReferences(deps.db, current, target.workspaceId, page);
+  // As it would be saved: what is drawn is what would be left.
+  return pageDocument.serialize(page);
 }
 
 // ── Read ───────────────────────────────────────────────────────────────────────────────

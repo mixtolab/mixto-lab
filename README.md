@@ -188,7 +188,7 @@ packages/connectors/ Connector contract, registry and test connectors
 packages/widgets/    Widget registry
 packages/tools/      Contract for the tools an agent can call, and its suite
 packages/agent/      Agent foundation
-docs/adr/            One decision per file (index in docs/adr/README.md)
+docs/adr/            One decision per file (how in docs/adr/README.md)
 docs/connectors/     Guide to writing a connector (docs/connectors/guide.md)
 packages/connector-plantilla/ Template to start a new connector from
 docs/installation.md  Installation guide

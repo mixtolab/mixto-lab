@@ -1,5 +1,7 @@
 # 0257. Changes to a page: operations with their inverse
 
+Phase and task: F3 · 1
+
 Date: 27-Dec-2026. Status: in force. The team approved it on 27-Dec-2026 with all its proposals,
 including the rules the review added. It is a one-time contract (F3 task 1,
 brought forward to the door for agents by the order in force). What is marked as **proposal** was not

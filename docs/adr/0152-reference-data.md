@@ -1,5 +1,7 @@
 # 0152. The reference data generator
 
+Phase and task: F2 · 27
+
 Date: 2026-11-25. Status: in main, not reviewed. F2 task 27 (N3). It does not touch sensitive paths.
 
 ## Context

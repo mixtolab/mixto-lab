@@ -1,5 +1,7 @@
 # 0244. Creating or changing a connection counts towards the test limit
 
+Phase and task: Fix
+
 Date: 2026-12-27. Status: built and reviewed. Fix (F1 maintenance;
 ES-07 of the [checklist](../security/checklist.md)). Touches sensitive paths:
 `apps/web/src/server/auth/rate-limit.ts`, `apps/web/src/server/connection-test-limit.ts` and

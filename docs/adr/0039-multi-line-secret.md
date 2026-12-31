@@ -1,5 +1,7 @@
 # 0039. Multi-line secret in a connection's form
 
+Phase and task: F1
+
 Date: 2026-11-18. Status: the builder's proposal. Fix, level N4 (secrets). Anything marked as a proposal
 was not requested.
 

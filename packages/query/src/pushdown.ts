@@ -924,8 +924,9 @@ function writePushdown(
         if (prefix !== "a") outputs.push(`${prefix}${at}`);
       }
     });
-    // With nothing to deliver, the response is still one row.
-    if (bare) chosen.push(`${count}(*) AS one`);
+    // Without keys the response is one row, and only an aggregate makes the source give one: with
+    // nothing to count, or every measure reading a column that arrives empty, none is written above.
+    if (keys.length === 0 && emptyMeasure.every(Boolean)) chosen.push(`${count}(*) AS one`);
     if (keepOrder) chosen.push("MIN(n) AS n");
     const groupBy = keys.flatMap(({ type }, at) => {
       if (emptyKey[at]) return [];

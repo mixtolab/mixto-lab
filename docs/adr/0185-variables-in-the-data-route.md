@@ -1,5 +1,7 @@
 # 0185. The variables in the batch data route
 
+Phase and task: F2 · 8
+
 Date: 2026-11-27. Status: accepted, reviewed. F2 task 8, third round, after
 task 10 (ADR 0178) entered main. What is marked as a proposal was not asked for by the plan.
 

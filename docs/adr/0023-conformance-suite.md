@@ -1,5 +1,7 @@
 # 0023. Connector conformance suite
 
+Phase and task: F1 · 2
+
 Date: 2026-11-18. Status: built and reviewed in a new session on the same day; what
 the review changed is in "Changes from the review". Task 2 of F1. What is marked as a proposal
 was not asked for.

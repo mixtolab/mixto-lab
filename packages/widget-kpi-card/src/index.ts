@@ -37,7 +37,7 @@ const DATA: DataDeclaration = {
   slots: {
     value: measure(t("Valor", "Value"), 1),
     against: measure(t("Medida de comparación", "Comparison measure"), 0),
-    goal: measure(t("Meta", "Goal"), 0),
+    goal: { ...measure(t("Meta", "Goal"), 0), goalOf: { slot: "value" } },
   },
   extra: {
     trend: {

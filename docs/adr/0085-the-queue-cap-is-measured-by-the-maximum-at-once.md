@@ -1,5 +1,7 @@
 # 0085. The queue's cap is measured by the peak concurrency, not by how many finish in one call
 
+Phase and task: F1
+
 Date: 2026-11-21. Status: accepted, reviewed.
 
 ## What happened

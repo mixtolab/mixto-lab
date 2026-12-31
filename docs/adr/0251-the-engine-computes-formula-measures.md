@@ -1,5 +1,7 @@
 # 0251. The engine computes the formula measures
 
+Phase and task: F3 · 23
+
 Date: 2026-12-27. Status: built, not reviewed. F3 task 23. It applies the contract of
 [ADR 0228](0228-formula-language-contract.md) (points 3, 5 and 7) in the engine of
 [ADR 0237](0237-the-engine-that-computes-with-the-model.md), with the document of

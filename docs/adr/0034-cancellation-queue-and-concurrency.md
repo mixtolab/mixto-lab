@@ -1,5 +1,7 @@
 # 0034. Cancellation, long queries through the queue and concurrency per connection
 
+Phase and task: F1 · 11
+
 Date: 2026-11-18. Status: the builder's proposal, reviewed on the same day by another session with the
 plan's reviewer model; what the review changed is in "Changes from the review", at the end. Task 11 of
 F1. Anything marked as a proposal was not requested.

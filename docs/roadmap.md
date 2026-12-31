@@ -22,10 +22,17 @@ Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), wit
 2. **Connect your own agent.** The key of an agent is already created from the screen. What is missing is that the agent can ask
    what a person is looking at on a page ([#28](https://github.com/mixtolab/mixto-lab/issues/28)), and that the errors of its tools
    say what to change ([#30](https://github.com/mixtolab/mixto-lab/issues/30)).
-3. **A visual editor of pages.** Today a page is built from a gallery and by editing its document. What is missing is moving, resizing
-   and configuring each piece by hand, undoing, and starting a page from the data
+3. **A visual editor of pages.** Today a page is built from a gallery, a line chart is configured by clicking on it, and the rest is
+   changed in its document. What is missing is configuring the other pieces the same way, moving and resizing them, and starting a page from the data
    ([#58](https://github.com/mixtolab/mixto-lab/issues/58)).
-4. **Refreshing on its own.** Saved datasets are refreshed by hand ([#59](https://github.com/mixtolab/mixto-lab/issues/59)). Schedules come first, and alerts and sending pages by email rest on them.
+4. **[A builder inside the app](https://github.com/mixtolab/mixto-lab/milestone/5).** Start with a
+   [plan](https://github.com/mixtolab/mixto-lab/issues/74) and
+   [pages](https://github.com/mixtolab/mixto-lab/issues/75) over published datasets.
+   Add [relations and measures](https://github.com/mixtolab/mixto-lab/issues/77), then
+   [SQL datasets](https://github.com/mixtolab/mixto-lab/issues/76).
+   [Try the whole chain of drafts](https://github.com/mixtolab/mixto-lab/issues/78) and see the result before publishing in one review.
+   See the [accepted design](builder.md).
+5. **Refreshing on its own.** Saved datasets are refreshed by hand ([#59](https://github.com/mixtolab/mixto-lab/issues/59)). Schedules come first, and alerts and sending pages by email rest on them.
 
 ## By area
 
@@ -80,7 +87,7 @@ Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), wit
   is ([#28](https://github.com/mixtolab/mixto-lab/issues/28)).
 - **To fix:** [#30](https://github.com/mixtolab/mixto-lab/issues/30), [#31](https://github.com/mixtolab/mixto-lab/issues/31) and
   [#42](https://github.com/mixtolab/mixto-lab/issues/42).
-- **Later:** the analyst queries the model on its own, answers with charts, keeps its conversations, and builds pages inside the app.
+- **Later:** the analyst queries the model on its own, answers with charts and keeps its conversations.
 
 ### Permissions and operation
 

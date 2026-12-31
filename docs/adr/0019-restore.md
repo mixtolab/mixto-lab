@@ -1,5 +1,7 @@
 # 0019. Restore and rollback to the previous version
 
+Phase and task: F0 · 19
+
 Date: 2026-11-17. Status: accepted. Task 19 of F0. (0018 is used by task 16.)
 
 ## Decision

@@ -2485,7 +2485,9 @@
         "stale_page_version": "La página cambió. Vuelve a cargarla.",
         "failed": "No se pudo preguntar. Intenta de nuevo."
       }
-    }
+    },
+    "configure": "Configurar {name}",
+    "configureUntitled": "Configurar este widget"
   },
   "widgets": {
     "shared": {
@@ -2519,6 +2521,9 @@
       "goal": "Meta",
       "goalOf": "{percent} de {goal}",
       "goalProgress": "{percent} de la meta de {goal}",
+      "goalNotComparable": "La meta está en otra moneda o unidad: no se comparan.",
+      "otherUnit": "Otra moneda o unidad",
+      "emptyText": "(texto vacío)",
       "goalOtherUnit": "La meta, {goal}, está en otra moneda o unidad.",
       "tone": {
         "good": "mejor",
@@ -2530,6 +2535,7 @@
       "seriesNumber": "Serie {number}",
       "trendSummary": "Tendencia de {from} a {to}, entre {min} y {max}.",
       "trendCaption": "Valores de la tendencia",
+      "seriesCalculation": "{name} ({agg, select, sum {suma} avg {promedio} count {conteo} count_distinct {distintos} count_rows {filas} min {mínimo} max {máximo} other {cálculo}})",
       "comparedName": {
         "previous_period": "{series} (período anterior)",
         "previous_year": "{series} (año anterior)",
@@ -2781,6 +2787,7 @@
       "label": "Pestañas"
     },
     "findings": {
+      "cannotAdd": "Los porcentajes, los promedios y los conteos de distintos no se suman, así que no hay un total que decir. La lista muestra cada uno.",
       "empty": "Todavía no hay nada con una meta para comparar.",
       "sentence": {
         "short": "A <b>{name}</b> le faltan <b>{amount}</b>.",
@@ -2875,8 +2882,10 @@
       "checkFailed": "No se pudo revisar la página.",
       "previewLabel": "Vista previa",
       "previewOf": "Vista previa de la versión {number}",
-      "previewStale": "Guarda para ver tus cambios.",
-      "previewBroken": "La versión guardada no se puede dibujar. Arregla el código y guarda.",
+      "weeklyHint": "Las fechas de {name} parecen semanales. Si cada punto representa una semana, elige Semana y guarda. De lo contrario, se comparan las fechas y horas exactas.",
+      "comparisonUnit": "Unidad de comparación de {name}",
+      "previewStale": "Dibujando tus cambios…",
+      "previewBroken": "La versión guardada no se puede dibujar. Arregla el código para verla aquí.",
       "saved": "Guardado.",
       "published": "Publicada. Quien puede ver la página ya ve esta versión.",
       "conflict": "Alguien guardó otra versión mientras editabas. Lo que escribiste se conserva: recarga para seguir.",
@@ -2904,7 +2913,15 @@
       },
       "toCheck": "Por revisar",
       "opened": "Versión {number} abierta.",
-      "openedUnsaved": "Versión {number} abierta. Guarda para verla en la página."
+      "openedUnsaved": "Versión {number} abierta, sin guardar.",
+      "undo": "Deshacer",
+      "redo": "Rehacer",
+      "previewLive": "Con tus cambios",
+      "behind": {
+        "invalid": "A lo último que cambiaste le falta algo. La página sigue como estaba.",
+        "forbidden": "No puedes leer todos los datos que pide lo que cambiaste. La página sigue como estaba.",
+        "failed": "No se pudo dibujar lo último que cambiaste. La página sigue como estaba."
+      }
     },
     "side": {
       "label": "Herramientas",
@@ -2925,6 +2942,7 @@
       "slotRequired": "{label} (obligatorio)",
       "column": "Columna",
       "addField": "Agregar campo",
+      "chooseColumn": "Elige una columna",
       "removeField": "Quitar {column}",
       "how": "Cómo entra",
       "group": "Agrupar por ella",
@@ -3105,6 +3123,7 @@
       "date_dimension_unproven": "El dataset no dice qué fecha filtra su rango.",
       "date_dimension_not_range": "La fecha agrupada no es la del rango del dataset.",
       "no_common_value": "La variable filtra columnas sin valores en común.",
+      "goal_other_magnitude": "Una meta está en otra moneda o unidad que su valor.",
       "wrong_column_type": "La ranura no acepta el tipo de esa columna.",
       "unknown_group": "Ese grupo no existe.",
       "unknown_page": "Esa página no existe.",
@@ -3196,6 +3215,29 @@
         "map-pin": "Lugar",
         "globe": "Mundo"
       }
+    },
+    "panel": {
+      "label": "Configuración de {name}",
+      "close": "Cerrar",
+      "title": "Título",
+      "data": "Datos",
+      "column": "Columna",
+      "metric": "Métrica",
+      "calculation": "Cálculo",
+      "calculationOf": "{calculation} de {column}",
+      "level": "Agrupar por",
+      "formula": "Fórmula",
+      "fromCode": "{label}: {name}. Viene del código de la página y se cambia ahí.",
+      "compare": "Comparar con el período anterior",
+      "against": "Contra qué",
+      "otherComparison": "Lo que dice el código",
+      "noPeriod": "Para comparar, este gráfico necesita cifras y un dataset con un parámetro de período.",
+      "automatic": "Automático",
+      "remove": "Quitar",
+      "incomplete": "Se dibuja cuando completes: {fields}.",
+      "codeOnly": "Este widget todavía se configura en el código.",
+      "seeCode": "Ver su código",
+      "notReadable": "Los datos de este gráfico no están entre los que puedes usar, así que aquí no se pueden cambiar. Lo demás sí."
     }
   },
   "models": {

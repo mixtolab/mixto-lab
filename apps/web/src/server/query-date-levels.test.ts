@@ -466,6 +466,8 @@ describe.each(SERVICES)("%s", (_where, service, variable, start) => {
       level: PeriodLevel,
       plan: PeriodPlan,
       more: Partial<PageShape> = {},
+      /** Days before each range that the dataset brings: the first of a stretch begun there. */
+      early = 0,
     ) {
       const context = contextFor("America/Santiago");
       const request = requestOf(grouped(field, level, more));
@@ -476,8 +478,9 @@ describe.each(SERVICES)("%s", (_where, service, variable, start) => {
         path: "/widgets/0/data/compare",
         rangeColumn: field,
       };
-      const current = queryOf(plan.current, field);
-      const fetch = plan.fetch === null ? null : queryOf(plan.fetch, field);
+      const from = (range: DateRange) => ({ from: addDays(range.from, -early), to: range.to });
+      const current = queryOf(from(plan.current), field);
+      const fetch = plan.fetch === null ? null : queryOf(from(plan.fetch), field);
       const engine = comparePeriod(
         input,
         await execute(current),
@@ -532,6 +535,25 @@ describe.each(SERVICES)("%s", (_where, service, variable, start) => {
       },
       60_000,
     );
+
+    // The rows are read as the first days of stretches (ADR 0330): what counts here is that both
+    // ways place them the same, the one begun before the range too.
+    it("compares points that are stretches the same as with every row", async () => {
+      const previous = planShift({ kind: "previous_period" }, WEEKS, WEEKS.to, "week");
+      for (const level of ["day", "week"] as const) {
+        const found = await compared("dia", level, previous, {}, 1);
+        expect(found.rows.some((row) => row.values[0]?.comparison !== null)).toBe(true);
+      }
+      const range = { from: "2026-01-31", to: "2026-05-31" };
+      const year = { kind: "shift", amount: 1, unit: "year" } as const;
+      for (const level of ["month", "quarter"] as const) {
+        const months = planShift(year, range, range.to, "month");
+        const found = await compared("dia", level, months, {}, 1);
+        // January only has the month begun before the range, and it is compared.
+        expect(found.current.rows[0]?.[0]).toBe("2026-01-01");
+        expect(found.rows[0]?.values[0]?.comparison).not.toBeNull();
+      }
+    }, 60_000);
 
     it("compares only the dates a calendar pairs, when they are scattered", async () => {
       // Each day with the one 364 before, but for every ninth, which has none.

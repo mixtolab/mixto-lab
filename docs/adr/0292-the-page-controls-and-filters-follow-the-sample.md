@@ -1,5 +1,7 @@
 # 0292. The page controls and filters follow the sample
 
+Phase and task: The team, 28-Dec
+
 Date: 28-Dec-2026. Status: accepted. Changes the control heights of
 [ADR 0214](0214-the-scales-of-the-new-base.md) and the shape of the page controls of
 [ADR 0195](0195-controls-events-and-navigation-with-context.md). Follows ADR 0222, 0240, 0241 and 0243.

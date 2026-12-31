@@ -163,7 +163,8 @@ export function chartStyle(theme: ChartTheme) {
       splitNumber: chartScale.valueTicks,
       axisLabel: { ...axis.axisLabel, hideOverlap: true },
     },
-    timeAxis: axis,
+    // How wide a mark is depends on what it says: the one that would go over another is left out.
+    timeAxis: { ...axis, axisLabel: { ...axis.axisLabel, hideOverlap: true, showMinLabel: true } },
     logAxis: axis,
     visualMap: {
       textStyle: muted,
@@ -181,6 +182,9 @@ export function chartStyle(theme: ChartTheme) {
       // can be picked and appear under the cursor.
       symbol: "circle",
       symbolSize: 2 * chartScale.endPointRadius,
+      // On an axis with more categories than names the library leaves out the points without a name,
+      // and with them the last one and the one alone between two gaps.
+      showAllSymbol: true,
       lineStyle: { width: chartScale.lineWidth, join: "round", cap: "round" },
       // The fill under a line does not go here: for the library, the theme bringing `areaStyle` is
       // asking for it, and all lines would come out with fill. `line-end.ts` lightens it, only on
