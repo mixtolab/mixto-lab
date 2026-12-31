@@ -80,6 +80,8 @@ test("bars and lines have a list each, and their drawings are changed on the pag
   const choose = (name: string, label: string) =>
     panel.getByRole("combobox", { name, exact: true }).selectOption({ label });
 
+  const onTop = panel.getByRole("group", { name: "Arriba van" });
+
   // Each measure in its drawing, with its figures: the lines go first.
   await expect(drawings(chart)).toHaveCount(2);
   await expect(drawings(chart).first()).toHaveAccessibleName(/^Líneas de /);
@@ -100,9 +102,9 @@ test("bars and lines have a list each, and their drawings are changed on the pag
   await openSection(panel, "Forma");
   await choose("Barras y líneas", "Líneas encima de las barras");
   await expect(drawings(chart)).toHaveCount(1);
-  await expect(panel.getByRole("combobox", { name: "Arriba van" })).toHaveCount(0);
+  await expect(onTop).toHaveCount(0);
   await choose("Barras y líneas", "Una sobre otra");
-  await choose("Arriba van", "Las barras");
+  await onTop.getByRole("button", { name: "Las barras" }).click();
   await expect(drawings(chart).first()).toHaveAccessibleName(/^Barras de /);
   await choose("Cifras", "En un eje");
   await expect(chart.getByRole("table")).toHaveCount(0);
