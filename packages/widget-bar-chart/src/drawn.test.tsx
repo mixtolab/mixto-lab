@@ -228,6 +228,9 @@ describe("the bars that lie", () => {
         names={["North", "South", "East", "Others"]}
         columns={columnsOf(options)}
         tint="text-chart-1"
+        strong={false}
+        signs={null}
+        reach={Math.abs(readOptions(options).axisTo ?? 0)}
         rest={readOptions(options).rest}
         most={most}
         chosen={null}
@@ -271,6 +274,13 @@ describe("the bars that lie", () => {
     expect(said(draw({}, 2))).toMatch(/2 more/);
     expect(said(draw({}, 2))).toContain("See all");
     expect(said(draw())).not.toContain("See all");
+  });
+
+  it("go as far as the page says, so that two charts can be read side by side", () => {
+    const longest = (html: string) => /data-share="([^"]*)"/g.exec(html)?.[1];
+    expect(longest(draw())).toBe("33.3");
+    expect(longest(draw({ axisTo: 100 }))).toBe("10");
+    expect(longest(draw({ axisTo: 5 }))).toBe("33.3");
   });
 
   it("are a table: whoever does not see it hears the head of each figure", () => {

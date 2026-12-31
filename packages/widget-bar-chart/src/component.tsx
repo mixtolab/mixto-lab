@@ -17,6 +17,7 @@ import {
 } from "@mixto/widgets-kit/numbers";
 import {
   EDGE_TO_EDGE,
+  FIGURE_TONES,
   PLOT_NOTE as NOTE,
   PlotRuler,
   usePlotRoom,
@@ -543,6 +544,15 @@ export default function BarChart({
           names={names}
           columns={all.slice(0, fit)}
           tint={ACCENT_TEXT[lead?.accent ?? "chart1"]}
+          strong={chosen.fill === "full"}
+          signs={
+            chosen.bySign
+              ? chosen.goodWhen === "down"
+                ? { over: FIGURE_TONES.down, under: FIGURE_TONES.up }
+                : { over: FIGURE_TONES.up, under: FIGURE_TONES.down }
+              : null
+          }
+          reach={Math.max(Math.abs(chosen.axisFrom ?? 0), Math.abs(chosen.axisTo ?? 0))}
           rest={chosen.rest}
           most={chosen.rows}
           chosen={range}

@@ -9,7 +9,7 @@ import type { ColumnGroup } from "@mixto/widgets-kit/columns";
 import { canTotal, gather } from "@mixto/widgets-kit/columns";
 import { toNumber } from "@mixto/widgets-kit/numbers";
 import { FIGURE_TONES, type FigureTone, type PlotRoom } from "@mixto/widgets-kit/plot-columns";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { sortedBy } from "./model";
 import type { RestLook } from "./options";
 
@@ -81,25 +81,32 @@ export function Rows({
   names,
   columns,
   tint,
+  strong,
+  signs,
+  reach,
   rest,
   most,
   chosen,
   onChoose,
   texts,
-  footer,
 }: {
   view: WidgetResult;
   names: readonly string[];
   columns: readonly RowColumn[];
   /** The color of the bars, as a class of the theme. */
   tint: string;
+  /** All of them in a stronger color, and not only the one that is chosen. */
+  strong: boolean;
+  /** The colors of what is over zero and of what is under it, if the bars go by their sign. */
+  signs: { readonly over: string; readonly under: string } | null;
+  /** How far the longest bar goes at least. */
+  reach: number;
   rest: RestLook;
   /** How many rows are seen before asking for the others. */
   most: number;
   chosen: ColumnGroup | null;
   onChoose: (row: number) => void;
   texts: RowTexts;
-  footer?: ReactNode;
 }) {
   /** By which column, and whether from the highest; without one, as they come. */
   const [sort, setSort] = useState<{ readonly key: string; readonly down: boolean } | null>(null);
@@ -116,9 +123,8 @@ export function Rows({
   const hidden = order.slice(shown.length);
   // The others are not one of the names: next to them, their bar would leave each one without room.
   const own = order.filter((row) => row !== view.restRow);
-  const longest = maxAbsOf(
-    (rest === "bar" || rest === "muted" ? order : own).map((row) => bars[row]),
-  );
+  const drawn = (rest === "bar" || rest === "muted" ? order : own).map((row) => bars[row]);
+  const longest = Math.max(reach, maxAbsOf(drawn));
   const turn = (key: string) =>
     setSort((before) => {
       if (before?.key !== key) return { key, down: true };
@@ -164,7 +170,9 @@ export function Rows({
             const value = toNumber(bars[row]);
             const others = row === view.restRow;
             const bare = others && (rest === "none" || rest === "hidden");
-            const gray = (value ?? 0) < 0 || (others && rest === "muted");
+            const under = (value ?? 0) < 0;
+            const gray = (under && !signs) || (others && rest === "muted");
+            const color = signs ? (under ? signs.under : signs.over) : tint;
             const picked = chosen !== null && chosen.from <= row && row <= chosen.to;
             return (
               <tr
@@ -183,7 +191,7 @@ export function Rows({
                       value={barShare(value, longest)}
                       max={100}
                       data-share={barShare(value, longest)}
-                      className={`${BAR} ${gray ? "text-chart-muted" : tint} ${picked ? "opacity-40" : gray ? "opacity-30" : "opacity-15 group-hover:opacity-25"}`}
+                      className={`${BAR} ${gray ? "text-chart-muted" : color} ${picked ? "opacity-40" : gray || strong ? "opacity-30" : "opacity-15 group-hover:opacity-25"}`}
                     />
                   )}
                   <button
@@ -232,7 +240,6 @@ export function Rows({
           </tfoot>
         ) : null}
       </table>
-      {footer}
     </div>
   );
 }
