@@ -1,7 +1,7 @@
 /** What a version says it brings, and the languages the app declares (ADR 0319). */
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { LANGUAGES, newsOf } from "./news.mjs";
+import { LANGUAGES, newsOf, skippedIn } from "./news.mjs";
 
 const here = (path) => new URL(path, import.meta.url);
 const item = { title: "Tables", text: "choose the order of the rows" };
@@ -14,6 +14,13 @@ describe("the news of a version", () => {
       expect(version).toMatch(/^\d+\.\d+\.\d+$/);
       expect(Object.keys(newsOf(version)).toSorted()).toEqual(LANGUAGES);
     }
+  });
+
+  it("go one number after the other, unless the team asked for more", () => {
+    expect(skippedIn(JSON.parse(readFileSync(here("../news.json"), "utf8")))).toEqual([]);
+    expect(skippedIn({ "0.5.0": {}, "0.4.1": {}, "0.4.0": {} }, [])).toEqual(["0.5.0"]);
+    expect(skippedIn({ "0.4.3": {}, "0.4.1": {} })).toEqual(["0.4.3"]);
+    expect(skippedIn({ "0.5.0": {}, "0.4.1": {} }, ["0.5.0"])).toEqual([]);
   });
 
   it("stop a version that does not say what it brings, or says it in one language only", () => {
