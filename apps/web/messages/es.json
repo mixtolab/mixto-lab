@@ -1537,6 +1537,7 @@
         "body": "{count, plural, one {La consulta o la fuente cambió después de proteger {columns}. No tiene nombre propio, así que ahora puede ser otra columna. Hasta que confirmes que es la misma, el dataset no entrega datos.} other {La consulta o la fuente cambió después de proteger {columns}. No tienen nombre propio, así que ahora pueden ser otras columnas. Hasta que confirmes que son las mismas, el dataset no entrega datos.}}",
         "other": "Si ya no es así, cambia la clase en la lista. Con un alias en la consulta no hay que volver a confirmar.",
         "confirm": "{count, plural, one {Es la misma columna} other {Son las mismas columnas}}",
+        "confirmed": "Confirmado: el dataset vuelve a entregar datos.",
         "unknown": "La versión publicada no guardó sus columnas. Ejecuta la consulta y publícala de nuevo para poder confirmar."
       },
       "noColumns": "Todavía no se conoce ninguna columna. Ejecuta la consulta para verlas aquí, o agrega una por su nombre.",

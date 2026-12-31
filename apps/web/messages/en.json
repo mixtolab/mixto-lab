@@ -1537,6 +1537,7 @@
         "body": "{count, plural, one {The query or the source changed after {columns} was protected. It has no name of its own, so it may be another column now. Until you confirm it is the same one, the dataset delivers no data.} other {The query or the source changed after {columns} were protected. They have no names of their own, so they may be other columns now. Until you confirm they are the same ones, the dataset delivers no data.}}",
         "other": "If that is no longer so, change the class in the list. With an alias in the query there is nothing to confirm again.",
         "confirm": "{count, plural, one {It is the same column} other {They are the same columns}}",
+        "confirmed": "Confirmed: the dataset delivers data again.",
         "unknown": "The published version did not save its columns. Run the query and publish it again to be able to confirm."
       },
       "noColumns": "No columns are known yet. Run the query to see them here, or add one by its name.",

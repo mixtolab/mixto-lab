@@ -28,6 +28,8 @@ import { useAppFormat } from "@/lib/use-format";
 type Status =
   | { kind: "idle" }
   | { kind: "saved" }
+  /** It was confirmed that the columns known by their place are still the same (ADR 0349). */
+  | { kind: "confirmed" }
   /** Another person changed the policy while looking: nothing was saved. */
   | { kind: "stale" }
   | { kind: "invalid" }
@@ -279,9 +281,7 @@ export function AccessForm({
 
   const touch = () => {
     setConfirming(false);
-    if (status.kind === "saved" || status.kind === "invalid" || status.kind === "error") {
-      setStatus({ kind: "idle" });
-    }
+    if (status.kind !== "stale") setStatus({ kind: "idle" });
   };
 
   const choose = (row: AccessRow, chosen: ColumnClass) => {
@@ -345,7 +345,7 @@ export function AccessForm({
             ? { sheet: result.value, added: [], choices: new Map(), saving: false }
             : { ...previous, sheet: result.value, saving: false },
         );
-        setStatus({ kind: "saved" });
+        setStatus({ kind: confirm === undefined ? "saved" : "confirmed" });
       });
   };
 
@@ -427,6 +427,10 @@ export function AccessForm({
             <p>{t("unconfirmed.unknown")}</p>
           )}
         </div>
+      ) : status.kind === "confirmed" ? (
+        <p role="status" className="text-body text-muted-foreground">
+          {t("unconfirmed.confirmed")}
+        </p>
       ) : null}
 
       <form
