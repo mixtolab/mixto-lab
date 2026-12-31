@@ -2,7 +2,8 @@
  * The chart layer: the product's only door to the library (ADR 0142). Nobody else imports it
  * (`pnpm lint` checks it) and this door delivers neither the instance nor its types.
  */
-export { type ChartHandle, type ChartLanguage, type ChartSettings, createChart } from "./chart";
+export { createChart } from "./create";
+export type { ChartHandle, ChartLanguage, ChartSettings } from "./open";
 export {
   CHART_SERIES_TYPES,
   type ChartOption,
