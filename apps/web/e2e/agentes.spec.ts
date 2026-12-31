@@ -122,6 +122,27 @@ test("la puerta nace apagada, se enciende desde la pantalla, deja su actividad y
   ).toHaveCount(3);
 });
 
+test("the focus comes back to the number even if the page draws late", async ({ page }) => {
+  await completarPrimerArranque(page);
+  // The sentence with the number is there once there is an agent.
+  await crearLlaveDeAgente(FLOWS_WITH_TEST_CONNECTORS);
+  await page.goto(SCREEN);
+  await page.getByRole("button", { name: "Llamadas al día de cada agente: 5000. Cambiar" }).click();
+  // A busy computer: React hears its turn to draw two frames after asking for it.
+  await page.evaluate(() => {
+    const post = MessagePort.prototype.postMessage;
+    MessagePort.prototype.postMessage = function (...given: [unknown]) {
+      requestAnimationFrame(() => requestAnimationFrame(() => post.apply(this, given)));
+    };
+  });
+  const cap = page.getByRole("textbox", { name: "Llamadas al día de cada agente" });
+  await cap.fill("3");
+  await cap.press("Enter");
+  await expect(
+    page.getByRole("button", { name: "Llamadas al día de cada agente: 3. Cambiar" }),
+  ).toBeFocused();
+});
+
 test("the analyst has its own tab: its key is saved, is not shown again and is removed (ADR 0318)", async ({
   page,
 }) => {

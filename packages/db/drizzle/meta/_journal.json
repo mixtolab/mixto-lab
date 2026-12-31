@@ -337,6 +337,13 @@
       "when": 1798587966648,
       "tag": "0053_page_icon",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798722862844,
+      "tag": "0054_confirmed_columns",
+      "breakpoints": true
     }
   ]
 }

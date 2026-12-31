@@ -33,7 +33,9 @@ comparison there were two curves and the subtraction was left to whoever looked.
   measure at the foot takes the place of the one that is seen. It is not saved.
 - **The axis starts at zero only if what moves is seen from there.** Values that vary less than a
   quarter of the way to zero are, from it, a flat line on top of a full box: then the axis stays
-  close to them. A fill says how much there is, so on its own it goes only over a zero. Whoever
+  close to them. If nothing moves there is nothing to see from close: it was a line in an empty
+  plot, that began at a number of the library. Then it starts at zero, and the fill says how much
+  there is. A fill says how much there is, so on its own it goes only over a zero. Whoever
   builds the page can say where it starts and whether it is filled. A stack always has its zero.
 - **A value alone says nothing.** Without a scale, zero inside the plot is a line with its name like
   any other, and an axis that begins somewhere else says it in words. The number of its lowest mark,

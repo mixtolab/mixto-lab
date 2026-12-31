@@ -1652,6 +1652,11 @@ export const datasetRowPolicy = pgTable(
     columnName: text("column_name").notNull(),
     attributeId: uuid("attribute_id").notNull(),
     operator: text("operator", { enum: ROW_POLICY_OPERATORS }).notNull(),
+    /**
+     * Only for a name that says a place (`column_3`): the version with which someone confirmed that
+     * it is that column (ADR 0349). Empty: nobody has.
+     */
+    confirmedVersionId: uuid("confirmed_version_id"),
     createdAt: createdAt(),
   },
   (t): PgTableExtraConfigValue[] => [
@@ -1664,6 +1669,12 @@ export const datasetRowPolicy = pgTable(
       name: "dataset_row_policy_attribute_fk",
       columns: [t.workspaceId, t.attributeId],
       foreignColumns: [userAttribute.workspaceId, userAttribute.id],
+    }),
+    // No action on delete: losing the version may not take the protection away.
+    foreignKey({
+      name: "dataset_row_policy_confirmed_fk",
+      columns: [t.datasetId, t.confirmedVersionId],
+      foreignColumns: [datasetVersion.datasetId, datasetVersion.id],
     }),
     uniqueIndex("dataset_row_policy_rule_idx").on(t.datasetId, t.columnName, t.attributeId),
     index("dataset_row_policy_attribute_idx").on(t.attributeId),
@@ -1686,6 +1697,8 @@ export const datasetColumnClass = pgTable(
     datasetId: uuid("dataset_id").notNull(),
     columnName: text("column_name").notNull(),
     class: text("class", { enum: PROTECTED_COLUMN_CLASSES }).notNull(),
+    /** As in the row policy. */
+    confirmedVersionId: uuid("confirmed_version_id"),
     createdAt: createdAt(),
   },
   (t): PgTableExtraConfigValue[] => [
@@ -1695,6 +1708,11 @@ export const datasetColumnClass = pgTable(
       columns: [t.workspaceId, t.datasetId],
       foreignColumns: [dataset.workspaceId, dataset.id],
     }).onDelete("cascade"),
+    foreignKey({
+      name: "dataset_column_class_confirmed_fk",
+      columns: [t.datasetId, t.confirmedVersionId],
+      foreignColumns: [datasetVersion.datasetId, datasetVersion.id],
+    }),
     check("dataset_column_class_class_check", sql`${t.class} in ('sensitive', 'hidden')`),
     check(
       "dataset_column_class_column_check",

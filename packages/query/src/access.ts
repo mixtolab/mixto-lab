@@ -17,7 +17,13 @@
  * does not stay silently unprotected.
  */
 import type { ColumnInfo, CommonType, Row } from "@mixto/connectors";
-import { type AccessDecision, AppError, rowFilterTest, type UserAttributeType } from "@mixto/core";
+import {
+  type AccessDecision,
+  AppError,
+  rowFilterTest,
+  storedColumnName,
+  type UserAttributeType,
+} from "@mixto/core";
 
 /** A column of the result. `masked` goes only on those that arrive empty because of their class. */
 export interface ResultColumn extends ColumnInfo {
@@ -29,7 +35,9 @@ export type AccessPolicyProblem =
   /** The result does not bring a column the policy names. */
   | "column_missing"
   /** The column of a row policy has a type that is not compared with its attribute. */
-  | "column_type";
+  | "column_type"
+  /** A column named by its place, in a result nobody has confirmed it for. */
+  | "column_unconfirmed";
 
 /**
  * The dataset policy does not match its result. It is not an error of whoever asks: whoever writes
@@ -52,6 +60,32 @@ export const COMPARABLE: Readonly<Record<UserAttributeType, readonly CommonType[
   number: ["integer", "decimal"],
 };
 
+/**
+ * Cuts if the policy names a column by its place and nobody has confirmed it for what is published
+ * today (ADR 0349). Without `columns` only that is looked at; with them, also that the result
+ * brings the same columns it was confirmed with. In another result another column may be in that
+ * place, and the protected one would come out without its rule.
+ */
+export function assertConfirmedColumns(
+  decision: Pick<AccessDecision, "positional">,
+  columns?: readonly ColumnInfo[],
+): void {
+  const places = decision.positional ?? [];
+  if (places.length === 0) return;
+  const stored =
+    columns === undefined
+      ? null
+      : JSON.stringify(columns.map(({ name }, index) => storedColumnName(name, index)));
+  const unconfirmed = places.filter(
+    ({ among }) => among === null || (stored !== null && JSON.stringify(among) !== stored),
+  );
+  if (unconfirmed.length === 0) return;
+  throw accessPolicyError(
+    "column_unconfirmed",
+    unconfirmed.map(({ column }) => column),
+  );
+}
+
 export interface AccessGate {
   /** The columns that come out: without the hidden ones, and with the empty ones marked. */
   readonly columns: readonly ResultColumn[];
@@ -67,8 +101,16 @@ export interface AccessGate {
  * Builds the gate for a result with these columns. Throws `access_policy_not_applicable` if the
  * policy cannot be applied whole.
  *
- * A column is looked up by its exact name. If the result brings two with the same name, the rule
- * holds for both: a row passes only if it passes in both, and both are emptied or removed.
+ * A column is looked up by its exact name and by the name its dataset stores it under
+ * (`storedColumnName`), which differs for a column without a name or with a very long one. If two
+ * columns answer to a name, the rule holds for both: a row passes only if it passes in both, and
+ * both are emptied or removed.
+ *
+ * A name that says a place (`column_3`) holds only for the result someone confirmed it for
+ * (`decision.positional`): with other columns, nothing is delivered.
+ *
+ * A column without a name that comes out after a removed one takes its stored name: that name says
+ * its place in the source, and whoever reads the result could not work it out any more.
  */
 export function openAccessGate(
   decision: AccessDecision,
@@ -76,9 +118,11 @@ export function openAccessGate(
 ): AccessGate {
   const positions = new Map<string, number[]>();
   columns.forEach((column, index) => {
-    const found = positions.get(column.name);
-    if (found === undefined) positions.set(column.name, [index]);
-    else found.push(index);
+    for (const name of new Set([column.name, storedColumnName(column.name, index)])) {
+      const found = positions.get(name);
+      if (found === undefined) positions.set(name, [index]);
+      else found.push(index);
+    }
   });
 
   // What the decision uses has to be there, whether `required` declares it or not. The decision
@@ -94,6 +138,8 @@ export function openAccessGate(
   ]);
   const missing = [...named].filter((name) => !positions.has(name)).sort();
   if (missing.length > 0) throw accessPolicyError("column_missing", missing);
+
+  assertConfirmedColumns(decision, columns);
 
   // The type is checked with all the row policies, not only with those that limit this person: a
   // policy that cannot be applied fails the same for whoever has the wildcard.
@@ -119,8 +165,10 @@ export function openAccessGate(
   const readsRows = decision.rows.kind !== "none";
 
   return {
-    columns: kept.map((index): ResultColumn => {
-      const column = columns[index] ?? { name: "", type: "text" };
+    columns: kept.map((index, place): ResultColumn => {
+      const source = columns[index] ?? { name: "", type: "text" };
+      const moved = place !== index && source.name.trim() === "";
+      const column = moved ? { ...source, name: storedColumnName(source.name, index) } : source;
       return masked.has(index) ? { ...column, nullable: true, masked: true } : column;
     }),
     readsRows,

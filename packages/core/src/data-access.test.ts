@@ -242,6 +242,61 @@ describe("la decisión", () => {
   });
 });
 
+describe("a column named by its place (ADR 0349)", () => {
+  const anyone = { grants: new Map(), seesSensitive: true };
+  const marked = (column: string, confirmedAmong?: readonly string[] | null) =>
+    decideAccess(
+      {
+        rows: [],
+        columns: [
+          { column, class: "hidden", ...(confirmedAmong === undefined ? {} : { confirmedAmong }) },
+        ],
+      },
+      anyone,
+    );
+
+  it("goes in the decision with the result it was confirmed for, and without one if nobody did", () => {
+    expect(marked("column_2", ["id", "column_2"])?.positional).toEqual([
+      { column: "column_2", among: ["id", "column_2"] },
+    ]);
+    for (const nobody of [null, undefined]) {
+      expect(marked("column_2", nobody)?.positional).toEqual([{ column: "column_2", among: null }]);
+    }
+  });
+
+  it("a name of its own has nothing to confirm, and its cache key stays as it was", () => {
+    for (const name of ["region", "column_0", "column_", "column_2b", "my_column_2"]) {
+      const decision = marked(name);
+      expect(decision).not.toHaveProperty("positional");
+      expect(accessKey(decision)).not.toHaveProperty("positional");
+    }
+  });
+
+  it("two rules on the same place are confirmed only if both are, in any order", () => {
+    const among = ["column_1"];
+    const row = { attribute: "region", attributeType: "text", operator: "in" } as const;
+    for (const [first, second] of [
+      [among, null],
+      [null, among],
+    ]) {
+      const decision = decideAccess(
+        {
+          rows: [{ ...row, column: "column_1", confirmedAmong: first ?? null }],
+          columns: [{ column: "column_1", class: "hidden", confirmedAmong: second ?? null }],
+        },
+        anyone,
+      );
+      expect(decision?.positional).toEqual([{ column: "column_1", among: null }]);
+    }
+  });
+
+  it("a stored result stops being served when it is no longer confirmed", () => {
+    const before = JSON.stringify(accessKey(marked("column_1", ["column_1"])));
+    expect(JSON.stringify(accessKey(marked("column_1", null)))).not.toBe(before);
+    expect(JSON.stringify(accessKey(marked("column_1", ["column_1", "id"])))).not.toBe(before);
+  });
+});
+
 describe("comparar un valor del resultado con un filtro", () => {
   it("un texto se compara exacto", () => {
     const test = rowFilterTest({ column: "region", type: "text", values: ["norte", "Sur "] });

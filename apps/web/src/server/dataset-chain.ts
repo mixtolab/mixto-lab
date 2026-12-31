@@ -288,7 +288,10 @@ export async function sourceAccess(
   }
   // Without measured columns there is nothing to compare against here: it is compared on reading
   // the copy.
-  const fits = definition.columns.length === 0 || policyFits(access, definition.columns);
+  const fits =
+    definition.columns.length === 0
+      ? !access.positional?.some(({ among }) => among === null)
+      : policyFits(access, definition.columns);
   return { whole: fits, governed: true };
 }
 

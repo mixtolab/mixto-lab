@@ -29,6 +29,7 @@ import {
   type OpenDatasets,
   type OpenDatasetsCursor,
   setDatasetColumnClasses,
+  unconfirmedColumns,
 } from "./data-access";
 
 /** How many datasets without a policy each page brings. The total is always said. */
@@ -137,11 +138,13 @@ async function sheetOf(
   if (!row) throw missing();
 
   const found = await connectionSheet(deps, ctx, datasetId, row);
+  const unconfirmed = await unconfirmedColumns(deps.db, datasetId);
 
   return {
     revision: datasetAccessRevision(access),
-    columns: access.columns,
+    columns: access.columns.map((rule) => ({ column: rule.column, class: rule.class })),
     rowPolicies: access.rows.length,
+    ...(unconfirmed.length === 0 ? {} : { unconfirmed }),
     published:
       row.publishedNumber === null
         ? null
@@ -184,6 +187,8 @@ export async function changeDatasetColumnClasses(
     datasetId,
     columns: input.columns,
     expectedRevision: input.expectedRevision,
+    confirm: input.confirm,
+    version: input.version,
   });
   return sheetOf(deps, ctx, datasetId, access);
 }

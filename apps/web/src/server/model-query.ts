@@ -686,7 +686,10 @@ function wholeFor(policy: DataAccessPolicy, subject: AccessSubject): boolean {
   const decision = decideAccess(policy, subject);
   return (
     decision === null ||
-    (decision.rows.kind === "all" && decision.masked.length === 0 && decision.hidden.length === 0)
+    (decision.rows.kind === "all" &&
+      decision.masked.length === 0 &&
+      decision.hidden.length === 0 &&
+      !decision.positional?.some(({ among }) => among === null))
   );
 }
 
