@@ -99,9 +99,12 @@ about waiting.
 
 - **Running in the gate only the tests of what a change can reach.** It would cut what most changes
   wait for, and it changes what the gate demands (ADR 0119): it is the owner's decision.
-- **Under five minutes from the push until mergeable.** This does not get there. With 20 machines at
-  once, a few pull requests pushed together ask for more than there is, in whatever order; and alone,
-  the walks and the gate still take some nine minutes. It needs fewer tests for each change, more
-  machines at once, or both: the owner's decision.
+- **Under five minutes from the push until mergeable.** This does not get there. Alone, a round still
+  takes some nine minutes, and with a few pull requests pushed together they ask for more machines than
+  the 20 there are. A part of the walks spends two and a half minutes before its first test (setting
+  up, building and starting the installations), so more parts alone stop near six minutes. What could
+  get there, all of it the owner's decision: more machines at once (the Team plan gives 60, at 4 USD a
+  month for each member, with one member today), more parts to use them, and then either fewer tests for
+  each change or larger machines, which are paid by the minute also for a public repository.
 - **Weighing the tests again** (`scripts/compuerta/reparto.mjs`) so that the parts come out more even:
   it is code of the gate and counts from the next pull request on.
