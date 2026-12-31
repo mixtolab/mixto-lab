@@ -126,6 +126,7 @@
     "sample": {
       "title": "Mira cómo funciona con datos de ejemplo",
       "body": "Crea una página lista, con gráficos, tabla y filtros, sobre ventas inventadas. Puedes cambiarla o borrarla.",
+      "again": "Los datos del ejemplo anterior siguen en Conexiones: este trae otros aparte.",
       "action": "Ver con datos de ejemplo",
       "creating": "Preparando…",
       "failed": "No se pudo crear el ejemplo. Intenta de nuevo en un momento."
@@ -138,6 +139,7 @@
     },
     "next": {
       "title": "Para seguir",
+      "connectFirst": "Conecta tus datos",
       "connect": "Conecta más datos",
       "page": "Crea tu segunda página",
       "invite": "Invita a tu equipo"
@@ -3206,6 +3208,9 @@
       "how": "Cómo entra",
       "group": "Agrupar por ella",
       "confirm": "Agregar a la página",
+      "preview": "Así se ve con tus datos",
+      "previewInvalid": "Con estas opciones no se puede dibujar.",
+      "previewFailed": "No se pudo dibujar. Puedes agregarlo igual.",
       "added": "Agregado: {name}.",
       "missing": "Falta elegir: {slots}",
       "agg": {

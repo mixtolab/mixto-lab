@@ -85,6 +85,21 @@ export const widget: WidgetDefinition = {
           chart6: t("Color 6 del tema", "Theme color 6"),
         },
       },
+      // Configured on screen (ADR 0362).
+      panel: {
+        sections: [
+          { label: t("Meta", "Goal"), options: ["goal", "highlightReached"] },
+          { label: t("Apariencia", "Appearance"), options: ["accent", "showValue"] },
+          { label: t("Números", "Numbers"), options: ["format", "decimals", "abbreviate"] },
+        ],
+        labels: {
+          goal: t("Meta, si los datos no traen una", "Goal, if the data brings none"),
+          showValue: t("Valor y meta", "Value and goal"),
+          format: t("Formato", "Format"),
+          decimals: t("Decimales", "Decimals"),
+          abbreviate: t("Abreviar el valor", "Abbreviate the value"),
+        },
+      },
     },
   },
   upgrades: {},

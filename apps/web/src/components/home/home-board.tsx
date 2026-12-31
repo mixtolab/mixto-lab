@@ -27,6 +27,7 @@ export function HomeBoard({
   todos,
   editor,
   allHref,
+  sample,
   children,
 }: {
   slug: string;
@@ -41,6 +42,8 @@ export function HomeBoard({
   todos: readonly Todo[];
   editor: boolean;
   allHref: string;
+  /** The offer of sample data while the workspace has none, under the list of pages. */
+  sample: ReactNode;
   /** What goes under the list of what is left to do. */
   children: ReactNode;
 }) {
@@ -133,6 +136,7 @@ export function HomeBoard({
             onSelect={select}
             allHref={allHref}
           />
+          {sample}
         </div>
         <div className="enter-block flex min-w-0 flex-col gap-4">
           {editor || left.length > 0 ? (

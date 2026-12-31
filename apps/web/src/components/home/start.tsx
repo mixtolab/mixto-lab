@@ -117,12 +117,19 @@ export async function StepsPanel({ slug, states }: { slug: string; states: StepS
 }
 
 export interface NextStep {
-  readonly key: "connect" | "page" | "invite";
+  /** `connectFirst`: there is no source yet, so there is no «more» to connect. */
+  readonly key: "connectFirst" | "connect" | "page" | "invite";
   readonly href: string;
 }
 
-const NEXT_ICONS = { connect: Plug, page: LayoutDashboard, invite: UserPlus } as const;
+const NEXT_ICONS = {
+  connectFirst: Plug,
+  connect: Plug,
+  page: LayoutDashboard,
+  invite: UserPlus,
+} as const;
 const NEXT_TINTS = {
+  connectFirst: "text-chart-1",
   connect: "text-chart-1",
   page: "text-chart-2",
   invite: "text-chart-3",

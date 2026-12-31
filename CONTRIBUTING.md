@@ -50,6 +50,47 @@ merge that solved conflicts. Without rebasing or force-pushing what you already 
 branch from `main`, bring your commits with `git cherry-pick`, solve the conflicts there and open a new
 pull request.
 
+## Issues, milestones and the board
+
+Each thing to fix or to build is an [issue](https://github.com/mixtolab/mixto-lab/issues).
+
+- **Labels.** What it is, `bug` or `enhancement`, and where it is, with an `area:` label. Add `accessibility` when it is
+  a barrier for people with disabilities.
+- **Milestones.** There is one for each goal in [the order of the roadmap](docs/roadmap.md#next-in-this-order). An
+  issue goes in one only if that goal needs it; an issue without one is not in the order, and that is fine. Milestones
+  have no due dates and [are not versions](docs/roadmap.md#versions-and-100).
+- **Partly done.** One comment of the issue starts with **Where this stands**. Whoever moves the issue forward edits
+  that comment instead of adding another. If you cannot edit it, `Part of #<number>` in your pull request is enough.
+- **Split issues.** A pull request names the piece it works on, not the issue that was closed when it was split.
+
+The maintainers decide these, also when an agent works with their account and could do it: closing an issue by hand,
+splitting one, creating, renaming or deleting a milestone, due dates and assignees. `Closes #<number>` in a pull
+request needs nothing else: merging it closes the issue.
+
+### The board
+
+The maintainers keep a [board in GitHub Projects](https://github.com/orgs/mixtolab/projects/1), which is private. A new
+issue enters it by itself and a closed one moves to _Done_. The rest is set by hand:
+
+- **Status.** _In Progress_ while somebody is working on the issue, _Todo_ while nobody is.
+- **Prioridad** (priority), on every open issue. The pieces of a split issue take its priority.
+
+| Prioridad | When                                                             |
+| --------- | ---------------------------------------------------------------- |
+| 1 Urgente | Information is lost, a figure is wrong or the app cannot be used |
+| 2 Alta    | Something in common use fails, or it is part of the current goal |
+| 3 Media   | It annoys or limits, but one can go on                           |
+| 4 Baja    | A rare case, or an improvement that can wait                     |
+
+With the GitHub CLI and its `project` scope (`gh auth refresh -s project`):
+
+```sh
+gh project item-list 1 --owner mixtolab --limit 300 --format json  # what is on it, with the id of each item
+gh project field-list 1 --owner mixtolab --format json             # the ids of the fields and of their values
+gh project view 1 --owner mixtolab --format json                   # the id of the board
+gh project item-edit --project-id <board> --id <item> --field-id <field> --single-select-option-id <value>
+```
+
 ## Reference screenshots
 
 Components are compared against screenshots, with one set per system: `*-darwin.png` (macOS) and

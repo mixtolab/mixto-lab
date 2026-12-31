@@ -103,6 +103,19 @@ export const widget: WidgetDefinition = {
           vertical: t("De pie", "Vertical"),
         },
       },
+      // Configured on screen (ADR 0362).
+      panel: {
+        sections: [
+          {
+            label: t("Apariencia", "Appearance"),
+            options: ["orientation", "showLegend", "showLabels", "maxCategories", "maxSeries"],
+          },
+        ],
+        labels: {
+          showLegend: t("Lista de series", "List of series"),
+          showLabels: t("Porcentaje en cada tramo", "Percent on each segment"),
+        },
+      },
     },
   },
   upgrades: {},

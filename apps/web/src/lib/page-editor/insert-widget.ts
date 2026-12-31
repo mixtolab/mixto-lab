@@ -851,3 +851,16 @@ export function addWidget(
     models: catalog.models,
   });
 }
+
+/**
+ * What the gallery draws before adding (ADR 0373): the document with the widget `addWidget` would
+ * put, alone and at the top. It keeps the sources, the variables and how it is connected to the
+ * filters of the page, so it shows the figures it will show once added.
+ */
+export function previewDocument(...args: Parameters<typeof addWidget>): DocumentObject {
+  const [, type] = args;
+  const next = addWidget(...args);
+  const added = record((next.widgets as unknown[]).at(-1));
+  next.widgets = [{ ...added, layout: layoutFor([], type) }];
+  return next;
+}

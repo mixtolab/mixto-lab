@@ -29,6 +29,7 @@ import { getHomePages } from "@/server/home-pages";
 import { getPageDeps } from "@/server/page-api";
 import { favoritePageIds } from "@/server/page-favorites";
 import { sampleConnectorId } from "@/server/sample/connector";
+import { findSample } from "@/server/sample/find";
 
 /** How many rows each list of the home shows. */
 const SHOWN = 6;
@@ -106,15 +107,24 @@ export default async function WorkspaceHome({ params }: { params: Promise<{ slug
   );
 
   const registry = getConnectorRegistry();
+  const upload = sampleConnectorId(registry);
+  // Whoever can do the three steps gets them done with invented data, for as long as there is no page
+  // or nothing to fill one with: an empty page shows nothing of what this does (ADR 0304, ADR 0370).
+  const withoutData = progress.hasConnections === false && progress.hasDatasets === false;
+  const offersSample =
+    canConnect && canQuery && editor && upload !== undefined && (pages.length === 0 || withoutData);
+  const sample = offersSample ? (
+    <SamplePanel
+      slug={workspace.slug}
+      again={!withoutData && (await findSample(db, workspace.id)) !== null}
+    />
+  ) : null;
   if (pages.length === 0) {
-    const upload = sampleConnectorId(registry);
     const states = {
       connect: { allowed: canConnect, done: progress.hasConnections === true },
       query: { allowed: canQuery, done: progress.hasDatasets === true },
       page: { allowed: editor, done: progress.hasPages === true },
     };
-    // Whoever can do the three steps gets them done with invented data (ADR 0304).
-    const offersSample = canConnect && canQuery && editor && upload !== undefined;
     return (
       <div className="flex flex-col gap-4">
         <PageHeader
@@ -143,7 +153,7 @@ export default async function WorkspaceHome({ params }: { params: Promise<{ slug
             </div>
           ) : null}
           <div className="enter-block flex min-w-0 flex-col gap-4">
-            {offersSample ? <SamplePanel slug={workspace.slug} /> : null}
+            {sample}
             {canView && !editor ? (
               <Panel title={t("pages.title")}>
                 <p className="border-t px-4 py-6 text-body text-muted-foreground">
@@ -247,7 +257,14 @@ export default async function WorkspaceHome({ params }: { params: Promise<{ slug
     pages.length > 1
       ? []
       : [
-          ...(canConnect ? [{ key: "connect" as const, href: hrefOf("/connections/new") }] : []),
+          ...(canConnect
+            ? [
+                {
+                  key: progress.hasConnections ? ("connect" as const) : ("connectFirst" as const),
+                  href: hrefOf("/connections/new"),
+                },
+              ]
+            : []),
           ...(editor ? [{ key: "page" as const, href: hrefOf("/pages/new") }] : []),
           ...(canInvite ? [{ key: "invite" as const, href: hrefOf("/settings/members") }] : []),
         ];
@@ -273,6 +290,7 @@ export default async function WorkspaceHome({ params }: { params: Promise<{ slug
         todos={[...stopped, ...unpublished]}
         editor={editor}
         allHref={hrefOf("/pages")}
+        sample={sample}
       >
         {next.length === 0 ? null : <NextSteps steps={next} />}
       </HomeBoard>
