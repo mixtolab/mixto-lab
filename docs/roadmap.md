@@ -22,7 +22,7 @@ Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), wit
 2. **Connect your own agent.** The key of an agent is already created from the screen. What is missing is that the agent can ask
    what a person is looking at on a page ([#28](https://github.com/mixtolab/mixto-lab/issues/28)), and that the errors of its tools
    say what to change ([#30](https://github.com/mixtolab/mixto-lab/issues/30)).
-3. **A visual editor of pages.** Today a page is built from a gallery, a line chart is configured by clicking on it, and the rest is
+3. **A visual editor of pages.** Today a page is built from a gallery, line and bar charts are configured by clicking on them, and the rest is
    changed in its document. What is missing is configuring the other pieces the same way, moving and resizing them, and starting a page from the data
    ([#58](https://github.com/mixtolab/mixto-lab/issues/58)).
 4. **[A builder inside the app](https://github.com/mixtolab/mixto-lab/milestone/5).** Start with a
