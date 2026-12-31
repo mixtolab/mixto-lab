@@ -7,6 +7,7 @@
  * missing, the level it is measured against, the line of zero) is in `bar-around.ts`.
  */
 import { barAmount, DOWN, UP } from "./bar-ends";
+import { PLOT_TOP } from "./columns";
 import { UNSPOKEN } from "./declared";
 import { endsOf } from "./reach";
 
@@ -165,7 +166,12 @@ export function inBarColumns(option: Dict): Dict {
   });
   return {
     ...option,
-    grid: { ...(option.grid as Dict), top: ROOM, bottom: under ? ROOM : 0 },
+    // What a scale is called goes over it.
+    grid: {
+      ...(option.grid as Dict),
+      top: scale.show !== false && scale.name ? PLOT_TOP : ROOM,
+      bottom: under ? ROOM : 0,
+    },
     // A column is lit from behind by whoever writes its figures: over a bar no line is needed.
     xAxis: { ...axis, axisPointer: { show: true, type: "none", label: { show: false } } },
     // Without a scale to read there are no round numbers to reach.

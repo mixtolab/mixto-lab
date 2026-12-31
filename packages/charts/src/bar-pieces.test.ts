@@ -204,6 +204,16 @@ describe("a scale beside the columns", () => {
     // Its last mark is 50: over 47 there is what is left to get there.
     expect(scaled.top).toBeGreaterThan(bare.top);
   });
+
+  it("has room for what it is called, over it", () => {
+    const columns = { start: START, inset: 16, scale: true };
+    const yAxis = { type: "value", name: "Trips", nameLocation: "middle" };
+    const { chart, handle } = open(option([{ data: [12, 31, 20, 47] }], { columns, yAxis }));
+    const title = /translate\(([\d.]+) (-?[\d.]+)\)[^>]*>Trips</.exec(svgOf(chart));
+    // It is written from there up: over the edge of the box it would not be seen.
+    expect(Number(title?.[2])).toBeGreaterThanOrEqual(12);
+    handle.dispose();
+  });
 });
 
 describe("full color", () => {

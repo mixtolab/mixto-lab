@@ -3,7 +3,15 @@
  * periods. It goes apart from the figures (`format.ts`), which every page writes: only whoever shows
  * a calendar downloads it.
  */
-import { calendarDate, rangeWriter } from "./format";
+import { calendarDate, periodWriter, rangeWriter } from "./format";
+
+/** Writes a day with what `parts` asks for; what is not a day is returned as is. */
+function dayWriter(locale: string, parts: Intl.DateTimeFormatOptions): (day: string) => string {
+  const write = periodWriter(locale, parts);
+  return (day) => (calendarDate(day) === null ? day : write(day, day));
+}
+
+const two = (value: number) => String(value).padStart(2, "0");
 
 /**
  * The names of the days, from Monday to Sunday, and of the months, from January to December, in one
@@ -13,13 +21,12 @@ export function calendarNames(locale: string): {
   readonly weekdays: readonly string[];
   readonly months: readonly string[];
 } {
-  const options = { calendar: "gregory", timeZone: "UTC" } as const;
-  const weekday = new Intl.DateTimeFormat(locale, { ...options, weekday: "long" });
-  const month = new Intl.DateTimeFormat(locale, { ...options, month: "long" });
+  const weekday = dayWriter(locale, { weekday: "long" });
+  const month = dayWriter(locale, { month: "long" });
   // 1 January 2024 was a Monday.
   return {
-    weekdays: Array.from({ length: 7 }, (_, at) => weekday.format(Date.UTC(2024, 0, 1 + at))),
-    months: Array.from({ length: 12 }, (_, at) => month.format(Date.UTC(2024, at, 1))),
+    weekdays: Array.from({ length: 7 }, (_, at) => weekday(`2024-01-${two(1 + at)}`)),
+    months: Array.from({ length: 12 }, (_, at) => month(`2024-${two(1 + at)}-01`)),
   };
 }
 
@@ -52,19 +59,7 @@ export interface CalendarWriter {
  * language it does not know. What is not a day is returned as is.
  */
 export function calendarWriter(locale: string): CalendarWriter {
-  const make = (options: Intl.DateTimeFormatOptions): ((day: string) => string) => {
-    const all = { ...options, calendar: "gregory", timeZone: "UTC" } as const;
-    let format: Intl.DateTimeFormat;
-    try {
-      format = new Intl.DateTimeFormat(locale, all);
-    } catch {
-      format = new Intl.DateTimeFormat(undefined, all);
-    }
-    return (day) => {
-      const date = calendarDate(day);
-      return date === null ? day : format.format(date);
-    };
-  };
+  const make = (parts: Intl.DateTimeFormatOptions) => dayWriter(locale, parts);
   const short = make({ month: "short" });
   const year = make({ year: "numeric" });
   return {

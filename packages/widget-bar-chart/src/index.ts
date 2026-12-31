@@ -315,7 +315,7 @@ const v3: WidgetVersion = {
     },
     sections: [
       {
-        label: t("Barras", "Bars"),
+        label: t("Forma y orden", "Shape and order"),
         options: ["horizontal", "stacked", "columnsBy", "order", "rows", "rest", "restName"],
       },
       {

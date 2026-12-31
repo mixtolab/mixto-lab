@@ -416,13 +416,21 @@ function UprightCard({
   );
 }
 
-/** What each piece of a bar is, at the foot of the names. */
+/** At the foot of the names; where a scale takes their place, in a line over all of it. */
+const KEY_PLACES = {
+  names: "pointer-events-none absolute bottom-2 left-0 max-w-28 flex-col gap-1 pl-card",
+  over: "flex-wrap gap-x-3 gap-y-1 px-card pb-2",
+} as const;
+
+/** What each piece of a bar is. */
 function PieceKey({
+  place,
   contrast,
   swatch,
   strong,
   texts,
 }: {
+  place: keyof typeof KEY_PLACES;
   contrast: BarContrast;
   swatch: string;
   /** All the bars go in full color, and so does what they have over. */
@@ -433,7 +441,7 @@ function PieceKey({
   return (
     <ul
       aria-hidden="true"
-      className="pointer-events-none absolute bottom-2 left-0 m-0 flex max-w-28 list-none flex-col gap-1 p-0 pl-card text-caption text-muted-foreground"
+      className={`m-0 flex list-none text-caption text-muted-foreground ${KEY_PLACES[place]}`}
     >
       {goal ? (
         <li className="flex items-center gap-2">
@@ -519,81 +527,89 @@ export function Upright({
   const last = inside.at(-1);
   const limit = contrast?.kind === "limit" && level === "row" && seen.together === "one";
   const value = limit ? toNumber(contrast.values.find((one) => toNumber(one) !== null)) : null;
-  const paints = seen.together === "one" && contrast && !limit;
+  const paints =
+    seen.together === "one" && !limit && drawn.contrast?.values.some((one) => one !== null);
+  const scaled = chosen.figures === "both";
+  const pieces =
+    paints && contrast ? (
+      <PieceKey
+        place={scaled ? "over" : "names"}
+        contrast={contrast}
+        swatch={seen.shown[0]?.swatch ?? ""}
+        strong={chosen.fill === "full" && picked === null}
+        texts={texts}
+      />
+    ) : null;
   return (
-    <PlotColumns
-      room={room}
-      name={figures.name}
-      count={groups.length}
-      groups={single}
-      heads={figures.heads}
-      corner={{ title: chosen.axes.categoryTitle, text: figures.corner }}
-      place={chosen.tablePlace}
-      dated={chosen.axes.showCategories}
-      ruled={chosen.axes.gridLines}
-      label={texts.label}
-      above={figures.above}
-      below={figures.below}
-      shaded={(at) => level === "row" && isShaded(chosen.shade, keys.values[at])}
-      picks={{
-        chosen: first === undefined || last === undefined ? null : { from: first, to: last },
-        label: texts.pick,
-        run: (columns) => {
-          const [from, to] = [groups[columns?.from ?? -1], groups[columns?.to ?? -1]];
-          onPick(from && to ? { from: from.from, to: to.to } : null);
-        },
-        open: level === "row" ? undefined : onOpen,
-      }}
-      card={
-        chosen.showCard
-          ? (at) => (
-              <UprightCard
-                asked={asked}
-                drawn={drawn}
-                at={at}
-                title={figures.heads[at]?.full ?? ""}
-                write={write}
-                t={t}
-                shared={shared}
-                texts={texts}
+    <>
+      {scaled ? pieces : null}
+      <PlotColumns
+        room={room}
+        name={figures.name}
+        count={groups.length}
+        groups={single}
+        heads={figures.heads}
+        corner={{ title: chosen.axes.categoryTitle, text: figures.corner }}
+        place={chosen.tablePlace}
+        dated={chosen.axes.showCategories}
+        ruled={chosen.axes.gridLines}
+        label={texts.label}
+        above={figures.above}
+        below={figures.below}
+        shaded={(at) => level === "row" && isShaded(chosen.shade, keys.values[at])}
+        picks={{
+          chosen: first === undefined || last === undefined ? null : { from: first, to: last },
+          label: texts.pick,
+          run: (columns) => {
+            const [from, to] = [groups[columns?.from ?? -1], groups[columns?.to ?? -1]];
+            onPick(from && to ? { from: from.from, to: to.to } : null);
+          },
+          open: level === "row" ? undefined : onOpen,
+        }}
+        card={
+          chosen.showCard
+            ? (at) => (
+                <UprightCard
+                  asked={asked}
+                  drawn={drawn}
+                  at={at}
+                  title={figures.heads[at]?.full ?? ""}
+                  write={write}
+                  t={t}
+                  shared={shared}
+                  texts={texts}
+                />
+              )
+            : null
+        }
+        chart={({ onPoint, pointing }: PlotChart) => (
+          <>
+            <WidgetChart
+              option={option}
+              label={texts.chart}
+              locale={locale}
+              format={format}
+              // A column of several rows is none of them: the page would be filtered by its first day.
+              onPick={level === "row" ? onSelect(drawn.rows, bars) : undefined}
+              onPoint={onPoint}
+              pointing={pointing}
+              onReady={setChart}
+            />
+            {scaled ? null : pieces}
+            {limit && value !== null ? (
+              <Limit
+                chart={chart}
+                room={room}
+                start={figures.name.start}
+                value={value}
+                name={contrast.name}
+                text={write.value(contrast.column, chosen.form)(value)}
+                onMove={onMove}
               />
-            )
-          : null
-      }
-      chart={({ onPoint, pointing }: PlotChart) => (
-        <>
-          <WidgetChart
-            option={option}
-            label={texts.chart}
-            locale={locale}
-            format={format}
-            // A column of several rows is none of them: the page would be filtered by its first day.
-            onPick={level === "row" ? onSelect(drawn.rows, bars) : undefined}
-            onPoint={onPoint}
-            pointing={pointing}
-            onReady={setChart}
-          />
-          {paints && drawn.contrast?.values.some((one) => one !== null) ? (
-            <PieceKey
-              contrast={contrast}
-              swatch={seen.shown[0]?.swatch ?? ""}
-              strong={chosen.fill === "full" && picked === null}
-              texts={texts}
-            />
-          ) : null}
-          {limit && value !== null ? (
-            <Limit
-              chart={chart}
-              room={room}
-              start={figures.name.start}
-              value={value}
-              name={contrast.name}
-              text={write.value(contrast.column, chosen.form)(value)}
-              onMove={onMove}
-            />
-          ) : null}
-        </>
-      )}
-    />
+            ) : null}
+          </>
+        )}
+      />
+    </>
   );
 }

@@ -2,6 +2,7 @@
  * Everything of a bar chart is changed on screen (ADR 0336): its axes, its colors and its table of
  * figures. What is chosen is seen at once, it stays when it is saved, and nothing is written in code.
  */
+import type { Locator } from "@playwright/test";
 import es from "../messages/es.json" with { type: "json" };
 import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
@@ -56,6 +57,12 @@ async function openEditor(page: Page, options: object, typeVersion: number) {
   return { chart, panel };
 }
 
+async function openSection(panel: Locator, name: string) {
+  const section = panel.getByRole("button", { name, exact: true });
+  await expect(section).toHaveAttribute("aria-expanded", "false");
+  await section.click();
+}
+
 test("the axes, the colors and the table of figures are changed on the page", async ({ page }) => {
   const { chart, panel } = await openEditor(page, {}, 3);
   const row = (name: string) => chart.getByRole("rowheader", { name });
@@ -72,14 +79,22 @@ test("the axes, the colors and the table of figures are changed on the page", as
   await expect(color).toHaveAttribute("aria-pressed", "true");
 
   // The table: a row that comes, and one that leaves.
+  await openSection(panel, "Tabla");
   await panel.getByLabel("Valor con que se compara", { exact: true }).click();
   await expect(row("margen")).toHaveCount(2);
-  await panel.getByRole("combobox", { name: "Diferencia" }).selectOption("none");
-  await expect(row("Diferencia")).toHaveCount(0);
+  await panel.getByRole("combobox", { name: "Dónde va" }).selectOption("bottom");
+  await expect(chart.getByRole("table")).toHaveCount(1);
+  await openSection(panel, "Diferencias");
+  await panel.getByRole("textbox", { name: "Nombre de la diferencia" }).fill("Holgura");
+  await expect(row("Holgura")).toBeVisible();
+  await panel.getByRole("combobox", { name: "Cómo se dice" }).selectOption("none");
+  await expect(row("Holgura")).toHaveCount(0);
 
   // The axes: the days told apart only go with the figures in columns, which is how one starts.
+  await openSection(panel, "Colores");
   const days = panel.getByRole("combobox", { name: "Distinguir días" });
   await days.selectOption({ label: "Sábado y domingo" });
+  await openSection(panel, "Ejes");
   await panel.getByRole("combobox", { name: "Dónde van las cifras" }).selectOption("axis");
   await expect(days).toHaveCount(0);
   await expect(chart.getByRole("table")).toHaveCount(0);
@@ -95,6 +110,7 @@ test("the axes, the colors and the table of figures are changed on the page", as
   await page
     .getByRole("button", { name: es.viewer.configure.replace("{name}", "By day") })
     .press("Enter");
+  await openSection(panel, "Ejes");
   await expect(panel.getByRole("textbox", { name: "Título del eje de valores" })).toHaveValue(
     "Pesos",
   );
@@ -105,6 +121,7 @@ test("one made before keeps its axis, and takes the new figures when asked", asy
   const { chart, panel } = await openEditor(page, { names: ["Cost", "Margin"] }, 2);
   await expect(chart.locator("canvas").first()).toBeVisible();
   await expect(chart.getByRole("table")).toHaveCount(0);
+  await openSection(panel, "Ejes");
   await panel.getByRole("combobox", { name: "Dónde van las cifras" }).selectOption("columns");
   await expect(chart.getByRole("rowheader", { name: "Cost" })).toBeVisible();
 });
