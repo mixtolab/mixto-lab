@@ -2,7 +2,8 @@
 
 Phase and task: The team, 26-Dec
 
-Date: 2026-12-26. Status: in PR. Request of the team.
+Date: 2026-12-26. Status: in PR. Request of the team. Replaced in one part, the words of the dates of a
+page, by [ADR 0372](0372-the-words-of-a-date-follow-the-screen.md).
 
 ## Context
 
