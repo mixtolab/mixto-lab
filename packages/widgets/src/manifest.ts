@@ -424,6 +424,7 @@ const panelSchema = z.strictObject({
   gray: z.record(optionPathSchema, conditionSchema.nullable()).optional(),
   empty: z.record(optionPathSchema, localizedSchema).optional(),
   slotValues: z.record(optionPathSchema, nameSchema).optional(),
+  byField: z.record(optionPathSchema, nameSchema).optional(),
 });
 
 /** The declaration of a version, minus `options`, which is checked apart. */

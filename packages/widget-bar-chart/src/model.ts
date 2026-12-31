@@ -23,6 +23,8 @@ import {
 } from "@mixto/widgets-kit/series";
 import type { BarOptions } from "./options";
 
+export { sortedBy } from "@mixto/widgets-kit/gathered";
+
 /** What is drawn on an axis: one series of bars per column of `values`. */
 export function barPlan(
   main: WidgetResult,
@@ -272,26 +274,6 @@ export function sharesOf(
   if (known.some((value) => value !== null && value < 0)) return null;
   const total = known.reduce<number>((sum, value) => sum + (value ?? 0), 0);
   return total > 0 ? known.map((value) => (value === null ? null : value / total)) : null;
-}
-
-/** The rows in the order of a measure; the one that gathers the others stays last. */
-export function sortedBy(
-  main: WidgetResult,
-  values: readonly unknown[],
-  down: boolean,
-): readonly number[] {
-  const place = (row: number) => {
-    const known = toNumber(values[row]);
-    return known === null ? null : down ? -known : known;
-  };
-  return main.rows
-    .map((_, row) => row)
-    .sort((a, b) => {
-      if (a === main.restRow || b === main.restRow) return a === main.restRow ? 1 : -1;
-      const [one, other] = [place(a), place(b)];
-      if (one === null || other === null) return Number(one === null) - Number(other === null);
-      return one - other;
-    });
 }
 
 /** How many columns reach what they are measured against, of those that have both and are over. */

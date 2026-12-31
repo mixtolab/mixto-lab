@@ -12,6 +12,7 @@ import {
 import { type SaidSummary, saySummary } from "@mixto/widgets-kit/headline";
 import { oneForm, toNumber, type Writers } from "@mixto/widgets-kit/numbers";
 import { type CardLine, PlotCard } from "@mixto/widgets-kit/plot-columns";
+import { type Finding, Told } from "@mixto/widgets-kit/told";
 import type { ComboOptions } from "./options";
 import type { Main } from "./plan";
 import type { Relation, Step } from "./together";
@@ -138,7 +139,7 @@ export function sayRelation(
     readonly names: readonly string[];
     readonly t: ComboTranslate;
   },
-): { readonly label: string; readonly figure: string; readonly unit: string } {
+): Finding {
   if (relation.kind === "highest") {
     return {
       label: t(relation.lowest ? "highestLowest" : "highest", { bars, line }),
@@ -154,46 +155,18 @@ export function sayRelation(
   };
 }
 
-export function Together({
+export const Together = ({
   said,
   marked,
   onMark,
   t,
 }: {
-  said: ReturnType<typeof sayRelation>;
+  said: Finding;
   marked: boolean;
   /** `null`: there are no columns to tell apart. */
   onMark: (() => void) | null;
   t: ComboTranslate;
-}) {
-  const inside = (
-    <>
-      <span className="block min-w-0 truncate text-caption text-muted-foreground">
-        {said.label}
-      </span>
-      <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-        <span className="numeric min-w-0 break-words font-figure text-display-small text-foreground">
-          {said.figure}
-        </span>
-        {said.unit === "" ? null : (
-          <span className="text-body text-muted-foreground">{said.unit}</span>
-        )}
-      </span>
-    </>
-  );
-  if (!onMark) return <div className="min-w-0">{inside}</div>;
-  return (
-    <button
-      type="button"
-      aria-pressed={marked}
-      title={t("tell")}
-      onClick={onMark}
-      className="-mx-2 -my-1 min-w-0 cursor-pointer rounded-theme-medium border-0 bg-transparent px-2 py-1 text-left hover:bg-muted aria-pressed:bg-primary/10"
-    >
-      {inside}
-    </button>
-  );
-}
+}) => <Told said={said} marked={marked} onMark={onMark} hint={t("tell")} />;
 
 /** A measure as the card says it. */
 export interface CardMeasure {

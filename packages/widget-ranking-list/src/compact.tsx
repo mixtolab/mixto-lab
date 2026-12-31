@@ -89,7 +89,7 @@ export function Compact({
 }
 
 /** Who the list is about: its mark, its name and its figure, in the tone of its sign. */
-function About({
+export function About({
   given,
   chosen,
   write,

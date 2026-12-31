@@ -8,17 +8,56 @@ const frozenOf = (version: number): unknown =>
   JSON.parse(
     readFileSync(new URL(`../schemas/ranking-list.v${version}.json`, import.meta.url), "utf8"),
   );
-const frozen = { 1: frozenOf(1), 2: frozenOf(2), 3: frozenOf(3) };
+const frozen = { 1: frozenOf(1), 2: frozenOf(2), 3: frozenOf(3), 4: frozenOf(4) };
 
 type Examples = Parameters<typeof checkWidgetContract>[1]["examples"];
 
 /**
  * Version 2 takes every example of 1 as converted: one made before says no share and no total.
- * Version 3 (ADR 0311) takes those of 2 as they are, and one with its new look.
+ * Version 3 (ADR 0311) takes those of 2 as they are, and one with its new look. Version 4 (ADR 0366)
+ * takes those of 3 with their lines, and one with the new ones.
  */
 const upgraded = (examples: Examples): Examples => {
   const two = converted(examples);
-  return { ...examples, 2: two, 3: { ...two, compact } };
+  const three = { ...two, compact };
+  return { ...examples, 2: two, 3: three, 4: { ...asItWas(three), lines } };
+};
+
+/** What the conversion to 4 does: the lines it had, in the order of its data, and green when up. */
+const asItWas = (examples: NonNullable<Examples[3]>): NonNullable<Examples[4]> =>
+  Object.fromEntries(
+    Object.entries(examples).map(([name, example]) => [
+      name,
+      {
+        ...example,
+        parts: {
+          ...example.parts,
+          options: { look: "bars", order: "given", goodWhen: "up", ...example.parts.options },
+        },
+      },
+    ]),
+  );
+
+const lines: NonNullable<Examples[4]>[string] = {
+  parts: {
+    options: {
+      order: "lowest",
+      barPlace: "beside",
+      strongBars: "all",
+      rowHeight: "tight",
+      differences: "both",
+      changeDecimals: 2,
+      comparedName: "Plan",
+      goodWhen: "down",
+      judgeOpenPeriod: true,
+    },
+    data: {
+      dataset: "ventas",
+      params: {},
+      shape: { groupBy: ["tienda"], measures: [{ name: "ventas", agg: "sum", field: "venta" }] },
+      slots: { label: ["tienda"], value: ["ventas"] },
+    },
+  },
 };
 
 const compact: NonNullable<Examples[3]>[string] = {
@@ -130,6 +169,7 @@ describe("ranking-list", () => {
       "/examples/1/basic/parts/data/slots/value",
       "/examples/2/basic/parts/data/slots/value",
       "/examples/3/basic/parts/data/slots/value",
+      "/examples/4/basic/parts/data/slots/value",
     ]);
   });
 });

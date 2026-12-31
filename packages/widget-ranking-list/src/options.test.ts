@@ -13,6 +13,10 @@ describe("las opciones de la lista de ranking", () => {
       { limit: MAX_LIMIT, format: "currency", decimals: 0, abbreviate: "never" },
       { goodWhen: "down", accent: "chart4" },
       { look: "compact", signed: true, detailFormat: "percent", detailDecimals: 1 },
+      { look: "lines", order: "lowest", barPlace: "beside", strongBars: "all", rowHeight: "tight" },
+      { showSummary: false, showHalf: false, showMoved: false, showBase: false, showCard: false },
+      { differences: "both", changeDecimals: 2, comparedName: "Plan", goodWhen: "up" },
+      { showPeriods: false, judgeOpenPeriod: true },
       { names: [{ value: "Centro" }, { value: "Norte", icon: "mountain", accent: "chart4" }] },
     ]) {
       expect(readOptions(given)).toEqual(schema?.parse(given));
@@ -27,6 +31,15 @@ describe("las opciones de la lista de ranking", () => {
     expect(readOptions(null)).toEqual(DEFAULT_OPTIONS);
     expect(
       readOptions({ look: "tiny", names: [{ icon: "sun" }, "x"], detailFormat: "bytes" }),
+    ).toEqual(DEFAULT_OPTIONS);
+    expect(
+      readOptions({
+        order: "random",
+        barPlace: 3,
+        strongBars: null,
+        rowHeight: "huge",
+        showHalf: 1,
+      }),
     ).toEqual(DEFAULT_OPTIONS);
     expect(schema?.safeParse({ names: [{ value: "a", icon: "rocket" }] }).success).toBe(false);
     for (const limit of [MIN_LIMIT - 1, MAX_LIMIT + 1, 2.5, "10"]) {

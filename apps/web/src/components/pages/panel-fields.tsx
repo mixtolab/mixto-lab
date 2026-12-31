@@ -327,22 +327,26 @@ export function PanelValue({
     const name = valueLabels[one];
     return name ? local(name) : one;
   };
-  const chosen = typeof value === "string" ? value : control.fallback;
+  const chosen = typeof value === "string" ? value : (control.fallback ?? "");
   if (isPalette(control.values)) {
     return (
       <PanelColors label={label} value={chosen} own={place} names={nameOf} onChange={onChange} />
     );
   }
-  const options = control.values.map((one) => ({ value: one, label: nameOf(one) }));
+  const options = [
+    ...(control.nullable ? [{ value: "", label: placeholder ?? t("automatic") }] : []),
+    ...control.values.map((one) => ({ value: one, label: nameOf(one) })),
+  ];
+  const choose = (next: string) => onChange(next === "" ? null : next);
   if (
     options.length <= TOGETHER.options &&
     options.every((option) => option.label.length <= TOGETHER.characters)
   ) {
     return (
       <PanelField label={label}>
-        <Segmented wide label={label} options={options} value={chosen} onChange={onChange} />
+        <Segmented wide label={label} options={options} value={chosen} onChange={choose} />
       </PanelField>
     );
   }
-  return <PanelSelect label={label} value={chosen} options={options} onChange={onChange} />;
+  return <PanelSelect label={label} value={chosen} options={options} onChange={choose} />;
 }
