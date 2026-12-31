@@ -10,6 +10,7 @@ import { type ColumnLevel, calendarGroups, pickRows } from "@mixto/widgets-kit/g
 import { Headline, MeasurePicker } from "@mixto/widgets-kit/headline";
 import { ChartLegend } from "@mixto/widgets-kit/legend";
 import { ACCENT_TEXT } from "@mixto/widgets-kit/look";
+import { columnsIn, namesIn, spanIn } from "@mixto/widgets-kit/named-columns";
 import {
   comparisonFailed,
   comparisonPending,
@@ -38,14 +39,11 @@ import {
   type BarContrast,
   barPlan,
   chosenIn,
-  columnsIn,
   contrastsIn,
   metOf,
-  namesIn,
   partsIn,
   seenIn,
   sortedBy,
-  spanIn,
   sumOf,
   withoutRest,
 } from "./model";

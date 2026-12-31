@@ -434,9 +434,15 @@ export default function LineChart({
           place={chosen.tablePlace}
           dated={chosen.axes.showCategories}
           ruled={chosen.axes.gridLines}
-          label={f("figures", { series })}
-          above={figures.above}
-          below={figures.below}
+          strips={[
+            {
+              key: "lines",
+              label: f("figures", { series }),
+              above: figures.above,
+              below: figures.below,
+              chart,
+            },
+          ]}
           shaded={(row) => isShaded(chosen.shade, keys.values[row])}
           card={
             chosen.showCard
@@ -455,7 +461,6 @@ export default function LineChart({
                 )
               : null
           }
-          chart={chart}
         />
       ) : (
         <div

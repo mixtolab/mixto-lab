@@ -7,7 +7,7 @@
  * say what it is.
  */
 import type { PlotColumns } from "./columns";
-import { LEAD_NAME } from "./declared";
+import { LEAD_NAME, STEMS } from "./declared";
 import { type Drawing, type Loose, level, under, words } from "./lib";
 
 /** Between a line and its name. */
@@ -123,7 +123,7 @@ const finite = (value: number | undefined): value is number =>
  */
 function readLines(
   chart: ColumnsChart,
-  { start, scale }: PlotColumns,
+  { start, scale, within: inside }: PlotColumns,
   plot: Box,
 ): { stretches: Stretch[]; names: LeadName[] } {
   const stretches: Stretch[] = [];
@@ -131,6 +131,7 @@ function readLines(
   const width = plot.x + plot.width;
   const within = (y: number) => y >= plot.y - 1 && y <= plot.y + plot.height + 1;
   chart.getModel().eachSeriesByType("line", (series) => {
+    if (series.get(STEMS) === true) return;
     let line: LinePiece | null = null;
     let area: LinePiece | null = null;
     chart.getViewOfSeriesModel(series).group.traverse((piece) => {
@@ -154,7 +155,7 @@ function readLines(
         fill: finite(floor) && area ? { floor, style: (area as LinePiece).style } : null,
       });
     };
-    add(0, scale ? start : 0);
+    add(0, scale || inside ? start : 0);
     // The line is uncovered from left to right: its end is not there until it gets to it.
     const clip = drawn.parent?.getClipPath()?.shape;
     const seen = clip ? (clip.x ?? 0) + (clip.width ?? 0) : width;
@@ -260,7 +261,7 @@ export function levelEnds(chart: ColumnsChart, drawing: Drawing) {
     const named = said?.zero ? [...names, { text: said.text, y: said.y, stroke: null }] : names;
     if (beginning?.zero) {
       const { y } = beginning;
-      const from = columns.scale ? columns.start : 0;
+      const from = columns.scale || columns.within ? columns.start : 0;
       pieces.push(level({ from, to: plot.x + plot.width, y }, { stroke: look.rule }, 1));
     }
     // At the very bottom goes where the values begin, if it is not zero.

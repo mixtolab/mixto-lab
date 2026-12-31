@@ -21,6 +21,7 @@ import {
 } from "@mixto/widgets-kit/figures";
 import type { ColumnLevel } from "@mixto/widgets-kit/gathered";
 import { barSample, lineSample, paletteFill } from "@mixto/widgets-kit/legend";
+import { drawnRows, levelsAgainst, type TriedLevel } from "@mixto/widgets-kit/named-columns";
 import { toNumber, type Writers } from "@mixto/widgets-kit/numbers";
 import {
   aroundOf,
@@ -35,16 +36,7 @@ import { Pointed } from "@mixto/widgets-kit/pointed";
 import { isRoomy, type SeriesPart, type SeriesPlan, seriesOption } from "@mixto/widgets-kit/series";
 import { type ReactNode, useMemo, useState } from "react";
 import { Limit } from "./limit";
-import {
-  type BarContrast,
-  type BarPart,
-  drawnRows,
-  levelsAgainst,
-  type Seen,
-  sharesOf,
-  sumOf,
-  type TriedLevel,
-} from "./model";
+import { type BarContrast, type BarPart, type Seen, sharesOf, sumOf } from "./model";
 import type { BarOptions } from "./options";
 
 /** The texts of the columns, in the language of the screen. */
@@ -571,9 +563,41 @@ export function Upright({
         place={chosen.tablePlace}
         dated={chosen.axes.showCategories}
         ruled={chosen.axes.gridLines}
-        label={texts.label}
-        above={figures.above}
-        below={figures.below}
+        strips={[
+          {
+            key: "bars",
+            label: texts.label,
+            above: figures.above,
+            below: figures.below,
+            chart: ({ onPoint, pointing }: PlotChart) => (
+              <>
+                <WidgetChart
+                  option={option}
+                  label={texts.chart}
+                  locale={locale}
+                  format={format}
+                  // A column of several rows is none of them: the page would be filtered by its first day.
+                  onPick={level === "row" ? onSelect(drawn.rows, bars) : undefined}
+                  onPoint={onPoint}
+                  pointing={pointing}
+                  onReady={setChart}
+                />
+                {scaled ? null : pieces}
+                {limit && value !== null ? (
+                  <Limit
+                    chart={chart}
+                    room={room}
+                    start={figures.split.start}
+                    value={value}
+                    name={contrast.name}
+                    text={write.value(contrast.column, chosen.form)(value)}
+                    onMove={onMove}
+                  />
+                ) : null}
+              </>
+            ),
+          },
+        ]}
         shaded={(at) => level === "row" && isShaded(chosen.shade, keys.values[at])}
         picks={{
           chosen: first === undefined || last === undefined ? null : { from: first, to: last },
@@ -600,33 +624,6 @@ export function Upright({
               )
             : null
         }
-        chart={({ onPoint, pointing }: PlotChart) => (
-          <>
-            <WidgetChart
-              option={option}
-              label={texts.chart}
-              locale={locale}
-              format={format}
-              // A column of several rows is none of them: the page would be filtered by its first day.
-              onPick={level === "row" ? onSelect(drawn.rows, bars) : undefined}
-              onPoint={onPoint}
-              pointing={pointing}
-              onReady={setChart}
-            />
-            {scaled ? null : pieces}
-            {limit && value !== null ? (
-              <Limit
-                chart={chart}
-                room={room}
-                start={figures.split.start}
-                value={value}
-                name={contrast.name}
-                text={write.value(contrast.column, chosen.form)(value)}
-                onMove={onMove}
-              />
-            ) : null}
-          </>
-        )}
       />
     </>
   );
