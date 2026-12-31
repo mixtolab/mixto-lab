@@ -1,0 +1,102 @@
+/**
+ * Everything of a bar chart is changed on screen (ADR 0336): its axes, its colors and its table of
+ * figures. What is chosen is seen at once, it stays when it is saved, and nothing is written in code.
+ */
+import es from "../messages/es.json" with { type: "json" };
+import { resetInstallation } from "./db";
+import { expect, type Page, test } from "./fixtures";
+import { ESPACIO } from "./helpers";
+import { prepararSeries } from "./series";
+import { crearPagina } from "./visor";
+
+test.use({ viewport: { width: 1440, height: 900 } });
+
+test.beforeEach(async () => {
+  await resetInstallation();
+});
+
+const t = es.pages.panel;
+const editor = es.pages.editor;
+
+async function openEditor(page: Page, options: object, typeVersion: number) {
+  const dataset = await prepararSeries(page);
+  const box = { x: 0, y: 0, w: 12, h: 4 };
+  const { pageId } = await crearPagina(page, dataset, "bars", [
+    {
+      id: "bars",
+      type: "bar-chart",
+      typeVersion,
+      title: "By day",
+      layout: { phone: box, tablet: box, desktop: box },
+      options,
+      data: {
+        dataset: "ventas",
+        params: {},
+        shape: {
+          groupBy: ["dia"],
+          measures: [
+            { name: "costo", agg: "sum", field: "costo" },
+            { name: "margen", agg: "sum", field: "margen" },
+          ],
+          sort: [{ field: "dia", direction: "asc" }],
+        },
+        slots: { axis: ["dia"], values: ["costo", "margen"] },
+      },
+    },
+  ]);
+  await page.goto(`/w/${ESPACIO.direccion}/pages/${pageId}`);
+  const chart = page
+    .getByRole("region", { name: editor.previewLabel })
+    .getByRole("region", { name: "By day" });
+  await page
+    .getByRole("button", { name: es.viewer.configure.replace("{name}", "By day") })
+    .press("Enter");
+  const panel = page.getByRole("region", { name: t.label.replace("{name}", "Barras") });
+  await expect(panel).toBeVisible();
+  return { chart, panel };
+}
+
+test("the axes, the colors and the table of figures are changed on the page", async ({ page }) => {
+  const { chart, panel } = await openEditor(page, {}, 3);
+  const row = (name: string) => chart.getByRole("rowheader", { name });
+
+  // The second one is what the first is measured against: it gets its own rows of figures.
+  await panel.getByRole("button", { name: /margen/i }).click();
+  await panel.getByRole("button", { name: "Meta", exact: true }).click();
+  await expect(row("Diferencia")).toBeVisible();
+  // A goal has no color of its own to choose, and the one that is looked at does.
+  const color = panel.getByRole("button", { name: "Color 5 del tema" });
+  await expect(color).toHaveCount(0);
+  await panel.getByRole("button", { name: /costo/i }).click();
+  await color.click();
+  await expect(color).toHaveAttribute("aria-pressed", "true");
+
+  // The table: a row that comes, and one that leaves.
+  await panel.getByLabel("Valor con que se compara", { exact: true }).click();
+  await expect(row("margen")).toHaveCount(2);
+  await panel.getByRole("button", { name: "No", exact: true }).click();
+  await expect(row("Diferencia")).toHaveCount(0);
+
+  // The axes: the days told apart only go with the figures in columns, which is how one starts.
+  const days = panel.getByRole("combobox", { name: "Distinguir días" });
+  await days.selectOption({ label: "Sábado y domingo" });
+  const where = panel.getByRole("group", { name: "Dónde van las cifras" });
+  await where.getByRole("button", { name: "En un eje" }).click();
+  await expect(days).toHaveCount(0);
+  await expect(chart.getByRole("table")).toHaveCount(0);
+  await panel.getByRole("textbox", { name: "El eje llega hasta" }).fill("20000");
+
+  await page.getByRole("button", { name: editor.save, exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: editor.saved })).toBeVisible();
+  await page.reload();
+  await expect(chart.locator("canvas").first()).toBeVisible();
+  await expect(chart.getByRole("table")).toHaveCount(0);
+});
+
+test("one made before keeps its axis, and takes the new figures when asked", async ({ page }) => {
+  const { chart, panel } = await openEditor(page, { names: ["Cost", "Margin"] }, 2);
+  await expect(chart.locator("canvas").first()).toBeVisible();
+  await expect(chart.getByRole("table")).toHaveCount(0);
+  await panel.getByRole("button", { name: "Sobre cada barra" }).click();
+  await expect(chart.getByRole("rowheader", { name: "Cost" })).toBeVisible();
+});

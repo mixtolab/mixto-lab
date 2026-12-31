@@ -4,6 +4,7 @@
  * them.
  */
 import type { ChartHandle } from "@mixto/charts";
+import { toDecimals } from "@mixto/widgets-kit/numbers";
 import type { PlotRoom } from "@mixto/widgets-kit/plot-columns";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 
@@ -21,10 +22,8 @@ export function stepFor(span: number): number {
   return ([1, 2, 5].find((one) => one * power >= rough) ?? 10) * power;
 }
 
-const inSteps = (value: number, step: number) => {
-  const decimals = Math.max(0, -Math.floor(Math.log10(step)));
-  return Number((Math.round(value / step) * step).toFixed(decimals));
-};
+const inSteps = (value: number, step: number) =>
+  toDecimals(Math.round(value / step) * step, -Math.floor(Math.log10(step)));
 
 export function Limit({
   chart,

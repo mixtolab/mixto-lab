@@ -315,7 +315,7 @@ const v3: WidgetVersion = {
       names: t("Nombre en el gráfico", "Name on the chart"),
       styles: t("Qué es", "What it is"),
       colors: t("Color", "Color"),
-      highlighted: t("Destacarla al abrir", "Highlight it on opening"),
+      highlighted: t("Destacar al abrir", "Highlight on opening"),
       stacked: t("Apiladas", "Stacked"),
       horizontal: t("De lado", "Sideways"),
       axisFrom: t("El eje parte en", "The axis starts at"),

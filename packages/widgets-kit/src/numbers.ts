@@ -43,7 +43,7 @@ export const decimalsIn = (values: readonly unknown[]): number =>
 
 /** What a calculation gave, without the noise beyond the decimals of what it was made with. */
 export const toDecimals = (value: number, decimals: number): number =>
-  Number(value.toFixed(Math.min(20, Math.max(0, decimals))));
+  roundAsWritten(value, Math.min(20, Math.max(0, decimals)));
 
 /** The place of the column that a field of a slot takes, or -1 if the slot does not have it. */
 export function slotIndex(result: WidgetResult, slot: string, position = 0): number {
