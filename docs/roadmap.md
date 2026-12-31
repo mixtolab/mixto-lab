@@ -14,7 +14,8 @@ There are no dates: this is the order, and it can change. Each thing to fix or t
 
 ## Next, in this order
 
-Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), with its issues.
+Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), with its issues. An issue without a milestone is not in this
+order: it is in the lists by area or under the project itself, further down.
 
 1. **Pages that always load.** The large datasets of a page already wait their turn instead of leaving a figure out, and with a saved
    copy their rows no longer enter the app. What is missing is using less memory for each one without a copy
@@ -22,8 +23,10 @@ Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), wit
 2. **Connect your own agent.** The key of an agent is already created from the screen. What is missing is that the agent can ask
    what a person is looking at on a page ([#28](https://github.com/mixtolab/mixto-lab/issues/28)).
 3. **A visual editor of pages.** Today a page is built from a gallery, its pieces are moved and resized on it, several of them (line and
-   bar charts, donut, treemap and heatmap among them) are configured by clicking on them, and the rest is changed in its document. What is missing is configuring the other pieces the same way, and starting a page from the data
-   ([#58](https://github.com/mixtolab/mixto-lab/issues/58)).
+   bar charts, donut, treemap and heatmap among them) are configured by clicking on them, and the rest is changed in its document.
+   What is missing is configuring the other pieces the same way ([#133](https://github.com/mixtolab/mixto-lab/issues/133)), choosing a chart by seeing it
+   drawn with your own data ([#134](https://github.com/mixtolab/mixto-lab/issues/134)) and starting a page from the data
+   ([#135](https://github.com/mixtolab/mixto-lab/issues/135)).
 4. **[A builder inside the app](https://github.com/mixtolab/mixto-lab/milestone/5).** Start with a
    [plan](https://github.com/mixtolab/mixto-lab/issues/74) and
    [pages](https://github.com/mixtolab/mixto-lab/issues/75) over published datasets.
@@ -32,6 +35,15 @@ Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), wit
    [Try the whole chain of drafts](https://github.com/mixtolab/mixto-lab/issues/78) and see the result before publishing in one review.
    See the [accepted design](builder.md).
 5. **Refreshing on its own.** Saved datasets are refreshed by hand ([#59](https://github.com/mixtolab/mixto-lab/issues/59)). Schedules come first, and alerts and sending pages by email rest on them.
+
+## Versions and 1.0.0
+
+A milestone is a goal and a version is a delivery of the app, so they do not go one to one. When a milestone is done, its description says
+in which version it shipped. How the number of a version goes up is in [publishing a version](deployment/desktop.md#publishing-a-version).
+
+1.0.0 is the first version that is not a trial. It needs these milestones done: pages that always load, connect your own agent, a visual
+editor of pages, and refreshing on its own. The builder inside the app can come after
+([ADR 0363](adr/0363-what-1-0-0-needs.md)).
 
 ## By area
 
@@ -51,8 +63,7 @@ Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), wit
 - **Works:** SQL with parameters, versions, cache, saved copies that change all at once, datasets that read from others, and
   sensitive or hidden columns.
 - **Missing:** scheduled refresh, bringing only what is new, and building a query without writing SQL.
-- **To fix:** columns without a name
-  ([#21](https://github.com/mixtolab/mixto-lab/issues/21)) and the cache ([#14](https://github.com/mixtolab/mixto-lab/issues/14)).
+- **To fix:** the cache ([#14](https://github.com/mixtolab/mixto-lab/issues/14)).
 
 ### The data model
 
@@ -60,8 +71,7 @@ Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), wit
   the model picks by itself, checked against their detail on each refresh.
 - **Missing:** the parts that can only be edited outside the screen ([#32](https://github.com/mixtolab/mixto-lab/issues/32)), a glossary, and
   seeing what uses each measure.
-- **To fix:** clearer errors in the formula editor ([#34](https://github.com/mixtolab/mixto-lab/issues/34) and
-  [#43](https://github.com/mixtolab/mixto-lab/issues/43)).
+- **To fix:** clearer errors in the formula editor ([#34](https://github.com/mixtolab/mixto-lab/issues/34)).
 
 ### Pages
 
