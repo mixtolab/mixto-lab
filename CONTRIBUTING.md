@@ -31,6 +31,23 @@ description as it was at the last push: correct it first, then push.
 
 If it finishes, starts or changes the order of something in the [roadmap](docs/roadmap.md), update it in the same pull request.
 
+## How a pull request enters main
+
+Once its checks are green and it holds the latest `main`: when `main` moved, merge it into your branch,
+never rebase.
+
+The workflows are ready for a merge queue ([ADR 0356](docs/adr/0356-pull-requests-enter-main-through-a-merge-queue.md))
+that is **not turned on yet**. The rest of this section counts from the day it is.
+
+When the checks are green, press **Merge when ready** or run `gh pr merge <number> --auto`. The queue
+tests it on the `main` it is going to enter, so do not bring `main` into your branch only because `main`
+moved.
+
+If it conflicts with `main`, do not merge `main` into it: the queue merges by rebase and cannot replay a
+merge that solved conflicts. Without rebasing or force-pushing what you already pushed, start a new
+branch from `main`, bring your commits with `git cherry-pick`, solve the conflicts there and open a new
+pull request.
+
 ## Reference screenshots
 
 Components are compared against screenshots, with one set per system: `*-darwin.png` (macOS) and

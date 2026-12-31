@@ -3,7 +3,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { proofOf, provenBy } from "./already-reviewed.mjs";
+import { proofOf, provenBy, provenOnce } from "./already-reviewed.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./already-reviewed.mjs", import.meta.url));
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -14,6 +14,7 @@ const GREEN = {
   conclusion: "success",
   event: "pull_request",
   path: ".github/workflows/ci.yml",
+  head_repository: { full_name: "o/r" },
   html_url: "https://example.com/runs/7",
 };
 
@@ -53,6 +54,8 @@ describe("a push to main whose code already passed", () => {
     "was cancelled": { conclusion: "cancelled" },
     "was not of a pull request": { event: "push" },
     "was of another workflow": { path: ".github/workflows/desktop.yml" },
+    "was of a pull request from a fork": { head_repository: { full_name: "someone/r" } },
+    "does not say where it came from": { head_repository: null },
   })) {
     it(`does not pass if the run ${what}`, async () => {
       const get = github([proof(7)], { 7: { ...GREEN, ...change } });
@@ -60,9 +63,61 @@ describe("a push to main whose code already passed", () => {
     });
   }
 
+  it("is recognized by the green run of the merge queue too", async () => {
+    const queued = { ...GREEN, event: "merge_group" };
+    assert.equal(await provenBy(TREE, "o/r", github([proof(7)], { 7: queued })), GREEN.html_url);
+  });
+
   it("a run that does not count does not hide one that does", async () => {
     const runs = { 6: { ...GREEN, conclusion: "failure" }, 7: GREEN };
     assert.equal(await provenBy(TREE, "o/r", github([proof(6), proof(7)], runs)), GREEN.html_url);
+  });
+});
+
+describe("a push to main right behind the merge queue", () => {
+  const SHA = "c".repeat(40);
+  const push = { tree: TREE, repo: "o/r", event: "push", sha: SHA };
+
+  /** GitHub where the queue's run of the commit ends, green, after `busy` questions about it. */
+  function queue(busy) {
+    const asked = { runs: 0, pauses: 0 };
+    const ended = () => asked.runs > busy;
+    const get = async (path) => {
+      if (path.includes("/actions/runs?")) {
+        assert.equal(path, `/repos/o/r/actions/runs?event=merge_group&head_sha=${SHA}&per_page=20`);
+        asked.runs += 1;
+        const status = ended() ? "completed" : "in_progress";
+        return { workflow_runs: [{ path: GREEN.path, status }] };
+      }
+      if (path.includes("/actions/artifacts?")) return { artifacts: ended() ? [proof(7)] : [] };
+      return { ...GREEN, event: "merge_group" };
+    };
+    const pause = async () => {
+      asked.pauses += 1;
+    };
+    return { get, pause, asked };
+  }
+
+  it("waits for the queue's run to end and leave its proof", async () => {
+    const { get, pause, asked } = queue(2);
+    assert.equal(await provenOnce(push, get, pause), GREEN.html_url);
+    assert.equal(asked.pauses, 2);
+  });
+
+  it("gives up after a while, and everything runs", async () => {
+    const { get, pause, asked } = queue(Number.POSITIVE_INFINITY);
+    assert.equal(await provenOnce(push, get, pause), null);
+    assert.equal(asked.pauses, 18);
+  });
+
+  it("does not wait without a run of the queue, nor inside the queue, which would be for itself", async () => {
+    const none = async (path) =>
+      path.includes("/actions/runs?") ? { workflow_runs: [] } : { artifacts: [] };
+    const never = async () => assert.fail("it waited");
+    assert.equal(await provenOnce(push, none, never), null);
+    const { get, asked } = queue(Number.POSITIVE_INFINITY);
+    assert.equal(await provenOnce({ ...push, event: "merge_group" }, get, never), null);
+    assert.equal(asked.runs, 0);
   });
 });
 

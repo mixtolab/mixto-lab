@@ -333,5 +333,5 @@ test("CI runs the check with the whole history and the private list", () => {
   const step = job.slice(job.indexOf('node scripts/check-commits.mjs "$DESDE" "$HASTA"'));
   assert.match(step, /MIXTO_BLOCKED_HASHES: \$\{\{ secrets\.MIXTO_BLOCKED_HASHES \}\}/);
   assert.match(step, /MIXTO_REQUIRE_BLOCKED_HASHES: \$\{\{ github\.event_name == 'push'/);
-  assert.match(step, /MIXTO_MERGED_ON_GITHUB: \$\{\{ github\.event_name == 'push' \}\}/);
+  assert.match(step, /MIXTO_MERGED_ON_GITHUB: \$\{\{ github\.event_name != 'pull_request' \}\}/);
 });
