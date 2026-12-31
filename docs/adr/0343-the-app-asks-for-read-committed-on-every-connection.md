@@ -17,6 +17,9 @@ Only the migrations (ADR 0061) and a few transactions asked for their own.
 other session settings. A transaction that asks for a level keeps it. The alternative, naming the
 level on each transaction, leaves out single statements and whatever is written next.
 
+The session setting also replaces one given in the database address
+(`options=-c default_transaction_isolation=…`): there is no way to run the app at another level.
+
 **2. The turn of the migrations keeps naming its own level.** It does not lean on the session.
 
 A stopped process already loses the turn: the session has `idle_in_transaction_session_timeout`
