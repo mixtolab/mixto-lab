@@ -72,7 +72,7 @@ Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), wit
   ([#26](https://github.com/mixtolab/mixto-lab/issues/26)); exporting to CSV, Excel and image
   ([#23](https://github.com/mixtolab/mixto-lab/issues/23)); and everything that can be done with the keyboard
   ([#24](https://github.com/mixtolab/mixto-lab/issues/24)).
-- **To fix:** charts ([#18](https://github.com/mixtolab/mixto-lab/issues/18)), page documents
+- **To fix:** page documents
   ([#17](https://github.com/mixtolab/mixto-lab/issues/17)) and small defects of the screens
   ([#19](https://github.com/mixtolab/mixto-lab/issues/19) and [#35](https://github.com/mixtolab/mixto-lab/issues/35)).
 - **Later:** your own colors, logo and type, edited from the app; and exploring the data without being an editor.
