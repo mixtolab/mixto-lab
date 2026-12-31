@@ -38,6 +38,8 @@ export interface CsvParser {
   push(text: string): void;
   /** There is no more text: it delivers the last row if one was left half done. */
   end(): void;
+  /** Whether what was read so far stops inside a quoted value. */
+  insideQuotes(): boolean;
 }
 
 function tooLong(): SourceError {
@@ -100,6 +102,8 @@ export function createCsvParser(delimiter: string, onRow: RowListener): CsvParse
   };
 
   return {
+    insideQuotes: () => state === State.Quoted,
+
     push(text) {
       const length = text.length;
       let i = 0;
@@ -200,6 +204,8 @@ export function createCsvParser(delimiter: string, onRow: RowListener): CsvParse
 
 const CANDIDATES = [",", ";", "\t", "|"] as const;
 const SAMPLE_ROWS = 30;
+/** Ranks above any number of values that a row can have next to the count of rows. */
+const QUOTE_OPENED = 999;
 
 /**
  * Which separator a text uses, looking at its first rows: the one that splits the rows into the
@@ -211,6 +217,10 @@ const SAMPLE_ROWS = 30;
  * than the sample): that half row is the only thing there is to decide with. Even if it ends with a
  * quoted value that is not closed, that does not discard the separator: the earlier rows have
  * already spoken.
+ *
+ * With no whole row, a separator that stops inside a quoted value, after other values, is the one
+ * that opened that quote: for the rest it is one more character, and what they split is the text
+ * inside it. It goes above any reading of a single row, and below two rows that agree (ADR 0345).
  */
 export function detectDelimiter(sample: string, complete = true): string {
   let best: string = ",";
@@ -229,8 +239,11 @@ export function detectDelimiter(sample: string, complete = true): string {
       // With this separator the text cannot be read: it is not the chosen one.
       continue;
     }
+    const cutInQuotes = !complete && rows === 0 && parser.insideQuotes();
     if (complete || rows === 0) {
       try {
+        // The quote is closed only to count the values of the half row.
+        if (cutInQuotes) parser.push('"');
         parser.end();
       } catch {
         // A last row with unclosed quotes, or too wide, is not counted. What was read before still
@@ -239,7 +252,9 @@ export function detectDelimiter(sample: string, complete = true): string {
     }
     let score = 0;
     for (const [width, count] of widths) {
-      if (width > 1 && count * 1000 + width > score) score = count * 1000 + width;
+      if (width < 2) continue;
+      const reading = count * 1000 + (cutInQuotes ? QUOTE_OPENED : width);
+      if (reading > score) score = reading;
     }
     if (score > bestScore) {
       best = candidate;
