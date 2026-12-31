@@ -845,13 +845,14 @@ export function PageEditor({
                     formatLocale={formatLocale}
                     disabled={document === null}
                     busy={busy !== null}
-                    preview={(type, choice) =>
+                    preview={(type, choice, label) =>
                       document === null ? null : (
                         <GalleryPreview
                           slug={slug}
                           pageId={page.id}
                           client={client}
                           saved={preview}
+                          label={label}
                           document={previewDocument(document, type, choice, sources.widgets, {
                             datasets: sources.datasets,
                             models,
