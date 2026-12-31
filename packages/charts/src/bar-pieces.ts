@@ -7,7 +7,7 @@
  * missing, the level it is measured against, the line of zero) is in `bar-around.ts`.
  */
 import { barAmount, DOWN, UP } from "./bar-ends";
-import { PLOT_TOP } from "./columns";
+import { PLOT_TOP, type PlotColumns } from "./columns";
 import { UNSPOKEN } from "./declared";
 import { endsOf } from "./reach";
 
@@ -154,7 +154,7 @@ export function levelsInView(series: readonly Dict[]): Dict[] {
 /**
  * The option of a plot with columns when what it draws are bars: they take all its height.
  */
-export function inBarColumns(option: Dict): Dict {
+export function inBarColumns(option: Dict, { scale: scaled = false }: PlotColumns): Dict {
   const series = option.series as readonly Dict[];
   if (!series.some((one) => one.type === "bar")) return option;
   const [axis] = [option.xAxis].flat() as Dict[];
@@ -169,21 +169,22 @@ export function inBarColumns(option: Dict): Dict {
     // What a scale is called goes over it.
     grid: {
       ...(option.grid as Dict),
-      top: scale.show !== false && scale.name ? PLOT_TOP : ROOM,
+      top: scaled && scale.name ? PLOT_TOP : ROOM,
       bottom: under ? ROOM : 0,
     },
     // A column is lit from behind by whoever writes its figures: over a bar no line is needed.
     xAxis: { ...axis, axisPointer: { show: true, type: "none", label: { show: false } } },
-    // Without a scale to read there are no round numbers to reach.
-    yAxis:
-      scale.show === false
-        ? {
-            ...scale,
-            reach: undefined,
-            min: (ends: { min: number; max: number }) => endsOf(scale, ends).min,
-            max: (ends: { min: number; max: number }) => endsOf(scale, ends).max,
-          }
-        : scale,
+    // Without a scale to read there are no round numbers to reach, and what is at the bottom needs
+    // no saying: bars always start at zero.
+    yAxis: scaled
+      ? scale
+      : {
+          ...scale,
+          show: false,
+          reach: undefined,
+          min: (ends: { min: number; max: number }) => endsOf(scale, ends).min,
+          max: (ends: { min: number; max: number }) => endsOf(scale, ends).max,
+        },
   };
 }
 

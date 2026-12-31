@@ -7,6 +7,7 @@ import {
   comparisonOf,
   convert,
   fieldsOf,
+  heightOf,
   modelChoiceOf,
   moveSeries,
   nextField,
@@ -14,6 +15,7 @@ import {
   removeSeries,
   setComparison,
   setField,
+  setHeight,
   setModelField,
   setOption,
   setPlaceValue,
@@ -133,6 +135,67 @@ const dataOf = (document: DocumentObject) =>
     params: unknown;
     compare?: unknown;
   };
+
+describe("how tall a widget is", () => {
+  type Box = readonly [x: number, y: number, w: number, h: number];
+  const boxOf = ([x, y, w, h]: Box) => ({ x, y, w, h });
+  /** A page with these boxes, the same on every screen; `inside`, those that go in a container. */
+  const placed = (boxes: Record<string, Box>, inside: readonly string[] = []): DocumentObject => ({
+    title: "Station",
+    widgets: Object.entries(boxes).map(([id, box]) => ({
+      id,
+      type: "lines",
+      layout: {
+        ...Object.fromEntries(["phone", "tablet", "desktop"].map((one) => [one, boxOf(box)])),
+        ...(inside.includes(id) && { parent: { widget: "tabs", area: "one" } }),
+      },
+    })),
+  });
+  const boxesOf = (document: DocumentObject, screen = "desktop") =>
+    Object.fromEntries(
+      (document.widgets as { id: string; layout: Record<string, unknown> }[]).map((one) => {
+        const { x, y, w, h } = one.layout[screen] as { x: number; y: number; w: number; h: number };
+        return [one.id, [x, y, w, h]];
+      }),
+    );
+  const rows = { a: [0, 0, 6, 4], b: [6, 0, 6, 4], c: [0, 4, 12, 3], d: [0, 8, 12, 3] } as const;
+
+  it("changes with its row, and what is under it moves by as much on every screen", () => {
+    const before = placed(rows);
+    const taller = setHeight(before, "a", 6);
+    for (const screen of ["phone", "tablet", "desktop"]) {
+      expect(boxesOf(taller, screen)).toEqual({
+        a: [0, 0, 6, 6],
+        b: [6, 0, 6, 6],
+        c: [0, 6, 12, 3],
+        // The gap someone left stays.
+        d: [0, 10, 12, 3],
+      });
+    }
+    expect(setHeight(taller, "b", 4)).toEqual(before);
+    expect(heightOf(widgetIn(taller, "a") ?? {})).toBe(6);
+  });
+
+  it("never puts one over another that is at its side and reaches lower", () => {
+    const before = placed({ a: [0, 0, 6, 4], tall: [6, 0, 6, 5], c: [0, 5, 12, 3] });
+    expect(boxesOf(setHeight(before, "a", 3))).toEqual({
+      a: [0, 0, 6, 3],
+      tall: [6, 0, 6, 5],
+      c: [0, 5, 12, 3],
+    });
+  });
+
+  it("only moves those of its own grid, and leaves alone one without a layout", () => {
+    const inside = placed({ tabs: [0, 0, 12, 6], a: [0, 0, 12, 4], c: [0, 4, 12, 3] }, ["a", "c"]);
+    expect(boxesOf(setHeight(inside, "a", 5))).toEqual({
+      tabs: [0, 0, 12, 6],
+      a: [0, 0, 12, 5],
+      c: [0, 5, 12, 3],
+    });
+    expect(setHeight(page(), "chart", 5)).toEqual(page());
+    expect(heightOf(chart(page()))).toBeNull();
+  });
+});
 
 describe("the title and the options", () => {
   it("change that widget and leave the document they receive as it was", () => {

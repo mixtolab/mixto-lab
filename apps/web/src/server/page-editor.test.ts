@@ -167,6 +167,7 @@ describe("la galería", () => {
     expect(dataset.parameters).toEqual([
       {
         name: "periodo",
+        column: "col_date",
         type: "date_range",
         itemType: null,
         needsValue: true,
@@ -196,8 +197,8 @@ describe("la galería", () => {
       { gray: { option: "styles", is: ["target"] }, when: [{ is: ["solid", "target"] }] },
     ]);
     // A written minimum rules over a zero, and a stack always has its own.
-    expect(of("fromZero")).toMatchObject([
-      { when: [{ is: ["none", "filled"] }, { option: "axisMin", is: [null] }] },
+    expect(of("axisStart")).toMatchObject([
+      { when: [{ is: ["auto", "none", "filled"] }, { option: "axisMin", is: [null] }] },
     ]);
     expect(of("categoryTitle")).toMatchObject([{ empty: { es: "Sin título" }, gray: null }]);
     expect(of("comparedName")).toMatchObject([{ empty: null }]);
@@ -424,6 +425,56 @@ describe("la galería con un modelo de datos", () => {
   });
 });
 
+describe("un filtro sobre una pieza de un modelo", () => {
+  it("filtra la dimensión que es la columna elegida, y la fecha común", async () => {
+    const { types, dataset } = await editorContext();
+    await publishedModel(dataset.id);
+    const models = await editorModels(datasetDeps(), owner, workspaceId);
+    const [model] = models;
+    if (!model) throw new Error("no model");
+    const source = { datasetId: dataset.id, column: "col_text" };
+    expect(model.fields.find((f) => f.name === "monto")?.cuts).toMatchObject({
+      texto: [source],
+      fecha: [{ datasetId: dataset.id, column: "col_date" }],
+    });
+    const of = (name: string) => {
+      const found = types.find((type) => type.type === name);
+      if (!found) throw new Error(name);
+      return found;
+    };
+    const catalog = { datasets: [dataset], models };
+    const add = (document: DocumentObject, name: string, choice: Partial<WidgetChoice>) =>
+      addWidget(
+        document,
+        of(name),
+        { title: "", typeName: name, dataset: null, fields: {}, ...choice },
+        types,
+        catalog,
+      );
+    const asked = initialModelChoice(of("kpi-card"), model);
+    let document = add(emptyPageDocument("Página"), "kpi-card", { model: asked });
+    document = add(document, "control-select", {
+      dataset,
+      fields: { value: [{ column: "col_text", agg: null }] },
+    });
+    document = add(document, "control-date-range", {
+      filters: { dataset, column: "col_date" },
+    });
+    document = add(document, "kpi-card", { model: asked });
+    const [first, , , later] = document.widgets as { modelData?: { filters?: unknown } }[];
+    const rules = [
+      { field: "texto", op: "eq", value: { kind: "variable", name: "control_select" } },
+      // The page already has its period (the parameter of the dataset): the control writes that one.
+      { field: "fecha", op: "between", value: { kind: "variable", name: "periodo" } },
+    ];
+    expect(first?.modelData?.filters).toEqual(rules);
+    expect(later?.modelData?.filters).toEqual(rules);
+    const check = await validate(document);
+    expect(check.problems).toEqual([]);
+    expect(check.publishable).toBe(true);
+  });
+});
+
 describe("qué métricas ofrecen elegir moneda", () => {
   const formula = (currency?: "row") => ({
     value: {
@@ -565,7 +616,7 @@ describe("what is written and not saved (ADR 0329)", () => {
     const asks = async (one: unknown) => (await draw(one)).widgets[0]?.asks;
     const before = await asks(document);
     expect(before).toEqual(expect.any(String));
-    expect(await asks(change({ title: "Another", options: { fromZero: true } }))).toBe(before);
+    expect(await asks(change({ title: "Another", options: { axisStart: "zero" } }))).toBe(before);
     const data = widget.data as Record<string, unknown>;
     // Another calculation is another question to the source.
     const shape = data.shape as { measures: { name: string }[] };

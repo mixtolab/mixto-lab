@@ -1,8 +1,10 @@
 /**
- * The page document, version 3 (ADR 0151, 0246 and 0274). Version 2 lets a widget ask for the
- * measures of a data model, and 3, compute a formula. Earlier ones are converted without changing
- * anything. A page is a JSON document and is the only source of truth: the viewer draws it as is, the
- * F3 builder edits it and the F5 agent writes it.
+ * The page document, version 7 (ADR 0151, 0246, 0274, 0312, 0325, 0330 and 0332). Version 2 lets a
+ * widget ask for the measures of a data model; 3, compute a formula; 4, compare up to the same point;
+ * 5, say the unit of the points compared; 6, group a date by a level; and 7 lets a control say which
+ * column it filters. Earlier ones are converted without changing anything. A page is a JSON document
+ * and is the only source of truth: the viewer draws it as is, the F3 builder edits it and the F5 agent
+ * writes it.
  *
  * Parts: header (title, description, icon, settings), datasets (local alias → dataset id), models
  * (local alias → model id), variables, and widgets (each one with its layout per breakpoint, its data
@@ -124,6 +126,9 @@ export const PAGE_VARIABLE_TYPES = [
 export type PageVariableType = (typeof PAGE_VARIABLE_TYPES)[number];
 
 export const GRANULARITIES = ["hour", "day", "week", "month", "quarter", "year"] as const;
+/** The levels a date is grouped by (ADR 0332). There is no cutting by hour, as in a model. */
+export const PERIOD_LEVELS = ["day", "week", "month", "quarter", "year"] as const;
+export type PeriodLevel = (typeof PERIOD_LEVELS)[number];
 export const SHIFT_UNITS = ["day", "week", "month", "year"] as const;
 
 export const dateDefaultSchema = z.discriminatedUnion("kind", [
@@ -417,11 +422,21 @@ type MissingCalculatedOp = Exclude<CalculatedOp, (typeof CALCULATED_OPS)[number]
 const everyCalculatedOp: [MissingCalculatedOp] extends [never] ? true : MissingCalculatedOp = true;
 void everyCalculatedOp;
 
+/** A date column grouped by the period of `level` it falls in (ADR 0332). */
+const leveledFieldSchema = z.strictObject({ field: fieldSchema, level: z.enum(PERIOD_LEVELS) });
+/** A column to group by: as it is, or, from page version 6 on, a date by one of its levels. */
+const groupEntrySchema = z.union([fieldSchema, leveledFieldSchema]);
+export type GroupEntry = z.output<typeof groupEntrySchema>;
+export const groupField = (entry: GroupEntry): string =>
+  typeof entry === "string" ? entry : entry.field;
+export const groupLevel = (entry: GroupEntry): PeriodLevel | null =>
+  typeof entry === "string" ? null : entry.level;
+
 /** The shape: what is done with the cached result before giving it to the widget (task 6). */
-const shapeWith = <T extends z.ZodType>(calculated: T) =>
+const shapeWith = <T extends z.ZodType, G extends z.ZodType>(calculated: T, grouped: G) =>
   z.strictObject({
     filters: z.array(filterSchema).max(50).optional(),
-    groupBy: z.array(fieldSchema).min(1).max(10).optional(),
+    groupBy: z.array(grouped).min(1).max(10).optional(),
     measures: z.array(measureSchema).min(1).max(50).optional(),
     calculated: z.array(calculated).min(1).max(MAX_CALCULATED).optional(),
     sort: z
@@ -434,8 +449,9 @@ const shapeWith = <T extends z.ZodType>(calculated: T) =>
       .strictObject({ count: z.number().int().min(1).max(100_000), rest: z.boolean() })
       .optional(),
   });
-const shapeV1Schema = shapeWith(calculatedV1Schema);
-const shapeSchema = shapeWith(calculatedSchema);
+const shapeV1Schema = shapeWith(calculatedV1Schema, fieldSchema);
+const shapeV3Schema = shapeWith(calculatedSchema, fieldSchema);
+const shapeSchema = shapeWith(calculatedSchema, groupEntrySchema);
 
 const compareV1Schema = z.strictObject({
   against: z.discriminatedUnion("kind", [
@@ -641,14 +657,27 @@ const pageWidgetV2Schema = pageWidgetV1Schema.extend({
 });
 const pageWidgetV3Schema = pageWidgetV2Schema.extend({
   /** From 3 on, a calculated field can be a formula. */
-  data: dataWith(shapeSchema, compareV1Schema).optional(),
+  data: dataWith(shapeV3Schema, compareV1Schema).optional(),
 });
 const pageWidgetV4Schema = pageWidgetV3Schema.extend({
   /** From 4 on, a comparison says how far the other period goes. */
-  data: dataWith(shapeSchema, compareV4Schema).optional(),
+  data: dataWith(shapeV3Schema, compareV4Schema).optional(),
 });
-export const pageWidgetSchema = pageWidgetV4Schema.extend({
+const pageWidgetV5Schema = pageWidgetV4Schema.extend({
+  /** From 5 on, a comparison says the unit of its points. */
+  data: dataWith(shapeV3Schema, compareSchema).optional(),
+});
+const pageWidgetV6Schema = pageWidgetV5Schema.extend({
+  /** From 6 on, a date can be grouped by a level. */
   data: dataWith(shapeSchema, compareSchema).optional(),
+});
+export const pageWidgetSchema = pageWidgetV6Schema.extend({
+  /**
+   * From 7 on, a control says which column of which dataset it filters (ADR 0325). It filters
+   * nothing by itself: the rules are in the widgets (`shape.filters`, `modelData.filters`). It is
+   * what the editor reads to write those rules in the widgets added afterwards.
+   */
+  filtersBy: z.strictObject({ dataset: nameSchema, column: fieldSchema }).optional(),
 });
 export type PageWidget = z.output<typeof pageWidgetSchema>;
 
@@ -681,9 +710,15 @@ export const pageV4Schema = pageV3Schema.extend({
   widgets: z.array(pageWidgetV4Schema).max(PAGE_MAX_WIDGETS),
 });
 export const pageV5Schema = pageV4Schema.extend({
+  widgets: z.array(pageWidgetV5Schema).max(PAGE_MAX_WIDGETS),
+});
+export const pageV6Schema = pageV5Schema.extend({
+  widgets: z.array(pageWidgetV6Schema).max(PAGE_MAX_WIDGETS),
+});
+export const pageV7Schema = pageV6Schema.extend({
   widgets: z.array(pageWidgetSchema).max(PAGE_MAX_WIDGETS),
 });
-export type Page = z.output<typeof pageV5Schema>;
+export type Page = z.output<typeof pageV7Schema>;
 
 /** A single granularity control passed to the dataset already declares the grouping unit.
  * Plain text parameters (even one whose value happens to be "week") do not. */
@@ -703,8 +738,16 @@ export function granularityVariable(
 
 export const pageDocument = defineDocument({
   kind: "page",
-  versions: { 1: pageV1Schema, 2: pageV2Schema, 3: pageV3Schema, 4: pageV4Schema, 5: pageV5Schema },
-  current: pageV5Schema,
+  versions: {
+    1: pageV1Schema,
+    2: pageV2Schema,
+    3: pageV3Schema,
+    4: pageV4Schema,
+    5: pageV5Schema,
+    6: pageV6Schema,
+    7: pageV7Schema,
+  },
+  current: pageV7Schema,
   // A version 1 page names no models. The rest of what is new in 2 is optional. 3 only adds one
   // class of calculated field and 4 one optional key: what was saved before is valid as is, and it
   // keeps comparing against the whole period.
@@ -714,6 +757,10 @@ export const pageDocument = defineDocument({
     3: (previous) => previous,
     // No saved data can tell a weekly series from sparse daily observations.
     4: (previous) => previous,
+    // 6 only adds one way of writing a grouping column: a plain name keeps grouping by it whole.
+    5: (previous) => previous,
+    // 7 only adds what a control says it filters: no rule or control saved before changes.
+    6: (previous) => previous,
   },
 });
 
@@ -1345,8 +1392,8 @@ function shapeOutputs(
     // With a repeated name the first one counts: the document is no longer valid.
     if (!fields.has(name)) fields.set(name, role);
   };
-  shape.groupBy?.forEach((f, i) => {
-    add(f, [...at, "groupBy", i], "dimension");
+  shape.groupBy?.forEach((entry, i) => {
+    add(groupField(entry), [...at, "groupBy", i], "dimension");
   });
   const usable = new Set<string>();
   shape.measures?.forEach((m, i) => {
@@ -1758,6 +1805,11 @@ export function checkPage(page: Page): PageProblem[] {
 
   page.widgets.forEach((w, i) => {
     const at: PropertyKey[] = ["widgets", i];
+    if (w.filtersBy && !Object.hasOwn(page.datasets, w.filtersBy.dataset)) {
+      out.push(
+        problem([...at, "filtersBy", "dataset"], "unknown_dataset", { name: w.filtersBy.dataset }),
+      );
+    }
     if (Object.keys(w.options).length > MAX_OPTION_KEYS) {
       out.push(problem([...at, "options"], "too_many", { maximum: MAX_OPTION_KEYS }));
     }

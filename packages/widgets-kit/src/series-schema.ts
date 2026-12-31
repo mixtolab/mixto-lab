@@ -201,3 +201,10 @@ export const SERIES_SIZE = {
   tablet: { min: { w: 4, h: 3 }, recommended: { w: 8, h: 3 } },
   desktop: { min: { w: 4, h: 3 }, recommended: { w: 6, h: 3 } },
 } as const;
+
+/** With its figures over and under it, a plot needs one more row to have the height of before. */
+export const FIGURES_SIZE = {
+  phone: { min: { w: 12, h: 3 }, recommended: { w: 12, h: 4 } },
+  tablet: { min: { w: 4, h: 3 }, recommended: { w: 8, h: 4 } },
+  desktop: { min: { w: 4, h: 3 }, recommended: { w: 6, h: 4 } },
+} as const;

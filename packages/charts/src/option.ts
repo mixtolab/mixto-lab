@@ -761,7 +761,10 @@ export function drawableOption(
   const placed =
     columns === undefined || !tones
       ? bound
-      : (inBarColumns(inColumns(bound, columns as PlotColumns, tones.ground)) as typeof bound);
+      : (inBarColumns(
+          inColumns(bound, columns as PlotColumns, tones.ground),
+          columns as PlotColumns,
+        ) as typeof bound);
   const tooltip = placed.tooltip as Record<string, unknown> | undefined;
   return {
     ...placed,

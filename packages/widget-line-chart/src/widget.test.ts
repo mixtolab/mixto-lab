@@ -88,12 +88,18 @@ const withColors = (examples: Examples): Examples => ({
 /** What a line made before version 6 keeps: its axis, and nothing drawn that it did not have. */
 const BEFORE_6 = {
   area: "none",
-  fromZero: false,
+  axisStart: "values",
   figures: "axis",
   headline: "none",
   differences: "none",
   smooth: false,
 };
+
+const before6 = ({ fromZero, ...options }: Record<string, unknown> = {}) => ({
+  ...BEFORE_6,
+  ...options,
+  ...(fromZero === true ? { axisStart: "zero" } : {}),
+});
 
 /** Version 6 takes every example of 5 as converted, and one with its figures in columns. */
 const withFigures = (examples: Examples): Examples => ({
@@ -104,7 +110,7 @@ const withFigures = (examples: Examples): Examples => ({
         name,
         {
           ...example,
-          parts: { ...example.parts, options: { ...BEFORE_6, ...example.parts.options } },
+          parts: { ...example.parts, options: before6(example.parts.options) },
         },
       ]),
     ),
@@ -181,7 +187,7 @@ describe("line-chart", () => {
     expect(optionsOf({ area: "stacked", fromZero: true, names: ["A"] })).toEqual({
       ...BEFORE_6,
       area: "stacked",
-      fromZero: true,
+      axisStart: "zero",
       names: ["A"],
     });
   });

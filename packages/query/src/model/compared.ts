@@ -9,7 +9,7 @@
  */
 import type { CommonType, SqlDialect } from "@mixto/connectors";
 import type { DataModelDateKind } from "@mixto/core/data-model";
-import { type PeriodPlan, planCalendar, planShift } from "../compare";
+import { ofWholeMonths, type PeriodPlan, pairedDays, planCalendar, planShift } from "../compare";
 import type { CalendarAlignment, ShiftRule } from "../compare-dates";
 import { addDays, type DateRange, dayNumber, isCalendarDate, rangeLength } from "../dates";
 import type { DayOf } from "./engine-context";
@@ -61,12 +61,9 @@ export interface ComparedPeriod {
   readonly near: ReadonlyMap<string, string>;
 }
 
-/** The levels made of whole months: there a month is compared whole, however many days it has. */
-const OF_MONTHS: ReadonlySet<string> = new Set(["month", "quarter", "year"]);
-
 /** Whether a cut of that level leaves out the days that are not compared with any. */
 export const dropsUnpaired = (level: ComparedLevel): boolean =>
-  level === null || !OF_MONTHS.has(level);
+  level === null || !ofWholeMonths(level);
 
 /**
  * The range of days the question asks for in the common date. It is needed with a start and an end.
@@ -155,30 +152,7 @@ export async function comparedPeriod(
   const days = empty ? [] : daysBetween(current.from, current.to);
   const plan = empty ? null : await planFor(prepared, current);
   const fetch = plan?.fetch ?? null;
-
-  const exact = new Map<string, string>();
-  const alone: string[] = [];
-  for (const day of days) {
-    const pair = plan?.pairOf(day) ?? null;
-    if (pair === null) alone.push(day);
-    else exact.set(pair, day);
-  }
-  const near = new Map(exact);
-  const left: string[] = [];
-  let last: string | null = null;
-  for (const day of fetch === null ? [] : daysBetween(fetch.from, fetch.to)) {
-    const pair = exact.get(day);
-    if (pair !== undefined) {
-      last = pair;
-      continue;
-    }
-    // With scattered pairs, the days in between are not part of the comparison.
-    if (plan?.only !== null) continue;
-    left.push(day);
-    // On shifting by months days are only left over at the end of one, after those that do have a
-    // pair.
-    if (last !== null) near.set(day, last);
-  }
+  const { exact, near, alone, left } = pairedDays(days, plan);
   return {
     current,
     fetch,

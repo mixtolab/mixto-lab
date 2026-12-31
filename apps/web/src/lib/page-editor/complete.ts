@@ -44,7 +44,9 @@ function branches(schema: unknown, root: Schema, depth = 0): Schema[] {
  */
 function fitting(candidates: Schema[], value: unknown, root: Schema): Schema[] {
   if (!isRecord(value)) return candidates;
-  const fit = candidates.filter((candidate) =>
+  // Where a value is a text or an object, an object already typed is not the text.
+  const objects = candidates.filter((c) => typeof c.type !== "string" || c.type === "object");
+  const fit = objects.filter((candidate) =>
     Object.entries(record(candidate.properties)).every(([key, property]) => {
       if (!Object.hasOwn(value, key)) return true;
       const options = branches(property, root);
@@ -53,7 +55,8 @@ function fitting(candidates: Schema[], value: unknown, root: Schema): Schema[] {
       return !closed || allowed.includes(value[key]);
     }),
   );
-  return fit.length > 0 ? fit : candidates;
+  if (fit.length > 0) return fit;
+  return objects.length > 0 ? objects : candidates;
 }
 
 interface Located {
@@ -128,7 +131,8 @@ function names(
   }
   const inColumns =
     (parent === "groupBy" && typeof last === "number") ||
-    (last === "field" && (path.includes("measures") || path.includes("filters")));
+    (last === "field" &&
+      (path.includes("measures") || path.includes("filters") || path.includes("groupBy")));
   const inOutput =
     (path.includes("slots") && typeof last === "number") ||
     (last === "field" && (path.includes("sort") || path.includes("options")));
@@ -139,7 +143,11 @@ function names(
   const made = [...list(shape.measures), ...list(shape.calculated)].map((m) =>
     String(record(m).name),
   );
-  return shape.measures || shape.groupBy ? [...list(shape.groupBy).map(String), ...made] : columns;
+  // A grouping column goes by its name, or by the `field` of one grouped by a level.
+  const grouped = list(shape.groupBy).map((entry) =>
+    String(typeof entry === "string" ? entry : record(entry).field),
+  );
+  return shape.measures || shape.groupBy ? [...grouped, ...made] : columns;
 }
 
 /** What can be typed where the cursor is. */

@@ -68,6 +68,24 @@ function namedTables(model: DataModel, measure: DataModelMeasure): string[] {
 }
 
 /**
+ * The tables whose rows a measure computes over: the ones it or the measures it uses name. A filter
+ * has to reach all of them. `null` if the model does not have that measure.
+ */
+export function dataModelMeasureRowTables(model: DataModel, measure: string): string[] | null {
+  const behind = measuresBehind(model, measure);
+  if (behind === null) return null;
+  const tables = [...behind.values()].flatMap((one) => {
+    if (!isFormulaMeasure(one)) return [one.table];
+    const named = namesIn(one.value.formula);
+    return [
+      ...named.tables.map((each) => each.name),
+      ...named.columns.flatMap(({ table }) => (table === undefined ? [] : [table])),
+    ];
+  });
+  return [...new Set(tables)].sort();
+}
+
+/**
  * The tables that a measure's value can depend on: the ones it or the measures it uses name, those
  * reached from them through the relationships (all of them, not only those marked as default), the
  * calendar and, if it can be an amount, the rates. `null` if the model does not have that measure.

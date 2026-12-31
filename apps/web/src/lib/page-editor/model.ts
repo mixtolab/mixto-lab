@@ -152,6 +152,8 @@ export interface EditorWidgetType {
   readonly writes: readonly PageVariableType[];
   /** What of it is configured on screen; `null` if so far only in the code. */
   readonly panel?: EditorPanel | null;
+  /** A control that returns variables to the page value (its `clear` event). */
+  readonly clears?: boolean;
   /** The JSON schema of its options: to autocomplete and for their starting values. */
   readonly optionSchema: unknown;
 }
@@ -164,6 +166,10 @@ export interface EditorParameter {
   readonly needsValue: boolean;
   /** The dataset brings a value for when the page says no other. */
   readonly hasDefault: boolean;
+  /** That value, so that the variable that feeds it can start with it. */
+  readonly default?: unknown;
+  /** The result column a period filters, when the dataset declares it (ADR 0176). */
+  readonly column?: string;
   readonly label: string | null;
   /** The options of an options parameter; empty for the others. */
   readonly choices: readonly { readonly value: string; readonly label: string | null }[];
@@ -205,6 +211,12 @@ export interface EditorModelField {
   readonly levelRequired: boolean;
   /** An amount in the currency of each row: it can be asked converted. */
   readonly money: boolean;
+  /**
+   * Of a metric: the dimensions that filter it, each with the dataset columns it is for that metric.
+   */
+  readonly cuts?: Readonly<
+    Record<string, readonly { readonly datasetId: string; readonly column: string }[]>
+  >;
 }
 
 export interface EditorModel {

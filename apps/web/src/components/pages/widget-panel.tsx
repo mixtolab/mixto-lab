@@ -21,6 +21,7 @@ import {
   comparedPeriod,
   comparisonOf,
   fieldsOf,
+  heightOf,
   isGrouped,
   levelIn,
   modelChoiceOf,
@@ -32,6 +33,7 @@ import {
   removeSeries,
   setComparison,
   setField,
+  setHeight,
   setModelField,
   setOption,
   setPlaceValue,
@@ -98,6 +100,7 @@ export function WidgetPanel({
   datasets,
   models,
   formatLocale,
+  sized,
   onChange,
   onClose,
   onCode,
@@ -110,6 +113,8 @@ export function WidgetPanel({
   datasets: readonly EditorDataset[];
   models: readonly EditorModel[];
   formatLocale: { data: string; space: string };
+  /** It takes the rows of the grid it is given: a filter or a sentence measures what it says. */
+  sized: boolean;
   onChange: Change;
   onClose: () => void;
   /** Goes to where the widget is written. */
@@ -139,6 +144,7 @@ export function WidgetPanel({
 
   const widget = widgetIn(document, id);
   if (widget === null) return null;
+  const height = heightOf(widget);
   const { Icon, tint } = categoryLook(type?.category ?? "");
   const name = type === null ? String(widget.type) : local(type.name);
   const editing: Editing | null = type && {
@@ -184,6 +190,17 @@ export function WidgetPanel({
             maximum={200}
             onChange={(title) => onChange(setTitle(document, id, title), "title")}
           />
+          {sized && type && height !== null ? (
+            <PanelSelect
+              label={t("height")}
+              value={String(height)}
+              options={heightsOf(type, height).map((rows) => ({
+                value: String(rows),
+                label: t("rows", { count: rows }),
+              }))}
+              onChange={(rows) => onChange(setHeight(document, id, Number(rows)))}
+            />
+          ) : null}
         </Section>
         {editing?.type.panel ? (
           <PanelSections editing={editing} opened={opened} />
@@ -198,6 +215,16 @@ export function WidgetPanel({
       </div>
     </section>
   );
+}
+
+/** The tallest that is offered: about two screens. */
+const MAX_ROWS = 16;
+
+/** From the smallest it can be drawn in, and the one it has even if it is out of there. */
+function heightsOf({ minSizes }: EditorWidgetType, now: number): number[] {
+  const least = Math.max(...Object.values(minSizes).map(({ h }) => h));
+  const offered = Array.from({ length: MAX_ROWS - least + 1 }, (_, index) => least + index);
+  return [...new Set([...offered, now])].sort((a, b) => a - b);
 }
 
 const sourceOf = <Source extends { readonly id: string }>(

@@ -7,6 +7,7 @@
  */
 import { chartScale } from "@mixto/core";
 import { FOLLOWS, GROUND } from "./declared";
+import { bottomOnly } from "./value-format";
 
 type Dict = Record<string, unknown>;
 
@@ -58,6 +59,23 @@ const scaleIn = (axis: Dict, { start, inset }: PlotColumns): Dict => ({
   nameTruncate: { maxWidth: Math.max(0, start - inset - SCALE_AIR), ellipsis: "…" },
 });
 
+/**
+ * Without a scale nobody would know that the plot does not start at zero: next to the first column
+ * goes the value at its bottom, and only that one.
+ */
+function bottomIn(axis: Dict): Dict {
+  const label = axis.axisLabel as Dict | undefined;
+  return {
+    ...axis,
+    show: true,
+    name: undefined,
+    axisLine: { show: false },
+    axisTick: { show: false },
+    splitLine: { show: false },
+    axisLabel: { ...label, verticalAlignMinLabel: "bottom", ...bottomOnly(label?.formatter) },
+  };
+}
+
 /** The option of the library with its plot in columns. */
 export function inColumns(option: Dict, columns: PlotColumns, ground: string): Dict {
   const { start, scale = false } = columns;
@@ -83,7 +101,7 @@ export function inColumns(option: Dict, columns: PlotColumns, ground: string): D
       boundaryGap: true,
       axisPointer: { show: true, type: "line", label: { show: false } },
     },
-    yAxis: scale ? scaleIn(values, columns) : { ...values, show: false },
+    yAxis: scale ? scaleIn(values, columns) : bottomIn(values),
     series: (option.series as readonly unknown[]).map((one) => between(one, ground)),
   };
 }

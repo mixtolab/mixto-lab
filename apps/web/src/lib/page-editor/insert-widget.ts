@@ -8,12 +8,12 @@ import {
   type DatasetColumnType,
   FIELD_AGGREGATIONS,
   PAGE_GRID_COLUMNS,
-  PAGE_NAME_PATTERN,
   type PageVariableType,
   pageDocument,
 } from "@mixto/core";
 import type { WrittenNumbers } from "@mixto/core/format";
-import { isRecord } from "./document";
+import { isRecord, nameFrom } from "./document";
+import { connectAdded, type FilterCatalog, filtersColumn, parameterDefault } from "./filters";
 import type {
   DocumentObject,
   EditorBox,
@@ -57,6 +57,17 @@ export interface WidgetChoice {
   readonly trend?: string | undefined;
   /** What was chosen of the widget options asked on adding, by their path. */
   readonly asked?: Readonly<Record<string, AskedValue>>;
+  /** The column a control without data of its own filters (a date range). */
+  readonly filters?: { readonly dataset: EditorDataset; readonly column: string } | undefined;
+}
+
+/**
+ * The column types a control without data of its own can be asked to filter: empty for the rest. It
+ * is asked of those that write a date, which have no options to take from a column.
+ */
+export function askedColumnTypes(type: EditorWidgetType): readonly DatasetColumnType[] {
+  if (type.category !== "controls" || type.data !== null) return [];
+  return type.writes.some((t) => t === "date" || t === "date_range") ? ["date", "datetime"] : [];
 }
 
 /** The periods the gallery knows how to compare against without asking anything else. */
@@ -194,19 +205,6 @@ export function missingSlots(type: EditorWidgetType, choice: WidgetChoice): read
 
 const record = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {});
 
-/** A valid document name from any text. */
-export function nameFrom(text: string, fallback: string): string {
-  const clean = text
-    .normalize("NFD")
-    .replace(/\p{Mark}/gu, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^[^a-z]+/, "")
-    .slice(0, 36)
-    .replace(/_+$/, "");
-  return PAGE_NAME_PATTERN.test(clean) ? clean : fallback;
-}
-
 export function unused(base: string, taken: ReadonlySet<string>): string {
   if (!taken.has(base)) return base;
   for (let n = 2; ; n += 1) {
@@ -222,7 +220,7 @@ interface Box {
   h: number;
 }
 
-const isBox = (value: unknown): value is Box =>
+export const isBox = (value: unknown): value is Box =>
   isRecord(value) && ["x", "y", "w", "h"].every((k) => typeof value[k] === "number");
 
 /**
@@ -324,15 +322,6 @@ function aliasOf(
   return alias;
 }
 
-/** The starting value of a variable created so that a parameter has something to be filled with. */
-function parameterDefault(parameter: EditorParameter): unknown {
-  if (parameter.type === "date_range") {
-    return { kind: "relative", preset: "last_days", days: 30, previous: false };
-  }
-  if (parameter.type === "date") return { kind: "relative", preset: "today" };
-  return null;
-}
-
 const isPeriod = (parameter: EditorParameter) =>
   parameter.type === "date" || parameter.type === "date_range";
 
@@ -365,10 +354,13 @@ function variableFor(
 export function pendingParameters(
   variables: unknown,
   dataset: EditorDataset,
+  /** Those a control of the page already fills (`suppliedParameters`). */
+  supplied: readonly string[] = [],
 ): readonly EditorParameter[] {
   const known = record(variables);
   return dataset.parameters.filter((parameter) => {
     if (!parameter.needsValue || isPeriod(parameter)) return false;
+    if (supplied.includes(parameter.name)) return false;
     const name = variableFor(known, parameter);
     const value = name === undefined ? null : record(known[name]).default;
     return value === null || value === undefined;
@@ -429,11 +421,11 @@ export function parameterVariable(
     };
     return name;
   }
-  if (value !== undefined) {
-    const known = record(variables[found]);
-    if (known.default === null || known.default === undefined) {
-      variables[found] = { ...known, default: value };
-    }
+  // One that a control added earlier writes starts empty: without a value the widget would fail.
+  const known = record(variables[found]);
+  const start = value ?? parameterDefault(parameter);
+  if (start !== null && (known.default === null || known.default === undefined)) {
+    variables[found] = { ...known, default: start };
   }
   return found;
 }
@@ -458,25 +450,77 @@ function parameterValues(
   return out;
 }
 
-/** The variable a control writes: one of a type it knows how to write, or a new one. */
+/** Types whose variable means the same wherever it is used: a page is looked at by one period. */
+const SHARED_TYPES: readonly string[] = ["date", "date_range", "comparison", "granularity"];
+
+/** The variables that the page's controls already write. */
+function writtenVariables(widgets: readonly unknown[]): ReadonlySet<string> {
+  return new Set(
+    widgets.flatMap((widget) => {
+      const { interactions } = record(widget);
+      return (Array.isArray(interactions) ? interactions : []).flatMap((one) => {
+        const { action, variable, from } = record(one);
+        return action === "set_variable" && from === undefined ? [String(variable)] : [];
+      });
+    }),
+  );
+}
+
+/**
+ * Of the types a control writes, the one that fits the column it filters: a number for a column of
+ * numbers, yes or no for one of those. Without a column, its first one.
+ */
+function writtenType(
+  writes: readonly PageVariableType[],
+  column: DatasetColumnType | undefined,
+): PageVariableType | undefined {
+  // A field variable asks for its candidates: the person types it.
+  const types = writes.filter((t) => t !== "field");
+  if (column === undefined) return types[0];
+  const exact = types.find(
+    (t) => (t === "number" || t === "boolean") && filtersColumn({ type: t }, column),
+  );
+  // For any other column, plain text: it is also what a text parameter asks for.
+  return exact ?? (types.includes("text") ? "text" : types[0]);
+}
+
+/**
+ * The variable a control writes. One already on the page serves if no other control writes it and it
+ * is of the same place: the period or the comparison, or the parameter of the same name as the
+ * column. Otherwise it is new: two controls never share a value without saying so.
+ */
 function controlVariable(
+  widgets: readonly unknown[],
   variables: Record<string, unknown>,
   writes: readonly PageVariableType[],
   base: string,
   label: string,
+  column: { readonly name: string; readonly type: DatasetColumnType } | undefined,
 ): string | null {
-  const found = Object.keys(variables).find((name) =>
-    (writes as readonly string[]).includes(String(record(variables[name]).type)),
-  );
-  if (found !== undefined) return found;
-  // A field variable asks for its candidates: the person types it.
-  const type = writes.find((t) => t !== "field");
+  const written = writtenVariables(widgets);
+  const type = writtenType(writes, column?.type);
+  const found = Object.keys(variables).find((name) => {
+    const variable = record(variables[name]);
+    const kind = String(variable.type);
+    if (written.has(name) || !(writes as readonly string[]).includes(kind)) return false;
+    if (column === undefined || SHARED_TYPES.includes(kind)) return true;
+    return name === nameFrom(column.name, "value") && filtersColumn(variable, column.type);
+  });
+  if (found !== undefined) {
+    // One created for a parameter has no name for the reader: the control gives it its own.
+    const variable = record(variables[found]);
+    if (label !== "" && variable.label === undefined) {
+      variables[found] = { ...variable, label: label.slice(0, 80) };
+    }
+    return found;
+  }
   if (type === undefined) return null;
   const name = unused(base, new Set(Object.keys(variables)));
+  const numeric = column !== undefined && filtersColumn({ type: "number" }, column.type);
   variables[name] = {
     type,
     ...(label === "" ? {} : { label: label.slice(0, 80) }),
-    ...(type === "list" ? { itemType: "text" } : {}),
+    ...(type === "list" ? { itemType: numeric ? "number" : "text" } : {}),
     default: null,
   };
   return name;
@@ -488,6 +532,46 @@ export const newMeasureName = (
   agg: Aggregation,
   taken: ReadonlySet<string>,
 ): string => unused(nameFrom(agg === "sum" ? column : `${agg}_${column}`, agg), taken);
+/**
+ * The comparison a new comparison variable starts with: the one the page's widgets already have, so
+ * that adding the control does not change any figure.
+ */
+function startingComparison(widgets: readonly unknown[]): unknown {
+  for (const widget of widgets) {
+    const against = record(record(record(record(widget).data).compare).against);
+    if (against.kind !== undefined && against.kind !== "measure" && against.kind !== "variable") {
+      return against;
+    }
+  }
+  return { kind: "previous_period" };
+}
+
+/** The column the control filters: the one asked, or that of its options. */
+function filteredColumn(choice: WidgetChoice) {
+  const dataset = choice.filters?.dataset ?? choice.dataset;
+  const name = choice.filters?.column ?? choice.fields.value?.[0]?.column;
+  const column = dataset?.columns.find((c) => c.name === name);
+  return dataset && column ? { dataset, column } : null;
+}
+
+/** Those that return variables to the page value return those of all its controls. */
+function clearingAll(
+  widgets: readonly unknown[],
+  types: readonly EditorWidgetType[],
+): readonly unknown[] {
+  const variables = [...writtenVariables(widgets)];
+  if (variables.length === 0) return widgets;
+  return widgets.map((widget) => {
+    const own = record(widget);
+    if (!types.some((t) => t.type === own.type && t.clears === true)) return widget;
+    const interactions = Array.isArray(own.interactions) ? own.interactions : [];
+    const others = interactions.filter((one) => record(one).action !== "clear_variables");
+    return {
+      ...own,
+      interactions: [...others, { on: "clear", action: "clear_variables", variables }],
+    };
+  });
+}
 
 function dataFor(
   type: EditorWidgetType,
@@ -659,6 +743,8 @@ export function addWidget(
   choice: WidgetChoice,
   /** Every installed type: to know which widgets of the page take others. */
   types: readonly EditorWidgetType[] = [],
+  /** What the person can use: with it, what is added gets connected to the page's filters. */
+  catalog: Pick<FilterCatalog, "datasets" | "models"> = { datasets: [], models: [] },
 ): DocumentObject {
   const next: DocumentObject = structuredClone(document);
   const widgets = Array.isArray(next.widgets) ? next.widgets : [];
@@ -692,10 +778,24 @@ export function addWidget(
     Object.values(asked.picks).some((list) => list.length > 0)
       ? modelDataFor(type, asked, aliasOf(models, asked.model, "model"))
       : null;
-  const variable =
-    type.category === "controls" && type.writes.length > 0
-      ? controlVariable(variables, type.writes, id, title)
-      : null;
+  const isControl = type.category === "controls" && type.writes.length > 0;
+  const filtered = isControl ? filteredColumn(choice) : null;
+  const variable = isControl
+    ? controlVariable(widgets, variables, type.writes, id, title, filtered?.column)
+    : null;
+  if (variable !== null) {
+    const declared = record(variables[variable]);
+    if (declared.type === "comparison" && declared.default === null) {
+      variables[variable] = { ...declared, default: startingComparison(widgets) };
+    }
+  }
+  const filtersBy =
+    variable === null || filtered === null
+      ? null
+      : {
+          dataset: aliasOf(datasets, filtered.dataset, "data"),
+          column: filtered.column.name,
+        };
   widgets.push({
     id,
     type: type.type,
@@ -704,6 +804,7 @@ export function addWidget(
     layout: layoutFor(widgets, type, filterRowFor(widgets, type, types)),
     ...(data === null ? {} : { data }),
     ...(modelData === null ? {} : { modelData }),
+    ...(filtersBy === null ? {} : { filtersBy }),
     options: {
       ...starterOptions(type.optionSchema, title === "" ? choice.typeName : title),
       ...askedOptions(type, choice, data),
@@ -713,12 +814,18 @@ export function addWidget(
       : { interactions: [{ on: "change", action: "set_variable", variable }] }),
   });
   next.datasets = datasets;
-  if (modelData !== null) {
+  if (modelData !== null || filtersBy !== null) {
     next.models = models;
-    // Asking a model belongs to today's version; an earlier page is already one of it.
+    // Asking a model or saying what a control filters belong to today's version; an earlier page is
+    // already one of it.
     next.schemaVersion = pageDocument.currentVersion;
   }
   next.variables = variables;
-  next.widgets = widgets;
-  return next;
+  next.widgets = clearingAll(widgets, types);
+  return connectAdded(next, id, {
+    datasets: [choice.dataset, choice.filters?.dataset, ...catalog.datasets].flatMap(
+      (d) => d ?? [],
+    ),
+    models: catalog.models,
+  });
 }

@@ -41,6 +41,8 @@ skipped out of order.
   and have no axis beside them.
 - **Whoever looks may move the level** if the page allows it, choose a column or a part, open a month
   or a week into its days, and go against another thing. None of it is saved.
+- **It asks for four rows**, as the line chart does: with its figures over and under them the bars
+  need one more to be as tall as before.
 - **Version 3 of the type.** One made before keeps its axis, its colors and its bars: the conversion
   writes what it had. A test asks for the same drawing before and after for each kind.
 

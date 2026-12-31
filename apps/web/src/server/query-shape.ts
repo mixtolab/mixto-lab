@@ -406,6 +406,7 @@ async function contextFor(
   return {
     timezone: settings.timezone,
     locale: settings.locale,
+    weekStart: settings.weekStart,
     variables: request.variables,
     formulas: {
       today: request.today ?? calendarDateIn(settings.timezone, deps.now?.() ?? new Date()),

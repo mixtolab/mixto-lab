@@ -50,7 +50,13 @@ export { DIFFERENCES, HEADLINES, MAX_SERIES, MEASURES };
 
 /** Without fill, each filled down to zero, or stacked: each one over the previous one. */
 export const AREAS = ["none", "filled", "stacked"] as const;
-export type Area = (typeof AREAS)[number];
+/** Since version 6, on its own it is only filled over a zero (`axis-start.ts`). */
+export const FILLS = ["auto", ...AREAS] as const;
+export type Area = (typeof FILLS)[number];
+
+/** Where the value axis starts: at zero, close to the values, or what lets them be seen. */
+export const AXIS_STARTS = ["auto", "zero", "values"] as const;
+export type AxisStart = (typeof AXIS_STARTS)[number];
 
 /** Where the figures go: in a table, each one over its point, on an axis at the side, or both. */
 export const FIGURES = ["columns", "axis", "both", "none"] as const;
@@ -73,7 +79,7 @@ export interface LineOptions {
   readonly colors: readonly (Accent | undefined)[];
   /** Write each line's last value at its end. */
   readonly endValues: boolean;
-  readonly fromZero: boolean;
+  readonly axisStart: AxisStart;
   readonly figures: Figures;
   readonly headline: Headline;
   readonly measures: Measures;
@@ -109,7 +115,7 @@ function readStyles(options: unknown): (SeriesTone | undefined)[] {
 
 export function readOptions(options: unknown): LineOptions {
   return {
-    area: choice(AREAS, option(options, "area"), "filled"),
+    area: choice(FILLS, option(options, "area"), "auto"),
     names: readNames(options, "names"),
     showLegend: flag(option(options, "showLegend"), true),
     showPeriods: flag(option(options, "showPeriods"), true),
@@ -119,7 +125,7 @@ export function readOptions(options: unknown): LineOptions {
     styles: readStyles(options),
     colors: readColors(options, "colors"),
     endValues: flag(option(options, "endValues"), true),
-    fromZero: flag(option(options, "fromZero"), true),
+    axisStart: choice(AXIS_STARTS, option(options, "axisStart"), "auto"),
     figures: choice(FIGURES, option(options, "figures"), "columns"),
     headline: choice(HEADLINES, option(options, "headline"), "total"),
     measures: choice(MEASURES, option(options, "measures"), "together"),

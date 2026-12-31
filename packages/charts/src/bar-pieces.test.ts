@@ -205,6 +205,12 @@ describe("a scale beside the columns", () => {
     expect(scaled.top).toBeGreaterThan(bare.top);
   });
 
+  it("without one nothing is written, also with bars under zero", () => {
+    const { chart, handle } = open(option([{ data: [12, -31, 20, 47] }]));
+    expect(svgOf(chart)).not.toContain("<text");
+    handle.dispose();
+  });
+
   it("has room for what it is called, over it", () => {
     const columns = { start: START, inset: 16, scale: true };
     const yAxis = { type: "value", name: "Trips", nameLocation: "middle" };

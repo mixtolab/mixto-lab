@@ -36,6 +36,12 @@ export interface ColumnsChart {
   getModel(): {
     get(key: string): unknown;
     eachSeriesByType(type: "line", each: (series: LineSeries) => void): void;
+    getComponent(
+      type: "yAxis",
+    ):
+      | { readonly axis?: { readonly scale: { getExtent(): readonly number[] } } }
+      | null
+      | undefined;
   };
   getViewOfSeriesModel(series: LineSeries): {
     readonly group: { traverse(each: (piece: LinePiece) => void): void };
@@ -126,7 +132,7 @@ export function namePlaces(
 ): number[] {
   const order = lines.map((_, index) => index).sort((a, b) => yOf(lines, a) - yOf(lines, b));
   const places = lines.map(() => 0);
-  let floor = Number.POSITIVE_INFINITY;
+  let floor = height;
   for (const [rank, index] of [...order.entries()].reverse()) {
     const y = yOf(lines, index);
     const over = Math.min(y - NAME_GAP - size, floor - size);
@@ -166,7 +172,16 @@ export function levelEnds(chart: ColumnsChart, drawing: Drawing) {
     }
     const { stretches, names } = readLines(chart, columns);
     const height = chart.getHeight();
-    const now = JSON.stringify([columns, stretches, names, height, look.font, look.ground]);
+    const startsAtZero = chart.getModel().getComponent("yAxis")?.axis?.scale.getExtent()[0] === 0;
+    const now = JSON.stringify([
+      columns,
+      stretches,
+      names,
+      height,
+      startsAtZero,
+      look.font,
+      look.ground,
+    ]);
     if (now === before) return;
     clear();
     before = now;
@@ -174,7 +189,9 @@ export function levelEnds(chart: ColumnsChart, drawing: Drawing) {
       if (fill) pieces.push(under({ from, to, y, floor: fill.floor }, fill.style, z));
       pieces.push(level({ from, to, y }, stroke, z));
     }
-    const places = namePlaces(names, look.font.size, height);
+    // At the very bottom goes the value the plot starts at, if it is not zero.
+    const taken = startsAtZero ? 0 : look.font.size + NAME_GAP;
+    const places = namePlaces(names, look.font.size, height - taken);
     names.forEach(({ text, stroke }, index) => {
       pieces.push(
         words(text, {

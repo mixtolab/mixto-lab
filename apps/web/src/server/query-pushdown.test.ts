@@ -25,6 +25,7 @@ import {
   type Actor,
   createLogger,
   createSecretBox,
+  groupField,
   OWNER_ROLE,
   type PageShape,
   plainColumn,
@@ -352,7 +353,7 @@ const causeOf = async (actor: Actor, shape: ShapeRequest, extra: Extra = {}) => 
 const grouped = (shape: PageShape): ShapeRequest => ({
   shape,
   slots: {
-    x: [...(shape.groupBy ?? [])],
+    x: [...(shape.groupBy?.map(groupField) ?? [])],
     y: [
       ...(shape.measures ?? []).map((m) => m.name),
       ...(shape.calculated ?? []).map((c) => c.name),
@@ -391,6 +392,37 @@ describe("la fuente da lo mismo que el motor sobre todas las filas", () => {
   it("todas las cuentas sin agrupar", async () => {
     await same(ana, grouped({ measures: EVERY_MEASURE }));
   });
+
+  it("una fecha agrupada por nivel, también en la copia guardada (ADR 0332)", async () => {
+    const measures: PageShape["measures"] = [
+      { name: "filas", agg: "count_rows" },
+      { name: "venta", agg: "sum", field: "monto" },
+    ];
+    // A date, an instant and a time without a zone, with dates the connector delivers empty.
+    for (const field of ["dia", "momento", "hora"]) {
+      for (const level of ["week", "month"] as const) {
+        const result = await same(
+          ana,
+          grouped({
+            groupBy: [{ field, level }],
+            measures,
+            sort: [{ field, direction: "asc" }],
+          }),
+        );
+        expect(result.rows.length).toBeGreaterThan(2);
+      }
+    }
+    // Only the first groups are asked of the copy.
+    await same(
+      ana,
+      grouped({
+        groupBy: ["sku", { field: "dia", level: "month" }],
+        measures,
+        sort: [{ field: "venta", direction: "desc" }],
+        limit: { count: 5, rest: false },
+      }),
+    );
+  }, 120_000);
 
   it("todas las cuentas por zona, con mayúsculas, tildes y nulos", async () => {
     const result = await same(ana, grouped({ groupBy: ["zona"], measures: EVERY_MEASURE }));

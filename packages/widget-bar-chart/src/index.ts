@@ -23,6 +23,7 @@ import {
   AXIS_SLOT,
   COLOR_VALUE_LABELS,
   COLORS,
+  FIGURES_SIZE,
   FORM_FIELDS,
   FORMAT_VALUE_LABELS,
   MARK_OPTION_LABELS,
@@ -130,6 +131,7 @@ const UPRIGHT = [TABLE, { option: "horizontal", is: false }] as const;
  */
 const v3: WidgetVersion = {
   ...v2,
+  size: FIGURES_SIZE,
   data: { ...v1.data, compare: true },
   options: OPTIONS_V2.extend({
     styles: z.array(z.enum(SERIES_TONES)).max(MAX_SERIES).default([]),

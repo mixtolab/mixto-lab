@@ -44,7 +44,11 @@ export function timeReader(timezone: string): (value: string) => TimePoint | nul
     if (!match) return null;
     const [, date = "", text = "", digits = "", zulu] = match;
     if (!isCalendarDate(date)) return null;
-    const fraction = digits.replace(/0+$/, "");
+    // By hand and not with `/0+$/`, as in `source-kit`: with many zeros followed by another digit
+    // that expression takes the square of the length.
+    let end = digits.length;
+    while (end > 0 && digits[end - 1] === "0") end -= 1;
+    const fraction = digits.slice(0, end);
     const time = (clockText: string) => (fraction === "" ? clockText : `${clockText}.${fraction}`);
     if (zulu === undefined) {
       const dayStart = text === "00:00:00" && fraction === "";
