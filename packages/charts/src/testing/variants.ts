@@ -212,6 +212,20 @@ export const VARIANTS: ReadonlyArray<readonly [string, ChartOption]> = [
     }),
   ],
   [
+    "bars under a goal that goes over all of them",
+    {
+      ...cartesian,
+      series: [
+        {
+          type: "bar",
+          name: "North",
+          data: [3, 5, 4, 6, 2],
+          pieces: { against: [9, 40, 9, 9, null], kind: "goal", bad: true },
+        },
+      ],
+    },
+  ],
+  [
     "un eje de tiempo",
     {
       tooltip: { trigger: "axis", transitionDuration: 0 },

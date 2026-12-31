@@ -8,7 +8,6 @@
  */
 import { barAmount, DOWN, UP } from "./bar-ends";
 import { PLOT_TOP, type PlotColumns } from "./columns";
-import { UNSPOKEN } from "./declared";
 import { endsOf } from "./reach";
 
 type Dict = Record<string, unknown>;
@@ -131,27 +130,6 @@ export function drawPieces(
 /** Whether some bar is measured against something: then something goes around it. */
 export const hasPieces = (option: Dict): boolean =>
   Array.isArray(option.series) && option.series.some((one) => isDict(one) && isDict(one[PIECES]));
-
-/** What the bars are measured against is always in view, also when it is over all of them. */
-export function levelsInView(series: readonly Dict[]): Dict[] {
-  return series.flatMap((one): Dict[] => {
-    const { against } = (one[PIECES] as Resolved | undefined) ?? {};
-    const data = against?.flatMap((value, at) => (value === null ? [] : [[at, value]])) ?? [];
-    return data.length === 0
-      ? []
-      : [
-          {
-            type: "scatter",
-            data,
-            symbolSize: 0,
-            silent: true,
-            animation: false,
-            [UNSPOKEN]: true,
-            ...(one.yAxisIndex === undefined ? {} : { yAxisIndex: one.yAxisIndex }),
-          },
-        ];
-  });
-}
 
 /**
  * The option of a plot with columns when what it draws are bars: they take all its height.

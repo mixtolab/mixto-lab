@@ -52,9 +52,11 @@ skipped out of order.
 - **Version 3 of the type.** One made before keeps its axis, its colors and its bars: the conversion
   writes what it had. A test asks for the same drawing before and after for each kind.
 
-What is over and what is missing is drawn by the chart layer (`pieces`), which also lets an axis be
-told how far to go (`reach`). The figures, the headline and the columns are shared with the line
-chart in `widgets-kit`; what a bar goes against is in the bar.
+What is over and what is missing is drawn by the chart layer (`pieces`), which also lets an axis be told how
+far to go (`reach`). An axis reaches a goal over its data because the layer adds it as points that are not
+painted (`in-view.ts`); their part of the library is loaded with the chart (ADR 0350). The figures, the
+headline and the columns are shared with the line chart in `widgets-kit`; what a bar goes against is in the
+bar.
 
 ## Consequences
 

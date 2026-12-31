@@ -8,7 +8,7 @@
  * another file.
  */
 import type { AxisMark, FormatReason, Formatter, ValueFormat } from "@mixto/core";
-import { REST, type Rest, UNSPOKEN } from "./declared";
+import { REST, type Rest } from "./declared";
 import type { ChartOption, LabelShows } from "./option";
 import { SHARE_SHAPE, shownShare } from "./share";
 import { calendarOption } from "./time-scale";
@@ -626,47 +626,8 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
       ...dict(option.axisPointer),
       label: { ...dict(dict(option.axisPointer).label), formatter: pointer },
     },
-    series: [...option.series.map(bindSeries), ...goalsInView(option)],
+    series: option.series.map(bindSeries),
   };
-}
-
-/**
- * The library makes an axis as long as its data, and a goal over the largest value was not seen
- * (ADR 0336). Each line a person put goes too as a point that is not painted, at the first category:
- * the axis reaches it.
- */
-function goalsInView(option: ChartOption): Dict[] {
-  const [across, up] = [option.xAxis, option.yAxis].map((axis) => [axis].flat().map(dict));
-  /** Only an axis of values is as long as its data: a mark on a category is already on it. */
-  const ofValues = (axes: Dict[] | undefined, index: unknown) =>
-    axes?.[typeof index === "number" ? index : 0]?.type === "value";
-  return option.series.flatMap((series) => {
-    const items = dict(series.markLine).data;
-    const [first] = Array.isArray(series.data) ? series.data : [];
-    if (first === undefined || !Array.isArray(items)) return [];
-    const start = isDict(first) ? first.value : first;
-    return items.flatMap((item: unknown) => {
-      if (!isDict(item) || item.valueIs !== "entered") return [];
-      const lies = item.xAxis !== undefined;
-      const goal = lies ? item.xAxis : item.yAxis;
-      if (typeof goal !== "number") return [];
-      if (!(lies ? ofValues(across, series.xAxisIndex) : ofValues(up, series.yAxisIndex)))
-        return [];
-      const other = Array.isArray(start) ? start[lies ? 1 : 0] : 0;
-      return [
-        {
-          type: "scatter",
-          data: [lies ? [goal, other] : [other, goal]],
-          symbolSize: 0,
-          silent: true,
-          tooltip: { show: false },
-          ...(series.xAxisIndex === undefined ? {} : { xAxisIndex: series.xAxisIndex }),
-          ...(series.yAxisIndex === undefined ? {} : { yAxisIndex: series.yAxisIndex }),
-          [UNSPOKEN]: true,
-        },
-      ];
-    });
-  });
 }
 
 /** The names of an axis already cut to their room, by their place on it (`category-labels.ts`). */

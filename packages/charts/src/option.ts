@@ -12,10 +12,11 @@ import {
   TIME_STYLES,
   VALUE_FORMAT_KINDS,
 } from "@mixto/core";
-import { type BarPieces, drawPieces, inBarColumns, levelsInView, PIECE_KINDS } from "./bar-pieces";
+import { type BarPieces, drawPieces, inBarColumns, PIECE_KINDS } from "./bar-pieces";
 import { barsLie } from "./bar-shape";
 import { inColumns, type PlotColumns } from "./columns";
 import { AREA_STRENGTHS, type DeclaredTones, drawDeclared, LINE_WEIGHTS } from "./declared";
+import { addedInView } from "./in-view";
 import { marginsProblem } from "./margins";
 import { isRow } from "./pick";
 import { isReach, reached } from "./reach";
@@ -777,7 +778,7 @@ export function drawableOption(
         : drawDeclared(one)),
     })),
   };
-  bound.series.push(...levelsInView(bound.series));
+  bound.series.push(...addedInView(option));
   const placed =
     columns === undefined || !tones
       ? bound

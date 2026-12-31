@@ -7,9 +7,9 @@ import { chartTheme, factoryTheme } from "@mixto/core";
 import { registerAllModules } from "../all-modules";
 import { loadModules, modulesOf } from "../modules";
 import { openChart } from "../open";
-import { SVG_SURFACE, svgOf } from "./draw";
 import { FIXTURES } from "./fixtures";
 import { MARKED } from "./marked-values";
+import { SVG_SURFACE, svgOf } from "./svg";
 import { VARIANTS } from "./variants";
 
 export const OPTIONS = [...Object.entries(FIXTURES), ...VARIANTS];
