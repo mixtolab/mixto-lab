@@ -49,12 +49,13 @@ export default function ControlDateRange(props: WidgetViewProps<ReactNode>) {
   if (variable === null || !writesType(variable, ["date_range"])) {
     return <p className="m-0 text-caption text-muted-foreground">{t("unbound")}</p>;
   }
-  const { locale, weekStart, timeZone } = format.environment;
+  const { locale, words, weekStart, timeZone } = format.environment;
   const summary =
     variable.value === null
       ? { title: t("nothing"), detail: null }
       : periodSummary(variable.value, t, write.of, {
           locale,
+          words,
           weekStart,
           today: todayIn(timeZone),
         });
@@ -96,7 +97,7 @@ export function RangePanel({
   const t = useTranslations("widgets.controls");
   const chosen = readOptions(options);
   const write = useMemo(() => writers(format), [format]);
-  const { locale, weekStart, timeZone } = format.environment;
+  const { locale, words, weekStart, timeZone } = format.environment;
   const today = useMemo(() => todayIn(timeZone), [timeZone]);
   const variable = boundVariable(interactions);
   const [days, setDays] = useState(() => fixedDays(variable?.value ?? null));
@@ -155,6 +156,7 @@ export function RangePanel({
         >
           <Calendar
             locale={locale}
+            words={words}
             weekStart={weekStart}
             today={today}
             from={days.from}

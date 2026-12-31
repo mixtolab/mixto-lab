@@ -4,7 +4,7 @@
  * rows go in columns takes them from here, so that the same rows are never called two ways.
  */
 import { type CalendarWriter, calendarWriter } from "@mixto/core/calendar";
-import type { FormatEnvironment } from "@mixto/core/format";
+import type { WrittenIn } from "@mixto/core/format";
 import type { WidgetResult } from "@mixto/widgets";
 import { type ColumnGroup, canGather, dayByDay } from "./columns";
 import { type ColumnsTried, headsOf, type Measure } from "./figures";
@@ -56,13 +56,13 @@ const monthsOver = (calendar: CalendarWriter, from: string, to: string) =>
   calendar.months(from, to).replace(/\.$/, "");
 
 /** The heads of the rows: a date that starts a month is that month, and so is that of a year. */
-function headsIn(axis: Measure, write: Writers, locale: string) {
+function headsIn(axis: Measure, write: Writers, writtenIn: WrittenIn) {
   const each = axis.values.map((_, at) => ({ from: at, to: at }));
   const starts = axis.column?.type === "date" ? startsOf(axis.values) : null;
   if (starts === null) {
-    return headsOf({ keys: axis.values, axis: axis.column }, each, write, locale);
+    return headsOf({ keys: axis.values, axis: axis.column }, each, write, writtenIn);
   }
-  const calendar = calendarWriter(locale);
+  const calendar = calendarWriter(writtenIn);
   const days = axis.values.map(String);
   const years = days.map(calendar.year);
   if (starts === "year") {
@@ -86,10 +86,10 @@ export const namesIn = (
   axis: Measure,
   restName: string,
   write: Writers,
-  locale: string,
+  writtenIn: WrittenIn,
 ): readonly string[] => {
   const days = axis.column?.type === "date" && startsOf(axis.values) === null;
-  return headsIn(axis, write, locale).heads.map(({ full }, row) => {
+  return headsIn(axis, write, writtenIn).heads.map(({ full }, row) => {
     if (row === main.restRow) return restName;
     const key = axis.values[row];
     // On its own a day says its month too: it has no other beside it.
@@ -102,7 +102,7 @@ export function spanIn(
   axis: Measure,
   { from, to }: ColumnGroup,
   write: Writers,
-  locale: string,
+  writtenIn: WrittenIn,
 ): string | null {
   const [first, last] = [axis.values[from], axis.values[to]];
   if (axis.column?.type !== "date" || typeof first !== "string" || typeof last !== "string") {
@@ -110,7 +110,7 @@ export function spanIn(
   }
   const starts = startsOf(axis.values);
   if (starts === null) return write.range(first, last);
-  const { months, year } = calendarWriter(locale);
+  const { months, year } = calendarWriter(writtenIn);
   const oneYear = year(first) === year(last);
   if (starts === "year") return oneYear ? year(first) : `${year(first)}–${year(last)}`;
   if (oneYear) return `${months(first, last)} ${year(first)}`;
@@ -123,44 +123,46 @@ export function columnsIn(
   axis: Measure,
   restName: string,
   room: PlotRoom,
-  { locale, weekStart }: Pick<FormatEnvironment, "locale"> & { readonly weekStart: number },
+  environment: Exclude<WrittenIn, string> & { readonly weekStart: number },
   write: Writers,
 ): readonly TriedLevel[] {
   const daily = dayByDay(axis.values);
-  const calendar = calendarWriter(locale);
+  const calendar = calendarWriter(environment);
   const day = (row: number) => String(axis.values[row]);
   const oneYear = daily && day(0).slice(0, 4) === day(axis.values.length - 1).slice(0, 4);
   // With the narrowest names at the side: how many lines a head takes is only known up to there.
   const each = (room.width - (room.names[1] ?? 0)) / Math.max(1, axis.values.length);
   // A column is of all the measures: with one that cannot be gathered, none is.
   const gathers = main.columns.every((column) => column.role !== "measure" || canGather(column));
-  return levelsOf(axis.values, gathers, weekStart).map(({ level, groups }): TriedLevel => {
-    if (level === "row") {
-      const said = headsIn(axis, write, locale);
-      if (axis.column?.type === "date") return { level, groups, ...said };
-      const heads = said.heads.map((head, row): PlotHead => {
-        const text = row === main.restRow ? restName : head.text;
-        return { text, full: text, breaks: true };
+  return levelsOf(axis.values, gathers, environment.weekStart).map(
+    ({ level, groups }): TriedLevel => {
+      if (level === "row") {
+        const said = headsIn(axis, write, environment);
+        if (axis.column?.type === "date") return { level, groups, ...said };
+        const heads = said.heads.map((head, row): PlotHead => {
+          const text = row === main.restRow ? restName : head.text;
+          return { text, full: text, breaks: true };
+        });
+        const needs = heads.map(({ text }) => nameNeeds(text, each, room.widthOf));
+        return { level, groups, corner: null, heads, needs };
+      }
+      const heads = groups.map(({ from, to }): PlotHead => {
+        const [start, end] = [day(from), day(to)];
+        const full = calendar.range(start, end, true);
+        const months = monthsOver(calendar, start, end);
+        const numbers =
+          from === to
+            ? calendar.dayNumber(start)
+            : `${calendar.dayNumber(start)}–${calendar.dayNumber(end)}`;
+        if (level === "week") return { text: numbers, under: months, full };
+        // A month that is not whole says up to where it goes.
+        if (!wholeMonth(start, end)) return { text: months, under: numbers, full };
+        const year = oneYear ? undefined : calendar.year(start);
+        return { text: months, under: year, full: calendar.month(start) };
       });
-      const needs = heads.map(({ text }) => nameNeeds(text, each, room.widthOf));
-      return { level, groups, corner: null, heads, needs };
-    }
-    const heads = groups.map(({ from, to }): PlotHead => {
-      const [start, end] = [day(from), day(to)];
-      const full = calendar.range(start, end, true);
-      const months = monthsOver(calendar, start, end);
-      const numbers =
-        from === to
-          ? calendar.dayNumber(start)
-          : `${calendar.dayNumber(start)}–${calendar.dayNumber(end)}`;
-      if (level === "week") return { text: numbers, under: months, full };
-      // A month that is not whole says up to where it goes.
-      if (!wholeMonth(start, end)) return { text: months, under: numbers, full };
-      const year = oneYear ? undefined : calendar.year(start);
-      return { text: months, under: year, full: calendar.month(start) };
-    });
-    return { level, groups, heads, corner: oneYear ? calendar.year(day(0)) : null };
-  });
+      return { level, groups, heads, corner: oneYear ? calendar.year(day(0)) : null };
+    },
+  );
 }
 
 /** What each column is measured against, as it is drawn. */

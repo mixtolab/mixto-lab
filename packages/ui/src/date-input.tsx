@@ -30,8 +30,10 @@ export interface DateInputLabels extends CalendarLabels {
 }
 
 export type DateInputProps = Omit<ComponentProps<"input">, "type" | "size" | "style"> & {
-  /** How the date is written and months and days are named: the workspace format (ADR 0229). */
+  /** How the date is written: the workspace format (ADR 0229). */
   locale: string;
+  /** The language months and days are named in, if it is another one (ADR 0372). */
+  words?: string | undefined;
   /** The day the week starts, from 1 (Monday) to 7 (Sunday). */
   weekStart: number;
   labels: DateInputLabels;
@@ -50,6 +52,7 @@ export function DateInput({
   min,
   max,
   locale,
+  words,
   weekStart,
   labels,
   today,
@@ -78,7 +81,7 @@ export function DateInput({
     if (next) setDialogName(popupName(button.current, ariaLabel));
     setOpen(next);
   };
-  const writer = useMemo(() => calendarWriter(locale), [locale]);
+  const writer = useMemo(() => calendarWriter({ locale, words }), [locale, words]);
   const low = typeof min === "string" ? min : undefined;
   const high = typeof max === "string" ? max : undefined;
   const shown = isDay(chosen) ? writer.date(chosen) : (placeholder ?? "");
@@ -147,6 +150,7 @@ export function DateInput({
           >
             <Calendar
               locale={locale}
+              words={words}
               weekStart={weekStart}
               labels={labels}
               from={chosen}

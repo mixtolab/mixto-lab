@@ -23,15 +23,6 @@ export function dataLocale(space: { locale: string; formatLocale: string | null 
   return space.formatLocale ?? space.locale;
 }
 
-/**
- * That of the app screens: the screen language, with the workspace region when it is of that same
- * language. That way a sentence and the date it carries do not come out in different languages.
- */
-export function screenLocale(uiLocale: string, formatLocale: string | null): string {
-  if (formatLocale === null) return uiLocale;
-  return new Intl.Locale(formatLocale).language === uiLocale ? formatLocale : uiLocale;
-}
-
 export interface AppFormat {
   /** A date and time. */
   dateTime(value: Date | string, dateStyle: DateStyle, timeStyle: TimeStyle): string;
