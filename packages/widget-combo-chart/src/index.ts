@@ -13,6 +13,8 @@ import {
   MARK_OPTION_LABELS,
   MARK_OPTIONS,
   MARK_VALUE_LABELS,
+  MARKS_PANEL,
+  MARKS_SECTION,
   measuresSlot,
   NAMES,
   SERIES_SIZE,
@@ -119,6 +121,37 @@ export const widget: WidgetDefinition = {
       ...v1,
       options: OPTIONS.extend({ smooth: z.boolean().default(true) }),
       optionLabels: { ...v1.optionLabels, smooth: SMOOTH_LABEL },
+      panel: {
+        sections: [
+          { label: t("Apariencia", "Appearance"), options: ["smooth", "stacked", "showLegend"] },
+          {
+            label: t("Eje de la izquierda (barras)", "Left axis (bars)"),
+            options: ["leftFormat", "leftDecimals", "leftAbbreviate"],
+          },
+          {
+            label: t("Eje de la derecha (líneas)", "Right axis (lines)"),
+            options: ["rightFormat", "rightDecimals", "rightAbbreviate"],
+          },
+          MARKS_SECTION,
+        ],
+        code: ["barNames", "lineNames"],
+        labels: {
+          ...MARKS_PANEL.labels,
+          showLegend: t("Leyenda", "Legend"),
+          barNames: t("nombre de cada barra", "name of each bar"),
+          lineNames: t("nombre de cada línea", "name of each line"),
+          ...Object.fromEntries(
+            SIDES.flatMap(([side]) => [
+              [`${side}Format`, t("Formato", "Format")],
+              [`${side}Decimals`, t("Decimales", "Decimals")],
+              [`${side}Abbreviate`, t("Abreviar los valores", "Abbreviate the values")],
+            ]),
+          ),
+        },
+        add: MARKS_PANEL.add,
+        when: MARKS_PANEL.when,
+        slotValues: MARKS_PANEL.slotValues,
+      },
     },
   },
   // One made before keeps its straight lines.

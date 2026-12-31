@@ -378,6 +378,7 @@ const panelSchema = z.strictObject({
     .max(WIDGET_MAX_PANEL_OPTIONS),
   labels: z.record(optionPathSchema, localizedSchema).optional(),
   add: z.record(optionPathSchema, localizedSchema).optional(),
+  code: z.array(optionPathSchema).max(WIDGET_MAX_PANEL_OPTIONS).optional(),
   compared: z.array(optionPathSchema).max(WIDGET_MAX_PANEL_OPTIONS).optional(),
   when: z
     .record(

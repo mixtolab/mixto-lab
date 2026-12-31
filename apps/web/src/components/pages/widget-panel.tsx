@@ -201,11 +201,14 @@ export function WidgetPanel({
             />
           ) : null}
         </Section>
-        {editing?.type.panel ? (
-          <PanelSections editing={editing} opened={opened} />
-        ) : (
+        {editing?.type.panel ? <PanelSections editing={editing} opened={opened} /> : null}
+        {type?.panel?.code.length === 0 ? null : (
           <Section>
-            <p className="text-muted-foreground">{t("codeOnly")}</p>
+            <p className="text-muted-foreground">
+              {type?.panel
+                ? t("restInCode", { options: type.panel.code.map(local).join(", ") })
+                : t("codeOnly")}
+            </p>
             <button type="button" className={`self-start ${buttonSecondary}`} onClick={onCode}>
               {t("seeCode")}
             </button>

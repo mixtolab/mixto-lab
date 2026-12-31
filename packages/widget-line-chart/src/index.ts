@@ -37,6 +37,8 @@ import {
   MARK_OPTION_LABELS,
   MARK_OPTIONS,
   MARK_VALUE_LABELS,
+  MARKS_PANEL,
+  MARKS_SECTION,
   measuresSlot,
   NAMES,
   SERIES_SIZE,
@@ -213,12 +215,10 @@ const v5: WidgetVersion = {
     sections: [
       { label: t("Apariencia", "Appearance"), options: ["area", "showLegend", "endValues"] },
       { label: t("Números", "Numbers"), options: ["fromZero", "format", "decimals", "abbreviate"] },
-      {
-        label: t("Metas y referencias", "Goals and references"),
-        options: ["references", "valueBands", "periodBands", "annotations"],
-      },
+      MARKS_SECTION,
     ],
     labels: {
+      ...MARKS_PANEL.labels,
       area: t("Relleno bajo las líneas", "Fill under the lines"),
       names: t("Nombre en el gráfico", "Name on the chart"),
       styles: t("Trazo", "Stroke"),
@@ -228,29 +228,15 @@ const v5: WidgetVersion = {
       format: t("Formato", "Format"),
       decimals: t("Decimales", "Decimals"),
       abbreviate: t("Abreviar los valores del eje", "Abbreviate the axis values"),
-      "references.*.kind": t("De dónde sale", "Where it comes from"),
-      "references.*.value": t("Valor", "Value"),
-      "periodBands.*.from": t("Desde", "From"),
-      "periodBands.*.to": t("Hasta", "To"),
-      "annotations.*.at": t("Punto del eje", "Point of the axis"),
       "annotations.*.series": t("Línea", "Line"),
     },
-    add: {
-      references: t("Agregar línea de referencia", "Add a reference line"),
-      valueBands: t("Agregar banda de valores", "Add a band of values"),
-      periodBands: t("Agregar banda en el eje", "Add a band on the axis"),
-      annotations: t("Agregar anotación", "Add an annotation"),
-    },
+    add: MARKS_PANEL.add,
     when: {
       // A gray line or a goal has no color of its own.
       colors: { option: "styles", is: "solid" },
-      "references.*.value": { option: "references.*.kind", is: "value" },
+      ...MARKS_PANEL.when,
     },
-    slotValues: {
-      "periodBands.*.from": "axis",
-      "periodBands.*.to": "axis",
-      "annotations.*.at": "axis",
-    },
+    slotValues: MARKS_PANEL.slotValues,
   },
 };
 

@@ -538,6 +538,35 @@ const v7 = {
   ...v6,
   options: v6.options.extend({ smooth: z.boolean().default(true) }),
   optionLabels: { ...v6.optionLabels, smooth: t("Minigráficos curvos", "Curved sparklines") },
+  panel: {
+    sections: [
+      {
+        label: t("Apariencia", "Appearance"),
+        options: ["look", "showHeader", "headerIcons", "abbreviate", "bars", "smooth"],
+      },
+      {
+        label: t("Filas", "Rows"),
+        options: ["rows", "pageSize", "height", "pinFirst", "phone", "expanded", "showTotals"],
+      },
+      {
+        label: t("Qué puede hacer quien mira", "What whoever looks can do"),
+        options: ["search", "sortable", "columnFilters", "chooseColumns", "selectable"],
+      },
+      { label: t("Variación", "Change"), options: ["showChange"] },
+      { label: t("Vistas", "Views"), options: ["views"] },
+    ],
+    code: ["columns"],
+    labels: {
+      columns: t("ajustes de cada columna", "settings of each column"),
+    },
+    add: { views: t("Agregar vista", "Add a view") },
+    when: {
+      // Without a row of names there is nowhere to draw their icons.
+      headerIcons: { option: "showHeader", is: true },
+      // Page by page, the table is as tall as its rows.
+      height: { option: "rows", is: "scroll" },
+    },
+  },
 } satisfies WidgetVersion;
 
 export const widget: WidgetDefinition = {
