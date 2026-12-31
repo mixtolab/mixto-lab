@@ -24,6 +24,7 @@
  * - **The session of each connection tells the server to release a client that left**
  *   (`idle_in_transaction_session_timeout` and `tcp_keepalives_*`), for when the cancel request does
  *   not arrive (ADR 0134).
+ * - **The session of each connection is in `read committed`**, whatever the database has by default.
  * - **Each connection sends keepalives** (`keepAlive`): one whose network died without notice ends
  *   with an error when the system gives it up for dead, also while something long is running.
  *
@@ -693,6 +694,10 @@ export class TimedPool extends Pool {
       onCancelFailed: options.onCancelFailed ?? (() => {}),
       session: [
         ["idle_in_transaction_session_timeout", String(idleInTransactionMs)],
+        // The app's transactions are written for this level: an installation may have another one by
+        // default, and then writes that cross fail with an error nothing handles. A transaction
+        // that asks for a level of its own gets it.
+        ["default_transaction_isolation", "read committed"],
         ...SERVER_KEEPALIVES,
       ],
     };
