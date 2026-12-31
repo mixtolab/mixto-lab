@@ -156,6 +156,9 @@ function valueControl(node: Dict, follow: ReturnType<typeof reader>): PanelValue
     const [first, second, more] = shapes;
     if (!first || second?.type !== "null" || more !== undefined) return null;
     const inner = valueControl(first, follow);
+    // A text or none, only if leaving it out gives none: then an empty box is not written.
+    if (inner?.kind === "text" && node.default === null)
+      return { ...inner, required, fallback: "" };
     if (inner?.kind !== "number" || inner.nullable) return null;
     return { ...inner, required, nullable: true, fallback: limit(node.default) };
   }

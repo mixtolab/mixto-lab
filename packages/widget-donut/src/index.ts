@@ -113,6 +113,41 @@ export const widget: WidgetDefinition = {
           never: t("Nunca", "Never"),
         },
       },
+      // Configured on screen (ADR 0354).
+      panel: {
+        sections: [
+          {
+            label: t("Apariencia", "Appearance"),
+            options: [
+              "shape",
+              "showTotal",
+              "totalLabel",
+              "showLegend",
+              "legendValues",
+              "maxSlices",
+            ],
+          },
+          { label: t("Números", "Numbers"), options: ["format", "decimals", "abbreviate"] },
+        ],
+        labels: {
+          showTotal: t("Total en el centro", "Total in the middle"),
+          totalLabel: t("Texto bajo el total", "Text under the total"),
+          showLegend: t("Lista de partes", "List of parts"),
+          format: t("Formato", "Format"),
+          decimals: t("Decimales", "Decimals"),
+          abbreviate: t("Abreviar el valor", "Abbreviate the value"),
+        },
+        // There is only a middle with a hole, and only a list says something beside each name.
+        when: {
+          showTotal: { option: "shape", is: "donut" },
+          totalLabel: [
+            { option: "shape", is: "donut" },
+            { option: "showTotal", is: true },
+          ],
+          legendValues: { option: "showLegend", is: true },
+        },
+        empty: { totalLabel: t("Total", "Total") },
+      },
     },
   },
   upgrades: {},

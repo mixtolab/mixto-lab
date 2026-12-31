@@ -85,6 +85,26 @@ describe("the control of an option", () => {
     });
   });
 
+  it("is a box for a text or none, when leaving it out gives none", () => {
+    const written = z.toJSONSchema(
+      z.strictObject({
+        under: z.string().max(40).nullable().default(null),
+        named: z.string().nullable().default("Total"),
+        asked: z.string().nullable(),
+      }),
+      { io: "input", target: "draft-2020-12" },
+    );
+    expect(panelControl(written, "under")).toEqual({
+      kind: "text",
+      required: false,
+      maximum: 40,
+      fallback: "",
+    });
+    // Elsewhere an empty box could not say «none» apart from an empty text.
+    expect(panelControl(written, "named")).toBeNull();
+    expect(panelControl(written, "asked")).toBeNull();
+  });
+
   it("says which part of a list item has no value of its own", () => {
     const goals = panelControl(options, "goals");
     expect(goals?.kind === "items" && goals.fields.value).toMatchObject({
