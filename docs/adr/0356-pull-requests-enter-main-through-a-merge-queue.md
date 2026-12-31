@@ -45,6 +45,9 @@ up. CodeQL is not among the required checks today, so nothing waits for it.
   red. A description edited after the checks of the pull request is the one that counts.
 - **In the queue, as in `main`, who GitHub says saved a commit is not looked at** (ADR 0321). Author and
   message are.
+- **A pull request is compared with the `main` it was merged into** (the first parent of what is checked
+  out), not with the base the event names, which stays where `main` was when it was opened. With the queue
+  a pull request no longer holds the latest `main`.
 - **Each push to `main` has its own concurrency group**, so that two entries in a row do not cancel each
   other. A push waits up to 3 minutes for the queue's run of that same commit to leave its proof.
 

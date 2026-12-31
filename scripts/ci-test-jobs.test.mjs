@@ -295,14 +295,96 @@ describe("`Pruebas` is green only if everything is", () => {
   it("joins the gate only where there is a pull request, and after judging the parts", () => {
     const [judge, ...join] = text.split(/^ {6}- /m).slice(1);
     assert.ok(judge.startsWith("name: Everything above has to be green"));
-    // The description is the same step as in the parts: on a push it writes an empty file.
-    const guarded = join.filter((step) => !step.startsWith("*description"));
+    // Two steps are the same as in the parts, and a push passes through them: one writes an empty
+    // description and the other an empty base.
+    const guarded = join.filter((step) => !/^\*(description|base)\n/.test(step));
     assert.ok(guarded.length >= 6);
     for (const step of guarded) {
       assert.match(step, /^ {8}if: github\.event_name != 'push'( && .+)?$/m, step.split("\n")[0]);
     }
     // No step goes on after a red one: none says `always()` nor `failure()`.
     assert.doesNotMatch(join.join(""), /^ {8}if: .*\b(always|failure|cancelled)\(\)/m);
+  });
+});
+
+// ADR 0356: with the queue a pull request does not have to hold the latest `main`, and the base that
+// comes with the event stays where `main` was when it was opened.
+describe("the main a run compares with", () => {
+  const script = /^ {8}run: \|\n((?:(?: {10}.*)?\n)+)/m
+    .exec(job("gate-part").split("      - &base\n")[1] ?? "")?.[1]
+    .replace(/^ {10}/gm, "");
+
+  /** `main` moves after the pull request leaves it, and GitHub merges the two. */
+  function repository(run) {
+    const folder = mkdtempSync(join(tmpdir(), "base-"));
+    const git = (...args) =>
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t.invalid", ...args], {
+        cwd: folder,
+        encoding: "utf8",
+      }).trim();
+    const commit = (message) => {
+      git("commit", "-q", "--allow-empty", "-m", message);
+      return git("rev-parse", "HEAD");
+    };
+    try {
+      git("init", "-q", "-b", "main");
+      const opened = commit("main when the pull request was opened");
+      git("switch", "-q", "-c", "pr");
+      const head = commit("the pull request");
+      git("switch", "-q", "main");
+      const moved = commit("what another pull request added");
+      git("merge", "-q", "--no-ff", "-m", "merged by GitHub", "pr");
+      return run({ folder, git, opened, head, moved });
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  }
+
+  /** What the step leaves for the later ones, and how it ends. */
+  function step(folder, env) {
+    const written = join(folder, ".git", "env");
+    writeFileSync(written, "");
+    const { status } = spawnSync("bash", ["-e", "-c", script], {
+      cwd: folder,
+      env: { PATH: process.env.PATH, GITHUB_ENV: written, ...env },
+    });
+    return { status, left: readFileSync(written, "utf8").trim() };
+  }
+
+  it("on a pull request, the main it was merged into, not the one it was opened from", () => {
+    repository(({ folder, head, moved }) => {
+      assert.deepEqual(step(folder, { PR_HEAD: head, QUEUE_BASE: "" }), {
+        status: 0,
+        left: `PR_BASE=${moved}`,
+      });
+    });
+  });
+
+  it("is red if what was checked out is not that merge", () => {
+    repository(({ folder, git, head }) => {
+      git("switch", "-q", "pr");
+      assert.equal(step(folder, { PR_HEAD: head, QUEUE_BASE: "" }).status, 1);
+    });
+  });
+
+  it("in the queue, the base the queue says", () => {
+    repository(({ folder }) => {
+      assert.deepEqual(step(folder, { PR_HEAD: "", QUEUE_BASE: "Q" }), {
+        status: 0,
+        left: "PR_BASE=Q",
+      });
+    });
+  });
+
+  it("every job that compares the tree asks for it first, with the whole history", () => {
+    for (const name of ["gate-part", "test", "migrations"]) {
+      const text = job(name);
+      assert.doesNotMatch(text, /github\.event\.pull_request\.base\.sha/, name);
+      const steps = text.split(/^ {6}- /m).slice(1);
+      const checkout = steps.findIndex((one) => one.startsWith("uses: actions/checkout@"));
+      assert.match(steps[checkout], /fetch-depth: 0/, name);
+      assert.match(steps[checkout + 1], /^(\*base|&base)\n/, name);
+    }
   });
 });
 
@@ -494,7 +576,7 @@ describe("each event says what is compared with what", () => {
 
   it("the base and the head, also in the merge queue", () => {
     const base = { pull_request: "B", merge_group: "B", push: "" };
-    for (const name of ["gate-part", "test", "migrations", "image", "flows-part"]) {
+    for (const name of ["image", "flows-part"]) {
       for (const values of valuesOf(name, "PR_BASE")) assert.deepEqual(values, base, name);
     }
     for (const name of ["image", "flows-part"]) {
