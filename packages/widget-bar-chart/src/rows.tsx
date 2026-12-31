@@ -73,8 +73,9 @@ export function columnsThatFit(
 }
 
 const FIGURE_CELL = "numeric relative whitespace-nowrap py-2 pl-3 text-right last:pr-card";
+/** Of the whole row, which is what it is placed in, and not of the cell with the name. */
 const BAR =
-  "pointer-events-none absolute inset-y-0.5 left-0 h-auto w-[97cqw] appearance-none border-0 bg-transparent [&::-moz-progress-bar]:rounded-r-theme-small [&::-moz-progress-bar]:bg-current [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:rounded-r-theme-small [&::-webkit-progress-value]:bg-current";
+  "pointer-events-none absolute inset-y-0.5 left-0 h-auto w-[97%] appearance-none border-0 bg-transparent [&::-moz-progress-bar]:rounded-r-theme-small [&::-moz-progress-bar]:bg-current [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:rounded-r-theme-small [&::-webkit-progress-value]:bg-current";
 
 export function Rows({
   view,
@@ -179,11 +180,11 @@ export function Rows({
                 key={row}
                 data-enter="row"
                 data-chosen={picked ? "" : undefined}
-                className="group"
+                className="group relative"
               >
                 <th
                   scope="row"
-                  className="relative w-full max-w-0 border-b-(length:--mx-border-thin) border-border/60 py-2 pl-card text-left font-regular"
+                  className="w-full max-w-0 border-b-(length:--mx-border-thin) border-border/60 py-2 pl-card text-left font-regular"
                 >
                   {value === null || bare ? null : (
                     <progress
@@ -198,9 +199,9 @@ export function Rows({
                     type="button"
                     aria-pressed={picked}
                     onClick={() => onChoose(row)}
-                    className={`relative cursor-pointer break-words hyphens-auto [hyphenate-limit-chars:10_4_4] text-left after:absolute after:inset-y-[-0.5rem] after:left-0 after:w-[100cqw] ${others ? "text-muted-foreground" : ""} ${picked ? "font-emphasis" : ""}`}
+                    className={`cursor-pointer break-words hyphens-auto [hyphenate-limit-chars:10_4_4] text-left after:absolute after:inset-0 ${others ? "text-muted-foreground" : ""} ${picked ? "font-emphasis" : ""}`}
                   >
-                    {names[row]}
+                    <span className="relative">{names[row]}</span>
                   </button>
                 </th>
                 {columns.map((column) => {

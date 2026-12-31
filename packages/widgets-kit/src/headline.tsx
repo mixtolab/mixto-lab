@@ -164,7 +164,7 @@ export function MeasurePicker({
   onChoose: (place: number) => void;
 }) {
   return (
-    <fieldset className="m-0 flex min-w-0 flex-wrap gap-px overflow-hidden rounded-b-theme-large border-0 border-t-(length:--mx-border-thin) border-solid border-border bg-border p-0">
+    <fieldset className="m-0 flex min-w-0 flex-wrap gap-(--mx-border-thin) overflow-hidden rounded-b-theme-large border-0 border-t-(length:--mx-border-thin) border-solid border-border bg-border p-0">
       <legend className="sr-only">{label}</legend>
       {picks.map(({ key, name, summary }, place) => (
         <div key={key} className="flex min-w-36 flex-1 bg-card">
