@@ -7,7 +7,14 @@ import { MAX_INDICATORS } from "./options";
 
 const frozenOf = (version: number): unknown =>
   JSON.parse(readFileSync(new URL(`../schemas/kpi-row.v${version}.json`, import.meta.url), "utf8"));
-const frozen = { 1: frozenOf(1), 2: frozenOf(2), 3: frozenOf(3), 4: frozenOf(4), 5: frozenOf(5) };
+const frozen = {
+  1: frozenOf(1),
+  2: frozenOf(2),
+  3: frozenOf(3),
+  4: frozenOf(4),
+  5: frozenOf(5),
+  6: frozenOf(6),
+};
 
 type Data = NonNullable<PageWidget["data"]>;
 type Examples = Parameters<typeof checkWidgetContract>[1]["examples"];
@@ -39,8 +46,20 @@ const withComparison = (examples: Examples): Examples => {
     },
   };
   // Version 5 (ADR 0311) takes them as they are, and brings the strip with what it counts.
-  return { ...examples, 3: three, 4: four, 5: { ...four, strip } };
+  const five = { ...four, strip };
+  // Version 6 (ADR 0335) keeps the mini trends of those straight, and brings one that curves.
+  const curved = { parts: { options: { smooth: true }, data } };
+  return { ...examples, 3: three, 4: four, 5: five, 6: { ...straight(five), curved } };
 };
+
+/** What the conversion to 6 does with an example: the lines, straight as they were. */
+const straight = (all: Readonly<Record<string, WidgetExample>>): Record<string, WidgetExample> =>
+  Object.fromEntries(
+    Object.entries(all).map(([name, { parts, ...rest }]) => [
+      name,
+      { ...rest, parts: { ...parts, options: { smooth: false, ...(parts.options as object) } } },
+    ]),
+  );
 
 const strip: WidgetExample = {
   parts: {
@@ -224,6 +243,7 @@ describe("kpi-row", () => {
           3: { basic: example(count) },
           4: { basic: upgraded({ basic: example(count) }).basic as ReturnType<typeof example> },
           5: { basic: upgraded({ basic: example(count) }).basic as ReturnType<typeof example> },
+          6: straight(upgraded({ basic: example(count) })),
         },
       });
     expect(await run(MAX_INDICATORS)).toEqual([]);
@@ -234,6 +254,7 @@ describe("kpi-row", () => {
       "/examples/3/basic/parts/data/slots/values",
       "/examples/4/basic/parts/data/slots/values",
       "/examples/5/basic/parts/data/slots/values",
+      "/examples/6/basic/parts/data/slots/values",
     ]);
   });
 });

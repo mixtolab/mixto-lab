@@ -41,7 +41,9 @@ comparison there were two curves and the subtraction was left to whoever looked.
 - **Straight or curved is chosen, and always obeyed.** A curve is level at each point, also at the two
   ends of each piece, so a stretch depends only on its two points and the bottom of a fill is the
   very line under it. The library does not level the ends: in a stack with a gap in one part the
-  fill came off, and the layer draws the curve itself.
+  fill came off, and the layer draws the curve itself. Every widget that draws a line lets it be
+  chosen: this one, the two-axis chart, and the sparklines of a card, a row of indicators and a
+  table. In those four it is a new version of the type, and one made before keeps its straight lines.
 - **The room around the drawing is chosen side by side**, from the edge of the card, in steps of the
   theme and not in pixels: they follow its space, and the figures keep over their points because
   the table takes the same ones. Two margins never leave a chart without a drawing.

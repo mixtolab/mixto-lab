@@ -573,6 +573,28 @@ describe("the quiet look (version 6, ADR 0311)", () => {
     const tall = [...html.matchAll(/M\d+ 12v(-?[\d.]+)h4V12z/g)].map((m) => m[1]);
     expect(tall.slice(-4)).toEqual(["11", "5.5", "-1.5", "-5.5"]);
   });
+
+  it("the line of each row curves between its points, or goes straight when asked", () => {
+    const trend: WidgetResult = {
+      columns: [
+        { name: "store", type: "text", role: "dimension" },
+        { name: "week", type: "date", role: "dimension" },
+        { name: "gap", type: "decimal", role: "measure" },
+      ],
+      rows: [
+        ["Coast", "2026-12-13", "-10"],
+        ["Coast", "2026-12-20", "-5"],
+      ],
+      slots: { key: ["store"], axis: ["week"], values: ["gap"] },
+      restRow: null,
+      rowsBeforeLimit: 2,
+      truncated: false,
+    };
+    const columns = [{}, {}, { label: "Weeks", display: "trend" }, {}];
+    const drawn = (own: object) => render("en", stores, { ...options, columns, ...own }, { trend });
+    expect(drawn({})).toContain('d="M0 100 C40 100 60 0 100 0"');
+    expect(drawn({ smooth: false })).toContain('d="M0 100 L100 0"');
+  });
 });
 
 describe("a missing value and an empty text on screen (ADR 0324)", () => {

@@ -533,11 +533,18 @@ const v6 = {
   },
 } satisfies WidgetVersion;
 
+/** Version 7 (ADR 0335): the sparklines of the rows curve between their points, or not. */
+const v7 = {
+  ...v6,
+  options: v6.options.extend({ smooth: z.boolean().default(true) }),
+  optionLabels: { ...v6.optionLabels, smooth: t("Minigráficos curvos", "Curved sparklines") },
+} satisfies WidgetVersion;
+
 export const widget: WidgetDefinition = {
   manifest: {
     contract: 1,
     type: "table",
-    version: 6,
+    version: 7,
     name: t("Tabla", "Table"),
     description: t(
       "Las filas de un resultado, con orden, totales, grupos, barras y variaciones.",
@@ -547,7 +554,7 @@ export const widget: WidgetDefinition = {
     category: "tables",
     exports: [],
   },
-  versions: { 1: v1, 2: v2, 3: v3, 4: v4, 5: v5, 6: v6 },
+  versions: { 1: v1, 2: v2, 3: v3, 4: v4, 5: v5, 6: v6, 7: v7 },
   // What is new has a factory value: a table of an earlier version gains it on being converted. A
   // table of version 3 keeps looking the same: without the bar that 4 sets by default.
   upgrades: {
@@ -557,6 +564,8 @@ export const widget: WidgetDefinition = {
     // A table made before keeps its column names without icons.
     4: (previous) => ({ ...previous, options: { headerIcons: false, ...previous.options } }),
     5: (previous) => previous,
+    // One made before keeps its straight sparklines.
+    6: (previous) => ({ ...previous, options: { smooth: false, ...previous.options } }),
   },
   load,
 };

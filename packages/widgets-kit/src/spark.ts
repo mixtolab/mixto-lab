@@ -1,5 +1,6 @@
 /** The sparkline: from a result to the points and the stroke. Without a chart library. */
 import type { WidgetResult } from "@mixto/widgets";
+import { LINE_BEND } from "./choices";
 import { slotIndex, toNumber } from "./numbers";
 
 /** Cap of points of the sparkline and of its table: with more, the last ones remain. */
@@ -94,20 +95,30 @@ export function sparkPoints(values: readonly number[]): { x: number; y: number }
   }));
 }
 
-/** The stroke of the series. With fewer than two points there is no line to draw: empty. */
-export function sparkPath(values: readonly number[]): string {
-  if (values.length < 2) return "";
-  return sparkPoints(values)
-    .map(({ x, y }, i) => `${i === 0 ? "M" : "L"}${at(x)} ${at(y)}`)
+/**
+ * From point to point, straight or curved. The curve is level at each point, as in the charts
+ * (`line-curve.ts` of the chart layer): it does not go over or under two neighbors, and its last
+ * step is the same drawn alone.
+ */
+const through = (points: readonly { x: number; y: number }[], smooth: boolean) =>
+  points
+    .map(({ x, y }, i) => {
+      const before = points[i - 1];
+      if (!before) return `M${at(x)} ${at(y)}`;
+      if (!smooth) return `L${at(x)} ${at(y)}`;
+      const reach = (x - before.x) * LINE_BEND;
+      return `C${at(before.x + reach)} ${at(before.y)} ${at(x - reach)} ${at(y)} ${at(x)} ${at(y)}`;
+    })
     .join(" ");
+
+/** The stroke of the series. With fewer than two points there is no line to draw: empty. */
+export function sparkPath(values: readonly number[], smooth = false): string {
+  return values.length < 2 ? "" : through(sparkPoints(values), smooth);
 }
 
 /** The last step of the series, on the same scale as `sparkPath`: what the accent color marks. */
-export function sparkTail(values: readonly number[]): string {
-  return sparkPoints(values)
-    .slice(-2)
-    .map(({ x, y }, i) => `${i === 0 ? "M" : "L"}${at(x)} ${at(y)}`)
-    .join(" ");
+export function sparkTail(values: readonly number[], smooth = false): string {
+  return through(sparkPoints(values).slice(-2), smooth);
 }
 
 /**

@@ -12,7 +12,7 @@
 import type { ChartOption, ChartPick } from "@mixto/charts";
 import { resolveFormat, sameMagnitude, type ValueFormat } from "@mixto/core/format";
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
-import { ACCENTS, type Accent, choice, flag, option, type ValueForm } from "./choices";
+import { ACCENTS, type Accent, choice, flag, LINE_BEND, option, type ValueForm } from "./choices";
 import type { PointSelection } from "./control";
 import { columnLabel } from "./name";
 import { ABBREVIATE_FROM, comparedValue, slotIndex, toNumber } from "./numbers";
@@ -695,7 +695,7 @@ const strokeOf = (look: LineLook | undefined) => ({
 });
 
 /** A curve that keeps to its points: between two of them it never goes over or under both. */
-const CURVE = { smooth: 0.4, smoothMonotone: "x" };
+const CURVE = { smooth: LINE_BEND, smoothMonotone: "x" };
 
 /** The stack of the projections of a stack: apart, so as not to add on top of the real series. */
 const projectionStack = (stack: string) => `${stack}:projection`;

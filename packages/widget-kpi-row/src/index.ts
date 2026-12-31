@@ -225,6 +225,27 @@ const COUNT = z
 const LABEL_TEXT = t("Nombre", "Name");
 const ICON_TEXT = t("Ícono (vacío: ninguno)", "Icon (empty: none)");
 
+const OPTIONS_V5 = OPTIONS_V3.extend({
+  highlightFirst: z.boolean().default(true),
+  look: z.enum(LOOKS).default("row"),
+  indicators: indicatorsOf(
+    INDICATOR.extend({
+      accent: z.enum(ACCENTS).default("chart1"),
+      icon: GLYPH,
+      gap: z
+        .number()
+        .int()
+        .min(0)
+        .max(MAX_INDICATORS - 1)
+        .nullable()
+        .default(null),
+      gapDecimals: z.number().int().min(0).max(MAX_DECIMALS).nullable().default(null),
+    }),
+  ),
+  members: COUNT,
+  steps: COUNT,
+});
+
 /**
  * Version 5 (ADR 0311): the row may be a compact strip, and count how many things and how many
  * moments reached their goal.
@@ -257,26 +278,7 @@ const v5: WidgetVersion = {
       },
     },
   },
-  options: OPTIONS_V3.extend({
-    highlightFirst: z.boolean().default(true),
-    look: z.enum(LOOKS).default("row"),
-    indicators: indicatorsOf(
-      INDICATOR.extend({
-        accent: z.enum(ACCENTS).default("chart1"),
-        icon: GLYPH,
-        gap: z
-          .number()
-          .int()
-          .min(0)
-          .max(MAX_INDICATORS - 1)
-          .nullable()
-          .default(null),
-        gapDecimals: z.number().int().min(0).max(MAX_DECIMALS).nullable().default(null),
-      }),
-    ),
-    members: COUNT,
-    steps: COUNT,
-  }),
+  options: OPTIONS_V5,
   optionLabels: {
     ...v4.optionLabels,
     look: t("Cómo se ve la fila", "How the row looks"),
@@ -308,11 +310,19 @@ const v5: WidgetVersion = {
   },
 };
 
+/** Version 6 (ADR 0335): the sparklines curve between their points, or not. */
+const v6: WidgetVersion = {
+  ...v5,
+  options: OPTIONS_V5.extend({ smooth: z.boolean().default(true) }),
+  optionLabels: { ...v5.optionLabels, smooth: t("Minitendencias curvas", "Curved sparklines") },
+  askOnAdd: { ...v5.askOnAdd, trend: ["indicators.*.accent", "smooth"] },
+};
+
 export const widget: WidgetDefinition = {
   manifest: {
     contract: 1,
     type: "kpi-row",
-    version: 5,
+    version: 6,
     name: t("Fila de indicadores", "Indicator row"),
     description: t(
       "Varios valores lado a lado, cada uno con su variación frente a otra medida.",
@@ -330,6 +340,7 @@ export const widget: WidgetDefinition = {
     3: v3,
     4: v4,
     5: v5,
+    6: v6,
   },
   // Nothing of an earlier version stops being valid: the conversion leaves the widget as it was. A
   // row made before version 4 keeps all its indicators the same size.
@@ -341,6 +352,8 @@ export const widget: WidgetDefinition = {
       options: { highlightFirst: false, ...previous.options },
     }),
     4: (previous) => previous,
+    // One made before keeps its straight sparklines.
+    5: (previous) => ({ ...previous, options: { smooth: false, ...previous.options } }),
   },
   load,
 };
