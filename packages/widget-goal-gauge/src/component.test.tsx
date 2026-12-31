@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import GoalGauge from "./component";
+import { widget } from "./index";
 
 type Language = "es" | "en";
 
@@ -35,7 +36,8 @@ function render(
   const props: WidgetViewProps<ReactNode> = {
     id: "a",
     type: "goal-gauge",
-    options,
+    // One made with version 1, as it reaches the screen.
+    options: widget.upgrades[1]?.({ options: options as Record<string, unknown> } as never).options,
     data: { main, extra: {} },
     locale: language,
     format: {

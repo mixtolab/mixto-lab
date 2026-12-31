@@ -252,7 +252,9 @@ describe("the columns some rows can take", () => {
     );
     expect(levels(main)).toEqual([["row", "2031", ["Jan", "Feb"]]]);
     const span = { from: 0, to: 1 };
-    expect(plain(spanIn(measureOf(main, "axis", 0), span, write, "en"))).toBe("Jan – Feb 2031");
+    expect(plain(spanIn(measureOf(main, "axis", 0), span, write, { locale: "en" }))).toBe(
+      "Jan – Feb 2031",
+    );
     const years = result(
       [DATES, summed("a")],
       [

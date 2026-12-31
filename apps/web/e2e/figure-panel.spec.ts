@@ -65,9 +65,9 @@ test("a goal, the shares and the quadrants are configured on the page", async ({
 
   const gauge = chart("Progress");
   await expect(gauge.locator("meter")).toHaveCount(0);
-  let panel = await configure("Progress", "Medidor de cumplimiento");
+  let panel = await configure("Progress", "Avance de la meta");
   await panel.getByRole("button", { name: "Meta", exact: true }).click();
-  await panel.getByRole("textbox", { name: "Meta, si los datos no traen una" }).fill("500000");
+  await panel.getByRole("textbox", { name: "Escrita a mano", exact: true }).fill("500000");
   await expect(gauge.locator("meter")).toHaveCount(1);
   await page.screenshot({ path: test.info().outputPath("gauge.png") });
 

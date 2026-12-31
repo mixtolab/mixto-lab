@@ -19,3 +19,8 @@ with them different.
 **Guarded by.** `packages/core/src/format-words.test.ts`, `apps/web/src/lib/use-widget-format.test.tsx`,
 `packages/widgets-kit/src/named-columns-words.test.ts`,
 `packages/widget-control-date-range/src/words.test.tsx` and `apps/web/e2e/one-language.spec.ts`, that fail with the old mistake.
+
+**It happened again** the same day, in a widget that was being built on another branch and passed only the
+`locale` to what names its dates. It compiled, because a text was taken too. What names the columns of a
+chart no longer takes one (`packages/widgets-kit/src/named-columns.ts`), and
+`packages/widget-goal-gauge/src/goal.test.tsx` draws a goal with the two different.
