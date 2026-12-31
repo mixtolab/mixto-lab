@@ -10,7 +10,7 @@ interface Fields {
 const stored: Fields = { name: "Sales", folder: "" };
 const sends = ({ name, folder }: Fields) => ({ name, folder: folder.trim() || null });
 
-describe("what is typed in a tab and not saved (ADR 0340)", () => {
+describe("what is typed in a tab and not saved (ADR 0341)", () => {
   it("shows what was typed over what is stored, and the rest follows the server", () => {
     const draft = typed(stored, noDraft<Fields>(), { name: "Orders" }, sends);
     expect(draft.unsaved).toBe(true);

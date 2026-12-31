@@ -216,7 +216,7 @@ export function DatasetEditor({
     () => unsavedClasses(accessDraft, definition.columns),
     [accessDraft, definition.columns],
   );
-  // What is typed and not saved in the tabs that save on their own (ADR 0340). Like the access
+  // What is typed and not saved in the tabs that save on their own (ADR 0341). Like the access
   // draft, it lives here.
   const detailsDraft = useState<TabDraft<DetailsFields>>(noDraft);
   const policyDraft = useState<TabDraft<PolicyFormState>>(noDraft);

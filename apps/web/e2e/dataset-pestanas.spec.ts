@@ -1,7 +1,7 @@
 /**
  * What is typed in the tabs of the dataset editor that save on their own is not lost by looking at
  * another tab or by running, each tab says it has something unsaved, and leaving asks first
- * (ADR 0340). The sales are made up.
+ * (ADR 0341). The sales are made up.
  */
 import { prepararDataset } from "./dataset-guardado";
 import { resetInstallation } from "./db";

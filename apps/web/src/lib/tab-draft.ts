@@ -1,5 +1,5 @@
 /**
- * What is typed in a tab of the dataset editor and not yet saved (ADR 0340). The editor holds it,
+ * What is typed in a tab of the dataset editor and not yet saved (ADR 0341). The editor holds it,
  * so changing tab or running does not lose it, and knows which tabs have something to save.
  *
  * Only what was typed is kept: the other fields go on showing what the server says.

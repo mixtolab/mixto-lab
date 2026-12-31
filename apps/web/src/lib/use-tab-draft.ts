@@ -6,7 +6,7 @@ import { afterSave, differs, noDraft, type TabDraft, typed, withEdits } from "./
 export type TabDraftState<F> = [TabDraft<F>, Dispatch<SetStateAction<TabDraft<F>>>];
 
 /**
- * A form of a tab whose draft lives above it (ADR 0340). `stored` is what the server holds, or
+ * A form of a tab whose draft lives above it (ADR 0341). `stored` is what the server holds, or
  * `null` while it has not been read; without `held`, the draft lives in the form itself.
  */
 export function useTabDraft<F>(
