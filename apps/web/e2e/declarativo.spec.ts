@@ -1,7 +1,7 @@
 /**
  * The declarative chart in the viewer, on desktop (task 16 of F2, ADR 0210): a valid specification
- * is drawn and one that cannot be drawn says in its cell which field fails and why, in Spanish and
- * in English, in light and in dark. What can never be drawn is not published. The data arrives
+ * is drawn, in Spanish and in English, in light and in dark. What can never be drawn is not
+ * published. The data arrives
  * through the real data route.
  */
 import { LOCALE_COOKIE } from "../src/i18n/locales";
@@ -26,7 +26,7 @@ test.beforeEach(async () => {
   await resetInstallation();
 });
 
-test("escritorio: la especificación válida se dibuja y la inválida dice su error, en es y en en, en claro y en oscuro", async ({
+test("escritorio: la especificación válida se dibuja y la inválida no se publica, en es y en en, en claro y en oscuro", async ({
   page,
   context,
 }) => {

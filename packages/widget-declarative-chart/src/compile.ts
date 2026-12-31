@@ -8,12 +8,11 @@
  */
 import { type ChartOption, ChartOptionError, checkChartOption } from "@mixto/charts";
 import type { WidgetResult } from "@mixto/widgets";
-import { option as optionAt } from "@mixto/widgets-kit/choices";
 import { type SeriesPart, type SeriesPlan, seriesOption } from "@mixto/widgets-kit/series";
-import type { DeclarativeOptions, Layer } from "./options";
+import type { DeclarativeOptions } from "./options";
+import { ruleProblems, VALUES_SLOT } from "./rules";
 
-/** The slot of the columns the layers draw. */
-export const VALUES_SLOT = "values";
+export { VALUES_SLOT };
 
 /** Why a specification is not drawn. Each reason has its language key. */
 export const SPEC_PROBLEMS = [
@@ -39,46 +38,15 @@ export type Compiled =
   | { readonly ok: true; readonly plan: SeriesPlan; readonly option: ChartOption }
   | { readonly ok: false; readonly problem: SpecProblem };
 
-/** The rules that ask for several options or the columns that arrived. The first that fails. */
+/** The first rule that fails, with what arrived. */
 function specProblem(
   result: WidgetResult,
   chosen: DeclarativeOptions,
   raw: unknown,
 ): SpecProblem | null {
-  const layers = chosen.layers.length;
-  const columns = result.slots[VALUES_SLOT]?.length ?? 0;
-  if (layers !== columns) {
-    return { reason: "layers_mismatch", field: "/layers", params: { layers, columns } };
-  }
-  // It is read from what the specification brings, not from `readMarks`: that reading skips what it
-  // does not understand and would shift the places.
-  const notes = optionAt(raw, "annotations");
-  if (Array.isArray(notes)) {
-    for (const [index, note] of notes.entries()) {
-      const series = optionAt(note, "series") ?? 0;
-      if (typeof series === "number" && series >= layers) {
-        return {
-          reason: "unknown_series",
-          field: `/annotations/${index}/series`,
-          params: { series, layers },
-        };
-      }
-    }
-  }
-  const piles = new Map<string, Layer["kind"]>();
-  for (const [index, layer] of chosen.layers.entries()) {
-    if (layer.stack === null) continue;
-    const first = piles.get(layer.stack);
-    if (first === undefined) piles.set(layer.stack, layer.kind);
-    else if (first !== layer.kind) {
-      return {
-        reason: "mixed_stack",
-        field: `/layers/${index}/stack`,
-        params: { stack: layer.stack },
-      };
-    }
-  }
-  return null;
+  const [first] = ruleProblems(chosen, raw, result.slots[VALUES_SLOT]?.length ?? 0);
+  if (!first) return null;
+  return { reason: first.reason, field: `/${first.path.join("/")}`, params: first.params };
 }
 
 export function compileSpec(

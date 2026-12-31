@@ -557,3 +557,76 @@ describe("the curve of a line", () => {
     expect(drawn(["1", "2", "3", "4"], ["1", null, "3", "4"], null)).toEqual([true, true]);
   });
 });
+
+describe("the axis of a mark (ADR 0348)", () => {
+  const two = (marks: Marks, parts = 2) => {
+    const all = [
+      { type: "bar", valueAxis: 0 },
+      { type: "line", valueAxis: 1 },
+    ] as const;
+    const series: SeriesPlan["series"] = all.slice(0, parts).map((part) => ({
+      ...part,
+      name: part.type,
+      slot: "values",
+      position: 0,
+      projection: null,
+      stack: null,
+      area: false,
+    }));
+    const form = { format: "auto", decimals: null, abbreviate: "auto" } as const;
+    const valueAxes: SeriesPlan["valueAxes"] = [
+      { slot: "values", form },
+      { slot: "values", form },
+    ];
+    const option = seriesOption(sales, plan({ marks, series, valueAxes }));
+    const drawn = option.series as readonly {
+      markLine?: { data: readonly { name?: string }[] };
+      markArea?: { data: readonly (readonly { name?: string }[])[] };
+    }[];
+    return drawn.map((one) => [
+      one.markLine?.data.map((line) => line.name) ?? [],
+      one.markArea?.data.map((area) => area[0]?.name) ?? [],
+    ]);
+  };
+  const sided = readMarks({
+    references: [
+      { label: "L", value: 1 },
+      { label: "R", value: 2, axis: "right" },
+      { label: "A", kind: "average", axis: "right" },
+    ],
+    valueBands: [
+      { label: "BL", from: 1, to: 2, axis: "left" },
+      { label: "BR", from: 1, to: 2, axis: "right" },
+    ],
+  });
+
+  it("puts each line and band on the series of its axis", () => {
+    expect(two(sided)).toEqual([
+      [["L"], ["BL"]],
+      [["R", "A"], ["BR"]],
+    ]);
+  });
+
+  it("does not draw those of the right axis on the left one when nothing is on the right", () => {
+    expect(two(sided, 1)).toEqual([[["L"], ["BL"]]]);
+  });
+
+  it("draws the most marks a list holds, all on the right", () => {
+    const references = Array.from({ length: MAX_MARKS }, (_, i) => ({
+      label: `${i}`,
+      value: i,
+      axis: "right",
+    }));
+    const [left, right] = two(readMarks({ references }));
+    expect(left).toEqual([[], []]);
+    expect(right?.[0]).toHaveLength(MAX_MARKS);
+  });
+
+  it("reads as the first axis what says nothing, or something else", () => {
+    for (const axis of [undefined, "left", "middle", 1]) {
+      expect(readMarks({ references: [{ value: 1, axis }] }).references).toEqual([
+        { label: "", kind: "value", value: 1 },
+      ]);
+    }
+  });
+});
