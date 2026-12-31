@@ -14,7 +14,7 @@ import { askLegendRoom } from "./legend-room";
 import { type ColumnsChart, levelEnds } from "./level-ends";
 import { drawingOf, init, textWidth } from "./lib";
 import { bringPoints, type LineTipModels, leadLines, lineTips } from "./line-tip";
-import { type PlotEdges, type PlotMargins, plotEdges } from "./margins";
+import { outerRoom, type PlotEdges, type PlotMargins, plotEdges } from "./margins";
 import { type ChartOption, type DrawMotion, drawableOption } from "./option";
 import { type ChartPick, listenPicks } from "./pick";
 import { type ChartPoint, listenPoints, pointAt } from "./point";
@@ -163,7 +163,8 @@ export function openChart(
     const box = { width, height: chart.getHeight() };
     // Bars take all the height of their columns and lines do not: what each one keeps is in its grid.
     const kept = columns ? (shown.grid as Partial<PlotEdges>) : undefined;
-    const grid = plotEdges(margins, columns, theme.space, box, kept);
+    const edges = plotEdges(margins, columns, theme.space, box, kept);
+    const grid = { ...edges, ...outerRoom(margins, columns) };
     // What is at the edge of the box is not of the drawing: the values fit in what is left.
     const margin = margins.right === null && !columns ? theme.space : 0;
     const outside = grid.right - margin;

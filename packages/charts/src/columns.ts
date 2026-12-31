@@ -45,12 +45,20 @@ function between(series: unknown, ground: string): unknown {
     ...given,
     emphasis: { ...(given.emphasis as Dict), itemStyle: ring },
   } as Dict;
-  if (one[FOLLOWS] !== true) return one;
+  // What is only said, or goes on stems, has no line here either.
+  const hidden = (one.lineStyle as Dict | undefined)?.opacity === 0;
+  if (one[FOLLOWS] !== true || hidden) return one;
   return { ...one, z: 2, lineStyle: { ...(one.lineStyle as Dict), opacity: COMPARED_OPACITY } };
 }
 
 /** Between what a scale writes and the first column. */
 const SCALE_AIR = 8;
+
+/** The lowest mark is at the very bottom of the box: it goes over its line, and not half out. */
+const lowestWhole = (axis: Dict): Dict => ({
+  ...(axis.axisLabel as Dict),
+  verticalAlignMinLabel: "bottom",
+});
 
 /** The value axis in the room of the names: its title over it, cut if it does not fit. */
 const scaleIn = (axis: Dict, { start, inset }: PlotColumns): Dict => ({
@@ -62,8 +70,7 @@ const scaleIn = (axis: Dict, { start, inset }: PlotColumns): Dict => ({
     align: "right",
     padding: [0, SCALE_AIR, 0, 0],
   },
-  // The lowest mark is at the very bottom of the box: it goes over its line, and not half out.
-  axisLabel: { ...(axis.axisLabel as Dict), verticalAlignMinLabel: "bottom" },
+  axisLabel: lowestWhole(axis),
   nameTruncate: { maxWidth: Math.max(0, start - inset - SCALE_AIR), ellipsis: "…" },
 });
 
@@ -76,7 +83,10 @@ const LIFT = 1.1;
  * against the feet of the bars.
  */
 const secondIn = (axis: Dict, scale: boolean): Dict => {
-  if (scale) return { ...axis, nameLocation: "end", nameGap: PLOT_TOP / 3 };
+  if (scale) {
+    const axisLabel = lowestWhole(axis);
+    return { ...axis, nameLocation: "end", nameGap: PLOT_TOP / 3, axisLabel };
+  }
   if (axis.scale !== true || axis.min !== undefined) return { ...axis, show: false };
   return {
     ...axis,

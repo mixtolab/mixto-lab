@@ -29,6 +29,7 @@ import {
 import { comparedValue, oneForm, slotIndex, toNumber, type Writers } from "./numbers";
 import {
   type FigureTone,
+  LONG_NAMES,
   type PlotFigure,
   type PlotHead,
   type PlotRoom,
@@ -669,6 +670,8 @@ function triedView(
 ): StripsView | null {
   // With another drawing beside it, nothing over a row says what it is but its own name.
   const [, another] = asked;
+  const splitFor = (names: readonly string[], least = 0) =>
+    splitOf(room, names, margins, least, another ? LONG_NAMES : undefined);
   for (const { groups, heads, corner, needs } of columns) {
     for (const fit of FITS) {
       const strips = asked.map((strip) => {
@@ -677,15 +680,15 @@ function triedView(
       });
       const own = [...strips.flatMap(({ above }) => above).map(nameOf), ...beside];
       const all = [...own, ...strips.flatMap(({ below }) => below).map(nameOf)];
-      const widest = splitOf(room, all, margins);
+      const widest = splitFor(all);
       // One that is cut in the widest column takes no room from the figures to be cut a bit less.
       const fits = (name: string) => room.widthOf(name) <= widest.start - room.inset;
       const whole = all.filter((name) => beside.includes(name) || fits(name));
       // With almost no room the names under the bars are cut, but only if whole they do not fit.
       const names =
         fit === "narrow"
-          ? [splitOf(room, all, margins, NARROW_NAMES), splitOf(room, own, margins, NARROW_NAMES)]
-          : [widest, ...(whole.length < all.length ? [splitOf(room, whole, margins)] : [])];
+          ? [splitFor(all, NARROW_NAMES), splitFor(own, NARROW_NAMES)]
+          : [widest, ...(whole.length < all.length ? [splitFor(whole)] : [])];
       const widths = groups.map((_, at) => {
         const head = heads[at];
         // A name that breaks in lines already counts the padding of its head.
