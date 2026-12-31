@@ -96,6 +96,34 @@ describe("what the bars are painted against", () => {
     expect(() => checkChartOption(seriesOption(months, drawn))).not.toThrow();
   });
 
+  it("whatever is chosen can be drawn, with a goal or without a single row", () => {
+    const nothing = { ...months, rows: [], rowsBeforeLimit: 0 };
+    const chosen = [
+      {},
+      { bySign: true, goodWhen: "down" },
+      { lastIsOpen: true },
+      { fill: "full", lastInFull: false },
+      { stacked: true },
+      { horizontal: true },
+    ];
+    for (const main of [months, names, nothing]) {
+      for (const styles of [["solid", "target"], ["solid", "muted"], []]) {
+        for (const one of chosen) {
+          const { asked, plan } = read(main, { ...one, styles });
+          const count = main.rows.length;
+          const drawn = [
+            axisPlan(asked, count, plan, null),
+            barsPlan(asked, { groups: each(count), level: "row" }, plan, null),
+          ];
+          for (const it of drawn) {
+            const said = JSON.stringify({ ...one, styles, count });
+            expect(() => checkChartOption(seriesOption(main, it)), said).not.toThrow();
+          }
+        }
+      }
+    }
+  });
+
   it("a chart made before is asked for as it was, whatever it had", () => {
     const upgrade = widget.upgrades?.[2];
     if (!upgrade) throw new Error("no upgrade");

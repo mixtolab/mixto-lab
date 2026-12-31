@@ -468,10 +468,10 @@ const v6: WidgetVersion = {
       valueTitle: AXIS,
       areaStrength: { option: "area", is: ["auto", "filled", "stacked"] },
       endValues: { option: "figures", is: ["axis", "none"] },
-      showRank: { option: "showCard", is: true },
+      showRank: [TABLE, { option: "showCard", is: true }],
       comparedColor: { option: "showCompared", is: true },
       comparedStroke: { option: "showCompared", is: true },
-      currentName: { option: "showCompared", is: true },
+      currentName: [TABLE, { option: "showCompared", is: true }],
       comparedName: { option: "showCompared", is: true },
     },
     empty: {

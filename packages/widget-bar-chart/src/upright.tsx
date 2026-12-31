@@ -208,10 +208,10 @@ export function barsPlan(
   const last = groups.length - 1;
   const inside = ({ from, to }: ColumnGroup) =>
     picked !== null && picked.from <= from && to <= picked.to;
-  const now = chosen.lastInFull && keys.column?.type === "date" ? [last] : [];
+  const now = chosen.lastInFull && last >= 0 && keys.column?.type === "date" ? [last] : [];
   const lit = picked ? groups.flatMap((group, at) => (inside(group) ? [at] : [])) : now;
   const full = chosen.fill === "full" && !picked ? true : lit;
-  const open = chosen.lastIsOpen ? [last] : undefined;
+  const open = chosen.lastIsOpen && last >= 0 ? [last] : undefined;
   const [one, other] = seen.shown;
   const against = (
     part: BarPart,
@@ -326,6 +326,8 @@ export function axisPlan(
         ...part,
         type: "line" as const,
         stack: null,
+        // Only a bar is colored by its sign.
+        bySign: undefined,
         tone: undefined,
         unseen: true,
       })),

@@ -435,7 +435,12 @@ const v3: WidgetVersion = {
       changeDecimals: { option: "differences", is: ["percent", "both"] },
       differenceName: { option: "differences", is: ["amount", "percent", "both"] },
       judgeOpenPeriod: { option: "goodWhen", is: ["up", "down"] },
-      currentName: { option: "showCompared", is: true },
+      // It is only said on pointing at a column.
+      currentName: [
+        ...UPRIGHT,
+        { option: "showCard", is: true },
+        { option: "showCompared", is: true },
+      ],
       comparedName: { option: "showCompared", is: true },
       "references.*.value": { option: "references.*.kind", is: "value" },
     },
