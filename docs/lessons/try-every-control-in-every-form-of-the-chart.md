@@ -13,6 +13,9 @@ only knew how to ask for several conditions at once, not for one or another.
 **Since then.** A control is offered only where it does something: `when` takes another condition that is
 enough (`or`). A first review by hand, one form at a time, missed those fifteen, so a test draws the
 whole chart in nine forms with twelve kinds of data and changes every control. A new control that is not in it
-turns it red. The line chart, the combined one and the table have not been tried this way.
+turns it red. The combined chart was then tried the same way, and it found that every control broke it without a
+single row, and that points on stems changed with three choices of a line that was not there. The line
+chart and the table have not been tried this way.
 
-**Guarded by.** `packages/widget-bar-chart/src/panel.test.tsx`, that fails with each of those mistakes.
+**Guarded by.** `packages/widget-bar-chart/src/panel.test.tsx` and
+`packages/widget-combo-chart/src/panel.test.tsx`, that fail with each of those mistakes.

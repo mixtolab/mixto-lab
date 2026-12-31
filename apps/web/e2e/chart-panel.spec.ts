@@ -209,17 +209,17 @@ test("the axes, the figures and the lines are changed without any code", async (
   await expect.poll(lines).toEqual(["Second", "venta"]);
 });
 
-test("a chart that still has something in the code is changed on screen, and says what is left", async ({
+test("one that still has something in the code is changed on screen, and says what is left", async ({
   page,
 }) => {
   const dataset = await prepararDataset(page);
-  const box = { x: 0, y: 0, w: 12, h: 3 };
-  const { pageId } = await crearPagina(page, dataset, "two-axes", [
+  const box = { x: 0, y: 0, w: 12, h: 4 };
+  const { pageId } = await crearPagina(page, dataset, "a-table", [
     {
-      id: "both",
-      type: "combo-chart",
-      typeVersion: 2,
-      title: "Bars and a line",
+      id: "shops",
+      type: "table",
+      typeVersion: 1,
+      title: "Shops",
       layout: { phone: box, tablet: box, desktop: box },
       options: {},
       data: {
@@ -227,35 +227,24 @@ test("a chart that still has something in the code is changed on screen, and say
         params: {},
         shape: {
           groupBy: ["tienda"],
-          measures: [
-            { name: "venta", agg: "sum", field: "venta" },
-            { name: "media", agg: "avg", field: "venta" },
-          ],
-          sort: [{ field: "tienda", direction: "asc" }],
+          measures: [{ name: "venta", agg: "sum", field: "venta" }],
         },
-        slots: { axis: ["tienda"], bars: ["venta"], lines: ["media"] },
+        slots: { columns: ["tienda", "venta"] },
       },
     },
   ]);
   await page.goto(`/w/${ESPACIO.direccion}/pages/${pageId}`);
-  const both = chart(page, "Bars and a line");
-  await both.locator("canvas").first().click();
-  const panel = page.getByRole("region", {
-    name: t.label.replace("{name}", "Combinado de dos ejes"),
-  });
-  await panel.getByRole("button", { name: "Apariencia", exact: true }).click();
-  const curved = await canvasOf(both);
-  const smooth = panel.getByRole("switch", { name: "Líneas curvas entre los puntos" });
-  await expect(smooth).toBeChecked();
-  await smooth.click();
-  await expect.poll(() => canvasOf(both)).not.toBe(curved);
+  await page
+    .getByRole("button", { name: es.viewer.configure.replace("{name}", "Shops") })
+    .press("Enter");
+  const panel = page.getByRole("region", { name: t.label.replace("{name}", "Tabla") });
   // What no control changes yet is said by its name, with the way to it.
   await expect(
-    panel.getByText(
-      t.restInCode.replace("{options}", "nombre de cada barra, nombre de cada línea"),
-    ),
+    panel.getByText(t.restInCode.replace("{options}", "ajustes de cada columna")),
   ).toBeVisible();
   await expect(panel.getByRole("button", { name: t.seeCode })).toBeVisible();
+  await panel.getByRole("textbox", { name: t.title }).fill("Every shop");
+  await expect(chart(page, "Every shop")).toBeVisible();
 });
 
 test("changes recovered on coming back can be discarded, and that is undone too", async ({
