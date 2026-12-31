@@ -621,7 +621,7 @@ export function readVitestReport(json, tree) {
 }
 
 /**
- * Lists a package's tests without running them. `vitest list` will not do: it leaves the titles of
+ * Lists a package's tests without running them, or only those of `files`. `vitest list` will not do: it leaves the titles of
  * `it.each` unexpanded (`%j`, `${name}`) and its names do not match the report's. Instead, running
  * with a name filter that nothing meets collects all the tests with their final name, counts them as
  * skipped and executes none (not even the `beforeAll` of their files).
@@ -629,6 +629,7 @@ export function readVitestReport(json, tree) {
 export async function listVitest({
   tree,
   pkg,
+  files = [],
   outputFolder,
   env,
   limitMs = Math.min(LIST_TIME_LIMIT_MS, PACKAGE_TIME_LIMIT_MS),
@@ -640,7 +641,14 @@ export async function listVitest({
   const command = "vitest run -t <nothing> (lists the tests without running them)";
   const r = await runCommand(
     vitestBin(tree),
-    ["run", "-t", "__ninguna_prueba_se_llama_asi__", "--reporter=json", `--outputFile=${json}`],
+    [
+      "run",
+      "-t",
+      "__ninguna_prueba_se_llama_asi__",
+      "--reporter=json",
+      `--outputFile=${json}`,
+      ...files,
+    ],
     {
       cwd: join(tree, pkg),
       env,
