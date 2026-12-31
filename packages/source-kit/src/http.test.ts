@@ -144,7 +144,7 @@ describe("los estados de error", () => {
     ["fecha ya pasada", "Wed, 01 Jan 2030 00:00:00 GMT", 0],
     ["cero", "0", 0],
     ["ceros delante", "007", 7000],
-  ])("lee una %s", (_form, value, expected) => {
+  ])("lee un valor válido: %s", (_form, value, expected) => {
     const now = Date.parse("2031-01-01T00:00:00Z");
     expect(retryAfterMs(new Headers({ "retry-after": value }), now)).toBe(expected);
   });
