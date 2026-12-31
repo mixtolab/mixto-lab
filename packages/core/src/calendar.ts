@@ -3,13 +3,13 @@
  * periods. It goes apart from the figures (`format.ts`), which every page writes: only whoever shows
  * a calendar downloads it.
  */
-import { calendarDate, periodWriter, rangeWriter } from "./format";
+import { calendarDate, periodWriter, rangeWriter, type WrittenIn } from "./format";
 
 type DateParts = Parameters<typeof periodWriter>[1];
 
 /** Writes a day as the period it is on its own; what is not a day is returned as is. */
-function dayWriter(locale: string, parts: DateParts): (day: string) => string {
-  const write = periodWriter(locale, parts);
+function dayWriter(writtenIn: WrittenIn, parts: DateParts): (day: string) => string {
+  const write = periodWriter(writtenIn, parts);
   return (day) => (calendarDate(day) === null ? day : write(day, day));
 }
 
@@ -54,13 +54,14 @@ export interface CalendarWriter {
 }
 
 /**
- * The ways of writing a month sheet in one language. The dates are calendar dates, without time:
+ * The ways of writing a month sheet: in one language or, with an environment, with its words in that
+ * of the screen (ADR 0372). The dates are calendar dates, without time:
  * they are written in UTC so that no zone shifts them to another day. A badly written language does
  * not bring the screen down: it is written with the machine's, which is what `Intl` does with a
  * language it does not know. What is not a day is returned as is.
  */
-export function calendarWriter(locale: string): CalendarWriter {
-  const make = (parts: DateParts) => dayWriter(locale, parts);
+export function calendarWriter(writtenIn: WrittenIn): CalendarWriter {
+  const make = (parts: DateParts) => dayWriter(writtenIn, parts);
   const short = make({ month: "short" });
   const year = make({ year: "numeric" });
   return {
@@ -71,7 +72,7 @@ export function calendarWriter(locale: string): CalendarWriter {
     full: make({ dateStyle: "full" }),
     date: make({ dateStyle: "medium" }),
     year,
-    range: rangeWriter(locale),
+    range: rangeWriter(writtenIn),
     months: (from, to) => {
       const [first, last] = [short(from), short(to)];
       // Joined by hand: for two months on their own some countries give the words of a whole date

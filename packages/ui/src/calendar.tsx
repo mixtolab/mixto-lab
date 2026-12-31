@@ -32,8 +32,10 @@ export interface CalendarLabels {
 }
 
 export interface CalendarProps {
-  /** How the month and days are written: the workspace format (ADR 0229). */
+  /** How the days are written: the workspace format (ADR 0229). */
   readonly locale: string;
+  /** The language of the month and of the days of the week, if it is another one (ADR 0372). */
+  readonly words?: string | undefined;
   /** The day the week starts, from 1 (Monday) to 7 (Sunday). */
   readonly weekStart: number;
   readonly labels: CalendarLabels;
@@ -88,6 +90,7 @@ function localToday(): string {
 
 export function Calendar({
   locale,
+  words,
   weekStart,
   labels,
   from,
@@ -107,7 +110,7 @@ export function Calendar({
   const grid = useRef<HTMLTableElement>(null);
   const title = useId();
 
-  const formats = useMemo(() => calendarWriter(locale), [locale]);
+  const formats = useMemo(() => calendarWriter({ locale, words }), [locale, words]);
   const weeks = useMemo(() => monthWeeks(month, weekStart), [month, weekStart]);
   const header = weeks[0] ?? [];
 

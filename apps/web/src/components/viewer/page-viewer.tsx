@@ -6,12 +6,7 @@
  * variables change, the server builds the page again and here only the widgets whose data depend on
  * what changed are asked for (ADR 0178).
  */
-import type {
-  WidgetEventDetail,
-  WidgetFormat,
-  WidgetFormatEnvironment,
-  WidgetResult,
-} from "@mixto/widgets";
+import type { WidgetEventDetail, WidgetFormatEnvironment, WidgetResult } from "@mixto/widgets";
 import { useTranslations } from "next-intl";
 import {
   type ReactNode,
@@ -25,7 +20,7 @@ import {
 import { PageHeader } from "@/components/page-header";
 import { AppDataState } from "@/components/states/app-data-state";
 import { createComponentLoader } from "@/lib/component-loader";
-import { engineLocale } from "@/lib/engine-locale";
+import { useWidgetFormat } from "@/lib/use-widget-format";
 import {
   createDataController,
   type DataController,
@@ -103,22 +98,7 @@ export function PageViewer({
 }) {
   const previewNotes = useContext(PreviewNotes);
   const t = useTranslations("viewer");
-  const reasons = useTranslations("format.reasons");
-  const { locale, timeZone, currency, weekStart } = environment;
-  // The same object while they do not change: a component does not prepare its shapes again.
-  const format = useMemo<WidgetFormat>(
-    () => ({
-      environment: {
-        locale: engineLocale(locale, fallbackLocale),
-        timeZone,
-        currency,
-        weekStart,
-        language: fallbackLocale,
-      },
-      reasonText: (reason) => reasons(reason),
-    }),
-    [locale, fallbackLocale, timeZone, currency, weekStart, reasons],
-  );
+  const format = useWidgetFormat(environment, fallbackLocale);
   const [data, setData] = useState<PageDataState>({});
   const controller = useRef<DataController | null>(null);
   const variables = useMemo(
@@ -253,7 +233,7 @@ export function PageViewer({
           {subtitle === null ? null : <p className="text-body text-muted-foreground">{subtitle}</p>}
         </header>
       )}
-      {pagesPath === undefined ? null : previewNotes?.(data, timeZone)}
+      {pagesPath === undefined ? null : previewNotes?.(data, environment.timeZone)}
       {bare ? null : <VariableBar page={page} url={url} withReset={status === null} />}
       {page.widgets.length === 0 ? (
         <AppDataState kind="empty" body={t("noWidgets")} />

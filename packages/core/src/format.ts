@@ -22,8 +22,14 @@ export const DATASET_COLUMN_MAX_DECIMALS = 10;
 // ── The environment ────────────────────────────────────────────────────────────────────
 
 export interface FormatEnvironment {
-  /** BCP 47 tag: `es`, `en-IN`. */
+  /** BCP 47 tag: `es`, `en-IN`. It decides figures, separators, currency and dates in figures. */
   readonly locale: string;
+  /**
+   * BCP 47 tag of the words: months, days of the week, a.m. and p.m., units of time (ADR 0372). It is
+   * that of the screen, so that a sentence and its date are not in two languages. Without it, they
+   * are written as in `locale`.
+   */
+  readonly words?: string | undefined;
   /** IANA zone. Without it an instant cannot be written (`no_time_zone`). */
   readonly timeZone?: string | undefined;
   /** ISO 4217 code. Without it an amount cannot be written (`no_currency`). */
@@ -455,6 +461,100 @@ function bytesFormatter(environment: FormatEnvironment): (value: unknown) => For
   };
 }
 
+// ── Figures of one place and words of another ──────────────────────────────────────────
+
+/** With what it is written: one language for everything, or an environment, that may tell two apart. */
+export type WrittenIn = string | Pick<FormatEnvironment, "locale" | "words">;
+
+function tonguesOf(writtenIn: WrittenIn): { readonly locale: string; readonly words: string } {
+  if (typeof writtenIn === "string") return { locale: writtenIn, words: writtenIn };
+  return { locale: writtenIn.locale, words: writtenIn.words ?? writtenIn.locale };
+}
+
+const LETTER = /\p{L}/u;
+const TIME_PARTS: ReadonlySet<string> = new Set(["hour", "minute", "second", "dayPeriod"]);
+const DATE_PARTS: ReadonlySet<string> = new Set(["weekday", "era", "year", "month", "day"]);
+/** Any afternoon: to see what a shape writes, whatever the date. */
+const PROBE = new Date("2026-12-26T15:57:00Z");
+
+/** Whether a shape is said in words, by its two languages. There are few shapes: they are kept. */
+const saidInWords = new Map<string, boolean>();
+
+/**
+ * Whether this shape, of a date or of a time, has to be written in the language of the words. In
+ * figures (`26-12-26`, `15:57`) it belongs to the format. With the first word it goes whole to the
+ * other language, which has its own order: «Dec 26», not «26 Dec».
+ */
+function inWords(locale: string, words: string, options: Intl.DateTimeFormatOptions): boolean {
+  if (words === locale) return false;
+  const key = JSON.stringify([locale, words, { ...options, timeZone: undefined }]);
+  const known = saidInWords.get(key);
+  if (known !== undefined) return known;
+  const parts = (tag: string) => new Intl.DateTimeFormat(tag, options).formatToParts(PROBE);
+  const lettered = (all: Intl.DateTimeFormatPart[]) => all.some(({ value }) => LETTER.test(value));
+  const own = parts(locale);
+  // A date in figures that ends in a letter (Bulgarian) stays as it is if the other language writes
+  // it in figures too: with another order, the 5th of December would read as the 12th of May.
+  const figures = own.some(({ type }) => type === "month") && !lettered(parts(words));
+  const said = lettered(own) && !figures;
+  saidInWords.set(key, said);
+  return said;
+}
+
+/** How the words are written with the figures of the format: its digits and its clock. */
+function wordsFormat(
+  { locale, words }: { readonly locale: string; readonly words: string },
+  options: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormat {
+  const own = new Intl.DateTimeFormat(locale, options).resolvedOptions();
+  return new Intl.DateTimeFormat(words, {
+    ...options,
+    numberingSystem: own.numberingSystem,
+    ...(own.hourCycle === undefined ? {} : { hourCycle: own.hourCycle }),
+  });
+}
+
+/**
+ * Writes a date, a time or both. Each of the two goes in the language that is due to it (`inWords`);
+ * what joins them, in that of the words.
+ */
+function momentWriter(
+  writtenIn: WrittenIn,
+  { timeStyle, ...date }: Intl.DateTimeFormatOptions,
+): (value: Date) => string {
+  const tongues = tonguesOf(writtenIn);
+  const { locale, words } = tongues;
+  const { calendar, timeZone, ...asked } = date;
+  const options = timeStyle === undefined ? date : { ...date, timeStyle };
+  const own = new Intl.DateTimeFormat(locale, options);
+  if (words === locale) return (value) => own.format(value);
+  const time = { calendar, timeZone, timeStyle };
+  const hasDate = Object.keys(asked).length > 0;
+  const dateSaid = hasDate && inWords(locale, words, date);
+  const timeSaid = timeStyle !== undefined && inWords(locale, words, time);
+  if (!hasDate || timeStyle === undefined) {
+    const one = dateSaid || timeSaid ? wordsFormat(tongues, options) : own;
+    return (value) => one.format(value);
+  }
+  const whole = wordsFormat(tongues, options);
+  if (dateSaid && timeSaid) return (value) => whole.format(value);
+  const ownDate = dateSaid ? null : new Intl.DateTimeFormat(locale, date);
+  const ownTime = timeSaid ? null : new Intl.DateTimeFormat(locale, time);
+  return (value) => {
+    let parts = whole.formatToParts(value).map(({ type, value: text }) => ({ type, text }));
+    const swap = (types: ReadonlySet<string>, format: Intl.DateTimeFormat | null) => {
+      if (format === null) return;
+      const first = parts.findIndex(({ type }) => types.has(type));
+      const last = parts.findLastIndex(({ type }) => types.has(type));
+      const text = { type: "literal" as const, text: format.format(value) };
+      parts = [...parts.slice(0, first), text, ...parts.slice(last + 1)];
+    };
+    swap(DATE_PARTS, ownDate);
+    swap(TIME_PARTS, ownTime);
+    return parts.map(({ text }) => text).join("");
+  };
+}
+
 // ── Durations ──────────────────────────────────────────────────────────────────────────
 
 const UNIT_MS: Record<DurationUnit, number> = {
@@ -473,6 +573,31 @@ const DURATION_PARTS = [
   ["millisecond", 1],
 ] as const;
 
+/** Writes an amount of a unit, and says whether its minus sign is in the text. */
+type UnitFormat = (amount: number) => { readonly text: string; readonly hasSign: boolean };
+
+const FIGURE_PARTS: ReadonlySet<string> = new Set(["minusSign", "integer", "group"]);
+
+/** «1.234 days»: the figure as the format writes it, with the unit in the language of the words. */
+function unitFormat(environment: FormatEnvironment, unit: string): UnitFormat {
+  const { locale, words } = tonguesOf(environment);
+  const said = new Intl.NumberFormat(words, { style: "unit", unit, unitDisplay: "short" });
+  const figure = words === locale ? null : new Intl.NumberFormat(locale);
+  return (amount) => {
+    const parts = said.formatToParts(amount);
+    const hasSign = parts.some(({ type }) => type === "minusSign");
+    const first = parts.findIndex(({ type }) => FIGURE_PARTS.has(type));
+    // Some languages say one or two with a word, without a figure.
+    if (figure === null || first < 0) {
+      return { text: parts.map(({ value }) => value).join(""), hasSign };
+    }
+    const last = parts.findLastIndex(({ type }) => FIGURE_PARTS.has(type));
+    const around = (some: Intl.NumberFormatPart[]) => some.map(({ value }) => value).join("");
+    const text = `${around(parts.slice(0, first))}${figure.format(amount)}${around(parts.slice(last + 1))}`;
+    return { text, hasSign };
+  };
+}
+
 /**
  * Without `Intl.DurationFormat`: it is not in all the browsers the app runs on. Each part is a unit
  * of `Intl.NumberFormat` and the list joins them the way the language joins measures.
@@ -484,13 +609,10 @@ function durationFormatter(
   const parts = DURATION_PARTS.map(([name, size]) => ({
     name,
     size,
-    format: new Intl.NumberFormat(environment.locale, {
-      style: "unit",
-      unit: name,
-      unitDisplay: "short",
-    }),
+    format: unitFormat(environment, name),
   }));
-  const list = new Intl.ListFormat(environment.locale, { type: "unit", style: "narrow" });
+  const { words } = tonguesOf(environment);
+  const list = new Intl.ListFormat(words, { type: "unit", style: "narrow" });
   // The language's minus sign, with the direction marks that come with it.
   const negative = new Intl.NumberFormat(environment.locale).formatToParts(-1);
   const minus = negative
@@ -507,7 +629,7 @@ function durationFormatter(
     const total = Math.round(Number(input.value) * UNIT_MS[unit]);
     if (!Number.isSafeInteger(total)) return no("too_large");
     let rest = Math.abs(total);
-    const found: { amount: number; format: Intl.NumberFormat }[] = [];
+    const found: { amount: number; format: UnitFormat }[] = [];
     for (const { size, format } of parts) {
       const amount = Math.floor(rest / size);
       rest -= amount * size;
@@ -516,18 +638,16 @@ function durationFormatter(
     if (found.length === 0) {
       // Zero is said in the unit it was counted in: «0 ms» is not the same as «0 s».
       const own = parts.find((part) => `${part.name}s` === unit);
-      return own ? done(own.format.format(0)) : no("invalid");
+      return own ? done(own.format(0).text) : no("invalid");
     }
-    const written = found.map(({ amount, format }) => format.format(amount));
+    const written = found.map(({ amount, format }) => format(amount).text);
     if (total >= 0) return done(list.format(written));
     // The sign goes only once, on the first part. Some languages write «one day» with a word,
     // without a number: there `Intl` swallows the sign, and that language's is put in front.
     const [first] = found;
     if (!first) return done(list.format(written));
-    const signed = first.format.formatToParts(-first.amount);
-    written[0] = signed.some((part) => part.type === "minusSign")
-      ? signed.map((part) => part.value).join("")
-      : `${minus}${written[0]}`;
+    const signed = first.format(-first.amount);
+    written[0] = signed.hasSign ? signed.text : `${minus}${written[0]}`;
     return done(list.format(written));
   };
 }
@@ -617,21 +737,18 @@ function dateFormatter(
     }
     options.timeStyle = format.timeStyle;
   }
-  const wall = new Intl.DateTimeFormat(environment.locale, { ...options, timeZone: "UTC" });
+  const wall = momentWriter(environment, { ...options, timeZone: "UTC" });
   const { timeZone } = environment;
-  const zoned =
-    timeZone === undefined
-      ? null
-      : new Intl.DateTimeFormat(environment.locale, { ...options, timeZone });
+  const zoned = timeZone === undefined ? null : momentWriter(environment, { ...options, timeZone });
   return (value) => {
     const moment = readMoment(value);
     if (typeof moment === "string") return no(moment);
     // A date without time has no hour to show, and midnight is not made up.
     if (format.kind === "datetime" && !moment.hasTime) return no("invalid");
-    if (!moment.instant) return done(wall.format(moment.date));
+    if (!moment.instant) return done(wall(moment.date));
     if (zoned === null || timeZone === undefined) return no("no_time_zone");
     if (!yearInRange(moment.date, timeZone)) return no("out_of_range");
-    return done(zoned.format(moment.date));
+    return done(zoned(moment.date));
   };
 }
 
@@ -639,7 +756,7 @@ function timeFormatter(
   environment: FormatEnvironment,
   timeStyle: TimeStyle,
 ): (value: unknown) => FormatResult {
-  const format = new Intl.DateTimeFormat(environment.locale, { timeStyle, timeZone: "UTC" });
+  const format = momentWriter(environment, { timeStyle, timeZone: "UTC" });
   // The end of the day, `24:00:00`, is a different time from the midnight it starts with.
   const endOfDay = new Intl.DateTimeFormat(environment.locale, {
     hour: "2-digit",
@@ -663,7 +780,7 @@ function timeFormatter(
       );
     }
     const date = utcOf(1970, 1, 1, hour, minute, second);
-    return date ? done(format.format(date)) : no("invalid");
+    return date ? done(format(date)) : no("invalid");
   };
 }
 
@@ -689,7 +806,7 @@ const RELATIVE_STEPS = [
  * time: the axis writes it with its shape. Only the label changes: the tooltip says the whole date.
  */
 function dateAxisLabels(
-  locale: string,
+  writtenIn: WrittenIn,
   values: readonly unknown[],
   yearKnown: boolean,
 ): ((value: unknown) => string) | null {
@@ -706,17 +823,17 @@ function dateAxisLabels(
   const unit: Intl.DateTimeFormatOptions = firstOfMonth
     ? { month: "short" }
     : { day: "numeric", month: "short" };
-  const short = new Intl.DateTimeFormat(locale, { ...base, ...unit });
-  const full = new Intl.DateTimeFormat(locale, { ...base, ...unit, year: "numeric" });
+  const short = momentWriter(writtenIn, { ...base, ...unit });
+  const full = momentWriter(writtenIn, { ...base, ...unit, year: "numeric" });
   const years = firstOfMonth && dates.every((date) => date.getUTCMonth() === 0);
-  const year = new Intl.DateTimeFormat(locale, { ...base, year: "numeric" });
+  const year = momentWriter(writtenIn, { ...base, year: "numeric" });
   const oneYear = dates.every((date) => date.getUTCFullYear() === first.getUTCFullYear());
   return (value) => {
     const moment = readMoment(value);
     if (typeof moment === "string") return "";
-    if (years) return year.format(moment.date);
+    if (years) return year(moment.date);
     const same = moment.date.getTime() === first.getTime();
-    return (oneYear && (yearKnown || !same) ? short : full).format(moment.date);
+    return (oneYear && (yearKnown || !same) ? short : full)(moment.date);
   };
 }
 
@@ -735,18 +852,17 @@ export interface AxisMark {
  * there is no zone or no way of saying it shorter: the axis writes it with its shape.
  */
 function markLabels(
-  locale: string,
+  writtenIn: WrittenIn,
   timeZone: string | undefined,
 ): (value: unknown, mark: AxisMark) => string | null {
   if (timeZone === undefined) return () => null;
-  const built = new Map<string, Intl.DateTimeFormat>();
+  const built = new Map<string, (date: Date) => string>();
   const write = (date: Date, shape: Intl.DateTimeFormatOptions) => {
     const key = JSON.stringify(shape);
     const format =
-      built.get(key) ??
-      new Intl.DateTimeFormat(locale, { calendar: "gregory", timeZone, ...shape });
+      built.get(key) ?? momentWriter(writtenIn, { calendar: "gregory", timeZone, ...shape });
     built.set(key, format);
-    return format.format(date);
+    return format(date);
   };
   const day = { day: "numeric", month: "short" } as const;
   return (value, { unit, newYear, newDay, startOfDay }) => {
@@ -878,11 +994,14 @@ export function calendarDate(day: string): Date | null {
 }
 
 /** Writes a period with what `parts` asks for; what is not a day is returned as is. */
-export function periodWriter(locale: string, parts: Intl.DateTimeFormatOptions) {
+export function periodWriter(writtenIn: WrittenIn, parts: Intl.DateTimeFormatOptions) {
   const options: Intl.DateTimeFormatOptions = { ...parts, calendar: "gregory", timeZone: "UTC" };
+  const tongues = tonguesOf(writtenIn);
   let format: Intl.DateTimeFormat;
   try {
-    format = new Intl.DateTimeFormat(locale, options);
+    format = inWords(tongues.locale, tongues.words, options)
+      ? wordsFormat(tongues, options)
+      : new Intl.DateTimeFormat(tongues.locale, options);
   } catch {
     format = new Intl.DateTimeFormat(undefined, options);
   }
@@ -894,13 +1013,13 @@ export function periodWriter(locale: string, parts: Intl.DateTimeFormatOptions) 
   };
 }
 
-/** Writes a calendar period in one language; what is not a day is returned as is. */
+/** Writes a calendar period; what is not a day is returned as is. */
 export function rangeWriter(
-  locale: string,
+  writtenIn: WrittenIn,
 ): (from: string, to: string, withYear: boolean) => string {
   const parts = { day: "numeric", month: "short" } as const;
-  const short = periodWriter(locale, parts);
-  const long = periodWriter(locale, { ...parts, year: "numeric" });
+  const short = periodWriter(writtenIn, parts);
+  const long = periodWriter(writtenIn, { ...parts, year: "numeric" });
   return (from, to, withYear) => {
     return (withYear ? long : short)(from, to);
   };
@@ -942,8 +1061,11 @@ export interface Formatter {
  */
 export function createFormatter(environment: FormatEnvironment): Formatter {
   const { locale, timeZone, currency } = environment;
-  if (Intl.NumberFormat.supportedLocalesOf([locale]).length === 0) {
-    throw new RangeError(`unsupported locale: ${locale}`);
+  const { words } = tonguesOf(environment);
+  for (const tag of new Set([locale, words])) {
+    if (Intl.NumberFormat.supportedLocalesOf([tag]).length === 0) {
+      throw new RangeError(`unsupported locale: ${tag}`);
+    }
   }
   // Throws `RangeError` with a zone that does not exist.
   if (timeZone !== undefined) new Intl.DateTimeFormat(locale, { timeZone });
@@ -952,9 +1074,9 @@ export function createFormatter(environment: FormatEnvironment): Formatter {
   }
   return {
     timeZone,
-    dateAxis: (values, yearKnown = false) => dateAxisLabels(locale, values, yearKnown),
-    markLabel: markLabels(locale, timeZone),
-    dateRange: (from, to, withYear = false) => rangeWriter(locale)(from, to, withYear),
+    dateAxis: (values, yearKnown = false) => dateAxisLabels(environment, values, yearKnown),
+    markLabel: markLabels(environment, timeZone),
+    dateRange: (from, to, withYear = false) => rangeWriter(environment)(from, to, withYear),
     of(format) {
       switch (format.kind) {
         case "number":
@@ -983,13 +1105,13 @@ export function createFormatter(environment: FormatEnvironment): Formatter {
       if (!step) return no("invalid");
       const [unit, size] = step;
       return done(
-        new Intl.RelativeTimeFormat(locale, {
+        new Intl.RelativeTimeFormat(words, {
           numeric: unit === "second" ? "auto" : "always",
         }).format(Math.round(seconds / size), unit),
       );
     },
     list(items) {
-      return new Intl.ListFormat(locale, { type: "conjunction" }).format(items);
+      return new Intl.ListFormat(words, { type: "conjunction" }).format(items);
     },
   };
 }
