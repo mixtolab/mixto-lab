@@ -29,6 +29,7 @@
     "./figures": "./src/figures.ts",
     "./filter-chip": "./src/filter-chip.tsx",
     "./gathered": "./src/gathered.ts",
+    "./named-columns": "./src/named-columns.ts",
     "./goal": "./src/goal.ts",
     "./headline": "./src/headline.tsx",
     "./lead-figures": "./src/lead-figures.ts",

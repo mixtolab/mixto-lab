@@ -106,6 +106,10 @@ function around(chart: PiecesChart, series: BarSeries, look: PiecesLook): Loose[
     const same =
       !has || box.height === 0 || Math.sign(heightOf(base) - zero) === Math.sign(box.height);
     const now = zero + (heightOf(base) - zero) * bar.share;
+    if (kind === "level") {
+      line(bar.left - GOAL_REACH, bar.right + GOAL_REACH, now, chosen ?? look.guide, LEVEL_WIDTH);
+      return;
+    }
     if (has && short && same && kind !== "peer") {
       const tip = zero + box.height * bar.share;
       const shape = { left: bar.left, right: bar.right, from: tip, to: now };

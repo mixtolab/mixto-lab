@@ -62,21 +62,66 @@ const straight = (all: Readonly<Record<string, WidgetExample>>): Record<string, 
     ]),
   );
 
+/** What the conversion to 4 does with it: one drawing with its two axes, as it was. */
+const together = (all: Readonly<Record<string, WidgetExample>>): Record<string, WidgetExample> =>
+  Object.fromEntries(
+    Object.entries(all).map(([name, { parts, ...rest }]) => [
+      name,
+      { ...rest, parts: { ...parts, options: { ...BEFORE, ...(parts.options as object) } } },
+    ]),
+  );
+
+const BEFORE = {
+  layout: "over",
+  figures: "axis",
+  headline: "none",
+  sayTogether: false,
+  fill: "full",
+  lineStart: "zero",
+  join: "always",
+  lineHalo: false,
+};
+
+const third: Record<string, WidgetExample> = {
+  ...straight(examples),
+  curved: { parts: { options: { smooth: true }, data } },
+  sided: {
+    parts: {
+      options: {
+        references: [{ label: "Meta", kind: "value", value: 40, axis: "right" }],
+        valueBands: [{ label: "Sano", from: 10, to: 20, axis: "left" }],
+      },
+      data,
+    },
+  },
+};
+
 describe("combo-chart", () => {
   it("pasa la suite del contrato de widget", async () => {
     const report = await checkWidgetContract(widget, {
-      frozen: { 1: frozenOf(1), 2: frozenOf(2), 3: frozenOf(3) },
+      frozen: { 1: frozenOf(1), 2: frozenOf(2), 3: frozenOf(3), 4: frozenOf(4) },
       examples: {
         1: examples,
         2: { ...straight(examples), curved: { parts: { options: { smooth: true }, data } } },
-        3: {
-          ...straight(examples),
-          curved: { parts: { options: { smooth: true }, data } },
-          sided: {
+        3: third,
+        4: {
+          ...together(third),
+          factory: { parts: { options: {}, data } },
+          chosen: {
             parts: {
               options: {
-                references: [{ label: "Meta", kind: "value", value: 40, axis: "right" }],
-                valueBands: [{ label: "Sano", from: 10, to: 20, axis: "left" }],
+                first: "bars",
+                lineHeight: "large",
+                barColors: ["chart3"],
+                lineColors: ["auto"],
+                join: "never",
+                leftTitle: "Ventas",
+                rightMin: 0,
+                figures: "both",
+                barsGoodWhen: "up",
+                linesGoodWhen: "down",
+                marginRight: "large",
+                comparedStroke: "dashed",
               },
               data,
             },
@@ -85,5 +130,6 @@ describe("combo-chart", () => {
       },
     });
     expect(report).toEqual([]);
-  });
+    // Four versions with all their examples: on a busy computer they take longer than usual.
+  }, 30_000);
 });

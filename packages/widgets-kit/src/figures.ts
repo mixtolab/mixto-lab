@@ -29,6 +29,7 @@ import {
 import { comparedValue, oneForm, slotIndex, toNumber, type Writers } from "./numbers";
 import {
   type FigureTone,
+  LONG_NAMES,
   type PlotFigure,
   type PlotHead,
   type PlotRoom,
@@ -291,7 +292,8 @@ export type RowWriter = (
   how?: { readonly withSign?: boolean; readonly like?: readonly unknown[] },
 ) => Pick<PlotRow, "unit" | "figures">;
 
-export interface FiguresAsked {
+/** What is said of one drawing: the figures of its lines and what they are compared with. */
+export interface StripAsked {
   readonly lines: readonly ShownLine[];
   /** Of the only line there is; with several, none. */
   readonly contrasts: readonly Contrast[];
@@ -300,22 +302,28 @@ export interface FiguresAsked {
   readonly differences: Differences;
   /** The row of each line with its values. */
   readonly showValues: boolean;
-  readonly columnDays: ColumnDays;
   /** Those of the percentages; `null`, none. */
   readonly changeDecimals: number | null;
   readonly goodWhen: GoodWhen;
   readonly form: ValueForm;
-  readonly keys: readonly unknown[];
-  readonly axis: WidgetColumn | undefined;
-  /** The columns to try, all as wide; without them, one per row or with some days together. */
-  readonly columns?: readonly ColumnsTried[] | undefined;
   /** The rows of its own a type adds before the differences. */
   readonly more?:
     | ((groups: readonly ColumnGroup[], row: RowWriter) => readonly PlotRow[])
     | undefined;
+}
+
+/** The columns of the figures: all the drawings of a widget share them. */
+export interface TableAsked {
+  readonly keys: readonly unknown[];
+  readonly axis: WidgetColumn | undefined;
+  readonly columnDays: ColumnDays;
+  /** The columns to try, all as wide; without them, one per row or with some days together. */
+  readonly columns?: readonly ColumnsTried[] | undefined;
   /** What a person wrote for the names and for what is after the last column. */
   readonly margins: Pick<MarginsChoice, "left" | "right">;
 }
+
+export type FiguresAsked = StripAsked & TableAsked;
 
 /** The texts of the rows, in the language of the screen. */
 export interface FigureTexts {
@@ -339,18 +347,26 @@ export const calledDifference = (
   alone: boolean,
 ): string => (alone && called) || versus(name);
 
-export interface FiguresView {
-  readonly split: PlotSplit;
-  readonly groups: readonly ColumnGroup[];
-  readonly heads: readonly PlotHead[];
-  readonly corner: string | null;
+/** The rows of a drawing: over it and under it. */
+export interface StripRows {
   readonly above: readonly PlotRow[];
   readonly below: readonly PlotRow[];
 }
 
+interface TableView {
+  readonly split: PlotSplit;
+  readonly groups: readonly ColumnGroup[];
+  readonly heads: readonly PlotHead[];
+  readonly corner: string | null;
+}
+
+export type FiguresView = TableView & StripRows;
+/** The same of several drawings, each with its rows, in the order they were asked for. */
+export type StripsView = TableView & { readonly strips: readonly StripRows[] };
+
 /** The heads of the columns: a day by its number, and the rest as it is written on an axis. */
 export function headsOf(
-  { keys, axis }: Pick<FiguresAsked, "keys" | "axis">,
+  { keys, axis }: Pick<TableAsked, "keys" | "axis">,
   groups: readonly ColumnGroup[],
   write: Writers,
   locale: string,
@@ -422,13 +438,13 @@ type Fit = (typeof FITS)[number];
 const NARROW_NAMES = 1;
 
 function rowsOf(
-  asked: FiguresAsked,
+  asked: StripAsked,
   groups: readonly ColumnGroup[],
   write: Writers,
   environment: FormatEnvironment,
   t: FigureTexts,
   fit: Fit = "whole",
-): Pick<FiguresView, "above" | "below"> {
+): StripRows {
   const { lines, contrasts, chosen, choose, differences, goodWhen, form } = asked;
   const row: RowWriter = (column, figures, toneAt, { withSign = false, like = figures } = {}) => {
     const { shape, unit, by } = rowShape(
@@ -539,41 +555,64 @@ export function figuresView(
   /** What else has to fit where the names go: the marks of a scale. */
   beside: readonly string[] = [],
 ): FiguresView | null {
-  const { keys, axis, lines } = asked;
+  const found = stripsView(asked, [asked], room, write, environment, t, beside);
+  const [rows] = found?.strips ?? [];
+  if (!found || !rows) return null;
+  const { strips: _one, ...table } = found;
+  return { ...table, ...rows };
+}
+
+const rowsIn = (strips: readonly StripRows[]): readonly PlotRow[] =>
+  strips.flatMap(({ above, below }) => [...above, ...below]);
+
+/**
+ * The figures of several drawings that go one under another and share their columns (ADR 0361): the
+ * columns are as wide as the widest figure of any of them. `null` if they do not fit in any.
+ */
+export function stripsView(
+  table: TableAsked,
+  asked: readonly StripAsked[],
+  room: PlotRoom,
+  write: Writers,
+  environment: FormatEnvironment,
+  t: FigureTexts,
+  beside: readonly string[] = [],
+): StripsView | null {
+  const { keys, axis } = table;
+  const lines = asked.flatMap((strip) => strip.lines);
   // An instant has no column of its own: how far one is from another is what a time axis says.
   if (axis?.type === "datetime" || lines.length === 0 || room.width === 0) return null;
   const { locale } = environment;
-  if (asked.columns) return triedView(asked, asked.columns, room, write, environment, t, beside);
-  const known = new Map<readonly ColumnGroup[], ReturnType<typeof rowsOf>>();
+  if (table.columns) {
+    return triedView(table, asked, table.columns, room, write, environment, t, beside);
+  }
+  const known = new Map<readonly ColumnGroup[], readonly StripRows[]>();
   const rows = (groups: readonly ColumnGroup[]) => {
-    const found = known.get(groups) ?? rowsOf(asked, groups, write, environment, t);
+    const found =
+      known.get(groups) ?? asked.map((strip) => rowsOf(strip, groups, write, environment, t));
     known.set(groups, found);
     return found;
   };
   const daily = axis?.type === "date" && dayByDay(keys);
   const gathers = lines.every((line) => canGather(line.column));
   // The names do not depend on how many rows go together: they are measured with any of them.
-  const all = rows(keys.map((_, at) => ({ from: at, to: at })));
-  const split = splitOf(
-    room,
-    [...[...all.above, ...all.below].map(nameOf), ...beside],
-    asked.margins,
-  );
+  const all = rowsIn(rows(keys.map((_, at) => ({ from: at, to: at }))));
+  const split = splitOf(room, [...all.map(nameOf), ...beside], table.margins);
   const headsIn = (given: readonly ColumnGroup[], piled: boolean) =>
-    headsOf(asked, given, write, locale, daily, piled);
+    headsOf(table, given, write, locale, daily, piled);
   const fitted = (piled: boolean) =>
     fitGroups({
       count: keys.length,
       width: room.width - split.start - split.end,
-      sizes: sizesOf(daily, gathers, asked.columnDays, keys.length),
+      sizes: sizesOf(daily, gathers, table.columnDays, keys.length),
       widest: (given) => {
-        const { above, below } = rows(given);
+        const written = rowsIn(rows(given));
         const { heads } = headsIn(given, piled);
         return given.map((_, at) =>
           Math.max(
             room.widthOf(heads[at]?.text ?? ""),
             room.widthOf(heads[at]?.over ?? ""),
-            ...[...above, ...below].map((row) => room.widthOf(row.figures[at]?.text ?? "")),
+            ...written.map((row) => room.widthOf(row.figures[at]?.text ?? "")),
           ),
         );
       },
@@ -581,7 +620,7 @@ export function figuresView(
   const inOneLine = fitted(false);
   const groups = inOneLine ?? fitted(true);
   if (!groups) return null;
-  return { split, groups, ...headsIn(groups, inOneLine === null), ...rows(groups) };
+  return { split, groups, ...headsIn(groups, inOneLine === null), strips: rows(groups) };
 }
 
 /** The widest marks a scale beside the columns may write: how much room they take. */
@@ -607,7 +646,7 @@ const HEAD_AIR: Readonly<Record<Fit, number>> = { whole: 3, tight: 3, narrow: 1 
  * The names where there is almost no room for them. A row on its own is called as what is said over
  * it: what is left to say is what its figures are in, and the rows under it are in the same.
  */
-function narrowed({ above, below }: Pick<FiguresView, "above" | "below">) {
+function narrowed({ above, below }: StripRows): StripRows {
   const [row, another] = above;
   if (!row?.unit || another) return { above, below };
   const { unit } = row;
@@ -620,32 +659,36 @@ function narrowed({ above, below }: Pick<FiguresView, "above" | "below">) {
 
 /** The first columns whose figures and heads fit, whole or, if not, in thousands. */
 function triedView(
-  asked: FiguresAsked,
+  { margins }: TableAsked,
+  asked: readonly StripAsked[],
   columns: readonly ColumnsTried[],
   room: PlotRoom,
   write: Writers,
   environment: FormatEnvironment,
   t: FigureTexts,
   beside: readonly string[],
-): FiguresView | null {
+): StripsView | null {
+  // With another drawing beside it, nothing over a row says what it is but its own name.
+  const [, another] = asked;
+  const splitFor = (names: readonly string[], least = 0) =>
+    splitOf(room, names, margins, least, another ? LONG_NAMES : undefined);
   for (const { groups, heads, corner, needs } of columns) {
     for (const fit of FITS) {
-      const written = rowsOf(asked, groups, write, environment, t, fit);
-      const { above, below } = fit === "narrow" ? narrowed(written) : written;
-      const own = [...above.map(nameOf), ...beside];
-      const all = [...own, ...below.map(nameOf)];
-      const widest = splitOf(room, all, asked.margins);
+      const strips = asked.map((strip) => {
+        const written = rowsOf(strip, groups, write, environment, t, fit);
+        return fit === "narrow" && !another ? narrowed(written) : written;
+      });
+      const own = [...strips.flatMap(({ above }) => above).map(nameOf), ...beside];
+      const all = [...own, ...strips.flatMap(({ below }) => below).map(nameOf)];
+      const widest = splitFor(all);
       // One that is cut in the widest column takes no room from the figures to be cut a bit less.
       const fits = (name: string) => room.widthOf(name) <= widest.start - room.inset;
       const whole = all.filter((name) => beside.includes(name) || fits(name));
       // With almost no room the names under the bars are cut, but only if whole they do not fit.
       const names =
         fit === "narrow"
-          ? [
-              splitOf(room, all, asked.margins, NARROW_NAMES),
-              splitOf(room, own, asked.margins, NARROW_NAMES),
-            ]
-          : [widest, ...(whole.length < all.length ? [splitOf(room, whole, asked.margins)] : [])];
+          ? [splitFor(all, NARROW_NAMES), splitFor(own, NARROW_NAMES)]
+          : [widest, ...(whole.length < all.length ? [splitFor(whole)] : [])];
       const widths = groups.map((_, at) => {
         const head = heads[at];
         // A name that breaks in lines already counts the padding of its head.
@@ -653,13 +696,13 @@ function triedView(
           needs?.[at] ??
           Math.max(room.widthOf(head?.text ?? ""), room.widthOf(head?.under ?? "")) +
             HEAD_AIR[fit] * 2;
-        const figures = [...above, ...below].map((row) => row.figures[at]?.text ?? "");
+        const figures = rowsIn(strips).map((row) => row.figures[at]?.text ?? "");
         const figure = Math.max(0, ...figures.map(room.widthOf));
         return Math.max(named, figure + COLUMN_AIR[fit] * 2);
       });
       const least = Math.max(0, ...widths) * groups.length;
       const split = names.find(({ start, end }) => room.width - start - end >= least);
-      if (split) return { split, groups, heads, corner, above, below };
+      if (split) return { split, groups, heads, corner, strips };
     }
   }
   return null;

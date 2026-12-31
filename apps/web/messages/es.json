@@ -1044,6 +1044,10 @@
     "invalidBody": "La invitación venció, ya se usó o fue anulada. Pide una nueva a quien te invitó."
   },
   "auth": {
+    "backdrop": {
+      "pause": "Pausar el movimiento del fondo",
+      "resume": "Reanudar el movimiento del fondo"
+    },
     "signOutFailed": {
       "title": "No pudimos cerrar tu sesión",
       "body": "Tu sesión sigue abierta en este navegador. Vuelve a intentarlo en un momento, y no des el equipo por cerrado hasta que veas la pantalla de entrada.",
@@ -1073,6 +1077,7 @@
         "oidc_rate_limited": "Hubo demasiados intentos de entrada con el proveedor desde tu red. Espera unos minutos o entra con tu correo y contraseña."
       },
       "forgot": "¿Olvidaste tu contraseña?",
+      "noAccount": "¿No tienes cuenta? Pide una invitación a quien administra tu espacio.",
       "passwordChanged": "Tu contraseña cambió. Entra con la nueva."
     },
     "link": {
@@ -2760,7 +2765,27 @@
     "comboChart": {
       "label": "Gráfico combinado de {series}",
       "empty": "Este gráfico no tiene series.",
-      "projected": "Punteada: proyección."
+      "projected": "Punteada: proyección.",
+      "bars": "Barras de {series}",
+      "lines": "Líneas de {series}",
+      "projectedFrom": "Punteada: estimado desde {from}.",
+      "highestAt": "lo más alto, en {name}",
+      "estimated": "{name}, estimado",
+      "opposite": "Se mueven al revés",
+      "same": "Se mueven juntas",
+      "oppositeNamed": "{bars} y {line} se mueven al revés",
+      "sameNamed": "{bars} y {line} se mueven juntas",
+      "highest": "Lo más alto en {line}",
+      "highestLowest": "Lo más alto en {line}, lo más bajo en {bars}",
+      "times": "{count} de {of}",
+      "steps": "{step, select, day {{count, plural, one {día} other {días}}} week {{count, plural, one {semana} other {semanas}}} month {{count, plural, one {mes} other {meses}}} year {{count, plural, one {año} other {años}}} other {{count, plural, one {vez} other {veces}}}}",
+      "tell": "Marcar cuáles",
+      "since": {
+        "opposite": "Una subió y la otra bajó desde {when}",
+        "up": "Subieron las dos desde {when}",
+        "down": "Bajaron las dos desde {when}",
+        "other": "Cambio desde {when}"
+      }
     },
     "declarativeChart": {
       "label": "Gráfico declarativo de {series}",

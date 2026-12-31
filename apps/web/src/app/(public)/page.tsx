@@ -22,6 +22,7 @@ export default async function Root() {
   const [t, tAuth] = await Promise.all([getTranslations("states"), getTranslations("auth")]);
   return (
     <StatePanel
+      align="start"
       title={t("noWorkspaceTitle")}
       body={t("noWorkspaceBody")}
       action={
