@@ -80,8 +80,7 @@ test("the axes, the colors and the table of figures are changed on the page", as
   // The axes: the days told apart only go with the figures in columns, which is how one starts.
   const days = panel.getByRole("combobox", { name: "Distinguir días" });
   await days.selectOption({ label: "Sábado y domingo" });
-  const where = panel.getByRole("group", { name: "Dónde van las cifras" });
-  await where.getByRole("button", { name: "En un eje" }).click();
+  await panel.getByRole("combobox", { name: "Dónde van las cifras" }).selectOption("axis");
   await expect(days).toHaveCount(0);
   await expect(chart.getByRole("table")).toHaveCount(0);
   await panel.getByRole("textbox", { name: "El eje llega hasta" }).fill("20000");
@@ -97,6 +96,6 @@ test("one made before keeps its axis, and takes the new figures when asked", asy
   const { chart, panel } = await openEditor(page, { names: ["Cost", "Margin"] }, 2);
   await expect(chart.locator("canvas").first()).toBeVisible();
   await expect(chart.getByRole("table")).toHaveCount(0);
-  await panel.getByRole("button", { name: "Sobre cada barra" }).click();
+  await panel.getByRole("combobox", { name: "Dónde van las cifras" }).selectOption("columns");
   await expect(chart.getByRole("rowheader", { name: "Cost" })).toBeVisible();
 });

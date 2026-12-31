@@ -274,7 +274,7 @@ function Head({
       aria-pressed={chosen !== null && chosen.from <= group.from && group.to <= chosen.to}
       aria-label={picks.label(head.full)}
       onClick={(event) => picks.run(pickOf(picks, group, event.shiftKey))}
-      className={`inline-block w-full cursor-pointer rounded-theme-small border-0 bg-transparent p-0 font-regular text-inherit text-caption hover:text-foreground max-md:min-h-touch ${head.breaks ? "break-words hyphens-auto" : ""}`}
+      className={`inline-block w-full cursor-pointer rounded-theme-small border-0 bg-transparent p-0 font-regular text-inherit text-caption hover:text-foreground max-md:min-h-touch ${head.breaks ? "break-words hyphens-auto [hyphenate-limit-chars:10_4_4]" : ""}`}
     >
       {said}
     </button>
@@ -301,7 +301,7 @@ function Heads({
             colSpan={spanOf(group)}
             data-enter="column"
             data-enter-at={placeOf(group)}
-            className={`pb-1.5 text-center align-bottom text-caption font-regular text-muted-foreground ${names ? "break-words hyphens-auto px-1 pt-2" : "whitespace-nowrap p-0"}`}
+            className={`pb-1.5 text-center align-bottom text-caption font-regular text-muted-foreground ${names ? "break-words hyphens-auto [hyphenate-limit-chars:10_4_4] px-1 pt-2" : "whitespace-nowrap p-0"}`}
           >
             <Head head={heads[at]} group={group} picks={picks} />
           </th>

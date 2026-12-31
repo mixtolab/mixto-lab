@@ -417,10 +417,13 @@ function UprightCard({
 function PieceKey({
   contrast,
   swatch,
+  strong,
   texts,
 }: {
   contrast: BarContrast;
   swatch: string;
+  /** All the bars go in full color, and so does what they have over. */
+  strong: boolean;
   texts: UprightTexts;
 }) {
   const goal = contrast.kind === "goal";
@@ -436,7 +439,9 @@ function PieceKey({
         </li>
       ) : null}
       <li className="flex items-center gap-2">
-        <span className={`size-2 shrink-0 rounded-theme-small opacity-50 ${swatch}`} />
+        <span
+          className={`size-2 shrink-0 rounded-theme-small ${strong ? "" : "opacity-50"} ${swatch}`}
+        />
         {texts.over(goal)}
       </li>
       <li className="flex items-center gap-2">
@@ -561,7 +566,12 @@ export function Upright({
             onReady={setChart}
           />
           {paints && drawn.contrast?.values.some((one) => one !== null) ? (
-            <PieceKey contrast={contrast} swatch={seen.shown[0]?.swatch ?? ""} texts={texts} />
+            <PieceKey
+              contrast={contrast}
+              swatch={seen.shown[0]?.swatch ?? ""}
+              strong={chosen.fill === "full" && picked === null}
+              texts={texts}
+            />
           ) : null}
           {limit && value !== null ? (
             <Limit

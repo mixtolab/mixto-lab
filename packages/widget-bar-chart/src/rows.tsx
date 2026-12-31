@@ -198,7 +198,7 @@ export function Rows({
                     type="button"
                     aria-pressed={picked}
                     onClick={() => onChoose(row)}
-                    className={`relative cursor-pointer break-words hyphens-auto text-left after:absolute after:inset-y-[-0.5rem] after:left-0 after:w-[100cqw] ${others ? "text-muted-foreground" : ""} ${picked ? "font-emphasis" : ""}`}
+                    className={`relative cursor-pointer break-words hyphens-auto [hyphenate-limit-chars:10_4_4] text-left after:absolute after:inset-y-[-0.5rem] after:left-0 after:w-[100cqw] ${others ? "text-muted-foreground" : ""} ${picked ? "font-emphasis" : ""}`}
                   >
                     {names[row]}
                   </button>
