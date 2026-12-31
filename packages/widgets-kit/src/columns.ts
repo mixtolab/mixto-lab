@@ -4,6 +4,7 @@
  * calculation allows it: a sum of sums is a sum, but the average of two averages is not the average
  * of the two days.
  */
+import { roundAsWritten } from "@mixto/core";
 import type { WidgetColumn } from "@mixto/widgets";
 import { toNumber } from "./numbers";
 
@@ -128,7 +129,7 @@ export const decimalsIn = (values: readonly unknown[]): number =>
 
 /** What a calculation gave, without the noise beyond the decimals of what it was made with. */
 export const toDecimals = (value: number, decimals: number): number =>
-  Number(value.toFixed(Math.min(20, Math.max(0, decimals))));
+  roundAsWritten(value, Math.min(20, Math.max(0, decimals)));
 
 /** With the decimals of what is added: a sum of prices does not end in 0.30000000000000004. */
 const add = (values: readonly number[]) =>

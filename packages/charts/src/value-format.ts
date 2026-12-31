@@ -612,3 +612,18 @@ export interface Spoken {
   values(value: unknown, index: number): string[];
   name(name: string): string;
 }
+
+/**
+ * The names of an axis with only the one at its bottom, and not if it is zero: what a plot without
+ * a scale has to say. It goes over names that are already written.
+ */
+export function onlyTheBottom(label: Dict | undefined): Dict {
+  const write = label?.formatter;
+  return {
+    ...label,
+    formatter: (value: number, index: number) => {
+      if (index !== 0 || value === 0) return "";
+      return typeof write === "function" ? write(value, index) : String(value);
+    },
+  };
+}

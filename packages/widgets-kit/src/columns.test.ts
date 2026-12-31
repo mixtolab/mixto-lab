@@ -33,21 +33,21 @@ describe("dates that are days one after the other", () => {
 });
 
 describe("the groups of rows that fit", () => {
-  const fit = (count: number, width: number, needed: number) =>
+  const groupsFor = (count: number, width: number, needed: number) =>
     fitGroups({ count, width, sizes: [1, 7, 14, 28], widest: every(needed) });
 
   it("each row goes alone if its texts fit", () => {
-    expect(fit(28, 28 * 40, 30)).toHaveLength(28);
+    expect(groupsFor(28, 28 * 40, 30)).toHaveLength(28);
   });
   it("and by weeks if not, all as long and up to the last day", () => {
-    expect(fit(28, 280, 60)).toEqual([
+    expect(groupsFor(28, 280, 60)).toEqual([
       { from: 0, to: 6 },
       { from: 7, to: 13 },
       { from: 14, to: 20 },
       { from: 21, to: 27 },
     ]);
     // Two weeks and three days: the days that are left go first, and the last week is whole.
-    expect(fit(17, 340, 50)).toEqual([
+    expect(groupsFor(17, 340, 50)).toEqual([
       { from: 0, to: 2 },
       { from: 3, to: 9 },
       { from: 10, to: 16 },
@@ -55,15 +55,17 @@ describe("the groups of rows that fit", () => {
   });
   it("what is left over never makes a week longer: without room, it is not told", () => {
     // Added to another, nine days would look like more than seven.
-    const month = fit(30, 300, 60);
+    const month = groupsFor(30, 300, 60);
     expect(month?.map(({ from, to }) => to - from + 1)).toEqual([2, 7, 7, 7, 7]);
     expect(month?.map(({ untold }) => untold === true)).toEqual([true, false, false, false, false]);
     // Six whole weeks are better than two stretches that are not as long, with every day told.
-    expect(fit(44, 440, 60)?.map(({ from, to }) => to - from + 1)).toEqual([2, 7, 7, 7, 7, 7, 7]);
+    expect(groupsFor(44, 440, 60)?.map(({ from, to }) => to - from + 1)).toEqual([
+      2, 7, 7, 7, 7, 7, 7,
+    ]);
   });
   it("no group is better than half a figure", () => {
-    expect(fit(28, 100, 90)).toBeNull();
-    expect(fit(0, 100, 1)).toBeNull();
+    expect(groupsFor(28, 100, 90)).toBeNull();
+    expect(groupsFor(0, 100, 1)).toBeNull();
     expect(fitGroups({ count: 28, width: 280, sizes: [1], widest: every(60) })).toBeNull();
   });
 });
