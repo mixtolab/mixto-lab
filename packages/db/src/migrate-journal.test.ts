@@ -18,6 +18,7 @@ import {
   type JournalRow,
   lastAppliedMillis,
   MigrationJournalError,
+  repeatedRows,
 } from "./migrate-journal";
 
 const hashOf = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -30,6 +31,41 @@ const FILES: ExpectedMigration[] = [
 const row = (file: ExpectedMigration): JournalRow => ({
   hash: file.hash,
   created_at: file.createdAt,
+});
+
+describe("a migration recorded more than once", () => {
+  it("is named once, with how many times, also without a file; rows without a date do not count", () => {
+    const stray = { hash: hashOf("x"), created_at: "1500" };
+    const undated = { hash: hashOf("y"), created_at: null };
+    const rows = [...FILES.map(row), ...FILES.slice(1, 2).map(row), stray, stray, stray];
+    expect(repeatedRows([...rows, undated, undated], FILES)).toEqual([
+      { kind: "repeated", tag: "0001_dos", createdAt: "2000", times: 2 },
+      { kind: "repeated", tag: "", createdAt: "1500", times: 3 },
+    ]);
+  });
+
+  it("says which one and what to do", () => {
+    const rows = [...FILES.map(row), ...FILES.slice(0, 1).map(row)];
+    const { message } = new MigrationJournalError(repeatedRows(rows, FILES));
+    expect(message).toContain("0000_uno (date 1000) is recorded 2 times");
+    expect(message).toContain("leave a single row with that date");
+  });
+});
+
+/**
+ * The fingerprint is what every migrated database holds: if drizzle computed it another way in a new
+ * version, the rest of the tests would pass and no database would match any more (issue #12).
+ */
+describe("the fingerprint of a migration", () => {
+  it("is the SHA-256 of its .sql file, byte by byte", () => {
+    const migrations = readMigrationFiles({ migrationsFolder: MIGRATIONS_DIR });
+    const expected = expectedMigrations(MIGRATIONS_DIR, migrations);
+    expect(expected.length).toBeGreaterThan(0);
+    for (const { tag, hash } of expected) {
+      const bytes = readFileSync(join(MIGRATIONS_DIR, `${tag}.sql`));
+      expect(hash, tag).toBe(createHash("sha256").update(bytes).digest("hex"));
+    }
+  });
 });
 
 describe("compareJournal", () => {

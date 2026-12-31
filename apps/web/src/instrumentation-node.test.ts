@@ -95,6 +95,18 @@ describe("arranque en modo serverless: compara la base con las migraciones (ADR 
     expect(stderr).toContain("(ECONNREFUSED)");
   });
 
+  it.each(["ECONNREFUSED", "UNABLE_TO_GET_ISSUER_CERT_LOCALLY", undefined])(
+    "logs that it could not compare, not that the database does not match (%s)",
+    async (code) => {
+      const { stdout } = await bootWith(serverless, async () => {
+        throw new MigrationCheckError("database", code);
+      });
+      expect(stdout).toContain('"msg":"app.migrations_check_failed"');
+      expect(stdout).not.toContain("app.migrations_mismatch");
+      expect(stdout.includes(`"errorCode":"${code}"`)).toBe(code !== undefined);
+    },
+  );
+
   it("un error de otra clase no se escribe tal cual: puede traer la dirección de la base", async () => {
     const { exit, stderr, stdout } = await bootWith(serverless, async () => {
       throw new Error(`connect ECONNREFUSED ${valid.DATABASE_URL} clave-s3-inventada-7731`);
