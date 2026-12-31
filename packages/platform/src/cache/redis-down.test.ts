@@ -147,21 +147,28 @@ serviceSuite("redis", ["TEST_REDIS_URL"], "Redis que no responde: se recuerda", 
     });
   });
 
-  it("una respuesta de error es una respuesta: no se recuerda como caída", async () => {
-    const { cache } = await setup();
+  it("una respuesta de error no se recuerda como caída; el silencio de después, sí", async () => {
+    const { proxy, cache } = await setup();
     // A key of another type: the script gets an error reply from Redis.
     await raw.set(`${prefix}text`, "plain");
     await cache.set("a", 1);
     expect(await outcomeOf(cache.get("text"))).toBe(NOT_SENT);
     expect(await cache.get("a")).toBe(1);
-  });
-
-  it("sin `downMemoryMs` cada operación espera su plazo, como antes", async () => {
-    const { proxy, cache } = await setup({ downMemoryMs: 0 });
-    await cache.set("a", 1);
     proxy.mode("hold-all");
     expect(await outcomeOf(cache.get("a"))).toBe(TIMED_OUT);
-    expect(await outcomeOf(cache.get("a"))).toBe(TIMED_OUT);
+    expect(await outcomeOf(cache.get("a"))).toBe(NOT_SENT);
+  });
+
+  it("solo recuerda quien pide `downMemoryMs`: sin él cada operación espera su plazo", async () => {
+    const without = await setup({ downMemoryMs: 0 });
+    const remembering = await setup();
+    for (const { proxy, cache } of [without, remembering]) {
+      await cache.set("a", 1);
+      proxy.mode("hold-all");
+      expect(await outcomeOf(cache.get("a"))).toBe(TIMED_OUT);
+    }
+    expect(await outcomeOf(without.cache.get("a"))).toBe(TIMED_OUT);
+    expect(await outcomeOf(remembering.cache.get("a"))).toBe(NOT_SENT);
   });
 
   it("la caché de la instalación lo recuerda", async () => {
