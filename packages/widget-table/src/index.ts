@@ -533,7 +533,7 @@ const v6 = {
   },
 } satisfies WidgetVersion;
 
-/** Version 7 (ADR 0335): the sparklines of the rows curve between their points, or not. */
+/** Version 7 (ADR 0339): the sparklines of the rows curve between their points, or not. */
 const v7 = {
   ...v6,
   options: v6.options.extend({ smooth: z.boolean().default(true) }),

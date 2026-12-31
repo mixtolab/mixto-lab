@@ -47,7 +47,7 @@ const withComparison = (examples: Examples): Examples => {
   };
   // Version 5 (ADR 0311) takes them as they are, and brings the strip with what it counts.
   const five = { ...four, strip };
-  // Version 6 (ADR 0335) keeps the mini trends of those straight, and brings one that curves.
+  // Version 6 (ADR 0339) keeps the mini trends of those straight, and brings one that curves.
   const curved = { parts: { options: { smooth: true }, data } };
   return { ...examples, 3: three, 4: four, 5: five, 6: { ...straight(five), curved } };
 };

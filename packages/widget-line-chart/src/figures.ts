@@ -1,5 +1,5 @@
 /**
- * What a line says in figures (ADR 0335): its value in each column, what it is compared with and by
+ * What a line says in figures (ADR 0339): its value in each column, what it is compared with and by
  * how much it differs. It writes nothing on the screen: `component.tsx` lays it out, and with what
  * the person who builds the page chose, never with what the data is about.
  */

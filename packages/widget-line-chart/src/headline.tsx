@@ -1,5 +1,5 @@
 /**
- * What sums up the lines (ADR 0335): the figure over them, with what it is compared with, and those
+ * What sums up the lines (ADR 0339): the figure over them, with what it is compared with, and those
  * of the lines that are looked at one at a time.
  */
 import { countUp } from "@mixto/widgets-kit/entrance";

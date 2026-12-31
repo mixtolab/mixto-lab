@@ -18,10 +18,10 @@
  *   colors with which the theme says up and down (ADR 0311).
  * - `series[i].lastValue: true`, on a line: its last value is written at its end.
  * - `series[i].leadName`, on a line of a plot with columns: the name it says on its first stretch,
- *   from the edge to its first point (ADR 0335).
+ *   from the edge to its first point (ADR 0339).
  * - `series[i].weight`, on a line: thinner or thicker than usual. `series[i].dashed: true`: its stroke is
  *   cut. `series[i].everyPoint: true`: all its values have their point. `series[i].areaStrength`: its
- *   fill is seen more (ADR 0335). They are closed lists: how much is each one, the theme says.
+ *   fill is seen more (ADR 0339). They are closed lists: how much is each one, the theme says.
  * - `series[i].spacer: true`, on stacked bars and without a name: it only holds up those that go on
  *   top (the base of a waterfall). It is not painted, does not respond to the cursor, does not
  *   appear in the tooltip, in the legend or in the screen reader summary.
