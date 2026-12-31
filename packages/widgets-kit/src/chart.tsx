@@ -87,7 +87,7 @@ export function useChartValues(
 /** Who receives the click on a point. */
 export type ChartPickHandler = (pick: ChartPick) => void;
 
-/** Who is told which column is pointed at (ADR 0335). */
+/** Who is told which column is pointed at (ADR 0339). */
 export type ChartPointHandler = (point: ChartPoint | null) => void;
 
 /** The last thing `ChartCanvas` received: the chart reads it without being built again. */

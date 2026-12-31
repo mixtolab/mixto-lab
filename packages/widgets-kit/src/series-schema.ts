@@ -104,7 +104,7 @@ export const FORM_FIELDS = {
  */
 export { ABBREVIATE_VALUE_LABELS, FORMAT_VALUE_LABELS } from "./option-labels";
 
-/** What a person says of the two axes (`AxesChoice`, ADR 0335). */
+/** What a person says of the two axes (`AxesChoice`, ADR 0339). */
 export const AXES_OPTIONS = {
   axisMin: z.number().nullable().default(null),
   axisMax: z.number().nullable().default(null),
@@ -134,7 +134,7 @@ export const AXES_OPTION_LABELS = {
 
 const MARGIN = z.enum(MARGINS).default("auto");
 
-/** The room a person leaves around a drawing (`MarginsChoice`, ADR 0335). */
+/** The room a person leaves around a drawing (`MarginsChoice`, ADR 0339). */
 export const MARGIN_OPTIONS = {
   marginTop: MARGIN,
   marginBottom: MARGIN,
@@ -211,7 +211,7 @@ export const COLOR_VALUE_LABELS = {
   ...ACCENT_VALUE_LABELS,
 } as const satisfies Record<(typeof SERIES_COLORS)[number], LocalizedText>;
 
-/** How the lines look, all of them (`LineLook`, ADR 0335). */
+/** How the lines look, all of them (`LineLook`, ADR 0339). */
 export const LINE_LOOK_OPTIONS = {
   thickness: z.enum(LINE_THICKNESSES).default("normal"),
   areaStrength: z.enum(FILL_STRENGTHS).default("soft"),

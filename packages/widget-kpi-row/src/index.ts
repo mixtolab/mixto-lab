@@ -310,7 +310,7 @@ const v5: WidgetVersion = {
   },
 };
 
-/** Version 6 (ADR 0335): the sparklines curve between their points, or not. */
+/** Version 6 (ADR 0339): the sparklines curve between their points, or not. */
 const v6: WidgetVersion = {
   ...v5,
   options: OPTIONS_V5.extend({ smooth: z.boolean().default(true) }),

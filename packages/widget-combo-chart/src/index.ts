@@ -116,7 +116,7 @@ export const widget: WidgetDefinition = {
   },
   versions: {
     1: v1,
-    // Version 2 (ADR 0335): the lines curve between their points, or not.
+    // Version 2 (ADR 0339): the lines curve between their points, or not.
     2: {
       ...v1,
       options: OPTIONS.extend({ smooth: z.boolean().default(true) }),

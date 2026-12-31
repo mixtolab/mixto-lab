@@ -122,7 +122,7 @@ const LABEL_SHOWS_BY_TYPE: Partial<Record<ChartSeriesType, readonly LabelShows[]
 export const MARK_VALUE_IS = ["entered", "computed"] as const;
 export type MarkValueIs = (typeof MARK_VALUE_IS)[number];
 const MARK_VALUE_IS_PATH = /^series\[\d+\]\.(?:markLine|markPoint)\.data\[\d+\]\.valueIs$/;
-/** What a line chooses from a closed list of the layer (ADR 0335). */
+/** What a line chooses from a closed list of the layer (ADR 0339). */
 const LINE_CHOICE = /^series\[\d+\]\.(?:weight|areaStrength)$/;
 const LINE_CHOICES: Readonly<Record<string, readonly string[]>> = {
   weight: Object.keys(LINE_WEIGHTS),

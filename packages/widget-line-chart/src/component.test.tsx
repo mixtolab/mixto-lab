@@ -14,7 +14,7 @@ import { readOptions as readAny } from "./options";
 type Language = "es" | "en";
 
 /**
- * The line with its figures on an axis, as it was before version 6 (ADR 0335): what is tried here
+ * The line with its figures on an axis, as it was before version 6 (ADR 0339): what is tried here
  * is how it is drawn. In columns nothing is drawn until the box is measured, and `figures.test.ts`
  * tries what each column says.
  */
@@ -230,7 +230,7 @@ describe("las marcas de la línea (ADR 0194, punto 4)", () => {
   });
 });
 
-describe("a line looked at on its own (version 6, ADR 0335)", () => {
+describe("a line looked at on its own (version 6, ADR 0339)", () => {
   const note = (series: number) => ({ label: `N${series}`, at: "2026-03-02", series });
   const plan = linePlan(main(true), readOptions({ annotations: [note(0), note(1)] }));
   const second = plan.series.filter((part) => part.position === 1);
@@ -296,7 +296,7 @@ describe("how each line is told apart (version 3, ADR 0296)", () => {
   });
 });
 
-describe("what whoever builds the page changes on screen (version 6, ADR 0335)", () => {
+describe("what whoever builds the page changes on screen (version 6, ADR 0339)", () => {
   type Dict = Record<string, unknown>;
   const compared: WidgetResult = {
     ...main(false),

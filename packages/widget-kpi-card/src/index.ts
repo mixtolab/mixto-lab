@@ -156,7 +156,7 @@ export const widget: WidgetDefinition = {
     // Version 2 (ADR 0195) only adds the `select` event: the tap on an indicator.
     2: { ...v1, events: { [SELECT_EVENT]: SELECT_EVENT_DECLARATION } },
     3: v3,
-    // Version 4 (ADR 0335): the sparkline curves between its points, or not.
+    // Version 4 (ADR 0339): the sparkline curves between its points, or not.
     4: {
       ...v3,
       options: OPTIONS_V3.extend({ smooth: z.boolean().default(true) }),

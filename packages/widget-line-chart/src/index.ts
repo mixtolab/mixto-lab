@@ -282,7 +282,7 @@ const { fromZero: _yesOrNo, ...KEPT_FIELDS } = V3_FIELDS;
 const { fromZero: _its, ...KEPT_LABELS } = v5.optionLabels;
 
 /**
- * Version 6 (ADR 0335): each figure goes over its point, with what it is compared with under it. A
+ * Version 6 (ADR 0339): each figure goes over its point, with what it is compared with under it. A
  * fill starts at zero, so that its height says how much there is; values that barely move are seen
  * from close by and without it. Everything that is seen can be changed on screen: the axes, the
  * table, the colors and the words.

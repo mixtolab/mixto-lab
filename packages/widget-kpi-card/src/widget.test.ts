@@ -31,7 +31,7 @@ const withComparison = (examples: Examples): Examples => {
       },
     },
   };
-  // Version 4 (ADR 0335) keeps the sparkline of those straight, and brings one that curves.
+  // Version 4 (ADR 0339) keeps the sparkline of those straight, and brings one that curves.
   return {
     ...examples,
     3: three,

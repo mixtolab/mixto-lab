@@ -1,4 +1,4 @@
-/** What is said of a column when it is pointed at (ADR 0335). */
+/** What is said of a column when it is pointed at (ADR 0339). */
 import type { Writers } from "@mixto/widgets-kit/numbers";
 import { oneForm, toNumber } from "@mixto/widgets-kit/numbers";
 import { type CardLine, PlotCard, toneOf } from "@mixto/widgets-kit/plot-columns";

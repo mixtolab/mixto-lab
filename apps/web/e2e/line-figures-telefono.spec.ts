@@ -1,4 +1,4 @@
-/** On a phone, a line puts days together or goes back to its axis: no figure is cut (ADR 0335). */
+/** On a phone, a line puts days together or goes back to its axis: no figure is cut (ADR 0339). */
 import { sinDesbordeHorizontal } from "./cuenta";
 import { resetInstallation } from "./db";
 import { expect, test } from "./fixtures";

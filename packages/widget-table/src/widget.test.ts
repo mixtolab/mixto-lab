@@ -195,7 +195,7 @@ describe("table", () => {
         5: version5,
         // 6 adds the quiet look and its cells, off: those of 5 are valid the same.
         6: version6,
-        // The conversion to 7 (ADR 0335) keeps the sparklines straight, and one more curves them.
+        // The conversion to 7 (ADR 0339) keeps the sparklines straight, and one more curves them.
         7: { ...straight(version6), curved: { parts: { options: { smooth: true }, data } } },
       },
     });

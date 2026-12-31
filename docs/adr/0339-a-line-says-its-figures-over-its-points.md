@@ -1,4 +1,4 @@
-# 0335. A line says its figures over its points
+# 0339. A line says its figures over its points
 
 Date: 2026-12-30. Status: accepted. The drawing was approved by the team before building it. It
 changes how a line chart is drawn by default (ADR 0192) and adds to its panel (ADR 0329).
