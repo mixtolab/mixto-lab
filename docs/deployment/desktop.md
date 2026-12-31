@@ -53,11 +53,17 @@ First write what it brings in `apps/desktop/news.json`, in each language: it is 
 a version without it is not built. With that and what is to be published already in `main`:
 
 ```sh
-git tag desktop-v0.2.0 && git push origin desktop-v0.2.0
+git tag desktop-v0.4.2 && git push origin desktop-v0.4.2
 ```
 
 The `Desktop app` workflow builds it, signs it, publishes it as a release and, at the end, tells the installed apps.
-The version is the one in the tag. The reasoning is in [ADR 0308](../adr/0308-the-desktop-app-keeps-itself-up-to-date.md) and
+The version is the one in the tag.
+
+**Each version adds one to the last number, whatever it brings:** after 0.4.1 goes 0.4.2. The number in the middle only
+goes up when the team asks for it, and then it is written in `ASKED`, in `apps/desktop/scripts/news.mjs`: without that,
+the tests stop a version that skips a number.
+
+The reasoning is in [ADR 0308](../adr/0308-the-desktop-app-keeps-itself-up-to-date.md) and
 [ADR 0319](../adr/0319-a-newer-version-is-announced-inside-the-app.md).
 
 ### Apple's signature

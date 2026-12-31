@@ -30,3 +30,15 @@ export function newsOf(
   }
   return news;
 }
+
+/** The versions the team asked to go up by more than one in the last number. */
+const ASKED = ["0.4.0"];
+
+/** The versions that skip a number: each one adds one to the last number of the one before it. */
+export function skippedIn(all, asked = ASKED) {
+  const versions = Object.keys(all);
+  return versions.slice(0, -1).filter((version, at) => {
+    const [major, minor, last] = versions[at + 1].split(".").map(Number);
+    return version !== `${major}.${minor}.${last + 1}` && !asked.includes(version);
+  });
+}
