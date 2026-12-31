@@ -153,6 +153,8 @@ export interface PeriodSummary {
 /** What has to be known to write a calendar period. */
 export interface PeriodCalendar {
   readonly locale: string;
+  /** The language of the months, if it is not that of `locale` (ADR 0372). */
+  readonly words?: string | undefined;
   /** The day the week starts, from 1 (Monday) to 7 (Sunday). */
   readonly weekStart: number;
   /** Today in the workspace zone, if known: a period of another year says its year. */
@@ -179,7 +181,7 @@ export function periodSummary(
   const thisYear = calendar.today?.slice(0, 4);
   const endYear = to.slice(0, 4);
   const withYear = from.slice(0, 4) !== endYear || (thisYear !== undefined && thisYear !== endYear);
-  const dates = rangeWriter(calendar.locale)(from, to, withYear);
+  const dates = rangeWriter(calendar)(from, to, withYear);
   if (from === weekStartOf(from, calendar.weekStart) && to === addDays(from, 6)) {
     return {
       title: t("range.week", { week: weekNumber(from, calendar.weekStart) }),
@@ -187,8 +189,7 @@ export function periodSummary(
     };
   }
   /** Its name, which is that of all its days. */
-  const named = (parts: Intl.DateTimeFormatOptions) =>
-    periodWriter(calendar.locale, parts)(from, from);
+  const named = (parts: Intl.DateTimeFormatOptions) => periodWriter(calendar, parts)(from, from);
   if (from === monthStart(from) && to === addDays(addMonths(from, 1), -1)) {
     return { title: named({ month: "long", year: "numeric" }), detail: null };
   }

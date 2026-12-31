@@ -327,7 +327,7 @@ export default function LineChart({
       { keys: [keys.values[row]], axis: keys.column },
       [{ from: 0, to: 0 }],
       write,
-      environment.locale,
+      environment,
       daily,
     ).heads[0];
   /** On its own a day says its month too: it has no other beside it. */

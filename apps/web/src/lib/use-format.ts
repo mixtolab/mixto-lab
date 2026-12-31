@@ -2,7 +2,8 @@
 
 import { useLocale, useTimeZone, useTranslations } from "next-intl";
 import { createContext, createElement, type ReactNode, useContext, useMemo } from "react";
-import { type AppFormat, appFormat, screenLocale } from "./format";
+import { type AppFormat, appFormat } from "./format";
+import { screenLocale } from "./screen-locale";
 
 /** The regional format of the workspace being looked at; outside a workspace, none. */
 const FormatRegion = createContext<string | null>(null);

@@ -28,6 +28,7 @@ import { analystTurn, member, workspace } from "@mixto/db";
 import { calendarDateIn } from "@mixto/query";
 import type { WidgetResult } from "@mixto/widgets";
 import { and, count, eq, gt } from "drizzle-orm";
+import { screenLocale } from "@/lib/screen-locale";
 import { dataText, filterValue, type ReadFilter, type ReadWidget } from "./analyst-data";
 import { openAnalystChoice } from "./analyst-settings";
 import { pageDataProvider, pagePeriodDates } from "./page-data";
@@ -231,7 +232,11 @@ export async function askAnalyst(
   const screen = await deps.screen();
   const data = dataText(
     { name: read.open.page.name, period, filters, widgets: read.widgets },
-    deps.environment,
+    // The analyst answers in the screen language: the dates it copies come in it too (ADR 0372).
+    {
+      ...deps.environment,
+      words: screenLocale(screen.language, deps.environment.locale),
+    },
     screen.reasonText,
   );
   const nothing = {

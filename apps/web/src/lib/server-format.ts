@@ -1,5 +1,6 @@
 import { getLocale, getTimeZone, getTranslations } from "next-intl/server";
-import { type AppFormat, appFormat, screenLocale } from "./format";
+import { type AppFormat, appFormat } from "./format";
+import { screenLocale } from "./screen-locale";
 
 /** What of a workspace changes how things are written on its screens. */
 export interface SpaceFormat {
