@@ -1,5 +1,5 @@
 /**
- * What the chart could not draw is refused when the page is checked, not only in the cell (ADR 0346).
+ * What the chart could not draw is refused when the page is checked, not only in the cell (ADR 0347).
  * The page goes through the same check as saving and publishing, with the real type.
  */
 import { createWidgetRegistry, validatePageWidgets } from "@mixto/widgets";

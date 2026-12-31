@@ -61,7 +61,7 @@ export const MARK_OPTIONS = {
 
 const side = z.enum(MARK_SIDES).default("left");
 
-/** The marks of a chart with two value axes: each line and band says on which one (ADR 0347). */
+/** The marks of a chart with two value axes: each line and band says on which one (ADR 0348). */
 export const TWO_AXES_MARK_OPTIONS = {
   ...MARK_OPTIONS,
   references: z

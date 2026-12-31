@@ -67,7 +67,7 @@ export const WIDGET_PAGE_PROBLEM_REASONS = [
    * the document.
    */
   "type_upgrade_failed",
-  /** What the `check` of the type says it could not draw (ADR 0346). */
+  /** What the `check` of the type says it could not draw (ADR 0347). */
   ...WIDGET_RULE_REASONS,
 ] as const;
 export type WidgetPageProblemReason = (typeof WIDGET_PAGE_PROBLEM_REASONS)[number];

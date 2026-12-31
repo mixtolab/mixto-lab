@@ -158,7 +158,7 @@ export const widget: WidgetDefinition = {
   versions: {
     1: v1,
     2: v2,
-    // Version 3 (ADR 0347): each reference line and value band says its axis.
+    // Version 3 (ADR 0348): each reference line and value band says its axis.
     3: {
       ...v2,
       options: OPTIONS.extend({ smooth: z.boolean().default(true), ...TWO_AXES_MARK_OPTIONS }),
