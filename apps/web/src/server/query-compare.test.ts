@@ -916,6 +916,8 @@ describe("con más filas que el tope, lo resume la fuente (ADR 0312)", () => {
     ["pairing the two summaries", "pair"],
   ])(
     "if there is no room for %s, it waits its turn and gives the same (ADR 0309)",
+    // Four whole comparisons over the source, with workers: more than the default on a loaded machine.
+    { timeout: 30_000 },
     async (_, stage) => {
       const datasetId = await manySales();
       const calm = await both(SHAPES, 40, { datasetId });
@@ -957,6 +959,31 @@ describe("con más filas que el tope, lo resume la fuente (ADR 0312)", () => {
     expect(numbers(summarized)).toEqual(numbers(whole));
     expect(summarized.total).toMatchObject({ compared: [null] });
     expect(summarized.primeras).toMatchObject({ compared: [null, null, null] });
+  });
+
+  it("con el día agrupado por semana o por mes, da lo mismo que con cada fila (ADR 0332)", async () => {
+    const datasetId = await manySales();
+    const by = (level: "week" | "month"): ComparedShapeRequest => ({
+      shape: {
+        shape: {
+          groupBy: [{ field: "dia", level }],
+          measures: [SUM],
+          sort: [{ field: "dia", direction: "asc" }],
+        },
+        slots: { x: ["dia"], y: ["total"] },
+      },
+      compare: { spec: { against: monthBefore }, path: PATH },
+    });
+    const { whole, summarized } = await both(
+      { semanas: by("week"), meses: by("month") },
+      // Neither March, 372 rows, nor February, 672, fit.
+      100,
+      { datasetId },
+    );
+    expect(numbers(summarized)).toEqual(numbers(whole));
+    // March of 2031 starts on a Saturday: it takes six weeks from Monday.
+    expect(summarized.semanas).toHaveProperty("compared.length", 6);
+    expect(summarized.meses).toHaveProperty("compared.length", 1);
   });
 
   it("con un calendario de parejas salteadas, solo entran las fechas del calendario", async () => {

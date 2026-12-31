@@ -580,6 +580,7 @@ async function compareRows(
   const contextFor = (columns: QueryRunResponse["columns"]): ShapeContext => ({
     timezone: settings.timezone,
     locale: settings.locale,
+    weekStart: settings.weekStart,
     variables: request.variables,
     ...(request.fields === undefined ? {} : { fields: request.fields }),
     formulas: {

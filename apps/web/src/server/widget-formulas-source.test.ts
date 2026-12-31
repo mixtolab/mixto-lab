@@ -34,7 +34,7 @@ import {
 import { createGuardedNetwork, DEFAULT_NETWORK_POLICY } from "@mixto/connectors/network";
 import { serviceSuite } from "@mixto/connectors/testing/services";
 import type { TestService } from "@mixto/connectors/testing/services-env";
-import { type AccessDecision, isAppError, type PageShape } from "@mixto/core";
+import { type AccessDecision, groupField, isAppError, type PageShape } from "@mixto/core";
 import {
   checkFormula,
   type FormulaNode,
@@ -430,7 +430,7 @@ describe.each(SERVICES)("%s", (_where, service, variable, start) => {
 
     async function same(shape: PageShape, access: AccessDecision | null, maxRows: number) {
       const fields = [
-        ...(shape.groupBy ?? []),
+        ...(shape.groupBy?.map(groupField) ?? []),
         ...(shape.measures ?? []).map((m) => m.name),
         ...(shape.calculated ?? []).map((c) => c.name),
       ];

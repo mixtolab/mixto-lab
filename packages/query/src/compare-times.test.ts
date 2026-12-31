@@ -124,6 +124,13 @@ describe("cambios de hora", () => {
     expect(read(NORTH, "2031-05-31T22:00:00.001Z")?.dayStart).toBe(false);
   });
 
+  // With the zeros removed by a regular expression this took many seconds, past the time limit of the
+  // test: it tries from each zero and takes the square of the length.
+  it("a long run of zeros inside the fraction is read at once", () => {
+    const fraction = `${"0".repeat(200_000)}1`;
+    expect(read(NORTH, `2031-06-01T10:00:00.${fraction}000`)?.time).toBe(`10:00:00.${fraction}`);
+  });
+
   it("lo que no es una fecha ni una hora no se adivina", () => {
     for (const bad of ["2031-02-29", "2031-06-01 10:00:00", "junio", "2031-06-01T10:00:00+02:00"]) {
       expect(read(NORTH, bad)).toBeNull();

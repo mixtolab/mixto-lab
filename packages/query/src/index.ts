@@ -14,6 +14,7 @@ export * from "./compare-rules";
 export * from "./compare-variation";
 export * from "./compile";
 export * from "./context";
+export * from "./date-levels";
 export * from "./dates";
 export * from "./execute";
 export * from "./packed-rows";

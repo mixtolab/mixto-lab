@@ -37,6 +37,7 @@ import {
   writeDraft,
 } from "@/lib/page-editor/drafts";
 import { convert, widgetIn } from "@/lib/page-editor/edit-widget";
+import { idleControls, suppliedParameters } from "@/lib/page-editor/filters";
 import {
   canRedo,
   canUndo,
@@ -53,6 +54,7 @@ import { rangeOfPointer } from "@/lib/page-editor/json-tree";
 import type { DocumentObject, EditorModel, EditorWidgetType } from "@/lib/page-editor/model";
 import { pageHref } from "@/lib/page-href";
 import { ComparisonNotes } from "./comparison-notes";
+import { FiltersPanel, useControlName } from "./filters-panel";
 import { type EditorJump, JsonEditor } from "./json-editor";
 import { PagePreview, type SavedPreview, usePagePreview } from "./page-preview";
 import { Segmented } from "./segmented";
@@ -168,6 +170,9 @@ export function PageEditor({
   );
   const published = versions.find((v) => v.published)?.number ?? null;
   const publishable = review.kind === "checked" && review.check.publishable;
+  const idle = useMemo(() => (document === null ? [] : idleControls(document)), [document]);
+  const controlName = useControlName(sources.widgets);
+  const filtersText = useTranslations("pages.filters");
 
   /** Puts something in the editor and leaves it as a draft while it is not saved. */
   const put = useCallback(
@@ -488,7 +493,10 @@ export function PageEditor({
   // away.
   const add = (type: EditorWidgetType, choice: WidgetChoice) => {
     if (document === null) return;
-    const next = addWidget(document, type, choice, sources.widgets);
+    const next = addWidget(document, type, choice, sources.widgets, {
+      datasets: sources.datasets,
+      models,
+    });
     const written = writeDocument(next);
     edit(written);
     setReveal(lastWidgetId(next) ?? null);
@@ -621,6 +629,16 @@ export function PageEditor({
           }
         />
       )}
+      {idle.map((control) => (
+        <Notice
+          key={control.id}
+          tone="warning"
+          toneLabel={t("tones.warning")}
+          title={filtersText("idle", { name: controlName(control) })}
+        >
+          {filtersText("idleHint")}
+        </Notice>
+      ))}
       <div className="flex">
         <Segmented
           label={t("viewLabel")}
@@ -655,6 +673,14 @@ export function PageEditor({
           </div>
           {showDocument ? null : (
             <>
+              <FiltersPanel
+                document={document}
+                widgets={sources.widgets}
+                datasets={sources.datasets}
+                models={models}
+                disabled={busy !== null}
+                onApply={(next) => edit(writeDocument(next))}
+              />
               <Panel
                 title={t("previewLabel")}
                 actions={
@@ -754,6 +780,7 @@ export function PageEditor({
                     datasets={sources.datasets}
                     models={models}
                     variables={document?.variables}
+                    supplied={(dataset) => (document ? suppliedParameters(document, dataset) : [])}
                     formatLocale={formatLocale}
                     disabled={document === null}
                     busy={busy !== null}

@@ -25,6 +25,7 @@ import {
   type Actor,
   createLogger,
   createSecretBox,
+  groupField,
   OWNER_ROLE,
   type PageShape,
   plainColumn,
@@ -352,7 +353,7 @@ const causeOf = async (actor: Actor, shape: ShapeRequest, extra: Extra = {}) => 
 const grouped = (shape: PageShape): ShapeRequest => ({
   shape,
   slots: {
-    x: [...(shape.groupBy ?? [])],
+    x: [...(shape.groupBy?.map(groupField) ?? [])],
     y: [
       ...(shape.measures ?? []).map((m) => m.name),
       ...(shape.calculated ?? []).map((c) => c.name),
@@ -391,6 +392,37 @@ describe("la fuente da lo mismo que el motor sobre todas las filas", () => {
   it("todas las cuentas sin agrupar", async () => {
     await same(ana, grouped({ measures: EVERY_MEASURE }));
   });
+
+  it("una fecha agrupada por nivel, también en la copia guardada (ADR 0332)", async () => {
+    const measures: PageShape["measures"] = [
+      { name: "filas", agg: "count_rows" },
+      { name: "venta", agg: "sum", field: "monto" },
+    ];
+    // A date, an instant and a time without a zone, with dates the connector delivers empty.
+    for (const field of ["dia", "momento", "hora"]) {
+      for (const level of ["week", "month"] as const) {
+        const result = await same(
+          ana,
+          grouped({
+            groupBy: [{ field, level }],
+            measures,
+            sort: [{ field, direction: "asc" }],
+          }),
+        );
+        expect(result.rows.length).toBeGreaterThan(2);
+      }
+    }
+    // Only the first groups are asked of the copy.
+    await same(
+      ana,
+      grouped({
+        groupBy: ["sku", { field: "dia", level: "month" }],
+        measures,
+        sort: [{ field: "venta", direction: "desc" }],
+        limit: { count: 5, rest: false },
+      }),
+    );
+  }, 120_000);
 
   it("todas las cuentas por zona, con mayúsculas, tildes y nulos", async () => {
     const result = await same(ana, grouped({ groupBy: ["zona"], measures: EVERY_MEASURE }));
@@ -928,6 +960,16 @@ describe("las fórmulas de un widget (ADR 0274)", () => {
       expect(all.rows.some((row) => row[at] !== null)).toBe(true);
     });
 
+    it("a total whose formulas all read a column that arrives empty is one empty row (issue 15)", async () => {
+      await classed([{ column: "costo", class: "sensitive" }]);
+      const shape = grouped({
+        measures: [{ name: "v", agg: "sum", field: "costo" }],
+        calculated: [formula("web", 'SUM(IF([canal] = "web", [costo], 0))')],
+      });
+      const result = await same(beto, shape, { datasetId: own });
+      expect(result.rows).toEqual([[null, null]]);
+    });
+
     it("con la columna de la política oculta siguen filtradas, y nombrarla falla como si no estuviera", async () => {
       await classed([{ column: "zona", class: "hidden" }]);
       const shape = grouped(bySku(formula("parte", "[v] / TOTAL([v])")));
@@ -992,6 +1034,37 @@ describe("los permisos van antes de agrupar", () => {
     );
     expect(result.rows.map((row) => row[0]).sort()).toEqual(["Aysén", "Norte"]);
     expect(result.rows.every((row) => row[3] === null)).toBe(true);
+  });
+
+  describe("a total whose measures all read columns that arrive empty (issue 15)", () => {
+    const EMPTY = (["count", "count_distinct", "sum", "avg", "min", "max"] as const).map((agg) => ({
+      name: agg,
+      agg,
+      field: "costo",
+    }));
+    const onlyEmptyRow = (result: { rows: readonly (readonly unknown[])[] }, width: number) =>
+      expect(result.rows).toEqual([Array.from({ length: width }, () => null)]);
+
+    it.each(EMPTY)("is one empty row: $agg", async (measure) => {
+      onlyEmptyRow(await same(beto, grouped({ measures: [measure] })), 1);
+    });
+
+    it("is one empty row with every aggregate at once", async () => {
+      onlyEmptyRow(await same(beto, grouped({ measures: EMPTY })), EMPTY.length);
+    });
+
+    it("is one empty row under a cap of one row", async () => {
+      const { outcome } = await run(beto, grouped({ measures: EMPTY }), { limits: { maxRows: 1 } });
+      if (!outcome.ok) throw outcome.error;
+      onlyEmptyRow(outcome.result, EMPTY.length);
+    });
+
+    it("is what the engine gives when a filter leaves no row", async () => {
+      await same(
+        beto,
+        grouped({ measures: EMPTY, filters: [{ field: "unidades", op: "eq", value: value(-1) }] }),
+      );
+    });
   });
 
   /** The first read of `actor`: the one the page does before any shape. */

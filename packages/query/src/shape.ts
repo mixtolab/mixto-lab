@@ -7,8 +7,8 @@
  * The order is always this:
  *
  * 1. `filters`, over the rows of the result;
- * 2. `groupBy` and `measures`; with `minimum`, the groups and figures of very few rows are taken out
- *    here;
+ * 2. `groupBy` (a date with a level, by the period it falls in) and `measures`; with `minimum`,
+ *    the groups and figures of very few rows are taken out here;
  * 3. the calculated ones that do not look at a running total (the total of `share` is of all the rows
  *    that passed the filter, before the limit);
  * 4. `sort`; with `minimum` and without `sort`, the groups go by their keys, from smallest to
@@ -41,6 +41,9 @@ import {
 import {
   AppError,
   filterOperand,
+  type GroupEntry,
+  groupField,
+  groupLevel,
   isAppError,
   orderDependentFields,
   type PageFieldRole,
@@ -49,6 +52,7 @@ import {
 import type { Magnitude } from "@mixto/core/format";
 import { type FormulaSummaryReader, type FormulaValue, readValue } from "@mixto/core/formula";
 import type { ResultColumn } from "./access";
+import { type PlacedDates, periodReader } from "./date-levels";
 import { calendarDayIn, isCalendarDate } from "./dates";
 import type { QueryResult } from "./execute";
 import { type PackedCells, type PackedRows, packedCells } from "./packed-rows";
@@ -146,6 +150,8 @@ export interface ShapeMinimum {
 export interface ShapeComparedPeriod {
   /** Its rows, already only those of the comparison. The shape applies its same filters to them. */
   readonly input: Pick<QueryResult, "columns" | "rows">;
+  /** Where its days go, if the shape groups the date by a level (ADR 0332). */
+  readonly placed?: PlacedDates | undefined;
   /**
    * The key of a group by the values of its cuts `cuts` (positions of `groupBy`, in order). With
    * `pair`, that of the group of the other period a group of this one is compared with; `null`: it has
@@ -196,6 +202,11 @@ export interface ShapeContext {
   readonly fields?: Readonly<Record<string, ShapeFieldChoice>> | undefined;
   /** What the formulas ask for. Required if the shape has any: without it, it is a mistake of the caller. */
   readonly formulas?: ShapeFormulaContext | undefined;
+  /**
+   * The first day of the workspace's week, 1 Monday ... 7 Sunday. Required if the shape groups a date
+   * by week (ADR 0332).
+   */
+  readonly weekStart?: number | undefined;
 }
 
 export type { ShapeFormulaContext };
@@ -756,6 +767,59 @@ function filterRows(
 
 // ── 2. Group and aggregate ───────────────────────────────────────────────────────────────
 
+/** A column the shape groups by, and where the engine reads it. */
+interface GroupKey {
+  readonly name: string;
+  readonly index: number;
+  readonly type: CommonType;
+  readonly masked: boolean;
+}
+
+/**
+ * The columns a shape groups by. A date with a level is read from a column the result does not have:
+ * the period of each row, as its first day (ADR 0332). Filters, measures and formulas go on reading
+ * the date as it is. `placed` says that these rows are of the other period of a comparison.
+ */
+function groupingOf(
+  raw: Source,
+  groupBy: readonly GroupEntry[],
+  context: ShapeContext,
+  placed: PlacedDates | undefined,
+): { readonly source: Source; readonly keys: readonly GroupKey[] } {
+  const width = raw.columns.length;
+  const derived: ((at: number) => Cell)[] = [];
+  const keys = groupBy.map((entry): GroupKey => {
+    const name = groupField(entry);
+    const column = raw.column(name);
+    const level = groupLevel(entry);
+    if (level === null) return { name, ...column };
+    if (column.type !== "date" && column.type !== "datetime") {
+      throw shapeError("wrong_type", { field: name });
+    }
+    const own = placed?.field === name ? placed.day : undefined;
+    const period = periodReader(level, context, own);
+    // By row: the engine reads a key more than once, and a period is read from the text of its date.
+    const known: (Cell | undefined)[] = [];
+    const index = width + derived.length;
+    derived.push((at) => {
+      let value = known[at];
+      if (value === undefined) {
+        value = period(raw.cell(at, column.index));
+        known[at] = value;
+      }
+      return value;
+    });
+    return { name, index, type: "date", masked: column.masked };
+  });
+  if (derived.length === 0) return { source: raw, keys };
+  const source: Source = {
+    ...raw,
+    cell: (at, index) =>
+      index < width ? raw.cell(at, index) : (derived[index - width]?.(at) ?? null),
+  };
+  return { source, keys };
+}
+
 /** A measure over a set of rows of the result. */
 interface Aggregate {
   readonly column: Column;
@@ -1104,7 +1168,7 @@ export function formulasOf(
   return prepareFormulas({
     calculated: shape.calculated,
     aggregated: shape.groupBy !== undefined || shape.measures !== undefined,
-    groupBy: shape.groupBy ?? [],
+    groupBy: shape.groupBy?.map(groupField) ?? [],
     measures: shape.measures ?? [],
     column: (name) => {
       const index = names.get(name);
@@ -1146,10 +1210,10 @@ function comparedTotals(
   context: ShapeContext,
   collator: Intl.Collator,
 ): ComparedTotals {
-  const source = sourceOf(period.input.columns, rowCells(period.input.rows));
+  const raw = sourceOf(period.input.columns, rowCells(period.input.rows));
+  const kept = filterRows(raw, shape, context, collator);
+  const { source, keys } = groupingOf(raw, shape?.groupBy ?? [], context, period.placed);
   const numbers = numberReader(source);
-  const kept = filterRows(source, shape, context, collator);
-  const keys = (shape?.groupBy ?? []).map((name) => ({ name, ...source.column(name) }));
   const aggregates = new Map(
     (shape?.measures ?? []).map((m) => [m.name, aggregateOf(m, source, numbers, collator)]),
   );
@@ -1254,8 +1318,10 @@ export function shapeResult(
   request: ShapeRequest,
   context: ShapeContext,
   compared?: ShapeComparedPeriod,
+  /** These rows are of the other period of a comparison: where the days of its date go. */
+  placed?: PlacedDates,
 ): ShapedResult {
-  return shapeOf(input, rowCells(input.rows), request, context, compared);
+  return shapeOf(input, rowCells(input.rows), request, context, compared, placed);
 }
 
 /**
@@ -1276,6 +1342,7 @@ function shapeOf(
   request: ShapeRequest,
   context: ShapeContext,
   compared?: ShapeComparedPeriod,
+  placed?: PlacedDates,
 ): ShapedResult {
   const { shape } = request;
   const calculated = shape?.calculated ?? [];
@@ -1306,12 +1373,12 @@ function shapeOf(
   }
 
   const collator = collatorOf(context.locale);
-  const source = sourceOf(input.columns, read);
-  const numbers = numberReader(source);
-  const kept = filterRows(source, shape, context, collator);
+  const raw = sourceOf(input.columns, read);
+  const kept = filterRows(raw, shape, context, collator);
 
   // The output columns from before the calculated ones, and one row per group or per row.
-  const keys = groupBy.map((name) => ({ name, ...source.column(name) }));
+  const { source, keys } = groupingOf(raw, groupBy, context, placed);
+  const numbers = numberReader(source);
   const aggregates = measures.map((m) => aggregateOf(m, source, numbers, collator));
   const columns: Column[] = aggregated
     ? [

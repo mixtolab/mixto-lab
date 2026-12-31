@@ -233,7 +233,9 @@ function constant(name, moduleName, modules) {
  * variable or a function: it does not count as a visit).
  */
 function reader({ shape, argument }, moduleName, modules) {
-  let regex = /^\/((?:\\.|\[(?:\\.|[^\]])*\]|[^/\\[])+)\/[a-z]*$/.exec(argument)?.[1];
+  // Inside a class a backslash only escapes. Read also as a plain character, each one could be taken
+  // two ways, and the time doubled with them when the argument did not end as an expression.
+  let regex = /^\/((?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\[])+)\/[a-z]*$/.exec(argument)?.[1];
   const added = /^new RegExp\(\s*(`[\s\S]*`|"[^"]*")\s*\)$/.exec(argument)?.[1];
   if (added !== undefined) {
     regex = resolve(added.slice(1, -1), moduleName, modules).replaceAll(ANY, "[^/?#]+");

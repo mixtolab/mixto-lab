@@ -3,6 +3,7 @@
  * (`page-data.ts`) and, in the thread of the shapes, on checking it before publishing
  * (`page-references.ts`): that is why it lives apart.
  */
+import { groupField, groupLevel } from "@mixto/core";
 import type { ShapedResult, ShapeRequest } from "@mixto/query";
 import type { ColumnSettings } from "./query-run";
 
@@ -34,8 +35,27 @@ export function columnFormats(
     // Without grouping or aggregating, the result columns are the dataset's.
     for (const [name, found] of byName) out.set(name, found);
   }
-  for (const field of [...(shape?.groupBy ?? []), ...(request.keep ?? [])]) {
-    inherit(field, field, byName);
+  // A date grouped by a level is no longer the column: it keeps its label, and the type rules the
+  // rest (ADR 0332).
+  const leveled = new Set(
+    shape?.groupBy?.flatMap((entry) => (groupLevel(entry) === null ? [] : [groupField(entry)])),
+  );
+  for (const field of [...(shape?.groupBy?.map(groupField) ?? []), ...(request.keep ?? [])]) {
+    if (!leveled.has(field)) {
+      inherit(field, field, byName);
+      continue;
+    }
+    const label = byName.get(field)?.label ?? null;
+    if (label !== null) {
+      out.set(field, {
+        name: field,
+        label,
+        format: null,
+        decimals: null,
+        currency: null,
+        unit: null,
+      });
+    }
   }
   for (const measure of shape?.measures ?? []) {
     if (measure.agg !== "count_rows" && KEEPS_MEANING.has(measure.agg)) {

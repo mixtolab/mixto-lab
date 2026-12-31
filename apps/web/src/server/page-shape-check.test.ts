@@ -67,13 +67,15 @@ interface Case {
   readonly shape?: Record<string, unknown>;
   readonly slots?: Readonly<Record<string, readonly unknown[]>>;
   readonly variables?: Readonly<Record<string, unknown>>;
+  /** The page version it is written in. */
+  readonly version?: number;
 }
 
 /** The page of the case, or `null` if the document already rejects it. */
 function pageOf(one: Case, type: string): Page | null {
-  const { shape, slots = {}, variables = {}, compare, interactions } = one;
+  const { shape, slots = {}, variables = {}, compare, interactions, version = 3 } = one;
   const result = validatePage({
-    schemaVersion: 3,
+    schemaVersion: version,
     title: "Ventas",
     datasets: { ventas: { id: DATASET } },
     models: {},
@@ -175,6 +177,25 @@ describe("al publicar se revisa la forma contra las columnas reales", () => {
       value: fixed(["2026-01-01T00:00:00", "2026-02-01T00:00:00Z"]),
     };
     expect(found(where(between)).map((p) => p.path)).toEqual([`${at}/filters/0/value`]);
+  });
+
+  it("un nivel de fecha sobre una columna (ADR 0332)", () => {
+    const by = (field: string): Case => ({
+      version: 6,
+      shape: {
+        groupBy: [{ field, level: "month" }],
+        measures: [{ name: "m", agg: "sum", field: "venta" }],
+      },
+      slots: { s: [field, "m"] },
+    });
+    expect(found(by("fecha"))).toEqual([]);
+    expect(found(by("momento"))).toEqual([]);
+    expect(found(by("tienda"))).toEqual([
+      { path: `${at}/groupBy/0`, reason: "wrong_type", params: { name: "tienda" } },
+    ]);
+    expect(found(by("no_existe"))).toEqual([
+      { path: `${at}/groupBy/0/field`, reason: "unknown_column", params: { name: "no_existe" } },
+    ]);
   });
 
   it("un calculado con el nombre de una columna", () => {

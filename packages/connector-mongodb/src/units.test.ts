@@ -317,6 +317,17 @@ describe("los valores", () => {
     expect(error.sourceMessage).toMatch(/^column "total" cannot be read as float: .*decimal$/);
   });
 
+  // With an optional point between two runs of digits, and `0+$` to drop the last zeros, the time
+  // grew with the square of the length (ADR 0334).
+  it.each([
+    ["digits and a letter", `${"1".repeat(100_000)}x`],
+    ["a long run of zeros inside a number", `1${"0".repeat(100_000)}1`],
+  ])("a float column refuses %s at once", (_name, text) => {
+    const start = performance.now();
+    expect(failureOf(() => coerce("total", "float", text)).errorClass).toBe("configuration");
+    expect(performance.now() - start).toBeLessThan(2_000);
+  });
+
   it.each([
     [BSON.Long.fromString("9007199254740991"), 9007199254740991],
     [BSON.Decimal128.fromString("100.50"), 100.5],

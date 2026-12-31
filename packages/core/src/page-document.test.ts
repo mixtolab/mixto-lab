@@ -176,6 +176,7 @@ describe("documentos válidos", () => {
     expect(result.ok && result.page).toEqual(same);
   });
 
+  // Nor what was saved in 4: it keeps grouping by whole columns.
   it.each(["v4-five-widgets", "v4-all-parts", "v4-empty", "v4-formulas", "v4-same-point"])(
     "%s valida",
     (name) => {
@@ -186,6 +187,61 @@ describe("documentos válidos", () => {
       expect(result.ok && result.page).toEqual(same);
     },
   );
+
+  // Nor what was saved in 5: it keeps grouping by whole columns.
+  it.each(["v5-five-widgets", "v5-all-parts", "v5-empty", "v5-formulas", "v5-same-point"])(
+    "%s valida",
+    (name) => {
+      const result = validatePage(fixture(name));
+      expect(result.ok && result.upgradedFrom).toBe(5);
+      const { schemaVersion, ...same } = fixture(name);
+      expect(schemaVersion).toBe(5);
+      expect(result.ok && result.page).toEqual(same);
+    },
+  );
+
+  // Nor what was saved in 6: no control says what it filters and no rule appears.
+  it.each([
+    "v6-five-widgets",
+    "v6-all-parts",
+    "v6-empty",
+    "v6-formulas",
+    "v6-same-point",
+    "v6-date-level",
+  ])("%s valida", (name) => {
+    const result = validatePage(fixture(name));
+    expect(result.ok && result.upgradedFrom).toBe(6);
+    const { schemaVersion, ...same } = fixture(name);
+    expect(schemaVersion).toBe(6);
+    expect(result.ok && result.page).toEqual(same);
+  });
+
+  it.each([
+    "v7-five-widgets",
+    "v7-all-parts",
+    "v7-empty",
+    "v7-formulas",
+    "v7-same-point",
+    "v7-date-level",
+  ])("%s valida", (name) => {
+    const result = validatePage(fixture(name));
+    expect(result.ok && result.upgradedFrom).toBe(null);
+  });
+
+  it("un control dice qué columna filtra, desde la versión 7 y de un dataset de la página", () => {
+    const saying = (dataset: string, version = 7) =>
+      page((d) => {
+        toCurrent(d);
+        d.schemaVersion = version;
+        widget(d, 0).filtersBy = { dataset, column: "zona" };
+      });
+    const [alias = ""] = Object.keys(obj(page(() => {}).datasets));
+    expect(validatePage(saying(alias)).ok).toBe(true);
+    expect(pathAndReason(saying(alias, 6))).toEqual([["/widgets/0/filtersBy", "unknown_key"]]);
+    expect(pathAndReason(saying("otro"))).toEqual([
+      ["/widgets/0/filtersBy/dataset", "unknown_dataset"],
+    ]);
+  });
 
   it("un widget enlazado a un modelo valida", () => {
     expect(validatePage(page((d) => withModel(d))).ok).toBe(true);
@@ -223,6 +279,45 @@ describe("hasta dónde llega el otro período (ADR 0312)", () => {
       "/widgets/1/data/compare/until",
     );
     expect(validatePage(comparing({ against, until: "same_point" }, 3)).ok).toBe(false);
+  });
+});
+
+describe("a date grouped by a level (ADR 0332)", () => {
+  const monthly = { field: "vendida_el", level: "month" };
+  const grouping = (groupBy: unknown[], version = 6) =>
+    page((d) => {
+      toCurrent(d);
+      d.schemaVersion = version;
+      shape(d, 1).groupBy = groupBy;
+      shape(d, 1).sort = [{ field: "vendida_el", direction: "asc" }];
+      data(d, 1).slots = { columns: ["vendida_el", "venta_neta"] };
+      delete widget(d, 1).interactions;
+      widget(d, 1).options = {};
+    });
+
+  it("keeps the level and delivers the field with its own name", () => {
+    const result = validatePage(grouping([monthly, "tienda"]));
+    expect(result.ok && result.page.widgets[1]?.data?.shape?.groupBy).toEqual([monthly, "tienda"]);
+  });
+
+  it("cannot group twice by a column, with a level or without it", () => {
+    expect(pathAndReason(grouping([monthly, "vendida_el"]))).toContainEqual([
+      "/widgets/1/data/shape/groupBy/1",
+      "duplicate_name",
+    ]);
+  });
+
+  it("takes day, week, month, quarter and year, and nothing else", () => {
+    for (const level of ["day", "week", "month", "quarter", "year"]) {
+      expect(validatePage(grouping([{ field: "vendida_el", level }])).ok).toBe(true);
+    }
+    expect(validatePage(grouping([{ field: "vendida_el", level: "hour" }])).ok).toBe(false);
+    expect(validatePage(grouping([{ field: "vendida_el" }])).ok).toBe(false);
+  });
+
+  it("did not exist before version 6", () => {
+    expect(validatePage(grouping([monthly], 5)).ok).toBe(false);
+    expect(validatePage(grouping([monthly], 4)).ok).toBe(false);
   });
 });
 
@@ -1468,11 +1563,11 @@ describe("un documento inválido devuelve la ruta y la razón de cada error", ()
 
 describe("versión del esquema", () => {
   it("una versión más nueva que la app no se acepta, y se dice", () => {
-    expect(problems(page((d) => (d.schemaVersion = 6)))).toEqual([
+    expect(problems(page((d) => (d.schemaVersion = 8)))).toEqual([
       {
         path: "/schemaVersion",
         reason: "newer_version",
-        params: { schemaVersion: 6, currentVersion: 5 },
+        params: { schemaVersion: 8, currentVersion: 7 },
       },
     ]);
   });
