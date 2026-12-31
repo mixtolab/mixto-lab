@@ -106,3 +106,25 @@ describe("the list of agents", () => {
     expect(render([])).toContain(en.settings.agents.table.empty);
   });
 });
+
+describe("the calls the list refused", () => {
+  it("counts those beyond the reach, so the agent does not read as never used", () => {
+    const html = render([
+      agent("structure", [
+        { tool: "query_dataset", effect: "read_data", calls: 3, succeeded: 0 },
+        { tool: null, effect: null, calls: 2, succeeded: 0 },
+      ]),
+    ]);
+    expect(html).toContain("5 refused");
+  });
+
+  it("counts one", () => {
+    const html = render([agent("data", [{ effect: "write_draft", succeeded: 0 }])]);
+    expect(html).toContain("1 refused");
+  });
+
+  it("says nothing of an agent whose calls are all in its reach, or that made none", () => {
+    expect(render([agent("drafts", [{ calls: 8 }])])).not.toContain("refused");
+    expect(render([agent("data", [])])).not.toContain("refused");
+  });
+});

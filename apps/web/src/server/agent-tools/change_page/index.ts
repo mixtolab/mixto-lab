@@ -1,4 +1,4 @@
-import { applyPageChange, serializePage, validatePage } from "@mixto/core";
+import { applyPageChange, PAGE_NOTE_MAX_LENGTH, serializePage, validatePage } from "@mixto/core";
 import { defineTool, openValue, toolError } from "@mixto/tools";
 import { z } from "zod";
 import {
@@ -6,6 +6,7 @@ import {
   checkOutput,
   checkReply,
   DRAFT_LIMITS,
+  explainInvalidFields,
   pageDeps,
   reasonOf,
   staleError,
@@ -34,7 +35,11 @@ export const tool = defineTool<AgentToolServices>()({
     operations: openValue(
       'A list of operations, each an object with \'op\' and its fields. page.set/page.unset (path[, value]): title, description, icon, settings. dataset|model|variable .add/.set/.remove (name[, value]). widget.add (widget, before: the id of the widget that comes after, or null for the end), widget.remove (id), widget.reorder (id, before), widget.set/widget.unset (id, path[, value]) with a JSON Pointer from the widget. Example: [{"op":"page.set","path":"/title","value":"Sales"}].',
     ),
-    note: z.string().max(500).describe("A note for the people who review the draft.").optional(),
+    note: z
+      .string()
+      .max(PAGE_NOTE_MAX_LENGTH)
+      .describe("A note for the people who review the draft.")
+      .optional(),
   }),
   output: z.strictObject({
     version: z.strictObject({
@@ -94,7 +99,7 @@ export const tool = defineTool<AgentToolServices>()({
     } catch (error) {
       // Someone saved between the read and the lock: nothing is overwritten.
       if (reasonOf(error) === "stale_page") throw staleError(null);
-      throw error;
+      throw explainInvalidFields(error);
     }
   },
 });

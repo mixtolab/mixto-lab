@@ -124,6 +124,11 @@ export function AgentTable({
                       ) : (
                         t("table.never")
                       )}
+                      {reach.outside === 0 ? null : (
+                        <span className="block text-caption text-danger">
+                          {t("table.refused", { count: reach.outside })}
+                        </span>
+                      )}
                       {left === null ? null : (
                         <span className="block text-caption text-warning">
                           {t("table.endsSoon", { days: left })}
