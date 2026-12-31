@@ -539,6 +539,25 @@ describe("checkDatasetDefinition", () => {
     expect(problemsOf(d({ default: { kind: "relative", preset: "today" } }))).toEqual([]);
   });
 
+  it("a date of a year under 100 is a real date", () => {
+    const fixed = (value: string) =>
+      problemsOf({
+        name: "d",
+        label: null,
+        required: false,
+        type: "date",
+        default: { kind: "fixed", value },
+        validation: { min: null, max: null },
+      } as DatasetParameter);
+    for (const value of ["0001-01-01", "0004-02-29", "0099-12-31", "0100-01-01", "9999-12-31"]) {
+      expect(fixed(value)).toEqual([]);
+    }
+    // What does not exist keeps being said: year 0, and a 29 February of a common year.
+    for (const value of ["0000-01-01", "0099-02-29", "0100-02-29"]) {
+      expect(fixed(value)).toEqual(["parameters[0].default:invalid_date"]);
+    }
+  });
+
   it("rangos de fechas: orden, largo máximo y los días de últimos N días", () => {
     const r = (over: Record<string, unknown>) =>
       ({

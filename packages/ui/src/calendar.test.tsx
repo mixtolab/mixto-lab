@@ -36,6 +36,17 @@ describe("las cuentas de días", () => {
     expect(addMonths("2026-12-15", -12)).toBe("2025-12-15");
   });
 
+  it("count the days of the years under 100 as they are written", () => {
+    expect(addDays("0001-01-01", 1)).toBe("0001-01-02");
+    expect(addDays("0099-12-31", 1)).toBe("0100-01-01");
+    expect(addMonths("0050-01-31", 1)).toBe("0050-02-28");
+    expect(addMonths("0099-12-15", 1)).toBe("0100-01-15");
+    expect(dayNumber("0099-02-29")).toBeNull();
+    const weeks = monthWeeks("0050-03-01", 1);
+    expect(weeks.flat()).toContain("0050-03-31");
+    expect(weeks.every((week) => week.length === 7)).toBe(true);
+  });
+
   it("cuentan la semana de 1 (lunes) a 7 (domingo) y empiezan donde dice el espacio", () => {
     expect(weekday("2026-12-28")).toBe(1);
     expect(weekday("2026-12-27")).toBe(7);

@@ -14,6 +14,7 @@
 import { z } from "zod";
 import { defineDocument } from "./documents";
 import { DATASET_COLUMN_MAX_DECIMALS } from "./format";
+import { dateOf } from "./formula/dates";
 import { isKnownTimeZone, isZoneName } from "./zone-clock";
 
 // ── Limits ─────────────────────────────────────────────────────────────────────────────
@@ -545,9 +546,7 @@ export interface DatasetProblem {
 
 function isRealDate(text: string): boolean {
   const [y, m, d] = text.split("-").map(Number);
-  if (y === undefined || m === undefined || d === undefined) return false;
-  const date = new Date(Date.UTC(y, m - 1, d));
-  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
+  return y !== undefined && m !== undefined && d !== undefined && dateOf(y, m, d) !== null;
 }
 
 function orderedPair(a: number | null, b: number | null): boolean {

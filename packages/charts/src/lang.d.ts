@@ -37,3 +37,7 @@ declare module "echarts/lib/scale/Time.js" {
   const TimeScale: { prototype: TimeScaleInstance };
   export default TimeScale;
 }
+
+declare module "echarts/lib/util/number.js" {
+  export function parseDate(value: string | number | Date): Date;
+}
