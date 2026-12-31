@@ -32,8 +32,12 @@ them falls on the floor. The arches change height slowly and take turns, like ba
   without anyone touching anything. Whoever asked the system for less motion gets it still, without
   the button.
 - After a second and a half without the pointer moving, half of the frames are drawn. On a slow
-  computer the picture gets softer before it gets jerky.
+  computer the picture gets softer, and if that is not enough it is left still, with the button to
+  try again.
 - **Without WebGL2, or with a graphics card imitated by the processor, the card in the middle stays.**
+  It is known by the name of what draws: the option WebGL has for this
+  (`failIfMajorPerformanceCaveat`) lets the one Chrome brings through, and with it the screens took
+  up to nine times longer to use.
 
 ## Consequences
 
@@ -41,6 +45,9 @@ On a computer that cannot draw it the form moves to the middle once, when that i
 cannot know it before. The other way round everyone else would see it move.
 
 The walkthroughs run on machines without a graphics card, so `e2e/public-backdrop.spec.ts` says in each
-one whether the browser can draw it. The rest of the walkthroughs see the card.
+one which card the browser has. The rest of the walkthroughs see the form in its card.
+
+A processor that imitates the graphics card under a name nobody has written down gets the light, until
+it is seen that it cannot keep up.
 
 It is not a setting of the installation. If one is asked for, it goes with the theme.

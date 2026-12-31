@@ -32,7 +32,7 @@ export function PublicFrame({ logo, children }: { logo: ReactNode; children: Rea
     const start = async () => {
       const { lightArches } = await import("./arch-light/engine");
       if (gone || !canvas.current || !form.current) return;
-      light.current = lightArches(canvas.current, form.current);
+      light.current = lightArches(canvas.current, form.current, () => setPaused(true));
       setScene(light.current ? "lit" : "none");
     };
     // If the piece cannot be downloaded, one can sign in all the same.
