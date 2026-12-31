@@ -2,7 +2,7 @@ import { DEFAULT_FORM } from "@mixto/widgets-kit/choices";
 import { NO_MARKS } from "@mixto/widgets-kit/series";
 import { describe, expect, it } from "vitest";
 import { widget } from "./index";
-import { type BarOptions, MAX_NOTE, MAX_SERIES, readOptions } from "./options";
+import { type BarOptions, MAX_NOTE, MAX_SERIES, ROWS, readOptions } from "./options";
 
 const schema = widget.versions[widget.manifest.version]?.options;
 const DEFAULTS: BarOptions = {
@@ -15,6 +15,33 @@ const DEFAULTS: BarOptions = {
   bySign: false,
   showValueAxis: true,
   note: "",
+  styles: [],
+  colors: [],
+  figures: "columns",
+  columnsBy: "auto",
+  order: "given",
+  axisFrom: null,
+  axisTo: null,
+  shade: "none",
+  fill: "soft",
+  headline: "total",
+  measures: "together",
+  showCompared: true,
+  comparedName: "",
+  showPeriods: true,
+  showValues: true,
+  showComparedValue: false,
+  differences: "both",
+  goodWhen: "neither",
+  judgeOpenPeriod: false,
+  rest: "none",
+  restName: "",
+  lastInFull: true,
+  lastIsOpen: false,
+  highlighted: [],
+  limitMoves: false,
+  showShare: true,
+  rows: ROWS.default,
 };
 
 describe("las opciones de las barras", () => {
@@ -33,6 +60,39 @@ describe("las opciones de las barras", () => {
       { names: ["Venta", ""], references: [{ label: "Meta", value: 10 }] },
       { annotations: [{ label: "Pico", at: "2026-03-02", series: 0 }] },
       { bySign: true, showValueAxis: false, note: "over or short of goal" },
+      {
+        styles: ["solid", "muted", "target"],
+        colors: ["chart2", "auto"],
+        highlighted: [false, true],
+        figures: "axis",
+        axisFrom: -10,
+        axisTo: 40.5,
+        fill: "full",
+      },
+      {
+        columnsBy: "week",
+        order: "highest",
+        shade: "saturday_sunday",
+        headline: "met",
+        measures: "single",
+        showCompared: false,
+        comparedName: "the plan",
+        showPeriods: false,
+        showValues: false,
+        showComparedValue: true,
+        differences: "percent",
+        goodWhen: "down",
+        judgeOpenPeriod: true,
+      },
+      {
+        rest: "hidden",
+        restName: "Everyone else",
+        lastInFull: false,
+        lastIsOpen: true,
+        limitMoves: true,
+        showShare: false,
+        rows: 30,
+      },
     ]) {
       expect(readOptions(given)).toEqual(readOptions(schema?.parse(given)));
     }
@@ -49,6 +109,22 @@ describe("las opciones de las barras", () => {
     expect(readOptions({ bySign: 1, showValueAxis: "no", note: 7 })).toEqual(DEFAULTS);
     expect(schema?.safeParse({ note: "x".repeat(MAX_NOTE + 1) }).success).toBe(false);
     expect(schema?.safeParse({ color: "#ff0000" }).success).toBe(false);
+    expect(
+      readOptions({
+        styles: "solid",
+        colors: 3,
+        figures: "table",
+        axisFrom: "0",
+        axisTo: Number.NaN,
+        rest: true,
+        rows: 0,
+        highlighted: "first",
+        restName: null,
+      }),
+    ).toEqual(DEFAULTS);
+    for (const wrong of [{ rows: 0 }, { rows: ROWS.max + 1 }, { axisTo: "9" }, { rest: "gone" }]) {
+      expect(schema?.safeParse(wrong).success, JSON.stringify(wrong)).toBe(false);
+    }
     expect(
       schema?.safeParse({ names: Array.from({ length: MAX_SERIES + 1 }, () => "") }).success,
     ).toBe(false);

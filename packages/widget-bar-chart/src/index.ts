@@ -1,12 +1,24 @@
 /**
  * Bars (ADR 0192): grouped, stacked or sideways, on a date or category axis. Reference lines, bands
- * and annotations are capabilities of this type.
+ * and annotations are capabilities of this type. Since version 3 (ADR 0336) all of it is configured
+ * on screen: the axes, the colors and the figures under the bars.
  */
 import type { LocalizedText, WidgetDefinition, WidgetVersion } from "@mixto/widgets";
+import { GOOD_WHEN } from "@mixto/widgets-kit/choices";
+import { CHANGE_OPTION_LABELS, CHANGE_OPTIONS } from "@mixto/widgets-kit/comparison-schema";
 import { SELECT_EVENT, SELECT_EVENT_DECLARATION } from "@mixto/widgets-kit/control";
+import {
+  DIFFERENCES_VALUE_LABELS,
+  GOOD_WHEN_VALUE_LABELS,
+  HEADLINE_VALUE_LABELS,
+  SHADED_VALUE_LABELS,
+} from "@mixto/widgets-kit/option-labels";
+import { MAX_SERIES, SERIES_TONES } from "@mixto/widgets-kit/series";
 import {
   ABBREVIATE_VALUE_LABELS,
   AXIS_SLOT,
+  COLOR_VALUE_LABELS,
+  COLORS,
   FORM_FIELDS,
   FORMAT_VALUE_LABELS,
   MARK_OPTION_LABELS,
@@ -18,7 +30,20 @@ import {
 } from "@mixto/widgets-kit/series-schema";
 import { z } from "zod";
 import { load } from "./client";
-import { MAX_NOTE } from "./options";
+import {
+  BAR_HEADLINES,
+  COLUMNS_BY,
+  DIFFERENCES,
+  FIGURES,
+  FILLS,
+  MAX_NAME,
+  MAX_NOTE,
+  MEASURES,
+  ORDERS,
+  REST_LOOKS,
+  ROWS,
+  SHADED_DAYS,
+} from "./options";
 
 const t = (es: string, en: string): LocalizedText => ({ es, en });
 
@@ -68,13 +93,15 @@ const v1 = {
 } satisfies WidgetVersion;
 
 /** Version 2 (ADR 0311): each bar with the color of its side of zero, and no value axis if not wanted. */
+const OPTIONS_V2 = OPTIONS.extend({
+  bySign: z.boolean().default(false),
+  showValueAxis: z.boolean().default(true),
+  note: z.string().max(MAX_NOTE).default(""),
+});
+
 const v2 = {
   ...v1,
-  options: OPTIONS.extend({
-    bySign: z.boolean().default(false),
-    showValueAxis: z.boolean().default(true),
-    note: z.string().max(MAX_NOTE).default(""),
-  }),
+  options: OPTIONS_V2,
   optionLabels: {
     ...v1.optionLabels,
     bySign: t(
@@ -86,15 +113,276 @@ const v2 = {
   },
 } satisfies WidgetVersion;
 
+/**
+ * Version 3 (ADR 0336): each bar says its figure in its own column, and what it has over what it is
+ * compared with, or lacks to get there, is what is painted.
+ */
+const v3: WidgetVersion = {
+  ...v2,
+  data: { ...v1.data, compare: true },
+  options: OPTIONS_V2.extend({
+    styles: z.array(z.enum(SERIES_TONES)).max(MAX_SERIES).default([]),
+    colors: COLORS,
+    highlighted: z.array(z.boolean()).max(MAX_SERIES).default([]),
+    figures: z.enum(FIGURES).default("columns"),
+    columnsBy: z.enum(COLUMNS_BY).default("auto"),
+    order: z.enum(ORDERS).default("given"),
+    axisFrom: z.number().nullable().default(null),
+    axisTo: z.number().nullable().default(null),
+    shade: z.enum(SHADED_DAYS).default("none"),
+    rest: z.enum(REST_LOOKS).default("none"),
+    restName: z.string().max(MAX_NAME).default(""),
+    fill: z.enum(FILLS).default("soft"),
+    lastInFull: z.boolean().default(true),
+    goodWhen: z.enum(GOOD_WHEN).default("neither"),
+    headline: z.enum(BAR_HEADLINES).default("total"),
+    measures: z.enum(MEASURES).default("together"),
+    showValues: z.boolean().default(true),
+    showComparedValue: z.boolean().default(false),
+    differences: z.enum(DIFFERENCES).default("both"),
+    showShare: z.boolean().default(true),
+    rows: z.number().int().min(1).max(ROWS.max).default(ROWS.default),
+    showCompared: z.boolean().default(true),
+    comparedName: z.string().max(MAX_NAME).default(""),
+    ...CHANGE_OPTIONS,
+    lastIsOpen: z.boolean().default(false),
+    limitMoves: z.boolean().default(false),
+  }),
+  optionLabels: {
+    ...v2.optionLabels,
+    ...CHANGE_OPTION_LABELS,
+    styles: t(
+      "Qué es cada serie, en el orden de los valores",
+      "What each series is, in the order of the values",
+    ),
+    colors: t(
+      "Color de cada serie, en el orden de los valores",
+      "Color of each series, in the order of the values",
+    ),
+    highlighted: t(
+      "Si cada serie se destaca al abrir, en el orden de los valores",
+      "Whether each series is highlighted on opening, in the order of the values",
+    ),
+    figures: t("Dónde van las cifras", "Where the figures go"),
+    columnsBy: t("De qué es cada columna de fechas", "What each column of dates is of"),
+    order: t("En qué orden van los nombres", "In which order the names go"),
+    axisFrom: t(
+      "Desde qué valor parte el eje, al menos (vacío: el de los datos)",
+      "From which value the axis starts, at least (empty: that of the data)",
+    ),
+    axisTo: t(
+      "Hasta qué valor llega el eje, al menos (vacío: el de los datos)",
+      "Up to which value the axis goes, at least (empty: that of the data)",
+    ),
+    shade: t("Días que se distinguen con un fondo", "Days told apart with a background"),
+    rest: t("Cómo se ve lo que junta a los demás", "How what gathers the others looks"),
+    restName: t(
+      "Nombre de lo que junta a los demás (vacío: «Otros»)",
+      "Name of what gathers the others (empty: “Others”)",
+    ),
+    fill: t("Fuerza del color de las barras", "How strong the color of the bars is"),
+    lastInFull: t("La última fecha con su color completo", "The last date in full color"),
+    goodWhen: t("Qué variación es buena", "Which change is good"),
+    headline: t("Cifra principal", "Main figure"),
+    measures: t("Cuántas series se ven a la vez", "How many series are seen at once"),
+    showValues: t("Fila con el valor de cada barra", "Row with the value of each bar"),
+    showComparedValue: t(
+      "Fila con el valor con que se compara",
+      "Row with the value it is compared with",
+    ),
+    differences: t(
+      "Diferencia con lo que se compara, en cada columna",
+      "Difference with what it is compared with, in each column",
+    ),
+    showShare: t("Qué parte del total es cada uno", "What part of the total each one is"),
+    rows: t(
+      "Cuántas filas se ven antes de pedir las demás, con las barras de lado",
+      "How many rows are seen before asking for the rest, with sideways bars",
+    ),
+    showCompared: t("Comparar cada barra", "Compare each bar"),
+    comparedName: t(
+      "Nombre de lo que se compara (vacío: el del período)",
+      "Name of what it is compared with (empty: that of the period)",
+    ),
+    lastIsOpen: t(
+      "La última columna todavía no termina: no se marca mejor ni peor",
+      "The last column is not over yet: it is not marked better or worse",
+    ),
+    limitMoves: t(
+      "Quien mira puede mover la línea de referencia",
+      "Whoever looks may move the reference line",
+    ),
+  },
+  valueLabels: {
+    ...v2.valueLabels,
+    "styles.*": {
+      solid: t("Barra", "Bar"),
+      muted: t("Comparación", "Comparison"),
+      target: t("Meta", "Goal"),
+    },
+    "colors.*": COLOR_VALUE_LABELS,
+    figures: {
+      axis: t("En un eje", "On an axis"),
+      columns: t("Sobre cada barra", "Over each bar"),
+    },
+    columnsBy: {
+      auto: t("Lo que quepa", "Whatever fits"),
+      row: t("Como vienen", "As they come"),
+      week: t("Semanas", "Weeks"),
+      month: t("Meses", "Months"),
+    },
+    order: {
+      given: t("Como vienen", "As they come"),
+      highest: t("De mayor a menor", "Highest first"),
+      lowest: t("De menor a mayor", "Lowest first"),
+    },
+    shade: SHADED_VALUE_LABELS,
+    rest: {
+      none: t("Solo su cifra, sin barra", "Only its figure, without a bar"),
+      muted: t("Con una barra gris", "With a gray bar"),
+      bar: t("Con una barra como las demás", "With a bar like the others"),
+      hidden: t("No se muestra", "Not shown"),
+    },
+    fill: {
+      soft: t("Suave", "Soft"),
+      full: t("Completo", "Full"),
+    },
+    goodWhen: GOOD_WHEN_VALUE_LABELS,
+    headline: {
+      ...HEADLINE_VALUE_LABELS,
+      met: t("Cuántas llegan a la meta", "How many reach the goal"),
+    },
+    measures: {
+      together: t("Todas", "All"),
+      single: t("De a una", "One at a time"),
+    },
+    differences: DIFFERENCES_VALUE_LABELS,
+  },
+  askOnAdd: { compare: ["showCompared", "showPeriods"] },
+  panel: {
+    series: {
+      slot: "values",
+      name: t("Barras", "Bars"),
+      add: t("Agregar barras", "Add bars"),
+      remove: t("Quitar estas barras", "Remove these bars"),
+      options: ["names", "styles", "colors", "highlighted"],
+      places: ["annotations.*.series"],
+    },
+    sections: [
+      {
+        label: t("Ejes", "Axes"),
+        options: [
+          "horizontal",
+          "stacked",
+          "figures",
+          "showValueAxis",
+          "axisFrom",
+          "axisTo",
+          "columnsBy",
+          "shade",
+          "order",
+          "rest",
+          "restName",
+        ],
+      },
+      { label: t("Colores", "Colors"), options: ["fill", "lastInFull", "goodWhen", "bySign"] },
+      {
+        label: t("Tabla de cifras", "Table of figures"),
+        options: [
+          "showValues",
+          "showComparedValue",
+          "comparedName",
+          "differences",
+          "showShare",
+          "rows",
+        ],
+      },
+      {
+        label: t("Títulos", "Titles"),
+        options: ["headline", "measures", "showLegend", "note"],
+      },
+      { label: t("Números", "Numbers"), options: ["format", "decimals", "abbreviate"] },
+      {
+        label: t("Período en curso", "Open period"),
+        options: ["lastIsOpen", "judgeOpenPeriod"],
+      },
+      {
+        label: t("Metas y referencias", "Goals and references"),
+        options: ["references", "limitMoves", "valueBands", "periodBands", "annotations"],
+      },
+    ],
+    labels: {
+      names: t("Nombre en el gráfico", "Name on the chart"),
+      styles: t("Qué es", "What it is"),
+      colors: t("Color", "Color"),
+      highlighted: t("Destacarla al abrir", "Highlight it on opening"),
+      stacked: t("Apiladas", "Stacked"),
+      horizontal: t("De lado", "Sideways"),
+      axisFrom: t("El eje parte en", "The axis starts at"),
+      axisTo: t("El eje llega hasta", "The axis goes up to"),
+      columnsBy: t("Fechas por", "Dates by"),
+      shade: t("Distinguir días", "Tell days apart"),
+      order: t("Orden de los nombres", "Order of the names"),
+      rest: t("«Otros»", "“Others”"),
+      restName: t("Nombre de «Otros»", "Name of “Others”"),
+      fill: t("Color de las barras", "Color of the bars"),
+      lastInFull: t("Destacar la última fecha", "Highlight the last date"),
+      goodWhen: t("Verde cuando", "Green when"),
+      bySign: t("Verde sobre cero y rojo bajo cero", "Green above zero and red below it"),
+      showValues: t("Valor de cada barra", "Value of each bar"),
+      showComparedValue: t("Valor con que se compara", "Compared value"),
+      comparedName: t("Nombre de la comparación", "Name of the comparison"),
+      differences: t("Diferencia", "Difference"),
+      showShare: t("Parte del total", "Share of the total"),
+      rows: t("Filas a la vista, de lado", "Rows in view, sideways"),
+      measures: t("Barras a la vez", "Bars at once"),
+      showLegend: t("Leyenda", "Legend"),
+      note: t("Nota junto al título", "Note beside the title"),
+      format: t("Formato", "Format"),
+      decimals: t("Decimales", "Decimals"),
+      abbreviate: t("Abreviar los valores del eje", "Abbreviate the axis values"),
+      lastIsOpen: t("La última columna no ha terminado", "The last column is not over"),
+      judgeOpenPeriod: t("Marcar mejor o peor igual", "Mark better or worse anyway"),
+      limitMoves: t("Dejar mover la referencia", "Let the reference be moved"),
+      "references.*.kind": t("De dónde sale", "Where it comes from"),
+      "references.*.value": t("Valor", "Value"),
+      "periodBands.*.from": t("Desde", "From"),
+      "periodBands.*.to": t("Hasta", "To"),
+      "annotations.*.at": t("Punto del eje", "Point of the axis"),
+      "annotations.*.series": t("Barras", "Bars"),
+    },
+    add: {
+      references: t("Agregar línea de referencia", "Add a reference line"),
+      valueBands: t("Agregar banda de valores", "Add a band of values"),
+      periodBands: t("Agregar banda en el eje", "Add a band on the axis"),
+      annotations: t("Agregar anotación", "Add an annotation"),
+    },
+    when: {
+      // A comparison or a goal has no color of its own, and is not what is looked at.
+      colors: { option: "styles", is: "solid" },
+      highlighted: { option: "styles", is: "solid" },
+      showValueAxis: { option: "figures", is: "axis" },
+      columnsBy: { option: "figures", is: "columns" },
+      shade: { option: "figures", is: "columns" },
+      "references.*.value": { option: "references.*.kind", is: "value" },
+    },
+    slotValues: {
+      "periodBands.*.from": "axis",
+      "periodBands.*.to": "axis",
+      "annotations.*.at": "axis",
+    },
+  },
+};
+
 export const widget: WidgetDefinition = {
   manifest: {
     contract: 1,
     type: "bar-chart",
-    version: 2,
+    version: 3,
     name: t("Barras", "Bars"),
     description: t(
-      "Una o más medidas por categoría o por fecha, agrupadas, apiladas o de lado, con referencias, bandas y anotaciones.",
-      "One or more measures by category or by date, grouped, stacked or sideways, with references, bands and annotations.",
+      "Una o más medidas por categoría o por fecha, agrupadas, apiladas o de lado, con su cifra, lo que se compara, referencias, bandas y anotaciones.",
+      "One or more measures by category or by date, grouped, stacked or sideways, with their figures, what they are compared with, references, bands and annotations.",
     ),
     icon: "chart-bar",
     category: "series",
@@ -103,10 +391,24 @@ export const widget: WidgetDefinition = {
   versions: {
     1: v1,
     2: v2,
+    3: v3,
   },
   upgrades: {
     // The new options go off: a page keeps its look.
     1: (previous) => previous,
+    // One made before keeps its axis, its colors and its bar for the others.
+    2: (previous) => ({
+      ...previous,
+      options: {
+        figures: "axis",
+        headline: "none",
+        differences: "none",
+        rest: "bar",
+        fill: "full",
+        lastInFull: false,
+        ...previous.options,
+      },
+    }),
   },
   load,
 };
