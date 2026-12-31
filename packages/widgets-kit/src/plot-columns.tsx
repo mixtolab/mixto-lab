@@ -23,6 +23,7 @@ import {
 import type { GoodWhen } from "./choices";
 import type { ColumnGroup, TablePlace } from "./columns";
 import { EntranceContext } from "./entrance";
+import { type Around, MARGIN_STEPS, type MarginStep, type MarginsChoice } from "./series";
 
 /** How a figure reads: for, against or without saying it. */
 export type FigureTone = "up" | "down" | "quiet" | "plain";
@@ -64,6 +65,17 @@ export interface PlotHead {
 const NAME_WIDTHS = ["w-16", "w-20", "w-24", "w-28", "w-32", "w-36"] as const;
 type NameWidth = (typeof NAME_WIDTHS)[number];
 
+/** How much each step a person can choose for a margin takes, in the space of the theme. */
+const MARGIN_WIDTHS = {
+  none: "w-0",
+  tiny: "w-2",
+  small: "w-4",
+  medium: "w-8",
+  large: "w-16",
+  huge: "w-36",
+} as const satisfies Record<MarginStep, string>;
+type MarginWidth = (typeof MARGIN_WIDTHS)[MarginStep];
+
 /** What is known of the box once it is on the page. */
 export interface PlotRoom {
   readonly width: number;
@@ -71,6 +83,8 @@ export interface PlotRoom {
   readonly inset: number;
   /** The widths of `NAME_WIDTHS` in this theme. */
   readonly names: readonly number[];
+  /** Those of `MARGIN_WIDTHS`. */
+  readonly margins: Readonly<Record<MarginStep, number>>;
   /** How wide a figure is. */
   readonly widthOf: (text: string) => number;
 }
@@ -102,12 +116,23 @@ export function usePlotRoom(ref: RefObject<HTMLElement | null>): PlotRoom | null
     if (!box || !ruler || !letter) return;
     let widthOf = measurer(letter);
     const measure = () => {
-      const [inset = 0, ...names] = [...ruler.children].map((one) => one.clientWidth);
+      const [inset = 0, ...sizes] = [...ruler.children].map((one) => one.clientWidth);
+      const names = sizes.slice(0, NAME_WIDTHS.length);
+      const stepAt = (step: MarginStep) =>
+        sizes[NAME_WIDTHS.length + MARGIN_STEPS.indexOf(step)] ?? 0;
+      const margins = {
+        none: stepAt("none"),
+        tiny: stepAt("tiny"),
+        small: stepAt("small"),
+        medium: stepAt("medium"),
+        large: stepAt("large"),
+        huge: stepAt("huge"),
+      };
       const width = box.clientWidth;
       setRoom((before) =>
         before?.width === width && before.inset === inset && before.widthOf === widthOf
           ? before
-          : { width, inset, names: names.slice(0, NAME_WIDTHS.length), widthOf },
+          : { width, inset, names, margins, widthOf },
       );
     };
     measure();
@@ -137,6 +162,9 @@ export function PlotRuler() {
       {NAME_WIDTHS.map((width) => (
         <i key={width} className={`block ${width}`} />
       ))}
+      {MARGIN_STEPS.map((step) => (
+        <i key={step} className={`block ${MARGIN_WIDTHS[step]}`} />
+      ))}
       <i className={LETTER} />
     </div>
   );
@@ -146,11 +174,30 @@ export function PlotRuler() {
 const NAME_SHARE = 0.32;
 const NAME_AIR = 8;
 
-/** The narrowest width where the names fit, or the widest the box allows. */
-export function nameWidth(
+/** How the box is split: the names, the columns and what is left after the last one. */
+export interface PlotSplit {
+  readonly names: NameWidth | MarginWidth;
+  /** `null`, the last column gets to the edge. */
+  readonly after: MarginWidth | null;
+  /** Where the first column starts and what is after the last one, in pixels. */
+  readonly start: number;
+  readonly end: number;
+}
+
+/**
+ * The narrowest width where the names fit, or the widest the box allows. What a person chose for a
+ * side rules: a name that does not fit is cut.
+ */
+export function splitOf(
   room: PlotRoom,
   names: readonly string[],
-): { readonly className: NameWidth; readonly start: number } {
+  given: Pick<MarginsChoice, "left" | "right">,
+): PlotSplit {
+  const after = given.right === null ? null : MARGIN_WIDTHS[given.right];
+  const end = given.right === null ? 0 : room.margins[given.right];
+  if (given.left !== null) {
+    return { names: MARGIN_WIDTHS[given.left], after, start: room.margins[given.left], end };
+  }
   const needed = Math.max(0, ...names.map(room.widthOf)) + room.inset + NAME_AIR;
   let best = 0;
   for (const [at, width] of room.names.entries()) {
@@ -158,8 +205,20 @@ export function nameWidth(
     best = at;
     if (width >= needed) break;
   }
-  return { className: NAME_WIDTHS[best] ?? NAME_WIDTHS[0], start: room.names[best] ?? 0 };
+  return { names: NAME_WIDTHS[best] ?? NAME_WIDTHS[0], after, start: room.names[best] ?? 0, end };
 }
+
+/** What a person chose for each side, in the pixels it takes in this theme. */
+export const aroundOf = (room: PlotRoom, { top, right, bottom, left }: MarginsChoice) => {
+  const taken = (step: MarginStep | null) => (step === null ? null : room.margins[step]);
+  const around: Around<number> = {
+    top: taken(top),
+    right: taken(right),
+    bottom: taken(bottom),
+    left: taken(left),
+  };
+  return { ...around, inset: room.inset };
+};
 
 const TONES: Readonly<Record<FigureTone, string>> = {
   up: "text-trend-up",
@@ -170,11 +229,12 @@ const TONES: Readonly<Record<FigureTone, string>> = {
 
 const spanOf = ({ from, to }: ColumnGroup) => to - from + 1;
 
-function Widths({ name, count }: { name: NameWidth; count: number }) {
+function Widths({ split, count }: { split: PlotSplit; count: number }) {
   return (
     <colgroup>
-      <col className={name} />
+      <col className={split.names} />
       <col span={count} />
+      {split.after === null ? null : <col className={split.after} />}
     </colgroup>
   );
 }
@@ -190,7 +250,7 @@ const TABLE = "w-full table-fixed border-collapse";
 const NAME_CELL = "truncate p-0 pl-card pr-1 text-left text-caption font-regular";
 
 interface Shared {
-  readonly name: NameWidth;
+  readonly split: PlotSplit;
   readonly count: number;
   readonly groups: readonly ColumnGroup[];
   readonly heads: readonly PlotHead[];
@@ -309,13 +369,13 @@ function Rows({ rows, groups, placeOf }: Shared & { rows: readonly PlotRow[] }) 
 
 /** What is behind the columns, from the dates to the last figure: their lines and which is seen. */
 function Behind({
-  name,
+  split,
   count,
   groups,
   shaded,
   ruled,
   lit,
-}: Pick<Shared, "name" | "count" | "groups"> & {
+}: Pick<Shared, "split" | "count" | "groups"> & {
   shaded: (row: number) => boolean;
   /** A line between one column and the next. */
   ruled: boolean;
@@ -323,7 +383,7 @@ function Behind({
 }) {
   return (
     <table aria-hidden="true" className={`${TABLE} pointer-events-none absolute inset-0 h-full`}>
-      <Widths name={name} count={count} />
+      <Widths split={split} count={count} />
       <tbody>
         <tr>
           <td className="p-0" />
@@ -398,11 +458,11 @@ const CARD =
 
 /** What is said of the column pointed at, beside it. */
 function Card({
-  name,
+  split,
   count,
   point,
   children,
-}: Pick<Shared, "name" | "count"> & { point: ChartPoint; children: ReactNode }) {
+}: Pick<Shared, "split" | "count"> & { point: ChartPoint; children: ReactNode }) {
   const card = useRef<HTMLDivElement>(null);
   const plot = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<CardPlace | null>(null);
@@ -438,7 +498,7 @@ function Card({
     <div ref={plot} aria-hidden="true" className="pointer-events-none absolute inset-0">
       {beside ? (
         <table className={`${TABLE} h-full`}>
-          <Widths name={name} count={count} />
+          <Widths split={split} count={count} />
           <tbody>
             <tr>
               <td className="p-0" colSpan={point.index + 1} />
@@ -528,7 +588,7 @@ function Figures({
       className={`relative w-full table-fixed ${edge} ${under ? "border-t-(length:--mx-border-thin)" : ""}`}
     >
       <caption className="sr-only">{label}</caption>
-      <Widths name={shared.name} count={shared.count} />
+      <Widths split={shared.split} count={shared.count} />
       <thead className={dated ? "border-b-(length:--mx-border-thin)" : "sr-only"}>
         <Heads {...shared} corner={dated ? corner : null} />
       </thead>
@@ -547,7 +607,7 @@ export interface PlotChart {
 
 export function PlotColumns({
   room,
-  name,
+  split,
   count,
   groups,
   heads,
@@ -563,7 +623,7 @@ export function PlotColumns({
   chart,
 }: {
   room: PlotRoom;
-  name: ReturnType<typeof nameWidth>;
+  split: PlotSplit;
   /** How many categories there are. */
   count: number;
   groups: readonly ColumnGroup[];
@@ -592,17 +652,17 @@ export function PlotColumns({
   useLayoutEffect(() => {
     if (box.current) entrance?.late(box.current);
   }, [entrance]);
-  const each = (room.width - name.start) / count;
+  const each = (room.width - split.start - split.end) / count;
   const shared: Shared = {
-    name: name.className,
+    split,
     count,
     groups,
     heads,
     placeOf: ({ from, to }) =>
-      Math.round(((name.start + ((from + to + 1) / 2) * each) / room.width) * 1000) / 1000,
+      Math.round(((split.start + ((from + to + 1) / 2) * each) / room.width) * 1000) / 1000,
   };
   const over = (event: MouseEvent<HTMLDivElement>) => {
-    const at = event.clientX - event.currentTarget.getBoundingClientRect().left - name.start;
+    const at = event.clientX - event.currentTarget.getBoundingClientRect().left - split.start;
     pointing.current?.(at < 0 ? null : Math.min(count - 1, Math.floor(at / each)));
   };
   const pointed = point !== null;
@@ -626,7 +686,7 @@ export function PlotColumns({
       className="relative flex min-h-0 min-w-0 flex-1 flex-col"
     >
       <Behind
-        name={shared.name}
+        split={split}
         count={count}
         groups={groups}
         shaded={shaded}
@@ -646,7 +706,7 @@ export function PlotColumns({
       <div className="relative flex min-h-44 flex-1 flex-col">
         {chart({ onPoint: setPoint, pointing })}
         {seen && card ? (
-          <Card name={shared.name} count={count} point={seen}>
+          <Card split={split} count={count} point={seen}>
             {card(seen.index)}
           </Card>
         ) : null}

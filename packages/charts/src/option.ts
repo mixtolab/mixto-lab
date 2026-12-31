@@ -14,6 +14,7 @@ import {
 } from "@mixto/core";
 import { inColumns, type PlotColumns } from "./columns";
 import { AREA_STRENGTHS, type DeclaredTones, drawDeclared, LINE_WEIGHTS } from "./declared";
+import { marginsProblem } from "./margins";
 import { isRow } from "./pick";
 import { checkTimeAxes } from "./time-axis";
 import { bindValues, type ChartValues } from "./value-format";
@@ -359,6 +360,7 @@ export function checkChartOption(option: ChartOption): void {
   checkStacks(option);
   checkTimeAxes(option);
   checkColumns(option);
+  checkMargins(option);
 }
 
 type Series = ChartOption["series"][number];
@@ -519,6 +521,11 @@ function checkStacks(option: ChartOption): void {
 const isRoom = (value: unknown) =>
   typeof value === "number" && Number.isFinite(value) && value >= 0;
 
+function checkMargins({ margins }: ChartOption): void {
+  const problem = margins === undefined ? null : marginsProblem(margins);
+  if (problem !== null) throw new ChartOptionError("margins", problem);
+}
+
 /**
  * A plot that shares its columns with a table has one column per category, all as wide: one axis of
  * categories at the bottom and one of values, with lines or bars.
@@ -531,6 +538,9 @@ function checkColumns(option: ChartOption): void {
   }
   if (columns.scale !== undefined && typeof columns.scale !== "boolean") {
     throw new ChartOptionError("columns.scale", "is true or false");
+  }
+  if (columns.begins !== undefined && typeof columns.begins !== "string") {
+    throw new ChartOptionError("columns.begins", "is a text with {value} in it");
   }
   if (!isRecord(option.xAxis) || option.xAxis.type !== "category" || !isRecord(option.yAxis)) {
     throw new ChartOptionError("columns", "takes one category axis and one value axis");
@@ -643,7 +653,7 @@ export function drawableOption(
   tones?: DeclaredTones,
 ): Record<string, unknown> {
   checkChartOption(option);
-  const { columns, ...plain } = option;
+  const { columns, margins: _byTheBox, ...plain } = option;
   const written = bindValues(plain as ChartOption, values);
   // In each series and not only in the whole option: a line brings a pace of its own from the
   // library, which beats that of the option. Before what the series says, which may set its own.

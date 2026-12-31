@@ -35,6 +35,7 @@ import {
   init,
   PRIORITY,
   registerLocale,
+  registerUpdateLifecycle,
   registerVisual,
   use,
 } from "echarts/core";
@@ -42,6 +43,7 @@ import { LabelLayout } from "echarts/features";
 import langES from "echarts/i18n/langES-obj.js";
 import { CanvasRenderer } from "echarts/renderers";
 import { type BarShapeModels, roundBarEnds } from "./bar-shape";
+import { type CurveModels, type CurveViews, curveLines } from "./line-curve";
 import { type LineAreaModels, type LineEndModels, showLineEnds, softenLineAreas } from "./line-end";
 import { keepLineColors, type LineModels } from "./line-highlight";
 import {
@@ -131,6 +133,11 @@ registerVisual(PRIORITY.VISUAL.ARIA + 1, (models: unknown) =>
   restoreSpokenValues(models as SpokenModels),
 );
 
+// Once the pieces of the lines are there and before they are painted.
+registerUpdateLifecycle("series:afterupdate", (models: unknown, views: unknown) =>
+  curveLines(models as CurveModels<unknown>, views as CurveViews<unknown>),
+);
+
 /** How wide a text is with that font (`"12px Geist"`), measured as the drawing measures it. */
 const textWidth = (text: string, font: string): number => format.getTextRect(text, font).width;
 
@@ -189,7 +196,7 @@ const under = ({ from, to, y, floor }: Level & { floor: number }, style: Look, z
     z2: 0,
   });
 
-/** A line of text over everything else, cut with an ellipsis where it does not fit. */
+/** A text over everything else, with each of its lines cut with an ellipsis where it does not fit. */
 const words = (
   text: string,
   { width, ...style }: Look & { readonly x: number; readonly y: number; readonly width: number },

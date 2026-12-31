@@ -15,6 +15,7 @@ import {
   type Writers,
 } from "@mixto/widgets-kit/numbers";
 import {
+  aroundOf,
   type PlotChart,
   PlotColumns,
   PlotRuler,
@@ -246,6 +247,9 @@ export default function LineChart({
   /** The lines say their names where they start: beside a scale there is no room for them. */
   const named = chosen.showLegend && chosen.figures === "columns";
   const inTable = chosen.figures === "columns" || chosen.figures === "both";
+  const { margins } = chosen;
+  /** Somebody said how far the drawing goes from the edges of the card. */
+  const roomy = Object.values(margins).some((side) => side !== null);
   /** The figures in columns, if they are asked for and fit. */
   const figures = useMemo(() => {
     if (!main || !seen || !keys || !room || !inTable) return null;
@@ -273,6 +277,7 @@ export default function LineChart({
         form: chosen.form,
         keys: keys.values,
         axis: keys.column,
+        margins,
       },
       room,
       write,
@@ -281,7 +286,7 @@ export default function LineChart({
       chosen.figures === "both" ? marksOf(shown, chosen, write) : [],
     );
     return view && { ...view, shown };
-  }, [main, seen, keys, room, inTable, chosen, goodWhen, write, environment, texts]);
+  }, [main, seen, keys, room, inTable, chosen, margins, goodWhen, write, environment, texts]);
 
   const inColumns = figures !== null;
   /** The stroke of what the line is compared with. */
@@ -295,15 +300,16 @@ export default function LineChart({
       });
 
   const drawn = useMemo(() => {
-    // Whether the figures fit is not known until the box is measured.
-    if (!plan || !seen || (inTable && !room)) return null;
-    if (!main) return null;
+    // Neither its margins nor whether the figures fit are known until the box is measured.
+    if (!main || !plan || !seen || ((inTable || roomy) && !room)) return null;
+    const around = roomy && room ? aroundOf(room, margins) : undefined;
     if (!figures || !room) {
       const parts = seen.picked ? [...seen.lines, ...seen.quiet] : plan.series;
-      return settled(main, planWith(plan, parts), chosen);
+      return { ...settled(main, planWith(plan, parts), chosen), margins: around };
     }
     const { contrast } = seen;
-    const fits = (text: string) => room.widthOf(text) <= figures.name.start - room.inset - LEAD_AIR;
+    const fits = (text: string) =>
+      room.widthOf(text) <= figures.split.start - room.inset - LEAD_AIR;
     const one = seen.lines.length === 1 && seen.apart.length === 0;
     const beside = seen.quiet.filter((part) => part.position === contrast?.position);
     const parts = seen.lines.map((part) => {
@@ -327,12 +333,15 @@ export default function LineChart({
     return {
       ...settled(main, planWith(plan, [...parts, ...others]), chosen),
       columns: {
-        start: figures.name.start,
+        start: figures.split.start,
         inset: room.inset,
         scale: chosen.figures === "both",
+        // The value is put by whoever draws: only there it is known where the axis begins.
+        begins: chosen.showStart ? t("begins", { value: "{value}" }) : undefined,
       },
+      margins: around,
     };
-  }, [main, plan, seen, chosen, inTable, named, figures, room, t]);
+  }, [main, plan, seen, chosen, margins, roomy, inTable, named, figures, room, t]);
 
   const { currency } = environment;
   const option = useMemo(
@@ -432,7 +441,7 @@ export default function LineChart({
         };
       })
     : [];
-  const edges = figures !== null || picks.length > 0;
+  const edges = figures !== null || picks.length > 0 || roomy;
   const [only, another] = seen.lines;
   const headline = chosen.headline !== "none" && only && !another ? say(only, seen.contrast) : null;
   const chart = (parts?: PlotChart) =>
@@ -482,7 +491,7 @@ export default function LineChart({
       {figures && room ? (
         <PlotColumns
           room={room}
-          name={figures.name}
+          split={figures.split}
           count={keys.values.length}
           groups={figures.groups}
           heads={figures.heads}
@@ -513,7 +522,7 @@ export default function LineChart({
         />
       ) : (
         <div
-          className={`flex min-h-0 min-w-0 flex-1 flex-col ${picks.length > 0 ? "px-card pb-card" : ""}`}
+          className={`flex min-h-0 min-w-0 flex-1 flex-col ${picks.length > 0 && !roomy ? "px-card pb-card" : ""}`}
         >
           {chart()}
         </div>

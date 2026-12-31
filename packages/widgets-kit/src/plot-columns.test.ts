@@ -1,28 +1,56 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { cardPlace, nameWidth, PlotColumns, type PlotRoom, toneOf } from "./plot-columns";
+import { aroundOf, cardPlace, PlotColumns, type PlotRoom, splitOf, toneOf } from "./plot-columns";
 
 const room = (width: number): PlotRoom => ({
   width,
   inset: 20,
   names: [64, 80, 96, 112, 128, 144],
+  margins: { none: 0, tiny: 8, small: 16, medium: 32, large: 64, huge: 144 },
   widthOf: (text) => text.length * 7,
 });
 
+const NONE = { left: null, right: null };
+
 describe("the room of the names", () => {
   it("is the narrowest where they all fit", () => {
-    expect(nameWidth(room(1200), ["Total"]).start).toBe(64);
-    expect(nameWidth(room(1200), ["Total", "vs previous"]).start).toBe(112);
-    expect(nameWidth(room(1200), []).start).toBe(64);
+    expect(splitOf(room(1200), ["Total"], NONE).start).toBe(64);
+    expect(splitOf(room(1200), ["Total", "vs previous"], NONE).start).toBe(112);
+    expect(splitOf(room(1200), [], NONE).start).toBe(64);
   });
 
   it("never takes from the figures more than its part of the box", () => {
     const long = ["A name that nobody would write in a table"];
-    expect(nameWidth(room(1200), long).start).toBe(144);
-    expect(nameWidth(room(360), long).start).toBe(112);
+    expect(splitOf(room(1200), long, NONE).start).toBe(144);
+    expect(splitOf(room(360), long, NONE).start).toBe(112);
     // The narrowest one is always there.
-    expect(nameWidth(room(100), long).start).toBe(64);
+    expect(splitOf(room(100), long, NONE).start).toBe(64);
+  });
+
+  it("is the one a person chose, and so is what is after the last column", () => {
+    expect(splitOf(room(1200), ["Total"], { left: "huge", right: "medium" })).toEqual({
+      names: "w-36",
+      after: "w-8",
+      start: 144,
+      end: 32,
+    });
+    expect(splitOf(room(1200), ["Total"], { left: "none", right: "none" })).toMatchObject({
+      start: 0,
+      end: 0,
+    });
+    expect(splitOf(room(1200), ["Total"], NONE)).toMatchObject({ after: null, end: 0 });
+  });
+
+  it("a side nobody chose stays as it comes, and the others are in pixels", () => {
+    const given = { top: "none", right: null, bottom: "large", left: null } as const;
+    expect(aroundOf(room(600), given)).toEqual({
+      top: 0,
+      right: null,
+      bottom: 64,
+      left: null,
+      inset: 20,
+    });
   });
 });
 
@@ -84,7 +112,7 @@ describe("the table around the plot", () => {
     renderToStaticMarkup(
       createElement(PlotColumns, {
         room: room(600),
-        name: { className: "w-16", start: 64 },
+        split: { names: "w-16", after: null, start: 64, end: 0 },
         count: 1,
         groups: [{ from: 0, to: 0 }],
         heads: [{ text: "3", full: "March 3" }],
@@ -122,6 +150,17 @@ describe("the table around the plot", () => {
   it("says what the columns are over what they share", () => {
     expect(html({ corner: { title: "Day", text: "Mar" } })).toMatch(/Day<\/span>Mar/);
     expect(html({ corner: { title: "Day", text: null } })).toContain(">Day<");
+  });
+
+  it("splits its width as it is told, the same in every table", () => {
+    const cols = (markup: string) => [...markup.matchAll(/<colgroup>.*?<\/colgroup>/g)].map(String);
+    const own = cols(html({}));
+    expect(new Set(own).size).toBe(1);
+    const given = cols(html({ split: { names: "w-36", after: "w-8", start: 144, end: 32 } }));
+    expect(given).toHaveLength(own.length);
+    expect(new Set(given)).toEqual(
+      new Set(['<colgroup><col class="w-36"/><col span="1"/><col class="w-8"/></colgroup>']),
+    );
   });
 
   it("has a line between columns unless it is told not to", () => {
