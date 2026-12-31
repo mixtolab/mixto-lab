@@ -57,6 +57,8 @@ export type Fill = (typeof FILLS)[number];
 export const MAX_NOTE = 60;
 /** The names whoever builds the page writes: that of the comparison and that of the others. */
 export const MAX_NAME = MAX_MARK_LABEL;
+/** Maximum length of the title of an axis. */
+export const MAX_AXIS_TITLE = 60;
 /** How many rows of bars that lie are seen before asking for the others. */
 export const ROWS = { default: 12, max: 100 } as const;
 
@@ -83,8 +85,15 @@ export interface BarOptions {
   readonly columnsBy: ColumnsBy;
   readonly order: Order;
   /** How far the value axis goes at least; `null`, what its values take. */
-  readonly axisFrom: number | null;
-  readonly axisTo: number | null;
+  readonly axisMin: number | null;
+  readonly axisMax: number | null;
+  /** What each axis is called; empty, nothing. */
+  readonly valueTitle: string;
+  readonly categoryTitle: string;
+  /** The names, or the dates, written along their axis. */
+  readonly showCategories: boolean;
+  /** The lines of the value axis, behind the bars. */
+  readonly gridLines: boolean;
   /** Which days of the week are told apart behind the bars. */
   readonly shade: ShadedDays;
   readonly fill: Fill;
@@ -154,8 +163,12 @@ export function readOptions(options: unknown): BarOptions {
     figures: choice(FIGURES, option(options, "figures"), "columns"),
     columnsBy: choice(COLUMNS_BY, option(options, "columnsBy"), "auto"),
     order: choice(ORDERS, option(options, "order"), "given"),
-    axisFrom: numberOf(option(options, "axisFrom")),
-    axisTo: numberOf(option(options, "axisTo")),
+    axisMin: numberOf(option(options, "axisMin")),
+    axisMax: numberOf(option(options, "axisMax")),
+    valueTitle: textOf(option(options, "valueTitle"), MAX_AXIS_TITLE).trim(),
+    categoryTitle: textOf(option(options, "categoryTitle"), MAX_AXIS_TITLE).trim(),
+    showCategories: flag(option(options, "showCategories"), true),
+    gridLines: flag(option(options, "gridLines"), true),
     shade: choice(SHADED_DAYS, option(options, "shade"), "none"),
     fill: choice(FILLS, option(options, "fill"), "soft"),
     headline: choice(BAR_HEADLINES, option(options, "headline"), "total"),

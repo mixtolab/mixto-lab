@@ -74,7 +74,7 @@ test("the axes, the colors and the table of figures are changed on the page", as
   // The table: a row that comes, and one that leaves.
   await panel.getByLabel("Valor con que se compara", { exact: true }).click();
   await expect(row("margen")).toHaveCount(2);
-  await panel.getByRole("button", { name: "No", exact: true }).click();
+  await panel.getByRole("combobox", { name: "Diferencia" }).selectOption("none");
   await expect(row("Diferencia")).toHaveCount(0);
 
   // The axes: the days told apart only go with the figures in columns, which is how one starts.
@@ -83,13 +83,22 @@ test("the axes, the colors and the table of figures are changed on the page", as
   await panel.getByRole("combobox", { name: "Dónde van las cifras" }).selectOption("axis");
   await expect(days).toHaveCount(0);
   await expect(chart.getByRole("table")).toHaveCount(0);
-  await panel.getByRole("textbox", { name: "El eje llega hasta" }).fill("20000");
+  await panel.getByRole("textbox", { name: "Máximo (no corta barras)" }).fill("20000");
+  await panel.getByRole("textbox", { name: "Título del eje de valores" }).fill("Pesos");
+  await panel.getByLabel("Líneas de fondo", { exact: true }).click();
 
   await page.getByRole("button", { name: editor.save, exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: editor.saved })).toBeVisible();
   await page.reload();
   await expect(chart.locator("canvas").first()).toBeVisible();
   await expect(chart.getByRole("table")).toHaveCount(0);
+  await page
+    .getByRole("button", { name: es.viewer.configure.replace("{name}", "By day") })
+    .press("Enter");
+  await expect(panel.getByRole("textbox", { name: "Título del eje de valores" })).toHaveValue(
+    "Pesos",
+  );
+  await expect(panel.getByLabel("Líneas de fondo", { exact: true })).not.toBeChecked();
 });
 
 test("one made before keeps its axis, and takes the new figures when asked", async ({ page }) => {

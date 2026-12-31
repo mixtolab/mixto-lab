@@ -158,7 +158,7 @@ describe("what the bars are painted against", () => {
   });
 
   it("how far the axis goes and what the others are called are those of the page", () => {
-    const { asked, plan } = read(names, { axisFrom: -5, axisTo: 90, rest: "none" });
+    const { asked, plan } = read(names, { axisMin: -5, axisMax: 90, rest: "none" });
     const drawn = barsPlan(
       { ...asked, restName: "The rest" },
       { groups: each(4), level: "row" },
@@ -230,7 +230,7 @@ describe("the bars that lie", () => {
         tint="text-chart-1"
         strong={false}
         signs={null}
-        reach={Math.abs(readOptions(options).axisTo ?? 0)}
+        reach={Math.abs(readOptions(options).axisMax ?? 0)}
         rest={readOptions(options).rest}
         most={most}
         chosen={null}
@@ -279,8 +279,8 @@ describe("the bars that lie", () => {
   it("go as far as the page says, so that two charts can be read side by side", () => {
     const longest = (html: string) => /data-share="([^"]*)"/g.exec(html)?.[1];
     expect(longest(draw())).toBe("33.3");
-    expect(longest(draw({ axisTo: 100 }))).toBe("10");
-    expect(longest(draw({ axisTo: 5 }))).toBe("33.3");
+    expect(longest(draw({ axisMax: 100 }))).toBe("10");
+    expect(longest(draw({ axisMax: 5 }))).toBe("33.3");
   });
 
   it("are a table: whoever does not see it hears the head of each figure", () => {

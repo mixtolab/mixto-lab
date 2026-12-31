@@ -260,7 +260,7 @@ export function barsPlan(
           }
         : all,
     rest: { name: asked.restName, drawn: chosen.rest === "hidden" ? "none" : chosen.rest },
-    reach: { from: chosen.axisFrom, to: chosen.axisTo },
+    reach: { from: chosen.axisMin, to: chosen.axisMax },
   };
 }
 

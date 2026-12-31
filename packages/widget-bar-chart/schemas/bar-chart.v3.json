@@ -204,13 +204,31 @@
         "type": "string",
         "enum": ["given", "highest", "lowest"]
       },
-      "axisFrom": {
+      "axisMin": {
         "default": null,
         "type": ["number", "null"]
       },
-      "axisTo": {
+      "axisMax": {
         "default": null,
         "type": ["number", "null"]
+      },
+      "valueTitle": {
+        "default": "",
+        "type": "string",
+        "maxLength": 60
+      },
+      "showCategories": {
+        "default": true,
+        "type": "boolean"
+      },
+      "categoryTitle": {
+        "default": "",
+        "type": "string",
+        "maxLength": 60
+      },
+      "gridLines": {
+        "default": true,
+        "type": "boolean"
       },
       "shade": {
         "default": "none",
@@ -763,7 +781,7 @@
         },
         "type": "default"
       },
-      "axisFrom": {
+      "axisMin": {
         "defaultValue": null,
         "innerType": {
           "innerType": {
@@ -774,7 +792,7 @@
         },
         "type": "default"
       },
-      "axisTo": {
+      "axisMax": {
         "defaultValue": null,
         "innerType": {
           "innerType": {
@@ -782,6 +800,46 @@
             "type": "number"
           },
           "type": "nullable"
+        },
+        "type": "default"
+      },
+      "valueTitle": {
+        "defaultValue": "",
+        "innerType": {
+          "checks": [
+            {
+              "check": "max_length",
+              "maximum": 60
+            }
+          ],
+          "type": "string"
+        },
+        "type": "default"
+      },
+      "showCategories": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "categoryTitle": {
+        "defaultValue": "",
+        "innerType": {
+          "checks": [
+            {
+              "check": "max_length",
+              "maximum": 60
+            }
+          ],
+          "type": "string"
+        },
+        "type": "default"
+      },
+      "gridLines": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
         },
         "type": "default"
       },

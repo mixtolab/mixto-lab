@@ -32,10 +32,12 @@ skipped out of order.
   there; then the page says that it is missing.
 - **What is not added up is not summed.** A rate for each name has no total: it is said how many get
   to what they go against. A date that is not over is not judged unless the page asks for it.
-- **Everything is chosen in the panel**: the axes, where they start and end, the color of each series,
-  how strong the bars are, which rows of figures there are and what they are called, what the others
-  are called and how they go. An option that only does something with another one is shown by what
-  that one is worth, also when nobody touched it.
+- **Everything is chosen in the panel**: the axes, how far they go, their titles, their names and the
+  lines behind; the color of each series and how strong the bars are; which rows of figures there are
+  and what they are called; what the others are called and how they go. An axis always has its zero
+  and its longest bar, whatever is written: a bar that is cut says another amount. An option that
+  only does something with another one is shown by what that one is worth, also when nobody touched
+  it.
 - **Whoever looks may move the level** if the page allows it, choose a column or a part, open a month
   or a week into its days, and go against another thing. None of it is saved.
 - **Version 3 of the type.** One made before keeps its axis, its colors and its bars: the conversion

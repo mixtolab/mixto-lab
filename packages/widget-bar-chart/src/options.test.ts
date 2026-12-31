@@ -20,8 +20,12 @@ const DEFAULTS: BarOptions = {
   figures: "columns",
   columnsBy: "auto",
   order: "given",
-  axisFrom: null,
-  axisTo: null,
+  axisMin: null,
+  axisMax: null,
+  valueTitle: "",
+  categoryTitle: "",
+  showCategories: true,
+  gridLines: true,
   shade: "none",
   fill: "soft",
   headline: "total",
@@ -65,8 +69,12 @@ describe("las opciones de las barras", () => {
         colors: ["chart2", "auto"],
         highlighted: [false, true],
         figures: "axis",
-        axisFrom: -10,
-        axisTo: 40.5,
+        axisMin: -10,
+        axisMax: 40.5,
+        valueTitle: "Trips",
+        categoryTitle: "Month",
+        showCategories: false,
+        gridLines: false,
         fill: "full",
       },
       {
@@ -114,15 +122,15 @@ describe("las opciones de las barras", () => {
         styles: "solid",
         colors: 3,
         figures: "table",
-        axisFrom: "0",
-        axisTo: Number.NaN,
+        axisMin: "0",
+        axisMax: Number.NaN,
         rest: true,
         rows: 0,
         highlighted: "first",
         restName: null,
       }),
     ).toEqual(DEFAULTS);
-    for (const wrong of [{ rows: 0 }, { rows: ROWS.max + 1 }, { axisTo: "9" }, { rest: "gone" }]) {
+    for (const wrong of [{ rows: 0 }, { rows: ROWS.max + 1 }, { axisMax: "9" }, { rest: "gone" }]) {
       expect(schema?.safeParse(wrong).success, JSON.stringify(wrong)).toBe(false);
     }
     expect(

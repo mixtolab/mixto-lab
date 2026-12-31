@@ -25,6 +25,7 @@ import {
 import { type SeriesPlan, seriesFields, seriesOption, seriesPick } from "@mixto/widgets-kit/series";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo, useRef, useState } from "react";
+import { withAxes } from "./axes";
 import { Met } from "./met";
 import {
   type BarContrast,
@@ -552,7 +553,7 @@ export default function BarChart({
                 : { over: FIGURE_TONES.up, under: FIGURE_TONES.down }
               : null
           }
-          reach={Math.max(Math.abs(chosen.axisFrom ?? 0), Math.abs(chosen.axisTo ?? 0))}
+          reach={Math.max(Math.abs(chosen.axisMin ?? 0), Math.abs(chosen.axisMax ?? 0))}
           rest={chosen.rest}
           most={chosen.rows}
           chosen={range}
@@ -595,7 +596,7 @@ export default function BarChart({
     body = (
       <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${edges ? "px-card pb-card" : ""}`}>
         <WidgetChart
-          option={seriesOption(view, plan, environment.currency)}
+          option={withAxes(seriesOption(view, plan, environment.currency), chosen)}
           // Until task 22 the chart is not chosen with the keyboard, and the name says so.
           label={selection ? shared("pickByPointer", { chart: label }) : label}
           locale={locale}
