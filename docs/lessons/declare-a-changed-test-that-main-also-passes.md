@@ -14,4 +14,8 @@ looked at.
 passes there and was touched is declared or left as it was. The description is read when something is
 pushed: correcting its text alone does not run the gate again.
 
+**It happened again** the same day with new tests, that asked that the case with no mix of languages stay
+as it was. They had been seen passing with the code of `main`, and were not declared: a new test that
+passes there is declared too.
+
 **Guarded by.** `scripts/compuerta-k1.test.mjs`, that finds the tests that `main` also passes.
