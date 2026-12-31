@@ -269,6 +269,43 @@ describe("la galería", () => {
     }
   });
 
+  it("publishes whatever each control of the gauge, the 100 % bars and the scatter writes", async () => {
+    const { types, dataset } = await editorContext();
+    for (const name of ["goal-gauge", "percent-bars", "scatter"]) {
+      const type = types.find((one) => one.type === name);
+      if (type === undefined) throw new Error(`no ${name}`);
+      const options = (type.panel?.sections ?? []).flatMap((section) => section.options);
+      expect(type.panel?.code, name).toEqual([]);
+      expect(options.map(({ option }) => option).sort(), name).toEqual(
+        Object.keys((type.optionSchema as { properties: object }).properties).sort(),
+      );
+      const added = addWidget(emptyPageDocument("Página"), type, choose(type, dataset));
+      const [widget] = added.widgets as { id: string }[];
+      for (const { option, control } of options) {
+        if (control.kind === "values" || control.kind === "items") throw new Error(option);
+        // A number without limits of its own takes any: below zero, zero and very large.
+        const tried: unknown[] =
+          control.kind === "boolean"
+            ? [true, false]
+            : control.kind === "choice"
+              ? [...control.values]
+              : control.kind === "number"
+                ? [
+                    control.minimum ?? -1e15,
+                    control.maximum ?? 1e15,
+                    ...(control.minimum === null ? [0] : []),
+                    ...(control.nullable ? [null] : []),
+                  ]
+                : ["", "x".repeat(control.maximum ?? 1)];
+        for (const value of tried) {
+          const document = setOption(added, widget?.id ?? "", option, value, control.fallback);
+          const check = await validate(document);
+          expect(check.problems, `${name} ${option} ${String(value)}`).toEqual([]);
+        }
+      }
+    }
+  });
+
   it("cada tipo instalado se agrega y queda listo para publicar", async () => {
     const { types, dataset } = await editorContext();
     for (const type of types) {
