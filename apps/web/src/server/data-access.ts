@@ -32,6 +32,7 @@ import {
   type DataAccessPolicy,
   decideAccess,
   hasFullAccess,
+  isPositionalColumnName,
   isProtectedColumnClass,
   isRowPolicyOperator,
   isUserAttributeKey,
@@ -39,6 +40,7 @@ import {
   isUuid,
   mergeGrants,
   normalizeAttributeValue,
+  POSITIONAL_COLUMN_PATTERN,
   type ProtectedColumnClass,
   type RowPolicyOperator,
   USER_ATTRIBUTE_MAX_VALUES,
@@ -50,6 +52,7 @@ import {
   dataset,
   datasetColumnClass,
   datasetRowPolicy,
+  datasetVersion,
   findActor,
   group,
   member,
@@ -361,14 +364,30 @@ export interface DatasetRowPolicyView {
   operator: RowPolicyOperator;
 }
 
+/**
+ * With which version someone confirmed a rule on a name that says a place (ADR 0349). It goes only
+ * on those: a column with a name of its own has nothing to confirm.
+ */
+interface Confirmed {
+  confirmedVersionId?: string | null;
+}
+
 /** A dataset's policy as it is saved and shown. */
 export interface DatasetAccess {
-  rows: DatasetRowPolicyView[];
-  columns: { column: string; class: ProtectedColumnClass }[];
+  rows: (DatasetRowPolicyView & Confirmed)[];
+  columns: ({ column: string; class: ProtectedColumnClass } & Confirmed)[];
+}
+
+/** What whoever saves a policy says of the columns named by their place (ADR 0349). */
+interface Confirmation {
+  /** Those they confirm again, with what `version` brings. A new rule needs no mention. */
+  confirm?: readonly string[] | undefined;
+  /** The number of the published version they were looking at. Without it, that of now. */
+  version?: number | undefined;
 }
 
 /** What is sent to set it. A column with class `normal` is a column without a class. */
-export interface DatasetAccessInput extends DatasetAccessTarget {
+export interface DatasetAccessInput extends DatasetAccessTarget, Confirmation {
   rows: readonly { column: string; attributeId: string; operator?: RowPolicyOperator }[];
   columns: readonly { column: string; class: ColumnClass }[];
 }
@@ -393,17 +412,103 @@ async function readDatasetAccess(db: DatabaseExecutor, datasetId: string): Promi
       attribute: userAttribute.key,
       attributeType: userAttribute.valueType,
       operator: datasetRowPolicy.operator,
+      confirmedVersionId: datasetRowPolicy.confirmedVersionId,
     })
     .from(datasetRowPolicy)
     .innerJoin(userAttribute, eq(userAttribute.id, datasetRowPolicy.attributeId))
     .where(eq(datasetRowPolicy.datasetId, datasetId))
     .orderBy(asc(datasetRowPolicy.columnName), asc(userAttribute.key));
   const columns = await db
-    .select({ column: datasetColumnClass.columnName, class: datasetColumnClass.class })
+    .select({
+      column: datasetColumnClass.columnName,
+      class: datasetColumnClass.class,
+      confirmedVersionId: datasetColumnClass.confirmedVersionId,
+    })
     .from(datasetColumnClass)
     .where(eq(datasetColumnClass.datasetId, datasetId))
     .orderBy(asc(datasetColumnClass.columnName));
-  return { rows, columns };
+  return { rows: rows.map(onlyOnPlaces), columns: columns.map(onlyOnPlaces) };
+}
+
+/** The confirmation of a column with a name of its own is not told: it does not count. */
+function onlyOnPlaces<R extends { column: string } & Confirmed>(rule: R): R {
+  if (isPositionalColumnName(rule.column)) return rule;
+  const { confirmedVersionId: _none, ...plain } = rule;
+  return plain as R;
+}
+
+/**
+ * With which version each rule is left confirmed when a policy is saved. A rule there already was
+ * keeps its own, so that changing another column does not confirm it on the way; a new one, or one
+ * whoever saves confirms, takes the version they were looking at. If what is published is by then
+ * another query, it is still unconfirmed.
+ */
+async function confirmations(
+  tx: DatabaseExecutor,
+  datasetId: string,
+  before: DatasetAccess,
+  { confirm = [], version }: Confirmation,
+): Promise<(kind: "row" | "class", column: string) => string | null> {
+  const [seen] = await tx
+    .select({ id: datasetVersion.id })
+    .from(datasetVersion)
+    .innerJoin(dataset, eq(dataset.id, datasetVersion.datasetId))
+    .where(
+      and(
+        eq(datasetVersion.datasetId, datasetId),
+        version === undefined
+          ? eq(datasetVersion.id, dataset.publishedVersionId)
+          : eq(datasetVersion.number, version),
+      ),
+    );
+  // Apart, because a column may carry a filter from one day and a class from another.
+  const dates = (rules: readonly ({ column: string } & Confirmed)[]) =>
+    new Map(rules.map((rule) => [rule.column, rule.confirmedVersionId ?? null]));
+  const kept = { row: dates(before.rows), class: dates(before.columns) };
+  return (kind, column) => {
+    if (!isPositionalColumnName(column)) return null;
+    const old = confirm.includes(column) ? undefined : kept[kind].get(column);
+    return old === undefined ? (seen?.id ?? null) : old;
+  };
+}
+
+/**
+ * Of a rule (`r`) on a name that says a place, the columns it is confirmed among: those of the
+ * published version, if with the one it was confirmed the query was the same and brought the same
+ * columns. Empty otherwise, and if that version did not measure its columns.
+ */
+const confirmedAmong = sql`case when r.column_name ~ ${POSITIONAL_COLUMN_PATTERN} then (
+    select jsonb_path_query_array(p.definition, '$.columns[*].name')
+      from dataset d
+      join dataset_version p on p.id = d.published_version_id
+      join dataset_version c on c.id = r.confirmed_version_id
+     where d.id = r.dataset_id
+       and c.query_text = p.query_text
+       and jsonb_path_query_array(p.definition, '$.columns[*].name') <> '[]'::jsonb
+       and jsonb_path_query_array(c.definition, '$.columns[*].name')
+           = jsonb_path_query_array(p.definition, '$.columns[*].name')
+  ) end`;
+
+/**
+ * The columns the policy names by their place that nobody has confirmed for what is published.
+ * While there is one, the dataset delivers nothing (ADR 0349). Without a published version nobody
+ * reads it: there is nothing to confirm.
+ */
+export async function unconfirmedColumns(
+  db: DatabaseExecutor,
+  datasetId: string,
+): Promise<string[]> {
+  const found = await db.execute<{ column_name: string }>(sql`
+    select distinct r.column_name
+      from (select dataset_id, column_name, confirmed_version_id from dataset_row_policy
+            union all
+            select dataset_id, column_name, confirmed_version_id from dataset_column_class) r
+      join dataset d on d.id = r.dataset_id and d.published_version_id is not null
+     where r.dataset_id = ${datasetId}
+       and r.column_name ~ ${POSITIONAL_COLUMN_PATTERN}
+       and ${confirmedAmong} is null
+     order by r.column_name`);
+  return found.rows.map((row) => row.column_name);
 }
 
 /** The policy of a dataset. Empty if it has none. */
@@ -426,11 +531,13 @@ const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
  * does not overwrite the other's.
  */
 export function datasetAccessRevision(access: DatasetAccess): string {
+  const seen = ({ confirmedVersionId }: Confirmed) =>
+    confirmedVersionId === undefined ? [] : [confirmedVersionId];
   const rows = access.rows
-    .map((rule) => JSON.stringify([rule.column, rule.attributeId, rule.operator]))
+    .map((rule) => JSON.stringify([rule.column, rule.attributeId, rule.operator, ...seen(rule)]))
     .sort(byCodeUnit);
   const columns = access.columns
-    .map((rule) => JSON.stringify([rule.column, rule.class]))
+    .map((rule) => JSON.stringify([rule.column, rule.class, ...seen(rule)]))
     .sort(byCodeUnit);
   return createHash("sha256").update(JSON.stringify({ rows, columns })).digest("base64url");
 }
@@ -449,7 +556,7 @@ function protectedClassRules(
 }
 
 /** What is sent to set only the column classes. */
-export interface DatasetColumnClassesInput extends DatasetAccessTarget {
+export interface DatasetColumnClassesInput extends DatasetAccessTarget, Confirmation {
   /**
    * All the columns with a class. One that does not come, or comes `normal`, is left without a
    * class.
@@ -509,8 +616,25 @@ export async function setDatasetColumnClasses(
       });
     }
 
-    const next: DatasetAccess = { rows: before.rows, columns: classes };
+    const confirmed = await confirmations(tx, row.id, before, input);
+    const next: DatasetAccess = {
+      rows: before.rows.map((rule) =>
+        onlyOnPlaces({ ...rule, confirmedVersionId: confirmed("row", rule.column) }),
+      ),
+      columns: classes.map((rule) =>
+        onlyOnPlaces({ ...rule, confirmedVersionId: confirmed("class", rule.column) }),
+      ),
+    };
     if (datasetAccessRevision(next) === datasetAccessRevision(before)) return before;
+
+    for (const column of new Set(input.confirm)) {
+      await tx
+        .update(datasetRowPolicy)
+        .set({ confirmedVersionId: confirmed("row", column) })
+        .where(
+          and(eq(datasetRowPolicy.datasetId, row.id), eq(datasetRowPolicy.columnName, column)),
+        );
+    }
 
     await tx.delete(datasetColumnClass).where(eq(datasetColumnClass.datasetId, row.id));
     if (classes.length > 0) {
@@ -520,6 +644,7 @@ export async function setDatasetColumnClasses(
           datasetId: row.id,
           columnName: rule.column,
           class: rule.class,
+          confirmedVersionId: confirmed("class", rule.column),
         })),
       );
     }
@@ -686,6 +811,7 @@ export async function setDatasetAccess(
     }
 
     const before = await readDatasetAccess(tx, row.id);
+    const confirmed = await confirmations(tx, row.id, before, input);
     await tx.delete(datasetRowPolicy).where(eq(datasetRowPolicy.datasetId, row.id));
     await tx.delete(datasetColumnClass).where(eq(datasetColumnClass.datasetId, row.id));
     if (rules.length > 0) {
@@ -696,6 +822,7 @@ export async function setDatasetAccess(
           columnName: rule.column,
           attributeId: rule.attribute.id,
           operator: rule.operator,
+          confirmedVersionId: confirmed("row", rule.column),
         })),
       );
     }
@@ -706,6 +833,7 @@ export async function setDatasetAccess(
           datasetId: row.id,
           columnName: rule.column,
           class: rule.class,
+          confirmedVersionId: confirmed("class", rule.column),
         })),
       );
     }
@@ -747,6 +875,9 @@ interface AccessFacts {
   grants: Map<string, AttributeGrant>;
 }
 
+const amongOf = (column: string, among: string[] | null) =>
+  isPositionalColumnName(column) ? { confirmedAmong: among } : {};
+
 interface FactRow extends Record<string, unknown> {
   kind: "row" | "column" | "grant";
   column_name: string | null;
@@ -755,6 +886,7 @@ interface FactRow extends Record<string, unknown> {
   detail: string | null;
   is_all: boolean | null;
   value: string | null;
+  among: string[] | null;
 }
 
 /**
@@ -787,17 +919,17 @@ async function accessFacts(
     with scope as (
       select d.id from dataset d where d.workspace_id = ${who.workspaceId} and ${inScope}
     )
-    select 'row' as kind, p.column_name, a.key as attribute, a.value_type, p.operator as detail,
-           null::boolean as is_all, null::text as value
-      from dataset_row_policy p
-      join scope s on s.id = p.dataset_id
-      join user_attribute a on a.id = p.attribute_id
+    select 'row' as kind, r.column_name, a.key as attribute, a.value_type, r.operator as detail,
+           null::boolean as is_all, null::text as value, ${confirmedAmong} as among
+      from dataset_row_policy r
+      join scope s on s.id = r.dataset_id
+      join user_attribute a on a.id = r.attribute_id
     union all
-    select 'column', c.column_name, null, null, c.class, null, null
-      from dataset_column_class c
-      join scope s on s.id = c.dataset_id
+    select 'column', r.column_name, null, null, r.class, null, null, ${confirmedAmong}
+      from dataset_column_class r
+      join scope s on s.id = r.dataset_id
     union all
-    select 'grant', null, a.key, a.value_type, null, v.is_all, v.value
+    select 'grant', null, a.key, a.value_type, null, v.is_all, v.value, null
       from user_attribute_value v
       join user_attribute a on a.id = v.attribute_id
      where v.workspace_id = ${who.workspaceId}
@@ -826,12 +958,17 @@ async function accessFacts(
         attribute: fact.attribute,
         attributeType: fact.value_type,
         operator: fact.detail,
+        ...amongOf(fact.column_name, fact.among),
       });
     } else if (fact.kind === "column") {
       if (fact.column_name === null || !isProtectedColumnClass(fact.detail)) {
         throw new AppError("internal", "A stored column class is not valid");
       }
-      columns.push({ column: fact.column_name, class: fact.detail });
+      columns.push({
+        column: fact.column_name,
+        class: fact.detail,
+        ...amongOf(fact.column_name, fact.among),
+      });
     } else if (fact.attribute !== null) {
       const grant: AttributeGrant =
         fact.is_all === true

@@ -6,7 +6,7 @@
  *
  * The sales, people and documents are made up.
  */
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createConnectorRegistry } from "@mixto/connectors";
 import {
   createMemorySqlConnector,
@@ -51,7 +51,7 @@ import {
   OPEN_DATASETS_PAGE,
   openDatasetsPage,
 } from "./data-access-api";
-import { createDataset, saveVersion } from "./datasets";
+import { createDataset, openDraft, saveDraft, saveVersion } from "./datasets";
 import { fingerprintKey, type QueryRunDeps, type QueryRunRequest, runQuery } from "./query-run";
 import { STORED_SECRETS_PURPOSE } from "./secrets";
 import { addMember, insertUser, insertWorkspace, roomy } from "./test-helpers";
@@ -201,7 +201,13 @@ const change = (
   expectedRevision: string,
   columns: { column: string; class: "normal" | "sensitive" | "hidden" }[],
   datasetId = sales,
-) => changeDatasetColumnClasses({ db }, ctxOf(actor), datasetId, { expectedRevision, columns });
+  confirmation: { confirm?: string[]; version?: number | undefined } = {},
+) =>
+  changeDatasetColumnClasses({ db }, ctxOf(actor), datasetId, {
+    expectedRevision,
+    columns,
+    ...confirmation,
+  });
 
 const published = (datasetId: string): QueryRunRequest => ({
   target: { kind: "dataset", datasetId, source: "published" },
@@ -457,12 +463,10 @@ describe("marcar y desmarcar una columna", () => {
     expect((await run(beto)).rows).toHaveLength(3);
   });
 
-  it("una columna que la fuente entrega sin nombre no se alcanza con el nombre que le pone el dataset", async () => {
-    // The dataset saves that column with a name of its own and the policy looks for the source's
-    // (ADR 0273, "What remains open"). Marking it fails closed: nobody receives anything, and it
-    // is fixed by unmarking or giving it an alias in the query.
+  it("una columna que la fuente entrega sin nombre se marca con el nombre que le pone el dataset", async () => {
     const saved = normalizeResultColumns(UNNAMED.columns)?.columns ?? [];
-    expect(saved.map((column) => column.name)).toEqual([`${UNNAMED_COLUMN_PREFIX}1`, "region"]);
+    const name = `${UNNAMED_COLUMN_PREFIX}1`;
+    expect(saved.map((column) => column.name)).toEqual([name, "region"]);
     const created = await createDataset({ db }, ana, {
       workspaceId,
       connectionId: shop,
@@ -471,22 +475,159 @@ describe("marcar y desmarcar una columna", () => {
       definition: { parameters: [], columns: saved, references: [], summaryOf: null },
     });
     await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
-    expect((await run(beto, created.id)).rows).toHaveLength(2);
 
-    const marked = await change(
-      ana,
-      NO_POLICY,
-      [{ column: `${UNNAMED_COLUMN_PREFIX}1`, class: "hidden" }],
-      created.id,
-    );
+    const marked = await change(ana, NO_POLICY, [{ column: name, class: "sensitive" }], created.id);
+    const masked = await run(beto, created.id);
+    expect(masked.columns[0]).toMatchObject({ masked: true });
+    expect(masked.rows).toEqual([
+      [null, "norte"],
+      [null, "sur"],
+    ]);
+    expect((await run(ana, created.id)).rows[0]).toEqual([2, "norte"]);
+
+    await change(ana, marked.revision, [{ column: name, class: "hidden" }], created.id);
     for (const actor of [ana, beto]) {
-      expect(toPublicError(await failure(run(actor, created.id)))).toMatchObject({
-        code: "conflict",
-        details: { reason: "access_policy_not_applicable", problem: "column_missing" },
-      });
+      const hidden = await run(actor, created.id);
+      expect(hidden.columns.map((column) => column.name)).toEqual(["region"]);
+      expect(hidden.rows).toEqual([["norte"], ["sur"]]);
     }
-    await change(ana, marked.revision, [], created.id);
-    expect((await run(beto, created.id)).rows).toHaveLength(2);
+    // The hidden column is not reported as one the source stopped delivering.
+    expect((await sheet(ana, created.id)).published?.columns).toHaveLength(2);
+  });
+
+  describe("a column without a name, when the query or the source changes (ADR 0349)", () => {
+    const place = `${UNNAMED_COLUMN_PREFIX}1`;
+    const QUERY = 'select * from "tienda"."resumen"';
+    const ANOTHER = `${QUERY} where "region" = 'norte'`;
+    const REGION = { column: "region", class: "sensitive" as const };
+    const brought = normalizeResultColumns(UNNAMED.columns)?.columns ?? [];
+    const blocked = {
+      code: "conflict",
+      details: { reason: "access_policy_not_applicable", problem: "column_unconfirmed" },
+    };
+
+    const publish = async (datasetId: string | null, query: string, columns = brought) => {
+      const definition = { parameters: [], columns, references: [], summaryOf: null };
+      if (datasetId === null) {
+        const created = await createDataset({ db }, ana, {
+          workspaceId,
+          connectionId: shop,
+          name: `Resumen ${randomUUID()}`,
+          query,
+          definition,
+        });
+        await saveVersion({ db }, ana, { workspaceId, datasetId: created.id, publish: true });
+        return created.id;
+      }
+      const draft = await openDraft({ db }, ana, { workspaceId, datasetId });
+      await saveDraft({ db }, ana, {
+        workspaceId,
+        datasetId,
+        expectedRevision: draft.revision,
+        query,
+        definition,
+      });
+      await saveVersion({ db }, ana, { workspaceId, datasetId, publish: true });
+      return datasetId;
+    };
+    const refuses = async (datasetId: string) => {
+      for (const actor of [ana, beto]) {
+        expect(toPublicError(await failure(run(actor, datasetId)))).toMatchObject(blocked);
+      }
+    };
+
+    it("delivers nothing with another query until someone confirms it", async () => {
+      const id = await publish(null, QUERY);
+      const marked = await change(ana, NO_POLICY, [{ column: place, class: "hidden" }], id);
+      expect(marked.unconfirmed).toBeUndefined();
+      expect((await run(beto, id)).rows).toEqual([["norte"], ["sur"]]);
+
+      // The same query in a new version asks for nothing.
+      await publish(id, QUERY);
+      expect((await run(beto, id)).rows).toHaveLength(2);
+
+      await publish(id, ANOTHER);
+      await refuses(id);
+      const asked = await sheet(ana, id);
+      expect(asked.unconfirmed).toEqual([place]);
+
+      // Protecting another column does not confirm this one on the way.
+      const other = await change(ana, asked.revision, [...asked.columns, REGION], id);
+      expect(other.unconfirmed).toEqual([place]);
+      await refuses(id);
+
+      const confirmed = await change(ana, other.revision, other.columns, id, {
+        confirm: [place],
+        version: other.published?.number,
+      });
+      expect(confirmed.unconfirmed).toBeUndefined();
+      expect(confirmed.revision).not.toBe(other.revision);
+      expect((await run(ana, id)).rows).toEqual([["norte"]]);
+    });
+
+    it("a filter and a class on the same column are confirmed each on its own, and together when asked", async () => {
+      const id = await publish(null, QUERY);
+      const attribute = await createUserAttribute({ db }, ana, {
+        workspaceId,
+        key: `lugar_${randomBytes(4).toString("hex")}`,
+        type: "text",
+      });
+      await setAttributeGrant({ db }, ana, {
+        workspaceId,
+        attributeId: attribute.id,
+        subject: { userId: ana.userId },
+        grant: { all: true },
+      });
+      await setDatasetAccess({ db }, ana, {
+        workspaceId,
+        datasetId: id,
+        rows: [{ column: place, attributeId: attribute.id }],
+        columns: [],
+      });
+      await publish(id, ANOTHER);
+      // The class is new and is set looking at the second version; the filter is still from the first.
+      const before = await sheet(ana, id);
+      const marked = await change(
+        ana,
+        before.revision,
+        [{ column: place, class: "sensitive" }],
+        id,
+      );
+      expect(marked.unconfirmed).toEqual([place]);
+      const other = await change(ana, marked.revision, [...marked.columns, REGION], id);
+      expect(other.unconfirmed).toEqual([place]);
+      const both = await change(ana, other.revision, other.columns, id, { confirm: [place] });
+      expect(both.unconfirmed).toBeUndefined();
+    });
+
+    it("what was confirmed looking at an earlier version does not count for the published one", async () => {
+      const id = await publish(null, QUERY);
+      await publish(id, ANOTHER);
+      const late = await change(ana, NO_POLICY, [{ column: place, class: "hidden" }], id, {
+        version: 1,
+      });
+      expect(late.unconfirmed).toEqual([place]);
+      await refuses(id);
+      // Going back to that query, it does.
+      await publish(id, QUERY);
+      expect((await run(beto, id)).rows).toHaveLength(2);
+    });
+
+    it("delivers nothing if the source brings other columns than those confirmed", async () => {
+      const id = await publish(null, QUERY, [...brought, plainColumn("total", "text")]);
+      const marked = await change(ana, NO_POLICY, [{ column: place, class: "hidden" }], id);
+      expect(marked.unconfirmed).toBeUndefined();
+      await refuses(id);
+    });
+
+    it("without knowing which columns the version brings, it cannot be confirmed", async () => {
+      const id = await publish(null, QUERY, []);
+      const marked = await change(ana, NO_POLICY, [{ column: place, class: "hidden" }], id, {
+        confirm: [place],
+      });
+      expect(marked.unconfirmed).toEqual([place]);
+      await refuses(id);
+    });
   });
 
   it("cada cambio deja su fila de auditoría con el antes y el después; uno que no cambia nada, ninguna", async () => {

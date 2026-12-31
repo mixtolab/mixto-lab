@@ -100,6 +100,7 @@ import {
   type SessionOwner,
 } from "@mixto/platform";
 import {
+  assertConfirmedColumns,
   assertReadOnly,
   CLOSE_GRACE_MS,
   type CompiledQuery,
@@ -1358,6 +1359,8 @@ async function decideRunAccess(
       { workspaceId, datasetId: target.id },
       reader,
     );
+    // Here and not only in the gate: what the source groups does not pass through it.
+    if (access !== null) assertConfirmedColumns(access);
     // The policy goes with the dataset. What the queue saved does not look for it again: if it was
     // deleted, the decision would come out empty and the query would run without a filter. It is
     // looked at after deciding: if the dataset is still there, the decision was taken with its
