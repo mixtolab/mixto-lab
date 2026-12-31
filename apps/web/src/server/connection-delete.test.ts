@@ -697,13 +697,18 @@ describe("el dataset y el borrado a la vez", () => {
 });
 
 /**
- * Another entry to the same database whose sessions start at another isolation, as an installation
- * that sets it by default in its database or role would be (`default_transaction_isolation`).
+ * Another entry to the same database whose sessions are in another isolation. The app's pool asks
+ * for `read committed` on its connections (issue #12) and the deletion does not lean on that: all
+ * of these, as many as the pool has, are left in the level asked for.
  */
-function withIsolation(level: "repeatable read" | "serializable"): Database {
-  const url = new URL(t.url);
-  url.searchParams.set("options", `-c default_transaction_isolation=${level.replace(" ", "\\ ")}`);
-  return createDatabase(url.toString(), { poolMax: 3 });
+async function withIsolation(level: "repeatable read" | "serializable"): Promise<Database> {
+  const database = createDatabase(t.url, { poolMax: 3 });
+  const clients = await Promise.all([1, 2, 3].map(() => database.$client.connect()));
+  for (const client of clients) {
+    await client.query(`set default_transaction_isolation = '${level}'`);
+    client.release();
+  }
+  return database;
 }
 
 describe.each(["repeatable read", "serializable"] as const)(
@@ -711,7 +716,7 @@ describe.each(["repeatable read", "serializable"] as const)(
   (level) => {
     let other: Database;
     beforeEach(async () => {
-      other = withIsolation(level);
+      other = await withIsolation(level);
       const shown = await other.execute(sql`show transaction_isolation`);
       expect(shown.rows).toEqual([{ transaction_isolation: level }]);
     });

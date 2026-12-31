@@ -247,3 +247,32 @@ describe("compareAtStart (la app que no migra, ADR 0065)", () => {
     expect(message).toContain("does not apply migrations when it starts");
   });
 });
+
+describe("what the error says when a fingerprint does not match (issue #12)", () => {
+  const editedWith = (hash: string) =>
+    new MigrationJournalError(compareJournal([{ hash, created_at: "1000" }], FILES));
+
+  it("points to the line endings, which change the fingerprint of every file", () => {
+    expect(editedWith(hashOf("otro")).message).toContain("line endings");
+    expect(new MigrationJournalError(compareAtStart([], FILES)).message).not.toContain(
+      "line endings",
+    );
+  });
+
+  it.each([
+    ["edited", "1000"],
+    ["unknown", "1500"],
+  ])("cuts a huge value in place of a fingerprint, also in what is logged: %s", (kind, date) => {
+    const huge = "z".repeat(100_000);
+    const error = new MigrationJournalError(
+      compareJournal([{ hash: huge, created_at: date }], FILES.slice(0, 1)),
+    );
+    expect(error.problems[0]?.kind).toBe(kind);
+    expect(JSON.stringify(error.details).length).toBeLessThan(500);
+    expect(error.message.length).toBeLessThan(2_000);
+  });
+
+  it("leaves a real fingerprint whole", () => {
+    expect(editedWith(hashOf("otro")).problems).toMatchObject([{ foundHash: hashOf("otro") }]);
+  });
+});
