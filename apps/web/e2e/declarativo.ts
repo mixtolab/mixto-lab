@@ -3,7 +3,7 @@
  * sales-by-day dataset of the series widgets, a page with two valid specifications (a line with an
  * area and its marks; stacked bars), which are drawn in the screen's language. Two that cannot be
  * drawn (one layer too many; a stack that mixes classes) are saved and refused on publishing (ADR
- * 0346); what their cell would say is in `component.test.tsx`. Everything is made up.
+ * 0347); what their cell would say is in `component.test.tsx`. Everything is made up.
  */
 import { createTranslator } from "next-intl";
 import { expect, type Page } from "./fixtures";
@@ -191,7 +191,7 @@ export async function comprobarDeclarativos(page: Page, idioma: "es" | "en"): Pr
  * What can never be drawn does not reach the viewer: a specification with a formatter (a library
  * function written as text), one with a layer too many and one with a stack that mixes classes are
  * saved as drafts with their problem, the path and the reason of the page document, and publishing
- * them is refused with the same problem (ADR 0157, 0159 and 0346: a draft with problems is saved;
+ * them is refused with the same problem (ADR 0157, 0159 and 0347: a draft with problems is saved;
  * publishing demands the whole page).
  */
 export async function comprobarRechazoAlPublicar(page: Page, datasetId: string): Promise<void> {

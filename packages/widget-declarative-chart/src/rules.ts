@@ -1,5 +1,5 @@
 /**
- * The rules of a specification that no option says alone (ADR 0210 and 0346): one layer per column,
+ * The rules of a specification that no option says alone (ADR 0210 and 0347): one layer per column,
  * annotations that name a layer that exists and stacks of a single kind. Saving a page and drawing
  * it ask the same function, so what one refuses the other does too.
  */
