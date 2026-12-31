@@ -181,6 +181,53 @@ describe("la galería", () => {
     expect(pageJsonSchema()).toMatchObject({ properties: { widgets: {} } });
   });
 
+  it("offers whether a line is straight or curved in every type that draws one", () => {
+    const types = editorWidgetTypes(registry).filter(({ optionSchema }) =>
+      Object.hasOwn((optionSchema as { properties?: object }).properties ?? {}, "smooth"),
+    );
+    expect(types.map(({ type }) => type).sort()).toEqual([
+      "combo-chart",
+      "kpi-card",
+      "kpi-row",
+      "line-chart",
+      "table",
+    ]);
+    for (const { type, panel } of types) {
+      const offered = (panel?.sections ?? []).flatMap(({ options }) => options);
+      expect([type, offered.find(({ option }) => option === "smooth")?.control]).toEqual([
+        type,
+        { kind: "boolean", required: false, fallback: true },
+      ]);
+    }
+    // What no control can change is said by its name, to go and change it in the code.
+    const code = (name: string) => types.find(({ type }) => type === name)?.panel?.code;
+    expect(code("kpi-card")).toEqual([]);
+    expect(code("table")?.map(({ en }) => en)).toEqual(["settings of each column"]);
+  });
+
+  it("gives the panel ready to draw, with what was declared in one word or in a list", () => {
+    const line = editorWidgetTypes(registry).find(({ type }) => type === "line-chart");
+    const options = [
+      ...(line?.panel?.series?.options ?? []),
+      ...(line?.panel?.compare ?? []),
+      ...(line?.panel?.sections ?? []).flatMap((section) => section.options),
+    ];
+    const of = (name: string) => options.filter(({ option }) => option === name);
+    // Each option once, and that of a comparison beside it.
+    expect(options).toHaveLength(new Set(options.map(({ option }) => option)).size);
+    expect(line?.panel?.compare.map(({ option }) => option)).toContain("comparedColor");
+    expect(of("comparedColor")).toMatchObject([{ gray: "always", when: [{ is: [true] }] }]);
+    expect(of("colors")).toMatchObject([
+      { gray: { option: "styles", is: ["target"] }, when: [{ is: ["solid", "target"] }] },
+    ]);
+    // A written minimum rules over a zero, and a stack always has its own.
+    expect(of("axisStart")).toMatchObject([
+      { when: [{ is: ["auto", "none", "filled"] }, { option: "axisMin", is: [null] }] },
+    ]);
+    expect(of("categoryTitle")).toMatchObject([{ empty: { es: "Sin título" }, gray: null }]);
+    expect(of("comparedName")).toMatchObject([{ empty: null }]);
+  });
+
   it("cada tipo instalado se agrega y queda listo para publicar", async () => {
     const { types, dataset } = await editorContext();
     for (const type of types) {
@@ -593,7 +640,7 @@ describe("what is written and not saved (ADR 0329)", () => {
     const asks = async (one: unknown) => (await draw(one)).widgets[0]?.asks;
     const before = await asks(document);
     expect(before).toEqual(expect.any(String));
-    expect(await asks(change({ title: "Another", options: { fromZero: true } }))).toBe(before);
+    expect(await asks(change({ title: "Another", options: { axisStart: "zero" } }))).toBe(before);
     const data = widget.data as Record<string, unknown>;
     // Another calculation is another question to the source.
     const shape = data.shape as { measures: { name: string }[] };

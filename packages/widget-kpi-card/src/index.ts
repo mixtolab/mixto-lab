@@ -119,11 +119,29 @@ const v1: WidgetVersion = {
   },
 };
 
+const OPTIONS_V3 = OPTIONS.extend({ ...CHANGE_OPTIONS, ...VALUE_OPTIONS });
+
+/**
+ * Version 3 (ADR 0264) compares with another period and lets one choose what is said about that
+ * comparison.
+ */
+const v3: WidgetVersion = {
+  ...v1,
+  events: { [SELECT_EVENT]: SELECT_EVENT_DECLARATION },
+  data: { ...DATA, compare: true },
+  options: OPTIONS_V3,
+  optionLabels: { ...v1.optionLabels, ...CHANGE_OPTION_LABELS, ...VALUE_OPTION_LABELS },
+  askOnAdd: {
+    compare: ["goodWhen", "judgeOpenPeriod", "showComparedValue", "showPeriods"],
+    trend: ["accent"],
+  },
+};
+
 export const widget: WidgetDefinition = {
   manifest: {
     contract: 1,
     type: "kpi-card",
-    version: 3,
+    version: 4,
     name: t("Tarjeta de indicador", "Indicator card"),
     description: t(
       "Un valor con su variación frente a otra medida, su meta y su minigráfico.",
@@ -137,21 +155,45 @@ export const widget: WidgetDefinition = {
     1: v1,
     // Version 2 (ADR 0195) only adds the `select` event: the tap on an indicator.
     2: { ...v1, events: { [SELECT_EVENT]: SELECT_EVENT_DECLARATION } },
-    // Version 3 (ADR 0264) compares with another period and lets one choose what is said about that
-    // comparison.
-    3: {
-      ...v1,
-      events: { [SELECT_EVENT]: SELECT_EVENT_DECLARATION },
-      data: { ...DATA, compare: true },
-      options: OPTIONS.extend({ ...CHANGE_OPTIONS, ...VALUE_OPTIONS }),
-      optionLabels: { ...v1.optionLabels, ...CHANGE_OPTION_LABELS, ...VALUE_OPTION_LABELS },
-      askOnAdd: {
-        compare: ["goodWhen", "judgeOpenPeriod", "showComparedValue", "showPeriods"],
-        trend: ["accent"],
+    3: v3,
+    // Version 4 (ADR 0339): the sparkline curves between its points, or not.
+    4: {
+      ...v3,
+      options: OPTIONS_V3.extend({ smooth: z.boolean().default(true) }),
+      optionLabels: { ...v3.optionLabels, smooth: t("Minigráfico curvo", "Curved sparkline") },
+      askOnAdd: { ...v3.askOnAdd, trend: ["accent", "smooth"] },
+      panel: {
+        sections: [
+          { label: t("Números", "Numbers"), options: ["format", "decimals", "abbreviate"] },
+          { label: t("Qué se ve", "What is seen"), options: ["showChange", "showGoal"] },
+          {
+            label: t("Minigráfico", "Sparkline"),
+            options: ["showTrend", "smooth", "accent"],
+          },
+        ],
+        labels: {
+          format: t("Formato", "Format"),
+          decimals: t("Decimales", "Decimals"),
+          abbreviate: t("Abreviar", "Abbreviate"),
+          showChange: t("Variación", "Change"),
+          showGoal: t("Meta", "Goal"),
+          showTrend: t("Mostrarlo", "Show it"),
+          smooth: t("Línea curva entre los puntos", "Line that curves between its points"),
+          accent: t("Color", "Color"),
+        },
+        when: {
+          smooth: { option: "showTrend", is: true },
+          accent: { option: "showTrend", is: true },
+        },
       },
     },
   },
-  // Nothing of an earlier version stops being valid: the conversion leaves the widget as it was.
-  upgrades: { 1: (previous) => previous, 2: (previous) => previous },
+  // Nothing of an earlier version stops being valid: the conversion leaves the widget as it was. One
+  // made before version 4 keeps its straight sparkline.
+  upgrades: {
+    1: (previous) => previous,
+    2: (previous) => previous,
+    3: (previous) => ({ ...previous, options: { smooth: false, ...previous.options } }),
+  },
   load,
 };

@@ -1,6 +1,6 @@
 /**
- * Of the points of a line only the last is seen, and those alone between two gaps, with a ring of the background color (ADR 0198 and
- * 0215). A theme cannot say it: it speaks to the whole series, not to a point. Here, after the
+ * Of the points of a line only the last is seen, and those alone between two gaps, with a ring of
+ * the background color (ADR 0198 and 0215), unless it asks for all of them (`everyPoint`). A theme cannot say it: it speaks to the whole series, not to a point. Here, after the
  * library hands out the colors, each point receives its own style: the last one, opaque and with
  * its ring; the others, transparent.
  *
@@ -9,6 +9,14 @@
  * again.
  */
 import { chartScale } from "@mixto/core";
+import {
+  AREA_STRENGTH,
+  AREA_STRENGTHS,
+  type AreaStrength,
+  EVERY_POINT,
+  FOLLOWS,
+  GROUND,
+} from "./declared";
 
 interface PointStyle {
   opacity?: number;
@@ -20,7 +28,13 @@ interface PointStyle {
 export interface LineAreaModels {
   eachSeriesByType(
     type: "line",
-    each: (series: { option: { areaStyle?: object | null } }) => void,
+    each: (series: {
+      option: {
+        areaStyle?: object | null;
+        readonly [FOLLOWS]?: unknown;
+        readonly [AREA_STRENGTH]?: unknown;
+      };
+    }) => void,
   ): void;
 }
 
@@ -33,16 +47,20 @@ export function softenLineAreas(models: LineAreaModels): void {
     const area = series.option.areaStyle;
     if (area === undefined || area === null) return;
     // A new object: the one there is that of the widget option.
-    series.option.areaStyle = { ...area, opacity: chartScale.areaOpacity };
+    // What it is compared with goes behind: half as much, so the two are told apart where they cross.
+    const share = series.option[FOLLOWS] === true ? 0.5 : 1;
+    const asked = AREA_STRENGTHS[series.option[AREA_STRENGTH] as AreaStrength];
+    series.option.areaStyle = { ...area, opacity: (asked ?? chartScale.areaOpacity) * share };
   });
 }
 
 /** What is used of the library's model. */
 export interface LineEndModels {
-  get(key: "backgroundColor"): unknown;
+  get(key: "backgroundColor" | typeof GROUND): unknown;
   eachSeriesByType(
     type: "line",
     each: (series: {
+      readonly option?: { readonly [EVERY_POINT]?: unknown };
       getData(): {
         count(): number;
         /** The name of the dimension that carries the value. */
@@ -67,7 +85,7 @@ function lastWithValue(count: number, valueAt: (index: number) => unknown): numb
 }
 
 export function showLineEnds(models: LineEndModels): void {
-  const background = models.get("backgroundColor");
+  const background = models.get(GROUND) ?? models.get("backgroundColor");
   models.eachSeriesByType("line", (series) => {
     const data = series.getData();
     const valueDimension = data.mapDimension(series.getBaseAxis().dim === "x" ? "y" : "x");
@@ -78,7 +96,8 @@ export function showLineEnds(models: LineEndModels): void {
       const style = data.ensureUniqueItemVisual(index, "style");
       // A point alone between two gaps has no line on either side: without its mark it is not seen.
       const alone = hasValue(index) && !hasValue(index - 1) && !hasValue(index + 1);
-      if (index === last || alone) {
+      const asked = series.option?.[EVERY_POINT] === true && hasValue(index);
+      if (index === last || alone || asked) {
         style.opacity = 1;
         style.stroke = background;
         style.lineWidth = chartScale.endPointRing;

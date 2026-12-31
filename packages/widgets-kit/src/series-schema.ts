@@ -9,6 +9,11 @@ import { z } from "zod";
 import { ABBREVIATE, FORMATS, MAX_DECIMALS } from "./choices";
 import { ACCENT_VALUE_LABELS } from "./option-labels";
 import {
+  COMPARED_STROKES,
+  FILL_STRENGTHS,
+  LINE_THICKNESSES,
+  MARGINS,
+  MAX_AXIS_TITLE,
   MAX_MARK_LABEL,
   MAX_MARKS,
   MAX_SERIES,
@@ -99,17 +104,144 @@ export const FORM_FIELDS = {
  */
 export { ABBREVIATE_VALUE_LABELS, FORMAT_VALUE_LABELS } from "./option-labels";
 
+/** What a person says of the two axes (`AxesChoice`, ADR 0339). */
+export const AXES_OPTIONS = {
+  axisMin: z.number().nullable().default(null),
+  axisMax: z.number().nullable().default(null),
+  valueTitle: z.string().max(MAX_AXIS_TITLE).default(""),
+  showCategories: z.boolean().default(true),
+  categoryTitle: z.string().max(MAX_AXIS_TITLE).default(""),
+  gridLines: z.boolean().default(true),
+} as const;
+
+export const AXES_OPTION_LABELS = {
+  axisMin: t(
+    "Mínimo del eje de valores (vacío: automático)",
+    "Value axis minimum (empty: automatic)",
+  ),
+  axisMax: t(
+    "Máximo del eje de valores (vacío: automático)",
+    "Value axis maximum (empty: automatic)",
+  ),
+  valueTitle: t("Título del eje de valores", "Value axis title"),
+  showCategories: t(
+    "Mostrar los nombres del eje horizontal",
+    "Show the names of the horizontal axis",
+  ),
+  categoryTitle: t("Título del eje horizontal", "Horizontal axis title"),
+  gridLines: t("Líneas de fondo", "Grid lines"),
+} as const satisfies Record<keyof typeof AXES_OPTIONS, LocalizedText>;
+
+const MARGIN = z.enum(MARGINS).default("auto");
+
+/** The room a person leaves around a drawing (`MarginsChoice`, ADR 0339). */
+export const MARGIN_OPTIONS = {
+  marginTop: MARGIN,
+  marginBottom: MARGIN,
+  marginLeft: MARGIN,
+  marginRight: MARGIN,
+} as const;
+
+export const MARGIN_OPTION_LABELS = {
+  marginTop: t("Espacio sobre el dibujo", "Room over the drawing"),
+  marginBottom: t("Espacio bajo el dibujo", "Room under the drawing"),
+  marginLeft: t("Espacio a la izquierda del dibujo", "Room at the left of the drawing"),
+  marginRight: t("Espacio a la derecha del dibujo", "Room at the right of the drawing"),
+} as const satisfies Record<keyof typeof MARGIN_OPTIONS, LocalizedText>;
+
+const MARGIN_NAMES = {
+  auto: t("Automático", "Automatic"),
+  none: t("Sin espacio", "No room"),
+  tiny: t("Muy chico", "Very small"),
+  small: t("Chico", "Small"),
+  medium: t("Mediano", "Medium"),
+  large: t("Grande", "Large"),
+  huge: t("Muy grande", "Very large"),
+} as const satisfies Record<(typeof MARGINS)[number], LocalizedText>;
+
+export const MARGIN_VALUE_LABELS = {
+  marginTop: MARGIN_NAMES,
+  marginBottom: MARGIN_NAMES,
+  marginLeft: MARGIN_NAMES,
+  marginRight: MARGIN_NAMES,
+} as const satisfies Record<keyof typeof MARGIN_OPTIONS, typeof MARGIN_NAMES>;
+
 /** The names of the series of a slot, in their order; empty, that of the column. */
 export const NAMES = z.array(z.string().max(MAX_SERIES_NAME)).max(MAX_SERIES).default([]);
 
 /** The colors of the series of a slot, in their order (ADR 0329). */
 export const COLORS = z.array(z.enum(SERIES_COLORS)).max(MAX_SERIES).default([]);
 
+/** The marks in the panel (ADR 0329), for any widget whose `axis` slot is the axis they go on. */
+export const MARKS_SECTION = {
+  label: t("Metas y referencias", "Goals and references"),
+  options: ["references", "valueBands", "periodBands", "annotations"],
+};
+export const MARKS_PANEL = {
+  labels: {
+    "references.*.kind": t("De dónde sale", "Where it comes from"),
+    "references.*.value": t("Valor", "Value"),
+    "periodBands.*.from": t("Desde", "From"),
+    "periodBands.*.to": t("Hasta", "To"),
+    "annotations.*.at": t("Punto del eje", "Point of the axis"),
+  },
+  add: {
+    references: t("Agregar línea de referencia", "Add a reference line"),
+    valueBands: t("Agregar banda de valores", "Add a band of values"),
+    periodBands: t("Agregar banda en el eje", "Add a band on the axis"),
+    annotations: t("Agregar anotación", "Add an annotation"),
+  },
+  when: { "references.*.value": { option: "references.*.kind", is: "value" } },
+  slotValues: {
+    "periodBands.*.from": "axis",
+    "periodBands.*.to": "axis",
+    "annotations.*.at": "axis",
+  },
+} as const;
+
+/** The name of `smooth`, in every widget that draws a line. */
+export const SMOOTH_LABEL = t(
+  "Líneas curvas entre los puntos",
+  "Lines that curve between their points",
+);
+
 /** The names of each color of a series, for `valueLabels`. */
 export const COLOR_VALUE_LABELS = {
   auto: t("El de su lugar", "That of its place"),
   ...ACCENT_VALUE_LABELS,
 } as const satisfies Record<(typeof SERIES_COLORS)[number], LocalizedText>;
+
+/** How the lines look, all of them (`LineLook`, ADR 0339). */
+export const LINE_LOOK_OPTIONS = {
+  thickness: z.enum(LINE_THICKNESSES).default("normal"),
+  areaStrength: z.enum(FILL_STRENGTHS).default("soft"),
+  showPoints: z.boolean().default(false),
+  comparedColor: z.enum(SERIES_COLORS).default("auto"),
+  comparedStroke: z.enum(COMPARED_STROKES).default("solid"),
+} as const;
+
+export const LINE_LOOK_OPTION_LABELS = {
+  thickness: t("Grosor de las líneas", "Line thickness"),
+  areaStrength: t("Intensidad del relleno", "Fill strength"),
+  showPoints: t("Marcar cada valor con un punto", "Mark each value with a point"),
+  comparedColor: t("Color de la línea de comparación", "Color of the comparison line"),
+  comparedStroke: t("Trazo de la línea de comparación", "Stroke of the comparison line"),
+} as const satisfies Record<keyof typeof LINE_LOOK_OPTIONS, LocalizedText>;
+
+export const LINE_LOOK_VALUE_LABELS = {
+  thickness: {
+    thin: t("Fino", "Thin"),
+    normal: t("Normal", "Normal"),
+    thick: t("Grueso", "Thick"),
+  },
+  areaStrength: {
+    soft: t("Suave", "Soft"),
+    medium: t("Media", "Medium"),
+    strong: t("Fuerte", "Strong"),
+  },
+  comparedColor: { ...COLOR_VALUE_LABELS, auto: t("Automático", "Automatic") },
+  comparedStroke: { solid: t("Continuo", "Solid"), dashed: t("Punteado", "Dashed") },
+} as const;
 
 /** The axis of a series widget: dates, instants or categories. */
 export const AXIS_SLOT: SlotDeclaration = {

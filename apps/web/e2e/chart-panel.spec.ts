@@ -2,6 +2,7 @@
  * Configuring a chart on screen (ADR 0329): it is clicked on the page, each change is seen without
  * saving, it can be undone, and only what is saved is what the published page shows.
  */
+import type { Locator } from "@playwright/test";
 import es from "../messages/es.json" with { type: "json" };
 import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
@@ -42,7 +43,7 @@ async function openEditor(page: Page) {
     };
   };
   const { pageId } = await crearPagina(page, dataset, "charts", [
-    line("today", "Of today", 0, 5),
+    line("today", "Of today", 0, 6),
     line("earlier", "Of an earlier version", 3, 3),
   ]);
   await page.goto(`/w/${ESPACIO.direccion}/pages/${pageId}`);
@@ -54,6 +55,19 @@ const chart = (page: Page, name: string) =>
 const settings = (page: Page) =>
   page.getByRole("region", { name: t.label.replace("{name}", "Línea y área") });
 
+const canvasOf = (cell: Locator) =>
+  cell
+    .locator("canvas")
+    .first()
+    .evaluate((one) => (one as HTMLCanvasElement).toDataURL());
+
+/** Only the data is open at first: the rest is opened by its name. */
+async function openSection(page: Page, name: string) {
+  const section = settings(page).getByRole("button", { name, exact: true });
+  await expect(section).toHaveAttribute("aria-expanded", "false");
+  await section.click();
+}
+
 test("a chart is clicked, changes at once, is undone and is saved when asked", async ({ page }) => {
   await openEditor(page);
   const today = chart(page, "Of today");
@@ -63,14 +77,13 @@ test("a chart is clicked, changes at once, is undone and is saved when asked", a
   const gallery = page.getByRole("region", { name: es.pages.side.label });
   await expect(gallery).toBeHidden();
 
-  // A second line, with its name and its color: the legend of the chart says both.
+  // A second line, with its name and its color: its row of figures says both.
+  const average = today.getByRole("rowheader", { name: "Average" });
   await settings(page).getByRole("button", { name: "Agregar línea", exact: true }).click();
   await settings(page).getByRole("textbox", { name: "Nombre en el gráfico" }).fill("Average");
-  await expect(today.getByRole("listitem").filter({ hasText: "Average" })).toBeVisible();
+  await expect(average).toBeVisible();
   await settings(page).getByRole("button", { name: "Color 5 del tema" }).click();
-  await expect(
-    today.getByRole("listitem").filter({ hasText: "Average" }).locator(".bg-chart-5"),
-  ).toHaveCount(1);
+  await expect(average.locator(".bg-chart-5")).toHaveCount(1);
   await expect(page.getByText(editor.unsaved, { exact: true })).toBeVisible();
 
   // Undone step by step up to what was saved, and done again.
@@ -82,7 +95,7 @@ test("a chart is clicked, changes at once, is undone and is saved when asked", a
   await expect(today.getByText("Average")).toHaveCount(0);
   for (let step = 0; step < 3; step += 1) await redo.click();
   await expect(redo).toBeDisabled();
-  await expect(today.getByRole("listitem").filter({ hasText: "Average" })).toBeVisible();
+  await expect(average).toBeVisible();
 
   // Closing gives the gallery back and leaves the keyboard where it was.
   await page.keyboard.press("Escape");
@@ -108,12 +121,141 @@ test("one of an earlier version is configured too, with the keyboard", async ({ 
   const panel = settings(page);
   await expect(panel).toBeVisible();
   // It keeps what it had: that version was filled without saying so.
-  await expect(panel.getByRole("button", { name: "Suave" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
+  await openSection(page, "Aspecto de las líneas");
+  await expect(panel.getByRole("combobox", { name: "Relleno bajo las líneas" })).toHaveValue(
+    "filled",
   );
   await panel.getByRole("textbox", { name: t.title }).fill("With another title");
   await expect(chart(page, "With another title")).toBeVisible();
+});
+
+test("the axes, the figures and the lines are changed without any code", async ({ page }) => {
+  await openEditor(page);
+  const today = chart(page, "Of today");
+  await today.locator("canvas").first().click();
+  const panel = settings(page);
+  const choose = (name: string, label: string) =>
+    panel.getByRole("combobox", { name, exact: true }).selectOption({ label });
+  const field = (name: string) => panel.getByRole("textbox", { name, exact: true });
+
+  // As tall as it is asked for, and what goes under it makes room.
+  const height = async () => (await today.boundingBox())?.height ?? 0;
+  const first = await height();
+  await choose("Alto", "8 filas");
+  await expect.poll(height).toBeGreaterThan(first + 100);
+  await choose("Alto", "4 filas");
+
+  // The figures, all under the chart and without the row of the values.
+  await openSection(page, "Tabla");
+  const value = today.getByRole("rowheader", { name: "venta" });
+  const isBelow = async () => {
+    const [plot, figures] = await Promise.all([
+      today.locator("canvas").first().boundingBox(),
+      value.boundingBox(),
+    ]);
+    return (figures?.y ?? 0) > (plot?.y ?? 0);
+  };
+  expect(await isBelow()).toBe(false);
+  await choose("Dónde va", "Toda abajo del gráfico");
+  await expect.poll(isBelow).toBe(true);
+  await panel.getByRole("switch", { name: "Fila con los valores" }).click();
+  await expect(value).toHaveCount(0);
+  await panel.getByRole("switch", { name: "Fila con los valores" }).click();
+  await expect(value).toBeVisible();
+
+  // The room around the drawing: the table and the plot keep sharing their columns.
+  await openSection(page, "Espacio alrededor del dibujo");
+  const widthOf = async () => (await value.boundingBox())?.width ?? 0;
+  const lastFigure = value.locator("xpath=following-sibling::td[last()]");
+  const rightOf = async () => {
+    const box = await lastFigure.boundingBox();
+    return (box?.x ?? 0) + (box?.width ?? 0);
+  };
+  const [names, right] = [await widthOf(), await rightOf()];
+  await choose("A la izquierda", "Muy grande");
+  await expect.poll(widthOf).toBeGreaterThan(names + 20);
+  await choose("A la derecha", "Grande");
+  await expect.poll(rightOf).toBeLessThan(right - 40);
+  const drawing = await canvasOf(today);
+  await choose("Arriba", "Grande");
+  await expect.poll(() => canvasOf(today)).not.toBe(drawing);
+  for (const side of ["Arriba", "A la izquierda", "A la derecha"]) await choose(side, "Automático");
+  await expect.poll(widthOf).toBeCloseTo(names, 0);
+
+  // The axis: what it is called, only while there is one, and where it ends.
+  await openSection(page, "Ejes");
+  await expect(field("Título del eje de valores")).toHaveCount(0);
+  await openSection(page, "Cifras");
+  await choose("Dónde van las cifras", "En un eje");
+  await expect(value).toHaveCount(0);
+  await expect(field("Título del eje de valores")).toBeVisible();
+  const before = await canvasOf(today);
+  await field("Máximo").fill("5000000");
+  await field("Máximo").press("Tab");
+  await expect.poll(() => canvasOf(today)).not.toBe(before);
+  // A written minimum rules over where the axis starts, which is no longer asked.
+  const start = panel.getByRole("combobox", { name: "Dónde empieza", exact: true });
+  await expect(start).toHaveValue("auto");
+  await field("Mínimo").fill("1000");
+  await field("Mínimo").press("Tab");
+  await expect(start).toHaveCount(0);
+
+  // Two lines change places, and each one keeps its name.
+  await panel.getByRole("button", { name: "Agregar línea", exact: true }).click();
+  await field("Nombre en el gráfico").fill("Second");
+  const lines = () => today.getByRole("listitem").allTextContents();
+  await expect.poll(lines).toEqual(["venta", "Second"]);
+  await panel.getByRole("button", { name: t.moveUp, exact: true }).click();
+  await expect.poll(lines).toEqual(["Second", "venta"]);
+});
+
+test("a chart that still has something in the code is changed on screen, and says what is left", async ({
+  page,
+}) => {
+  const dataset = await prepararDataset(page);
+  const box = { x: 0, y: 0, w: 12, h: 3 };
+  const { pageId } = await crearPagina(page, dataset, "two-axes", [
+    {
+      id: "both",
+      type: "combo-chart",
+      typeVersion: 2,
+      title: "Bars and a line",
+      layout: { phone: box, tablet: box, desktop: box },
+      options: {},
+      data: {
+        dataset: "ventas",
+        params: {},
+        shape: {
+          groupBy: ["tienda"],
+          measures: [
+            { name: "venta", agg: "sum", field: "venta" },
+            { name: "media", agg: "avg", field: "venta" },
+          ],
+          sort: [{ field: "tienda", direction: "asc" }],
+        },
+        slots: { axis: ["tienda"], bars: ["venta"], lines: ["media"] },
+      },
+    },
+  ]);
+  await page.goto(`/w/${ESPACIO.direccion}/pages/${pageId}`);
+  const both = chart(page, "Bars and a line");
+  await both.locator("canvas").first().click();
+  const panel = page.getByRole("region", {
+    name: t.label.replace("{name}", "Combinado de dos ejes"),
+  });
+  await panel.getByRole("button", { name: "Apariencia", exact: true }).click();
+  const curved = await canvasOf(both);
+  const smooth = panel.getByRole("switch", { name: "Líneas curvas entre los puntos" });
+  await expect(smooth).toBeChecked();
+  await smooth.click();
+  await expect.poll(() => canvasOf(both)).not.toBe(curved);
+  // What no control changes yet is said by its name, with the way to it.
+  await expect(
+    panel.getByText(
+      t.restInCode.replace("{options}", "nombre de cada barra, nombre de cada línea"),
+    ),
+  ).toBeVisible();
+  await expect(panel.getByRole("button", { name: t.seeCode })).toBeVisible();
 });
 
 test("changes recovered on coming back can be discarded, and that is undone too", async ({

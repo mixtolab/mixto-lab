@@ -8,7 +8,7 @@ import { MAX_COLUMNS } from "./options";
 const frozenOf = (version: number): unknown =>
   JSON.parse(readFileSync(new URL(`../schemas/table.v${version}.json`, import.meta.url), "utf8"));
 const frozen = Object.fromEntries(
-  [1, 2, 3, 4, 5, 6].map((version) => [version, frozenOf(version)]),
+  [1, 2, 3, 4, 5, 6, 7].map((version) => [version, frozenOf(version)]),
 );
 
 type Data = NonNullable<PageWidget["data"]>;
@@ -147,6 +147,15 @@ function withoutIcons(all: Record<string, WidgetExample>) {
   );
 }
 
+/** What the conversion to 7 does with an example: the lines, straight as they were. */
+const straight = (all: Readonly<Record<string, WidgetExample>>): Record<string, WidgetExample> =>
+  Object.fromEntries(
+    Object.entries(all).map(([name, { parts, ...rest }]) => [
+      name,
+      { ...rest, parts: { ...parts, options: { smooth: false, ...(parts.options as object) } } },
+    ]),
+  );
+
 describe("table", () => {
   it("pasa la suite del contrato de widget", async () => {
     // That of version 2 with its three options off: it is valid the same in 3.
@@ -171,6 +180,7 @@ describe("table", () => {
         },
       },
     };
+    const version6 = { ...version5, quiet };
     const report = await checkWidgetContract(widget, {
       frozen,
       // The new options of version 2 have a factory value: the examples of 1 are valid the same in
@@ -184,7 +194,9 @@ describe("table", () => {
         4: version4,
         5: version5,
         // 6 adds the quiet look and its cells, off: those of 5 are valid the same.
-        6: { ...version5, quiet },
+        6: version6,
+        // The conversion to 7 (ADR 0339) keeps the sparklines straight, and one more curves them.
+        7: { ...straight(version6), curved: { parts: { options: { smooth: true }, data } } },
       },
     });
     expect(report).toEqual([]);
@@ -212,6 +224,7 @@ describe("table", () => {
           4: withoutBars({ basic: example(count) }),
           5: withoutIcons(withoutBars({ basic: example(count) })),
           6: withoutIcons(withoutBars({ basic: example(count) })),
+          7: straight(withoutIcons(withoutBars({ basic: example(count) }))),
         },
       });
     expect(await run(MAX_COLUMNS)).toEqual([]);
@@ -223,6 +236,7 @@ describe("table", () => {
       "/examples/4/basic/parts/data/slots/columns",
       "/examples/5/basic/parts/data/slots/columns",
       "/examples/6/basic/parts/data/slots/columns",
+      "/examples/7/basic/parts/data/slots/columns",
     ]);
   });
 });

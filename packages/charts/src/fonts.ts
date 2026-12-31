@@ -152,6 +152,9 @@ export function chartAfterFonts(
     resize() {
       chart?.resize();
     },
+    point(index) {
+      chart?.point(index);
+    },
     dispose() {
       disposed = true;
       clearTimeout(timer);

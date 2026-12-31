@@ -79,9 +79,14 @@ describe("las escalas de la base", () => {
   it("las medidas de un gráfico son las de sus reglas", () => {
     expect(chartScale).toEqual({
       lineWidth: 2,
+      thinLineWidth: 1.25,
+      thickLineWidth: 3,
       endPointRadius: 4,
       endPointRing: 2,
+      pointRadius: 3,
       areaOpacity: 0.1,
+      mediumAreaOpacity: 0.2,
+      strongAreaOpacity: 0.35,
       comparedOpacity: 0.45,
       comparedLineWidth: 1.5,
       barMaxWidth: 40,

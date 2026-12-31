@@ -198,7 +198,7 @@ export interface Writers {
    * percentage, in points (`−0,6`, to which whoever draws adds the unit). `change` is the change as
    * it ends up written: what rounds to zero is zero, and its arrow and color are those of «no
    * change», like its text (`0,0 %`). `baseColumn` is that of `base`: if it is in another currency
-   * or unit, there is no change.
+   * or unit, there is no change. `decimals`: those of a relative change, in a narrow column.
    */
   readonly change: (
     column: WidgetColumn | undefined,
@@ -206,6 +206,7 @@ export interface Writers {
     value: unknown,
     base: unknown,
     baseColumn?: WidgetColumn | undefined,
+    decimals?: number | undefined,
   ) => { readonly change: number | null; readonly text: string; readonly points: boolean };
 }
 
@@ -229,12 +230,10 @@ export function writers({ environment, reasonText }: WidgetFormat): Writers {
     column
       ? (resolveFormat(column, form.format === "auto" ? {} : { kind: form.format })?.kind ?? null)
       : null;
-  const relative = formatter.of({
-    kind: "percent",
-    decimals: COMPUTED_DECIMALS,
-    compact: false,
-    signed: true,
-  });
+  const relativeWith = (decimals: number) =>
+    formatter.of({ kind: "percent", decimals, compact: false, signed: true });
+  const relative = relativeWith(COMPUTED_DECIMALS);
+  const relatives = new Map([[COMPUTED_DECIMALS, relative]]);
   const points = formatter.of({
     kind: "number",
     decimals: COMPUTED_DECIMALS,
@@ -257,17 +256,19 @@ export function writers({ environment, reasonText }: WidgetFormat): Writers {
     of,
     inShape,
     isPercent: (column, form) => kindOf(column, form) === "percent",
-    change(column, form, value, base, baseColumn) {
+    change(column, form, value, base, baseColumn, decimals = COMPUTED_DECIMALS) {
       const inPoints = kindOf(column, form) === "percent";
       const other = comparable(column, baseColumn) ? toNumber(base) : null;
       const change = inPoints
         ? pointChange(toNumber(value), other)
         : relativeChange(toNumber(value), other);
-      const write = inPoints ? points : relative;
+      const inRelative = relatives.get(decimals) ?? relativeWith(decimals);
+      relatives.set(decimals, inRelative);
+      const write = inPoints ? points : inRelative;
+      const places = inPoints ? COMPUTED_DECIMALS : decimals + 2;
       // A percentage carries two more decimals than its fraction: 0.0004 is 0.04 %, which is written
       // 0.0 %.
-      const written =
-        change === null ? null : roundAsWritten(change, COMPUTED_DECIMALS + (inPoints ? 0 : 2));
+      const written = change === null ? null : roundAsWritten(change, places);
       return {
         change: written,
         text: formatResultText(write(change), reasonText),

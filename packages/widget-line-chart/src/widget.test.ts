@@ -85,49 +85,110 @@ const withColors = (examples: Examples): Examples => ({
   5: { ...examples[4], colored: { parts: { options: { colors: ["auto", "chart5"] }, data } } },
 });
 
+/** What a line made before version 6 keeps: its axis, and nothing drawn that it did not have. */
+const BEFORE_6 = {
+  area: "none",
+  axisStart: "values",
+  figures: "axis",
+  headline: "none",
+  differences: "none",
+  smooth: false,
+};
+
+const before6 = ({ fromZero, ...options }: Record<string, unknown> = {}) => ({
+  ...BEFORE_6,
+  ...options,
+  ...(fromZero === true ? { axisStart: "zero" } : {}),
+});
+
+/** Version 6 takes every example of 5 as converted, and one with its figures in columns. */
+const withFigures = (examples: Examples): Examples => ({
+  ...examples,
+  6: {
+    ...Object.fromEntries(
+      Object.entries(examples[5] ?? {}).map(([name, example]) => [
+        name,
+        {
+          ...example,
+          parts: { ...example.parts, options: before6(example.parts.options) },
+        },
+      ]),
+    ),
+    columns: {
+      parts: {
+        options: {
+          figures: "columns",
+          headline: "last",
+          measures: "single",
+          differences: "percent",
+          goodWhen: "down",
+          judgeOpenPeriod: true,
+          shade: "friday_saturday",
+        },
+        data,
+      },
+    },
+  },
+});
+
 describe("line-chart", () => {
   it("pasa la suite del contrato de widget", async () => {
     const report = await checkWidgetContract(widget, {
-      frozen: { 1: frozenOf(1), 2: frozenOf(2), 3: frozenOf(3), 4: frozenOf(4), 5: frozenOf(5) },
-      examples: withColors(
-        withoutFill(
-          withStyles(
-            withComparison({
-              1: {
-                basic: { parts: { options: {}, data } },
-                complete: {
-                  parts: {
-                    options: {
-                      area: "filled",
-                      names: ["Venta neta"],
-                      showLegend: false,
-                      format: "currency",
-                      decimals: 0,
-                      abbreviate: "always",
-                      references: [{ label: "Meta", kind: "value", value: 100 }],
-                      valueBands: [{ label: "Sano", from: 10, to: 20 }],
-                      periodBands: [{ label: "Feria", from: "2026-03-02", to: "2026-03-04" }],
-                      annotations: [{ label: "Pico", at: "2026-03-03", series: 0 }],
-                    },
-                    data: {
-                      ...data,
-                      shape: {
-                        groupBy: ["dia"],
-                        measures: [
-                          { name: "total", agg: "sum", field: "venta" },
-                          { name: "plan", agg: "sum", field: "meta" },
-                        ],
+      frozen: Object.fromEntries([1, 2, 3, 4, 5, 6].map((version) => [version, frozenOf(version)])),
+      examples: withFigures(
+        withColors(
+          withoutFill(
+            withStyles(
+              withComparison({
+                1: {
+                  basic: { parts: { options: {}, data } },
+                  complete: {
+                    parts: {
+                      options: {
+                        area: "filled",
+                        names: ["Venta neta"],
+                        showLegend: false,
+                        format: "currency",
+                        decimals: 0,
+                        abbreviate: "always",
+                        references: [{ label: "Meta", kind: "value", value: 100 }],
+                        valueBands: [{ label: "Sano", from: 10, to: 20 }],
+                        periodBands: [{ label: "Feria", from: "2026-03-02", to: "2026-03-04" }],
+                        annotations: [{ label: "Pico", at: "2026-03-03", series: 0 }],
                       },
-                      slots: { axis: ["dia"], values: ["total"], projection: ["plan"] },
+                      data: {
+                        ...data,
+                        shape: {
+                          groupBy: ["dia"],
+                          measures: [
+                            { name: "total", agg: "sum", field: "venta" },
+                            { name: "plan", agg: "sum", field: "meta" },
+                          ],
+                        },
+                        slots: { axis: ["dia"], values: ["total"], projection: ["plan"] },
+                      },
                     },
                   },
                 },
-              },
-            }),
+              }),
+            ),
           ),
         ),
       ),
     });
     expect(report).toEqual([]);
+  });
+
+  it("draws a line made before version 6 as it was, whatever it had chosen", () => {
+    const upgrade = widget.upgrades?.[5];
+    const optionsOf = (options: unknown) =>
+      (upgrade?.({ options, data } as never) as { options: unknown } | undefined)?.options;
+    expect(optionsOf({})).toEqual(BEFORE_6);
+    expect(optionsOf({ area: "stacked", fromZero: true, names: ["A"] })).toEqual({
+      ...BEFORE_6,
+      area: "stacked",
+      axisStart: "zero",
+      names: ["A"],
+    });
   });
 });

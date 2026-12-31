@@ -10,7 +10,12 @@ import type {
   PageFieldRole,
   PageVariableType,
 } from "@mixto/core";
-import type { AskedOption, PanelCondition, PanelControl, PanelValueControl } from "@mixto/widgets";
+import type {
+  AskedOption,
+  PanelConditionValue,
+  PanelControl,
+  PanelValueControl,
+} from "@mixto/widgets";
 
 export interface LocalizedName {
   readonly es: string;
@@ -59,12 +64,22 @@ export type EditorAsked = AskedOption & {
   readonly valueLabels: Readonly<Record<string, LocalizedName>>;
 };
 
+/** It holds while the option beside it has one of these values. */
+export interface EditorCondition {
+  readonly option: string;
+  readonly is: readonly PanelConditionValue[];
+}
+
 /** What an option of the panel is called, and the names of its values if it is a closed list. */
 interface EditorPanelNames {
   readonly label: LocalizedName;
   readonly valueLabels: Readonly<Record<string, LocalizedName>>;
-  /** It only does something while the one beside it has that value. */
-  readonly when: PanelCondition | null;
+  /** It only does something while all of these hold. */
+  readonly when: readonly EditorCondition[];
+  /** A color that, left on its own, is a gray: always, while this holds, or never (`null`). */
+  readonly gray: EditorCondition | "always" | null;
+  /** What a text left empty says it is worth; `null`, that the type decides it. */
+  readonly empty: LocalizedName | null;
 }
 
 /** A value of each one of a list: a reference line, a band. */
@@ -102,6 +117,8 @@ export interface EditorPanel {
   }[];
   /** What only makes sense while comparing. */
   readonly compare: readonly EditorPanelOption[];
+  /** The names of what is still changed in the code. */
+  readonly code: readonly LocalizedName[];
 }
 
 /** An installed widget type, with what is needed to add it to a page. */

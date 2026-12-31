@@ -22,6 +22,8 @@ export interface CardOptions extends ValueForm {
   readonly showChange: boolean;
   readonly showGoal: boolean;
   readonly showTrend: boolean;
+  /** The sparkline curves between its points. */
+  readonly smooth: boolean;
   /** Say which dates it compares with, and judge the change with the unfinished period. */
   readonly showPeriods: boolean;
   readonly judgeOpenPeriod: boolean;
@@ -37,6 +39,7 @@ export const DEFAULT_OPTIONS: CardOptions = {
   showChange: true,
   showGoal: true,
   showTrend: true,
+  smooth: true,
   showPeriods: true,
   judgeOpenPeriod: false,
   showComparedValue: true,
@@ -54,6 +57,7 @@ export function readOptions(options: unknown): CardOptions {
     showChange: flag(option(options, "showChange"), DEFAULT_OPTIONS.showChange),
     showGoal: flag(option(options, "showGoal"), DEFAULT_OPTIONS.showGoal),
     showTrend: flag(option(options, "showTrend"), DEFAULT_OPTIONS.showTrend),
+    smooth: flag(option(options, "smooth"), DEFAULT_OPTIONS.smooth),
     showPeriods: flag(option(options, "showPeriods"), DEFAULT_OPTIONS.showPeriods),
     judgeOpenPeriod: flag(option(options, "judgeOpenPeriod"), DEFAULT_OPTIONS.judgeOpenPeriod),
     showComparedValue: flag(

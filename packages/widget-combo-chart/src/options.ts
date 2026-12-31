@@ -14,6 +14,8 @@ export interface ComboOptions {
   readonly barNames: readonly string[];
   readonly lineNames: readonly string[];
   readonly showLegend: boolean;
+  /** The lines curve between their points. */
+  readonly smooth: boolean;
   /** The shape of the left axis (the bars) and that of the right one (the lines). */
   readonly leftForm: ValueForm;
   readonly rightForm: ValueForm;
@@ -34,6 +36,7 @@ export function readOptions(options: unknown): ComboOptions {
     barNames: readNames(options, "barNames"),
     lineNames: readNames(options, "lineNames"),
     showLegend: flag(option(options, "showLegend"), true),
+    smooth: flag(option(options, "smooth"), true),
     leftForm: formAt(options, "left"),
     rightForm: formAt(options, "right"),
     marks: readMarks(options),

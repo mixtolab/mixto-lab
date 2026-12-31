@@ -857,50 +857,12 @@ export function formatLocales(languages: readonly string[]): FormatLocale[] {
   return found;
 }
 
-// ── The names of the calendar ──────────────────────────────────────────────────────────
-
-/**
- * The names of the days, from Monday to Sunday, and of the months, from January to December, in one
- * language: to choose from a list which day the week starts on or which month opens the year.
- */
-export function calendarNames(locale: string): {
-  readonly weekdays: readonly string[];
-  readonly months: readonly string[];
-} {
-  const options = { calendar: "gregory", timeZone: "UTC" } as const;
-  const weekday = new Intl.DateTimeFormat(locale, { ...options, weekday: "long" });
-  const month = new Intl.DateTimeFormat(locale, { ...options, month: "long" });
-  // 1 January 2024 was a Monday.
-  return {
-    weekdays: Array.from({ length: 7 }, (_, at) => weekday.format(Date.UTC(2024, 0, 1 + at))),
-    months: Array.from({ length: 12 }, (_, at) => month.format(Date.UTC(2024, at, 1))),
-  };
-}
-
-/** What a month sheet writes (ADR 0292). Each day goes as `YYYY-MM-DD`, without a zone. */
-export interface CalendarWriter {
-  /** The month and year of the day: «septiembre de 2026». */
-  month(day: string): string;
-  /** The weekday in one or two letters, for the header of the sheet. */
-  weekdayShort(day: string): string;
-  /** The whole weekday, for whoever reads the header with a screen reader. */
-  weekdayLong(day: string): string;
-  /** The number of the day in the month, with the language's numerals. */
-  dayNumber(day: string): string;
-  /** The whole date, with the weekday: what a screen reader says on each day. */
-  full(day: string): string;
-  /** The date as it reads in a field: «14 dic 2026». */
-  date(day: string): string;
-  /** The year of the day: «2026». */
-  year(day: string): string;
-  /** A short period, with or without year: «14–20 dic». With a single day, that day. */
-  range(from: string, to: string, withYear: boolean): string;
-}
+// ── The periods ────────────────────────────────────────────────────────────────────────
 
 const CALENDAR_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /** The `YYYY-MM-DD` day as the instant of its midnight in UTC; `null` if it is not a day. */
-function calendarDate(day: string): Date | null {
+export function calendarDate(day: string): Date | null {
   const match = CALENDAR_DAY.exec(day);
   if (!match) return null;
   const [year, month, dayOfMonth] = [Number(match[1]), Number(match[2]) - 1, Number(match[3])];
@@ -915,61 +877,32 @@ function calendarDate(day: string): Date | null {
   return same ? date : null;
 }
 
-/** Writes a calendar period in one language; what is not a day is returned as is. */
-function rangeWriter(locale: string): CalendarWriter["range"] {
-  const make = (withYear: boolean) => {
-    const options: Intl.DateTimeFormatOptions = {
-      day: "numeric",
-      month: "short",
-      ...(withYear ? { year: "numeric" } : {}),
-      calendar: "gregory",
-      timeZone: "UTC",
-    };
-    try {
-      return new Intl.DateTimeFormat(locale, options);
-    } catch {
-      return new Intl.DateTimeFormat(undefined, options);
-    }
-  };
-  const short = make(false);
-  const long = make(true);
-  return (from, to, withYear) => {
+/** Writes a period with what `parts` asks for; what is not a day is returned as is. */
+export function periodWriter(locale: string, parts: Intl.DateTimeFormatOptions) {
+  const options: Intl.DateTimeFormatOptions = { ...parts, calendar: "gregory", timeZone: "UTC" };
+  let format: Intl.DateTimeFormat;
+  try {
+    format = new Intl.DateTimeFormat(locale, options);
+  } catch {
+    format = new Intl.DateTimeFormat(undefined, options);
+  }
+  return (from: string, to: string) => {
     const start = calendarDate(from);
     const end = calendarDate(to);
     if (start === null || end === null) return `${from} – ${to}`;
-    return (withYear ? long : short).formatRange(start, end);
+    return format.formatRange(start, end);
   };
 }
 
-/**
- * The ways of writing a month sheet in one language. The dates are calendar dates, without time:
- * they are written in UTC so that no zone shifts them to another day. A badly written language does
- * not bring the screen down: it is written with the machine's, which is what `Intl` does with a
- * language it does not know. What is not a day is returned as is.
- */
-export function calendarWriter(locale: string): CalendarWriter {
-  const make = (options: Intl.DateTimeFormatOptions): ((day: string) => string) => {
-    const all = { ...options, calendar: "gregory", timeZone: "UTC" } as const;
-    let format: Intl.DateTimeFormat;
-    try {
-      format = new Intl.DateTimeFormat(locale, all);
-    } catch {
-      format = new Intl.DateTimeFormat(undefined, all);
-    }
-    return (day) => {
-      const date = calendarDate(day);
-      return date === null ? day : format.format(date);
-    };
-  };
-  return {
-    month: make({ month: "long", year: "numeric" }),
-    weekdayShort: make({ weekday: "narrow" }),
-    weekdayLong: make({ weekday: "long" }),
-    dayNumber: make({ day: "numeric" }),
-    full: make({ dateStyle: "full" }),
-    date: make({ dateStyle: "medium" }),
-    year: make({ year: "numeric" }),
-    range: rangeWriter(locale),
+/** Writes a calendar period in one language; what is not a day is returned as is. */
+export function rangeWriter(
+  locale: string,
+): (from: string, to: string, withYear: boolean) => string {
+  const parts = { day: "numeric", month: "short" } as const;
+  const short = periodWriter(locale, parts);
+  const long = periodWriter(locale, { ...parts, year: "numeric" });
+  return (from, to, withYear) => {
+    return (withYear ? long : short)(from, to);
   };
 }
 
@@ -1082,6 +1015,19 @@ export function tolerantFormatter(environment: FormatEnvironment): Formatter {
 export function currencyDecimals(currency: string): number {
   const written = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions();
   return written.maximumFractionDigits ?? 2;
+}
+
+/** How a currency is said on its own, for the name of what is written without it: «$», «€», «CHF». */
+export function currencySign(currency: string, locale: string): string {
+  const parts = (tag: string | undefined) =>
+    new Intl.NumberFormat(tag, { style: "currency", currency }).formatToParts(0);
+  const signOf = (tag: string | undefined) =>
+    parts(tag).find((part) => part.type === "currency")?.value ?? currency;
+  try {
+    return signOf(locale);
+  } catch {
+    return currency;
+  }
 }
 
 /** A writer without a language per number of decimals: at most one for each value from 0 to 100. */

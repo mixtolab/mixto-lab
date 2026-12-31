@@ -78,3 +78,6 @@ export function formOf(options: unknown): ValueForm {
     abbreviate: choice(ABBREVIATE, option(options, "abbreviate"), DEFAULT_FORM.abbreviate),
   };
 }
+
+/** How far a curved line goes level from each of its points, of the way to the next one. */
+export const LINE_BEND = 0.4;

@@ -22,7 +22,10 @@ import {
 import { datasetVersion, workspace } from "@mixto/db";
 import {
   askedOption,
+  conditionsOf,
+  conditionValues,
   type DataDeclaration,
+  type PanelCondition,
   panelControl,
   type WidgetRegistry,
   type WidgetVersion,
@@ -31,6 +34,7 @@ import { eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type {
   EditorAsked,
+  EditorCondition,
   EditorDataset,
   EditorModel,
   EditorModelField,
@@ -116,11 +120,22 @@ function askedBy(version: WidgetVersion, schema: unknown) {
 function panelOf(version: WidgetVersion, schema: unknown): EditorPanel | null {
   const { panel } = version;
   if (panel === undefined) return null;
+  const condition = (declared: PanelCondition): EditorCondition => ({
+    option: declared.option,
+    is: conditionValues(declared),
+  });
+  const grayOf = (path: string) => {
+    const declared = panel.gray?.[path];
+    if (declared === undefined) return null;
+    return declared === null ? ("always" as const) : condition(declared);
+  };
   const names = (path: string, valuePath = path) => ({
     // The registry already rejected an option without a name.
     label: panel.labels?.[path] ?? version.optionLabels[path] ?? { es: path, en: path },
     valueLabels: version.valueLabels[valuePath] ?? {},
-    when: panel.when?.[path] ?? null,
+    when: conditionsOf(panel.when?.[path]).map(condition),
+    gray: grayOf(path),
+    empty: panel.empty?.[path] ?? null,
   });
   const places = panel.series?.places ?? [];
   const read = (options: readonly string[]): EditorPanelOption[] =>
@@ -161,7 +176,8 @@ function panelOf(version: WidgetVersion, schema: unknown): EditorPanel | null {
         }
       : null,
     sections: panel.sections.map(({ label, options }) => ({ label, options: read(options) })),
-    compare: read(version.askOnAdd?.compare ?? []),
+    compare: read([...(version.askOnAdd?.compare ?? []), ...(panel.compared ?? [])]),
+    code: (panel.code ?? []).map((option) => names(option).label),
   };
 }
 

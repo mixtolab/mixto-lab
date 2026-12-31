@@ -13,4 +13,5 @@ export {
   type MarkValueIs,
 } from "./option";
 export type { ChartPick } from "./pick";
+export type { ChartPoint } from "./point";
 export type { ChartValues } from "./value-format";

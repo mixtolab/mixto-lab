@@ -249,7 +249,10 @@ describe("la tarjeta de indicador", () => {
     const days = [...html.matchAll(/<th scope="row">([^<]*)<\/th>/g)].map((m) => m[1]);
     expect(days).toEqual(["1 mar 2026", "2 mar 2026", "3 mar 2026"]);
     // The stroke rises from left to right and the dot is at the last value.
-    expect(html).toContain('d="M0 100 L50 50 L100 0"');
+    const straight = render("es", { main: main("1200000"), extra: { trend } }, { smooth: false });
+    expect(straight).toContain('d="M0 100 L50 50 L100 0"');
+    // By default it curves, level at each value, and ends at the same place.
+    expect(html).toContain('d="M0 100 C20 100 30 50 50 50 C70 50 80 0 100 0"');
     expect(html).toContain('d="M100 0h0.01"');
     expect(html).toMatch(/stroke-\(length:--spacing\) stroke-chart-1/);
     expect(render("es", { main: main("1"), extra: { trend } }, { accent: "chart3" })).toContain(

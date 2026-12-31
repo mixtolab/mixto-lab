@@ -12,6 +12,7 @@ import {
   columnsFor,
   type FieldPick,
   GALLERY_COMPARISONS,
+  isBox,
   newMeasureName,
   parameterVariable,
   periodParameters,
@@ -48,6 +49,50 @@ function changed(
   const widget = widgetIn(next, id);
   if (widget) change(widget, next);
   return next;
+}
+
+const LAYOUTS = ["phone", "tablet", "desktop"] as const;
+
+/** The boxes of the same grid as the widget: those of the page, or those of its container. */
+function besideIn(document: DocumentObject, widget: Dict, layout: (typeof LAYOUTS)[number]) {
+  const { parent } = record(widget.layout);
+  return list(document.widgets).flatMap((one) => {
+    const placed = record(record(one).layout);
+    const box = placed[layout];
+    return isBox(box) && same(placed.parent, parent) ? [box] : [];
+  });
+}
+
+/** How many rows of the grid the widget takes on a computer; `null` if its layout does not say. */
+export function heightOf(widget: Readonly<Dict>): number | null {
+  const box = record(widget.layout).desktop;
+  return isBox(box) ? box.h : null;
+}
+
+/**
+ * Gives a widget that many rows, on every screen. Those that go beside it with its same height
+ * keep it, so that the row stays even, and what is under them moves by as much: neither a gap nor
+ * one over another.
+ */
+export function setHeight(document: DocumentObject, id: string, rows: number): DocumentObject {
+  return changed(document, id, (widget, next) => {
+    for (const layout of LAYOUTS) {
+      const own = record(widget.layout)[layout];
+      if (!isBox(own)) continue;
+      const { y, h } = own;
+      const all = besideIn(next, widget, layout);
+      const row = all.filter((box) => box.y === y && box.h === h);
+      const under = all.filter((box) => box.y >= y + h);
+      const top = Math.min(...under.map((box) => box.y));
+      // One of another height at its side may reach lower: nothing goes up over it.
+      const reach = Math.max(
+        ...all.filter((box) => !row.includes(box) && !under.includes(box)).map((b) => b.y + b.h),
+      );
+      const move = Math.max(rows - h, Math.min(0, reach - top));
+      for (const box of row) box.h = rows;
+      for (const box of under) box.y += move;
+    }
+  });
 }
 
 /** The widget in today's version of its type: the server converted it (`ViewWidget.converted`). */
@@ -312,6 +357,60 @@ export function nextField(
     if (agg !== undefined) return { column: column.name, agg };
   }
   return null;
+}
+
+/**
+ * Moves one of the fields configured one by one to another place, with everything that is its own.
+ * The place says something: which one is drawn first, and which gray ones go with which.
+ */
+export function moveSeries(
+  document: DocumentObject,
+  id: string,
+  series: NonNullable<EditorPanel["series"]>,
+  from: number,
+  to: number,
+): DocumentObject {
+  const moved = (values: readonly unknown[]) => {
+    const [one] = values.slice(from, from + 1);
+    return values.toSpliced(from, 1).toSpliced(to, 0, one);
+  };
+  const placeAfter = (at: number) => {
+    if (at === from) return to;
+    if (from < at && at <= to) return at - 1;
+    return to <= at && at < from ? at + 1 : at;
+  };
+  return changed(document, id, (widget) => {
+    const bound = isRecord(widget.modelData) ? widget.modelData : record(widget.data);
+    const slots = record(bound.slots);
+    const count = list(slots[series.slot]).length;
+    if (from === to || from < 0 || to < 0 || from >= count || to >= count) return;
+    // What goes with each one by its place only moves if every one has its own.
+    if (series.paired.some((slot) => ![0, count].includes(list(slots[slot]).length))) return;
+    for (const { option, control } of series.options) {
+      if (control.kind !== "values") continue;
+      const { item } = control;
+      const values = [...list(optionOf(widget, option))];
+      while (values.length < count) values.push(item.fallback);
+      writeOption(widget, option, upToChosen(moved(values), item), []);
+    }
+    for (const path of series.places) {
+      const [option = "", , key = ""] = path.split(".");
+      const items = list(optionOf(widget, option)).map(record);
+      const placed = items.map((item) => ({ ...item, [key]: placeAfter(Number(item[key] ?? 0)) }));
+      if (items.length > 0) writeOption(widget, option, placed, []);
+    }
+    for (const slot of [series.slot, ...series.paired]) {
+      if (list(slots[slot]).length > 0) slots[slot] = moved(list(slots[slot]));
+    }
+  });
+}
+
+/** Whether they can change places: what goes with them by place has to be complete. */
+export function canMoveSeries(widget: Dict, series: NonNullable<EditorPanel["series"]>): boolean {
+  const count = fieldsOf(widget, series.slot).length;
+  return (
+    count > 1 && series.paired.every((slot) => [0, count].includes(fieldsOf(widget, slot).length))
+  );
 }
 
 /**

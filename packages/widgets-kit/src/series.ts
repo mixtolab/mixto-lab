@@ -12,7 +12,7 @@
 import type { ChartOption, ChartPick } from "@mixto/charts";
 import { resolveFormat, sameMagnitude, type ValueFormat } from "@mixto/core/format";
 import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
-import { ACCENTS, type Accent, choice, option, type ValueForm } from "./choices";
+import { ACCENTS, type Accent, choice, flag, LINE_BEND, option, type ValueForm } from "./choices";
 import type { PointSelection } from "./control";
 import { columnLabel } from "./name";
 import { ABBREVIATE_FROM, comparedValue, slotIndex, toNumber } from "./numbers";
@@ -124,6 +124,85 @@ export function readColors(options: unknown, key: string): readonly (Accent | un
     : [];
 }
 
+/** How thick the lines are, how much their fill is seen and how a comparison is drawn (ADR 0339). */
+export const LINE_THICKNESSES = ["thin", "normal", "thick"] as const;
+export type LineThickness = (typeof LINE_THICKNESSES)[number];
+export const FILL_STRENGTHS = ["soft", "medium", "strong"] as const;
+export type FillStrength = (typeof FILL_STRENGTHS)[number];
+export const COMPARED_STROKES = ["solid", "dashed"] as const;
+export type ComparedStroke = (typeof COMPARED_STROKES)[number];
+
+/** How the lines of a widget look, all of them. */
+export interface LineLook {
+  readonly thickness: LineThickness;
+  readonly strength: FillStrength;
+  /** Each value has its point, and not only the last. */
+  readonly points: boolean;
+  /** The color of what they are compared with; `undefined`, a gray or that of its line. */
+  readonly comparedColor?: Accent | undefined;
+  readonly comparedStroke: ComparedStroke;
+}
+
+/** Maximum length of the title of an axis. */
+export const MAX_AXIS_TITLE = 60;
+
+/** What a person says of the two axes, over what the data gives (ADR 0339). */
+export interface AxesChoice {
+  /** Where the value axis starts and ends; `null`, where the data asks for. */
+  readonly minimum: number | null;
+  readonly maximum: number | null;
+  readonly valueTitle: string;
+  readonly showCategories: boolean;
+  readonly categoryTitle: string;
+  readonly gridLines: boolean;
+}
+
+/**
+ * How much a person leaves from the edge of its card to a drawing. They are steps of the theme and
+ * not pixels: they grow and shrink with it (`MARGIN_WIDTHS` of `plot-columns.tsx`).
+ */
+export const MARGIN_STEPS = ["none", "tiny", "small", "medium", "large", "huge"] as const;
+export type MarginStep = (typeof MARGIN_STEPS)[number];
+export const MARGINS = ["auto", ...MARGIN_STEPS] as const;
+
+/** What goes at each side of a drawing; `null`, as it comes. */
+export interface Around<Room> {
+  readonly top: Room | null;
+  readonly right: Room | null;
+  readonly bottom: Room | null;
+  readonly left: Room | null;
+}
+export type MarginsChoice = Around<MarginStep>;
+
+export function readMargins(options: unknown): MarginsChoice {
+  const side = (key: string) => MARGIN_STEPS.find((step) => step === option(options, key)) ?? null;
+  return {
+    top: side("marginTop"),
+    right: side("marginRight"),
+    bottom: side("marginBottom"),
+    left: side("marginLeft"),
+  };
+}
+
+export function readAxes(options: unknown): AxesChoice {
+  const minimum = finite(option(options, "axisMin"));
+  const maximum = finite(option(options, "axisMax"));
+  // An axis that ends before it starts says nothing: it goes where the data asks for.
+  const upsideDown = minimum !== null && maximum !== null && minimum >= maximum;
+  const title = (key: string) => {
+    const given = option(options, key);
+    return typeof given === "string" ? given.trim().slice(0, MAX_AXIS_TITLE) : "";
+  };
+  return {
+    minimum: upsideDown ? null : minimum,
+    maximum: upsideDown ? null : maximum,
+    valueTitle: title("valueTitle"),
+    showCategories: flag(option(options, "showCategories"), true),
+    categoryTitle: title("categoryTitle"),
+    gridLines: flag(option(options, "gridLines"), true),
+  };
+}
+
 /** A series the widget asks to draw. */
 export interface SeriesPart {
   readonly type: "line" | "bar";
@@ -140,7 +219,10 @@ export interface SeriesPart {
   readonly stack: string | null;
   /** Fill under the line. */
   readonly area: boolean;
-  /** On a line: a quiet gray to compare against, or a dashed goal. Absent, its theme color. */
+  /**
+   * On a line: a quiet gray to compare against, or a dashed goal, gray too unless it asks for a
+   * color. Absent, its theme color.
+   */
   readonly tone?: SeriesTone | undefined;
   /** The color of the palette it takes. Absent, that of its place; a line with a tone has none. */
   readonly color?: Accent | undefined;
@@ -148,6 +230,12 @@ export interface SeriesPart {
   readonly bySign?: boolean | undefined;
   /** On a line, the name its comparison period is drawn with, if the result brings it. */
   readonly compared?: string | undefined;
+  /** In a plot with columns, the name the line says on its first stretch (ADR 0339). */
+  readonly lead?: string | undefined;
+  /** The same for its comparison. */
+  readonly comparedLead?: string | undefined;
+  /** Its comparison goes in gray and fills like it: with one line, the color says which is which. */
+  readonly comparedQuiet?: boolean | undefined;
 }
 
 /** The shape of a value axis: that of its first column, with what the person fixed. */
@@ -170,6 +258,26 @@ export interface SeriesPlan {
   readonly fromZero?: boolean | undefined;
   /** `false`: neither the value axis nor its lines are drawn; the pointer still says each value. */
   readonly showValueAxis?: boolean | undefined;
+  /** The plot shares its columns with its figures: how much is before the first one (ADR 0339). */
+  readonly columns?:
+    | {
+        readonly start: number;
+        readonly inset: number;
+        readonly scale?: boolean | undefined;
+        /** How it is said where the values begin, with `{value}` in it. */
+        readonly begins?: string | undefined;
+      }
+    | undefined;
+  /** The room around a drawing that goes up to the edges of its card, in pixels (ADR 0339). */
+  readonly margins?: (Around<number> & { readonly inset: number }) | undefined;
+  /** What a person says of the axes. Only the first value axis takes it. */
+  readonly axes?: AxesChoice | undefined;
+  /** How its lines look. Without it, as the layer draws them. */
+  readonly look?: LineLook | undefined;
+  /** `false`: nothing opens on pointing at a category; it is still marked. */
+  readonly pointed?: boolean | undefined;
+  /** The lines curve between their points, without going over or under them. */
+  readonly smooth?: boolean | undefined;
 }
 
 /** The place of a column in the result, or `-1` if the slot does not have it. */
@@ -328,16 +436,39 @@ export function seriesOption(
    * row without an instant is not drawn, so the place of the point is not the row. A point without
    * a value carries it too: its category is still that row.
    */
-  const pair = (values: readonly (number | null)[]) =>
-    time
+  const pair = (values: readonly (number | null)[], unplaced?: ReadonlySet<number>) => {
+    const point = (value: unknown, row: number) => {
+      const known = values[row];
+      if (!unplaced?.has(row) || known === null || known === undefined) return { value, row };
+      return { value: time ? [instants[row], null] : null, said: known, row };
+    };
+    return time
       ? values.flatMap((value, row) => {
           const instant = instants[row];
-          return instant === null || instant === undefined
-            ? []
-            : [{ value: [instant, value], row }];
+          return instant === null || instant === undefined ? [] : [point([instant, value], row)];
         })
-      : values.map((value, row) => ({ value, row }));
+      : values.map(point);
+  };
+  /**
+   * The rows where a line of a stack has no place: one it goes on top of has no value there, and has
+   * one before and after. How high it goes is not known, and drawn on the ones that are left it
+   * would fall as if the missing one were zero.
+   */
+  const withoutPlace = (order: number): ReadonlySet<number> => {
+    const part = parts[order];
+    const found = new Set<number>();
+    if (!part || part.stack === null || part.type !== "line") return found;
+    for (const below of parts.slice(0, order)) {
+      if (below.stack !== part.stack || below.valueAxis !== part.valueAxis) continue;
+      const values = pointsOf(at(result, below.slot, below.position));
+      const first = values.findIndex((value) => value !== null);
+      const last = values.findLastIndex((value) => value !== null);
+      for (let row = first + 1; row < last; row += 1) if (values[row] === null) found.add(row);
+    }
+    return found;
+  };
 
+  const { comparedColor, comparedStroke } = plan.look ?? {};
   const series: DrawnSeries[] = [];
   const firstOnAxis = new Map<0 | 1, number>();
   /**
@@ -359,9 +490,14 @@ export function seriesOption(
       ...(part.tone === "muted" ? { muted: true } : {}),
       ...(part.tone === "target" ? { goalLine: true } : {}),
     };
+    const stroke = part.type === "line" ? strokeOf(plan.look) : {};
+    const curved = plan.smooth && part.type === "line" ? CURVE : {};
     const base = {
       type: part.type,
       name: part.name,
+      ...curved,
+      ...stroke,
+      ...(plan.look?.points && part.type === "line" ? { everyPoint: true } : {}),
       ...(plan.valueAxes.length > 1
         ? { [plan.horizontal ? "xAxisIndex" : "yAxisIndex"]: part.valueAxis }
         : {}),
@@ -374,7 +510,11 @@ export function seriesOption(
       ...(plan.endValues && part.tone !== "target" ? { lastValue: true } : {}),
       ...(valueFormat ? { valueFormat } : {}),
     };
-    const drawn: DrawnSeries = { ...base, data: pair(real) };
+    const drawn: DrawnSeries = {
+      ...base,
+      ...(part.lead === undefined ? {} : { leadName: part.lead }),
+      data: pair(real, withoutPlace(order)),
+    };
     if (!firstOnAxis.has(part.valueAxis)) firstOnAxis.set(part.valueAxis, order);
     placed.push(series.length);
     series.push(drawn);
@@ -410,7 +550,17 @@ export function seriesOption(
           ? { [plan.horizontal ? "xAxisIndex" : "yAxisIndex"]: part.valueAxis }
           : {}),
         ...(valueFormat ? { valueFormat } : {}),
-        ...tone,
+        ...curved,
+        ...stroke,
+        ...(comparedColor === undefined ? tone : { palettePlace: ACCENTS.indexOf(comparedColor) }),
+        ...(comparedStroke === "dashed" ? { dashed: true } : {}),
+        ...(part.comparedQuiet
+          ? {
+              ...(comparedColor === undefined ? { muted: true } : {}),
+              ...(part.area && part.stack === null ? { areaStyle: {} } : {}),
+            }
+          : {}),
+        ...(part.comparedLead === undefined ? {} : { leadName: part.comparedLead }),
         compared: true,
         data: pair(rows.map((_, row) => toNumber(comparedValue(result, row, field)))),
       });
@@ -440,6 +590,16 @@ export function seriesOption(
         ...(category.shape ? { valueFormat: category.shape } : {}),
         ...(plan.horizontal ? { inverse: true } : {}),
       };
+  const { axes } = plan;
+  const titled = (title: string | undefined) =>
+    title ? { name: title, nameLocation: "middle" } : {};
+  const categoriesShown = {
+    ...categoryAxisOption,
+    ...titled(axes?.categoryTitle),
+    ...(axes?.showCategories === false
+      ? { axisLabel: { show: false }, axisTick: { show: false } }
+      : {}),
+  };
   const valueAxes = plan.valueAxes.map((axis, i) => {
     // An axis with series in different currencies or units names none: each series says its own in
     // the tooltip.
@@ -456,15 +616,25 @@ export function seriesOption(
       ...(plan.showValueAxis === false ? { show: false } : {}),
       ...(plan.fromZero === false ? { scale: true } : {}),
       ...(shown ? { valueFormat: shown } : {}),
-      ...(i > 0 ? { splitLine: { show: false } } : {}),
+      ...(i > 0 || axes?.gridLines === false ? { splitLine: { show: false } } : {}),
+      ...(i > 0 || !axes
+        ? {}
+        : {
+            ...titled(axes.valueTitle),
+            ...(axes.minimum === null ? {} : { min: axes.minimum }),
+            ...(axes.maximum === null ? {} : { max: axes.maximum }),
+          }),
     };
   });
   const values = valueAxes.length === 1 ? valueAxes[0] : valueAxes;
   return {
-    tooltip: { trigger: "axis" },
+    ...(plan.columns ? { columns: plan.columns } : {}),
+    ...(plan.margins ? { margins: plan.margins } : {}),
+    // A click picks the category the tooltip is on: without its text, it still has to be there.
+    tooltip: { trigger: "axis", ...(plan.pointed === false ? { showContent: false } : {}) },
     ...(plan.horizontal
-      ? { xAxis: values, yAxis: categoryAxisOption }
-      : { xAxis: categoryAxisOption, yAxis: values }),
+      ? { xAxis: values, yAxis: categoriesShown }
+      : { xAxis: categoriesShown, yAxis: values }),
     series,
   };
 }
@@ -517,6 +687,15 @@ export function seriesPick(
     if (field !== undefined && field !== "") selection.pick(pick.row, field);
   };
 }
+
+/** What a person chose of the stroke and the fill of the lines, as the layer names it. */
+const strokeOf = (look: LineLook | undefined) => ({
+  ...(look && look.thickness !== "normal" ? { weight: look.thickness } : {}),
+  ...(look && look.strength !== "soft" ? { areaStrength: look.strength } : {}),
+});
+
+/** A curve that keeps to its points: between two of them it never goes over or under both. */
+const CURVE = { smooth: LINE_BEND, smoothMonotone: "x" };
 
 /** The stack of the projections of a stack: apart, so as not to add on top of the real series. */
 const projectionStack = (stack: string) => `${stack}:projection`;

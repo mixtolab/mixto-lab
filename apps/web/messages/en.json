@@ -2691,7 +2691,25 @@
     "lineChart": {
       "label": "Line chart of {series}",
       "empty": "This chart has no series.",
-      "projected": "Dashed: projection."
+      "projected": "Dashed: projection.",
+      "now": "Current",
+      "difference": "Difference",
+      "projection": "Projection",
+      "total": "total",
+      "headline": "{name}, {when}",
+      "against": {
+        "previous_period": "previous",
+        "previous_year": "previous year",
+        "other": "comparison"
+      },
+      "inPoints": "{name} (pp)",
+      "drawContrast": "{name}: draw its line",
+      "begins": "Starts at {value}",
+      "measures": "Choose which line is shown",
+      "figures": "Figures of {series}",
+      "open": "Period still in progress: some data is missing.",
+      "partial": "Compared only where both have data.",
+      "rank": "{kind, select, highest {Highest of {count}} lowest {Lowest of {count}} other {{place, selectordinal, one {#st} two {#nd} few {#rd} other {#th}} highest of {count}}}"
     },
     "barChart": {
       "label": "Bar chart of {series}",
@@ -3355,8 +3373,13 @@
       "noPeriod": "To compare, this chart needs figures and a dataset with a period parameter.",
       "automatic": "Automatic",
       "remove": "Remove",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
       "incomplete": "It is drawn once you fill in: {fields}.",
+      "height": "Height",
+      "rows": "{count, plural, one {# row} other {# rows}}",
       "codeOnly": "This widget is still configured in the code.",
+      "restInCode": "This is still changed in the code: {options}.",
       "seeCode": "See its code",
       "notReadable": "The data of this chart are not among those you can use, so they cannot be changed here. The rest can."
     }

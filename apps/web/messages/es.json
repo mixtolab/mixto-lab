@@ -2691,7 +2691,25 @@
     "lineChart": {
       "label": "Gráfico de líneas de {series}",
       "empty": "Este gráfico no tiene series.",
-      "projected": "Punteada: proyección."
+      "projected": "Punteada: proyección.",
+      "now": "Actual",
+      "difference": "Diferencia",
+      "projection": "Proyección",
+      "total": "total",
+      "headline": "{name}, {when}",
+      "against": {
+        "previous_period": "anterior",
+        "previous_year": "año anterior",
+        "other": "comparación"
+      },
+      "inPoints": "{name} (pp)",
+      "drawContrast": "{name}: dibujar su línea",
+      "begins": "Empieza en {value}",
+      "measures": "Elegir qué línea se ve",
+      "figures": "Cifras de {series}",
+      "open": "Período en curso: aún faltan datos.",
+      "partial": "Se compara solo donde hay ambos datos.",
+      "rank": "{kind, select, highest {El más alto de {count}} lowest {El más bajo de {count}} other {{place}.º más alto de {count}}}"
     },
     "barChart": {
       "label": "Gráfico de barras de {series}",
@@ -3355,8 +3373,13 @@
       "noPeriod": "Para comparar, este gráfico necesita cifras y un dataset con un parámetro de período.",
       "automatic": "Automático",
       "remove": "Quitar",
+      "moveUp": "Subir",
+      "moveDown": "Bajar",
       "incomplete": "Se dibuja cuando completes: {fields}.",
+      "height": "Alto",
+      "rows": "{count, plural, one {# fila} other {# filas}}",
       "codeOnly": "Este widget todavía se configura en el código.",
+      "restInCode": "Esto todavía se cambia en el código: {options}.",
       "seeCode": "Ver su código",
       "notReadable": "Los datos de este gráfico no están entre los que puedes usar, así que aquí no se pueden cambiar. Lo demás sí."
     }

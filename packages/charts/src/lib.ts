@@ -35,6 +35,7 @@ import {
   init,
   PRIORITY,
   registerLocale,
+  registerUpdateLifecycle,
   registerVisual,
   use,
 } from "echarts/core";
@@ -42,6 +43,7 @@ import { LabelLayout } from "echarts/features";
 import langES from "echarts/i18n/langES-obj.js";
 import { CanvasRenderer } from "echarts/renderers";
 import { type BarShapeModels, roundBarEnds } from "./bar-shape";
+import { type CurveModels, type CurveViews, curveLines } from "./line-curve";
 import { type LineAreaModels, type LineEndModels, showLineEnds, softenLineAreas } from "./line-end";
 import { keepLineColors, type LineModels } from "./line-highlight";
 import {
@@ -131,16 +133,27 @@ registerVisual(PRIORITY.VISUAL.ARIA + 1, (models: unknown) =>
   restoreSpokenValues(models as SpokenModels),
 );
 
+// Once the pieces of the lines are there and before they are painted.
+registerUpdateLifecycle("series:afterupdate", (models: unknown, views: unknown) =>
+  curveLines(models as CurveModels<unknown>, views as CurveViews<unknown>),
+);
+
 /** How wide a text is with that font (`"12px Geist"`), measured as the drawing measures it. */
 const textWidth = (text: string, font: string): number => format.getTextRect(text, font).width;
 
 type Point = InstanceType<typeof graphic.Circle>;
+/** Something the layer puts on a chart by itself. */
+export type Loose =
+  | Point
+  | InstanceType<typeof graphic.Line>
+  | InstanceType<typeof graphic.Rect>
+  | InstanceType<typeof graphic.Text>;
 type Moves = Parameters<Point["animateTo"]>[1];
 
 /** Where the layer draws something of its own over a chart. */
 export interface Drawing {
-  add(point: Point): void;
-  remove(point: Point): void;
+  add(piece: Loose): void;
+  remove(piece: Loose): void;
   readonly storage: { getDisplayList(): readonly DrawnPiece[] };
 }
 
@@ -162,4 +175,36 @@ const cssEasing = (easing: string) => easing as NonNullable<NonNullable<Moves>["
 const dot = (radius: number, style: Readonly<Record<string, unknown>>) =>
   new graphic.Circle({ shape: { cx: 0, cy: 0, r: radius }, style, silent: true, z: 10 });
 
-export { cssEasing, dot, drawingOf, env, init, textWidth, use };
+type Look = Readonly<Record<string, unknown>>;
+interface Level {
+  readonly from: number;
+  readonly to: number;
+  readonly y: number;
+}
+
+/** A stretch of a line without slope, with the look of that line. */
+const level = ({ from, to, y }: Level, style: Look, z: number): Loose =>
+  new graphic.Line({ shape: { x1: from, y1: y, x2: to, y2: y }, style, silent: true, z, z2: 10 });
+
+/** What is filled between a level stretch and `floor`. */
+const under = ({ from, to, y, floor }: Level & { floor: number }, style: Look, z: number): Loose =>
+  new graphic.Rect({
+    shape: { x: from, y: Math.min(y, floor), width: to - from, height: Math.abs(floor - y) },
+    style,
+    silent: true,
+    z,
+    z2: 0,
+  });
+
+/** A text over everything else, with each of its lines cut with an ellipsis where it does not fit. */
+const words = (
+  text: string,
+  { width, ...style }: Look & { readonly x: number; readonly y: number; readonly width: number },
+): Loose =>
+  new graphic.Text({
+    style: { ...style, text, width, overflow: "truncate", ellipsis: "…", lineWidth: 3 },
+    silent: true,
+    z: 9,
+  });
+
+export { cssEasing, dot, drawingOf, env, init, level, textWidth, under, use, words };

@@ -2,16 +2,20 @@
 import type { PanelValueControl } from "@mixto/widgets";
 import { describe, expect, it } from "vitest";
 import {
+  canMoveSeries,
   comparedPeriod,
   comparisonOf,
   convert,
   fieldsOf,
+  heightOf,
   modelChoiceOf,
+  moveSeries,
   nextField,
   placeValue,
   removeSeries,
   setComparison,
   setField,
+  setHeight,
   setModelField,
   setOption,
   setPlaceValue,
@@ -71,7 +75,7 @@ const DATASET: EditorDataset = {
   parameters: [period],
 };
 
-const names = { label: name, valueLabels: {}, when: null };
+const names = { label: name, valueLabels: {}, when: [], gray: null, empty: null };
 const text: PanelValueControl = { kind: "text", required: false, maximum: 60, fallback: "" };
 const color: PanelValueControl = {
   kind: "choice",
@@ -130,6 +134,67 @@ const dataOf = (document: DocumentObject) =>
     params: unknown;
     compare?: unknown;
   };
+
+describe("how tall a widget is", () => {
+  type Box = readonly [x: number, y: number, w: number, h: number];
+  const boxOf = ([x, y, w, h]: Box) => ({ x, y, w, h });
+  /** A page with these boxes, the same on every screen; `inside`, those that go in a container. */
+  const placed = (boxes: Record<string, Box>, inside: readonly string[] = []): DocumentObject => ({
+    title: "Station",
+    widgets: Object.entries(boxes).map(([id, box]) => ({
+      id,
+      type: "lines",
+      layout: {
+        ...Object.fromEntries(["phone", "tablet", "desktop"].map((one) => [one, boxOf(box)])),
+        ...(inside.includes(id) && { parent: { widget: "tabs", area: "one" } }),
+      },
+    })),
+  });
+  const boxesOf = (document: DocumentObject, screen = "desktop") =>
+    Object.fromEntries(
+      (document.widgets as { id: string; layout: Record<string, unknown> }[]).map((one) => {
+        const { x, y, w, h } = one.layout[screen] as { x: number; y: number; w: number; h: number };
+        return [one.id, [x, y, w, h]];
+      }),
+    );
+  const rows = { a: [0, 0, 6, 4], b: [6, 0, 6, 4], c: [0, 4, 12, 3], d: [0, 8, 12, 3] } as const;
+
+  it("changes with its row, and what is under it moves by as much on every screen", () => {
+    const before = placed(rows);
+    const taller = setHeight(before, "a", 6);
+    for (const screen of ["phone", "tablet", "desktop"]) {
+      expect(boxesOf(taller, screen)).toEqual({
+        a: [0, 0, 6, 6],
+        b: [6, 0, 6, 6],
+        c: [0, 6, 12, 3],
+        // The gap someone left stays.
+        d: [0, 10, 12, 3],
+      });
+    }
+    expect(setHeight(taller, "b", 4)).toEqual(before);
+    expect(heightOf(widgetIn(taller, "a") ?? {})).toBe(6);
+  });
+
+  it("never puts one over another that is at its side and reaches lower", () => {
+    const before = placed({ a: [0, 0, 6, 4], tall: [6, 0, 6, 5], c: [0, 5, 12, 3] });
+    expect(boxesOf(setHeight(before, "a", 3))).toEqual({
+      a: [0, 0, 6, 3],
+      tall: [6, 0, 6, 5],
+      c: [0, 5, 12, 3],
+    });
+  });
+
+  it("only moves those of its own grid, and leaves alone one without a layout", () => {
+    const inside = placed({ tabs: [0, 0, 12, 6], a: [0, 0, 12, 4], c: [0, 4, 12, 3] }, ["a", "c"]);
+    expect(boxesOf(setHeight(inside, "a", 5))).toEqual({
+      tabs: [0, 0, 12, 6],
+      a: [0, 0, 12, 5],
+      c: [0, 5, 12, 3],
+    });
+    expect(setHeight(page(), "chart", 5)).toEqual(page());
+    expect(heightOf(chart(page()))).toBeNull();
+  });
+});
 
 describe("the title and the options", () => {
   it("change that widget and leave the document they receive as it was", () => {
@@ -313,6 +378,54 @@ describe("taking out a line", () => {
     expect(dataOf(next).slots).toEqual({ axis: ["day"], values: ["min_temperature"] });
     expect(dataOf(next).shape.measures).toEqual([measures[0]]);
     expect(chart(next).options).toEqual({});
+  });
+});
+
+describe("moving a line", () => {
+  const notes = [{ series: 0 }, { series: 1 }, { series: 2 }];
+  const three = (slots: object = {}) =>
+    page({
+      data: {
+        ...dataOf(page()),
+        slots: { axis: ["day"], values: ["low", "high", "goal"], ...slots },
+      },
+      options: { names: ["", "Highest"], colors: ["chart2"], notes },
+    });
+
+  it("takes with it all that is its own, and what named it goes on naming it", () => {
+    const next = moveSeries(three(), "chart", SERIES, 0, 2);
+    expect(dataOf(next).slots).toEqual({ axis: ["day"], values: ["high", "goal", "low"] });
+    expect(chart(next).options).toEqual({
+      names: ["Highest"],
+      colors: ["auto", "auto", "chart2"],
+      notes: [{ series: 2 }, { series: 0 }, { series: 1 }],
+    });
+    expect(moveSeries(next, "chart", SERIES, 2, 0)).toEqual(three());
+  });
+
+  it("takes the projection that goes with it, if each one has its own", () => {
+    const paired = three({ projection: ["a", "b", "c"] });
+    const next = moveSeries(paired, "chart", SERIES, 1, 0);
+    expect(dataOf(next).slots).toMatchObject({
+      values: ["high", "low", "goal"],
+      projection: ["b", "a", "c"],
+    });
+    // With one missing, moving would give the projection of a line to another.
+    const short = three({ projection: ["a"] });
+    expect(moveSeries(short, "chart", SERIES, 1, 0)).toEqual(short);
+    expect(canMoveSeries(chart(short), SERIES)).toBe(false);
+    expect(canMoveSeries(chart(paired), SERIES)).toBe(true);
+  });
+
+  it("does nothing out of the list", () => {
+    for (const [from, to] of [
+      [0, 3],
+      [0, -1],
+      [3, 0],
+      [1, 1],
+    ] as const) {
+      expect(moveSeries(three(), "chart", SERIES, from, to)).toEqual(three());
+    }
   });
 });
 

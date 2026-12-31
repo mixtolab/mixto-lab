@@ -12,7 +12,9 @@ import {
   TIME_STYLES,
   VALUE_FORMAT_KINDS,
 } from "@mixto/core";
-import { type DeclaredTones, drawDeclared } from "./declared";
+import { inColumns, type PlotColumns } from "./columns";
+import { AREA_STRENGTHS, type DeclaredTones, drawDeclared, LINE_WEIGHTS } from "./declared";
+import { marginsProblem } from "./margins";
 import { isRow } from "./pick";
 import { checkTimeAxes } from "./time-axis";
 import { bindValues, type ChartValues } from "./value-format";
@@ -77,7 +79,7 @@ const DECLARATION = /^(?:(?:xAxis|yAxis|visualMap)(?:\[\d+\])?|series\[\d+\])\.v
 const PALETTE_PLACE = /^series\[\d+\]\.palettePlace$/;
 /** What a series declares with a yes or a no, and `declared.ts` draws (ADR 0194). */
 const FLAG =
-  /^series\[\d+\]\.(?:projected|compared|muted|goalLine|bySign|lastValue|spacer|shareStack|markArea\.filled)$/;
+  /^series\[\d+\]\.(?:projected|compared|muted|goalLine|bySign|lastValue|dashed|everyPoint|spacer|shareStack|markArea\.filled)$/;
 const FLAG_KEYS = new Set([
   "projected",
   "compared",
@@ -85,6 +87,8 @@ const FLAG_KEYS = new Set([
   "goalLine",
   "bySign",
   "lastValue",
+  "dashed",
+  "everyPoint",
   "spacer",
   "shareStack",
   "filled",
@@ -118,6 +122,14 @@ const LABEL_SHOWS_BY_TYPE: Partial<Record<ChartSeriesType, readonly LabelShows[]
 export const MARK_VALUE_IS = ["entered", "computed"] as const;
 export type MarkValueIs = (typeof MARK_VALUE_IS)[number];
 const MARK_VALUE_IS_PATH = /^series\[\d+\]\.(?:markLine|markPoint)\.data\[\d+\]\.valueIs$/;
+/** What a line chooses from a closed list of the layer (ADR 0339). */
+const LINE_CHOICE = /^series\[\d+\]\.(?:weight|areaStrength)$/;
+const LINE_CHOICES: Readonly<Record<string, readonly string[]>> = {
+  weight: Object.keys(LINE_WEIGHTS),
+  areaStrength: Object.keys(AREA_STRENGTHS),
+};
+/** The name a line says on its first stretch, in a plot with columns (`columns.ts`). */
+const LEAD_NAME_PATH = /^series\[\d+\]\.leadName$/;
 /**
  * The row of a piece of data (`pick.ts`, ADR 0205): it goes on a data item of a series, also on a
  * node, a flow or a child of a tree.
@@ -270,10 +282,23 @@ function walk(value: unknown, path: string, depth: number): void {
       if (!FLAG.test(here)) {
         throw new ChartOptionError(
           here,
-          "goes on a series (projected, compared, muted, goalLine, bySign, lastValue, spacer, shareStack) or on its markArea",
+          "goes on a series (projected, compared, muted, goalLine, bySign, lastValue, dashed, everyPoint, spacer, shareStack) or on its markArea",
         );
       }
       if (typeof inner !== "boolean") throw new ChartOptionError(here, "is true or false");
+      continue;
+    }
+    if (key === "leadName") {
+      if (!LEAD_NAME_PATH.test(here)) throw new ChartOptionError(here, "goes on a series");
+      if (typeof inner !== "string") throw new ChartOptionError(here, "is a text");
+      continue;
+    }
+    const choices = Object.hasOwn(LINE_CHOICES, key) ? LINE_CHOICES[key] : undefined;
+    if (choices) {
+      if (!LINE_CHOICE.test(here)) throw new ChartOptionError(here, "goes on a series");
+      if (!among(choices, inner)) {
+        throw new ChartOptionError(here, `is one of ${choices.join(", ")}`);
+      }
       continue;
     }
     if (key === "palettePlace") {
@@ -334,6 +359,8 @@ export function checkChartOption(option: ChartOption): void {
   for (const [index, series] of option.series.entries()) checkDeclared(series, `series[${index}]`);
   checkStacks(option);
   checkTimeAxes(option);
+  checkColumns(option);
+  checkMargins(option);
 }
 
 type Series = ChartOption["series"][number];
@@ -491,6 +518,38 @@ function checkStacks(option: ChartOption): void {
   }
 }
 
+const isRoom = (value: unknown) =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0;
+
+function checkMargins({ margins }: ChartOption): void {
+  const problem = margins === undefined ? null : marginsProblem(margins);
+  if (problem !== null) throw new ChartOptionError("margins", problem);
+}
+
+/**
+ * A plot that shares its columns with a table has one column per category, all as wide: one axis of
+ * categories at the bottom and one of values, with lines or bars.
+ */
+function checkColumns(option: ChartOption): void {
+  const { columns } = option;
+  if (columns === undefined) return;
+  if (!isRecord(columns) || !isRoom(columns.start) || !isRoom(columns.inset)) {
+    throw new ChartOptionError("columns", "says its room in pixels: start and inset");
+  }
+  if (columns.scale !== undefined && typeof columns.scale !== "boolean") {
+    throw new ChartOptionError("columns.scale", "is true or false");
+  }
+  if (columns.begins !== undefined && typeof columns.begins !== "string") {
+    throw new ChartOptionError("columns.begins", "is a text with {value} in it");
+  }
+  if (!isRecord(option.xAxis) || option.xAxis.type !== "category" || !isRecord(option.yAxis)) {
+    throw new ChartOptionError("columns", "takes one category axis and one value axis");
+  }
+  if (option.series.some(({ type }) => type !== "line" && type !== "bar")) {
+    throw new ChartOptionError("columns", "takes lines and bars");
+  }
+}
+
 /** The category name and those of the five values of a box, from minimum to maximum. */
 const BOX_NAMES = 6;
 
@@ -505,8 +564,17 @@ function checkDeclared(series: Series, path: string): void {
   if (series.compared === true && (series.type !== "line" || series.projected === true)) {
     throw new ChartOptionError(`${path}.compared`, "only a line that is not a projection");
   }
-  for (const flag of ["muted", "goalLine", "lastValue"] as const) {
-    if (series[flag] === true && series.type !== "line") {
+  for (const flag of [
+    "muted",
+    "goalLine",
+    "lastValue",
+    "leadName",
+    "weight",
+    "dashed",
+    "everyPoint",
+    "areaStrength",
+  ] as const) {
+    if (series[flag] !== undefined && series[flag] !== false && series.type !== "line") {
       throw new ChartOptionError(`${path}.${flag}`, "only a line takes this");
     }
   }
@@ -585,13 +653,17 @@ export function drawableOption(
   tones?: DeclaredTones,
 ): Record<string, unknown> {
   checkChartOption(option);
-  const written = bindValues(option, values);
+  const { columns, margins: _byTheBox, ...plain } = option;
+  const written = bindValues(plain as ChartOption, values);
   // In each series and not only in the whole option: a line brings a pace of its own from the
   // library, which beats that of the option. Before what the series says, which may set its own.
   const pace =
     typeof motion === "object"
       ? { animationDuration: motion.duration, animationEasing: motion.easing }
       : {};
+  // With its figures in columns, what it is compared with is read and not only felt: it goes in the
+  // gray of what is written, which is seen over the fill.
+  const drawn = tones && columns !== undefined ? { ...tones, muted: tones.guide } : tones;
   const [categories] = [written.yAxis].flat() as unknown[];
   const sideways = isRecord(categories) && categories.type === "category";
   const bound: Record<string, unknown> & { series: Record<string, unknown>[] } = {
@@ -599,12 +671,16 @@ export function drawableOption(
     ...written,
     series: (written.series as Record<string, unknown>[]).map((one) => ({
       ...pace,
-      ...drawDeclared(one, tones, sideways),
+      ...drawDeclared(one, drawn, sideways),
     })),
   };
-  const tooltip = bound.tooltip as Record<string, unknown> | undefined;
+  const placed =
+    columns === undefined || !tones
+      ? bound
+      : (inColumns(bound, columns as PlotColumns, tones.ground) as typeof bound);
+  const tooltip = placed.tooltip as Record<string, unknown> | undefined;
   return {
-    ...bound,
+    ...placed,
     // Between one value and another of the summary goes a semicolon: the comma is the decimal of
     // many languages.
     aria: { enabled: true, label: { data: { separator: { middle: "; " } } } },
@@ -614,7 +690,7 @@ export function drawableOption(
       ? {}
       : {
           animation: false,
-          series: bound.series.map((series) => ({
+          series: placed.series.map((series) => ({
             ...series,
             animation: false,
           })),

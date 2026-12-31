@@ -16,6 +16,7 @@
     "./check-menu": "./src/check-menu.tsx",
     "./choice-group": "./src/choice-group.tsx",
     "./choices": "./src/choices.ts",
+    "./columns": "./src/columns.ts",
     "./comparison-note": "./src/comparison-note.tsx",
     "./comparison-schema": "./src/comparison-schema.ts",
     "./control": "./src/control.ts",
@@ -38,6 +39,7 @@
     "./series": "./src/series.ts",
     "./series-schema": "./src/series-schema.ts",
     "./spark": "./src/spark.ts",
+    "./plot-columns": "./src/plot-columns.tsx",
     "./sparkline": "./src/sparkline.tsx",
     "./tint": "./src/tint.tsx"
   },

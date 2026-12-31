@@ -25,6 +25,48 @@ export function paletteFill(index: number): string {
   return PALETTE_FILLS[index % PALETTE_FILLS.length] ?? PALETTE_FILLS[0];
 }
 
+const accentAt = (index: number): Accent => ACCENTS[index % ACCENTS.length] ?? ACCENTS[0];
+
+/** The same colors in the stroke of a dashed line. */
+const PALETTE_BORDERS = [
+  "border-chart-1",
+  "border-chart-2",
+  "border-chart-3",
+  "border-chart-4",
+  "border-chart-5",
+  "border-chart-6",
+] as const;
+
+/** The two grays of a line: what is compared against and a goal (ADR 0296). */
+const GRAY_FILLS = { muted: "bg-chart-muted", guide: "bg-chart-guide" } as const;
+const GRAY_BORDERS = { muted: "border-chart-muted", guide: "border-chart-guide" } as const;
+
+/**
+ * A sample of a line, drawn as the layer draws it: with its color, in the gray of what is compared
+ * against, or dashed. A dashed one is longer: in less, a browser draws a single stroke.
+ */
+export function lineSample({
+  tone,
+  color,
+  dashed = tone === "target",
+  inColumns = false,
+}: {
+  readonly tone?: SeriesTone | undefined;
+  /** Without one, the gray of its tone. */
+  readonly color?: Accent | undefined;
+  readonly dashed?: boolean | undefined;
+  /** Its plot shares its columns with its figures: there the layer writes every gray darker. */
+  readonly inColumns?: boolean;
+}): string {
+  const place = color === undefined || tone === "muted" ? null : ACCENTS.indexOf(color);
+  const gray = tone === "target" || inColumns ? "guide" : "muted";
+  if (dashed) {
+    const stroke = place === null ? GRAY_BORDERS[gray] : PALETTE_BORDERS[place];
+    return `w-5 shrink-0 border-t-thick border-dashed ${stroke}`;
+  }
+  return `h-0.5 w-3 shrink-0 rounded-pill ${place === null ? GRAY_FILLS[gray] : paletteFill(place)}`;
+}
+
 /**
  * `details` goes with each name with what the widget wants to say of that part (its value, its
  * share of the total), in the same order; `null` or nothing, only the name. With `list` one part
@@ -36,6 +78,7 @@ export function ChartLegend({
   list = false,
   lines,
   colors = [],
+  inColumns = false,
   arrivals,
 }: {
   names: readonly string[];
@@ -45,6 +88,8 @@ export function ChartLegend({
   lines?: readonly (SeriesTone | undefined)[];
   /** The color each one asked for, in the same order; `undefined`, that of its place (ADR 0329). */
   colors?: readonly (Accent | undefined)[];
+  /** For lines: their plot shares its columns with their figures (`lineSample`). */
+  inColumns?: boolean;
   /** Where the drawing gets to each part, from 0 to 1: its line arrives with it (ADR 0305). */
   arrivals?: readonly number[];
 }) {
@@ -56,14 +101,12 @@ export function ChartLegend({
     seen.set(name, times + 1);
     const detail = details[index] ?? null;
     const tone = lines?.[index];
-    const color = colors[index];
-    const fill = paletteFill(color === undefined ? index : ACCENTS.indexOf(color));
+    // Without a color of its own, that of its place: only a goal goes without any.
+    const color = colors[index] ?? (tone === undefined ? accentAt(index) : undefined);
     const swatch =
       lines === undefined
-        ? `size-2 shrink-0 rounded-pill ${fill}`
-        : tone === "target"
-          ? "w-3 shrink-0 border-t-thick border-dashed border-chart-guide"
-          : `h-0.5 w-3 shrink-0 rounded-pill ${tone === "muted" ? "bg-chart-muted" : fill}`;
+        ? `size-2 shrink-0 rounded-pill ${paletteFill(ACCENTS.indexOf(color ?? accentAt(index)))}`
+        : lineSample({ tone, color, inColumns });
     return { key: `${name}\u0000${times}`, name, detail, swatch, at: arrivals?.[index] };
   });
   return (

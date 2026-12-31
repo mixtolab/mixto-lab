@@ -420,6 +420,8 @@ export function PageEditor({
     return convert(document, selected, converted);
   }, [document, selected, chosen, chosenType, drawn, savedDocument]);
   const configuring = view === "preview" && selected !== null && configurable !== null;
+  /** How it goes on the page: only a card and a container take the rows they are given. */
+  const frame = drawn?.view.widgets.find((widget) => widget.id === selected)?.frame;
 
   const closeSettings = useCallback(() => {
     setSelected(null);
@@ -748,6 +750,7 @@ export function PageEditor({
               datasets={sources.datasets}
               models={models}
               formatLocale={formatLocale}
+              sized={frame === "card" || frame === "plain"}
               onChange={(next, about) =>
                 edit(writeDocument(next), about === undefined ? null : `${selected}:${about}`)
               }

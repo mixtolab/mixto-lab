@@ -7,7 +7,7 @@
  * value of a parameter. That way «Este mes» is the same for everyone, wherever they look from.
  */
 import type { PageVariableValue } from "@mixto/core";
-import { calendarWriter } from "@mixto/core/format";
+import { periodWriter, rangeWriter } from "@mixto/core/format";
 import { addDays, addMonths, isDay, monthStart, weekNumber, weekStartOf } from "@mixto/ui";
 import type { WidgetColumn, WidgetVariable } from "@mixto/widgets";
 import { sameValue } from "./control";
@@ -176,22 +176,24 @@ export function periodSummary(
   if (range?.kind !== "fixed" || !isDay(from) || !isDay(to) || from > to) {
     return { title: rangeText(value, t, write), detail: null };
   }
-  const writer = calendarWriter(calendar.locale);
   const thisYear = calendar.today?.slice(0, 4);
   const endYear = to.slice(0, 4);
   const withYear = from.slice(0, 4) !== endYear || (thisYear !== undefined && thisYear !== endYear);
-  const dates = writer.range(from, to, withYear);
+  const dates = rangeWriter(calendar.locale)(from, to, withYear);
   if (from === weekStartOf(from, calendar.weekStart) && to === addDays(from, 6)) {
     return {
       title: t("range.week", { week: weekNumber(from, calendar.weekStart) }),
       detail: dates,
     };
   }
+  /** Its name, which is that of all its days. */
+  const named = (parts: Intl.DateTimeFormatOptions) =>
+    periodWriter(calendar.locale, parts)(from, from);
   if (from === monthStart(from) && to === addDays(addMonths(from, 1), -1)) {
-    return { title: writer.month(from), detail: null };
+    return { title: named({ month: "long", year: "numeric" }), detail: null };
   }
   if (from.endsWith("-01-01") && to === `${from.slice(0, 4)}-12-31`) {
-    return { title: writer.year(from), detail: null };
+    return { title: named({ year: "numeric" }), detail: null };
   }
   return { title: dates, detail: null };
 }

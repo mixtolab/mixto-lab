@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { PageWidget } from "@mixto/core";
-import { checkWidgetContract } from "@mixto/widgets";
+import { checkWidgetContract, type WidgetExample } from "@mixto/widgets";
 import { describe, expect, it } from "vitest";
 import { widget } from "./index";
 
@@ -8,7 +8,7 @@ const frozenOf = (version: number): unknown =>
   JSON.parse(
     readFileSync(new URL(`../schemas/kpi-card.v${version}.json`, import.meta.url), "utf8"),
   );
-const frozen = { 1: frozenOf(1), 2: frozenOf(2), 3: frozenOf(3) };
+const frozen = { 1: frozenOf(1), 2: frozenOf(2), 3: frozenOf(3), 4: frozenOf(4) };
 
 type Data = NonNullable<PageWidget["data"]>;
 type Examples = Parameters<typeof checkWidgetContract>[1]["examples"];
@@ -21,9 +21,8 @@ const data: Data = {
 };
 
 /** Version 3 (ADR 0264): the same examples of 2, and one that compares with another period. */
-const withComparison = (examples: Examples): Examples => ({
-  ...examples,
-  3: {
+const withComparison = (examples: Examples): Examples => {
+  const three: Record<string, WidgetExample> = {
     ...examples[2],
     compared: {
       parts: {
@@ -31,8 +30,23 @@ const withComparison = (examples: Examples): Examples => ({
         data: { ...data, compare: { against: { kind: "previous_period" } } },
       },
     },
-  },
-});
+  };
+  // Version 4 (ADR 0339) keeps the sparkline of those straight, and brings one that curves.
+  return {
+    ...examples,
+    3: three,
+    4: { ...straight(three), curved: { parts: { options: { smooth: true }, data } } },
+  };
+};
+
+/** What the conversion to 4 does with an example: the lines, straight as they were. */
+const straight = (all: Readonly<Record<string, WidgetExample>>): Record<string, WidgetExample> =>
+  Object.fromEntries(
+    Object.entries(all).map(([name, { parts, ...rest }]) => [
+      name,
+      { ...rest, parts: { ...parts, options: { smooth: false, ...(parts.options as object) } } },
+    ]),
+  );
 
 describe("kpi-card", () => {
   it("pasa la suite del contrato de widget", async () => {

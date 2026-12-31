@@ -109,6 +109,16 @@ describe("a panel and its type", () => {
     ).toEqual(["misfit sections/1/options/0"]);
   });
 
+  it("say what is still in the code, only of what no control can change", () => {
+    // A reference has no control, and a list by field has no place without its fields.
+    expect(misfits({ code: ["source"] }, ["legend"])).toEqual([]);
+    expect(misfits({ series: undefined, code: ["names", "strokes"] })).toEqual([]);
+    // What a control can change, what is somewhere else and what does not exist are not.
+    expect(misfits({ code: ["legend"] }, ["source"])).toEqual(["misfit code/0"]);
+    expect(misfits({ code: ["names"] })).toEqual(["misfit code/0"]);
+    expect(misfits({ code: ["nothing"] })).toEqual(["misfit code/0"]);
+  });
+
   it("do not fit if a list by place goes alone, or something else goes by place", () => {
     const series = panel.series && { ...panel.series, options: ["names", "fill"] };
     const sections = [{ label, options: ["strokes", "decimals", "note", "goals", "goal"] }];
@@ -130,6 +140,8 @@ describe("a panel and its type", () => {
       "misfit series/paired/0",
       "misfit series/places/0",
     ]);
+    expect(misfits({ empty: { note: label } })).toEqual([]);
+    expect(misfits({ empty: { logo: label } })).toEqual(["misfit empty/logo"]);
     expect(misfits({ labels: { logo: label }, slotValues: { note: "bars" } })).toEqual([
       "misfit labels/logo",
       "misfit slotValues/note",
@@ -138,9 +150,52 @@ describe("a panel and its type", () => {
       { "goals.*.value": { option: "goals.*.kind", is: "median" } },
       { "goals.*.value": { option: "fill", is: "none" } },
       { note: { option: "legend", is: "true" } },
+      { note: { option: "fill", is: ["soft", "thick"] } },
+      { note: { option: "decimals", is: true } },
+      { note: { option: "fill", is: null } },
+      { "goals.*.label": { option: "goals.*.value", is: null } },
+      {
+        note: [
+          { option: "legend", is: true },
+          { option: "fill", is: "thick" },
+        ],
+      },
       { logo: { option: "fill", is: "none" } },
     ]) {
       expect(misfits({ when })).toHaveLength(1);
     }
+  });
+
+  it("fit with a condition that several values meet, or a yes or a no", () => {
+    for (const when of [
+      { note: { option: "fill", is: ["none", "soft"] } },
+      { note: { option: "legend", is: false } },
+      // A number left empty, and two conditions at once.
+      { note: { option: "decimals", is: null } },
+      {
+        note: [
+          { option: "legend", is: true },
+          { option: "decimals", is: null },
+        ],
+      },
+    ]) {
+      expect(misfits({ when })).toEqual([]);
+    }
+  });
+
+  it("take what is only of a comparison beside it, and each option only once", () => {
+    const sections = [{ label, options: ["fill", "decimals", "goals", "goal"] }];
+    expect(misfits({ sections, compared: ["note"] })).toEqual([]);
+    expect(misfits({ compared: ["note"] })).toEqual(["misfit sections/0/options/2"]);
+    expect(misfits({ sections, compared: ["note", "strokes"] })).toEqual(["misfit compared/1"]);
+  });
+
+  it("say which color is a gray on its own, always or while another option is so", () => {
+    expect(misfits({ gray: { fill: null } })).toEqual([]);
+    expect(misfits({ gray: { names: { option: "strokes", is: "gray" } } })).toEqual([]);
+    expect(misfits({ gray: { logo: null } })).toEqual(["misfit gray/logo"]);
+    expect(misfits({ gray: { names: { option: "strokes", is: "dotted" } } })).toEqual([
+      "misfit gray/names",
+    ]);
   });
 });

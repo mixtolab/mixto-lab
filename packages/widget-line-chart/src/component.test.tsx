@@ -8,10 +8,19 @@ import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import LineChart, { linePlan } from "./component";
-import { readOptions } from "./options";
+import LineChart, { linePlan, planWith } from "./component";
+import { readOptions as readAny } from "./options";
 
 type Language = "es" | "en";
+
+/**
+ * The line with its figures on an axis, as it was before version 6 (ADR 0339): what is tried here
+ * is how it is drawn. In columns nothing is drawn until the box is measured, and `figures.test.ts`
+ * tries what each column says.
+ */
+const ON_AN_AXIS = { area: "none", axisStart: "values", figures: "axis", headline: "none" };
+const onAnAxis = (options: unknown) => ({ ...ON_AN_AXIS, ...(options as object) });
+const readOptions = (options: unknown) => readAny(onAnAxis(options));
 
 /** The app texts, the same a person sees: none is copied here. */
 const messages = (language: Language): Record<string, unknown> =>
@@ -51,7 +60,7 @@ function render(
   const props: WidgetViewProps<ReactNode> = {
     id: "a",
     type: "line-chart",
-    options,
+    options: onAnAxis(options),
     data,
     locale: language,
     format: {
@@ -221,6 +230,34 @@ describe("las marcas de la línea (ADR 0194, punto 4)", () => {
   });
 });
 
+describe("a line looked at on its own (version 6, ADR 0339)", () => {
+  const note = (series: number) => ({ label: `N${series}`, at: "2026-03-02", series });
+  const plan = linePlan(main(true), readOptions({ annotations: [note(0), note(1)] }));
+  const second = plan.series.filter((part) => part.position === 1);
+
+  it("keeps its own annotations, over itself, and leaves those of the others", () => {
+    expect(planWith(plan, second).marks.annotations).toEqual([{ ...note(1), series: 0 }]);
+    expect(planWith(plan, plan.series).marks.annotations).toEqual([note(0), note(1)]);
+  });
+
+  it("sums up what is seen with its dates, and offers the others with their figure", () => {
+    const problems: string[] = [];
+    const chosen = { headline: "total", measures: "single" };
+    const html = render("es", { main: main(false), extra: {} }, chosen, problems);
+    expect(problems).toEqual([]);
+    expect(plain(html)).toContain("venta, 2 mar 20 ");
+    expect([...html.matchAll(/aria-pressed="(\w+)"/g)].map(([, on]) => on)).toEqual([
+      "true",
+      "false",
+    ]);
+  });
+
+  it("draws nothing before knowing whether the figures fit", () => {
+    const html = render("es", { main: main(false), extra: {} }, { figures: "columns" });
+    expect(html).not.toContain("aria-label");
+  });
+});
+
 describe("how each line is told apart (version 3, ADR 0296)", () => {
   const options = { area: "filled", styles: ["solid", "muted"] };
   const drawn = (given: unknown) => {
@@ -244,7 +281,7 @@ describe("how each line is told apart (version 3, ADR 0296)", () => {
 
   it("fits the axis to the data unless it is asked to start at zero, or stacked", () => {
     expect(drawn({}).yAxis.scale).toBe(true);
-    expect(drawn({ fromZero: true }).yAxis.scale).toBeUndefined();
+    expect(drawn({ axisStart: "zero" }).yAxis.scale).toBeUndefined();
     expect(drawn({ area: "stacked" }).yAxis.scale).toBeUndefined();
   });
 
@@ -256,5 +293,105 @@ describe("how each line is told apart (version 3, ADR 0296)", () => {
     expect(html).toContain("bg-chart-1");
     expect(html).toContain("bg-chart-5");
     expect(html).not.toContain("bg-chart-2");
+  });
+});
+
+describe("what whoever builds the page changes on screen (version 6, ADR 0339)", () => {
+  type Dict = Record<string, unknown>;
+  const compared: WidgetResult = {
+    ...main(false),
+    slots: { axis: ["dia"], values: ["venta"] },
+    comparison: {
+      measures: ["venta"],
+      values: [["8"], ["15"], ["9"]],
+      against: { kind: "previous_period" },
+      periods: null,
+    },
+  } as unknown as WidgetResult;
+  const drawn = (given: object, data: WidgetResult = main(false), before?: string) => {
+    const plan = linePlan(data, readOptions(given));
+    const option = seriesOption(
+      data,
+      { ...plan, series: plan.series.map((part) => ({ ...part, compared: before })) },
+      "EUR",
+    );
+    checkChartOption(option);
+    return option as unknown as { xAxis: Dict; yAxis: Dict; tooltip: Dict; series: Dict[] };
+  };
+
+  it("the axes: where they start and end, what they are called and what is seen of them", () => {
+    const { xAxis, yAxis } = drawn({
+      axisMin: 5,
+      axisMax: 50,
+      valueTitle: "Degrees",
+      categoryTitle: "Day",
+      showCategories: false,
+      gridLines: false,
+    });
+    expect(yAxis).toMatchObject({ min: 5, max: 50, name: "Degrees", splitLine: { show: false } });
+    expect(xAxis).toMatchObject({ name: "Day", axisLabel: { show: false } });
+    const untouched = drawn({});
+    for (const key of ["min", "max", "name", "splitLine", "show"]) {
+      expect(untouched.yAxis).not.toHaveProperty(key);
+    }
+    expect(untouched.xAxis).not.toHaveProperty("name");
+    expect(untouched.xAxis).not.toHaveProperty("axisLabel");
+    expect(drawn({ figures: "none" }).yAxis).toMatchObject({ show: false });
+  });
+
+  it("the lines: how thick they are, how much is filled and a point on each value", () => {
+    const [line] = drawn({
+      area: "filled",
+      thickness: "thick",
+      areaStrength: "strong",
+      showPoints: true,
+    }).series;
+    expect(line).toMatchObject({ weight: "thick", areaStrength: "strong", everyPoint: true });
+    const [plain] = drawn({ area: "filled" }).series;
+    for (const key of ["weight", "areaStrength", "everyPoint"]) {
+      expect(plain).not.toHaveProperty(key);
+    }
+  });
+
+  it("what it is compared with: its color and its stroke", () => {
+    const chosen = { comparedColor: "chart3", comparedStroke: "dashed" };
+    const [, before] = drawn(chosen, compared, "before").series;
+    expect(before).toMatchObject({ compared: true, palettePlace: 2, dashed: true });
+    const [, untouched] = drawn({}, compared, "before").series;
+    expect(untouched).not.toHaveProperty("palettePlace");
+    expect(untouched).not.toHaveProperty("dashed");
+  });
+
+  it("a dashed line may take a color, and a gray one is always gray", () => {
+    const html = (styles: string[]) =>
+      render("en", { main: main(false), extra: {} }, { styles, colors: ["chart4", "chart5"] });
+    expect(html(["target", "solid"])).toContain("border-chart-4");
+    expect(html(["muted", "solid"])).not.toContain("chart-4");
+    expect(render("en", { main: main(false), extra: {} }, { styles: ["target"] })).toContain(
+      "border-chart-guide",
+    );
+  });
+
+  it("the card: without it a click still picks the category under the pointer", () => {
+    expect(drawn({ showCard: false }).tooltip).toEqual({ trigger: "axis", showContent: false });
+    expect(drawn({}).tooltip).toEqual({ trigger: "axis" });
+  });
+
+  it("the words: what it is compared with is called as it was written", () => {
+    const html = plain(
+      render("en", { main: compared, extra: {} }, { headline: "total", comparedName: "Plan" }),
+    );
+    expect(html).toContain("Plan");
+    expect(html).not.toContain("previous");
+  });
+
+  it("the sample beside the figure is as its line: the same color and the same dashes", () => {
+    const html = (more: object) =>
+      render("en", { main: compared, extra: {} }, { headline: "total", ...more });
+    expect(html({})).toContain("bg-chart-muted");
+    expect(html({ comparedColor: "chart3" })).toContain("bg-chart-3");
+    expect(html({ comparedColor: "chart3", comparedStroke: "dashed" })).toContain(
+      "border-dashed border-chart-3",
+    );
   });
 });

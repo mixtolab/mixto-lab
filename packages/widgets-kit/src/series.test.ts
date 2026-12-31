@@ -333,6 +333,45 @@ describe("las series apiladas", () => {
   });
 });
 
+describe("a stack of lines with a missing value", () => {
+  const water = (irrigation: readonly unknown[]): SeriesData => {
+    const months = ["2026-01-01", "2026-02-01", "2026-03-01", "2026-04-01"];
+    const data = result(
+      "date",
+      months,
+      { homes: ["10", "20", "30", "40"], irrigation, industry: ["1", "2", "3", "4"] },
+      { values: ["homes", "irrigation", "industry"] },
+    );
+    const plan: SeriesPlan = {
+      axis: "axis",
+      series: partsOf(data, "values", [], { ...LINE, stack: "values", area: true }),
+      valueAxes: [{ slot: "values", form: DEFAULT_FORM }],
+      horizontal: false,
+      marks: NO_MARKS,
+    };
+    return seriesOf(seriesOption(data, plan)).map((one) => one.data) as SeriesData;
+  };
+
+  it("does not place what goes over the missing one, and still says its value", () => {
+    const [homes, irrigation, industry] = water(["5", null, "7", "8"]);
+    expect(homes?.map((point) => point.value)).toEqual([10, 20, 30, 40]);
+    expect(irrigation?.map((point) => point.value)).toEqual([5, null, 7, 8]);
+    expect(industry).toEqual([
+      { value: 1, row: 0 },
+      { value: null, said: 2, row: 1 },
+      { value: 3, row: 2 },
+      { value: 4, row: 3 },
+    ]);
+  });
+
+  it("cuts nothing where the one below had not started or was already over", () => {
+    const [, , industry] = water([null, "6", "7", null]);
+    expect(industry?.map((point) => point.value)).toEqual([1, 2, 3, 4]);
+  });
+});
+
+type SeriesData = { value: unknown; row: number; said?: number }[][];
+
 describe("series en monedas o unidades distintas (ADR 0223)", () => {
   const mixed = (second: string): WidgetResult => {
     const base = result(
@@ -494,5 +533,27 @@ describe("el clic en un widget de series (ADR 0205)", () => {
 
   it("sin interacciones en `select` no hay clic: la capa no escucha", () => {
     expect(seriesPick(null, ["venta"])).toBeUndefined();
+  });
+});
+
+describe("the curve of a line", () => {
+  const drawn = (a: readonly unknown[], b: readonly unknown[], stack: string | null) => {
+    const both = result("date", DAYS, { a, b }, { values: ["a", "b"] });
+    const series = partsOf(both, "values", [], { ...LINE, stack, area: true });
+    const option = seriesOption(both, plan({ series, smooth: true }));
+    return option.series.map((one) => "smooth" in one);
+  };
+
+  it("is there if it is asked for, also in a stack", () => {
+    expect(drawn(["1", "2", "3", "4"], ["1", "2", "3", "4"], null)).toEqual([true, true]);
+    expect(drawn(["1", "2", "3", "4"], ["1", "2", "3", "4"], "values")).toEqual([true, true]);
+    // All of them end on the same day: each one goes over the one below.
+    expect(drawn(["1", "2", "3", null], ["1", "2", "3", null], "values")).toEqual([true, true]);
+  });
+
+  it("is there also in a stack with a gap in only one of its parts: nobody asked for it straight", () => {
+    expect(drawn(["1", "2", "3", "4"], ["1", null, "3", "4"], "values")).toEqual([true, true]);
+    expect(drawn(["1", null, "3", "4"], ["1", "2", "3", "4"], "values")).toEqual([true, true]);
+    expect(drawn(["1", "2", "3", "4"], ["1", null, "3", "4"], null)).toEqual([true, true]);
   });
 });

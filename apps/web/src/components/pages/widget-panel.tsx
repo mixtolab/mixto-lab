@@ -9,7 +9,7 @@ import { type WrittenNumbers, writtenNumbers } from "@mixto/core/format";
 import { iconButtonClass } from "@mixto/ui";
 import { ACCENTS } from "@mixto/widgets-kit/choices";
 import { paletteFill } from "@mixto/widgets-kit/legend";
-import { ChevronDown, Plus, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, Plus, X } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { buttonSecondary } from "@/components/forms/classes";
@@ -17,12 +17,15 @@ import { engineLocale } from "@/lib/engine-locale";
 import {
   type BoundField,
   type Comparison,
+  canMoveSeries,
   comparedPeriod,
   comparisonOf,
   fieldsOf,
+  heightOf,
   isGrouped,
   levelIn,
   modelChoiceOf,
+  moveSeries,
   nextField,
   nextModelPick,
   optionOf,
@@ -30,6 +33,7 @@ import {
   removeSeries,
   setComparison,
   setField,
+  setHeight,
   setModelField,
   setOption,
   setPlaceValue,
@@ -45,6 +49,7 @@ import {
 } from "@/lib/page-editor/insert-widget";
 import type {
   DocumentObject,
+  EditorCondition,
   EditorDataset,
   EditorModel,
   EditorPanelField,
@@ -69,6 +74,12 @@ const isDict = (value: unknown): value is Dict =>
 /** Leaves the document changed. `about`: what is being written, so that undoing goes by whole words. */
 type Change = (next: DocumentObject, about?: string) => void;
 
+/** Which sections are open. It stays while going from one widget to another. */
+interface Opened {
+  readonly names: ReadonlySet<string>;
+  toggle(name: string): void;
+}
+
 interface Editing {
   readonly document: DocumentObject;
   readonly id: string;
@@ -88,6 +99,7 @@ export function WidgetPanel({
   datasets,
   models,
   formatLocale,
+  sized,
   onChange,
   onClose,
   onCode,
@@ -100,6 +112,8 @@ export function WidgetPanel({
   datasets: readonly EditorDataset[];
   models: readonly EditorModel[];
   formatLocale: { data: string; space: string };
+  /** It takes the rows of the grid it is given: a filter or a sentence measures what it says. */
+  sized: boolean;
   onChange: Change;
   onClose: () => void;
   /** Goes to where the widget is written. */
@@ -108,6 +122,16 @@ export function WidgetPanel({
   const t = useTranslations("pages.panel");
   const locale = useLocale();
   const local = (text: LocalizedName) => (locale.startsWith("es") ? text.es : text.en);
+  const [names, setNames] = useState<ReadonlySet<string>>(new Set([DATA_SECTION]));
+  const opened: Opened = {
+    names,
+    toggle: (name) =>
+      setNames((before) => {
+        const next = new Set(before);
+        if (!next.delete(name)) next.add(name);
+        return next;
+      }),
+  };
   const numbers = useMemo(
     () => writtenNumbers(engineLocale(formatLocale.data, formatLocale.space)),
     [formatLocale.data, formatLocale.space],
@@ -119,6 +143,7 @@ export function WidgetPanel({
 
   const widget = widgetIn(document, id);
   if (widget === null) return null;
+  const height = heightOf(widget);
   const { Icon, tint } = categoryLook(type?.category ?? "");
   const name = type === null ? String(widget.type) : local(type.name);
   const editing: Editing | null = type && {
@@ -164,12 +189,26 @@ export function WidgetPanel({
             maximum={200}
             onChange={(title) => onChange(setTitle(document, id, title), "title")}
           />
+          {sized && type && height !== null ? (
+            <PanelSelect
+              label={t("height")}
+              value={String(height)}
+              options={heightsOf(type, height).map((rows) => ({
+                value: String(rows),
+                label: t("rows", { count: rows }),
+              }))}
+              onChange={(rows) => onChange(setHeight(document, id, Number(rows)))}
+            />
+          ) : null}
         </Section>
-        {editing?.type.panel ? (
-          <PanelSections editing={editing} />
-        ) : (
+        {editing?.type.panel ? <PanelSections editing={editing} opened={opened} /> : null}
+        {type?.panel?.code.length === 0 ? null : (
           <Section>
-            <p className="text-muted-foreground">{t("codeOnly")}</p>
+            <p className="text-muted-foreground">
+              {type?.panel
+                ? t("restInCode", { options: type.panel.code.map(local).join(", ") })
+                : t("codeOnly")}
+            </p>
             <button type="button" className={`self-start ${buttonSecondary}`} onClick={onCode}>
               {t("seeCode")}
             </button>
@@ -178,6 +217,16 @@ export function WidgetPanel({
       </div>
     </section>
   );
+}
+
+/** The tallest that is offered: about two screens. */
+const MAX_ROWS = 16;
+
+/** From the smallest it can be drawn in, and the one it has even if it is out of there. */
+function heightsOf({ minSizes }: EditorWidgetType, now: number): number[] {
+  const least = Math.max(...Object.values(minSizes).map(({ h }) => h));
+  const offered = Array.from({ length: MAX_ROWS - least + 1 }, (_, index) => least + index);
+  return [...new Set([...offered, now])].sort((a, b) => a - b);
 }
 
 const sourceOf = <Source extends { readonly id: string }>(
@@ -194,40 +243,97 @@ const datasetOf = (document: DocumentObject, widget: Dict, all: readonly EditorD
 const modelOf = (document: DocumentObject, widget: Dict, all: readonly EditorModel[]) =>
   isDict(widget.modelData) ? sourceOf(document.models, widget.modelData.model, all) : null;
 
-function Section({ title, children }: { title?: string; children: ReactNode }) {
+const Section = ({ children }: { children: ReactNode }) => (
+  <div className="flex flex-col gap-3 p-4">{children}</div>
+);
+
+/** Its name is always seen, so that at a glance it is known what can be changed. */
+function Folding({
+  name,
+  title,
+  opened,
+  children,
+}: {
+  /** What it is remembered by, in any language. */
+  name: string;
+  title: string;
+  opened: Opened;
+  children: ReactNode;
+}) {
   const id = useId();
-  if (title === undefined) return <div className="flex flex-col gap-3 p-4">{children}</div>;
+  const open = opened.names.has(name);
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-3 p-4">
-      <h3 id={id} className="text-body font-strong">
-        {title}
+    <section aria-labelledby={id}>
+      <h3 className="text-body font-strong">
+        <button
+          type="button"
+          id={id}
+          aria-expanded={open}
+          aria-controls={open ? `${id}-body` : undefined}
+          className="flex min-h-control w-full items-center justify-between gap-2 px-4 py-2 text-left hover:bg-accent hover:text-accent-foreground focus-visible:-outline-offset-2"
+          onClick={() => opened.toggle(name)}
+        >
+          {title}
+          <ChevronDown
+            aria-hidden
+            className={`size-4 shrink-0 text-muted-foreground motion-colors ${open ? "rotate-180" : ""}`}
+          />
+        </button>
       </h3>
-      {children}
+      {open ? (
+        <div id={`${id}-body`} className="flex flex-col gap-3 px-4 pt-1 pb-4">
+          {children}
+        </div>
+      ) : null}
     </section>
   );
 }
 
-function PanelSections({ editing }: { editing: Editing }) {
+/** What an option is worth, chosen or not. */
+function settledOf({ type, widget }: Editing, name: string): unknown {
+  const { panel } = type;
+  const all = [
+    ...(panel?.sections ?? []).flatMap(({ options }) => options),
+    ...(panel?.compare ?? []),
+  ];
+  const control = all.find(({ option }) => option === name)?.control;
+  const fallback = control && "fallback" in control ? control.fallback : undefined;
+  return optionOf(widget, name) ?? fallback;
+}
+
+const among = ({ is }: EditorCondition, value: unknown) => is.some((one) => one === value);
+
+const isShown = (editing: Editing, { when }: EditorPanelOption) =>
+  when.every((condition) => among(condition, settledOf(editing, condition.option)));
+
+function PanelSections({ editing, opened }: { editing: Editing; opened: Opened }) {
   const { type, local } = editing;
   const { panel } = type;
   if (!panel) return null;
   return (
     <>
-      {type.data === null ? null : <DataSection editing={editing} />}
-      {panel.sections.map((section) => (
-        <Section key={section.label.en} title={local(section.label)}>
-          {section.options.map((option) => (
-            <OptionField key={option.option} editing={editing} option={option} />
-          ))}
-        </Section>
-      ))}
+      {type.data === null ? null : <DataSection editing={editing} opened={opened} />}
+      {panel.sections.map(({ label, options }) => {
+        const shown = options.filter((option) => isShown(editing, option));
+        // A section where nothing would do anything is not offered.
+        if (shown.length === 0) return null;
+        return (
+          <Folding key={label.en} name={label.en} title={local(label)} opened={opened}>
+            {shown.map((option) => (
+              <OptionField key={option.option} editing={editing} option={option} />
+            ))}
+          </Folding>
+        );
+      })}
     </>
   );
 }
 
 // ── The data ───────────────────────────────────────────────────────────────────────────
 
-function DataSection({ editing }: { editing: Editing }) {
+const DATA_SECTION = "data";
+
+function DataSection({ editing, opened }: { editing: Editing; opened: Opened }) {
   const { type, widget, dataset, choice, local } = editing;
   const t = useTranslations("pages.panel");
   const series = type.panel?.series ?? null;
@@ -237,7 +343,7 @@ function DataSection({ editing }: { editing: Editing }) {
     (slot) => slot.name !== series?.slot && !series?.paired.includes(slot.name),
   );
   return (
-    <Section title={t("data")}>
+    <Folding name={DATA_SECTION} title={t("data")} opened={opened}>
       {bound && !readable ? <p className="text-muted-foreground">{t("notReadable")}</p> : null}
       {others.map((slot) =>
         fieldsOf(widget, slot.name).map((field, index) => (
@@ -255,7 +361,7 @@ function DataSection({ editing }: { editing: Editing }) {
       )}
       {series === null ? null : <SeriesList editing={editing} series={series} />}
       <ComparisonFields editing={editing} />
-    </Section>
+    </Folding>
   );
 }
 
@@ -291,7 +397,7 @@ function FieldChoice({
     const set = (name: string, level?: string) =>
       change(setModelField(document, id, type, choice, slot.name, index, name, level));
     return (
-      <div className={levels.length > 0 ? "grid grid-cols-2 gap-2" : "grid"}>
+      <div className={levels.length > 0 ? "grid grid-cols-2 items-end gap-2" : "grid"}>
         <PanelSelect
           label={label}
           value={field.name}
@@ -331,7 +437,7 @@ function FieldChoice({
   // A column that left the dataset is still said, so that it is seen what has to be changed.
   const known = columns.some((column) => column.name === field.column);
   return (
-    <div className={calculations.length > 1 ? "grid grid-cols-2 gap-2" : "grid"}>
+    <div className={calculations.length > 1 ? "grid grid-cols-2 items-end gap-2" : "grid"}>
       <PanelSelect
         label={label}
         value={field.column}
@@ -412,6 +518,7 @@ function SeriesList({
     setOpen(fields.length);
   };
   const canRemove = fields.length > slot.min;
+  const movable = canMoveSeries(widget, series);
   return (
     <div className="flex flex-col gap-1">
       <span className="text-caption text-muted-foreground">{local(series.name)}</span>
@@ -426,9 +533,11 @@ function SeriesList({
                 ? placeValue(widget, option.option, index, option.control.item)
                 : null,
           }));
-          const applies = ({ when }: EditorPanelOption) =>
-            when === null ||
-            values.find((one) => one.option.option === when.option)?.value === when.is;
+          const holds = (condition: EditorCondition) =>
+            among(condition, values.find((one) => one.option.option === condition.option)?.value);
+          const applies = ({ when }: EditorPanelOption) => when.every(holds);
+          const isGray = ({ gray }: EditorPanelOption) =>
+            gray === "always" || (gray !== null && holds(gray));
           // The name a person gave is a text; what they left empty is that of its column.
           const own = values.find(
             ({ option, value }) =>
@@ -447,7 +556,7 @@ function SeriesList({
                 className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-accent hover:text-accent-foreground focus-visible:-outline-offset-2"
                 onClick={() => setOpen(isOpen ? null : index)}
               >
-                <SeriesMark place={index} values={values} applies={applies} />
+                <SeriesMark place={index} values={values} applies={applies} isGray={isGray} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate font-emphasis">
                     {typeof own === "string" ? own : name}
@@ -480,7 +589,7 @@ function SeriesList({
                         control={control.item}
                         value={value}
                         valueLabels={option.valueLabels}
-                        place={index}
+                        place={isGray(option) ? null : index}
                         placeholder={name}
                         numbers={numbers}
                         local={local}
@@ -493,6 +602,29 @@ function SeriesList({
                       />
                     );
                   })}
+                  {movable ? (
+                    <div className="flex gap-4">
+                      {([-1, 1] as const).map((step) => (
+                        <button
+                          key={step}
+                          type="button"
+                          disabled={index + step < 0 || index + step >= fields.length}
+                          className="inline-flex min-h-control items-center gap-1.5 font-emphasis text-primary underline-offset-4 hover:underline disabled:pointer-events-none disabled:opacity-50 md:min-h-6"
+                          onClick={() => {
+                            setOpen(index + step);
+                            change(moveSeries(document, id, series, index, index + step));
+                          }}
+                        >
+                          {step < 0 ? (
+                            <ArrowUp aria-hidden className="size-4" />
+                          ) : (
+                            <ArrowDown aria-hidden className="size-4" />
+                          )}
+                          {t(step < 0 ? "moveUp" : "moveDown")}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
                   {canRemove ? (
                     <button
                       type="button"
@@ -536,10 +668,12 @@ function SeriesMark({
   place,
   values,
   applies,
+  isGray,
 }: {
   place: number;
   values: readonly { readonly option: EditorPanelOption; readonly value: unknown }[];
   applies: (option: EditorPanelOption) => boolean;
+  isGray: (option: EditorPanelOption) => boolean;
 }) {
   const color = values.find(
     ({ option }) =>
@@ -553,9 +687,8 @@ function SeriesMark({
   );
   if (color === undefined) return null;
   const chosen = ACCENTS.findIndex((accent) => accent === color.value);
-  const fill = applies(color.option)
-    ? paletteFill(chosen === -1 ? place : chosen)
-    : "bg-muted-foreground";
+  const gray = !applies(color.option) || (chosen === -1 && isGray(color.option));
+  const fill = gray ? "bg-muted-foreground" : paletteFill(chosen === -1 ? place : chosen);
   return <span aria-hidden className={`h-0.75 w-4 shrink-0 rounded-pill ${fill}`} />;
 }
 
@@ -616,16 +749,26 @@ function ComparisonFields({ editing }: { editing: Editing }) {
 
 function OptionField({ editing, option }: { editing: Editing; option: EditorPanelOption }) {
   const { document, id, widget, numbers, local, change } = editing;
-  const { control, when } = option;
+  const t = useTranslations("pages.panel");
+  const { control } = option;
   if (control.kind === "values") return null;
   if (control.kind === "items") return <ItemsField editing={editing} option={option} />;
-  if (when !== null && optionOf(widget, when.option) !== when.is) return null;
+  if (!isShown(editing, option)) return null;
   return (
     <PanelValue
       label={local(option.label)}
       control={control}
       value={optionOf(widget, option.option) ?? control.fallback}
       valueLabels={option.valueLabels}
+      place={option.gray === null ? 0 : null}
+      // Empty is an answer too, and it says which one.
+      placeholder={
+        control.kind === "text" && control.fallback === ""
+          ? option.empty
+            ? local(option.empty)
+            : t("automatic")
+          : undefined
+      }
       numbers={numbers}
       local={local}
       onChange={(value) =>
@@ -757,11 +900,11 @@ function ItemFields({
   const names = useFieldNames(editing);
   const worth = (field: EditorPanelField) => item[field.key] ?? field.control.fallback;
   const series = type.panel?.series;
-  const shown = option.fields.filter(({ when }) => {
-    if (when === null) return true;
-    const other = option.fields.find((one) => when.option.endsWith(`.${one.key}`));
-    return other === undefined || worth(other) === when.is;
-  });
+  const holds = (condition: EditorCondition) => {
+    const other = option.fields.find((one) => condition.option.endsWith(`.${one.key}`));
+    return other === undefined || among(condition, worth(other));
+  };
+  const shown = option.fields.filter(({ when }) => when.every(holds));
   return (
     <fieldset className="flex min-w-0 flex-col gap-3 rounded-theme border p-2">
       <legend className="sr-only">{local(option.label)}</legend>

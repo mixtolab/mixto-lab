@@ -347,7 +347,15 @@ const optionPathSchema = z
   .string()
   .regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}(\.(\*|[a-zA-Z][a-zA-Z0-9_]{0,63}))*$/);
 
-/** The declaration of a version, minus `options`, which is checked apart. */
+const conditionValueSchema = z.union([z.string().max(1000), z.boolean(), z.null()]);
+const conditionSchema = z.strictObject({
+  option: optionPathSchema,
+  is: z.union([
+    conditionValueSchema,
+    z.array(conditionValueSchema).min(1).max(WIDGET_MAX_PANEL_OPTIONS),
+  ]),
+});
+/** The panel of a version (ADR 0329). */
 const panelSchema = z.strictObject({
   series: z
     .strictObject({
@@ -370,15 +378,20 @@ const panelSchema = z.strictObject({
     .max(WIDGET_MAX_PANEL_OPTIONS),
   labels: z.record(optionPathSchema, localizedSchema).optional(),
   add: z.record(optionPathSchema, localizedSchema).optional(),
+  code: z.array(optionPathSchema).max(WIDGET_MAX_PANEL_OPTIONS).optional(),
+  compared: z.array(optionPathSchema).max(WIDGET_MAX_PANEL_OPTIONS).optional(),
   when: z
     .record(
       optionPathSchema,
-      z.strictObject({ option: optionPathSchema, is: z.string().max(1000) }),
+      z.union([conditionSchema, z.array(conditionSchema).min(1).max(WIDGET_MAX_PANEL_OPTIONS)]),
     )
     .optional(),
+  gray: z.record(optionPathSchema, conditionSchema.nullable()).optional(),
+  empty: z.record(optionPathSchema, localizedSchema).optional(),
   slotValues: z.record(optionPathSchema, nameSchema).optional(),
 });
 
+/** The declaration of a version, minus `options`, which is checked apart. */
 const versionSchema = z.strictObject({
   size: z.strictObject({ phone: breakpointSize, tablet: breakpointSize, desktop: breakpointSize }),
   data: z
