@@ -24,28 +24,46 @@ interface Names {
   readonly models: readonly EditorModel[];
 }
 
-/** The panel. It asks for the published version, which does not change, only once. */
-export function PublishedChanges({
-  client,
-  pageId,
-  version,
-  written,
-  unsaved,
-  ...names
-}: {
+/** The panel of what differs from the published version. */
+export function PublishedChanges(props: Compared) {
+  const t = useTranslations("pages.changes");
+  const [attempt, setAttempt] = useState(0);
+  return (
+    <Panel title={t("title", { number: props.version.number })}>
+      <div className="max-h-[50dvh] overflow-y-auto border-t px-4 py-3 text-body">
+        {/* Another version, or another try, starts over. */}
+        <Comparison
+          key={`${props.version.id}:${attempt}`}
+          {...props}
+          onRetry={() => setAttempt((n) => n + 1)}
+        />
+      </div>
+    </Panel>
+  );
+}
+
+type Compared = {
   client: PageClient;
   pageId: string;
   version: { readonly id: string; readonly number: number };
   written: Written;
   unsaved: boolean;
-} & Names) {
+} & Names;
+
+/** It asks for the published version, which does not change, only once. */
+function Comparison({
+  client,
+  pageId,
+  version,
+  written,
+  unsaved,
+  onRetry,
+  ...names
+}: Compared & { onRetry: () => void }) {
   const t = useTranslations("pages.changes");
   const [published, setPublished] = useState<Published>({ kind: "loading" });
-  const [attempt, setAttempt] = useState(0);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` asks again after a failure.
   useEffect(() => {
     let left = false;
-    setPublished({ kind: "loading" });
     void client.version(pageId, version.id).then((response) => {
       if (left) return;
       setPublished(
@@ -55,7 +73,7 @@ export function PublishedChanges({
     return () => {
       left = true;
     };
-  }, [client, pageId, version.id, attempt]);
+  }, [client, pageId, version.id]);
 
   const before = useMemo(() => {
     if (published.kind !== "ready") return null;
@@ -63,28 +81,18 @@ export function PublishedChanges({
     return checked.ok ? checked.page : null;
   }, [published]);
 
-  return (
-    <Panel title={t("title", { number: version.number })}>
-      <div className="max-h-[50dvh] overflow-y-auto border-t px-4 py-3 text-body">
-        {published.kind === "loading" ? (
-          <p role="status">{t("loading")}</p>
-        ) : published.kind === "failed" || before === null ? (
-          <div role="alert" className="flex flex-wrap items-center gap-2">
-            <span>{t("failed")}</span>
-            <button
-              type="button"
-              className={buttonSecondary}
-              onClick={() => setAttempt((n) => n + 1)}
-            >
-              {t("retry")}
-            </button>
-          </div>
-        ) : (
-          <ChangeList before={before} written={written} unsaved={unsaved} {...names} />
-        )}
+  if (published.kind === "loading") return <p role="status">{t("loading")}</p>;
+  if (before === null) {
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-2">
+        <span>{t("failed")}</span>
+        <button type="button" className={buttonSecondary} onClick={onRetry}>
+          {t("retry")}
+        </button>
       </div>
-    </Panel>
-  );
+    );
+  }
+  return <ChangeList before={before} written={written} unsaved={unsaved} {...names} />;
 }
 
 function ChangeList({
