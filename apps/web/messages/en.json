@@ -3208,6 +3208,9 @@
       "how": "How it is used",
       "group": "Group by it",
       "confirm": "Add to page",
+      "preview": "How it looks with your data",
+      "previewInvalid": "It cannot be drawn with these choices.",
+      "previewFailed": "It could not be drawn. You can add it anyway.",
       "added": "Added: {name}.",
       "missing": "Still to choose: {slots}",
       "agg": {
