@@ -243,6 +243,24 @@ jobs:
           persist-credentials: false
           # The gate compares with the PR's base commit: it needs the history.
           fetch-depth: 0
+      # `pull_request.base.sha` stays at the `main` of when the pull request was opened, while what is
+      # checked out is the pull request merged into the `main` of now. Comparing those two, what others
+      # added to `main` counts as this pull request's. The `main` it was merged into is the first parent
+      # of what was checked out; the queue says its base (ADR 0356).
+      - &base
+        name: The main this run compares with
+        env:
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ -z "$PR_HEAD" ]; then
+            echo "PR_BASE=$QUEUE_BASE" >> "$GITHUB_ENV"
+          elif [ "$(git rev-parse HEAD^2)" = "$PR_HEAD" ]; then
+            echo "PR_BASE=$(git rev-parse HEAD^1)" >> "$GITHUB_ENV"
+          else
+            echo "::error::What was checked out is not this pull request merged into main."
+            exit 1
+          fi
       # In the background, while the job installs (ADR 0316).
       - name: Start the services
         run: scripts/ci-services.sh start
@@ -279,7 +297,6 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq '.body // ""' > "$RUNNER_TEMP/cuerpo.md"
       - name: Run its share (from main's copy)
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           PART: ${{ matrix.part }}/${{ strategy.job-total }}
         run: |
           mkdir -p "$RUNNER_TEMP/parts"
@@ -345,13 +362,12 @@ jobs:
           persist-credentials: false
           # The gate compares with the PR's base commit: it needs the history.
           fetch-depth: 0
+      - *base
       # Joining runs no test, so it uses no service. The gate that runs is main's: while that one still
       # asks for them, they are started.
       - name: Does the gate in main ask for the services?
         if: github.event_name != 'push'
         id: ask
-        env:
-          PR_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
           if git show "$PR_BASE:scripts/compuerta/servicios.mjs" | grep -qx 'export const JOINING_NEEDS_SERVICES = false;'; then
             echo "services=no" >> "$GITHUB_OUTPUT"
@@ -380,8 +396,6 @@ jobs:
       - *description
       - name: Test gate (from main's copy)
         if: github.event_name != 'push'
-        env:
-          PR_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
           # The gate is what runs the tests of a pull request: without it nothing did, and that is red.
           if ! git cat-file -e "$PR_BASE:scripts/compuerta/lanzador.sh" 2>/dev/null; then
@@ -444,6 +458,7 @@ jobs:
           persist-credentials: false
           # A single-commit checkout does not carry the base commit the step below needs.
           fetch-depth: 0
+      - *base
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -452,7 +467,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Main's migrations are not touched (ADR 0048)
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           PUSH_BEFORE: ${{ github.event.before }}
         run: |
           base="$PR_BASE"
