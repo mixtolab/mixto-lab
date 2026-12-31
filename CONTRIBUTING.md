@@ -33,13 +33,8 @@ If it finishes, starts or changes the order of something in the [roadmap](docs/r
 
 ## How a pull request enters main
 
-Once its checks are green and it holds the latest `main`: when `main` moved, merge it into your branch,
-never rebase.
-
-The workflows are ready for a merge queue ([ADR 0356](docs/adr/0356-pull-requests-enter-main-through-a-merge-queue.md))
-that is **not turned on yet**. The rest of this section counts from the day it is.
-
-When the checks are green, press **Merge when ready** or run `gh pr merge <number> --auto`. The queue
+Through the merge queue ([ADR 0356](docs/adr/0356-pull-requests-enter-main-through-a-merge-queue.md)).
+When its checks are green, press **Merge when ready** or run `gh pr merge <number>`. The queue
 tests it on the `main` it is going to enter, so do not bring `main` into your branch only because `main`
 moved.
 
