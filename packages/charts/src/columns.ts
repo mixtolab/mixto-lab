@@ -7,7 +7,7 @@
  */
 import { chartScale } from "@mixto/core";
 import { FOLLOWS, GROUND } from "./declared";
-import { bottomOnly } from "./value-format";
+import { onlyTheBottom } from "./value-format";
 
 type Dict = Record<string, unknown>;
 
@@ -64,7 +64,6 @@ const scaleIn = (axis: Dict, { start, inset }: PlotColumns): Dict => ({
  * goes the value at its bottom, and only that one.
  */
 function bottomIn(axis: Dict): Dict {
-  const label = axis.axisLabel as Dict | undefined;
   return {
     ...axis,
     show: true,
@@ -72,7 +71,10 @@ function bottomIn(axis: Dict): Dict {
     axisLine: { show: false },
     axisTick: { show: false },
     splitLine: { show: false },
-    axisLabel: { ...label, verticalAlignMinLabel: "bottom", ...bottomOnly(label?.formatter) },
+    axisLabel: {
+      ...onlyTheBottom(axis.axisLabel as Dict | undefined),
+      verticalAlignMinLabel: "bottom",
+    },
   };
 }
 

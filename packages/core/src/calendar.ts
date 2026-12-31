@@ -5,13 +5,13 @@
  */
 import { calendarDate, periodWriter, rangeWriter } from "./format";
 
-/** Writes a day with what `parts` asks for; what is not a day is returned as is. */
-function dayWriter(locale: string, parts: Intl.DateTimeFormatOptions): (day: string) => string {
+type DateParts = Parameters<typeof periodWriter>[1];
+
+/** Writes a day as the period it is on its own; what is not a day is returned as is. */
+function dayWriter(locale: string, parts: DateParts): (day: string) => string {
   const write = periodWriter(locale, parts);
   return (day) => (calendarDate(day) === null ? day : write(day, day));
 }
-
-const two = (value: number) => String(value).padStart(2, "0");
 
 /**
  * The names of the days, from Monday to Sunday, and of the months, from January to December, in one
@@ -23,10 +23,11 @@ export function calendarNames(locale: string): {
 } {
   const weekday = dayWriter(locale, { weekday: "long" });
   const month = dayWriter(locale, { month: "long" });
+  const two = (at: number) => String(at).padStart(2, "0");
   // 1 January 2024 was a Monday.
   return {
-    weekdays: Array.from({ length: 7 }, (_, at) => weekday(`2024-01-${two(1 + at)}`)),
-    months: Array.from({ length: 12 }, (_, at) => month(`2024-${two(1 + at)}-01`)),
+    weekdays: Array.from({ length: 7 }, (_, at) => weekday(`2024-01-${two(at + 1)}`)),
+    months: Array.from({ length: 12 }, (_, at) => month(`2024-${two(at + 1)}-01`)),
   };
 }
 
@@ -59,7 +60,7 @@ export interface CalendarWriter {
  * language it does not know. What is not a day is returned as is.
  */
 export function calendarWriter(locale: string): CalendarWriter {
-  const make = (parts: Intl.DateTimeFormatOptions) => dayWriter(locale, parts);
+  const make = (parts: DateParts) => dayWriter(locale, parts);
   const short = make({ month: "short" });
   const year = make({ year: "numeric" });
   return {

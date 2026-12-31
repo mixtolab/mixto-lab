@@ -674,14 +674,6 @@ export const writtenNames = (texts: readonly string[]) => ({
   formatter: (_value: unknown, index: number) => texts[index] ?? "",
 });
 
-/** Of the marks of an axis, only the lowest one, as `write` writes it; a zero goes without saying. */
-export const bottomOnly = (write: unknown) => ({
-  formatter: (value: number, index: number) => {
-    if (index !== 0 || value === 0) return "";
-    return typeof write === "function" ? write(value, index) : String(value);
-  },
-});
-
 /** The key with which each series takes its functions to the summary stage (`spoken-values.ts`). */
 export const SPOKEN = "mxSpoken";
 
@@ -689,4 +681,19 @@ export interface Spoken {
   /** What is said of a data item: its value as it comes and its place in the series. */
   values(value: unknown, index: number): string[];
   name(name: string): string;
+}
+
+/**
+ * The names of an axis with only the one at its bottom, and not if it is zero: what a plot without
+ * a scale has to say. It goes over names that are already written.
+ */
+export function onlyTheBottom(label: Dict | undefined): Dict {
+  const write = label?.formatter;
+  return {
+    ...label,
+    formatter: (value: number, index: number) => {
+      if (index !== 0 || value === 0) return "";
+      return typeof write === "function" ? write(value, index) : String(value);
+    },
+  };
 }
