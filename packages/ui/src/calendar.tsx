@@ -10,7 +10,7 @@
  * It brings no texts or format of its own: the language and the day the week starts are the
  * workspace's, and the button names arrive already translated.
  */
-import { calendarWriter } from "@mixto/core/format";
+import { calendarWriter } from "@mixto/core/calendar";
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   addDays,

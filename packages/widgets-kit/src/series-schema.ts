@@ -9,6 +9,10 @@ import { z } from "zod";
 import { ABBREVIATE, FORMATS, MAX_DECIMALS } from "./choices";
 import { ACCENT_VALUE_LABELS } from "./option-labels";
 import {
+  COMPARED_STROKES,
+  FILL_STRENGTHS,
+  LINE_THICKNESSES,
+  MAX_AXIS_TITLE,
   MAX_MARK_LABEL,
   MAX_MARKS,
   MAX_SERIES,
@@ -99,6 +103,34 @@ export const FORM_FIELDS = {
  */
 export { ABBREVIATE_VALUE_LABELS, FORMAT_VALUE_LABELS } from "./option-labels";
 
+/** What a person says of the two axes (`AxesChoice`, ADR 0335). */
+export const AXES_OPTIONS = {
+  axisMin: z.number().nullable().default(null),
+  axisMax: z.number().nullable().default(null),
+  valueTitle: z.string().max(MAX_AXIS_TITLE).default(""),
+  showCategories: z.boolean().default(true),
+  categoryTitle: z.string().max(MAX_AXIS_TITLE).default(""),
+  gridLines: z.boolean().default(true),
+} as const;
+
+export const AXES_OPTION_LABELS = {
+  axisMin: t(
+    "Mínimo del eje de valores (vacío: automático)",
+    "Value axis minimum (empty: automatic)",
+  ),
+  axisMax: t(
+    "Máximo del eje de valores (vacío: automático)",
+    "Value axis maximum (empty: automatic)",
+  ),
+  valueTitle: t("Título del eje de valores", "Value axis title"),
+  showCategories: t(
+    "Mostrar los nombres del eje horizontal",
+    "Show the names of the horizontal axis",
+  ),
+  categoryTitle: t("Título del eje horizontal", "Horizontal axis title"),
+  gridLines: t("Líneas de fondo", "Grid lines"),
+} as const satisfies Record<keyof typeof AXES_OPTIONS, LocalizedText>;
+
 /** The names of the series of a slot, in their order; empty, that of the column. */
 export const NAMES = z.array(z.string().max(MAX_SERIES_NAME)).max(MAX_SERIES).default([]);
 
@@ -110,6 +142,38 @@ export const COLOR_VALUE_LABELS = {
   auto: t("El de su lugar", "That of its place"),
   ...ACCENT_VALUE_LABELS,
 } as const satisfies Record<(typeof SERIES_COLORS)[number], LocalizedText>;
+
+/** How the lines look, all of them (`LineLook`, ADR 0335). */
+export const LINE_LOOK_OPTIONS = {
+  thickness: z.enum(LINE_THICKNESSES).default("normal"),
+  areaStrength: z.enum(FILL_STRENGTHS).default("soft"),
+  showPoints: z.boolean().default(false),
+  comparedColor: z.enum(SERIES_COLORS).default("auto"),
+  comparedStroke: z.enum(COMPARED_STROKES).default("solid"),
+} as const;
+
+export const LINE_LOOK_OPTION_LABELS = {
+  thickness: t("Grosor de las líneas", "Line thickness"),
+  areaStrength: t("Intensidad del relleno", "Fill strength"),
+  showPoints: t("Marcar cada valor con un punto", "Mark each value with a point"),
+  comparedColor: t("Color de la línea de comparación", "Color of the comparison line"),
+  comparedStroke: t("Trazo de la línea de comparación", "Stroke of the comparison line"),
+} as const satisfies Record<keyof typeof LINE_LOOK_OPTIONS, LocalizedText>;
+
+export const LINE_LOOK_VALUE_LABELS = {
+  thickness: {
+    thin: t("Fino", "Thin"),
+    normal: t("Normal", "Normal"),
+    thick: t("Grueso", "Thick"),
+  },
+  areaStrength: {
+    soft: t("Suave", "Soft"),
+    medium: t("Media", "Medium"),
+    strong: t("Fuerte", "Strong"),
+  },
+  comparedColor: { ...COLOR_VALUE_LABELS, auto: t("Automático", "Automatic") },
+  comparedStroke: { solid: t("Continuo", "Solid"), dashed: t("Punteado", "Dashed") },
+} as const;
 
 /** The axis of a series widget: dates, instants or categories. */
 export const AXIS_SLOT: SlotDeclaration = {

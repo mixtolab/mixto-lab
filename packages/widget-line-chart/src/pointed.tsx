@@ -11,6 +11,7 @@ export function Pointed({
   title,
   lines,
   contrast,
+  swatches,
   chosen,
   write,
 }: {
@@ -20,12 +21,14 @@ export function Pointed({
   lines: readonly ShownLine[];
   /** What the only line there is goes against. */
   contrast: Contrast | null;
+  /** The strokes of the only line and of what it goes against. */
+  swatches: { readonly own: string; readonly against: string };
   chosen: LineOptions;
   write: Writers;
 }) {
   const t = useTranslations("widgets.lineChart");
   const shared = useTranslations("widgets.shared");
-  const { differences, goodWhen } = chosen;
+  const { differences, goodWhen, words, changeDecimals } = chosen;
   // A figure and what it differs by are written the same way: both abbreviated, or neither.
   const form = oneForm(
     chosen.form,
@@ -35,12 +38,12 @@ export function Pointed({
     const value = line.values[row];
     const projected = line.projected?.[row];
     const goesOn = toNumber(value) === null && toNumber(projected) !== null;
-    const now = contrast?.position === null ? t("now") : line.name;
+    const now = contrast?.position === null ? words.current || t("now") : line.name;
     return {
       key: line.key,
       name: goesOn && lines.length === 1 ? t("projection") : now,
       text: write.value(line.column, form)(goesOn ? projected : value),
-      swatch: line.swatch ?? "bg-chart-1",
+      swatch: line.swatch ?? swatches.own,
       strong: !goesOn,
     };
   });
@@ -51,12 +54,19 @@ export function Pointed({
       key: contrast.key,
       name: contrast.lead,
       text: write.value(contrast.column, form)(base),
-      swatch: "bg-chart-guide",
+      swatch: swatches.against,
     });
   }
   const change =
     line && contrast
-      ? write.change(line.column, form, line.values[row], base, contrast.column)
+      ? write.change(
+          line.column,
+          form,
+          line.values[row],
+          base,
+          contrast.column,
+          changeDecimals ?? undefined,
+        )
       : null;
   const amount = line && contrast ? amountOf(line.values[row], base) : null;
   const written = [
@@ -68,7 +78,7 @@ export function Pointed({
         ? shared("points", { value: change.text })
         : change.text,
   ].filter((text) => text !== null);
-  const rank = line && lines.length === 1 ? rankOf(line.values, row) : null;
+  const rank = chosen.showRank && line && lines.length === 1 ? rankOf(line.values, row) : null;
   return (
     <PlotCard
       title={title}
@@ -78,7 +88,7 @@ export function Pointed({
           ? null
           : {
               key: "difference",
-              name: t("difference"),
+              name: words.difference || t("difference"),
               text: written.join(" · "),
               strong: true,
               tone: toneAloud(toneOf(change?.change ?? null, goodWhen)),

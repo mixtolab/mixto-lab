@@ -1,7 +1,7 @@
 import { CHART_CATEGORICAL_TOKENS } from "@mixto/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ChartLegend, PALETTE_FILLS, paletteFill } from "./legend";
+import { ChartLegend, lineSample, PALETTE_FILLS, paletteFill } from "./legend";
 import { PART_NAME } from "./name";
 
 describe("la leyenda de un gráfico", () => {
@@ -47,5 +47,23 @@ describe("la leyenda de un gráfico", () => {
     expect(items[0]).toContain("bg-chart-5");
     expect(items[1]).toContain("bg-chart-2");
     expect(items[2]).toContain("bg-chart-3");
+  });
+});
+
+describe("the sample of a line", () => {
+  it("is what the layer draws: its color, a gray or dashes, and never two of them at odds", () => {
+    expect(lineSample({ color: "chart3" })).toBe("h-0.5 w-3 shrink-0 rounded-pill bg-chart-3");
+    expect(lineSample({})).toContain("bg-chart-muted");
+    // A gray line is gray even if a color was chosen for it before.
+    expect(lineSample({ tone: "muted", color: "chart3" })).toContain("bg-chart-muted");
+    expect(lineSample({ tone: "target" })).toBe(
+      "w-5 shrink-0 border-t-thick border-dashed border-chart-guide",
+    );
+    expect(lineSample({ tone: "target", color: "chart3" })).toContain("border-chart-3");
+    expect(lineSample({ color: "chart2", dashed: true })).toContain("border-dashed border-chart-2");
+    expect(lineSample({ dashed: true })).toContain("border-dashed border-chart-muted");
+    // Beside its figures the layer writes the gray darker, and a color as always.
+    expect(lineSample({ tone: "muted", inColumns: true })).toContain("bg-chart-guide");
+    expect(lineSample({ color: "chart3", inColumns: true })).toContain("bg-chart-3");
   });
 });

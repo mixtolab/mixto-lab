@@ -2,11 +2,13 @@
 import type { PanelValueControl } from "@mixto/widgets";
 import { describe, expect, it } from "vitest";
 import {
+  canMoveSeries,
   comparedPeriod,
   comparisonOf,
   convert,
   fieldsOf,
   modelChoiceOf,
+  moveSeries,
   nextField,
   placeValue,
   removeSeries,
@@ -71,7 +73,7 @@ const DATASET: EditorDataset = {
   parameters: [period],
 };
 
-const names = { label: name, valueLabels: {}, when: null };
+const names = { label: name, valueLabels: {}, when: [], gray: null, empty: null };
 const text: PanelValueControl = { kind: "text", required: false, maximum: 60, fallback: "" };
 const color: PanelValueControl = {
   kind: "choice",
@@ -313,6 +315,54 @@ describe("taking out a line", () => {
     expect(dataOf(next).slots).toEqual({ axis: ["day"], values: ["min_temperature"] });
     expect(dataOf(next).shape.measures).toEqual([measures[0]]);
     expect(chart(next).options).toEqual({});
+  });
+});
+
+describe("moving a line", () => {
+  const notes = [{ series: 0 }, { series: 1 }, { series: 2 }];
+  const three = (slots: object = {}) =>
+    page({
+      data: {
+        ...dataOf(page()),
+        slots: { axis: ["day"], values: ["low", "high", "goal"], ...slots },
+      },
+      options: { names: ["", "Highest"], colors: ["chart2"], notes },
+    });
+
+  it("takes with it all that is its own, and what named it goes on naming it", () => {
+    const next = moveSeries(three(), "chart", SERIES, 0, 2);
+    expect(dataOf(next).slots).toEqual({ axis: ["day"], values: ["high", "goal", "low"] });
+    expect(chart(next).options).toEqual({
+      names: ["Highest"],
+      colors: ["auto", "auto", "chart2"],
+      notes: [{ series: 2 }, { series: 0 }, { series: 1 }],
+    });
+    expect(moveSeries(next, "chart", SERIES, 2, 0)).toEqual(three());
+  });
+
+  it("takes the projection that goes with it, if each one has its own", () => {
+    const paired = three({ projection: ["a", "b", "c"] });
+    const next = moveSeries(paired, "chart", SERIES, 1, 0);
+    expect(dataOf(next).slots).toMatchObject({
+      values: ["high", "low", "goal"],
+      projection: ["b", "a", "c"],
+    });
+    // With one missing, moving would give the projection of a line to another.
+    const short = three({ projection: ["a"] });
+    expect(moveSeries(short, "chart", SERIES, 1, 0)).toEqual(short);
+    expect(canMoveSeries(chart(short), SERIES)).toBe(false);
+    expect(canMoveSeries(chart(paired), SERIES)).toBe(true);
+  });
+
+  it("does nothing out of the list", () => {
+    for (const [from, to] of [
+      [0, 3],
+      [0, -1],
+      [3, 0],
+      [1, 1],
+    ] as const) {
+      expect(moveSeries(three(), "chart", SERIES, from, to)).toEqual(three());
+    }
   });
 });
 

@@ -3,7 +3,7 @@
  * to its first point, and from its last one to the other edge if it gets to the last column. On
  * that first stretch each line says its name (`leadName`), where nothing crosses it.
  */
-import type { PlotColumns } from "./columns";
+import { PLOT_TOP, type PlotColumns } from "./columns";
 import { LEAD_NAME } from "./declared";
 import { type Drawing, type Loose, level, under, words } from "./lib";
 
@@ -63,11 +63,19 @@ interface LeadName {
 const finite = (value: number | undefined): value is number =>
   value !== undefined && Number.isFinite(value);
 
-/** The stretches of the lines as they are drawn right now, also while they move. */
-function readLines(chart: ColumnsChart): { stretches: Stretch[]; names: LeadName[] } {
+/**
+ * The stretches of the lines as they are drawn right now, also while they move. With a scale before
+ * the first column the lines start there. An end that the axis leaves out is not drawn.
+ */
+function readLines(
+  chart: ColumnsChart,
+  { start, scale }: PlotColumns,
+): { stretches: Stretch[]; names: LeadName[] } {
   const stretches: Stretch[] = [];
   const names: LeadName[] = [];
   const width = chart.getWidth();
+  const height = chart.getHeight();
+  const within = (y: number) => y >= PLOT_TOP - 1 && y <= height + 1;
   chart.getModel().eachSeriesByType("line", (series) => {
     let line: LinePiece | null = null;
     let area: LinePiece | null = null;
@@ -81,7 +89,7 @@ function readLines(chart: ColumnsChart): { stretches: Stretch[]; names: LeadName
     const floors = (area as LinePiece | null)?.shape.stackedOnPoints;
     const add = (at: number, edge: number) => {
       const [x, y] = [points[at], points[at + 1]];
-      if (!finite(x) || !finite(y) || x === edge) return;
+      if (!finite(x) || !finite(y) || x === edge || !within(y)) return;
       const floor = floors?.[at + 1];
       stretches.push({
         from: Math.min(x, edge),
@@ -92,7 +100,7 @@ function readLines(chart: ColumnsChart): { stretches: Stretch[]; names: LeadName
         fill: finite(floor) && area ? { floor, style: (area as LinePiece).style } : null,
       });
     };
-    add(0, 0);
+    add(0, scale ? start : 0);
     // The line is uncovered from left to right: its end is not there until it gets to it.
     const clip = drawn.parent?.getClipPath()?.shape;
     const seen = clip ? (clip.x ?? 0) + (clip.width ?? 0) : width;
@@ -100,7 +108,7 @@ function readLines(chart: ColumnsChart): { stretches: Stretch[]; names: LeadName
     if (last >= 0 && seen >= (points[last] ?? 0)) add(last, width);
     const name = series.get(LEAD_NAME);
     const y = points[1];
-    if (typeof name === "string" && name !== "" && finite(y)) {
+    if (typeof name === "string" && name !== "" && finite(y) && within(y)) {
       names.push({ text: name, y, stroke: drawn.style.stroke });
     }
   });
@@ -156,7 +164,7 @@ export function levelEnds(chart: ColumnsChart, drawing: Drawing) {
       if (pieces.length > 0) clear();
       return;
     }
-    const { stretches, names } = readLines(chart);
+    const { stretches, names } = readLines(chart, columns);
     const height = chart.getHeight();
     const now = JSON.stringify([columns, stretches, names, height, look.font, look.ground]);
     if (now === before) return;

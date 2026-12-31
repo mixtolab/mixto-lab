@@ -1,7 +1,7 @@
 "use client";
 
 import type { DatasetColumn, DatasetSummaryCut, DatasetSummaryOf } from "@mixto/core";
-import { calendarNames } from "@mixto/core/format";
+import { calendarNames } from "@mixto/core/calendar";
 import { Select } from "@mixto/ui";
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo } from "react";

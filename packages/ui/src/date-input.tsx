@@ -6,7 +6,7 @@
  * in `yyyy-mm-dd`, `name`, `required`, `min`, `max` and `onChange`, which arrives with the browser
  * field as always. That field stays on the page, hidden, and keeps the value (`native-value.ts`).
  */
-import { calendarWriter } from "@mixto/core/format";
+import { calendarWriter } from "@mixto/core/calendar";
 import * as Radix from "@radix-ui/react-popover";
 import { type ComponentProps, useMemo, useRef, useState } from "react";
 import { Calendar, type CalendarLabels } from "./calendar";

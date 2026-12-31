@@ -72,7 +72,9 @@ test("pointing at a day says it whole, beside its column", async ({ page }) => {
   await page.mouse.move(x - 3, plot.y + plot.height / 2);
   await page.mouse.move(x, plot.y + plot.height / 2);
   await expect(card).toContainText("5 de marzo de 2026");
-  await expect(card).toContainText("8.000");
+  // It says the same as its column, written the same way.
+  const figure = cell.locator('[data-plot-row="values:0"] td').nth(4);
+  await expect(card).toContainText((await figure.textContent()) ?? "no figure");
   await page.mouse.move(2, 2);
   await expect(card).toHaveCount(0);
 });

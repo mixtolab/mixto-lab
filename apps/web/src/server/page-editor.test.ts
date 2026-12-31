@@ -180,6 +180,29 @@ describe("la galería", () => {
     expect(pageJsonSchema()).toMatchObject({ properties: { widgets: {} } });
   });
 
+  it("gives the panel ready to draw, with what was declared in one word or in a list", () => {
+    const line = editorWidgetTypes(registry).find(({ type }) => type === "line-chart");
+    const options = [
+      ...(line?.panel?.series?.options ?? []),
+      ...(line?.panel?.compare ?? []),
+      ...(line?.panel?.sections ?? []).flatMap((section) => section.options),
+    ];
+    const of = (name: string) => options.filter(({ option }) => option === name);
+    // Each option once, and that of a comparison beside it.
+    expect(options).toHaveLength(new Set(options.map(({ option }) => option)).size);
+    expect(line?.panel?.compare.map(({ option }) => option)).toContain("comparedColor");
+    expect(of("comparedColor")).toMatchObject([{ gray: "always", when: [{ is: [true] }] }]);
+    expect(of("colors")).toMatchObject([
+      { gray: { option: "styles", is: ["target"] }, when: [{ is: ["solid", "target"] }] },
+    ]);
+    // A written minimum rules over a zero, and a stack always has its own.
+    expect(of("fromZero")).toMatchObject([
+      { when: [{ is: ["none", "filled"] }, { option: "axisMin", is: [null] }] },
+    ]);
+    expect(of("categoryTitle")).toMatchObject([{ empty: { es: "Sin título" }, gray: null }]);
+    expect(of("comparedName")).toMatchObject([{ empty: null }]);
+  });
+
   it("cada tipo instalado se agrega y queda listo para publicar", async () => {
     const { types, dataset } = await editorContext();
     for (const type of types) {

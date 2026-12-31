@@ -15,10 +15,12 @@ export interface PlotColumns {
   readonly start: number;
   /** From the edge of the box to the names of the lines, in pixels. */
   readonly inset: number;
+  /** The value axis goes in the room of the names, and then the lines do not say theirs there. */
+  readonly scale?: boolean | undefined;
 }
 
 /** The room over the highest point: its mark and the name of a line fit. */
-const TOP = 24;
+export const PLOT_TOP = 24;
 /** What it is compared with has its figures under it: it is read, and not only felt. */
 const COMPARED_OPACITY = 0.85;
 
@@ -38,8 +40,28 @@ function between(series: unknown, ground: string): unknown {
   return { ...one, z: 2, lineStyle: { ...(one.lineStyle as Dict), opacity: COMPARED_OPACITY } };
 }
 
+/** Between what a scale writes and the first column. */
+const SCALE_AIR = 8;
+
+/** The value axis in the room of the names: its title over it, cut if it does not fit. */
+const scaleIn = (axis: Dict, { start, inset }: PlotColumns): Dict => ({
+  ...axis,
+  nameLocation: "end",
+  nameGap: PLOT_TOP / 3,
+  nameTextStyle: {
+    ...(axis.nameTextStyle as Dict),
+    align: "right",
+    padding: [0, SCALE_AIR, 0, 0],
+  },
+  // The lowest mark is at the very bottom of the box: it goes over its line, and not half out.
+  axisLabel: { ...(axis.axisLabel as Dict), verticalAlignMinLabel: "bottom" },
+  nameTruncate: { maxWidth: Math.max(0, start - inset - SCALE_AIR), ellipsis: "…" },
+});
+
 /** The option of the library with its plot in columns. */
-export function inColumns(option: Dict, { start }: PlotColumns, ground: string): Dict {
+export function inColumns(option: Dict, columns: PlotColumns, ground: string): Dict {
+  const { start, scale = false } = columns;
+  const values = option.yAxis as Dict;
   return {
     ...option,
     // What is behind the columns is of whoever writes them: it has to be seen.
@@ -48,7 +70,7 @@ export function inColumns(option: Dict, { start }: PlotColumns, ground: string):
     grid: {
       left: start,
       right: 0,
-      top: TOP,
+      top: PLOT_TOP,
       // The line at the bottom is seen whole.
       bottom: chartScale.lineWidth / 2,
       outerBoundsMode: "none",
@@ -61,7 +83,7 @@ export function inColumns(option: Dict, { start }: PlotColumns, ground: string):
       boundaryGap: true,
       axisPointer: { show: true, type: "line", label: { show: false } },
     },
-    yAxis: { ...(option.yAxis as Dict), show: false },
+    yAxis: scale ? scaleIn(values, columns) : { ...values, show: false },
     series: (option.series as readonly unknown[]).map((one) => between(one, ground)),
   };
 }
