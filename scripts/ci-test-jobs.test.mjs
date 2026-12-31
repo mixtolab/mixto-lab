@@ -24,8 +24,11 @@ function job(name) {
   return next < 0 ? ci.slice(start) : ci.slice(start, start + 1 + next);
 }
 
-/** It always runs, except on a push to main whose code already passed (ADR 0310). */
-const ALWAYS = /^ {4}if: \$\{\{ always\(\) && needs\.reviewed\.outputs\.same != 'yes' \}\}$/m;
+/**
+ * It runs whatever the jobs before it answered, except on a push to main whose code already passed
+ * (ADR 0310) and in a run that was cancelled (ADR 0357).
+ */
+const ALWAYS = /^ {4}if: \$\{\{ !cancelled\(\) && needs\.reviewed\.outputs\.same != 'yes' \}\}$/m;
 
 /** The script of the only `run: |` of a job. */
 const scriptOf = (text) =>
@@ -149,7 +152,7 @@ describe("the gate runs everything that the suite would", () => {
   });
 
   it("is red, not skipped, on a base that has no gate", () => {
-    const step = job("gate")
+    const step = job("test")
       .split(/^ {6}- /m)
       .find((s) => s.startsWith("name: Test gate"));
     const script = /^ {8}run: \|\n((?:(?: {10}.*)?\n?)+)/m.exec(step)?.[1].replace(/^ {10}/gm, "");
@@ -248,7 +251,8 @@ describe("the walks run in parts", () => {
 
 describe("`Pruebas` is green only if everything is", () => {
   const text = job("test");
-  const script = scriptOf(text);
+  // Its first step judges the jobs before it; what comes after joins the gate.
+  const script = /^ {8}run: \|\n((?:(?: {10}.*)?\n)+)/m.exec(text)?.[1].replace(/^ {10}/gm, "");
   const run = (env) =>
     spawnSync("bash", ["-e", "-c", script], { env: { PATH: process.env.PATH, ...env } }).status;
   /** A pull request and the queue: the gate runs the tests and the suite does not (ADR 0357). */
@@ -256,19 +260,18 @@ describe("`Pruebas` is green only if everything is", () => {
     SUITE: "skipped",
     SUITE_EXPECTED: "skipped",
     GATE_PART: "success",
-    GATE: "success",
     GATE_EXPECTED: "success",
   };
 
   it("it waits for all of them, and always runs", () => {
     assert.match(text, /^ {4}name: Pruebas$/m);
-    assert.match(text, /^ {4}needs: \[reviewed, suite, gate-part, gate\]$/m);
+    assert.match(text, /^ {4}needs: \[reviewed, suite, gate-part\]$/m);
     assert.match(text, ALWAYS);
   });
 
   it("anything that is not green makes it red", () => {
     assert.equal(run(green), 0);
-    for (const name of ["SUITE", "GATE_PART", "GATE"]) {
+    for (const name of ["SUITE", "GATE_PART"]) {
       for (const result of ["failure", "cancelled", "skipped", ""]) {
         if (name === "SUITE" && result === "skipped") continue;
         assert.notEqual(run({ ...green, [name]: result }), 0, `${name}=${result}`);
@@ -281,13 +284,25 @@ describe("`Pruebas` is green only if everything is", () => {
       SUITE: "success",
       SUITE_EXPECTED: "success",
       GATE_PART: "skipped",
-      GATE: "skipped",
       GATE_EXPECTED: "skipped",
     };
     assert.equal(run(push), 0);
     for (const result of ["failure", "cancelled", "skipped", ""]) {
       assert.notEqual(run({ ...push, SUITE: result }), 0, result);
     }
+  });
+
+  it("joins the gate only where there is a pull request, and after judging the parts", () => {
+    const [judge, ...join] = text.split(/^ {6}- /m).slice(1);
+    assert.ok(judge.startsWith("name: Everything above has to be green"));
+    // The description is the same step as in the parts: on a push it writes an empty file.
+    const guarded = join.filter((step) => !step.startsWith("*description"));
+    assert.ok(guarded.length >= 6);
+    for (const step of guarded) {
+      assert.match(step, /^ {8}if: github\.event_name != 'push'( && .+)?$/m, step.split("\n")[0]);
+    }
+    // No step goes on after a red one: none says `always()` nor `failure()`.
+    assert.doesNotMatch(join.join(""), /^ {8}if: .*\b(always|failure|cancelled)\(\)/m);
   });
 });
 
@@ -315,7 +330,7 @@ describe("which jobs run", () => {
    * How each job ends, as GitHub decides it. `same` is what `reviewed` would answer; `ended`, how
    * some of the ones that run end.
    */
-  const resultsOf = ({ event, same, ended = {} }) => {
+  const resultsOf = ({ event, same, ended = {}, cancelled = false }) => {
     const results = {};
     for (const name of names) {
       const condition = conditionOf(name);
@@ -323,12 +338,12 @@ describe("which jobs run", () => {
       // that came before, not only the ones in `needs`.
       const implied = !/\b(always|cancelled|success|failure)\(\)/.test(condition);
       const holds =
-        (!implied || ancestorsOf(name).every((n) => results[n] === "success")) &&
+        (!implied || (!cancelled && ancestorsOf(name).every((n) => results[n] === "success"))) &&
         (!condition ||
           // The names of the jobs carry dashes, which JavaScript would read as a subtraction.
           runInNewContext(condition.replace(/needs\.([\w-]+)/g, 'needs["$1"]'), {
             always: () => true,
-            cancelled: () => false,
+            cancelled: () => cancelled,
             github: { event_name: event },
             needs: {
               ...Object.fromEntries(names.map((n) => [n, { result: results[n] }])),
@@ -369,7 +384,7 @@ describe("which jobs run", () => {
   });
 
   it("on main, all but the ones that judge a pull request", () => {
-    const judges = ["gate-part", "gate", "tested"];
+    const judges = ["gate-part", "tested"];
     for (const same of ["no", "", undefined]) {
       assert.deepEqual(
         running({ event: "push", same }),
@@ -388,6 +403,14 @@ describe("which jobs run", () => {
       [...job("agnostic").matchAll(/^ {6}- run: (.+)$/gm)].map((m) => m[1]),
       ["node scripts/check-agnostic.mjs", 'node scripts/check-commits.mjs "$DESDE" "$HASTA"'],
     );
+  });
+
+  // A job that runs in a cancelled run waits for a machine, and the next run of the pull request waits
+  // for it (ADR 0357).
+  it("a cancelled run leaves no job waiting for a machine", () => {
+    for (const event of ["pull_request", "merge_group", "push"]) {
+      assert.deepEqual(running({ event, same: "no", cancelled: true }), [], event);
+    }
   });
 
   // The rule that protects main names these. One that does not report in the queue leaves it waiting.
@@ -471,7 +494,7 @@ describe("each event says what is compared with what", () => {
 
   it("the base and the head, also in the merge queue", () => {
     const base = { pull_request: "B", merge_group: "B", push: "" };
-    for (const name of ["gate-part", "gate", "migrations", "image", "flows-part"]) {
+    for (const name of ["gate-part", "test", "migrations", "image", "flows-part"]) {
       for (const values of valuesOf(name, "PR_BASE")) assert.deepEqual(values, base, name);
     }
     for (const name of ["image", "flows-part"]) {
@@ -552,7 +575,7 @@ describe("the gate knows which pull request the queue is judging", () => {
 
   it("both parts of the gate use it, and no other step carries the token", () => {
     assert.match(text, /^ {6}- &description$/m);
-    assert.match(job("gate"), /^ {6}- \*description$/m);
+    assert.match(job("test"), /^ {6}- \*description$/m);
     assert.equal(ci.split("GH_TOKEN:").length, 2);
   });
 });

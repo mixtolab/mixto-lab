@@ -222,8 +222,8 @@ jobs:
   # On a push to main there is no body or PR: it does not run. In the merge queue the base is the
   # main the pull request is going to enter, and its body is asked to GitHub (ADR 0356).
   #
-  # It runs in two steps: each part runs its share of the tests and leaves the results, and `gate`
-  # joins them, runs what is left (no test, so it needs no browser) and judges.
+  # It runs in two steps: each part runs its share of the tests and leaves the results, and `Pruebas`
+  # joins them and judges.
   gate-part:
     name: "Compuerta: parte ${{ matrix.part }}"
     needs: reviewed
@@ -309,12 +309,17 @@ jobs:
         if: matrix.part == 1
         run: pnpm conformance:connectors
 
-  gate:
-    name: Compuerta
-    needs: gate-part
-    # Said here: left to itself, GitHub skips a job when any before it was skipped, and on a pull
-    # request `reviewed` always is (ADR 0310).
-    if: ${{ !cancelled() && needs.gate-part.result == 'success' }}
+  # `Pruebas` is the check that main requires. It joins what the parts of the gate left, runs what is
+  # left (no test, so it needs no browser) and judges, so that between the last part and the verdict
+  # there is no other job waiting for a machine (ADR 0357).
+  test:
+    name: Pruebas
+    needs: [reviewed, suite, gate-part]
+    # Unless the code already passed or the run was cancelled. A job that is skipped counts as passed
+    # for the rule that protects main, and one of a cancelled run does not: GitHub marks it cancelled.
+    # With `always()` a cancelled run waited for a machine to run this, and the next one of the pull
+    # request waited for it.
+    if: ${{ !cancelled() && needs.reviewed.outputs.same != 'yes' }}
     runs-on: ubuntu-latest
     # Two hours only while main has the gate that runs whole; with parts it takes minutes.
     timeout-minutes: 120
@@ -323,7 +328,19 @@ jobs:
       pull-requests: read
     env: *test-env
     steps:
+      - name: Everything above has to be green
+        env:
+          SUITE: ${{ needs.suite.result }}
+          GATE_PART: ${{ needs.gate-part.result }}
+          # The tests run once (ADR 0357): in the gate where there is a pull request to judge, and in
+          # the suite on a push to main, where there is none.
+          SUITE_EXPECTED: ${{ github.event_name == 'push' && 'success' || 'skipped' }}
+          GATE_EXPECTED: ${{ github.event_name == 'push' && 'skipped' || 'success' }}
+        run: |
+          echo "suite: $SUITE (expected: $SUITE_EXPECTED); gate parts: $GATE_PART (expected: $GATE_EXPECTED)"
+          [ "$SUITE" = "$SUITE_EXPECTED" ] && [ "$GATE_PART" = "$GATE_EXPECTED" ]
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: github.event_name != 'push'
         with:
           persist-credentials: false
           # The gate compares with the PR's base commit: it needs the history.
@@ -331,6 +348,7 @@ jobs:
       # Joining runs no test, so it uses no service. The gate that runs is main's: while that one still
       # asks for them, they are started.
       - name: Does the gate in main ask for the services?
+        if: github.event_name != 'push'
         id: ask
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
@@ -339,24 +357,29 @@ jobs:
             echo "services=no" >> "$GITHUB_OUTPUT"
           fi
       - name: Start the services
-        if: steps.ask.outputs.services != 'no'
+        if: github.event_name != 'push' && steps.ask.outputs.services != 'no'
         run: scripts/ci-services.sh start
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        if: github.event_name != 'push'
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: github.event_name != 'push'
         with:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+        if: github.event_name != 'push'
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: github.event_name != 'push'
         with:
           pattern: gate-part-*
           path: ${{ runner.temp }}/parts
           merge-multiple: true
       - name: Wait for the services
-        if: steps.ask.outputs.services != 'no'
+        if: github.event_name != 'push' && steps.ask.outputs.services != 'no'
         run: scripts/ci-services.sh wait
       - *description
       - name: Test gate (from main's copy)
+        if: github.event_name != 'push'
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
@@ -377,28 +400,6 @@ jobs:
             set -- --juntar "$RUNNER_TEMP/parts"
           fi
           sh "$RUNNER_TEMP/lanzador.sh" "$GITHUB_WORKSPACE" "$PR_BASE" --cuerpo "$RUNNER_TEMP/cuerpo.md" "$@"
-
-  test:
-    name: Pruebas
-    needs: [reviewed, suite, gate-part, gate]
-    # Always unless the code already passed: a job that is skipped counts as passed for the rule that
-    # protects main.
-    if: ${{ always() && needs.reviewed.outputs.same != 'yes' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Everything above has to be green
-        env:
-          SUITE: ${{ needs.suite.result }}
-          GATE_PART: ${{ needs.gate-part.result }}
-          GATE: ${{ needs.gate.result }}
-          # The tests run once (ADR 0357): in the gate where there is a pull request to judge, and in
-          # the suite on a push to main, where there is none.
-          SUITE_EXPECTED: ${{ github.event_name == 'push' && 'success' || 'skipped' }}
-          GATE_EXPECTED: ${{ github.event_name == 'push' && 'skipped' || 'success' }}
-        run: |
-          echo "suite: $SUITE (expected: $SUITE_EXPECTED); gate parts: $GATE_PART; gate: $GATE (expected: $GATE_EXPECTED)"
-          [ "$SUITE" = "$SUITE_EXPECTED" ] && [ "$GATE_PART" = "$GATE_EXPECTED" ] && [ "$GATE" = "$GATE_EXPECTED" ]
 
   build:
     name: Build
@@ -603,9 +604,8 @@ jobs:
   flows:
     name: Flujos
     needs: [reviewed, flows-part]
-    # Always unless the code already passed: a job that is skipped counts as passed for the rule that
-    # protects main.
-    if: ${{ always() && needs.reviewed.outputs.same != 'yes' }}
+    # Unless the code already passed or the run was cancelled, like `Pruebas`.
+    if: ${{ !cancelled() && needs.reviewed.outputs.same != 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -628,7 +628,6 @@ jobs:
       - typecheck
       - suite
       - gate-part
-      - gate
       - test
       - build
       - migrations
@@ -636,14 +635,13 @@ jobs:
       - flows-part
       - flows
     if: >-
-      ${{ always() && github.event_name != 'push'
+      ${{ !cancelled() && github.event_name != 'push'
       && needs.agnostic.result == 'success'
       && needs.lint.result == 'success'
       && needs.supply.result == 'success'
       && needs.typecheck.result == 'success'
       && needs.suite.result == 'skipped'
       && needs.gate-part.result == 'success'
-      && needs.gate.result == 'success'
       && needs.test.result == 'success'
       && needs.build.result == 'success'
       && needs.migrations.result == 'success'
