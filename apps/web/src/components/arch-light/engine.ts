@@ -2,6 +2,7 @@
  * Draws the light of the public screens on a canvas and moves it (ADR 0355). It is downloaded apart,
  * once the form can already be used.
  */
+import { FRESH, isImitated, paceAfter } from "./pace";
 import { glassOf, glide, heightsAt, isNight, type Rgb, sceneFor, sunAt, toLight } from "./scene";
 import { FRAGMENT, VERTEX } from "./shader";
 
@@ -57,6 +58,12 @@ function compile(gl: WebGL2RenderingContext): Uniforms | null {
   ) as Uniforms;
 }
 
+/** What draws in this browser, by its name. */
+function cardOf(gl: WebGL2RenderingContext): string {
+  const named = gl.getExtension("WEBGL_debug_renderer_info");
+  return String(gl.getParameter(named ? named.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+}
+
 /** A color of the theme, however it is written, as an amount of light. */
 function themeLight(variable: string): Rgb {
   const pixel = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
@@ -69,9 +76,14 @@ function themeLight(variable: string): Rgb {
 
 /**
  * Lights the canvas up. `null` if this browser cannot draw it well: without WebGL2, or with a
- * graphics card that is imitated by the processor.
+ * graphics card that is imitated by the processor. `onTired` is called if it turns out that the
+ * computer cannot keep up: the light is left still, and `pause(false)` tries again.
  */
-export function lightArches(canvas: HTMLCanvasElement, form: HTMLElement): ArchLight | null {
+export function lightArches(
+  canvas: HTMLCanvasElement,
+  form: HTMLElement,
+  onTired: () => void,
+): ArchLight | null {
   const gl = canvas.getContext("webgl2", {
     alpha: false,
     antialias: false,
@@ -79,8 +91,9 @@ export function lightArches(canvas: HTMLCanvasElement, form: HTMLElement): ArchL
     failIfMajorPerformanceCaveat: true,
     powerPreference: "low-power",
   });
-  let at = gl && compile(gl);
-  if (!gl || !at) return null;
+  if (!gl || isImitated(cardOf(gl))) return null;
+  let at = compile(gl);
+  if (!at) return null;
 
   const still = window.matchMedia("(prefers-reduced-motion: reduce)");
   const system = window.matchMedia("(prefers-color-scheme: dark)");
@@ -89,8 +102,7 @@ export function lightArches(canvas: HTMLCanvasElement, form: HTMLElement): ArchL
   let scene = sceneFor({ width: 1, height: 1, beside: false, formEnd: 0 });
   let time = 20;
   let dawn = 0;
-  let detail = 1;
-  let late = 0;
+  let pace = FRESH;
   let paused = false;
   let frame = 0;
   let seen = 0;
@@ -114,7 +126,7 @@ export function lightArches(canvas: HTMLCanvasElement, form: HTMLElement): ArchL
     // The page decides where the form goes; here it is only looked at.
     const beside = getComputedStyle(canvas).position === "fixed";
     scene = sceneFor({ width, height, beside, formEnd: form.getBoundingClientRect().right });
-    const ratio = Math.min(window.devicePixelRatio || 1, 1.5) * detail;
+    const ratio = Math.min(window.devicePixelRatio || 1, 1.5) * pace.detail;
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -147,13 +159,14 @@ export function lightArches(canvas: HTMLCanvasElement, form: HTMLElement): ArchL
     frame = 0;
     const waited = now - seen;
     seen = now;
-    // A slow computer gets a softer picture, not a jerky one.
-    late = Math.max(0, late + (waited > 24 && waited < 500 ? 1 : -0.5));
-    if (late > 45 && detail > 0.45) {
-      detail *= 0.75;
-      late = 0;
-      measure();
+    const { detail } = pace;
+    pace = paceAfter(pace, waited);
+    if (pace.tired) {
+      paused = true;
+      onTired();
+      return;
     }
+    if (pace.detail !== detail) measure();
     const calm = dawn >= 1 && now - touched > CALM_MS;
     skipped = calm && !skipped;
     if (!skipped) {
@@ -218,6 +231,7 @@ export function lightArches(canvas: HTMLCanvasElement, form: HTMLElement): ArchL
   return {
     pause(next) {
       paused = next;
+      pace = { ...pace, late: 0, tired: false };
       wake();
     },
     dispose() {
