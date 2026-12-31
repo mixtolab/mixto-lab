@@ -2,7 +2,7 @@
 
 import { inputClass } from "@mixto/ui";
 import { useTranslations } from "next-intl";
-import { useId, useRef, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import type { FormState } from "../actions";
 
 /**
@@ -30,13 +30,20 @@ export function LimitField({
   const [error, setError] = useState<"invalid" | "unexpected" | null>(null);
   const [pending, startTransition] = useTransition();
   const button = useRef<HTMLButtonElement>(null);
+  const goingBack = useRef(false);
   const before = value === null ? "" : String(value);
 
+  // Once the button is drawn, whenever that is: a frame may come before it.
+  useEffect(() => {
+    if (editing || !goingBack.current) return;
+    goingBack.current = false;
+    button.current?.focus();
+  }, [editing]);
+
   const close = (back: boolean) => {
+    goingBack.current = back;
     setEditing(false);
     setError(null);
-    // The button is not there until the next frame.
-    if (back) requestAnimationFrame(() => button.current?.focus());
   };
   const commit = (text: string, back: boolean) => {
     if (pending) return;
