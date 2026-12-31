@@ -177,6 +177,44 @@ describe("lo que propone la galería", () => {
       { column: "region", agg: null },
     ]);
   });
+
+  describe("with two dates and a period", () => {
+    const column = (name: string, of: "date" | "text") => ({ name, type: of, label: null });
+    const period = {
+      name: "period",
+      type: "date_range" as const,
+      itemType: null,
+      needsValue: true,
+      hasDefault: false,
+      label: null,
+      choices: [],
+    };
+    const proposed = (category: string, moved?: string) => {
+      const of = type(category, 1);
+      const axis = { ...slot, max: 1, types: ["date" as const, "text" as const] };
+      return initialPicks(
+        { ...of, data: { ...of.data, slots: [axis] } },
+        {
+          ...dataset,
+          columns: [column("day", "date"), column("week", "date"), column("store", "text")],
+          parameters: [moved === undefined ? period : { ...period, column: moved }],
+        },
+      ).columns;
+    };
+
+    it("takes the one the period moves, wherever it comes", () => {
+      expect(proposed("series", "week")).toEqual([{ column: "week", agg: null }]);
+      expect(proposed("series", "day")).toEqual([{ column: "day", agg: null }]);
+    });
+
+    it("takes the first one if the dataset does not say which it moves", () => {
+      expect(proposed("series")).toEqual([{ column: "day", agg: null }]);
+    });
+
+    it("starts the options of a control with what is not a date", () => {
+      expect(proposed("controls", "week")).toEqual([{ column: "store", agg: null }]);
+    });
+  });
 });
 
 describe("what the gallery does not propose adding up (ADR 0326)", () => {

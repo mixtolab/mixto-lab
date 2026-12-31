@@ -1,10 +1,17 @@
 /** What is said of a column when it is pointed at (ADR 0339). */
-import type { Writers } from "@mixto/widgets-kit/numbers";
-import { oneForm, toNumber } from "@mixto/widgets-kit/numbers";
-import { type CardLine, PlotCard, toneOf } from "@mixto/widgets-kit/plot-columns";
-import { useTranslations } from "next-intl";
-import { amountOf, type Contrast, rankOf, type ShownLine } from "./figures";
-import type { LineOptions } from "./options";
+
+import type { Differences, GoodWhen, ValueForm } from "./choices";
+import {
+  amountOf,
+  type Contrast,
+  type FigureTranslate,
+  rankOf,
+  type SharedTranslate,
+  type ShownLine,
+} from "./figures";
+import type { Writers } from "./numbers";
+import { oneForm, toNumber } from "./numbers";
+import { type CardLine, PlotCard, toneOf } from "./plot-columns";
 
 export function Pointed({
   row,
@@ -14,20 +21,33 @@ export function Pointed({
   swatches,
   chosen,
   write,
+  t,
+  shared,
+  note,
 }: {
   row: number;
   /** The name of the column, whole. */
   title: string;
   lines: readonly ShownLine[];
-  /** What the only line there is goes against. */
+  /** What the only one there is goes against. */
   contrast: Contrast | null;
-  /** The strokes of the only line and of what it goes against. */
+  /** The samples of the only one and of what it goes against, as they are drawn. */
   swatches: { readonly own: string; readonly against: string };
-  chosen: LineOptions;
+  chosen: {
+    readonly form: ValueForm;
+    readonly differences: Differences;
+    readonly goodWhen: GoodWhen;
+    /** What whoever builds the page calls them; empty, as the widget says it. */
+    readonly words: { readonly current: string; readonly difference: string };
+    readonly changeDecimals: number | null;
+    readonly showRank: boolean;
+  };
   write: Writers;
+  t: FigureTranslate;
+  shared: SharedTranslate;
+  /** What is said at the end; without it, its place among all. */
+  note?: string | null | undefined;
 }) {
-  const t = useTranslations("widgets.lineChart");
-  const shared = useTranslations("widgets.shared");
   const { differences, goodWhen, words, changeDecimals } = chosen;
   // A figure and what it differs by are written the same way: both abbreviated, or neither.
   const form = oneForm(
@@ -94,7 +114,7 @@ export function Pointed({
               tone: toneAloud(toneOf(change?.change ?? null, goodWhen)),
             }
       }
-      note={rank && t("rank", { ...rank })}
+      note={note === undefined ? rank && t("rank", { ...rank }) : note}
     />
   );
 }

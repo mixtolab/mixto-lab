@@ -8,6 +8,18 @@
 export const GOOD_WHEN = ["up", "down", "neither"] as const;
 export type GoodWhen = (typeof GOOD_WHEN)[number];
 
+/** What is said large over a chart: nothing, its total or its last value. */
+export const HEADLINES = ["none", "total", "last"] as const;
+export type Headline = (typeof HEADLINES)[number];
+
+/** All the measures at once, or one at a time: whoever looks chooses which. */
+export const MEASURES = ["together", "single"] as const;
+export type Measures = (typeof MEASURES)[number];
+
+/** How much each value differs from what it is compared with. */
+export const DIFFERENCES = ["none", "amount", "percent", "both"] as const;
+export type Differences = (typeof DIFFERENCES)[number];
+
 /** The shape of the value. `auto` is the one the dataset column brings. */
 export const FORMATS = ["auto", "number", "percent", "currency"] as const;
 export type FormatChoice = (typeof FORMATS)[number];
@@ -76,6 +88,29 @@ export function formOf(options: unknown): ValueForm {
     format: choice(FORMATS, option(options, "format"), DEFAULT_FORM.format),
     decimals: decimalsOf(option(options, "decimals")),
     abbreviate: choice(ABBREVIATE, option(options, "abbreviate"), DEFAULT_FORM.abbreviate),
+  };
+}
+
+/** Maximum length of the words whoever builds the page puts in the place of ours. */
+export const MAX_WORD = 40;
+
+/** What the figures and the card call things. Empty, as the widget says it in each language. */
+export interface FigureWords {
+  /** What is looked at, beside what it is compared with. */
+  readonly current: string;
+  readonly compared: string;
+  readonly difference: string;
+}
+
+export function readWords(options: unknown): FigureWords {
+  const word = (key: string) => {
+    const given = option(options, key);
+    return typeof given === "string" ? given.trim().slice(0, MAX_WORD) : "";
+  };
+  return {
+    current: word("currentName"),
+    compared: word("comparedName"),
+    difference: word("differenceName"),
   };
 }
 

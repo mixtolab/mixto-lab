@@ -8,6 +8,7 @@
  * another file.
  */
 import type { AxisMark, FormatReason, Formatter, ValueFormat } from "@mixto/core";
+import { REST, type Rest } from "./declared";
 import type { ChartOption, LabelShows } from "./option";
 import { SHARE_SHAPE, shownShare } from "./share";
 import { calendarOption } from "./time-scale";
@@ -56,8 +57,8 @@ function mapComponent(value: unknown, change: (item: Dict, index: number) => Dic
 }
 
 function without(item: Dict): Dict {
-  const { valueFormat: _declared, ...rest } = item;
-  return rest;
+  const { valueFormat: _declared, rest: _gathers, ...own } = item;
+  return own;
 }
 
 const declared = (item: Dict | undefined): ValueFormat | undefined =>
@@ -111,6 +112,8 @@ interface Axis {
    */
   readonly shape: ValueFormat | null;
   readonly names: readonly unknown[];
+  /** The category that gathers the others: its name is a word, not a value of the axis. */
+  readonly rest: Rest | null;
   /** A data item with the axis shape: a point, or the name of a category. */
   readonly write: Write;
   /** What is read on the axis (marks, pointer and lines). On a category one, like `write`. */
@@ -159,12 +162,19 @@ function readAxis(raw: Dict, write: Writers): Axis {
   const type = axisType(raw);
   const category = type === "category";
   const shape = declared(raw) ?? (category ? null : type === "time" ? INSTANT : NUMBER);
-  const own: Write = shape ? write.of(shape) : (value) => String(value);
+  const names: readonly unknown[] = Array.isArray(raw.data) ? raw.data : [];
+  const rest = category && isDict(raw.rest) ? (raw.rest as unknown as Rest) : null;
+  const written: Write = shape ? write.of(shape) : (value) => String(value);
+  const own: Write =
+    rest && shape
+      ? (value) => (value === names[rest.at] ? String(value) : written(value))
+      : written;
   const read = shape && !category ? unshortened(shape) : shape;
   return {
     category,
     shape,
-    names: Array.isArray(raw.data) ? raw.data : [],
+    names,
+    rest,
     write: own,
     ruler: { shape: read, write: read && read !== shape ? write.of(read) : own },
     tickDecimals: null,
@@ -274,26 +284,40 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
   const bindAxis = (dim: AxisDim) => (raw: Dict, index: number) => {
     const axis = axes[dim][index];
     if (!axis) return raw;
-    const bound = without(raw);
+    const bound = { ...without(raw), ...(axis.rest ? { [REST]: axis.rest } : {}) };
     if (!axis.shape) return bound;
     // A date axis does not repeat in each label what is already known: the year, or the day of the
     // month. A chart without the axis of its values is one to see at a glance, on a page that says
     // its period: it does not say the year, and the tooltip does (ADR 0311).
-    const dates =
+    const days = axis.names.filter((_, index) => index !== axis.rest?.at);
+    const dated =
       axis.category && axis.shape.kind === "date" && axis.shape.dateStyle === "medium"
-        ? values.format.dateAxis(axis.names, bare)
+        ? (first: readonly unknown[], known: boolean) =>
+            values.format.dateAxis([...first, ...days], known)
         : null;
+    const dates = dated?.([], bare) ?? null;
+    /** The labels that do not go first: what the first one says is not repeated. */
+    const following = dates && dated ? dated([], true) : null;
     // A mark of a time axis says once what repeats, like a date axis.
     const moments =
       raw.type === "time" && axis.shape.kind === "datetime" && axis.shape.dateStyle === "medium";
-    const formatter = (value: unknown, _index?: number, extra?: { time?: { mark?: AxisMark } }) => {
+    // `leads`: this one is the first that is written, and says what the others leave out.
+    const formatter = (
+      value: unknown,
+      index?: number,
+      extra?: { time?: { mark?: AxisMark }; leads?: boolean },
+    ) => {
+      if (axis.rest && index === axis.rest.at) return axis.write(value);
       const mark = moments ? extra?.time?.mark : undefined;
       const said = mark ? values.format.markLabel(value, mark) : null;
       if (said !== null) return said;
       if (!axis.category && typeof value === "number") {
         axis.tickDecimals = Math.max(axis.tickDecimals ?? 0, decimalsOf(value));
       }
-      return dates ? dates(value) : axis.ruler.write(value);
+      if (!dates) return axis.ruler.write(value);
+      // The first date of the axis may not be written: another one leads, and says the year.
+      const leader = extra?.leads === true ? dated?.([value], bare) : null;
+      return (leader ?? (extra?.leads === false ? following : null) ?? dates)(value);
     };
     return { ...bound, axisLabel: { ...dict(raw.axisLabel), formatter } };
   };
@@ -326,6 +350,7 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
     // category, the vertical one.
     const valueDim: AxisDim = cartesian && !x.category ? (y.category ? "x" : "y") : "y";
     const valueAxis = cartesian ? (valueDim === "x" ? x : y) : undefined;
+    const rest = series.type === "bar" ? (x?.rest ?? y?.rest ?? null) : null;
     /**
      * In a stack drawn in shares, the drawn data item is the share: the value is that of the option.
      */
@@ -486,6 +511,7 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
         return isDict(corner) && typeof corner.name === "string" ? corner.name : "";
       }),
       ...mark("markPoint", markText("markPoint")),
+      ...(rest ? { [REST]: rest } : {}),
       ...(realValues && whole
         ? {
             // The value is changed for its share and the rest of the data item is left: its row
@@ -603,6 +629,11 @@ export function bindValues(option: ChartOption, values: ChartValues): Dict {
     series: option.series.map(bindSeries),
   };
 }
+
+/** The names of an axis already cut to their room, by their place on it (`category-labels.ts`). */
+export const writtenNames = (texts: readonly string[]) => ({
+  formatter: (_value: unknown, index: number) => texts[index] ?? "",
+});
 
 /** The key with which each series takes its functions to the summary stage (`spoken-values.ts`). */
 export const SPOKEN = "mxSpoken";

@@ -7,6 +7,7 @@ import { type WrittenNumbers, writtenNumbers } from "@mixto/core/format";
  * control from its schema. Each change is a change of the document, like any other of the editor.
  */
 import { iconButtonClass } from "@mixto/ui";
+import { conditionHolds } from "@mixto/widgets/panel";
 import { ACCENTS } from "@mixto/widgets-kit/choices";
 import { paletteFill } from "@mixto/widgets-kit/legend";
 import { ArrowDown, ArrowUp, ChevronDown, Plus, X } from "lucide-react";
@@ -39,6 +40,7 @@ import {
   setPlaceValue,
   setTitle,
   widgetIn,
+  worthOf,
 } from "@/lib/page-editor/edit-widget";
 import {
   type Aggregation,
@@ -289,22 +291,10 @@ function Folding({
   );
 }
 
-/** What an option is worth, chosen or not. */
-function settledOf({ type, widget }: Editing, name: string): unknown {
-  const { panel } = type;
-  const all = [
-    ...(panel?.sections ?? []).flatMap(({ options }) => options),
-    ...(panel?.compare ?? []),
-  ];
-  const control = all.find(({ option }) => option === name)?.control;
-  const fallback = control && "fallback" in control ? control.fallback : undefined;
-  return optionOf(widget, name) ?? fallback;
-}
-
-const among = ({ is }: EditorCondition, value: unknown) => is.some((one) => one === value);
-
 const isShown = (editing: Editing, { when }: EditorPanelOption) =>
-  when.every((condition) => among(condition, settledOf(editing, condition.option)));
+  when.every((condition) =>
+    conditionHolds(condition, (one) => worthOf(editing.widget, editing.type.panel, one)),
+  );
 
 function PanelSections({ editing, opened }: { editing: Editing; opened: Opened }) {
   const { type, local } = editing;
@@ -534,7 +524,10 @@ function SeriesList({
                 : null,
           }));
           const holds = (condition: EditorCondition) =>
-            among(condition, values.find((one) => one.option.option === condition.option)?.value);
+            conditionHolds(condition, (name) => {
+              const beside = values.find((one) => one.option.option === name);
+              return beside ? beside.value : worthOf(widget, type.panel, name);
+            });
           const applies = ({ when }: EditorPanelOption) => when.every(holds);
           const isGray = ({ gray }: EditorPanelOption) =>
             gray === "always" || (gray !== null && holds(gray));
@@ -900,10 +893,11 @@ function ItemFields({
   const names = useFieldNames(editing);
   const worth = (field: EditorPanelField) => item[field.key] ?? field.control.fallback;
   const series = type.panel?.series;
-  const holds = (condition: EditorCondition) => {
-    const other = option.fields.find((one) => condition.option.endsWith(`.${one.key}`));
-    return other === undefined || among(condition, worth(other));
-  };
+  const holds = (condition: EditorCondition) =>
+    conditionHolds(condition, (name) => {
+      const other = option.fields.find((one) => name.endsWith(`.${one.key}`));
+      return other && worth(other);
+    });
   const shown = option.fields.filter(({ when }) => when.every(holds));
   return (
     <fieldset className="flex min-w-0 flex-col gap-3 rounded-theme border p-2">

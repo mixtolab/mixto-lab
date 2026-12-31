@@ -2,7 +2,8 @@
  * How the parts of a chart arrive (ADR 0302 and 0305), each kind along the axis it is read by:
  *
  * - **bars** grow from their base toward their tip, the first ones one after the other: from left to
- *   right if they stand, from top to bottom if they lie. A stack grows as one bar.
+ *   right if they stand, from top to bottom if they lie. A stack grows as one bar. In a plot with
+ *   columns (ADR 0339) each one goes with its figures, which arrive as a line would get to them.
  * - **a ring** closes clockwise in a single turn, so that the parts are read in their order.
  * - **the cells of a heat map** rise and appear, column by column.
  *
@@ -54,6 +55,8 @@ export interface UnfoldMotion {
   readonly duration: number;
   /** A CSS `cubic-bezier(…)`. */
   readonly easing: string;
+  /** The width of a plot with columns: its bars arrive by where they are, not by their turn. */
+  readonly across?: number | undefined;
 }
 
 const KINDS = ["bar", "pie", "heatmap"];
@@ -97,6 +100,17 @@ export function curveOf(easing: string): Curve {
   };
 }
 
+/** When a line drawn along `width` with this curve gets to a place, as a part of its time. */
+function reaches(curve: Curve, place: number, width: number): number {
+  let [low, high] = [0, 1];
+  for (let step = 0; step < 24; step += 1) {
+    const middle = (low + high) / 2;
+    if (curve(middle) < place / width) low = middle;
+    else high = middle;
+  }
+  return high;
+}
+
 /** A part that knows how to be seen at a moment, in milliseconds. */
 interface Part {
   show(time: number): void;
@@ -132,12 +146,18 @@ interface Bar {
   readonly place: number;
 }
 
-function barParts(bars: readonly Bar[], curve: Curve, duration: number): Part[] {
+function barParts(bars: readonly Bar[], curve: Curve, motion: UnfoldMotion): Part[] {
+  const { across } = motion;
   const wholes = new Map<string, { from: number; to: number }>();
-  const turnOf = turnsOf(
+  const inTurn = turnsOf(
     bars.map(({ place }) => place),
     BAR_TURNS,
   );
+  const turnOf = (place: number) =>
+    across ? reaches(curve, place, across) * motion.duration : inTurn(place);
+  const last = Math.max(0, ...bars.map(({ place }) => turnOf(place)));
+  // The last one starts later than in its turn: all of them grow faster, to end at the same time.
+  const duration = motion.duration - Math.max(0, last - LONGEST_TURN);
   for (const { whole, from, size } of bars) {
     const known = wholes.get(whole) ?? { from, to: from };
     const nearer = size < 0 ? Math.max(known.from, from) : Math.min(known.from, from);
@@ -212,7 +232,8 @@ function cellParts(elements: readonly PartElement[], curve: Curve): Part[] {
   });
 }
 
-function partsOf(models: UnfoldModels, curve: Curve, duration: number): Part[] {
+function partsOf(models: UnfoldModels, curve: Curve, motion: UnfoldMotion): Part[] {
+  const { duration } = motion;
   const bars: Bar[] = [];
   const others: Part[] = [];
   models.eachSeries((series) => {
@@ -236,7 +257,7 @@ function partsOf(models: UnfoldModels, curve: Curve, duration: number): Part[] {
       bars.push({ element, whole, lying, from, size, place });
     }
   });
-  return [...barParts(bars, curve, duration), ...others];
+  return [...barParts(bars, curve, motion), ...others];
 }
 
 export interface Unfolding {
@@ -256,7 +277,7 @@ export function unfold(
   motion: UnfoldMotion,
 ): Unfolding | null {
   const curve = curveOf(motion.easing);
-  let parts = partsOf(models(), curve, motion.duration);
+  let parts = partsOf(models(), curve, motion);
   if (parts.length === 0) return null;
   let going = true;
   let redrawing = false;
@@ -286,7 +307,7 @@ export function unfold(
       draw();
       redrawing = false;
       if (!going) return;
-      parts = partsOf(models(), curve, motion.duration);
+      parts = partsOf(models(), curve, motion);
       show();
     },
     finish,

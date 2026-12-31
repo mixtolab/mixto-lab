@@ -8,12 +8,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { chartTheme, factoryTheme } from "@mixto/core";
 import { build } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MODULES, modulesOf } from "./modules";
-import { CHART_SERIES_TYPES, type ChartOption } from "./option";
+import { CHART_SERIES_TYPES, type ChartOption, drawableOption } from "./option";
+import { declaredTones } from "./style";
 import { FIXTURES } from "./testing/fixtures";
+import { MARKED } from "./testing/marked-values";
 import { VARIANTS } from "./testing/variants";
+
+const theme = chartTheme(factoryTheme, "light");
 
 describe("the modules of an option", () => {
   const line = { type: "line", data: [1] } as const;
@@ -53,6 +58,16 @@ describe("the modules of an option", () => {
   it("gives a radar its axes although the option leaves them to the library", () => {
     expect(modulesOf({ series: [{ type: "radar" }] })).toEqual(["radar", "radarAxes"]);
   });
+
+  // What the layer adds on its own needs its module too: no option names it, and without it the
+  // library leaves it out and says nothing.
+  it.each([...Object.entries(FIXTURES), ...VARIANTS])(
+    "%s: asks for all that is drawn",
+    (_, option) => {
+      const delivered = drawableOption(option, false, MARKED, declaredTones(theme));
+      expect(modulesOf(option)).toEqual(modulesOf(delivered as unknown as ChartOption));
+    },
+  );
 
   it("asks for every module among the most an option can bring", () => {
     const marks = { markLine: {}, markArea: {}, markPoint: {} };

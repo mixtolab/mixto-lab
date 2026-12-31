@@ -105,6 +105,26 @@ describe("bars", () => {
     chart.dispose();
   });
 
+  it("in a plot with columns each one goes with its column, and all end in time", () => {
+    const names = Array.from({ length: 12 }, (_, at) => `c${at}`);
+    const { chart, parts, run } = open({
+      columns: { start: 100, inset: 16 },
+      xAxis: { type: "category", data: names },
+      yAxis: { type: "value" },
+      series: [{ type: "bar", data: names.map(() => 8) }],
+    });
+    run(160);
+    const early = parts()[0]?.map((one) => size(one, "height")) ?? [];
+    expect(early).toEqual([...early].sort((a, b) => b - a));
+    // By where they are, and not only the first ones: the fourth is ahead of the eighth.
+    expect(early[3]).toBeGreaterThan(early[7] ?? Number.NaN);
+    expect(early[11]).toBe(0);
+    run(900, 180);
+    const end = parts()[0]?.map((one) => Math.round(size(one, "height"))) ?? [];
+    expect(new Set(end).size).toBe(1);
+    chart.dispose();
+  });
+
   it("below zero they open downwards", () => {
     const { chart, parts, run } = open(bars(false, [-5, 5, -5, 5]));
     run(200);

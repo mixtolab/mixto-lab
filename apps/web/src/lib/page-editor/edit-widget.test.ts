@@ -21,6 +21,7 @@ import {
   setPlaceValue,
   setTitle,
   widgetIn,
+  worthOf,
 } from "./edit-widget";
 import type {
   DocumentObject,
@@ -549,5 +550,36 @@ describe("comparing", () => {
     expect(comparedPeriod(plain, chart(page()), DATASET)).toBeNull();
     const code = page({ data: { ...dataOf(page()), compare: { against: { kind: "variable" } } } });
     expect(comparisonOf(chart(code))).toBe("other");
+  });
+});
+
+describe("what an option is worth", () => {
+  const control = (fallback: string) =>
+    ({ kind: "choice", required: false, values: ["columns", "axis"], fallback }) as const;
+  const option = (key: string, fallback: string) => ({
+    option: key,
+    label: name,
+    valueLabels: {},
+    when: null,
+    control: control(fallback),
+    add: null,
+    fields: [],
+  });
+  const panel = {
+    series: null,
+    sections: [{ label: name, options: [option("figures", "columns")] }],
+    compare: [option("periods", "axis")],
+  } as unknown as EditorPanel;
+
+  it("is what the page says, and its factory value while it says nothing", () => {
+    // An option that only does something with another one was hidden while nobody had touched it.
+    expect(worthOf(chart(page()), panel, "figures")).toBe("columns");
+    expect(worthOf(chart(page({ options: { figures: "axis" } })), panel, "figures")).toBe("axis");
+    expect(worthOf(chart(page()), panel, "periods")).toBe("axis");
+  });
+
+  it("is nothing for one the panel does not have", () => {
+    expect(worthOf(chart(page()), panel, "gone")).toBeUndefined();
+    expect(worthOf(chart(page()), null, "figures")).toBeUndefined();
   });
 });

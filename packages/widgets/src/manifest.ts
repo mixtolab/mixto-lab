@@ -380,13 +380,15 @@ const optionPathSchema = z
   .regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}(\.(\*|[a-zA-Z][a-zA-Z0-9_]{0,63}))*$/);
 
 const conditionValueSchema = z.union([z.string().max(1000), z.boolean(), z.null()]);
-const conditionSchema = z.strictObject({
+const oneConditionSchema = z.strictObject({
   option: optionPathSchema,
   is: z.union([
     conditionValueSchema,
     z.array(conditionValueSchema).min(1).max(WIDGET_MAX_PANEL_OPTIONS),
   ]),
 });
+/** A condition, or another that is enough in its place: only one, so that it always ends. */
+const conditionSchema = oneConditionSchema.extend({ or: oneConditionSchema.optional() });
 /** The panel of a version (ADR 0329). */
 const panelSchema = z.strictObject({
   series: z

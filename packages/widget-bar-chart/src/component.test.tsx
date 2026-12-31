@@ -8,7 +8,8 @@ import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import BarChart, { barPlan } from "./component";
+import BarChart from "./component";
+import { barPlan } from "./model";
 import { readOptions } from "./options";
 
 type Language = "es" | "en";
@@ -35,6 +36,16 @@ const main: WidgetResult = {
   truncated: false,
 };
 
+/** A chart that was made before version 3, as its conversion leaves it. */
+const BEFORE = {
+  figures: "axis",
+  headline: "none",
+  differences: "none",
+  rest: "bar",
+  fill: "full",
+  lastInFull: false,
+};
+
 function render(
   language: Language,
   data: WidgetViewProps<ReactNode>["data"],
@@ -45,7 +56,7 @@ function render(
   const props: WidgetViewProps<ReactNode> = {
     id: "a",
     type: "bar-chart",
-    options,
+    options: { ...BEFORE, ...(options as object) },
     data,
     locale: language,
     format: {
@@ -182,5 +193,60 @@ describe("bars by their sign (version 2, ADR 0311)", () => {
     const html = render("en", { main: gaps, extra: {} }, { note: "over or short of goal" });
     expect(plain(html)).toContain("over or short of goal");
     expect(plain(render("en", { main: gaps, extra: {} }))).not.toContain("over or short");
+  });
+});
+
+describe("the bars on an axis (version 3, ADR 0336)", () => {
+  /** The same, of figures that are added up. */
+  const added: WidgetResult = {
+    ...main,
+    columns: main.columns.map((column) =>
+      column.role === "measure" ? { ...column, agg: "sum" as const } : column,
+    ),
+  };
+
+  it("say how much it all was and what it goes against, over the axis", () => {
+    const problems: string[] = [];
+    const html = render(
+      "en",
+      { main: added, extra: {} },
+      { headline: "total", styles: ["solid", "target"], names: ["Sold", "Goal"] },
+      problems,
+    );
+    expect(problems).toEqual([]);
+    // 200 against 190; the dash before it is that of its line.
+    expect(plain(html)).toMatch(/Sold.* 200 .*190 Goal/);
+    expect(plain(html)).toContain("+5");
+  });
+
+  it("what is not added up says how many get there, instead of a sum of rates", () => {
+    const html = render(
+      "en",
+      { main, extra: {} },
+      { headline: "total", styles: ["solid", "target"], names: ["Sold", "Goal"] },
+    );
+    expect(plain(html)).toBe("Sold 1 of 2 reach Goal");
+  });
+
+  it("a goal that nobody reaches says how many do", () => {
+    const html = render(
+      "en",
+      { main, extra: {} },
+      {
+        headline: "met",
+        styles: ["solid", "muted"],
+        names: ["Sold", "Other"],
+        references: [{ label: "Least", kind: "value", value: 100 }],
+      },
+    );
+    expect(plain(html)).toMatch(/1 of 2/);
+    expect(plain(html)).toContain("Least");
+  });
+
+  it("without the others, it says that they are missing", () => {
+    const rest = { ...main, rows: [...main.rows, [null, "40", "30"]], restRow: 2 };
+    const html = render("en", { main: rest, extra: {} }, { rest: "hidden", restName: "The rest" });
+    expect(plain(html)).toContain("The rest");
+    expect(plain(render("en", { main: rest, extra: {} }))).not.toContain("The rest");
   });
 });

@@ -1,7 +1,8 @@
 /**
  * Where the value axis starts and what is filled under the lines (ADR 0339). A fill says how much
  * there is, so on its own it only goes over a zero; and values that barely move, over a zero, are a
- * flat line on top of an empty plot: then the axis stays close to them.
+ * flat line on top of an empty plot: then the axis stays close to them. If nothing moves, there is
+ * nothing to see from close, and what is left to say is how much there is.
  */
 import type { WidgetResult } from "@mixto/widgets";
 import { comparedValue, slotIndex, toNumber } from "@mixto/widgets-kit/numbers";
@@ -26,14 +27,14 @@ function valuesOf(main: WidgetResult, { series }: SeriesPlan): number[] {
   return drawn.map(toNumber).filter((value) => value !== null);
 }
 
-/** Whether they are seen well from zero. Without values there is nothing to get close to. */
+/** Whether they are seen well from zero. Without anything that moves there is nothing to get close to. */
 export function movesFromZero(values: readonly number[]): boolean {
   let [low, high] = [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
   for (const value of values) {
     low = Math.min(low, value);
     high = Math.max(high, value);
   }
-  if (low > high || (low <= 0 && high >= 0)) return true;
+  if (low >= high || (low <= 0 && high >= 0)) return true;
   return high - low >= FLAT_SHARE * Math.max(Math.abs(low), Math.abs(high));
 }
 

@@ -131,9 +131,25 @@ function isDeclaredMeasure(column: EditorColumn): boolean {
   return column.type !== "integer" || format !== null || decimals !== null || unit !== null;
 }
 
+const isDate = (column: EditorColumn) => column.type === "date" || column.type === "datetime";
+
+/**
+ * The same columns, with the date a period of the dataset moves (ADR 0176) before its other dates: two
+ * periods are only compared by that one, and with another the page cannot be published.
+ */
+function movedDatesFirst(columns: readonly EditorColumn[], dataset: EditorDataset) {
+  const moved = new Set(periodParameters(dataset).map((parameter) => parameter.column));
+  const dates = columns.filter(isDate);
+  const ordered = [
+    ...dates.filter((c) => moved.has(c.name)),
+    ...dates.filter((c) => !moved.has(c.name)),
+  ];
+  return columns.map((column) => (isDate(column) ? (ordered.shift() ?? column) : column));
+}
+
 /** The columns that can be proposed for a slot without asking, the preferred first. */
 function proposable(slot: EditorSlot, dataset: EditorDataset): readonly EditorColumn[] {
-  const columns = columnsFor(slot, dataset);
+  const columns = movedDatesFirst(columnsFor(slot, dataset), dataset);
   const categories = columns.filter((c) => !NUMERIC.includes(c.type));
   const measures = columns.filter(isDeclaredMeasure);
   if (!slot.roles.includes("measure")) {
@@ -170,13 +186,19 @@ export function pickOf(slot: EditorSlot, column: EditorColumn): FieldPick {
 
 /**
  * What is proposed on choosing a dataset. A table starts showing the rows as they are, with all the
- * columns that fit in it; the rest, with one field in each required slot.
+ * columns that fit in it; the rest, with one field in each required slot. The options of a control start with
+ * what is not a date: a date is chosen with a period, and one picked from a list cuts the period compared.
  */
 export function initialPicks(
   type: EditorWidgetType,
   dataset: EditorDataset,
 ): Record<string, FieldPick[]> {
   const out: Record<string, FieldPick[]> = {};
+  const { columns } = dataset;
+  const source =
+    type.category === "controls"
+      ? { ...dataset, columns: [...columns.filter((c) => !isDate(c)), ...columns.filter(isDate)] }
+      : dataset;
   for (const slot of type.data?.slots ?? []) {
     if (slot.min === 0) continue;
     if (type.category === "tables" && slot.roles.includes("dimension") && slot.max > 1) {
@@ -189,7 +211,7 @@ export function initialPicks(
         continue;
       }
     }
-    const first = nextPick(slot, dataset, []);
+    const first = nextPick(slot, source, []);
     if (first) out[slot.name] = [first];
   }
   return out;

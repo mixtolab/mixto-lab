@@ -155,6 +155,8 @@ export function chartAfterFonts(
     point(index) {
       chart?.point(index);
     },
+    heightOf: (value) => chart?.heightOf(value) ?? null,
+    valueAt: (height) => chart?.valueAt(height) ?? null,
     dispose() {
       disposed = true;
       clearTimeout(timer);

@@ -7,6 +7,7 @@
  * same file.
  */
 import { use } from "echarts/core";
+import { addedInView } from "./in-view";
 import type { ChartOption, ChartSeriesType } from "./option";
 
 type Install = Parameters<typeof use>[0];
@@ -47,6 +48,8 @@ const MARKS = ["markArea", "markLine", "markPoint"] as const;
 export function modulesOf(option: ChartOption): ChartModule[] {
   const needed = new Set<ChartModule>();
   for (const [key, module] of PARTS) if (option[key] !== undefined) needed.add(module);
+  // Those the layer adds on its own are drawn with a type too.
+  for (const { type } of addedInView(option)) needed.add(type as ChartSeriesType);
   for (const series of option.series) {
     needed.add(series.type);
     for (const mark of MARKS) if (series[mark] !== undefined) needed.add(mark);

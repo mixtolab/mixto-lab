@@ -33,8 +33,17 @@ describe("where the value axis starts (ADR 0339)", () => {
     expect(drawn(daily([8749, 8650, 9300]))).toEqual(CLOSE);
     expect(drawn(daily(["63.9", "64.5", "62.1"]))).toEqual(CLOSE);
     expect(drawn(daily([-70, -71, -69]))).toEqual(CLOSE);
-    // One that never changes is a line, and not a full box.
-    expect(drawn(daily([48, 48, 48]))).toEqual(CLOSE);
+  });
+
+  it("is zero when nothing moves: close to them there is only a line in an empty plot", () => {
+    expect(drawn(daily([48, 48, 48]))).toEqual(FAR);
+    expect(drawn(daily([48]))).toEqual(FAR);
+    expect(drawn(daily(["-70", "-70"]))).toEqual(FAR);
+    expect(drawn(daily([48, null, 48], [null, 48, 48]))).toEqual(FAR);
+    // Two that never change, each at its height, are told apart from close.
+    expect(drawn(daily([48, 48], [44, 44]))).toEqual(CLOSE);
+    // It is still of whoever builds the page.
+    expect(drawn(daily([48, 48]), { axisStart: "values" })).toEqual(CLOSE);
   });
 
   it("is zero when the values are around it, or there are none", () => {
