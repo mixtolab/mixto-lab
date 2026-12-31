@@ -51,6 +51,8 @@ export const codeTheme = (minHeight: string, maxHeight: string, framed = true) =
       color: "var(--mx-primary-foreground)",
     },
     ".cm-completionDetail": { color: "var(--mx-muted-foreground)", marginLeft: "0.5rem" },
+    // The muted color is made for quiet backgrounds: on the chosen row it takes the color of the row.
+    ".cm-tooltip-autocomplete > ul > li[aria-selected] .cm-completionDetail": { color: "inherit" },
   });
 
 export const codeHighlight = HighlightStyle.define([
