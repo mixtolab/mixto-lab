@@ -62,7 +62,7 @@ test("the axes, the colors and the table of figures are changed on the page", as
 
   // The second one is what the first is measured against: it gets its own rows of figures.
   await panel.getByRole("button", { name: /margen/i }).click();
-  await panel.getByRole("button", { name: "Meta", exact: true }).click();
+  await panel.getByRole("combobox", { name: "Qué es" }).selectOption("target");
   await expect(row("Diferencia")).toBeVisible();
   // A goal has no color of its own to choose, and the one that is looked at does.
   const color = panel.getByRole("button", { name: "Color 5 del tema" });
