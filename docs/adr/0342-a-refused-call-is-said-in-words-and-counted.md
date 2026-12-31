@@ -1,4 +1,4 @@
-# 0340. A refused call is said in words and counted on its row
+# 0342. A refused call is said in words and counted on its row
 
 Phase and task: issue #30
 
