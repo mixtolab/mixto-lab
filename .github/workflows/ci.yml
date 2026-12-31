@@ -2,25 +2,32 @@ name: CI
 
 on:
   pull_request:
+  # A pull request in the merge queue, on the main it is going to enter (ADR 0356). Every check that
+  # main requires has to report here too: one that does not leaves the queue waiting until it gives up.
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
 
+# A newer run of a pull request replaces the older one. The queue can enter several in a row, so each
+# push to main is its own group: none cancels the checks of the one before.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  # On a push to main: did a pull request already pass every check with exactly this code (ADR 0310)?
-  # If it did, only what main looks at differently runs: the private list of words, which a pull
-  # request from a fork does not receive, and the migrations, compared with the ones main had.
+  # In the merge queue and on a push to main: did a run already pass every check with exactly this
+  # code (ADR 0310 and 0356)? If it did, only what looks at more than the files runs: the private
+  # list of words, which a pull request from a fork does not receive, the commits, and the
+  # migrations, compared with the ones main had.
   #
   # On a pull request this job is skipped and says nothing, so everything runs. If it fails, too.
   reviewed:
     name: Already reviewed
-    if: github.event_name == 'push'
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -68,12 +75,13 @@ jobs:
       # What a commit says outside its files: names, emails and message (ADR 0277).
       - run: node scripts/check-commits.mjs "$DESDE" "$HASTA"
         env:
-          DESDE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          DESDE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           HASTA: ${{ github.event.pull_request.head.sha || github.sha }}
           MIXTO_BLOCKED_HASHES: ${{ secrets.MIXTO_BLOCKED_HASHES }}
           MIXTO_REQUIRE_BLOCKED_HASHES: ${{ github.event_name == 'push' && github.event.repository.fork == false }}
-          # In main, who merged with GitHub's button is not looked at (ADR 0321). In a PR everything is.
-          MIXTO_MERGED_ON_GITHUB: ${{ github.event_name == 'push' }}
+          # In main and in the queue GitHub writes the commits again, and who merged is not looked at
+          # (ADR 0321 and 0356). In a PR everything is.
+          MIXTO_MERGED_ON_GITHUB: ${{ github.event_name != 'pull_request' }}
 
   lint:
     name: Lint y formato
@@ -210,15 +218,20 @@ jobs:
   # The test gate (ADR 0119). It is taken from the PR's base commit with `git show`, not
   # from the PR's tree: a PR cannot change the gate that reviews it. The PR body arrives
   # through an environment variable and is written to a file: it is never interpolated inside `run`.
-  # On a push to main there is no body or PR: it does not run.
+  # On a push to main there is no body or PR: it does not run. In the merge queue the base is the
+  # main the pull request is going to enter, and its body is asked to GitHub (ADR 0356).
   #
   # It runs in two steps: each part runs its share of the tests and leaves the results, and `gate`
   # joins them, runs what is left (no test, so it needs no browser) and judges.
   gate-part:
     name: "Compuerta: parte ${{ matrix.part }}"
-    if: github.event_name == 'pull_request'
+    needs: reviewed
+    if: ${{ !cancelled() && github.event_name != 'push' && needs.reviewed.outputs.same != 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: read
     strategy:
       matrix:
         part: [1, 2, 3, 4, 5, 6]
@@ -244,10 +257,28 @@ jobs:
         run: pnpm --filter @mixto/charts exec playwright-core install --with-deps --only-shell chromium
       - name: Wait for the services
         run: scripts/ci-services.sh wait
+      # A step of its own: the token is not at hand while the tests of the PR run.
+      - &description
+        name: The description of the pull request
+        env:
+          PR_CUERPO: ${{ github.event.pull_request.body }}
+          GROUP_REF: ${{ github.event.merge_group.head_ref }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$GROUP_REF" ]; then
+            printf '%s' "$PR_CUERPO" > "$RUNNER_TEMP/cuerpo.md"
+            exit 0
+          fi
+          # `gh-readonly-queue/<branch>/pr-<number>-<base>`. Without the number there is nothing to
+          # judge the pull request with: it is red, not skipped.
+          number=$(expr "$GROUP_REF" : 'refs/heads/gh-readonly-queue/.*/pr-\([0-9][0-9]*\)-[0-9a-f]*$') || {
+            echo "::error::There is no pull request number in $GROUP_REF"
+            exit 1
+          }
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq '.body // ""' > "$RUNNER_TEMP/cuerpo.md"
       - name: Run its share (from main's copy)
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PR_CUERPO: ${{ github.event.pull_request.body }}
+          PR_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           PART: ${{ matrix.part }}/${{ strategy.job-total }}
         run: |
           mkdir -p "$RUNNER_TEMP/parts"
@@ -263,7 +294,6 @@ jobs:
           git show "$PR_BASE:scripts/compuerta/servicios.mjs" > "$RUNNER_TEMP/servicios-base.mjs"
           MIXTO_TEST_REQUIRE_SERVICES=$(node -e 'import(require("node:url").pathToFileURL(process.argv[1]).href).then((m) => console.log(Object.keys(m.SERVICIOS).join(",")))' "$RUNNER_TEMP/servicios-base.mjs")
           export MIXTO_TEST_REQUIRE_SERVICES
-          printf '%s' "$PR_CUERPO" > "$RUNNER_TEMP/cuerpo.md"
           sh "$RUNNER_TEMP/lanzador.sh" "$GITHUB_WORKSPACE" "$PR_BASE" --cuerpo "$RUNNER_TEMP/cuerpo.md" --parte "$PART" --dejar-en "$RUNNER_TEMP/parts"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -275,9 +305,15 @@ jobs:
   gate:
     name: Compuerta
     needs: gate-part
+    # Said here: left to itself, GitHub skips a job when any before it was skipped, and on a pull
+    # request `reviewed` always is (ADR 0310).
+    if: ${{ !cancelled() && needs.gate-part.result == 'success' }}
     runs-on: ubuntu-latest
     # Two hours only while main has the gate that runs whole; with parts it takes minutes.
     timeout-minutes: 120
+    permissions:
+      contents: read
+      pull-requests: read
     env: *test-env
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -290,7 +326,7 @@ jobs:
       - name: Does the gate in main ask for the services?
         id: ask
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
           if git show "$PR_BASE:scripts/compuerta/servicios.mjs" | grep -qx 'export const JOINING_NEEDS_SERVICES = false;'; then
             echo "services=no" >> "$GITHUB_OUTPUT"
@@ -312,10 +348,10 @@ jobs:
       - name: Wait for the services
         if: steps.ask.outputs.services != 'no'
         run: scripts/ci-services.sh wait
+      - *description
       - name: Test gate (from main's copy)
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PR_CUERPO: ${{ github.event.pull_request.body }}
+          PR_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
           if ! git cat-file -e "$PR_BASE:scripts/compuerta/lanzador.sh" 2>/dev/null; then
             echo "main does not carry the test gate yet: it does not run."
@@ -328,7 +364,6 @@ jobs:
           git show "$PR_BASE:scripts/compuerta/servicios.mjs" > "$RUNNER_TEMP/servicios-base.mjs"
           MIXTO_TEST_REQUIRE_SERVICES=$(node -e 'import(require("node:url").pathToFileURL(process.argv[1]).href).then((m) => console.log(Object.keys(m.SERVICIOS).join(",")))' "$RUNNER_TEMP/servicios-base.mjs")
           export MIXTO_TEST_REQUIRE_SERVICES
-          printf '%s' "$PR_CUERPO" > "$RUNNER_TEMP/cuerpo.md"
           set --
           if git cat-file -e "$PR_BASE:scripts/compuerta/reparto.mjs" 2>/dev/null; then
             set -- --juntar "$RUNNER_TEMP/parts"
@@ -338,7 +373,8 @@ jobs:
   test:
     name: Pruebas
     needs: [reviewed, suite, gate-part, gate]
-    # Always on a pull request: a job that is skipped counts as passed for the rule that protects main.
+    # Always unless the code already passed: a job that is skipped counts as passed for the rule that
+    # protects main.
     if: ${{ always() && needs.reviewed.outputs.same != 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -349,7 +385,7 @@ jobs:
           GATE_PART: ${{ needs.gate-part.result }}
           GATE: ${{ needs.gate.result }}
           # On a push to main there is no pull request to judge, and the gate does not run.
-          GATE_EXPECTED: ${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}
+          GATE_EXPECTED: ${{ github.event_name == 'push' && 'skipped' || 'success' }}
         run: |
           echo "suite: $SUITE; gate parts: $GATE_PART; gate: $GATE (expected: $GATE_EXPECTED)"
           [ "$SUITE" = "success" ] && [ "$GATE_PART" = "$GATE_EXPECTED" ] && [ "$GATE" = "$GATE_EXPECTED" ]
@@ -405,7 +441,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Main's migrations are not touched (ADR 0048)
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           PUSH_BEFORE: ${{ github.event.before }}
         run: |
           base="$PR_BASE"
@@ -445,8 +481,8 @@ jobs:
       - name: Does the change affect the image?
         id: decide
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
           PUSH_BEFORE: ${{ github.event.before }}
           PUSH_AFTER: ${{ github.sha }}
         run: |
@@ -529,7 +565,8 @@ jobs:
   flows:
     name: Flujos
     needs: [reviewed, flows-part]
-    # Always on a pull request: a job that is skipped counts as passed for the rule that protects main.
+    # Always unless the code already passed: a job that is skipped counts as passed for the rule that
+    # protects main.
     if: ${{ always() && needs.reviewed.outputs.same != 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -541,7 +578,7 @@ jobs:
           echo "flows: $FLOWS"
           [ "$FLOWS" = "success" ]
 
-  # The proof that `reviewed` looks for on main: the name of the tree that every job above checked out.
+  # The proof that `reviewed` looks for: the name of the tree that every job above checked out.
   # Each one is named because `reviewed`, which is skipped on a pull request, skips by itself whoever
   # comes after it, and `needs.*` in the condition of a job counts it too, even if it is not in the list.
   tested:
@@ -561,7 +598,7 @@ jobs:
       - flows-part
       - flows
     if: >-
-      ${{ always() && github.event_name == 'pull_request'
+      ${{ always() && github.event_name != 'push'
       && needs.agnostic.result == 'success'
       && needs.lint.result == 'success'
       && needs.supply.result == 'success'
@@ -590,7 +627,7 @@ jobs:
         with:
           name: tested-${{ steps.tree.outputs.name }}
           path: ${{ runner.temp }}/tree.txt
-          # If it is gone by the time the pull request enters, main runs everything.
+          # If it is gone by the time the pull request enters, everything runs again.
           retention-days: 30
           # When only what failed is run again, the tree is the same one.
           overwrite: true
