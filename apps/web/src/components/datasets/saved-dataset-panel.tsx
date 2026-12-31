@@ -24,6 +24,7 @@ import {
   savedFromForm,
 } from "@/lib/saved-form";
 import { useAppFormat } from "@/lib/use-format";
+import { type TabDraftState, useTabDraft } from "@/lib/use-tab-draft";
 import { ChainRefresh } from "./chain-refresh";
 import { ReadConfirmNotice } from "./estimate-notice";
 import { RunFailureList } from "./run-info";
@@ -42,6 +43,7 @@ export function SavedDatasetPanel({
   chain,
   derived,
   onSettingsSaved,
+  draft,
 }: {
   client: DatasetClient;
   datasetId: string;
@@ -51,6 +53,7 @@ export function SavedDatasetPanel({
   derived: boolean;
   /** Changing the mode changes which datasets enter a chain. */
   onSettingsSaved: () => void;
+  draft?: TabDraftState<SavedFormState>;
 }) {
   const t = useTranslations("datasets.saved");
   const [saved, setSaved] = useState<SavedDatasetDto | null>(null);
@@ -117,6 +120,7 @@ export function SavedDatasetPanel({
               onSettingsSaved();
             }}
             derived={derived}
+            draft={draft}
           />
           {saved.settings.enabled ? (
             <SavedCopyState
@@ -160,26 +164,30 @@ function SavedForm({
   saved,
   onSaved,
   derived,
+  draft,
 }: {
   client: DatasetClient;
   datasetId: string;
   saved: SavedDatasetDto;
   onSaved: (saved: SavedDatasetDto) => void;
   derived: boolean;
+  draft: TabDraftState<SavedFormState> | undefined;
 }) {
   const t = useTranslations("datasets.saved");
   const errors = useTranslations("datasets.errors");
   const units = useTranslations("datasets.cache.policy.units");
   const format = useAppFormat();
-  const [form, setForm] = useState<SavedFormState>(() => savedFormOf(saved.settings));
   const [state, setState] = useState<"idle" | "saving" | "saved" | ApiFailure>("idle");
   const { ceilings, blockers } = saved;
   const blocked = blockers.parameters.length > 0 || blockers.variables.length > 0;
+  const stored = savedFormOf(saved.settings);
+  const tab = useTabDraft(stored, draft, (fields) => savedFromForm(fields, ceilings));
+  const form = tab.form ?? stored;
   const read = savedFromForm(form, ceilings);
   const invalid = "invalid" in read ? read.invalid : [];
   const change = (part: Partial<SavedFormState>) => {
     setState("idle");
-    setForm((current) => ({ ...current, ...part }));
+    tab.change(part);
   };
   const limit = (field: SavedFormField, label: string, hint: string, step: number | "any") => (
     <div className="flex flex-col gap-1.5">
@@ -215,7 +223,7 @@ function SavedForm({
         setState("saving");
         void client.setSaved(datasetId, read.settings).then((result) => {
           if (!result.ok) return setState(result);
-          setForm(savedFormOf(result.value.settings));
+          tab.saved(form);
           onSaved(result.value);
           setState("saved");
         });

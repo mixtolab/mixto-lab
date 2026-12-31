@@ -51,7 +51,7 @@ Each one is a [milestone](https://github.com/mixtolab/mixto-lab/milestones), wit
 - **Works:** SQL with parameters, versions, cache, saved copies that change all at once, datasets that read from others, and
   sensitive or hidden columns.
 - **Missing:** scheduled refresh, bringing only what is new, and building a query without writing SQL.
-- **To fix:** changes that are lost in some tabs ([#20](https://github.com/mixtolab/mixto-lab/issues/20)), columns without a name
+- **To fix:** columns without a name
   ([#21](https://github.com/mixtolab/mixto-lab/issues/21)) and the cache ([#14](https://github.com/mixtolab/mixto-lab/issues/14)).
 
 ### The data model
