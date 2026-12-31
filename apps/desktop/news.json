@@ -1,4 +1,10 @@
 {
+  "0.4.1": {
+    "en": [{ "title": "Installer", "text": "checked by Apple, for any Mac with an Apple chip" }],
+    "es": [
+      { "title": "Instalador", "text": "revisado por Apple, para cualquier Mac con chip Apple" }
+    ]
+  },
   "0.4.0": {
     "en": [
       { "title": "Editor", "text": "lines, tables and figures change from their own panel" },
