@@ -1,4 +1,4 @@
-/** What the gallery proposes before anything is touched, over data (ADR 0374). */
+/** What the gallery proposes before anything is touched, over data (ADR 0375). */
 import { validatePage } from "@mixto/core";
 import { describe, expect, it } from "vitest";
 import { emptyPageDocument } from "./document";

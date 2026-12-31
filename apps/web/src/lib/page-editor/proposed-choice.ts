@@ -1,5 +1,5 @@
 /**
- * What the gallery proposes for a widget type over some data before anything is touched (ADR 0374):
+ * What the gallery proposes for a widget type over some data before anything is touched (ADR 0375):
  * it is what its form starts with, so what is seen among the others is what the form draws.
  */
 import {
