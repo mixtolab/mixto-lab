@@ -6,7 +6,7 @@ import { type AppConfig, AppError } from "@mixto/core";
 import type { Database, DatabaseExecutor } from "@mixto/db";
 import { createMemoryCache } from "./cache/memory";
 import { createPostgresCache } from "./cache/postgres";
-import { createRedisCache } from "./cache/redis";
+import { createRedisCache, REDIS_DOWN_MEMORY_MS } from "./cache/redis";
 import type { Cache } from "./cache/types";
 import { createDiskFileStore } from "./files/disk";
 import { createS3FileStore } from "./files/s3";
@@ -46,6 +46,7 @@ export function createCacheFromConfig(config: CacheConfig, db: DatabaseExecutor)
         connectTimeoutMs: config.REDIS_CONNECT_TIMEOUT_SECONDS * 1000,
         commandTimeoutMs: config.REDIS_COMMAND_TIMEOUT_SECONDS * 1000,
         keepAliveMs: config.REDIS_KEEPALIVE_SECONDS * 1000,
+        downMemoryMs: REDIS_DOWN_MEMORY_MS,
       });
     }
   }
