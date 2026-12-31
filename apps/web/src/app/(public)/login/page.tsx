@@ -51,7 +51,7 @@ export default async function LoginPage({
         </p>
       ) : null}
       <LoginForm next={returnPath} />
-      <Link href={FORGOT_PASSWORD_PATH} className="text-center text-body text-primary underline">
+      <Link href={FORGOT_PASSWORD_PATH} className="self-start text-body text-primary underline">
         {t("forgot")}
       </Link>
       {oidc ? (
@@ -68,7 +68,7 @@ export default async function LoginPage({
       ) : null}
       {/* There is no sign-up (ADR 0009). The notice of the provider already says it. */}
       {error === "oidc_no_account" ? null : (
-        <p className="text-balance text-center text-body text-muted-foreground">{t("noAccount")}</p>
+        <p className="text-balance text-body text-muted-foreground">{t("noAccount")}</p>
       )}
     </div>
   );

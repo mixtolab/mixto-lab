@@ -37,6 +37,9 @@ password, and whoever forgot theirs recovers it with a link.
 
 ## Pitfalls
 
+- These screens have a moving background (ADR 0355). For two captures to be the same, pause it with
+  `clic rol=button nombre=@auth.backdrop.pause`. Without a graphics card there is none, and the form
+  goes in a card in the middle: that is not a failure.
 - The instance has no email: "forgot" only says to ask whoever administers for a link, and
   `/login/link` answers 404. Neither of the two is a failure.
 - After the first run, `/setup` answers 404 on purpose.
