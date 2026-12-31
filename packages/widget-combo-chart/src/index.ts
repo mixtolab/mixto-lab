@@ -12,6 +12,8 @@ import {
   FORMAT_VALUE_LABELS,
   MARK_OPTION_LABELS,
   MARK_OPTIONS,
+  MARK_SIDE_LABELS,
+  MARK_SIDE_VALUE_LABELS,
   MARK_VALUE_LABELS,
   MARKS_PANEL,
   MARKS_SECTION,
@@ -19,6 +21,7 @@ import {
   NAMES,
   SERIES_SIZE,
   SMOOTH_LABEL,
+  TWO_AXES_MARK_OPTIONS,
 } from "@mixto/widgets-kit/series-schema";
 import { z } from "zod";
 import { load } from "./client";
@@ -100,11 +103,49 @@ const v1: WidgetVersion = {
   },
 };
 
+/** Version 2 (ADR 0339): the lines curve between their points, or not. */
+const v2: WidgetVersion = {
+  ...v1,
+  options: OPTIONS.extend({ smooth: z.boolean().default(true) }),
+  optionLabels: { ...v1.optionLabels, smooth: SMOOTH_LABEL },
+  panel: {
+    sections: [
+      { label: t("Apariencia", "Appearance"), options: ["smooth", "stacked", "showLegend"] },
+      {
+        label: t("Eje de la izquierda (barras)", "Left axis (bars)"),
+        options: ["leftFormat", "leftDecimals", "leftAbbreviate"],
+      },
+      {
+        label: t("Eje de la derecha (líneas)", "Right axis (lines)"),
+        options: ["rightFormat", "rightDecimals", "rightAbbreviate"],
+      },
+      MARKS_SECTION,
+    ],
+    code: ["barNames", "lineNames"],
+    labels: {
+      ...MARKS_PANEL.labels,
+      showLegend: t("Leyenda", "Legend"),
+      barNames: t("nombre de cada barra", "name of each bar"),
+      lineNames: t("nombre de cada línea", "name of each line"),
+      ...Object.fromEntries(
+        SIDES.flatMap(([side]) => [
+          [`${side}Format`, t("Formato", "Format")],
+          [`${side}Decimals`, t("Decimales", "Decimals")],
+          [`${side}Abbreviate`, t("Abreviar los valores", "Abbreviate the values")],
+        ]),
+      ),
+    },
+    add: MARKS_PANEL.add,
+    when: MARKS_PANEL.when,
+    slotValues: MARKS_PANEL.slotValues,
+  },
+};
+
 export const widget: WidgetDefinition = {
   manifest: {
     contract: 1,
     type: "combo-chart",
-    version: 2,
+    version: 3,
     name: t("Combinado de dos ejes", "Two-axis combined chart"),
     description: t(
       "Barras sobre un eje y líneas sobre otro, cada uno con su forma, con proyección, referencias, bandas y anotaciones.",
@@ -116,47 +157,20 @@ export const widget: WidgetDefinition = {
   },
   versions: {
     1: v1,
-    // Version 2 (ADR 0339): the lines curve between their points, or not.
-    2: {
-      ...v1,
-      options: OPTIONS.extend({ smooth: z.boolean().default(true) }),
-      optionLabels: { ...v1.optionLabels, smooth: SMOOTH_LABEL },
-      panel: {
-        sections: [
-          { label: t("Apariencia", "Appearance"), options: ["smooth", "stacked", "showLegend"] },
-          {
-            label: t("Eje de la izquierda (barras)", "Left axis (bars)"),
-            options: ["leftFormat", "leftDecimals", "leftAbbreviate"],
-          },
-          {
-            label: t("Eje de la derecha (líneas)", "Right axis (lines)"),
-            options: ["rightFormat", "rightDecimals", "rightAbbreviate"],
-          },
-          MARKS_SECTION,
-        ],
-        code: ["barNames", "lineNames"],
-        labels: {
-          ...MARKS_PANEL.labels,
-          showLegend: t("Leyenda", "Legend"),
-          barNames: t("nombre de cada barra", "name of each bar"),
-          lineNames: t("nombre de cada línea", "name of each line"),
-          ...Object.fromEntries(
-            SIDES.flatMap(([side]) => [
-              [`${side}Format`, t("Formato", "Format")],
-              [`${side}Decimals`, t("Decimales", "Decimals")],
-              [`${side}Abbreviate`, t("Abreviar los valores", "Abbreviate the values")],
-            ]),
-          ),
-        },
-        add: MARKS_PANEL.add,
-        when: MARKS_PANEL.when,
-        slotValues: MARKS_PANEL.slotValues,
-      },
+    2: v2,
+    // Version 3 (ADR 0347): each reference line and value band says its axis.
+    3: {
+      ...v2,
+      options: OPTIONS.extend({ smooth: z.boolean().default(true), ...TWO_AXES_MARK_OPTIONS }),
+      optionLabels: { ...v2.optionLabels, ...MARK_SIDE_LABELS },
+      valueLabels: { ...v2.valueLabels, ...MARK_SIDE_VALUE_LABELS },
     },
   },
   // One made before keeps its straight lines.
   upgrades: {
     1: (previous) => ({ ...previous, options: { smooth: false, ...previous.options } }),
+    // A mark made before has no axis: it goes on the left one, as it was drawn.
+    2: (previous) => previous,
   },
   load,
 };

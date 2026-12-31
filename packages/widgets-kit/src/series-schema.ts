@@ -13,6 +13,7 @@ import {
   FILL_STRENGTHS,
   LINE_THICKNESSES,
   MARGINS,
+  MARK_SIDES,
   MAX_AXIS_TITLE,
   MAX_MARK_LABEL,
   MAX_MARKS,
@@ -56,6 +57,37 @@ export const MARK_OPTIONS = {
     )
     .max(MAX_MARKS)
     .default([]),
+} as const;
+
+const side = z.enum(MARK_SIDES).default("left");
+
+/** The marks of a chart with two value axes: each line and band says on which one (ADR 0347). */
+export const TWO_AXES_MARK_OPTIONS = {
+  ...MARK_OPTIONS,
+  references: z
+    .array(MARK_OPTIONS.references.unwrap().element.extend({ axis: side }))
+    .max(MAX_MARKS)
+    .default([]),
+  valueBands: z
+    .array(MARK_OPTIONS.valueBands.unwrap().element.extend({ axis: side }))
+    .max(MAX_MARKS)
+    .default([]),
+} as const;
+
+/** The labels and the names of the values that the axis of a mark adds. */
+export const MARK_SIDE_LABELS: Readonly<Record<string, LocalizedText>> = {
+  "references.*.axis": t("Eje", "Axis"),
+  "valueBands.*.axis": t("Eje", "Axis"),
+};
+
+const SIDE_NAMES = {
+  left: t("El de la izquierda", "The left one"),
+  right: t("El de la derecha", "The right one"),
+} as const satisfies Record<(typeof MARK_SIDES)[number], LocalizedText>;
+
+export const MARK_SIDE_VALUE_LABELS = {
+  "references.*.axis": SIDE_NAMES,
+  "valueBands.*.axis": SIDE_NAMES,
 } as const;
 
 /** The labels of the marks, for `optionLabels`. */
