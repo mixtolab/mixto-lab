@@ -17,6 +17,8 @@
  *   keepalives. A Redis that does not answer cuts the operation and closes its connection; nothing
  *   stays queued without a connection or is resent on coming back (an operation given up as failed
  *   is not applied later that way).
+ * - **A Redis that did not answer is remembered** (`downMemoryMs`, ADR 0346). One request asks for
+ *   several things in a row, and without this each one waited its whole deadline again.
  *
  * What no client can avoid: the bytes that already went out to a Redis that was not answering may
  * run when it wakes up. For a claim (`setIfAbsent`) that is a claim that no one computes, and it
@@ -36,6 +38,13 @@ import {
   type JsonValue,
 } from "./types";
 
+/**
+ * How long the installation's cache remembers that Redis did not answer (ADR 0346): long enough for
+ * the operations of one request not to wait one after another, short enough to notice soon that it
+ * is back.
+ */
+export const REDIS_DOWN_MEMORY_MS = 5_000;
+
 /** Before each key. It separates what belongs to the cache from any other use that Redis has. */
 export const REDIS_CACHE_KEY_PREFIX = "mixto:cache:";
 
@@ -53,6 +62,15 @@ export interface RedisCacheOptions {
   commandTimeoutMs: number;
   /** How long without traffic before the first keepalive of the connection, in milliseconds. */
   keepAliveMs: number;
+  /**
+   * For how long, after an operation that Redis did not answer (no connection, no reply), the next
+   * ones fail at once without being sent. When that time is over, a single operation tries again,
+   * and the others go on failing at once until it knows. An answer, also an error one, forgets it.
+   * Without this, or at zero, nothing is remembered.
+   */
+  downMemoryMs?: number;
+  /** The clock `downMemoryMs` is counted with, in milliseconds, never going back. Only for tests. */
+  elapsed?: () => number;
   /** Key prefix; by default `REDIS_CACHE_KEY_PREFIX`. */
   keyPrefix?: string;
   /** Own clock. Only for tests: without it, the clock is Redis's. */
@@ -286,14 +304,42 @@ export function createRedisCache(options: RedisCacheOptions): RedisCache {
     return waiting;
   }
 
+  const downMemoryMs = options.downMemoryMs ?? 0;
+  const elapsed = options.elapsed ?? (() => performance.now());
+  /** Until when Redis is taken as down; `undefined` while it answers. */
+  let downUntil: number | undefined;
+  let probing = false;
+
+  /**
+   * Lets an operation through, or fails it at once if Redis did not answer a moment ago. Says whether
+   * it is the one that goes to find out if Redis is back.
+   */
+  function admit(): boolean {
+    if (downUntil === undefined) return false;
+    if (probing || elapsed() < downUntil) {
+      throw unavailable(new Error("Redis did not answer a moment ago"), "cache_unavailable");
+    }
+    probing = true;
+    return true;
+  }
+
   async function run<T>(work: () => Promise<T>): Promise<T> {
-    await ready();
+    const probe = admit();
     try {
-      return await work();
+      await ready();
+      const result = await work();
+      downUntil = undefined;
+      return result;
     } catch (error) {
+      // An error reply is an answer: Redis is there, it refused this operation and no other.
+      const answered = error instanceof Error && error.name === "ReplyError";
+      if (answered) downUntil = undefined;
+      else if (downMemoryMs > 0) downUntil = elapsed() + downMemoryMs;
       if (error instanceof AppError) throw error;
       const timedOut = error instanceof Error && error.message === "Command timed out";
       throw unavailable(error, timedOut ? "storage_operation_timeout" : "cache_unavailable");
+    } finally {
+      if (probe) probing = false;
     }
   }
 

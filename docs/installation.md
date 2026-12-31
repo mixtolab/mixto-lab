@@ -302,7 +302,11 @@ variable; it never repeats the address, because it contains the password.
   fails with a visible error; that connection is closed and the app opens another one by itself when
   Redis comes back. Whoever is computing a query is not left waiting for the cache. A command
   already sent to a Redis that was not answering may run when it wakes up: for a claim, that means a
-  claim nobody is computing, and it expires by itself in seconds.
+  claim nobody is computing, and it expires by itself in seconds. The app remembers for 5 seconds
+  that Redis did not answer: meanwhile every cache operation fails at once, so queries go to the
+  source without waiting, and then a single operation tries again. Right after Redis comes back, a
+  query may still run without cache, and clearing the cache by hand may fail for those seconds. The
+  hourly cleanup trims the run history before it touches the cache, and then reports its failure.
 - **Switching from one cache to another.** What was stored in the previous one does not move to the
   new one: it is computed again. No data is lost.
 
