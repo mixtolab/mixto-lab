@@ -13,11 +13,11 @@ const among = (bars: readonly unknown[], line: readonly unknown[], rest: number 
 
 describe("over dates", () => {
   it("counts the steps where they went the way they go most", () => {
-    // Up and down, up and down, up and up, down and down.
-    expect(over(days(5), [10, 20, 15, 25, 5], [5, 3, 6, 8, 2])).toEqual({
+    // Up and down, down and up, up and up, up and down.
+    expect(over(days(5), [10, 20, 15, 25, 30], [5, 3, 6, 8, 2])).toEqual({
       kind: "moves",
       way: "opposite",
-      rows: [1, 2],
+      rows: [1, 2, 4],
       of: 4,
       step: "day",
     });
@@ -45,6 +45,9 @@ describe("over dates", () => {
     expect(over(days(2), [1, 2], [2, 1])).toBeNull();
     expect(over([], [], [])).toBeNull();
     expect(over(days(3), [1, 2, 3], [null, null, null])).toBeNull();
+    // As often one way as the other is neither, and so is a line that never moves.
+    expect(over(days(3), [1, 2, 3], [1, 2, 1])).toBeNull();
+    expect(over(days(3), [1, 2, 3], [5, 5, 5])).toBeNull();
   });
 
   it("says of what each step is", () => {

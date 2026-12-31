@@ -57,9 +57,9 @@ function movesOf(
     if (way < 0) opposite.push(row);
     if (way > 0) same.push(row);
   }
-  const rows = opposite.length >= same.length ? opposite : same;
-  // Of a single step there is nothing that repeats.
-  if (of < 2 || rows.length === 0) return null;
+  const rows = opposite.length > same.length ? opposite : same;
+  // Of a single step there is nothing that repeats, and as often one way as the other is neither.
+  if (of < 2 || opposite.length === same.length) return null;
   const way = rows === opposite ? "opposite" : "same";
   return { kind: "moves", way, rows, of, step: stepOf(keys) };
 }
