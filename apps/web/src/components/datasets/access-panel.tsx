@@ -17,6 +17,7 @@ import {
   brokenColumns,
   changedRows,
   classesToSave,
+  columnsToConfirm,
   confirmationOf,
   fitsClassLimit,
   type KnownColumn,
@@ -271,6 +272,7 @@ export function AccessForm({
   const changes = changedRows(rows);
   const toSave = classesToSave(rows);
   const broken = brokenColumns(sheet, rows);
+  const toConfirm = columnsToConfirm(sheet, rows);
   const ask = confirmationOf(sheet, rows);
   const fits = fitsClassLimit(rows);
   const names = (list: readonly string[]) => format.list(list);
@@ -313,11 +315,21 @@ export function AccessForm({
     setAddProblem(null);
   };
 
-  const save = () => {
+  /**
+   * Saves what was chosen or, with `confirm`, only that those columns are still the ones that were
+   * protected: what is chosen and not saved stays on screen.
+   */
+  const save = (confirm?: readonly string[]) => {
     setConfirming(false);
     onDraft((previous) => ({ ...previous, saving: true }));
     void client
-      .setColumnClasses(datasetId, { expectedRevision: sheet.revision, columns: toSave })
+      .setColumnClasses(datasetId, {
+        expectedRevision: sheet.revision,
+        columns: confirm === undefined ? toSave : sheet.columns,
+        ...(confirm === undefined ? {} : { confirm: [...confirm] }),
+        // What is confirmed is what is on screen, even if someone has published another since.
+        ...(sheet.published === null ? {} : { version: sheet.published.number }),
+      })
       .then((result) => {
         // What follows holds also if whoever saved already left the tab: the save belongs to the
         // editor. What this screen says (saved, or why not) is seen only by whoever is still on it.
@@ -328,7 +340,11 @@ export function AccessForm({
           return setStatus({ kind: "error", key: errorKey(result) });
         }
         // While saving nothing can be chosen, so what was chosen is exactly what was saved.
-        onDraft(() => ({ sheet: result.value, added: [], choices: new Map(), saving: false }));
+        onDraft((previous) =>
+          confirm === undefined
+            ? { sheet: result.value, added: [], choices: new Map(), saving: false }
+            : { ...previous, sheet: result.value, saving: false },
+        );
         setStatus({ kind: "saved" });
       });
   };
@@ -385,6 +401,32 @@ export function AccessForm({
         <p role="alert" className="rounded-theme border border-warning px-3 py-2 text-body">
           {t("broken", { count: broken.length, columns: names(broken) })}
         </p>
+      ) : null}
+
+      {toConfirm.length > 0 ? (
+        <div
+          role="alert"
+          className="flex flex-col gap-2 rounded-theme border border-warning px-3 py-3 text-body"
+        >
+          <p>{t("unconfirmed.body", { count: toConfirm.length, columns: names(toConfirm) })}</p>
+          {sheet.published?.columns ? (
+            <>
+              <p>{t("unconfirmed.other")}</p>
+              <div>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => save(toConfirm)}
+                  className={`${buttonSecondary} h-8 px-3`}
+                >
+                  {t("unconfirmed.confirm", { count: toConfirm.length })}
+                </button>
+              </div>
+            </>
+          ) : (
+            <p>{t("unconfirmed.unknown")}</p>
+          )}
+        </div>
       ) : null}
 
       <form

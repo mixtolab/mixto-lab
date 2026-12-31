@@ -1292,7 +1292,7 @@
       "limit_time": "The query did not finish within the time allowed. You can run it in the background, where it has more time.",
       "limit_bytes_read": "The query reads more data than allowed.",
       "data_access_restricted": "This connection has data you can't see in full. That is why you can't run free SQL against it, or publish, move or delete its datasets. You can run the published version.",
-      "access_policy_not_applicable": "This dataset's access policy doesn't match its result: it names a column the query no longer returns, or one that has another type. Until that is fixed, the dataset returns no data.",
+      "access_policy_not_applicable": "This dataset's access policy doesn't match its result: it names a column the query no longer returns, one that has another type, or one without a name of its own that has to be confirmed again under “Who receives each column”. If it was the source that changed, publish the dataset again first. Until that is fixed, the dataset returns no data.",
       "access_changed": "The access rules changed since this query ran, so its result is no longer delivered. Run it again.",
       "unavailable": "Queries can't be run in this installation yet.",
       "unexpected": "Something went wrong. Try again.",
@@ -1533,6 +1533,12 @@
         "known": "These are the columns of version {number}, the published one."
       },
       "broken": "{count, plural, one {The published version does not have the column {columns}, which is marked. While it stays marked, that version delivers no data to anyone.} other {The published version does not have the columns {columns}, which are marked. While they stay marked, that version delivers no data to anyone.}}",
+      "unconfirmed": {
+        "body": "{count, plural, one {The query or the source changed after {columns} was protected. It has no name of its own, so it may be another column now. Until you confirm it is the same one, the dataset delivers no data.} other {The query or the source changed after {columns} were protected. They have no names of their own, so they may be other columns now. Until you confirm they are the same ones, the dataset delivers no data.}}",
+        "other": "If that is no longer so, change the class in the list. With an alias in the query there is nothing to confirm again.",
+        "confirm": "{count, plural, one {It is the same column} other {They are the same columns}}",
+        "unknown": "The published version did not save its columns. Run the query and publish it again to be able to confirm."
+      },
       "noColumns": "No columns are known yet. Run the query to see them here, or add one by its name.",
       "columnsLabel": "Columns and their class",
       "classFor": "Class of {column}",
@@ -1540,7 +1546,7 @@
         "draft": "only in your draft",
         "absent": "not in the published version",
         "added": "added by name",
-        "byPosition": "if the source gives it no name, the class follows its position",
+        "byPosition": "recognized by its place in the result",
         "repeated": "{count, plural, other {appears # times: the class applies to all of them}}",
         "unsaved": "not saved"
       },

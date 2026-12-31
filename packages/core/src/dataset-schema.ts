@@ -63,6 +63,17 @@ export function storedColumnName(name: string, position: number): string {
   return reason === "too_long" ? cutText(name, DATASET_COLUMN_NAME_MAX_LENGTH) : name;
 }
 
+/** `isPositionalColumnName` as a pattern, for the database to ask the same. */
+export const POSITIONAL_COLUMN_PATTERN = `^${UNNAMED_COLUMN_PREFIX}[1-9][0-9]*$`;
+const POSITIONAL_NAME = new RegExp(POSITIONAL_COLUMN_PATTERN);
+
+/**
+ * Does this name say a place and not a column? The dataset gives it to a column without a name, and
+ * the files and spreadsheets without a header row do too. If the query or the source changes,
+ * another column may take the place (ADR 0349).
+ */
+export const isPositionalColumnName = (name: string): boolean => POSITIONAL_NAME.test(name);
+
 /**
  * Leaves the columns of a result the way they are stored. Rules (ADR 0038):
  * - An empty name, or one of only spaces, becomes `column_<position>` (the position counts from 1).

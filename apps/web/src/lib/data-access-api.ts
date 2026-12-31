@@ -32,6 +32,15 @@ export const columnClassesInput = z.strictObject({
       }),
     )
     .max(DATASET_MAX_COLUMN_CLASSES),
+  /**
+   * The columns named by their place that whoever saves confirms are still the ones they protected
+   * (ADR 0349), and the number of the published version they looked at to know it.
+   */
+  confirm: z
+    .array(z.string().min(1).max(ACCESS_COLUMN_NAME_MAX_LENGTH))
+    .max(DATASET_MAX_COLUMN_CLASSES)
+    .optional(),
+  version: z.number().int().min(1).optional(),
 });
 export type ColumnClassesInput = z.output<typeof columnClassesInput>;
 
@@ -60,6 +69,11 @@ export const datasetAccessDto = z.strictObject({
   columns: z.array(z.strictObject({ column: z.string(), class: z.enum(PROTECTED_COLUMN_CLASSES) })),
   /** How many row policies the dataset has. This route does not change them. */
   rowPolicies: z.number().int().min(0),
+  /**
+   * The columns named by their place that nobody has confirmed for what is published (ADR 0349):
+   * while there is one, the dataset delivers nothing. Absent if there are none.
+   */
+  unconfirmed: z.array(z.string()).optional(),
   /**
    * The published version and the columns it saved, which are the ones the policy names. `columns`
    * is `null` if it saved none (it was published without measuring its result) or they cannot be

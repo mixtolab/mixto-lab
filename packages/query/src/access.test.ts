@@ -20,7 +20,7 @@ import {
   isAppError,
 } from "@mixto/core";
 import { describe, expect, it } from "vitest";
-import { openAccessGate } from "./access";
+import { assertConfirmedColumns, openAccessGate } from "./access";
 import { executeQuery, type QueryLimits } from "./execute";
 
 const LIMITS: QueryLimits = {
@@ -607,5 +607,47 @@ describe("las columnas que el dataset guarda con otro nombre (ADR 0349)", () => 
     expect(() =>
       openAccessGate({ ...bare, rows: all, masked: ["column_2"] }, [text("id"), text("total")]),
     ).toThrow("cannot be applied");
+  });
+
+  it("a name that says a place holds only for the result it was confirmed for", () => {
+    const decision = {
+      ...bare,
+      rows: all,
+      masked: ["column_2"],
+      positional: [{ column: "column_2", among: ["id", "column_2"] }],
+    };
+    const gate = openAccessGate(decision, [text("id"), text("")]);
+    expect(gate.admit(["1", "secret"])).toEqual(["1", null]);
+    // One more column, one less, another name and another order: another may be in the place.
+    for (const columns of [
+      [text("id"), text(""), text("")],
+      [text("new"), text("")],
+      [text(""), text("")],
+    ]) {
+      expect(() => openAccessGate(decision, columns)).toThrow(
+        expect.objectContaining({
+          code: "conflict",
+          details: {
+            reason: "access_policy_not_applicable",
+            problem: "column_unconfirmed",
+            columns: ["column_2"],
+          },
+        }),
+      );
+    }
+  });
+
+  it("what nobody has confirmed is cut without needing to know what the result brings", () => {
+    const positional = [
+      { column: "column_1", among: ["column_1", "column_2"] },
+      { column: "column_2", among: null },
+    ];
+    expect(() => assertConfirmedColumns({ positional })).toThrow(
+      expect.objectContaining({
+        details: expect.objectContaining({ problem: "column_unconfirmed", columns: ["column_2"] }),
+      }),
+    );
+    expect(() => assertConfirmedColumns({ positional: positional.slice(0, 1) })).not.toThrow();
+    expect(() => assertConfirmedColumns({}, [text("id")])).not.toThrow();
   });
 });
