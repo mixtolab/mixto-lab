@@ -10,6 +10,7 @@ import { connection, type Database } from "@mixto/db";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { emptyPageDocument, parseDocument, writeDocument } from "@/lib/page-editor/document";
+import { setOption } from "@/lib/page-editor/edit-widget";
 import {
   addWidget,
   aggregationsFor,
@@ -234,6 +235,38 @@ describe("la galería", () => {
     expect(options.find(({ option }) => option === "showLegend")?.when).toEqual([
       { option: "figures", is: ["axis"], or: { option: "horizontal", is: [false] } },
     ]);
+  });
+
+  it("publishes whatever each control of the donut, the heatmap and the treemap writes", async () => {
+    const { types, dataset } = await editorContext();
+    for (const name of ["donut", "heatmap", "treemap"]) {
+      const type = types.find((one) => one.type === name);
+      if (type === undefined) throw new Error(`no ${name}`);
+      const options = (type.panel?.sections ?? []).flatMap((section) => section.options);
+      // Nothing of these types is left to be written in the code.
+      expect(type.panel?.code, name).toEqual([]);
+      expect(options.map(({ option }) => option).sort(), name).toEqual(
+        Object.keys((type.optionSchema as { properties: object }).properties).sort(),
+      );
+      const added = addWidget(emptyPageDocument("Página"), type, choose(type, dataset));
+      const [widget] = added.widgets as { id: string }[];
+      for (const { option, control } of options) {
+        if (control.kind === "values" || control.kind === "items") throw new Error(option);
+        const tried: unknown[] =
+          control.kind === "boolean"
+            ? [true, false]
+            : control.kind === "choice"
+              ? [...control.values]
+              : control.kind === "number"
+                ? [control.minimum, control.maximum, ...(control.nullable ? [null] : [])]
+                : ["", "x".repeat(control.maximum ?? 1)];
+        for (const value of tried) {
+          const document = setOption(added, widget?.id ?? "", option, value, control.fallback);
+          const check = await validate(document);
+          expect(check.problems, `${name} ${option} ${String(value)}`).toEqual([]);
+        }
+      }
+    }
   });
 
   it("cada tipo instalado se agrega y queda listo para publicar", async () => {

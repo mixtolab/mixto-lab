@@ -90,6 +90,18 @@ export const widget: WidgetDefinition = {
           never: t("Nunca", "Never"),
         },
       },
+      // Configured on screen (ADR 0354).
+      panel: {
+        sections: [
+          { label: t("Apariencia", "Appearance"), options: ["labels", "maxItems"] },
+          { label: t("Números", "Numbers"), options: ["format", "decimals", "abbreviate"] },
+        ],
+        labels: {
+          format: t("Formato", "Format"),
+          decimals: t("Decimales", "Decimals"),
+          abbreviate: t("Abreviar el valor", "Abbreviate the value"),
+        },
+      },
     },
   },
   upgrades: {},
