@@ -122,9 +122,8 @@ test("one of an earlier version is configured too, with the keyboard", async ({ 
   await expect(panel).toBeVisible();
   // It keeps what it had: that version was filled without saying so.
   await openSection(page, "Aspecto de las líneas");
-  await expect(panel.getByRole("button", { name: "Relleno", exact: true })).toHaveAttribute(
-    "aria-pressed",
-    "true",
+  await expect(panel.getByRole("combobox", { name: "Relleno bajo las líneas" })).toHaveValue(
+    "filled",
   );
   await panel.getByRole("textbox", { name: t.title }).fill("With another title");
   await expect(chart(page, "With another title")).toBeVisible();
@@ -138,6 +137,13 @@ test("the axes, the figures and the lines are changed without any code", async (
   const choose = (name: string, label: string) =>
     panel.getByRole("combobox", { name, exact: true }).selectOption({ label });
   const field = (name: string) => panel.getByRole("textbox", { name, exact: true });
+
+  // As tall as it is asked for, and what goes under it makes room.
+  const height = async () => (await today.boundingBox())?.height ?? 0;
+  const first = await height();
+  await choose("Alto", "8 filas");
+  await expect.poll(height).toBeGreaterThan(first + 100);
+  await choose("Alto", "4 filas");
 
   // The figures, all under the chart and without the row of the values.
   await openSection(page, "Tabla");
@@ -168,12 +174,12 @@ test("the axes, the figures and the lines are changed without any code", async (
   await field("Máximo").fill("5000000");
   await field("Máximo").press("Tab");
   await expect.poll(() => canvasOf(today)).not.toBe(before);
-  // A written minimum rules over starting at zero, which is no longer offered.
-  const zero = panel.getByRole("switch", { name: "El eje empieza en cero" });
-  await expect(zero).toBeVisible();
+  // A written minimum rules over where the axis starts, which is no longer asked.
+  const start = panel.getByRole("combobox", { name: "Dónde empieza", exact: true });
+  await expect(start).toHaveValue("auto");
   await field("Mínimo").fill("1000");
   await field("Mínimo").press("Tab");
-  await expect(zero).toHaveCount(0);
+  await expect(start).toHaveCount(0);
 
   // Two lines change places, and each one keeps its name.
   await panel.getByRole("button", { name: "Agregar línea", exact: true }).click();

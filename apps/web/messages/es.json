@@ -3254,6 +3254,8 @@
       "moveUp": "Subir",
       "moveDown": "Bajar",
       "incomplete": "Se dibuja cuando completes: {fields}.",
+      "height": "Alto",
+      "rows": "{count, plural, one {# fila} other {# filas}}",
       "codeOnly": "Este widget todavía se configura en el código.",
       "seeCode": "Ver su código",
       "notReadable": "Los datos de este gráfico no están entre los que puedes usar, así que aquí no se pueden cambiar. Lo demás sí."

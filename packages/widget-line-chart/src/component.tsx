@@ -33,6 +33,7 @@ import {
 } from "@mixto/widgets-kit/series";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo, useRef, useState } from "react";
+import { settled } from "./axis-start";
 import { comparedName } from "./compared-name";
 import {
   amountOf,
@@ -70,9 +71,9 @@ export function linePlan(
     projection: null,
     valueAxis: 0,
     stack: chosen.area === "stacked" ? "values" : null,
-    area: chosen.area !== "none",
+    area: false,
   });
-  return {
+  const plan: SeriesPlan = {
     axis: "axis",
     series: tellApart(main, parts, withCalculation).map((part) => ({
       ...part,
@@ -84,14 +85,13 @@ export function linePlan(
     horizontal: false,
     marks: chosen.marks,
     endValues: chosen.endValues,
-    // A stack is read by its height, so it keeps its zero.
-    fromZero: chosen.fromZero || chosen.area === "stacked",
     smooth: chosen.smooth,
     axes: chosen.axes,
     look: chosen.look,
     showValueAxis: chosen.figures !== "none",
     pointed: chosen.showCard,
   };
+  return settled(main, plan, chosen);
 }
 
 /**
@@ -297,8 +297,11 @@ export default function LineChart({
   const drawn = useMemo(() => {
     // Whether the figures fit is not known until the box is measured.
     if (!plan || !seen || (inTable && !room)) return null;
-    if (!figures || !room)
-      return seen.picked ? planWith(plan, [...seen.lines, ...seen.quiet]) : plan;
+    if (!main) return null;
+    if (!figures || !room) {
+      const parts = seen.picked ? [...seen.lines, ...seen.quiet] : plan.series;
+      return settled(main, planWith(plan, parts), chosen);
+    }
     const { contrast } = seen;
     const fits = (text: string) => room.widthOf(text) <= figures.name.start - room.inset - LEAD_AIR;
     const one = seen.lines.length === 1 && seen.apart.length === 0;
@@ -322,14 +325,14 @@ export default function LineChart({
       lead: named ? part.name : undefined,
     }));
     return {
-      ...planWith(plan, [...parts, ...others]),
+      ...settled(main, planWith(plan, [...parts, ...others]), chosen),
       columns: {
         start: figures.name.start,
         inset: room.inset,
         scale: chosen.figures === "both",
       },
     };
-  }, [plan, seen, chosen, inTable, named, figures, room, t]);
+  }, [main, plan, seen, chosen, inTable, named, figures, room, t]);
 
   const { currency } = environment;
   const option = useMemo(

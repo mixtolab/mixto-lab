@@ -3254,6 +3254,8 @@
       "moveUp": "Move up",
       "moveDown": "Move down",
       "incomplete": "It is drawn once you fill in: {fields}.",
+      "height": "Height",
+      "rows": "{count, plural, one {# row} other {# rows}}",
       "codeOnly": "This widget is still configured in the code.",
       "seeCode": "See its code",
       "notReadable": "The data of this chart are not among those you can use, so they cannot be changed here. The rest can."

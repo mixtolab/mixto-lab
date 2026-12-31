@@ -42,6 +42,8 @@ interface Piece {
   readonly type: string;
   readonly shape: Record<string, number> & { points?: ArrayLike<number> };
   readonly style: { text?: string; stroke?: string; fill?: string; x?: number; y?: number };
+  transformCoordToGlobal(x: number, y: number): number[];
+  getBoundingRect(): { y: number; height: number };
 }
 const piecesOf = ({ chart }: ReturnType<typeof open>) =>
   chart.getZr().storage.getDisplayList(true) as unknown as Piece[];
@@ -59,6 +61,47 @@ describe("a plot that shares its columns with a table", () => {
     expect(xs.map(Math.round)).toEqual([0, 1, 2, 3].map(middle).map(Math.round));
     expect(svgOf(opened.chart)).not.toContain("<text");
     opened.handle.dispose();
+  });
+
+  it("says the value at its bottom when it is not zero, and no other", () => {
+    const said = (yAxis: object, data: number[]) => {
+      const opened = open(
+        option([{ data, leadName: "Now" }], { yAxis: { type: "value", ...yAxis } }),
+      );
+      const texts = piecesOf(opened)
+        .filter(({ type, style }) => (type === "text" || type === "tspan") && style.text)
+        .map((piece) => {
+          const { y, height } = piece.getBoundingRect();
+          const [, top = 0] = piece.transformCoordToGlobal(0, y);
+          return { text: piece.style.text, top, bottom: top + height };
+        });
+      opened.handle.dispose();
+      return [...new Map(texts.map((one) => [one.text, one])).values()];
+    };
+    expect(said({}, [10, 30, 20, 40]).map(({ text }) => text)).toEqual(["Now"]);
+    const close = said({ scale: true }, [84, 93, 86, 87]);
+    expect(close.map(({ text }) => text).sort()).toEqual(["Now", expect.stringContaining("84")]);
+    expect(said({ min: 50 }, [84, 93, 86, 87])).toHaveLength(2);
+    // The name of a line that starts at the very bottom does not go over it.
+    const [name, bottom] = [
+      close.find(({ text }) => text === "Now"),
+      close.find(({ text }) => text !== "Now"),
+    ];
+    expect(name?.bottom).toBeLessThanOrEqual(bottom?.top ?? 0);
+    // From zero nothing is written there, and the name of the lowest line goes under it.
+    const two = open(
+      option(
+        [
+          { data: [3, 9], leadName: "Low" },
+          { data: [11, 9], leadName: "High" },
+        ],
+        { yAxis: { type: "value", max: 60 } },
+      ),
+    );
+    const low = piecesOf(two).find(({ style }) => style.text === "Low");
+    const line = piecesOf(two).find(({ type }) => type === "ec-polyline");
+    expect(low?.style.y ?? 0).toBeGreaterThan(line?.shape.points?.[1] ?? 0);
+    two.handle.dispose();
   });
 
   it("takes a line to both edges, and not to one it does not reach", () => {

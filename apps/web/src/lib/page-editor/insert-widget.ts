@@ -222,7 +222,7 @@ interface Box {
   h: number;
 }
 
-const isBox = (value: unknown): value is Box =>
+export const isBox = (value: unknown): value is Box =>
   isRecord(value) && ["x", "y", "w", "h"].every((k) => typeof value[k] === "number");
 
 /**

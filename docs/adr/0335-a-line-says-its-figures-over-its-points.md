@@ -31,8 +31,15 @@ comparison there were two curves and the subtraction was left to whoever looked.
   by whoever builds the page. In another unit or currency there is no difference to say.
 - **Whoever looks chooses what is drawn**: a row «vs …» puts that comparison behind the line, and a
   measure at the foot takes the place of the one that is seen. It is not saved.
-- **An area starts at zero by default**, so that its height says how much there is. A stack with a
-  gap in only one of its parts goes straight: a curve would come off the one below.
+- **The axis starts at zero only if what moves is seen from there.** Values that vary less than a
+  quarter of the way to zero are, from it, a flat line on top of a full box: then the axis stays
+  close to them. A fill says how much there is, so on its own it goes only over a zero. Without a
+  scale, the value at the bottom is written when it is not zero. Whoever builds the page can say
+  where it starts and whether it is filled. A stack always has its zero, and with a gap in only one
+  of its parts it goes straight: a curve would come off the one below.
+- **A plot is as tall as it needs.** The type asks for four rows of the grid, and the rows of any
+  widget are changed in its panel: its neighbors in the row keep the same height and what is under
+  them makes room.
 - **All that is seen is changed on screen.** Where the figures go and how many days are in each
   column; where the value axis starts and ends, what each axis is called and what is seen of it; how
   thick, filled or marked the lines are, their order, the color of each one and of what it is
@@ -47,8 +54,8 @@ comparison there were two curves and the subtraction was left to whoever looked.
   seen at a glance. A type declares, besides, what only makes sense while comparing (`compared`,
   beside the comparison), which color is a gray when left alone (`gray`) and conditions that several
   values meet, or several at once. A condition looks at the value that is in force, also when
-  nobody has written it. **What would do nothing is not offered**: with a written minimum, starting
-  the axis at zero is gone from the panel.
+  nobody has written it. **What would do nothing is not offered**: with a written minimum, where
+  the axis starts is no longer asked.
 - **Version 6 of the type.** One made before keeps its axis and how it was drawn: nothing in a page
   moves on its own.
 
