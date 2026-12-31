@@ -1,4 +1,4 @@
-# Declare a changed test that also passes with the code of main, before opening the pull request
+# Run `pnpm check:against-main` before opening a pull request, and declare what `main` also passes
 
 Date: 2026-12-31
 
@@ -15,11 +15,17 @@ value each, and asked for the whole of the factory options. The code of `main` l
 not know, so it gave the same. What had been run was the tests of `main` with the new code, which is the
 other way around.
 
-**Since then.** Before opening it, every test file that is new or changes is run with the code of `main`:
-in a clean tree, `git checkout --detach origin/main` and then `git checkout <branch> -- <those files>`. Each
-test that passes there and was touched is looked at first as a test that proves nothing: it is made to ask
-for what is new. Only one that is there to keep what `main` already did is declared. The description is read
-when something is pushed: correcting its text alone does not run the gate again.
+**Why it kept getting through.** Nothing said it before opening the pull request: the gate could not run
+that part alone, and doing it by hand is several steps that are easy to do the wrong way round. Each time, the
+whole round of the CI ran again.
 
-**Guarded by.** `scripts/compuerta-k1.test.mjs`, that finds the tests that `main` also passes, in the CI.
-Nothing yet says it before opening the pull request: the gate cannot run that part alone.
+**Since then.** Before opening it, and before pushing changes to tests: commit and run
+`pnpm check:against-main`, with `--body <file>` for what the description declares. It runs the new or changed
+test files with the code of the base, on a temporary tree, with the rules of the gate, and says each one that
+passes with its line to paste. Each is looked at first as a test that proves nothing: it is made to ask for
+what is new. Only one that is there to keep what `main` already did is declared. The description is read when
+something is pushed: correcting its text alone does not run the gate again.
+
+**Guarded by.** `scripts/check-against-main.test.mjs`, that fails if the command stops saying it, and
+`scripts/compuerta-k1.test.mjs`, in the CI. The command still has to be run by whoever opens the pull request:
+nothing runs it by itself.

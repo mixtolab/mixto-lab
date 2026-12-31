@@ -13,6 +13,7 @@
     "test": "node --test scripts/*.test.mjs deploy/*.test.mjs && turbo run test",
     "build": "turbo run build",
     "capturas:linux": "node scripts/linux-screenshots.mjs",
+    "check:against-main": "node scripts/check-against-main.mjs",
     "check:agnostic": "node scripts/check-agnostic.mjs",
     "check:locks": "node scripts/check-advisory-locks.mjs",
     "check:deps": "node scripts/check-deps.mjs",

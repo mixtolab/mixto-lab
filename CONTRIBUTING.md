@@ -29,6 +29,19 @@ line to paste into the PR description, inside a `compuerta` block; you only writ
 More than three tests of one file are declared together, with the line of the whole file. CI reads the
 description as it was at the last push: correct it first, then push.
 
+It also asks to declare a new or changed test that passes with the code of `main`, since it proves
+nothing of the change. Commit, and see which ones before you open the pull request:
+
+```sh
+git fetch origin
+pnpm check:against-main
+```
+
+It says each one with its file, its line and the line to paste, and what it could not check. It runs
+only the test files you added or changed, on a temporary copy of its own. It is that part of the gate
+and not the rest. With the description in a file, `--body <file>` leaves out what it already declares.
+For a pull request on top of another, give the branch below: `pnpm check:against-main origin/<branch>`.
+
 If it finishes, starts or changes the order of something in the [roadmap](docs/roadmap.md), update it in the same pull request.
 
 ## How a pull request enters main
