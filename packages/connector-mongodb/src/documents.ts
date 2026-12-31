@@ -351,7 +351,8 @@ function isNumber(raw: unknown): boolean {
   );
 }
 
-const NUMBER_TEXT = /^([+-]?)(\d*)\.?(\d*)(?:e([+-]?\d+))?$/i;
+// With the point and the digits after it in a group of their own (ADR 0231 and 0334).
+const NUMBER_TEXT = /^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i;
 
 /** A number written in a single way: its digits without spare zeros, and its exponent. */
 function digitsOf(text: string): string | null {
@@ -359,7 +360,11 @@ function digitsOf(text: string): string | null {
   if (!match) return null;
   const [, sign, whole = "", fraction = "", exponent = "0"] = match;
   const digits = (whole + fraction).replace(/^0+/, "");
-  const short = digits.replace(/0+$/, "");
+  // Counted from the end: `0+$` starts again at each zero of a run that does not reach the end, so
+  // its time grows with the square of the length.
+  let end = digits.length;
+  while (digits[end - 1] === "0") end -= 1;
+  const short = digits.slice(0, end);
   if (short === "") return "0";
   const power = Number(exponent) - fraction.length + (digits.length - short.length);
   return `${sign === "-" ? "-" : ""}${short}e${power}`;

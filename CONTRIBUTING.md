@@ -59,6 +59,10 @@ Running the end-to-end tests on a Mac without that command leaves the Linux ones
   new migration.
 - Test data is always made up.
 - Do not copy code, design, text or names from other products.
+- A regular expression takes time in proportion to its text: no two ways of reading one character,
+  no two runs of the same characters side by side, and no run before `$` unless the start is fixed.
+  A length cap in a schema does not stop the expression from running on a longer text
+  ([ADR 0334](docs/adr/0334-an-expression-takes-time-in-proportion-to-its-text.md)).
 
 ## Language
 
