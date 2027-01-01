@@ -2,67 +2,61 @@
 import { type Finding, Told } from "@mixto/widgets-kit/told";
 import { type PointerEvent, type ReactNode, useId } from "react";
 import type { Scale } from "./color";
-import type { HeatmapOptions } from "./options";
+import type { FactKey, HeatmapOptions } from "./options";
 import type { Reading } from "./read";
 import type { Sayer } from "./say";
 
-export type FactKey = "out" | "high" | "low" | "whole";
 export interface Fact extends Finding {
   readonly key: FactKey;
 }
 
+/** What was chosen to be said, in its order. One there is no figure for is not said. */
 export function factsOf(
   reading: Reading,
   say: Sayer,
   scale: Scale,
-  chosen: HeatmapOptions,
+  { facts }: Pick<HeatmapOptions, "facts">,
 ): readonly Fact[] {
   const { t } = say;
-  const { low, high, cells, whole, rows, kind } = reading;
-  const { limit, paint } = scale;
-  if (!low || !high) return [];
-  const facts: Fact[] = [];
-  if (limit !== null) {
-    const under = paint === "sides" || chosen.painted === "under";
-    facts.push({
-      key: "out",
-      label: t(under ? "under" : "over", { value: say.limit(limit) }),
-      figure: say.count(cells.filter(({ value }) => scale.isOut(value)).length),
-      unit: t("of", { count: say.count(cells.length) }),
-    });
-  }
-  // Of what goes past a value, only the end that is furthest past it says something.
-  const both = paint === "sides";
-  if (both || (limit === null ? chosen.mark !== "low" : chosen.painted === "over")) {
-    facts.push({
-      key: "high",
-      label: t("high"),
-      figure: say.amount(high.value),
-      unit: say.where(high),
-    });
-  }
-  if (both || limit === null || chosen.painted === "under") {
-    facts.push({
-      key: "low",
-      label: t("low"),
-      figure: say.amount(low.value),
-      unit: say.where(low),
-    });
-  }
-  if (paint !== "sides" && chosen.sums !== "none" && whole !== null) {
-    facts.push({
-      key: "whole",
-      label: say.figure,
-      figure: say.sum(whole),
-      unit:
-        rows.length + reading.hiddenRows < 2
-          ? ""
-          : kind === "total"
-            ? t("each", { value: say.usual(whole / (rows.length + reading.hiddenRows)) })
-            : t("ofAll"),
-    });
-  }
-  return facts;
+  const { low, high, cells, whole, rows, hiddenRows, kind } = reading;
+  const { limit } = scale;
+  const counted = (isOne: (value: number) => boolean) => ({
+    figure: say.count(cells.filter(({ value }) => isOne(value)).length),
+    unit: t("of", { count: say.count(cells.length) }),
+  });
+  const found = (key: FactKey): Omit<Finding, "tone"> | null => {
+    if (key === "past" || key === "rest") {
+      if (limit === null) return null;
+      const value = say.limit(limit);
+      return key === "past"
+        ? { label: t(scale.past, { value }), ...counted(scale.isOut) }
+        : {
+            label: t(scale.past === "under" ? "orMore" : "orLess", { value }),
+            ...counted((one) => !scale.isOut(one)),
+          };
+    }
+    if (key === "whole") {
+      if (whole === null) return null;
+      const count = rows.length + hiddenRows;
+      const each = () =>
+        kind === "total" ? t("each", { value: say.usual(whole / count) }) : t("ofAll");
+      return { label: say.figure, figure: say.sum(whole), unit: count < 2 ? "" : each() };
+    }
+    const end = key === "high" ? high : low;
+    return end && { label: t(key), figure: say.amount(end.value), unit: say.where(end) };
+  };
+  return facts.flatMap(({ says, name, detail }) => {
+    const fact = found(says);
+    if (!fact) return [];
+    return [
+      {
+        ...fact,
+        key: says,
+        label: name.trim() || fact.label,
+        unit: detail ? fact.unit : "",
+      },
+    ];
+  });
 }
 
 /** Each one tells its cells apart while it is pointed at, or until it is chosen again. */
@@ -79,11 +73,13 @@ export function Facts({
   onPoint: (key: FactKey | null) => void;
   hint: string;
 }) {
-  const each = facts.map((fact) => {
+  const each = facts.map((fact, at) => {
     const tells = fact.key !== "whole";
     return (
       <div
-        key={fact.key}
+        // Its place is its identity: the same one may be said twice, with another name.
+        // biome-ignore lint/suspicious/noArrayIndexKey: see above
+        key={at}
         className="min-w-0 max-w-full"
         onPointerEnter={tells ? () => onPoint(fact.key) : undefined}
         onPointerLeave={tells ? () => onPoint(null) : undefined}

@@ -57,6 +57,8 @@ export interface WidgetPanel {
   readonly gray?: Readonly<Record<string, PanelCondition | null>> | undefined;
   /** What a text left empty says it is worth, if it is not something the type decides: «No title». */
   readonly empty?: Readonly<Record<string, LocalizedText>> | undefined;
+  /** The lists whose order is seen in the widget: each one can be moved up or down (ADR 0396). */
+  readonly ordered?: readonly string[] | undefined;
   /** The texts that may have several lines: they are written in a box that keeps them (ADR NNNN). */
   readonly multiline?: readonly string[] | undefined;
   /** The options whose value is one of the column of a slot: a point of the axis. */
@@ -87,6 +89,7 @@ export const seriesLists = ({ series }: WidgetPanel): readonly PanelSeries[] =>
   series === undefined ? [] : isOne(series) ? [series] : series;
 
 export interface PanelCondition {
+  /** With a `*`, a value of each one of a list: it is enough that one of them has it. */
   readonly option: string;
   /** Its value, or any of several; `null`, a number left empty. */
   readonly is: PanelConditionValue | readonly PanelConditionValue[];
@@ -104,7 +107,10 @@ export const conditionHolds = (
   condition: PanelCondition,
   worth: (option: string) => unknown,
 ): boolean =>
-  conditionValues(condition).some((value) => value === worth(condition.option)) ||
+  conditionValues(condition).some((value) => {
+    const given = worth(condition.option);
+    return Array.isArray(given) ? given.includes(value) : value === given;
+  }) ||
   (condition.or !== undefined && conditionHolds(condition.or, worth));
 
 /** A condition and the ones that are enough in its place. */
@@ -154,6 +160,8 @@ export type PanelControl =
       readonly kind: "items";
       readonly maximum: number | null;
       readonly fields: Readonly<Record<string, PanelValueControl>>;
+      /** Those there are while nobody has touched the list. */
+      readonly fallback: readonly Readonly<Record<string, unknown>>[];
     };
 
 type Dict = Record<string, unknown>;
@@ -255,7 +263,8 @@ export function panelControl(root: unknown, option: string): PanelControl | null
     if (!control) return null;
     fields[key] = control;
   }
-  return { kind: "items", maximum, fields };
+  const fallback = Array.isArray(node.default) ? node.default.filter(isDict) : [];
+  return { kind: "items", maximum, fields, fallback };
 }
 
 /** Where a panel does not fit its type, as a path inside `panel`. */
@@ -352,6 +361,9 @@ export function panelMisfits(
       misfit("multiline", i);
     }
   });
+  panel.ordered?.forEach((option, i) => {
+    if (panelControl(version.options, option)?.kind !== "items") misfit("ordered", i);
+  });
   const conditions = [
     ...Object.entries(panel.when ?? {}).flatMap(([path, declared]) =>
       conditionsOf(declared)
@@ -396,9 +408,7 @@ export function panelMisfits(
     const fits =
       slots.length > 0 &&
       slots.every((slot) => Object.hasOwn(version.slots, slot)) &&
-      conditionsOf(ask.when)
-        .flatMap(eitherOf)
-        .every((condition) => !condition.option.includes(".") && holdable(condition));
+      conditionsOf(ask.when).flatMap(eitherOf).every(holdable);
     if (!fits) misfit("asks", name);
   }
   const top = [...version.paths].filter((path) => !path.includes("."));

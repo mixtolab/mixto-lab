@@ -424,6 +424,7 @@ const panelSchema = z.strictObject({
     .optional(),
   gray: z.record(optionPathSchema, conditionSchema.nullable()).optional(),
   empty: z.record(optionPathSchema, localizedSchema).optional(),
+  ordered: z.array(optionPathSchema).max(WIDGET_MAX_PANEL_OPTIONS).optional(),
   multiline: z.array(optionPathSchema).max(WIDGET_MAX_PANEL_OPTIONS).optional(),
   slotValues: z.record(optionPathSchema, nameSchema).optional(),
   byField: z.record(optionPathSchema, nameSchema).optional(),

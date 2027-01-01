@@ -3068,6 +3068,8 @@
       "lowOf": "Más bajo: {name}",
       "under": "Bajo {value}",
       "over": "Sobre {value}",
+      "orMore": "{value} o más",
+      "orLess": "{value} o menos",
       "of": "de {count}",
       "ofAll": "de todo",
       "each": "{value} por fila",

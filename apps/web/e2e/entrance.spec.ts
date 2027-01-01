@@ -201,14 +201,34 @@ async function arrived(page: Page, ...cells: string[]): Promise<void> {
   await atRest(page);
 }
 
-/** What is painted in the chart, once it stops changing: its canvas or, without one, its picture. */
+/**
+ * What is painted in the chart, once it stops changing: its canvas or, without one, where each part
+ * is and how it looks. Not its picture: two of the same page differ in a dot of a letter.
+ */
 async function painted(page: Page, title: string): Promise<string> {
   const canvas = celda(page, title).locator("canvas").first();
   const map = celda(page, title).locator("[data-heat-map]");
   await expect(canvas.or(map).first()).toBeVisible();
   const look = async () =>
     (await map.count()) > 0
-      ? (await map.screenshot()).toString("base64")
+      ? map.evaluate((drawn) => {
+          const from = drawn.getBoundingClientRect();
+          const around: Element[] = [];
+          for (let one = drawn.parentElement; one !== null; one = one.parentElement)
+            around.push(one);
+          const looks = (one: Element) => {
+            const { opacity, transform, visibility, clipPath, filter } = getComputedStyle(one);
+            return [opacity, transform, visibility, clipPath, filter];
+          };
+          const parts = [drawn, ...drawn.querySelectorAll("*")].map((one) => {
+            const { x, y, width, height } = one.getBoundingClientRect();
+            const { fill, stroke, color, backgroundColor } = getComputedStyle(one);
+            const place = [x - from.x, y - from.y, width, height].map((side) => side.toFixed(1));
+            const text = one.childElementCount === 0 ? one.textContent : "";
+            return [one.tagName, place, fill, stroke, color, backgroundColor, looks(one), text];
+          });
+          return JSON.stringify([parts, around.map(looks)]);
+        })
       : canvas.evaluate((one) => (one as HTMLCanvasElement).toDataURL());
   let last = "";
   await expect

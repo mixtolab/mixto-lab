@@ -137,6 +137,22 @@ describe("the control of an option", () => {
     expect(panelControl(written, "asked")).toBeNull();
   });
 
+  it("of a list says which ones there are while nobody has touched it", () => {
+    const written = z.toJSONSchema(
+      z.strictObject({
+        said: z
+          .array(z.strictObject({ what: z.enum(["high", "low"]) }))
+          .default([{ what: "low" }, { what: "high" }]),
+      }),
+      { io: "input", target: "draft-2020-12" },
+    );
+    expect(panelControl(written, "said")).toMatchObject({
+      kind: "items",
+      fallback: [{ what: "low" }, { what: "high" }],
+    });
+    expect(panelControl(options, "goals")).toMatchObject({ fallback: [] });
+  });
+
   it("says which part of a list item has no value of its own", () => {
     const goals = panelControl(options, "goals");
     expect(goals?.kind === "items" && goals.fields.value).toMatchObject({
@@ -151,6 +167,17 @@ describe("the control of an option", () => {
     expect(panelControl(options, "source")).toBeNull();
     expect(panelControl(options, "color")).toBeNull();
     expect(panelControl(null, "legend")).toBeNull();
+  });
+});
+
+describe("the order of a list", () => {
+  it("is offered only of one where each one has several values", () => {
+    expect(misfits({ ordered: ["goals"] })).toEqual([]);
+    expect(misfits({ ordered: ["goals", "names", "fill", "gone"] })).toEqual([
+      "misfit ordered/1",
+      "misfit ordered/2",
+      "misfit ordered/3",
+    ]);
   });
 });
 
@@ -281,6 +308,11 @@ describe("a panel and its type", () => {
     expect(holds({ legend: true, fill: "full" })).toBe(true);
     expect(holds({ legend: false, fill: "soft" })).toBe(true);
     expect(holds({ legend: false, fill: "full" })).toBe(false);
+    // Of a list, it is enough that one of them has it.
+    const some = { option: "goals.*.kind", is: "average" } as const;
+    expect(conditionHolds(some, () => ["value", "average"])).toBe(true);
+    expect(conditionHolds(some, () => ["value"])).toBe(false);
+    expect(conditionHolds(some, () => [])).toBe(false);
   });
 
   it("take what is only of a comparison beside it, and each option only once", () => {
@@ -330,8 +362,12 @@ describe("the additional shapes the panel asks for", () => {
         "misfit asks/byAxis",
       ]);
     }
+    // It is enough that one of a list has it.
     expect(
       misfits({ asks: { byAxis: { when: { option: "goals.*.kind", is: "value" } } } }),
-    ).toEqual(["misfit asks/byAxis"]);
+    ).toEqual([]);
+    expect(misfits({ asks: { byAxis: { when: { option: "goals.*.kind", is: "sum" } } } })).toEqual([
+      "misfit asks/byAxis",
+    ]);
   });
 });

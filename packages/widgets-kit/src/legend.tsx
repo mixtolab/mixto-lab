@@ -4,7 +4,7 @@
  * a screen reader finds it. The colors are those of the theme's chart palette, in the same order
  * the layer hands them out and starting over when they run out.
  */
-import { ACCENTS, type Accent } from "./choices";
+import { ACCENTS, type Accent, type Tone } from "./choices";
 import { PART_NAME } from "./name";
 import type { SeriesTone } from "./series";
 
@@ -24,6 +24,19 @@ export const PALETTE_FILLS = [
 export function paletteFill(index: number): string {
   return PALETTE_FILLS[index % PALETTE_FILLS.length] ?? PALETTE_FILLS[0];
 }
+
+/** The fill of each color a scale may have, in its strongest shade. */
+export const TONE_FILLS: Readonly<Record<Tone, string>> = {
+  scale: "bg-chart-sequential-4",
+  low: "bg-chart-diverging-1",
+  high: "bg-chart-diverging-5",
+  chart1: "bg-chart-1",
+  chart2: "bg-chart-2",
+  chart3: "bg-chart-3",
+  chart4: "bg-chart-4",
+  chart5: "bg-chart-5",
+  chart6: "bg-chart-6",
+};
 
 const accentAt = (index: number): Accent => ACCENTS[index % ACCENTS.length] ?? ACCENTS[0];
 

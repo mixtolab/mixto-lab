@@ -27,19 +27,76 @@
         "type": "string",
         "enum": ["under", "over"]
       },
-      "red": {
-        "default": "under",
+      "color": {
+        "default": "scale",
         "type": "string",
-        "enum": ["under", "over"]
+        "enum": ["scale", "low", "chart1", "chart2", "chart3", "chart4", "chart5", "chart6"]
+      },
+      "paintedColor": {
+        "default": "low",
+        "type": "string",
+        "enum": ["low", "high", "chart1", "chart2", "chart3", "chart4", "chart5", "chart6"]
+      },
+      "underColor": {
+        "default": "low",
+        "type": "string",
+        "enum": ["low", "high", "chart1", "chart2", "chart3", "chart4", "chart5", "chart6"]
+      },
+      "overColor": {
+        "default": "high",
+        "type": "string",
+        "enum": ["low", "high", "chart1", "chart2", "chart3", "chart4", "chart5", "chart6"]
       },
       "mark": {
         "default": "high",
         "type": "string",
         "enum": ["high", "low", "none"]
       },
-      "showSummary": {
-        "default": true,
-        "type": "boolean"
+      "facts": {
+        "default": [
+          {
+            "says": "past",
+            "name": "",
+            "detail": true
+          },
+          {
+            "says": "high",
+            "name": "",
+            "detail": true
+          },
+          {
+            "says": "low",
+            "name": "",
+            "detail": true
+          },
+          {
+            "says": "whole",
+            "name": "",
+            "detail": true
+          }
+        ],
+        "maxItems": 8,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "says": {
+              "default": "high",
+              "type": "string",
+              "enum": ["past", "rest", "high", "low", "whole"]
+            },
+            "name": {
+              "default": "",
+              "type": "string",
+              "maxLength": 40
+            },
+            "detail": {
+              "default": true,
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        }
       },
       "figures": {
         "default": "fit",
@@ -47,6 +104,20 @@
         "enum": ["fit", "none"]
       },
       "sums": {
+        "default": "both",
+        "type": "string",
+        "enum": ["both", "rows", "columns", "none"]
+      },
+      "sumsName": {
+        "default": "",
+        "type": "string",
+        "maxLength": 40
+      },
+      "showBars": {
+        "default": true,
+        "type": "boolean"
+      },
+      "names": {
         "default": "both",
         "type": "string",
         "enum": ["both", "rows", "columns", "none"]
@@ -73,6 +144,18 @@
         "maximum": 40
       },
       "showCard": {
+        "default": true,
+        "type": "boolean"
+      },
+      "showUsual": {
+        "default": true,
+        "type": "boolean"
+      },
+      "showShare": {
+        "default": true,
+        "type": "boolean"
+      },
+      "showEnds": {
         "default": true,
         "type": "boolean"
       },
@@ -164,12 +247,69 @@
         },
         "type": "default"
       },
-      "red": {
-        "defaultValue": "under",
+      "color": {
+        "defaultValue": "scale",
         "innerType": {
           "entries": {
-            "under": "under",
-            "over": "over"
+            "scale": "scale",
+            "low": "low",
+            "chart1": "chart1",
+            "chart2": "chart2",
+            "chart3": "chart3",
+            "chart4": "chart4",
+            "chart5": "chart5",
+            "chart6": "chart6"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "paintedColor": {
+        "defaultValue": "low",
+        "innerType": {
+          "entries": {
+            "low": "low",
+            "high": "high",
+            "chart1": "chart1",
+            "chart2": "chart2",
+            "chart3": "chart3",
+            "chart4": "chart4",
+            "chart5": "chart5",
+            "chart6": "chart6"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "underColor": {
+        "defaultValue": "low",
+        "innerType": {
+          "entries": {
+            "low": "low",
+            "high": "high",
+            "chart1": "chart1",
+            "chart2": "chart2",
+            "chart3": "chart3",
+            "chart4": "chart4",
+            "chart5": "chart5",
+            "chart6": "chart6"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "overColor": {
+        "defaultValue": "high",
+        "innerType": {
+          "entries": {
+            "low": "low",
+            "high": "high",
+            "chart1": "chart1",
+            "chart2": "chart2",
+            "chart3": "chart3",
+            "chart4": "chart4",
+            "chart5": "chart5",
+            "chart6": "chart6"
           },
           "type": "enum"
         },
@@ -187,10 +327,79 @@
         },
         "type": "default"
       },
-      "showSummary": {
-        "defaultValue": true,
+      "facts": {
+        "defaultValue": [
+          {
+            "says": "past",
+            "name": "",
+            "detail": true
+          },
+          {
+            "says": "high",
+            "name": "",
+            "detail": true
+          },
+          {
+            "says": "low",
+            "name": "",
+            "detail": true
+          },
+          {
+            "says": "whole",
+            "name": "",
+            "detail": true
+          }
+        ],
         "innerType": {
-          "type": "boolean"
+          "checks": [
+            {
+              "check": "max_length",
+              "maximum": 8
+            }
+          ],
+          "element": {
+            "catchall": {
+              "type": "never"
+            },
+            "shape": {
+              "says": {
+                "defaultValue": "high",
+                "innerType": {
+                  "entries": {
+                    "past": "past",
+                    "rest": "rest",
+                    "high": "high",
+                    "low": "low",
+                    "whole": "whole"
+                  },
+                  "type": "enum"
+                },
+                "type": "default"
+              },
+              "name": {
+                "defaultValue": "",
+                "innerType": {
+                  "checks": [
+                    {
+                      "check": "max_length",
+                      "maximum": 40
+                    }
+                  ],
+                  "type": "string"
+                },
+                "type": "default"
+              },
+              "detail": {
+                "defaultValue": true,
+                "innerType": {
+                  "type": "boolean"
+                },
+                "type": "default"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
         },
         "type": "default"
       },
@@ -206,6 +415,39 @@
         "type": "default"
       },
       "sums": {
+        "defaultValue": "both",
+        "innerType": {
+          "entries": {
+            "both": "both",
+            "rows": "rows",
+            "columns": "columns",
+            "none": "none"
+          },
+          "type": "enum"
+        },
+        "type": "default"
+      },
+      "sumsName": {
+        "defaultValue": "",
+        "innerType": {
+          "checks": [
+            {
+              "check": "max_length",
+              "maximum": 40
+            }
+          ],
+          "type": "string"
+        },
+        "type": "default"
+      },
+      "showBars": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "names": {
         "defaultValue": "both",
         "innerType": {
           "entries": {
@@ -287,6 +529,27 @@
         "type": "default"
       },
       "showCard": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "showUsual": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "showShare": {
+        "defaultValue": true,
+        "innerType": {
+          "type": "boolean"
+        },
+        "type": "default"
+      },
+      "showEnds": {
         "defaultValue": true,
         "innerType": {
           "type": "boolean"

@@ -30,6 +30,7 @@ const USUAL = ROWS[2];
 const SCROLLING = ROWS[3];
 
 const HEADS = {
+  none: { units: 2, row: "h-2" },
   one: { units: 6, row: "h-6" },
   two: { units: 10, row: "h-10" },
   three: { units: 13, row: "h-13" },
@@ -58,7 +59,7 @@ export interface Layout {
   readonly start: number;
   readonly end: number;
   readonly each: number;
-  readonly names: PlotSplit["names"];
+  readonly names: PlotSplit["names"] | "w-card";
   readonly after: string;
   readonly rowClass: string;
   readonly headClass: string;
@@ -68,6 +69,12 @@ export interface Layout {
   readonly top: number;
   readonly foot: number;
   readonly height: number;
+  readonly rowNames: boolean;
+  readonly columnNames: boolean;
+  /** Under the map there is one more row, with what each column comes to. */
+  readonly footed: boolean;
+  /** How a figure of that row is written; `null`, it does not fit in all of them. */
+  readonly footWay: ((value: number) => string) | null;
   /** The room of the bars over the columns; 0, there are none. */
   readonly bars: number;
   readonly label: number;
@@ -149,6 +156,9 @@ export function layoutOf({
   const { rows, columns, cells, whole, kind } = reading;
   const count = Math.max(1, columns.length);
   const adds = kind === "total";
+  const barred = adds && chosen.showBars;
+  const rowNames = chosen.names === "both" || chosen.names === "rows";
+  const columnNames = chosen.names === "both" || chosen.names === "columns";
   const known = (lines: Reading["rows"]) =>
     lines.flatMap(({ figure }) => (figure === null ? [] : [figure]));
   const [rowSums, columnSums] = [known(rows), known(columns)];
@@ -159,22 +169,20 @@ export function layoutOf({
     (chosen.sums === "both" || chosen.sums === "columns") &&
     columnSums.length > 0 &&
     rows.length > 1;
-  const called = !adds && byColumn ? [...say.rows, say.figure] : say.rows;
-  const split = splitOf(room, called, { left: null, right: null }, 0, LONG_NAMES);
+  const called = !barred && byColumn ? [...say.rows, say.figure] : say.rows;
+  const split = rowNames
+    ? splitOf(room, called, { left: null, right: null }, 0, LONG_NAMES)
+    : { names: "w-card" as const, start: inset };
 
   const widest = (values: readonly number[], write: (value: number) => string) =>
     values.reduce((most, value) => Math.max(most, widthOf(write(value))), 0);
   const usual = (width - split.start - inset) / (count + 1);
   const sumsWide = widest(rowSums, say.sum);
-  const bar = width >= LONG_BARS ? 88 : width >= WITH_BARS ? 48 : 0;
+  const bar = !barred || width < WITH_BARS ? 0 : width >= LONG_BARS ? 88 : 48;
+  const headed = columnNames ? widthOf(say.figure) + CELL_AIR / 2 : 0;
   const needed = adds
-    ? GAP + sumsWide + (bar === 0 ? 0 : bar + BAR_AIR)
-    : GAP +
-      Math.max(
-        usual,
-        widest(rowSums, say.forms[0] ?? say.amount) + CELL_AIR,
-        widthOf(say.figure) + CELL_AIR / 2,
-      );
+    ? GAP + Math.max(sumsWide + (bar === 0 ? 0 : bar + BAR_AIR), headed)
+    : GAP + Math.max(usual, widest(rowSums, say.forms[0] ?? say.amount) + CELL_AIR, headed);
   const ends = byRow ? endsWith(room, needed + inset) : { after: "w-card", end: inset };
   const end = ends.end;
   const each = Math.max(1, (width - split.start - end) / count);
@@ -193,10 +201,15 @@ export function layoutOf({
       say.forms.find((form) => widest(sums, form) + CELL_AIR <= sumRoom) ??
       null);
 
+  const footWay = adds
+    ? (say.forms.find((form) => widest(columnSums, form) + CELL_AIR <= each) ?? null)
+    : way;
   const said = headsIn(heads, each, reading.xColumn?.type === "text", widthOf);
-  const head = HEADS[said.size];
-  const bars = adds && byColumn ? BARS.units : 0;
-  const extra = !adds && byColumn ? 1 : 0;
+  const head = HEADS[columnNames ? said.size : "none"];
+  const bars = barred && byColumn ? BARS.units : 0;
+  // A row with only its name would say that there is nothing: what does not fit is in the card.
+  const footed = byColumn && !barred && (!adds || footWay !== null);
+  const extra = footed ? 1 : 0;
   const around = bars + head.units + extra * APART.units;
   const fits = ({ units }: (typeof ROWS)[number]) =>
     (around + units * (rows.length + extra)) * space <= (height ?? 0);
@@ -214,6 +227,10 @@ export function layoutOf({
     after: ends.after ?? "w-card",
     rowClass: step.row,
     headClass: head.row,
+    rowNames,
+    columnNames,
+    footed,
+    footWay,
     row,
     head: head.units * space,
     top,
@@ -222,9 +239,10 @@ export function layoutOf({
     bars: bars * space,
     label: bars === 0 ? 0 : BARS.label * space,
     heads: said.heads,
-    called: said.heads.some(({ loose }) => loose === true)
-      ? heads.heads.map(({ text }) => ({ text, wide: widthOf(text) }))
-      : null,
+    called:
+      columnNames && said.heads.some(({ loose }) => loose === true)
+        ? heads.heads.map(({ text }) => ({ text, wide: widthOf(text) }))
+        : null,
     breaks: said.breaks,
     corner: heads.corner,
     way,

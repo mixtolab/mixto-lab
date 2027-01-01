@@ -38,7 +38,7 @@ export interface Sayer {
   readonly columns: readonly string[];
   readonly rows: readonly string[];
   readonly where: (cell: Pick<Cell, "x" | "y">) => string;
-  /** What a whole row comes to is called: its total, its average. */
+  /** What a whole row comes to is called: what was written or, if nothing was, its total, its average. */
   readonly figure: string;
 }
 
@@ -188,6 +188,6 @@ export function sayerOf({
     share: write.share,
     count: (count) => write.inShape({ ...COUNT, signed: false })(count),
     where: ({ x, y }) => t("where", { row: said.rows[y] ?? "", column: said.columns[x] ?? "" }),
-    figure: t("figure", { kind }),
+    figure: chosen.sumsName.trim() || t("figure", { kind }),
   };
 }

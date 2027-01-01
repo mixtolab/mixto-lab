@@ -8,6 +8,7 @@ import { type Actor, DATASET_COLUMN_TYPES, OWNER_ROLE, plainColumn, uuidv7 } fro
 import { dataModelDocument, emptyDataModel } from "@mixto/core/data-model";
 import { connection, type Database } from "@mixto/db";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
+import type { PanelValueControl } from "@mixto/widgets";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { emptyPageDocument, parseDocument, writeDocument } from "@/lib/page-editor/document";
 import { setOption } from "@/lib/page-editor/edit-widget";
@@ -26,6 +27,7 @@ import {
   type ModelChoice,
   missingModelSlots,
 } from "@/lib/page-editor/model-widget";
+import { withAsked } from "@/lib/page-editor/option-shapes";
 import { INSTALLED_WIDGETS } from "@/widgets-generated/server";
 import {
   createDataModel,
@@ -251,15 +253,27 @@ describe("la galería", () => {
       const added = addWidget(emptyPageDocument("Página"), type, choose(type, dataset));
       const [widget] = added.widgets as { id: string }[];
       for (const { option, control } of options) {
-        if (control.kind === "values" || control.kind === "items") throw new Error(option);
-        const tried: unknown[] =
-          control.kind === "boolean"
+        if (control.kind === "values") throw new Error(option);
+        const worth = (one: PanelValueControl): unknown[] =>
+          one.kind === "boolean"
             ? [true, false]
-            : control.kind === "choice"
-              ? [...control.values]
-              : control.kind === "number"
-                ? [control.minimum, control.maximum, ...(control.nullable ? [null] : [])]
-                : ["", "x".repeat(control.maximum ?? 1)];
+            : one.kind === "choice"
+              ? [...one.values]
+              : one.kind === "number"
+                ? [one.minimum, one.maximum, ...(one.nullable ? [null] : [])]
+                : ["", "x".repeat(one.maximum ?? 1)];
+        // Of a list: none, one just added, as many as fit, and one with each value of its own.
+        const tried =
+          control.kind !== "items"
+            ? worth(control)
+            : [
+                [],
+                [{}],
+                Array.from({ length: control.maximum ?? 1 }, () => ({})),
+                ...Object.entries(control.fields).flatMap(([key, field]) =>
+                  worth(field).map((value) => [{ [key]: value }]),
+                ),
+              ];
         for (const value of tried) {
           const document = setOption(added, widget?.id ?? "", option, value, control.fallback);
           const check = await validate(document);
@@ -496,6 +510,25 @@ describe("la galería", () => {
       expect(check.problems, agg).toEqual([]);
       expect(check.publishable, agg).toBe(true);
     }
+    // What is said above is a list: taking the average away stops asking for it.
+    const facts = type.panel?.sections
+      .flatMap(({ options }) => options)
+      .find(({ option }) => option === "facts");
+    if (facts?.control.kind !== "items") throw new Error("no facts");
+    expect(facts.ordered).toBe(true);
+    const before = added("avg");
+    const [map] = before.widgets as { id: string }[];
+    const without = (...options: [string, unknown][]) =>
+      asked(
+        withAsked(
+          before,
+          options.reduce((one, [key, to]) => setOption(one, map?.id ?? "", key, to, null), before),
+          types,
+        ),
+      );
+    const left = facts.control.fallback.filter(({ says }) => says !== "whole");
+    expect(without(["sums", "none"])).toEqual(["whole"]);
+    expect(without(["sums", "none"], ["facts", left])).toEqual([]);
   });
 
   // It adds every widget type twice: its own deadline, for a loaded runner (ADR 0042, point 2).

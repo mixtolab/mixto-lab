@@ -92,18 +92,40 @@ test("the parts of a total and a crossing are configured on the page", async ({ 
   panel = await configure("Crossing", "Mapa de calor");
   const unfold = (section: string) =>
     panel.getByRole("button", { name: section, exact: true }).click();
-  await unfold("Cifras");
+  await unfold("Cifras de arriba");
   // One made before keeps what it said: no figures, no summary and no totals.
   const crossing = heatmap.getByRole("table");
   await expect(crossing).toBeVisible();
   await expect(heatmap.getByText("Más alto", { exact: true })).toHaveCount(0);
   await expect(crossing.getByText("Total", { exact: true })).toHaveCount(0);
-  await panel.getByLabel("Resumen arriba", { exact: true }).click();
+  // What is said above is chosen one by one, with its name and in its order. One is open at a time.
+  const figure = panel.getByRole("group", { name: "Cifra de arriba", exact: true });
+  const add = panel.getByRole("button", { name: "Agregar cifra", exact: true });
+  const says = (what: string) =>
+    figure.getByRole("combobox", { name: "Qué dice" }).selectOption({ label: what });
+  await add.click();
   await expect(heatmap.getByText("Más alto", { exact: true })).toBeVisible();
+  await add.click();
+  await says("El más bajo");
+  await expect(heatmap.getByText("Más bajo", { exact: true })).toBeVisible();
+  await figure.getByRole("textbox", { name: "Nombre" }).fill("La peor");
+  await expect(heatmap.getByText("Más bajo", { exact: true })).toHaveCount(0);
+  const above = async () => (await heatmap.textContent())?.match(/Más alto|La peor/g);
+  await expect.poll(above).toEqual(["Más alto", "La peor"]);
+  await expect(figure.getByRole("button", { name: "Bajar", exact: true })).toBeDisabled();
+  await figure.getByRole("button", { name: "Subir", exact: true }).click();
+  await expect.poll(above).toEqual(["La peor", "Más alto"]);
+  // It is still the one that is open, in its new place.
+  await expect(figure.getByRole("textbox", { name: "Nombre" })).toHaveValue("La peor");
+  await expect(figure.getByRole("button", { name: "Subir", exact: true })).toBeDisabled();
+  await unfold("Totales y promedios");
   await panel
     .getByRole("combobox", { name: "Total o promedio por" })
     .selectOption({ label: "Filas y columnas" });
   await expect(crossing.getByText("Total", { exact: true }).first()).toBeVisible();
+  await panel.getByRole("textbox", { name: "Nombre", exact: true }).last().fill("Todo");
+  await expect(crossing.getByText("Todo", { exact: true }).first()).toBeVisible();
+  await expect(crossing.getByText("Total", { exact: true })).toHaveCount(0);
   await unfold("Color");
   // What is painted brings its own controls, and takes away those that would do nothing.
   await expect(panel.getByRole("textbox", { name: "El valor" })).toHaveCount(0);
@@ -111,7 +133,19 @@ test("the parts of a total and a crossing are configured on the page", async ({ 
     .getByRole("combobox", { name: "Qué se pinta" })
     .selectOption({ label: "Solo lo que pasa un valor" });
   await panel.getByRole("textbox", { name: "El valor" }).fill("15000");
+  await add.click();
+  await says("Cuántas pasan el valor");
   await expect(heatmap.getByText("Bajo 15.000", { exact: true })).toBeVisible();
+  const cells = () =>
+    heatmap
+      .locator("[data-heat-cell]")
+      .evaluateAll((all) => all.map((one) => one.getAttribute("fill")).join());
+  const before = await cells();
+  await panel
+    .getByRole("group", { name: "Color", exact: true })
+    .getByRole("button", { name: "Color 3 del tema", exact: true })
+    .click();
+  await expect.poll(cells).not.toBe(before);
   await unfold("Filas y columnas");
   await panel.getByRole("textbox", { name: "Filas a la vista" }).fill("5");
   await expect(heatmap.getByText(/filas/)).toBeVisible();
@@ -123,10 +157,13 @@ test("the parts of a total and a crossing are configured on the page", async ({ 
   await expect(chart("Share").getByText("Ventas", { exact: true })).toBeVisible();
   await expect(chart("Share").getByRole("list")).toHaveCount(0);
   panel = await configure("Crossing", "Mapa de calor");
-  for (const section of ["Cifras", "Color", "Filas y columnas"]) await unfold(section);
+  for (const section of ["Cifras de arriba", "Color", "Filas y columnas"]) await unfold(section);
   await expect(panel.getByRole("textbox", { name: "Filas a la vista" })).toHaveValue("5");
   await expect(panel.getByRole("textbox", { name: "El valor" })).toHaveValue("15000");
-  await expect(panel.getByLabel("Resumen arriba", { exact: true })).toBeChecked();
+  await expect(panel.getByRole("button", { name: "Cuántas pasan el valor" })).toBeVisible();
+  await panel.getByRole("button", { name: /^La peor/ }).click();
+  await figure.getByRole("button", { name: "Quitar", exact: true }).click();
+  await expect(chart("Crossing").getByText("La peor", { exact: true })).toHaveCount(0);
   await expect(chart("Crossing").getByText("Bajo 15.000", { exact: true })).toBeVisible();
 });
 
@@ -155,7 +192,7 @@ test("the average of each row and column is asked for from the panel, and comes 
   const panel = page.getByRole("region", {
     name: es.pages.panel.label.replace("{name}", "Mapa de calor"),
   });
-  await panel.getByRole("button", { name: "Cifras", exact: true }).click();
+  await panel.getByRole("button", { name: "Totales y promedios", exact: true }).click();
   await panel
     .getByRole("combobox", { name: "Total o promedio por" })
     .selectOption({ label: "Filas y columnas" });

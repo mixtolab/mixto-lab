@@ -15,7 +15,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { inkOver, type Palette, type Scale } from "./color";
+import { inkOver, type Scale } from "./color";
 import { APART, BARS, GAP, type Layout, type Spot, spotAt } from "./layout";
 import type { HeatmapOptions } from "./options";
 import type { Cell, Reading } from "./read";
@@ -138,7 +138,6 @@ export interface MapParts {
   readonly layout: Layout;
   readonly scale: Scale;
   readonly say: Sayer;
-  readonly palette: Palette;
   readonly chosen: HeatmapOptions;
   readonly theme: ChartTheme;
   /** The padding of the cell of the page. */
@@ -146,9 +145,9 @@ export interface MapParts {
 }
 
 /** The colors of the bars: those of the scale or, when it says another thing, only ink. */
-function barsOf({ scale, palette, theme }: Pick<MapParts, "scale" | "palette" | "theme">) {
-  if (scale.paint === "more") {
-    return { soft: palette.more[1] ?? theme.text, strong: palette.more[3] ?? theme.text };
+function barsOf({ scale, theme }: Pick<MapParts, "scale" | "theme">) {
+  if (scale.ramp) {
+    return { soft: scale.ramp[1] ?? theme.text, strong: scale.ramp[3] ?? theme.text };
   }
   return {
     soft: mixThemeColors(theme.background, theme.text, 0.14),
@@ -242,7 +241,7 @@ const Colors = memo(function Colors({ parts }: { parts: MapParts }) {
             );
           })
         : null}
-      {!adds && layout.byColumn
+      {!adds && layout.footed
         ? columns.map(({ figure }, x) =>
             figure === null ? null : (
               <path
@@ -255,7 +254,7 @@ const Colors = memo(function Colors({ parts }: { parts: MapParts }) {
             ),
           )
         : null}
-      {!adds && layout.byColumn && layout.byRow && whole !== null ? (
+      {!adds && layout.footed && layout.byRow && whole !== null ? (
         <path
           data-heat-sum="whole"
           d={boxPath(endBox(layout, layout.foot, padding))}
@@ -306,6 +305,11 @@ function Head({ head, breaks }: { head: PlotHead; breaks: boolean }) {
   );
 }
 
+/** The name of a row or of what it comes to. One that was hidden is still heard. */
+function Name({ text, isSeen }: { text: string; isSeen: boolean }) {
+  return isSeen ? text : <span className="sr-only">{text}</span>;
+}
+
 /** A figure as it fits and, for a screen reader, whole. */
 function Said({ text, full }: { text: string | null; full: string }) {
   if (text === full) return text;
@@ -334,6 +338,8 @@ const Figures = memo(function Figures({ parts, label }: { parts: MapParts; label
   const adds = kind === "total";
   const over = useMemo(() => inkOver(theme), [theme]);
   const inked = (value: number, row?: number) => INKS[over(scale.of(value, row))];
+  /** What is added is not in the scale of its cells: it goes without a color behind. */
+  const sumInk = (value: number) => (adds ? "" : inked(value));
   const end = `${FIGURE} pl-2 pr-card ${adds ? "text-right" : "text-center"}`;
   const cell = (found: Cell | null | undefined, x: number, y: number) => {
     if (found === undefined) return <td key={x} className="p-0" />;
@@ -371,16 +377,22 @@ const Figures = memo(function Figures({ parts, label }: { parts: MapParts; label
           </tr>
         ) : null}
         <tr className={layout.headClass}>
-          <td className={`${NAME} pb-1 align-bottom`}>{layout.corner}</td>
+          <td className={layout.rowNames ? `${NAME} pb-1 align-bottom` : "p-0"}>
+            {layout.rowNames && layout.columnNames ? layout.corner : null}
+          </td>
           {layout.heads.map((head, x) => (
             <th
               // biome-ignore lint/suspicious/noArrayIndexKey: the place across is its identity
               key={x}
               scope="col"
-              title={head.text === head.full ? undefined : head.full}
+              title={!layout.columnNames || head.text === head.full ? undefined : head.full}
               className={`numeric p-0 pb-1 text-center align-bottom text-caption font-regular text-muted-foreground ${layout.breaks ? "break-words hyphens-auto px-1 [hyphenate-limit-chars:10_4_4]" : "whitespace-nowrap"} ${head.loose ? "" : "max-w-0"}`}
             >
-              <Head head={head} breaks={layout.breaks} />
+              {layout.columnNames ? (
+                <Head head={head} breaks={layout.breaks} />
+              ) : (
+                <span className="sr-only">{head.full}</span>
+              )}
             </th>
           ))}
           {layout.byRow ? (
@@ -389,7 +401,7 @@ const Figures = memo(function Figures({ parts, label }: { parts: MapParts; label
               title={say.figure}
               className={`truncate py-0 pb-1 pl-2 align-bottom text-caption font-regular text-muted-foreground ${layout.barRoom > 0 ? "pr-card text-left" : adds ? "pr-card text-right" : "pr-card text-center"}`}
             >
-              {say.figure}
+              <Name text={say.figure} isSeen={layout.columnNames} />
             </th>
           ) : (
             <td className="p-0" />
@@ -400,36 +412,40 @@ const Figures = memo(function Figures({ parts, label }: { parts: MapParts; label
         {rows.map(({ figure }, y) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: the place down is its identity
           <tr key={y} className={layout.rowClass}>
-            <th scope="row" title={say.rows[y]} className={NAME}>
-              {say.rows[y]}
+            <th
+              scope="row"
+              title={layout.rowNames ? say.rows[y] : undefined}
+              className={layout.rowNames ? NAME : "p-0"}
+            >
+              <Name text={say.rows[y] ?? ""} isSeen={layout.rowNames} />
             </th>
             {columns.map((_, x) => cell(reading.at(x, y), x, y))}
-            <td className={`${end} ${figure === null || adds ? "" : inked(figure)}`}>
+            <td className={`${end} ${figure === null ? "" : sumInk(figure)}`}>
               {layout.byRow && figure !== null ? (
                 <Said text={layout.sumWay?.(figure) ?? null} full={say.sum(figure)} />
               ) : null}
             </td>
           </tr>
         ))}
-        {!adds && layout.byColumn ? (
+        {layout.footed ? (
           <>
             {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: nothing in it takes the focus */}
             <tr aria-hidden="true" className={APART.row}>
               <td className="p-0" />
             </tr>
             <tr className={layout.rowClass}>
-              <th scope="row" className={NAME}>
-                {say.figure}
+              <th scope="row" className={layout.rowNames ? NAME : "p-0"}>
+                <Name text={say.figure} isSeen={layout.rowNames} />
               </th>
               {columns.map(({ figure }, x) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: the place across is its identity
-                <td key={x} className={`${IN_CELL} ${figure === null ? "" : inked(figure)}`}>
+                <td key={x} className={`${IN_CELL} ${figure === null ? "" : sumInk(figure)}`}>
                   {figure === null ? null : (
-                    <Said text={layout.way?.(figure) ?? null} full={say.sum(figure)} />
+                    <Said text={layout.footWay?.(figure) ?? null} full={say.sum(figure)} />
                   )}
                 </td>
               ))}
-              <td className={`${end} ${whole === null ? "" : inked(whole)}`}>
+              <td className={`${end} ${whole === null ? "" : sumInk(whole)}`}>
                 {layout.byRow && whole !== null ? (
                   <Said text={layout.sumWay?.(whole) ?? null} full={say.sum(whole)} />
                 ) : null}

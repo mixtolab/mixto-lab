@@ -10,7 +10,7 @@ export function fromVersion1({ showValues, ...options }: Options): Options {
   const quiet: Partial<HeatmapOptions> = {
     paint: "more",
     mark: "none",
-    showSummary: false,
+    facts: [],
     sums: "none",
     figures: showValues === true ? DEFAULT_OPTIONS.figures : "none",
   };

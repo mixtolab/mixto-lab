@@ -583,6 +583,28 @@ describe("what an option is worth", () => {
     expect(worthOf(chart(page()), panel, "periods")).toBe("axis");
   });
 
+  it("of a list is what each one is worth, those of the factory too", () => {
+    const facts = {
+      ...option("facts", ""),
+      control: {
+        kind: "items",
+        maximum: 8,
+        fields: { says: control("columns"), place: control("axis") },
+        fallback: [{ says: "axis" }, {}],
+      },
+    };
+    const listed = {
+      ...panel,
+      sections: [{ label: name, options: [facts] }],
+    } as unknown as EditorPanel;
+    const worth = (options?: Record<string, unknown>) =>
+      worthOf(chart(page(options && { options })), listed, "facts.*.says");
+    expect(worth()).toEqual(["axis", "columns"]);
+    expect(worth({ facts: [{ says: "columns" }] })).toEqual(["columns"]);
+    expect(worth({ facts: [] })).toEqual([]);
+    expect(worthOf(chart(page()), listed, "facts.*.place")).toEqual(["axis", "axis"]);
+  });
+
   it("is nothing for one the panel does not have", () => {
     expect(worthOf(chart(page()), panel, "gone")).toBeUndefined();
     expect(worthOf(chart(page()), null, "figures")).toBeUndefined();
