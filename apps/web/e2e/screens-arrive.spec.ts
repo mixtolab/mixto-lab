@@ -76,18 +76,16 @@ test("a screen arrives once on opening it, and searching in it moves nothing", a
   expect(await page.locator("main [data-enter][style]").count()).toBe(0);
 });
 
-test("a tab brings its content and its line, and the title of the screen stays", async ({
+test("a section of Settings brings its content, and the title of the screen stays", async ({
   page,
 }) => {
   await open(page);
   await page.goto(`/w/${ESPACIO.direccion}`);
   await go(page, es.nav.settings);
-  const tabs = page.locator("main nav a");
-  await expect(tabs.nth(1)).toBeVisible();
-  // The line of the first tab grows too, and it is noted a frame later than the blocks: without
-  // waiting for it, it would be counted as that of the tab touched next.
+  const sections = page.getByRole("navigation", { name: es.settings.sections });
+  await expect(sections.getByRole("link").nth(1)).toBeVisible();
   const whats = async () => (await movesOf(page)).map(({ what }) => what);
-  await expect.poll(whats).toEqual(expect.arrayContaining(["panel", "underlines"]));
+  await expect.poll(whats).toContain("panel");
   const title = page.locator('main [data-enter="panel"]').first();
   await title.evaluate((one) => {
     const { animate } = one;
@@ -98,12 +96,27 @@ test("a tab brings its content and its line, and the title of the screen stays",
   });
 
   await forget(page);
-  await tabs.nth(1).click();
-  await expect.poll(whats).toEqual(expect.arrayContaining(["panel", "underlines"]));
+  await sections.getByRole("link").nth(1).click();
+  await expect.poll(whats).toContain("panel");
   const moves = await movesOf(page);
-  expect(moves.filter(({ what }) => what === "underlines")).toHaveLength(1);
   expect(Math.max(...moves.map(({ ends }) => ends))).toBeLessThan(500);
   expect(await page.evaluate(() => Reflect.get(window, "__title"))).toBeUndefined();
+});
+
+test("the line of a tab grows in its place when it is chosen", async ({ page }) => {
+  const dataset = await prepararSeries(page);
+  await note(page);
+  await page.goto(`/w/${ESPACIO.direccion}/datasets/${dataset}`);
+  const tabs = page.getByRole("tab");
+  const lines = async () =>
+    (await movesOf(page)).filter(({ what }) => what === "underlines").length;
+  // That of the tab it opens with grows too: without waiting for it, it would be counted as that of
+  // the tab touched next.
+  await expect.poll(lines).toBe(1);
+  await forget(page);
+  await tabs.nth(1).click();
+  await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
+  await expect.poll(lines).toBe(1);
 });
 
 test("with reduced motion nothing moves and a screen only fades in", async ({ page }) => {
