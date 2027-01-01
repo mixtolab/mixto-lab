@@ -11,7 +11,10 @@ overrides:
 # one byte at a time took up gigabytes (ADR 0231).
 # The SQL Server driver delivered decimal and money as a machine number, which holds
 # about 15 digits: now they come out as exact text (ADR 0253).
+# The model library loaded Node modules by names built at run time, which the server build cannot
+# resolve: three unhandled rejections on every server (ADR 0378).
 patchedDependencies:
+  "@earendil-works/pi-ai@1.10.0": patches/@earendil-works__pi-ai@1.10.0.patch
   echarts@6.1.0: patches/echarts@6.1.0.patch
   next@16.4.6: patches/next@16.4.6.patch
   tedious@20.6.0: patches/tedious@20.6.0.patch
