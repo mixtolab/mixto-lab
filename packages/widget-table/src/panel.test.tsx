@@ -69,9 +69,11 @@ const main = (more: Partial<WidgetResult> = {}) =>
     { columns: ["place", "zone", "made", "left"], against: ["goal"] },
     more,
   );
-const totals = result([figure("made"), figure("left")], [["60000000", "5250"]], {
-  values: ["made", "left"],
-});
+const totals = result(
+  [figure("made"), figure("left"), figure("goal")],
+  [["60000000", "5250", "51000000"]],
+  { values: ["made", "left"], against: ["goal"] },
+);
 
 interface World {
   readonly main: WidgetResult;
@@ -201,8 +203,8 @@ interface Tried {
 /** Another value for each control of a column. */
 const OF_A_COLUMN: Readonly<Record<string, Tried>> = {
   label: { to: ["Written"] },
-  format: { to: ["percent"] },
-  decimals: { to: [2] },
+  format: { to: ["percent"], with: [{ against: 0 }] },
+  decimals: { to: [2], with: [{ against: 0 }] },
   align: { to: ["start", "end"] },
   width: { to: ["wide"] },
   against: { to: [0] },

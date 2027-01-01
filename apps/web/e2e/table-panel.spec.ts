@@ -177,6 +177,25 @@ test("what a column is compared with is chosen, and every control stays inside t
     .click();
   await choose(panel, "Se compara con", "margen");
   await expect(table.locator("tbody tr[data-row]").first()).toContainText("%");
+  // Its total is the change of the whole, asked for with it, and not the sum of what it cost.
+  const told = total(table).getByRole("cell").nth(1);
+  await expect(told).toHaveText(/%/);
+  const percent = (text: string | null) =>
+    Number((text ?? "").replace(/[^\d,-]/g, "").replace(",", "."));
+  const changes = (await table.locator("tbody tr[data-row] > :nth-child(2)").allTextContents()).map(
+    percent,
+  );
+  const whole = percent(await told.textContent());
+  expect(whole).toBeGreaterThan(Math.min(...changes));
+  expect(whole).toBeLessThan(Math.max(...changes));
+  // And it is sorted by what it says.
+  await openSection(panel, "Filas");
+  await choose(panel, "Parten ordenadas por", "costo");
+  await expect
+    .poll(async () =>
+      (await table.locator("tbody tr[data-row] > :nth-child(2)").allTextContents()).map(percent),
+    )
+    .toEqual([...changes].sort((a, b) => b - a));
 
   // Three buttons beside each other take the whole width: in half of it the last one went out.
   await staysInside(panel);
