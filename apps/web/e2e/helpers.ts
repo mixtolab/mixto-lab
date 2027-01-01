@@ -103,6 +103,7 @@ export async function abrirSeccion(page: Page, seccion: string): Promise<void> {
 export async function elegirPreferencia(page: Page, opcion: string): Promise<void> {
   const antes = page.url();
   await abrirSeccion(page, "Idioma y apariencia");
+  await expect(page).toHaveURL(/\/w\/[^/]+\/settings\/preferences$/);
   const guardado = page.waitForResponse((r) => r.request().method() === "POST");
   await page.getByRole("button", { name: opcion, exact: true }).click();
   await guardado;

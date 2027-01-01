@@ -55,7 +55,10 @@ async function abrirCuenta(page: Page): Promise<void> {
   await expect(page.getByRole("heading", { name: "Tu cuenta" })).toBeVisible();
 }
 
-const irASesiones = (page: Page) => abrirSeccion(page, "Sesiones");
+async function irASesiones(page: Page): Promise<void> {
+  await abrirSeccion(page, "Sesiones");
+  await expect(page).toHaveURL(`/w/${ESPACIO.direccion}/settings/sessions`);
+}
 
 /** Opens the form to change the password, in its row of the account. */
 async function abrirContrasena(page: Page): Promise<void> {
