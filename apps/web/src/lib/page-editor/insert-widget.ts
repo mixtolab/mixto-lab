@@ -604,8 +604,12 @@ function dataFor(
   const slots: Record<string, string[]> = {};
   const groupBy: string[] = [];
   const measures: { name: string; agg: Aggregation; field: string }[] = [];
+  // Only the grouping columns come out of the shape under their own name: a column that is only
+  // summed leaves its name free for the sum.
   const taken = new Set(
-    Object.values(choice.fields).flatMap((picks) => picks.map((p) => p.column)),
+    Object.values(choice.fields).flatMap((picks) =>
+      picks.flatMap((p) => (p.agg === null ? [p.column] : [])),
+    ),
   );
   const measureName = (column: string, agg: Aggregation) => {
     const known = measures.find((m) => m.field === column && m.agg === agg);
