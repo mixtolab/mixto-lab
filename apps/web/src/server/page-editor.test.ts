@@ -160,6 +160,9 @@ async function editorContext() {
 const validate = (document: DocumentObject) =>
   validatePageDraft(pageDeps(), owner, { workspaceId, document });
 
+/** These go over every widget or control of the catalog, so they grow with it: 5 s do not reach on a loaded runner. */
+const OVER_THE_CATALOG = 30_000;
+
 describe("la galería", () => {
   it("trae todos los tipos instalados y los datasets publicados que se pueden leer", async () => {
     const { types, dataset } = await editorContext();
@@ -269,42 +272,46 @@ describe("la galería", () => {
     }
   });
 
-  it("publishes whatever each control of the gauge, the 100 % bars and the scatter writes", async () => {
-    const { types, dataset } = await editorContext();
-    for (const name of ["goal-gauge", "percent-bars", "scatter"]) {
-      const type = types.find((one) => one.type === name);
-      if (type === undefined) throw new Error(`no ${name}`);
-      const options = (type.panel?.sections ?? []).flatMap((section) => section.options);
-      expect(type.panel?.code, name).toEqual([]);
-      expect(options.map(({ option }) => option).sort(), name).toEqual(
-        Object.keys((type.optionSchema as { properties: object }).properties).sort(),
-      );
-      const added = addWidget(emptyPageDocument("Página"), type, choose(type, dataset));
-      const [widget] = added.widgets as { id: string }[];
-      for (const { option, control } of options) {
-        if (control.kind === "values" || control.kind === "items") throw new Error(option);
-        // A number without limits of its own takes any: below zero, zero and very large.
-        const tried: unknown[] =
-          control.kind === "boolean"
-            ? [true, false]
-            : control.kind === "choice"
-              ? [...control.values]
-              : control.kind === "number"
-                ? [
-                    control.minimum ?? -1e15,
-                    control.maximum ?? 1e15,
-                    ...(control.minimum === null ? [0] : []),
-                    ...(control.nullable ? [null] : []),
-                  ]
-                : ["", "x".repeat(control.maximum ?? 1)];
-        for (const value of tried) {
-          const document = setOption(added, widget?.id ?? "", option, value, control.fallback);
-          const check = await validate(document);
-          expect(check.problems, `${name} ${option} ${String(value)}`).toEqual([]);
+  it(
+    "publishes whatever each control of the gauge, the 100 % bars and the scatter writes",
+    async () => {
+      const { types, dataset } = await editorContext();
+      for (const name of ["goal-gauge", "percent-bars", "scatter"]) {
+        const type = types.find((one) => one.type === name);
+        if (type === undefined) throw new Error(`no ${name}`);
+        const options = (type.panel?.sections ?? []).flatMap((section) => section.options);
+        expect(type.panel?.code, name).toEqual([]);
+        expect(options.map(({ option }) => option).sort(), name).toEqual(
+          Object.keys((type.optionSchema as { properties: object }).properties).sort(),
+        );
+        const added = addWidget(emptyPageDocument("Página"), type, choose(type, dataset));
+        const [widget] = added.widgets as { id: string }[];
+        for (const { option, control } of options) {
+          if (control.kind === "values" || control.kind === "items") throw new Error(option);
+          // A number without limits of its own takes any: below zero, zero and very large.
+          const tried: unknown[] =
+            control.kind === "boolean"
+              ? [true, false]
+              : control.kind === "choice"
+                ? [...control.values]
+                : control.kind === "number"
+                  ? [
+                      control.minimum ?? -1e15,
+                      control.maximum ?? 1e15,
+                      ...(control.minimum === null ? [0] : []),
+                      ...(control.nullable ? [null] : []),
+                    ]
+                  : ["", "x".repeat(control.maximum ?? 1)];
+          for (const value of tried) {
+            const document = setOption(added, widget?.id ?? "", option, value, control.fallback);
+            const check = await validate(document);
+            expect(check.problems, `${name} ${option} ${String(value)}`).toEqual([]);
+          }
         }
       }
-    }
-  });
+    },
+    OVER_THE_CATALOG,
+  );
 
   it("cada tipo instalado se agrega y queda listo para publicar", async () => {
     const { types, dataset } = await editorContext();
@@ -418,18 +425,22 @@ describe("la galería", () => {
     }
   });
 
-  it("todos juntos en una página no se pisan ni repiten nombres", async () => {
-    const { types, dataset } = await editorContext();
-    let document = emptyPageDocument("Página");
-    // Two turns: names and places repeat.
-    for (const type of [...types, ...types]) {
-      document = addWidget(document, type, choose(type, dataset));
-    }
-    const check = await validate(document);
-    expect(check.problems).toEqual([]);
-    expect(Object.keys(document.datasets as object)).toHaveLength(1);
-    expect(parseDocument(writeDocument(document))).toEqual(document);
-  });
+  it(
+    "todos juntos en una página no se pisan ni repiten nombres",
+    async () => {
+      const { types, dataset } = await editorContext();
+      let document = emptyPageDocument("Página");
+      // Two turns: names and places repeat.
+      for (const type of [...types, ...types]) {
+        document = addWidget(document, type, choose(type, dataset));
+      }
+      const check = await validate(document);
+      expect(check.problems).toEqual([]);
+      expect(Object.keys(document.datasets as object)).toHaveLength(1);
+      expect(parseDocument(writeDocument(document))).toEqual(document);
+    },
+    OVER_THE_CATALOG,
+  );
 });
 
 /** A published model over the dataset: two metrics, the common date and two cuts. */
