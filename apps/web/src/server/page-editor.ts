@@ -12,6 +12,7 @@ import {
   conditionValues,
   type DataDeclaration,
   type PanelCondition,
+  type PanelControl,
   panelControl,
   seriesLists,
   type WidgetRegistry,
@@ -26,6 +27,7 @@ import type {
   EditorCondition,
   EditorDataset,
   EditorModel,
+  EditorNamed,
   EditorPanel,
   EditorPanelOption,
   EditorTotals,
@@ -137,6 +139,9 @@ function panelOf(version: WidgetVersion, schema: unknown): EditorPanel | null {
   const condition = (declared: PanelCondition): EditorCondition => ({
     option: declared.option,
     is: conditionValues(declared),
+    not: declared.not,
+    orCompared: declared.orCompared,
+    orOf: declared.orOf,
     or: declared.or && condition(declared.or),
   });
   const grayOf = (path: string) => {
@@ -154,31 +159,56 @@ function panelOf(version: WidgetVersion, schema: unknown): EditorPanel | null {
   });
   const lists = seriesLists(panel);
   const places = lists.flatMap((one) => one.places ?? []);
+  const about = (path: string) => ({
+    ofNumbers: panel.ofNumbers?.[path] ?? null,
+    needs: panel.needs?.[path] ?? {},
+  });
+  // What names a field of one slot alone by its place; what counts those of every list goes apart.
+  const declared = Object.entries(version.data?.slots ?? {}).map(([slot, { alongside }]) => ({
+    slot,
+    places: (alongside?.places ?? []).filter((path) => !places.includes(path)),
+    options: alongside?.options ?? [],
+  }));
+  const ofFields = new Set(declared.flatMap(({ options }) => options));
+  const namedIn = (slot: string): EditorNamed[] =>
+    declared
+      .filter((one) => one.slot === slot)
+      .flatMap((one) => one.places)
+      .map((path) => ({ path, own: ofFields.has(path.split(".")[0] ?? "") }));
+  const slotNamed = (path: string) =>
+    declared.find((one) => one.places.includes(path))?.slot ?? null;
+  /** An option, or a list inside each one of another: `key` is what it is called where it goes. */
+  const optionOf = (path: string, key: string, control: PanelControl): EditorPanelOption => {
+    const fields = control.kind === "items" ? Object.entries(control.fields) : [];
+    const inner = control.kind === "items" ? Object.entries(control.lists ?? {}) : [];
+    return {
+      option: key,
+      control,
+      ...names(path, control.kind === "values" ? `${path}.*` : path),
+      ...about(path),
+      add: panel.add?.[path] ?? null,
+      multiline: panel.multiline?.includes(path) ?? false,
+      ordered: panel.ordered?.includes(path) ?? false,
+      names: slotNamed(path),
+      fields: fields.map(([name, field]) => {
+        const at = `${path}.*.${name}`;
+        return {
+          key: name,
+          control: field,
+          ...names(at),
+          ...about(at),
+          slot: panel.slotValues?.[at] ?? null,
+          place: places.includes(at),
+          names: slotNamed(at),
+        };
+      }),
+      lists: inner.map(([name, list]) => optionOf(`${path}.*.${name}`, name, list)),
+    };
+  };
   const read = (options: readonly string[]): EditorPanelOption[] =>
     options.flatMap((option) => {
       const control = panelControl(schema, option);
-      if (control === null) return [];
-      const fields = control.kind === "items" ? Object.entries(control.fields) : [];
-      return [
-        {
-          option,
-          control,
-          ...names(option, control.kind === "values" ? `${option}.*` : option),
-          add: panel.add?.[option] ?? null,
-          multiline: panel.multiline?.includes(option) ?? false,
-          ordered: panel.ordered?.includes(option) ?? false,
-          fields: fields.map(([key, field]) => {
-            const path = `${option}.*.${key}`;
-            return {
-              key,
-              control: field,
-              ...names(path),
-              slot: panel.slotValues?.[path] ?? null,
-              place: places.includes(path),
-            };
-          }),
-        },
-      ];
+      return control === null ? [] : [optionOf(option, option, control)];
     });
   return {
     series: lists.map((series, at) => ({
@@ -191,6 +221,7 @@ function panelOf(version: WidgetVersion, schema: unknown): EditorPanel | null {
       // What names one by its place counts them all: one that goes moves those of the next lists.
       places: [...new Set(places)],
       before: lists.slice(0, at).map(({ slot }) => slot),
+      named: namedIn(series.slot),
     })),
     sections: panel.sections.map(({ label, options }) => ({ label, options: read(options) })),
     compare: read([...(version.askOnAdd?.compare ?? []), ...(panel.compared ?? [])]),
@@ -198,6 +229,10 @@ function panelOf(version: WidgetVersion, schema: unknown): EditorPanel | null {
     asks: Object.entries(panel.asks ?? {}).map(([extra, ask]) => ({
       extra,
       slots: Object.keys(version.data?.extra[extra]?.slots ?? {}),
+      from: ask.from ?? {},
+      onlyFigures: Object.entries(version.data?.extra[extra]?.slots ?? {}).flatMap(
+        ([slot, { roles }]) => (roles.every((role) => role === "measure") ? [slot] : []),
+      ),
       when: conditionsOf(ask.when).map(condition),
       unless: ask.unless ?? [],
     })),

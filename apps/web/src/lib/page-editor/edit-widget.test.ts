@@ -12,6 +12,7 @@ import {
   modelChoiceOf,
   moveSeries,
   nextField,
+  placeItem,
   placeValue,
   removeField,
   setComparison,
@@ -19,6 +20,7 @@ import {
   setHeight,
   setModelField,
   setOption,
+  setPlaceItem,
   setPlaceValue,
   setTitle,
   widgetIn,
@@ -397,15 +399,15 @@ describe("taking out a line", () => {
   });
 });
 
-describe("what goes with a field that leaves", () => {
+/** A slot like that of the figures, without what goes with it; and a type with these slots. */
+const slot = (name: string, patch: Partial<EditorSlot> = {}): EditorSlot => {
   const { alongside: _, ...plain } = VALUES;
-  const slot = (name: string, patch: Partial<EditorSlot> = {}): EditorSlot => ({
-    ...plain,
-    name,
-    ...patch,
-  });
-  const typeOf = (slots: EditorSlot[], patch: object = {}) =>
-    ({ ...TYPE, data: { ...TYPE.data, slots, ...patch } }) as unknown as EditorWidgetType;
+  return { ...plain, name, ...patch };
+};
+const typeOf = (slots: EditorSlot[], patch: object = {}) =>
+  ({ ...TYPE, data: { ...TYPE.data, slots, ...patch } }) as unknown as EditorWidgetType;
+
+describe("what goes with a field that leaves", () => {
   const of = (name: string) => ({ name, agg: "sum", field: name });
 
   it("counts the places over the slots that share them, and drops only what named it", () => {
@@ -785,5 +787,103 @@ describe("the second list of a panel", () => {
   it("moves only its own", () => {
     expect(left(moveSeries(both, "chart", LINES, 0, 1))).toEqual(notes(0, 1, 3, 2));
     expect(left(moveSeries(both, "chart", BARS, 1, 0))).toEqual(notes(1, 0, 2, 3));
+  });
+});
+
+describe("a list with everything that is set of each field", () => {
+  const TABLE: EditorSeries = {
+    ...SERIES,
+    places: [],
+    paired: [],
+    options: [
+      {
+        ...values("columns", text),
+        control: { kind: "items", maximum: 12, fields: {}, fallback: [] },
+      },
+    ],
+    named: [
+      { path: "columns.*.toneBy", own: true },
+      { path: "views.*.column", own: false },
+      { path: "sortBy", own: false },
+    ],
+  };
+  const WHOLE = typeOf([
+    AXIS,
+    slot("values", {
+      alongside: {
+        slots: [],
+        options: [{ option: "columns", empty: {} }],
+        places: ["columns.*.toneBy", "views.*.column", "sortBy"],
+      },
+    }),
+  ]);
+  const table = page({
+    data: { ...dataOf(page()), slots: { axis: ["day"], values: ["low", "high", "mean"] } },
+    options: {
+      columns: [{ label: "Lowest", toneBy: 2 }, {}, { label: "Mean" }],
+      views: [{ column: 0 }, { column: 2 }],
+      sortBy: 2,
+    },
+  });
+  const optionsIn = (document: DocumentObject) =>
+    (chart(document) as { options?: Record<string, unknown> }).options;
+
+  it("writes one value of one field, and not that of the factory", () => {
+    const bare = page({ options: {} });
+    const named = setPlaceItem(bare, "chart", "columns", 1, "label", "High", "");
+    expect(optionsIn(named)).toEqual({ columns: [{}, { label: "High" }] });
+    expect(placeItem(chart(named), "columns", 1)).toEqual({ label: "High" });
+    expect(placeItem(chart(named), "columns", 7)).toEqual({});
+    const both = setPlaceItem(named, "chart", "columns", 1, "align", "end", "auto");
+    expect(optionsIn(both)).toEqual({ columns: [{}, { label: "High", align: "end" }] });
+    // Left as it comes, nothing is written of it, nor the empty ones at the end.
+    const back = setPlaceItem(named, "chart", "columns", 1, "label", "", "");
+    expect(optionsIn(back)?.columns).toBeUndefined();
+  });
+
+  it("moves with its field, and what named one goes on naming it", () => {
+    const moved = moveSeries(table, "chart", TABLE, 2, 1);
+    expect(dataOf(moved).slots).toMatchObject({ values: ["low", "mean", "high"] });
+    expect(optionsIn(moved)).toEqual({
+      columns: [{ label: "Lowest", toneBy: 1 }, { label: "Mean" }],
+      views: [{ column: 0 }, { column: 1 }],
+      sortBy: 1,
+    });
+  });
+
+  it("is still named by the others when one goes from one side of it to the other", () => {
+    const moved = moveSeries(table, "chart", TABLE, 0, 2);
+    expect(dataOf(moved).slots).toMatchObject({ values: ["high", "mean", "low"] });
+    expect(optionsIn(moved)).toEqual({
+      columns: [{}, { label: "Mean" }, { label: "Lowest", toneBy: 1 }],
+      views: [{ column: 2 }, { column: 1 }],
+      sortBy: 1,
+    });
+    expect(moveSeries(moved, "chart", TABLE, 2, 0)).toEqual(table);
+  });
+
+  it("keeps the place it says of another slot, which did not move", () => {
+    const compared = page({
+      data: {
+        ...dataOf(page()),
+        slots: { axis: ["day"], values: ["low", "high", "mean"], against: ["before", "goal"] },
+      },
+      options: { columns: [{ against: 1 }, {}, { against: 0 }], sortBy: 0 },
+    });
+    const moved = moveSeries(compared, "chart", TABLE, 0, 2);
+    expect(dataOf(moved).slots).toMatchObject({ against: ["before", "goal"] });
+    expect(optionsIn(moved)).toEqual({ columns: [{}, { against: 0 }, { against: 1 }], sortBy: 2 });
+  });
+
+  it("goes with its field, and with it what was only about it", () => {
+    const without = removeField(table, "chart", WHOLE, "values", 2);
+    // What may name none stays without it; a view of a column that is not there is not one.
+    expect(optionsIn(without)).toEqual({ columns: [{ label: "Lowest" }], views: [{ column: 0 }] });
+    const first = removeField(table, "chart", WHOLE, "values", 0);
+    expect(optionsIn(first)).toEqual({
+      columns: [{}, { label: "Mean" }],
+      views: [{ column: 1 }],
+      sortBy: 1,
+    });
   });
 });

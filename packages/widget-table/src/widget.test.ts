@@ -8,7 +8,7 @@ import { MAX_COLUMNS } from "./options";
 const frozenOf = (version: number): unknown =>
   JSON.parse(readFileSync(new URL(`../schemas/table.v${version}.json`, import.meta.url), "utf8"));
 const frozen = Object.fromEntries(
-  [1, 2, 3, 4, 5, 6, 7].map((version) => [version, frozenOf(version)]),
+  [1, 2, 3, 4, 5, 6, 7, 8].map((version) => [version, frozenOf(version)]),
 );
 
 type Data = NonNullable<PageWidget["data"]>;
@@ -156,6 +156,45 @@ const straight = (all: Readonly<Record<string, WidgetExample>>): Record<string, 
     ]),
   );
 
+/**
+ * What the conversion to 8 does with an example: one that brought no totals says it has none, and
+ * one that brought some, which columns go without.
+ */
+const sayingTotals = (
+  all: Readonly<Record<string, WidgetExample>>,
+): Record<string, WidgetExample> =>
+  Object.fromEntries(
+    Object.entries(all).map(([name, { parts, ...rest }]) => [
+      name,
+      (parts.data as Data).extra?.totals === undefined
+        ? {
+            ...rest,
+            parts: { ...parts, options: { ...(parts.options as object), showTotals: false } },
+          }
+        : { ...rest, parts },
+    ]),
+  );
+
+/** Version 8 (ADR 0399): what the table decided by itself, and the width and total of a column. */
+const chosen: WidgetExample = {
+  parts: {
+    options: {
+      columns: [
+        { label: "Store", width: "wide" },
+        { total: false, width: "narrow" },
+      ],
+      totalsName: "All stores",
+      totalsPlace: "start",
+      sortBy: 1,
+      sortDirection: "ascending",
+      rowSpace: "tight",
+      striped: true,
+      groupCount: false,
+    },
+    data,
+  },
+};
+
 describe("table", () => {
   it("pasa la suite del contrato de widget", async () => {
     // That of version 2 with its three options off: it is valid the same in 3.
@@ -181,6 +220,10 @@ describe("table", () => {
       },
     };
     const version6 = { ...version5, quiet };
+    const version7 = {
+      ...straight(version6),
+      curved: { parts: { options: { smooth: true }, data } },
+    };
     const report = await checkWidgetContract(widget, {
       frozen,
       // The new options of version 2 have a factory value: the examples of 1 are valid the same in
@@ -196,10 +239,30 @@ describe("table", () => {
         // 6 adds the quiet look and its cells, off: those of 5 are valid the same.
         6: version6,
         // The conversion to 7 (ADR 0339) keeps the sparklines straight, and one more curves them.
-        7: { ...straight(version6), curved: { parts: { options: { smooth: true }, data } } },
+        7: version7,
+        8: { ...sayingTotals(version7), chosen },
       },
     });
     expect(report).toEqual([]);
+  });
+
+  it("says which columns went without a total, and nothing of the ones that had it", () => {
+    const upgrade = widget.upgrades[7];
+    const shape = { groupBy: ["tienda"], measures: [sum("venta"), sum("margen")] };
+    const columns = ["tienda", "venta", "margen"];
+    const totals = (...values: string[]) => ({
+      totals: { shape: { measures: values.map((name) => sum(name)) }, slots: { values } },
+    });
+    const after = (options: object, extra?: ReturnType<typeof totals>) =>
+      upgrade?.({
+        options: { ...options },
+        data: { ...data, shape, slots: { columns }, ...(extra ? { extra } : {}) } as Data,
+      }).options;
+    expect(after({})).toEqual({ showTotals: false });
+    expect(after({}, totals("venta", "margen"))).toEqual({});
+    expect(after({ columns: [{ label: "Store" }] }, totals("venta"))).toEqual({
+      columns: [{ label: "Store" }, {}, { total: false }],
+    });
   });
 
   it("admite hasta el tope de columnas y no una más", async () => {
@@ -225,6 +288,7 @@ describe("table", () => {
           5: withoutIcons(withoutBars({ basic: example(count) })),
           6: withoutIcons(withoutBars({ basic: example(count) })),
           7: straight(withoutIcons(withoutBars({ basic: example(count) }))),
+          8: sayingTotals(straight(withoutIcons(withoutBars({ basic: example(count) })))),
         },
       });
     expect(await run(MAX_COLUMNS)).toEqual([]);
@@ -237,6 +301,7 @@ describe("table", () => {
       "/examples/5/basic/parts/data/slots/columns",
       "/examples/6/basic/parts/data/slots/columns",
       "/examples/7/basic/parts/data/slots/columns",
+      "/examples/8/basic/parts/data/slots/columns",
     ]);
   });
 });

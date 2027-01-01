@@ -14,8 +14,11 @@ only knew how to ask for several conditions at once, not for one or another.
 enough (`or`). A first review by hand, one form at a time, missed those fifteen, so a test draws the
 whole chart in nine forms with twelve kinds of data and changes every control. A new control that is not in it
 turns it red. The combined chart was then tried the same way, and it found that every control broke it without a
-single row, and that points on stems changed with three choices of a line that was not there. The line
-chart and the table have not been tried this way.
+single row, and that points on stems changed with three choices of a line that was not there. The table was
+tried on 2027-01-01, after its panel had been looked at by hand: seven ways of drawing a name still offered
+rules, which measure nothing of a name, and a name could say which change is good. The line chart has not been
+tried this way.
 
-**Guarded by.** `packages/widget-bar-chart/src/panel.test.tsx` and
-`packages/widget-combo-chart/src/panel.test.tsx`, that fail with each of those mistakes.
+**Guarded by.** `packages/widget-bar-chart/src/panel.test.tsx`,
+`packages/widget-combo-chart/src/panel.test.tsx` and `packages/widget-table/src/panel.test.tsx`, that fail with
+each of those mistakes.

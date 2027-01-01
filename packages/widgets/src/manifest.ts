@@ -458,6 +458,9 @@ const oneConditionSchema = z.strictObject({
     conditionValueSchema,
     z.array(conditionValueSchema).min(1).max(WIDGET_MAX_PANEL_OPTIONS),
   ]),
+  not: z.boolean().optional(),
+  orCompared: z.boolean().optional(),
+  orOf: z.enum(["numbers", "names"]).optional(),
 });
 /** A condition, or another that is enough in its place: only one, so that it always ends. */
 const conditionSchema = oneConditionSchema.extend({ or: oneConditionSchema.optional() });
@@ -498,6 +501,16 @@ const panelSchema = z.strictObject({
   ordered: z.array(optionPathSchema).max(WIDGET_MAX_PANEL_OPTIONS).optional(),
   multiline: z.array(optionPathSchema).max(WIDGET_MAX_PANEL_OPTIONS).optional(),
   slotValues: z.record(optionPathSchema, nameSchema).optional(),
+  ofNumbers: z
+    .record(
+      optionPathSchema,
+      z.union([
+        z.literal(true),
+        z.array(z.string().max(1000)).min(1).max(WIDGET_MAX_PANEL_OPTIONS),
+      ]),
+    )
+    .optional(),
+  needs: z.record(optionPathSchema, z.record(z.string().max(1000), nameSchema)).optional(),
   byField: z.record(optionPathSchema, nameSchema).optional(),
   asks: z
     .record(
@@ -508,6 +521,7 @@ const panelSchema = z.strictObject({
           z.array(conditionSchema).min(1).max(WIDGET_MAX_PANEL_OPTIONS),
         ]),
         unless: z.array(z.enum(AGGREGATIONS)).max(AGGREGATIONS.length).optional(),
+        from: z.record(nameSchema, nameSchema).optional(),
       }),
     )
     .optional(),
@@ -1795,6 +1809,7 @@ function optionSchemaProblems(
       ),
       options: frozen,
       paths: tree.paths,
+      compares: isRecord(version.data) && version.data.compare === true,
       elsewhere: (Array.isArray(asked.compare) ? asked.compare : []).filter(
         (path) => typeof path === "string" && !path.includes("."),
       ),

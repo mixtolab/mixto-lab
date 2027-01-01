@@ -20,12 +20,15 @@ export function Segmented<Value extends string>({
   }[];
   value: Value;
   onChange: (value: Value) => void;
-  /** It takes the whole width, with its options sharing it. */
+  /**
+   * It takes the whole width, with its options sharing it: each one gets what its name needs, and the
+   * ones that do not fit, in a language with longer names, go on another line.
+   */
   wide?: boolean;
 }) {
   return (
     <fieldset
-      className={`${wide ? "flex w-full" : "inline-flex shrink-0"} gap-0.5 rounded-theme bg-muted p-0.5`}
+      className={`${wide ? "flex w-full flex-wrap" : "inline-flex shrink-0"} gap-0.5 rounded-theme bg-muted p-0.5`}
     >
       <legend className="sr-only">{label}</legend>
       {options.map((option) => (
@@ -34,7 +37,7 @@ export function Segmented<Value extends string>({
           type="button"
           aria-pressed={value === option.value}
           lang={option.lang}
-          className={`${wide ? "min-w-0 flex-1" : ""} h-control rounded-theme px-2.5 text-caption font-emphasis motion-colors md:h-7 ${
+          className={`${wide ? "flex-auto whitespace-nowrap" : ""} h-control rounded-theme px-2.5 text-caption font-emphasis motion-colors md:h-7 ${
             value === option.value
               ? "bg-surface text-surface-foreground shadow-raised"
               : "text-muted-foreground hover:text-foreground"
