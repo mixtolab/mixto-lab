@@ -624,10 +624,57 @@ describe("la comparación y la minitendencia que se eligen al agregar", () => {
     const found = added(true, dataset(range("periodo", true)), "periodo", "dia");
     expect(found.data?.extra).toEqual({
       trend: {
-        shape: { groupBy: ["dia"], measures: [{ name: "monto_2", agg: "sum", field: "monto" }] },
-        slots: { axis: ["dia"], values: ["monto_2"] },
+        shape: { groupBy: ["dia"], measures: [{ name: "monto", agg: "sum", field: "monto" }] },
+        slots: { axis: ["dia"], values: ["monto"] },
       },
     });
+  });
+
+  it("names each sum like its column, unless the shape already delivers that name", () => {
+    const table = indicator(false);
+    const slot = {
+      name: "value",
+      label: { es: "Valor", en: "Value" },
+      min: 1,
+      max: 6,
+      roles: ["measure" as const],
+      types: ["decimal" as const],
+    };
+    const type = { ...table, data: { ...table.data, slots: [slot] } };
+    const measured = (...picks: { column: string; agg: "sum" | "avg" | null }[]) => {
+      const columns = ["monto", "avg_monto", "Monto neto"].map((name) => ({
+        name,
+        type: "decimal" as const,
+        label: null,
+      }));
+      const document = addWidget(emptyPageDocument("Página"), type, {
+        title: "",
+        typeName: "Inventado",
+        dataset: { ...dataset(), columns },
+        fields: { value: picks },
+      });
+      const [widget] = document.widgets as {
+        data: { shape: { measures: { name: string }[] } };
+      }[];
+      return widget?.data.shape.measures.map((one) => one.name);
+    };
+    const sum = (column: string) => ({ column, agg: "sum" as const });
+
+    expect(measured(sum("monto"))).toEqual(["monto"]);
+    expect(measured(sum("monto"), sum("monto"))).toEqual(["monto"]);
+    expect(measured(sum("monto"), { column: "monto", agg: "avg" })).toEqual(["monto", "avg_monto"]);
+    // The same column also groups: it comes out under its own name, also when it is picked later.
+    expect(measured({ column: "monto", agg: null }, sum("monto"))).toEqual(["monto_2"]);
+    expect(measured(sum("monto"), { column: "monto", agg: null })).toEqual(["monto_2"]);
+    // A grouping column that is called like the average to be made.
+    expect(measured({ column: "avg_monto", agg: null }, { column: "monto", agg: "avg" })).toEqual([
+      "avg_monto_2",
+    ]);
+    // The column is only summed, not grouped: the average leaves it its name.
+    expect(measured(sum("avg_monto"), { column: "monto", agg: "avg" })).toEqual([
+      "avg_monto",
+      "avg_monto_2",
+    ]);
   });
 });
 
