@@ -37,7 +37,7 @@ does not have Apple's signature. `pnpm --filter @mixto/desktop run dmg` puts it 
 
 ## Updates
 
-The app looks for a newer version when it opens and every four hours, and brings it in the background. The button
+The app looks for a newer version when it opens, every hour and on coming back to it, and brings it in the background. The button
 **New version**, in the header, says what it brings and how much has arrived. Once it is here, it is put in place on
 restarting or, if you prefer to go on, on closing. **Check for Updates…**, in the menu of the app, looks at once. What it did is in
 `logs/updates.log`. To do this it asks GitHub for a file, and
