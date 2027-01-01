@@ -19,3 +19,8 @@ left without one is red.
 **It happened again,** the next pull request with a removed file of tests. The panel of a widget passed to
 its new version and the file that tried the old one was declared only as removed (`quita-archivo`). A
 whole file needs both lines too: `quita-archivo` and `cambia-conducta-archivo`.
+
+**And again,** with a changed test of `scripts/`. In `node:test` the `describe` that holds a test that fails
+fails too, and the gate asks for a line for each: `file :: the group` and `file :: the group > the test`.
+Running the file of `main` with the new code lists both:
+`node --test --test-reporter=tap <file> | grep 'not ok'`.
