@@ -10,11 +10,13 @@ failed there, because what it asked for had changed on purpose. That it is gone 
 for changed are two things, and each has its line: `quita` and `cambia-conducta`.
 
 **Since then.** Before opening it, the files of tests that change are run as they are on `main` with the
-new code. Each test that fails there is declared with `cambia-conducta`, whether it is still in the pull
-request or not, and the ones that are gone also with `quita`.
+new code: `pnpm check:against-main` does it and says each line to paste (since the last time below). Each
+test that fails there is declared with `cambia-conducta`, whether it is still in the pull request or not,
+and the ones that are gone also with `quita`.
 
-**Guarded by.** `scripts/compuerta.test.mjs`: each thing the gate finds asks for its own line, and what is
-left without one is red.
+**Guarded by.** `scripts/check-against-main.test.mjs`: on a fake repo, the command and the gate ask for the
+same lines of a change of behaviour, and it fails if the command stops asking. `scripts/compuerta.test.mjs`:
+each thing the gate finds asks for its own line, and what is left without one is red.
 
 **It happened again,** the next pull request with a removed file of tests. The panel of a widget passed to
 its new version and the file that tried the old one was declared only as removed (`quita-archivo`). A
@@ -45,5 +47,11 @@ three findings of the same kind in a file, the gate asks for a single line for t
 of a column drawn as a change no longer did anything without a measure to compare with. The new version of that test had been
 given one, so it did not see it, and the line to declare was about to be written. So before declaring, the reason is written
 first: if it cannot be said without hiding something, what is wrong is the code. `scripts/check-against-main.mjs` had said
-that nothing was left, because it only runs the new tests with the code of `main`. The other way round is done by hand: each
-changed file of tests is brought from `main` under another name, run with the new code and deleted.
+that nothing was left, because it only ran the new tests with the code of `main`.
+
+**So now the command runs the other way round too.** It was done by hand, and doing by hand what nothing asks for is what
+kept failing. It runs the tests `main` has in the files the branch changes or removes, and the whole package when the branch
+changes what its tests use, against the new code, with the rules of the gate (`scripts/compuerta/cambia-conducta.mjs`, that
+the gate uses too). On the commit of the last time it names the four tests of the table, and none on the next one. It still
+does not see the tests that disappear, such as that of a recipe that changes, nor the others of the gate: it says so at the
+end of each run.

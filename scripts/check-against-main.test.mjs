@@ -1,8 +1,8 @@
-// `check-against-main.mjs`: what it says before a pull request is opened has to be what phase C of
-// the test gate says in the CI, on the same fake repos the gate's tests use.
+// `check-against-main.mjs`: what it says before a pull request is opened has to be what phases A and
+// C of the test gate say in the CI, on the same fake repos the gate's tests use.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
@@ -13,6 +13,7 @@ import {
   main,
   next,
   ROOT,
+  runCommand as runGate,
   SUM_TEST,
   write,
 } from "./compuerta/testing/gate.mjs";
@@ -177,5 +178,157 @@ describe("the check against main before opening a pull request", () => {
     assert.equal(failed.code, 2, failed.output);
     assert.match(failed.output, /Could not install the dependencies/);
     assert.deepEqual(temporaries.left(), []);
+  });
+});
+
+/**
+ * A base of its own with a file of four tests and a node:test one, and on top of it a change that
+ * leaves the tests of the base failing in each way the gate tells apart: one by one, a whole file
+ * (removed), node:test, and a file the branch does not touch, reached through a changed helper.
+ */
+function prThatChangesBehaviour() {
+  const many = ["one", "two", "three", "four"]
+    .map((name) => `it("${name}", () => {\n  expect(half(4)).toBe(2);\n});\n`)
+    .join("");
+  const nodeTest = (value) =>
+    'import assert from "node:assert/strict";\nimport { test } from "node:test";\n' +
+    'import { ANSWER } from "./answer.mjs";\n\n' +
+    `test("the answer", () => {\n  assert.equal(ANSWER, ${value});\n});\n`;
+  let base = "";
+  const repo = buildPr((r) => {
+    write(r, "packages/one/src/half.ts", "export const half = (n: number): number => n / 2;\n");
+    write(
+      r,
+      "packages/one/src/many.test.ts",
+      `import { expect, it } from "vitest";\nimport { half } from "./half";\n\n${many}`,
+    );
+    write(r, "scripts/answer.mjs", "export const ANSWER = 42;\n");
+    write(r, "scripts/answer.test.mjs", nodeTest(42));
+    git(r, "add", "-A");
+    git(r, "commit", "-q", "-m", "the base");
+    base = git(r, "rev-parse", "HEAD");
+
+    write(
+      r,
+      "packages/one/src/add.ts",
+      "export const add = (a: number, b: number): number => a + b + 1;\n",
+    );
+    write(
+      r,
+      "packages/one/src/add.test.ts",
+      SUM_TEST.replace("toBe(3)", "toBe(4)").replaceAll("toBe(5)", "toBe(6)"),
+    );
+    write(r, "packages/one/src/half.ts", "export const half = (n: number): number => n / 4;\n");
+    rmSync(join(r, "packages/one/src/many.test.ts"));
+    write(r, "scripts/answer.mjs", "export const ANSWER = 43;\n");
+    write(r, "scripts/answer.test.mjs", nodeTest(43));
+    write(
+      r,
+      "packages/one/src/double.ts",
+      "export const double = (n: number): number => n * 2 + 1;\n",
+    );
+    write(
+      r,
+      "packages/one/src/testing/helper.ts",
+      'import { expect } from "vitest";\n\nexport function check(value: number, expected: number): void {\n' +
+        "  expect(value).toBeGreaterThanOrEqual(expected);\n}\n",
+    );
+  });
+  return { repo, base };
+}
+
+const CHANGED = [
+  "cambia-conducta-archivo: packages/one/src/many.test.ts",
+  "cambia-conducta: packages/one/src/add.test.ts :: add > adds two numbers",
+  "cambia-conducta: packages/one/src/add.test.ts :: add > adds with zero",
+  "cambia-conducta: packages/two/src/uses.test.ts :: the double goes through the helper",
+  "cambia-conducta: scripts/answer.test.mjs :: the answer",
+];
+
+/** The lines of a change of behaviour that a run asks to paste. */
+const asked = (output) =>
+  [...output.matchAll(/^ *(cambia-conducta(?:-archivo)?: .+) \| <reason>$/gm)]
+    .map((match) => match[1])
+    .sort();
+
+describe("the tests of the base with the branch's code, before opening a pull request", () => {
+  it("asks for the same lines as the gate, and leaves the tree and no rubbish", async () => {
+    const { repo, base } = prThatChangesBehaviour();
+    const temporaries = ownTemporaries();
+    const [r, gate] = await Promise.all([
+      check(repo, { base, env: temporaries.env }),
+      runGate(repo, { base }),
+    ]);
+    assert.equal(r.code, 1, r.output);
+    assert.deepEqual(asked(r.output), CHANGED, r.output);
+    assert.deepEqual(asked(gate.output), CHANGED, gate.output);
+    // The removed file also needs `quita`, which this does not look at: it says so.
+    assert.match(r.output, /tests that disappear \(`quita`\)/);
+    assert.equal(git(repo, "status", "--porcelain"), "");
+    assert.deepEqual(temporaries.left(), []);
+  });
+
+  it("leaves out what the description declares, and asks to remove what declares nothing", async () => {
+    const { repo, base } = prThatChangesBehaviour();
+    const declared = CHANGED.map((line) => `${line} | it is the change this asks for`);
+    const elsewhere = "cambia-conducta-archivo: apps/web/e2e | it cannot be listed any more";
+    const clean = await check(repo, { base, body: [...declared, elsewhere] });
+    assert.equal(clean.code, 0, clean.output);
+    assert.match(clean.output, /Nothing left to declare.*5 already declared/);
+    assert.match(clean.output, /did not run what these lines are about.*\n.*apps\/web\/e2e/);
+    const stale = "packages/one/src/subtract.test.ts :: subtracts two numbers";
+    const over = await check(repo, {
+      base,
+      body: [...declared, `cambia-conducta: ${stale} | it is not true`],
+    });
+    assert.equal(over.code, 1, over.output);
+    assert.ok(over.output.includes(`Unused declaration`), over.output);
+    assert.ok(over.output.includes(stale), over.output);
+  });
+
+  it("runs them also when the branch only removes test files", async () => {
+    const repo = buildPr((r) => {
+      rmSync(join(r, "packages/one/src/subtract.test.ts"));
+      write(
+        r,
+        "packages/one/src/subtract.ts",
+        "export const subtract = (a: number, b: number): number => b - a;\n",
+      );
+    });
+    const r = await check(repo);
+    assert.equal(r.code, 1, r.output);
+    assert.deepEqual(asked(r.output), [
+      "cambia-conducta: packages/one/src/subtract.test.ts :: subtracts two numbers",
+    ]);
+  });
+
+  it("asks for nothing it cannot know: a test of the base skipped or failing for a service", async () => {
+    let base = "";
+    const stored =
+      'import { expect, it } from "vitest";\n\n' +
+      'it.skipIf(!process.env.TEST_DATABASE_URL)("is stored", () => {\n  expect(1).toBe(1);\n});\n' +
+      'it("is read", () => {\n  expect(String(process.env.TEST_REDIS_URL ?? "TEST_REDIS_URL is not set")).toBe("");\n});\n';
+    const repo = buildPr((r) => {
+      write(r, "packages/one/src/stored.test.ts", stored);
+      git(r, "add", "-A");
+      git(r, "commit", "-q", "-m", "the base");
+      base = git(r, "rev-parse", "HEAD");
+      write(r, "packages/one/src/stored.test.ts", `${stored}// later\n`);
+    });
+    // Set and not answering (port 0), as on a machine without them.
+    const r = await check(repo, {
+      base,
+      env: {
+        TEST_DATABASE_URL: "postgres://u:p@127.0.0.1:0/x",
+        TEST_REDIS_URL: "redis://127.0.0.1:0",
+      },
+    });
+    assert.deepEqual(asked(r.output), [], r.output);
+    assert.equal(r.code, 0, r.output);
+    assert.match(
+      r.output,
+      /stored\.test\.ts of the base: some of its tests did not really run here/,
+    );
+    assert.match(r.output, /Nothing left to declare in what was checked/);
   });
 });

@@ -30,17 +30,21 @@ More than three tests of one file are declared together, with the line of the wh
 description as it was at the last push: correct it first, then push.
 
 It also asks to declare a new or changed test that passes with the code of `main`, since it proves
-nothing of the change. Commit, and see which ones before you open the pull request:
+nothing of the change. Commit, and see both before you open the pull request:
 
 ```sh
 git fetch origin
 pnpm check:against-main
 ```
 
-It says each one with its file, its line and the line to paste, and what it could not check. It runs
-only the test files you added or changed, on a temporary copy of its own. It is that part of the gate
-and not the rest. With the description in a file, `--body <file>` leaves out what it already declares.
-For a pull request on top of another, give the branch below: `pnpm check:against-main origin/<branch>`.
+It looks both ways: your new or changed test files with the code of `main`, and with your code the
+tests `main` has in the files you changed or removed (all those of a package, when you change what
+its tests use). It says each one with the line to paste, and what it could not check. It runs on
+temporary copies of its own. It is those two parts of the gate and not the rest: it says at the end
+what it does not look at, such as the tests that disappear (`quita`). Set `TEST_DATABASE_URL` and
+`TEST_REDIS_URL`, or it cannot tell for the tests that need them. With the description in a file,
+`--body <file>` leaves out what it already declares. For a pull request on top of another, give the
+branch below: `pnpm check:against-main origin/<branch>`.
 
 If it finishes, starts or changes the order of something in the [roadmap](docs/roadmap.md), update it in the same pull request.
 

@@ -28,7 +28,8 @@ whole round of the CI ran again.
 test files with the code of the base, on a temporary tree, with the rules of the gate, and says each one that
 passes with its line to paste. Each is looked at first as a test that proves nothing: it is made to ask for
 what is new. Only one that is there to keep what `main` already did is declared. The description is read when
-something is pushed: correcting its text alone does not run the gate again.
+something is pushed: correcting its text alone does not run the gate again. The same command runs the other
+way round too, [the tests of `main` with the new code](declare-a-removed-test-also-as-a-change-of-behaviour.md).
 
 **Guarded by.** `scripts/check-against-main.test.mjs`, that fails if the command stops saying it, and
 `scripts/compuerta-k1.test.mjs`, in the CI. The command still has to be run by whoever opens the pull request:

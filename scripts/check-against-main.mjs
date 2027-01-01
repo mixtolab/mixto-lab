@@ -1,7 +1,10 @@
 #!/usr/bin/env node
-// Says, before a pull request is opened, which new or changed tests also pass with the code of main:
-// what phase C of the test gate says in the CI (ADR 0139). The rules are the gate's own
-// (`compuerta/igual-con-main.mjs`); this only runs that phase, on its own temporary tree.
+// Says, before a pull request is opened, two things the test gate says in the CI:
+//   * which new or changed tests also pass with the code of main (phase C, ADR 0139), and
+//   * which tests of main fail with the code of the branch (phase A, ADR 0119).
+// The rules are the gate's own (`compuerta/igual-con-main.mjs` and `compuerta/cambia-conducta.mjs`);
+// this only runs those two phases, side by side, on temporary trees of its own. What it does not
+// look at is said at the end of each run.
 //
 //   node scripts/check-against-main.mjs [<base>] [--body <file with the description>]
 //
@@ -19,6 +22,12 @@ import {
   installDependencies,
   overlayTestSide,
 } from "./compuerta/arboles.mjs";
+import {
+  behaviourFindings,
+  nodeBehaviourFindings,
+  readRunsOfMain,
+  testsOfMain,
+} from "./compuerta/cambia-conducta.mjs";
 import { testSpan } from "./compuerta/codigo.mjs";
 import { crossCheck, readDeclarations } from "./compuerta/declaracion.mjs";
 import {
@@ -26,6 +35,7 @@ import {
   killAll,
   listVitest,
   PARALLEL,
+  packageGraph,
   packagesWithVitest,
   runVitest,
 } from "./compuerta/ejecutar.mjs";
@@ -51,12 +61,21 @@ import {
   testsForMain,
   unknownFinding,
 } from "./compuerta/igual-con-main.mjs";
-import { isTestFile, isTestSide, packagesNotOnMain } from "./compuerta/lado-de-pruebas.mjs";
+import { isTestFile, isTestSide, isWalk, packagesNotOnMain } from "./compuerta/lado-de-pruebas.mjs";
 import { runNode } from "./compuerta/nodetest.mjs";
 import { checkServices, LIST_VARIABLE, SERVICIOS } from "./compuerta/servicios.mjs";
 
 /** A reason the command could not even start: it is said without a stack. */
 class CannotStart extends Error {}
+
+/** The rest of the gate: said at the end of every run, so that nobody takes this for all of it. */
+const NOT_LOOKED_AT = [
+  "tests that disappear (`quita`), also those of a test file or a package you removed",
+  "end-to-end tests: which of the base's can still be listed, and which disappear",
+  "the text rules (waits by the clock, ports, silenced or loosened rules) and the base's lint",
+  "all your tests with the gate's rules: each with an assertion, none skipped",
+  "your tests with the machine loaded, and what they leave behind",
+];
 
 const cleanups = [];
 process.on("exit", () => {
@@ -122,17 +141,199 @@ async function withoutUnansweringServices(environment) {
   return env;
 }
 
-/** The variables of the services that are not set and that a failure names. */
-function namedByTheFailure(env, message) {
+/** The variables of the services that are not set. */
+function unsetVariables(env) {
   return Object.values(SERVICIOS)
     .flat()
-    .filter((variable) => (env[variable] ?? "") === "" && message.includes(variable));
+    .filter((variable) => (env[variable] ?? "") === "");
+}
+
+/** The variables of the services that are not set and that a failure names. */
+function namedByTheFailure(env, message) {
+  return unsetVariables(env).filter((variable) => message.includes(variable));
+}
+
+const RAN_OUT_OF_TIME = /timed out/i;
+
+/** What is said of a file of which something could not run here. */
+function couldNotReallyRun(file, variables) {
+  const why = variables.size > 0 ? ` (${[...variables].join(", ")} not set)` : "";
+  return (
+    `${file}: some of its tests did not really run here, for a service that is not there or ` +
+    `for time${why}. The CI may ask to declare one of them.`
+  );
 }
 
 /** Makes a tree ready to run tests in. */
 async function prepare(folder, env) {
   const failure = (await initGit(folder, env)) ?? (await installDependencies(folder, env));
   if (failure !== null) throw new CannotStart(failure);
+}
+
+/** The base and the branch side by side, and which tests of each run against the other's code. */
+function chooseTests({ tree, main, tip, changes }) {
+  const tmp = mkdtempSync(join(tmpdir(), "against-main-"));
+  cleanups.push(() => rmSync(tmp, { recursive: true, force: true }));
+  const base = join(tmp, "base");
+  const headDir = join(tmp, "head");
+  for (const folder of [base, headDir]) mkdirSync(folder);
+  extract(tree, main, base);
+  extract(tree, tip, headDir);
+
+  const tipFiles = filesOf(tree, tip);
+  const newPackages = packagesNotOnMain(filesOf(tree, main), tipFiles);
+  const mainPackages = packagesWithVitest(base);
+  const tipPackages = packagesWithVitest(headDir);
+  const ofBase = testsOfMain({
+    changes,
+    mainPackages,
+    tipPackages,
+    graphs: [packageGraph(base), packageGraph(headDir)],
+  });
+
+  const selected = testsForMain(changes, tipPackages);
+  const problems = [];
+  const notChecked = [];
+  const onlyOnMain = leaveOutNewPackages({
+    treeC: base,
+    byPackage: selected.byPackage,
+    newPackages,
+  });
+  problems.push(...onlyOnMain.reds);
+  for (const pkg of onlyOnMain.filesNotOnMain.keys()) {
+    notChecked.push(
+      `${pkg} is not in the base: its tests cannot run with that code, here or in the CI.`,
+    );
+  }
+  if (selected.notRun.length > 0) {
+    notChecked.push(
+      `The gate does not run these, here or in the CI: ${selected.notRun.join(", ")}`,
+    );
+  }
+  if (selected.walks > 0) {
+    notChecked.push(
+      `${selected.walks} end-to-end file(s): the gate does not run them against main's code.`,
+    );
+  }
+  const judged = leaveOutNotJudged({
+    headDir,
+    changes,
+    byPackage: onlyOnMain.byPackage,
+    nodeOnes: selected.nodeOnes,
+    newPackages,
+    tipFiles,
+  });
+  const newTests = {
+    fromPr: selected.fromPr,
+    jobs: [...judged.byPackage],
+    nodeOnes: judged.nodeOnes,
+    unknown: judged.unknown,
+    supportFindings: judged.supportFindings,
+    problems,
+    notChecked,
+  };
+  return { tmp, base, headDir, newPackages, mainPackages, newTests, ofBase };
+}
+
+/**
+ * Prepares the trees that are needed and runs everything, both ways in the same line: no more at
+ * once than the gate, which runs one way after the other, so that a test does not fail for being
+ * crowded.
+ */
+async function runBothWays({ tmp, base, headDir, newPackages, mainPackages, newTests, ofBase }) {
+  const env = await withoutUnansweringServices(process.env);
+  const { fromPr } = newTests;
+  const usesBase = newTests.jobs.length > 0 || newTests.nodeOnes.length > 0;
+  const usesHead = ofBase.jobs.length > 0 || ofBase.nodeOnes.length > 0;
+  // The base's code with your tests (C), and your code with the base's tests (A).
+  const treeC = join(tmp, "c");
+  const treeA = join(tmp, "a");
+  if (usesBase) copyTree(base, treeC);
+  if (usesHead) {
+    copyTree(headDir, treeA);
+    overlayTestSide(treeA, base);
+  }
+  await Promise.all(
+    [...(usesBase ? [treeC] : []), ...(usesHead ? [treeA] : [])].map((t) => prepare(t, env)),
+  );
+
+  // Main's names, from pure main: before the PR's tests are put on top.
+  const mainIds = new Set();
+  const listProblems = [];
+  if (usesBase) {
+    await inParallel(
+      newTests.jobs
+        .filter(([pkg]) => mainPackages.includes(pkg))
+        .map(([pkg, files]) => ({
+          pkg,
+          previous: files
+            .map((a) => fromPr.get(`${pkg}/${a}`))
+            .filter((change) => change.status !== "A")
+            .map((change) => (change.previousPath ?? change.filePath).slice(pkg.length + 1)),
+        }))
+        .filter(({ previous }) => previous.length > 0)
+        .map(({ pkg, previous }) => async () => {
+          const outputFolder = join(tmp, "lists");
+          const list = await listVitest({ tree: treeC, pkg, files: previous, outputFolder, env });
+          if (list.notFinished) listProblems.push(`${pkg}: listing main's tests did not finish.`);
+          if (list.problem) listProblems.push(list.problem);
+          for (const id of list.ids) mainIds.add(id);
+        }),
+      PARALLEL,
+    );
+    overlayTestSide(treeC, headDir, newPackages);
+    const commitFailure = await commitGit(treeC, env);
+    if (commitFailure !== null) throw new CannotStart(commitFailure);
+  }
+
+  const groups = [
+    ofBase.jobs.map(({ pkg, files }) => () => {
+      const outputFolder = join(tmp, "out-a");
+      return runVitest({
+        tree: treeA,
+        pkg,
+        files,
+        outputFolder,
+        env,
+        phase: "A",
+        requireAssertions: false,
+      });
+    }),
+    newTests.jobs.map(([pkg, files]) => () => {
+      const outputFolder = join(tmp, "out-c");
+      return runVitest({
+        tree: treeC,
+        pkg,
+        files,
+        outputFolder,
+        env,
+        phase: "C",
+        withLocation: true,
+      });
+    }),
+    ofBase.nodeOnes.map((file) => () => runNode({ tree: treeA, files: [file], env })),
+    newTests.nodeOnes.map(
+      (file) => () => runNode({ tree: treeC, files: [file], env, withLines: true }),
+    ),
+  ];
+  const results = await inParallel(groups.flat(), PARALLEL);
+  const [baseRuns, newRuns, baseNode, newNode] = groups.map((group) =>
+    results.splice(0, group.length),
+  );
+  const together = (runs) => ({
+    tests: runs.flatMap((r) => r.tests),
+    problems: runs.flatMap((r) => r.problems),
+    incomplete: runs.flatMap((r) => r.incomplete),
+  });
+  return {
+    env,
+    mainIds,
+    listProblems,
+    baseRuns,
+    newRuns,
+    baseNode: together(baseNode),
+    newNode: together(newNode),
+  };
 }
 
 /** Lines that open or close a group, or bring something in: changing them changes no datum. */
@@ -164,131 +365,20 @@ function loopsOutOfSight({ tree, main, tip, change, tests, flagged }) {
     .map(([line, group]) => ({ line, howMany: group.length }));
 }
 
-/** Runs phase C and returns what it found: findings to declare and what could not be checked. */
-async function lookAtMain({ tree, main, tip, changes, environment }) {
-  const tmp = mkdtempSync(join(tmpdir(), "against-main-"));
-  cleanups.push(() => rmSync(tmp, { recursive: true, force: true }));
-  const base = join(tmp, "base");
-  const headDir = join(tmp, "head");
-  for (const folder of [base, headDir]) mkdirSync(folder);
-  extract(tree, main, base);
-  extract(tree, tip, headDir);
-
-  const tipFiles = filesOf(tree, tip);
-  const newPackages = packagesNotOnMain(filesOf(tree, main), tipFiles);
-  const mainPackages = packagesWithVitest(base);
-  const selected = testsForMain(changes, packagesWithVitest(headDir));
-  const { fromPr } = selected;
-
-  const findings = [];
-  const problems = [];
-  const notChecked = [];
+/** What your new or changed tests say with the base's code: those that also pass there. */
+function judgeNewTests({ tree, main, tip, newTests, run }) {
+  const { fromPr, jobs, nodeOnes } = newTests;
+  const { env, mainIds, newRuns, baseNode, newNode } = run;
+  const findings = [...newTests.supportFindings];
+  const problems = [...newTests.problems, ...run.listProblems];
+  const notChecked = [...newTests.notChecked];
   /** Files of which something could not be checked: a declaration about them is not left over. */
   const unsure = new Set();
   const markUnknown = (file, reason) => {
     unsure.add(file);
     findings.push(unknownFinding(file, reason));
   };
-
-  const treeC = join(tmp, "c");
-  copyTree(base, treeC);
-  const onlyOnMain = leaveOutNewPackages({ treeC, byPackage: selected.byPackage, newPackages });
-  problems.push(...onlyOnMain.reds);
-  for (const pkg of onlyOnMain.filesNotOnMain.keys()) {
-    notChecked.push(
-      `${pkg} is not in the base: its tests cannot run with that code, here or in the CI.`,
-    );
-  }
-  if (selected.notRun.length > 0) {
-    notChecked.push(
-      `The gate does not run these, here or in the CI: ${selected.notRun.join(", ")}`,
-    );
-  }
-  if (selected.walks > 0) {
-    notChecked.push(
-      `${selected.walks} end-to-end file(s): the gate does not run them against main's code.`,
-    );
-  }
-  const judged = leaveOutNotJudged({
-    headDir,
-    changes,
-    byPackage: onlyOnMain.byPackage,
-    nodeOnes: selected.nodeOnes,
-    newPackages,
-    tipFiles,
-  });
-  for (const [file, reason] of judged.unknown) markUnknown(file, reason);
-  findings.push(...judged.supportFindings);
-
-  const jobs = [...judged.byPackage];
-  const { nodeOnes } = judged;
-  if (jobs.length === 0 && nodeOnes.length === 0) {
-    return { findings, problems, notChecked, unsure, ran: 0 };
-  }
-
-  const env = await withoutUnansweringServices(environment);
-  // The node:test names main had come from running its files against the PR's code, as the gate's
-  // phase A does. A new file had none.
-  const hadNames = nodeOnes.filter((file) => fromPr.get(file).status !== "A");
-  const treeA = join(tmp, "a");
-  if (hadNames.length > 0) {
-    copyTree(headDir, treeA);
-    overlayTestSide(treeA, base);
-  }
-  await Promise.all([treeC, ...(hadNames.length > 0 ? [treeA] : [])].map((t) => prepare(t, env)));
-
-  // Main's names, from pure main: before the PR's tests are put on top.
-  const mainIds = new Set();
-  await inParallel(
-    jobs
-      .filter(([pkg]) => mainPackages.includes(pkg))
-      .map(([pkg, files]) => ({
-        pkg,
-        previous: files
-          .map((a) => fromPr.get(`${pkg}/${a}`))
-          .filter((change) => change.status !== "A")
-          .map((change) => (change.previousPath ?? change.filePath).slice(pkg.length + 1)),
-      }))
-      .filter(({ previous }) => previous.length > 0)
-      .map(({ pkg, previous }) => async () => {
-        const outputFolder = join(tmp, "lists");
-        const list = await listVitest({ tree: treeC, pkg, files: previous, outputFolder, env });
-        if (list.notFinished) problems.push(`${pkg}: listing main's tests did not finish.`);
-        if (list.problem) problems.push(list.problem);
-        for (const id of list.ids) mainIds.add(id);
-      }),
-    PARALLEL,
-  );
-  overlayTestSide(treeC, headDir, newPackages);
-  const commitFailure = await commitGit(treeC, env);
-  if (commitFailure !== null) throw new CannotStart(commitFailure);
-
-  // One step after another, as the gate runs them: a test that fails only for being crowded would
-  // pass for one that main's code cannot satisfy.
-  const runs = await inParallel(
-    jobs.map(([pkg, files]) => () => {
-      const outputFolder = join(tmp, "out-c");
-      return runVitest({
-        tree: treeC,
-        pkg,
-        files,
-        outputFolder,
-        env,
-        phase: "C",
-        withLocation: true,
-      });
-    }),
-    PARALLEL,
-  );
-  const nodeRun = await runNode({ tree: treeC, files: nodeOnes, env, withLines: true });
-  const namesRun =
-    hadNames.length === 0
-      ? { tests: [], problems: [] }
-      : await runNode({
-          tree: treeA,
-          files: hadNames.map((file) => fromPr.get(file).previousPath ?? file),
-          env,
-        });
+  for (const [file, reason] of newTests.unknown) markUnknown(file, reason);
 
   const flaggedOnes = [];
   const loops = [];
@@ -304,22 +394,18 @@ async function lookAtMain({ tree, main, tip, changes, environment }) {
     }
     const lacking = new Set(tests.flatMap((p) => namedByTheFailure(env, p.message ?? "")));
     const didNotRun = tests.some(
-      (p) => !["passed", "failed"].includes(p.status) || /timed out/i.test(p.message ?? ""),
+      (p) => !["passed", "failed"].includes(p.status) || RAN_OUT_OF_TIME.test(p.message ?? ""),
     );
     if (!alreadySaid && (didNotRun || lacking.size > 0)) {
       unsure.add(file);
-      const why = lacking.size > 0 ? ` (${[...lacking].join(", ")} not set)` : "";
-      notChecked.push(
-        `${file}: some of its tests did not really run here, for a service that is not there or ` +
-          `for time${why}. The CI may ask to declare one of them.`,
-      );
+      notChecked.push(couldNotReallyRun(file, lacking));
     }
   };
 
-  runs.forEach((run, i) => {
+  newRuns.forEach((result, i) => {
     const [pkg, files] = jobs[i];
     const reasonOfUnfinished = () => `${pkg} did not finish in time`;
-    const read = readPackageRun({ pkg, files, run, reasonOfUnfinished });
+    const read = readPackageRun({ pkg, files, run: result, reasonOfUnfinished });
     if (read.unknown !== undefined) {
       for (const file of read.unknown) markUnknown(file, read.reason);
     } else if (read.problem !== undefined) {
@@ -341,10 +427,9 @@ async function lookAtMain({ tree, main, tip, changes, environment }) {
     }
   });
 
-  // As in the gate, a main test file that cannot run says so: its names are missing.
-  problems.push(...namesRun.problems);
-  const nodeIds = new Set(namesRun.tests.map((p) => p.id));
-  const read = readNodeRun({ files: nodeOnes, run: nodeRun, namesInPr: () => new Set() });
+  // The node:test names main had come from running its files against your code, as the gate does.
+  const nodeIds = new Set(baseNode.tests.map((p) => p.id));
+  const read = readNodeRun({ files: nodeOnes, run: newNode, namesInPr: () => new Set() });
   for (const { file, reason } of read.unknown) markUnknown(file, reason);
   problems.push(...read.problems);
   for (const { file, tests } of read.files) {
@@ -368,43 +453,160 @@ async function lookAtMain({ tree, main, tip, changes, environment }) {
   return { findings, problems, notChecked, unsure, ran };
 }
 
+/** What the base's tests say with your code: those that fail, which change a behaviour. */
+function judgeBaseTests({ ofBase, run }) {
+  const { env, baseRuns, baseNode } = run;
+  // As in the gate, a test file of main that cannot run says so: nothing is known of it.
+  const problems = [...baseNode.problems];
+  const notChecked = [];
+  /** Files and packages of which something could not be known here. */
+  const doubtful = new Map();
+  const doubt = (file, variables = []) => {
+    const known = doubtful.get(file) ?? new Set();
+    for (const variable of variables) known.add(variable);
+    doubtful.set(file, known);
+  };
+  const unfinished = [];
+  baseRuns.forEach((result, i) => {
+    const { pkg } = ofBase.jobs[i];
+    if (result.notFinished) problems.push(`${pkg}: the base's tests did not finish in time.`);
+    if (result.problem) problems.push(result.problem);
+    problems.push(...result.switchedOff);
+    if (result.notFinished || result.problem) unfinished.push(pkg);
+  });
+
+  /** Leaves out what failed here for a service or for time: it says nothing of your change. */
+  const heldUp = (item) => {
+    const variables = namedByTheFailure(env, item.message ?? "");
+    if (variables.length === 0 && !RAN_OUT_OF_TIME.test(item.message ?? "")) return false;
+    doubt(item.file, variables);
+    return true;
+  };
+  const read = readRunsOfMain(baseRuns);
+  // Without one of the services there is no telling a test skipped for it from one your change skips.
+  const everyServiceIsThere = unsetVariables(env).length === 0;
+  if (!everyServiceIsThere) for (const p of read.skipped) doubt(p.file);
+  // With more than three in a file one line covers them: their names are said, to write why.
+  const named = (p) => ({ ...p, where: p.name });
+  const findings = [
+    ...behaviourFindings({
+      broken: read.broken.filter((f) => !heldUp(f)),
+      failing: read.failing.filter((p) => !heldUp(p)).map(named),
+      skipped: everyServiceIsThere ? read.skipped.map(named) : [],
+    }),
+    ...nodeBehaviourFindings(baseNode.tests.map(named)),
+  ];
+  for (const { file } of baseNode.incomplete) doubt(file);
+  for (const [file, variables] of doubtful) {
+    notChecked.push(couldNotReallyRun(`${file} of the base`, variables));
+  }
+
+  const ranFiles = new Set([
+    ...baseRuns.flatMap((r) => [...r.tests, ...r.failedFiles].map((p) => p.file)),
+    ...baseNode.tests.map((p) => p.file),
+  ]);
+  return {
+    findings,
+    problems,
+    notChecked,
+    ran: baseRuns.reduce((n, r) => n + r.tests.length, 0) + baseNode.tests.length,
+    /** Whether the file ran here: only then a line about it that matches nothing is left over. */
+    didRun: (file) => ranFiles.has(file),
+    unsure: (file) => doubtful.has(file) || unfinished.some((pkg) => file.startsWith(`${pkg}/`)),
+  };
+}
+
+function readDescriptionFile(path) {
+  if (path === undefined) return "";
+  try {
+    return readFileSync(resolvePath(path), "utf8");
+  } catch (error) {
+    throw new CannotStart(`Could not read the description: ${error.message}`);
+  }
+}
+
+/** Says what is going to run, both ways. */
+function announce({ base, main, behind, newFiles, oldFiles, ofBase }) {
+  const whole = [...ofBase.whole.keys()].filter((pkg) => ofBase.jobs.some((j) => j.pkg === pkg));
+  console.log(
+    `Checking the ${newFiles} new or changed test file(s) with the code of ` +
+      `${main.slice(0, 7)}, where this branch leaves ${base},`,
+  );
+  console.log(
+    `and, with your code, the base's tests of the ${oldFiles} test file(s) it changes or removes.`,
+  );
+  for (const pkg of whole) {
+    console.log(
+      `All the base's tests of ${pkg} run too: the branch changes what they use ` +
+        `(${ofBase.whole.get(pkg)[0]}).`,
+    );
+  }
+  if (behind > 0) {
+    console.log(
+      `${base} has ${behind} commit(s) this branch does not, and the CI compares with it as ` +
+        "it is when it checks the pull request.",
+    );
+  }
+}
+
 async function execute() {
   const start = Date.now();
   const options = readOptions(process.argv.slice(2));
   const { tree, main, tip, behind } = readRepository(options.base);
-  let description = "";
-  if (options.body !== undefined) {
-    try {
-      description = readFileSync(resolvePath(options.body), "utf8");
-    } catch (error) {
-      throw new CannotStart(`Could not read the description: ${error.message}`);
-    }
-  }
+  const description = readDescriptionFile(options.body);
   const { declarations: every, errors } = readDeclarations(description);
   // The other kinds come out of the other phases of the gate: they are not looked at here.
-  const declarations = every.filter((d) => d.kind.startsWith("igual-con-main"));
-  const changes = changesOf(tree, main, tip);
-  const testFiles = changes.filter((c) => c.status !== "D" && isTestFile(c.filePath));
-
-  console.log(
-    `Checking the ${testFiles.length} new or changed test file(s) with the code of ` +
-      `${main.slice(0, 7)}, where this branch leaves ${options.base}.`,
+  const declarations = every.filter(
+    (d) => d.kind.startsWith("igual-con-main") || d.kind.startsWith("cambia-conducta"),
   );
-  if (behind > 0) {
-    console.log(
-      `${options.base} has ${behind} commit(s) this branch does not, and the CI compares with it as ` +
-        "it is when it checks the pull request.",
-    );
-  }
-  const { findings, problems, notChecked, unsure, ran } =
-    testFiles.length === 0
-      ? { findings: [], problems: [], notChecked: [], unsure: new Set(), ran: 0 }
-      : await lookAtMain({ tree, main, tip, changes, environment: process.env });
+  const changes = changesOf(tree, main, tip);
+  const newFiles = changes.filter((c) => c.status !== "D" && isTestFile(c.filePath)).length;
+  const oldFiles = changes
+    .filter((c) => c.status !== "A")
+    .map((c) => c.previousPath ?? c.filePath)
+    .filter((path) => isTestFile(path) && !isWalk(path)).length;
+
+  const chosen = chooseTests({ tree, main, tip, changes });
+  const { newTests, ofBase } = chosen;
+  announce({ base: options.base, main, behind, newFiles, oldFiles, ofBase });
+  const somethingToRun = [newTests.jobs, newTests.nodeOnes, ofBase.jobs, ofBase.nodeOnes].some(
+    (list) => list.length > 0,
+  );
+  const run = somethingToRun
+    ? await runBothWays(chosen)
+    : {
+        env: {},
+        mainIds: new Set(),
+        listProblems: [],
+        baseRuns: [],
+        newRuns: [],
+        baseNode: { tests: [], problems: [], incomplete: [] },
+        newNode: { tests: [], problems: [], incomplete: [] },
+      };
+  const withBase = judgeNewTests({ tree, main, tip, newTests, run });
+  const withYours = judgeBaseTests({ ofBase, run });
+  const findings = [...withBase.findings, ...withYours.findings];
+  const problems = [...new Set([...withBase.problems, ...withYours.problems])];
+  const notChecked = [...withBase.notChecked, ...withYours.notChecked];
 
   // What could not be looked at is not evidence that a declaration about it is left over.
+  const notRunHere = [];
   for (const declaration of declarations) {
     const about = declaration.key.split(" :: ")[0];
-    if (unsure.has(about)) declaration.used = true;
+    if (declaration.kind.startsWith("igual-con-main")) {
+      if (withBase.unsure.has(about)) declaration.used = true;
+    } else if (withYours.unsure(about)) {
+      declaration.used = true;
+    } else if (!withYours.didRun(about)) {
+      declaration.used = true;
+      notRunHere.push(`${declaration.kind}: ${declaration.key}`);
+    }
+  }
+  if (notRunHere.length > 0) {
+    notChecked.push(
+      "This did not run what these lines are about, so it does not say whether they hold:" +
+        `\n      ${notRunHere.join("\n      ")}`,
+    );
   }
   const { reds, declared, unused } = crossCheck(findings, declarations);
   const toSettle = [...errors, ...reds, ...unused];
@@ -412,10 +614,20 @@ async function execute() {
   if (toSettle.length > 0) {
     console.log(`\nTo settle before opening the pull request (${toSettle.length}):`);
     for (const line of toSettle) console.log(`  * ${line}`);
-    if (reds.length > 0) {
+    const open = findings
+      .filter((finding) => !declared.some((d) => d.finding === finding))
+      .map((finding) => finding.kind);
+    if (open.some((kind) => kind.startsWith("igual-con-main"))) {
       console.log(
         "\nA test that passes without your change proves nothing of it: make it ask for what is new. " +
           "Declare only the one that is there to keep what main already did.",
+      );
+    }
+    if (open.some((kind) => kind.startsWith("cambia-conducta"))) {
+      console.log(
+        "\nA test of the base that fails with your code says that something it did has changed. Write " +
+          "why before declaring it: if that cannot be said without hiding something, what is wrong " +
+          "is the code.",
       );
     }
   }
@@ -427,6 +639,8 @@ async function execute() {
     console.log(`\nNot checked (${notChecked.length}):`);
     for (const line of notChecked) console.log(`  * ${line}`);
   }
+  console.log("\nThis is not the whole gate. It does not look at:");
+  for (const line of NOT_LOOKED_AT) console.log(`  - ${line}`);
   const seconds = Math.round((Date.now() - start) / 1000);
   const already = declared.length > 0 ? `, ${declared.length} already declared` : "";
   const clean = toSettle.length === 0 && problems.length === 0;
@@ -435,7 +649,8 @@ async function execute() {
       ? "Nothing left to declare in what was checked"
       : "Nothing left to declare";
   console.log(
-    `\n${clean ? nothing : "Not ready"}: ${ran} tests ran with the base's code${already} (${seconds} s).`,
+    `\n${clean ? nothing : "Not ready"}: ${withBase.ran} tests ran with the base's code and ` +
+      `${withYours.ran} of the base's with yours${already} (${seconds} s).`,
   );
   return clean ? 0 : 1;
 }
