@@ -4,17 +4,15 @@
  * (`stripsView`); here are only the ones that a goal adds.
  */
 import type { FormatEnvironment } from "@mixto/core/format";
-import type { WidgetResult } from "@mixto/widgets";
 import type { ColumnGroup } from "@mixto/widgets-kit/columns";
 import {
   type Contrast,
   type FigureTexts,
-  type Measure,
   type ShownLine,
   type StripAsked,
   stripsView,
 } from "@mixto/widgets-kit/figures";
-import { columnsIn, type TriedLevel } from "@mixto/widgets-kit/named-columns";
+import { columnsIn, datedResult, sparseHeads } from "@mixto/widgets-kit/named-columns";
 import type { Writers } from "@mixto/widgets-kit/numbers";
 import {
   endsWith,
@@ -36,7 +34,6 @@ export type Dated = Extract<Reading, { kind: "run" | "level" }>;
 export const ROOMY = 480;
 /** The mark of how far the close is from the goal, before its figure. */
 const BRACKET = 26;
-const AIR = 16;
 const EDGE = 6;
 /** The narrowest column that still has a line at each side. */
 const LEAST = 14;
@@ -57,35 +54,8 @@ export interface GoalColumns {
 }
 
 /** The dates as a result of their own: also those that did not come, and those still to come. */
-export function datesResult({ axis, column, dates, values }: Dated): {
-  readonly main: WidgetResult;
-  readonly keys: Measure;
-} {
-  const when = axis ?? { name: "axis", type: "date" as const, role: "dimension" as const };
-  const what = column ?? { name: "value", type: "decimal" as const, role: "measure" as const };
-  return {
-    main: {
-      columns: [when, what],
-      rows: dates.days.map((day, at) => [day, values[at] ?? null]),
-      slots: { axis: [when.name], value: [what.name] },
-      restRow: null,
-      rowsBeforeLimit: dates.days.length,
-      truncated: false,
-    },
-    keys: { column: when, values: dates.days },
-  };
-}
-
-/** The heads that fit in columns of this width, counted from the one of now. */
-function sparse(level: TriedLevel, each: number, now: number, room: PlotRoom): readonly PlotHead[] {
-  const widest = Math.max(...level.heads.map(({ text }) => room.widthOf(text)));
-  const every = Math.max(1, Math.ceil((widest + AIR) / each));
-  return level.heads.map((head, at) =>
-    Math.abs(at - now) % every === 0
-      ? { full: head.full, text: head.text, loose: true }
-      : { full: head.full, text: "" },
-  );
-}
+export const datesResult = ({ axis, column, dates, values }: Dated) =>
+  datedResult(axis, column, dates.days, values);
 
 const placeOf = (groups: readonly ColumnGroup[], row: number) =>
   groups.findIndex(({ from, to }) => from <= row && row <= to);
@@ -269,7 +239,10 @@ export function goalColumns({
     split,
     groups,
     heads: level
-      ? marked(groups, sparse(level, eachIn(split, groups.length), placeOf(groups, now), room))
+      ? marked(
+          groups,
+          sparseHeads(level.heads, eachIn(split, groups.length), placeOf(groups, now), room),
+        )
       : [],
     corner: null,
     rows: null,

@@ -1,18 +1,7 @@
 /** The outlines of the drawings of a goal, in pixels. They say nothing of colors. */
+import { lineOf, type Place, placed as place } from "@mixto/widgets-kit/outline";
 
-export interface Place {
-  readonly x: number;
-  readonly y: number;
-}
-
-/** A drawing coordinate, to two decimals. It is not a number that is shown: it goes to the stroke. */
-const at = (n: number) => String(Math.round(n * 100) / 100);
-const place = ({ x, y }: Place) => `${at(x)} ${at(y)}`;
-
-export const lineOf = (places: readonly Place[]): string =>
-  places.length === 0 ? "" : `M${places.map(place).join("L")}`;
-export const areaOf = (places: readonly Place[]): string =>
-  places.length < 3 ? "" : `${lineOf(places)}Z`;
+export { areaOf, lineOf, type Place, stretch } from "@mixto/widgets-kit/outline";
 
 /** Two lines at the same place: how high each one goes. */
 interface Pair {
@@ -56,33 +45,6 @@ export function between(
       ...own.toReversed().map(({ x, b }) => ({ x, y: b })),
     ],
   }));
-}
-
-/** A stretch of a bar, with the corners of its ends round or not. */
-export function stretch(
-  from: number,
-  to: number,
-  top: number,
-  bottom: number,
-  { left = 0, right = 0 }: { readonly left?: number; readonly right?: number } = {},
-): string {
-  const most = Math.max(0, to - from) / 2;
-  if (most === 0) return "";
-  const [l, r] = [Math.min(left, most), Math.min(right, most)];
-  const corner = (radius: number, x: number, y: number) =>
-    radius > 0 ? `A${at(radius)} ${at(radius)} 0 0 1 ${at(x)} ${at(y)}` : "";
-  return [
-    `M${at(from + l)} ${at(top)}`,
-    `H${at(to - r)}`,
-    corner(r, to, top + r),
-    `V${at(bottom - r)}`,
-    corner(r, to - r, bottom),
-    `H${at(from + l)}`,
-    corner(l, from, bottom - l),
-    `V${at(top + l)}`,
-    corner(l, from + l, top),
-    "Z",
-  ].join("");
 }
 
 /** The thick arc: half a circle, of `ARC_WIDTH` by `ARC_HEIGHT` with the air of its goal mark. */

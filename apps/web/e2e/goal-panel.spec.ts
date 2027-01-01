@@ -108,7 +108,7 @@ test("until when it goes, whether it is a limit and how it is drawn are chosen o
 
 test("pointing at a date says how it was going, inside its card", async ({ page }) => {
   const { goal } = await openEditor(page, 2);
-  const drawing = goal.locator("[data-goal-drawing]");
+  const drawing = goal.locator("[data-plot-drawing]");
   const box = await drawing.boundingBox();
   await drawing.hover({ position: { x: (box?.width ?? 0) / 4, y: (box?.height ?? 0) / 2 } });
   await expect(goal.getByText(w.evenPace, { exact: true }).last()).toBeVisible();

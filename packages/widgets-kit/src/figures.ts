@@ -382,7 +382,7 @@ export function headsOf(
   { keys, axis }: Pick<TableAsked, "keys" | "axis">,
   groups: readonly ColumnGroup[],
   write: Writers,
-  writtenIn: WrittenIn,
+  writtenIn: Exclude<WrittenIn, string>,
   daily = dayByDay(keys),
   /** The first day of a column over the last one, when one beside the other does not fit. */
   piled = false,
