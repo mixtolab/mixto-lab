@@ -24,3 +24,9 @@ whole file needs both lines too: `quita-archivo` and `cambia-conducta-archivo`.
 fails too, and the gate asks for a line for each: `file :: the group` and `file :: the group > the test`.
 Running the file of `main` with the new code lists both:
 `node --test --test-reporter=tap <file> | grep 'not ok'`.
+
+**And again,** without touching a test. `apps/web/src/verificar-mixto.test.ts` makes one test of each recipe of
+`.claude/skills/verify-mixto/features/`, named with its whole text: a recipe that changes is a test of `main`
+that disappears. `scripts/check-against-main.mjs` does not look at that, so before opening the pull request the
+names are compared, with `npx vitest list` in the base and in the branch. Too many to go one by one, they are
+declared by file, with `quita-archivo`.
