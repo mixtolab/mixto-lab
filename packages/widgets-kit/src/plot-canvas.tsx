@@ -1,9 +1,7 @@
 /**
- * The box of a drawing made here, over the columns of its figures (ADR 0367). It is drawn in the
+ * The box of a drawing made without the chart library, over the columns of its figures (ADR 0367). It is drawn in the
  * pixels it takes on the page, so that what is written in it keeps the size of the theme.
  */
-import { EntranceContext } from "@mixto/widgets-kit/entrance";
-import type { PlotChart } from "@mixto/widgets-kit/plot-columns";
 import {
   type ReactNode,
   useContext,
@@ -13,8 +11,10 @@ import {
   useRef,
   useState,
 } from "react";
+import { EntranceContext } from "./entrance";
 import { useHeight } from "./measured";
-import type { Place } from "./shape";
+import type { Place } from "./outline";
+import type { PlotChart } from "./plot-columns";
 
 /** How much a drawing takes, in pixels. */
 export interface Size {
@@ -95,7 +95,7 @@ export function Canvas({
     };
   }, [known, onPoint, pointing]);
   return (
-    <div ref={box} data-goal-drawing="" className="absolute inset-0">
+    <div ref={box} data-plot-drawing="" className="absolute inset-0">
       {drawn ? children({ size: { across, down: height }, lit }) : null}
     </div>
   );

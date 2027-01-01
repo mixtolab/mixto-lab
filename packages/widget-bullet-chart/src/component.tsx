@@ -1,192 +1,354 @@
 import type { WidgetViewProps } from "@mixto/widgets";
-import { ACCENT_FILL } from "@mixto/widgets-kit/bar";
-import { countUp } from "@mixto/widgets-kit/entrance";
-import { BaseFigure } from "@mixto/widgets-kit/figure";
+import type { FigureTexts } from "@mixto/widgets-kit/figures";
+import { writers as makeWriters } from "@mixto/widgets-kit/numbers";
 import {
-  firstValue,
-  goalProgress,
-  writers as makeWriters,
-  slotIndex,
-  toNumber,
-} from "@mixto/widgets-kit/numbers";
+  type CardLine,
+  EDGE_TO_EDGE,
+  PLOT_NOTE,
+  PlotCard,
+  PlotColumns,
+  type PlotRoom,
+  PlotRuler,
+  usePlotRoom,
+} from "@mixto/widgets-kit/plot-columns";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useMemo } from "react";
-import { readOptions } from "./options";
-import {
-  bandPath,
-  bandsOf,
-  barPath,
-  boundsOf,
-  MAX_RANGES,
-  markPath,
-  SCALE_HEIGHT,
-  SCALE_WIDTH,
-  scaleOf,
-  TRACK_FILL,
-} from "./scale";
+import { type ReactNode, useMemo, useRef, useState } from "react";
+import { type Dated, rangeColumns } from "./columns";
+import { factsOf, Summary } from "./facts";
+import { ScaleDrawing, StatesStrip } from "./level";
+import { type BulletOptions, readOptions } from "./options";
+import { alarmTone } from "./paint";
+import { PathDrawing } from "./path";
+import { PlainBullet } from "./plain";
+import { type Listed, type Placed, readRange } from "./read";
+import { Rows } from "./rows";
+import { goalZones, type Known, placesOf, type Sayer, sayerOf, zoneNames } from "./say";
+
+/** From how wide a cell its dates fit one beside another. */
+const ROOMY = 480;
+
+/** What is said of a figure somebody points at. */
+function PlaceCard({
+  title,
+  place,
+  chosen,
+  say,
+  withRange,
+}: {
+  title: string;
+  place: Placed;
+  chosen: BulletOptions;
+  say: Sayer;
+  /** The range is its own one, and nothing else says it. */
+  withRange: boolean;
+}) {
+  const { t } = say;
+  const { value, judged, zones, goal } = place;
+  if (value === null)
+    return <PlotCard title={title} lines={[]} outcome={null} note={t("noData")} />;
+  const range = withRange ? say.range(zones) : "";
+  const lines: CardLine[] = [
+    { key: "value", name: say.what, text: say.amount(value), strong: true },
+    ...(judged
+      ? [
+          {
+            key: "zone",
+            name: t("zone"),
+            text: judged.zone.name,
+            tone: judged.off ? alarmTone(chosen) : ("plain" as const),
+          },
+        ]
+      : []),
+    ...(range === "" ? [] : [{ key: "range", name: t("range"), text: range }]),
+    ...(goal !== null && chosen.showGoal
+      ? [{ key: "goal", name: t("goal"), text: say.amount(goal) }]
+      : []),
+  ];
+  return (
+    <PlotCard
+      title={title}
+      lines={lines}
+      outcome={
+        judged?.off && say.tidy(judged.out) !== 0
+          ? {
+              key: "out",
+              name: t(judged.over ? "overLimit" : "underLimit"),
+              text: say.distance(judged.out),
+              tone: alarmTone(chosen),
+              strong: true,
+            }
+          : null
+      }
+      note={judged?.off && say.tidy(judged.out) === 0 ? t("edge") : null}
+    />
+  );
+}
 
 /**
- * The bullet indicator, with the base of ADR 0198: the figure on top; below, how much of the goal it has
- * (like the base progress) and a bar from zero to the value over the background ranges, with the goal as a
- * stripe; at the foot, where the scale starts and ends. The goal and the ranges come from their slots and, if
- * they bring no value, from the options. Everything stuck to the top, in reading order. States are drawn by
- * the viewer; every text comes from the language keys, every number from the format function and every color
- * from the theme (ADR 0173 and 0209).
+ * A figure in its range (ADR 0376): whether it is where it has to be and since when. The same piece
+ * reads one figure, one along its dates or several at once; from where to where each zone goes, what
+ * it is called and whether it is good to be in it is said by whoever builds the page.
  */
-export default function BulletChart({ data, format, options }: WidgetViewProps<ReactNode>) {
+function Range({ view: { data, format, options } }: { view: WidgetViewProps<ReactNode> }) {
   const t = useTranslations("widgets.bulletChart");
+  const f = useTranslations("widgets.figures");
   const shared = useTranslations("widgets.shared");
-  const chosen = readOptions(options);
+  const chosen = useMemo(() => readOptions(options), [options]);
   const write = useMemo(() => makeWriters(format), [format]);
-  if (!data) return null;
-  const main = data.main;
-  const columnOf = (slot: string, position = 0) => main.columns[slotIndex(main, slot, position)];
-  const writeValue = write.value(columnOf("value"), chosen);
-
-  const value = firstValue(main, "value");
-  const current = toNumber(value);
-
-  // The slot goal rules; the option is the fallback, written with the shape of the value. The slot
-  // one is written from the data as it arrived (ADR 0173, «What is assumed»).
-  const rawGoal = firstValue(main, "goal");
-  const readGoal = toNumber(rawGoal);
-  // In another currency or unit it is not drawn on the same scale, and how far it got is not
-  // calculated.
-  const otherGoal = readGoal !== null && !write.comparable(columnOf("value"), columnOf("goal"));
-  const slotGoal = otherGoal ? null : readGoal;
-  const goal = otherGoal ? null : (slotGoal ?? chosen.goal);
-  const shownGoal = slotGoal === null ? chosen.goal : rawGoal;
-  const writeGoal = slotGoal === null ? writeValue : write.value(columnOf("goal"), chosen);
-
-  // The slot ranges rule if they bring at least one number; if not, those of the option.
-  const fromSlot = Array.from({ length: MAX_RANGES }, (_, i) => ({
-    raw: firstValue(main, "ranges", i),
-    column: columnOf("ranges", i),
-  })).filter(
-    (bound) => toNumber(bound.raw) !== null && write.comparable(columnOf("value"), bound.column),
+  const { environment } = format;
+  const box = useRef<HTMLDivElement>(null);
+  const room = usePlotRoom(box);
+  const [marked, setMarked] = useState(false);
+  const main = data?.main;
+  const reading = useMemo(
+    () => (main ? readRange(main, chosen, write.comparable, zoneNames(t), goalZones(t)) : null),
+    [main, chosen, write, t],
   );
-  const bounds = boundsOf(
-    fromSlot.length > 0 ? fromSlot.map((bound) => toNumber(bound.raw)) : chosen.ranges,
+  const known: Known | null = reading === null || reading.kind === "none" ? null : reading;
+  const say = useMemo(
+    () => known && sayerOf({ reading: known, chosen, write, environment, t, shared }),
+    [known, chosen, write, environment, t, shared],
   );
-  // Each limit written with its column if it came from the slot, or with the shape of the value if
-  // not.
-  const writtenBounds = bounds.map((bound) => {
-    const found = fromSlot.find((candidate) => toNumber(candidate.raw) === bound);
-    return found ? write.value(found.column, chosen)(found.raw) : writeValue(bound);
-  });
+  const texts = useMemo(
+    (): FigureTexts => ({
+      difference: f("difference"),
+      versus: (name) => shared("versus", { value: name }),
+      inPoints: (name) => f("inPoints", { name }),
+      choose: (name) => name,
+      thousands: (unit) => (unit === undefined ? f("thousands") : f("thousandsOf", { unit })),
+      inPercent: f("inPercent"),
+    }),
+    [f, shared],
+  );
 
-  const scale = scaleOf([current, goal, ...bounds]);
-  // The start and end of the scale are always one of the values (or zero): they are written from
-  // that data as it arrived, not from the calculation.
-  const known = [
-    { at: current, text: writeValue(value) },
-    { at: goal, text: goal === null ? "" : writeGoal(shownGoal) },
-    ...bounds.map((bound, i) => ({ at: bound, text: writtenBounds[i] ?? "" })),
-  ];
-  const textAt = (point: number) =>
-    known.find((candidate) => candidate.at === point)?.text ?? writeValue(point);
-  const bands = scale ? bandsOf(scale, bounds, chosen.goodWhen) : [];
-  const progress = goalProgress(current, goal);
-  const shown = progress === null ? null : write.progress(progress);
-  // Meeting the goal is reaching it if good means rising, and not going past it if good means
-  // falling.
-  const reached =
-    chosen.highlightReached &&
-    shown !== null &&
-    (chosen.goodWhen === "up"
-      ? shown.reached
-      : chosen.goodWhen === "down" && progress !== null && progress <= 1);
-
-  const [first = "", second = "", third = ""] = writtenBounds;
-  const summary = [
-    scale
-      ? t("summary", {
-          value: writeValue(value),
-          start: textAt(scale.start),
-          end: textAt(scale.end),
-        })
-      : writeValue(value),
-    goal === null ? null : t("summaryGoal", { goal: writeGoal(shownGoal) }),
-    // The conjunction belongs to the screen language, not to the workspace: it goes in the key, not
-    // in a list.
-    writtenBounds.length === 2
-      ? t("summaryTwoRanges", { first, second })
-      : writtenBounds.length === 3
-        ? t("summaryThreeRanges", { first, second, third })
-        : null,
-  ]
-    .filter((part) => part !== null)
-    .join(" ");
-
-  return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <p className="m-0">
-        <BaseFigure text={writeValue(value)} count={countUp(value, writeValue)} />
-      </p>
-      {chosen.showGoal && shown !== null ? (
-        // Like the base progress (ADR 0198): the name on the left, the percentage on the right.
-        <p className="numeric m-0 mt-3 flex flex-wrap justify-between gap-x-2 text-body">
-          <span className="text-muted-foreground">{t("goal")}</span>
-          <span className="text-muted-foreground">
-            {t.rich("progress", {
-              percent: shown.text,
-              goal: writeGoal(shownGoal),
-              v: (chunks) => <span className="font-strong text-foreground">{chunks}</span>,
-            })}
-          </span>
-        </p>
-      ) : null}
-      {chosen.showGoal && otherGoal ? (
-        <p className="numeric m-0 mt-3 text-caption text-muted-foreground">
-          {shared("goalOtherUnit", { goal: write.value(columnOf("goal"), chosen)(rawGoal) })}
-        </p>
-      ) : null}
-      <figure
-        role="img"
-        aria-label={summary}
-        className="relative m-0 mt-2 h-4 w-full overflow-hidden rounded-pill"
-      >
-        {/* The drawing fills the box without setting height, or the SVG would impose its ratio. */}
-        <svg
-          aria-hidden="true"
-          viewBox={`0 0 ${SCALE_WIDTH} ${SCALE_HEIGHT}`}
-          preserveAspectRatio="none"
-          className="absolute inset-0 size-full"
-        >
-          {bands.length === 0 ? (
-            <path d={`M0 0H${SCALE_WIDTH}V${SCALE_HEIGHT}H0Z`} className={TRACK_FILL} />
-          ) : (
-            bands.map((band) => (
-              <path key={`${band.from}-${band.to}`} d={bandPath(band)} className={band.fill} />
-            ))
-          )}
-          {scale && current !== null ? (
-            <path
-              d={barPath(scale, current)}
-              data-reached={reached ? "true" : undefined}
-              className={reached ? "fill-success" : ACCENT_FILL[chosen.accent]}
-              // From the edge of the drawing: a bar that starts further in has no base there.
-              data-enter={scale.start === 0 ? "bar" : undefined}
-            />
-          ) : null}
-          {scale && goal !== null ? (
-            <path
-              d={markPath(scale, goal)}
-              vectorEffect="non-scaling-stroke"
-              className="fill-none stroke-foreground stroke-(length:--mx-border-thick)"
-            />
-          ) : null}
-        </svg>
-      </figure>
-      {chosen.showScale && scale ? (
-        <p
-          aria-hidden="true"
-          className="numeric m-0 mt-1 flex justify-between gap-2 text-caption text-muted-foreground"
-        >
-          <span>{textAt(scale.start)}</span>
-          <span>{textAt(scale.end)}</span>
-        </p>
-      ) : null}
+  if (!reading) return null;
+  const frame = (children: ReactNode) => (
+    <div
+      ref={box}
+      // What is chosen over the drawing is painted a little beyond its text.
+      className={`relative -mt-1 flex min-h-0 min-w-0 flex-1 flex-col gap-3 pt-1 ${EDGE_TO_EDGE}`}
+    >
+      <PlotRuler />
+      {children}
     </div>
+  );
+  const note = (text: string) => <p className={`${PLOT_NOTE} px-card`}>{text}</p>;
+  if (!known || !say) {
+    return frame(
+      <div className="pb-card">{note(reading.kind === "none" ? t(reading.why) : "")}</div>,
+    );
+  }
+
+  const small = room !== null && room.width < ROOMY;
+  const path =
+    known.kind === "dates" && (chosen.form === "path" || (chosen.form === "auto" && !small));
+  const nameOf = (row: Listed) => (known.kind === "names" ? write.of(known.label)(row.name) : "");
+  const places = placesOf(known);
+  const tells = (path || known.kind === "names") && places.some(({ judged }) => judged?.known);
+  const facts = factsOf(known, say, chosen, {
+    nameOf,
+    headline: (name, when) => f("headline", { name, when }),
+    dated: path,
+  });
+  const place =
+    known.kind === "one"
+      ? known.place
+      : known.kind === "dates"
+        ? known.places[known.now]
+        : undefined;
+  const said =
+    place && place.value !== null && place.judged
+      ? t("reading", { value: say.amount(place.value), zone: place.judged.zone.name })
+      : null;
+  const unranged = places.every(({ zones }) => zones.length === 0);
+  const above = (
+    <>
+      {said === null ? null : <p className="sr-only">{said}</p>}
+      {chosen.showSummary && facts.length > 0 ? (
+        <div className="px-card">
+          <Summary
+            facts={facts}
+            small={small}
+            marked={marked}
+            onMark={tells ? () => setMarked((before) => !before) : null}
+            hint={t("tell")}
+          />
+        </div>
+      ) : null}
+      {unranged ? note(t("noRange")) : null}
+      {known.cut ? note(t("cut")) : null}
+    </>
+  );
+  if (!room) return frame(above);
+
+  if (known.kind === "names") {
+    return frame(
+      <>
+        {above}
+        <Rows
+          reading={known}
+          room={room}
+          chosen={chosen}
+          say={say}
+          marked={marked}
+          locale={environment.locale}
+          nameOf={nameOf}
+          card={
+            chosen.showCard
+              ? (row) => (
+                  <PlaceCard
+                    title={nameOf(row)}
+                    place={row}
+                    chosen={chosen}
+                    say={say}
+                    withRange={!known.even}
+                  />
+                )
+              : null
+          }
+        />
+      </>,
+    );
+  }
+  const dated = (reading: Dated) =>
+    rangeColumns({ reading, room, chosen, say, write, environment, texts });
+  if (path) {
+    return frame(
+      <>
+        {above}
+        <Dates
+          reading={known}
+          columns={dated(known)}
+          room={room}
+          chosen={chosen}
+          say={say}
+          marked={marked}
+          label={f("figures", { series: say.what })}
+        />
+      </>,
+    );
+  }
+  const across = room.width - room.inset * 2;
+  const columns = known.kind === "dates" ? dated(known) : null;
+  return frame(
+    <>
+      {above}
+      <div className="flex min-w-0 flex-col gap-3 px-card pb-card">
+        {place?.judged ? (
+          <ScaleDrawing
+            place={place}
+            judged={place.judged}
+            across={across}
+            chosen={chosen}
+            say={say}
+            widthOf={room.widthOf}
+          />
+        ) : null}
+        {known.kind === "dates" && columns && !unranged ? (
+          <StatesStrip
+            reading={known}
+            across={across}
+            chosen={chosen}
+            say={say}
+            names={columns.names}
+            ends={columns.ends}
+            card={
+              chosen.showCard
+                ? (row) => {
+                    const one = known.places[row];
+                    return one ? (
+                      <PlaceCard
+                        title={columns.names[row] ?? ""}
+                        place={one}
+                        chosen={chosen}
+                        say={say}
+                        withRange={!known.even}
+                      />
+                    ) : null;
+                  }
+                : null
+            }
+          />
+        ) : null}
+      </div>
+    </>,
+  );
+}
+
+function Dates({
+  reading,
+  columns: { split, groups, heads, corner, rows, names },
+  room,
+  chosen,
+  say,
+  marked,
+  label,
+}: {
+  reading: Dated;
+  columns: ReturnType<typeof rangeColumns>;
+  room: PlotRoom;
+  chosen: BulletOptions;
+  say: Sayer;
+  marked: boolean;
+  label: string;
+}) {
+  const { places } = reading;
+  return (
+    <PlotColumns
+      room={room}
+      split={split}
+      count={places.length}
+      groups={groups}
+      heads={heads}
+      corner={corner === null ? null : { title: "", text: corner }}
+      place="top"
+      strips={[
+        {
+          key: "range",
+          label,
+          above: rows,
+          below: [],
+          chart: (plot) => (
+            <PathDrawing
+              reading={reading}
+              across={room.width}
+              inset={room.inset}
+              split={split}
+              plot={plot}
+              chosen={chosen}
+              say={say}
+              widthOf={room.widthOf}
+            />
+          ),
+        },
+      ]}
+      shaded={() => false}
+      marked={marked ? (row) => places[row]?.judged?.off === true : undefined}
+      card={
+        chosen.showCard
+          ? (row) => {
+              const place = places[row];
+              return place ? (
+                <PlaceCard
+                  title={names[row] ?? ""}
+                  place={place}
+                  chosen={chosen}
+                  say={say}
+                  withRange={!reading.even}
+                />
+              ) : null;
+            }
+          : null
+      }
+    />
+  );
+}
+
+/** One made before looks as it did: its bullet is another drawing, with its own texts. */
+export default function BulletChart(props: WidgetViewProps<ReactNode>) {
+  return readOptions(props.options).form === "plain" ? (
+    <PlainBullet view={props} />
+  ) : (
+    <Range view={props} />
   );
 }

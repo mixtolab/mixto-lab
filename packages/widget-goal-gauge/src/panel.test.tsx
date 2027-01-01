@@ -42,7 +42,7 @@ vi.mock("@mixto/widgets-kit/plot-columns", async (original) => {
     ),
   };
 });
-vi.mock("./measured", () => ({ useHeight: () => 212 }));
+vi.mock("@mixto/widgets-kit/measured", () => ({ useHeight: () => 212 }));
 
 const texts = JSON.parse(
   readFileSync(new URL("../../../apps/web/messages/en.json", import.meta.url), "utf8"),

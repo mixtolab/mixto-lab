@@ -11,6 +11,8 @@ export interface Finding {
   /** What the figure counts, or its value; empty, nothing. */
   readonly unit: string;
   readonly tone?: FigureTone | undefined;
+  /** Beside the figure: in which part of what is drawn it is. */
+  readonly tag?: ReactNode;
   /** The sample of what it is of, as it is drawn. */
   readonly swatch?: ReactNode;
 }
@@ -46,6 +48,7 @@ export function Told({
         >
           {said.figure}
         </span>
+        {said.tag}
         {said.unit === "" ? null : (
           <span
             className={`numeric ${small ? "text-caption" : "text-body"} ${FIGURE_TONES[said.tone ?? "quiet"]}`}

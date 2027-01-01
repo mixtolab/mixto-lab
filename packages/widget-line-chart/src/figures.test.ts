@@ -217,7 +217,7 @@ describe("the heads of the columns", () => {
       from: i * size,
       to: Math.min(keys.length, (i + 1) * size) - 1,
     }));
-    const { heads, corner } = headsOf({ keys, axis }, groups, write, "en");
+    const { heads, corner } = headsOf({ keys, axis }, groups, write, { locale: "en" });
     return [corner, ...heads.map(({ over, text }) => (over ? `${over} ${text}` : text))];
   };
 
