@@ -531,6 +531,50 @@ describe("la galería", () => {
     expect(without(["sums", "none"], ["facts", left])).toEqual([]);
   });
 
+  it("moving one of an earlier version changes its place and nothing else", async () => {
+    const { types, dataset } = await editorContext();
+    const asking = types.filter((type) => type.panel?.asks?.length);
+    expect(asking).not.toEqual([]);
+    for (const type of asking) {
+      // Each place with a name, a figure or both, whatever it takes; averages are never added up.
+      const names = [{ column: "col_date" }, { column: "col_text" }].map((one) => ({
+        ...one,
+        agg: null,
+      }));
+      const fields = Object.fromEntries(
+        (type.data?.slots ?? [])
+          .filter(({ min }) => min > 0)
+          .map(({ name, roles }) => [
+            name,
+            [
+              ...(roles.includes("dimension") ? names.splice(0, 1) : []),
+              ...(roles.includes("measure")
+                ? [{ column: "col_integer", agg: "avg" as const }]
+                : []),
+            ],
+          ]),
+      );
+      const added = addWidget(emptyPageDocument("Página"), type, {
+        ...choose(type, dataset),
+        fields,
+      });
+      const [widget] = added.widgets as { data: Record<string, unknown> }[];
+      const { extra, ...data } = widget?.data ?? {};
+      expect(extra, type.type).toBeDefined();
+      for (let typeVersion = 1; typeVersion < type.version; typeVersion += 1) {
+        const wide = (w: number): DocumentObject => {
+          const box = { x: 0, y: 0, w, h: 4 };
+          const layout = { phone: { ...box, w: 12 }, tablet: box, desktop: box };
+          return { ...added, widgets: [{ ...widget, typeVersion, options: {}, layout, data }] };
+        };
+        const moved = withAsked(wide(12), wide(6), types);
+        const what = `${type.type} ${typeVersion}`;
+        expect((await validate(moved)).problems, what).toEqual([]);
+        expect(moved, what).toEqual(wide(6));
+      }
+    }
+  });
+
   // It adds every widget type twice: its own deadline, for a loaded runner (ADR 0042, point 2).
   it("todos juntos en una página no se pisan ni repiten nombres", { timeout: 30_000 }, async () => {
     const { types, dataset } = await editorContext();

@@ -114,6 +114,8 @@ function asking(widget: Dict, type: EditorWidgetType, before: Dict | null): Dict
  * The document `next` with what the options of its widgets need. It goes over every change of the
  * editor, wherever it is made from: a field that is changed over the page, and not in the panel of
  * the widget, also changes what its averages are about. Only what changed since `before` is looked at.
+ * One of an earlier version stays as it is until the panel converts it: its options are not the ones
+ * that ask, and its version does not take what they bring.
  */
 export function withAsked(
   before: DocumentObject | null,
@@ -124,7 +126,7 @@ export function withAsked(
   const settled = widgets.map((widget) => {
     if (!isRecord(widget)) return widget;
     const type = types.find((one) => one.type === widget.type);
-    if (!type?.panel?.asks?.length) return widget;
+    if (!type?.panel?.asks?.length || widget.typeVersion !== type.version) return widget;
     const was = widgetIn(before, String(widget.id));
     return was !== null && same(was, widget) ? widget : asking(widget, type, was);
   });
