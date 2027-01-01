@@ -18,6 +18,16 @@ export interface FormulaNames {
   readonly variables: readonly FormulaVariableNode[];
 }
 
+/** The formula with each measure it names called what that answers; the rest stays as it was. */
+export function withMeasureNames(
+  formula: FormulaNode,
+  nameOf: (name: string) => string,
+): FormulaNode {
+  if (formula.kind === "measure") return { ...formula, name: nameOf(formula.name) };
+  if (formula.kind !== "call") return formula;
+  return { ...formula, args: formula.args.map((arg) => withMeasureNames(arg, nameOf)) };
+}
+
 /** Each name only once, in the order it appears. */
 export function namesIn(...formulas: readonly FormulaNode[]): FormulaNames {
   const columns = new Map<string, FormulaColumnNode>();

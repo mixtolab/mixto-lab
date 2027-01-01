@@ -199,6 +199,7 @@ export function samplePage(content: SampleContent, dates: SampleDates, datasetId
     title: content.page,
     datasets: { [table]: { id: datasetId } },
     models: {},
+    measures: {},
     variables: {
       [period]: {
         type: "date_range",

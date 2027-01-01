@@ -1,12 +1,14 @@
 import { createLogger, isAppError } from "@mixto/core";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
+import { getLocale } from "next-intl/server";
 import { Forbidden } from "@/components/forbidden";
 import { PageEditor } from "@/components/pages/page-editor";
 import { dataLocale } from "@/lib/format";
 import { writeDocument } from "@/lib/page-editor/document";
 import { queryFrom, resolveVariables } from "@/lib/viewer/variables-resolve";
 import { getWorkspaceContext } from "@/server/access";
+import { getBringFiles } from "@/server/bring-deps";
 import { getConfig } from "@/server/config";
 import { getDataModelDeps } from "@/server/data-model-api";
 import { getDatasetDeps } from "@/server/dataset-api";
@@ -70,6 +72,15 @@ export default async function PageEditorRoute({
     <PageEditor
       key={page.id}
       slug={ctx.workspace.slug}
+      prepares={{
+        uses: ctx.allowed("query.use"),
+        queries: ctx.allowed("query.edit"),
+        connections: ctx.allowed("connection.manage"),
+        files:
+          ctx.allowed("query.edit") && ctx.allowed("connection.manage")
+            ? getBringFiles(await getLocale())
+            : null,
+      }}
       owner={ctx.actor.userId}
       page={{ id: page.id, name: page.name, slug: page.slug }}
       initial={{

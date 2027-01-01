@@ -9,6 +9,7 @@ export * from "./comparison-rule";
 export * from "./concurrency-limits";
 export * from "./config";
 export * from "./data-access";
+export * from "./data-requests";
 export * from "./dataset-graph";
 export * from "./dataset-schema";
 export * from "./datasets";

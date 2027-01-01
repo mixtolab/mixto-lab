@@ -3,9 +3,9 @@
  * the cell's class, so the cell declares its surface to it (ADR 0194). With the page background,
  * the canvas looked like a rectangle of another color inside the card.
  */
-import { chartTheme, resolveTheme } from "@mixto/core";
+import { type ChartSurface, chartTheme, resolveTheme } from "@mixto/core";
 import { useChartTheme } from "@mixto/widgets-kit/chart-theme";
-import { ChartThemeProvider } from "@mixto/widgets-kit/chart-tokens";
+import { ChartSurfaceProvider, ChartThemeProvider } from "@mixto/widgets-kit/chart-tokens";
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -18,6 +18,7 @@ import {
   BARE_CELL_SURFACE,
   CELL_CLASS,
   CELL_SURFACE,
+  type CellEditing,
   PLAIN_CELL_CLASS,
   type ViewComponent,
   WidgetCell,
@@ -111,6 +112,43 @@ describe("el fondo de los gráficos de una celda", () => {
     }
   });
 
+  it("una celda que no pinta nada va sobre lo que tiene detrás: la hoja o, en un panel, su color", () => {
+    const tokens = resolveTheme({ light: { surface: "#f0f0f0" } });
+    const over = (surface: ChartSurface | null) => {
+      const found: string[] = [];
+      const cell = (
+        <WidgetCell
+          widget={{ ...widget, frame: "plain" }}
+          data={undefined}
+          loader={loader}
+          format={{
+            environment: { locale: "es", timeZone: "UTC", currency: "EUR", weekStart: 1 },
+            reasonText: (reason) => reason,
+          }}
+          onRetryData={() => undefined}
+          variables={[]}
+          onEmit={() => undefined}
+          areas={{}}
+          orphans={<Probe into={found} />}
+        />
+      );
+      renderToStaticMarkup(
+        <NextIntlClientProvider locale="es" messages={es} timeZone="Etc/UTC">
+          <ChartThemeProvider tokens={tokens}>
+            {surface === null ? (
+              cell
+            ) : (
+              <ChartSurfaceProvider surface={surface}>{cell}</ChartSurfaceProvider>
+            )}
+          </ChartThemeProvider>
+        </NextIntlClientProvider>,
+      );
+      return found;
+    };
+    expect(over(null)).toEqual([chartTheme(tokens, "light", "page").background]);
+    expect(over("card")).toEqual([chartTheme(tokens, "light", "card").background]);
+  });
+
   it("la clase de la celda pinta la superficie que declara", () => {
     const classes = CELL_CLASS.split(" ");
     expect(classes).toContain(`bg-${CELL_SURFACE}`);
@@ -119,12 +157,23 @@ describe("el fondo de los gráficos de una celda", () => {
 });
 
 describe("un widget cuyos datos fallan", () => {
-  const failed = (reason: DataShapeCause | "internal", frame: ViewWidget["frame"] = "card") =>
+  const failed = (
+    reason: DataShapeCause | "internal" | "missing_field",
+    frame: ViewWidget["frame"] = "card",
+    field?: string,
+    editing?: CellEditing,
+  ) =>
     renderToStaticMarkup(
       <NextIntlClientProvider locale="es" messages={es} timeZone="Etc/UTC">
         <WidgetCell
           widget={{ ...widget, hasData: true, status: "ready", frame }}
-          data={{ kind: "error", reason, sourceClass: null }}
+          data={{
+            kind: "error",
+            reason,
+            sourceClass: null,
+            ...(field === undefined ? {} : { field }),
+          }}
+          editing={editing}
           loader={loader}
           format={{
             environment: { locale: "es", timeZone: "UTC", currency: "EUR", weekStart: 1 },
@@ -217,6 +266,28 @@ describe("un widget cuyos datos fallan", () => {
       expect(html).toContain("fórmula");
       expect(html).not.toContain(es.viewer.retry);
     }
+  });
+
+  it("what the editor puts in its place is seen alone, under the title", () => {
+    const html = failed("internal", "card", undefined, {
+      className: "",
+      control: null,
+      instead: <p>It is drawn when chosen</p>,
+    });
+    expect(html).toContain("Ventas</h2>");
+    expect(html).toContain("It is drawn when chosen");
+    expect(html).not.toContain(es.viewer.dataErrors.internal);
+    expect(html).not.toContain(es.viewer.retry);
+  });
+
+  it("a widget whose field left says so and does not ask to try again", () => {
+    const html = failed("missing_field");
+    expect(html).toContain(es.viewer.dataErrors.missing_field);
+    expect(html).not.toContain(es.viewer.retry);
+    // Whoever edits the page also reads which one it is.
+    const named = failed("missing_field", "card", "Warmth");
+    expect(named).toContain(es.viewer.missingField.replace("{name}", "Warmth"));
+    expect(named).not.toContain(es.viewer.retry);
   });
 
   it("si los datos cambiaron mientras se leían, ofrece reintentar", () => {

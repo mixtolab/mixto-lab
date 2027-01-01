@@ -249,6 +249,21 @@ export interface SqlDialect {
    * is.
    */
   readonly valueTypes?: ValueTypes;
+  /**
+   * How a text goes written in a query that a person is going to read and keep (ADR 0392). Optional:
+   * without it, between plain quotes and compared with `grouping.exactText`, if there is one.
+   */
+  readonly writtenText?: WrittenText;
+}
+
+export interface WrittenText {
+  /** What goes stuck before the opening quote so that it admits any letter. */
+  readonly prefix?: "N";
+  /**
+   * The source takes two texts as equal only if they are the same letter by letter, capitals, accents
+   * and spaces included: a condition over a text does not need `exactText` to keep the same rows.
+   */
+  readonly exact?: true;
 }
 
 /** What a value of a formula can be of. `integer` is a `whole`: the other integers go in `decimal`. */
@@ -742,6 +757,9 @@ const dialectSchema = z.strictObject({
       date: storedTypeSchema,
       datetime: storedTypeSchema,
     })
+    .optional(),
+  writtenText: z
+    .strictObject({ prefix: z.literal("N").optional(), exact: z.literal(true).optional() })
     .optional(),
 });
 

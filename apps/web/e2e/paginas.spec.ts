@@ -7,6 +7,7 @@ import es from "../messages/es.json" with { type: "json" };
 import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
 import { ESPACIO } from "./helpers";
+import { openTool, startingCharts } from "./page-editor";
 import { prepararDataset } from "./visor";
 
 test.use({ viewport: { width: 1280, height: 900 } });
@@ -27,6 +28,7 @@ const agregar = (page: Page, nombre: string) =>
 
 /** `column` is chosen where the dataset does not say which one to add up (ADR 0326). */
 async function agregarWidget(page: Page, nombre: string, titulo: string, column?: string) {
+  await openTool(page, es.pages.strip.newChart);
   await agregar(page, nombre).click();
   await page.getByRole("textbox", { name: es.pages.gallery.title }).fill(titulo);
   await page
@@ -115,7 +117,8 @@ test("se arma y publica una página nueva completa sin salir de la app", async (
   await expect(page.getByRole("status").filter({ hasText: abierta })).toBeVisible();
   await page.getByRole("button", { name: es.pages.editor.save, exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: es.pages.editor.saved })).toBeVisible();
-  await expect(page.getByText(es.viewer.noWidgets)).toBeVisible();
+  // That one was empty: it offers again what to start with.
+  await expect(startingCharts(page)).toBeVisible();
 });
 
 /** The actions menu of a page of the list. */

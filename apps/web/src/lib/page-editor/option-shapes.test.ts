@@ -201,3 +201,113 @@ describe("the shapes an option asks for", () => {
     expect(withAsked(null, document, [plain])).toBe(document);
   });
 });
+
+describe("the totals of a table", () => {
+  const TABLE = {
+    type: "grid",
+    version: 2,
+    category: "tables",
+    data: { slots: [], compare: false },
+    panel: {
+      series: [],
+      sections: [{ label: name, options: [{ option: "ends", control: control("none") }] }],
+      compare: [],
+      code: [],
+      asks: [
+        {
+          extra: "totals",
+          slots: ["values", "against"],
+          from: { values: "columns", against: "against" },
+          onlyFigures: ["values", "against"],
+          optional: ["against"],
+          when: [{ option: "ends", is: ["all"] }],
+          unless: [],
+        },
+      ],
+    } as unknown as EditorPanel,
+  } as unknown as EditorWidgetType;
+  const sum = (field: string) => ({ name: field, agg: "sum", field });
+  const table = (columns: readonly string[], shape: object) =>
+    withAsked(null, grid(shape, { slots: { columns } }), [TABLE]);
+
+  it("are those of its figures, whatever else it shows", () => {
+    const shape = { groupBy: ["ward", "day"], measures: [sum("visits"), sum("beds"), sum("left")] };
+    expect(extraOf(table(["ward", "beds", "day", "visits", "beds"], shape))).toEqual({
+      totals: {
+        shape: { measures: [sum("visits"), sum("beds")] },
+        slots: { values: ["beds", "visits"] },
+      },
+    });
+  });
+
+  it("leave out what has no total, without leaving out the rest", () => {
+    const shape = {
+      groupBy: ["ward"],
+      measures: [sum("visits"), sum("beds")],
+      calculated: [
+        { name: "part", op: "share", field: "visits" },
+        { name: "each", op: "ratio", numerator: "visits", denominator: "beds" },
+      ],
+    };
+    expect(extraOf(table(["ward", "visits", "part", "each"], shape))?.totals).toMatchObject({
+      slots: { values: ["visits", "each"] },
+    });
+    expect(extraOf(table(["ward", "part"], shape))).toBeUndefined();
+  });
+
+  it("bring those of what it is compared with, and go without them if they have none", () => {
+    const shape = {
+      groupBy: ["ward"],
+      measures: [sum("visits"), sum("beds")],
+      calculated: [{ name: "part", op: "share", field: "visits" }],
+    };
+    const against = (fields: readonly string[], columns = ["ward", "visits"]) =>
+      extraOf(withAsked(null, grid(shape, { slots: { columns, against: fields } }), [TABLE]))
+        ?.totals;
+    expect(against(["beds"])).toEqual({
+      shape: { measures: [sum("visits"), sum("beds")] },
+      slots: { values: ["visits"], against: ["beds"] },
+    });
+    // The one that is also a column is asked for once.
+    expect(against(["beds"], ["ward", "visits", "beds"])).toMatchObject({
+      shape: { measures: [sum("visits"), sum("beds")] },
+    });
+    expect(against(["part"])).toEqual({
+      shape: { measures: [sum("visits")] },
+      slots: { values: ["visits"] },
+    });
+    // What is compared is not enough: without a figure of its own there is no total.
+    expect(against(["beds"], ["ward"])).toBeUndefined();
+  });
+
+  it("are completed if they were written for fewer figures, and not if they say something else", () => {
+    const shape = { groupBy: ["ward"], measures: [sum("visits"), sum("beds")] };
+    const some = (patch: object) => ({
+      totals: { shape: { measures: [sum("beds")], ...patch }, slots: { values: ["beds"] } },
+    });
+    const after = (extra: object) => {
+      const before = grid(shape, { slots: { columns: ["ward", "visits", "beds"] }, extra });
+      return extraOf(withAsked(before, setOption(before, "a", "title", "x", ""), [TABLE]));
+    };
+    expect(after(some({}))?.totals).toMatchObject({ slots: { values: ["visits", "beds"] } });
+    const few = some({ filters: [{ field: "ward", op: "eq", value: "North" }] });
+    expect(after(few)).toEqual(few);
+    const other = some({ measures: [{ name: "beds", agg: "max", field: "beds" }] });
+    expect(after(other)).toEqual(other);
+  });
+
+  it("are not asked for of rows as they come, which nobody said how to gather", () => {
+    expect(extraOf(table(["ward", "visits"], {}))).toBeUndefined();
+    expect(extraOf(table(["visits"], { measures: [sum("visits")] }))).toBeUndefined();
+  });
+
+  it("follow the columns, and go when nobody wants them", () => {
+    const shape = { groupBy: ["ward"], measures: [sum("visits"), sum("beds")] };
+    const before = table(["ward", "visits"], shape);
+    const change = (next: DocumentObject) => withAsked(before, next, [TABLE]);
+    expect(
+      extraOf(change(bound(before, shape, { columns: ["ward", "visits", "beds"] })))?.totals,
+    ).toMatchObject({ slots: { values: ["visits", "beds"] } });
+    expect(extraOf(change(ends("none")(before)))).toBeUndefined();
+  });
+});

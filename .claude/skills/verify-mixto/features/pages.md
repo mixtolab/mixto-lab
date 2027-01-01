@@ -11,11 +11,20 @@ widgets is drawn or says what state it is in.
 - `manage`: from the list, each page's menu changes its name and folder (the address does not change),
   duplicates it (the copy starts unpublished) or deletes it asking for confirmation. What was deleted
   stays under "Borradas", below the list, and is restored.
-- `editor`: the widget gallery and the versions next to the drawn page (the saved version); adding a
-  widget saves and brings it into view. In the `@pages.editor.viewDocument` tab, the document with live
-  review and suggestions. Save and publish. If there are published models, `@pages.gallery.source`
-  offers them next to the datasets: in each slot you choose metrics and cuts. In
-  `@pages.side.formulas`, the calculated fields of each widget that reads a dataset are written with
+- `data`: the list of data beside the drawn page (region `@pages.data.label`): the measures of the
+  model and each table with its columns. Touching one starts a chart (over the page it asks which one)
+  or, with a chart chosen, goes into it; dragging it onto the page, a chart or one of its places does
+  the same. What the chosen chart shows is the line over the page (`@pages.strip.label`): its type, its
+  places and `@pages.strip.look`. Nothing of this is saved until `@pages.editor.save`.
+- `start`: an empty page shows up to six charts already drawn with the data beside it (region
+  `@pages.starting.label`). A click on one, or its button, leaves it in the page; undo brings them all
+  back. A source that charges for each reading is not read for them: those say
+  `@pages.starting.unread`.
+- `editor`: the gallery (`@pages.strip.newChart`) and the versions open beside the drawn page; adding a
+  widget from the gallery saves and brings it into view. In the `@pages.editor.viewDocument` tab, the
+  document with live review and suggestions. Save and publish. If there are published models,
+  `@pages.gallery.source` offers them next to the datasets: in each slot you choose metrics and cuts.
+  In `@pages.side.formulas`, the calculated fields of each widget that reads a dataset are written with
   the formula editor; "Aplicar" leaves them in the document and "Guardar" saves them. The new field
   does not go into the widget's slots on its own.
 - `arrange`: in `editor`, the chosen widget has `@pages.arrange.move` and `@pages.arrange.resize`:
@@ -25,7 +34,7 @@ widgets is drawn or says what state it is in.
 - `states`: each widget says whether it is loading, without data, with an error, without permission or
   out of date.
 - `access`: whoever cannot see it receives nothing from it.
-- `data`: the widgets receive their data from the source, also for whoever is only a viewer, and are
+- `delivery`: the widgets receive their data from the source, also for whoever is only a viewer, and are
   drawn in parts: each one as soon as its own arrives.
 - `controls`: a control chooses the value of a variable, an indicator chooses it with one tap (cross
   selection) and opens another page with those values (navigation with context); over there the active
@@ -60,10 +69,28 @@ widgets is drawn or says what state it is in.
 
 - **Build and publish a page**, with a published dataset (recipe in [datasets](datasets.md)). In a
   single batch, because what is typed does not survive into the next one:
-  `V manejar --como ana abrir ruta=/w/espacio-de-prueba/pages + clic rol=link nombre=@pages.list.new + llenar etiqueta=@pages.new.name "valor=Resumen de ventas" + clic rol=button nombre=@pages.new.create + clic rol=button "nombre=@pages.gallery.add{name=Barras}" + elegir rol=combobox nombre=@pages.gallery.dataset "opcion=<dataset>" + clic rol=button nombre=@pages.gallery.confirm + ver "texto=@pages.editor.previewOf{number=2}" parcial=si + clic rol=button nombre=@pages.editor.publish + ver texto=@pages.editor.published + clic rol=link nombre=@pages.editor.open + ver rol=heading "nombre=Resumen de ventas"`
+  `V manejar --como ana abrir ruta=/w/espacio-de-prueba/pages + clic rol=link nombre=@pages.list.new + llenar etiqueta=@pages.new.name "valor=Resumen de ventas" + clic rol=button nombre=@pages.new.create + clic rol=button nombre=@pages.strip.newChart + clic rol=button "nombre=@pages.gallery.add{name=Barras}" + elegir rol=combobox nombre=@pages.gallery.dataset "opcion=<dataset>" + clic rol=button nombre=@pages.gallery.confirm + ver "texto=@pages.editor.savedState{number=2}" + clic rol=button nombre=@pages.editor.publish + ver texto=@pages.editor.published + clic rol=link nombre=@pages.editor.open + ver rol=heading "nombre=Resumen de ventas"`
   Second view: `V base "select number from page_version order by number"` gives 1 and 2.
   Confirm stays disabled if the dataset does not say which column to add up (a whole number with
   nothing declared, ADR 0326): choose it first in the list named `<slot>: @pages.gallery.addField`.
+- **A chart from the data**, on the editor of a page, with a published dataset or model:
+  `... + clic dentro-rol=region dentro-nombre=@pages.data.label rol=button nombre=<columna> + clic rol=button nombre=Barras + ver dentro-rol=region dentro-nombre=@pages.editor.previewLabel rol=region "nombre=<medida> por <corte>" + clic rol=button nombre=@pages.editor.save`
+  A row in use has its place after its name (`<columna> Valores`): use `parcial=si`. To put something in
+  one place, `clic rol=button "nombre=@pages.strip.addTo{slot=Valores}"` and then touch it in the list. To
+  change one, touch it where it is (`@pages.strip.field{slot=Valores}{name=<columna>}`) and
+  `@pages.strip.change`. On a phone the list opens with the button `@pages.data.label`.
+- **A measure of the page**, with a published model: `clic dentro-rol=region
+  dentro-nombre=@pages.data.label rol=button nombre=@pages.data.newMeasure` opens
+  `rol=region nombre=@pages.measure.new` over the page. Touching the list writes in
+  `@pages.measure.formula`; what is missing goes by hand. `@pages.measure.create` leaves it in the list.
+  With `@pages.measure.scopes.model`, `@pages.measure.createAll` publishes a version of the model.
+- **Nothing to choose.** Without published data, adding a widget shows `@pages.dataLinks.newDataset` and
+  `@pages.dataLinks.connect`, which open in another tab; on coming back to the editor the new data is
+  in the list. With a model without cuts, the slot of a cut offers `@pages.dataLinks.addCuts`.
+- **A widget that lost its column.** Publish its dataset without that column: the preview of the
+  editor says which one is missing (`viewer.missingField`), `@pages.editor.toCheck` lists it with the
+  name of the widget, and one click opens its settings. The published page says that a field is
+  missing, not which.
 - **Compare and sparkline**: with a dataset that has a date range parameter, when adding a widget that
   compares, `@pages.gallery.compare` comes up (preset to the previous period) and, on indicators,
   `@pages.gallery.trend`. Under each one go the options the type asks to be asked (checkboxes and
@@ -85,7 +112,7 @@ widgets is drawn or says what state it is in.
 - **A widget over a model** (model recipe in [models](models.md)):
   `... + clic rol=button "nombre=@pages.gallery.add{name=Barras}" + elegir rol=combobox nombre=@pages.gallery.source opcion=<modelo> + elegir rol=combobox "nombre=Eje: Corte" opcion=<corte> + elegir rol=combobox "nombre=Valores: Métrica" "opcion=<métrica>" + clic rol=button nombre=@pages.gallery.confirm`
   With a published model, the data list is called `@pages.gallery.source`; without any,
-  `@pages.gallery.dataset`, as in the recipe above.
+  `@pages.gallery.dataset`, as in the recipe above. The gallery stays open after adding.
 - To see widgets, before `V construir`: `export MIXTO_BUILD_TEST_WIDGETS=1` (without it their code
   does not go into the build), and before `V arrancar`: `export ENABLE_TEST_WIDGETS=1`. The test ones
   draw rows or fail to draw. Without both they do not exist.

@@ -1,24 +1,32 @@
 "use client";
 
 /**
- * The editor of a page (F2 task 21, ADR 0236): the widget gallery and the versions on one side and
- * the drawn page on the other; the document, in the code tab. Clicking a widget of the page puts its
- * settings where the gallery is, and what is changed is seen without saving it (ADR 0329). It saves
- * and publishes through the same routes as any other client.
+ * The editor of a page (F2 task 21, ADR 0236): the data always in sight on one side, what the chosen
+ * chart shows over the drawn page, and the page itself (ADR 0388); the document, in the code tab.
+ * How a chart looks, the gallery, the formulas and the versions open beside it, and what is changed
+ * is seen without saving it (ADR 0329). It saves and publishes through the same routes as any other
+ * client.
  */
 import { breakpointScale, type PageBreakpoint, sameJson } from "@mixto/core";
-import { iconButtonClass, Notice } from "@mixto/ui";
-import { Redo2, Undo2 } from "lucide-react";
-import Link from "next/link";
+import { writtenNumbers } from "@mixto/core/format";
+import { Notice } from "@mixto/ui";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { buttonPrimary, buttonSecondary } from "@/components/forms/classes";
-import { PageHeader } from "@/components/page-header";
+import { useLocale, useTranslations } from "next-intl";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { BringFiles } from "@/components/bring/use-bring-file";
+import { AskData, type Wanted } from "@/components/data-requests/ask-data";
+import { buttonSecondary } from "@/components/forms/classes";
 import { Panel } from "@/components/panel";
-import { StatusChip } from "@/components/status-chip";
 import { PreviewNotes } from "@/components/viewer/preview-notes";
+import { Segmented } from "@/components/workbench/segmented";
+import { SidePanel } from "@/components/workbench/side-panel";
+import { useUndoKeys } from "@/components/workbench/undo-tools";
+import { Workbench } from "@/components/workbench/workbench";
+import { type BringStart, newQueryHref } from "@/lib/bring/client";
+import { engineLocale } from "@/lib/engine-locale";
 import { leavesPage } from "@/lib/leave-guard";
+import { litBy, type MapChoice, stillThere } from "@/lib/model-map/graph";
 import { workspaceHref } from "@/lib/nav";
 import { type Arrangement, arrangeWidget } from "@/lib/page-editor/arrange";
 import {
@@ -59,24 +67,49 @@ import {
 import { rangeOfPointer } from "@/lib/page-editor/json-tree";
 import type { DocumentObject, EditorModel, EditorWidgetType } from "@/lib/page-editor/model";
 import { withAsked } from "@/lib/page-editor/option-shapes";
+import { withTableColumns } from "@/lib/page-editor/own-columns";
+import {
+  type LeftInModel,
+  stillToCome,
+  withLeft,
+  withPageMeasures,
+  withThoseOfPage,
+} from "@/lib/page-editor/page-measures";
+import { type StartingCatalog, withStartingChart } from "@/lib/page-editor/starting-charts";
 import { pageHref } from "@/lib/page-href";
+import { useWidgetFormat } from "@/lib/use-widget-format";
+import { ChartStrip, isEmpty, type SideTool } from "./chart-strip";
 import { ComparisonNotes } from "./comparison-notes";
+import { useDataBrings, usePublished } from "./data-brings";
+import { useDataDesk } from "./data-desk";
+import { DataLinks } from "./data-links";
+import { DataList } from "./data-list";
+import { EditorBar } from "./editor-bar";
+import { useAutoTitle } from "./field-names";
 import { FiltersPanel, useControlName } from "./filters-panel";
 import { GalleryPreview } from "./gallery-preview";
 import { type EditorJump, JsonEditor } from "./json-editor";
+import { MeasureCard } from "./measure-card";
+import { useMeasureDesk } from "./measure-desk";
+import { chartsUsing, isLit, usePageMap } from "./page-map";
+import { PageModelStrip, PageModelView } from "./page-model";
 import { PagePreview, type SavedPreview, usePagePreview } from "./page-preview";
 import { PublishedChanges } from "./published-changes";
-import { Segmented } from "./segmented";
+import { StartingCharts, useStartingCharts } from "./starting-charts";
 import { type VersionItem, VersionList } from "./version-list";
 import { WidgetFormulasPanel } from "./widget-formulas-panel";
 import { WidgetGallery } from "./widget-gallery";
 import { WidgetPanel } from "./widget-panel";
 
 /** The drawn page goes first: whoever builds it has no reason to see its document. */
-const VIEWS = ["preview", "document"] as const;
+const VIEWS = ["preview", "model", "document"] as const;
 type View = (typeof VIEWS)[number];
 
-const VIEW_LABELS = { preview: "viewPreview", document: "viewDocument" } as const;
+const VIEW_LABELS = {
+  preview: "viewPreview",
+  model: "viewModel",
+  document: "viewDocument",
+} as const;
 
 /** How long to wait without typing before asking for the check. */
 const CHECK_DELAY_MS = 500;
@@ -112,12 +145,23 @@ export function PageEditor({
   initial,
   versions,
   sources,
-  models,
+  models: offered,
   formatLocale,
   previewNumber,
   preview,
+  prepares,
 }: {
   slug: string;
+  /** What whoever edits can do with the data: it decides which links they are offered. */
+  prepares: {
+    /** They look at the tables and the models and put them in the page. */
+    readonly uses: boolean;
+    /** They also make and change them. */
+    readonly queries: boolean;
+    readonly connections: boolean;
+    /** How they bring a file; `null` if they cannot. */
+    readonly files: BringFiles | null;
+  };
   /** Who edits: the browser drafts belong to each person. */
   owner: string;
   page: { id: string; name: string; slug: string };
@@ -135,14 +179,34 @@ export function PageEditor({
   preview: SavedPreview;
 }) {
   const t = useTranslations("pages.editor");
+  const locale = useLocale();
   const side = useTranslations("pages.side");
+  const data = useTranslations("pages.data");
   const gallery = useTranslations("pages.gallery");
-  const changesText = useTranslations("pages.changes");
+  const bringText = useTranslations("bring");
   const router = useRouter();
   const client = useMemo(() => createPageClient(slug), [slug]);
   /** What is written and what can be undone of it: it only changes through `put`. */
   const [now, setNow] = useState<Edited>(() => startEditing(initial.text));
   const { text, document } = now.written;
+  const known = useMemo(
+    () => withTableColumns(offered, sources.datasets),
+    [offered, sources.datasets],
+  );
+  /** Only what the page declares over its models changes them, and not each thing that is written. */
+  const declared = JSON.stringify({ models: document?.models, measures: document?.measures });
+  /** The measures that were left in their model from here, until it is read again. */
+  const [left, setLeft] = useState<readonly LeftInModel[]>([]);
+  useEffect(() => {
+    setLeft((all) => {
+      const rest = stillToCome(known, all);
+      return rest.length === all.length ? all : rest;
+    });
+  }, [known]);
+  const models = useMemo(
+    () => withPageMeasures(withLeft(known, left), JSON.parse(declared)),
+    [known, left, declared],
+  );
   const [saved, setSaved] = useState<Saved>(() => ({
     written: now.written,
     number: initial.number,
@@ -150,7 +214,11 @@ export function PageEditor({
   }));
   const [review, setReview] = useState<Review>({ kind: "checking" });
   const [view, setView] = useState<View>("preview");
-  const [panel, setPanel] = useState<"gallery" | "formulas" | "versions">("gallery");
+  /** What is open beside the page, and whether the look of the chosen chart is. */
+  const [tool, setTool] = useState<Exclude<SideTool, "look"> | null>(null);
+  const [looks, setLooks] = useState(false);
+  /** Where the list does not fit beside the page, it comes up from below. */
+  const [listed, setListed] = useState(false);
   const [busy, setBusy] = useState<"save" | "publish" | "open" | null>(null);
   const [notice, setNotice] = useState<Message | null>(null);
   const [jump, setJump] = useState<EditorJump | null>(null);
@@ -213,10 +281,6 @@ export function PageEditor({
       put(change(current.current, next, about, Date.now()), saved),
     [put, saved],
   );
-  /**
-   * A change that is not typed in the code. What an option needs is asked for in the same change
-   * (ADR 0396), so that undoing takes both.
-   */
   const write = useCallback(
     (next: DocumentObject, about: string | null = null) =>
       edit(
@@ -232,19 +296,9 @@ export function PageEditor({
     },
     [put, saved],
   );
-  // The same keys as anywhere. In a text field and in the code, theirs: they undo what was typed there.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() !== "z" || !(event.metaKey || event.ctrlKey) || event.altKey) {
-        return;
-      }
-      if (event.defaultPrevented || writesText(event.target)) return;
-      event.preventDefault();
-      step(event.shiftKey ? redo : undo);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [step]);
+  const undoLast = useCallback(() => step(undo), [step]);
+  const redoLast = useCallback(() => step(redo), [step]);
+  useUndoKeys(undoLast, redoLast);
 
   // On opening, what was left unsaved.
   useEffect(() => {
@@ -416,6 +470,11 @@ export function PageEditor({
     store(document, text, t("saved"));
   }, [document, dirty, store, text, t]);
 
+  const numbers = useMemo(
+    () => writtenNumbers(engineLocale(formatLocale.data, formatLocale.space)),
+    [formatLocale.data, formatLocale.space],
+  );
+
   // After saving, the page goes on with what is written until the new version arrives drawn.
   const { shown: drawn, problem } = usePagePreview({
     client,
@@ -446,6 +505,139 @@ export function PageEditor({
     return convert(document, selected, converted);
   }, [document, selected, chosen, chosenType, drawn, savedDocument]);
   const configuring = view === "preview" && selected !== null && configurable !== null;
+  const desk = useDataDesk({
+    document: configuring ? configurable : document,
+    selected: configuring ? selected : null,
+    types: sources.widgets,
+    datasets: sources.datasets,
+    models,
+    onEdit: write,
+    onSelect: (id, made = false) => {
+      if (id === null) closeSettings();
+      else setSelected(id);
+      if (!made || id === null) return;
+      setView("preview");
+      setReveal(id);
+    },
+    onMeasure: (model, name) => {
+      measures.start(model, name);
+      // What is touched goes in its formula: on a phone too, the list is in sight.
+      setListed(true);
+    },
+  });
+  const brings = useDataBrings(slug, preview.environment, {
+    datasets: sources.datasets,
+    models: offered,
+  });
+  // ── Where each figure comes from ───────────────────────────────────────────────────
+  const spaceId = desk.space.kind === "model" ? desk.space.model.id : null;
+  const { published: ofModel, figures } = usePublished(brings, spaceId, document);
+  const whole = ofModel?.document ?? null;
+  const withPage = useMemo(
+    () =>
+      whole === null || spaceId === null
+        ? null
+        : withThoseOfPage(whole, JSON.parse(declared), spaceId),
+    [whole, spaceId, declared],
+  );
+  const origin = usePageMap(desk, { datasets: sources.datasets, models }, withPage);
+  /** What was touched of the map besides its charts; without it, the one chosen on the page. */
+  const [traced, setTraced] = useState<MapChoice | null>(null);
+  const chartAt = origin?.charts.findIndex((one) => one.id === selected) ?? -1;
+  const choice: MapChoice | null =
+    traced !== null && origin !== null && stillThere(origin.map, traced)
+      ? traced
+      : chartAt < 0
+        ? null
+        : { kind: "page", at: chartAt };
+  const lit = origin === null || view !== "model" ? NOTHING_LIT : litBy(origin.map, choice);
+  const trace = (next: MapChoice) => {
+    // A chart chosen here is the one that is chosen on going back.
+    const chart = next.kind === "page" ? origin?.charts[next.at] : undefined;
+    setTraced(chart === undefined ? next : null);
+    if (chart !== undefined) setSelected(chart.id);
+  };
+  /** The map opens with what is chosen on the page, and not with what was seen there before. */
+  const see = (next: View) => {
+    setTraced(null);
+    setView(next);
+  };
+  const seeFrom = (next: MapChoice) => {
+    setTraced(next);
+    setListed(false);
+    setView("model");
+  };
+  // ── A measure of the page ──────────────────────────────────────────────────────────
+  const measureText = useTranslations("pages.measure");
+  const measures = useMeasureDesk({
+    document,
+    models,
+    datasets: sources.datasets,
+    brings,
+    onEdit: write,
+    onLeft: (more) => setLeft((all) => [...all, ...more]),
+    onMade: ({ modelId, name, label, shared }) => {
+      const model = models.find((one) => one.id === modelId)?.name ?? "";
+      desk.made({
+        modelId,
+        name,
+        said: shared
+          ? measureText("shared", { name: label, model })
+          : measureText("created", { name: label }),
+        starts: view === "preview",
+      });
+      if (view === "model") setTraced({ kind: "measure", name });
+    },
+    onRefresh: () => router.refresh(),
+  });
+  const { writing } = measures;
+  const format = useWidgetFormat(preview.environment, preview.fallbackLocale);
+  /** The charts that use what is being looked at in the list are marked while it is. */
+  const pointed = useRef<MapChoice | null>(null);
+  const mark = useCallback(() => {
+    const { current } = pointed;
+    const using = new Set(current === null || origin === null ? [] : chartsUsing(origin, current));
+    for (const cell of previewArea.current?.querySelectorAll<HTMLElement>("[data-mx-cell]") ?? []) {
+      cell.toggleAttribute("data-uses", using.has(cell.dataset.mxCell ?? ""));
+    }
+  }, [origin]);
+  // What the page has may change under a row that is still being looked at.
+  useEffect(mark, [mark]);
+  const point = useCallback(
+    (place: MapChoice | null) => {
+      pointed.current = place;
+      mark();
+    },
+    [mark],
+  );
+  // On the map the rows of the list are chosen, not looked at: nobody says that it ended.
+  useEffect(() => {
+    if (view === "model") point(null);
+  }, [view, point]);
+  // An empty page shows what its data can say, already drawn.
+  const autoTitle = useAutoTitle();
+  const titleOf = useRef(autoTitle);
+  useLayoutEffect(() => {
+    titleOf.current = autoTitle;
+  });
+  const startingCatalog = useMemo<StartingCatalog>(
+    () => ({
+      types: sources.widgets,
+      datasets: sources.datasets,
+      models,
+      titleOf: (...asked) => titleOf.current(...asked),
+      nameOf: ({ name }) => (locale.startsWith("es") ? name.es : name.en),
+    }),
+    [sources.widgets, sources.datasets, models, locale],
+  );
+  const starting = useStartingCharts({
+    client,
+    pageId: page.id,
+    preview,
+    document: view === "preview" && isEmpty(desk) ? document : null,
+    source: desk.beside,
+    catalog: startingCatalog,
+  });
   /** How it goes on the page: only a card and a container take the rows they are given. */
   const frame = drawn?.view.widgets.find((widget) => widget.id === selected)?.frame;
 
@@ -457,20 +649,38 @@ export function PageEditor({
       ?.querySelector<HTMLElement>("[data-mx-select]")
       ?.focus({ preventScroll: true });
   }, [selected]);
+  // Escape goes back one step at a time: first what was being done, and then the chart.
+  const back = writing
+    ? writing.close
+    : desk.waiting
+      ? () => desk.wait(null)
+      : desk.starting
+        ? desk.cancelStart
+        : configuring
+          ? closeSettings
+          : null;
   useEffect(() => {
-    if (!configuring) return;
+    if (back === null) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented) closeSettings();
+      if (event.key === "Escape" && !event.defaultPrevented) back();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [configuring, closeSettings]);
-  // Where the settings come up from below, the widget goes to the part that is still seen.
+  });
+  // Where something comes up from below, the widget goes to the part that is still seen.
+  const covered = listed || (configuring ? looks : tool !== null && view !== "model");
   useEffect(() => {
-    if (!configuring || selected === null) return;
+    if (!configuring || selected === null || !covered) return;
     if (window.matchMedia(`(min-width: ${breakpointScale.lg}px)`).matches) return;
     cellOf(previewArea.current, selected)?.scrollIntoView({ block: "start" });
-  }, [configuring, selected]);
+  }, [configuring, selected, covered]);
+  // The same on the map, with what is chosen in the list that covers it.
+  const mapArea = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (view !== "model" || !listed || traced === null) return;
+    if (window.matchMedia(`(min-width: ${breakpointScale.lg}px)`).matches) return;
+    mapArea.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [view, listed, traced]);
 
   const arrangeText = useTranslations("pages.arrange");
   /** Where the last widget moved or resized ended up, for whoever does not see it. */
@@ -565,79 +775,70 @@ export function PageEditor({
     setJump((before) => ({ ...rangeOfPointer(text, pointer), at: (before?.at ?? 0) + 1 }));
   };
 
-  return (
-    <div className="flex flex-col gap-4">
-      <PageHeader
-        back={{ href: workspaceHref(slug, "/pages"), label: t("back") }}
-        title={page.name}
-        subtitle={
-          <span className="flex flex-wrap items-center gap-1.5">
-            <StatusChip tone={dirty ? "warning" : "neutral"}>
-              {dirty ? t("unsaved") : t("savedState", { number: saved.number })}
-            </StatusChip>
-            <StatusChip tone={published === null ? "neutral" : "success"}>
-              {published === null
-                ? t("neverPublished")
-                : t("publishedState", { number: published })}
-            </StatusChip>
-          </span>
-        }
-        actions={
-          <>
-            {published === null ? null : (
-              <Link className={`${buttonSecondary} shadow-raised`} href={pageHref(slug, page.slug)}>
-                {t("open")}
-              </Link>
-            )}
-            {ahead ? (
-              <button
-                type="button"
-                className={`${buttonSecondary} shadow-raised`}
-                aria-expanded={comparing}
-                onClick={() => setComparing((open) => !open)}
-              >
-                {changesText("button")}
-              </button>
-            ) : null}
-            <span className="flex">
-              {(
-                [
-                  ["undo", Undo2, undo, canUndo],
-                  ["redo", Redo2, redo, canRedo],
-                ] as const
-              ).map(([name, Icon, to, can]) => (
-                <button
-                  key={name}
-                  type="button"
-                  aria-label={t(name)}
-                  title={t(name)}
-                  className={iconButtonClass("ghost")}
-                  disabled={!can(now)}
-                  onClick={() => step(to)}
-                >
-                  <Icon aria-hidden className="size-4" />
-                </button>
-              ))}
-            </span>
-            <button
-              type="button"
-              className={`${buttonSecondary} shadow-raised`}
-              disabled={busy !== null || document === null || !dirty}
-              onClick={save}
-            >
-              {busy === "save" ? t("saving") : t("save")}
-            </button>
-            <button
-              type="button"
-              className={buttonPrimary}
-              disabled={busy !== null || dirty || !publishable || published === saved.number}
-              onClick={() => publish(saved.versionId, saved.number)}
-            >
-              {busy === "publish" ? t("publishing") : t("publish")}
-            </button>
-          </>
-        }
-      />
+  // Data is prepared in another tab: on coming back what there is now is read again. What is
+  // written on the page stays, because only the sources arrive again.
+  /** A table is being brought over the page. */
+  const [bringing, setBringing] = useState<{ readonly start: BringStart | null } | null>(null);
+  const { arriving } = desk;
+  const cameFor = useRef(false);
+  useEffect(() => {
+    if (arriving !== null) {
+      cameFor.current = true;
+      // If it takes too long, the page does not stay covered: it will be there when it comes.
+      const timer = setTimeout(() => setBringing(null), ARRIVAL_MS);
+      return () => clearTimeout(timer);
+    }
+    if (cameFor.current) {
+      cameFor.current = false;
+      setBringing(null);
+    }
+  }, [arriving]);
+  const wentForData = useRef(false);
+  useEffect(() => {
+    const back = () => {
+      if (window.document.visibilityState !== "visible" || !wentForData.current) return;
+      wentForData.current = false;
+      router.refresh();
+    };
+    window.document.addEventListener("visibilitychange", back);
+    return () => window.document.removeEventListener("visibilitychange", back);
+  }, [router]);
+  /** What is asked of whoever changes the data, from something that closes on asking. */
+  const [asking, setAsking] = useState<Wanted | null>(null);
+  const dataLinks = useMemo(
+    () => ({
+      slug,
+      pageId: page.id,
+      canUse: prepares.uses,
+      canQuery: prepares.queries,
+      canConnect: prepares.connections,
+      onLeave: () => {
+        wentForData.current = true;
+      },
+      onBring: () => setBringing({ start: null }),
+      onAsk: setAsking,
+    }),
+    [slug, page.id, prepares.uses, prepares.queries, prepares.connections],
+  );
+
+  /** What a person knows the widget of a problem by: its title or, without one, what it is. */
+  const problemWidgetName = (pointer: string): string | null => {
+    const widget = widgetAt(document, pointer);
+    if (widget === null) return null;
+    if (widget.title !== null) return widget.title;
+    const name = sources.widgets.find((one) => one.type === widget.type)?.name;
+    if (name === undefined) return widget.type;
+    return locale.startsWith("es") ? name.es : name.en;
+  };
+
+  const chartName = (id: string | null): string | null => {
+    const widget = id === null ? null : widgetIn(document, id);
+    if (widget === null) return null;
+    return desk.nameOf(widget, sources.widgets.find((one) => one.type === widget.type) ?? null);
+  };
+
+  const notices = (
+    <div className="flex flex-col gap-3 empty:hidden">
       <div ref={noticeArea} className="scroll-mt-20 empty:hidden">
         {shown === null ? null : (
           <Notice
@@ -708,147 +909,167 @@ export function PageEditor({
           {filtersText("idleHint")}
         </Notice>
       ))}
-      <div className="flex">
-        <Segmented
-          label={t("viewLabel")}
-          options={VIEWS.map((each) => ({ value: each, label: t(VIEW_LABELS[each]) }))}
-          value={view}
-          onChange={setView}
-        />
-      </div>
+    </div>
+  );
 
-      <div
-        className={`grid items-start gap-4 lg:grid-cols-[19rem_minmax(0,1fr)] ${configuring ? "max-lg:pb-[52dvh]" : ""}`}
-      >
-        <div className="grid min-w-0 items-start gap-4">
-          {/* The editor stays mounted even if hidden: it keeps the cursor and undo. */}
-          <div hidden={!showDocument} className="min-w-0">
-            <Panel title={t("documentTitle")}>
-              <div className="border-t [&>div>p]:border-t [&>div>p]:px-4 [&>div>p]:py-2">
-                <JsonEditor
-                  value={text}
-                  onChange={(next) => edit(next, "code")}
-                  onSave={save}
-                  sources={sources}
-                  jump={jump}
-                  label={t("documentLabel")}
-                  keyboardHint={t("keyboardHint")}
-                />
-              </div>
-              <div className="border-t px-4 py-3">
-                <Problems review={review} onShow={showProblem} />
-              </div>
-            </Panel>
-          </div>
-          {showDocument ? null : (
-            <>
-              <FiltersPanel
-                document={document}
-                widgets={sources.widgets}
+  return (
+    <DataLinks.Provider value={dataLinks}>
+      {bringing === null ? null : (
+        <BringScreen
+          slug={slug}
+          files={prepares.files}
+          canConnect={prepares.connections}
+          environment={preview.environment}
+          start={bringing.start}
+          modelId={spaceId}
+          back={() => setBringing(null)}
+          backLabel={bringText("backToPage")}
+          apart
+          onSql={(connectionId) => {
+            dataLinks.onLeave();
+            window.open(newQueryHref(slug, connectionId), "_blank", "noreferrer");
+          }}
+          onBrought={({ datasetId, name, model }, beside) => {
+            desk.arrive({
+              datasetId,
+              beside,
+              modelId: model?.id ?? null,
+              said:
+                model === null
+                  ? bringText("broughtSaid", { name })
+                  : bringText("joinedSaid", { name, model: model.name }),
+            });
+            setListed(true);
+            router.refresh();
+          }}
+        />
+      )}
+      <Workbench
+        hidden={bringing !== null}
+        bar={
+          <EditorBar
+            back={workspaceHref(slug, "/pages")}
+            title={page.name}
+            unsaved={dirty}
+            saved={saved.number}
+            published={published}
+            open={published === null ? null : pageHref(slug, page.slug)}
+            comparing={ahead ? comparing : null}
+            onCompare={() => setComparing((open) => !open)}
+            busy={busy}
+            views={
+              <Segmented
+                label={t("viewLabel")}
+                options={VIEWS.map((each) => ({ value: each, label: t(VIEW_LABELS[each]) }))}
+                value={view}
+                onChange={see}
+              />
+            }
+            onUndo={canUndo(now) ? undoLast : null}
+            onRedo={canRedo(now) ? redoLast : null}
+            onSave={document === null || !dirty ? null : save}
+            onPublish={
+              dirty || !publishable || published === saved.number
+                ? null
+                : () => publish(saved.versionId, saved.number)
+            }
+          />
+        }
+        list={
+          <DataList
+            desk={desk}
+            brings={brings}
+            figures={figures}
+            writing={writing}
+            tracing={
+              view === "model"
+                ? {
+                    choice,
+                    isLit: (one) => origin !== null && isLit(origin, lit, one),
+                    onChoose: trace,
+                  }
+                : null
+            }
+            onPoint={point}
+            onOrigin={seeFrom}
+            onJoin={prepares.queries ? (datasetId) => setBringing({ start: { datasetId } }) : null}
+            onClose={() => setListed(false)}
+          />
+        }
+        listed={listed}
+        onList={() => setListed(true)}
+        listName={data("label")}
+        covered={covered}
+        flush={view === "model"}
+        strip={
+          view === "model" ? (
+            <PageModelStrip
+              desk={desk}
+              brings={brings}
+              figures={figures}
+              page={origin}
+              choice={choice}
+              chart={chartName(selected)}
+              own={choice?.kind === "page" && choice.at === chartAt}
+              onBack={() => setView("preview")}
+            />
+          ) : (
+            <ChartStrip
+              desk={desk}
+              numbers={numbers}
+              proposing={starting.any}
+              tools={["gallery", "formulas", "versions"]}
+              open={configuring ? (looks ? "look" : null) : tool}
+              onTool={(next) => {
+                setListed(false);
+                if (configuring) setLooks(next === "look");
+                else setTool(next === "look" ? null : next);
+              }}
+              onList={() => setListed(true)}
+            />
+          )
+        }
+        over={
+          writing === null ? null : (
+            <MeasureCard
+              key={`${writing.draft.modelId} ${writing.draft.name ?? ""}`}
+              writing={writing}
+              brings={brings}
+              document={document}
+              pageId={page.id}
+              shares={prepares.queries}
+              chartName={chartName}
+              format={format}
+            />
+          )
+        }
+        side={
+          <>
+            {configuring && looks ? (
+              <WidgetPanel
+                key={selected}
+                document={configurable}
+                id={selected}
+                type={chosenType}
                 datasets={sources.datasets}
                 models={models}
-                disabled={busy !== null}
-                onApply={write}
-              />
-              <Panel
-                title={t("previewLabel")}
-                actions={
-                  <p className="text-caption text-muted-foreground">
-                    {t("previewOf", { number: previewNumber })}
-                    {dirty && behind === null
-                      ? ` · ${t(drawn?.document === document ? "previewLive" : "previewStale")}`
-                      : ""}
-                  </p>
+                formatLocale={formatLocale}
+                sized={frame === "card" || frame === "plain"}
+                onChange={(next, about) =>
+                  write(next, about === undefined ? null : `${selected}:${about}`)
                 }
+                onClose={() => setLooks(false)}
+                onCode={() => showProblem(`/widgets/${indexOfWidget(document, selected)}`)}
+              />
+            ) : null}
+            {/* What was being filled in to add a widget is still there after looking at another. */}
+            {tool === null ? null : (
+              <SidePanel
+                title={side(tool)}
+                hidden={configuring || view === "model"}
+                onClose={() => setTool(null)}
               >
-                {behind === null ? null : (
-                  <p role="status" className="border-t px-4 py-2 text-caption text-warning">
-                    {t(`behind.${behind}`)}
-                  </p>
-                )}
-                <p role="status" className="sr-only">
-                  {arranged}
-                </p>
-                <div className="border-t bg-background p-3">
-                  {drawn === null ? (
-                    <p role="alert">{t("previewBroken")}</p>
-                  ) : (
-                    <PreviewNotes.Provider
-                      value={(data, timeZone) => (
-                        <ComparisonNotes
-                          datasets={sources.datasets}
-                          written={text}
-                          data={data}
-                          timeZone={timeZone}
-                          disabled={busy !== null}
-                          edit={edit}
-                        />
-                      )}
-                    >
-                      <PagePreview
-                        slug={slug}
-                        pageId={page.id}
-                        client={client}
-                        saved={preview}
-                        shown={drawn}
-                        area={previewArea}
-                        selected={configuring ? selected : null}
-                        onSelect={setSelected}
-                        onArrange={arrange}
-                      />
-                    </PreviewNotes.Provider>
-                  )}
-                </div>
-              </Panel>
-              {problems ? (
-                <Panel title={t("toCheck")}>
-                  <div className="border-t px-4 py-3">
-                    <Problems review={review} onShow={showProblem} />
-                  </div>
-                </Panel>
-              ) : null}
-            </>
-          )}
-        </div>
-
-        {/* It goes after the page, which is how it is read on a phone. On a wide screen it stays on
-            the left and in view, and the list, which is long, scrolls inside. */}
-        <div className="min-w-0 lg:sticky lg:top-16 lg:order-first">
-          {configuring ? (
-            <WidgetPanel
-              key={selected}
-              document={configurable}
-              id={selected}
-              type={chosenType}
-              datasets={sources.datasets}
-              models={models}
-              formatLocale={formatLocale}
-              sized={frame === "card" || frame === "plain"}
-              onChange={(next, about) =>
-                write(next, about === undefined ? null : `${selected}:${about}`)
-              }
-              onClose={closeSettings}
-              onCode={() => showProblem(`/widgets/${indexOfWidget(document, selected)}`)}
-            />
-          ) : null}
-          {/* What was being filled in to add a widget is still there on closing the settings. */}
-          <div hidden={configuring}>
-            <Panel
-              title={side("label")}
-              actions={
-                <Segmented
-                  label={side("label")}
-                  options={(["gallery", "formulas", "versions"] as const).map((each) => ({
-                    value: each,
-                    label: side(each),
-                  }))}
-                  value={panel}
-                  onChange={setPanel}
-                />
-              }
-            >
-              <div className="border-t lg:max-h-[calc(100dvh-9rem)] lg:overflow-y-auto">
-                {panel === "gallery" ? (
+                {tool === "gallery" ? (
                   <WidgetGallery
                     widgets={sources.widgets}
                     datasets={sources.datasets}
@@ -875,10 +1096,11 @@ export function PageEditor({
                     }
                     onAdd={add}
                   />
-                ) : panel === "formulas" ? (
+                ) : tool === "formulas" ? (
                   <WidgetFormulasPanel
                     document={document}
                     datasets={sources.datasets}
+                    models={models}
                     review={
                       review.kind === "checked"
                         ? [...review.check.problems, ...review.check.warnings]
@@ -895,20 +1117,151 @@ export function PageEditor({
                     onPublish={(version) => publish(version.id)}
                   />
                 )}
-              </div>
-            </Panel>
+              </SidePanel>
+            )}
+          </>
+        }
+      >
+        {view !== "model" ? null : (
+          <PageModelView
+            area={mapArea}
+            desk={desk}
+            brings={brings}
+            figures={figures}
+            page={origin}
+            published={ofModel}
+            pageId={page.id}
+            choice={choice}
+            writing={writing !== null}
+            onChoose={trace}
+          />
+        )}
+        <div hidden={view === "model"} className="min-w-0">
+          <div className="flex min-w-0 flex-col gap-3 p-3 lg:p-4">
+            {notices}
+            {/* The editor stays mounted even if hidden: it keeps the cursor and undo. */}
+            <div hidden={!showDocument} className="min-w-0">
+              <Panel title={t("documentTitle")}>
+                <div className="border-t [&>div>p]:border-t [&>div>p]:px-4 [&>div>p]:py-2">
+                  <JsonEditor
+                    value={text}
+                    onChange={(next) => edit(next, "code")}
+                    onSave={save}
+                    sources={sources}
+                    jump={jump}
+                    label={t("documentLabel")}
+                    keyboardHint={t("keyboardHint")}
+                  />
+                </div>
+                <div className="border-t px-4 py-3">
+                  <Problems review={review} nameOf={problemWidgetName} onShow={showProblem} />
+                </div>
+              </Panel>
+            </div>
+            {view !== "preview" ? null : (
+              <>
+                <FiltersPanel
+                  document={document}
+                  widgets={sources.widgets}
+                  datasets={sources.datasets}
+                  models={models}
+                  disabled={busy !== null}
+                  onApply={write}
+                />
+                <section
+                  aria-label={t("previewLabel")}
+                  className={`min-w-0 rounded-theme-large [&_[data-uses]]:rounded-theme-large [&_[data-uses]]:outline-2 [&_[data-uses]]:outline-primary/50 ${desk.dragged === null ? "" : "outline-2 outline-primary/40 outline-dashed outline-offset-4"}`}
+                  onDragOver={(event) => {
+                    if (desk.dragged !== null) event.preventDefault();
+                  }}
+                  onDrop={(event) => {
+                    if (desk.dragged === null) return;
+                    event.preventDefault();
+                    const at = event.target instanceof Element ? event.target : null;
+                    const cell = at?.closest<HTMLElement>("[data-mx-cell]");
+                    // Those of an empty page are not in it yet: what is dropped starts another one.
+                    desk.dropOn(isEmpty(desk) ? null : (cell?.dataset.mxCell ?? null));
+                  }}
+                >
+                  {behind === null ? null : (
+                    <p role="status" className="pb-2 text-caption text-warning">
+                      {t(`behind.${behind}`)}
+                    </p>
+                  )}
+                  <p role="status" className="sr-only">
+                    {arranged}
+                  </p>
+                  {drawn === null ? (
+                    <p role="alert">{t("previewBroken")}</p>
+                  ) : starting.any && document !== null ? (
+                    <StartingCharts
+                      slug={slug}
+                      pageId={page.id}
+                      client={client}
+                      preview={preview}
+                      starting={starting}
+                      onUse={(chart) =>
+                        desk.take(withStartingChart(document, chart, startingCatalog))
+                      }
+                    />
+                  ) : drawn.view.widgets.length === 0 ? (
+                    <p className="flex min-h-80 items-center justify-center rounded-theme-large border border-dashed border-border-strong p-6 text-center text-body text-muted-foreground">
+                      {data("emptyPage")}
+                    </p>
+                  ) : (
+                    <PreviewNotes.Provider
+                      value={(data, timeZone) => (
+                        <ComparisonNotes
+                          datasets={sources.datasets}
+                          written={text}
+                          data={data}
+                          timeZone={timeZone}
+                          disabled={busy !== null}
+                          edit={edit}
+                        />
+                      )}
+                    >
+                      <PagePreview
+                        slug={slug}
+                        pageId={page.id}
+                        client={client}
+                        saved={preview}
+                        shown={drawn}
+                        area={previewArea}
+                        selected={configuring ? selected : null}
+                        onSelect={setSelected}
+                        onArrange={arrange}
+                      />
+                    </PreviewNotes.Provider>
+                  )}
+                </section>
+                {problems ? (
+                  <Panel title={t("toCheck")}>
+                    <div className="border-t px-4 py-3">
+                      <Problems
+                        review={review}
+                        nameOf={problemWidgetName}
+                        onShow={(pointer) => {
+                          // Over the drawn page, a widget is fixed in its settings; the rest, in
+                          // the document.
+                          const id = widgetAt(document, pointer)?.id;
+                          if (id === undefined) showProblem(pointer);
+                          else setSelected(id);
+                        }}
+                      />
+                    </div>
+                  </Panel>
+                ) : null}
+              </>
+            )}
           </div>
         </div>
-      </div>
-    </div>
+      </Workbench>
+      {asking === null ? null : (
+        <AskData slug={slug} pageId={page.id} wanted={asking} onClosed={() => setAsking(null)} />
+      )}
+    </DataLinks.Provider>
   );
-}
-
-/** Where one types: there the keys to undo are those of the field itself. */
-function writesText(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  if (target instanceof HTMLInputElement) return !["checkbox", "radio"].includes(target.type);
-  return target instanceof HTMLTextAreaElement || target.isContentEditable;
 }
 
 /** The cell of a widget in the drawn page. */
@@ -932,6 +1285,20 @@ const boxOf = (document: DocumentObject, id: string, breakpoint: PageBreakpoint)
   return isBox(box) ? box : null;
 };
 
+/** The widget of the document that the place of a problem is in; `null` if it is in none. */
+function widgetAt(
+  document: DocumentObject | null,
+  pointer: string,
+): { id: string; type: string; title: string | null } | null {
+  const [, section, index] = pointer.split("/");
+  if (section !== "widgets" || !Array.isArray(document?.widgets)) return null;
+  const widget: unknown = document.widgets[Number(index)];
+  if (typeof widget !== "object" || widget === null) return null;
+  const { id, type, title } = widget as { id?: unknown; type?: unknown; title?: unknown };
+  if (typeof id !== "string" || typeof type !== "string") return null;
+  return { id, type, title: typeof title === "string" && title !== "" ? title : null };
+}
+
 /** The widget `addWidget` just put: the last of the document. */
 function lastWidgetId(document: DocumentObject): string | undefined {
   const last: unknown = Array.isArray(document.widgets) ? document.widgets.at(-1) : undefined;
@@ -948,6 +1315,16 @@ function ReloadButton({ label }: { label: string }) {
   );
 }
 
+const NOTHING_LIT: ReadonlySet<string> = new Set();
+
+/** How long a table that was brought is waited for before showing the page without it. */
+const ARRIVAL_MS = 10_000;
+
+// Whoever only arranges charts does not download it.
+const BringScreen = dynamic(() =>
+  import("@/components/bring/bring-screen").then((one) => one.BringScreen),
+);
+
 const PARAM_LABELS = ["maximum", "minimum", "expected", "allowed", "actual"] as const;
 
 const paramValue = (value: unknown): string =>
@@ -958,7 +1335,16 @@ const paramValue = (value: unknown): string =>
       : String(value);
 
 /** What the server check says, with a click to go to the place of each problem. */
-function Problems({ review, onShow }: { review: Review; onShow: (pointer: string) => void }) {
+function Problems({
+  review,
+  nameOf,
+  onShow,
+}: {
+  review: Review;
+  /** The name of the widget a problem is in; `null` if it is in none. */
+  nameOf: (pointer: string) => string | null;
+  onShow: (pointer: string) => void;
+}) {
   const t = useTranslations("pages.editor");
   const problemText = useTranslations("pages.problem");
   const params = useTranslations("pages.params");
@@ -999,8 +1385,8 @@ function Problems({ review, onShow }: { review: Review; onShow: (pointer: string
                 {textOf(problem.reason)}
                 {details.length > 0 ? ` (${details.join("; ")})` : ""}
               </span>
-              <span className="break-all text-caption text-muted-foreground">
-                {problem.path === "" ? t("documentRoot") : problem.path}
+              <span className="break-words text-caption text-muted-foreground">
+                {nameOf(problem.path) ?? (problem.path === "" ? t("documentRoot") : problem.path)}
               </span>
             </button>
           </li>

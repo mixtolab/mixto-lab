@@ -1,6 +1,8 @@
+import { findsRows } from "@mixto/query";
 import { handleApi, readBody, requestIdOf, respond } from "@/server/api";
-import { runBodySchema, runResultSchema, targetOf } from "@/server/query-api";
-import { runQuery } from "@/server/query-run";
+import { countLooked } from "@/server/looks";
+import { runAnswerSchema, runBodySchema, targetOf } from "@/server/query-api";
+import { type QueryRunRequest, runQuery } from "@/server/query-run";
 import { getQueryRunDeps } from "@/server/query-run-deps";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +24,8 @@ export async function POST(request: Request, { params }: Params) {
   return handleApi(request, slug, async (ctx) => {
     const body = await readBody(request, runBodySchema);
     const deps = getQueryRunDeps(requestIdOf(request));
-    const result = await runQuery(deps, ctx.actor, ctx.workspaceId, {
+    let findable = false;
+    const asked: QueryRunRequest = {
       target: targetOf(body),
       params: body.params,
       limits: body.limits,
@@ -30,7 +33,19 @@ export async function POST(request: Request, { params }: Params) {
       origin: "editor",
       signal: request.signal,
       reviewDates: !("skipDateReview" in body && body.skipDateReview),
+      unasked: "unasked" in body && body.unasked === true,
+      ...("looks" in body && body.looks !== undefined ? { looks: body.looks } : {}),
+      onDialect: (dialect) => {
+        findable = findsRows(dialect);
+      },
+    };
+    const result = await runQuery(deps, ctx.actor, ctx.workspaceId, asked);
+    return respond(runAnswerSchema, {
+      ...result,
+      findable,
+      ...(asked.looks === undefined
+        ? {}
+        : { matching: await countLooked(deps, ctx.actor, ctx.workspaceId, asked, result) }),
     });
-    return respond(runResultSchema, result);
   });
 }

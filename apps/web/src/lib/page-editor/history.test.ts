@@ -34,6 +34,7 @@ const DOCUMENT: DocumentObject = {
   title: "Weather",
   datasets: {},
   models: {},
+  measures: {},
   variables: {},
   widgets: [widget("a", 0), widget("b", 4)],
 };
@@ -204,7 +205,7 @@ describe("what is being written in the code", () => {
   });
 
   it("an earlier version of the format, pasted, says the same page as today's", () => {
-    const { models: _models, ...rest } = DOCUMENT;
+    const { models: _models, measures: _measures, ...rest } = DOCUMENT;
     const earlier = change(
       startEditing(SAVED),
       JSON.stringify({ ...rest, schemaVersion: 1 }),

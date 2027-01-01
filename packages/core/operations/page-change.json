@@ -183,6 +183,53 @@
             "properties": {
               "op": {
                 "type": "string",
+                "const": "measure.add"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^_[a-z][a-z0-9_]{0,39}$"
+              },
+              "value": {}
+            },
+            "required": ["op", "name", "value"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "measure.set"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^_[a-z][a-z0-9_]{0,39}$"
+              },
+              "value": {}
+            },
+            "required": ["op", "name", "value"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "const": "measure.remove"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^_[a-z][a-z0-9_]{0,39}$"
+              }
+            },
+            "required": ["op", "name"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
                 "const": "widget.add"
               },
               "widget": {

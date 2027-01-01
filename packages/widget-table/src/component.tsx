@@ -24,9 +24,9 @@ import {
   useState,
 } from "react";
 import { Cards } from "./cards";
-import type { CellContext, Selection, TableColumn } from "./cell";
+import type { CellContext, Selection, Sum, TableColumn } from "./cell";
 import { type ColumnFilter, type Filter, isActive, matching } from "./filter";
-import { Grid, type GroupView, sameName, type TotalRow, type Totals } from "./grid";
+import { Grid, type GroupView, type SortedBy, sameName, type TotalRow, type Totals } from "./grid";
 import { DEFAULT_COLUMN, type Height, readOptions, type TableOptions } from "./options";
 import {
   columnStats,
@@ -39,11 +39,12 @@ import {
   MAX_WINDOW_ROWS,
   numeric,
   pageSlice,
-  type Sort,
+  type SortDirection,
   sortLocaleOf,
   sortRows,
   viewRows,
 } from "./rows";
+import { isSaidOfAll, otherTotal, saidOf } from "./said";
 import { FilterRow, SelectionBar, ViewTabs } from "./toolbar";
 
 /** The maximum height of the scrolling area, in the theme's space unit. */
@@ -55,6 +56,8 @@ const HEIGHT: Readonly<Record<Height, string>> = {
 
 /** With which shape counts (rows, pages) are written: an integer. */
 const COUNT: WidgetColumn = { name: "", type: "integer", role: null };
+/** A column with what each row says against its comparison, to sort by it. */
+const FIGURES: WidgetColumn = { name: "", type: "float", role: null };
 
 /** What is drawn instead of a figure does not go on the right. */
 const DRAWN: ReadonlySet<string> = new Set(["link", "trend", "balance"]);
@@ -87,13 +90,10 @@ function columnsOf(
     const column = main.columns[at];
     if (!column) return [];
     const given = chosen.columns[position] ?? DEFAULT_COLUMN;
-    const bar =
-      chosen.bars &&
-      !barred &&
-      given.display === "auto" &&
-      column.role === "measure" &&
-      isNumeric(column);
-    if (bar) barred = true;
+    const figure = column.role === "measure" && isNumeric(column);
+    const bar = chosen.bars && !barred && given.display === "auto" && figure;
+    // Asked for without its bar, the bar does not go to the next one in its place.
+    if (bar || (figure && given.display === "plain")) barred = true;
     const own = bar ? { ...given, display: "bar" as const } : given;
     const previous =
       chosen.showChange && comparedValue(main, 0, name) !== undefined
@@ -110,29 +110,40 @@ function columnsOf(
       isNumeric(column) &&
       !DRAWN.has(own.display) &&
       !(chosen.look === "plain" && (own.display === "status" || own.display === "progress"));
+    // An empty text says so, apart from a missing value (ADR 0324): in the cell, the group,
+    // the filter list and the search.
+    const written = named(
+      write.value(
+        column,
+        chosen.look === "plain"
+          ? oneForm(
+              form,
+              main.rows.map((row) => row[at]),
+            )
+          : form,
+        own.signed,
+      ),
+      emptyText,
+    );
+    const said = saidOf(own, column, main.columns[againstAt], form, write, written);
     return [
       {
         id: `${name}:${times}`,
         at,
+        place: position,
         column,
         own,
         label: own.label || column.label || name,
         end: own.align === "end" || (own.align === "auto" && asNumber),
-        // An empty text says so, apart from a missing value (ADR 0324): in the cell, the group,
-        // the filter list and the search.
-        write: named(
-          write.value(
-            column,
-            chosen.look === "plain"
-              ? oneForm(
-                  form,
-                  main.rows.map((row) => row[at]),
-                )
-              : form,
-            own.signed,
-          ),
-          emptyText,
-        ),
+        write: written,
+        said,
+        words: (row) => {
+          const value = written(row[at]);
+          if (said === null) return value;
+          const text = said.text(row[at], row[againstAt]);
+          // Beside a progress, a screen reader also hears the value.
+          return own.display === "progress" ? `${text} ${value}` : text;
+        },
         toneAt,
         stats: columnStats(main.rows, at, isNumeric(column)),
         againstAt,
@@ -143,17 +154,62 @@ function columnsOf(
   });
 }
 
+/** The order of some rows by what a column says of each one, which may not be its value. */
+function sortedBy(
+  { column, said }: TableColumn,
+  rows: readonly (readonly unknown[])[],
+  at: number,
+  otherAt: number,
+  { direction }: SortedBy,
+  locale: string,
+): Uint32Array {
+  return said === null
+    ? sortRows(rows, column, { column: at, direction }, locale)
+    : sortRows(
+        rows.map((row) => [said.figure(row[at], row[otherAt])]),
+        FIGURES,
+        { column: 0, direction },
+        locale,
+      );
+}
+
+/** The rows a total is of, to work out from them what it did not bring; `null`: not all are here. */
+type TotalOf = Parameters<typeof otherTotal>[4];
+
+/**
+ * What a total says in a column: what its rows say, but of all of them together (ADR 0400). The
+ * change of a total is that of what it gathers, and never the sum that is compared.
+ */
+function sumOf(
+  col: TableColumn,
+  value: unknown,
+  agg: WidgetColumn["agg"],
+  result: WidgetResult,
+  row: readonly unknown[] | null,
+  of: TotalOf,
+  unknown: string,
+): Sum {
+  const { own, said, againstColumn: column, againstAt } = col;
+  if (said === null || !isSaidOfAll(own, agg)) return { text: col.write(value) };
+  const other = column && otherTotal(result, row, { column, at: againstAt }, agg, of);
+  if (column && other === undefined) return { text: unknown };
+  return own.display === "change" ? { value, other } : { text: said.text(value, other) };
+}
+
 /** What the row `row` of a server total or subtotal says in each column that has one. */
 function serverCells(
   cols: readonly TableColumn[],
   result: WidgetResult,
   row: readonly unknown[] | undefined,
+  of: TotalOf,
+  unknown: string,
 ): Totals {
-  const cells = new Map<string, string>();
+  const cells = new Map<string, Sum>();
   if (!row) return cells;
   for (const col of cols) {
-    const at = sameName(result, col);
-    if (at >= 0) cells.set(col.id, col.write(row[at]));
+    const at = col.own.total ? sameName(result, col) : -1;
+    if (at < 0) continue;
+    cells.set(col.id, sumOf(col, row[at], result.columns[at]?.agg, result, row, of, unknown));
   }
   return cells;
 }
@@ -171,15 +227,21 @@ function ownCells(
   mask: Uint8Array | null,
   unknown: string,
 ): Totals | null {
-  const cells = new Map<string, string>();
+  const cells = new Map<string, Sum>();
   let some = false;
   for (const col of cols) {
-    const at = sameName(server, col);
+    const at = col.own.total ? sameName(server, col) : -1;
     if (at < 0) continue;
     const how = col.column.masked ? null : combineOf(server.columns[at]?.agg, col.column.agg);
     const value = how === null ? undefined : combineRows(rows, col.at, how, among, mask);
     if (value !== undefined) some = true;
-    cells.set(col.id, value === undefined ? unknown : col.write(value));
+    const of = { all: rows, among, mask };
+    cells.set(
+      col.id,
+      value === undefined
+        ? { text: unknown }
+        : sumOf(col, value, server.columns[at]?.agg, server, null, of, unknown),
+    );
   }
   return some ? cells : null;
 }
@@ -243,7 +305,8 @@ export default function Table({ data, format, options, interactions }: WidgetVie
   );
   const trend = useMemo(() => trendsOf(data), [data]);
 
-  const [sort, setSort] = useState<Sort | null>(null);
+  /** The order whoever looks asked for; `undefined`: nothing yet, and that of the page holds. */
+  const [sortByViewer, setSort] = useState<SortedBy | null | undefined>(undefined);
   const [page, setPage] = useState(1);
   /** What whoever looks changed with respect to what the page brings; `null`: nothing yet. */
   const [hiddenByViewer, setHidden] = useState<ReadonlySet<string> | null>(null);
@@ -281,13 +344,18 @@ export default function Table({ data, format, options, interactions }: WidgetVie
   }, []);
 
   const rows = data?.main.rows ?? NO_ROWS;
+  const sort = useMemo<SortedBy | null>(() => {
+    if (sortByViewer !== undefined) return sortByViewer;
+    const first = all.find((col) => col.place === chosen.sortBy);
+    return first ? { id: first.id, direction: chosen.sortDirection } : null;
+  }, [sortByViewer, all, chosen.sortBy, chosen.sortDirection]);
   const sortLocale = sortLocaleOf(format.environment);
   const hidden = useMemo(
     () => hiddenByViewer ?? new Set(all.filter((col) => col.own.hidden).map((col) => col.id)),
     [hiddenByViewer, all],
   );
   const cols = useMemo(() => all.filter((col) => !hidden.has(col.id)), [all, hidden]);
-  const sortColumn = sort === null ? undefined : all.find((col) => col.at === sort.column);
+  const sortColumn = sort === null ? undefined : all.find((col) => col.id === sort.id);
 
   const selected = chosen.selectable && picked.rows === rows ? picked.set : NONE;
   const views = useMemo(() => {
@@ -323,7 +391,19 @@ export default function Table({ data, format, options, interactions }: WidgetVie
           decimals: col.own.decimals,
           abbreviate: chosen.abbreviate,
         });
-        return [{ at: col.at, write: col.write, filter, scale: percent ? 100 : 1 }];
+        const { at, write: written, said, againstAt } = col;
+        // What is typed is what the column says: a progress goes in percent, like its cells.
+        return said
+          ? [
+              {
+                at,
+                write: written,
+                filter,
+                scale: 100,
+                figure: (row: readonly unknown[]) => said.figure(row[at], row[againstAt]),
+              },
+            ]
+          : [{ at, write: written, filter, scale: percent ? 100 : 1 }];
       }),
     [filterable, filters, write, chosen.abbreviate],
   );
@@ -370,7 +450,10 @@ export default function Table({ data, format, options, interactions }: WidgetVie
 
   /** The order of all the rows, or `null` if they go as they arrived. */
   const order = useMemo(
-    () => (sort && sortColumn ? sortRows(rows, sortColumn.column, sort, sortLocale) : null),
+    () =>
+      sort && sortColumn
+        ? sortedBy(sortColumn, rows, sortColumn.at, sortColumn.againstAt, sort, sortLocale)
+        : null,
     [rows, sort, sortColumn, sortLocale],
   );
 
@@ -407,14 +490,11 @@ export default function Table({ data, format, options, interactions }: WidgetVie
     let within = (list: Uint32Array) => list;
     if (sort && sortColumn && order) {
       // Groups are sorted by their subtotal of that column, if the `groups` shape brings it.
-      const at = summary.columns.findIndex((column) => column.name === sortColumn.column.name);
-      if (at >= 0) {
-        const bySummary = sortRows(
-          summary.rows,
-          summary.columns[at],
-          { column: at, direction: sort.direction },
-          sortLocale,
-        );
+      const at = sameName(summary, sortColumn);
+      const other = sortColumn.againstColumn?.name;
+      const otherAt = summary.columns.findIndex((column) => column.name === other);
+      if (at >= 0 && (sortColumn.said === null || other === undefined || otherAt >= 0)) {
+        const bySummary = sortedBy(sortColumn, summary.rows, at, otherAt, sort, sortLocale);
         const place = new Map<number, number>();
         bySummary.forEach((row, i) => {
           place.set(row, i);
@@ -457,7 +537,13 @@ export default function Table({ data, format, options, interactions }: WidgetVie
       cells = !summary
         ? new Map()
         : !mask
-          ? serverCells(cols, summary, summary.rows[group.summary])
+          ? serverCells(
+              cols,
+              summary,
+              summary.rows[group.summary],
+              data?.main.truncated ? null : { all: rows, among: group.rows, mask: null },
+              unknown,
+            )
           : data?.main.truncated
             ? new Map()
             : (ownCells(cols, summary, rows, group.rows, null, unknown) ?? new Map());
@@ -476,8 +562,17 @@ export default function Table({ data, format, options, interactions }: WidgetVie
     [totalsResult, mask, data, cols, rows, unknown],
   );
   const allCells = useMemo(
-    () => (totalsResult ? serverCells(cols, totalsResult, totalsResult.rows[0]) : null),
-    [totalsResult, cols],
+    () =>
+      totalsResult
+        ? serverCells(
+            cols,
+            totalsResult,
+            totalsResult.rows[0],
+            data?.main.truncated ? null : { all: rows, among: null, mask: null },
+            unknown,
+          )
+        : null,
+    [totalsResult, cols, data, rows, unknown],
   );
 
   if (!data) return null;
@@ -535,16 +630,22 @@ export default function Table({ data, format, options, interactions }: WidgetVie
         texts: {
           open: (name) => t("group.open", { name }),
           close: (name) => t("group.close", { name }),
-          count: (size) => t("group.count", { count: size, text: count(size) }),
+          count: chosen.groupCount
+            ? (size) => t("group.count", { count: size, text: count(size) })
+            : null,
         },
       }
     : null;
   const totals: TotalRow[] = [];
+  // With a name of its own, that is what it is called, and while something is filtered, which one.
+  const own = chosen.totalsName.trim();
   if (filteredCells) {
-    totals.push({ key: "filtered", label: t("totalFiltered"), cells: filteredCells });
+    const label = own === "" ? t("totalFiltered") : t("ownFiltered", { name: own });
+    totals.push({ key: "filtered", label, cells: filteredCells });
   }
-  if (allCells) {
-    totals.push({ key: "all", label: mask ? t("totalAll") : t("total"), cells: allCells });
+  if (allCells && allCells.size > 0) {
+    const label = own === "" ? t("totalAll") : t("ownAll", { name: own });
+    totals.push({ key: "all", label: mask ? label : own || t("total"), cells: allCells });
   }
   const restart = () => {
     setPage(1);
@@ -595,14 +696,14 @@ export default function Table({ data, format, options, interactions }: WidgetVie
         labels: { all: t("selectAll"), row: (name) => t("selectRow", { name }) },
       }
     : null;
-  const sortBy = (column: number | null, direction: Sort["direction"] = "ascending") => {
-    setSort(column === null ? null : { column, direction });
+  const sortBy = (id: string | null, direction: SortDirection = "ascending") => {
+    setSort(id === null ? null : { id, direction });
     setPage(1);
   };
   /** A click on the header: ascending, descending and back to as it arrived. */
   const cycle = (col: TableColumn) => {
-    if (sort?.column !== col.at) sortBy(col.at);
-    else if (sort.direction === "ascending") sortBy(col.at, "descending");
+    if (sort?.id !== col.id) sortBy(col.id);
+    else if (sort.direction === "ascending") sortBy(col.id, "descending");
     else sortBy(null);
   };
   const setVisible = (id: string, shown: boolean) => {
@@ -669,11 +770,11 @@ export default function Table({ data, format, options, interactions }: WidgetVie
                 <ChoiceMenu
                   label={t("sortBy")}
                   showLabel
-                  value={sort ? String(sort.column) : ""}
-                  onChange={(value) => sortBy(value === "" ? null : Number(value))}
+                  value={sort?.id ?? ""}
+                  onChange={(value) => sortBy(value === "" ? null : value)}
                   options={[
                     { value: "", label: t("sortNone") },
-                    ...cols.map((col) => ({ value: String(col.at), label: col.label })),
+                    ...cols.map((col) => ({ value: col.id, label: col.label })),
                   ]}
                 />
                 {sort ? (
@@ -681,10 +782,7 @@ export default function Table({ data, format, options, interactions }: WidgetVie
                     type="button"
                     className={buttonClass("secondary")}
                     onClick={() =>
-                      sortBy(
-                        sort.column,
-                        sort.direction === "ascending" ? "descending" : "ascending",
-                      )
+                      sortBy(sort.id, sort.direction === "ascending" ? "descending" : "ascending")
                     }
                   >
                     {t(`direction.${sort.direction}`)}
@@ -783,11 +881,12 @@ export default function Table({ data, format, options, interactions }: WidgetVie
           selection={selection}
           touch={touch}
           plain={plain}
+          totalsFirst={chosen.totalsPlace === "start"}
         />
       ) : (
         <Grid
           // Another page, another order or another filter: the area starts from the top.
-          key={`${slice.page}:${sort?.column ?? ""}:${sort?.direction ?? ""}:${revision}`}
+          key={`${slice.page}:${sort?.id ?? ""}:${sort?.direction ?? ""}:${revision}`}
           label={label}
           cols={cols}
           rows={rows}
@@ -807,6 +906,9 @@ export default function Table({ data, format, options, interactions }: WidgetVie
           touch={touch}
           plain={plain}
           showHeader={chosen.showHeader}
+          totalsFirst={chosen.totalsPlace === "start"}
+          rowSpace={chosen.rowSpace}
+          striped={chosen.striped}
           flush={(totals.length > 0 || plain) && slice.pageCount === 1}
         />
       )}

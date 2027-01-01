@@ -49,10 +49,16 @@ export type Resource =
  * Leaves the catalog fixed: at run time, nobody adds a permission to it or changes the resource of
  * one.
  */
-function defineCatalog<const T extends Record<string, { readonly on: ResourceType }>>(
-  catalog: T,
-): Readonly<T> {
-  for (const entry of Object.values(catalog)) Object.freeze(entry);
+function defineCatalog<
+  const T extends Record<
+    string,
+    { readonly on: ResourceType; readonly brings?: readonly (keyof T & string)[] }
+  >,
+>(catalog: T): Readonly<T> {
+  for (const entry of Object.values(catalog)) {
+    Object.freeze(entry.brings);
+    Object.freeze(entry);
+  }
   return Object.freeze(catalog);
 }
 
@@ -60,6 +66,9 @@ function defineCatalog<const T extends Record<string, { readonly on: ResourceTyp
  * Permission catalog. Each new feature of the product declares its own here, and the roles screen
  * shows them with no further changes. A key is not renamed or reused once there are roles saved
  * with it (F4).
+ *
+ * `brings` is what whoever has it can do as well: nobody changes the data without seeing it (ADR
+ * 0393). It is said here once, and `decide` is the only one that reads it.
  */
 export const PERMISSIONS = defineCatalog({
   /** View published pages one has access to. */
@@ -68,8 +77,10 @@ export const PERMISSIONS = defineCatalog({
   "agent.use": { on: "workspace" },
   /** Create and edit pages. */
   "page.edit": { on: "page" },
+  /** See the published tables and models, with their figures, and put them in pages (ADR 0393). */
+  "query.use": { on: "query" },
   /** Create and edit saved queries. */
-  "query.edit": { on: "query" },
+  "query.edit": { on: "query", brings: ["query.use"] },
   /** Create and edit connections, including their credential. */
   "connection.manage": { on: "connection" },
   /** Edit theme and navigation. */
@@ -116,7 +127,7 @@ export interface RoleDefinition {
   readonly permissions: readonly Permission[];
 }
 
-export const BUILT_IN_ROLE_KEYS = ["owner", "admin", "editor", "viewer"] as const;
+export const BUILT_IN_ROLE_KEYS = ["owner", "admin", "editor", "page_editor", "viewer"] as const;
 export type BuiltInRoleKey = (typeof BUILT_IN_ROLE_KEYS)[number];
 
 /** The owner role. Every workspace keeps at least one person with this role. */
@@ -126,7 +137,7 @@ const defineRole = (key: string, permissions: readonly Permission[]): RoleDefini
   Object.freeze({ key, permissions: Object.freeze([...permissions]) });
 
 /**
- * The four built-in roles. They are lists written out in full, not a ladder: adding a permission to
+ * The five built-in roles. They are lists written out in full, not a ladder: adding a permission to
  * one role does not add it to the others. They are not edited; custom roles arrive in F4.
  */
 export const BUILT_IN_ROLES: Readonly<Record<BuiltInRoleKey, RoleDefinition>> = Object.freeze({
@@ -134,6 +145,7 @@ export const BUILT_IN_ROLES: Readonly<Record<BuiltInRoleKey, RoleDefinition>> = 
     "page.view",
     "agent.use",
     "page.edit",
+    "query.use",
     "query.edit",
     "connection.manage",
     "appearance.edit",
@@ -150,6 +162,7 @@ export const BUILT_IN_ROLES: Readonly<Record<BuiltInRoleKey, RoleDefinition>> = 
     "page.view",
     "agent.use",
     "page.edit",
+    "query.use",
     "query.edit",
     "connection.manage",
     "appearance.edit",
@@ -161,7 +174,9 @@ export const BUILT_IN_ROLES: Readonly<Record<BuiltInRoleKey, RoleDefinition>> = 
     "sensitive_data.view",
     "content.verify",
   ]),
-  editor: defineRole("editor", ["page.view", "agent.use", "page.edit", "query.edit"]),
+  editor: defineRole("editor", ["page.view", "agent.use", "page.edit", "query.use", "query.edit"]),
+  // Builds pages over data that others look after (ADR 0393).
+  page_editor: defineRole("page_editor", ["page.view", "agent.use", "page.edit", "query.use"]),
   viewer: defineRole("viewer", ["page.view", "agent.use"]),
 });
 
@@ -267,6 +282,19 @@ export type Decision =
 const ALLOW: Decision = Object.freeze({ allowed: true });
 const deny = (reason: DenyReason): Decision => Object.freeze({ allowed: false, reason });
 
+/** Whether whoever has the first one can do what the second one allows. */
+export function brings(one: string, wanted: string): boolean {
+  if (one === wanted) return true;
+  if (!isPermission(one)) return false;
+  const entry: { readonly on: ResourceType; readonly brings?: readonly string[] } =
+    PERMISSIONS[one];
+  return entry.brings?.includes(wanted) === true;
+}
+
+/** Whether a list of permissions has one, on its own or because another brings it. */
+const holds = (held: readonly Permission[], wanted: Permission): boolean =>
+  held.some((one) => brings(one, wanted));
+
 /**
  * Decides and says why. The inputs are also checked at run time, not only with types: any data that
  * is missing or does not fit ends in "no".
@@ -283,7 +311,7 @@ export function decide<P extends Permission>(
   if (!isId(target.workspaceId) || target.workspaceId !== actor.workspaceId) {
     return deny("other_workspace");
   }
-  if (!Array.isArray(actor.permissions) || !actor.permissions.includes(permission)) {
+  if (!Array.isArray(actor.permissions) || !holds(actor.permissions, permission)) {
     return deny("missing_permission");
   }
   return ALLOW;
@@ -339,7 +367,7 @@ const isMemberRef = (value: unknown): value is MemberRef => {
 };
 
 const within = (permissions: readonly Permission[], actor: Actor): boolean =>
-  permissions.every((p) => actor.permissions.includes(p));
+  permissions.every((p) => holds(actor.permissions, p));
 
 /**
  * Decides a change of members: inviting with a role, changing someone's role or removing them.

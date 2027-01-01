@@ -100,7 +100,7 @@ export function SummaryPanel({
         <h3 id="summary-title" className="text-body font-strong">
           {t("title")}
         </h3>
-        <p className="text-body text-muted-foreground">{t("intro")}</p>
+        <p className="text-caption text-muted-foreground">{t("intro")}</p>
       </div>
       <Select
         label={t("detail")}
@@ -144,7 +144,7 @@ export function SummaryPanel({
             return (
               <li key={column.name} className="flex flex-col gap-2 rounded-theme border p-3">
                 <p className="break-words text-body font-emphasis">{column.name}</p>
-                <div className="grid gap-3 sm:grid-cols-3">
+                <div className="grid gap-3 @lg:grid-cols-3">
                   <Select
                     label={t("brings")}
                     aria-label={named(t("brings"))}
@@ -218,7 +218,7 @@ export function SummaryPanel({
                   ) : null}
                 </div>
                 {rule?.kind === "group" && cut !== null && from !== undefined ? (
-                  <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="grid gap-3 @lg:grid-cols-3">
                     {from.type === "datetime" ? (
                       <Select
                         label={t("zone")}

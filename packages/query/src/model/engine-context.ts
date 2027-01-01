@@ -102,8 +102,9 @@ export class Engine {
   }
 
   get zone(): string {
-    // Without `time` there are no instants (the model checks it): the zone is not used.
-    return this.prepared.model.time?.zone ?? "UTC";
+    // Without `time` the model has no instants (it checks it), but a question can bring one: then its
+    // days are those of the workspace, as in a dataset on its own.
+    return this.prepared.model.time?.zone ?? this.prepared.input.workspace.timezone;
   }
 
   /** The zone, week and today with which formulas are calculated. */

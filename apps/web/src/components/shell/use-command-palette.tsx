@@ -64,7 +64,7 @@ export function useCommandPalette({
     return () => window.removeEventListener("keydown", onKey);
   }, [show]);
 
-  const canSearchDatasets = items.some((item) => item.id === "datasets");
+  const canSearchData = items.some((item) => item.id === "data");
 
   const palette = (
     <>
@@ -76,7 +76,7 @@ export function useCommandPalette({
           items={items}
           pages={pages}
           actions={actions}
-          datasetsHref={canSearchDatasets ? workspaceHref(workspaceSlug, "/datasets") : undefined}
+          dataHref={canSearchData ? workspaceHref(workspaceSlug, "/data") : undefined}
         />
       ) : null}
       {failed ? (

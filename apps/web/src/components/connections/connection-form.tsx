@@ -243,7 +243,7 @@ export function ConnectionForm({
           router.push(
             typeof id === "string"
               ? `/w/${encodeURIComponent(slug)}/connections/${encodeURIComponent(id)}`
-              : `/w/${encodeURIComponent(slug)}/connections`,
+              : `/w/${encodeURIComponent(slug)}/data`,
           );
           router.refresh();
         }

@@ -142,6 +142,7 @@ export async function datasetCreate(
     name: string;
     description?: string | null | undefined;
     folder?: string | null | undefined;
+    query?: string | undefined;
   },
 ): Promise<DatasetSummaryDto> {
   const created = await createDataset(deps, ctx.actor, {
@@ -150,6 +151,7 @@ export async function datasetCreate(
     name: input.name,
     description: input.description ?? null,
     folder: input.folder ?? null,
+    ...(input.query === undefined ? {} : { query: input.query }),
   });
   return summaryDto(created);
 }

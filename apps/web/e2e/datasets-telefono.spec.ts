@@ -2,11 +2,12 @@ import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
 import { borrarFuente, cambiarFuente, conectarFuente, crearFuente } from "./fuente";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
+import { chooseColumn, openPanel, publish, wayTo } from "./table";
 
 /**
- * On a phone (390×844), the dataset editor must not widen the page: neither the editor, nor
- * Versions, nor the column change notice nor the Columns tab. The tab bar scrolls inside its own
- * box.
+ * On a phone (390×844), the screen of a table must not widen the page: neither its rows,
+ * nor its history, nor the column change notice nor a chosen column. The line over the rows scrolls
+ * inside its own box.
  *
  * The source brings a column with a long name without spaces, like those of many warehouses, and
  * the connection has just as long a name: a name like that does not break on its own and, if the
@@ -16,8 +17,6 @@ const FUENTE = { nombre: "recorrido_telefono", clave: "clave-inventada-de-telefo
 const COLUMNA_LARGA = "monto_total_facturado_en_el_periodo_sin_descuentos_ni_impuestos";
 const CONEXION_LARGA = "bodega_de_ventas_consolidadas_de_todas_las_regiones_y_canales";
 const PARAMETRO_LARGO = "parametro_de_cuarenta_caracteres_sin_esp";
-/** What is waited for an animated scroll of the bar to finish before measuring it. */
-const ESPERA_DE_LA_BARRA_MS = 500;
 
 test.use({ viewport: { width: 390, height: 844 } });
 
@@ -49,28 +48,7 @@ async function sinDesbordeHorizontal(page: Page, pantalla: string): Promise<void
   ).toBeLessThanOrEqual(medidas.ventana);
 }
 
-/** The tab is wholly inside the window, widthwise, without the page having moved. */
-async function pestanaALaVista(page: Page, nombre: string): Promise<void> {
-  const pestana = page.getByRole("tab", { name: nombre, exact: true });
-  await expect(async () => {
-    const medidas = await pestana.evaluate((el) => {
-      const caja = el.getBoundingClientRect();
-      return {
-        izquierda: caja.left,
-        derecha: caja.right,
-        ventana: window.innerWidth,
-        pagina: window.scrollX,
-      };
-    });
-    expect(medidas.pagina, `${nombre}: la página se desplazó a lo ancho`).toBe(0);
-    expect(medidas.izquierda, `${nombre}: cortada por la izquierda`).toBeGreaterThanOrEqual(0);
-    expect(medidas.derecha, `${nombre}: cortada por la derecha`).toBeLessThanOrEqual(
-      medidas.ventana,
-    );
-  }).toPass({ timeout: 5_000 });
-}
-
-test("teléfono (390 px): el editor de datasets, versiones, aviso de cambio y columnas caben en la pantalla", async ({
+test("teléfono (390 px): una tabla, su historia, el aviso de cambio y una columna caben en la pantalla", async ({
   page,
 }) => {
   await completarPrimerArranque(page);
@@ -81,80 +59,42 @@ test("teléfono (390 px): el editor de datasets, versiones, aviso de cambio y co
   await page.getByRole("button", { name: "Crear y abrir el editor" }).click();
   await page.waitForURL(/\/datasets\/[0-9a-f-]+$/);
 
-  // 1. The just-opened editor does not exceed the window width.
+  // 1. The just-opened table does not exceed the window width.
   await expect(page.getByRole("heading", { name: "Ventas en teléfono" })).toBeVisible();
-  await expect(page.getByText(CONEXION_LARGA, { exact: true })).toBeVisible();
-  await sinDesbordeHorizontal(page, "editor inicial");
+  await sinDesbordeHorizontal(page, "tabla recién creada");
 
-  // The tab bar scrolls inside its own box, without pushing the page.
-  const barra = await page
-    .getByRole("tablist", { name: "Secciones del dataset" })
-    .evaluate((el) => {
-      const caja = el.scrollWidth > el.clientWidth ? el : el.parentElement;
-      if (!caja) return null;
-      return {
-        scrollWidth: caja.scrollWidth,
-        clientWidth: caja.clientWidth,
-        ventana: window.innerWidth,
-        overflowX: getComputedStyle(caja).overflowX,
-      };
-    });
-  expect(barra).not.toBeNull();
-  expect(barra?.overflowX).toBe("auto");
-  expect(barra?.clientWidth ?? 0).toBeLessThanOrEqual(barra?.ventana ?? 0);
-  expect(barra?.scrollWidth ?? 0).toBeGreaterThan(barra?.clientWidth ?? 0);
+  // The line over the rows scrolls inside its own box, without pushing the page.
+  const frase = page.getByRole("region", { name: "De dónde sale esta tabla" });
+  await expect(frase).toBeVisible();
+  const ultimo = wayTo(page, "values");
+  await ultimo.evaluate((element) => element.scrollIntoView({ inline: "center" }));
+  await expect(ultimo).toBeInViewport({ ratio: 1 });
+  await sinDesbordeHorizontal(page, "frase de la tabla");
 
-  // The last tab does not fit on opening: on choosing it, it is left wholly in view and the page
-  // does not move.
-  await page.getByRole("tab", { name: "Datos", exact: true }).click();
-  await pestanaALaVista(page, "Datos");
-  await sinDesbordeHorizontal(page, "pestaña Datos");
-
-  // With the keyboard: the arrows wrap around, and the tab that receives focus is left wholly in
-  // view. If the arrow also scrolled the bar, that movement would arrive animated and after the
-  // event: that is why one waits before measuring, to see the bar already still.
-  await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("tab", { name: "Resultados", exact: true })).toBeFocused();
-  await expect(page.getByRole("tab", { name: "Resultados", exact: true })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
-  await page.waitForTimeout(ESPERA_DE_LA_BARRA_MS);
-  await pestanaALaVista(page, "Resultados");
-  await page.keyboard.press("ArrowLeft");
-  await expect(page.getByRole("tab", { name: "Datos", exact: true })).toBeFocused();
-  await page.waitForTimeout(ESPERA_DE_LA_BARRA_MS);
-  await pestanaALaVista(page, "Datos");
-
-  // Run the query to fill Results and measure the columns.
+  // Run the query: its rows are seen under it.
   await consulta(page).click();
   await page.keyboard.insertText("select * from ventas");
   const ejecutar = page.getByRole("button", { name: "Ejecutar", exact: true });
   await ejecutar.click();
   await expect(page.getByText("2 filas", { exact: true })).toBeVisible();
-  await sinDesbordeHorizontal(page, "editor con resultados");
+  await sinDesbordeHorizontal(page, "tabla con filas");
 
-  // Running goes to Results from the last tab: the chosen one is left in view again.
-  await pestanaALaVista(page, "Resultados");
+  // 2. The long-named column, chosen.
+  const columna = await chooseColumn(page, COLUMNA_LARGA);
+  await expect(columna.getByLabel(`Nombre de ${COLUMNA_LARGA}`)).toBeVisible();
+  await sinDesbordeHorizontal(page, "una columna elegida");
 
-  // 2. Columns tab, with the long-named column.
-  await page.getByRole("tab", { name: "Columnas" }).click();
-  await expect(page.locator("#column-0-role")).toBeVisible();
-  await expect(page.getByText(COLUMNA_LARGA, { exact: true })).toBeVisible();
-  await sinDesbordeHorizontal(page, "pestaña Columnas");
-
-  // Save and publish version 1 to test Versions and the column change notice.
-  await page.getByRole("button", { name: "Guardar versión" }).click();
-  const formulario = page.getByRole("form", { name: "Guardar una versión" });
-  await formulario.getByLabel("Publicarla ahora").check();
-  await formulario.getByRole("button", { name: "Guardar versión" }).click();
+  // Publish version 1 to test the history and the column change notice.
+  await publish(page);
   await expect(aviso(page, "Ahora los lectores ven la versión 1.")).toBeVisible();
+  await sinDesbordeHorizontal(page, "tabla publicada");
 
-  // 3. Versions tab.
-  await page.getByRole("tab", { name: "Versiones" }).click();
-  const versiones = page.getByRole("list", { name: "Versiones del dataset" });
+  // 3. Its versions.
+  const historia = await openPanel(page, "history");
+  const versiones = page.getByRole("list", { name: "Versiones de la tabla" });
   await expect(versiones.getByRole("listitem")).toHaveCount(1);
-  await sinDesbordeHorizontal(page, "pestaña Versiones");
+  await sinDesbordeHorizontal(page, "historia");
+  await historia.getByRole("button", { name: "Cerrar" }).click();
 
   // 4. Column change notice after changing the source and running the published version. The notice
   //    names the long column, the one that went and the one that arrived.
@@ -169,38 +109,27 @@ test("teléfono (390 px): el editor de datasets, versiones, aviso de cambio y co
   await expect(page.getByTestId("schema-change")).toContainText(COLUMNA_LARGA);
   await sinDesbordeHorizontal(page, "aviso de cambio de columnas");
 
-  // Check Columns and Versions again with the change notice visible.
-  await page.getByRole("tab", { name: "Columnas" }).click();
-  await expect(page.locator("#column-0-role")).toBeVisible();
-  await sinDesbordeHorizontal(page, "pestaña Columnas con aviso");
-
-  await page.getByRole("tab", { name: "Versiones" }).click();
-  await expect(versiones.getByRole("listitem")).toHaveCount(1);
-  await sinDesbordeHorizontal(page, "pestaña Versiones con aviso");
-
   // The version comparison also names the columns: the draft is measured against the changed source
   // and compared with what is published.
   await page.getByLabel("Qué ejecutar").selectOption("draft");
   await ejecutar.click();
-  await expect(page.getByRole("tab", { name: "Resultados", exact: true })).toHaveAttribute(
-    "aria-selected",
-    "true",
+  await expect(ejecutar).toBeEnabled();
+  await openPanel(page, "history");
+  await historia.getByRole("button", { name: "Comparar", exact: true }).click();
+  await expect(historia.getByRole("listitem").filter({ hasText: COLUMNA_LARGA })).not.toHaveCount(
+    0,
   );
-  await page.getByRole("tab", { name: "Versiones" }).click();
-  await page.getByRole("button", { name: "Comparar", exact: true }).click();
-  await expect(
-    page.getByRole("tabpanel").getByRole("listitem").filter({ hasText: COLUMNA_LARGA }),
-  ).not.toHaveCount(0);
   await sinDesbordeHorizontal(page, "comparación de versiones");
+  await historia.getByRole("button", { name: "Cerrar" }).click();
 
-  // 5. Parameters tab with an undeclared parameter of 40 characters (the cap).
+  // 5. The values with an undeclared one of 40 characters (the cap).
   await consulta(page).click();
   await page.keyboard.insertText(` where region = {{${PARAMETRO_LARGO}}}`);
-  await page.getByRole("tab", { name: "Parámetros", exact: true }).click();
+  await openPanel(page, "values");
   await expect(
     page.getByRole("button", { name: `Declarar ${PARAMETRO_LARGO}`, exact: true }),
   ).toBeVisible();
-  await sinDesbordeHorizontal(page, "pestaña Parámetros con parámetro largo");
+  await sinDesbordeHorizontal(page, "valores con uno de nombre largo");
 });
 
 test("teléfono (390 px): el contorno de foco de las secciones de Ajustes no queda recortado", async ({

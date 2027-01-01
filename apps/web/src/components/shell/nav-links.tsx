@@ -1,19 +1,16 @@
 "use client";
 
 import type { PageIcon } from "@mixto/core";
-import { Database, type LucideIcon } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import type { ComponentType, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { PageTile } from "@/components/page-tile";
-import { createComponentLoader } from "@/lib/component-loader";
-import { isActive, isPhoneActive, type NavItem, phoneNav } from "@/lib/nav";
+import { isActive, isPhoneActive, type NavItem } from "@/lib/nav";
 import { pageHref } from "@/lib/page-href";
 import { NAV_ICONS } from "./icons";
-import { LazyMenu, type MenuTriggerProps } from "./lazy-menu";
 import { type LabelMode, labelClass } from "./menu-parts";
-import type { SectionsMenuPanelProps } from "./shell-menus";
 
 export interface ShellPage {
   slug: string;
@@ -26,12 +23,10 @@ export interface ShellPage {
 }
 
 /** Which part of the sidebar each section goes in. */
-const GROUP_OF: Record<NavItem["id"], "main" | "data" | "bottom"> = {
+const GROUP_OF: Record<NavItem["id"], "main" | "bottom"> = {
   home: "main",
   pages: "main",
-  connections: "data",
-  datasets: "data",
-  models: "data",
+  data: "main",
   settings: "bottom",
 };
 
@@ -138,7 +133,6 @@ export function SideNav({
     items.filter((item) => GROUP_OF[item.id] === group);
   const links = (list: NavItem[]) =>
     list.map((item) => <SectionLink key={item.id} item={item} labels={labels} />);
-  const data = of("data");
   const bottom = of("bottom");
   // With favorites, the bar lists those; with none, the pages as they come (ADR 0299).
   const favorites = pages.filter((page) => page.favorite === true);
@@ -147,11 +141,6 @@ export function SideNav({
     <nav aria-label={t("mainNav")} className="flex min-h-0 flex-1 flex-col">
       <div className="flex-1 overflow-y-auto px-2 py-1">
         <ul className="flex flex-col gap-0.5">{links(of("main"))}</ul>
-        {data.length === 0 ? null : (
-          <Group title={t("groups.data")} labels={labels}>
-            {links(data)}
-          </Group>
-        )}
         {listed.length === 0 ? null : (
           <Group
             title={t(favorites.length > 0 ? "groups.favorites" : "groups.pages")}
@@ -181,12 +170,7 @@ export function SideNav({
   );
 }
 
-const panels = createComponentLoader<
-  ComponentType<SectionsMenuPanelProps & { trigger: MenuTriggerProps }>
->({ "sections-menu": async () => (await import("./shell-menus")).SectionsMenuPanel });
-const loadSections = () => panels.load("sections-menu");
-
-/** A place of the bottom bar, link or menu button: icon over a short text, 44 px or more. */
+/** A place of the bottom bar: icon over a short text, 44 px or more. */
 function placeClass(active: boolean): string {
   return `flex flex-1 flex-col items-center justify-center gap-1 text-caption ${
     active ? "text-primary font-emphasis" : "text-muted-foreground"
@@ -202,44 +186,26 @@ function Place({ icon: Icon, label }: { icon: LucideIcon; label: string }) {
   );
 }
 
-/** The bottom bar of the phone: the places of `phoneNav`. */
+/**
+ * The bottom bar of the phone: one place for each section, which are four at most (ADR 0296). Those
+ * the person may not see leave no place behind.
+ */
 export function BottomNavLinks({ items }: { items: NavItem[] }) {
   const t = useTranslations("nav");
-  const shell = useTranslations("shell");
   const pathname = usePathname();
   return (
     <ul className="flex h-full items-stretch justify-around">
-      {phoneNav(items).map((entry) => {
-        if (entry.kind === "link") {
-          const { item } = entry;
-          const active = isPhoneActive(item, pathname);
-          return (
-            <li key={item.id} className="flex flex-1">
-              <Link
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                className={placeClass(active)}
-              >
-                <Place icon={NAV_ICONS[item.icon]} label={t(item.label)} />
-              </Link>
-            </li>
-          );
-        }
-        const label = shell("groups.data");
-        const active = entry.items.some((item) => isActive(item, pathname));
+      {items.map((item) => {
+        const active = isPhoneActive(item, pathname);
         return (
-          <li key={entry.id} className="flex flex-1">
-            <LazyMenu
-              load={loadSections}
-              className="relative flex flex-1"
-              panelProps={{ items: entry.items }}
-              noticePosition="right-0 bottom-full mb-2"
-              trigger={{
-                "aria-label": label,
-                className: placeClass(active),
-                children: <Place icon={Database} label={label} />,
-              }}
-            />
+          <li key={item.id} className="flex flex-1">
+            <Link
+              href={item.href}
+              aria-current={active ? "page" : undefined}
+              className={placeClass(active)}
+            >
+              <Place icon={NAV_ICONS[item.icon]} label={t(item.label)} />
+            </Link>
           </li>
         );
       })}

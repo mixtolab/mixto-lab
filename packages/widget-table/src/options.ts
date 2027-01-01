@@ -46,7 +46,9 @@ export const DISPLAYS_V5 = [...DISPLAYS_V3, "tile", "avatar"] as const;
  * Since version 6 (ADR 0311): `glyph` and `square`, a name with its drawing or only its color; and
  * `balance`, the row over time as small columns, up or down from zero.
  */
-export const DISPLAYS = [...DISPLAYS_V5, "glyph", "square", "balance"] as const;
+export const DISPLAYS_V6 = [...DISPLAYS_V5, "glyph", "square", "balance"] as const;
+/** Since version 8 (ADR 0399): `plain`, only the value, also in the column that would carry a bar. */
+export const DISPLAYS = [...DISPLAYS_V6, "plain"] as const;
 export type Display = (typeof DISPLAYS)[number];
 
 /** The tone of a status: the theme's status ones, or none. */
@@ -102,6 +104,22 @@ export type PhoneMode = (typeof PHONE_MODES)[number];
 export const LOOKS = ["lines", "plain"] as const;
 export type TableLook = (typeof LOOKS)[number];
 
+/** How wide a column is. `auto`: what its longest value asks for. */
+export const WIDTHS = ["auto", "narrow", "medium", "wide"] as const;
+export type Width = (typeof WIDTHS)[number];
+
+/** How much room each row has. `auto`: that of the look of the table. */
+export const ROW_SPACES = ["auto", "tight", "loose"] as const;
+export type RowSpace = (typeof ROW_SPACES)[number];
+
+/** Which way the rows go when the page opens. */
+export const DIRECTIONS = ["ascending", "descending"] as const;
+export type Direction = (typeof DIRECTIONS)[number];
+
+/** Where the total goes: under the rows, or over them. */
+export const TOTALS_PLACES = ["end", "start"] as const;
+export type TotalsPlace = (typeof TOTALS_PLACES)[number];
+
 /** Cap of the views of a table. */
 export const MAX_VIEWS = 5;
 /** How far the bar of a progress may go: this many times its goal. */
@@ -132,7 +150,7 @@ export interface Mark {
   readonly icon: MarkIcon;
 }
 
-/** What the person adjusts of a column. They go in the order of the `columns` slot. */
+/** What the person sets of a column. They go in the order of the `columns` slot. */
 export interface ColumnOptions {
   /** Its name. Empty: that of its field. */
   readonly label: string;
@@ -170,6 +188,9 @@ export interface ColumnOptions {
    * went over, and a mark where the goal is. `null`: up to the goal.
    */
   readonly upTo: number | null;
+  readonly width: Width;
+  /** Its total is written in the row of totals, and its subtotal in that of each group. */
+  readonly total: boolean;
 }
 
 export const DEFAULT_COLUMN: ColumnOptions = {
@@ -189,6 +210,8 @@ export const DEFAULT_COLUMN: ColumnOptions = {
   signed: false,
   toneBy: null,
   upTo: null,
+  width: "auto",
+  total: true,
 };
 
 export interface TableOptions {
@@ -209,6 +232,17 @@ export interface TableOptions {
   readonly sortable: boolean;
   /** The totals row, if the page brings the additional `totals` shape. */
   readonly showTotals: boolean;
+  readonly totalsPlace: TotalsPlace;
+  /** What the total is called. Empty: «Total», and which one it is while something is filtered. */
+  readonly totalsName: string;
+  /** The column the rows start sorted by (its place). `null`: as they arrive. */
+  readonly sortBy: number | null;
+  readonly sortDirection: Direction;
+  readonly rowSpace: RowSpace;
+  /** One row yes and one no carry a tint. */
+  readonly striped: boolean;
+  /** The name of a group says how many rows it has. */
+  readonly groupCount: boolean;
   /** Each column's name carries the icon of what it holds. */
   readonly headerIcons: boolean;
   /** The sparklines of the rows curve between their points. */
@@ -246,6 +280,13 @@ export const DEFAULT_OPTIONS: TableOptions = {
   pinFirst: true,
   sortable: true,
   showTotals: true,
+  totalsPlace: "end",
+  totalsName: "",
+  sortBy: null,
+  sortDirection: "descending",
+  rowSpace: "auto",
+  striped: false,
+  groupCount: true,
   headerIcons: true,
   smooth: true,
   chooseColumns: true,
@@ -289,7 +330,8 @@ function readView(given: unknown): TableView | null {
 }
 
 function readMark(given: unknown): Mark | null {
-  const value = option(given, "value");
+  // Left out, it is the one of what is missing.
+  const value = option(given, "value") ?? "";
   if (typeof value !== "string" || value.length > MAX_MARK_LENGTH) return null;
   return {
     value,
@@ -324,6 +366,8 @@ function readColumn(given: unknown): ColumnOptions {
     signed: flag(option(given, "signed"), DEFAULT_COLUMN.signed),
     toneBy: whole(option(given, "toneBy"), 0, MAX_COLUMNS - 1),
     upTo: typeof upTo === "number" && upTo >= 1 && upTo <= MAX_UP_TO ? upTo : null,
+    width: choice(WIDTHS, option(given, "width"), DEFAULT_COLUMN.width),
+    total: flag(option(given, "total"), DEFAULT_COLUMN.total),
   };
 }
 
@@ -352,6 +396,17 @@ export function readOptions(options: unknown): TableOptions {
     pinFirst: flag(option(options, "pinFirst"), DEFAULT_OPTIONS.pinFirst),
     sortable: flag(option(options, "sortable"), DEFAULT_OPTIONS.sortable),
     showTotals: flag(option(options, "showTotals"), DEFAULT_OPTIONS.showTotals),
+    totalsPlace: choice(TOTALS_PLACES, option(options, "totalsPlace"), DEFAULT_OPTIONS.totalsPlace),
+    totalsName: text(option(options, "totalsName"), DEFAULT_OPTIONS.totalsName),
+    sortBy: whole(option(options, "sortBy"), 0, MAX_COLUMNS - 1),
+    sortDirection: choice(
+      DIRECTIONS,
+      option(options, "sortDirection"),
+      DEFAULT_OPTIONS.sortDirection,
+    ),
+    rowSpace: choice(ROW_SPACES, option(options, "rowSpace"), DEFAULT_OPTIONS.rowSpace),
+    striped: flag(option(options, "striped"), DEFAULT_OPTIONS.striped),
+    groupCount: flag(option(options, "groupCount"), DEFAULT_OPTIONS.groupCount),
     headerIcons: flag(option(options, "headerIcons"), DEFAULT_OPTIONS.headerIcons),
     smooth: flag(option(options, "smooth"), DEFAULT_OPTIONS.smooth),
     chooseColumns: flag(option(options, "chooseColumns"), DEFAULT_OPTIONS.chooseColumns),

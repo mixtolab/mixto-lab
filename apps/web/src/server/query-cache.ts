@@ -336,16 +336,17 @@ async function readEpoch(cache: Cache, name: string): Promise<string> {
  */
 export async function readEpochs(
   cache: Cache,
-  target: { workspaceId: string; connectionId: string; datasetId: string },
+  /** `connectionId`: `null` in a dataset that is made from others, which is of no connection. */
+  target: { workspaceId: string; connectionId: string | null; datasetId: string },
   operationMs: number = CACHE_OPERATION_MS,
 ): Promise<Epochs> {
   const timed = createDeadlineCache(cache, operationMs);
+  const { connectionId } = target;
   const [all, conn, ds] = await Promise.all([
     readEpoch(timed, epochName(target.workspaceId, { kind: "all" })),
-    readEpoch(
-      timed,
-      epochName(target.workspaceId, { kind: "connection", connectionId: target.connectionId }),
-    ),
+    connectionId === null
+      ? ""
+      : readEpoch(timed, epochName(target.workspaceId, { kind: "connection", connectionId })),
     readEpoch(
       timed,
       epochName(target.workspaceId, { kind: "dataset", datasetId: target.datasetId }),

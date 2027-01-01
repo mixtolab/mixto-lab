@@ -4,15 +4,18 @@
  * go on being edited; whoever decides whether it is valid is the server validation.
  */
 
-import {
-  type DatasetColumnType,
-  FIELD_AGGREGATIONS,
-  PAGE_GRID_COLUMNS,
-  type PageVariableType,
-  pageDocument,
-} from "@mixto/core";
+import { type DatasetColumnType, PAGE_GRID_COLUMNS, type PageVariableType } from "@mixto/core";
 import type { WrittenNumbers } from "@mixto/core/format";
-import { isRecord, nameFrom } from "./document";
+import {
+  type Aggregation,
+  aggregationsFor,
+  type EditorColumn,
+  isDate,
+  isDeclaredMeasure,
+  isNumeric,
+  usualCalculation,
+} from "./column-use";
+import { isRecord, nameFrom, toCurrentVersion } from "./document";
 import { connectAdded, type FilterCatalog, filtersColumn, parameterDefault } from "./filters";
 import type {
   DocumentObject,
@@ -27,7 +30,8 @@ import { type ModelChoice, modelDataFor } from "./model-widget";
 import { withAsked } from "./option-shapes";
 import { starterOptions } from "./starter";
 
-export type Aggregation = (typeof FIELD_AGGREGATIONS)[number];
+export type { Aggregation, EditorColumn };
+export { aggregationsFor };
 
 /** The value of an option asked on adding. */
 export type AskedValue = string | boolean;
@@ -86,53 +90,17 @@ export function periodParameters(dataset: EditorDataset): readonly EditorParamet
 
 /** The columns by which something can be followed over time: dates without time. */
 export function trendColumns(dataset: EditorDataset) {
-  return dataset.columns.filter((column) => column.type === "date");
+  return dataset.columns.filter((column) => column.type === "date" && column.hidden !== true);
 }
 
-const NUMERIC: readonly DatasetColumnType[] = ["integer", "decimal", "float"];
-
-/** The aggregations offered for a column in a slot; `null` is "group by it". */
-export function aggregationsFor(
-  slot: Pick<EditorSlot, "roles">,
-  type: DatasetColumnType,
-): readonly (Aggregation | null)[] {
-  const out: (Aggregation | null)[] = [];
-  const numeric = NUMERIC.includes(type);
-  if (slot.roles.includes("measure")) {
-    out.push(
-      ...FIELD_AGGREGATIONS.filter((agg) => numeric || agg === "count" || agg === "count_distinct"),
-    );
-  }
-  if (slot.roles.includes("dimension")) {
-    // A number is proposed summed first; the rest, as a grouping first.
-    if (numeric) out.push(null);
-    else out.unshift(null);
-  }
-  return out;
-}
+/** Whether a slot accepts a column. One kept from everyone draws nothing, so none does. */
+export const fitsSlot = (slot: EditorSlot, column: EditorColumn): boolean =>
+  column.hidden !== true && aggregationsFor(slot, column.type).length > 0;
 
 /** The dataset columns a slot accepts. */
 export function columnsFor(slot: EditorSlot, dataset: EditorDataset) {
-  return dataset.columns.filter(
-    (c) => slot.types.includes(c.type) && aggregationsFor(slot, c.type).length > 0,
-  );
+  return dataset.columns.filter((column) => fitsSlot(slot, column));
 }
-
-type EditorColumn = EditorDataset["columns"][number];
-
-/**
- * Whether the dataset says the column can be added up (ADR 0326). A whole number with nothing
- * declared may just as well identify rows, so it is not taken for a measure: its role is `measure`
- * only because every number starts with it. A number shown without separators is a year or a code.
- */
-function isDeclaredMeasure(column: EditorColumn): boolean {
-  if (!NUMERIC.includes(column.type)) return false;
-  const { role, format = null, decimals = null, unit = null } = column;
-  if (role === "dimension" || format === "plain") return false;
-  return column.type !== "integer" || format !== null || decimals !== null || unit !== null;
-}
-
-const isDate = (column: EditorColumn) => column.type === "date" || column.type === "datetime";
 
 /**
  * The same columns, with the date a period of the dataset moves (ADR 0176) before its other dates: two
@@ -151,14 +119,11 @@ function movedDatesFirst(columns: readonly EditorColumn[], dataset: EditorDatase
 /** The columns that can be proposed for a slot without asking, the preferred first. */
 function proposable(slot: EditorSlot, dataset: EditorDataset): readonly EditorColumn[] {
   const columns = movedDatesFirst(columnsFor(slot, dataset), dataset);
-  const categories = columns.filter((c) => !NUMERIC.includes(c.type));
+  const categories = columns.filter((c) => !isNumeric(c));
   const measures = columns.filter(isDeclaredMeasure);
   if (!slot.roles.includes("measure")) {
     // A number groups only if the dataset says it is a dimension, and after what is not a number.
-    return [
-      ...categories,
-      ...columns.filter((c) => NUMERIC.includes(c.type) && c.role === "dimension"),
-    ];
+    return [...categories, ...columns.filter((c) => isNumeric(c) && c.role === "dimension")];
   }
   if (!slot.roles.includes("dimension")) return measures;
   return columns.filter((c) => categories.includes(c) || measures.includes(c));
@@ -182,7 +147,11 @@ export function nextPick(
 export function pickOf(slot: EditorSlot, column: EditorColumn): FieldPick {
   const options = aggregationsFor(slot, column.type);
   const group = options.includes(null) && !isDeclaredMeasure(column);
-  return { column: column.name, agg: group ? null : (options[0] ?? null) };
+  const usual = usualCalculation(column);
+  return {
+    column: column.name,
+    agg: group ? null : options.includes(usual) ? usual : (options[0] ?? null),
+  };
 }
 
 /**
@@ -331,7 +300,7 @@ function layoutFor(
 /**
  * The alias of a dataset or a model on the page: the one it already has, or a new one by its name.
  */
-function aliasOf(
+export function aliasOf(
   declared: Record<string, unknown>,
   source: Pick<EditorDataset | EditorModel, "id" | "name">,
   fallback: string,
@@ -669,7 +638,7 @@ function compareFor(type: EditorWidgetType, choice: WidgetChoice) {
  * the total would be the same row, and with the rows as they are there is no way to know what can
  * be summed.
  */
-function totalsFor(
+export function totalsFor(
   type: EditorWidgetType,
   slots: Readonly<Record<string, readonly string[]>>,
   measures: readonly { name: string; agg: Aggregation; field: string }[],
@@ -688,7 +657,7 @@ function totalsFor(
 }
 
 /** The shape that follows the chosen measures over time, by the date column that was asked. */
-function trendFor(
+export function trendFor(
   type: EditorWidgetType,
   choice: WidgetChoice,
   slots: Readonly<Record<string, readonly string[]>>,
@@ -843,9 +812,8 @@ export function addWidget(
   next.datasets = datasets;
   if (modelData !== null || filtersBy !== null) {
     next.models = models;
-    // Asking a model or saying what a control filters belong to today's version; an earlier page is
-    // already one of it.
-    next.schemaVersion = pageDocument.currentVersion;
+    // Asking a model or saying what a control filters belong to today's version.
+    toCurrentVersion(next);
   }
   next.variables = variables;
   next.widgets = clearingAll(widgets, types);

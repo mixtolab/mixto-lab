@@ -722,6 +722,26 @@ export function accessibleRows(
   };
 }
 
+/**
+ * The rows that meet `filters`, whoever they belong to: the row policies of whoever asks stay for
+ * whoever reads them. A column that reaches them empty or hidden does not choose rows.
+ */
+export function rowsThatMeet(
+  source: CompiledQuery,
+  dialect: SqlDialect,
+  access: AccessDecision | null,
+  filters: readonly SourceCondition[],
+): CompiledQuery {
+  const writer = new Writer(
+    dialect,
+    { masked: new Set(access?.masked ?? []), hidden: new Set(access?.hidden ?? []) },
+    source.params,
+  );
+  const conditions = filters.map((node) => writer.condition(node));
+  if (conditions.length === 0) return source;
+  return { sql: rowsWhere(source, dialect, conditions.join(" AND ")), params: writer.values };
+}
+
 // ── The row policy in the first read ──────────────────────────────────────────
 
 /** The dataset query with the row policies of whoever asks placed at the source. */

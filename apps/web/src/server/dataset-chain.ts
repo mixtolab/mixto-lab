@@ -84,7 +84,7 @@ export interface PublishedQuery {
 /**
  * The dialect the query is written in: that of its connector or, if it copies rows, that of the store.
  */
-function dialectOf(deps: ChainDeps, connectorId: string | null): SqlDialect | null {
+export function dialectOf(deps: ChainDeps, connectorId: string | null): SqlDialect | null {
   if (connectorId === null) return deps.store?.dialect ?? null;
   const manifest = deps.registry.get(connectorId)?.manifest;
   if (manifest === undefined) return null;

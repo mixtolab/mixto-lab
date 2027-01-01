@@ -1,9 +1,11 @@
 import { connection } from "@mixto/db";
 import { eq } from "drizzle-orm";
+import es from "../messages/es.json" with { type: "json" };
 import { resetInstallation, withDatabase } from "./db";
 import { expect, test } from "./fixtures";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
 
+// The list of sources lives in the one place for data (ADR 0367): this address leads there.
 const LISTA = `/w/${ESPACIO.direccion}/connections`;
 
 test.beforeEach(async () => {
@@ -38,5 +40,5 @@ test("una conexión cuyo borrado no terminó se ve, dice por qué y se reintenta
     .getByRole("button", { name: "Reintentar la eliminación de «Cifras inventadas»" })
     .click();
   await expect(panel).toHaveCount(0);
-  await expect(page.getByText("Todavía no hay conexiones.")).toBeVisible();
+  await expect(page.getByText(es.data.noSources)).toBeVisible();
 });

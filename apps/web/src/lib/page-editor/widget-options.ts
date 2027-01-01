@@ -29,6 +29,7 @@ export function worthOf(
   const placed = [
     ...(panel?.sections.flatMap(({ options }) => options) ?? []),
     ...(panel?.compare ?? []),
+    ...(panel?.series.flatMap(({ options }) => options) ?? []),
   ];
   const control = placed.find((one) => one.option === name)?.control;
   const factory = control === undefined || !("fallback" in control) ? undefined : control.fallback;
@@ -36,4 +37,24 @@ export function worthOf(
   if (each === undefined) return worth;
   const own = control?.kind === "items" ? control.fields[key]?.fallback : undefined;
   return list(worth).map((one) => record(one)[key] ?? own);
+}
+
+/** Whether it is compared with another period. */
+export const isCompared = (widget: Dict | null): boolean =>
+  record(widget?.data).compare !== undefined;
+
+/**
+ * Whether the widget brings that additional shape, or its panel can ask for it. One made from a model
+ * can do neither: the question to a model has no additional shapes.
+ */
+export function canBring(
+  widget: Dict | null,
+  panel: EditorPanel | null | undefined,
+  shape: string,
+): boolean {
+  if (!isRecord(widget?.data)) return false;
+  return (
+    Object.hasOwn(record(widget.data.extra), shape) ||
+    (panel?.asks ?? []).some(({ extra }) => extra === shape)
+  );
 }

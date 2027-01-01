@@ -1,19 +1,23 @@
 /**
- * A page that uses the metrics of a model (task 6 of F5a, ADR 0246): they are chosen in the
- * editor's gallery, without writing code, and the published page shows the model's figures.
+ * A page that uses the metrics of a model (task 6 of F5a, ADR 0246): they are chosen in the gallery
+ * and in the list of data of the editor, without writing code, and the published page shows the
+ * model's figures.
  */
 import es from "../messages/es.json" with { type: "json" };
 import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
 import { borrarFuente } from "./fuente";
-import { completarPrimerArranque, ESPACIO, elegirOpcion } from "./helpers";
-import { armarModelo, MODELO, publicarVentas } from "./modelos";
+import { completarPrimerArranque, ESPACIO } from "./helpers";
+import { armarModelo, MODELO, mapa, publicarModelo, publicarVentas } from "./modelos";
+import { datum, drawnPage, openTool } from "./page-editor";
 
 test.use({ viewport: { width: 1280, height: 900 } });
 
 const FUENTE = { nombre: "recorrido_pagina_modelo", clave: "clave-inventada-de-pagina-7713" };
 const RAIZ = `/w/${ESPACIO.direccion}`;
 const PAGINA = "Cifras por tienda";
+/** What a chart made by touching calls itself. */
+const DETALLE = "Venta por tienda";
 
 test.afterAll(async () => {
   await borrarFuente(FUENTE);
@@ -23,20 +27,17 @@ test.beforeEach(async () => {
   await resetInstallation();
 });
 
-/** Adds the «Tienda» breakdown to the already built model and publishes it again. */
-async function agregarCorte(page: Page): Promise<void> {
-  await page.getByRole("tab", { name: es.models.editor.tabCuts, exact: true }).click();
-  await elegirOpcion(page.getByLabel(es.models.cuts.table, { exact: true }), "Ventas");
-  await elegirOpcion(page.getByLabel(es.models.cuts.column, { exact: true }), "tienda");
-  await page.getByLabel(es.models.cuts.label, { exact: true }).fill("Tienda");
-  await page.getByRole("button", { name: es.models.cuts.addButton, exact: true }).click();
-  await page.getByRole("button", { name: es.models.editor.publish, exact: true }).click();
-  const publicada = es.models.editor.publishedNow.replace("{number}", "2");
-  await expect(page.getByText(publicada)).toBeVisible();
+/** Gives its own name to what separates by store, and publishes the model again. */
+async function nombrarCorte(page: Page): Promise<void> {
+  await mapa(page).getByRole("button", { name: "tienda", exact: true }).click();
+  const nombre = es.models.map.cutName.replace("{name}", "tienda");
+  await page.getByRole("textbox", { name: nombre }).fill("Tienda");
+  await publicarModelo(page, 2);
 }
 
 /** Adds a gallery widget with what it proposes from the model. */
 async function agregarDelModelo(page: Page, tipo: string, titulo: string): Promise<void> {
+  await openTool(page, es.pages.strip.newChart);
   const agregar = es.pages.gallery.add.replace("{name}", tipo);
   await page.getByRole("button", { name: agregar, exact: true }).click();
   await page.getByRole("textbox", { name: es.pages.gallery.title }).fill(titulo);
@@ -48,11 +49,11 @@ async function agregarDelModelo(page: Page, tipo: string, titulo: string): Promi
   await expect(page.getByRole("status").filter({ hasText: aviso })).toBeVisible();
 }
 
-test("se arma una página con las métricas de un modelo y se publica", async ({ page }) => {
+test("se arma una página con las medidas de un modelo y se publica", async ({ page }) => {
   await completarPrimerArranque(page);
   await publicarVentas(page, FUENTE);
   await armarModelo(page);
-  await agregarCorte(page);
+  await nombrarCorte(page);
 
   await page.goto(`${RAIZ}/pages/new`);
   await page.getByRole("textbox", { name: es.pages.new.name }).fill(PAGINA);
@@ -60,7 +61,12 @@ test("se arma una página con las métricas de un modelo y se publica", async ({
   await expect(page.getByRole("heading", { level: 1, name: PAGINA })).toBeVisible();
 
   await agregarDelModelo(page, "Fila de indicadores", "Totales");
-  await agregarDelModelo(page, "Tabla", "Por tienda");
+  // The table is made from the list of data, by touching what separates it.
+  await datum(page, "Tienda").click();
+  await page.getByRole("button", { name: "Tabla", exact: true }).click();
+  await expect(drawnPage(page).getByRole("region", { name: DETALLE })).toBeVisible();
+  await page.getByRole("button", { name: es.pages.editor.save, exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: es.pages.editor.saved })).toBeVisible();
 
   await page.getByRole("button", { name: es.pages.editor.publish, exact: true }).click();
   await page.getByRole("link", { name: es.pages.editor.open }).click();
@@ -72,7 +78,7 @@ test("se arma una página con las métricas de un modelo y se publica", async ({
   const totales = page.getByRole("region", { name: "Totales" });
   await expect(totales).toContainText("Venta");
   await expect(totales).toContainText("450");
-  const detalle = page.getByRole("region", { name: "Por tienda" });
+  const detalle = page.getByRole("region", { name: DETALLE });
   await expect(detalle.getByRole("columnheader", { name: "Tienda" })).toBeVisible();
   await expect(detalle.getByRole("columnheader", { name: "Venta" })).toBeVisible();
   await expect(detalle.getByRole("row", { name: "Bahía 330" })).toBeVisible();

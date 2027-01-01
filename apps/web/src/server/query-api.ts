@@ -10,6 +10,7 @@ import {
 } from "@mixto/core";
 import { z } from "zod";
 import { dateSuggestionDto } from "@/lib/dataset-api";
+import { rowLooks } from "@/lib/dataset-table/looks-api";
 import type { QueryRunTarget } from "./query-run";
 
 const limit = z.number().int().min(1).optional();
@@ -50,7 +51,15 @@ const datasetFields = {
 
 /** Two bodies: a dataset (its draft or its published version) or a loose query. */
 export const runBodySchema = z.union([
-  z.strictObject({ ...datasetFields, confirmRead, skipDateReview: z.boolean().optional() }),
+  z.strictObject({
+    ...datasetFields,
+    confirmRead,
+    skipDateReview: z.boolean().optional(),
+    /** The screen opens with it: nobody asked to read the source (ADR 0359). */
+    unasked: z.boolean().optional(),
+    /** Only the rows that say this, looked for in all of them (ADR 0392). */
+    looks: rowLooks.optional(),
+  }),
   z.strictObject({ ...adHocFields, confirmRead }),
 ]);
 export type RunBody = z.output<typeof runBodySchema>;
@@ -121,6 +130,15 @@ export const runResultSchema = z.strictObject({
       late: z.boolean(),
     })
     .nullable(),
+});
+
+/**
+ * The same, for the screen that asked: whether some of its rows can be looked for in all of them
+ * and, when they were, how many there are, although not all of them came.
+ */
+export const runAnswerSchema = runResultSchema.extend({
+  findable: z.boolean(),
+  matching: z.number().nullable().optional(),
 });
 
 /** The state of a long query, with its result if it ended well. */

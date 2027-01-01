@@ -9,17 +9,18 @@ import {
   fieldsOf,
   firstPlace,
   heightOf,
-  makeRoomIn,
   modelChoiceOf,
   moveSeries,
   nextField,
+  placeItem,
   placeValue,
-  removeSeries,
+  removeField,
   setComparison,
   setField,
   setHeight,
   setModelField,
   setOption,
+  setPlaceItem,
   setPlaceValue,
   setTitle,
   widgetIn,
@@ -51,6 +52,14 @@ const VALUES: EditorSlot = {
   max: 6,
   roles: ["measure"],
   types: ["integer", "decimal"],
+  alongside: {
+    slots: ["projection"],
+    options: [
+      { option: "names", empty: "" },
+      { option: "colors", empty: "auto" },
+    ],
+    places: ["notes.*.series"],
+  },
 };
 const TYPE = {
   type: "lines",
@@ -271,7 +280,10 @@ describe("the fields of a dataset", () => {
   });
 
   it("another calculation takes the place of the one before, which is not asked for anymore", () => {
-    const next = setField(page(), "chart", "values", 1, { column: "temperature", agg: "avg" });
+    const next = setField(page(), "chart", TYPE, "values", 1, {
+      column: "temperature",
+      agg: "avg",
+    });
     expect(dataOf(next).slots.values).toEqual(["min_temperature", "avg_temperature"]);
     expect(dataOf(next).shape.measures).toEqual([
       measures[0],
@@ -289,7 +301,7 @@ describe("the fields of a dataset", () => {
         slots: { axis: ["day"], values: ["min_temperature", "max_temperature", "ratio"] },
       },
     });
-    const next = setField(document, "chart", "values", 1, { column: "humidity", agg: "max" });
+    const next = setField(document, "chart", TYPE, "values", 1, { column: "humidity", agg: "max" });
     expect(dataOf(next).shape.measures).toHaveLength(3);
     expect(dataOf(next).shape.calculated).toEqual(calculated);
   });
@@ -316,7 +328,7 @@ describe("the fields of a dataset", () => {
         },
       ],
     });
-    const next = setField(document, "chart", "axis", 0, { column: "station", agg: null });
+    const next = setField(document, "chart", TYPE, "axis", 0, { column: "station", agg: null });
     expect(dataOf(next).shape).toMatchObject({
       groupBy: ["station"],
       sort: [
@@ -333,7 +345,7 @@ describe("the fields of a dataset", () => {
     const both = [...fields, { kind: "column", column: "humidity", agg: "sum" } as const];
     expect(nextField(VALUES, DATASET, both, true)).toEqual({ column: "temperature", agg: "sum" });
     expect(nextField({ ...VALUES, max: 2 }, DATASET, fields, true)).toBeNull();
-    const added = setField(page(), "chart", "values", 2, { column: "humidity", agg: "sum" });
+    const added = setField(page(), "chart", TYPE, "values", 2, { column: "humidity", agg: "sum" });
     expect(dataOf(added).slots.values).toEqual(["min_temperature", "max_temperature", "humidity"]);
     expect(dataOf(added).shape.measures).toHaveLength(3);
   });
@@ -343,7 +355,7 @@ describe("the fields of a dataset", () => {
       data: { slots: { axis: ["day"], values: ["temperature"] } },
       options: {},
     });
-    const next = setField(document, "chart", "values", 0, { column: "humidity", agg: null });
+    const next = setField(document, "chart", TYPE, "values", 0, { column: "humidity", agg: null });
     expect(chart(next).data).toEqual({ slots: { axis: ["day"], values: ["humidity"] } });
     const fields = fieldsOf(chart(document), "values");
     expect(nextField(VALUES, DATASET, fields, false)).toEqual({ column: "humidity", agg: null });
@@ -371,7 +383,7 @@ describe("taking out a line", () => {
         notes: [{ at: "1" }, { at: "2", series: 1 }],
       },
     });
-    const next = removeSeries(document, "chart", SERIES, 0);
+    const next = removeField(document, "chart", TYPE, "values", 0);
     expect(dataOf(next)).toEqual({
       shape: { groupBy: ["day"], measures: [measures[1]] },
       slots: { axis: ["day"], values: ["max_temperature"] },
@@ -380,10 +392,135 @@ describe("taking out a line", () => {
   });
 
   it("the last one leaves the others as they were", () => {
-    const next = removeSeries(page(), "chart", SERIES, 1);
+    const next = removeField(page(), "chart", TYPE, "values", 1);
     expect(dataOf(next).slots).toEqual({ axis: ["day"], values: ["min_temperature"] });
     expect(dataOf(next).shape.measures).toEqual([measures[0]]);
     expect(chart(next).options).toEqual({});
+  });
+});
+
+/** A slot like that of the figures, without what goes with it; and a type with these slots. */
+const slot = (name: string, patch: Partial<EditorSlot> = {}): EditorSlot => {
+  const { alongside: _, ...plain } = VALUES;
+  return { ...plain, name, ...patch };
+};
+const typeOf = (slots: EditorSlot[], patch: object = {}) =>
+  ({ ...TYPE, data: { ...TYPE.data, slots, ...patch } }) as unknown as EditorWidgetType;
+
+describe("what goes with a field that leaves", () => {
+  const of = (name: string) => ({ name, agg: "sum", field: name });
+
+  it("counts the places over the slots that share them, and drops only what named it", () => {
+    const places = ["notes.*.series"];
+    const combined = typeOf([
+      slot("bars", {
+        alongside: { slots: [], options: [{ option: "barNames", empty: "" }], places },
+      }),
+      slot("lines", { alongside: { slots: [], options: [], places } }),
+    ]);
+    const document = page({
+      data: {
+        shape: { groupBy: ["day"], measures: ["a", "b", "c", "d"].map(of) },
+        slots: { bars: ["a", "b"], lines: ["c", "d"] },
+      },
+      options: { barNames: ["A"], notes: [1, 2, 3].map((series) => ({ series })) },
+    });
+    const next = removeField(document, "chart", combined, "lines", 0);
+    expect(dataOf(next).slots).toEqual({ bars: ["a", "b"], lines: ["d"] });
+    expect(chart(next).options).toEqual({ barNames: ["A"], notes: [{ series: 1 }, { series: 2 }] });
+  });
+
+  it("a column that others looked at leaves them, without taking them with it", () => {
+    const alongside = { slots: [], options: [{ option: "columns", empty: {} }] };
+    const table = typeOf([
+      slot("columns", {
+        alongside: { ...alongside, places: ["columns.*.toneBy", "views.*.column"] },
+      }),
+      slot("against", { alongside: { slots: [], options: [], places: ["columns.*.against"] } }),
+    ]);
+    const document = page({
+      data: {
+        shape: { groupBy: ["day"], measures: ["a", "b", "c"].map(of) },
+        slots: { columns: ["day", "a", "b"], against: ["c"] },
+      },
+      options: {
+        columns: [{}, { label: "First", toneBy: 2 }, { toneBy: null, against: 0 }],
+        views: [{ column: 2 }, { column: 1 }],
+      },
+    });
+    const next = removeField(document, "chart", table, "columns", 2);
+    expect(chart(next).options).toEqual({
+      columns: [{}, { label: "First" }],
+      views: [{ column: 1 }],
+    });
+    const alone = removeField(document, "chart", table, "against", 0);
+    expect(chart(alone).options).toMatchObject({ columns: [{}, { toneBy: 2 }, { toneBy: null }] });
+    expect(JSON.stringify(chart(alone).options)).not.toContain("against");
+  });
+
+  it("the sparkline and the total row follow the figure that changes", () => {
+    const row = typeOf([slot("values")], {
+      trend: { extra: "trend", axis: "axis", values: "values", source: "values", max: 6 },
+      totals: { extra: "totals", values: "values", source: "values", max: 6 },
+    });
+    const [low, high] = measures;
+    const document = page({
+      data: {
+        shape: { measures },
+        slots: { values: ["min_temperature", "max_temperature"] },
+        extra: {
+          trend: {
+            shape: { groupBy: ["day"], measures },
+            slots: { axis: ["day"], values: ["min_temperature", "max_temperature"] },
+          },
+          totals: { shape: { measures: [high] }, slots: { values: ["max_temperature"] } },
+        },
+      },
+      options: {},
+    });
+    const extraOf = (next: DocumentObject) => (dataOf(next) as { extra?: unknown }).extra;
+    const other = setField(document, "chart", row, "values", 1, { column: "humidity", agg: "avg" });
+    const humidity = { name: "avg_humidity", agg: "avg", field: "humidity" };
+    expect(extraOf(other)).toEqual({
+      trend: {
+        shape: { groupBy: ["day"], measures: [low, humidity] },
+        slots: { axis: ["day"], values: ["min_temperature", "avg_humidity"] },
+      },
+      totals: { shape: { measures: [humidity] }, slots: { values: ["avg_humidity"] } },
+    });
+    const one = removeField(document, "chart", row, "values", 0);
+    expect(extraOf(one)).toMatchObject({
+      trend: { shape: { measures: [high] }, slots: { values: ["max_temperature"] } },
+      totals: { slots: { values: ["max_temperature"] } },
+    });
+    expect(extraOf(removeField(one, "chart", row, "values", 0))).toBeUndefined();
+  });
+
+  it("one more says what each one has to say, like the one before", () => {
+    const alongside = { slots: [], options: [{ option: "layers" }], places: [] };
+    const written = typeOf([AXIS, slot("values", { alongside })]);
+    const document = page({ options: { layers: [{ kind: "line" }, { kind: "bar" }] } });
+    const next = setField(document, "chart", written, "values", 2, {
+      column: "humidity",
+      agg: "sum",
+    });
+    expect(chart(next).options).toEqual({
+      layers: [{ kind: "line" }, { kind: "bar" }, { kind: "bar" }],
+    });
+  });
+
+  it("without figures there is nothing left to compare", () => {
+    const document = page({
+      data: {
+        shape: { groupBy: ["day"], measures: [measures[0]] },
+        slots: { values: ["day", "min_temperature"] },
+        compare: { against: { kind: "previous_period" } },
+      },
+      options: {},
+    });
+    const next = removeField(document, "chart", TYPE, "values", 1);
+    expect(dataOf(next).compare).toBeUndefined();
+    expect(dataOf(next).shape).toEqual({ groupBy: ["day"] });
   });
 });
 
@@ -503,7 +640,7 @@ describe("a model", () => {
       measures: ["heat", "rain"],
       slots: { values: ["heat", "rain"] },
     });
-    const one = removeSeries(two, "chart", SERIES, 0);
+    const one = removeField(two, "chart", TYPE, "values", 0);
     expect(chart(one).modelData).toEqual({
       model: "climate",
       measures: ["rain"],
@@ -571,7 +708,7 @@ describe("what an option is worth", () => {
     fields: [],
   });
   const panel = {
-    series: null,
+    series: [],
     sections: [{ label: name, options: [option("figures", "columns")] }],
     compare: [option("periods", "axis")],
   } as unknown as EditorPanel;
@@ -624,19 +761,129 @@ describe("the second list of a panel", () => {
     options: { notes: notes(0, 1, 2, 3) },
   });
   const left = (next: DocumentObject) => (chart(next).options as Record<string, unknown>).notes;
+  const { alongside: _, ...plain } = VALUES;
+  const slot = (name: string) => ({
+    ...plain,
+    name,
+    alongside: { slots: [], options: [], places: ["notes.*.series"] },
+  });
+  const combined = {
+    ...TYPE,
+    data: { ...TYPE.data, slots: [slot("bars"), slot("lines")] },
+  } as unknown as EditorWidgetType;
+  const oneMore = (list: string) =>
+    setField(both, "chart", combined, list, 2, { column: "rest", agg: "sum" });
 
   it("counts from the first one: what named a line goes on naming it", () => {
     expect(firstPlace(chart(both), BARS)).toBe(0);
     expect(firstPlace(chart(both), LINES)).toBe(2);
     // One bar more, or one less, moves the lines; one line more moves nothing.
-    expect(left(makeRoomIn(both, "chart", BARS))).toEqual(notes(0, 1, 3, 4));
-    expect(left(makeRoomIn(both, "chart", LINES))).toEqual(notes(0, 1, 2, 3));
-    expect(left(removeSeries(both, "chart", BARS, 0))).toEqual(notes(0, 1, 2));
-    expect(left(removeSeries(both, "chart", LINES, 0))).toEqual(notes(0, 1, 2));
+    expect(left(oneMore("bars"))).toEqual(notes(0, 1, 3, 4));
+    expect(left(oneMore("lines"))).toEqual(notes(0, 1, 2, 3));
+    expect(left(removeField(both, "chart", combined, "bars", 0))).toEqual(notes(0, 1, 2));
+    expect(left(removeField(both, "chart", combined, "lines", 0))).toEqual(notes(0, 1, 2));
   });
 
   it("moves only its own", () => {
     expect(left(moveSeries(both, "chart", LINES, 0, 1))).toEqual(notes(0, 1, 3, 2));
     expect(left(moveSeries(both, "chart", BARS, 1, 0))).toEqual(notes(1, 0, 2, 3));
+  });
+});
+
+describe("a list with everything that is set of each field", () => {
+  const TABLE: EditorSeries = {
+    ...SERIES,
+    places: [],
+    paired: [],
+    options: [
+      {
+        ...values("columns", text),
+        control: { kind: "items", maximum: 12, fields: {}, fallback: [] },
+      },
+    ],
+    named: [
+      { path: "columns.*.toneBy", own: true },
+      { path: "views.*.column", own: false },
+      { path: "sortBy", own: false },
+    ],
+  };
+  const WHOLE = typeOf([
+    AXIS,
+    slot("values", {
+      alongside: {
+        slots: [],
+        options: [{ option: "columns", empty: {} }],
+        places: ["columns.*.toneBy", "views.*.column", "sortBy"],
+      },
+    }),
+  ]);
+  const table = page({
+    data: { ...dataOf(page()), slots: { axis: ["day"], values: ["low", "high", "mean"] } },
+    options: {
+      columns: [{ label: "Lowest", toneBy: 2 }, {}, { label: "Mean" }],
+      views: [{ column: 0 }, { column: 2 }],
+      sortBy: 2,
+    },
+  });
+  const optionsIn = (document: DocumentObject) =>
+    (chart(document) as { options?: Record<string, unknown> }).options;
+
+  it("writes one value of one field, and not that of the factory", () => {
+    const bare = page({ options: {} });
+    const named = setPlaceItem(bare, "chart", "columns", 1, "label", "High", "");
+    expect(optionsIn(named)).toEqual({ columns: [{}, { label: "High" }] });
+    expect(placeItem(chart(named), "columns", 1)).toEqual({ label: "High" });
+    expect(placeItem(chart(named), "columns", 7)).toEqual({});
+    const both = setPlaceItem(named, "chart", "columns", 1, "align", "end", "auto");
+    expect(optionsIn(both)).toEqual({ columns: [{}, { label: "High", align: "end" }] });
+    // Left as it comes, nothing is written of it, nor the empty ones at the end.
+    const back = setPlaceItem(named, "chart", "columns", 1, "label", "", "");
+    expect(optionsIn(back)?.columns).toBeUndefined();
+  });
+
+  it("moves with its field, and what named one goes on naming it", () => {
+    const moved = moveSeries(table, "chart", TABLE, 2, 1);
+    expect(dataOf(moved).slots).toMatchObject({ values: ["low", "mean", "high"] });
+    expect(optionsIn(moved)).toEqual({
+      columns: [{ label: "Lowest", toneBy: 1 }, { label: "Mean" }],
+      views: [{ column: 0 }, { column: 1 }],
+      sortBy: 1,
+    });
+  });
+
+  it("is still named by the others when one goes from one side of it to the other", () => {
+    const moved = moveSeries(table, "chart", TABLE, 0, 2);
+    expect(dataOf(moved).slots).toMatchObject({ values: ["high", "mean", "low"] });
+    expect(optionsIn(moved)).toEqual({
+      columns: [{}, { label: "Mean" }, { label: "Lowest", toneBy: 1 }],
+      views: [{ column: 2 }, { column: 1 }],
+      sortBy: 1,
+    });
+    expect(moveSeries(moved, "chart", TABLE, 2, 0)).toEqual(table);
+  });
+
+  it("keeps the place it says of another slot, which did not move", () => {
+    const compared = page({
+      data: {
+        ...dataOf(page()),
+        slots: { axis: ["day"], values: ["low", "high", "mean"], against: ["before", "goal"] },
+      },
+      options: { columns: [{ against: 1 }, {}, { against: 0 }], sortBy: 0 },
+    });
+    const moved = moveSeries(compared, "chart", TABLE, 0, 2);
+    expect(dataOf(moved).slots).toMatchObject({ against: ["before", "goal"] });
+    expect(optionsIn(moved)).toEqual({ columns: [{}, { against: 0 }, { against: 1 }], sortBy: 2 });
+  });
+
+  it("goes with its field, and with it what was only about it", () => {
+    const without = removeField(table, "chart", WHOLE, "values", 2);
+    // What may name none stays without it; a view of a column that is not there is not one.
+    expect(optionsIn(without)).toEqual({ columns: [{ label: "Lowest" }], views: [{ column: 0 }] });
+    const first = removeField(table, "chart", WHOLE, "values", 0);
+    expect(optionsIn(first)).toEqual({
+      columns: [{}, { label: "Mean" }],
+      views: [{ column: 1 }],
+      sortBy: 1,
+    });
   });
 });

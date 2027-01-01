@@ -3,6 +3,7 @@ import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
 import { borrarFuente, cambiarFuente, crearFuente } from "./fuente";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
+import { openPanel, publish, showQuery } from "./table";
 
 /**
  * A dataset that reads from another, end to end (F4 task 4, ADR 0275), with the built app, the
@@ -11,14 +12,12 @@ import { completarPrimerArranque, ESPACIO } from "./helpers";
  */
 const FUENTE = { nombre: "recorrido_encadenado", clave: "clave-inventada-encadenado-4418" };
 
-/** Runs the open editor's draft, saves a version and publishes it. */
+/** Runs the draft of the open table and publishes it. */
 async function publicarEnElEditor(page: Page, numero: number): Promise<void> {
+  await showQuery(page);
   await page.getByRole("button", { name: "Ejecutar", exact: true }).click();
   await expect(page.getByRole("table")).toBeVisible();
-  await page.getByRole("button", { name: "Guardar versión" }).click();
-  const formulario = page.getByRole("form", { name: "Guardar una versión" });
-  await formulario.getByLabel("Publicarla ahora").check();
-  await formulario.getByRole("button", { name: "Guardar versión" }).click();
+  await publish(page);
   await expect(page.getByText(`Ahora los lectores ven la versión ${numero}.`)).toBeVisible();
 }
 
@@ -45,7 +44,7 @@ test("se elige el origen, se escribe sobre su copia y se refresca la cadena", as
   await page.goto(`/w/${ESPACIO.direccion}/datasets/${base}`);
   await publicarEnElEditor(page, 2);
   await abrirGuardado(page, base);
-  await page.getByRole("radio", { name: /^Guardado/ }).check();
+  await page.getByRole("radio", { name: /^De una copia/ }).check();
   await page.getByRole("button", { name: "Guardar cambios" }).click();
   await expect(page.getByText("Cambios guardados.")).toBeVisible();
   await page.getByRole("button", { name: "Refrescar ahora" }).click();
@@ -53,15 +52,14 @@ test("se elige el origen, se escribe sobre su copia y se refresca la cadena", as
 
   await page.goto(`/w/${ESPACIO.direccion}/datasets/new`);
   await page.getByLabel("Nombre").fill("Ventas encadenadas");
-  await page.getByLabel("Conexión").selectOption({ label: "Datos guardados de otros datasets" });
+  await page.getByLabel("Conexión").selectOption({ label: "Datos guardados de otras tablas" });
   await page.getByRole("button", { name: "Crear y abrir el editor" }).click();
   await page.waitForURL(/\/datasets\/[0-9a-f-]+$/);
   const hijo = page.url().split("/").at(-1) ?? "";
-  await expect(page.getByText("Lee datos guardados de otros datasets")).toBeVisible();
 
-  // Opens on «Orígenes», because it does not read from anything yet.
-  await expect(page.getByRole("tab", { name: "Orígenes" })).toHaveAttribute(
-    "aria-selected",
+  // It opens on what it is made from, because it does not read from anything yet.
+  await expect(page.getByRole("button", { name: "De otras tablas" })).toHaveAttribute(
+    "aria-pressed",
     "true",
   );
   await page.getByRole("button", { name: "Agregar origen" }).click();
@@ -75,15 +73,15 @@ test("se elige el origen, se escribe sobre su copia y se refresca la cadena", as
   await expect(page.getByRole("cell", { name: "60", exact: true })).toBeVisible();
   await publicarEnElEditor(page, 1);
 
-  await page.getByRole("tab", { name: "Guardado" }).click();
-  await page.getByRole("radio", { name: /^Guardado/ }).check();
+  await openPanel(page, "reading");
+  await page.getByRole("radio", { name: /^De una copia/ }).check();
   await page.getByRole("button", { name: "Guardar cambios" }).click();
   await expect(page.getByText("Cambios guardados.")).toBeVisible();
 
   // The source changes; the chain is refreshed whole, the origin first.
   await cambiarFuente(FUENTE, "insert into ventas values (4, 40)");
   await expect(page.getByLabel("Qué refrescar")).toHaveValue("all");
-  await page.getByRole("button", { name: "Refrescar 2 datasets" }).click();
+  await page.getByRole("button", { name: "Refrescar 2 tablas" }).click();
   const avance = page.getByRole("list", { name: "Avance del refresco" });
   await expect(avance.getByRole("listitem")).toHaveText([
     "Ventas baseAl día.",

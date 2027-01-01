@@ -22,6 +22,7 @@ import {
   type DatasetDefinition,
   loadConfig,
   OWNER_ROLE,
+  plainColumn,
   secretKeyringFrom,
   uuidv7,
 } from "@mixto/core";
@@ -30,7 +31,9 @@ import {
   type DataModelAnswer,
   dataModelQuestionSchema,
   emptyDataModel,
+  serializeDataModel,
 } from "@mixto/core/data-model";
+import { parseFormula } from "@mixto/core/formula";
 import { type Database, dataset, queryRun } from "@mixto/db";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import { createDiskFileStore, createPostgresCache, createResultCache } from "@mixto/platform";
@@ -48,12 +51,14 @@ import {
   createDataModel,
   deleteDataModel,
   openDataModelDraft,
+  publishedDataModel,
   saveDataModelDraft,
   saveDataModelVersion,
 } from "./data-models";
-import { createDataset, saveVersion } from "./datasets";
+import { createDataset, openDraft, saveDraft, saveVersion } from "./datasets";
 import { askDataModel } from "./model-query";
 import { modelResult, pageDataProvider } from "./page-data";
+import { pagesByModel, pagesOfModel } from "./page-models";
 import { servePageData } from "./page-viewer";
 import { createPage, deletePage, publishPageVersion, restorePage } from "./pages";
 import { fingerprintKey, pagePublishesModel, type QueryRunDeps } from "./query-run";
@@ -106,6 +111,8 @@ vi.mock("@/server/auth", async (importOriginal) => ({
 }));
 
 const queryRoute = await import("@/app/api/w/[slug]/models/[modelId]/query/route");
+const previewRoute = await import("@/app/api/w/[slug]/models/[modelId]/preview/route");
+const pagesRoute = await import("@/app/api/w/[slug]/models/[modelId]/pages/route");
 
 const runner = new ShapeRunner({
   ...shapePoolOf({ INSTALLATION_SIZE: "small" }),
@@ -139,6 +146,8 @@ let beto: Actor;
 let carla: Actor;
 /** Only sees pages. */
 let dario: Actor;
+/** Uses the data without changing it (ADR 0393), and sees the same region as Beto. */
+let elena: Actor;
 let region: string;
 
 function makeDeps(): QueryRunDeps {
@@ -280,6 +289,7 @@ beforeAll(async () => {
   beto = await person("beto", "editor");
   carla = await person("carla", "editor");
   dario = await person("dario", "viewer");
+  elena = await person("elena", "page_editor");
 
   const url = new URL(t.url);
   connectionId = (
@@ -394,6 +404,7 @@ beforeAll(async () => {
     });
   await grant(ana, { all: true });
   await grant(beto, { all: false, values: [region] });
+  await grant(elena, { all: false, values: [region] });
   for (const datasetId of [stores, view]) {
     await setDatasetAccess({ db }, ana, {
       workspaceId,
@@ -442,6 +453,14 @@ describe("preguntarle a un modelo publicado", () => {
     expect(figures(none)).toEqual([]);
   });
 
+  it("answers whoever uses the data and does not change it, with their same limits", async () => {
+    const asked = { measures: ["venta"], by: [{ dimension: "region" }] };
+    const answer = await ask(elena, asked);
+    expect(figures(answer)).toEqual(figures(await ask(beto, asked)));
+    expect(figures(answer)).toHaveLength(1);
+    expect(figures(answer)[0]?.[0]).toBe(region);
+  });
+
   it("da a cada tabla su propio valor del parámetro del dataset", async () => {
     const [first] = await oracle("select count(*) from ref.venta_lineas where linea >= 1");
     const [second] = await oracle("select count(*) from ref.venta_lineas where linea >= 2");
@@ -484,6 +503,159 @@ describe("preguntarle a un modelo publicado", () => {
     expect(hidden.cause).toBeUndefined();
     const shown = await failure(ask(ana, { measures: ["tiendas"] }, governedModelId));
     expect(shown.details.sourceError).toBeDefined();
+  });
+});
+
+describe("asking the document that is being edited (ADR 0360)", () => {
+  /** What is published, changed as an editor would have it on screen. */
+  const edited = async (change: (model: DataModel) => Partial<DataModel>) => {
+    const published = await publishedDataModel(db, { workspaceId, modelId });
+    if (published === null) throw new Error("The test model is not published");
+    return serializeDataModel({ ...published.model, ...change(published.model) });
+  };
+  it("is only for whoever changes the model: the one who uses it has what is published", async () => {
+    const error = await failure(preview(elena, await edited(() => ({})), { measures: ["venta"] }));
+    expect(error.code).toBe("forbidden");
+  });
+
+  const preview = (
+    actor: Actor,
+    document: unknown,
+    question: Record<string, unknown>,
+    { unasked, ...change }: Partial<QueryRunDeps> & { unasked?: boolean } = {},
+  ) => {
+    const { model: _model, ...asked } = dataModelQuestionSchema.parse({
+      model: modelId,
+      ...question,
+    });
+    return askDataModel({ ...makeDeps(), ...change }, actor, workspaceId, {
+      modelId,
+      document,
+      question: asked,
+      origin: "editor",
+      unasked,
+    }).then(({ answer }) => answer);
+  };
+  const withLines = (model: DataModel): Partial<DataModel> => ({
+    measures: {
+      ...model.measures,
+      cuantas: { table: "lineas", value: { kind: "aggregate", agg: "count_rows" } },
+    },
+  });
+
+  it("answers with a measure nobody published, and what is published stays the same", async () => {
+    const [lines] = await oracle("select count(*) from ref.venta_lineas");
+    const document = await edited(withLines);
+    expect(figures(await preview(ana, document, { measures: ["cuantas"] }))).toEqual([
+      [Number(lines?.[0])],
+    ]);
+    const error = await failure(ask(ana, { measures: ["cuantas"] }));
+    expect(error.details.reason).toBe("unknown_name");
+  });
+
+  it("says what is wrong with the document instead of answering", async () => {
+    const document = await edited(() => ({
+      measures: {
+        rota: { table: "lineas", value: { kind: "aggregate", agg: "sum", column: "no_existe" } },
+      },
+    }));
+    const error = await failure(preview(ana, document, { measures: ["rota"] }));
+    expect(error.details.reason).toBe("invalid_model");
+    expect(error.details.problems).toMatchObject([{ path: "/measures/rota/value/column" }]);
+    expect((await failure(preview(ana, null, { measures: ["venta"] }))).details.reason).toBe(
+      "invalid_model",
+    );
+  });
+
+  it("gives each person only the rows their policy lets them see", async () => {
+    const document = await edited(withLines);
+    const [own] = await oracle(
+      `select count(*) from ref.venta_lineas l
+       join ref.tiendas s on s.tienda_id = l.tienda_id where s.region = '${region}'`,
+    );
+    expect(figures(await preview(beto, document, { measures: ["cuantas"] }))).toEqual([
+      [Number(own?.[0])],
+    ]);
+    expect((await failure(preview(dario, document, { measures: ["cuantas"] }))).code).toBe(
+      "forbidden",
+    );
+  });
+
+  it("keeps a protected column, also from a measure that is only in the document", async () => {
+    const [lines] = await db
+      .select({ id: dataset.id })
+      .from(dataset)
+      .where(and(eq(dataset.workspaceId, workspaceId), eq(dataset.name, "Líneas")));
+    const datasetId = String(lines?.id);
+    const document = await edited((model) => ({
+      measures: {
+        ...model.measures,
+        mayor: {
+          table: "lineas",
+          value: { kind: "aggregate", agg: "max", column: "importe_neto" },
+        },
+      },
+    }));
+    const access = (columns: { column: string; class: "sensitive" }[]) =>
+      setDatasetAccess({ db }, ana, { workspaceId, datasetId, rows: [], columns });
+    await access([{ column: "importe_neto", class: "sensitive" }]);
+    try {
+      const whole = await preview(ana, document, { measures: ["mayor"] });
+      expect(Number(whole.rows[0]?.[0])).toBeGreaterThan(0);
+      const limited = await preview(beto, document, { measures: ["mayor"] });
+      expect(limited.rows.flat().filter((value) => value !== null)).toEqual([]);
+      expect(limited.notices.map((notice) => notice.code)).toContain("restricted");
+    } finally {
+      await access([]);
+    }
+  });
+
+  it("opens no table: writing it in the document is not deciding it", async () => {
+    const opened = [{ table: "primeras", attribute: "region" }];
+    const document = await edited(() => ({ openTables: opened }));
+    const before = await ask(beto, { measures: ["primeras"] });
+    const asked = await preview(beto, document, { measures: ["primeras"] });
+    expect(figures(asked)).toEqual(figures(before));
+    expect(asked.notices).toEqual(before.notices);
+  });
+
+  it("does not read a source that bills when nobody asked for the figures", async () => {
+    const billed = createPostgresConnector();
+    const registry = createConnectorRegistry();
+    registry.register({
+      ...billed,
+      manifest: {
+        ...billed.manifest,
+        capabilities: [...billed.manifest.capabilities, "async_jobs"],
+      },
+    });
+    const document = await edited(withLines);
+    const question = { measures: ["cuantas"] };
+    const error = await failure(preview(ana, document, question, { registry, unasked: true }));
+    expect(error.details.reason).toBe("nothing_kept");
+    // Where reading does not cost, it answers although nobody asked.
+    expect((await preview(ana, document, question, { unasked: true })).rows).toHaveLength(1);
+  });
+
+  it("goes through its route with the session of whoever edits", async () => {
+    route.userId = ana.userId;
+    const send = async (body: Record<string, unknown>) => {
+      const response = await previewRoute.POST(
+        new Request("http://mixto.test/api", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+        { params: Promise.resolve({ slug, modelId }) },
+      );
+      return { status: response.status, json: await response.json() };
+    };
+    const document = await edited(withLines);
+    const { status, json } = await send({ document, measures: ["cuantas"], unasked: true });
+    expect(status).toBe(200);
+    expect(json).toMatchObject({ columns: [{ name: "cuantas" }], saved: null });
+    // Without a document it does not answer with what is published.
+    expect((await send({ measures: ["venta"] })).status).toBe(400);
   });
 });
 
@@ -824,6 +996,183 @@ describe("un widget de una página que pregunta al modelo", () => {
     expect((await data(beto)).get("w1")).toEqual(await expected(`s.region = '${region}'`));
   });
 
+  it("says which pages ask for each measure, and does not name one that cannot be seen", async () => {
+    const model = await publishedModelOf("Used by pages", {
+      ...serializeDataModel(
+        (await publishedDataModel(db, { workspaceId, modelId }))?.model ?? emptyDataModel(),
+      ),
+    });
+    const target = { workspaceId, modelId: model };
+    const counted = { ...byRegion, measures: ["venta", "primeras"] };
+    expect((await pagesOfModel({ db }, ana, target)).pages).toEqual([]);
+
+    const draft = await newPage(documentOf([table("w1", 0, byRegion)], model));
+    const seen = await newPage(
+      documentOf([table("w1", 0, byRegion), table("w2", 4, counted)], model),
+    );
+    await publishPageVersion(pages(), ana, {
+      workspaceId,
+      pageId: seen.page.id,
+      versionId: seen.version.id,
+    });
+    const own = await pagesOfModel({ db }, ana, target);
+    expect(own.complete).toBe(true);
+    expect(own.pages.toSorted((a, b) => a.measures.length - b.measures.length)).toEqual([
+      { id: draft.page.id, name: draft.page.name, measures: ["venta"] },
+      { id: seen.page.id, name: seen.page.name, measures: ["venta", "primeras"] },
+    ]);
+    // Whoever only sees what is published learns that something else uses it, not what.
+    const others = (await pagesOfModel({ db }, dario, target)).pages;
+    expect(others.map((one) => one.name).sort()).toEqual(["", seen.page.name]);
+
+    const answered = async (actor: Actor) => {
+      route.userId = actor.userId;
+      const response = await pagesRoute.GET(new Request("http://mixto.test/api"), {
+        params: Promise.resolve({ slug, modelId: model }),
+      });
+      return { status: response.status, json: await response.json() };
+    };
+    expect(await answered(ana)).toEqual({ status: 200, json: own });
+    // Whoever cannot work with the model is not told which pages use it.
+    expect((await answered(dario)).status).toBe(403);
+
+    await deletePage(pages(), ana, { workspaceId, pageId: draft.page.id });
+    expect((await pagesOfModel({ db }, ana, target)).pages).toHaveLength(1);
+  });
+
+  describe("a column that a published page draws, and no longer arrives", () => {
+    const columns = (...names: string[]): DatasetDefinition => ({
+      parameters: [],
+      columns: names.map((name) => plainColumn(name, name === "place" ? "text" : "integer")),
+      references: [],
+      summaryOf: null,
+    });
+
+    /** Three tables: a metric of the model over `degrees`, one without it, and the dataset itself. */
+    async function board() {
+      const readings = await publishedDataset(
+        `Readings ${uuidv7()}`,
+        "select * from (values (1, 'North', 7), (2, 'South', 9)) as r (id, place, degrees)",
+        columns("id", "place", "degrees"),
+      );
+      const model = await publishedModelOf(`Readings ${uuidv7()}`, {
+        schemaVersion: 1,
+        tables: { readings: { kind: "rows", datasetId: readings, key: ["id"] } },
+        relations: {},
+        dimensions: { place: { table: "readings", column: "place" } },
+        hierarchies: {},
+        measures: {
+          count: { table: "readings", value: { kind: "aggregate", agg: "count_rows" } },
+          warmest: {
+            table: "readings",
+            value: { kind: "aggregate", agg: "max", column: "degrees" },
+            label: "Warmest day",
+          },
+        },
+        openTables: [],
+      });
+      const asked = (measure: string) => ({
+        measures: [measure],
+        by: [{ dimension: "place" }],
+        slots: { rows: ["place"], values: [measure] },
+      });
+      const { modelData: _none, ...plain } = table("direct", 8, {});
+      const direct = {
+        ...plain,
+        data: {
+          dataset: "readings",
+          params: {},
+          shape: {
+            groupBy: ["place"],
+            measures: [{ name: "top", agg: "max", field: "degrees" }],
+          },
+          slots: { rows: ["place"], values: ["top"] },
+        },
+      };
+      const made = await newPage({
+        ...documentOf(
+          [table("gone", 0, asked("warmest")), table("kept", 4, asked("count"))],
+          model,
+        ),
+        widgets: [table("gone", 0, asked("warmest")), table("kept", 4, asked("count")), direct],
+        datasets: { readings: { id: readings } },
+      });
+      const target = { workspaceId, pageId: made.page.id };
+      await publishPageVersion(pages(), ana, { ...target, versionId: made.version.id });
+
+      /** What each table says: that it is fine, or why not and, if it is named, what is missing. */
+      const read = async (actor: Actor, naming: boolean) => {
+        const provider = pageDataProvider(makeDeps(), actor, workspaceId, {
+          parallel: 4,
+          registerDenied: () => undefined,
+          runner,
+          naming,
+        });
+        const ask = {
+          versionId: made.version.id,
+          widgets: ["gone", "kept", "direct"],
+          variables: {},
+          strict: true,
+        };
+        const found: Record<string, unknown> = {};
+        for await (const part of await servePageData(pages(), actor, target, ask, provider)) {
+          const notices = part.status === "ok" ? (part.notices ?? []) : [];
+          found[part.widget] =
+            part.status === "error"
+              ? [part.cause ?? part.code, part.field ?? null]
+              : [part.status, ...notices].join(": ");
+        }
+        return found;
+      };
+      return { readings, read };
+    }
+
+    const FINE = { gone: "ok", kept: "ok", direct: "ok" };
+    const UNNAMED = {
+      gone: ["missing_field", null],
+      kept: "ok",
+      direct: ["missing_field", null],
+    };
+    /** By the name the page already asks for it with: the column behind a metric is not said. */
+    const NAMED = {
+      gone: ["missing_field", "Warmest day"],
+      kept: "ok",
+      direct: ["missing_field", "degrees"],
+    };
+
+    it("says so only where it was used, and names it only to whoever edits the page", async () => {
+      const { readings, read } = await board();
+      expect(await read(ana, true)).toEqual(FINE);
+
+      const target = { workspaceId, datasetId: readings };
+      const draft = await openDraft({ db }, ana, target);
+      await saveDraft({ db }, ana, {
+        ...target,
+        query: "select * from (values (1, 'North'), (2, 'South')) as r (id, place)",
+        definition: columns("id", "place"),
+        expectedRevision: draft.revision,
+      });
+      await saveVersion({ db }, ana, { ...target, publish: true });
+      expect(await read(ana, false)).toEqual(UNNAMED);
+      expect(await read(ana, true)).toEqual(NAMED);
+    });
+
+    it("says no more to whoever edits the page and is not allowed to see it", async () => {
+      const { readings, read } = await board();
+      await setDatasetAccess({ db }, ana, {
+        workspaceId,
+        datasetId: readings,
+        rows: [],
+        columns: [{ column: "degrees", class: "hidden" }],
+      });
+      // The metric comes out empty, as always with a restriction, and says nothing of the column.
+      const hidden = { gone: "ok: restricted", kept: "ok" };
+      expect(await read(beto, false)).toEqual({ ...hidden, direct: UNNAMED.direct });
+      // The name is the one written in the page Beto edits, the same as if the column had left.
+      expect(await read(beto, true)).toEqual({ ...hidden, direct: NAMED.direct });
+    });
+  });
+
   /**
    * Made-up movements by category. One category is the empty text and another one is missing: they
    * are not the same.
@@ -1048,6 +1397,221 @@ describe("un widget de una página que pregunta al modelo", () => {
       ["plain", 1],
       ["plain", 1],
     ]);
+  });
+
+  describe("with a measure of the page (ADR 0390)", () => {
+    const written = (text: string, change: Record<string, unknown> = {}) => {
+      const parsed = parseFormula(text, { kind: "model" });
+      if (!parsed.ok) throw new Error(`Not a formula: ${text}`);
+      return { model: "ventas", label: "Mine", formula: parsed.formula, ...change };
+    };
+    const asking = {
+      measures: ["_each"],
+      by: [{ dimension: "region" }],
+      slots: { rows: ["region"], values: ["_each"] },
+    };
+    const publish = async (measures: Record<string, unknown>) => {
+      const { page, version } = await newPage({
+        ...documentOf([table("w1", 0, asking)]),
+        schemaVersion: 8,
+        measures,
+      });
+      const target = { workspaceId, pageId: page.id };
+      await publishPageVersion(pages(), ana, { ...target, versionId: version.id });
+      return { target, versionId: version.id };
+    };
+    const read = async (made: Awaited<ReturnType<typeof publish>>, actor: Actor) => {
+      const parts = await servePageData(
+        pages(),
+        actor,
+        made.target,
+        { versionId: made.versionId, widgets: ["w1"], variables: {}, strict: true },
+        pageDataProvider(makeDeps(), actor, workspaceId, {
+          parallel: 4,
+          registerDenied: () => undefined,
+          runner,
+        }),
+      );
+      for await (const part of parts) if (part.status === "ok") return part.data.main;
+      throw new Error("The widget has no data");
+    };
+    const each = {
+      _each: written("[venta] / [_stores]", { label: "Per store" }),
+      _stores: written("COUNTUNIQUE([lineas].[tienda_id])"),
+    };
+
+    it("gives each person the figure of their rows, also whoever only sees pages", async () => {
+      const made = await publish(each);
+      const wanted = async (where: string) =>
+        (
+          await oracle(`select s.region, sum(l.importe_neto) / count(distinct l.tienda_id)
+            from ref.venta_lineas l join ref.tiendas s on s.tienda_id = l.tienda_id
+            where ${where} group by 1`)
+        )
+          .map(([name, one]) => [name, Number(one)])
+          .sort(byName);
+      const close = (rows: readonly (readonly unknown[])[], other: unknown[][]) => {
+        expect(rows.map(([name]) => name)).toEqual(other.map(([name]) => name));
+        rows.forEach(([, one], i) => {
+          expect(Number(one)).toBeCloseTo(Number(other[i]?.[1]), 4);
+        });
+      };
+      const whole = await read(made, ana);
+      expect(whole.rows.length).toBeGreaterThan(1);
+      // Those of a store that is in no region come apart, with no name.
+      const placed = whole.rows.filter(([name]) => name !== null);
+      close([...placed.map((row) => [...row])].sort(byName), await wanted("true"));
+      const limited = await read(made, beto);
+      close(limited.rows, await wanted(`s.region = '${region}'`));
+      // It is known by the name the person gave it, and is written as what it calculates.
+      expect(limited.columns[1]).toMatchObject({
+        name: "_each",
+        label: "Per store",
+        format: "currency",
+        currency: "XAA",
+        divided: true,
+      });
+      expect((await read(made, dario)).rows).toEqual([]);
+
+      // The measures of the model its formulas use count as used in the page; those of its own, no.
+      const listed = (await pagesOfModel({ db }, ana, { workspaceId, modelId })).pages;
+      expect(listed.find((one) => one.id === made.target.pageId)?.measures).toEqual(["venta"]);
+      const counted = (await pagesByModel({ db }, ana, workspaceId)).get(modelId);
+      expect(Object.keys(counted?.measures ?? {})).toContain("venta");
+      expect(Object.keys(counted?.measures ?? {}).filter((name) => name.startsWith("_"))).toEqual(
+        [],
+      );
+    });
+
+    it("keeps a protected column, also from a formula that would fill it in", async () => {
+      const [lines] = await db
+        .select({ id: dataset.id })
+        .from(dataset)
+        .where(and(eq(dataset.workspaceId, workspaceId), eq(dataset.name, "Líneas")));
+      const datasetId = String(lines?.id);
+      const access = (columns: { column: string; class: "sensitive" }[]) =>
+        setDatasetAccess({ db }, ana, { workspaceId, datasetId, rows: [], columns });
+      const made = await publish({
+        _each: written("IFEMPTY(SUM([lineas].[importe_neto]), 0)"),
+      });
+      await access([{ column: "importe_neto", class: "sensitive" }]);
+      try {
+        expect(Number((await read(made, ana)).rows[0]?.[1])).toBeGreaterThan(0);
+        const { rows } = await read(made, beto);
+        expect(rows.map((row) => row[1]).filter((value) => value !== null)).toEqual([]);
+      } finally {
+        await access([]);
+      }
+    });
+
+    it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+      [
+        "a formula that names what the model does not have",
+        { _each: written("[nobody] * 2") },
+        { reason: "model_question", params: { problem: "broken_formula", name: "Mine" } },
+      ],
+      [
+        "one whose column its table no longer brings",
+        { _each: written("SUM([lineas].[peso])") },
+        { reason: "model_field_lost", params: { name: "Mine", column: "peso" } },
+      ],
+      [
+        "one that uses another in that state",
+        { _each: written("[_other] * 2"), _other: written("SUM([lineas].[peso])") },
+        { reason: "model_field_lost", params: { name: "Mine", column: "peso" } },
+      ],
+      [
+        "one that adds up a text",
+        { _each: written("SUM([tiendas].[region])") },
+        { reason: "model_field_lost", params: { name: "Mine" } },
+      ],
+    ])("does not publish %s, and says which one", async (_, measures, expected) => {
+      const error = await failure(publish(measures));
+      expect(error.details.reason).toBe("page_not_publishable");
+      expect(error.details.problems).toContainEqual(
+        expect.objectContaining({ path: "/widgets/0/modelData", ...expected }),
+      );
+    });
+  });
+
+  describe("with columns the model does not declare (ADR 0368)", () => {
+    const own = (column: string, change: Record<string, unknown> = {}) => ({
+      columns: {
+        _most: { kind: "measure", table: "lineas", column, agg: "max" },
+        _place: { kind: "dimension", table: "tiendas", column: "region" },
+      },
+      measures: ["_most"],
+      by: [{ dimension: "_place" }],
+      slots: { rows: ["_place"], values: ["_most"] },
+      ...change,
+    });
+    const versioned = (widgets: Record<string, unknown>[]) => ({
+      ...documentOf(widgets),
+      schemaVersion: 8,
+      measures: {},
+    });
+    const publish = async (document: unknown) => {
+      const { page, version } = await newPage(document);
+      const target = { workspaceId, pageId: page.id };
+      await publishPageVersion(pages(), ana, { ...target, versionId: version.id });
+      return { target, versionId: version.id };
+    };
+
+    it("gives each person the figure of their rows, also whoever only sees pages", async () => {
+      const { target, versionId } = await publish(versioned([table("w1", 0, own("importe_neto"))]));
+      const read = async (actor: Actor) => {
+        const parts = await servePageData(
+          pages(),
+          actor,
+          target,
+          { versionId, widgets: ["w1"], variables: {}, strict: true },
+          pageDataProvider(makeDeps(), actor, workspaceId, {
+            parallel: 4,
+            registerDenied: () => undefined,
+            runner,
+          }),
+        );
+        for await (const part of parts) if (part.status === "ok") return part.data.main;
+        throw new Error("The widget has no data");
+      };
+      const wanted = async (where: string) =>
+        (
+          await oracle(`select s.region, max(l.importe_neto) from ref.venta_lineas l
+            join ref.tiendas s on s.tienda_id = l.tienda_id where ${where} group by 1`)
+        )
+          .map(([name, most]) => [name, Number(most)])
+          .sort(byName);
+      const found = await read(beto);
+      expect(found.rows.map(([name, most]) => [name, Number(most)])).toEqual(
+        await wanted(`s.region = '${region}'`),
+      );
+      // It is known by its column, and how it is calculated tells it from another of the same.
+      expect(found.columns).toMatchObject([
+        { name: "_place", label: "region" },
+        { name: "_most", label: "importe_neto", agg: "max" },
+      ]);
+      expect((await read(dario)).rows).toEqual([]);
+
+      const listed = (await pagesOfModel({ db }, ana, { workspaceId, modelId })).pages;
+      expect(listed.find((one) => one.id === target.pageId)?.measures).toEqual([]);
+    });
+
+    it("does not publish one its table no longer brings, and names the column", async () => {
+      const error = await failure(publish(versioned([table("w1", 0, own("peso"))])));
+      expect(error.details.reason).toBe("page_not_publishable");
+      expect(error.details.problems).toEqual([
+        expect.objectContaining({
+          path: "/widgets/0/modelData",
+          reason: "model_field_lost",
+          params: { name: "peso", column: "peso" },
+        }),
+      ]);
+    });
+
+    it("does not let whoever only sees pages ask for another column", async () => {
+      const { slots: _slots, ...question } = own("importe_neto");
+      expect((await failure(ask(dario, question))).code).toBe("forbidden");
+    });
   });
 
   it("no publica una pregunta que el modelo publicado no sabe responder", async () => {

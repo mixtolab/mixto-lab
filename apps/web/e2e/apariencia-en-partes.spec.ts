@@ -16,8 +16,7 @@ test.beforeEach(async () => {
 const CON_MUESTRAS = ["/settings/appearance", "/settings/appearance/catalog"];
 const SIN_MUESTRAS = [
   "",
-  "/connections",
-  "/datasets",
+  "/data",
   "/settings",
   "/settings/account",
   "/settings/preferences",

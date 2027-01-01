@@ -5,13 +5,13 @@
 
 import { createMemorySqlConnector, createSampleSource } from "@mixto/connectors/testing";
 import { type Actor, DATASET_COLUMN_TYPES, OWNER_ROLE, plainColumn, uuidv7 } from "@mixto/core";
-import { dataModelDocument, emptyDataModel } from "@mixto/core/data-model";
-import { connection, type Database } from "@mixto/db";
+import { type DataModel, dataModelDocument, emptyDataModel } from "@mixto/core/data-model";
+import { connection, type Database, datasetColumnClass } from "@mixto/db";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import type { PanelValueControl } from "@mixto/widgets";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { emptyPageDocument, parseDocument, writeDocument } from "@/lib/page-editor/document";
-import { setOption } from "@/lib/page-editor/edit-widget";
+import { setOption, setPlaceItem } from "@/lib/page-editor/edit-widget";
 import {
   addWidget,
   aggregationsFor,
@@ -20,7 +20,13 @@ import {
   missingSlots,
   type WidgetChoice,
 } from "@/lib/page-editor/insert-widget";
-import type { DocumentObject, EditorDataset, EditorWidgetType } from "@/lib/page-editor/model";
+import type {
+  DocumentObject,
+  EditorDataset,
+  EditorPanelOption,
+  EditorWidgetType,
+} from "@/lib/page-editor/model";
+import { modelFields, modelJoins, modelTables } from "@/lib/page-editor/model-fields";
 import {
   hasMeasure,
   initialModelChoice,
@@ -36,13 +42,7 @@ import {
   saveDataModelVersion,
 } from "./data-models";
 import { createDataset, type DatasetDeps, saveVersion } from "./datasets";
-import {
-  editorDatasets,
-  editorModels,
-  editorWidgetTypes,
-  modelFields,
-  pageJsonSchema,
-} from "./page-editor";
+import { editorDatasets, editorModels, editorWidgetTypes, pageJsonSchema } from "./page-editor";
 import { loadDraftPage, loadWrittenPage, openDraftData, openWrittenData } from "./page-viewer";
 import {
   createPage,
@@ -181,7 +181,27 @@ describe("la galería", () => {
     ]);
     // Whoever does not edit queries sees no dataset.
     expect(await editorDatasets(datasetDeps(), viewer, workspaceId)).toEqual([]);
+    expect(dataset.columns.some((column) => column.hidden)).toBe(false);
     expect(pageJsonSchema()).toMatchObject({ properties: { widgets: {} } });
+  });
+
+  it("names a column kept from everyone and offers it in no place of a chart", async () => {
+    const { types, dataset } = await editorContext();
+    await db
+      .insert(datasetColumnClass)
+      .values({ workspaceId, datasetId: dataset.id, columnName: "col_text", class: "hidden" });
+    await db
+      .insert(datasetColumnClass)
+      .values({ workspaceId, datasetId: dataset.id, columnName: "col_date", class: "sensitive" });
+    const [now] = await editorDatasets(datasetDeps(), owner, workspaceId);
+    if (!now) throw new Error("no dataset");
+    // The sensitive one does arrive, empty or not according to who looks.
+    expect(now.columns.filter((column) => column.hidden).map(({ name }) => name)).toEqual([
+      "col_text",
+    ]);
+    for (const slot of types.flatMap((type) => type.data?.slots ?? [])) {
+      expect(columnsFor(slot, now).map(({ name }) => name)).not.toContain("col_text");
+    }
   });
 
   it("offers whether a line is straight or curved in every type that draws one", () => {
@@ -205,7 +225,99 @@ describe("la galería", () => {
     // What no control can change is said by its name, to go and change it in the code.
     const code = (name: string) => types.find(({ type }) => type === name)?.panel?.code;
     expect(code("kpi-card")).toEqual([]);
-    expect(code("table")?.map(({ en }) => en)).toEqual(["settings of each column"]);
+    expect(code("kpi-row")?.map(({ en }) => en)).toContain("settings of each indicator");
+  });
+
+  // It goes over everything a column can be: its own deadline, for a loaded runner (ADR 0042, point 2).
+  it("publishes whatever is set of a column of the table, and everything else of it", {
+    timeout: 60_000,
+  }, async () => {
+    const { types, dataset } = await editorContext();
+    const type = types.find((one) => one.type === "table");
+    if (type?.panel == null) throw new Error("no panel of the table");
+    const { panel } = type;
+    // Nothing of the table is left to be written in the code (ADR 0399).
+    expect(panel.code).toEqual([]);
+    const options = [...panel.sections.flatMap((section) => section.options), ...panel.compare];
+    const [columns] = panel.series;
+    expect([...(columns?.options ?? []), ...options].map(({ option }) => option).sort()).toEqual(
+      Object.keys((type.optionSchema as { properties: object }).properties).sort(),
+    );
+    const added = addWidget(emptyPageDocument("Página"), type, {
+      ...choose(type, dataset),
+      fields: {
+        columns: [
+          { column: "col_text", agg: null },
+          { column: "col_integer", agg: "sum" },
+        ],
+        against: [{ column: "col_integer", agg: "avg" }],
+      },
+    });
+    const id = (added.widgets as { id: string }[])[0]?.id ?? "";
+    // The total of what it is compared with is asked for too: without it a change has no total.
+    const [table] = added.widgets as { data: { extra?: { totals?: { slots: object } } } }[];
+    expect(Object.keys(table?.data.extra?.totals?.slots ?? {}).sort()).toEqual([
+      "against",
+      "values",
+    ]);
+    const published = async (document: DocumentObject, about: string) =>
+      expect((await validate(document)).problems, about).toEqual([]);
+    // One that names a field does it by its place, and there is one in each list.
+    const worth = (one: PanelValueControl, named: boolean): unknown[] =>
+      one.kind === "boolean"
+        ? [true, false]
+        : one.kind === "choice"
+          ? [...one.values]
+          : one.kind === "number"
+            ? named
+              ? [0]
+              : [
+                  one.minimum ?? (one.above === undefined ? -1e15 : one.above + 1e-9),
+                  one.maximum ?? 1e15,
+                  ...(one.nullable ? [null] : []),
+                ]
+            : [one.required ? "a" : "", "x".repeat(one.maximum ?? 1)];
+    /** An item with only what has to be said of it, and one with each value of its own. */
+    const itemsOf = (option: EditorPanelOption): Record<string, unknown>[] => {
+      const base = Object.fromEntries(
+        option.fields.flatMap(({ key, control }) =>
+          control.required ? [[key, control.kind === "number" ? 1 : "a"]] : [],
+        ),
+      );
+      return [
+        base,
+        ...option.fields.flatMap(({ key, control, names }) =>
+          worth(control, names != null).map((value) => ({ ...base, [key]: value })),
+        ),
+      ];
+    };
+    for (const option of options) {
+      const { control, names } = option;
+      if (control.kind === "values") throw new Error(option.option);
+      const tried =
+        control.kind === "items" ? itemsOf(option).map((item) => [item]) : worth(control, !!names);
+      for (const value of tried) {
+        const next = setOption(added, id, option.option, value, control.fallback);
+        await published(next, `${option.option} ${JSON.stringify(value)}`);
+      }
+    }
+    const [column] = columns?.options ?? [];
+    if (column === undefined) throw new Error("no columns");
+    expect(column.lists?.map(({ option }) => option)).toEqual(["rules", "marks", "names"]);
+    for (const index of [0, 1]) {
+      for (const item of itemsOf(column)) {
+        for (const [key, value] of Object.entries(item)) {
+          const next = setPlaceItem(added, id, column.option, index, key, value, undefined);
+          await published(next, `${index} ${key} ${JSON.stringify(value)}`);
+        }
+      }
+      for (const list of column.lists ?? []) {
+        for (const item of itemsOf(list)) {
+          const next = setPlaceItem(added, id, column.option, index, list.option, [item], []);
+          await published(next, `${index} ${list.option} ${JSON.stringify(item)}`);
+        }
+      }
+    }
   });
 
   it("gives the panel ready to draw, with what was declared in one word or in a list", () => {
@@ -461,10 +573,16 @@ describe("la galería", () => {
 
   it("con grupos y medidas, lo que admite total lo trae y queda listo para publicar", async () => {
     const { types, dataset } = await editorContext();
-    const able = types.filter((type) => type.data?.totals != null);
-    expect(able.length).toBeGreaterThan(0);
+    // The total of its figures comes by itself, or because an option of the panel asks for it.
+    const totalOf = (type: EditorWidgetType) => {
+      if (type.data?.totals != null) return type.data.totals;
+      const ask = type.panel?.asks?.find(({ from }) => Object.keys(from ?? {}).length > 0);
+      return ask && { extra: ask.extra, source: Object.values(ask.from ?? {})[0] ?? "" };
+    };
+    const able = types.filter((type) => totalOf(type) !== undefined);
+    expect(able.map(({ type }) => type)).toContain("table");
     for (const type of able) {
-      const source = type.data?.totals?.source ?? "";
+      const source = totalOf(type)?.source ?? "";
       const document = addWidget(emptyPageDocument("Página"), type, {
         ...choose(type, dataset),
         fields: {
@@ -475,7 +593,7 @@ describe("la galería", () => {
         },
       });
       const [widget] = document.widgets as { data: { extra?: Record<string, unknown> } }[];
-      expect(Object.keys(widget?.data.extra ?? {}), type.type).toEqual([type.data?.totals?.extra]);
+      expect(Object.keys(widget?.data.extra ?? {}), type.type).toEqual([totalOf(type)?.extra]);
       const check = await validate(document);
       expect(check.problems, type.type).toEqual([]);
       expect(check.publishable, type.type).toBe(true);
@@ -664,6 +782,47 @@ describe("la galería con un modelo de datos", () => {
     expect(await editorModels(datasetDeps(), viewer, workspaceId)).toEqual([]);
   });
 
+  it("says of each field which column, formula and source it comes from", async () => {
+    const { model } = await modelContext();
+    const [dataset] = await editorDatasets(datasetDeps(), owner, workspaceId);
+    const from = (name: string) => {
+      const field = model.fields.find((one) => one.name === name);
+      return { calculation: field?.calculation, columns: field?.columns };
+    };
+    const at = (column: string) => ({ table: "movimientos", column });
+    expect(from("monto")).toEqual({
+      calculation: { kind: "aggregate", agg: "sum", ...at("col_decimal") },
+      columns: [at("col_decimal")],
+    });
+    expect(from("filas")).toEqual({
+      calculation: { kind: "aggregate", agg: "count_rows", table: "movimientos", column: null },
+      columns: [],
+    });
+    expect(from("texto")).toEqual({ calculation: undefined, columns: [at("col_text")] });
+    // The common date is, in each table, the column that table says is its date.
+    expect(from("fecha").columns).toEqual([at("col_date")]);
+    expect(model.tables).toEqual([
+      {
+        name: "movimientos",
+        label: null,
+        description: null,
+        datasetId: dataset?.id,
+        reaches: [],
+        date: "col_date",
+      },
+    ]);
+    expect(dataset?.source?.name).toMatch(/^Fuente /);
+    // What comes from a column kept from everyone is still named, and fits in no place.
+    await db.insert(datasetColumnClass).values({
+      workspaceId,
+      datasetId: dataset?.id ?? "",
+      columnName: "col_text",
+      class: "hidden",
+    });
+    const [now] = await editorModels(datasetDeps(), owner, workspaceId);
+    expect(now?.fields.filter((one) => one.hidden).map((one) => one.name)).toEqual(["texto"]);
+  });
+
   it("cada tipo que acepta un modelo se agrega y queda listo para publicar", async () => {
     const { types, model } = await modelContext();
     const capable = types.filter((type) => type.data?.model);
@@ -735,6 +894,69 @@ describe("un filtro sobre una pieza de un modelo", () => {
   });
 });
 
+describe("what a metric is made of", () => {
+  it("a formula comes as it is kept, with every column behind it, once", () => {
+    const table = (label?: string) => ({
+      datasetId: uuidv7(),
+      kind: "rows" as const,
+      ...(label === undefined ? {} : { label }),
+    });
+    const column = (name: string) => ({ kind: "column" as const, table: "loans", name });
+    const sum = (name: string) => ({ kind: "call" as const, fn: "sum", args: [column(name)] });
+    const late = {
+      kind: "formula" as const,
+      formula: {
+        kind: "call" as const,
+        fn: "divide",
+        args: [sum("late_days"), { kind: "measure" as const, name: "days" }],
+      },
+    };
+    const model: DataModel = {
+      ...emptyDataModel(),
+      tables: { loans: table("Loans of the month"), readers: table() },
+      relations: {
+        reader: {
+          from: "loans",
+          to: "readers",
+          on: [{ from: "reader_id", to: "id" }],
+          cardinality: "many_to_one",
+          default: true,
+        },
+      },
+      measures: {
+        days: { table: "loans", value: { kind: "aggregate", agg: "sum", column: "days" } },
+        readers: {
+          table: "loans",
+          value: {
+            kind: "aggregate",
+            agg: "count_distinct",
+            column: "id",
+            columnTable: "readers",
+          },
+        },
+        late: { value: late },
+      },
+    };
+    const fields = modelFields(model, new Map(), new Intl.Collator("en"));
+    const of = (name: string) => fields.find((one) => one.name === name);
+    // Whoever shows it writes it with the names people read.
+    expect(of("late")?.calculation).toEqual(late);
+    expect(of("late")?.columns).toEqual([
+      { table: "loans", column: "late_days" },
+      { table: "loans", column: "days" },
+    ]);
+    expect(of("readers")?.columns).toEqual([{ table: "readers", column: "id" }]);
+    expect(modelTables(model).map(({ name, label }) => [name, label])).toEqual([
+      ["loans", "Loans of the month"],
+      ["readers", null],
+    ]);
+    expect(modelJoins(model)).toEqual([
+      { table: "loans", column: "reader_id" },
+      { table: "readers", column: "id" },
+    ]);
+  });
+});
+
 describe("qué métricas ofrecen elegir moneda", () => {
   const formula = (currency?: "row") => ({
     value: {
@@ -761,6 +983,22 @@ describe("qué métricas ofrecen elegir moneda", () => {
       ["por_fila", true],
       ["sin_monto", false],
     ]);
+  });
+
+  it("offers the common date only if some table says which one is its date", () => {
+    const names = (table: Record<string, unknown>) =>
+      modelFields(
+        {
+          ...emptyDataModel(),
+          // The calendar stays when the date is removed from the only table that had one.
+          time: { dimension: "when", zone: "Etc/UTC", weekStart: 1, yearStartMonth: 1 },
+          tables: { readings: { datasetId: uuidv7(), kind: "rows", ...table } },
+        },
+        new Map(),
+        new Intl.Collator("es"),
+      ).map((f) => f.name);
+    expect(names({})).toEqual([]);
+    expect(names({ date: { column: "day", kind: "local", grain: "day" } })).toEqual(["when"]);
   });
 
   it("no ofrece una métrica que pide comparar, que un widget todavía no hace", () => {

@@ -66,6 +66,7 @@ function must<T>(value: T | undefined | null): T {
 const five = deepFreeze(load("v1-five-widgets"));
 const allParts = deepFreeze(load("v1-all-parts"));
 const empty = deepFreeze(load("v1-empty"));
+const measured = deepFreeze(load("v8-page-measures"));
 
 const change = (...operations: PageOperation[]): PageChange => ({ operations });
 
@@ -120,7 +121,7 @@ describe("las operaciones, cada una con su inversa", () => {
     for (const kind of Object.keys(PAGE_NAMED_MAPS)) {
       for (const verb of ["add", "set", "remove"]) expect(kinds).toContain(`${kind}.${verb}`);
     }
-    expect(PAGE_OPERATION_KINDS).toHaveLength(16);
+    expect(PAGE_OPERATION_KINDS).toHaveLength(19);
   });
 
   it("page.set crea y reemplaza, y page.unset saca", () => {
@@ -1129,6 +1130,15 @@ function namedOperation(g: Generator, page: Page): PageOperation {
   const models = Object.keys(page.models);
   const model = models.length > 0 && chance(g, 0.85) ? pick(g, models) : "no_existe";
   const dataset = datasets.length > 0 && chance(g, 0.85) ? pick(g, datasets) : "no_existe";
+  const measures = Object.keys(page.measures);
+  const measure = measures.length > 0 && chance(g, 0.85) ? pick(g, measures) : "_no_existe";
+  const drawn = JSON.stringify(page.widgets);
+  const unused = measures.filter((name) => !drawn.includes(name));
+  const said = (over: string, uses: readonly string[]) => ({
+    model: over,
+    label: pick(g, ["Una", "Otra"]),
+    formula: { kind: "measure", name: pick(g, uses) },
+  });
   const variable = variables.length > 0 && chance(g, 0.85) ? pick(g, variables) : "no_existe";
   const id = chance(g, 0.9) ? { id: pick(g, UUIDS) } : { id: "no es un uuid" };
   const operations: PageOperation[] = [
@@ -1145,6 +1155,17 @@ function namedOperation(g: Generator, page: Page): PageOperation {
     },
     { op: "variable.set", name: variable, value: pick(g, VARIABLES) },
     { op: "variable.remove", name: variable },
+    {
+      op: "measure.add",
+      name: chance(g, 0.85) ? `_${fresh(g, "me")}` : measure,
+      value: said(model, ["venta", measure]),
+    },
+    {
+      op: "measure.set",
+      name: measure,
+      value: said(page.measures[measure]?.model ?? model, ["venta", "meta", measure]),
+    },
+    { op: "measure.remove", name: unused.length > 0 && chance(g, 0.7) ? pick(g, unused) : measure },
   ];
   return pick(g, operations);
 }
@@ -1282,7 +1303,7 @@ const KNOWN_REASONS: ReadonlySet<string> = new Set([
 describe("secuencias al azar", () => {
   const CHANGES = 4000;
   const g: Generator = { random: seededRandom(20261227), counter: 0 };
-  const starts = [five, allParts, empty];
+  const starts = [five, allParts, empty, measured];
   const visited: Page[] = [...starts];
   const acceptedKinds = new Map<PageOperationKind, number>();
   const reasons = new Set<string>();

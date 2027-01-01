@@ -8,8 +8,15 @@
 import { PICK_TARGET, type RowSelection } from "@mixto/widgets-kit/control";
 import { PART_NAME } from "@mixto/widgets-kit/name";
 import type { ReactNode } from "react";
-import { CellContent, type CellContext, RowCheck, type Selection, type TableColumn } from "./cell";
-import { GroupToggle, type GroupView, type TotalRow } from "./grid";
+import {
+  CellContent,
+  type CellContext,
+  RowCheck,
+  type Selection,
+  SumContent,
+  type TableColumn,
+} from "./cell";
+import { GroupToggle, type GroupView, type TotalRow, type Totals } from "./grid";
 
 const CARD =
   "flex min-w-0 flex-col gap-2 rounded-theme border-(length:--mx-border-thin) bg-card p-3";
@@ -82,6 +89,7 @@ export function Cards({
   selection,
   touch,
   plain,
+  totalsFirst,
 }: {
   label: string;
   cols: readonly TableColumn[];
@@ -96,12 +104,18 @@ export function Cards({
   touch: RowSelection | null;
   /** Lines instead of cards: the name and its last figure, and the rest below. */
   plain: boolean;
+  /** The total goes over the cards. */
+  totalsFirst: boolean;
 }) {
   const [title, ...rest] = cols;
   const last = plain ? rest.at(-1) : undefined;
   // A line has room for a second one, not for the row over time.
   const between = rest.slice(0, -1).filter((col) => col.own.display !== "balance");
   const card = plain ? LINE : CARD;
+  const sumOf = (cells: Totals) => (col: TableColumn) => {
+    const sum = cells.get(col.id);
+    return sum === undefined ? null : <SumContent col={col} sum={sum} context={context} />;
+  };
   const items: ReactNode[] = [];
   for (let i = 0; i < entries.length; i += 1) {
     const entry = entries[i] ?? 0;
@@ -116,7 +130,7 @@ export function Cards({
           className={`${card} bg-muted`}
         >
           <GroupToggle view={groupView} group={group} />
-          <Pairs cols={rest} value={(col) => summary.get(col.id) ?? null} />
+          <Pairs cols={rest} value={sumOf(summary)} />
         </li>,
       );
       continue;
@@ -172,18 +186,20 @@ export function Cards({
       </li>,
     );
   }
+  const sums = totals.map((line) => (
+    <li key={line.key} data-total={line.key} data-totals="" className={`${card} bg-muted`}>
+      <p className="m-0 text-body-large font-emphasis">{line.label}</p>
+      <Pairs cols={cols} value={sumOf(line.cells)} />
+    </li>
+  ));
   return (
     <ul
       aria-label={label}
       className={`m-0 flex min-w-0 list-none flex-col p-0 ${plain ? "in-data-mx-cell:-mx-card" : "gap-3"}`}
     >
+      {totalsFirst ? sums : null}
       {items}
-      {totals.map((line) => (
-        <li key={line.key} data-total={line.key} data-totals="" className={`${card} bg-muted`}>
-          <p className="m-0 text-body-large font-emphasis">{line.label}</p>
-          <Pairs cols={cols} value={(col) => line.cells.get(col.id) ?? null} />
-        </li>
-      ))}
+      {totalsFirst ? null : sums}
     </ul>
   );
 }

@@ -127,6 +127,8 @@ export interface ComparedQueryRequest {
   limits?: QueryRunRequest["limits"];
   /** The page it is read through (ADR 0183): whoever only sees it runs its datasets through it. */
   page?: QueryRunRequest["page"];
+  /** Nobody asked for this reading (`QueryRunRequest.unasked`, ADR 0359). */
+  unasked?: boolean | undefined;
   /**
    * Who reads the rows is an agent (ADR 0271): sensitive columns come empty, and a connection that
    * does not give agents rows refuses.
@@ -444,6 +446,7 @@ async function compareRows(
       ...(request.signal === undefined ? {} : { signal: request.signal }),
       ...(request.limits === undefined ? {} : { limits: request.limits }),
       ...(request.page === undefined ? {} : { page: request.page }),
+      ...(request.unasked === undefined ? {} : { unasked: request.unasked }),
       ...(datasetId !== request.datasetId
         ? {}
         : {

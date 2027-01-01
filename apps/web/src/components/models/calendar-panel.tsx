@@ -2,124 +2,107 @@
 
 import { DATASET_COLUMN_LABEL_MAX_LENGTH } from "@mixto/core";
 import { calendarNames } from "@mixto/core/calendar";
-import { Button, Select, TextField } from "@mixto/ui";
+import type { DataModel } from "@mixto/core/data-model";
+import { Select, TextField } from "@mixto/ui";
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo } from "react";
-import { askedNames, nameFor } from "@/lib/model-editor/document";
-import { Empty, Part, type PartProps } from "./shared";
+import { buttonSecondary } from "@/components/forms/classes";
+import { type ModelStart, withCommonDate } from "@/lib/model-map/changes";
 
-/** «Calendario»: with which zone and which week the dates of the tables are cut. */
+/** With which zone and which week the dates of the tables are cut. */
 export function CalendarPanel({
   model,
+  start,
   onChange,
-  workspace,
-}: PartProps & { workspace: { timezone: string; weekStart: number } }) {
+}: {
+  model: DataModel;
+  start: ModelStart;
+  onChange: (next: DataModel, about?: string) => void;
+}) {
   const t = useTranslations("models.calendar");
   const locale = useLocale();
-  const time = model.time;
+  const { time } = model;
   const zones = useMemo(() => Intl.supportedValuesOf("timeZone"), []);
   const { weekdays: days, months } = useMemo(() => calendarNames(locale), [locale]);
-  const hasDates = Object.values(model.tables).some((table) => table.date !== undefined);
-
-  if (!time) {
+  if (time === undefined) {
+    const hasDates = Object.values(model.tables).some((table) => table.date !== undefined);
     return (
-      <Part title={t("title")} intro={t("intro")}>
+      <div className="flex flex-col items-start gap-3 p-4">
         {hasDates ? (
-          <div className="border-t px-4 py-3">
-            <Button
-              onClick={() => {
-                const label = t("defaultLabel");
-                onChange({
-                  ...model,
-                  time: {
-                    label,
-                    dimension: nameFor(label, askedNames(model)),
-                    zone: workspace.timezone,
-                    weekStart: workspace.weekStart,
-                    yearStartMonth: 1,
-                  },
-                });
-              }}
-            >
-              {t("enable")}
-            </Button>
-          </div>
+          <button
+            type="button"
+            className={buttonSecondary}
+            onClick={() => onChange(withCommonDate(model, start))}
+          >
+            {t("enable")}
+          </button>
         ) : (
-          <Empty>{t("needDates")}</Empty>
+          <p className="text-muted-foreground">{t("needDates")}</p>
         )}
-      </Part>
+      </div>
     );
   }
-
   return (
-    <Part
-      title={t("title")}
-      intro={t("intro")}
-      actions={
-        <Button
-          variant="ghost"
-          onClick={() => {
-            const { time: _time, ...rest } = model;
-            onChange(rest);
-          }}
-        >
-          {t("disable")}
-        </Button>
-      }
-    >
-      <p className="border-t px-4 py-2 text-caption text-muted-foreground">{t("suggested")}</p>
-      <div className="grid gap-3 px-4 py-3 sm:grid-cols-2">
-        <TextField
-          label={t("label")}
-          value={time.label ?? ""}
-          maxLength={DATASET_COLUMN_LABEL_MAX_LENGTH}
-          onChange={(e) => {
-            const { label: _label, ...rest } = time;
-            onChange({
-              ...model,
-              time: e.target.value === "" ? rest : { ...rest, label: e.target.value },
-            });
-          }}
-        />
-        <Select
-          label={t("zone")}
-          value={time.zone}
-          onChange={(e) => onChange({ ...model, time: { ...time, zone: e.target.value } })}
-        >
-          {zones.includes(time.zone) ? null : <option value={time.zone}>{time.zone}</option>}
-          {zones.map((zone) => (
-            <option key={zone} value={zone}>
-              {zone}
-            </option>
-          ))}
-        </Select>
-        <Select
-          label={t("weekStart")}
-          value={String(time.weekStart)}
-          onChange={(e) =>
-            onChange({ ...model, time: { ...time, weekStart: Number(e.target.value) } })
-          }
-        >
-          {days.map((day, at) => (
-            <option key={day} value={at + 1}>
-              {day}
-            </option>
-          ))}
-        </Select>
-        <Select
-          label={t("yearStart")}
-          value={String(time.yearStartMonth)}
-          onChange={(e) =>
-            onChange({ ...model, time: { ...time, yearStartMonth: Number(e.target.value) } })
-          }
-        >
-          {months.map((month, at) => (
-            <option key={month} value={at + 1}>
-              {month}
-            </option>
-          ))}
-        </Select>
-      </div>
-    </Part>
+    <div className="flex flex-col gap-3 p-4">
+      <TextField
+        label={t("label")}
+        value={time.label ?? ""}
+        maxLength={DATASET_COLUMN_LABEL_MAX_LENGTH}
+        onChange={(e) => {
+          const { label: _label, ...rest } = time;
+          const label = e.target.value;
+          onChange({ ...model, time: label === "" ? rest : { ...rest, label } }, "calendar");
+        }}
+      />
+      <Select
+        label={t("zone")}
+        value={time.zone}
+        onChange={(e) => onChange({ ...model, time: { ...time, zone: e.target.value } })}
+      >
+        {zones.includes(time.zone) ? null : <option value={time.zone}>{time.zone}</option>}
+        {zones.map((zone) => (
+          <option key={zone} value={zone}>
+            {zone}
+          </option>
+        ))}
+      </Select>
+      <Select
+        label={t("weekStart")}
+        value={String(time.weekStart)}
+        onChange={(e) =>
+          onChange({ ...model, time: { ...time, weekStart: Number(e.target.value) } })
+        }
+      >
+        {days.map((day, at) => (
+          <option key={day} value={at + 1}>
+            {day}
+          </option>
+        ))}
+      </Select>
+      <Select
+        label={t("yearStart")}
+        value={String(time.yearStartMonth)}
+        onChange={(e) =>
+          onChange({ ...model, time: { ...time, yearStartMonth: Number(e.target.value) } })
+        }
+      >
+        {months.map((month, at) => (
+          <option key={month} value={at + 1}>
+            {month}
+          </option>
+        ))}
+      </Select>
+      <p className="text-caption text-muted-foreground">{t("suggested")}</p>
+      <button
+        type="button"
+        className="self-start text-support text-danger underline-offset-4 hover:underline"
+        onClick={() => {
+          const { time: _time, ...rest } = model;
+          onChange(rest);
+        }}
+      >
+        {t("disable")}
+      </button>
+    </div>
   );
 }

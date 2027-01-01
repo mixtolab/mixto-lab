@@ -72,6 +72,7 @@ export const TOOL_PERMISSIONS = [
   "agent.use",
   "page.view",
   "page.edit",
+  "query.use",
   "query.edit",
   "appearance.edit",
 ] as const satisfies readonly Permission[];

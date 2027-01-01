@@ -10,6 +10,7 @@
 import { NextIntlClientProvider } from "next-intl";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { shownColumns } from "@/lib/dataset-table/table-data";
 import { rowWindow } from "@/lib/virtual-rows";
 import es from "../../../messages/es.json";
 import { ResultsGrid } from "./results-grid";
@@ -49,7 +50,12 @@ function dataRowsIn(html: string): number {
 function render(count: number): string {
   return renderToStaticMarkup(
     <NextIntlClientProvider locale="es" messages={es} timeZone="Etc/UTC">
-      <ResultsGrid columns={columns} rows={rows.slice(0, count)} />
+      <ResultsGrid
+        columns={columns}
+        shown={shownColumns(columns, [])}
+        rows={rows.slice(0, count)}
+        environment={{ locale: "es", timeZone: "Etc/UTC", currency: "EUR" }}
+      />
     </NextIntlClientProvider>,
   );
 }

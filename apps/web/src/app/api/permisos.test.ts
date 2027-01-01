@@ -356,6 +356,16 @@ describe("la declaración de permisos", () => {
         recipes: { "api/w/[slug]/lista": { GET: [recipe, { ...silent, form: "otra" }] } },
       }),
     ).toEqual([`GET /api/w/[slug]/lista (otra): ${missing}`]);
+    // And one that says what a form needs names a form there is (ADR 0393).
+    expect(
+      declarationProblems([route("GET")], {
+        ...none,
+        permissions: {
+          "api/w/[slug]/lista": { GET: { ...need, forms: { otra: need, ninguna: need } } },
+        },
+        recipes: { "api/w/[slug]/lista": { GET: [recipe, { ...recipe, form: "otra" }] } },
+      }),
+    ).toEqual(["GET /api/w/[slug]/lista: dice qué pide «ninguna», y ninguna receta se llama así"]);
   });
 
   it("los ids se cruzan en toda combinación: de a uno, de a varios y todos juntos", () => {
@@ -599,7 +609,15 @@ const targets = routes.flatMap(({ route, methods }) =>
   [...methods].flatMap(([method, handler]) => {
     const need = ROUTE_PERMISSIONS[route]?.[method];
     const recipes = recipesOf(RECIPES[route]?.[method]);
-    return need ? recipes.map((recipe) => ({ route, method, handler, need, recipe })) : [];
+    return need
+      ? recipes.map((recipe) => ({
+          route,
+          method,
+          handler,
+          need: need.forms?.[recipe.form ?? ""] ?? need,
+          recipe,
+        }))
+      : [];
   }),
 );
 

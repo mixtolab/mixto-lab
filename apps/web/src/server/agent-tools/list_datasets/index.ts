@@ -12,7 +12,7 @@ export const tool = defineTool<AgentToolServices>()({
     description:
       "Lists the datasets of the workspace, with their ids. A page can only show a published dataset. Call get_dataset for the columns and parameters of one.",
     effect: "read_structure",
-    permissions: ["query.edit"],
+    permissions: ["query.use"],
     limits: LIST_LIMITS,
     list: {
       field: "datasets",

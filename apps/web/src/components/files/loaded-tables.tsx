@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { buttonDanger, buttonSecondary } from "@/components/state-panel";
@@ -15,11 +16,14 @@ const statusClass: Record<TableView["status"], string> = {
 /** The tables loaded from the connection, with what can be done with each one. */
 export function LoadedTables({
   tables,
+  datasetHref,
   busy,
   onReload,
   onRemove,
 }: {
   tables: TableView[];
+  /** Where a dataset over that table is made; without it, whoever looks cannot make one. */
+  datasetHref?: ((table: string) => string) | undefined;
   busy: boolean;
   onReload: (table: TableView) => void;
   onRemove: (table: TableView) => void;
@@ -89,9 +93,16 @@ export function LoadedTables({
               </p>
             ) : null}
             {table.status === "ready" ? (
-              <p className="break-all font-mono text-caption text-muted-foreground">
-                {t("queryHint", { table: table.table })}
-              </p>
+              <>
+                <p className="break-all font-mono text-caption text-muted-foreground">
+                  {t("queryHint", { table: table.table })}
+                </p>
+                {datasetHref ? (
+                  <Link href={datasetHref(table.table)} className={`self-start ${buttonSecondary}`}>
+                    {t("newDataset")}
+                  </Link>
+                ) : null}
+              </>
             ) : null}
 
             {shown ? (

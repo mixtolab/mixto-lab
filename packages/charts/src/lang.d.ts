@@ -5,8 +5,11 @@ declare module "echarts/i18n/langES-obj.js" {
 
 declare module "echarts/lib/component/tooltip/TooltipRichContent.js" {
   interface RichContent {
+    _zr: { getWidth(): number | undefined };
     el?: {
-      setStyle(key: "fontFamily" | "fontSize", value: unknown): void;
+      setStyle(key: "fontFamily" | "fontSize" | "text", value: unknown): void;
+      /** With its padding, and without its border or its shadow. */
+      getBoundingRect(): { width: number };
       /** If true, the element does not receive the cursor or touch. */
       silent: boolean;
     };

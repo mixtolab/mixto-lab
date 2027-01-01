@@ -18,7 +18,7 @@ import type {
   WidgetViewProps,
 } from "@mixto/widgets";
 import { CellHeadProvider } from "@mixto/widgets-kit/cell-head";
-import { ChartSurfaceProvider } from "@mixto/widgets-kit/chart-tokens";
+import { ChartSurfaceContext, ChartSurfaceProvider } from "@mixto/widgets-kit/chart-tokens";
 import { EntranceStage, useEntranceMemory } from "@mixto/widgets-kit/entrance-stage";
 import { useLocale, useTranslations } from "next-intl";
 import {
@@ -26,6 +26,7 @@ import {
   type ReactNode,
   type RefObject,
   Suspense,
+  useContext,
   useEffect,
   useId,
   useMemo,
@@ -98,6 +99,8 @@ export interface CellEditing {
   readonly className: string;
   /** The way to choose the widget without a pointer. */
   readonly control: ReactNode;
+  /** What is seen in the place of what the widget would draw, under its title. */
+  readonly instead?: ReactNode;
 }
 
 export interface WidgetCellProps {
@@ -150,9 +153,11 @@ export const CELL_CLASS =
 export const BARE_CELL_CLASS = "flex min-w-0 flex-col gap-1 break-words";
 export const BARE_CELL_SURFACE = "page" satisfies ChartSurface;
 
-/** A container's cell (ADR 0296): no card, its title still in sight, over the page. */
+/**
+ * A container's cell (ADR 0296): no card, its title still in sight. It paints nothing, so its charts
+ * go on whatever it is over: the page or, inside a panel, that panel (ADR 0390).
+ */
 export const PLAIN_CELL_CLASS = "flex min-w-0 flex-col gap-3 break-words";
-export const PLAIN_CELL_SURFACE = "page" satisfies ChartSurface;
 
 /**
  * Inside a panel: the padding of a card without its line, and room for a chart or a few rows. Its
@@ -161,12 +166,12 @@ export const PLAIN_CELL_SURFACE = "page" satisfies ChartSurface;
 export const PANEL_CELL_CLASS =
   "flex min-h-92 min-w-0 flex-col gap-3 break-words p-card [--mx-card-padding:--spacing(4)]";
 
-/** What is only a sentence (ADR 0311) goes over the page, and measures what it says. */
+/** What is only a sentence (ADR 0311) has no card either, and measures what it says. */
 const FRAMES = {
   panel: { className: PANEL_CELL_CLASS, surface: CELL_SURFACE },
   card: { className: CELL_CLASS, surface: CELL_SURFACE },
-  plain: { className: PLAIN_CELL_CLASS, surface: PLAIN_CELL_SURFACE },
-  text: { className: PLAIN_CELL_CLASS, surface: PLAIN_CELL_SURFACE },
+  plain: { className: PLAIN_CELL_CLASS, surface: null },
+  text: { className: PLAIN_CELL_CLASS, surface: null },
   bare: { className: BARE_CELL_CLASS, surface: BARE_CELL_SURFACE },
 } as const;
 
@@ -182,6 +187,7 @@ export function WidgetCell(props: WidgetCellProps) {
   const ref = useRef<HTMLElement>(null);
   const heading = useId();
   const near = useNearViewport(ref);
+  const behind = useContext(ChartSurfaceContext);
   // The two ends of the title line, which the widget may fill (ADR 0311).
   const [lead, setLead] = useState<HTMLElement | null>(null);
   const [aside, setAside] = useState<HTMLElement | null>(null);
@@ -216,8 +222,8 @@ export function WidgetCell(props: WidgetCellProps) {
         </div>
       )}
       <CellHeadProvider value={head}>
-        <ChartSurfaceProvider surface={frame.surface}>
-          <WidgetBody {...props} near={near} cell={ref} />
+        <ChartSurfaceProvider surface={frame.surface ?? behind}>
+          {editing?.instead ?? <WidgetBody {...props} near={near} cell={ref} />}
         </ChartSurfaceProvider>
       </CellHeadProvider>
     </section>
@@ -359,6 +365,7 @@ function WidgetBody({
     // retrying.
     const tooMuch =
       data.reason === "too_much_data" ||
+      data.reason === "missing_field" ||
       // What changed while it was being read may well come out right next time.
       (data.reason !== "source_changed" &&
         DATA_SHAPE_CAUSES.some((cause) => cause === data.reason));
@@ -367,7 +374,11 @@ function WidgetBody({
         kind="error"
         fill={fill}
         body={
-          data.sourceClass ? t(`sourceErrors.${data.sourceClass}`) : t(`dataErrors.${data.reason}`)
+          data.sourceClass
+            ? t(`sourceErrors.${data.sourceClass}`)
+            : data.field === undefined
+              ? t(`dataErrors.${data.reason}`)
+              : t("missingField", { name: data.field })
         }
         action={
           tooMuch ? undefined : (

@@ -23,6 +23,7 @@ import type {
   EditorModelField,
   EditorParameter,
 } from "./model";
+import { bringing, cutColumns, looseAt, modelOf, pruneColumns } from "./own-columns";
 
 export interface FilterCatalog {
   readonly datasets: readonly EditorDataset[];
@@ -337,7 +338,8 @@ function modelCuts(model: EditorModel, measures: readonly unknown[]) {
   );
   return model.fields.filter(
     (field): field is EditorModelField =>
-      field.role === "dimension" && asked.every((m) => m?.cuts?.[field.name] !== undefined),
+      field.role === "dimension" &&
+      asked.every((m) => m !== undefined && cutColumns(model, m, field)),
   );
 }
 
@@ -351,11 +353,51 @@ const isColumn = (
 ) =>
   measures.length > 0 &&
   measures.every((name) => {
-    const sources = model.fields.find((f) => f.name === name)?.cuts?.[dimension] ?? [];
+    const named = (field: unknown) => model.fields.find((f) => f.name === field);
+    const [measure, cut] = [named(name), named(dimension)];
+    const sources = (measure && cut && cutColumns(model, measure, cut)) ?? [];
     return (
       sources.length > 0 && sources.every((s) => s.datasetId === datasetId && s.column === column)
     );
   });
+
+/**
+ * What a control can filter a widget of a model by: the dimensions that filter all it measures and, if
+ * none is the column of the control, that column, even if the model does not declare it (ADR 0368).
+ */
+function modelRules(
+  model: EditorModel,
+  widget: Record<string, unknown>,
+  source: { readonly datasetId: string; readonly column: string } | null,
+): { readonly cuts: readonly EditorModelField[]; readonly same: EditorModelField | null } {
+  const measures = list(record(widget.modelData).measures);
+  const own = modelOf(model, widget);
+  const cuts = modelCuts(own, measures);
+  if (source === null) return { cuts, same: null };
+  const { datasetId, column } = source;
+  const same = cuts.find((one) => isColumn(own, measures, one.name, datasetId, column));
+  if (same !== undefined) return { cuts, same };
+  for (const { name, datasetId: id } of model.tables ?? []) {
+    const loose = id === datasetId ? looseAt(own, name, column) : null;
+    if (loose === null || loose.column?.hidden === true) continue;
+    const { model: brought, field } = bringing(own, loose, null);
+    if (isColumn(brought, measures, field.name, datasetId, column)) {
+      return { cuts: [...cuts, field], same: field };
+    }
+  }
+  return { cuts, same: null };
+}
+
+/** The model a widget asks, by the name the page gives it. */
+const askedModel = (
+  document: DocumentObject,
+  widget: Record<string, unknown>,
+  catalog: FilterCatalog,
+): EditorModel | undefined => {
+  const alias = String(record(widget.modelData).model);
+  const id = String(record(record(document.models)[alias]).id).toLowerCase();
+  return catalog.models.find((one) => one.id === id);
+};
 
 /** The comparison a widget has against another period, or against the control's variable. */
 function compared(widget: Record<string, unknown>): Record<string, unknown> | null {
@@ -451,17 +493,14 @@ export function filterTargets(
         proposed = usable.some((c) => c.name === column) ? column : null;
         match = dataset !== undefined && dataset.id === source?.id && proposed !== null;
       } else {
-        const alias = String(record(widget.modelData).model);
-        const id = String(record(record(document.models)[alias]).id).toLowerCase();
-        const model = catalog.models.find((m) => m.id === id);
-        const measures = list(record(widget.modelData).measures);
-        const cuts = model
-          ? modelCuts(model, measures).filter((f) => filtersColumn(variable, f.type))
-          : [];
+        const model = askedModel(document, widget, catalog);
+        const found =
+          model && source
+            ? modelRules(model, widget, { datasetId: source.id, column })
+            : { cuts: [], same: null };
+        const cuts = found.cuts.filter((f) => filtersColumn(variable, f.type));
         choices = cuts.map((f) => ({ value: f.name, label: f.label }));
-        const same = model
-          ? cuts.find((f) => isColumn(model, measures, f.name, String(source?.id), column))
-          : undefined;
+        const same = cuts.find((f) => f === found.same);
         proposed = same?.name ?? cuts.find((f) => f.name === column)?.name ?? null;
         match = same !== undefined;
       }
@@ -508,6 +547,18 @@ export function connectOperations(
     const kept = without(widget.modelData.filters, variable);
     const filters = on && field !== null ? [...kept, ruleFor(field, variable, type)] : kept;
     const next = put(widget.modelData, "filters", filters.length > 0 ? filters : undefined);
+    if (on && field !== null) {
+      const model = askedModel(document, widget, catalog);
+      const { binding, ownDataset } = control;
+      const source =
+        binding === null || ownDataset === null
+          ? null
+          : { datasetId: ownDataset, column: binding.column };
+      const own =
+        model && modelRules(model, widget, source).cuts.find((f) => f.name === field)?.own;
+      if (own) next.columns = { ...record(next.columns), [field]: own };
+    }
+    pruneColumns(next);
     return [{ op: "widget.set", id: widgetId, path: "/modelData", value: next }];
   }
   const fallback = startingComparison(document, variable);

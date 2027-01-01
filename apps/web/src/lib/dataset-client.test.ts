@@ -47,6 +47,20 @@ const draft = {
   updatedAt: "2026-11-18T10:00:00.000Z",
 };
 
+describe("what publishing would break", () => {
+  it("is asked of the draft, or of the version that is named", async () => {
+    const nothing = { complete: true, broken: [], readers: [] };
+    const { impl, calls } = fakeFetch(() => json(nothing));
+    const client = createDatasetClient("lab", impl);
+    expect(await client.impact("d1")).toEqual({ ok: true, value: nothing });
+    await client.impact("d1", "v 2");
+    expect(calls.map((call) => call.url)).toEqual([
+      "/api/w/lab/datasets/d1/impact",
+      "/api/w/lab/datasets/d1/impact?version=v%202",
+    ]);
+  });
+});
+
 describe("cliente de datasets", () => {
   it("guarda el borrador con PUT y valida lo que vuelve", async () => {
     const { impl, calls } = fakeFetch(() => json(draft));

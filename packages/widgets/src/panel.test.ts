@@ -60,7 +60,7 @@ const panel: WidgetPanel = {
 const misfits = (patch: Partial<WidgetPanel>, elsewhere = ["legend", "source"]) =>
   panelMisfits(
     { ...panel, ...patch },
-    { slots, extra, options, paths: new Set(optionPaths(options)), elsewhere },
+    { slots, extra, options, paths: new Set(optionPaths(options)), compares: false, elsewhere },
   ).map(({ path, kind }) => `${kind} ${path.join("/")}`);
 
 describe("the control of an option", () => {
@@ -87,6 +87,15 @@ describe("the control of an option", () => {
       maximum: 6,
       item: { kind: "text" },
     });
+  });
+
+  it("of a number says the one it has to be over, which cannot be written", () => {
+    const written = z.toJSONSchema(z.strictObject({ whole: z.number().positive().default(1) }), {
+      io: "input",
+      target: "draft-2020-12",
+    });
+    expect(panelControl(written, "whole")).toMatchObject({ minimum: null, above: 0 });
+    expect(panelControl(options, "goal")).not.toHaveProperty("above");
   });
 
   it("is a box for a text or none, when leaving it out gives none", () => {
@@ -260,7 +269,7 @@ describe("a panel and its type", () => {
     ]);
     for (const when of [
       { "goals.*.value": { option: "goals.*.kind", is: "median" } },
-      { "goals.*.value": { option: "fill", is: "none" } },
+      { "goals.*.value": { option: "fill", is: "thick" } },
       { note: { option: "legend", is: "true" } },
       { note: { option: "fill", is: ["soft", "thick"] } },
       { note: { option: "decimals", is: true } },
@@ -369,5 +378,166 @@ describe("the additional shapes the panel asks for", () => {
     expect(misfits({ asks: { byAxis: { when: { option: "goals.*.kind", is: "sum" } } } })).toEqual([
       "misfit asks/byAxis",
     ]);
+  });
+});
+
+/** A table: what is set of each column is several values, some of them a list in turn (ADR 0399). */
+describe("what is set of each field of a list", () => {
+  const rule = z.strictObject({
+    when: z.enum(["below", "above"]).default("below"),
+    value: z.number(),
+  });
+  const column = z.strictObject({
+    label: z.string().max(60).default(""),
+    display: z.enum(["auto", "bar", "trend"]).default("auto"),
+    against: z.number().int().min(0).max(11).nullable().default(null),
+    rules: z.array(rule).max(4).default([]),
+  });
+  const schema = (each: z.ZodType) =>
+    z.toJSONSchema(
+      z.strictObject({
+        columns: z.array(each).max(12).default([]),
+        views: z
+          .array(z.strictObject({ column: z.number().int().min(0).max(11) }))
+          .max(4)
+          .default([]),
+        sortBy: z.number().int().min(0).max(11).nullable().default(null),
+        direction: z.enum(["up", "down"]).default("down"),
+      }),
+      { io: "input", target: "draft-2020-12" },
+    );
+  const given = schema(column);
+  const table: WidgetPanel = {
+    series: {
+      slot: "columns",
+      name: label,
+      add: label,
+      remove: label,
+      options: ["columns"],
+    },
+    sections: [{ label, options: ["views", "sortBy", "direction"] }],
+    add: { views: label, "columns.*.rules": label },
+    ordered: ["columns.*.rules"],
+    ofNumbers: { "columns.*.against": true, "columns.*.display": ["bar"] },
+    needs: { "columns.*.display": { trend: "lines" } },
+    when: {
+      direction: { option: "sortBy", is: null, not: true },
+      "columns.*.rules": { option: "columns.*.display", is: ["auto", "bar"] },
+    },
+    asks: { totals: { when: { option: "direction", is: "down" }, from: { values: "columns" } } },
+  };
+  const wrong = (patch: Partial<WidgetPanel>, from = given) =>
+    panelMisfits(
+      { ...table, ...patch },
+      {
+        slots: { columns: {} },
+        extra: { totals: { values: {} }, lines: { axis: {} } },
+        options: from,
+        paths: new Set(optionPaths(from)),
+        compares: true,
+        elsewhere: [],
+      },
+    ).map(({ path, kind }) => `${kind} ${path.join("/")}`);
+
+  it("is a list with the control of each value, and the lists inside it", () => {
+    const control = panelControl(given, "columns");
+    if (control?.kind !== "items") throw new Error("no list");
+    expect(Object.keys(control.fields)).toEqual(["label", "display", "against"]);
+    expect(control.lists?.rules).toMatchObject({
+      kind: "items",
+      maximum: 4,
+      fields: { when: { kind: "choice" }, value: { kind: "number", required: true } },
+    });
+    // A list inside of one that is already inside is not drawn: the whole option stays in the code.
+    const deeper = column.extend({
+      rules: z.array(rule.extend({ steps: z.array(rule).default([]) })).default([]),
+    });
+    expect(panelControl(schema(deeper), "columns")).toBeNull();
+  });
+
+  it("fits with its types", () => {
+    expect(wrong({})).toEqual([]);
+  });
+
+  it("does not fit with a path, a value or a shape that does not exist", () => {
+    expect(wrong({ ofNumbers: { "columns.*.gone": true } })).toEqual([
+      "misfit ofNumbers/columns.*.gone",
+    ]);
+    expect(wrong({ ofNumbers: { "columns.*.display": ["pie"] } })).toEqual([
+      "misfit ofNumbers/columns.*.display",
+    ]);
+    // A loose option is not of any field: nothing says whether it is a number.
+    expect(wrong({ ofNumbers: { sortBy: true } })).toEqual(["misfit ofNumbers/sortBy"]);
+    expect(wrong({ needs: { "columns.*.display": { trend: "gone" } } })).toEqual([
+      "misfit needs/columns.*.display",
+    ]);
+    expect(wrong({ needs: { "columns.*.display": { pie: "lines" } } })).toEqual([
+      "misfit needs/columns.*.display",
+    ]);
+    // A yes needs it; a no draws nothing, and a text has no values to take out.
+    expect(misfits({ needs: { legend: { true: "apart" } } }, ["legend", "source"])).toEqual([]);
+    expect(misfits({ needs: { legend: { false: "apart" } } })).toEqual(["misfit needs/legend"]);
+    expect(misfits({ needs: { note: { true: "apart" } } })).toEqual(["misfit needs/note"]);
+    expect(wrong({ ordered: ["columns.*.label"] })).toEqual(["misfit ordered/0"]);
+    const asks = (from: Record<string, string>) => ({
+      asks: { totals: { when: { option: "direction", is: "down" } as const, from } },
+    });
+    expect(wrong(asks({ values: "gone" }))).toEqual(["misfit asks/totals"]);
+    expect(wrong(asks({ gone: "columns" }))).toEqual(["misfit asks/totals"]);
+  });
+
+  it("a condition looks around it, never inside another list", () => {
+    const on = (path: string, option: string, is: string | null) =>
+      wrong({ when: { [path]: { option, is } } });
+    expect(on("columns.*.rules.*.value", "columns.*.display", "bar")).toEqual([]);
+    expect(on("columns.*.rules.*.value", "direction", "up")).toEqual([]);
+    expect(on("columns.*.label", "direction", "up")).toEqual([]);
+    // A loose option looks at what each one of a list says; one of a list, only at its own.
+    expect(on("sortBy", "columns.*.display", "bar")).toEqual([]);
+    expect(on("columns.*.label", "views.*.column", null)).toEqual(["misfit when/columns.*.label"]);
+    expect(on("columns.*.label", "columns.*.rules.*.when", "above")).toEqual([
+      "misfit when/columns.*.label",
+    ]);
+  });
+
+  it("a condition may ask whether a list has any", () => {
+    const some = { option: "columns.*.rules", is: null, not: true } as const;
+    expect(conditionHolds(some, () => [])).toBe(false);
+    expect(conditionHolds(some, () => [{ value: 1 }])).toBe(true);
+    expect(wrong({ when: { "columns.*.against": some } })).toEqual([]);
+    expect(wrong({ when: { direction: { option: "views", is: null } } })).toEqual([]);
+    expect(wrong({ when: { direction: { option: "views", is: "one" } } })).toEqual([
+      "misfit when/direction",
+    ]);
+  });
+
+  it("a condition may also hold while the widget is compared", () => {
+    const either = { option: "direction", is: "up", orCompared: true } as const;
+    expect(conditionHolds(either, () => "down")).toBe(false);
+    expect(conditionHolds(either, () => "down", { compared: true })).toBe(true);
+    const never = { ...either, orCompared: false };
+    expect(conditionHolds(never, () => "down", { compared: true })).toBe(false);
+    expect(wrong({ when: { sortBy: either } })).toEqual([]);
+    // Of a type that compares nothing it would never hold.
+    const fill = { option: "fill", is: "none", orCompared: true } as const;
+    expect(misfits({ when: { legend: fill } })).toContain("misfit when/legend");
+  });
+
+  it("a condition may also hold by what the column holds", () => {
+    const numbers = { option: "columns.*.against", is: null, not: true, orOf: "numbers" } as const;
+    expect(conditionHolds(numbers, () => null, { of: "numbers" })).toBe(true);
+    expect(conditionHolds(numbers, () => null, { of: "names" })).toBe(false);
+    expect(conditionHolds(numbers, () => null)).toBe(false);
+    expect(conditionHolds(numbers, () => 2, { of: "names" })).toBe(true);
+    expect(wrong({ when: { "columns.*.label": numbers } })).toEqual([]);
+    // A loose option is not of any column.
+    const loose = { option: "direction", is: "up", orOf: "names" } as const;
+    expect(wrong({ when: { sortBy: loose } })).toEqual(["misfit when/sortBy"]);
+  });
+
+  it("a condition may ask for any other value", () => {
+    const other = { option: "sortBy", is: null, not: true } as const;
+    expect(conditionHolds(other, () => null)).toBe(false);
+    expect(conditionHolds(other, () => 0)).toBe(true);
   });
 });

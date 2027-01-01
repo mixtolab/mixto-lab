@@ -682,3 +682,233 @@ describe("a missing value and an empty text on screen (ADR 0324)", () => {
     expect(plain(render("es", priced, options))).toContain("Otra moneda o unidad");
   });
 });
+
+describe("what the table decided by itself (version 8, ADR 0399)", () => {
+  const rowOf = (html: string, total: string) =>
+    plain(html.match(new RegExp(`<tr[^>]*data-total="${total}".*?</tr>`))?.[0] ?? "").trim();
+
+  it("a figure asked for alone has no bar, and the next one does not take it", () => {
+    const two = result({
+      columns: [
+        { name: "store", type: "text", role: "dimension" },
+        { name: "sales", type: "decimal", role: "measure" },
+        { name: "left", type: "decimal", role: "measure" },
+      ],
+      rows: [["North", "10", "4"]],
+      slots: { columns: ["store", "sales", "left"] },
+    });
+    const bars = (columns: object[]) =>
+      render("en", two, { columns }).match(/data-share=/g)?.length ?? 0;
+    // It is drawn once as a row and once as a card.
+    expect(bars([])).toBe(2);
+    expect(bars([{}, { display: "plain" }])).toBe(0);
+    expect(bars([{}, { display: "plain" }, { display: "bar" }])).toBe(2);
+  });
+
+  it("the total has the name and the place it is given", () => {
+    const usual = render("en", result(), {}, { totals });
+    expect(rowOf(usual, "all")).toMatch(/^Total /);
+    expect(usual.indexOf("<tfoot")).toBeGreaterThan(-1);
+    const own = render(
+      "en",
+      result(),
+      { totalsName: "  All stores ", totalsPlace: "start" },
+      { totals },
+    );
+    expect(rowOf(own, "all")).toMatch(/^All stores /);
+    // Over the rows, with the names of the columns, and only once.
+    expect(own).not.toContain("<tfoot");
+    expect(own.indexOf("data-total=")).toBeLessThan(own.indexOf("<tbody"));
+    expect(own.match(/data-total=/g)).toHaveLength(1);
+    // What a screen reader counts goes on in order: names, total, rows.
+    expect(own).toMatch(/data-total="all" aria-rowindex="2"/);
+    expect(own).toMatch(
+      /<tr[^>]*aria-rowindex="3"[^>]*data-row="0"|data-row="0"[^>]*aria-rowindex="3"/,
+    );
+  });
+
+  it("a column may go without its total, and without any there is no row", () => {
+    const two: WidgetResult = {
+      ...totals,
+      columns: [
+        { name: "venta", type: "decimal", role: "measure", format: "number", decimals: 0 },
+        { name: "visitas", type: "integer", role: "measure", format: "number", decimals: 0 },
+      ],
+      rows: [["1780", 90]],
+      slots: { values: ["venta", "visitas"] },
+    };
+    const main = result({
+      columns: [
+        { name: "tienda", type: "text", role: "dimension" },
+        { name: "venta", type: "decimal", role: "measure", format: "number", decimals: 0 },
+        { name: "visitas", type: "integer", role: "measure", format: "number", decimals: 0 },
+      ],
+      rows: [["Alameda", "1780", 90]],
+      slots: { columns: ["tienda", "venta", "visitas"] },
+    });
+    expect(rowOf(render("en", main, {}, { totals: two }), "all")).toMatch(/1780.* 90$/);
+    const one = render("en", main, { columns: [{}, {}, { total: false }] }, { totals: two });
+    expect(rowOf(one, "all")).toMatch(/1780$/);
+    const none = [{}, { total: false }, { total: false }];
+    expect(render("en", main, { columns: none }, { totals: two })).not.toContain("data-total");
+  });
+
+  it("the rows start in the order that is chosen, and the header says it", () => {
+    expect(drawn(render("en", result()))).toEqual([0, 1, 2]);
+    const most = render("en", result(), { sortBy: 2 });
+    expect(drawn(most)).toEqual([0, 1, 2]);
+    expect(most).toContain('aria-sort="descending"');
+    const least = render("en", result(), { sortBy: 2, sortDirection: "ascending" });
+    expect(drawn(least)).toEqual([2, 1, 0]);
+    expect(least).toContain('aria-sort="ascending"');
+    // A column that is not there orders nothing.
+    expect(drawn(render("en", result(), { sortBy: 9 }))).toEqual([0, 1, 2]);
+  });
+
+  /** What the foot says in each column, its name aside. */
+  const foot = (html: string, key = "all") => rowOf(html, key).replace(/\s+/g, " ").trim();
+  const withGoal = (rows: unknown[][], more: Partial<WidgetResult> = {}): WidgetResult => ({
+    ...totals,
+    columns: [...totals.columns, { ...totals.columns[0], name: "venta_antes" } as never],
+    rows,
+    slots: { values: ["venta"], against: ["venta_antes"] },
+    ...more,
+  });
+  /** The rows as they come from the source: each figure says how it was gathered. */
+  const gathered = (agg: "sum" | "avg", more: Partial<WidgetResult> = {}): WidgetResult =>
+    result({
+      columns: result().columns.map((one) => (one.role === "measure" ? { ...one, agg } : one)),
+      ...more,
+    });
+  const changing = (more: object = {}) => ({
+    columns: [{}, {}, { display: "change", against: 0 }],
+    ...more,
+  });
+
+  it("the total of a change is how much the whole changed, and not the sum of what is compared", () => {
+    // 1780 against 1600, which is not the sum nor the average of the changes of the rows.
+    const html = render("en", result(), changing(), { totals: withGoal([["1780", "1600"]]) });
+    expect(foot(html)).toMatch(/\+11,3 %/);
+    expect(foot(html)).not.toContain("1780");
+    // With the decimals of the column, which its rows follow too.
+    const whole = render(
+      "en",
+      result(),
+      { columns: [{}, {}, { display: "change", against: 0, decimals: 0 }] },
+      { totals: withGoal([["1780", "1600"]]) },
+    );
+    expect(foot(whole)).toMatch(/\+11 %/);
+    expect(plain(whole)).toContain("+50 %");
+    // Against zero there is no change, in the total as in a row.
+    const none = render("en", result(), changing(), { totals: withGoal([["1780", "0"]]) });
+    expect(foot(none)).toContain("No comparison");
+  });
+
+  it("and if the total of the comparison did not come, it is that of its rows while they are all here", () => {
+    // 1000 + 600 + 0.
+    const said = (main: WidgetResult) => foot(render("en", main, changing(), { totals }));
+    expect(said(gathered("sum"))).toMatch(/\+11,3 %/);
+    expect(said(gathered("sum", { truncated: true }))).toMatch(/—$/);
+    // An average of averages is none.
+    expect(said(gathered("avg"))).toMatch(/—$/);
+  });
+
+  it("the total of a progress is how much of its goal the whole made", () => {
+    const options = { columns: [{}, {}, { display: "progress", against: 0 }] };
+    const html = render("en", result(), options, { totals: withGoal([["1780", "2000"]]) });
+    expect(foot(html)).toMatch(/89,0 %/);
+    expect(foot(html)).not.toContain("1780");
+    // In another currency there is no progress: it says what it made.
+    const other = withGoal([["1780", "2000"]]);
+    const columns = result().columns.map((column) =>
+      column.name === "venta_antes" ? { ...column, currency: "USD" } : column,
+    );
+    expect(foot(render("en", result({ columns }), options, { totals: other }))).toContain("1780");
+    // A fixed goal is the one of a row: of a sum it is not said how much of it there is.
+    const fixed = { columns: [{}, {}, { display: "progress", full: 1000 }] };
+    const sum = { ...totals, columns: [{ ...totals.columns[0], agg: "sum" } as never] };
+    expect(foot(render("en", result(), fixed, { totals: sum }))).toContain("1780");
+    const mean = {
+      ...sum,
+      columns: [{ ...totals.columns[0], agg: "avg" } as never],
+      rows: [["590"]],
+    };
+    expect(foot(render("en", result(), fixed, { totals: mean }))).toMatch(/59,0 %/);
+  });
+
+  it("a group says of a change what its rows say", () => {
+    const html = render("en", gathered("sum"), changing(), { groups });
+    // 1480 against 1000 and 300 against 600: of each group, its own rows.
+    const text = plain(html);
+    expect(text).toMatch(/\+48,0 %/);
+    expect(text).toMatch(/-50,0 %/);
+    expect(text).not.toContain("1480");
+  });
+
+  it("a change or a progress sorts by what it says", () => {
+    // +50 %, −50 % and none, which goes at the end whichever way it goes.
+    const main = result({
+      rows: [
+        ["norte", "Alameda", "1500", "1000", null],
+        ["sur", "Bosque", "300", "100", null],
+        ["norte", "Cerro", "2000", "4000", null],
+        ["norte", "Duna", "5000", "0", null],
+      ],
+    });
+    const sorted = (display: string, sortDirection: string) =>
+      drawn(
+        render("en", main, {
+          columns: [{}, {}, { display, against: 0 }],
+          sortBy: 2,
+          sortDirection,
+        }),
+      );
+    expect(sorted("change", "descending")).toEqual([1, 0, 2, 3]);
+    expect(sorted("change", "ascending")).toEqual([2, 0, 1, 3]);
+    expect(sorted("progress", "descending")).toEqual([1, 0, 2, 3]);
+    expect(sorted("auto", "descending")).toEqual([3, 2, 0, 1]);
+  });
+
+  it("the same field in two columns sorts by the one that is chosen, and only that one says it", () => {
+    const main = result({
+      slots: { columns: ["tienda", "venta", "venta"], against: ["venta_antes"] },
+    });
+    const given = (sortBy: number) =>
+      render("en", main, { columns: [{}, {}, { display: "change", against: 0 }], sortBy });
+    expect(given(1).match(/aria-sort="descending"/g)).toHaveLength(1);
+    expect(given(2).match(/aria-sort="descending"/g)).toHaveLength(1);
+    const places = (html: string) => [...html.matchAll(/aria-sort="(\w+)"/g)].map(([, one]) => one);
+    expect(places(given(1))).toEqual(["none", "descending", "none"]);
+    expect(places(given(2))).toEqual(["none", "none", "descending"]);
+  });
+
+  it("a group says how many rows it has, or not", () => {
+    const given = (options: object) => plain(render("en", result(), options, { groups }));
+    expect(given({})).toContain("2 rows");
+    expect(given({ groupCount: false })).not.toContain("2 rows");
+  });
+
+  it("the rows take the room and the tint they are given", () => {
+    const usual = render("en", result());
+    expect(usual).not.toContain("--mx-table-row-height:");
+    expect(usual).not.toContain("bg-muted/50");
+    for (const look of ["card", "plain"]) {
+      const tight = render("en", result(), { look, rowSpace: "tight", striped: true });
+      expect(tight.match(/\[--mx-table-row-height:[^\]]*\]/g), look).toEqual([
+        "[--mx-table-row-height:calc(var(--spacing)*8)]",
+      ]);
+      const tinted = [...tight.matchAll(/<tr[^>]*data-row="(\d)"[^>]*>/g)]
+        .filter(([row]) => row.includes("bg-muted/50"))
+        .map(([, at]) => at);
+      expect(tinted, look).toEqual(["1"]);
+    }
+  });
+
+  it("a column has the width it is given: a text is cut, and a figure never is", () => {
+    const html = render("en", result(), { columns: [{}, { width: "narrow" }, { width: "wide" }] });
+    expect(html).toMatch(/<span class="[^"]*truncate[^"]*w-24[^"]*" title="Alameda">/);
+    const figures = [...html.matchAll(/<span class="([^"]*min-w-52[^"]*)">/g)];
+    expect(figures.length).toBeGreaterThan(0);
+    expect(figures.some(([, classes]) => classes?.includes("truncate"))).toBe(false);
+  });
+});

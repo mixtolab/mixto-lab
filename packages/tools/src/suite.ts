@@ -7,7 +7,7 @@
  * agent receives, what got recorded and what changed in the workspace. Each check starts from a new
  * workspace.
  */
-import { type Actor, createLogger, type DocumentProblem, jsonPointer } from "@mixto/core";
+import { type Actor, brings, createLogger, type DocumentProblem, jsonPointer } from "@mixto/core";
 import { z } from "zod";
 import {
   checkToolDefinition,
@@ -321,7 +321,11 @@ async function permissions<S>(bench: Bench<S>, report: Report): Promise<void> {
   if (!bench.offers(bench.caller())) report(["person"], "not_offered");
   const blocked: { at: string; caller: ToolCaller; reason: string }[] = [];
   for (const permission of new Set([TOOL_BASE_PERMISSION, ...manifest.permissions])) {
-    const actor = { ...person, permissions: person.permissions.filter((p) => p !== permission) };
+    // Without it nor the ones that bring it: with one of those they still could.
+    const actor = {
+      ...person,
+      permissions: person.permissions.filter((p) => !brings(p, permission)),
+    };
     blocked.push({
       at: permission,
       caller: bench.caller({ actor }),

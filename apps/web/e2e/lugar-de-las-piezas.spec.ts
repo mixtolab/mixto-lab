@@ -110,17 +110,17 @@ test("escribir la primera letra de la consulta no mueve el editor, y con lugar l
     const estado = page.getByTestId("draft-state");
     await expect(page.locator(".cm-content").first()).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
-    await expect(estado).not.toHaveText("Cambios sin guardar");
+    await expect(estado).not.toHaveText("Sin guardar");
     const antes = await alturasDelEditor(page);
 
     await page.locator(".cm-content").first().click();
     await page.keyboard.insertText("s");
-    await expect(estado).toHaveText("Cambios sin guardar");
+    await expect(estado).toHaveText("Sin guardar");
     expect(await alturasDelEditor(page), nombre).toEqual(antes);
 
     await page.setViewportSize({ width: 1024, height: 900 });
     const titulo = await page.getByRole("heading", { level: 1 }).boundingBox();
-    const guardar = await page.getByRole("button", { name: "Guardar versión" }).boundingBox();
+    const guardar = await page.getByRole("button", { name: "Publicar", exact: true }).boundingBox();
     expect(guardar?.y, nombre).toBeLessThan((titulo?.y ?? 0) + (titulo?.height ?? 0));
   }
 });

@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 /**
  * The metrics and cuts of each slot, when the widget asks a data model (ADR 0246). How to add up is
- * not chosen: the metric already brings it.
+ * only chosen for a column the model does not declare (ADR 0368): a metric already brings it.
  */
 import { useId, useState } from "react";
 import { buttonSecondary, inputClass } from "@/components/forms/classes";
@@ -13,14 +13,16 @@ import type {
   EditorWidgetType,
   LocalizedName,
 } from "@/lib/page-editor/model";
+import { levelOf, levelsFor, rawFits } from "@/lib/page-editor/model-slots";
 import {
-  levelOf,
-  levelsFor,
   type ModelChoice,
   modelFieldsFor,
-  nextModelPick,
-  rawFits,
+  withField,
+  withNext,
 } from "@/lib/page-editor/model-widget";
+import { type LooseUse, looseAt, usedAs } from "@/lib/page-editor/own-columns";
+import { entering, looseFor, usesIn } from "@/lib/page-editor/place-field";
+import { ChangeLink, NoData } from "./data-links";
 
 export function ModelFields({
   type,
@@ -69,6 +71,9 @@ function useRowKeys(length: number) {
   };
 }
 
+/** The value of a column of a table in a list. No name of a model starts like this. */
+const looseKey = (table: string, column: string | null) => JSON.stringify([table, column]);
+
 function ModelSlot({
   slot,
   label,
@@ -82,14 +87,18 @@ function ModelSlot({
 }) {
   const t = useTranslations("pages.gallery");
   const id = useId();
-  const fields = modelFieldsFor(slot, choice.model);
+  const { model } = choice;
+  const fields = modelFieldsFor(slot, model).filter((one) => one.own === undefined);
+  const loose = looseFor(slot, model);
   const picks = choice.picks[slot.name] ?? [];
+  const links = useTranslations("pages.dataLinks");
+  const takesCuts = slot.roles.includes("dimension");
   const rows = useRowKeys(picks.length);
-  const next = picks.length < slot.max ? nextModelPick(slot, choice) : null;
+  const next = picks.length < slot.max ? withNext(slot, choice) : null;
   const measures = fields.filter((f) => f.role === "measure");
   const cuts = fields.filter((f) => f.role === "dimension");
   /** The slot accepts only metrics, only cuts or both. */
-  const kind = cuts.length === 0 ? "metric" : measures.length === 0 ? "cut" : "field";
+  const kind = !takesCuts ? "metric" : slot.roles.includes("measure") ? "field" : "cut";
   const addLabel = { metric: "addMetric", cut: "addCut", field: "addField" } as const;
   const setPicks = (list: readonly string[]) =>
     onChange({ ...choice, picks: { ...choice.picks, [slot.name]: list } });
@@ -99,11 +108,43 @@ function ModelSlot({
         {f.label}
       </option>
     ));
+  const groups = (
+    <>
+      {measures.length === 0 ? null : (
+        <optgroup label={t("metricsGroup")}>{options(measures)}</optgroup>
+      )}
+      {cuts.length === 0 ? null : <optgroup label={t("cutsGroup")}>{options(cuts)}</optgroup>}
+      {loose.map(({ table, columns }) => (
+        <optgroup key={table.name} label={table.label ?? table.name}>
+          {columns.map((column) => (
+            <option key={column.name} value={looseKey(table.name, column.name)}>
+              {column.label ?? column.name}
+            </option>
+          ))}
+        </optgroup>
+      ))}
+    </>
+  );
+  /** Puts in that place what was chosen in its list: something of the model, or one of its columns. */
+  const choose = (index: number, value: string, use?: LooseUse) => {
+    const [table, column] = value.startsWith("[") ? (JSON.parse(value) as string[]) : [];
+    const found = table === undefined ? null : looseAt(model, table, column ?? null);
+    if (found === null) {
+      setPicks(picks.map((pick, i) => (i === index ? value : pick)));
+      return;
+    }
+    const brought = entering(slot, { kind: "loose", model, ...found }, use);
+    if (brought !== null) onChange(withField(slot, choice, brought, index));
+  };
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="font-strong">{slot.min > 0 ? t("slotRequired", { label }) : label}</legend>
       {picks.map((name, index) => {
-        const field = fields.find((f) => f.name === name);
+        const field = model.fields.find((f) => f.name === name);
+        const own = field?.own;
+        const value =
+          own === undefined ? name : looseKey(own.table, own.kind === "rows" ? null : own.column);
+        const uses = own && field ? usesIn(slot, { kind: "model", model, field }) : [];
         const levels = field ? levelsFor(slot, field) : [];
         const help = field?.description ? `${id}-${index}` : undefined;
         return (
@@ -112,20 +153,34 @@ function ModelSlot({
               className={inputClass}
               aria-label={`${label}: ${t(kind)}`}
               aria-describedby={help}
-              value={name}
-              onChange={(event) =>
-                setPicks(picks.map((p, i) => (i === index ? event.target.value : p)))
-              }
+              value={value}
+              onChange={(event) => choose(index, event.target.value)}
             >
-              {kind === "field" ? (
-                <>
-                  <optgroup label={t("metricsGroup")}>{options(measures)}</optgroup>
-                  <optgroup label={t("cutsGroup")}>{options(cuts)}</optgroup>
-                </>
-              ) : (
-                options(fields)
-              )}
+              {own?.kind === "rows" ? <option value={value}>{field?.label}</option> : null}
+              {loose.length > 0 || kind === "field" ? groups : options(fields)}
             </select>
+            {own && uses.length > 1 ? (
+              <label className="flex flex-col gap-1">
+                <span className="text-caption font-emphasis">{t("how")}</span>
+                <select
+                  className={inputClass}
+                  value={usedAs(own) ?? ""}
+                  onChange={(event) =>
+                    choose(
+                      index,
+                      value,
+                      event.target.value === "" ? null : (event.target.value as LooseUse),
+                    )
+                  }
+                >
+                  {uses.map((use) => (
+                    <option key={use ?? ""} value={use ?? ""}>
+                      {use === null ? t("group") : t(`agg.${use === "count_rows" ? "count" : use}`)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
             {help ? (
               <span id={help} className="text-caption text-muted-foreground">
                 {field?.description}
@@ -170,10 +225,32 @@ function ModelSlot({
         <button
           type="button"
           className={`self-start ${buttonSecondary}`}
-          onClick={() => setPicks([...picks, next])}
+          onClick={() => onChange(next)}
         >
           {t(addLabel[kind])}
         </button>
+      ) : null}
+      {fields.length === 0 && loose.length === 0 ? (
+        <NoData
+          links={
+            <ChangeLink
+              to={{
+                kind: "model",
+                id: choice.model.id,
+                place: takesCuts ? null : { kind: "new-measure" },
+              }}
+              wanted={{
+                kind: "change",
+                about: { kind: "model", id: choice.model.id },
+                name: choice.model.name,
+              }}
+            >
+              {links(takesCuts ? "addCuts" : "addMetrics")}
+            </ChangeLink>
+          }
+        >
+          {links(takesCuts ? "noCutsHere" : "noMetricsHere", { name: choice.model.name })}
+        </NoData>
       ) : null}
     </fieldset>
   );

@@ -20,7 +20,7 @@ import {
   plainColumn,
   uuidv7,
 } from "@mixto/core";
-import { parseFormula } from "@mixto/core/formula";
+import { parseFormula, printFormula } from "@mixto/core/formula";
 import {
   auditLog,
   connection,
@@ -739,6 +739,143 @@ describe("medidas por fórmula", () => {
     };
     expect(await problemsWith("flete")).toEqual([]);
     expect(await problemsWith("aduana")).toEqual(["mixed_units"]);
+  });
+});
+
+describe("the measures of a page left in its model (ADR 0390)", () => {
+  const mine = (text: string, label: string) => {
+    const parsed = parseFormula(text, { kind: "model" });
+    if (!parsed.ok) throw new Error(`Not a formula: ${text}`);
+    return { kind: "formula", label, formula: parsed.formula };
+  };
+  const add = (actor: Actor, modelId: string, brought: Record<string, unknown>, note?: string) =>
+    call(actor, measuresRoute.POST, "POST", { modelId }, { measures: brought, note });
+  const publishedOf = async (modelId: string) => {
+    const { json } = await call(editor, modelRoute.GET, "GET", { modelId });
+    const { versionId, number } = json.published;
+    const detail = await call(editor, versionRoute.GET, "GET", { modelId, versionId });
+    return { versionId, number, measures: detail.json.document.measures };
+  };
+  const draftOf = async (modelId: string, actor = editor) =>
+    (await call(actor, draftRoute.GET, "GET", { modelId })).json;
+  const textOf = (measure: { value: { formula: Parameters<typeof printFormula>[0] } }) =>
+    printFormula(measure.value.formula);
+
+  it("publishes them with the names of the model, and each one names the other by its own", async () => {
+    const modelId = await newModel();
+    await publish(editor, modelId, model());
+    const added = await add(
+      editor,
+      modelId,
+      {
+        _a: mine("[venta] / [_b]", "Per shop"),
+        _b: mine("COUNTUNIQUE([ventas].[tienda])", "Venta"),
+      },
+      "From a page",
+    );
+    expect(added.status).toBe(201);
+    // The label of the second is that of a name already taken.
+    expect(added.json.names).toEqual({ _a: "per_shop", _b: "venta_2" });
+    expect(added.json.version).toMatchObject({ number: 2, note: "From a page", published: true });
+    const now = await publishedOf(modelId);
+    expect(now.number).toBe(2);
+    expect(Object.keys(now.measures).sort()).toEqual(["per_shop", "venta", "venta_2"]);
+    expect(textOf(now.measures.per_shop)).toBe("[venta] / [venta_2]");
+    // The draft without changes follows what is published.
+    expect(await draftOf(modelId)).toMatchObject({ baseVersionId: now.versionId, dirty: false });
+    expect((await actionsOf(modelId)).map((row) => row.action)).toEqual([
+      "data_model.created",
+      "data_model.version_saved",
+      "data_model.published",
+      "data_model.version_saved",
+      "data_model.published",
+    ]);
+  });
+
+  it("publishes nothing of what the draft had half done, and leaves them in it", async () => {
+    const modelId = await newModel();
+    await publish(editor, modelId, model());
+    const half = { venta: amount("venta", "Lo vendido"), per_unit: amount("unidades") };
+    await writeDraft(editor, modelId, model({ measures: half }));
+    const added = await add(editor, modelId, { _a: mine("[venta] * 2", "Per unit") });
+    // Neither does it take a name the draft already uses.
+    expect(added.json.names).toEqual({ _a: "per_unit_2" });
+    const now = await publishedOf(modelId);
+    expect(Object.keys(now.measures).sort()).toEqual(["per_unit_2", "venta"]);
+    const draft = await draftOf(modelId);
+    expect(Object.keys(draft.document.measures).sort()).toEqual([
+      "per_unit",
+      "per_unit_2",
+      "venta",
+    ]);
+    expect(draft).toMatchObject({ baseVersionId: now.versionId, dirty: true, problems: [] });
+    // Publishing the draft later takes nothing away.
+    await call(editor, versionsRoute.POST, "POST", { modelId }, { publish: true });
+    expect(Object.keys((await publishedOf(modelId)).measures)).toContain("per_unit_2");
+  });
+
+  it("does not lose a version that was saved and not published", async () => {
+    const modelId = await newModel();
+    await publish(editor, modelId, model());
+    const ahead = { venta: amount("venta", "Lo vendido"), units: amount("unidades") };
+    await writeDraft(editor, modelId, model({ measures: ahead }));
+    const saved = await call(editor, versionsRoute.POST, "POST", { modelId }, {});
+    await add(editor, modelId, { _a: mine("[venta] * 2", "Twice") });
+    const draft = await draftOf(modelId);
+    expect(draft).toMatchObject({ baseVersionId: saved.json.version.id, dirty: true });
+    expect(Object.keys(draft.document.measures).sort()).toEqual(["twice", "units", "venta"]);
+    expect(Object.keys((await publishedOf(modelId)).measures).sort()).toEqual(["twice", "venta"]);
+  });
+
+  it("leaves alone a draft that no longer has what the measure reads", async () => {
+    const modelId = await newModel();
+    await publish(editor, modelId, withFormulas({ units: amount("unidades") }));
+    await writeDraft(editor, modelId, model());
+    const before = await draftOf(modelId);
+    const added = await add(editor, modelId, { _a: mine("[units] * 2", "Twice") });
+    expect(added.status).toBe(201);
+    expect(await draftOf(modelId)).toEqual(before);
+  });
+
+  it("publishes nothing if it cannot be calculated, and says which one", async () => {
+    const modelId = await newModel();
+    await publish(editor, modelId, model());
+    for (const text of ["[nobody] * 2", "[_other] * 2", "SUM([ventas].[peso])"]) {
+      const added = await add(editor, modelId, { _a: mine(text, "Mine") });
+      expect(added.status, text).toBe(400);
+      expect(added.json.error.details, text).toMatchObject({
+        reason: "invalid_model",
+        problems: [{ path: expect.stringMatching(/^\/measures\/mine\//) }],
+      });
+    }
+    expect((await add(editor, modelId, {})).status).toBe(400);
+    expect((await publishedOf(modelId)).number).toBe(1);
+  });
+
+  it("two at the same time do not lose either, nor share a name", async () => {
+    const modelId = await newModel();
+    await publish(editor, modelId, model());
+    const one = { _a: mine("[venta] * 2", "Mine") };
+    const answers = await Promise.all([add(editor, modelId, one), add(owner, modelId, one)]);
+    expect(answers.map((answer) => answer.status)).toEqual([201, 201]);
+    const now = await publishedOf(modelId);
+    expect(now.number).toBe(3);
+    expect(Object.keys(now.measures).sort()).toEqual(["mine", "mine_2", "venta"]);
+  });
+
+  it("asks for the same as publishing the model", async () => {
+    const modelId = await newModel();
+    await publish(editor, modelId, model());
+    const one = { _a: mine("[venta] * 2", "Mine") };
+    expect((await add(viewer, modelId, one)).status).toBe(403);
+    await setDatasetAccess({ db }, owner, {
+      workspaceId,
+      datasetId: salesId,
+      rows: [],
+      columns: [{ column: "venta", class: "sensitive" }],
+    });
+    expect((await add(editor, modelId, one)).status).toBe(403);
+    expect((await publishedOf(modelId)).number).toBe(1);
   });
 });
 

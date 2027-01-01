@@ -52,6 +52,7 @@ import {
   proposedChoice,
 } from "@/lib/page-editor/proposed-choice";
 import { categoryLook } from "./category-look";
+import { ChangeLink, NoData, NothingPublished } from "./data-links";
 import { type DrawnOption, GalleryCompare } from "./gallery-compare";
 import { ModelFields } from "./model-fields";
 
@@ -435,6 +436,7 @@ function WidgetForm({
   onAdd: (choice: WidgetChoice) => void;
 }) {
   const t = useTranslations("pages.gallery");
+  const links = useTranslations("pages.dataLinks");
   const [title, setTitle] = useState("");
   const [start] = useState(() => (from === null ? null : sourceOf(from.source, datasets, models)));
   const startDataset = start !== null && "dataset" in start ? start.dataset : null;
@@ -442,7 +444,7 @@ function WidgetForm({
   const [fields, setFields] = useState<Readonly<Record<string, readonly FieldPick[]>>>(() =>
     startDataset === null ? {} : initialPicks(type, startDataset),
   );
-  const [asked, setAsked] = useState<ModelChoice | null>(() =>
+  const [askedOf, setAsked] = useState<ModelChoice | null>(() =>
     start !== null && "model" in start ? initialModelChoice(type, start.model) : null,
   );
   const [written, setWritten] = useState<Readonly<Record<string, string>>>(from?.written ?? {});
@@ -457,6 +459,13 @@ function WidgetForm({
   const titleField = useRef<HTMLInputElement | null>(null);
   useEffect(() => titleField.current?.focus(), []);
   const usable = type.data?.model === true ? askable(models) : [];
+  // The models are read again on coming back from preparing data: the chosen one is that of now.
+  const asked =
+    askedOf === null
+      ? null
+      : { ...askedOf, model: usable.find((m) => m.id === askedOf.model.id) ?? askedOf.model };
+  /** The models that are not offered because they measure nothing yet. */
+  const unmeasured = type.data?.model === true ? models.filter((m) => !usable.includes(m)) : [];
   const dataset = datasets.find((d) => d.id === datasetId) ?? null;
   const periods = type.data?.compare && dataset !== null ? periodParameters(dataset) : [];
   const rangeParam = period ?? periods[0]?.name;
@@ -556,7 +565,7 @@ function WidgetForm({
         />
       </label>
       {type.data === null ? null : datasets.length === 0 && usable.length === 0 ? (
-        <p className="text-muted-foreground">{t("noDatasets")}</p>
+        <NothingPublished />
       ) : (
         <>
           <label className="flex flex-col gap-1">
@@ -574,6 +583,21 @@ function WidgetForm({
               <SourceOptions datasets={datasets} models={usable} />
             </select>
           </label>
+          {unmeasured.map((m) => (
+            <NoData
+              key={m.id}
+              links={
+                <ChangeLink
+                  to={{ kind: "model", id: m.id, place: { kind: "new-measure" } }}
+                  wanted={{ kind: "change", about: { kind: "model", id: m.id }, name: m.name }}
+                >
+                  {links("addMetrics")}
+                </ChangeLink>
+              }
+            >
+              {links("noMetrics", { name: m.name })}
+            </NoData>
+          ))}
           {asked !== null ? (
             <ModelFields type={type} choice={asked} local={local} onChange={setAsked} />
           ) : dataset === null ? null : (

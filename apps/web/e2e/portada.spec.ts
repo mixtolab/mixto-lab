@@ -1,3 +1,4 @@
+import { block, DATA, source, tableIn } from "./data-place";
 import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
 import { borrarFuente, conectarFuente, crearFuente } from "./fuente";
@@ -56,11 +57,11 @@ test("portada: los pasos que ya existen llevan a su pantalla, según el permiso 
   await expect(page.getByRole("heading", { name: "No tienes permiso para ver esto" })).toHaveCount(
     0,
   );
-  // …and the second to the new dataset.
+  // …and the second to where a table is brought.
   await page.goto(PORTADA);
-  await paso(page, "query").getByRole("link", { name: "Crear un dataset" }).click();
-  await page.waitForURL(`**${PORTADA}/datasets/new`);
-  await expect(page.getByRole("heading", { level: 1, name: "Nuevo dataset" })).toBeVisible();
+  await paso(page, "query").getByRole("link", { name: "Traer una tabla" }).click();
+  await page.waitForURL(`**${PORTADA}/data/bring`);
+  await expect(page.getByRole("heading", { level: 1, name: "Traer datos" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "No tienes permiso para ver esto" })).toHaveCount(
     0,
   );
@@ -82,13 +83,13 @@ test("portada: los pasos que ya existen llevan a su pantalla, según el permiso 
   await expect(paso(page, "query").getByText("Hecho")).toBeVisible();
   await expect(paso(page, "page").getByText("Hecho")).toHaveCount(0);
   await expect(paso(page, "page").getByRole("link", { name: "Crear una página" })).toBeVisible();
-  await paso(page, "connect").getByRole("link", { name: "Ver las conexiones" }).click();
-  await page.waitForURL(`**${PORTADA}/connections`);
-  await expect(page.getByText("Fuente de la portada")).toBeVisible();
+  await paso(page, "connect").getByRole("link", { name: "Ver las fuentes" }).click();
+  await page.waitForURL(`**${DATA}`);
+  await expect(source(page, "Fuente de la portada")).toBeVisible();
   await page.goto(PORTADA);
-  await paso(page, "query").getByRole("link", { name: "Ver los datasets" }).click();
-  await page.waitForURL(`**${PORTADA}/datasets`);
-  await expect(page.getByText("Ventas de la portada")).toBeVisible();
+  await paso(page, "query").getByRole("link", { name: "Ver las tablas" }).click();
+  await page.waitForURL(`**${DATA}`);
+  await expect(tableIn(block(page), "Ventas de la portada")).toBeVisible();
   const pagina = await page.request.post(`/api/w/${ESPACIO.direccion}/pages`, {
     data: {
       name: "Página de la portada",

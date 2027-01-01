@@ -8,6 +8,7 @@ import { API } from "./dataset-guardado";
 import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
 import { ESPACIO } from "./helpers";
+import { openTool } from "./page-editor";
 import { coloresDelLienzo, prepararSeries } from "./series";
 import { crearPagina } from "./visor";
 
@@ -29,6 +30,7 @@ test("a chart is seen with the data before it is added", async ({ page }) => {
     if (request.url().endsWith(`/pages/${pageId}/versions`)) saves.push(request.method());
   });
 
+  await openTool(page, es.pages.strip.newChart);
   await page
     .getByRole("button", { name: gallery.add.replace("{name}", "Dona"), exact: true })
     .click();
@@ -102,6 +104,10 @@ test("several charts are seen with the data, and one is chosen by seeing it", as
     if (request.url().endsWith(`/pages/${pageId}/draft`)) asked.push(request.method());
   });
 
+  // An empty page draws some of its own, and asks for them: what is counted is what the list asks.
+  await page.waitForLoadState("networkidle");
+  asked.length = 0;
+  await openTool(page, es.pages.strip.newChart);
   await page.getByRole("button", { name: gallery.see }).click();
   await expect(page.getByRole("combobox", { name: gallery.dataset })).toBeFocused();
   expect(asked).toEqual([]);

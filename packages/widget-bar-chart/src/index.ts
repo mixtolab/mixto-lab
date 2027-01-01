@@ -75,7 +75,10 @@ const v1 = {
     compare: false,
     slots: {
       axis: AXIS_SLOT,
-      values: measuresSlot(t("Valores", "Values"), 1),
+      values: {
+        ...measuresSlot(t("Valores", "Values"), 1),
+        alongside: { options: ["names"], places: ["annotations.*.series"] },
+      },
     },
     extra: {},
   },
@@ -333,6 +336,8 @@ const v3: WidgetVersion = {
     differences: DIFFERENCES_VALUE_LABELS,
   },
   askOnAdd: { compare: ["showCompared", "showPeriods"] },
+  // Which one is more is seen with the bars from the highest to the lowest.
+  starts: { question: "by_name", options: { order: "highest" } },
   panel: {
     series: {
       slot: "values",

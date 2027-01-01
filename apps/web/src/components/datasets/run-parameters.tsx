@@ -20,9 +20,9 @@ export function RunParameters({
   const set = (name: string, value: RunInput) => onChange({ ...inputs, [name]: value });
 
   return (
-    <fieldset className="flex flex-col gap-2">
-      <legend className="text-body font-emphasis">{t("values")}</legend>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+    <fieldset className="min-w-0">
+      <legend className="sr-only">{t("values")}</legend>
+      <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
         {parameters.map((p) => {
           const id = `run-${p.name}`;
           const raw = inputs[p.name];
@@ -30,10 +30,13 @@ export function RunParameters({
           const range = typeof raw === "object" ? raw : { from: "", to: "" };
           const label = p.label ?? p.name;
           return (
-            <div key={p.name} className="flex flex-col gap-1">
+            <div
+              key={p.name}
+              className={`flex flex-col gap-1 ${p.type === "date_range" ? "w-76" : "w-40"} max-sm:w-full`}
+            >
               <label
                 htmlFor={p.type === "date_range" ? `${id}-from` : id}
-                className="text-caption font-emphasis text-muted-foreground"
+                className="truncate text-caption text-muted-foreground"
               >
                 {label}
                 {p.required ? ` (${t("required")})` : ""}

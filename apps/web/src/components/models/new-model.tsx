@@ -12,7 +12,13 @@ import { createModelClient } from "@/lib/model-client";
 import { workspaceHref } from "@/lib/nav";
 
 /** The «Nuevo modelo» button: asks for name and description and opens its editor. */
-export function NewModel({ slug }: { slug: string }) {
+export function NewModel({
+  slug,
+  variant = "primary",
+}: {
+  slug: string;
+  variant?: "primary" | "secondary";
+}) {
   const t = useTranslations("models.create");
   const errors = useTranslations("models.errors");
   const router = useRouter();
@@ -28,7 +34,7 @@ export function NewModel({ slug }: { slug: string }) {
     <Dialog
       open={open}
       onOpenChange={setOpen}
-      trigger={<Button>{t("title")}</Button>}
+      trigger={<Button variant={variant}>{t("title")}</Button>}
       title={t("title")}
       closeLabel={t("close")}
       footer={

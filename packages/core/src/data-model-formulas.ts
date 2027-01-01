@@ -91,9 +91,14 @@ export interface ModelFormulaTools {
   readonly reach: (from: string, to: string, path: Path) => void;
 }
 
-/** What can be known about a formula without looking at the datasets. */
-export function checkModelFormulas(model: DataModel, tools: ModelFormulaTools): void {
+/** What can be known about a formula without looking at the datasets. `only`: the ones to look at. */
+export function checkModelFormulas(
+  model: DataModel,
+  tools: ModelFormulaTools,
+  only?: ReadonlySet<string>,
+): void {
   for (const [name, measure] of Object.entries(model.measures)) {
+    if (only !== undefined && !only.has(name)) continue;
     if (isFormulaMeasure(measure)) checkOne(model, name, measure, tools);
   }
 }

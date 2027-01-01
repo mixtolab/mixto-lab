@@ -34,7 +34,7 @@ export function InvalidateCache({
 
   return (
     <div className="flex max-w-xl flex-col gap-2">
-      <p className="text-body text-muted-foreground">{t(`${scope}.body`)}</p>
+      <p className="text-caption text-muted-foreground">{t(`${scope}.body`)}</p>
       <div className="flex items-center gap-3">
         <button
           type="button"

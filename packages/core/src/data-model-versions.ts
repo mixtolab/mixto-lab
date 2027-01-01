@@ -86,6 +86,30 @@ export function dataModelMeasureRowTables(model: DataModel, measure: string): st
 }
 
 /**
+ * The columns a measure is made of: the ones it or the measures it uses name, each with its table
+ * and only once. `null` if the model does not have that measure.
+ */
+export function dataModelMeasureColumns(
+  model: DataModel,
+  measure: string,
+): { table: string; column: string }[] | null {
+  const behind = measuresBehind(model, measure);
+  if (behind === null) return null;
+  const found = [...behind.values()].flatMap((one) => {
+    if (isFormulaMeasure(one)) {
+      return namesIn(one.value.formula).columns.flatMap(({ table, name }) =>
+        table === undefined ? [] : [{ table, column: name }],
+      );
+    }
+    const { value } = one;
+    if (value.agg === "count_rows") return [];
+    const table = "columnTable" in value ? value.columnTable : undefined;
+    return [{ table: table ?? one.table, column: value.column }];
+  });
+  return [...new Map(found.map((one) => [JSON.stringify([one.table, one.column]), one])).values()];
+}
+
+/**
  * The tables that a measure's value can depend on: the ones it or the measures it uses name, those
  * reached from them through the relationships (all of them, not only those marked as default), the
  * calendar and, if it can be an amount, the rates. `null` if the model does not have that measure.

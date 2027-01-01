@@ -104,10 +104,11 @@ test("a section of Settings brings its content, and the title of the screen stay
 });
 
 test("the line of a tab grows in its place when it is chosen", async ({ page }) => {
-  const dataset = await prepararSeries(page);
+  await prepararSeries(page);
   await note(page);
-  await page.goto(`/w/${ESPACIO.direccion}/datasets/${dataset}`);
-  const tabs = page.getByRole("tab");
+  // The catalog of the components is where one is left.
+  await page.goto(`/w/${ESPACIO.direccion}/settings/appearance/components`);
+  const tabs = page.getByRole("tab", { disabled: false });
   const lines = async () =>
     (await movesOf(page)).filter(({ what }) => what === "underlines").length;
   // That of the tab it opens with grows too: without waiting for it, it would be counted as that of

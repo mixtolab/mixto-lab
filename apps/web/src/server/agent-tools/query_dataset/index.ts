@@ -24,7 +24,7 @@ export const tool = defineTool<AgentToolServices>()({
     title: { es: "Consultar un dataset", en: "Query a dataset" },
     description: `Runs a published dataset with this person's permissions and returns its first rows, up to ${TOOL_MAX_ROWS}. Each row is an array in the order of columns. Exact numbers and JSON arrive as text. The rows shown are a sample, not a ranking: never add them up to get a total. Use profile_dataset or preview_widget_data for figures over every row.`,
     effect: "read_data",
-    permissions: ["query.edit"],
+    permissions: ["query.use"],
     limits: ROW_LIMITS,
     list: {
       field: "rows",

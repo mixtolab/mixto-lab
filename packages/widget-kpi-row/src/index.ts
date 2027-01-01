@@ -55,12 +55,15 @@ const OPTIONS_V3 = OPTIONS.extend({
   ...VALUE_OPTIONS,
 });
 
-const DATA: DataDeclaration = {
+const DATA = {
   required: true,
   // Period comparison is task 7: here it is compared against other measures.
   compare: false,
   slots: {
-    values: measures(t("Valores, uno por indicador", "Values, one per indicator"), 1),
+    values: {
+      ...measures(t("Valores, uno por indicador", "Values, one per indicator"), 1),
+      alongside: { slots: ["against"], options: ["indicators"] },
+    },
     against: measures(
       t(
         "Medidas de comparación, en el mismo orden que los valores",
@@ -70,7 +73,7 @@ const DATA: DataDeclaration = {
     ),
   },
   extra: {},
-};
+} satisfies DataDeclaration;
 
 /** Version 1: without events. Its frozen copy does not change. */
 const v1: WidgetVersion = {
@@ -190,6 +193,10 @@ const v4: WidgetVersion = {
     compare: true,
     slots: {
       ...DATA.slots,
+      values: {
+        ...DATA.slots.values,
+        alongside: { slots: ["against", "goal"], options: ["indicators"] },
+      },
       goal: {
         ...measures(
           t("Metas, en el mismo orden que los valores", "Goals, in the same order as the values"),
@@ -257,10 +264,13 @@ const v5: WidgetVersion = {
     compare: true,
     slots: {
       ...v4.data?.slots,
-      gap: measures(
-        t("Cuánto sobra o falta para la meta", "How much is over or short of the goal"),
-        0,
-      ),
+      gap: {
+        ...measures(
+          t("Cuánto sobra o falta para la meta", "How much is over or short of the goal"),
+          0,
+        ),
+        alongside: { places: ["indicators.*.gap"] },
+      },
     },
     extra: {
       ...v3.data?.extra,

@@ -425,6 +425,67 @@ describe("límites", () => {
   });
 });
 
+describe("whoever uses the data and does not change it (ADR 0393)", () => {
+  /** A table with what is published and a draft that says something else. */
+  const table = async () => {
+    const made = await createDataset({ db }, owner, {
+      workspaceId,
+      connectionId: sqlConnection,
+      name: `Clientes ${uuidv7()}`,
+      query: CUSTOMERS,
+    });
+    const target = { workspaceId, datasetId: made.id };
+    await saveVersion({ db }, owner, { ...target, publish: true });
+    return target;
+  };
+  const of = (
+    datasetId: string,
+    source: "published" | "draft",
+    rest: Partial<Omit<QueryRunRequest, "target">> = {},
+  ): QueryRunRequest => ({
+    target: { kind: "dataset", datasetId, source },
+    params: {},
+    origin: "editor",
+    ...rest,
+  });
+  let user: Actor;
+  beforeEach(async () => {
+    const { id } = await insertUser(db, `dora-${uuidv7()}@ejemplo.test`, "Dora");
+    user = await addMember(db, workspaceId, id, "page_editor");
+  });
+
+  it("sees the rows of a published table", async () => {
+    const { datasetId } = await table();
+    const result = await runQuery(deps, user, workspaceId, of(datasetId, "published"));
+    expect(result.rows.length).toBeGreaterThan(0);
+    expect(result.rows).toEqual(
+      (await runQuery(deps, editor, workspaceId, of(datasetId, "published"))).rows,
+    );
+  });
+
+  it("does not see one that was never published, nor runs a draft or a query of their own", async () => {
+    const { datasetId } = await table();
+    const unpublished = await createDataset({ db }, owner, {
+      workspaceId,
+      connectionId: sqlConnection,
+      name: `Borrador ${uuidv7()}`,
+      query: CUSTOMERS,
+    });
+    const refused = [
+      adHoc(CUSTOMERS),
+      of(datasetId, "draft"),
+      of(unpublished.id, "draft"),
+      of(unpublished.id, "published"),
+    ];
+    const codes = [];
+    for (const request of refused) {
+      codes.push((await failure(runQuery(deps, user, workspaceId, request))).code);
+    }
+    expect(codes).toEqual(["forbidden", "forbidden", "forbidden", "not_found"]);
+    expect(sample.activity.openSessions).toBe(0);
+  });
+});
+
 describe("lo que se rechaza", () => {
   it("quien no edita consultas no corre nada, y no queda rastro", async () => {
     const error = await failure(runQuery(deps, viewer, workspaceId, adHoc(CUSTOMERS)));

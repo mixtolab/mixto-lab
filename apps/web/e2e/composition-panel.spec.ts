@@ -6,6 +6,7 @@ import es from "../messages/es.json" with { type: "json" };
 import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
 import { ESPACIO } from "./helpers";
+import { chartLook, openTool } from "./page-editor";
 import { prepararSeries } from "./series";
 import { crearPagina } from "./visor";
 
@@ -15,7 +16,6 @@ test.beforeEach(async () => {
   await resetInstallation();
 });
 
-const t = es.pages.panel;
 const editor = es.pages.editor;
 
 const box = (x: number) => ({ x, y: 0, w: 4, h: 4 });
@@ -50,7 +50,8 @@ async function open(page: Page) {
     await page
       .getByRole("button", { name: es.viewer.configure.replace("{name}", title) })
       .press("Enter");
-    const panel = page.getByRole("region", { name: t.label.replace("{name}", type) });
+    await openTool(page, es.pages.strip.look);
+    const panel = chartLook(page, type);
     await expect(panel).toBeVisible();
     return panel;
   };
@@ -189,9 +190,8 @@ test("the average of each row and column is asked for from the panel, and comes 
   await page
     .getByRole("button", { name: es.viewer.configure.replace("{name}", "Usual") })
     .press("Enter");
-  const panel = page.getByRole("region", {
-    name: es.pages.panel.label.replace("{name}", "Mapa de calor"),
-  });
+  await openTool(page, es.pages.strip.look);
+  const panel = chartLook(page, "Mapa de calor");
   await panel.getByRole("button", { name: "Totales y promedios", exact: true }).click();
   await panel
     .getByRole("combobox", { name: "Total o promedio por" })

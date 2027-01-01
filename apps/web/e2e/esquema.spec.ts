@@ -2,6 +2,7 @@ import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
 import { borrarFuente, cambiarFuente, conectarFuente, crearFuente } from "./fuente";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
+import { chooseColumn, publish, rowsOf, showQuery } from "./table";
 
 /**
  * Result schema (task 14): the per-column settings, and the warning when the source changes a
@@ -43,25 +44,36 @@ test("esquema: ajustes por columna, y cambiar una columna en la fuente marca el 
   const ejecutar = page.getByRole("button", { name: "Ejecutar", exact: true });
   await ejecutar.click();
   await expect(page.getByText("2 filas", { exact: true })).toBeVisible();
-  await page.getByRole("tab", { name: "Columnas" }).click();
-  await expect(page.locator("#column-0-role")).toHaveValue("dimension");
-  await expect(page.locator("#column-1-role")).toHaveValue("measure");
-  await page.locator("#column-1-label").fill("Total vendido");
-  await page.locator("#column-1-format").selectOption("currency");
-  await page.locator("#column-1-decimals").selectOption("2");
+  const region = await chooseColumn(page, "region");
+  await expect(region.getByRole("button", { name: "separar" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  const total = await chooseColumn(page, "total");
+  await expect(total.getByRole("button", { name: "medir" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await total.getByLabel("Nombre de total").fill("Total vendido");
+  const vendido = page.getByRole("region", { name: "Lo que se puede cambiar de Total vendido" });
+  await vendido.getByRole("button", { name: /^Se ve como/ }).click();
+  await page.getByLabel("Formato").selectOption("currency");
+  await page.getByLabel("Decimales").selectOption("2");
+  await page.keyboard.press("Escape");
+  // The rows are written like that at once, without reading them again.
+  await expect(rowsOf(page).getByRole("columnheader", { name: /^Total vendido/ })).toBeVisible();
+  await expect(vendido.getByRole("button", { name: /^Se ve como 100,50\s/ })).toBeVisible();
 
   // Measuring again keeps the settings.
   await ejecutar.click();
   await expect(page.getByText("2 filas", { exact: true })).toBeVisible();
-  await page.getByRole("tab", { name: "Columnas" }).click();
-  await expect(page.locator("#column-1-label")).toHaveValue("Total vendido");
-  await expect(page.locator("#column-1-format")).toHaveValue("currency");
+  await expect(vendido.getByLabel("Nombre de total")).toHaveValue("Total vendido");
+  await vendido.getByRole("button", { name: /^Se ve como/ }).click();
+  await expect(page.getByLabel("Formato")).toHaveValue("currency");
+  await page.keyboard.press("Escape");
 
   // It is published with those columns saved.
-  await page.getByRole("button", { name: "Guardar versión" }).click();
-  const formulario = page.getByRole("form", { name: "Guardar una versión" });
-  await formulario.getByLabel("Publicarla ahora").check();
-  await formulario.getByRole("button", { name: "Guardar versión" }).click();
+  await publish(page);
   await expect(aviso(page, "Ahora los lectores ven la versión 1.")).toBeVisible();
 
   // Running the published one with the source the same warns of nothing.
@@ -82,6 +94,7 @@ test("esquema: ajustes por columna, y cambiar una columna en la fuente marca el 
   // It is still marked on opening the dataset again.
   await page.reload();
   await expect(page.getByTestId("schema-change")).toContainText("Falta la columna total");
+  await showQuery(page);
 
   // When the source goes back to how it was, the mark is removed on running again.
   await cambiarFuente(FUENTE, "alter table ventas rename column monto to total");

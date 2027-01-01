@@ -151,6 +151,8 @@ export const SQLSERVER_MANIFEST = {
       time: "time(7)",
     },
     rowLimit: "top",
+    // Without it, a letter outside the code page of the database arrives as a question mark.
+    writtenText: { prefix: "N" },
     maxParameters: MAX_PARAMETERS,
     grouping: {
       // The text as the connector delivers it, without losing letters of other code pages, compared

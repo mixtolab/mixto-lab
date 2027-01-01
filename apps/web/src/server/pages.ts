@@ -41,7 +41,7 @@ import {
   pageIconOf,
   validatePage,
 } from "@mixto/core";
-import { dataModelDatasetIds } from "@mixto/core/data-model";
+import { type DataModel, dataModelDatasetIds, dataModelLosses } from "@mixto/core/data-model";
 import {
   type Database,
   type DatabaseExecutor,
@@ -56,12 +56,25 @@ import {
   workspace,
 } from "@mixto/db";
 import { validatePageWidgets, type WidgetRegistry } from "@mixto/widgets";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, max, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  max,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { numberedSlug } from "@/lib/page-editor/document";
 import { calendarRuleNames, loadComparisonRules, versionNamesRule } from "./comparison-rules";
-import { publishedDataModels } from "./data-models";
+import { modelsReading, publishedDataModels } from "./data-models";
 import type { DatasetUsageProvider } from "./datasets";
 import { isUniqueViolation } from "./db-errors";
+import { versionDeclaresModel, versionInUse } from "./page-models";
 import {
   assembleReferences,
   checkPageOutline,
@@ -176,12 +189,12 @@ export function declaredDatasetIds(doc: Page): string[] {
 /**
  * Declaring a dataset on a page, or publishing a version that declares it, is giving its data to
  * whoever sees the page (ADR 0183, point 3). That is why it asks that whoever does it can read that
- * dataset today (`query.edit` on it, the same the engine asks to run it): without this, someone with
- * `page.edit` and without `query.edit` would read any published dataset by building a page that
+ * dataset today (`query.use` on it, the same the engine asks to run it): without this, someone with
+ * `page.edit` and without `query.use` would read any published dataset by building a page that
  * declares it. `current` is whoever asks, just read from the database.
  */
 function assertReadsDatasets(current: Actor, workspaceId: string, ids: readonly string[]): void {
-  for (const id of ids) assertCan(current, "query.edit", { type: "query", workspaceId, id });
+  for (const id of ids) assertCan(current, "query.use", { type: "query", workspaceId, id });
 }
 
 const declaredModelIds = (doc: Page): string[] =>
@@ -303,9 +316,15 @@ function cleanNote(value: string | null | undefined): string | null {
 
 // ── Check a document ───────────────────────────────────────────────────────────────
 
+/** What would be published in the place of what is published today (ADR 0358). */
+export interface PublishedChange {
+  readonly datasets?: ReadonlyMap<string, DatasetDefinition>;
+  readonly models?: ReadonlyMap<string, DataModel>;
+}
+
 /**
- * Reads from the database what the page names. With `lock` (on publishing), it takes its comparison rules and
- * then the datasets (calendars included) with `for share`, in id order: publishing or deleting one of them
+ * Reads from the database what the page names. With `lock` (on publishing), it takes its comparison rules, its
+ * models and then the datasets (calendars included) with `for share`, in id order: publishing or deleting one of them
  * takes its row with `for update`, so it waits for the publication to finish, and then it already sees it
  * among the uses.
  */
@@ -315,6 +334,7 @@ async function loadFacts(
   doc: Page,
   self: string | null,
   lock: boolean,
+  change: PublishedChange = {},
 ): Promise<PageFacts> {
   const datasets = new Map<string, { published: DatasetDefinition | null }>();
   // First the rules: from them come the calendars, which are also datasets in use.
@@ -324,8 +344,16 @@ async function loadFacts(
     pageComparisonRuleNames(doc),
     lock,
   );
+  // Those of its models too: a column one of them loses takes what comes from it (ADR 0358).
+  const published = await publishedDataModels(db, workspaceId, declaredModelIds(doc), lock);
+  for (const [id, model] of change.models ?? []) if (published.has(id)) published.set(id, model);
   const datasetIds = [
-    ...new Set(pageDatasetsInUse(doc, comparisonRules).map((id) => id.toLowerCase())),
+    ...new Set([
+      ...pageDatasetsInUse(doc, comparisonRules).map((id) => id.toLowerCase()),
+      ...[...published.values()].flatMap((model) =>
+        model === null ? [] : dataModelDatasetIds(model),
+      ),
+    ]),
   ];
   if (datasetIds.length > 0) {
     const query = db
@@ -348,16 +376,12 @@ async function loadFacts(
     for (const row of rows) {
       const raw = definitions.get(row.publishedVersionId ?? "");
       datasets.set(row.id, {
-        published: raw === undefined ? null : datasetDefinitionDocument.parse(raw).value,
+        published:
+          change.datasets?.get(row.id) ??
+          (raw === undefined ? null : datasetDefinitionDocument.parse(raw).value),
       });
     }
   }
-
-  const models = new Map(
-    [...(await publishedDataModels(db, workspaceId, declaredModelIds(doc), lock))].map(
-      ([id, published]) => [id, { published }] as const,
-    ),
-  );
 
   const groupIds = new Set<string>();
   const pageIds = new Set<string>();
@@ -416,6 +440,20 @@ async function loadFacts(
     .from(workspace)
     .where(eq(workspace.id, workspaceId));
   if (settings === undefined) throw new AppError("not_found", "The workspace does not exist");
+  const definitions = new Map(
+    [...datasets].flatMap(([id, one]) => (one.published ? [[id, one.published] as const] : [])),
+  );
+  const models = new Map(
+    [...published].map(([id, model]) => [
+      id,
+      {
+        published: model,
+        ...(model === null
+          ? {}
+          : { losses: dataModelLosses(model, definitions, settings.currency) }),
+      },
+    ]),
+  );
   return {
     datasets,
     models,
@@ -1344,6 +1382,131 @@ async function publishReviewed(
     },
   });
   return versionSummary(tx, version, version.id);
+}
+
+// ── What a publication breaks ─────────────────────────────────────────────────────────
+
+/** How many pages are looked at before publishing what they read. The rest are said not to be. */
+export const IMPACT_MAX_PAGES = 200;
+
+/** A page that stops showing something, by widget. Without a name if whoever asks cannot see it. */
+export interface BrokenPage {
+  readonly id: string;
+  readonly name: string;
+  /** Empty: what stops working is in no widget (the starting value of a variable). */
+  readonly widgets: readonly {
+    /** Its place in the document. */
+    readonly index: number;
+    readonly title: string | null;
+    readonly type: string;
+    /** What it would no longer find, by the name each one is known by. */
+    readonly missing: readonly string[];
+  }[];
+}
+
+/**
+ * The pages that work today and would not with `change` published: each one is checked twice, with
+ * what there is and with what there would be, by the same check that decides whether a page can be
+ * published. What was already broken is not blamed on the change. It looks at what people see, the
+ * published version, or at the last one of a page that has none.
+ *
+ * `complete: false`: not all could be looked at, by their number or because the thread group has no
+ * room now.
+ */
+export async function pagesBrokenBy(
+  deps: PageDeps,
+  actor: Actor,
+  workspaceId: string,
+  change: PublishedChange,
+  { signal }: Cancellable = {},
+): Promise<{ pages: BrokenPage[]; complete: boolean }> {
+  const datasetIds = [...(change.datasets?.keys() ?? [])];
+  const uses: SQL[] = [...(change.models?.keys() ?? [])].map(versionDeclaresModel);
+  for (const id of datasetIds) {
+    uses.push(sql`${pageVersion.datasetIds} @> array[${id}]::uuid[]`);
+    for (const model of await modelsReading(deps.db, workspaceId, id)) {
+      uses.push(versionDeclaresModel(model.id));
+    }
+    const rules = await calendarRuleNames(deps.db, workspaceId, id);
+    if (rules.length > 0) uses.push(versionNamesRule(rules.map((rule) => rule.name)));
+  }
+  if (uses.length === 0) return { pages: [], complete: true };
+  const rows = await deps.db
+    .select({
+      id: page.id,
+      name: page.name,
+      published: page.publishedVersionId,
+      document: pageVersion.document,
+    })
+    .from(page)
+    .innerJoin(pageVersion, eq(pageVersion.pageId, page.id))
+    .where(
+      and(eq(page.workspaceId, workspaceId), isNull(page.deletedAt), versionInUse(), or(...uses)),
+    )
+    // Those people see go first: with too many, they are the ones that have to be looked at.
+    .orderBy(sql`${page.publishedVersionId} is null`, asc(page.name), asc(page.id))
+    .limit(IMPACT_MAX_PAGES + 1);
+  const resource = { type: "page", workspaceId } as const;
+  const edits = can(actor, "page.edit", resource);
+  const views = can(actor, "page.view", resource);
+  const pages: BrokenPage[] = [];
+  let complete = rows.length <= IMPACT_MAX_PAGES;
+  for (const row of rows.slice(0, IMPACT_MAX_PAGES)) {
+    const read = validatePage(row.document);
+    if (!read.ok) continue;
+    const doc = lowerIds(read.page);
+    const today = await loadFacts(deps.db, workspaceId, doc, row.id, false);
+    const then = await loadFacts(deps.db, workspaceId, doc, row.id, false, change);
+    if (isDeepStrictEqual(today, then)) continue;
+    let broken: PageReferenceProblem[];
+    try {
+      const mode = { signal, saving: false };
+      broken = await referencesOf(deps, actor, doc, then, mode);
+      // Most pages have nothing after the change, and those are not looked at a second time.
+      if (broken.length === 0) continue;
+      const known = new Set(
+        (await referencesOf(deps, actor, doc, today, mode)).map((one) => JSON.stringify(one)),
+      );
+      broken = broken.filter((one) => !known.has(JSON.stringify(one)));
+    } catch (error) {
+      if (unavailableCause(error) === null) throw error;
+      complete = false;
+      break;
+    }
+    if (broken.some((one) => one.reason === "review_incomplete")) complete = false;
+    broken = broken.filter((one) => one.reason !== "review_incomplete");
+    if (broken.length === 0) continue;
+    const visible = edits || (views && row.published !== null);
+    pages.push(
+      visible
+        ? { id: row.id, name: row.name, widgets: brokenWidgets(doc, broken) }
+        : { id: "", name: "", widgets: [] },
+    );
+  }
+  return { pages, complete };
+}
+
+/** The problems of a page by the widget they are in; those of a variable are in none. */
+function brokenWidgets(
+  doc: Page,
+  problems: readonly PageReferenceProblem[],
+): BrokenPage["widgets"][number][] {
+  const missing = new Map<number, Set<string>>();
+  for (const { path, params, reason } of problems) {
+    const [, section, at] = path.split("/");
+    if (section !== "widgets" || at === undefined) continue;
+    const names = missing.get(Number(at)) ?? new Set();
+    // The rule is still there: what it lacks is the column of its calendar.
+    const name = reason === "broken_comparison_calendar" ? params.column : params.name;
+    if (typeof name === "string") names.add(name);
+    missing.set(Number(at), names);
+  }
+  return [...missing].flatMap(([index, names]) => {
+    const widget = doc.widgets[index];
+    if (widget === undefined) return [];
+    const { title, type } = widget;
+    return [{ index, title: title ?? null, type, missing: [...names] }];
+  });
 }
 
 // ── Where a dataset is used ────────────────────────────────────────────────────────────

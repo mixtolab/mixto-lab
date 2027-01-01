@@ -27,6 +27,8 @@ export interface RouteNeed {
    * Only when the rejection must not confirm that the object exists.
    */
   readonly deniedAs?: { readonly status: number; readonly why: string };
+  /** The ways of asking that need something else, by the name of their recipe. */
+  readonly forms?: Readonly<Record<string, RouteNeed>>;
 }
 
 /**
@@ -97,16 +99,25 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, Partial<Record<HttpMetho
   "api/w/[slug]/connections/[id]/resources/load": { POST: needs("connection.manage") },
   "api/w/[slug]/connections/[id]/tables/[tableId]/refresh": { POST: needs("connection.manage") },
 
+  // ── Bringing a table ───────────────────────────────────────────────────────────────────
+  // It ends in a dataset and maybe in a model, which is what `query.edit` allows. A table that is not
+  // here yet asks besides for seeing the whole source (ADR 0032), as writing a query over it does.
+  "api/w/[slug]/bring": { GET: needs("query.edit"), POST: needs("query.edit") },
+  "api/w/[slug]/bring/table": { POST: needs("query.edit") },
+  "api/w/[slug]/bring/joins": { POST: needs("query.edit") },
+
   // ── Datasets ───────────────────────────────────────────────────────────────────────────
-  "api/w/[slug]/datasets": { GET: needs("query.edit"), POST: needs("query.edit") },
-  "api/w/[slug]/dataset-connections": { GET: needs("query.edit") },
+  "api/w/[slug]/datasets": { GET: needs("query.use"), POST: needs("query.edit") },
+  "api/w/[slug]/dataset-connections": { GET: needs("query.use") },
   "api/w/[slug]/datasets/[datasetId]": {
     GET: needs("query.edit"),
     PATCH: needs("query.edit"),
     DELETE: needs("query.edit"),
   },
   "api/w/[slug]/datasets/[datasetId]/draft": { GET: needs("query.edit"), PUT: needs("query.edit") },
+  "api/w/[slug]/datasets/[datasetId]/draft/keep": { POST: needs("query.edit") },
   "api/w/[slug]/datasets/[datasetId]/usages": { GET: needs("query.edit") },
+  "api/w/[slug]/datasets/[datasetId]/impact": { GET: needs("query.edit") },
   "api/w/[slug]/datasets/[datasetId]/chain": { GET: needs("query.edit") },
   // The class of each column is decided by whoever administers data access, not by whoever edits the
   // query.
@@ -116,6 +127,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, Partial<Record<HttpMetho
   },
   "api/w/[slug]/datasets/[datasetId]/access/open": { GET: needs("data_access.manage") },
   "api/w/[slug]/datasets/[datasetId]/compare": { GET: needs("query.edit") },
+  "api/w/[slug]/datasets/[datasetId]/profile": { POST: needs("query.use") },
   "api/w/[slug]/datasets/[datasetId]/versions": {
     GET: needs("query.edit"),
     POST: needs("query.edit"),
@@ -125,27 +137,43 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, Partial<Record<HttpMetho
   "api/w/[slug]/datasets/[datasetId]/versions/[versionId]/restore": { POST: needs("query.edit") },
 
   // ── Data models ───────────────────────────────────────────────────────────────────
-  "api/w/[slug]/models": { GET: needs("query.edit"), POST: needs("query.edit") },
+  "api/w/[slug]/models": { GET: needs("query.use"), POST: needs("query.edit") },
   "api/w/[slug]/models/[modelId]": {
-    GET: needs("query.edit"),
+    GET: needs("query.use"),
     PATCH: needs("query.edit"),
     DELETE: needs("query.edit"),
   },
+  "api/w/[slug]/models/[modelId]/impact": { GET: needs("query.edit") },
   "api/w/[slug]/models/[modelId]/draft": { GET: needs("query.edit"), PUT: needs("query.edit") },
   "api/w/[slug]/models/[modelId]/versions": {
     GET: needs("query.edit"),
     POST: needs("query.edit"),
   },
-  "api/w/[slug]/models/[modelId]/versions/[versionId]": { GET: needs("query.edit") },
+  // The published one. Any other is only there for whoever edits.
+  "api/w/[slug]/models/[modelId]/versions/[versionId]": { GET: needs("query.use") },
   "api/w/[slug]/models/[modelId]/versions/[versionId]/publish": { POST: needs("query.edit") },
   "api/w/[slug]/models/[modelId]/versions/[versionId]/restore": { POST: needs("query.edit") },
-  "api/w/[slug]/models/[modelId]/measures": { GET: needs("query.edit") },
-  "api/w/[slug]/models/[modelId]/query": { POST: needs("query.edit") },
+  "api/w/[slug]/models/[modelId]/measures": {
+    GET: needs("query.use"),
+    POST: needs("query.edit"),
+  },
+  "api/w/[slug]/models/[modelId]/query": { POST: needs("query.use") },
+  "api/w/[slug]/models/[modelId]/preview": { POST: needs("query.edit") },
+  "api/w/[slug]/models/[modelId]/figures": { POST: needs("query.use") },
+  "api/w/[slug]/models/[modelId]/pages": { GET: needs("query.use") },
   "api/w/[slug]/models/[modelId]/measures/[measure]/history": { GET: needs("query.edit") },
   // Verifying belongs to whoever administers, and they also have to be able to see the model.
   "api/w/[slug]/models/[modelId]/measures/[measure]/verification": {
     PUT: needs("query.edit", "content.verify"),
     DELETE: needs("query.edit", "content.verify"),
+  },
+
+  // ── Requests about the data (ADR 0393) ──────────────────────────────────────────────────
+  // Whoever uses the data asks and takes back what is theirs; whoever changes it, answers.
+  "api/w/[slug]/data-requests": { GET: needs("query.use"), POST: needs("query.use") },
+  "api/w/[slug]/data-requests/[requestId]": {
+    PATCH: needs("query.edit"),
+    DELETE: needs("query.use"),
   },
 
   // ── Pages ────────────────────────────────────────────────────────────────────────────
@@ -178,12 +206,12 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, Partial<Record<HttpMetho
   // that of the recipe declares one. A version without datasets is published with `page.edit`
   // alone.
   "api/w/[slug]/pages/[pageId]/versions/[versionId]/publish": {
-    POST: needs("page.edit", "query.edit"),
+    POST: needs("page.edit", "query.use"),
   },
 
   // ── Comparison rules ────────────────────────────────────────────────────────────── They belong
   // to whoever builds pages: whoever looks does not read them, the server applies them for them.
-  // Saving one with an own calendar also asks for reading its dataset (`query.edit`, ADR 0312): those
+  // Saving one with an own calendar also asks for reading its dataset (`query.use`, ADR 0312): those
   // of the recipe only shift dates.
   "api/w/[slug]/comparison-rules": { GET: needs("page.edit"), POST: needs("page.edit") },
   "api/w/[slug]/comparison-rules/[ruleId]": {
@@ -193,8 +221,14 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, Partial<Record<HttpMetho
   },
 
   // ── Queries ──────────────────────────────────────────────────────────────────────────
-  "api/w/[slug]/queries/run": { POST: needs("query.edit") },
-  "api/w/[slug]/queries/estimate": { POST: needs("query.edit") },
+  // A query of one's own and a draft belong to whoever writes; what is published, to whoever uses
+  // the data (ADR 0393). A long query, whatever it is over, to whoever writes.
+  "api/w/[slug]/queries/run": {
+    POST: { ...needs("query.edit"), forms: { dataset: needs("query.use") } },
+  },
+  "api/w/[slug]/queries/estimate": {
+    POST: { ...needs("query.edit"), forms: { dataset: needs("query.use") } },
+  },
   "api/w/[slug]/queries/jobs": { POST: needs("query.edit") },
   "api/w/[slug]/queries/jobs/[jobId]": {
     GET: {

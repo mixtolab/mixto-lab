@@ -73,16 +73,20 @@ export function fold(text: string, locale: string): string {
 export interface ReadColumn {
   readonly at: number;
   readonly write: (value: unknown) => string;
+  /** Everything a row says in it, when it is not only its value (ADR 0400). */
+  readonly words?: ((row: readonly unknown[]) => string) | undefined;
 }
 
 export interface ColumnFilter extends ReadColumn {
   readonly filter: Filter;
+  /** The figure a row says in it, when it is not its value (ADR 0400). */
+  readonly figure?: ((row: readonly unknown[]) => number | null) | undefined;
   /** By how much what is written is divided to compare it with the value: 100 in a percentage. */
   readonly scale: number;
 }
 
 function matches(
-  { at, filter, scale, write }: ColumnFilter,
+  { at, filter, scale, write, figure }: ColumnFilter,
   row: readonly unknown[],
   locale: string,
 ): boolean {
@@ -93,7 +97,7 @@ function matches(
     case "text":
       return fold(write(value), locale).includes(fold(filter.text.trim(), locale));
     case "range": {
-      const number = numeric(value);
+      const number = figure ? (figure(row) ?? Number.NaN) : numeric(value);
       if (Number.isNaN(number)) return false;
       const min = numeric(filter.min);
       const max = numeric(filter.max);
@@ -148,7 +152,9 @@ export function matching(
       let text = written[i];
       if (text === undefined) {
         // The break between columns keeps a word from matching astride two.
-        text = columns.map((col) => fold(col.write(row[col.at]), locale)).join("\n");
+        text = columns
+          .map((col) => fold(col.words ? col.words(row) : col.write(row[col.at]), locale))
+          .join("\n");
         written[i] = text;
       }
       const found = text;

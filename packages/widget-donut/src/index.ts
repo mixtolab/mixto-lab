@@ -33,6 +33,7 @@ export const widget: WidgetDefinition = {
   },
   versions: {
     1: {
+      starts: { question: "share" },
       size: {
         // A grid row measures 100 px. On a phone the list goes below the drawing.
         phone: { min: { w: 12, h: 3 }, recommended: { w: 12, h: 4 } },

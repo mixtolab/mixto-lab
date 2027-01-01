@@ -7,12 +7,21 @@ import { componentSizes } from "@mixto/core";
 import { NextIntlClientProvider } from "next-intl";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { shownColumns } from "@/lib/dataset-table/table-data";
 import es from "../../../messages/es.json";
 import { ResultsGrid } from "./results-grid";
 import { TableRowHeightProvider } from "./table-row-height";
 
 const rows = Array.from({ length: 1000 }, (_, i) => [i + 1]);
-const grid = <ResultsGrid columns={[{ name: "id", type: "integer" }]} rows={rows} />;
+const columns = [{ name: "id", type: "integer" as const }];
+const grid = (
+  <ResultsGrid
+    columns={columns}
+    shown={shownColumns(columns, [])}
+    rows={rows}
+    environment={{ locale: "es", timeZone: "Etc/UTC", currency: "EUR" }}
+  />
+);
 
 /** The fixed heights of the table: the drawn rows and, at the end, the gap of the rest. */
 function heights(content: React.ReactNode): number[] {
@@ -26,7 +35,7 @@ function heights(content: React.ReactNode): number[] {
 
 describe("alto de fila de la grilla", () => {
   it.each(["comfortable", "compact"] as const)("con densidad %s dibuja filas de ese alto", (d) => {
-    const height = componentSizes.tableRowHeight[d];
+    const height = componentSizes.dataRowHeight[d];
     const found = heights(<TableRowHeightProvider height={height}>{grid}</TableRowHeightProvider>);
     const gap = found.pop() ?? 0;
     expect(found.length).toBeGreaterThan(5);
@@ -36,6 +45,6 @@ describe("alto de fila de la grilla", () => {
   });
 
   it("sin proveedor usa el de la densidad de fábrica", () => {
-    expect(heights(grid)[0]).toBe(componentSizes.tableRowHeight.comfortable);
+    expect(heights(grid)[0]).toBe(componentSizes.dataRowHeight.comfortable);
   });
 });

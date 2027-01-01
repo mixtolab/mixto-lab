@@ -8,6 +8,7 @@ import es from "../messages/es.json" with { type: "json" };
 import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
 import { ESPACIO } from "./helpers";
+import { openTool } from "./page-editor";
 import { prepararSeries } from "./series";
 import { crearPagina } from "./visor";
 
@@ -67,6 +68,7 @@ async function openEditor(
   await page
     .getByRole("button", { name: es.viewer.configure.replace("{name}", "Cost") })
     .press("Enter");
+  await openTool(page, es.pages.strip.look);
   const panel = page.getByRole("region", { name: t.label.replace("{name}", "En su rango") });
   await expect(panel).toBeVisible();
   // Nothing of it is left in the code.
