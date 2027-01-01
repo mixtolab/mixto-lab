@@ -7,11 +7,11 @@
       },
       {
         "title": "Heat map",
-        "text": "it can say the highest, the lowest and where they are"
+        "text": "choose what it says on top, its name and its order"
       },
       {
-        "title": "Totals",
-        "text": "give each row and column its total or its average"
+        "title": "Heat map totals",
+        "text": "each row and column with its total or its average"
       },
       {
         "title": "Colors",
@@ -25,11 +25,11 @@
       },
       {
         "title": "Mapa de calor",
-        "text": "puede decir el mayor, el menor y dónde están"
+        "text": "eliges qué dice arriba, con qué nombre y en qué orden"
       },
       {
-        "title": "Totales",
-        "text": "pones el total o el promedio a cada fila y columna"
+        "title": "Totales del mapa",
+        "text": "cada fila y columna con su total o su promedio"
       },
       {
         "title": "Colores",
