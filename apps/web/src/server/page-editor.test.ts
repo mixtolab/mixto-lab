@@ -418,7 +418,9 @@ describe("la galería", () => {
     }
   });
 
-  it("todos juntos en una página no se pisan ni repiten nombres", async () => {
+  // It adds every widget type twice and validates the whole page: 1.3 to 1.8 s on a free machine of the
+  // CI, 5.4 s on a loaded one (ADR 0042, point 2). The deadline is slack for that load.
+  it("todos juntos en una página no se pisan ni repiten nombres", { timeout: 30_000 }, async () => {
     const { types, dataset } = await editorContext();
     let document = emptyPageDocument("Página");
     // Two turns: names and places repeat.
