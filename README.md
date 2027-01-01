@@ -7,6 +7,7 @@
 
 <p align="center">
   <a href="#try-it"><b>Try it</b></a> ·
+  <a href="https://github.com/mixtolab/mixto-lab/releases/download/desktop-latest/mixto-lab-mac-arm64.dmg"><b>Download for Mac</b></a> ·
   <a href="docs/installation.md">Installation guide</a> ·
   <a href="docs/connectors/guide.md">Write a connector</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
