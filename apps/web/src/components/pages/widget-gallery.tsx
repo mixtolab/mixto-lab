@@ -533,7 +533,7 @@ function WidgetForm({
 }
 
 /** The starting value of a parameter the dataset requires: it stays in the page variable. */
-function ParameterField({
+export function ParameterField({
   parameter,
   value,
   unreadable,

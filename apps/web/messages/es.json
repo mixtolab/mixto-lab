@@ -3101,8 +3101,23 @@
       "favorite": "Favorita"
     },
     "new": {
+      "from": {
+        "dataset": "Empezar desde un dataset (opcional)",
+        "blank": "En blanco",
+        "proposal": "Propuesta",
+        "hint": "Desmarca lo que no quieras. Después puedes cambiar todo en el editor; nada se publica todavía.",
+        "nothing": "Este dataset no dice lo suficiente para proponer algo. La página se crea en blanco.",
+        "reads": "{name} con {columns}",
+        "typeOf": "Tipo de {piece}",
+        "kind": {
+          "indicators": "Cifras",
+          "series": "Evolución y comparación",
+          "composition": "Reparto",
+          "tables": "Detalle"
+        }
+      },
       "title": "Nueva página",
-      "intro": "Ponle un nombre. Después le agregas datos y widgets.",
+      "intro": "Ponle un nombre y, si quieres, parte de un dataset.",
       "name": "Nombre",
       "address": "Dirección",
       "addressHint": "Es el final del enlace de la página: minúsculas, números y guiones.",
