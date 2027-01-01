@@ -250,7 +250,7 @@ export const FLOWS_SERVERLESS_HTTPS = instance(
  * provider. The provider is the fake one, on `FLOWS_OIDC_PORT`.
  */
 export const FLOWS_WITH_OIDC = instance(PUERTOS.proveedor, `${BASE}_oidc`, 7, { oidc: true });
-/** The installation inside the desktop app (`apps/desktop/runtime/start.mjs`). */
+/** The installation as the desktop app starts it: its own settings, with one window. */
 export const FLOWS_DESKTOP = instance(PUERTOS.escritorio, `${BASE}_escritorio`, 9, {
   desktop: true,
 });
