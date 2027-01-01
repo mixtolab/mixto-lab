@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "license": "Apache-2.0",
-  "description": "Indicador con viñeta: un valor contra su meta, sobre sus rangos (ADR 0209)",
+  "description": "En su rango: si una cifra está donde tiene que estar, desde cuándo y cuánto falta para volver (ADR 0209 y 0376)",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

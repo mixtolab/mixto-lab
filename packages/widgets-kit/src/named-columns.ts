@@ -5,7 +5,7 @@
  */
 import { type CalendarWriter, calendarWriter } from "@mixto/core/calendar";
 import type { FormatEnvironment } from "@mixto/core/format";
-import type { WidgetResult } from "@mixto/widgets";
+import type { WidgetColumn, WidgetResult } from "@mixto/widgets";
 import { type ColumnGroup, canGather, dayByDay } from "./columns";
 import { type ColumnsTried, headsOf, type Measure } from "./figures";
 import { type ColumnLevel, gatherBase, gatherRows, levelsOf, startsOf } from "./gathered";
@@ -197,3 +197,44 @@ export const levelsAgainst = (
 /** The rows as they are drawn: one per column. */
 export const drawnRows = (main: WidgetResult, groups: readonly ColumnGroup[]): WidgetResult =>
   gatherRows(main, groups) ?? main;
+
+/** The least air between two heads that go over columns too narrow for them. */
+const SPARSE_AIR = 16;
+
+/** The heads that fit in columns of this width, counted from the one of now. */
+export function sparseHeads(
+  heads: readonly PlotHead[],
+  each: number,
+  now: number,
+  room: PlotRoom,
+): readonly PlotHead[] {
+  const widest = Math.max(...heads.map(({ text }) => room.widthOf(text)));
+  const every = Math.max(1, Math.ceil((widest + SPARSE_AIR) / each));
+  return heads.map((head, at) =>
+    Math.abs(at - now) % every === 0
+      ? { full: head.full, text: head.text, loose: true }
+      : { full: head.full, text: "" },
+  );
+}
+
+/** A measure on its dates as a result of its own: also with those that did not come. */
+export function datedResult(
+  axis: WidgetColumn | undefined,
+  column: WidgetColumn | undefined,
+  keys: readonly unknown[],
+  values: readonly unknown[],
+): { readonly main: WidgetResult; readonly keys: Measure } {
+  const when = axis ?? { name: "axis", type: "date" as const, role: "dimension" as const };
+  const what = column ?? { name: "value", type: "decimal" as const, role: "measure" as const };
+  return {
+    main: {
+      columns: [when, what],
+      rows: keys.map((key, at) => [key, values[at] ?? null]),
+      slots: { axis: [when.name], value: [what.name] },
+      restRow: null,
+      rowsBeforeLimit: keys.length,
+      truncated: false,
+    },
+    keys: { column: when, values: keys },
+  };
+}

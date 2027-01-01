@@ -3,9 +3,10 @@
  * pace under it or over it and where it ends if it goes on like this. What does not is a point per
  * date, hanging from the goal or standing on it.
  */
+
+import { Canvas, type Drawn, Layer } from "@mixto/widgets-kit/plot-canvas";
 import type { PlotChart, PlotSplit } from "@mixto/widgets-kit/plot-columns";
 import { useCallback, useMemo } from "react";
-import { Canvas, type Drawn, Layer } from "./canvas";
 import type { Dated } from "./columns";
 import { ticksOf } from "./columns";
 import type { GoalOptions } from "./options";

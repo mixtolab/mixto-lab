@@ -5,6 +5,7 @@
  * arrived, in the component (ADR 0173, «What is assumed»).
  */
 import type { GoodWhen } from "@mixto/widgets-kit/choices";
+import { edgesOf, type State, type Zone } from "./zones";
 
 /** The width of the drawing. They are not pixels: the drawing stretches to its cell. */
 export const SCALE_WIDTH = 100;
@@ -97,6 +98,32 @@ export function bandsOf(scale: Scale, bounds: readonly number[], goodWhen: GoodW
     fill: ordered[i] ?? TRACK_FILL,
   }));
 }
+
+const STATE_FILL: Record<State, string> = {
+  good: "fill-chart-sequential-1",
+  watch: "fill-chart-sequential-2",
+  bad: "fill-chart-sequential-3",
+};
+
+/** Up to where the scale goes, at least, to see the zones at the ends: as far as one inside. */
+export function endsOf(zones: readonly Zone[]): readonly number[] {
+  const edges = edgesOf(zones);
+  const [first, second, last] = [edges[0], edges[1], edges.at(-1)];
+  if (first === undefined || last === undefined) return [];
+  const inner = second === undefined ? Math.abs(first) || 1 : second - first;
+  return first < 0 ? [first - inner, last + inner] : [last + inner];
+}
+
+/** The background of the zones written by hand (ADR 0376), each one by what it means to be in it. */
+export const bandsOfZones = (scale: Scale, zones: readonly Zone[]): Band[] =>
+  zones.flatMap(({ from, is }, i) => {
+    const band = {
+      from: positionOf(scale, Math.max(scale.start, from)),
+      to: positionOf(scale, Math.min(scale.end, zones[i + 1]?.from ?? scale.end)),
+      fill: STATE_FILL[is],
+    };
+    return band.to > band.from ? [band] : [];
+  });
 
 /** The stroke of a rectangle that takes the whole height, from `from` to `to`. */
 export function bandPath(band: Band): string {

@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import BulletChart from "./component";
+import { widget } from "./index";
 
 type Language = "es" | "en";
 
@@ -43,7 +44,8 @@ function render(
   const props: WidgetViewProps<ReactNode> = {
     id: "a",
     type: "bullet-chart",
-    options,
+    // As the conversion leaves one made before the zones (ADR 0376): it has to look the same.
+    options: widget.upgrades[1]?.({ options: Object(options) }).options,
     data: { main, extra: {} },
     locale: language,
     format: {

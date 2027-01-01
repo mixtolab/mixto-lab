@@ -4,7 +4,7 @@
  */
 import { countUp } from "@mixto/widgets-kit/entrance";
 import { Figure } from "@mixto/widgets-kit/figure";
-import { Layer } from "./canvas";
+import { Layer } from "@mixto/widgets-kit/plot-canvas";
 import { type Named, Names } from "./facts";
 import type { GoalOptions } from "./options";
 import type { Reading } from "./read";
