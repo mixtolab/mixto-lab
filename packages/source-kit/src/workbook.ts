@@ -775,7 +775,11 @@ async function* sheetRows(sheet: SheetContext, signal: AbortSignal): AsyncGenera
   const cellValue = (): Cell => {
     switch (type) {
       case "s": {
-        const index = value === null ? Number.NaN : Number(value.trim());
+        // Without an index there is no value, so the cell is empty. `Number("")` is 0, and would
+        // give it the first shared text.
+        const digits = value?.trim() ?? "";
+        if (digits === "") return null;
+        const index = Number(digits);
         const text = Number.isInteger(index) ? sharedStrings[index] : undefined;
         if (text === undefined) throw damaged("a cell points to a text the workbook does not have");
         return text;

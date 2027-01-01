@@ -391,6 +391,32 @@ describe("lo que trae cada celda", () => {
     ]);
   });
 
+  it("a shared text cell without an index is empty, not the first shared text", async () => {
+    // `A1` holds the text 0 of the workbook: the one an empty index must not be read as.
+    const real = '<c r="A1" t="s"><v>0</v></c>';
+    for (const empty of ["<v></v>", "<v/>", "<v>  \n </v>", '<v xml:space="preserve"> </v>', ""]) {
+      const cell = (reference: string) => `<c r="${reference}" t="s">${empty}</c>`;
+      // Before, between and after cells with a value, and alone in its row.
+      const rows = [
+        `<row r="1">${real}<c r="B1"><v>1</v></c></row>`,
+        `<row r="2">${cell("A2")}<c r="B2"><v>2</v></c></row>`,
+        `<row r="3">${cell("A3")}</row>`,
+        `<row r="4"><c r="A4" t="s"><v> 0 </v></c>${cell("B4")}</row>`,
+      ];
+      const sheet = `<?xml version="1.0"?><worksheet ${MAIN_NS}><sheetData>${rows.join("")}</sheetData></worksheet>`;
+      // The workbook has one shared text; the sheet is written by hand.
+      const bytes = book([{ name: "Hoja1", rows: [["North"]] }], {
+        extraParts: { "xl/worksheets/sheet1.xml": sheet },
+      });
+      const read = await readBook(bytes, { header: false });
+      expect(read.rows, empty).toEqual([
+        ["North", 1],
+        [null, 2],
+        ["North", null],
+      ]);
+    }
+  });
+
   it("los escapes de la planilla se resuelven, y un escape escrito como texto queda tal cual", async () => {
     const { rows } = await readBook(
       oneSheet([
