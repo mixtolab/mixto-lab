@@ -1,6 +1,13 @@
 import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
-import { completarPrimerArranque, enviarPrimerArranque, INVITADO, invitar, salir } from "./helpers";
+import {
+  completarPrimerArranque,
+  enviarCuentaInicial,
+  enviarEspacioInicial,
+  INVITADO,
+  invitar,
+  salir,
+} from "./helpers";
 
 /**
  * The light of the public screens (ADR 0355): the form can be used with it and without it, it can
@@ -93,7 +100,7 @@ test("public screens: the light is on in the four of them, and one gets in with 
 
   await salir(page);
   await expect(frame(page)).toHaveAttribute("data-scene", "lit");
-  await page.getByRole("link", { name: "¿Olvidaste tu contraseña?" }).click();
+  await page.getByRole("link", { name: "¿La olvidaste?" }).click();
   await page.waitForURL("**/forgot-password");
   await expect(frame(page)).toHaveAttribute("data-scene", "lit");
 });
@@ -171,7 +178,8 @@ for (const card of ["imitated", "none"] as const) {
     const box = await page.getByRole("main").boundingBox();
     expect(Math.abs((box?.x ?? 0) + (box?.width ?? 0) / 2 - 550)).toBeLessThan(10);
 
-    await enviarPrimerArranque(page);
+    await enviarCuentaInicial(page);
+    await enviarEspacioInicial(page);
     await page.waitForURL("**/w/**");
   });
 }

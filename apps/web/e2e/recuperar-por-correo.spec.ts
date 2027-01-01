@@ -33,7 +33,7 @@ test.beforeEach(async () => {
 
 async function pedirEnlace(page: Page, direccion: string) {
   await page.goto("/login");
-  await page.getByRole("link", { name: "¿Olvidaste tu contraseña?" }).click();
+  await page.getByRole("link", { name: "¿La olvidaste?" }).click();
   await expect(page.getByRole("heading", { name: "Recuperar la contraseña" })).toBeVisible();
   await page.getByLabel("Correo").fill(direccion);
   await page.getByRole("button", { name: "Enviar enlace" }).click();

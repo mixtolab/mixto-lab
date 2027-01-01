@@ -83,6 +83,18 @@ export function saveSettings(data, settings) {
   renameSync(next, file);
 }
 
+/**
+ * The Google client this version of the app brings, as the variables the server reads (ADR 0383).
+ * Google gives one to each app and does not treat it as a secret: anybody can open the app and read
+ * it. Without it there is no button of Google until whoever uses the app writes a client of theirs.
+ */
+export function googleClient(resources) {
+  const file = join(resources, "google-client.json");
+  if (!existsSync(file)) return {};
+  const { id, secret } = JSON.parse(readFileSync(file, "utf8"));
+  return { GOOGLE_CLIENT_ID: id, GOOGLE_CLIENT_SECRET: secret };
+}
+
 /** The last change of the database this version brings: `0053_page_icon`. */
 export function lastChange(resources) {
   const journal = join(resources, "server", "drizzle", "meta", "_journal.json");
@@ -289,6 +301,8 @@ export async function start({ resources, data, tell, onDeath }) {
         MASTER_KEY: settings.masterKey,
         RUN_MODE: "server",
         INSTANCE_COUNT: "1",
+        DESKTOP_APP: "1",
+        ...googleClient(resources),
         FILES_DRIVER: "disk",
         FILES_DIR: join(data, "files"),
       }),

@@ -91,6 +91,8 @@ All three have to be different from each other. Optional ones, with their defaul
 | `SESSION_MAX_PER_ACCOUNT`                                                             | 10                                                         | Sessions open at once per account. Signing in one more time closes the least recently used one                                                                                                                                                                                                                                                                                           |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`                                 | empty                                                      | Sign in with an identity provider. All three or none; see below                                                                                                                                                                                                                                                                                                                          |
 | `OIDC_NAME`, `OIDC_SCOPES`                                                            | generic, `openid email profile`                            | Text on the button and scopes requested from the provider                                                                                                                                                                                                                                                                                                                                |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                                            | empty                                                      | A Google client that comes with the installation. Both or neither; see "Sign in with Google, Apple or another provider"                                                                                                                                                                                                                                                                  |
+| `DESKTOP_APP`                                                                         | empty                                                      | The desktop app sets it to `1` when it starts. Not for a server                                                                                                                                                                                                                                                                                                                          |
 | `OIDC_CALLBACK_MAX_PER_FLOW`                                                          | 3                                                          | Times the same flow cookie can be used on the identity provider's callback (it lives ten minutes). Past the limit, the callback does not reach the provider (ADR 0125). Between 1 and 20                                                                                                                                                                                                 |
 | `OIDC_CALLBACK_MAX_FAILURES_PER_ADDRESS`, `OIDC_CALLBACK_MAX_FAILURES`                | 20, 200                                                    | Provider callbacks that did not end in a sign-in that are accepted in 15 minutes per source address (only with `CLIENT_IP_HEADER`) and in total. A successful sign-in does not use up quota. The second has to be higher than the first, or the app does not start. See "Rate limits" below                                                                                              |
 | `OIDC_START_MAX_PER_ADDRESS`                                                          | 30                                                         | Provider sign-ins that one address can start in 15 minutes (only with `CLIENT_IP_HEADER`). A start that ends in a sign-in does not use up quota (ADR 0133). Between 1 and 10000                                                                                                                                                                                                          |
@@ -456,12 +458,44 @@ minutes.
 The `heartbeat` task leaves one run per minute: if the scheduler stops, the lack of recent runs
 shows it.
 
-## 7. Sign in with an identity provider (optional)
+## 7. Sign in with Google, Apple or another provider (optional)
 
-With `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` set, the sign-in screen adds a button.
-Register the callback address `APP_URL/api/auth/oidc/callback` with the provider. Signing in with
-the provider does not create accounts: the person must already have an account with that email, and
-the provider has to declare the email as verified.
+Email and password always work. The owner of a workspace can add Google, Apple and another provider that
+uses OpenID Connect, all at once, in **Settings, Sign-in**. There is nothing to write in a file and nothing
+to restart.
+
+Each one asks for the same three steps, which the screen gives with its links:
+
+1. **Create the access at the provider.** For Google, a client of the type "Web application" in
+   [Google Cloud](https://console.cloud.google.com/auth/clients). For Apple, a Services ID and a key for
+   Sign in with Apple in its
+   [developer site](https://developer.apple.com/account/resources/identifiers/list/serviceId); it needs a
+   paid membership.
+2. **Paste there the return address** the screen shows: `APP_URL/api/auth/oidc/callback/google`, `/apple` or `/other`.
+3. **Paste here what they gave you** and choose "Try it and turn on". If the provider does not recognize it, nothing is
+   saved. The secret is stored encrypted with the master key.
+
+What each one needs:
+
+| Provider | Address of the installation                                                     |
+| -------- | ------------------------------------------------------------------------------- |
+| Google   | A domain with https, or `localhost`. Not a bare IP address                      |
+| Apple    | A domain with https. Not `localhost`, not an IP address, not in the desktop app |
+| Another  | Whatever it accepts. Its own address goes with https                            |
+
+The app reaches another provider through the same rules as the connections ("Which networks connectors can
+reach"): one on your own network needs `CONNECTOR_PRIVATE_NETWORKS` to let it, and the name of `APP_URL` has to
+resolve from the server.
+
+**Signing in with a provider does not create accounts.** Who can get in is still whoever was invited, and the
+invitation can be accepted with any of them: whoever opens the link is who was invited, as with a password. Someone who
+already has an account with a password types it once to link the provider. Each person connects and disconnects theirs in Settings, Your
+account.
+
+**From the variables.** With `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` the provider is fixed
+by whoever runs the installation, and the app shows it as read-only. Its callback address is
+`APP_URL/api/auth/oidc/callback`, without anything after it. An installation that already had it does not
+have to change anything.
 
 ## 8. Email and password recovery (optional)
 

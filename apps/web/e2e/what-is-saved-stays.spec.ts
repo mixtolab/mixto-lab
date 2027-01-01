@@ -10,6 +10,7 @@ import {
   aceptarInvitacion,
   completarPrimerArranque,
   ESPACIO,
+  enviarCuentaInicial,
   INVITADO,
   invitar,
 } from "./helpers";
@@ -50,9 +51,11 @@ test("los ajustes del espacio siguen mostrando lo guardado, y guardar otra vez n
 });
 
 test("el primer arranque con un error conserva lo que se eligió del espacio", async ({ page }) => {
-  await page.goto("/setup");
+  await enviarCuentaInicial(page);
   const t = es.forms.workspace;
   await page.getByLabel(t.currency).selectOption("CLP");
+  // The formats are those of the computer, in one line until someone wants others.
+  await page.getByRole("button", { name: t.looksChange }).click();
   await page.getByLabel(t.timezone).selectOption("America/Bogota");
   await page.getByLabel(t.formatLocale).selectOption("es-CO");
   await page.getByRole("button", { name: es.setup.submit }).click();

@@ -14,7 +14,13 @@ import {
   FLOWS_WITH_OIDC,
 } from "./env";
 import { expect, type Page, test } from "./fixtures";
-import { completarPrimerArranque, ESPACIO, PROPIETARIO, salir } from "./helpers";
+import {
+  completarPrimerArranque,
+  ESPACIO,
+  enviarEspacioInicial,
+  PROPIETARIO,
+  salir,
+} from "./helpers";
 
 /**
  * Signing in with the identity provider, with the content policy in place (review, ADR 0058). The
@@ -30,10 +36,11 @@ import { completarPrimerArranque, ESPACIO, PROPIETARIO, salir } from "./helpers"
 // This walkthrough runs against the installation that has an identity provider configured.
 test.use({ baseURL: FLOWS_WITH_OIDC.url });
 // In order and up to the first failure: after a failure the fake provider starts again with new
-// keys, and the tests that follow would fail because of that and not because of what they test.
+// keys, and the tests that follow would fail because of that and not because of what they test. For the
+// same reason what gets in with this provider, in this installation, is all in this file.
 test.describe.configure({ mode: "serial" });
 
-const BOTON = "Entrar con la cuenta de tu organización";
+const BOTON = "Continuar con la cuenta de tu organización";
 /** The provider's sign-in screen, on another origin than its issuer (`127.0.0.1`). */
 const PANTALLA_DEL_PROVEEDOR = `http://${FLOWS_OIDC_AUTHORIZATION_HOST}:${FLOWS_OIDC_PORT}/authorize`;
 
@@ -297,4 +304,23 @@ test("confirming with the provider to create an agent's key goes back to that sc
   await page.getByLabel("Nombre", { exact: true }).fill("Asistente de Ana");
   await create.click();
   await expect(page.getByLabel("Configuración", { exact: true })).toHaveValue(/Bearer mixto_key_/);
+});
+
+test("the first account is created with the provider of the installation, without a password", async ({
+  page,
+}) => {
+  await resetInstallation(FLOWS_WITH_OIDC);
+  await page.goto("/setup");
+  await page.getByRole("button", { name: BOTON }).click();
+  await expect(page.getByRole("heading", { name: "Ponle nombre a tu espacio" })).toBeVisible();
+  await expect(page.getByText(PROPIETARIO.correo)).toBeVisible();
+  // Nothing is created until the workspace has a name.
+  const people = await withDatabase((db) => db.select({ id: user.id }).from(user), FLOWS_WITH_OIDC);
+  expect(people).toEqual([]);
+  await enviarEspacioInicial(page);
+  await page.waitForURL(`**/w/${ESPACIO.direccion}`);
+
+  await salir(page);
+  await page.getByRole("button", { name: BOTON }).click();
+  await page.waitForURL(`**/w/${ESPACIO.direccion}`);
 });

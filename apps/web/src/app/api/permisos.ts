@@ -238,6 +238,13 @@ export const PUBLIC_ROUTES: Readonly<Record<string, Partial<Record<HttpMethod, s
   "api/auth/oidc/callback": {
     GET: "La vuelta del proveedor de identidad: quien llama todavía no entró. La cuida la cookie del flujo (server/auth/oidc.test.ts).",
   },
+  "api/auth/oidc/callback/[provider]": {
+    GET: "La vuelta de un proveedor configurado en la app: igual que la de arriba, con la cookie del flujo (app/api/auth/oidc/callback/callback.test.ts).",
+    POST: "Apple vuelve con un formulario desde su sitio: solo se convierte en la dirección de arriba y no deja entrar a nadie (app/api/auth/oidc/callback/callback.test.ts).",
+  },
+  "api/auth/oidc/wait": {
+    GET: "La ventana de la app de escritorio pregunta si la persona ya volvió del navegador: solo responde por el flujo de su propia cookie (app/api/auth/oidc/callback/callback.test.ts).",
+  },
   "api/mcp": {
     POST: "La puerta de los agentes externos: no usa la sesión del navegador. La cuida la llave del agente, y cada herramienta pide sus permisos (server/agent-door/door.test.ts).",
   },

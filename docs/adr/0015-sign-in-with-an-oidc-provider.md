@@ -4,7 +4,9 @@ Phase and task: F0 · 13
 
 Date: 2026-11-17. Status: accepted; one point changed by [ADR
 0058](0058-security-headers-and-content-policy.md): starting the sign-in is a route that returns a page
-of the app, not an action that redirects. Task 13 of F0. Anything marked as a proposal was not
+of the app, not an action that redirects. And another by [ADR
+0383](0383-google-apple-and-another-provider-set-up-from-the-app.md): there can be several providers, also
+set up from the app. Task 13 of F0. Anything marked as a proposal was not
 requested.
 
 ## Decision

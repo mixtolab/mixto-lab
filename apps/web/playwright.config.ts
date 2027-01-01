@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 import {
   FLOWS,
+  FLOWS_DESKTOP,
   FLOWS_HTTPS,
   FLOWS_S3,
   FLOWS_SERVERLESS,
@@ -22,11 +23,11 @@ const BROWSER_WS = process.env.FLOWS_BROWSER_WS;
  * database of their own that `e2e/serve.ts` creates from scratch. They go one at a time: they share
  * the same installation and each walkthrough leaves it empty before starting.
  *
- * Five installations are raised: the usual one, without mail; one with mail configured that only
+ * Six installations are raised: the usual one, without mail; one with mail configured that only
  * the walkthrough of recovering the password by mail uses; one with a fake connector instead of the
  * installed ones, which only the multi-line secret walkthrough uses; one configured with an https
- * address, for the headers that only go with https; and one with an identity provider, for the
- * walkthrough of signing in with a provider. With a test S3 service (`TEST_S3_*`) two more are
+ * address, for the headers that only go with https; one with an identity provider, for the
+ * walkthrough of signing in with a provider; and one as the desktop app starts it. With a test S3 service (`TEST_S3_*`) two more are
  * raised in serverless mode: one for long queries through the queue and another configured with an
  * https address, for the headers.
  *
@@ -98,6 +99,7 @@ export default defineConfig({
     server(FLOWS_WITH_TEST_CONNECTORS, "conectores"),
     server(FLOWS_HTTPS, "https"),
     server(FLOWS_WITH_OIDC, "proveedor"),
+    server(FLOWS_DESKTOP, "escritorio"),
     ...(FLOWS_S3
       ? [server(FLOWS_SERVERLESS, "serverless"), server(FLOWS_SERVERLESS_HTTPS, "serverless-https")]
       : []),

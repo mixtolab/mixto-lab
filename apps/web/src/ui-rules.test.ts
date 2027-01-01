@@ -64,9 +64,18 @@ describe("colores solo desde el tema", () => {
   const PALETTE_CLASS =
     /\b(bg|text|border|ring|fill|stroke|outline|from|to|via|shadow|decoration|divide|accent|caret|placeholder)-(black|white|(slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3})\b|\b(bg|text|border)-\[#/;
 
+  /**
+   * The mark of another company is drawn with its own colors, in light and in dark: they are not ours
+   * to theme. Only these, and only there (ADR 0383).
+   */
+  const MARKS_OF_OTHERS: Readonly<Record<string, RegExp>> = {
+    "components/sign-in/provider-mark.tsx": /fill="#(EA4335|4285F4|FBBC05|34A853)"/g,
+  };
+
   it("ningún archivo escribe un color", () => {
     const offenders = files.flatMap(({ file, text }) =>
       text
+        .replace(MARKS_OF_OTHERS[file] ?? /$^/g, "")
         .split("\n")
         .map((line, i) => ({ line, i }))
         .filter(({ line }) => LITERAL_COLOR.test(line) || PALETTE_CLASS.test(line))

@@ -38,6 +38,8 @@ import {
   connectionSecretContext,
   type DatabaseExecutor,
   recordAudit,
+  signInProvider,
+  signInSecretContext,
 } from "@mixto/db";
 import { and, asc, count, eq, inArray, ne, sql } from "drizzle-orm";
 
@@ -238,4 +240,38 @@ export async function resealConnectionSecrets(
     }
     return { resealed, failed, remaining };
   });
+}
+
+/**
+ * The same for the secrets of the identity providers set up in the app (ADR 0383). There are three at
+ * most and they belong to no workspace, so there is no batch, no turn and no audit row: two
+ * instances at once seal the same thing, and the one that arrives second finds it changed and leaves
+ * it.
+ */
+export async function resealSignInProviders(
+  db: DatabaseExecutor,
+  box: SecretBox,
+): Promise<{ resealed: number; failed: number }> {
+  const rows = await db
+    .select({ kind: signInProvider.kind, sealed: signInProvider.secretSealed })
+    .from(signInProvider);
+  let resealed = 0;
+  let failed = 0;
+  for (const { kind, sealed } of rows) {
+    if (sealed === null) continue;
+    try {
+      if (box.isCurrent(sealed)) continue;
+      const secretSealed = await box.reseal(sealed, signInSecretContext(kind));
+      const updated = await db
+        .update(signInProvider)
+        .set({ secretSealed })
+        .where(and(eq(signInProvider.kind, kind), eq(signInProvider.secretSealed, sealed)))
+        .returning({ kind: signInProvider.kind });
+      resealed += updated.length;
+    } catch (error) {
+      if (secretErrorReason(error) === null) throw error;
+      failed += 1;
+    }
+  }
+  return { resealed, failed };
 }

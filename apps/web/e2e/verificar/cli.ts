@@ -106,6 +106,7 @@ function instancia(puerto: number): FlowsInstance {
     redisDatabase: 0,
     mail: false,
     oidc: false,
+    desktop: false,
     testConnectors: false,
     serverless: false,
     // The made-up source lives in the same Postgres as the instance database (ADR 0121).

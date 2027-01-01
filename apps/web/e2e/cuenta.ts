@@ -357,12 +357,13 @@ export async function sinSesionYSoloProveedor(
   });
   await page.reload();
   await abrirSeccion(page, "Tu cuenta");
+  await expect(page.getByText("Sin contraseña: entras solo con tu proveedor")).toBeVisible();
+  // Creating one asks to confirm who they are first, and here they have nothing to do it with.
+  await page.getByRole("button", { name: "Crear Contraseña" }).click();
   await expect(
-    page.getByText(
-      "Entras con el proveedor de identidad de tu organización, así que tu cuenta no tiene una contraseña aquí.",
-    ),
+    page.getByText("Desde aquí no tienes cómo confirmar que eres tú. Sal, vuelve a entrar"),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: /contraseña/i })).toHaveCount(0);
+  await expect(page.getByLabel("Contraseña nueva", { exact: true })).toHaveCount(0);
   await medir("cuenta de quien entra solo con el proveedor");
   await irASesiones(page);
   // Without a password or a provider to confirm with: neither field nor button, and the way out

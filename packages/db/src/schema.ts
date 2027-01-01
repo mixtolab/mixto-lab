@@ -148,6 +148,55 @@ export const account = pgTable(
   ],
 );
 
+/** The ways of signing in with an account from elsewhere that an installation can have (ADR 0383). */
+export const SIGN_IN_PROVIDER_KINDS = ["google", "apple", "other"] as const;
+
+/**
+ * The identity providers set up from the app (ADR 0383), one of each kind for the whole
+ * installation. What is a secret (that of the client or, for Apple, its key) is stored sealed.
+ * Without `clientId`, the row only says whether the client the installation came with is used.
+ */
+export const signInProvider = pgTable(
+  "sign_in_provider",
+  {
+    kind: text("kind", { enum: SIGN_IN_PROVIDER_KINDS }).primaryKey(),
+    enabled: boolean("enabled").notNull(),
+    clientId: text("client_id"),
+    secretSealed: text("secret_sealed"),
+    /** Only of Apple: the team and the key its secrets are signed with. */
+    teamId: text("team_id"),
+    keyId: text("key_id"),
+    /** Only of the one that is neither Google nor Apple: who it is and what its button says. */
+    issuer: text("issuer"),
+    name: text("name"),
+    updatedAt: updatedAt(),
+    updatedBy: uuid("updated_by").references(() => user.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    check("sign_in_provider_kind_check", sql`${t.kind} in ('google', 'apple', 'other')`),
+    check(
+      "sign_in_provider_client_check",
+      sql`(${t.clientId} is null) = (${t.secretSealed} is null) and (${t.clientId} is not null or ${t.kind} = 'google')`,
+    ),
+    check(
+      "sign_in_provider_apple_check",
+      sql`(${t.kind} = 'apple') = (${t.teamId} is not null) and (${t.kind} = 'apple') = (${t.keyId} is not null)`,
+    ),
+    check(
+      "sign_in_provider_other_check",
+      sql`(${t.kind} = 'other') = (${t.issuer} is not null) and (${t.kind} = 'other') = (${t.name} is not null)`,
+    ),
+  ],
+);
+
+/**
+ * The context with which the secret of a provider is sealed: that of Google does not open as if it
+ * were Apple's.
+ */
+export function signInSecretContext(kind: (typeof SIGN_IN_PROVIDER_KINDS)[number]): string {
+  return `installation/sign-in/${kind}/secret`;
+}
+
 export const verification = pgTable(
   "verification",
   {
@@ -2456,4 +2505,5 @@ export const F5A_TABLES = [
   "data_model_verification",
   "analyst_settings",
   "analyst_turn",
+  "sign_in_provider",
 ] as const;

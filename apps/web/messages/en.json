@@ -219,7 +219,11 @@
       "formatLocaleByLanguage": "Same as the space language",
       "currency": "Currency",
       "weekStart": "Week starts on",
-      "choose": "Choose an option"
+      "choose": "Choose an option",
+      "looks": "This is how your numbers and dates look",
+      "looksWeek": "the week starts on {day}",
+      "looksChange": "Change",
+      "looksDone": "Done"
     },
     "errors": {
       "required": "This field is required.",
@@ -264,7 +268,16 @@
       "noLocalPassword": "Your account has no password here: you sign in with the identity provider.",
       "ownSessions": "Your own sessions are signed out from your account.",
       "theme_changed": "The theme changed while you were looking at it. Reload the page and review it again.",
-      "tooManyKeys": "You already have the maximum number of active keys in this workspace. Revoke one first."
+      "tooManyKeys": "You already have the maximum number of active keys in this workspace. Revoke one first.",
+      "providerExpired": "It has been too long since you came back from your provider. Continue with it again or type your email.",
+      "issuerUrl": "Type an address that starts with https://, without parameters (?) or #.",
+      "appleKey": "That file is not an Apple key. It is the one that ends in .p8.",
+      "provider_unreachable": "We could not reach the provider. Check the address and the internet connection.",
+      "provider_keys": "The provider does not recognize these details. Check the ID and the secret.",
+      "provider_return_address": "The provider recognizes the ID, but does not have the return address of step 2 registered.",
+      "own_way_in": "It is the only thing you sign in with. Before that, create a password in Your account.",
+      "provider_not_from_app": "This provider is not changed from the app.",
+      "provider_on": "It is on. Turn it off first."
     },
     "password": {
       "show": "Show",
@@ -519,17 +532,20 @@
     }
   },
   "setup": {
-    "title": "First run",
-    "intro": "Create the owner's account and the first workspace. After this, people join by invitation only.",
-    "ownerSection": "Your account",
-    "workspaceSection": "Your workspace",
+    "title": "Create your account",
+    "intro": "{place, select, mac {Your account and your data stay on this Mac.} computer {Your account and your data stay on this computer.} other {This Mixto Lab is being opened for the first time. Whoever creates this account manages it; everyone else gets in by invitation.}}",
     "ownerName": "Your name",
     "email": "Email",
     "password": "Password",
     "passwordHint": "At least {min} characters.",
-    "passwordConfirm": "Repeat the password",
-    "submit": "Create and continue",
-    "submitting": "Creating…"
+    "next": "Create account",
+    "spaceTitle": "Name your workspace",
+    "spaceIntro": "Your pages and your data live there. All of this can be changed later in Settings.",
+    "arrivedAs": "You came in as {name}",
+    "other": "Use another",
+    "submit": "Open my workspace",
+    "submitting": "One moment…",
+    "back": "Back to your account"
   },
   "roles": {
     "owner": "Owner",
@@ -816,7 +832,12 @@
         "theme_factory_accepted": "New default theme accepted",
         "agent_settings_changed": "Agent switch or limit changed",
         "analyst_settings_changed": "Analyst model or key changed",
-        "account_name_changed": "Name changed from the account"
+        "account_name_changed": "Name changed from the account",
+        "account_password_created": "Password created from the account",
+        "account_provider_connected": "Provider account connected",
+        "account_provider_removed": "Provider account removed",
+        "sign_in_provider_changed": "Sign-in changed",
+        "sign_in_provider_removed": "Sign-in provider removed"
       }
     },
     "agents": {
@@ -1046,23 +1067,96 @@
     "values": {
       "on": "On",
       "off": "Off"
+    },
+    "signIn": {
+      "title": "Sign-in",
+      "intro": "What people sign in to this Mixto Lab with. What you turn on here shows up on the sign-in screen.",
+      "introDesktop": "What you sign in to this Mixto Lab with.",
+      "password": "Email and password",
+      "always": "Always available",
+      "active": "On",
+      "activeWith": "On · {count, plural, one {# person signs in with it} other {# people sign in with it}}",
+      "byServer": "{state} · set by whoever installed this Mixto Lab",
+      "withApp": "Comes with the app. It opens in your browser",
+      "withInstallation": "Comes with this installation",
+      "off": "Off",
+      "notSet": "Not set up",
+      "needsAddress": "It needs this Mixto Lab to have its own domain with https",
+      "setUp": "Set up",
+      "add": "Add",
+      "edit": "Edit",
+      "returnAddress": "Paste this return address there.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "clientId": "Client ID",
+      "secret": "Secret",
+      "secretKept": "Saved. Type another one only to change it.",
+      "secretOnce": "It is stored encrypted and is not shown again.",
+      "tryAndTurnOn": "Try it and turn on",
+      "save": "Save",
+      "trying": "Trying…",
+      "saveAnyway": "Save anyway",
+      "turnOff": "Turn off",
+      "turnOffAnyway": "Turn off anyway",
+      "turnOn": "Turn on",
+      "turnOffHint": "Turned off, it no longer shows up on the sign-in screen. The keys are kept.",
+      "remove": "Remove with its keys",
+      "leavesOut": "{count, plural, one {# person signs in only with {name} and will no longer be able to. Before that, ask them to create a password in Your account.} other {# people sign in only with {name} and will no longer be able to. Before that, ask them to create a password in Your account.}}",
+      "who": "Who can get in",
+      "whoBody": "Only people who were invited. Signing in with Google, Apple or another provider does not create accounts.",
+      "invite": "Invite someone",
+      "google": {
+        "title": "Google",
+        "make": "{desktop, select, yes {Create the access in Google, of the type “Desktop app”.} other {Create the access in Google, of the type “Web application”.}}",
+        "open": "Open Google Cloud",
+        "paste": "Paste here what Google gave you."
+      },
+      "apple": {
+        "title": "Apple",
+        "make": "In your Apple developer account, create a “Services ID” and a key for signing in.",
+        "open": "Open Apple Developer",
+        "paste": "Paste here what Apple gave you.",
+        "clientId": "Services ID",
+        "teamId": "Team ID",
+        "keyId": "Key ID",
+        "key": "Key (.p8)",
+        "renewed": "Apple makes the permission expire every 6 months; Mixto Lab renews it on its own.",
+        "desktop": "Not possible in the desktop app: Apple only allows it on websites and in App Store apps",
+        "choose": "Choose file",
+        "keyOnce": "It is stored encrypted and is not shown again.",
+        "keyKept": "Saved. Choose another one only to change it."
+      },
+      "other": {
+        "title": "Another provider",
+        "what": "Your company's, if it uses OpenID Connect",
+        "make": "Create the access in your provider, for a web application with OpenID Connect.",
+        "paste": "Paste here what your provider gave you.",
+        "name": "Name for the button",
+        "issuer": "Provider address"
+      }
     }
   },
   "invite": {
-    "title": "Invitation to {workspace}",
-    "intro": "You were invited as {role} with the email {email}.",
-    "createAccount": "Create your account to get in.",
+    "title": "{inviter} invited you to {workspace}",
     "name": "Your name",
     "password": "Password",
     "passwordHint": "At least {min} characters.",
-    "passwordConfirm": "Repeat the password",
     "accept": "Accept and continue",
     "accepting": "Getting you in…",
-    "signInFirst": "There's already an account with that email. Sign in with it and open this link again.",
+    "signInFirst": "There is already an account with the email {email}. Sign in with it and you come back here.",
     "signIn": "Sign in",
     "wrongAccount": "You're signed in as {email}. To accept, sign out and open the link again.",
     "invalidTitle": "This link no longer works",
-    "invalidBody": "The invitation expired, was already used or was revoked. Ask the person who invited you for a new one."
+    "invalidBody": "The invitation expired, was already used or was revoked. Ask the person who invited you for a new one.",
+    "as": {
+      "owner": "You come in as an owner: you can do everything, settings included.",
+      "admin": "You come in as an admin: you can invite people and change the settings.",
+      "editor": "You come in as an editor: you can create and change pages.",
+      "viewer": "You come in as a viewer: you can see the pages."
+    },
+    "asOther": "You come in as {role}.",
+    "or": "or create a password",
+    "email": "Email"
   },
   "auth": {
     "backdrop": {
@@ -1075,7 +1169,7 @@
       "retry": "Try signing out again"
     },
     "signIn": {
-      "title": "Sign in",
+      "title": "Sign in to Mixto Lab",
       "email": "Email",
       "password": "Password",
       "submit": "Sign in",
@@ -1083,9 +1177,9 @@
       "invalid": "The email or the password is not correct.",
       "blocked": "Too many failed attempts. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
       "busy": "There are many sign-ins at once right now. Try again in a few seconds.",
-      "or": "or",
-      "withProvider": "Sign in with {name}",
-      "withProviderGeneric": "Sign in with your organization account",
+      "or": "or with your email",
+      "withProvider": "Continue with {name}",
+      "withProviderGeneric": "Continue with your organization account",
       "handoff": {
         "title": "Signing in with your provider",
         "link": "Continue to your identity provider"
@@ -1095,11 +1189,22 @@
         "oidc_email": "Your provider does not confirm your email, so we cannot tell which account here is yours.",
         "oidc_no_account": "There is no account with your email in this installation. Ask whoever manages it for an invitation.",
         "oidc_conflict": "Your account is already linked to another identity from this provider. Ask whoever manages the installation for help.",
-        "oidc_rate_limited": "There have been too many sign-in attempts with the provider from your network. Wait a few minutes, or sign in with your email and password."
+        "oidc_rate_limited": "There have been too many sign-in attempts with the provider from your network. Wait a few minutes, or sign in with your email and password.",
+        "oidc_taken": "That account already signs in here as someone else. Choose another one or use a password."
       },
-      "forgot": "Forgot your password?",
-      "noAccount": "No account? Ask whoever manages your workspace for an invitation.",
-      "passwordChanged": "Your password was changed. Sign in with the new one."
+      "forgot": "Forgot it?",
+      "noAccount": "No account? People get in here by invitation. Ask whoever manages this Mixto Lab for one.",
+      "passwordChanged": "Your password was changed. Sign in with the new one.",
+      "lastTime": "last time",
+      "stranger": {
+        "title": "That email has no account here",
+        "body": "People get in to this Mixto Lab by invitation. Ask whoever manages it for one, and open it with this same {name} account.",
+        "bodyGeneric": "People get in to this Mixto Lab by invitation. Ask whoever manages it for one, and open it with this same account.",
+        "bodyDesktop": "The account of this Mixto Lab is another one. Choose the one you created it with, or sign in with your email and password.",
+        "other": "Choose another {name} account",
+        "otherGeneric": "Choose another account",
+        "email": "Sign in with email and password"
+      }
     },
     "link": {
       "title": "Link your account",
@@ -1139,6 +1244,21 @@
       "invalidTitle": "This link no longer works",
       "invalidBody": "The link expired, was already used or was replaced by a newer one. Request a new one.",
       "requestAnother": "Request another link"
+    },
+    "browser": {
+      "title": "Finish in your browser",
+      "body": "We opened {name} there. Choose your account and come back: this window signs in on its own.",
+      "waiting": "Waiting for {name}…",
+      "again": "Open {name} again",
+      "leave": "Sign in another way",
+      "generic": "your provider",
+      "goneTitle": "Time ran out",
+      "goneBody": "It took too long to come back from the browser. Start again.",
+      "startAgain": "Start again",
+      "doneTitle": "You can go back to Mixto Lab",
+      "doneBody": "Close this tab: the Mixto Lab window goes on by itself.",
+      "lateTitle": "This sign-in no longer works",
+      "lateBody": "Go back to the Mixto Lab window and start again from there."
     }
   },
   "account": {
@@ -1159,8 +1279,12 @@
       "submitting": "Changing…",
       "done": "Your password changed. {count, plural, =0 {You had no other open sessions.} one {# other session was signed out.} other {# other sessions were signed out.}}",
       "blocked": "Too many failed attempts. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
-      "providerOnly": "You sign in with your organization's identity provider, so your account has no password here. It is changed with that provider.",
-      "set": "Active"
+      "set": "Active",
+      "none": "No password: you sign in only with your provider",
+      "create": "Create",
+      "createSubmit": "Create the password",
+      "createHint": "At least {min} characters.",
+      "created": "You can now sign in with your email and this password too."
     },
     "sessions": {
       "title": "Sessions",
@@ -1192,7 +1316,24 @@
     "signIn": {
       "title": "How you sign in",
       "provider": "Your organization account",
-      "linked": "Connected"
+      "linked": "Connected",
+      "unlinked": "Not connected",
+      "connect": "Connect",
+      "connectLabel": "Connect {name}",
+      "remove": "Remove",
+      "removeBody": "You will no longer be able to sign in with {name}, and your other sessions are signed out.",
+      "removeConfirm": "Remove {name}",
+      "removed": "Removed. {count, plural, =0 {You had no other open sessions.} one {# other session was signed out.} other {# other sessions were signed out.}}",
+      "onlyWayIn": "It is the only thing you sign in with. To remove it, first create a password or connect another account.",
+      "unexpected": "We could not remove it. Try again.",
+      "identifyIntro": "Before changing how you sign in, confirm it is you.",
+      "identifyFailed": "We could not confirm it is you. Try again.",
+      "identifyNone": "There is no way to confirm it is you from here. Sign out, sign in again and retry.",
+      "notices": {
+        "failed": "The account could not be connected. Try again.",
+        "taken": "That account already signs in here as someone else. Choose another one.",
+        "has_another": "You already have another account of that provider connected. Remove it first."
+      }
     },
     "preferences": {
       "title": "Language and appearance",
@@ -1211,6 +1352,10 @@
     "passwordChangedFromAccount": {
       "subject": "Your {app} password was changed",
       "body": "Hi {name},\n\nThe password of your {app} account ({url}) was just changed from your account page, and your other open sessions were closed.\n\nIf it wasn't you, tell the installation's administrator right away."
+    },
+    "passwordCreated": {
+      "subject": "Your {app} account now has a password",
+      "body": "Hi, {name}:\n\nYour account in {app} ({url}) now has a password, created from your account screen. You can sign in with it or the way you already did.\n\nIf it was not you, tell whoever manages the installation right away."
     }
   },
   "datasets": {

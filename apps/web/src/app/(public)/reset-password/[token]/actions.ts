@@ -8,7 +8,7 @@ import { z } from "zod";
 import { fieldErrors } from "@/lib/workspace-settings";
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, passwordErrorKey } from "@/server/auth";
 import { clientAddress } from "@/server/auth/address";
-import { getOidc } from "@/server/auth/instance";
+import { getResetSetup } from "@/server/auth/instance";
 import { type CompletedReset, completePasswordReset } from "@/server/auth/password-reset";
 import { LOGIN_PATH, RESET_PASSWORD_PATH } from "@/server/auth/paths";
 import { renderPasswordChangedMail } from "@/server/auth/reset-mail";
@@ -62,7 +62,7 @@ export async function resetPasswordAction(
         address: clientAddress(await headers(), config),
       },
       new Date(),
-      { providerConfigured: getOidc() !== null },
+      await getResetSetup(),
     );
   } catch (error) {
     if (isAppError(error) && error.code === "not_found") {

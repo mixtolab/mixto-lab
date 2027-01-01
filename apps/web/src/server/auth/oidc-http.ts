@@ -3,7 +3,7 @@
  * framework: the return route and the actions use it, and tests call it directly.
  */
 
-import { OIDC_FLOW_TTL_MS, type Oidc, type OidcRejection } from "./oidc";
+import { OIDC_FLOW_TTL_MS, type Oidc, type OidcOutcome, type OidcRejection } from "./oidc";
 import { ACCOUNT_PATH, LOGIN_PATH, safeReturnPath } from "./paths";
 import { requestInfoFrom } from "./security-log";
 import type { AuthService } from "./service";
@@ -11,16 +11,20 @@ import type { AuthService } from "./service";
 /** Screen that asks for the password to link the account. */
 export const LINK_PATH = "/login/link";
 
+/** A path of this app with what it has to tell whoever comes back to it. */
+export function withNotice(path: string, name: string, value: string): string {
+  // The base is only for reading the path: a path of this app is what goes in and what comes out.
+  const url = new URL(safeReturnPath(path), "http://app.invalid");
+  url.searchParams.set(name, value);
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
 /**
  * Where whoever could not identify again with the provider returns to (ADR 0117): to the screen that
  * asked for it (ADR 0317), with the notice. Their session stays as it was.
  */
-export function reauthFailedPath(returnTo: string): string {
-  // The base is only for reading the path: a path of this app is what goes in and what comes out.
-  const url = new URL(safeReturnPath(returnTo), "http://app.invalid");
-  url.searchParams.set("reauth", "failed");
-  return `${url.pathname}${url.search}${url.hash}`;
-}
+export const reauthFailedPath = (returnTo: string): string =>
+  withNotice(returnTo, "reauth", "failed");
 /** The same, from the account. */
 export const REAUTH_FAILED_PATH = reauthFailedPath(ACCOUNT_PATH);
 
@@ -141,6 +145,8 @@ export const LOGIN_ERRORS = [
   "oidc_no_account",
   "oidc_conflict",
   "oidc_rate_limited",
+  // That account of the provider already signs in as another person here.
+  "oidc_taken",
 ] as const;
 export type LoginError = (typeof LOGIN_ERRORS)[number];
 
@@ -199,6 +205,18 @@ export async function finishOidcCallback(
     oidc: Oidc;
     service: Pick<AuthService, "startSession" | "readSession" | "issueSessionCookie">;
     secure: boolean;
+    /**
+     * What to do with an identity that was not asked for to sign in (ADR 0383), and where its
+     * screen is if the provider did not confirm it.
+     */
+    purposes?: {
+      finish(
+        outcome: Extract<OidcOutcome, { kind: "identified" }>,
+      ): Promise<{ location: string; sessionCookies: string[]; cookies?: PassCookie[] }>;
+      failedPath(outcome: Extract<OidcOutcome, { kind: "rejected" }>): string | null;
+    };
+    /** Leaves with which email somebody without an account arrived, for the screen that says so. */
+    leaveStranger?: (email: string) => Promise<PassCookie>;
   },
   request: {
     params: URLSearchParams;
@@ -208,6 +226,8 @@ export async function finishOidcCallback(
      * The address of whoever asks, if the installation said from which header it comes (ADR 0125).
      */
     address: string | null;
+    /** The name that came apart from the token (Apple). */
+    name?: string | null;
   },
 ): Promise<CallbackResult> {
   const names = oidcCookieNames(deps.secure);
@@ -220,6 +240,7 @@ export async function finishOidcCallback(
     params: request.params,
     flowCookie: request.flowCookie,
     request: requestInfoFrom(request.headers, () => request.address),
+    ...(request.name ? { name: request.name } : {}),
   });
   // The flow serves once: its cookie is deleted whatever happens.
   if (outcome.kind === "signed_in") {
@@ -254,11 +275,21 @@ export async function finishOidcCallback(
     };
     return { location: LINK_PATH, cookies: [erase(names.flow), pending], sessionCookies: [] };
   }
+  const cookies = [erase(names.flow), erase(names.link)];
+  if (outcome.kind === "identified") {
+    if (!deps.purposes) throw new Error("a flow with a purpose needs who finishes it");
+    const finished = await deps.purposes.finish(outcome);
+    return { ...finished, cookies: [...cookies, ...(finished.cookies ?? [])] };
+  }
+  if (outcome.reason === "no_account" && outcome.email && deps.leaveStranger) {
+    cookies.push(await deps.leaveStranger(outcome.email));
+  }
   return {
     location: outcome.reauth
       ? reauthFailedPath(outcome.next)
-      : loginPathWithError(loginErrorFor(outcome.reason), outcome.next),
-    cookies: [erase(names.flow), erase(names.link)],
+      : (deps.purposes?.failedPath(outcome) ??
+        loginPathWithError(loginErrorFor(outcome.reason), outcome.next)),
+    cookies,
     sessionCookies: [],
   };
 }

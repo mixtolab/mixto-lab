@@ -39,6 +39,13 @@ export async function renderResetMail(
   };
 }
 
+/** What to say of a password by where it came from: a link, the account or the first one it has. */
+const CHANGED_MAILS = {
+  link: "passwordChanged",
+  account: "passwordChangedFromAccount",
+  created: "passwordCreated",
+} as const;
+
 /**
  * The notice that the password changed, so that the person finds out if it was not them. `via` says
  * by where: with a link (all sessions were closed) or from the account screen (the others were
@@ -47,10 +54,10 @@ export async function renderResetMail(
 export async function renderPasswordChangedMail(
   mail: Recipient,
   appUrl: string,
-  via: "link" | "account" = "link",
+  via: keyof typeof CHANGED_MAILS = "link",
 ): Promise<MailMessage> {
   const { t, app } = await translator(mail.locale);
-  const key = via === "account" ? "passwordChangedFromAccount" : "passwordChanged";
+  const key = CHANGED_MAILS[via];
   return {
     to: mail.to,
     fromName: app,

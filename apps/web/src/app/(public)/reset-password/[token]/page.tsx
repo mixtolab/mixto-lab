@@ -2,10 +2,11 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { buttonPrimary, StatePanel } from "@/components/state-panel";
 import { PASSWORD_MIN_LENGTH } from "@/server/auth";
-import { getOidc } from "@/server/auth/instance";
+import { getResetSetup } from "@/server/auth/instance";
 import { findPasswordReset } from "@/server/auth/password-reset";
 import { FORGOT_PASSWORD_PATH } from "@/server/auth/paths";
 import { getDb } from "@/server/db";
+import { TOKEN_REFERRER_POLICY } from "@/server/security-headers";
 import { resetPasswordAction } from "./actions";
 import { ResetForm } from "./reset-form";
 
@@ -14,7 +15,7 @@ export async function generateMetadata() {
   return {
     title: t("title"),
     // The address of this page carries the token: it is not passed to any other site or indexed.
-    referrer: "no-referrer" as const,
+    referrer: TOKEN_REFERRER_POLICY,
     robots: { index: false, follow: false },
   };
 }
@@ -31,7 +32,7 @@ export default async function ResetPasswordPage({
   const { token } = await params;
   const [t, reset] = await Promise.all([
     getTranslations("auth.reset"),
-    findPasswordReset(getDb(), token, new Date(), { providerConfigured: getOidc() !== null }),
+    getResetSetup().then((setup) => findPasswordReset(getDb(), token, new Date(), setup)),
   ]);
   if (!reset) {
     return (

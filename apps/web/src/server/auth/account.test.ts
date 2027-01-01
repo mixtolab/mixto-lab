@@ -40,7 +40,7 @@ import { completePasswordReset, createResetLinkAsOperator } from "./password-res
 import { EMAIL_THROTTLE, REAUTH_WINDOW_MS, SESSION_PROOF_THROTTLE } from "./policy";
 import { type AuthService, createAuthService, type WithHeaders } from "./service";
 import { addressKey, emailKey, sessionProofKey } from "./throttle";
-import { CREDENTIAL_PROVIDER, createUserWithPassword } from "./users";
+import { CREDENTIAL_PROVIDER, createUserWithPassword, OIDC_PROVIDER_PREFIX } from "./users";
 
 // These tests count attempts and cross sessions: they run the same scrypt with a small cost (see
 // `./testing/cheap-password-hash`). Other files test the app's cost.
@@ -1283,9 +1283,10 @@ describe("ver y cerrar sesiones pide volver a identificarse (SA-15, ADR 0117)", 
     expect(await identify(here, PASSWORD)).toEqual({ ok: false, reason: "no_password" });
     expect(await db.select().from(authThrottle)).toEqual([]);
     expect(await listOf(here)).toEqual({ ok: false, reason: "identify_first" });
-    expect(await identificationOptions(db, person.id, true)).toEqual({
+    const provider = { issuer: TEST_PROVIDER_ID.slice(OIDC_PROVIDER_PREFIX.length) };
+    expect(await identificationOptions(db, person.id, [provider])).toEqual({
       password: false,
-      provider: true,
+      providers: [provider],
     });
     // Whoever has a password and also a provider identity has both paths; without the provider
     // configured in the installation, only the password.
@@ -1295,13 +1296,13 @@ describe("ver y cerrar sesiones pide volver a identificarse (SA-15, ADR 0117)", 
       providerId: TEST_PROVIDER_ID,
       accountId: `sub-${both.id}`,
     });
-    expect(await identificationOptions(db, both.id, true)).toEqual({
+    expect(await identificationOptions(db, both.id, [provider])).toEqual({
       password: true,
-      provider: true,
+      providers: [provider],
     });
-    expect(await identificationOptions(db, both.id, false)).toEqual({
+    expect(await identificationOptions(db, both.id, [])).toEqual({
       password: true,
-      provider: false,
+      providers: [],
     });
   });
 });

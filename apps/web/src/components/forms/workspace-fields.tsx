@@ -53,11 +53,17 @@ export function WorkspaceFields({
   errors,
   slugEditable = true,
   suggestFormatLocale = false,
+  brief = false,
 }: {
   initial: WorkspaceFieldValues;
   errors: FieldErrors;
   slugEditable?: boolean;
   suggestFormatLocale?: boolean;
+  /**
+   * On first run: the name and the currency are asked for, and the rest, which the browser knows, is
+   * only shown written out, to be changed if it is wrong.
+   */
+  brief?: boolean;
 }) {
   const t = useTranslations("forms.workspace");
   const uiLocale = useLocale();
@@ -149,142 +155,214 @@ export function WorkspaceFields({
     }));
   }, [format]);
 
+  const weekday = weekdays.find((d) => d.value === weekStart)?.label;
+  const summary = [example, weekday ? t("looksWeek", { day: weekday }) : null].filter(
+    (part) => part !== null,
+  );
+  // What the browser did not say has to be chosen, and what is wrong has to be seen.
+  const [rest, setRest] = useState<boolean | null>(null);
+  const needed =
+    mounted &&
+    Boolean(!timezone || timezoneError || errors.locale || errors.formatLocale || errors.weekStart);
+  const unfolded = needed || (rest ?? false);
+  const addressShown = Boolean(errors.slug) || slugTouched;
+
   const languages = useMemo(() => {
     const names = new Intl.DisplayNames([uiLocale], { type: "language" });
     return LOCALES.map((l) => ({ value: l, label: names.of(l) ?? l }));
   }, [uiLocale]);
 
+  const nameField = (
+    <Field id="ws-name" label={t("name")} error={errors.name}>
+      <input
+        id="ws-name"
+        name="name"
+        required
+        maxLength={80}
+        value={name}
+        onChange={(e) => {
+          setName(e.target.value);
+          if (!slugTouched && slugEditable) setSlug(slugify(e.target.value));
+        }}
+        className={inputClass}
+        {...describedBy("ws-name", errors.name)}
+      />
+    </Field>
+  );
+  const slugField = (
+    <Field id="ws-slug" label={t("slug")} hint={t("slugHint")} error={errors.slug}>
+      <input
+        id="ws-slug"
+        name="slug"
+        required
+        maxLength={64}
+        value={slug}
+        readOnly={!slugEditable}
+        onChange={(e) => {
+          setSlugTouched(true);
+          setSlug(e.target.value.toLowerCase());
+        }}
+        className={`${inputClass} font-mono`}
+        autoCapitalize="off"
+        spellCheck={false}
+        {...describedBy("ws-slug", errors.slug, t("slugHint"))}
+      />
+    </Field>
+  );
+  const timezoneField = (
+    <Field id="ws-timezone" label={t("timezone")} error={timezoneError}>
+      <KeptSelect
+        id="ws-timezone"
+        name="timezone"
+        required
+        value={timezone}
+        onChange={(e) => setTimezone(e.target.value)}
+        className={inputClass}
+        {...describedBy("ws-timezone", timezoneError)}
+      >
+        {timezone ? null : <option value="">{t("choose")}</option>}
+        {timezones.map((tz) => (
+          <option key={tz} value={tz}>
+            {tz}
+          </option>
+        ))}
+      </KeptSelect>
+    </Field>
+  );
+  const localeField = (
+    <Field id="ws-locale" label={t("locale")} error={errors.locale}>
+      <KeptSelect
+        id="ws-locale"
+        name="locale"
+        required
+        value={locale}
+        onChange={(e) => setLocale(e.target.value)}
+        className={inputClass}
+        {...describedBy("ws-locale", errors.locale)}
+      >
+        {languages.map((l) => (
+          <option key={l.value} value={l.value}>
+            {l.label}
+          </option>
+        ))}
+      </KeptSelect>
+    </Field>
+  );
+  const formatField = (
+    <Field
+      id="ws-format-locale"
+      label={t("formatLocale")}
+      hint={formatHint}
+      error={errors.formatLocale}
+    >
+      <KeptSelect
+        id="ws-format-locale"
+        name="formatLocale"
+        value={formatLocale}
+        onChange={(e) => setFormatLocale(e.target.value)}
+        className={inputClass}
+        {...describedBy("ws-format-locale", errors.formatLocale, formatHint)}
+      >
+        <option value="">{t("formatLocaleByLanguage")}</option>
+        {regions.map((r) => (
+          <option key={r.tag} value={r.tag}>
+            {r.label}
+          </option>
+        ))}
+      </KeptSelect>
+    </Field>
+  );
+  const currencyField = (
+    <Field id="ws-currency" label={t("currency")} error={errors.currency}>
+      <KeptSelect
+        id="ws-currency"
+        name="currency"
+        required
+        value={currency}
+        onChange={(e) => setCurrency(e.target.value)}
+        className={inputClass}
+        {...describedBy("ws-currency", errors.currency)}
+      >
+        <option value="" disabled>
+          {t("choose")}
+        </option>
+        {currencies.map((c) => (
+          <option key={c.code} value={c.code}>
+            {c.label}
+          </option>
+        ))}
+      </KeptSelect>
+    </Field>
+  );
+  const weekField = (
+    <Field id="ws-week" label={t("weekStart")} error={errors.weekStart}>
+      <KeptSelect
+        id="ws-week"
+        name="weekStart"
+        required
+        value={weekStart ?? ""}
+        onChange={(e) => setWeekStart(Number(e.target.value))}
+        className={inputClass}
+        {...describedBy("ws-week", errors.weekStart)}
+      >
+        {weekStart === null ? <option value="">{t("choose")}</option> : null}
+        {weekdays.map((d) => (
+          <option key={d.value} value={d.value}>
+            {d.label}
+          </option>
+        ))}
+      </KeptSelect>
+    </Field>
+  );
+
+  if (brief) {
+    return (
+      <div className="flex flex-col gap-4">
+        {nameField}
+        {/* The address is that of the name. It is only asked for when the name gives none. */}
+        {addressShown ? slugField : <input type="hidden" name="slug" value={slug} />}
+        {currencyField}
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 text-body">
+            <p className="font-emphasis">{t("looks")}</p>
+            <p className="text-support text-muted-foreground">
+              {summary.length > 0 ? summary.join(" · ") : null}
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-expanded={unfolded}
+            aria-controls="ws-rest"
+            onClick={() => setRest(!unfolded)}
+            className="shrink-0 text-support text-primary underline underline-offset-2"
+          >
+            {unfolded ? t("looksDone") : t("looksChange")}
+          </button>
+        </div>
+        {/* Hidden and not removed: what was guessed is submitted all the same. */}
+        <div
+          id="ws-rest"
+          hidden={!unfolded}
+          className={unfolded ? "grid gap-4 sm:grid-cols-2" : ""}
+        >
+          {localeField}
+          {formatField}
+          {timezoneField}
+          {weekField}
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col gap-4">
-      <Field id="ws-name" label={t("name")} error={errors.name}>
-        <input
-          id="ws-name"
-          name="name"
-          required
-          maxLength={80}
-          value={name}
-          onChange={(e) => {
-            setName(e.target.value);
-            if (!slugTouched && slugEditable) setSlug(slugify(e.target.value));
-          }}
-          className={inputClass}
-          {...describedBy("ws-name", errors.name)}
-        />
-      </Field>
-      <Field id="ws-slug" label={t("slug")} hint={t("slugHint")} error={errors.slug}>
-        <input
-          id="ws-slug"
-          name="slug"
-          required
-          maxLength={64}
-          value={slug}
-          readOnly={!slugEditable}
-          onChange={(e) => {
-            setSlugTouched(true);
-            setSlug(e.target.value.toLowerCase());
-          }}
-          className={`${inputClass} font-mono`}
-          autoCapitalize="off"
-          spellCheck={false}
-          {...describedBy("ws-slug", errors.slug, t("slugHint"))}
-        />
-      </Field>
+      {nameField}
+      {slugField}
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field id="ws-timezone" label={t("timezone")} error={timezoneError}>
-          <KeptSelect
-            id="ws-timezone"
-            name="timezone"
-            required
-            value={timezone}
-            onChange={(e) => setTimezone(e.target.value)}
-            className={inputClass}
-            {...describedBy("ws-timezone", timezoneError)}
-          >
-            {timezone ? null : <option value="">{t("choose")}</option>}
-            {timezones.map((tz) => (
-              <option key={tz} value={tz}>
-                {tz}
-              </option>
-            ))}
-          </KeptSelect>
-        </Field>
-        <Field id="ws-locale" label={t("locale")} error={errors.locale}>
-          <KeptSelect
-            id="ws-locale"
-            name="locale"
-            required
-            value={locale}
-            onChange={(e) => setLocale(e.target.value)}
-            className={inputClass}
-            {...describedBy("ws-locale", errors.locale)}
-          >
-            {languages.map((l) => (
-              <option key={l.value} value={l.value}>
-                {l.label}
-              </option>
-            ))}
-          </KeptSelect>
-        </Field>
-        <Field
-          id="ws-format-locale"
-          label={t("formatLocale")}
-          hint={formatHint}
-          error={errors.formatLocale}
-        >
-          <KeptSelect
-            id="ws-format-locale"
-            name="formatLocale"
-            value={formatLocale}
-            onChange={(e) => setFormatLocale(e.target.value)}
-            className={inputClass}
-            {...describedBy("ws-format-locale", errors.formatLocale, formatHint)}
-          >
-            <option value="">{t("formatLocaleByLanguage")}</option>
-            {regions.map((r) => (
-              <option key={r.tag} value={r.tag}>
-                {r.label}
-              </option>
-            ))}
-          </KeptSelect>
-        </Field>
-        <Field id="ws-currency" label={t("currency")} error={errors.currency}>
-          <KeptSelect
-            id="ws-currency"
-            name="currency"
-            required
-            value={currency}
-            onChange={(e) => setCurrency(e.target.value)}
-            className={inputClass}
-            {...describedBy("ws-currency", errors.currency)}
-          >
-            <option value="" disabled>
-              {t("choose")}
-            </option>
-            {currencies.map((c) => (
-              <option key={c.code} value={c.code}>
-                {c.label}
-              </option>
-            ))}
-          </KeptSelect>
-        </Field>
-        <Field id="ws-week" label={t("weekStart")} error={errors.weekStart}>
-          <KeptSelect
-            id="ws-week"
-            name="weekStart"
-            required
-            value={weekStart ?? ""}
-            onChange={(e) => setWeekStart(Number(e.target.value))}
-            className={inputClass}
-            {...describedBy("ws-week", errors.weekStart)}
-          >
-            {weekStart === null ? <option value="">{t("choose")}</option> : null}
-            {weekdays.map((d) => (
-              <option key={d.value} value={d.value}>
-                {d.label}
-              </option>
-            ))}
-          </KeptSelect>
-        </Field>
+        {timezoneField}
+        {localeField}
+        {formatField}
+        {currencyField}
+        {weekField}
       </div>
     </div>
   );

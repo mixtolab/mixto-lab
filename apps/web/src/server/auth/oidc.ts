@@ -14,6 +14,9 @@
  *   a new identification (`prompt=login`, `max_age=0`), demands that the token prove it
  *   (`auth_time`) and does not open another session: it marks the one that asked for it and gives
  *   it a new token.
+ * - There can be several providers (ADR 0383), each with its own copy of this. A flow belongs to the
+ *   one that started it and returns only to it. What Google and Apple do their own way is in
+ *   `./provider-kinds`.
  *
  * This file does not depend on the web framework: it receives and returns texts. Cookies and
  * redirects are set by the route and the actions that use it.
@@ -29,9 +32,10 @@ import {
 import { account, type Database, user } from "@mixto/db";
 import { and, eq } from "drizzle-orm";
 import * as client from "openid-client";
-import { markIdentified } from "./account";
+import { hasLocalPassword, markIdentified } from "./account";
 import { ACCOUNT_PATH, safeReturnPath } from "./paths";
 import { normalizeEmail, type OidcLimits, REAUTH_WINDOW_MS } from "./policy";
+import { OIDC_CALLBACK_PATH, waysOf } from "./provider-kinds";
 import {
   type Admission,
   addressForLimit,
@@ -44,8 +48,10 @@ import type { RequestInfo, SecurityLog } from "./security-log";
 import type { AuthService, SignInResult, WithHeaders } from "./service";
 import { CREDENTIAL_PROVIDER, OIDC_PROVIDER_PREFIX } from "./users";
 
-/** Route the provider returns the person to. It has to be registered at the provider. */
-export const OIDC_CALLBACK_PATH = "/api/auth/oidc/callback";
+export { OIDC_CALLBACK_PATH } from "./provider-kinds";
+
+/** The provider of the server's variables (`OIDC_*`). A flow that does not say whose it is, is its. */
+export const SERVER_PROVIDER = "server";
 /** How long a started flow lasts, and how long the password to link is waited for. */
 export const OIDC_FLOW_TTL_MS = 10 * 60_000;
 /** How often the provider description is read again. */
@@ -109,21 +115,35 @@ interface ProviderGate {
  */
 const providerCalls = new AsyncLocalStorage<ProviderGate>();
 
+/** How the provider is reached. One whose address was written in the app goes through the guarded network. */
+export type ProviderFetch = (url: string, init?: RequestInit) => Promise<Response>;
+
+const plainFetch: ProviderFetch = (url, init) => fetch(url, init);
+
+/** What the library asks for, in the shape `fetch` takes. */
+export function libraryFetch(reach: ProviderFetch): client.CustomFetch {
+  return (url, { body, ...rest }) => {
+    if (body === undefined) return reach(url, rest);
+    // The bytes are copied to a `Uint8Array` of their own: it is the type `fetch` declares it
+    // accepts.
+    return reach(url, { ...rest, body: body instanceof Uint8Array ? new Uint8Array(body) : body });
+  };
+}
+
 /**
  * Every call to the provider the library makes with the description already read (code exchange,
  * keys, person data) goes through here: inside a return, it is counted first. What the library
  * rejects before (a `state` or an `iss` that do not match, an error the return brings) never gets
  * here and spends nothing. Reading the description does not go through here: it has its own cache.
  */
-async function gatedFetch(url: string, options: client.CustomFetchOptions): Promise<Response> {
-  await providerCalls.getStore()?.pass();
-  const { body, ...rest } = options;
-  if (body === undefined) return fetch(url, rest);
-  // The bytes are copied to a `Uint8Array` of their own: it is the type `fetch` declares it
-  // accepts.
-  return fetch(url, { ...rest, body: body instanceof Uint8Array ? new Uint8Array(body) : body });
+function gatedFetch(reach: ProviderFetch): client.CustomFetch {
+  const ask = libraryFetch(reach);
+  return async (url, options) => {
+    await providerCalls.getStore()?.pass();
+    return ask(url, options);
+  };
 }
-const PROVIDER_TIMEOUT_SECONDS = 10;
+export const PROVIDER_TIMEOUT_SECONDS = 10;
 const SUB_MAX_LENGTH = 255;
 
 const FLOW_CONTEXT = "oidc-flow";
@@ -132,7 +152,8 @@ const LINK_CONTEXT = "oidc-link";
 export interface OidcSettings {
   issuer: string;
   clientId: string;
-  clientSecret: string;
+  /** A function when it is made each time (Apple: `./apple-secret`). */
+  clientSecret: string | (() => string);
   /** Name for the sign-in button, if the installation set one. */
   name: string | null;
   scopes: string;
@@ -215,6 +236,26 @@ export type OidcRejection =
    */
   | "rate_limited";
 
+/** What a flow is for when it is not to sign in nor to identify again (ADR 0383). */
+export type FlowPurpose =
+  /** To add to the account of this session another way of signing in. */
+  | { kind: "connect"; userId: string; sessionId: string }
+  /** To accept an invitation without creating a password. */
+  | { kind: "invite"; token: string }
+  /** To create the first account of the installation. */
+  | { kind: "setup" };
+
+/** Whoever the provider says it is, for what is done with them outside here. */
+export interface ProviderIdentity {
+  /** Under what name it is linked: it carries the issuer. */
+  providerId: string;
+  sub: string;
+  /** Null also when it is no use for comparing. */
+  email: string | null;
+  emailVerified: boolean;
+  name: string | null;
+}
+
 export type OidcOutcome =
   /** Gets in. `linked` says whether the account was linked in this step. */
   | { kind: "signed_in"; userId: string; next: string; linked: boolean }
@@ -229,8 +270,21 @@ export type OidcOutcome =
    * by its own clock. The session still has to be marked (`reidentify`).
    */
   | { kind: "reidentified"; userId: string; sessionId: string; ageSeconds: number; next: string }
-  /** `reauth` says the flow was to identify again: `next` is the screen that asked for it. */
-  | { kind: "rejected"; reason: OidcRejection; next: string; reauth?: true };
+  /** The flow had another purpose: whoever asked for it does it with this identity. */
+  | { kind: "identified"; purpose: FlowPurpose; identity: ProviderIdentity; next: string }
+  /**
+   * `reauth` says the flow was to identify again: `next` is the screen that asked for it. The same
+   * with `purpose`. `email` is that of whoever has no account, to be able to say with which one
+   * they arrived; it is not for the log.
+   */
+  | {
+      kind: "rejected";
+      reason: OidcRejection;
+      next: string;
+      reauth?: true;
+      purpose?: FlowPurpose["kind"];
+      email?: string;
+    };
 
 export interface PendingLink {
   email: string;
@@ -277,6 +331,10 @@ interface FlowState {
    * from the browser. A cookie without this field is always a normal sign-in.
    */
   reauth?: ReauthRequest;
+  /** Who started it. Without this, the provider of the server's variables. */
+  provider?: string;
+  /** Like `reauth`, only in a flow with another purpose. */
+  purpose?: FlowPurpose;
 }
 
 interface LinkState {
@@ -291,6 +349,12 @@ interface LinkState {
 export interface OidcDeps {
   db: Database;
   settings: OidcSettings;
+  /** Which of the providers of the installation this is. Without it, `SERVER_PROVIDER`. */
+  id?: string;
+  /** Where it returns the person. Without it, the address of always. */
+  callbackPath?: string;
+  /** How it is reached. Without it, straight. */
+  reach?: ProviderFetch;
   appUrl: string;
   /** Seals the pass data that travels in cookies. See `./flow-box`. */
   flowBox: SecretBox;
@@ -328,6 +392,13 @@ function isFlowStart(value: unknown): value is FlowStart {
   return isText(v.address) && Number.isFinite(v.windowStartedAt);
 }
 
+function isFlowPurpose(value: unknown): value is FlowPurpose {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  if (v.kind === "connect") return isText(v.userId) && isText(v.sessionId);
+  return v.kind === "invite" ? isText(v.token) : v.kind === "setup";
+}
+
 function isFlowState(value: unknown): value is FlowState {
   if (typeof value !== "object" || value === null) return false;
   const v = value as Record<string, unknown>;
@@ -338,6 +409,8 @@ function isFlowState(value: unknown): value is FlowState {
     isText(v.next) &&
     typeof v.exp === "number" &&
     (v.reauth === undefined || isReauthRequest(v.reauth)) &&
+    (v.provider === undefined || isText(v.provider)) &&
+    (v.purpose === undefined || isFlowPurpose(v.purpose)) &&
     (v.start === undefined || isFlowStart(v.start))
   );
 }
@@ -380,16 +453,16 @@ function isLinkState(value: unknown): value is LinkState {
  * How the app presents itself to the provider: with the method the provider announces. If it
  * announces none, the standard says it is the secret in the header.
  */
-function clientAuth(secret: string): client.ClientAuth {
-  const basic = client.ClientSecretBasic(secret);
-  const post = client.ClientSecretPost(secret);
+export function clientAuth(secret: string | (() => string)): client.ClientAuth {
   return (server, metadata, body, headers) => {
+    const today = typeof secret === "string" ? secret : secret();
     const supported = server.token_endpoint_auth_methods_supported;
     const usePost =
       supported !== undefined &&
       !supported.includes("client_secret_basic") &&
       supported.includes("client_secret_post");
-    (usePost ? post : basic)(server, metadata, body, headers);
+    const present = usePost ? client.ClientSecretPost : client.ClientSecretBasic;
+    present(today)(server, metadata, body, headers);
   };
 }
 
@@ -433,6 +506,9 @@ function foldsIntoBasicLetters(email: string): boolean {
 export function createOidc({
   db,
   settings,
+  id = SERVER_PROVIDER,
+  callbackPath = OIDC_CALLBACK_PATH,
+  reach = plainFetch,
   appUrl,
   flowBox,
   logger,
@@ -444,7 +520,8 @@ export function createOidc({
 }: OidcDeps) {
   const clock = now ?? (() => new Date());
   const limitOptions = { db, logger, ...(now ? { now } : {}) };
-  const redirectUri = new URL(OIDC_CALLBACK_PATH, appUrl).toString();
+  const redirectUri = new URL(callbackPath, appUrl).toString();
+  const ways = waysOf(settings.issuer);
   const providerUrl = new URL(settings.issuer);
   /**
    * The kept description: since when and for how long it holds (an hour; a failure, a short while).
@@ -464,6 +541,7 @@ export function createOidc({
     const pending = client
       .discovery(providerUrl, settings.clientId, undefined, clientAuth(settings.clientSecret), {
         timeout: PROVIDER_TIMEOUT_SECONDS,
+        [client.customFetch]: libraryFetch(reach),
         execute: [
           // The token signature is checked even though it arrives straight from the provider.
           client.enableNonRepudiationChecks,
@@ -473,7 +551,7 @@ export function createOidc({
       })
       .then((config) => {
         // From here on, each call of the library to the provider is counted before going out.
-        config[client.customFetch] = gatedFetch;
+        config[client.customFetch] = gatedFetch(reach);
         return config;
       });
     const entry = { at, ttlMs: DISCOVERY_TTL_MS, configuration: pending };
@@ -517,13 +595,16 @@ export function createOidc({
    * for a new identification even if the person has their session open there (`prompt=login`, and
    * `max_age=0`, with which the standard obliges to send `auth_time`), and the return goes to the
    * screen that asked for it (`returnTo`) or, if it does not say, to the account. `next` is not
-   * looked at.
+   * looked at. Google and Apple neither ask again nor say when the person identified themselves: with
+   * them, it is a new round trip (ADR 0383).
+   *
+   * With `purpose`, the return gives back who the provider says it is and signs nobody in.
    */
   async function begin(
     next: unknown,
-    options: { reauth?: ReauthRequest; request?: RequestInfo } = {},
-  ): Promise<{ redirectTo: string; flowCookie: string }> {
-    const { reauth } = options;
+    options: { reauth?: ReauthRequest; purpose?: FlowPurpose; request?: RequestInfo } = {},
+  ): Promise<{ redirectTo: string; flowCookie: string; state: string }> {
+    const { reauth, purpose } = options;
     const request = options.request ?? {};
     const address = addressForLimit(request.address ?? null, trackAddress);
     if (trackAddress && !request.address) securityLog.addressUnresolved(request);
@@ -560,11 +641,20 @@ export function createOidc({
       const url = client.buildAuthorizationUrl(config, {
         redirect_uri: redirectUri,
         scope: settings.scopes,
-        code_challenge: await client.calculatePKCECodeChallenge(verifier),
-        code_challenge_method: "S256",
+        ...(ways.pkce
+          ? {
+              code_challenge: await client.calculatePKCECodeChallenge(verifier),
+              code_challenge_method: "S256",
+            }
+          : {}),
         state,
         nonce,
-        ...(reauth ? { prompt: "login", max_age: "0" } : {}),
+        ...(ways.responseMode ? { response_mode: ways.responseMode } : {}),
+        ...(reauth && ways.reauth === "auth_time"
+          ? { prompt: "login", max_age: "0" }
+          : ways.prompt
+            ? { prompt: ways.prompt }
+            : {}),
       });
       const flowCookie = await seal(
         {
@@ -574,11 +664,13 @@ export function createOidc({
           next: safeReturnPath(reauth ? (reauth.returnTo ?? ACCOUNT_PATH) : next),
           exp: clock().getTime() + OIDC_FLOW_TTL_MS,
           ...(reauth ? { reauth: { userId: reauth.userId, sessionId: reauth.sessionId } } : {}),
+          ...(purpose ? { purpose } : {}),
+          ...(id === SERVER_PROVIDER ? {} : { provider: id }),
           ...(start ? { start: start.flow } : {}),
         },
         FLOW_CONTEXT,
       );
-      return { redirectTo: url.toString(), flowCookie };
+      return { redirectTo: url.toString(), flowCookie, state };
     } catch (error) {
       // No cookie went out: that start is not left counted. The start rule is one of those that
       // discount what goes well, so `refundSuccess` discounts it whole.
@@ -594,6 +686,7 @@ export function createOidc({
     /** The provider delivered an email, but it is no use for comparing. */
     emailAmbiguous: boolean;
     emailVerified: boolean;
+    name: string | null;
     /**
      * How long before issuing the token the person identified themselves (`identificationAge`), or
      * null if the token does not say.
@@ -612,7 +705,7 @@ export function createOidc({
     const currentUrl = new URL(redirectUri);
     currentUrl.search = params.toString();
     const tokens = await client.authorizationCodeGrant(config, currentUrl, {
-      pkceCodeVerifier: flow.verifier,
+      ...(ways.pkce ? { pkceCodeVerifier: flow.verifier } : {}),
       expectedState: flow.state,
       expectedNonce: flow.nonce,
       idTokenExpected: true,
@@ -636,8 +729,11 @@ export function createOidc({
       sub,
       email: email === null || emailAmbiguous ? null : normalizeEmail(email),
       emailAmbiguous,
-      // Only the real true holds: neither a text "true" nor a missing value.
-      emailVerified: source.email_verified === true,
+      // Only the real true holds: neither a text "true" nor a missing value. Google and Apple
+      // document that theirs may come as text.
+      emailVerified:
+        source.email_verified === true || (ways.verifiedAsText && source.email_verified === "true"),
+      name: isText(source.name) ? source.name : null,
       // From the token, never from the separate query: it is what the provider signed for this
       // flow.
       identificationAge: identificationAge(claims),
@@ -686,7 +782,7 @@ export function createOidc({
       .select({ id: user.id, emailVerified: user.emailVerified })
       .from(user)
       .where(eq(user.email, identity.email));
-    if (!found) return { kind: "rejected", reason: "no_account", next };
+    if (!found) return { kind: "rejected", reason: "no_account", next, email: identity.email };
 
     // Two cases ask for one more proof before linking:
     // - The app never checked the account email. If whoever created it is not the owner of the
@@ -738,6 +834,8 @@ export function createOidc({
     identity: Identity,
     reauth: ReauthRequest,
     next: string,
+    /** How long ago the flow started, by the clock of the app. */
+    flowAgeSeconds: number,
   ): Promise<OidcOutcome> {
     const [linked] = await db
       .select({ userId: account.userId })
@@ -751,7 +849,13 @@ export function createOidc({
     if (linked?.userId !== reauth.userId) {
       return { kind: "rejected", reason: "reauth_other_person", next, reauth: true };
     }
-    const age = identity.identificationAge;
+    // Without a time of theirs, the person was there at some point of this flow: its start is what
+    // counts. Whoever has a password uses it, which does ask again (ADR 0383).
+    const age =
+      identity.identificationAge ??
+      (ways.reauth === "round_trip" && !(await hasLocalPassword(db, reauth.userId))
+        ? flowAgeSeconds
+        : null);
     if (age === null) return { kind: "rejected", reason: "reauth_unproven", next, reauth: true };
     if (age > REAUTH_MAX_AGE_SECONDS) {
       return { kind: "rejected", reason: "reauth_stale", next, reauth: true };
@@ -778,20 +882,29 @@ export function createOidc({
      * number.
      */
     request: RequestInfo;
+    /** The name that came apart from the token, if the provider does it that way (Apple). */
+    name?: string | null;
   }): Promise<OidcOutcome> {
     const flow = await unseal(input.flowCookie, FLOW_CONTEXT);
-    const reauth = isFlowState(flow) ? flow.reauth : undefined;
+    const { reauth, purpose } = isFlowState(flow) ? flow : {};
+    const why = {
+      ...(reauth ? { reauth: true as const } : {}),
+      ...(purpose ? { purpose: purpose.kind } : {}),
+    };
     const reject = (
       reason: OidcRejection,
       next: string,
       detail?: Record<string, unknown>,
+      email?: string,
     ): OidcOutcome => {
-      logger.warn("auth.oidc.rejected", { reason, ...(reauth ? { reauth: true } : {}), ...detail });
-      return reauth
-        ? { kind: "rejected", reason, next, reauth: true }
-        : { kind: "rejected", reason, next };
+      logger.warn("auth.oidc.rejected", { reason, ...why, ...detail });
+      return { kind: "rejected", reason, next, ...why, ...(email ? { email } : {}) };
     };
     if (!isFlowState(flow)) return reject("flow_invalid", safeReturnPath(null));
+    // What one provider started is not finished by another.
+    if ((flow.provider ?? SERVER_PROVIDER) !== id) {
+      return reject("flow_invalid", safeReturnPath(flow.next));
+    }
     const next = safeReturnPath(flow.next);
     if (input.params.get("state") !== flow.state) return reject("flow_invalid", next);
 
@@ -845,9 +958,7 @@ export function createOidc({
           },
           input.request,
         );
-        return reauth
-          ? { kind: "rejected", reason: "rate_limited", next, reauth: true }
-          : { kind: "rejected", reason: "rate_limited", next };
+        return { kind: "rejected", reason: "rate_limited", next, ...why };
       }
       const denied = error instanceof client.AuthorizationResponseError;
       return reject(denied ? "provider_denied" : "provider_error", next, {
@@ -865,14 +976,33 @@ export function createOidc({
         });
       }
     };
+    if (purpose) {
+      await refund();
+      return {
+        kind: "identified",
+        purpose,
+        next,
+        identity: {
+          providerId: oidcProviderId(identity.issuer),
+          sub: identity.sub,
+          email: identity.email,
+          emailVerified: identity.emailVerified,
+          name: identity.name ?? input.name ?? null,
+        },
+      };
+    }
     if (reauth) {
-      const outcome = await resolveReauth(identity, reauth, next);
+      const startedAt = flow.exp - OIDC_FLOW_TTL_MS;
+      const flowAge = Math.max(0, Math.ceil((clock().getTime() - startedAt) / 1000));
+      const outcome = await resolveReauth(identity, reauth, next, flowAge);
       if (outcome.kind === "rejected") return reject(outcome.reason, next);
       await refund();
       return outcome;
     }
     const outcome = await resolve(identity, next);
-    if (outcome.kind === "rejected") return reject(outcome.reason, next);
+    if (outcome.kind === "rejected") {
+      return reject(outcome.reason, next, undefined, outcome.email);
+    }
     await refund();
     if (outcome.kind === "signed_in") {
       logger.info("auth.oidc.signed_in", { userId: outcome.userId, linked: outcome.linked });
@@ -972,11 +1102,18 @@ export function createOidc({
     return true;
   }
 
+  /** The `state` of the flow a browser has started, or null if it has none that holds. */
+  async function stateOf(flowCookie: string | undefined): Promise<string | null> {
+    const flow = await unseal(flowCookie, FLOW_CONTEXT);
+    return isFlowState(flow) ? flow.state : null;
+  }
+
   return {
     /** Name for the button, if the installation set one. */
     name: settings.name,
     redirectUri,
     begin,
+    stateOf,
     complete,
     reidentify,
     readPendingLink,

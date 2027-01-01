@@ -7,6 +7,7 @@ import {
   enElInicio,
   INVITADO,
   invitar,
+  PROPIETARIO,
 } from "./helpers";
 
 test.beforeEach(async () => {
@@ -30,11 +31,14 @@ test("invitar y aceptar: la invitada crea su cuenta con el enlace, entra con su 
   const paginaInvitada = await invitada.newPage();
   await paginaInvitada.goto(enlace);
   await expect(
-    paginaInvitada.getByRole("heading", { name: `Invitación a ${ESPACIO.nombre}` }),
+    paginaInvitada.getByRole("heading", {
+      name: `${PROPIETARIO.nombre} te invitó a ${ESPACIO.nombre}`,
+    }),
   ).toBeVisible();
   await expect(
-    paginaInvitada.getByText(`Te invitaron como Editor con el correo ${INVITADO.correo}`),
+    paginaInvitada.getByText("Entras como editor: puedes crear y cambiar páginas."),
   ).toBeVisible();
+  await expect(paginaInvitada.getByLabel("Correo")).toHaveValue(INVITADO.correo);
   await aceptarInvitacion(paginaInvitada, enlace, INVITADO);
   await enElInicio(paginaInvitada, INVITADO);
 

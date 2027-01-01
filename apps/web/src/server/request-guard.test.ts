@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isCrossSiteWrite, isPageLoad, requestIdFrom } from "./request-guard";
+import { isAppleReturn, isCrossSiteWrite, isPageLoad, requestIdFrom } from "./request-guard";
 
 const APP = "https://bi.example.test";
 const request = (method: string, headers: Record<string, string> = {}) => ({
@@ -39,6 +39,28 @@ describe("peticiones que cambian algo", () => {
 
   it("otro programa, sin cabeceras de navegador, pasa: no lleva la cookie de nadie", () => {
     expect(isCrossSiteWrite(request("POST"), APP)).toBe(false);
+  });
+});
+
+describe("the form Apple brings a person back with (ADR 0383)", () => {
+  const RETURN = "/api/auth/oidc/callback/apple";
+  const from = (origin: string, method = "POST") => request(method, { origin });
+
+  it("is the only submission of another site that gets in: from Apple, and to its address", () => {
+    expect(isCrossSiteWrite(from("https://appleid.apple.com"), APP)).toBe(true);
+    expect(isAppleReturn(from("https://appleid.apple.com"), RETURN)).toBe(true);
+    for (const path of [
+      `${RETURN}/`,
+      "/api/auth/oidc/callback/google",
+      "/api/auth/oidc/callback",
+    ]) {
+      expect(isAppleReturn(from("https://appleid.apple.com"), path)).toBe(false);
+    }
+    for (const origin of ["https://otro.example", "null", "http://appleid.apple.com", APP]) {
+      expect(isAppleReturn(from(origin), RETURN)).toBe(false);
+    }
+    expect(isAppleReturn(request("POST"), RETURN)).toBe(false);
+    expect(isAppleReturn(from("https://appleid.apple.com", "DELETE"), RETURN)).toBe(false);
   });
 });
 

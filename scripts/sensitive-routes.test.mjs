@@ -90,6 +90,7 @@ const FLAGGED = {
     changed("apps/web/src/server/members.ts"),
     changed("apps/web/src/server/invitations.ts"),
     changed("apps/web/src/server/request-guard.ts"),
+    changed("apps/web/src/server/sign-in-settings.ts"),
     changed("apps/web/src/proxy.ts"),
   ],
   "Secrets and network of connections": [

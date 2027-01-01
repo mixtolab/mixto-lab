@@ -35,7 +35,7 @@ test("recuperar la contraseña sin correo: quien administra genera el enlace, si
   const otroEquipo = await browser.newContext({ locale: "es-ES" });
   const paginaOlvido = await otroEquipo.newPage();
   await paginaOlvido.goto("/login");
-  await paginaOlvido.getByRole("link", { name: "¿Olvidaste tu contraseña?" }).click();
+  await paginaOlvido.getByRole("link", { name: "¿La olvidaste?" }).click();
   await expect(
     paginaOlvido.getByRole("heading", { name: "Pide un enlace a quien administra tu espacio" }),
   ).toBeVisible();

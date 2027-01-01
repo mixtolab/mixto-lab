@@ -134,8 +134,10 @@ describe("ningún 403 se escapa", () => {
         !file.name.startsWith("app/api/w/"),
     );
     expect(outside.map((file) => file.name).sort()).toEqual([
+      "app/api/auth/oidc/callback/[provider]/route.ts",
       "app/api/auth/oidc/callback/route.ts",
       "app/api/auth/oidc/start/route.ts",
+      "app/api/auth/oidc/wait/route.ts",
       "app/api/auth/sign-out/route.ts",
       "app/api/health/route.ts",
       "app/api/internal/tick/route.ts",

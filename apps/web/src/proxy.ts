@@ -6,6 +6,7 @@ import { isTokenPath, pathForLog } from "./server/auth/paths";
 import { createSecurityLog } from "./server/auth/security-log";
 import { getConfig } from "./server/config";
 import {
+  isAppleReturn,
   isCrossSiteWrite,
   isPageLoad,
   REQUEST_ID_HEADER,
@@ -68,7 +69,10 @@ export async function proxy(request: NextRequest) {
   const requestId = requestIdFrom(request.headers);
   const nonce = newNonce();
 
-  if (isCrossSiteWrite(request, new URL(config.APP_URL).origin)) {
+  if (
+    isCrossSiteWrite(request, new URL(config.APP_URL).origin) &&
+    !isAppleReturn(request, pathname)
+  ) {
     crossSiteLog(logger).crossSiteRejected({
       requestId,
       method: request.method,

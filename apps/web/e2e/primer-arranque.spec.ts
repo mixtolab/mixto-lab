@@ -4,7 +4,7 @@ import {
   completarPrimerArranque,
   ESPACIO,
   enElInicio,
-  enviarPrimerArranque,
+  enviarCuentaInicial,
   PROPIETARIO,
 } from "./helpers";
 
@@ -18,11 +18,11 @@ test("primer arranque: crea propietario y espacio, y después el registro queda 
   // With the database empty, signing in or opening a workspace leads to the first start.
   await page.goto("/");
   await expect(page).toHaveURL(/\/setup$/);
-  await expect(page.getByRole("heading", { name: "Primer arranque" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Crea tu cuenta" })).toBeVisible();
 
   // A password made with the name of whoever installs is not accepted, and the screen says why. Nobody is
   // left created.
-  await enviarPrimerArranque(page, "AnaPrueba-2026!");
+  await enviarCuentaInicial(page, "AnaPrueba-2026!");
   await expect(page.getByText("Se arma casi solo con tu correo, tu nombre")).toBeVisible();
   await expect(page).toHaveURL(/\/setup$/);
   expect(
