@@ -50,7 +50,7 @@ export default async function WorkspaceLayout({
       ? [{ id: "connection" as const, href: workspaceHref(slug, "/connections/new") }]
       : []),
     ...(ctx.allowed("query.edit")
-      ? [{ id: "dataset" as const, href: workspaceHref(slug, "/datasets/new") }]
+      ? [{ id: "dataset" as const, href: workspaceHref(slug, "/data/bring") }]
       : []),
   ];
   const current = { slug: ctx.workspace.slug, name: ctx.workspace.name };
@@ -87,7 +87,7 @@ export default async function WorkspaceLayout({
               currency={ctx.workspace.currency}
               weekStart={ctx.workspace.weekStart}
             >
-              <TableRowHeightProvider height={componentSizes.tableRowHeight[theme.tokens.density]}>
+              <TableRowHeightProvider height={componentSizes.dataRowHeight[theme.tokens.density]}>
                 {children}
               </TableRowHeightProvider>
             </ChartFormatProvider>

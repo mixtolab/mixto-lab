@@ -185,6 +185,34 @@ const nextDay = (day: string): string | null => (day >= "9999-12-31" ? null : ad
 const OPERATORS = { eq: "=", gt: ">", gte: ">=", lt: "<", lte: "<=" } as const;
 
 /**
+ * A value as it travels to be compared with a column. The whole numbers go as decimals, whatever
+ * their size. `null`: columns of this type are not compared in a source by a chart.
+ */
+export function sourceValueOf(
+  column: Pick<SourceColumnRef, "name" | "type">,
+  value: unknown,
+): SourceValue | null {
+  switch (column.type) {
+    case "integer":
+    case "decimal":
+      return { type: "decimal", value: toCommonValue("decimal", value) };
+    case "float":
+      // Adding 0 leaves `-0` as `0`: a parameter carries no `-0`.
+      return { type: "float", value: Number(value) + 0 };
+    case "boolean":
+    case "date":
+    case "time":
+    case "text":
+      if (!isCommonValue(column.type, value)) {
+        throw shapeError("invalid_value", { field: column.name });
+      }
+      return { type: column.type, value };
+    default:
+      return null;
+  }
+}
+
+/**
  * The condition of a filter, or `null` if it is not applied. The values already went through the
  * shape engine (`validate`): here they are written, not judged again.
  */
@@ -261,24 +289,9 @@ export function filterCondition(
   }
 
   const sourceValue = (value: unknown): SourceValue => {
-    switch (column.type) {
-      case "integer":
-      case "decimal":
-        return { type: "decimal", value: toCommonValue("decimal", value) };
-      case "float":
-        // Adding 0 leaves `-0` as `0`: a parameter carries no `-0`.
-        return { type: "float", value: Number(value) + 0 };
-      case "boolean":
-      case "date":
-      case "time":
-      case "text":
-        if (!isCommonValue(column.type, value)) {
-          throw shapeError("invalid_value", { field: column.name });
-        }
-        return { type: column.type, value };
-      default:
-        throw cannot();
-    }
+    const typed = sourceValueOf(column, value);
+    if (typed === null) throw cannot();
+    return typed;
   };
   const membership = (): SourceCondition => ({ kind: "in", column, values: list.map(sourceValue) });
   switch (op) {

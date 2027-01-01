@@ -84,8 +84,18 @@ const v1: WidgetVersion = {
     compare: false,
     slots: {
       axis: AXIS_SLOT,
-      bars: measuresSlot(t("Barras (eje de la izquierda)", "Bars (left axis)"), 1),
-      lines: measuresSlot(t("Líneas (eje de la derecha)", "Lines (right axis)"), 1),
+      bars: {
+        ...measuresSlot(t("Barras (eje de la izquierda)", "Bars (left axis)"), 1),
+        alongside: { options: ["barNames"], places: ["annotations.*.series"] },
+      },
+      lines: {
+        ...measuresSlot(t("Líneas (eje de la derecha)", "Lines (right axis)"), 1),
+        alongside: {
+          slots: ["projection"],
+          options: ["lineNames"],
+          places: ["annotations.*.series"],
+        },
+      },
       projection: measuresSlot(t("Proyección de cada línea", "Projection of each line"), 0),
     },
     extra: {},

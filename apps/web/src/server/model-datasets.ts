@@ -6,13 +6,15 @@
  * origins (ADR 0289).
  */
 import type { Actor } from "@mixto/core";
-import { AppError, assertCan, can, datasetDefinitionDocument } from "@mixto/core";
+import { AppError, assertCan, can, datasetDefinitionDocument, isAppError } from "@mixto/core";
+import { type DataModel, dataModelDatasetIds } from "@mixto/core/data-model";
 import { connection, dataset, datasetVersion, findActor } from "@mixto/db";
 import { parseTemplate } from "@mixto/query";
 import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
 import type { ModelDataset } from "@/lib/model-editor/types";
 import { hasFullConnectionAccess } from "./data-access";
 import { connectionsOf, type DataModelDeps } from "./data-models";
+import { type DatasetDeps, getDataset, publishedDefinition } from "./datasets";
 
 export async function listModelDatasets(
   deps: Pick<DataModelDeps, "db" | "dialectOf">,
@@ -75,4 +77,35 @@ export async function listModelDatasets(
     found.push({ id: row.id, name: row.name, columns, parameters });
   }
   return found;
+}
+
+/**
+ * The tables of a published model with what they publish, for whoever uses it (ADR 0393). One that is
+ * no longer there, or that they cannot use, is left out.
+ */
+export async function datasetsOfModel(
+  deps: Pick<DatasetDeps, "db" | "registry">,
+  actor: Actor,
+  workspaceId: string,
+  model: DataModel,
+): Promise<ModelDataset[]> {
+  const usable = dataModelDatasetIds(model).filter((id) =>
+    can(actor, "query.use", { type: "query", workspaceId, id }),
+  );
+  const found = await Promise.all(
+    usable.map(async (id) => {
+      const target = { workspaceId, datasetId: id };
+      try {
+        const [{ name }, { columns, parameters }] = await Promise.all([
+          getDataset(deps, actor, target),
+          publishedDefinition(deps, actor, target),
+        ]);
+        return [{ id, name, columns, parameters }];
+      } catch (error) {
+        if (isAppError(error) && error.code === "not_found") return [];
+        throw error;
+      }
+    }),
+  );
+  return found.flat();
 }

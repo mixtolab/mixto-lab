@@ -1,8 +1,11 @@
+import es from "../messages/es.json" with { type: "json" };
+import { block, openData, search, source, tableIn } from "./data-place";
 import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
 import { borrarFuente, conectarFuente, crearFuente } from "./fuente";
 import { aceptarInvitacion, completarPrimerArranque, ESPACIO, INVITADO, invitar } from "./helpers";
 import { lupaDentroDelCampo } from "./lupa";
+import { keepVersion, openPanel, publish, rowsOf, showQuery } from "./table";
 
 /**
  * The walkthrough's real source: three made-up sales, one from a month ago and two to come. The
@@ -57,14 +60,15 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   await completarPrimerArranque(page);
   await conectarFuente(page.request, FUENTE, CONEXION);
 
-  // The section is in the navigation and starts empty.
-  await page.getByRole("link", { name: "Datasets" }).first().click();
-  // The home page also says there are no datasets yet.
-  await page.waitForURL(`**/w/${ESPACIO.direccion}/datasets`);
-  await expect(page.getByText("Todavía no hay datasets")).toBeVisible();
+  // The data is in the navigation: the source is there, and has no table yet.
+  await openData(page);
+  await expect(source(page, CONEXION)).toBeVisible();
+  await expect(page.getByText(es.data.noTablesAtAll)).toBeVisible();
 
-  // New dataset over the example connection.
-  await page.getByRole("link", { name: "Nuevo dataset" }).click();
+  // New dataset over the example connection: what is not brought as it is, is written.
+  await page.getByRole("link", { name: es.data.bring }).last().click();
+  await page.waitForURL("**/data/bring");
+  await page.getByRole("button", { name: es.bring.sql, exact: true }).click();
   await page.waitForURL("**/datasets/new");
   await page.getByLabel("Nombre").fill("Ventas del mes");
   await page.getByLabel("Carpeta").fill("mensual / ventas");
@@ -77,7 +81,7 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   // The query is written: there are unsaved changes and the query names an undeclared parameter.
   await consulta(page).click();
   await page.keyboard.insertText(CONSULTA);
-  await expect(page.getByTestId("draft-state")).toHaveText("Cambios sin guardar");
+  await expect(page.getByTestId("draft-state")).toHaveText("Sin guardar");
 
   // With unsaved changes, a link of the app asks before leaving; if one says no, everything goes on.
   let pregunta = "";
@@ -85,7 +89,7 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
     pregunta = dialog.message();
     void dialog.dismiss();
   });
-  await page.getByRole("link", { name: "Todos los datasets" }).click();
+  await page.getByRole("link", { name: es.nav.data, exact: true }).last().click();
   expect(pregunta).toContain("Hay cambios sin guardar");
   await expect(page).toHaveURL(/\/datasets\/[0-9a-f-]+$/);
   await expect(consulta(page)).toContainText("{{desde}}");
@@ -104,7 +108,7 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   await page.keyboard.press("ControlOrMeta+z");
   await expect(consulta(page)).toHaveText(CONSULTA);
 
-  await page.getByRole("tab", { name: "Parámetros" }).click();
+  await openPanel(page, "values");
   await page.getByRole("button", { name: "Declarar desde" }).click();
   await page.locator("#param-0-label").fill("Desde");
   await page.locator("#param-0-type").selectOption("date");
@@ -118,9 +122,9 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
     page.getByText("El nombre de un parámetro empieza con una letra minúscula", { exact: false }),
   ).toBeVisible();
   await page.locator("#param-1-name").fill("desde");
-  await page.getByRole("button", { name: "Guardar borrador" }).click();
+  await page.getByRole("button", { name: "Guardar", exact: true }).click();
   await expect(
-    page.getByText("Hay parámetros con errores. Corrígelos en la pestaña Parámetros para guardar."),
+    page.getByText("Hay valores con errores. Corrígelos en «Valores» para guardar."),
   ).toBeVisible();
   await expect(page.getByText("El nombre desde está repetido.")).toBeVisible();
   await page.getByRole("button", { name: "Quitar el parámetro desde" }).last().click();
@@ -131,35 +135,30 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   await page.keyboard.press("ControlOrMeta+s");
   await page.keyboard.press("ControlOrMeta+s");
   await expect(aviso(page, "Borrador guardado.")).toBeVisible();
-  await expect(page.getByTestId("draft-state")).not.toHaveText("Cambios sin guardar");
+  await expect(page.getByTestId("draft-state")).not.toHaveText("Sin guardar");
   await expect(page.getByText("cambió en otra pestaña")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Cargar de nuevo" })).toHaveCount(0);
 
   // First version, published on saving.
-  await page.getByRole("button", { name: "Guardar versión" }).click();
-  const formulario = page.getByRole("form", { name: "Guardar una versión" });
-  await formulario.getByLabel("Nota (opcional)").fill("Primera versión");
-  await formulario.getByLabel("Publicarla ahora").check();
-  await formulario.getByRole("button", { name: "Guardar versión" }).click();
+  await publish(page, "Primera versión");
   await expect(aviso(page, "Ahora los lectores ven la versión 1.")).toBeVisible();
   await expect(page.getByText("Publicada la versión 1")).toBeVisible();
 
   // Second version, not published: the query changes but what is published stays the same.
   await escribirAlFinal(page, AGREGADO);
-  await page.getByRole("button", { name: "Guardar versión" }).click();
-  await formulario.getByLabel("Nota (opcional)").fill("Con orden");
-  await formulario.getByRole("button", { name: "Guardar versión" }).click();
+  await keepVersion(page, "Con orden");
   await expect(aviso(page, "Quedó guardada la versión 2.")).toBeVisible();
   await expect(page.getByText("Publicada la versión 1")).toBeVisible();
 
   // What is published (1) is no longer the version the draft starts from (2): before publishing
-  // over it there is a warning, and only if it is going to be published.
-  await page.getByRole("button", { name: "Guardar versión" }).click();
-  const avisoDePublicar = formulario.getByText(/no es la versión de la que partió tu borrador/);
-  await expect(avisoDePublicar).toHaveCount(0);
-  await formulario.getByLabel("Publicarla ahora").check();
-  await expect(avisoDePublicar).toBeVisible();
-  await formulario.getByRole("button", { name: "Cancelar" }).click();
+  // over it there is a warning.
+  await page.getByRole("button", { name: "Publicar", exact: true }).click();
+  await expect(
+    page
+      .getByRole("form", { name: "Publicar" })
+      .getByText(/no es la versión de la que partió tu borrador/),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
 
   const direccionDelDataset = page.url();
 
@@ -171,14 +170,20 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   await aceptarInvitacion(paginaInvitada, enlace, INVITADO);
   await paginaInvitada.goto(direccionDelDataset);
   await expect(paginaInvitada.getByRole("heading", { name: "Ventas del mes" })).toBeVisible();
+  await showQuery(paginaInvitada);
   await expect(consulta(paginaInvitada)).toContainText("{{desde}}");
   await expect(consulta(paginaInvitada)).not.toContainText("order by dia");
   await invitada.close();
 
   // Versions: 2 is the newest and 1 the published one; compare 1 with the draft.
   await page.goto(direccionDelDataset);
-  await page.getByRole("tab", { name: "Versiones" }).click();
-  const versiones = page.getByRole("list", { name: "Versiones del dataset" });
+  // It opens with its rows already read, with the value of each day: from yesterday there are two.
+  const resultados = rowsOf(page);
+  await expect(page.getByText("2 filas", { exact: true })).toBeVisible();
+  await expect(resultados).toContainText("250");
+  await showQuery(page);
+  await openPanel(page, "history");
+  const versiones = page.getByRole("list", { name: "Versiones de la tabla" });
   await expect(versiones.getByRole("listitem")).toHaveCount(2);
   const primera = versiones.getByRole("listitem").filter({ hasText: "Versión 1" });
   const segunda = versiones.getByRole("listitem").filter({ hasText: "Versión 2" });
@@ -205,7 +210,6 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   // Run the draft against the source: from yesterday (the default value) the two sales to come
   // arrive, and not the one from a month ago.
   const ejecutar = page.getByRole("button", { name: "Ejecutar", exact: true });
-  const resultados = page.getByRole("region", { name: "Resultados de la consulta" });
   await ejecutar.click();
   await expect(page.getByText("2 filas", { exact: true })).toBeVisible();
   await expect(resultados).toContainText("250");
@@ -229,7 +233,7 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   await estimar.click();
   await expect(page.getByText("No se pudo estimar.", { exact: true })).toBeVisible();
   await expect(page.getByText("La fuente no entendió la consulta.", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Cerrar", exact: true }).click();
+  await page.getByRole("button", { name: "Cerrar", exact: true }).first().click();
   await ejecutar.click();
   await expect(page.getByText("La fuente no entendió la consulta.", { exact: true })).toBeVisible();
   await expect(page.getByText(/^Mensaje de la fuente: .*costo/)).toBeVisible();
@@ -240,8 +244,8 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   // The draft with unsaved changes is saved and estimated: the source says what it would read.
   await estimar.click();
   await expect(page.getByText(/^Leería unos .*lo estima la fuente/)).toBeVisible();
-  await page.getByRole("button", { name: "Cerrar", exact: true }).click();
-  await page.getByRole("tab", { name: "Parámetros" }).click();
+  await page.getByRole("button", { name: "Cerrar", exact: true }).first().click();
+  await openPanel(page, "values");
   await page.getByRole("button", { name: "Quitar el parámetro desde" }).click();
   await expect(page.locator("#run-desde")).toHaveCount(0);
   await page.getByLabel("Qué ejecutar").selectOption("published");
@@ -255,12 +259,14 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   await page.getByRole("button", { name: "Estimar costo" }).click();
   await expect(page.getByText("Costo estimado antes de ejecutar", { exact: true })).toBeVisible();
   await expect(page.getByText(/^Leería unos .*lo estima la fuente/)).toBeVisible();
-  await page.getByRole("button", { name: "Cerrar", exact: true }).click();
+  await page.getByRole("button", { name: "Cerrar", exact: true }).first().click();
 
-  // The tab reads the history from the server, the newest run first.
-  await page.getByRole("tab", { name: "Ejecuciones" }).click();
-  const ejecuciones = page.getByRole("list", { name: "Historial de ejecuciones de este dataset" });
-  await expect(ejecuciones.getByRole("listitem")).toHaveCount(4);
+  // The history is read from the server, the newest run first. Opening the table with rows to see
+  // is one more reading: that of the guest and that of coming back.
+  const historia = await openPanel(page, "history");
+  await historia.getByRole("button", { name: "Lecturas" }).click();
+  const ejecuciones = page.getByRole("list", { name: "Historial de ejecuciones de esta tabla" });
+  await expect(ejecuciones.getByRole("listitem")).toHaveCount(6);
   await expect(ejecuciones.getByRole("listitem").first()).toContainText("3 filas");
   await expect(ejecuciones.getByRole("listitem").first()).toContainText("Versión 1");
   // It is filtered by status: the failed ones show their reason.
@@ -273,33 +279,33 @@ test("datasets: crear, escribir la consulta con un parámetro, guardar versiones
   await page.keyboard.press("ControlOrMeta+s");
   await expect(aviso(page, "Borrador guardado.")).toBeVisible();
 
-  // The list shows the dataset with its folder and its published version, and the search finds it.
-  await page.goto(`/w/${ESPACIO.direccion}/datasets`);
-  const fila = page.getByRole("row").filter({ hasText: "Ventas del mes" });
-  await expect(fila).toContainText(CONEXION);
-  await expect(fila).toContainText("mensual/ventas");
-  await expect(fila).toContainText("Versión 1");
-  // Filters while typing, and what is searched stays in the address.
-  const buscador = page.getByRole("searchbox", {
-    name: "Buscar por nombre, descripción o texto de la consulta",
-  });
+  // It is under its source and in its folder. It was published before it was read: it says so.
+  await openData(page);
+  const fila = tableIn(block(page), "Ventas del mes");
+  await expect(fila).toContainText(es.data.columnsUnknown);
+  await source(page, "mensual/ventas").click();
+  await expect(fila).toBeVisible();
+  await source(page, es.data.allSources).click();
+  // It searches while typing, also inside of the query, and what is searched stays in the address.
+  const buscador = search(page);
   await lupaDentroDelCampo(buscador);
   await buscador.fill("ventas where");
   await expect(page).toHaveURL(/\?search=ventas\+where$/);
-  await expect(page.getByRole("link", { name: "Ventas del mes" })).toBeVisible();
+  await expect(fila).toContainText(es.data.inQuery);
   await buscador.fill("no existe");
-  await expect(page.getByText("Ningún dataset calza con la búsqueda.")).toBeVisible();
+  await expect(page.getByText(es.data.nothingCalled.replace("{text}", "no existe"))).toBeVisible();
   await buscador.fill("");
-  await expect(page.getByRole("link", { name: "Ventas del mes" })).toBeVisible();
-  // The sidebar link leads to the whole list: the search box does not keep what was there before.
+  await expect(fila).toBeVisible();
+  // The link of the menu leads to all of it: the search box does not keep what was there before.
   await buscador.fill("no existe");
   await expect(page).toHaveURL(/\?search=no\+existe$/);
   await page
     .getByRole("navigation", { name: "Navegación principal" })
-    .getByRole("link", { name: "Datasets" })
+    .getByRole("link", { name: es.nav.data })
     .click();
-  await expect(page).toHaveURL(/\/datasets$/);
+  await expect(page).toHaveURL(/\/data$/);
   await expect(buscador).toHaveValue("");
+  await expect(fila).toBeVisible();
 });
 
 test("en el editor, teclear sobre una selección la reemplaza y un paréntesis la envuelve", async ({

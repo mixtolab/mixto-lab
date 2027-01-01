@@ -7,6 +7,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { inputClass } from "@/components/forms/field";
 import { buttonPrimary, buttonSecondary } from "@/components/state-panel";
 import { StatusChip } from "@/components/status-chip";
+import { DataGlyph } from "@/components/workbench/data-glyph";
 import type { DatasetAccessDto, OpenDatasetsDto } from "@/lib/data-access-api";
 import type { DataAccessClient } from "@/lib/data-access-client";
 import {
@@ -105,6 +106,7 @@ export function AccessPanel({
   draftColumns,
   draft,
   onDraft,
+  chosen = null,
 }: {
   slug: string;
   client: DataAccessClient;
@@ -120,6 +122,8 @@ export function AccessPanel({
   draft: AccessDraft;
   /** Changes the above, starting from however it is at that moment. */
   onDraft: (change: (draft: AccessDraft) => AccessDraft) => void;
+  /** The column that is chosen in the table: it is marked in the list. */
+  chosen?: string | null;
 }) {
   const t = useTranslations("datasets.access");
   const titleId = useId();
@@ -163,12 +167,9 @@ export function AccessPanel({
 
   return (
     <section className="flex max-w-3xl flex-col gap-4" aria-labelledby={titleId}>
-      <div className="flex flex-col gap-1">
-        <h3 id={titleId} className="text-body font-strong">
-          {t("title")}
-        </h3>
-        <p className="text-body text-muted-foreground">{t("intro")}</p>
-      </div>
+      <h3 id={titleId} className="sr-only">
+        {t("title")}
+      </h3>
       {failed ? (
         <div className="flex flex-wrap items-center gap-3">
           <p role="alert" className="text-body text-danger">
@@ -201,6 +202,7 @@ export function AccessPanel({
           saving={draft.saving}
           onDraft={onDraft}
           onReload={() => setReload((n) => n + 1)}
+          chosen={chosen}
         />
       )}
     </section>
@@ -223,6 +225,7 @@ export function AccessForm({
   saving,
   onDraft,
   onReload,
+  chosen = null,
 }: {
   slug: string;
   client: DataAccessClient;
@@ -238,10 +241,10 @@ export function AccessForm({
   onDraft: (change: (draft: AccessDraft) => AccessDraft) => void;
   /** Asks to read the sheet again: another person changed it. */
   onReload: () => void;
+  chosen?: string | null;
 }) {
   const t = useTranslations("datasets.access");
   const errors = useTranslations("datasets.errors");
-  const tTypes = useTranslations("datasets.grid.types");
   const format = useAppFormat();
   const addId = useId();
 
@@ -380,22 +383,13 @@ export function AccessForm({
 
   return (
     <>
-      <dl className="grid gap-x-4 gap-y-1 text-body sm:grid-cols-[max-content_1fr]">
-        {COLUMN_CLASSES.map((kind) => (
-          <div key={kind} className="contents">
-            <dt className="font-emphasis">{t(`classes.${kind}`)}</dt>
-            <dd className="text-muted-foreground">{t(`legend.${kind}`)}</dd>
-          </div>
-        ))}
-      </dl>
-
-      <p className="text-body text-muted-foreground">
-        {sheet.published === null
-          ? t("published.none")
-          : sheet.published.columns === null
-            ? t("published.unknown", { number: sheet.published.number })
-            : t("published.known", { number: sheet.published.number })}
-      </p>
+      {sheet.published === null ? (
+        <p className="text-body text-muted-foreground">{t("published.none")}</p>
+      ) : sheet.published.columns === null ? (
+        <p className="text-body text-muted-foreground">
+          {t("published.unknown", { number: sheet.published.number })}
+        </p>
+      ) : null}
 
       {broken.length > 0 ? (
         <p role="alert" className="rounded-theme border border-warning px-3 py-2 text-body">
@@ -445,25 +439,19 @@ export function AccessForm({
         {rows.length === 0 ? (
           <p className="text-body text-muted-foreground">{t("noColumns")}</p>
         ) : (
-          <ul
-            aria-label={t("columnsLabel")}
-            className="flex flex-col rounded-theme border bg-surface text-surface-foreground"
-          >
+          <ul aria-label={t("columnsLabel")} className="-mx-2 flex flex-col">
             {rows.map((row) => (
               <li
                 key={row.name}
-                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-4 py-3 last:border-b-0"
+                className={`flex items-center gap-3 rounded-theme px-2 py-1 ${row.name === chosen ? "bg-primary/10" : ""}`}
               >
-                <div className="flex min-w-0 flex-col gap-1">
-                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                    <span className="min-w-0 break-all font-mono text-body font-emphasis">
-                      {row.name}
-                    </span>
-                    {row.label !== null ? <span className="text-body">{row.label}</span> : null}
-                    {row.type !== null ? (
-                      <span className="text-caption text-muted-foreground">{tTypes(row.type)}</span>
-                    ) : null}
-                  </div>
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <span className="flex min-w-0 items-center gap-2" title={row.name}>
+                    {row.type === null ? null : (
+                      <DataGlyph type={row.type} className="text-muted-foreground" />
+                    )}
+                    <span className="min-w-0 truncate">{row.label ?? row.name}</span>
+                  </span>
                   <div className="flex flex-wrap gap-1.5 empty:hidden">
                     {row.origin === "draft" ? (
                       <StatusChip tone="warning">{t("flags.draft")}</StatusChip>
@@ -487,22 +475,24 @@ export function AccessForm({
                     ) : null}
                   </div>
                 </div>
-                <select
-                  aria-label={t("classFor", { column: row.name })}
-                  value={row.chosen}
-                  disabled={saving}
-                  onChange={(event) => {
-                    const chosen = COLUMN_CLASSES.find((kind) => kind === event.target.value);
-                    if (chosen !== undefined) choose(row, chosen);
-                  }}
-                  className={`${inputClass} w-40`}
-                >
-                  {COLUMN_CLASSES.map((kind) => (
-                    <option key={kind} value={kind}>
-                      {t(`classes.${kind}`)}
-                    </option>
-                  ))}
-                </select>
+                <div className="w-44 shrink-0">
+                  <select
+                    aria-label={t("classFor", { column: row.name })}
+                    value={row.chosen}
+                    disabled={saving}
+                    onChange={(event) => {
+                      const chosen = COLUMN_CLASSES.find((kind) => kind === event.target.value);
+                      if (chosen !== undefined) choose(row, chosen);
+                    }}
+                    className={inputClass}
+                  >
+                    {COLUMN_CLASSES.map((kind) => (
+                      <option key={kind} value={kind}>
+                        {t(`classes.${kind}`)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </li>
             ))}
           </ul>

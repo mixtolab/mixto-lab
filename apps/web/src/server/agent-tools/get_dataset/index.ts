@@ -10,7 +10,7 @@ import { z } from "zod";
 import { agentOutputOf } from "../../agent-data";
 import { found, idInput, READ_LIMITS } from "../../agent-door/reading";
 import type { AgentToolServices } from "../../agent-door/services";
-import { getDataset, getVersion } from "../../datasets";
+import { getDataset, publishedDefinition } from "../../datasets";
 
 const column = z.strictObject({
   name: z.string(),
@@ -42,7 +42,7 @@ export const tool = defineTool<AgentToolServices>()({
     description:
       "Returns the columns and parameters of a published dataset: what a page can show and what it must pass in. It returns no rows and not the query. A dataset that is not published has no columns yet.",
     effect: "read_structure",
-    permissions: ["query.edit"],
+    permissions: ["query.use"],
     limits: { ...READ_LIMITS, maxReplyBytes: 600_000 },
     list: null,
   },
@@ -69,18 +69,17 @@ export const tool = defineTool<AgentToolServices>()({
       message: "There is no dataset with that id",
       hint: "Call list_datasets and use one of its ids.",
     });
-    const version = summary.published
-      ? await getVersion(deps, actor, { ...target, versionId: summary.published.id })
-      : null;
+    const definition =
+      summary.published === null ? null : await publishedDefinition(deps, actor, target);
     return {
       output: {
         id: summary.id,
         name: summary.name,
         description: summary.description,
-        published: version !== null,
+        published: definition !== null,
         agentsReceive: (await agentOutputOf(services.query, target)).level,
-        columns: version?.definition.columns ?? [],
-        parameters: (version?.definition.parameters ?? []).map((p) => ({
+        columns: definition?.columns ?? [],
+        parameters: (definition?.parameters ?? []).map((p) => ({
           name: p.name,
           type: p.type,
           itemType: p.type === "list" ? p.itemType : null,

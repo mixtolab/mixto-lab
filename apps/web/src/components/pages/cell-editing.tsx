@@ -8,7 +8,7 @@
  */
 import { Move, MoveDiagonal2 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { PointerEvent as Pressed, ReactNode } from "react";
+import { type PointerEvent as Pressed, type ReactNode, type RefObject, useEffect } from "react";
 import type { CellEditing } from "@/components/viewer/widget-cell";
 import type { Arrangement } from "@/lib/page-editor/arrange";
 import { dragged, keyed } from "@/lib/page-editor/handles";
@@ -24,7 +24,52 @@ const SELECTED_CLASS = "outline-2 outline-offset-2 outline-primary";
 const SELECTABLE_CLASS =
   "cursor-pointer [&:hover:not(:has([data-mx-cell]:hover))]:outline-1 [&:hover:not(:has([data-mx-cell]:hover))]:outline-offset-2 [&:hover:not(:has([data-mx-cell]:hover))]:outline-primary";
 
+/** What does something of its own on being clicked: there the click does not choose the widget. */
+const ACTS =
+  "a,button,input,select,textarea,label,summary,[role=button],[role=combobox],[role=tab]";
+
+/** The whole cell is clicked, and its button is there for the keyboard. */
+export function useCellChoice(
+  area: RefObject<HTMLElement | null>,
+  onChoose: (widget: string) => void,
+): void {
+  useEffect(() => {
+    const element = area.current;
+    const choose = (event: MouseEvent) => {
+      if (event.defaultPrevented || !(event.target instanceof Element)) return;
+      const cell = event.target.closest<HTMLElement>("[data-mx-cell]");
+      const acts = event.target.closest(ACTS);
+      if (!cell || (acts && cell.contains(acts))) return;
+      onChoose(cell.dataset.mxCell ?? "");
+    };
+    element?.addEventListener("click", choose);
+    return () => element?.removeEventListener("click", choose);
+  }, [area, onChoose]);
+}
+
 /** The way in for whoever does not use a pointer; with one, the whole cell is clicked. */
+function ChooseButton({
+  label,
+  pressed,
+  onChoose,
+}: {
+  label: string;
+  pressed?: boolean;
+  onChoose: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      data-mx-select=""
+      aria-pressed={pressed}
+      className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:top-1 focus-visible:right-1 focus-visible:layer-popover focus-visible:rounded-theme focus-visible:bg-primary focus-visible:px-3 focus-visible:py-2 focus-visible:text-caption focus-visible:text-primary-foreground"
+      onClick={onChoose}
+    >
+      {label}
+    </button>
+  );
+}
+
 function SelectButton({
   widget,
   selected,
@@ -35,18 +80,28 @@ function SelectButton({
   onSelect: (widget: string) => void;
 }) {
   const t = useTranslations("viewer");
+  const { title } = widget;
   return (
-    <button
-      type="button"
-      data-mx-select=""
-      aria-pressed={selected}
-      className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:top-1 focus-visible:right-1 focus-visible:layer-popover focus-visible:rounded-theme focus-visible:bg-primary focus-visible:px-3 focus-visible:py-2 focus-visible:text-caption focus-visible:text-primary-foreground"
-      onClick={() => onSelect(widget.id)}
-    >
-      {widget.title === null ? t("configureUntitled") : t("configure", { name: widget.title })}
-    </button>
+    <ChooseButton
+      label={title === null ? t("configureUntitled") : t("configure", { name: title })}
+      pressed={selected}
+      onChoose={() => onSelect(widget.id)}
+    />
   );
 }
+
+/** A cell that is taken as it is: nothing in it is changed yet. */
+export const choosingCell = (
+  widget: string,
+  label: string,
+  onChoose: (widget: string) => void,
+  /** What is seen in the place of what it cannot draw. */
+  instead: ReactNode,
+): CellEditing => ({
+  className: `relative ${SELECTABLE_CLASS}`,
+  control: <ChooseButton label={label} onChoose={() => onChoose(widget)} />,
+  instead,
+});
 
 /** Under the top bar, and under the settings that come up from below on a phone. */
 const HANDLE_CLASS =
@@ -134,7 +189,7 @@ export const cellEditing = (
   onSelect: (widget: string) => void,
   onArrange: Arrange,
 ): CellEditing => ({
-  className: `relative scroll-mt-20 ${selected ? SELECTED_CLASS : SELECTABLE_CLASS}`,
+  className: `relative scroll-mt-31 md:scroll-mt-17 lg:scroll-mt-3 ${selected ? SELECTED_CLASS : SELECTABLE_CLASS}`,
   control: (
     <>
       <SelectButton widget={widget} selected={selected} onSelect={onSelect} />

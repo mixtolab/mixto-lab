@@ -6,6 +6,7 @@ import es from "../messages/es.json" with { type: "json" };
 import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
 import { ESPACIO } from "./helpers";
+import { openTool } from "./page-editor";
 import { prepararSeries } from "./series";
 import { crearPagina } from "./visor";
 
@@ -52,6 +53,7 @@ async function open(page: Page) {
     await page
       .getByRole("button", { name: es.viewer.configure.replace("{name}", title) })
       .press("Enter");
+    await openTool(page, es.pages.strip.look);
     const panel = page.getByRole("region", { name: t.label.replace("{name}", type) });
     await expect(panel).toBeVisible();
     return panel;

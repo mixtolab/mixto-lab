@@ -18,6 +18,13 @@ import { getQueryRunDeps } from "./query-run-deps";
  */
 const KEEP_ALIVE_MS = 15_000;
 
+/** The door asks for `page.edit`: a widget that fails also says which field it is missing. */
+interface Editing {
+  readonly naming: true;
+  /** `PageDataOptions.unasked`: what the editor proposes and nobody asked for. */
+  readonly unasked?: boolean | undefined;
+}
+
 type OpenData = (ask: DataAsk, provide: PageDataProvider) => Promise<AsyncIterable<WidgetDataPart>>;
 
 /**
@@ -28,8 +35,10 @@ export async function pageDataResponse(
   ctx: ApiContext,
   pageId: string,
   open: OpenData,
+  editing?: Editing,
 ): Promise<Response> {
-  return pageDataParts(request, ctx, pageId, await readBody(request, pageDataRequestSchema), open);
+  const body = await readBody(request, pageDataRequestSchema);
+  return pageDataParts(request, ctx, pageId, body, open, editing);
 }
 
 /** The response to a request that was already read: that of a draft also carries its document. */
@@ -39,6 +48,7 @@ export async function pageDataParts(
   pageId: string,
   body: Pick<z.output<typeof pageDataRequestSchema>, "versionId" | "widgets" | "variables">,
   open: OpenData,
+  editing?: Editing,
 ): Promise<Response> {
   // The signal cuts the queries and threads of this request: whoever asks closes it (leaves the
   // page) or the body that stops being read does.
@@ -50,6 +60,7 @@ export async function pageDataParts(
   const provide = pageDataProvider(deps, ctx.actor, ctx.workspaceId, {
     parallel: getConfig().QUERY_MAX_PER_PERSON,
     signal: stop.signal,
+    ...editing,
     registerDenied: (error) =>
       getSecurityLog().registerDenied(error, {
         ...info,

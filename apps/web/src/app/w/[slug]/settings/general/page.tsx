@@ -1,6 +1,7 @@
 import { getTranslations } from "next-intl/server";
+import { InvalidateCacheByUrl } from "@/components/cache/invalidate-cache";
 import { Forbidden } from "@/components/forbidden";
-import { SettingsSection } from "@/components/settings/section";
+import { SettingsGroup, SettingsSection } from "@/components/settings/section";
 import { getWorkspaceContext } from "@/server/access";
 import { updateGeneralAction } from "../actions";
 import { GeneralForm } from "./general-form";
@@ -25,6 +26,12 @@ export default async function GeneralSettings({ params }: { params: Promise<{ sl
           weekStart: w.weekStart,
         }}
       />
+      <SettingsGroup title={t("general.kept")}>
+        <InvalidateCacheByUrl
+          scope="all"
+          url={`/api/w/${encodeURIComponent(w.slug)}/cache/invalidate`}
+        />
+      </SettingsGroup>
     </SettingsSection>
   );
 }

@@ -26,6 +26,7 @@ import type { ConnectorSession, JobTicket } from "@mixto/connectors";
 import {
   type Actor,
   AppError,
+  assertCan,
   can,
   datasetColumnSchema,
   ERROR_CODES,
@@ -473,6 +474,10 @@ export async function submitQueryJob(
   workspaceId: string,
   request: QueryJobRequest,
 ): Promise<QueryJobView> {
+  // A long one is of whoever writes, as seeing it and cancelling it are: whoever only uses the data
+  // runs what is published and waits for it (ADR 0393).
+  const current = await findActor(deps.db, { userId: actor.userId, workspaceId });
+  assertCan(current, "query.edit", { type: "query", workspaceId });
   const queued = await enqueue(deps, actor, workspaceId, request);
   if (queued.kind !== "queued") throw new AppError("internal", "The job was not saved");
   return viewOf(queued.row, null);

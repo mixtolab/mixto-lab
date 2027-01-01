@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { buttonPrimary } from "@/components/state-panel";
+import { bringHref } from "@/lib/bring/client";
 import type { FormField } from "@/lib/connector-form";
 import { parseResourceOverview, type ResourceOverviewView, type TableView } from "@/lib/file-api";
 import { type FileProblem, runLoad, sendJson } from "@/lib/file-upload";
@@ -21,11 +22,14 @@ type Stage = { kind: "idle" } | { kind: "form"; previous?: PreviousResource };
 export function ResourcesPanel({
   slug,
   connectionId,
+  canQuery,
   fields,
   initial,
 }: {
   slug: string;
   connectionId: string;
+  /** Whoever looks can make datasets. */
+  canQuery: boolean;
   fields: FormField[];
   initial: ResourceOverviewView;
 }) {
@@ -175,6 +179,9 @@ export function ResourcesPanel({
         </h3>
         <ResourceTables
           tables={overview.tables}
+          datasetHref={
+            canQuery ? (table) => bringHref(slug, { connectionId, path: [table] }) : undefined
+          }
           busy={busy}
           refreshing={refreshing}
           onRefresh={(table) => void refresh(table)}

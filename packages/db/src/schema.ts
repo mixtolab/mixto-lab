@@ -16,6 +16,10 @@ import {
   AGENT_SUMMARY_INITIAL,
   ANALYST_QUESTIONS_PER_DAY_MAX,
   ANALYST_TURN_OUTCOMES,
+  DATA_REQUEST_ANSWER_MAX_LENGTH,
+  DATA_REQUEST_KINDS,
+  DATA_REQUEST_NOTE_MAX_LENGTH,
+  DATA_REQUEST_STATES,
   DATASET_DESCRIPTION_MAX_LENGTH,
   DATASET_NAME_MAX_LENGTH,
   DATASET_NOTE_MAX_LENGTH,
@@ -1412,6 +1416,64 @@ export const comparisonRule = pgTable(
       "comparison_rule_document_check",
       sql`coalesce(jsonb_typeof(${t.document}) = 'object' and ${t.document} -> 'schemaVersion' = to_jsonb(${t.schemaVersion}), false)`,
     ),
+  ],
+);
+
+// ── What is asked for about the data (ADR 0393) ─────────────────────────────────────────
+
+/**
+ * A request of whoever uses the data and does not change it. It keeps how what it is about was called:
+ * if that is deleted, the request can still be read. It grants nothing.
+ */
+export const dataRequest = pgTable(
+  "data_request",
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    askedBy: uuid("asked_by").references(() => user.id, { onDelete: "set null" }),
+    kind: text("kind", { enum: DATA_REQUEST_KINDS }).notNull(),
+    state: text("state", { enum: DATA_REQUEST_STATES }).notNull().default("open"),
+    /** Empty only in a measure, which already says what it is. */
+    note: text("note").notNull(),
+    /** What it is about. None of them: data that is not there yet, or what it was about is gone. */
+    datasetId: uuid("dataset_id").references(() => dataset.id, { onDelete: "set null" }),
+    modelId: uuid("model_id").references(() => dataModel.id, { onDelete: "set null" }),
+    /** The page it was asked from. */
+    pageId: uuid("page_id").references(() => page.id, { onDelete: "set null" }),
+    /** How the table or the model was called, and its column or measure, with its name on screen. */
+    subject: text("subject"),
+    part: text("part"),
+    partLabel: text("part_label"),
+    /** The measure that is proposed, as its page had it (`questionFormulasSchema`). */
+    proposal: jsonb("proposal"),
+    /** Its formula with the names it was read by when it was asked for. */
+    proposalText: text("proposal_text"),
+    answer: text("answer"),
+    decidedBy: uuid("decided_by").references(() => user.id, { onDelete: "set null" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    check("data_request_kind_check", sql`${t.kind} in ('data', 'change', 'measure')`),
+    check("data_request_state_check", sql`${t.state} in ('open', 'done', 'declined')`),
+    check(
+      "data_request_note_check",
+      sql`char_length(${t.note}) <= ${sql.raw(String(DATA_REQUEST_NOTE_MAX_LENGTH))} and (${t.note} <> '' or ${t.kind} = 'measure')`,
+    ),
+    check(
+      "data_request_answer_check",
+      sql`${t.answer} is null or char_length(${t.answer}) between 1 and ${sql.raw(String(DATA_REQUEST_ANSWER_MAX_LENGTH))}`,
+    ),
+    check(
+      "data_request_proposal_check",
+      sql`coalesce((${t.kind} = 'measure') = (jsonb_typeof(${t.proposal}) = 'object'), ${t.kind} <> 'measure')`,
+    ),
+    // One that is open has not been decided, and one that was decided says when.
+    check("data_request_decided_check", sql`(${t.state} = 'open') = (${t.decidedAt} is null)`),
+    index("data_request_workspace_idx").on(t.workspaceId, t.state, t.createdAt),
+    index("data_request_asked_by_idx").on(t.askedBy),
+    index("data_request_dataset_idx").on(t.datasetId),
+    index("data_request_model_idx").on(t.modelId),
   ],
 );
 

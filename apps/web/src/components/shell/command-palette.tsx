@@ -23,8 +23,8 @@ export interface PaletteProps {
   items: NavItem[];
   pages: readonly ShellPage[];
   actions: readonly CreateAction[];
-  /** The dataset list, if the person can see it. */
-  datasetsHref?: string | undefined;
+  /** The place for data, if the person can see it. */
+  dataHref?: string | undefined;
 }
 
 interface Entry {
@@ -44,14 +44,7 @@ const fold = (text: string) =>
     .replace(/\p{Diacritic}/gu, "")
     .toLocaleLowerCase();
 
-function Results({
-  workspaceSlug,
-  items,
-  pages,
-  actions,
-  datasetsHref,
-  onOpenChange,
-}: PaletteProps) {
+function Results({ workspaceSlug, items, pages, actions, dataHref, onOpenChange }: PaletteProps) {
   const t = useTranslations("shell");
   const nav = useTranslations("nav");
   const router = useRouter();
@@ -95,13 +88,13 @@ function Results({
         icon: <Plus aria-hidden className="size-4 text-muted-foreground" />,
       }))
       .filter((entry) => matches(entry.label)),
-    ...(datasetsHref && text
+    ...(dataHref && text
       ? [
           {
-            key: "search-datasets",
+            key: "search-data",
             group: "actions" as const,
-            label: t("search.inDatasets", { text }),
-            href: `${datasetsHref}?search=${encodeURIComponent(text)}`,
+            label: t("search.inData", { text }),
+            href: `${dataHref}?search=${encodeURIComponent(text)}`,
             icon: <Search aria-hidden className="size-4 text-muted-foreground" />,
           },
         ]

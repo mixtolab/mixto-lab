@@ -38,7 +38,7 @@ export interface PublishedPage {
   readonly name: string;
   readonly view: ViewPage;
   /** The datasets and variables of the published document: the data route reads from here. */
-  readonly document: Pick<Page, "datasets" | "models" | "variables">;
+  readonly document: Pick<Page, "datasets" | "models" | "measures" | "variables">;
   /** The widgets whoever looks can see and that ask for data, already converted. */
   readonly dataWidgets: readonly PageWidget[];
   /**
@@ -314,6 +314,7 @@ async function drawn(
     document: {
       datasets: prepared.page.datasets,
       models: prepared.page.models,
+      measures: prepared.page.measures,
       variables: prepared.page.variables,
     },
     view: {

@@ -6,9 +6,8 @@ import { useState } from "react";
 import { StatusChip } from "@/components/status-chip";
 import type { ModelVersionDto } from "@/lib/model-client";
 import { useAppFormat } from "@/lib/use-format";
-import { Empty, Part } from "./shared";
 
-/** «Versiones»: what is saved, which one is in use and going back to a previous one. */
+/** What was published and saved, which one is in use and going back to a previous one. */
 export function ModelVersions({
   versions,
   hasChanges,
@@ -26,67 +25,39 @@ export function ModelVersions({
   const t = useTranslations("models.versions");
   const format = useAppFormat();
   const [replacing, setReplacing] = useState<ModelVersionDto | null>(null);
-
+  if (versions.length === 0) return <p className="p-4 text-muted-foreground">{t("empty")}</p>;
   return (
-    <Part title={t("title")} intro={t("intro")}>
-      {versions.length === 0 ? (
-        <Empty>{t("empty")}</Empty>
-      ) : (
-        <div className="overflow-x-auto">
-          <table aria-label={t("table")} className="w-full min-w-max text-body">
-            <thead className="text-left text-muted-foreground">
-              <tr className="h-10 border-t">
-                {(["number", "author", "when"] as const).map((column) => (
-                  <th key={column} scope="col" className="px-4 text-caption font-emphasis">
-                    {t(column)}
-                  </th>
-                ))}
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {versions.map((version) => (
-                <tr key={version.id} className="border-t">
-                  <td className="numeric px-4 py-2.5">
-                    <span className="flex items-center gap-2">
-                      {version.number}
-                      {version.published ? (
-                        <StatusChip tone="success">{t("published")}</StatusChip>
-                      ) : null}
-                    </span>
-                  </td>
-                  <td className="px-4 py-2.5">{version.authorName ?? t("someone")}</td>
-                  <td className="numeric px-4 py-2.5 text-muted-foreground">
-                    {format.dateTime(new Date(version.createdAt), "medium", "short")}
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <span className="flex justify-end gap-2">
-                      {version.published ? null : (
-                        <Button
-                          variant="secondary"
-                          disabled={busy}
-                          onClick={() => onPublish(version)}
-                        >
-                          {t("publish")}
-                        </Button>
-                      )}
-                      <Button
-                        variant="ghost"
-                        disabled={busy}
-                        onClick={() =>
-                          hasChanges ? setReplacing(version) : onRestore(version, false)
-                        }
-                      >
-                        {t("restore")}
-                      </Button>
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+    <>
+      <ul>
+        {versions.map((version) => (
+          <li key={version.id} className="flex flex-col gap-2 border-b px-4 py-3">
+            <div className="flex items-center gap-2">
+              <span className="font-emphasis">{t("version", { number: version.number })}</span>
+              {version.published ? <StatusChip tone="success">{t("published")}</StatusChip> : null}
+              <span className="numeric ml-auto text-caption text-muted-foreground">
+                {format.dateTime(new Date(version.createdAt), "medium", "short")}
+              </span>
+            </div>
+            <p className="text-caption text-muted-foreground">
+              {version.authorName ?? t("someone")}
+            </p>
+            <div className="flex gap-2">
+              {version.published ? null : (
+                <Button variant="secondary" disabled={busy} onClick={() => onPublish(version)}>
+                  {t("publish")}
+                </Button>
+              )}
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() => (hasChanges ? setReplacing(version) : onRestore(version, false))}
+              >
+                {t("restore")}
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
       <Dialog
         variant="danger"
         open={replacing !== null}
@@ -113,6 +84,6 @@ export function ModelVersions({
           </>
         }
       />
-    </Part>
+    </>
   );
 }

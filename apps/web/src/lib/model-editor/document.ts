@@ -223,10 +223,14 @@ export function withDateKind(
 const family = (type: DatasetColumnType): string =>
   type === "integer" || type === "decimal" || type === "float" ? "number" : type;
 
-export const isDateColumn = (column: DatasetColumn): boolean =>
+/** What is read of a column to know what it can be used for. */
+type TypedColumn = Pick<DatasetColumn, "name" | "type">;
+
+export const isDateColumn = (column: Pick<DatasetColumn, "type">): boolean =>
   column.type === "date" || column.type === "datetime";
 
-export const isNumberColumn = (column: DatasetColumn): boolean => family(column.type) === "number";
+export const isNumberColumn = (column: Pick<DatasetColumn, "type">): boolean =>
+  family(column.type) === "number";
 
 export interface RelationSuggestion {
   readonly from: string;
@@ -242,7 +246,7 @@ export interface RelationSuggestion {
  */
 export function suggestRelations(
   model: DataModel,
-  columnsOf: (table: string) => readonly DatasetColumn[],
+  columnsOf: (table: string) => readonly TypedColumn[],
 ): RelationSuggestion[] {
   const related = new Set(
     Object.values(model.relations).map((one) => JSON.stringify([one.from, one.to].sort())),

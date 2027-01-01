@@ -90,7 +90,7 @@ export const tool = defineTool<AgentToolServices>()({
     title: { es: "Describir los datos de un dataset", en: "Profile a dataset" },
     description: `Describes the values of a published dataset over all its rows: how many rows, and for each column how many are empty, how many distinct values, the range of numbers and dates, and the most frequent values. It describes up to ${COLUMNS_MAX} columns per call. A null figure could not be computed. Use it before choosing columns, filters or a chart.`,
     effect: "read_data",
-    permissions: ["query.edit"],
+    permissions: ["query.use"],
     limits: DATA_LIMITS,
     list: null,
   },

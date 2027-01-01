@@ -29,11 +29,14 @@ export function CachePolicyForm({
   datasetId,
   policyDraft,
   staleDraft,
+  onSaved,
 }: {
   client: DatasetClient;
   datasetId: string;
   policyDraft?: TabDraftState<PolicyFormState>;
   staleDraft?: TabDraftState<StaleFormState>;
+  /** What rules may have changed. */
+  onSaved?: () => void;
 }) {
   const t = useTranslations("datasets.cache.policy");
   const errors = useTranslations("datasets.errors");
@@ -77,7 +80,7 @@ export function CachePolicyForm({
         <h3 id="cache-policy-title" className="text-body font-strong">
           {t("title")}
         </h3>
-        <p className="text-body text-muted-foreground">{t("intro")}</p>
+        <p className="text-caption text-muted-foreground">{t("intro")}</p>
       </div>
       {state.kind === "loading" ? (
         <p role="status" className="text-body text-muted-foreground">
@@ -106,6 +109,7 @@ export function CachePolicyForm({
                 if (!result.ok) return setState({ kind: "error", key: errorKey(result) });
                 setSettings(result.value);
                 policy.saved(form);
+                onSaved?.();
                 setState({ kind: "saved" });
               });
             }}
@@ -153,7 +157,6 @@ export function CachePolicyForm({
               <h3 id="cache-stale-title" className="text-body font-strong">
                 {staleT("title")}
               </h3>
-              <p className="text-body text-muted-foreground">{staleT("body")}</p>
               <label className="flex items-center gap-2 text-body">
                 <input
                   type="checkbox"
@@ -224,9 +227,7 @@ export function CachePolicyForm({
             </form>
           ) : null}
           {settings.prewarm ? (
-            <div className="flex flex-col gap-2 border-t pt-4">
-              <h3 className="text-body font-strong">{t("prewarm.title")}</h3>
-              <p className="text-body text-muted-foreground">{t("prewarm.body")}</p>
+            <div className="flex flex-col gap-2">
               <label className="flex items-center gap-2 text-body">
                 <input
                   type="checkbox"

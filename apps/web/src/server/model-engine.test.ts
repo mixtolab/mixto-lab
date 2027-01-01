@@ -1359,6 +1359,180 @@ describe("cómo se escribe cada columna de la respuesta", () => {
   });
 });
 
+describe("the columns a question brings, that the model does not declare (ADR 0368)", () => {
+  const net = (agg: string) =>
+    ({ kind: "measure", table: "lineas", column: "importe_neto", agg }) as const;
+  const place = { kind: "dimension", table: "tiendas", column: "region" } as const;
+  const sorted = (rows: DataModelAnswer["rows"]) =>
+    [...rows].sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+
+  it("give the same as the measures and cuts the model has over those columns", async () => {
+    const declared = await ask({
+      measures: ["mayor", "promedio"],
+      by: [{ dimension: "region" }],
+    });
+    const brought = await ask({
+      columns: { _most: net("max"), _mean: net("avg"), _place: place },
+      measures: ["_most", "_mean"],
+      by: [{ dimension: "_place" }],
+    });
+    expect(brought.rows.length).toBeGreaterThan(1);
+    expect(sorted(brought.rows)).toEqual(sorted(declared.rows));
+  });
+
+  it("go together with those of the model, and filter and order", async () => {
+    const [chosen] = regions();
+    const answer = await ask({
+      columns: { _place: place, _stores: { ...net("count_distinct"), column: "tienda_id" } },
+      measures: ["venta", "_stores"],
+      by: [{ dimension: "tienda" }],
+      filters: [{ field: "_place", op: "eq", value: chosen }],
+      sort: [{ field: "_stores", direction: "desc" }],
+    });
+    const rows = lines().filter((row) => row.region === chosen);
+    const cut = [{ dimension: "tienda" }];
+    expectSame(
+      new Map(answer.rows.map((row) => [JSON.stringify([row[0]]), [figure("venta", row[1])]])),
+      expected(rows, ["venta"], cut, [], A),
+    );
+    expect(new Set(answer.rows.map((row) => Number(row[2])))).toEqual(new Set([1]));
+  });
+
+  it("a snapshot is put together over time as it says, and never added up day after day", async () => {
+    const by = [{ dimension: "tienda" }];
+    const stock = { kind: "measure", table: "inventario", column: "existencias", agg: "sum" };
+    const brought = await ask({
+      columns: { _stock: { ...stock, overTime: "last" } },
+      measures: ["_stock"],
+      by,
+    });
+    expect(sorted(brought.rows)).toEqual(
+      sorted((await ask({ measures: STOCK.slice(0, 1), by })).rows),
+    );
+    expect(await reasonOf(ask({ columns: { _stock: stock }, measures: ["_stock"] }))).toBe(
+      "over_time_required",
+    );
+  });
+
+  it("a date is cut by any level", async () => {
+    const day = { kind: "dimension", table: "lineas", column: "fecha_negocio", date: true };
+    const brought = await ask({
+      columns: { _day: day },
+      measures: ["venta"],
+      by: [{ dimension: "_day", level: "month" }],
+    });
+    const common = await ask({ measures: ["venta"], by: [{ dimension: "fecha", level: "month" }] });
+    expect(sorted(brought.rows)).toEqual(sorted(common.rows));
+  });
+
+  it("a date the model does not declare is read as its values come: a moment, in the zone", async () => {
+    const without = model(A, (m) => {
+      const table = must(m.tables.ventas);
+      if (table.kind === "rows") delete table.otherDates;
+    });
+    const at = { kind: "dimension", table: "ventas", column: "vendido_en", date: true };
+    const brought = await ask(
+      {
+        columns: { _at: at },
+        measures: ["boletas_total"],
+        by: [{ dimension: "_at", level: "month" }],
+      },
+      { model: without },
+    );
+    const declared = await ask({
+      measures: ["boletas_total"],
+      by: [{ dimension: "fecha", level: "month" }],
+      relations: ["momento"],
+    });
+    expect(brought.rows.length).toBeGreaterThan(1);
+    expect(sorted(brought.rows)).toEqual(sorted(declared.rows));
+  });
+
+  it("counts how many rows a table has, with its name", async () => {
+    const answer = await ask({
+      columns: { _rows: { kind: "rows", table: "lineas", label: "Sales" }, _place: place },
+      measures: ["_rows"],
+      by: [{ dimension: "_place" }],
+    });
+    const declared = await ask({ measures: ["lineas"], by: [{ dimension: "region" }] });
+    expect(sorted(answer.rows)).toEqual(sorted(declared.rows));
+  });
+
+  it("are written like their column, and named as its dataset names them", async () => {
+    const setup: Setup = {
+      said: {
+        venta_lineas: {
+          importe_neto: { label: "Net amount", format: "currency", currency: "XAA", decimals: 0 },
+        },
+      },
+    };
+    const answer = await ask(
+      {
+        columns: { _most: net("max"), _place: place },
+        measures: ["_most"],
+        by: [{ dimension: "_place" }],
+      },
+      { setup },
+    );
+    expect(answer.columns[1]).toMatchObject({
+      name: "_most",
+      label: "Net amount",
+      format: "currency",
+      currency: "XAA",
+      decimals: 0,
+    });
+    // Its dataset says no other name: whoever shows it uses that of the column.
+    expect(answer.columns[0]).not.toHaveProperty("label");
+  });
+
+  it("only the rows of each person count", async () => {
+    const mine = must(regions()[0]);
+    const answer = await ask(
+      {
+        columns: { _place: place, _lines: net("count") },
+        measures: ["_lines"],
+        by: [{ dimension: "_place" }],
+      },
+      { setup: BY_REGION, subject: holding([mine]) },
+    );
+    const rows = lines().filter((row) => row.region === mine);
+    expect(answer.rows).toEqual([[mine, expect.anything()]]);
+    expect(Number(answer.rows[0]?.[1])).toBe(rows.length);
+  });
+
+  it("a protected one is refused or left empty, as if the model had declared it", async () => {
+    const subject = { grants: new Map(), seesSensitive: false };
+    const guarded = (source: Source, column: string, kind: "hidden" | "sensitive"): Setup => ({
+      said: { [source]: { [column]: { label: "Secret" } } },
+      policies: { [source]: { rows: [], columns: [{ column, class: kind }] } },
+    });
+    for (const kind of ["hidden", "sensitive"] as const) {
+      const figures = await ask(
+        { columns: { _most: net("max") }, measures: ["_most", "lineas"] },
+        { setup: guarded("venta_lineas", "importe_neto", kind), subject },
+      );
+      expect(figures.rows[0]?.[0]).toBeNull();
+      expect(JSON.stringify(figures.columns)).not.toContain("Secret");
+    }
+    const cut = { columns: { _place: place }, measures: ["venta"], by: [{ dimension: "_place" }] };
+    const setup = guarded("tiendas", "region", "hidden");
+    expect(await reasonOf(ask(cut, { setup, subject }))).toBe("unknown_name");
+    const masked = await ask(cut, { setup: guarded("tiendas", "region", "sensitive"), subject });
+    expect(masked.columns[0]).toMatchObject({ masked: true });
+    expect(masked.rows.map((row) => row[0])).toEqual([null]);
+  });
+
+  it("one the table no longer brings is not calculated", async () => {
+    const gone = { ...net("sum"), column: "peso" };
+    const answer = await ask({ columns: { _gone: gone }, measures: ["_gone", "venta"] }).catch(
+      (error) => error,
+    );
+    const said =
+      answer instanceof Error ? (answer as { details?: object }).details : answer.notices;
+    expect(JSON.stringify(said)).toContain("_gone");
+  });
+});
+
 describe("permisos", () => {
   it("un permiso por número sobre un `oid` deja las mismas filas que sobre un entero", async () => {
     const by = (column: string): Setup => ({
@@ -2185,6 +2359,54 @@ describe("medidas por fórmula", () => {
     const before = statements.length;
     await ask({ measures: ["venta", "boletas", "por_boleta"], by }, { model: the });
     expect(statements.length).toBe(before);
+  });
+
+  describe("the measures of the page a question brings (ADR 0390)", () => {
+    it("give the same as those formulas declared in the model, also one that uses another", async () => {
+      const written: Record<string, string> = { ...texts(), double: "[por_boleta] * 2" };
+      const by = [{ dimension: "marca" }];
+      const declared = await ask(
+        { measures: Object.keys(written), by },
+        { model: withFormulas(written) },
+      );
+      // In the page every one has its own name, and names the others by it.
+      const own = (name: string) => `_${name}`;
+      const renamed = (text: string) =>
+        Object.keys(written).reduce(
+          (all, name) => all.replaceAll(`[${name}]`, `[${own(name)}]`),
+          text,
+        );
+      const columns = Object.fromEntries(
+        Object.entries(written).map(([name, text]) => {
+          const { kind, formula } = formulaMeasure(renamed(text)).value;
+          return [own(name), { kind, label: name, formula }];
+        }),
+      );
+      const brought = await ask({ columns, measures: Object.keys(columns), by });
+      const sorted = (rows: DataModelAnswer["rows"]) =>
+        [...rows].sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+      expect(brought.rows.length).toBeGreaterThan(1);
+      expect(sorted(brought.rows)).toEqual(sorted(declared.rows));
+      expect(brought.columns.map(({ type, currency }) => [type, currency])).toEqual(
+        declared.columns.map(({ type, currency }) => [type, currency]),
+      );
+    });
+
+    it("a snapshot is put together over time as the measure says", async () => {
+      const by = [{ dimension: "tienda" }];
+      const { kind, formula } = formulaMeasure("SUM([inventario].[existencias])").value;
+      const stock = { kind, label: "Stock", formula };
+      const brought = await ask({
+        columns: { _stock: { ...stock, overTime: "last" } },
+        measures: ["_stock"],
+        by,
+      });
+      const declared = await ask({ measures: STOCK.slice(0, 1), by });
+      expect(new Set(brought.rows.map(String))).toEqual(new Set(declared.rows.map(String)));
+      expect(await reasonOf(ask({ columns: { _stock: stock }, measures: ["_stock"] }))).toBe(
+        "over_time_required",
+      );
+    });
   });
 
   it("una fórmula que solo pide un total sale en cada fila", async () => {

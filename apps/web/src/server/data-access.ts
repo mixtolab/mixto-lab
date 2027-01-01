@@ -1008,6 +1008,22 @@ export async function datasetAccessDecision(
   return decideAccess(facts.policy, subject);
 }
 
+/** Says which columns the workspace keeps from everyone (ADR 0032). */
+export async function keptColumns(
+  db: DatabaseExecutor,
+  workspaceId: string,
+): Promise<(dataset: string, column: string) => boolean> {
+  const rows = await db
+    .select({ dataset: datasetColumnClass.datasetId, column: datasetColumnClass.columnName })
+    .from(datasetColumnClass)
+    .where(
+      and(eq(datasetColumnClass.workspaceId, workspaceId), eq(datasetColumnClass.class, "hidden")),
+    );
+  const key = (dataset: string, column: string) => JSON.stringify([dataset.toLowerCase(), column]);
+  const kept = new Set(rows.map((one) => key(one.dataset, one.column)));
+  return (dataset, column) => kept.has(key(dataset, column));
+}
+
 /** The workspace datasets with a row policy: in the others no row is withheld. */
 export async function datasetsWithRowPolicy(
   db: DatabaseExecutor,

@@ -7,14 +7,18 @@ import type {
   DatasetColumnFormat,
   DatasetColumnRole,
   DatasetColumnType,
+  FIELD_AGGREGATIONS,
+  OwnColumn,
   PageFieldRole,
   PageVariableType,
 } from "@mixto/core";
+import type { FormulaNode } from "@mixto/core/formula";
 import type {
   AskedOption,
   PanelConditionValue,
   PanelControl,
   PanelValueControl,
+  StartDeclaration,
 } from "@mixto/widgets";
 
 export interface LocalizedName {
@@ -29,6 +33,25 @@ export interface EditorSlot {
   readonly max: number;
   readonly roles: readonly PageFieldRole[];
   readonly types: readonly DatasetColumnType[];
+  /** Its fields are goals of those of another slot (ADR 0324). */
+  readonly goalOf?: { readonly slot: string } | undefined;
+  /** What goes by place with its fields (ADR 0388); absent, nothing does. */
+  readonly alongside?: EditorAlongside;
+}
+
+export interface EditorAlongside {
+  /** The slots that bring one field for each of these, in the same order. */
+  readonly slots: readonly string[];
+  readonly options: readonly EditorPlaceOption[];
+  /** The options that name one of these fields by its place (`views.*.column`). */
+  readonly places: readonly string[];
+}
+
+/** An option that is a list with one value for each field of a slot. */
+export interface EditorPlaceOption {
+  readonly option: string;
+  /** What one that says nothing is worth; absent, each one has to say something. */
+  readonly empty?: unknown;
 }
 
 export interface EditorBox {
@@ -151,6 +174,8 @@ export interface EditorWidgetType {
   readonly name: LocalizedName;
   readonly description: LocalizedName;
   readonly category: string;
+  /** The drawing its manifest asks for. */
+  readonly icon?: string;
   /** The fixed areas of a container, where other widgets go; `null` for what is not one. */
   readonly areas?: readonly string[] | null;
   /** `null`: the type carries no data. */
@@ -178,6 +203,10 @@ export interface EditorWidgetType {
   readonly writes: readonly PageVariableType[];
   /** What of it is configured on screen; `null` if so far only in the code. */
   readonly panel?: EditorPanel | null;
+  /** Its events, and whether each one says which point was touched. */
+  readonly events?: Readonly<Record<string, { readonly point: boolean }>>;
+  /** The question it answers for whoever has chosen nothing yet (ADR 0369). */
+  readonly starts?: StartDeclaration;
   /** A control that returns variables to the page value (its `clear` event). */
   readonly clears?: boolean;
   /** The JSON schema of its options: to autocomplete and for their starting values. */
@@ -213,9 +242,22 @@ export interface EditorDataset {
     readonly format?: DatasetColumnFormat | null;
     readonly decimals?: number | null;
     readonly unit?: string | null;
+    readonly currency?: string | null;
     readonly dateUnit?: DatasetColumn["dateUnit"];
+    /** It is kept from everyone (ADR 0032): it is named, and nothing can be made with it. */
+    readonly hidden?: boolean;
   }[];
   readonly parameters: readonly EditorParameter[];
+  /** The connection it is read from; `null` if it reads from other datasets (ADR 0275). */
+  readonly source?: EditorSource | null;
+}
+
+export interface EditorSource {
+  readonly name: string;
+  /** Its connector (`postgres`, `csv`). */
+  readonly connector: string;
+  /** What kind of source it is (`sql`, `tabular`, `api`); `null` if its connector is not installed. */
+  readonly family: string | null;
 }
 
 export interface EditorModelLevel {
@@ -224,6 +266,25 @@ export interface EditorModelLevel {
   readonly label: string | null;
   readonly type: DatasetColumnType;
 }
+
+/** A column of one of the tables of a model. */
+export interface EditorModelColumn {
+  /** The table by its name in the model (`EditorModelTable.name`). */
+  readonly table: string;
+  readonly column: string;
+}
+
+/** How a metric is calculated, to say it to whoever chooses it. */
+export type EditorCalculation =
+  | {
+      readonly kind: "aggregate";
+      readonly agg: (typeof FIELD_AGGREGATIONS)[number] | "count_rows";
+      readonly table: string;
+      /** `null`: it counts the rows. */
+      readonly column: string | null;
+    }
+  /** With its internal names: whoever shows it writes it with those people read. */
+  | { readonly kind: "formula"; readonly formula: FormulaNode };
 
 /** A metric or a cutoff of a published model. */
 export interface EditorModelField {
@@ -238,12 +299,46 @@ export interface EditorModelField {
   readonly levelRequired: boolean;
   /** An amount in the currency of each row: it can be asked converted. */
   readonly money: boolean;
+  /** Of a metric: what it is measured in, when it is known without asking for it. */
+  readonly unit?: string | null;
   /**
    * Of a metric: the dimensions that filter it, each with the dataset columns it is for that metric.
    */
   readonly cuts?: Readonly<
     Record<string, readonly { readonly datasetId: string; readonly column: string }[]>
   >;
+  /** Of a metric: how it is calculated. */
+  readonly calculation?: EditorCalculation;
+  /**
+   * The columns it comes from: the one of a cut, the date of each table for the common date, and
+   * those a metric adds up.
+   */
+  readonly columns?: readonly EditorModelColumn[];
+  /** Of a metric: the tables whose rows it adds up. */
+  readonly tables?: readonly string[];
+  /** It is not of the model: a chart brings that column, and this is how it asks for it (ADR 0368). */
+  readonly own?: OwnColumn;
+  /** It is not of the model: this page declares it, for all its charts (ADR 0390). */
+  readonly page?: true;
+  /** One of its columns is kept from everyone: it is named, and nothing can be made with it. */
+  readonly hidden?: boolean;
+}
+
+/** A table of a model: which dataset it is and what it is called there. */
+export interface EditorModelTable {
+  readonly name: string;
+  /** `null`: it is called like its dataset. */
+  readonly label: string | null;
+  readonly description: string | null;
+  readonly datasetId: string;
+  /** The tables each of its rows reaches: what they have separates what this one measures. */
+  readonly reaches?: readonly string[];
+  /** Its date, the one the common date cuts by. */
+  readonly date?: string | null;
+  /** Each date has all its rows again: they are not added up over time. */
+  readonly snapshot?: boolean;
+  /** Those of its dataset; absent if the person does not see it. */
+  readonly columns?: EditorDataset["columns"];
 }
 
 export interface EditorModel {
@@ -252,6 +347,10 @@ export interface EditorModel {
   readonly fields: readonly EditorModelField[];
   /** In which currencies amounts can be asked; empty if the model brings no rates. */
   readonly currencies: readonly string[];
+  /** Its tables, in the order the model declares them. */
+  readonly tables?: readonly EditorModelTable[];
+  /** The columns that only join one table with another. */
+  readonly joins?: readonly EditorModelColumn[];
 }
 
 /** A page document as a plain object: it may not be valid yet. */

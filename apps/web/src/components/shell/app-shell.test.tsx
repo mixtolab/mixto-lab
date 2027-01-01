@@ -101,9 +101,10 @@ describe("armazón", () => {
     };
     const full = bar(true);
     expect(count(full, "<li ")).toBe(4);
-    expect(full).toContain('aria-label="Datos"');
-    expect(full).not.toContain("Más");
-    // Without permissions only home and Settings are left, with no empty menus.
+    expect(full).toContain('href="/w/huerto-norte/data"');
+    expect(full).toContain('href="/w/huerto-norte/settings"');
+    expect(full).not.toContain("aria-haspopup");
+    // Without permissions only home and Settings are left.
     const least = bar(false);
     expect(count(least, "<li ")).toBe(2);
     expect(least).not.toContain("aria-haspopup");

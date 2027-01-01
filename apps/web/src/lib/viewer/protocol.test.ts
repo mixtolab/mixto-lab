@@ -80,6 +80,8 @@ describe("el protocolo de datos", () => {
       too_much_data: true,
       saved_copy_missing: true,
       needs_saved_copy: true,
+      nothing_kept: true,
+      missing_field: true,
       source_cannot_group: true,
       query_order_not_kept: true,
       formula_not_in_source: true,
@@ -108,6 +110,14 @@ describe("el protocolo de datos", () => {
       { widget: "a", status: "error", code: "validation_failed", cause: "too_much_data" },
       { widget: "a", status: "error", code: "conflict", cause: "saved_copy_missing" },
       { widget: "a", status: "error", code: "conflict", cause: "needs_saved_copy" },
+      { widget: "a", status: "error", code: "validation_failed", cause: "missing_field" },
+      {
+        widget: "a",
+        status: "error",
+        code: "validation_failed",
+        cause: "missing_field",
+        field: "temperatura",
+      },
       {
         widget: "a",
         status: "error",

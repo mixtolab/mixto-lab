@@ -1,5 +1,6 @@
 import { dataModelAnswerDto, dataModelQueryInput } from "@/lib/data-model-api";
 import { handleApi, readBody, requestIdOf, respond } from "@/server/api";
+import { dataModelAnswerDtoOf } from "@/server/data-model-api";
 import { askDataModel } from "@/server/model-query";
 import { getQueryRunDeps } from "@/server/query-run-deps";
 
@@ -13,7 +14,7 @@ export async function POST(request: Request, { params }: Params) {
   const { slug, modelId } = await params;
   return handleApi(request, slug, async (ctx) => {
     const { confirmRead, ...question } = await readBody(request, dataModelQueryInput);
-    const { answer, saved, summaries } = await askDataModel(
+    const result = await askDataModel(
       getQueryRunDeps(requestIdOf(request)),
       ctx.actor,
       ctx.workspaceId,
@@ -25,13 +26,6 @@ export async function POST(request: Request, { params }: Params) {
         signal: request.signal,
       },
     );
-    return respond(dataModelAnswerDto, {
-      columns: answer.columns.map((column) => ({ ...column })),
-      rows: answer.rows.map((row) => [...row]),
-      restRow: answer.restRow,
-      notices: answer.notices.map((notice) => ({ ...notice })),
-      saved: saved === null ? null : { readAt: saved.readAt.toISOString(), late: saved.late },
-      summaries: summaries.map((one) => ({ ...one, tables: [...one.tables] })),
-    });
+    return respond(dataModelAnswerDto, dataModelAnswerDtoOf(result));
   });
 }

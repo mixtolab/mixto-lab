@@ -2,13 +2,17 @@
  * A widget that asks a data model (ADR 0246): what can be chosen in each slot and what is left
  * written. Nothing about how anything is summed is chosen here: the model metric says that.
  */
-import type {
-  EditorModel,
-  EditorModelField,
-  EditorModelLevel,
-  EditorSlot,
-  EditorWidgetType,
-} from "./model";
+import type { EditorModel, EditorModelField, EditorSlot, EditorWidgetType } from "./model";
+import { fitsModelSlot, levelOf } from "./model-slots";
+import {
+  type Brought,
+  bringing,
+  columnsOf,
+  goTogether,
+  proposals,
+  startLevel,
+  usesFor,
+} from "./own-columns";
 
 /** What a question accepts of different cutoffs (the page contract). */
 const MAX_CUTS = 10;
@@ -23,63 +27,69 @@ export interface ModelChoice {
   readonly currency: string;
 }
 
-/** The levels of a date that give a value of a type the slot accepts. */
-export function levelsFor(
-  slot: Pick<EditorSlot, "types">,
-  field: EditorModelField,
-): readonly EditorModelLevel[] {
-  return field.levels.filter((level) => slot.types.includes(level.type));
-}
-
-/** The date as is, without a level, serves in the slot. */
-export const rawFits = (slot: Pick<EditorSlot, "types">, field: EditorModelField): boolean =>
-  !field.levelRequired && slot.types.includes(field.type);
-
 /** The metrics and cutoffs a slot accepts. */
 export function modelFieldsFor(slot: EditorSlot, model: EditorModel): readonly EditorModelField[] {
-  return model.fields.filter(
-    (field) =>
-      slot.roles.includes(field.role) &&
-      (rawFits(slot, field) || levelsFor(slot, field).length > 0),
-  );
-}
-
-/** The level a date enters with: whatever is needed, by month if possible. */
-export function levelOf(
-  slot: Pick<EditorSlot, "types">,
-  field: EditorModelField,
-  chosen: string | undefined,
-): string {
-  const levels = levelsFor(slot, field);
-  if (chosen !== undefined && levels.some((level) => level.name === chosen)) return chosen;
-  if (rawFits(slot, field)) return "";
-  return (levels.find((level) => level.name === "month") ?? levels[0])?.name ?? "";
-}
-
-function cutsIn(choice: ModelChoice): ReadonlySet<string> {
-  const names = new Set(
-    choice.model.fields.filter((f) => f.role === "dimension").map((f) => f.name),
-  );
-  return new Set(
-    Object.values(choice.picks)
-      .flat()
-      .filter((name) => names.has(name)),
-  );
+  return model.fields.filter((field) => fitsModelSlot(slot, field));
 }
 
 /**
- * What is proposed for a slot: the first that serves and is not there yet. A cutoff is not repeated
- * in the whole question (it is a single column); a metric, not in the same slot.
+ * What completes a slot of the question: the first of the model that serves, is not there yet and goes
+ * together with what is already asked. If the model declares none, one of its columns, or how many rows
+ * a table has (ADR 0368). A cutoff is not repeated in the whole question (it is a single column); a
+ * metric, not in the same slot.
  */
-export function nextModelPick(slot: EditorSlot, choice: ModelChoice): string | null {
-  const picks = choice.picks[slot.name] ?? [];
-  const cuts = cutsIn(choice);
-  const found = modelFieldsFor(slot, choice.model).find((field) =>
-    field.role === "measure"
-      ? !picks.includes(field.name)
-      : !cuts.has(field.name) && cuts.size < MAX_CUTS,
+export function nextModelField(slot: EditorSlot, choice: ModelChoice): Brought | null {
+  const { model } = choice;
+  const own = choice.picks[slot.name] ?? [];
+  const names = new Set(Object.values(choice.picks).flat());
+  const picked = model.fields.filter((field) => names.has(field.name));
+  const cuts = picked.filter((field) => field.role === "dimension").length;
+  const serves = (field: EditorModelField) =>
+    (field.role === "measure"
+      ? !own.includes(field.name)
+      : !names.has(field.name) && cuts < MAX_CUTS) &&
+    picked.every((one) => goTogether(model, one, field));
+  const declared = modelFieldsFor(slot, model).find(serves);
+  if (declared !== undefined) return { model, field: declared };
+  const near = new Set(
+    picked.flatMap(({ tables = [], columns = [] }) => [...tables, ...columns.map((c) => c.table)]),
   );
-  return found?.name ?? null;
+  for (const role of slot.roles) {
+    for (const loose of proposals(model, role, near)) {
+      const [use] = usesFor(slot, model, loose);
+      if (use === undefined) continue;
+      const brought = bringing(model, loose, use);
+      if (brought.field.role === role && serves(brought.field)) return brought;
+    }
+  }
+  return null;
+}
+
+/** The question with one more field in that slot, at its end; `null` if there is none to propose. */
+export function withNext(slot: EditorSlot, choice: ModelChoice): ModelChoice | null {
+  const next = nextModelField(slot, choice);
+  return next === null ? null : withField(slot, choice, next);
+}
+
+/** The question with that field in a place of a slot; without a place, at its end. */
+export function withField(
+  slot: EditorSlot,
+  choice: ModelChoice,
+  { model, field }: Brought,
+  index = choice.picks[slot.name]?.length ?? 0,
+): ModelChoice {
+  const names = [...(choice.picks[slot.name] ?? [])];
+  names[Math.min(index, names.length)] = field.name;
+  const level = startLevel(slot, field);
+  return {
+    ...choice,
+    model,
+    picks: { ...choice.picks, [slot.name]: names },
+    levels:
+      level === null || choice.levels[field.name] !== undefined
+        ? choice.levels
+        : { ...choice.levels, [field.name]: level },
+  };
 }
 
 /**
@@ -87,22 +97,18 @@ export function nextModelPick(slot: EditorSlot, choice: ModelChoice): string | n
  * cutoff and a metric.
  */
 export function initialModelChoice(type: EditorWidgetType, model: EditorModel): ModelChoice {
-  const picks: Record<string, string[]> = {};
-  const choice = (): ModelChoice => ({ model, picks, levels: {}, currency: "" });
+  let choice: ModelChoice = { model, picks: {}, levels: {}, currency: "" };
   for (const slot of type.data?.slots ?? []) {
     if (slot.min === 0) continue;
-    if (type.category === "tables" && slot.max > 1) {
-      const fields = modelFieldsFor(slot, model);
-      const first = ["dimension", "measure"].flatMap(
-        (role) => fields.find((field) => field.role === role)?.name ?? [],
-      );
-      picks[slot.name] = first.slice(0, slot.max);
-      continue;
-    }
-    const first = nextModelPick(slot, choice());
-    if (first !== null) picks[slot.name] = [first];
+    const parts =
+      type.category === "tables" && slot.max > 1
+        ? (["dimension", "measure"] as const)
+            .filter((role) => slot.roles.includes(role))
+            .map((role) => ({ ...slot, roles: [role] }))
+        : [slot];
+    for (const part of parts) choice = withNext(part, choice) ?? choice;
   }
-  return choice();
+  return choice;
 }
 
 /** The required slots that do not yet have the fields they ask for. */
@@ -160,6 +166,7 @@ export function modelDataFor(type: EditorWidgetType, choice: ModelChoice, alias:
     measures,
     ...(by.length > 0 ? { by } : {}),
     ...(choice.currency !== "" && offersCurrency(choice) ? { currency: choice.currency } : {}),
+    ...columnsOf([...measures, ...by.map((one) => one.dimension)], choice.model),
     slots,
   };
 }

@@ -37,9 +37,20 @@ export function emptyPageDocument(title: string): DocumentObject {
     title,
     datasets: {},
     models: {},
+    measures: {},
     variables: {},
     widgets: [],
   };
+}
+
+/**
+ * Leaves a page in today's version, after writing in it something an earlier one does not have. What
+ * each version added to the root starts empty, as on reading it (`pageDocument`).
+ */
+export function toCurrentVersion(page: Record<string, unknown>): void {
+  page.models ??= {};
+  page.measures ??= {};
+  page.schemaVersion = pageDocument.currentVersion;
 }
 
 /** The order the parts are read in. The database does not keep the key order (`jsonb`). */
@@ -54,6 +65,7 @@ const KEY_ORDER = [
   "settings",
   "datasets",
   "models",
+  "measures",
   "variables",
   "widgets",
   "layout",

@@ -62,7 +62,7 @@ export default async function WorkspaceHome({ params }: { params: Promise<{ slug
           ...(await getHomePages(deps, actor, workspace.id, favorites, SHOWN)),
         }))
       : null,
-    getHomeDatasets(db, actor, workspace.id, now),
+    canQuery ? getHomeDatasets(db, actor, workspace.id, now) : [],
     getAppFormat(workspace),
   ]);
   const pages = home?.pages ?? [];

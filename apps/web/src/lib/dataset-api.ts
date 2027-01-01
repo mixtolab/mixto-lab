@@ -13,6 +13,7 @@ import {
   normalizeResultColumns,
 } from "@mixto/core";
 import { z } from "zod";
+import type { RowLookDto } from "./dataset-table/looks-api";
 
 const uuid = z.string().min(1).max(64);
 const isoDate = z.string().min(1).max(40);
@@ -30,6 +31,8 @@ export const newDatasetInput = z.strictObject({
   name: z.string().max(500),
   description: z.string().max(5000).nullable().optional(),
   folder: z.string().max(1000).nullable().optional(),
+  /** What its draft starts with. */
+  query: z.string().max(200_000).optional(),
 });
 
 export const datasetChangeInput = z.strictObject({
@@ -230,6 +233,10 @@ export const runResponseDto = z.object({
   columns: z.array(runColumnDto),
   rows: z.array(z.array(z.unknown())),
   truncated: z.boolean(),
+  /** Some of its rows can be looked for in all of them (ADR 0392). */
+  findable: z.boolean().optional(),
+  /** How many of them there are, if some were looked for. `null`: they could not be counted. */
+  matching: z.number().nullable().optional(),
   origin: z.enum(["source", "cache"]),
   ageSeconds: z.number().nullable(),
   expiresAt: z.string().nullable().optional(),
@@ -276,9 +283,13 @@ export type JobDto = z.output<typeof jobDto>;
 
 export interface RunRequest {
   skipDateReview?: boolean;
+  /** The screen opens with it: what is kept or, where looking does not cost, what the source has. */
+  unasked?: boolean;
   datasetId: string;
   source: "draft" | "published";
   params: Record<string, unknown>;
+  /** Only the rows that say this, looked for in all of them (ADR 0392). */
+  looks?: readonly RowLookDto[];
   /**
    * What whoever asks accepted to read, after the engine asked to confirm (ADR 0090): the bytes the
    * rejection showed, or `null` if they accepted without a number.

@@ -12,6 +12,7 @@ import {
   invitar,
   PROPIETARIO,
 } from "./helpers";
+import { showQuery } from "./table";
 
 /**
  * Two screens of task 31 of F1 (ADR 0111), with the built app and the real Postgres connector. The
@@ -122,17 +123,17 @@ test("la conexión fija su política de caché por defecto y el dataset sin pol�
 
   // Without a policy anywhere, the installation saves nothing.
   await page.goto(`/w/${ESPACIO.direccion}/connections/${conexion}`);
-  await expect(page.getByText("Rige hoy en esta conexión")).toBeVisible();
-  await expect(page.getByText("sin caché (la de la instalación)")).toBeVisible();
+  await expect(page.getByText(/^Rige hoy: /)).toBeVisible();
+  await expect(page.getByText("en vivo (lo dice la instalación)")).toBeVisible();
   expect((await correr()).origin).toBe("source");
   expect((await correr()).origin).toBe("source");
 
   // It is set on screen: by duration, ten minutes.
-  await page.getByLabel("Política por defecto de esta conexión").selectOption("duration");
+  await page.getByLabel("Se lee de nuevo").selectOption("duration");
   await page.getByLabel("Cantidad").fill("10");
-  await page.getByRole("button", { name: "Guardar política" }).click();
-  await expect(page.getByText("Política guardada.")).toBeVisible();
-  await expect(page.getByText("vale 10 minutos (la de esta conexión)")).toBeVisible();
+  await page.getByRole("button", { name: "Guardar cada cuánto" }).click();
+  await expect(page.getByText("Guardado.", { exact: true })).toBeVisible();
+  await expect(page.getByText("cada 10 minutos (lo dice esta conexión)")).toBeVisible();
   const guardada = await page.request.get(`${API}/connections/${conexion}/cache`);
   expect(await guardada.json()).toMatchObject({
     own: { kind: "duration", seconds: 600 },
@@ -146,11 +147,11 @@ test("la conexión fija su política de caché por defecto y el dataset sin pol�
   expect((await correr()).origin).toBe("cache");
 
   // It is removed: the installation's applies again, and the screen tells it after reloading.
-  await page.getByLabel("Política por defecto de esta conexión").selectOption("inherit");
-  await page.getByRole("button", { name: "Guardar política" }).click();
-  await expect(page.getByText("sin caché (la de la instalación)")).toBeVisible();
+  await page.getByLabel("Se lee de nuevo").selectOption("inherit");
+  await page.getByRole("button", { name: "Guardar cada cuánto" }).click();
+  await expect(page.getByText("en vivo (lo dice la instalación)")).toBeVisible();
   await page.reload();
-  await expect(page.getByLabel("Política por defecto de esta conexión")).toHaveValue("inherit");
+  await expect(page.getByLabel("Se lee de nuevo")).toHaveValue("inherit");
 });
 
 test("quien no ve toda la conexión no recibe ningún nombre del catálogo, ni por la ruta ni en el editor", async ({
@@ -222,6 +223,7 @@ test("quien no ve toda la conexión no recibe ningún nombre del catálogo, ni p
 
   // In Beto's editor no name is offered; in Ana's, yes.
   await paginaDeBeto.goto(`/w/${ESPACIO.direccion}/datasets/${dataset}`);
+  await showQuery(paginaDeBeto);
   await consulta(paginaDeBeto).click();
   await paginaDeBeto.keyboard.press("ControlOrMeta+a");
   await paginaDeBeto.keyboard.insertText("select * from ");
@@ -230,6 +232,7 @@ test("quien no ve toda la conexión no recibe ningún nombre del catálogo, ni p
   );
   await expect(paginaDeBeto.locator(".cm-tooltip-autocomplete [role=option]")).toHaveCount(0);
   await page.goto(`/w/${ESPACIO.direccion}/datasets/${dataset}`);
+  await showQuery(page);
   await consulta(page).click();
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.insertText("select * from ");

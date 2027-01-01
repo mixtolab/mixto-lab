@@ -8,5 +8,5 @@ export { TableRowHeightProvider } from "./table-row-height-provider";
 
 /** The row height of the theme the shell set; without it, the factory one. */
 export function useTableRowHeight(): number {
-  return useContext(TableRowHeight) ?? componentSizes.tableRowHeight[factoryTheme.density];
+  return useContext(TableRowHeight) ?? componentSizes.dataRowHeight[factoryTheme.density];
 }

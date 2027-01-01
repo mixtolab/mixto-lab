@@ -94,8 +94,8 @@ test("a widget is moved and resized with the keyboard and the pointer", async ({
   await completarPrimerArranque(page);
   await publicarVentas(page, FUENTE);
   await page.goto(await createPage(page));
-  const first = page.getByRole("region", { name: "First" });
-  const second = page.getByRole("region", { name: "Second" });
+  const first = page.getByRole("region", { name: "First", exact: true });
+  const second = page.getByRole("region", { name: "Second", exact: true });
   const place = async () => {
     const [a, b] = await Promise.all([first.boundingBox(), second.boundingBox()]);
     if (!a || !b) throw new Error("not drawn");
@@ -152,8 +152,8 @@ test("inside a section, the handle keeps the focus while its widget changes orde
   await completarPrimerArranque(page);
   await publicarVentas(page, FUENTE);
   await page.goto(await createPage(page, true));
-  const first = page.getByRole("region", { name: "First" });
-  const second = page.getByRole("region", { name: "Second" });
+  const first = page.getByRole("region", { name: "First", exact: true });
+  const second = page.getByRole("region", { name: "Second", exact: true });
   const below = async () => {
     const [a, b] = await Promise.all([first.boundingBox(), second.boundingBox()]);
     return (a?.y ?? 0) - (b?.y ?? 0);
@@ -169,10 +169,10 @@ test("inside a section, the handle keeps the focus while its widget changes orde
   ] as const) {
     await page.keyboard.press(key);
     await expect.poll(async () => Math.sign(await below())).toBe(side);
-    // The page is drawn again with the change, or as saved, before the focus is looked at.
-    const live = page.getByText(es.pages.editor.previewLive);
-    if (side === 1) await expect(live).toBeVisible();
-    else await expect(live).toBeHidden();
+    // With the change, or as it was saved: the place it is in says that the page was drawn again.
+    const changed = page.getByText(es.pages.editor.unsaved, { exact: true });
+    if (side === 1) await expect(changed).toBeVisible();
+    else await expect(changed).toBeHidden();
     await expect(move).toBeFocused();
   }
 });

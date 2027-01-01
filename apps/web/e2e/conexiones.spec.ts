@@ -1,5 +1,7 @@
 import { closeDatabase, createDatabase } from "@mixto/db";
 import { sql } from "drizzle-orm";
+import es from "../messages/es.json" with { type: "json" };
+import { DATA, openData } from "./data-place";
 import { resetInstallation, withDatabase } from "./db";
 import { ADMIN_DATABASE_URL } from "./env";
 import { expect, type Page, test } from "./fixtures";
@@ -108,13 +110,12 @@ test("crear, probar, editar y eliminar una conexión sin que ningún secreto vue
   await completarPrimerArranque(page);
 
   // The section appears in the navigation and starts empty.
-  await expect(page.getByRole("link", { name: "Conexiones" }).first()).toBeVisible();
-  await page.goto(LISTA);
-  await expect(page.getByText("Todavía no hay conexiones.")).toBeVisible();
+  await openData(page);
+  await expect(page.getByText(es.data.noSources)).toBeVisible();
 
   // With more than one connector installed, what to connect to is chosen first. Each brings its
   // fields.
-  await page.getByRole("link", { name: "Nueva conexión" }).click();
+  await page.getByRole("link", { name: es.data.connect }).last().click();
   await expect(page.getByRole("heading", { name: "Elige a qué te conectas" })).toBeVisible();
   await expect(page.getByRole("link", { name: /Servicio web con JSON/ })).toBeVisible();
   await expect(page.getByRole("link", { name: /Bodega de datos en la nube/ })).toBeVisible();
@@ -198,8 +199,8 @@ test("crear, probar, editar y eliminar una conexión sin que ningún secreto vue
   // Deleting asks for a second confirmation and goes back to the empty list.
   await page.getByRole("button", { name: "Eliminar conexión" }).click();
   await page.getByRole("button", { name: "Sí, eliminar" }).click();
-  await page.waitForURL(LISTA);
-  await expect(page.getByText("Todavía no hay conexiones.")).toBeVisible();
+  await page.waitForURL(`**${DATA}`);
+  await expect(page.getByText(es.data.noSources)).toBeVisible();
   expect((await page.request.get(`${API}/connections/${id}`)).status()).toBe(404);
 });
 
@@ -387,8 +388,8 @@ test("quien solo lee no ve las conexiones ni puede usar su API", async ({ page, 
   const paginaLectora = await lectora.newPage();
   await aceptarInvitacion(paginaLectora, enlace, INVITADO);
 
-  await expect(paginaLectora.getByRole("link", { name: "Conexiones" })).toHaveCount(0);
-  await paginaLectora.goto(LISTA);
+  await expect(paginaLectora.getByRole("link", { name: es.nav.data })).toHaveCount(0);
+  await paginaLectora.goto(DATA);
   await expect(
     paginaLectora.getByRole("heading", { name: "No tienes permiso para ver esto" }),
   ).toBeVisible();
@@ -476,9 +477,7 @@ test("la API rechaza cambiar datos sin reescribir el secreto guardado, y una con
   await expect(page.getByRole("heading", { name: "Ventas renombrada" })).toBeVisible();
 });
 
-test("una conexión que usan datasets no se elimina y la pantalla dice por qué", async ({
-  page,
-}) => {
+test("una conexión que usan tablas no se elimina y la pantalla dice por qué", async ({ page }) => {
   await completarPrimerArranque(page);
   const creada = await page.request.post(`${API}/connections`, {
     data: {
@@ -514,9 +513,7 @@ test("una conexión que usan datasets no se elimina y la pantalla dice por qué"
   await page.getByRole("button", { name: "Eliminar conexión" }).click();
   await page.getByRole("button", { name: "Sí, eliminar" }).click();
   await expect(
-    page.getByText(
-      "Esta conexión la usa 1 dataset: quita o cambia ese dataset antes de eliminarla.",
-    ),
+    page.getByText("Esta conexión la usa 1 tabla: quita o cambia esa tabla antes de eliminarla."),
   ).toBeVisible();
   expect((await page.request.get(`${API}/connections/${connection.id}`)).status()).toBe(200);
 });

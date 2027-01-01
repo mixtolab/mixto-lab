@@ -3,7 +3,7 @@ import {
   buildNav,
   isActive,
   isPhoneActive,
-  phoneNav,
+  isWorkbench,
   settingsLinks,
   workspaceHref,
   workspaceSlugFromPath,
@@ -14,10 +14,14 @@ describe("navegación según permisos", () => {
     expect(buildNav("huerto", () => false).map((i) => i.id)).toEqual(["home", "settings"]);
   });
 
-  it("los datasets los ven quienes pueden editar consultas", () => {
+  it("the data is seen by whoever uses it and by whoever connects sources (ADR 0393)", () => {
     const ids = (allowed: (p: string) => boolean) => buildNav("huerto", allowed).map((i) => i.id);
-    expect(ids((p) => p === "query.edit")).toEqual(["home", "datasets", "models", "settings"]);
+    expect(ids((p) => p === "query.use")).toEqual(["home", "data", "settings"]);
+    expect(ids((p) => p === "connection.manage")).toEqual(["home", "data", "settings"]);
+    expect(ids((p) => p === "member.manage")).toEqual(["home", "settings"]);
     expect(ids(() => false)).toEqual(["home", "settings"]);
+    // The bar of the phone has a place for each one, and no more than these fit (ADR 0296).
+    expect(ids(() => true)).toEqual(["home", "pages", "data", "settings"]);
   });
 
   it("las páginas las ve quien puede ver páginas", () => {
@@ -25,27 +29,12 @@ describe("navegación según permisos", () => {
     expect(ids).toEqual(["home", "pages", "settings"]);
   });
 
-  it("las conexiones solo las ve quien puede administrarlas", () => {
-    const ids = (allowed: (p: string) => boolean) => buildNav("huerto", allowed).map((i) => i.id);
-    expect(ids((p) => p === "connection.manage")).toEqual(["home", "connections", "settings"]);
-    expect(ids((p) => p === "member.manage")).toEqual(["home", "settings"]);
-    expect(ids(() => true)).toEqual([
-      "home",
-      "pages",
-      "connections",
-      "datasets",
-      "models",
-      "settings",
-    ]);
-  });
-
   it("arma las rutas dentro del espacio", () => {
     const items = buildNav("huerto-norte", () => true);
     const byId = (id: string) => items.find((item) => item.id === id);
     expect(byId("home")?.href).toBe("/w/huerto-norte");
     expect(byId("pages")?.href).toBe("/w/huerto-norte/pages");
-    expect(byId("connections")?.href).toBe("/w/huerto-norte/connections");
-    expect(byId("datasets")?.href).toBe("/w/huerto-norte/datasets");
+    expect(byId("data")?.href).toBe("/w/huerto-norte/data");
     expect(byId("settings")?.href).toBe("/w/huerto-norte/settings");
     expect(workspaceHref("a b")).toBe("/w/a%20b");
   });
@@ -53,14 +42,15 @@ describe("navegación según permisos", () => {
   it("marca activa la sección de la ruta actual", () => {
     const items = buildNav("huerto", () => true);
     const home = items.find((item) => item.id === "home");
-    const datasets = items.find((item) => item.id === "datasets");
+    const data = items.find((item) => item.id === "data");
     const settings = items.find((item) => item.id === "settings");
-    const connections = items.find((item) => item.id === "connections");
-    if (!home || !datasets || !settings || !connections) throw new Error("missing sections");
-    expect(isActive(connections, "/w/huerto/connections/abc")).toBe(true);
-    expect(isActive(connections, "/w/huerto/settings")).toBe(false);
-    expect(isActive(datasets, "/w/huerto/datasets/abc")).toBe(true);
-    expect(isActive(datasets, "/w/huerto/datasetsx")).toBe(false);
+    if (!home || !data || !settings) throw new Error("missing sections");
+    // Each table, model and source keeps its address, and is part of the data.
+    for (const path of ["data", "datasets/abc", "models/abc", "connections/abc"]) {
+      expect(isActive(data, `/w/huerto/${path}`)).toBe(true);
+    }
+    expect(isActive(data, "/w/huerto/settings")).toBe(false);
+    expect(isActive(data, "/w/huerto/datasetsx")).toBe(false);
     expect(isActive(home, "/w/huerto")).toBe(true);
     expect(isActive(home, "/w/huerto/settings")).toBe(false);
     expect(isActive(settings, "/w/huerto/settings/members")).toBe(true);
@@ -108,29 +98,6 @@ describe("the sections of Settings (ADR 0382)", () => {
 });
 
 describe("the phone's bottom bar", () => {
-  const places = (allowed: (permission: string) => boolean) =>
-    phoneNav(buildNav("acme", allowed)).map((entry) =>
-      entry.kind === "link" ? entry.item.id : [entry.id, ...entry.items.map((item) => item.id)],
-    );
-
-  it("puts the data sections together and goes straight to Settings", () => {
-    expect(places(() => true)).toEqual([
-      "home",
-      "pages",
-      ["data", "connections", "datasets", "models"],
-      "settings",
-    ]);
-  });
-
-  it("links a lone data section and leaves no empty place", () => {
-    expect(places((permission) => permission === "connection.manage")).toEqual([
-      "home",
-      "connections",
-      "settings",
-    ]);
-    expect(places(() => false)).toEqual(["home", "settings"]);
-  });
-
   it("marks «Pages» while looking at a published page", () => {
     const pages = buildNav("acme", () => true).find((item) => item.id === "pages");
     if (!pages) throw new Error("no pages section");
@@ -138,5 +105,26 @@ describe("the phone's bottom bar", () => {
     expect(isPhoneActive(pages, "/w/acme/pages")).toBe(true);
     expect(isPhoneActive(pages, "/w/acme/datasets")).toBe(false);
     expect(isActive(pages, "/w/acme/p/weekly")).toBe(false);
+  });
+});
+
+describe("the screens that take the whole room", () => {
+  it("a page, a table and a model being built", () => {
+    for (const place of ["pages", "datasets", "models"]) {
+      expect(isWorkbench(`/w/orchard/${place}/0190f0c4-0000-7000-8000-000000000001`)).toBe(true);
+    }
+    for (const path of [
+      "/w/orchard/pages",
+      "/w/orchard/pages/new",
+      "/w/orchard/pages/0190f0c4-0000-7000-8000-000000000001/access",
+      "/w/orchard/p/harvest",
+      "/w/orchard/datasets",
+      "/w/orchard/datasets/new",
+      "/w/orchard/models",
+      "/w/orchard",
+      "/",
+    ]) {
+      expect(isWorkbench(path), path).toBe(false);
+    }
   });
 });

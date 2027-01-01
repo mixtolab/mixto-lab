@@ -1,3 +1,5 @@
+import es from "../messages/es.json" with { type: "json" };
+import { DATA, source } from "./data-place";
 import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
@@ -5,7 +7,7 @@ import { completarPrimerArranque, ESPACIO } from "./helpers";
 type Locator = ReturnType<Page["locator"]>;
 
 /**
- * The icons of the connectors are seen in light and dark, on the three screens that show them: the
+ * The icons of the connectors are seen in light and dark, on the two screens that show them: the
  * drawing is measured on the screen, pixel by pixel, because the HTML does not say which color an
  * image ends up with.
  */
@@ -61,10 +63,9 @@ test("the icons of the connectors are seen in light and dark", async ({ page, co
       const link = page.getByRole("link", { name });
       seen[`${mode} ${name}`] = await contrast(reader, iconOf(link));
     }
-    await page.goto(BASE);
-    const row = page.getByRole("link", { name: /^Planillas/ });
-    seen[`${mode} list`] = await contrast(reader, iconOf(row));
-    await row.click();
+    await page.goto(DATA);
+    await source(page, "Planillas").click();
+    await page.getByRole("link", { name: es.data.settings, exact: true }).last().click();
     await expect(page.getByRole("heading", { level: 1, name: "Planillas" })).toBeVisible();
     const header = page.locator("header").filter({ has: page.getByRole("heading", { level: 1 }) });
     seen[`${mode} detail`] = await contrast(reader, header.locator("[aria-hidden].size-8").first());

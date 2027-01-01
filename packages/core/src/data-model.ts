@@ -46,14 +46,15 @@ import {
   type ProblemParam,
   type StructureProblemReason,
 } from "./documents-problems";
-import { DATASET_COLUMN_MAX_DECIMALS } from "./format";
 import { formulaNodeSchema } from "./formula/node-schema";
 import { FORMULA_MAX_NODES, type FormulaProblemReason, fitsFormulaLimits } from "./formula/nodes";
+import { formulaFormatSchema, measureDecimals, measureUnit } from "./measure-format";
 import {
   type FIELD_AGGREGATIONS,
   GRANULARITIES,
   hasControlCharacter,
   isStorableText,
+  MODEL_OVER_TIME,
   nameSchema,
 } from "./page-document";
 import { isKnownTimeZone } from "./zone-clock";
@@ -71,7 +72,6 @@ export const DATA_MODEL_MAX_MEASURES = 1000;
 export const DATA_MODEL_MAX_KEY_COLUMNS = 8;
 /** Dates of a table besides its own. */
 export const DATA_MODEL_MAX_OTHER_DATES = 20;
-export const DATA_MODEL_UNIT_MAX_LENGTH = 16;
 /** Days back in which a rate can be looked for. What is proposed on creation is another thing. */
 export const DATA_MODEL_RATE_MAX_AGE_DAYS = 366;
 /**
@@ -282,23 +282,26 @@ const currencySource = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("workspace") }),
 ]);
 
-const decimals = z.number().int().min(0).max(DATASET_COLUMN_MAX_DECIMALS).optional();
 const measureFormat = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("number"),
-    decimals,
+    decimals: measureDecimals,
     /** What it is measured in (`kg`, `cajas`). Different units are neither added nor converted. */
-    unit: z.string().min(1).max(DATA_MODEL_UNIT_MAX_LENGTH).optional(),
+    unit: measureUnit,
   }),
-  z.strictObject({ kind: z.literal("percent"), decimals }),
-  z.strictObject({ kind: z.literal("currency"), decimals, currency: currencySource }),
+  z.strictObject({ kind: z.literal("percent"), decimals: measureDecimals }),
+  z.strictObject({
+    kind: z.literal("currency"),
+    decimals: measureDecimals,
+    currency: currencySource,
+  }),
 ]);
 
 /**
  * How a snapshot is put together over time: first each date is computed and then one is chosen or they
  * are averaged.
  */
-export const DATA_MODEL_OVER_TIME = ["last", "first", "average"] as const;
+export const DATA_MODEL_OVER_TIME = MODEL_OVER_TIME;
 
 const measureSchema = z.strictObject({
   ...described,
@@ -326,21 +329,7 @@ const formulaMeasureSchema = z.strictObject({
      */
     currency: currencySource.optional(),
   }),
-  /**
-   * How it is shown. Currency and unit come out of the formula; `unit` names what the formula has no
-   * name for (`kg` per box).
-   */
-  format: z
-    .discriminatedUnion("kind", [
-      z.strictObject({
-        kind: z.literal("number"),
-        decimals,
-        unit: z.string().min(1).max(DATA_MODEL_UNIT_MAX_LENGTH).optional(),
-      }),
-      z.strictObject({ kind: z.literal("percent"), decimals }),
-      z.strictObject({ kind: z.literal("currency"), decimals }),
-    ])
-    .optional(),
+  format: formulaFormatSchema.optional(),
   /**
    * How the summaries that it itself makes over snapshots are put together over time: mandatory if
    * it makes any, and only then. Those of the measures it uses go as each one says.
@@ -839,6 +828,21 @@ function routesOf(model: DataModel, bad: Report) {
   return { reaches, reach };
 }
 
+/**
+ * The problems of those measures by formula, looking only at the document: what a question that brings
+ * them needs, without going over the rest of the model.
+ */
+export function checkFormulaMeasures(
+  model: DataModel,
+  names: ReadonlySet<string>,
+): { readonly name: string; readonly problem: DataModelProblem }[] {
+  const out: DataModelProblem[] = [];
+  const bad = reporter(out);
+  checkModelFormulas(model, { bad, ...routesOf(model, bad) }, names);
+  // The names of a measure carry nothing that JSON Pointer escapes.
+  return out.map((problem) => ({ name: problem.path.split("/")[2] ?? "", problem }));
+}
+
 /** What a plain schema cannot say, looking only at the document. */
 export function checkDataModel(model: DataModel): DataModelProblem[] {
   const out: DataModelProblem[] = [];
@@ -1191,6 +1195,14 @@ function aggregateResult(
   // The average of integers has decimals.
   return value.agg === "avg" && column.type === "integer" ? { ...column, type: "decimal" } : column;
 }
+
+/**
+ * Whether what the model measures can be cut by the common date: it is declared, and some table says
+ * which one is its date. `time` stays when the last table with a date leaves, so it is not enough.
+ */
+export const hasCommonDate = (model: DataModel): boolean =>
+  model.time !== undefined &&
+  Object.values(model.tables).some((table) => "date" in table && table.date !== undefined);
 
 /**
  * The model's datasets, without repeats and in order: those that have to be fetched to check it.

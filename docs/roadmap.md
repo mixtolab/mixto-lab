@@ -22,10 +22,11 @@ order: it is in the lists by area or under the project itself, further down.
    ([#15](https://github.com/mixtolab/mixto-lab/issues/15)).
 2. **Connect your own agent.** The key of an agent is already created from the screen. What is missing is that the agent can ask
    what a person is looking at on a page ([#28](https://github.com/mixtolab/mixto-lab/issues/28)).
-3. **A visual editor of pages.** Today a page is built from a gallery, where charts are chosen by seeing them drawn with your own data, its pieces are moved and resized on it, several of them (line and
+3. **A visual editor of pages.** Today a page is built from a gallery, where charts are chosen by seeing them drawn with your own data, its pieces are moved and resized on it, several of them (table, line and
    bar charts, donut, treemap, heatmap, goal gauge, 100% bars, scatter, highlighted number and findings among them) are configured by clicking on them, and the rest is changed in its document.
    What is missing is configuring the other pieces the same way ([#133](https://github.com/mixtolab/mixto-lab/issues/133)). A new page can already
-   start from a dataset, with a proposal.
+   start from a dataset, with a proposal. The data is always beside the page: a chart is made by touching it, and a measure can be written there,
+   for that page or for every one.
 4. **[A builder inside the app](https://github.com/mixtolab/mixto-lab/milestone/5).** Start with a
    [plan](https://github.com/mixtolab/mixto-lab/issues/74) and
    [pages](https://github.com/mixtolab/mixto-lab/issues/75) over published datasets.
@@ -61,13 +62,13 @@ editor of pages, and refreshing on its own. The builder inside the app can come 
 ### Datasets
 
 - **Works:** SQL with parameters, versions, cache, saved copies that change all at once, datasets that read from others, and
-  sensitive or hidden columns.
+  sensitive or hidden columns. A table opens with its rows, and it is brought by seeing them, without writing SQL.
 - **Missing:** scheduled refresh, bringing only what is new, and building a query without writing SQL.
 - **To fix:** the cache ([#14](https://github.com/mixtolab/mixto-lab/issues/14)).
 
 ### The data model
 
-- **Works:** relations between tables, measures with a name, formulas, comparing periods, verified measures, versions, and summary tables that
+- **Works:** a map of the model with its figures, relations between tables, measures with a name, also of one page alone, formulas, comparing periods, verified measures, versions, and summary tables that
   the model picks by itself, checked against their detail on each refresh.
 - **Missing:** the parts that can only be edited outside the screen ([#32](https://github.com/mixtolab/mixto-lab/issues/32)), a glossary, and
   seeing what uses each measure.
@@ -100,7 +101,8 @@ editor of pages, and refreshing on its own. The builder inside the app can come 
 
 ### Permissions and operation
 
-- **Works:** a role for each person, sign-in with an identity provider, an audit log, and encrypted secrets.
+- **Works:** a role for each person, sign-in with an identity provider, an audit log, and encrypted secrets. Whoever builds pages can use the
+  data without changing it, and ask for what is missing.
 - **Missing:** rules that decide which rows each person sees, edited from the screen. Today they are applied, but they are not written there.
 - **Later:** roles of your own, alerts, sending pages, spending limits, how much each page is used, and moving the configuration to another installation.
 

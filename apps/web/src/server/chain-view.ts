@@ -12,7 +12,7 @@ import {
 import { dataset, datasetSaved, datasetVersion } from "@mixto/db";
 import { eq } from "drizzle-orm";
 import { hiddenColumns, sourceAccess } from "./dataset-chain";
-import { type DatasetDeps, type DatasetTarget, getDataset } from "./datasets";
+import { assertChangesDataset, type DatasetDeps, type DatasetTarget, getDataset } from "./datasets";
 
 export interface ChainDataset {
   datasetId: string;
@@ -32,6 +32,8 @@ export async function datasetChain(
   actor: Actor,
   target: DatasetTarget,
 ): Promise<ChainDataset[]> {
+  // How they are made one from another: it is for changing them.
+  await assertChangesDataset(deps, actor, target);
   await getDataset(deps, actor, target);
   const { workspaceId } = target;
   const rows = await deps.db

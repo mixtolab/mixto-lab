@@ -2,6 +2,7 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import { expect } from "./fixtures";
 import { conectarFuente, type Fuente } from "./fuente";
 import { ESPACIO } from "./helpers";
+import { openPanel } from "./table";
 
 /** What is common to the walkthroughs of a saved dataset (F4 task 3, ADR 0269), on desktop and phone. */
 export const API = `/api/w/${ESPACIO.direccion}`;
@@ -46,6 +47,6 @@ export async function filasPublicadas(
 
 export async function abrirGuardado(page: Page, dataset: string): Promise<void> {
   await page.goto(`/w/${ESPACIO.direccion}/datasets/${dataset}`);
-  await page.getByRole("tab", { name: "Guardado" }).click();
-  await expect(page.getByRole("heading", { name: "Cómo se consulta" })).toBeVisible();
+  await openPanel(page, "reading");
+  await expect(page.getByRole("heading", { name: "De dónde se lee" })).toBeVisible();
 }

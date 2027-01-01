@@ -5,6 +5,7 @@ import { workbookBytes } from "@mixto/connector-files/testing";
 import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
+import { rowsOf } from "./table";
 
 /**
  * Uploading a file and querying it with SQL, end to end (task 17 of F1): the load screen comes from
@@ -178,7 +179,7 @@ test("subir un archivo, revisarlo, cargarlo y consultarlo con SQL desde el edito
     "select region, count(*) as filas, sum(unidades) as unidades from ventas group by region order by region",
   );
   await page.getByRole("button", { name: "Ejecutar", exact: true }).click();
-  const resultados = page.getByRole("region", { name: "Resultados de la consulta" });
+  const resultados = rowsOf(page);
   await expect(page.getByText("4 filas", { exact: true })).toBeVisible();
   // 1,200 rows spread over four regions: 300 each.
   await expect(resultados).toContainText("centro");

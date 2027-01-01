@@ -5,7 +5,8 @@
  * hand, and whoever decides whether it is valid is the server.
  */
 import type { PanelValueControl } from "@mixto/widgets";
-import { isRecord } from "./document";
+import { columnRole } from "./column-use";
+import { isRecord, toCurrentVersion } from "./document";
 import {
   type Aggregation,
   aggregationsFor,
@@ -16,16 +17,20 @@ import {
   newMeasureName,
   parameterVariable,
   periodParameters,
+  unused,
 } from "./insert-widget";
 import type {
   DocumentObject,
+  EditorAlongside,
   EditorDataset,
   EditorModel,
   EditorSeries,
   EditorSlot,
   EditorWidgetType,
 } from "./model";
-import { levelOf, type ModelChoice, modelDataFor, nextModelPick } from "./model-widget";
+import { levelOf } from "./model-slots";
+import { type ModelChoice, modelDataFor } from "./model-widget";
+import { pruneColumns } from "./own-columns";
 import { optionOf, widgetIn, worthOf } from "./widget-options";
 
 export { optionOf, widgetIn, worthOf };
@@ -145,8 +150,8 @@ export function placeValue(
 }
 
 /** A list by place without the ones at the end nobody chose. */
-function upToChosen(values: readonly unknown[], item: PanelValueControl): unknown[] {
-  const last = values.findLastIndex((value) => !same(value, item.fallback));
+function upToChosen(values: readonly unknown[], empty: unknown): unknown[] {
+  const last = values.findLastIndex((value) => !same(value, empty));
   return values.slice(0, last + 1);
 }
 
@@ -163,7 +168,7 @@ export function setPlaceValue(
     const values = [...list(optionOf(widget, option))];
     while (values.length <= index) values.push(item.fallback);
     values[index] = value;
-    writeOption(widget, option, upToChosen(values, item), []);
+    writeOption(widget, option, upToChosen(values, item.fallback), []);
   });
 }
 
@@ -313,6 +318,7 @@ function outputFor(widget: Dict, pick: FieldPick, replaced: string | null): stri
 export function setField(
   document: DocumentObject,
   id: string,
+  type: EditorWidgetType,
   slot: string,
   index: number,
   pick: FieldPick,
@@ -323,6 +329,8 @@ export function setField(
     const before = fields[index];
     const replaced = typeof before === "string" ? before : null;
     const name = outputFor(widget, pick, replaced);
+    followField(widget, type, slot, index, name);
+    if (index >= fields.length) alongNew(widget, type, slot, fields.length);
     fields[Math.min(index, fields.length)] = name;
     slots[slot] = fields;
     record(widget.data).slots = slots;
@@ -330,7 +338,10 @@ export function setField(
   });
 }
 
-/** What is proposed for one more: a column that is not there yet or, if all are, another calculation. */
+/**
+ * What is proposed for one more: a column that is not there yet or, if all are, another calculation.
+ * One that would only be counted goes last: it is chosen on purpose.
+ */
 export function nextField(
   slot: EditorSlot,
   dataset: EditorDataset,
@@ -342,7 +353,9 @@ export function nextField(
     fields.some(
       (f) => f.kind === "column" && f.column === column && (agg === undefined || f.agg === agg),
     );
-  const columns = columnsFor(slot, dataset);
+  const fitting = columnsFor(slot, dataset);
+  const natural = fitting.filter((column) => slot.roles.includes(columnRole(column)));
+  const columns = natural.length > 0 ? natural : fitting;
   const free = columns.find((column) => !has(column.name));
   if (!grouped) return free ? { column: free.name, agg: null } : null;
   if (free) return { column: free.name, agg: aggregationsFor(slot, free.type)[0] ?? null };
@@ -357,32 +370,27 @@ export function nextField(
 export const firstPlace = (widget: Dict | null, { before }: EditorSeries): number =>
   before.reduce((sum, slot) => sum + fieldsOf(widget, slot).length, 0);
 
-/** What names one of them by its place, with the place it has now; `null`, it is not there. */
-function renumber(widget: Dict, series: EditorSeries, to: (place: number) => number | null): void {
-  for (const path of series.places) {
-    const [option = "", , key = ""] = path.split(".");
-    const items = list(optionOf(widget, option)).map(record);
-    const left = items.flatMap((item) => {
-      const place = to(Number(item[key] ?? 0));
-      return place === null ? [] : [{ ...item, [key]: place }];
-    });
-    if (items.length > 0) writeOption(widget, option, left, []);
-  }
-}
-
 /**
- * Makes room for one more at the end of a list: what names one of the next lists by its place says
- * the one after. It is asked before the field is there.
+ * What names a field by its place, with the place it has now; `null`, it is not there. One that is what
+ * another field says of itself (`own`) stays, and stops naming the one that left.
  */
-export function makeRoomIn(
-  document: DocumentObject,
-  id: string,
-  series: EditorSeries,
-): DocumentObject {
-  return changed(document, id, (widget) => {
-    const end = firstPlace(widget, series) + fieldsOf(widget, series.slot).length;
-    renumber(widget, series, (place) => (place >= end ? place + 1 : place));
+function renumber(
+  widget: Dict,
+  path: string,
+  to: (place: number) => number | null,
+  own = false,
+): void {
+  const [option = "", , key = ""] = path.split(".");
+  const items = list(optionOf(widget, option)).map(record);
+  if (items.length === 0) return;
+  const left = items.flatMap((item) => {
+    if (item[key] === null || (own && item[key] === undefined)) return [item];
+    const place = to(Number(item[key] ?? 0));
+    if (place !== null) return [{ ...item, [key]: place }];
+    const { [key]: _, ...rest } = item;
+    return own ? [rest] : [];
   });
+  writeOption(widget, option, left, []);
 }
 
 /**
@@ -417,10 +425,12 @@ export function moveSeries(
       const { item } = control;
       const values = [...list(optionOf(widget, option))];
       while (values.length < count) values.push(item.fallback);
-      writeOption(widget, option, upToChosen(moved(values), item), []);
+      writeOption(widget, option, upToChosen(moved(values), item.fallback), []);
     }
     const first = firstPlace(widget, series);
-    renumber(widget, series, (place) => first + placeAfter(place - first));
+    for (const path of series.places) {
+      renumber(widget, path, (place) => first + placeAfter(place - first));
+    }
     for (const slot of [series.slot, ...series.paired]) {
       if (list(slots[slot]).length > 0) slots[slot] = moved(list(slots[slot]));
     }
@@ -435,43 +445,155 @@ export function canMoveSeries(widget: Dict, series: EditorSeries): boolean {
   );
 }
 
+/** The slots of the widget: those of its dataset or those of its model. */
+const boundSlots = (widget: Dict): Dict =>
+  record((isRecord(widget.modelData) ? widget.modelData : record(widget.data)).slots);
+
+const alongsideOf = (type: EditorWidgetType, slot: string): EditorAlongside =>
+  type.data?.slots.find((one) => one.name === slot)?.alongside ?? NOTHING_ALONGSIDE;
+const NOTHING_ALONGSIDE: EditorAlongside = { slots: [], options: [], places: [] };
+
+/** From which number an option that names fields by their place counts those of a slot. */
+function placesFrom(type: EditorWidgetType, slots: Dict, slot: string, path: string): number {
+  let from = 0;
+  for (const { name, alongside } of type.data?.slots ?? []) {
+    if (name === slot) return from;
+    if (alongside?.places.includes(path)) from += list(slots[name]).length;
+  }
+  return from;
+}
+
 /**
- * Takes out one of the fields configured one by one, with everything that is only its own: its place
- * in each list, the field that goes with it in another slot, and what named it.
+ * Takes a field out of a slot, with everything that is only its own: its place in each list, the
+ * field that goes with it in another slot, and what named it. The others keep what they had.
  */
-export function removeSeries(
+export function removeField(
   document: DocumentObject,
   id: string,
-  series: EditorSeries,
+  type: EditorWidgetType,
+  slot: string,
   index: number,
 ): DocumentObject {
   return changed(document, id, (widget) => {
-    for (const { option, control } of series.options) {
+    const slots = boundSlots(widget);
+    if (index < 0 || index >= list(slots[slot]).length) return;
+    const along = alongsideOf(type, slot);
+    for (const { option, empty } of along.options) {
       const values = list(optionOf(widget, option));
-      if (index >= values.length || control.kind !== "values") continue;
-      writeOption(widget, option, upToChosen(values.toSpliced(index, 1), control.item), []);
+      if (index < values.length) {
+        writeOption(widget, option, upToChosen(values.toSpliced(index, 1), empty), []);
+      }
     }
-    const gonePlace = firstPlace(widget, series) + index;
-    // What was said of it says nothing of another one.
-    renumber(widget, series, (place) =>
-      place === gonePlace ? null : place > gonePlace ? place - 1 : place,
-    );
-    const bound = isRecord(widget.modelData) ? widget.modelData : record(widget.data);
-    const slots = record(bound.slots);
+    for (const path of along.places) {
+      const gone = placesFrom(type, slots, slot, path) + index;
+      const to = (place: number) => (place === gone ? null : place > gone ? place - 1 : place);
+      renumber(widget, path, to, isOwn(type, path));
+    }
+    followField(widget, type, slot, index, null);
     const gone: unknown[] = [];
-    for (const slot of [series.slot, ...series.paired]) {
-      const fields = [...list(slots[slot])];
+    for (const name of [slot, ...along.slots]) {
+      const fields = [...list(slots[name])];
       if (index >= fields.length) continue;
       gone.push(...fields.splice(index, 1));
-      if (fields.length > 0) slots[slot] = fields;
-      else delete slots[slot];
+      if (fields.length > 0) slots[name] = fields;
+      else delete slots[name];
     }
     for (const name of gone) {
       if (typeof name !== "string") continue;
       if (isRecord(widget.modelData)) releaseMetric(widget.modelData, name);
       else release(widget, name, null);
     }
+    // Without a figure there is nothing to compare: the page check rejects it.
+    const data = record(widget.data);
+    if (record(data.shape).measures === undefined) delete data.compare;
   });
+}
+
+/** Whether that option is what each field of some slot says of itself. */
+const isOwn = (type: EditorWidgetType, path: string): boolean =>
+  (type.data?.slots ?? []).some((one) =>
+    one.alongside?.options.some(({ option }) => option === path.split(".")[0]),
+  );
+
+/**
+ * The additional shapes that repeat a slot do what it did: the sparkline follows the same figure and
+ * the total row adds up the same columns.
+ */
+function followField(
+  widget: Dict,
+  type: EditorWidgetType,
+  slot: string,
+  index: number,
+  name: string | null,
+): void {
+  const data = record(widget.data);
+  const { trend = null, totals = null } = type.data ?? {};
+  const measures = list(record(data.shape).measures).map(record);
+  const measure = measures.find((one) => one.name === name);
+  // One written by hand may follow only the first ones: the rest have no place in it.
+  if (trend?.source === slot && index <= list(extraSlots(data, trend.extra)[trend.values]).length) {
+    followIn(data, trend, index, measure ?? null);
+  }
+  if (totals?.source === slot) {
+    const before = list(record(data.slots)[slot])[index];
+    const at = list(extraSlots(data, totals.extra)[totals.values]).indexOf(before);
+    if (measure !== undefined || at !== -1) {
+      followIn(data, totals, at === -1 ? Number.POSITIVE_INFINITY : at, measure ?? null);
+    }
+  }
+}
+
+const extraSlots = (data: Dict, extra: string): Dict =>
+  record(record(record(data.extra)[extra]).slots);
+
+/** Puts a measure in a place of an additional shape, or takes out the one there is. */
+function followIn(
+  data: Dict,
+  into: { readonly extra: string; readonly values: string; readonly max: number },
+  index: number,
+  measure: Dict | null,
+): void {
+  const extra = record(record(data.extra)[into.extra]);
+  const slots = record(extra.slots);
+  const values = [...list(slots[into.values])];
+  if (values.length === 0) return;
+  const at = Math.min(index, values.length);
+  const shape = record(extra.shape);
+  const measures = list(shape.measures).map(record);
+  if (measure === null) values.splice(at, 1);
+  else if (at < into.max) {
+    const known = measures.find((one) => one.agg === measure.agg && one.field === measure.field);
+    const taken = new Set([...list(shape.groupBy), ...measures.map((one) => one.name)].map(String));
+    const name = known?.name ?? unused(String(measure.name), taken);
+    if (known === undefined) measures.push({ ...measure, name });
+    values[at] = name;
+  }
+  if (values.length === 0) {
+    const { [into.extra]: _, ...rest } = record(data.extra);
+    if (Object.keys(rest).length > 0) data.extra = rest;
+    else delete data.extra;
+    return;
+  }
+  slots[into.values] = values;
+  shape.measures = measures.filter((one) => values.includes(one.name));
+}
+
+/**
+ * What goes by place with one more field, before it is there: each list that has to say something says
+ * it, and what names one of the slots that go after says the next place.
+ */
+function alongNew(widget: Dict, type: EditorWidgetType, slot: string, index: number): void {
+  const along = alongsideOf(type, slot);
+  for (const path of along.places) {
+    const at = placesFrom(type, boundSlots(widget), slot, path) + index;
+    renumber(widget, path, (place) => (place >= at ? place + 1 : place), isOwn(type, path));
+  }
+  for (const { option, empty } of along.options) {
+    const values = list(optionOf(widget, option));
+    const last = values.at(-1);
+    if (empty !== undefined || last === undefined || index < values.length) continue;
+    writeOption(widget, option, [...values, structuredClone(last)], []);
+  }
 }
 
 // ── A model ────────────────────────────────────────────────────────────────────────────
@@ -495,6 +617,25 @@ function releaseMetric(modelData: Dict, name: string): void {
     "sort",
     list(modelData.sort).filter((one) => record(one).field !== name),
   );
+  pruneColumns(modelData);
+}
+
+/**
+ * Writes the question again with what is chosen: what it filters by stays, and it is ordered by what
+ * it still asks. A column the model does not declare belongs to today's page (ADR 0368).
+ */
+export function writeQuestion(
+  page: Dict,
+  widget: Dict,
+  asked: ReturnType<typeof modelDataFor>,
+  sort: readonly unknown[],
+): void {
+  const { by: _by, currency: _currency, sort: _sort, columns, ...rest } = record(widget.modelData);
+  const all = { ...record(columns), ...record("columns" in asked ? asked.columns : undefined) };
+  const next: Dict = { ...rest, ...asked, ...(sort.length > 0 ? { sort } : {}), columns: all };
+  pruneColumns(next);
+  if (next.columns !== undefined) toCurrentVersion(page);
+  widget.modelData = next;
 }
 
 /**
@@ -533,12 +674,13 @@ export function setModelField(
   name: string,
   level?: string,
 ): DocumentObject {
-  return changed(document, id, (widget) => {
+  return changed(document, id, (widget, page) => {
     const before = record(widget.modelData);
     const names = [...(choice.picks[slot] ?? [])];
     const replaced = names[index];
     names[Math.min(index, names.length)] = name;
     const levels = level === undefined ? choice.levels : { ...choice.levels, [name]: level };
+    if (replaced === undefined) alongNew(widget, type, slot, names.length - 1);
     const next = modelDataFor(
       type,
       { ...choice, picks: { ...choice.picks, [slot]: names }, levels },
@@ -548,8 +690,7 @@ export function setModelField(
     const sort = sortWith(before.sort, (field) =>
       asked.has(String(field)) ? field : field === replaced ? name : null,
     );
-    const { by: _by, currency: _currency, sort: _sort, ...rest } = before;
-    widget.modelData = { ...rest, ...next, ...(sort.length > 0 ? { sort } : {}) };
+    writeQuestion(page, widget, next, sort);
     if (replaced !== undefined && replaced !== name && !asked.has(replaced)) {
       renameIn(widget, replaced, name);
     }
@@ -561,8 +702,6 @@ export function levelIn(slot: EditorSlot, choice: ModelChoice, name: string): st
   const field = choice.model.fields.find((one) => one.name === name);
   return field === undefined ? "" : levelOf(slot, field, choice.levels[name]);
 }
-
-export { nextModelPick };
 
 // ── Comparison ─────────────────────────────────────────────────────────────────────────
 

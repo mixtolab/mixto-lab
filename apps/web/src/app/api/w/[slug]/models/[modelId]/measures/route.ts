@@ -1,7 +1,11 @@
-import { dataModelMeasuresDto } from "@/lib/data-model-api";
-import { handleApi, respond } from "@/server/api";
-import { getDataModelDeps } from "@/server/data-model-api";
-import { listDataModelMeasures } from "@/server/data-models";
+import {
+  dataModelMeasuresDto,
+  newDataModelMeasuresDto,
+  newDataModelMeasuresInput,
+} from "@/lib/data-model-api";
+import { handleApi, readBody, respond } from "@/server/api";
+import { dataModelVersionDtoOf, getDataModelDeps } from "@/server/data-model-api";
+import { addDataModelMeasures, listDataModelMeasures } from "@/server/data-models";
 
 // Each request reads the database and the session: a response is never saved.
 export const dynamic = "force-dynamic";
@@ -24,5 +28,23 @@ export async function GET(request: Request, { params }: Params) {
         },
       })),
     });
+  });
+}
+
+/** Leaves measures of a page in the model, published: from then on every page can ask for them. */
+export async function POST(request: Request, { params }: Params) {
+  const { slug, modelId } = await params;
+  return handleApi(request, slug, async (ctx) => {
+    const input = await readBody(request, newDataModelMeasuresInput);
+    const { version, names } = await addDataModelMeasures(getDataModelDeps(), ctx.actor, {
+      ...input,
+      workspaceId: ctx.workspaceId,
+      modelId,
+    });
+    return respond(
+      newDataModelMeasuresDto,
+      { version: dataModelVersionDtoOf(version), names },
+      201,
+    );
   });
 }

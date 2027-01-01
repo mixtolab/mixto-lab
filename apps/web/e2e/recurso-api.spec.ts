@@ -4,6 +4,7 @@ import { conformanceFixture } from "@mixto/connectors/conformance";
 import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
+import { rowsOf } from "./table";
 
 /**
  * Loading a resource of an API, querying it with SQL and refreshing it by hand, end to end (task 28
@@ -185,7 +186,7 @@ test("cargar un recurso, consultarlo con SQL y refrescarlo a mano; un refresco q
       `select region, count(*) as pedidos, sum(monto) as total, min("cliente.nombre") as primero from pedidos group by region order by region`,
     );
     await page.getByRole("button", { name: "Ejecutar", exact: true }).click();
-    const resultados = page.getByRole("region", { name: "Resultados de la consulta" });
+    const resultados = rowsOf(page);
     await expect(page.getByText("3 filas", { exact: true })).toBeVisible();
     await expect(resultados).toContainText("centro");
     await expect(resultados).toContainText("Dani Soto");
@@ -205,10 +206,7 @@ test("cargar un recurso, consultarlo con SQL y refrescarlo a mano; un refresco q
     expect(await page.getByTestId("summary-pedidos").textContent()).not.toBe(antes);
 
     await page.goto(urlDataset);
-    await page.getByRole("button", { name: "Ejecutar", exact: true }).click();
-    await expect(page.getByRole("region", { name: "Resultados de la consulta" })).toContainText(
-      "1000",
-    );
+    await expect(rowsOf(page)).toContainText("1000");
 
     // A refresh that fails halfway (the second page gives 500): it says so, and what was queried
     // before is still there, whole.
@@ -227,11 +225,8 @@ test("cargar un recurso, consultarlo con SQL y refrescarlo a mano; un refresco q
       "Se sigue consultando lo que se había cargado antes",
     );
     await page.goto(urlDataset);
-    await page.getByRole("button", { name: "Ejecutar", exact: true }).click();
     await expect(page.getByText("3 filas", { exact: true })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Resultados de la consulta" })).toContainText(
-      "1000",
-    );
+    await expect(rowsOf(page)).toContainText("1000");
 
     // When the service comes back, the next refresh leaves everything and clears the error.
     pedidos.estado.fallaEnPagina = null;

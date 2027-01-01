@@ -1,5 +1,6 @@
 /**
- * Asking a published data model (F5a task 6, ADR 0246). The engine (ADR 0237) builds the statements
+ * Asking a data model (F5a task 6, ADR 0246): what is published of it or, for whoever is editing it,
+ * the document they have in front (ADR 0360). The engine (ADR 0237) builds the statements
  * with the permissions of whoever asks, and each one runs by the same path as any query
  * (`runQuery`): its limits, its turn in the connection and its history.
  *
@@ -19,8 +20,14 @@ import {
   type DatasetDefinition,
   datasetDefinitionDocument,
   decideAccess,
+  questionColumnsSchema,
 } from "@mixto/core";
-import { type DataModel, type DataModelAnswer, dataModelDatasetIds } from "@mixto/core/data-model";
+import {
+  type DataModel,
+  type DataModelAnswer,
+  dataModelDatasetIds,
+  withOwnColumns,
+} from "@mixto/core/data-model";
 import {
   connection,
   dataset,
@@ -53,6 +60,7 @@ import {
   connectionsOf,
   type DataModelDeps,
   datasetsOf,
+  draftedDataModel,
   type ModelDatasetRow,
   personTables,
   publishedDataModel,
@@ -82,6 +90,16 @@ export interface ModelQuestionRequest {
    * The question without the model: `modelId` puts it. The engine checks it against the contract.
    */
   question: Readonly<Record<string, unknown>>;
+  /**
+   * A document to answer with instead of what is published: whoever edits the model sees the figures
+   * of what they are building (ADR 0360).
+   */
+  document?: unknown;
+  /**
+   * Nobody asked for these figures: what would cost to read is answered only with what is kept
+   * (ADR 0359).
+   */
+  unasked?: boolean | undefined;
   origin: QueryOrigin;
   /**
    * The person already accepted that some statement reads more than the threshold of its
@@ -154,7 +172,7 @@ export interface ModelSavedReading {
 
 export interface ModelQuestionResult {
   readonly answer: DataModelAnswer;
-  /** The model it was answered with. */
+  /** The model it was answered with, and with the columns the question brings (ADR 0368). */
   readonly model: DataModel;
   /** `null`: no copy was read. */
   readonly saved: ModelSavedReading | null;
@@ -165,8 +183,8 @@ export interface ModelQuestionResult {
 }
 
 /**
- * Answers a question about what is published of a model, and returns the model it answered with. It
- * asks for `query.edit` on each dataset of the model (or arriving through a page that declares it)
+ * Answers a question about a model, and returns the model it answered with. It
+ * asks for `query.use` on each dataset of the model (or arriving through a page that declares it)
  * and applies to whoever asks the policy of each one.
  */
 export async function askDataModel(
@@ -181,17 +199,19 @@ export async function askDataModel(
     current !== null &&
     can(current, "page.view", { type: "page", workspaceId, id: request.page.pageId }) &&
     (await pagePublishesModel(deps.db, workspaceId, request.page.pageId, request.modelId));
-  if (!viaPage) assertCan(current, "query.edit", { type: "query", workspaceId });
-  if (current === null) throw new AppError("forbidden", "Not allowed: query.edit");
-  const published = await publishedDataModel(deps.db, {
-    workspaceId,
-    modelId: request.modelId,
-  });
-  if (published === null) throw notPublished();
-  const { model } = published;
+  // What is being written belongs to whoever writes: with what is published, using it is enough.
+  const needed = request.document === undefined ? "query.use" : "query.edit";
+  if (!viaPage) assertCan(current, needed, { type: "query", workspaceId });
+  if (current === null) throw new AppError("forbidden", `Not allowed: ${needed}`);
+  const target = { workspaceId, modelId: request.modelId };
+  const model =
+    request.document === undefined
+      ? (await publishedDataModel(deps.db, target))?.model
+      : await draftedDataModel(deps, current, { ...target, document: request.document });
+  if (model === undefined) throw notPublished();
   if (!viaPage) {
     for (const id of dataModelDatasetIds(model)) {
-      assertCan(current, "query.edit", { type: "query", workspaceId, id });
+      assertCan(current, needed, { type: "query", workspaceId, id });
     }
   }
   const [settings] = await deps.db
@@ -237,7 +257,10 @@ export async function askDataModel(
       sources = await modelSources(deps, who, workspaceId, model, context, gone);
     }
     try {
-      return { ...(await askOnce(deps, who, workspaceId, asking, sources)), model };
+      const found = await askOnce(deps, who, workspaceId, asking, sources);
+      // It was answered, so what the question brings holds.
+      const columns = questionColumnsSchema.parse(request.question.columns ?? {});
+      return { ...found, model: withOwnColumns(model, columns) };
     } catch (error) {
       // The whole question is repeated, with the copies of now: no answer joins two.
       if (!(error instanceof SavedCopyGone)) throw error;
@@ -336,6 +359,7 @@ async function askOnce(
         params: {},
         origin: request.origin,
         ...(request.page === undefined ? {} : { page: request.page }),
+        ...(request.unasked === undefined ? {} : { unasked: request.unasked }),
         ...(request.confirmRead === undefined ? {} : { confirmRead: request.confirmRead }),
         ...(signal === undefined ? {} : { signal }),
       });
@@ -366,7 +390,7 @@ async function askOnce(
   const used = [...read.keys()].flatMap((id): ModelSummaryUse[] => {
     const summary = summaries.get(id);
     if (summary === undefined) return [];
-    const visible = can(actor, "query.edit", { type: "query", workspaceId, id });
+    const visible = can(actor, "query.use", { type: "query", workspaceId, id });
     return [
       { id: visible ? id : "", name: visible ? summary.name : "", tables: tablesOf(summary.of) },
     ];

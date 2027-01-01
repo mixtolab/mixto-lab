@@ -3,22 +3,8 @@
  * widget types, for the gallery and autocomplete, and the published datasets whoever edits can
  * read.
  */
-import {
-  type Actor,
-  can,
-  type DatasetColumnType,
-  datasetDefinitionDocument,
-  GRANULARITIES,
-  pageDocument,
-} from "@mixto/core";
-import {
-  type DataModel,
-  dataModelDatasetIds,
-  dataModelMeasureRowTables,
-  dataModelPaths,
-  isFormulaMeasure,
-  usesComparison,
-} from "@mixto/core/data-model";
+import { type Actor, can, datasetDefinitionDocument, pageDocument } from "@mixto/core";
+import { dataModelDatasetIds } from "@mixto/core/data-model";
 import { datasetVersion, workspace } from "@mixto/db";
 import {
   askedOption,
@@ -33,26 +19,22 @@ import {
 } from "@mixto/widgets";
 import { eq, inArray } from "drizzle-orm";
 import { z } from "zod";
+import { isRecord } from "@/lib/page-editor/document";
 import type {
+  EditorAlongside,
   EditorAsked,
   EditorCondition,
   EditorDataset,
   EditorModel,
-  EditorModelField,
-  EditorModelLevel,
   EditorPanel,
   EditorPanelOption,
   EditorTotals,
   EditorTrend,
   EditorWidgetType,
 } from "@/lib/page-editor/model";
-import {
-  type DataModelDeps,
-  datasetsOf,
-  listDataModels,
-  type ModelDatasetRow,
-  publishedDataModels,
-} from "./data-models";
+import { modelFields, modelJoins, modelTables } from "@/lib/page-editor/model-fields";
+import { keptColumns } from "./data-access";
+import { type DataModelDeps, datasetsOf, listDataModels, publishedDataModels } from "./data-models";
 import { type DatasetDeps, listDatasets, MAX_LIST_LIMIT } from "./datasets";
 
 /**
@@ -116,6 +98,36 @@ function askedBy(version: WidgetVersion, schema: unknown) {
       return [{ ...option, label, valueLabels: version.valueLabels[path] ?? {} }];
     });
   return { compare: read(version.askOnAdd?.compare), trend: read(version.askOnAdd?.trend) };
+}
+
+/**
+ * What goes by place with the fields of a slot (ADR 0388): what the slot says and, in the one that is
+ * configured field by field, what the panel already said of it.
+ */
+function alongsideOf(
+  version: WidgetVersion,
+  schema: unknown,
+  name: string,
+): EditorAlongside | null {
+  const declared = version.data?.slots[name]?.alongside;
+  const lists = version.panel === undefined ? [] : seriesLists(version.panel);
+  const series = lists.find(({ slot }) => slot === name);
+  if (declared === undefined && series === undefined) return null;
+  const all = (...lists: (readonly string[] | undefined)[]) => [
+    ...new Set(lists.flatMap((one) => one ?? [])),
+  ];
+  return {
+    slots: all(declared?.slots, series?.paired),
+    options: all(declared?.options, series?.options).map((option) => {
+      const control = panelControl(schema, option);
+      if (control?.kind === "values") return { option, empty: control.item.fallback };
+      const properties = isRecord(schema) && isRecord(schema.properties) ? schema.properties : {};
+      const node = properties[option];
+      return isRecord(node) && node.default !== undefined ? { option, empty: {} } : { option };
+    }),
+    // What names one by its place counts those of every list: one that goes moves the next ones.
+    places: all(declared?.places, ...(series === undefined ? [] : lists.map((one) => one.places))),
+  };
 }
 
 /** The panel a type declares, with the control and the names of each option (ADR 0329). */
@@ -209,13 +221,17 @@ export function editorWidgetTypes(registry: WidgetRegistry): EditorWidgetType[] 
         name: manifest.name,
         description: manifest.description,
         category: manifest.category,
+        icon: manifest.icon,
         areas: version.areas?.kind === "fixed" ? Object.keys(version.areas.names) : null,
         data:
           data === null
             ? null
             : {
                 required: data.required,
-                slots: Object.entries(data.slots).map(([name, slot]) => ({ name, ...slot })),
+                slots: Object.entries(data.slots).map(([name, { alongside: _, ...slot }]) => {
+                  const alongside = alongsideOf(version, optionSchema, name);
+                  return { name, ...slot, ...(alongside === null ? {} : { alongside }) };
+                }),
                 // What belongs to a model is a single result and always carries some metric.
                 model:
                   Object.values(data.extra).every((extra) => !extra.required) &&
@@ -237,7 +253,11 @@ export function editorWidgetTypes(registry: WidgetRegistry): EditorWidgetType[] 
         },
         writes: version.events.change?.value ?? [],
         panel: panelOf(version, optionSchema),
+        events: Object.fromEntries(
+          Object.entries(version.events).map(([name, { point }]) => [name, { point }]),
+        ),
         clears: version.events.clear !== undefined,
+        ...(version.starts === undefined ? {} : { starts: version.starts }),
         optionSchema,
       },
     ];
@@ -252,26 +272,29 @@ export function pageJsonSchema(): unknown {
 
 /**
  * The published datasets of the workspace the person can read, with the columns and parameters of
- * their published version: what a page can use. Without `query.edit` the list goes empty.
+ * their published version: what a page can use. Without `query.use` the list goes empty.
  */
 export async function editorDatasets(
   deps: Pick<DatasetDeps, "db" | "registry">,
   actor: Actor,
   workspaceId: string,
 ): Promise<EditorDataset[]> {
-  if (!can(actor, "query.edit", { type: "query", workspaceId })) return [];
+  if (!can(actor, "query.use", { type: "query", workspaceId })) return [];
   const found = await listDatasets(deps, actor, workspaceId, { limit: MAX_LIST_LIMIT });
   const published = found.flatMap((d) => (d.published ? [{ ...d, version: d.published.id }] : []));
   if (published.length === 0) return [];
-  const rows = await deps.db
-    .select({ id: datasetVersion.id, definition: datasetVersion.definition })
-    .from(datasetVersion)
-    .where(
-      inArray(
-        datasetVersion.id,
-        published.map((d) => d.version),
+  const [rows, kept] = await Promise.all([
+    deps.db
+      .select({ id: datasetVersion.id, definition: datasetVersion.definition })
+      .from(datasetVersion)
+      .where(
+        inArray(
+          datasetVersion.id,
+          published.map((d) => d.version),
+        ),
       ),
-    );
+    keptColumns(deps.db, workspaceId),
+  ]);
   const definitions = new Map(rows.map((r) => [r.id, r.definition]));
   return published.flatMap((d) => {
     const raw = definitions.get(d.version);
@@ -282,7 +305,7 @@ export async function editorDatasets(
         id: d.id,
         name: d.name,
         columns: definition.columns.map(
-          ({ name, type, label, role, format, decimals, unit, dateUnit }) => ({
+          ({ name, type, label, role, format, decimals, currency, unit, dateUnit }) => ({
             name,
             type,
             label,
@@ -290,9 +313,19 @@ export async function editorDatasets(
             format,
             decimals,
             unit,
+            ...(currency ? { currency } : {}),
             ...(dateUnit ? { dateUnit } : {}),
+            ...(kept(d.id, name) ? { hidden: true } : {}),
           }),
         ),
+        source:
+          d.connectionName === null || d.connectorId === null
+            ? null
+            : {
+                name: d.connectionName,
+                connector: d.connectorId,
+                family: deps.registry?.get(d.connectorId)?.manifest.family ?? null,
+              },
         parameters: definition.parameters.map((p) => ({
           name: p.name,
           type: p.type,
@@ -309,123 +342,8 @@ export async function editorDatasets(
   });
 }
 
-/** The usual levels the engine knows how to cut: by hour, not yet. */
-const PERIOD_LEVELS: readonly EditorModelLevel[] = GRANULARITIES.filter(
-  (level) => level !== "hour",
-).map((name) => ({ name, label: null, type: "date" }));
-
 /**
- * For one metric, the dimensions that reach all the tables it computes over, each with the dataset
- * columns it is there: a dimension is one column, and the common date, the date of each table.
- */
-function cutsOf(model: DataModel): (measure: string) => NonNullable<EditorModelField["cuts"]> {
-  const pathBetween = dataModelPaths(model);
-  const sourceOf = (table: string, column: string) => {
-    const datasetId = model.tables[table]?.datasetId;
-    return datasetId === undefined ? null : { datasetId: datasetId.toLowerCase(), column };
-  };
-  return (measure) => {
-    const tables = dataModelMeasureRowTables(model, measure) ?? [];
-    if (tables.length === 0) return {};
-    const cuts = Object.entries(model.dimensions).flatMap(([name, dimension]) => {
-      const reached = tables.every((from) => pathBetween(from, dimension.table).kind === "one");
-      const source = sourceOf(dimension.table, dimension.column);
-      return reached && source !== null ? [[name, [source]] as const] : [];
-    });
-    const { time } = model;
-    const dates = tables.map((table) => {
-      const found = model.tables[table];
-      const column = found === undefined || !("date" in found) ? undefined : found.date?.column;
-      return column === undefined ? null : sourceOf(table, column);
-    });
-    const dated = dates.flatMap((one) => (one === null ? [] : [one]));
-    return Object.fromEntries([
-      ...cuts,
-      ...(time !== undefined && dated.length === tables.length
-        ? [[time.dimension, dated] as const]
-        : []),
-    ]);
-  };
-}
-
-/**
- * The metrics and breakdowns of a model, as whoever builds a page chooses them: by their visible name,
- * with the common date before the other breakdowns. What points to a column its dataset no longer
- * brings is left out: it could not be drawn.
- */
-export function modelFields(
-  model: DataModel,
-  datasets: ReadonlyMap<string, ModelDatasetRow>,
-  order: Intl.Collator,
-): EditorModelField[] {
-  const byLabel = (a: EditorModelField, b: EditorModelField) =>
-    order.compare(a.label, b.label) || order.compare(a.name, b.name);
-  const columnType = (table: string, column: string): DatasetColumnType | null => {
-    const datasetId = model.tables[table]?.datasetId;
-    if (datasetId === undefined) return null;
-    const found = datasets.get(datasetId)?.published?.definition.columns;
-    return found?.find((one) => one.name === column)?.type ?? null;
-  };
-  // A widget does not yet say which period to compare with: the metrics that ask for it are not
-  // offered.
-  const offered = Object.entries(model.measures).filter(([name]) => !usesComparison(model, name));
-  const cutsFor = cutsOf(model);
-  const measures = offered.map(([name, measure]): EditorModelField => {
-    // Offers to choose a currency: an amount from a formula, or one whose currency changes per row.
-    const money = isFormulaMeasure(measure)
-      ? measure.format?.kind === "currency" || measure.value.currency?.kind === "column"
-      : measure.format?.kind === "currency" && measure.format.currency.kind === "column";
-    return {
-      name,
-      label: measure.label ?? name,
-      description: measure.description ?? null,
-      role: "measure",
-      type: "decimal",
-      levels: [],
-      levelRequired: false,
-      money,
-      cuts: cutsFor(name),
-    };
-  });
-  const { time } = model;
-  const dates: EditorModelField[] = [];
-  if (time !== undefined) {
-    const own = (time.calendar?.levels ?? []).flatMap((level): EditorModelLevel[] => {
-      const type = columnType(time.calendar?.table ?? "", level.column);
-      return type === null ? [] : [{ name: level.name, label: level.label ?? level.name, type }];
-    });
-    dates.push({
-      name: time.dimension,
-      label: time.label ?? time.dimension,
-      description: time.description ?? null,
-      role: "dimension",
-      type: "date",
-      levels: [...PERIOD_LEVELS, ...own],
-      levelRequired: true,
-      money: false,
-    });
-  }
-  const cuts = Object.entries(model.dimensions).flatMap(([name, dimension]): EditorModelField[] => {
-    const type = columnType(dimension.table, dimension.column);
-    if (type === null) return [];
-    return [
-      {
-        name,
-        label: dimension.label ?? name,
-        description: dimension.description ?? null,
-        role: "dimension",
-        type,
-        levels: dimension.date === undefined ? [] : PERIOD_LEVELS,
-        levelRequired: false,
-        money: false,
-      },
-    ];
-  });
-  return [...measures.sort(byLabel), ...dates, ...cuts.sort(byLabel)];
-}
-
-/**
- * The published models the person can put in a page: those they can edit and whose datasets they
+ * The published models the person can put in a page: those they can use and whose datasets they
  * can all read, which is what saving the page asks for (ADR 0246).
  */
 export async function editorModels(
@@ -433,7 +351,7 @@ export async function editorModels(
   actor: Actor,
   workspaceId: string,
 ): Promise<EditorModel[]> {
-  if (!can(actor, "query.edit", { type: "query", workspaceId })) return [];
+  if (!can(actor, "query.use", { type: "query", workspaceId })) return [];
   const listed = (await listDataModels(deps, actor, workspaceId)).filter(
     (one) => one.published !== null,
   );
@@ -447,25 +365,39 @@ export async function editorModels(
     const model = published.get(id);
     if (!model) return [];
     const reads = dataModelDatasetIds(model).every((dataset) =>
-      can(actor, "query.edit", { type: "query", workspaceId, id: dataset }),
+      can(actor, "query.use", { type: "query", workspaceId, id: dataset }),
     );
     return reads ? [{ id, name, model }] : [];
   });
   if (readable.length === 0) return [];
-  const datasets = await datasetsOf(
-    deps.db,
-    workspaceId,
-    readable.flatMap(({ model }) => dataModelDatasetIds(model)),
-  );
+  const [datasets, kept] = await Promise.all([
+    datasetsOf(
+      deps.db,
+      workspaceId,
+      readable.flatMap(({ model }) => dataModelDatasetIds(model)),
+    ),
+    keptColumns(deps.db, workspaceId),
+  ]);
   const [settings] = await deps.db
     .select({ currency: workspace.currency, locale: workspace.locale })
     .from(workspace)
     .where(eq(workspace.id, workspaceId));
   const order = new Intl.Collator(settings?.locale);
+  const columns = new Map(
+    [...datasets].map(([id, one]) => [id, one.published?.definition.columns ?? []]),
+  );
   return readable.map(({ id, name, model }) => ({
     id,
     name,
-    fields: modelFields(model, datasets, order),
+    fields: modelFields(model, columns, order).map((field) =>
+      (field.columns ?? []).some(({ table, column }) =>
+        kept(model.tables[table]?.datasetId ?? "", column),
+      )
+        ? { ...field, hidden: true }
+        : field,
+    ),
+    tables: modelTables(model),
+    joins: modelJoins(model),
     currencies:
       model.rates === undefined
         ? []

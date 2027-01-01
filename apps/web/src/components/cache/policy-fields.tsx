@@ -12,14 +12,14 @@ import {
 } from "@/lib/cache-api";
 import { POLICY_KINDS, type PolicyFormState, type PolicyKind } from "@/lib/cache-policy-form";
 
-/** "holds 15 minutes", "no cache"…: a policy said in words. */
+/** "every 15 minutes", "live"…: a policy said in words. */
 export function usePolicySummary(): (policy: CachePolicyDto) => string {
   const t = useTranslations("datasets.cache.policy");
   return (policy) => {
     switch (policy.kind) {
       case "duration": {
         const { amount, unit } = splitDuration(policy.seconds);
-        return t("summary.duration", { amount, unit: t(`units.${unit}`) });
+        return t(`summary.every.${unit}`, { amount });
       }
       case "daily_at":
         return t("summary.daily_at", { time: policy.time });

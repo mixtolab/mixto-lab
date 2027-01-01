@@ -3,6 +3,7 @@ import { FLOWS_TICK_SECRET } from "./env";
 import { expect, test } from "./fixtures";
 import { borrarFuente, conectarFuente, crearFuente } from "./fuente";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
+import { openPanel, wayTo } from "./table";
 
 /**
  * The result cache end to end (task 10 of F1, ADR 0041), through the built app's API and from the
@@ -104,13 +105,15 @@ test("la política se elige por la ruta y por la pantalla, y lo guardado se entr
   expect(mala.status()).toBe(400);
   expect((await correr()).origin).toBe("cache");
 
-  // From the screen: the Cache tab says which applies and lets another be chosen.
+  // From the screen: how it is read says which applies and lets another be chosen.
   await page.goto(`/w/${ESPACIO.direccion}/datasets/${dataset}`);
-  await page.getByRole("tab", { name: "Caché" }).click();
-  await expect(page.getByText("vale 10 minutos")).toBeVisible();
-  await page.getByLabel("Política de este dataset").selectOption("manual");
-  await page.getByRole("button", { name: "Guardar política" }).click();
-  await expect(page.getByText("Política guardada.")).toBeVisible();
+  const reading = await openPanel(page, "reading");
+  await expect(reading.getByText("cada 10 minutos")).toBeVisible();
+  await reading.getByLabel("Se lee de nuevo").selectOption("manual");
+  await reading.getByRole("button", { name: "Guardar cada cuánto" }).click();
+  await expect(reading.getByText("Guardado.")).toBeVisible();
+  // The line over the rows says it too.
+  await expect(wayTo(page, "reading")).toHaveText("solo a pedido");
   const manual = await page.request.get(`${API}/datasets/${dataset}/cache`);
   expect(await manual.json()).toMatchObject({ own: { kind: "manual" } });
   // With the manual policy what is saved does not expire by time: it comes from the cache and
@@ -163,11 +166,11 @@ test("invalidar a mano por la pantalla y por la API, y precalentar por la cola, 
   expect((await correr()).origin).toBe("source");
   expect((await correr()).origin).toBe("cache");
 
-  // From the Cache tab: invalidate this dataset. The next query goes back to the source.
+  // From how it is read: forget what is kept of this table. The next query goes back to the source.
   await page.goto(`/w/${ESPACIO.direccion}/datasets/${dataset}`);
-  await page.getByRole("tab", { name: "Caché" }).click();
-  await page.getByRole("button", { name: "Invalidar la caché de este dataset" }).click();
-  await expect(page.getByText("Caché invalidada.")).toBeVisible();
+  await openPanel(page, "reading");
+  await page.getByRole("button", { name: "Olvidar lo guardado" }).click();
+  await expect(page.getByText("Se olvidó lo guardado.")).toBeVisible();
   expect((await correr()).origin).toBe("source");
   expect((await correr()).origin).toBe("cache");
 
@@ -187,10 +190,11 @@ test("invalidar a mano por la pantalla y por la API, y precalentar por la cola, 
   // Prewarming: turned on from the screen, the queue recalculates what was invalidated and the next
   // reader receives it from the cache without touching the source.
   await page.reload();
-  await page.getByRole("tab", { name: "Caché" }).click();
-  await page.getByLabel("Precalentar este dataset").click();
-  await expect(page.getByText("Precalentado guardado.")).toBeVisible();
-  await expect(page.getByLabel("Precalentar este dataset")).toBeChecked();
+  await openPanel(page, "reading");
+  const ahead = page.getByLabel("Leerla apenas vence, sin esperar a que alguien la abra");
+  await ahead.click();
+  await expect(page.getByText("Guardado.")).toBeVisible();
+  await expect(ahead).toBeChecked();
   await page.request.post(`${API}/cache/invalidate`);
   expect((await tick()).status()).toBe(200);
   expect((await correr()).origin).toBe("cache");
@@ -200,5 +204,5 @@ test("invalidar a mano por la pantalla y por la API, y precalentar por la cola, 
   await page.goto(`/w/${ESPACIO.direccion}/settings/audit`);
   const filas = page.getByRole("paragraph");
   await expect(filas.filter({ hasText: /^Caché invalidada$/ })).toHaveCount(4);
-  await expect(filas.filter({ hasText: /^Precalentado de un dataset cambiado$/ })).toHaveCount(1);
+  await expect(filas.filter({ hasText: /^Precalentado de una tabla cambiado$/ })).toHaveCount(1);
 });

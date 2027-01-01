@@ -183,6 +183,26 @@ const CASES: readonly Case[] = [
     problems: [{ path: "/versions/1/askOnAdd/trend/1", reason: "unaskable_option" }],
   },
   {
+    rule: "unknown_start_option",
+    name: "a type that starts with an option it does not have (ADR 0369)",
+    definition: () =>
+      patchVersion(kpiCard, 1, { starts: { question: "figure", options: { logo: true } } }),
+    problems: [{ path: "/versions/1/starts/options/logo", reason: "unknown_start_option" }],
+  },
+  {
+    rule: "unknown_start_option",
+    name: "a type that starts with a value its option does not have (ADR 0369)",
+    definition: () =>
+      patchVersion(kpiCard, 1, { starts: { question: "figure", options: { format: "roman" } } }),
+    problems: [{ path: "/versions/1/starts/options/format", reason: "unknown_start_option" }],
+  },
+  {
+    rule: "unanswerable_start",
+    name: "a figure that says it answers how something goes over time (ADR 0369)",
+    definition: () => patchVersion(kpiCard, 1, { starts: { question: "over_time" } }),
+    problems: [{ path: "/versions/1/starts/question", reason: "unanswerable_start" }],
+  },
+  {
     rule: "unknown_frame_option",
     name: "a card that goes by an option that does not exist (ADR 0311)",
     definition: () => patchVersion(kpiCard, 1, { plainWhen: { option: "logo", is: "x" } }),
@@ -194,6 +214,28 @@ const CASES: readonly Case[] = [
     definition: () => patchVersion(kpiCard, 1, { panel: panelOf("format", "goal", "logo") }),
     problems: [{ path: "/versions/1/panel/sections/0/options/2", reason: "bad_panel" }],
   },
+  ...(
+    [
+      ["its own slot", "slots", "value"],
+      ["a slot that does not exist", "slots", "goal"],
+      ["an option that is not a list", "options", "format"],
+      ["a place that does not exist", "places", "marks.*.at"],
+    ] as const
+  ).map(
+    ([name, key, one]): Case => ({
+      rule: "bad_alongside",
+      name: `what goes with the fields of a slot names ${name} (ADR 0388)`,
+      definition: () => {
+        const data = kpiCard.versions[1]?.data;
+        if (!data?.slots.value) throw new Error("kpi-card has a value slot");
+        const value = { ...data.slots.value, alongside: { [key]: [one] } };
+        return patchVersion(kpiCard, 1, { data: { ...data, slots: { ...data.slots, value } } });
+      },
+      problems: [
+        { path: `/versions/1/data/slots/value/alongside/${key}/0`, reason: "bad_alongside" },
+      ],
+    }),
+  ),
   {
     rule: "option_out_of_panel",
     name: "an option nobody would find on screen (ADR 0329)",

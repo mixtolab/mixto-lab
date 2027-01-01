@@ -4,13 +4,16 @@
  * results are joined by the cut columns, ordered and cut.
  */
 import type { CommonType, CommonValue } from "@mixto/connectors";
-import { AppError } from "@mixto/core";
+import { AppError, isAppError } from "@mixto/core";
 import {
   type DataModelAnswer,
   type DataModelAnswerColumn,
   type DataModelNotice,
   isFormulaMeasure,
+  ownDateKey,
+  readsOwnDate,
   usesComparison,
+  validateDataModelQuestion,
 } from "@mixto/core/data-model";
 import {
   type FormulaNode,
@@ -409,6 +412,7 @@ function measureColumns(
       name,
       role: "measure",
       type,
+      ...(asked?.kind === "aggregate" ? ownLabel(prepared, name) : {}),
       // An amount is known to be one by its currency, also when the model did not say its format.
       ...(shown === null ? shape : { ...shape, format: "currency" as const }),
       ...(shown === null ? {} : { currency: shown }),
@@ -484,6 +488,20 @@ function dimensionShape(
     ...(column.currency === null ? {} : { currency: column.currency }),
     ...(column.unit === null ? {} : { unit: column.unit }),
   };
+}
+
+/**
+ * What the dataset calls a column the question brings: the model has no name for it (ADR 0368). That
+ * of one that is not seen is not told, as its format is not.
+ */
+function ownLabel({ question, tables, classOf }: Prepared, name: string): { label?: string } {
+  const own = Object.hasOwn(question.columns, name) ? question.columns[name] : undefined;
+  // How many rows there are and a formula are of no column, and what the person wrote goes first.
+  if (own === undefined || own.kind === "rows" || own.kind === "formula") return {};
+  if (own.label !== undefined) return {};
+  if (classOf(own.table, own.column) !== "normal") return {};
+  const label = tables.get(own.table)?.columns.get(own.column)?.label ?? null;
+  return label === null ? {} : { label };
 }
 
 const NUMBERS: ReadonlySet<CommonType> = new Set(["integer", "decimal", "float"]);
@@ -784,8 +802,11 @@ function* tablesOf({ model }: Prepared, { fact, plans, restrictions }: Group): I
   if (model.rates !== undefined && plans.some((one) => one.converts)) yield model.rates.table;
 }
 
-async function answer(input: ModelEngineInput): Promise<DataModelAnswer> {
-  let engine = await Engine.open(prepare(input));
+async function answer(
+  input: ModelEngineInput,
+  moments: ReadonlySet<string>,
+): Promise<DataModelAnswer> {
+  let engine = await Engine.open(prepare(input, moments));
   for (;;) {
     try {
       return await answerIn(engine);
@@ -941,6 +962,7 @@ async function answerIn(engine: Engine): Promise<DataModelAnswer> {
       name: dimension,
       role: "dimension",
       type: types[i] ?? "text",
+      ...ownLabel(prepared, dimension),
       ...(level === undefined ? {} : { level }),
       ...(masked[i] === true ? { masked: true as const } : {}),
       // A date cut by a level is no longer the column.
@@ -1009,14 +1031,33 @@ function formulaNotices(name: string, parts: readonly DataModelNotice[]): DataMo
   return [...found.values()].map(({ notice }) => notice);
 }
 
+/**
+ * A date the question brings and the model does not declare is read as the clock of the business until
+ * its values say they are moments (ADR 0368): then it is noted, and the question starts again.
+ */
+function learnMoment(input: ModelEngineInput, error: unknown, moments: Set<string>): boolean {
+  if (!isAppError(error) || error.details.reason !== "date_type_mismatch") return false;
+  const { table, column } = error.details;
+  if (typeof table !== "string" || typeof column !== "string") return false;
+  const read = validateDataModelQuestion(input.question, input.model);
+  const key = ownDateKey({ table, column });
+  if (!read.ok || moments.has(key)) return false;
+  if (!readsOwnDate(input.model, read.question.columns, { table, column })) return false;
+  moments.add(key);
+  return true;
+}
+
 /** Answers a question to a model. The errors are `AppError` with a stable `details.reason`. */
 export async function answerModelQuestion(input: ModelEngineInput): Promise<DataModelAnswer> {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  const moments = new Set<string>();
+  for (let attempt = 0; attempt < 2; ) {
     try {
-      return await answer(input);
+      return await answer(input, moments);
     } catch (error) {
+      if (learnMoment(input, error, moments)) continue;
       // The data changed while being calculated: it is calculated again, whole.
       if (!(error instanceof StaleRange)) throw error;
+      attempt += 1;
     }
   }
   throw new AppError("conflict", "The data changed while the question was being answered", {

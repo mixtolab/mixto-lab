@@ -19,33 +19,11 @@ import {
   readCatalogSummary,
   SEARCH_DEBOUNCE_MS,
 } from "@/lib/catalog-client";
-import type { ApiProblem } from "@/lib/connector-form";
-import type { SourceHelp } from "@/lib/source-help";
 import { useAppFormat } from "@/lib/use-format";
 import { SourceHelpBlock } from "./source-help";
-import { useSourceErrorText } from "./test-result";
+import { type CatalogFailure, useCatalogProblem } from "./use-catalog-problem";
 
 type Item = CatalogPageView["resources"][number];
-type ErrorKey = "forbidden" | "notFound" | "unexpected" | "noCatalog" | "timeout";
-
-/** Which error key a problem of the API shows. Source failures go apart. */
-function errorKeyOf(problem: ApiProblem): ErrorKey | null {
-  switch (problem.kind) {
-    case "forbidden":
-      return "forbidden";
-    case "not_found":
-      return "notFound";
-    case "no_catalog":
-      return "noCatalog";
-    case "source":
-      return problem.errorClass === "timeout" ? "timeout" : null;
-    default:
-      return "unexpected";
-  }
-}
-
-/** What did not go well: a text of the app, or what to do according to the connector. */
-type Failure = string | SourceHelp;
 
 type ColumnsState =
   | { status: "loading" }
@@ -60,7 +38,6 @@ type ColumnsState =
 export function CatalogExplorer({ slug, connectionId }: { slug: string; connectionId: string }) {
   const t = useTranslations("connections.catalog");
   const format = useAppFormat();
-  const sourceError = useSourceErrorText();
   const searchId = useId();
   const groupId = useId();
 
@@ -74,19 +51,14 @@ export function CatalogExplorer({ slug, connectionId }: { slug: string; connecti
   const [loading, setLoading] = useState(true);
   const [more, setMore] = useState(false);
   const [reading, setReading] = useState(false);
-  const [failure, setFailure] = useState<Failure | null>(null);
+  const [failure, setFailure] = useState<CatalogFailure | null>(null);
   const [open, setOpen] = useState<ReadonlyMap<string, ColumnsState>>(new Map());
   const abort = useRef<AbortController | null>(null);
   const generation = useRef(0);
   const urlBase = useRef({ slug, connectionId });
   urlBase.current = { slug, connectionId };
 
-  const explain = (problem: ApiProblem): Failure => {
-    if (problem.kind === "source" && problem.help) return problem.help;
-    const key = errorKeyOf(problem);
-    if (key) return t(`errors.${key}`);
-    return problem.kind === "source" ? sourceError(problem.errorClass) : t("errors.unexpected");
-  };
+  const explain = useCatalogProblem();
   // `load` does not change between painted screens: what it needs to write goes through here.
   const words = useRef({ explain, unexpected: t("errors.unexpected") });
   words.current = { explain, unexpected: t("errors.unexpected") };

@@ -2,7 +2,15 @@ import { FORMULA_FUNCTIONS, isSignFunction, parseFormula } from "@mixto/core/for
 import { describe, expect, it } from "vitest";
 import en from "../../../messages/en.json";
 import es from "../../../messages/es.json";
-import { callAt, type FormulaName, piecesOf, problemOf, suggestionsAt } from "./assist";
+import {
+  asksAt,
+  callAt,
+  type FormulaName,
+  piecesOf,
+  placementOf,
+  problemOf,
+  suggestionsAt,
+} from "./assist";
 
 const NAMES: readonly FormulaName[] = [
   { insert: "[venta]", label: "Venta neta", kind: "measure" },
@@ -117,6 +125,43 @@ describe("la función donde está el cursor", () => {
   it("fuera de toda función, ninguna; un paréntesis solo no es función", () => {
     expect(callAt("[a] + (1 + 2", 10)).toBeNull();
     expect(callAt("[a] + 1", 7)).toBeNull();
+  });
+});
+
+describe("lo que se pide en cada lugar", () => {
+  it("una cifra, salvo donde se resume una columna, va una tabla o se separa", () => {
+    const at = (text: string) => asksAt(text, text.length);
+    expect(at("")).toBe("figure");
+    expect(at("1 + ")).toBe("figure");
+    expect(at("SUM(")).toBe("row");
+    expect(at("SUM(IF([a] > 1, ")).toBe("row");
+    expect(at("SUM([a]) / ")).toBe("figure");
+    expect(at("ROUND(")).toBe("figure");
+    expect(at("COUNTROWS(")).toBe("table");
+    expect(at("COUNTROWS([t], ")).toBe("row");
+    expect(at("TOTAL(")).toBe("figure");
+    expect(at("TOTAL([m], ")).toBe("cut");
+  });
+
+  it("tocar otro nombre seguido cambia el que se acaba de tocar", () => {
+    const name: FormulaName = {
+      insert: "[Lluvia]",
+      label: "Lluvia",
+      kind: "column",
+      as: { figure: "SUM([Lluvia])" },
+    };
+    expect(placementOf("", [0, 0], name, null)).toEqual({
+      from: 0,
+      to: 0,
+      insert: "SUM([Lluvia])",
+    });
+    expect(placementOf("[Venta]", [7, 7], name, [0, 7])).toMatchObject({ from: 0, to: 7 });
+    expect(placementOf("[Venta] / ", [10, 10], name, null)).toMatchObject({ from: 10, to: 10 });
+    expect(placementOf("SUM([Viento])", [4, 12], name, null)).toEqual({
+      from: 4,
+      to: 12,
+      insert: "[Lluvia]",
+    });
   });
 });
 

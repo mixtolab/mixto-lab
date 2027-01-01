@@ -84,7 +84,7 @@ export function VersionsPanel({
             return (
               <li
                 key={version.id}
-                className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-2 p-3 @lg:flex-row @lg:items-center @lg:justify-between"
               >
                 <div className="flex flex-col gap-1">
                   <p className="flex flex-wrap items-center gap-2 text-body font-emphasis">

@@ -5,6 +5,7 @@ import { ADMIN_DATABASE_URL } from "./env";
 import { expect, test } from "./fixtures";
 import { borrarFuente, conectarFuente, crearFuente } from "./fuente";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
+import { showQuery } from "./table";
 
 /**
  * Canceling and running in the background from the dataset editor (task 11 of F1). The dataset is
@@ -73,6 +74,7 @@ test("el editor ejecuta en segundo plano y muestra el resultado", async ({ page 
     `select c.id, e.espera from ${FUENTE.nombre}.cifras c cross join (select pg_sleep(1)::text as espera) e order by c.id`,
   );
   await page.goto(`${API.replace("/api", "")}/datasets/${id}`);
+  await showQuery(page);
   await page.getByRole("button", { name: "Ejecutar en segundo plano" }).click();
   await expect(page.getByRole("button", { name: "Ejecutando en segundo plano…" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Cancelar" })).toBeVisible();
@@ -80,7 +82,6 @@ test("el editor ejecuta en segundo plano y muestra el resultado", async ({ page 
   await expect(page.getByRole("button", { name: "Ejecutar en segundo plano" })).toBeVisible({
     timeout: 30_000,
   });
-  await expect(page.getByRole("tab", { name: "Resultados", selected: true })).toBeVisible();
   await expect(page.getByRole("cell", { name: "5", exact: true })).toBeVisible();
 });
 
@@ -91,6 +92,14 @@ test("el botón cancelar corta la consulta en la fuente, directa o en segundo pl
   const directa = "marca_editor_directa";
   const id = await datasetConConsulta(page, `select pg_sleep(60), '${directa}' as marca`);
   await page.goto(`${API.replace("/api", "")}/datasets/${id}`);
+  await showQuery(page);
+
+  // Opening the table already reads it, as any other that costs nothing to look at: it is stopped
+  // like the ones that are asked for, and leaves the source free.
+  await hasta(async () => (await activas(directa)) === 1);
+  await page.getByRole("button", { name: "Cancelar" }).click();
+  await expect(page.getByText("La lectura se detuvo.")).toBeVisible();
+  await hasta(async () => (await activas(directa)) === 0, 8000);
 
   await page.getByRole("button", { name: "Ejecutar", exact: true }).click();
   await hasta(async () => (await activas(directa)) === 1);
@@ -103,7 +112,7 @@ test("el botón cancelar corta la consulta en la fuente, directa o en segundo pl
   await page.getByRole("textbox", { name: "Texto de la consulta" }).click();
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.insertText(`select pg_sleep(60), '${larga}' as marca`);
-  await page.getByRole("button", { name: "Guardar borrador" }).click();
+  await page.getByRole("button", { name: "Guardar", exact: true }).click();
   await expect(page.getByText("Borrador guardado.", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Ejecutar en segundo plano" }).click();
   await hasta(async () => (await activas(larga)) === 1);
@@ -116,5 +125,5 @@ test("el botón cancelar corta la consulta en la fuente, directa o en segundo pl
       await db.execute<{ status: string }>(sql`select status from query_run order by created_at`)
     ).rows.map((row) => row.status),
   );
-  expect(estados).toEqual(["cancelled", "cancelled"]);
+  expect(estados).toEqual(["cancelled", "cancelled", "cancelled"]);
 });

@@ -13,6 +13,11 @@ import {
   cacheSettingsDto,
 } from "./cache-api";
 import {
+  type DatasetProfile,
+  type DatasetProfileInput,
+  datasetProfileDto,
+} from "./column-profile/profile";
+import {
   type ComparisonDto,
   chainDto,
   comparisonDto,
@@ -34,7 +39,9 @@ import {
   versionDetailDto,
   versionSummaryDto,
 } from "./dataset-api";
+import { type KeepInput, type KeptDto, keptDto } from "./dataset-table/looks-api";
 import { workspaceHref } from "./nav";
+import { type PublishImpactDto, publishImpactDto } from "./publish-impact";
 import {
   type EstimateDto,
   estimateDto,
@@ -418,6 +425,8 @@ export const ERROR_KEYS = [
   "abandoned",
   // The engine asks to confirm a large read before running (ADR 0090).
   "read_confirmation_required",
+  // A screen opened and nothing was kept of a source that charges for reading (ADR 0359).
+  "nothing_kept",
   // A source error, by its class, and the engine limits.
   "source_error",
   "source_configuration",
@@ -481,12 +490,23 @@ export interface DatasetClient {
     name: string;
     description: string | null;
     folder: string | null;
+    query?: string | undefined;
   }): Promise<ApiResult<DatasetSummaryDto>>;
+  /** Those with a text in their name, their description or their query. */
+  search(text: string, signal: AbortSignal): Promise<ApiResult<z.output<typeof datasetList>>>;
   load(datasetId: string): Promise<ApiResult<z.output<typeof editorDto>>>;
+  /** What each of its columns brings (ADR 0371). */
+  profile(
+    datasetId: string,
+    input: DatasetProfileInput,
+    signal?: AbortSignal,
+  ): Promise<ApiResult<DatasetProfile>>;
   saveDraft(
     datasetId: string,
     draft: { query: string; definition: DatasetDefinition; expectedRevision: number },
   ): Promise<ApiResult<DraftDto>>;
+  /** The query written to bring only the rows that are looked at (ADR 0392). It saves nothing. */
+  keepLooked(datasetId: string, input: KeepInput): Promise<ApiResult<KeptDto>>;
   saveVersion(
     datasetId: string,
     input: { note: string | null; publish: boolean; expectedRevision: number },
@@ -557,6 +577,8 @@ export interface DatasetClient {
   /** Invalidates what is saved of the dataset (ADR 0043). */
   invalidateCache(datasetId: string): Promise<ApiResult<CacheInvalidationDto>>;
   versions(datasetId: string): Promise<ApiResult<z.output<typeof versionsList>>>;
+  /** What publishing a version, or the draft without one, would stop working (ADR 0358). */
+  impact(datasetId: string, versionId?: string): Promise<ApiResult<PublishImpactDto>>;
   /** What uses the dataset (pages, agent). It serves to say what a schema change affects. */
   usages(datasetId: string): Promise<ApiResult<z.output<typeof usagesList>>>;
   /**
@@ -566,6 +588,7 @@ export interface DatasetClient {
   chain(datasetId: string): Promise<ApiResult<z.output<typeof chainDto>>>;
 }
 
+const datasetList = z.array(datasetSummaryDto);
 const versionsList = z.array(versionSummaryDto);
 const usagesList = z.array(usageDto);
 
@@ -575,9 +598,22 @@ export function createDatasetClient(slug: string, fetchImpl: Fetch = fetch): Dat
   return {
     create: (input) =>
       callJson(fetchImpl, `${base}/datasets`, datasetSummaryDto, { method: "POST", body: input }),
+    search: (text, signal) =>
+      callJson(fetchImpl, `${base}/datasets?search=${encodeURIComponent(text)}`, datasetList, {
+        method: "GET",
+        signal,
+      }),
     load: (id) => callJson(fetchImpl, dataset(id), editorDto, { method: "GET" }),
+    profile: (id, body, signal) =>
+      callJson(fetchImpl, `${dataset(id)}/profile`, datasetProfileDto, {
+        method: "POST",
+        body,
+        signal,
+      }),
     saveDraft: (id, body) =>
       callJson(fetchImpl, `${dataset(id)}/draft`, draftDto, { method: "PUT", body }),
+    keepLooked: (id, body) =>
+      callJson(fetchImpl, `${dataset(id)}/draft/keep`, keptDto, { method: "POST", body }),
     saveVersion: (id, body) =>
       callJson(fetchImpl, `${dataset(id)}/versions`, saveVersionDto, { method: "POST", body }),
     publish: (id, versionId) =>
@@ -716,6 +752,13 @@ export function createDatasetClient(slug: string, fetchImpl: Fetch = fetch): Dat
       }),
     versions: (id) =>
       callJson(fetchImpl, `${dataset(id)}/versions`, versionsList, { method: "GET" }),
+    impact: (id, versionId) =>
+      callJson(
+        fetchImpl,
+        `${dataset(id)}/impact${versionId === undefined ? "" : `?version=${encodeURIComponent(versionId)}`}`,
+        publishImpactDto,
+        { method: "GET" },
+      ),
     usages: (id) => callJson(fetchImpl, `${dataset(id)}/usages`, usagesList, { method: "GET" }),
     chain: (id) => callJson(fetchImpl, `${dataset(id)}/chain`, chainDto, { method: "GET" }),
   };

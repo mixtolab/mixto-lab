@@ -7,11 +7,9 @@
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { Check, Database, LayoutDashboard, Plug } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { isActive, type NavItem, workspaceHref } from "@/lib/nav";
+import { workspaceHref } from "@/lib/nav";
 import { AccountItem } from "./account-item";
-import { NAV_ICONS } from "./icons";
 import type { MenuTriggerProps } from "./lazy-menu";
 import { Initial, menuContent, menuItem, menuLabel, menuSeparator } from "./menu-parts";
 import { SignOutItem } from "./sign-out-item";
@@ -115,39 +113,6 @@ export function CreateMenuPanel({
                 <Link href={action.href}>
                   <Icon aria-hidden className="size-4" />
                   {t(action.id)}
-                </Link>
-              </Menu.Item>
-            );
-          })}
-        </Menu.Content>
-      </Menu.Portal>
-    </Menu.Root>
-  );
-}
-
-export interface SectionsMenuPanelProps {
-  items: readonly NavItem[];
-}
-
-/** The sections behind a place of the phone's bottom bar (ADR 0296). */
-export function SectionsMenuPanel({
-  items,
-  trigger,
-}: SectionsMenuPanelProps & { trigger: MenuTriggerProps }) {
-  const t = useTranslations("nav");
-  const pathname = usePathname();
-  return (
-    <Menu.Root defaultOpen>
-      <Menu.Trigger {...trigger} />
-      <Menu.Portal>
-        <Menu.Content align="end" side="top" sideOffset={6} className={menuContent}>
-          {items.map((item) => {
-            const Icon = NAV_ICONS[item.icon];
-            return (
-              <Menu.Item key={item.id} asChild className={menuItem}>
-                <Link href={item.href} aria-current={isActive(item, pathname) ? "page" : undefined}>
-                  <Icon aria-hidden className="size-4" />
-                  {t(item.label)}
                 </Link>
               </Menu.Item>
             );

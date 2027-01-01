@@ -149,6 +149,7 @@ const BY_HEIGHT = { option: "paint", is: ["auto", "more"] } as const;
  */
 const v2: WidgetVersion = {
   ...v1,
+  starts: { question: "crossed" as const },
   size: {
     phone: { min: { w: 12, h: 3 }, recommended: { w: 12, h: 5 } },
     tablet: { min: { w: 4, h: 3 }, recommended: { w: 12, h: 4 } },

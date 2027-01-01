@@ -113,6 +113,8 @@ export const BIGQUERY_MANIFEST = {
     // Without `parameterTypes`: each parameter travels with its type through the protocol
     // (`parameterType`), there is no need to write it in the placeholder.
     rowLimit: "limit",
+    // Without a collation of its own, a column compares its texts by their bytes.
+    writtenText: { exact: true },
   },
   // `read_only_session`: the source does not open read-only sessions, but it classifies each
   // statement before running it (the dry run says what it is) and the session rejects, without

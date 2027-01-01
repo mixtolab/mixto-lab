@@ -5,8 +5,8 @@
 
 import { createMemorySqlConnector, createSampleSource } from "@mixto/connectors/testing";
 import { type Actor, DATASET_COLUMN_TYPES, OWNER_ROLE, plainColumn, uuidv7 } from "@mixto/core";
-import { dataModelDocument, emptyDataModel } from "@mixto/core/data-model";
-import { connection, type Database } from "@mixto/db";
+import { type DataModel, dataModelDocument, emptyDataModel } from "@mixto/core/data-model";
+import { connection, type Database, datasetColumnClass } from "@mixto/db";
 import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import type { PanelValueControl } from "@mixto/widgets";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -21,6 +21,7 @@ import {
   type WidgetChoice,
 } from "@/lib/page-editor/insert-widget";
 import type { DocumentObject, EditorDataset, EditorWidgetType } from "@/lib/page-editor/model";
+import { modelFields, modelJoins, modelTables } from "@/lib/page-editor/model-fields";
 import {
   hasMeasure,
   initialModelChoice,
@@ -36,13 +37,7 @@ import {
   saveDataModelVersion,
 } from "./data-models";
 import { createDataset, type DatasetDeps, saveVersion } from "./datasets";
-import {
-  editorDatasets,
-  editorModels,
-  editorWidgetTypes,
-  modelFields,
-  pageJsonSchema,
-} from "./page-editor";
+import { editorDatasets, editorModels, editorWidgetTypes, pageJsonSchema } from "./page-editor";
 import { loadDraftPage, loadWrittenPage, openDraftData, openWrittenData } from "./page-viewer";
 import {
   createPage,
@@ -181,7 +176,27 @@ describe("la galería", () => {
     ]);
     // Whoever does not edit queries sees no dataset.
     expect(await editorDatasets(datasetDeps(), viewer, workspaceId)).toEqual([]);
+    expect(dataset.columns.some((column) => column.hidden)).toBe(false);
     expect(pageJsonSchema()).toMatchObject({ properties: { widgets: {} } });
+  });
+
+  it("names a column kept from everyone and offers it in no place of a chart", async () => {
+    const { types, dataset } = await editorContext();
+    await db
+      .insert(datasetColumnClass)
+      .values({ workspaceId, datasetId: dataset.id, columnName: "col_text", class: "hidden" });
+    await db
+      .insert(datasetColumnClass)
+      .values({ workspaceId, datasetId: dataset.id, columnName: "col_date", class: "sensitive" });
+    const [now] = await editorDatasets(datasetDeps(), owner, workspaceId);
+    if (!now) throw new Error("no dataset");
+    // The sensitive one does arrive, empty or not according to who looks.
+    expect(now.columns.filter((column) => column.hidden).map(({ name }) => name)).toEqual([
+      "col_text",
+    ]);
+    for (const slot of types.flatMap((type) => type.data?.slots ?? [])) {
+      expect(columnsFor(slot, now).map(({ name }) => name)).not.toContain("col_text");
+    }
   });
 
   it("offers whether a line is straight or curved in every type that draws one", () => {
@@ -664,6 +679,47 @@ describe("la galería con un modelo de datos", () => {
     expect(await editorModels(datasetDeps(), viewer, workspaceId)).toEqual([]);
   });
 
+  it("says of each field which column, formula and source it comes from", async () => {
+    const { model } = await modelContext();
+    const [dataset] = await editorDatasets(datasetDeps(), owner, workspaceId);
+    const from = (name: string) => {
+      const field = model.fields.find((one) => one.name === name);
+      return { calculation: field?.calculation, columns: field?.columns };
+    };
+    const at = (column: string) => ({ table: "movimientos", column });
+    expect(from("monto")).toEqual({
+      calculation: { kind: "aggregate", agg: "sum", ...at("col_decimal") },
+      columns: [at("col_decimal")],
+    });
+    expect(from("filas")).toEqual({
+      calculation: { kind: "aggregate", agg: "count_rows", table: "movimientos", column: null },
+      columns: [],
+    });
+    expect(from("texto")).toEqual({ calculation: undefined, columns: [at("col_text")] });
+    // The common date is, in each table, the column that table says is its date.
+    expect(from("fecha").columns).toEqual([at("col_date")]);
+    expect(model.tables).toEqual([
+      {
+        name: "movimientos",
+        label: null,
+        description: null,
+        datasetId: dataset?.id,
+        reaches: [],
+        date: "col_date",
+      },
+    ]);
+    expect(dataset?.source?.name).toMatch(/^Fuente /);
+    // What comes from a column kept from everyone is still named, and fits in no place.
+    await db.insert(datasetColumnClass).values({
+      workspaceId,
+      datasetId: dataset?.id ?? "",
+      columnName: "col_text",
+      class: "hidden",
+    });
+    const [now] = await editorModels(datasetDeps(), owner, workspaceId);
+    expect(now?.fields.filter((one) => one.hidden).map((one) => one.name)).toEqual(["texto"]);
+  });
+
   it("cada tipo que acepta un modelo se agrega y queda listo para publicar", async () => {
     const { types, model } = await modelContext();
     const capable = types.filter((type) => type.data?.model);
@@ -735,6 +791,69 @@ describe("un filtro sobre una pieza de un modelo", () => {
   });
 });
 
+describe("what a metric is made of", () => {
+  it("a formula comes as it is kept, with every column behind it, once", () => {
+    const table = (label?: string) => ({
+      datasetId: uuidv7(),
+      kind: "rows" as const,
+      ...(label === undefined ? {} : { label }),
+    });
+    const column = (name: string) => ({ kind: "column" as const, table: "loans", name });
+    const sum = (name: string) => ({ kind: "call" as const, fn: "sum", args: [column(name)] });
+    const late = {
+      kind: "formula" as const,
+      formula: {
+        kind: "call" as const,
+        fn: "divide",
+        args: [sum("late_days"), { kind: "measure" as const, name: "days" }],
+      },
+    };
+    const model: DataModel = {
+      ...emptyDataModel(),
+      tables: { loans: table("Loans of the month"), readers: table() },
+      relations: {
+        reader: {
+          from: "loans",
+          to: "readers",
+          on: [{ from: "reader_id", to: "id" }],
+          cardinality: "many_to_one",
+          default: true,
+        },
+      },
+      measures: {
+        days: { table: "loans", value: { kind: "aggregate", agg: "sum", column: "days" } },
+        readers: {
+          table: "loans",
+          value: {
+            kind: "aggregate",
+            agg: "count_distinct",
+            column: "id",
+            columnTable: "readers",
+          },
+        },
+        late: { value: late },
+      },
+    };
+    const fields = modelFields(model, new Map(), new Intl.Collator("en"));
+    const of = (name: string) => fields.find((one) => one.name === name);
+    // Whoever shows it writes it with the names people read.
+    expect(of("late")?.calculation).toEqual(late);
+    expect(of("late")?.columns).toEqual([
+      { table: "loans", column: "late_days" },
+      { table: "loans", column: "days" },
+    ]);
+    expect(of("readers")?.columns).toEqual([{ table: "readers", column: "id" }]);
+    expect(modelTables(model).map(({ name, label }) => [name, label])).toEqual([
+      ["loans", "Loans of the month"],
+      ["readers", null],
+    ]);
+    expect(modelJoins(model)).toEqual([
+      { table: "loans", column: "reader_id" },
+      { table: "readers", column: "id" },
+    ]);
+  });
+});
+
 describe("qué métricas ofrecen elegir moneda", () => {
   const formula = (currency?: "row") => ({
     value: {
@@ -761,6 +880,22 @@ describe("qué métricas ofrecen elegir moneda", () => {
       ["por_fila", true],
       ["sin_monto", false],
     ]);
+  });
+
+  it("offers the common date only if some table says which one is its date", () => {
+    const names = (table: Record<string, unknown>) =>
+      modelFields(
+        {
+          ...emptyDataModel(),
+          // The calendar stays when the date is removed from the only table that had one.
+          time: { dimension: "when", zone: "Etc/UTC", weekStart: 1, yearStartMonth: 1 },
+          tables: { readings: { datasetId: uuidv7(), kind: "rows", ...table } },
+        },
+        new Map(),
+        new Intl.Collator("es"),
+      ).map((f) => f.name);
+    expect(names({})).toEqual([]);
+    expect(names({ date: { column: "day", kind: "local", grain: "day" } })).toEqual(["when"]);
   });
 
   it("no ofrece una métrica que pide comparar, que un widget todavía no hace", () => {

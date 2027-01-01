@@ -654,6 +654,12 @@ It also declares a `dialect` in the manifest (the engine builds the query with i
 - `nestedSelects` (optional): how many `SELECT`s your source accepts inside one another, not
   counting the outermost, if it has a cap. It is compared with the finished query: one that exceeds
   it is rejected before it is sent, with the reason.
+- `writtenText` (optional): how a text is written inside a query that a person will read, which the app
+  writes when somebody keeps only some rows of a table
+  ([ADR 0392](../adr/0392-the-drawing-over-a-column-looks-at-its-rows.md)). `exact` says that a plain `=`
+  tells two texts apart letter by letter: do not declare it if your source, or the collation of a column,
+  merges capitals or accents. `prefix` is what goes before the quotes, such as the `N` of SQL Server. Without
+  it, the texts are compared with `grouping.exactText`.
 
 The session has `execute(query, parameters, limits)` instead of `read`.
 

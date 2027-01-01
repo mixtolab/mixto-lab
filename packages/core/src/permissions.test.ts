@@ -166,6 +166,36 @@ describe("cerrado por defecto", () => {
   });
 });
 
+describe("what one permission brings (ADR 0393)", () => {
+  const query = { type: "query", workspaceId: HOME } as const;
+  const custom = (permissions: RoleDefinition["permissions"]) =>
+    actorWith("own", [{ key: "own", permissions }]);
+
+  it("whoever changes the data can use it, and not the other way round", () => {
+    expect(can(custom(["query.edit"]), "query.use", query)).toBe(true);
+    expect(can(custom(["query.use"]), "query.edit", query)).toBe(false);
+  });
+
+  it("brings it only where it can be changed", () => {
+    const elsewhere = { type: "query", workspaceId: ELSEWHERE } as const;
+    expect(can(custom(["query.edit"]), "query.use", elsewhere)).toBe(false);
+  });
+
+  it("a role that brings it can be given by whoever has the one that brings it", () => {
+    const customRoles: RoleDefinition[] = [
+      { key: "own", permissions: ["member.manage", "query.edit"] },
+      { key: "uses", permissions: ["query.use"] },
+    ];
+    const given = assignableRoles(actorWith("own", customRoles), HOME, customRoles);
+    expect(given.map((one) => one.key)).toContain("uses");
+  });
+
+  it("a stored permission that this version does not know brings nothing", () => {
+    const actor = { ...actorWith("viewer"), permissions: ["toString", "query.every"] };
+    expect(can(actor as unknown as Actor, "query.use", query)).toBe(false);
+  });
+});
+
 describe("assertCan", () => {
   it("no hace nada cuando se puede", () => {
     expect(() => assertCan(actorWith("admin"), "audit.view", home)).not.toThrow();
@@ -415,14 +445,20 @@ describe("cambios de miembros", () => {
 describe("roles que se pueden entregar", () => {
   const keys = (roles: RoleDefinition[]) => roles.map((r) => r.key);
 
-  it("el propietario entrega los cuatro; el administrador, todos menos propietario", () => {
+  it("el propietario entrega los cinco; el administrador, todos menos propietario", () => {
     expect(keys(assignableRoles(actorWith("owner"), HOME))).toEqual([
       "owner",
       "admin",
       "editor",
+      "page_editor",
       "viewer",
     ]);
-    expect(keys(assignableRoles(actorWith("admin"), HOME))).toEqual(["admin", "editor", "viewer"]);
+    expect(keys(assignableRoles(actorWith("admin"), HOME))).toEqual([
+      "admin",
+      "editor",
+      "page_editor",
+      "viewer",
+    ]);
   });
 
   it("quien no administra miembros no entrega ninguno, ni nadie en otro espacio", () => {
@@ -439,6 +475,7 @@ describe("roles que se pueden entregar", () => {
     expect(keys(assignableRoles(actorWith("admin", customRoles), HOME, customRoles))).toEqual([
       "admin",
       "editor",
+      "page_editor",
       "viewer",
       "analyst",
     ]);

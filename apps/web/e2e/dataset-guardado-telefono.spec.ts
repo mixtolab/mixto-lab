@@ -33,7 +33,7 @@ test("se elige, se refresca y se lee sin que la página se ensanche", async ({ p
     expect(ancho).toBeLessThanOrEqual(ventana ?? 0);
   };
   await abrirGuardado(page, dataset);
-  await page.getByRole("radio", { name: /^Guardado/ }).check();
+  await page.getByRole("radio", { name: /^De una copia/ }).check();
   await cabe();
   const filas = page.getByLabel("Tope de filas");
   await filas.fill("0");

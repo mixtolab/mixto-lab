@@ -16,9 +16,10 @@ only the file of what you are going to verify. How to bring up and drive the app
 
 - [Sign-in and first run](sign-in.md): create the installation, sign in, sign out and recover the
   password.
+- [Data](data.md): the sources, the tables and the models in one place, searched and with their figures.
 - [Connections](connections.md): create, test, change and delete the connection to a source.
 - [Datasets and SQL editor](datasets.md): write a query, run it, save and publish.
-- [Data models](models.md): bring datasets together, join them, define metrics and publish.
+- [Data models](models.md): bring tables together on a map, join them, define measures and publish.
 - [People and permissions](members.md): invite, accept, change roles and see what cannot be done.
 - [Appearance and theme](appearance.md): the workspace theme and light or dark mode.
 - [Agents](agents.md): who can get in, how far each agent goes and what it did, how to connect one, and the analyst of the pages.
@@ -38,7 +39,7 @@ A `#` title, a paragraph and these four sections, in this order:
 3. `## How to drive it`: each action with its exact command and what should be seen.
 4. `## Pitfalls`.
 
-No implementation details. A text of the app is quoted with its language key (`@connections.new`),
+No implementation details. A text of the app is quoted with its language key (`@data.connect`),
 not copied, also when describing a menu or a button. What does not come from the app's keys (made-up
 data, or the label of a field a connector declares) is written out.
 

@@ -16,15 +16,17 @@ export type WorkspacePermission = {
  */
 export type NavPermission = Permission;
 
-export type NavIcon = "home" | "pages" | "connections" | "datasets" | "models" | "settings";
+export type NavIcon = "home" | "pages" | "data" | "settings";
 
 export interface NavSection {
-  id: "home" | "pages" | "connections" | "datasets" | "models" | "settings";
+  id: "home" | "pages" | "data" | "settings";
   /** Key of the text inside `nav.*` in the messages. */
-  label: "home" | "pages" | "connections" | "datasets" | "models" | "settings";
+  label: "home" | "pages" | "data" | "settings";
   icon: NavIcon;
   /** Path inside the workspace, without the `/w/[slug]` prefix. */
   path: string;
+  /** What is also of the section and has its own address. */
+  within?: readonly string[];
   /** One of these permissions is enough to see the section. Empty: every member sees it. */
   anyOf: readonly NavPermission[];
 }
@@ -34,22 +36,22 @@ export interface NavItem {
   label: NavSection["label"];
   icon: NavIcon;
   href: string;
-  /** Prefix that marks the section as active; home only matches exactly. */
-  match: { href: string; exact: boolean };
+  /** Prefixes that mark the section as active; home only matches exactly. */
+  match: { href: string; exact: boolean; within?: readonly string[] };
 }
 
 export const NAV_SECTIONS: readonly NavSection[] = [
   { id: "home", label: "home", icon: "home", path: "", anyOf: [] },
   { id: "pages", label: "pages", icon: "pages", path: "/pages", anyOf: ["page.view"] },
   {
-    id: "connections",
-    label: "connections",
-    icon: "connections",
-    path: "/connections",
-    anyOf: ["connection.manage"],
+    // The sources, the tables and the models in one place (ADR 0389).
+    id: "data",
+    label: "data",
+    icon: "data",
+    path: "/data",
+    within: ["/datasets", "/models", "/connections"],
+    anyOf: ["query.use", "connection.manage"],
   },
-  { id: "datasets", label: "datasets", icon: "datasets", path: "/datasets", anyOf: ["query.edit"] },
-  { id: "models", label: "models", icon: "models", path: "/models", anyOf: ["query.edit"] },
   {
     id: "settings",
     label: "settings",
@@ -90,15 +92,24 @@ export function buildNav(
         label: s.label,
         icon: s.icon,
         href,
-        match: { href, exact: s.path === "" },
+        match: {
+          href,
+          exact: s.path === "",
+          ...(s.within ? { within: s.within.map((path) => workspaceHref(slug, path)) } : {}),
+        },
       };
     });
 }
 
 export function isActive(item: NavItem, pathname: string): boolean {
-  const { href, exact } = item.match;
-  return exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
+  const { href, exact, within = [] } = item.match;
+  if (exact) return pathname === href;
+  return [href, ...within].some((one) => pathname === one || pathname.startsWith(`${one}/`));
 }
+
+/** Whether it is a screen where one builds, which takes the whole room: a page, a table or a model. */
+export const isWorkbench = (pathname: string): boolean =>
+  /^\/w\/[^/]+\/(pages|datasets|models)\/(?!new$)[^/]+$/.test(pathname);
 
 /** A section of Settings: of the person, who always has it, or of the workspace, by permission. */
 export interface SettingsSection {
@@ -162,31 +173,6 @@ export function settingsLinks(
       ),
     ),
   };
-}
-
-/** One place of the phone's bottom bar: a section, or the menu of the data ones. */
-export type PhoneEntry =
-  | { kind: "link"; item: NavItem }
-  | { kind: "menu"; id: "data"; items: NavItem[] };
-
-const PHONE_FIRST: readonly NavSection["id"][] = ["home", "pages"];
-const PHONE_DATA: readonly NavSection["id"][] = ["connections", "datasets", "models"];
-
-/**
- * The bottom bar holds at most four places (ADR 0296): home, pages, the data sections together and
- * Settings (ADR 0382). Sections the person may not see leave no place behind, and a data group of
- * one is just that section.
- */
-export function phoneNav(items: readonly NavItem[]): PhoneEntry[] {
-  const link = (item: NavItem): PhoneEntry => ({ kind: "link", item });
-  const first = items.filter((item) => PHONE_FIRST.includes(item.id));
-  const data = items.filter((item) => PHONE_DATA.includes(item.id));
-  const last = items.filter((item) => !first.includes(item) && !data.includes(item));
-  return [
-    ...first.map(link),
-    ...(data.length > 1 ? [{ kind: "menu", id: "data", items: data } as const] : data.map(link)),
-    ...last.map(link),
-  ];
 }
 
 /**

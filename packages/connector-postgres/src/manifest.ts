@@ -130,6 +130,9 @@ export const POSTGRES_MANIFEST = {
       time: "time",
     },
     rowLimit: "limit",
+    // A collation that takes different texts as equal has to be created on purpose, and given to the
+    // column: the ones the server comes with do not.
+    writtenText: { exact: true },
     // The text as the server writes it (that of a `char(n)` with its spaces) and compared by its
     // bytes, whatever collation the column has (ADR 0226).
     grouping: {

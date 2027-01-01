@@ -252,7 +252,7 @@ async function checkCalendarAlignment(
   workspaceId: string,
   alignment: CalendarAlignmentRule,
 ): Promise<void> {
-  assertCan(current, "query.edit", { type: "query", workspaceId, id: alignment.datasetId });
+  assertCan(current, "query.use", { type: "query", workspaceId, id: alignment.datasetId });
   const [row] = await db
     .select({ publishedVersionId: dataset.publishedVersionId })
     .from(dataset)

@@ -70,6 +70,10 @@ export const AUDIT_ACTIONS = [
   "data_model.open_tables_changed",
   "data_model.measure_verified",
   "data_model.measure_unverified",
+  // What whoever uses the data asks for (ADR 0393).
+  "data_request.created",
+  "data_request.answered",
+  "data_request.withdrawn",
   // Agent grants (F2b, task 2, ADR 0259).
   "agent_grant.created",
   "agent_grant.revoked",

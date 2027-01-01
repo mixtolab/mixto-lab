@@ -9,6 +9,7 @@ import { resetInstallation } from "./db";
 import { expect, type Page, test } from "./fixtures";
 import { conectarFuente, crearFuente } from "./fuente";
 import { completarPrimerArranque, ESPACIO } from "./helpers";
+import { openTool } from "./page-editor";
 
 test.use({ viewport: { width: 1280, height: 900 } });
 
@@ -134,6 +135,7 @@ async function add(
   title: string,
   choose: () => Promise<unknown> = async () => {},
 ) {
+  await openTool(page, es.pages.strip.newChart);
   await page
     .getByRole("button", { name: es.pages.gallery.add.replace("{name}", widget), exact: true })
     .click();
@@ -323,7 +325,7 @@ test("adding filters one after another does not load the editor again", async ({
     });
     await expect(cell(page, title)).toBeVisible();
   }
-  await expect(page.getByText(es.pages.editor.previewOf.replace("{number}", "3"))).toBeVisible();
+  await expect(page.getByText(es.pages.editor.savedState.replace("{number}", "3"))).toBeVisible();
   // An address written behind the router's back is what made it load everything again.
   expect(new URL(page.url()).search).toBe(search);
   expect(loaded).toEqual([]);

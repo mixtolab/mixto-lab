@@ -90,14 +90,13 @@ export default async function ConnectionPage({
       connectionId: id,
     }),
   );
-  const base = workspaceHref(ctx.workspace.slug, "/connections");
 
   const lastTest = detail.lastTest;
 
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
-        back={{ href: base, label: t("back") }}
+        back={{ href: workspaceHref(ctx.workspace.slug, "/data"), label: t("back") }}
         icon={<ConnectorIcon svg={manifest?.icon} />}
         title={detail.name}
         subtitle={
@@ -130,6 +129,7 @@ export default async function ConnectionPage({
                   <FilesPanel
                     slug={ctx.workspace.slug}
                     connectionId={detail.id}
+                    canQuery={ctx.allowed("query.edit")}
                     extensions={uploadForm.extensions}
                     fields={uploadForm.fields}
                     initial={overview}
@@ -141,6 +141,7 @@ export default async function ConnectionPage({
                   <ResourcesPanel
                     slug={ctx.workspace.slug}
                     connectionId={detail.id}
+                    canQuery={ctx.allowed("query.edit")}
                     fields={resourceForm.fields}
                     initial={resources}
                   />

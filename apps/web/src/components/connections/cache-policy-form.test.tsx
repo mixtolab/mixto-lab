@@ -24,38 +24,36 @@ const render = (locale: "es" | "en", initial: CacheSettingsDto = INITIAL) =>
     </NextIntlClientProvider>,
   );
 
-describe("la política por defecto de la conexión", () => {
-  it("dice qué es y cuál rige hoy, de dónde sale, en español", () => {
+describe("cada cuánto se vuelve a leer lo de una conexión", () => {
+  it("dice para qué vale y cada cuánto se lee hoy, y quién lo dice, en español", () => {
     const html = render("es");
-    expect(html).toContain("Política por defecto");
-    expect(html).toContain("que no eligieron su propia política");
-    expect(html).toContain("Rige hoy en esta conexión");
-    expect(html).toContain("sin caché");
-    expect(html).toContain("la de la instalación");
-    // Without its own policy the form starts from "use that of the installation".
-    expect(html).toContain(
-      '<option value="inherit" selected="">Usar la de la instalación</option>',
-    );
+    expect(html).toContain("Cada cuánto se vuelve a leer");
+    expect(html).toContain("que no dicen lo suyo");
+    expect(html).toContain("Rige hoy");
+    expect(html).toContain("en vivo");
+    expect(html).toContain("lo dice la instalación");
+    // Without its own the form starts from what the installation says.
+    expect(html).toContain('<option value="inherit" selected="">Como dice la instalación</option>');
   });
 
-  it("con política propia dice que es la de la conexión y parte de ella", () => {
+  it("con lo suyo dice que lo dice la conexión y parte de ahí", () => {
     const html = render("es", {
       own: { kind: "duration", seconds: 600 },
       installation: { kind: "none" },
       effective: { policy: { kind: "duration", seconds: 600 }, source: "connection" },
     });
-    expect(html).toContain("vale 10 minutos");
-    expect(html).toContain("la de esta conexión");
+    expect(html).toContain("cada 10 minutos");
+    expect(html).toContain("lo dice esta conexión");
     expect(html).toContain('<option value="duration" selected="">');
     expect(html).toContain('value="10"');
   });
 
   it("y en inglés", () => {
     const html = render("en");
-    expect(html).toContain("Default policy");
-    expect(html).toContain("did not choose their own policy");
-    expect(html).toContain("Applies today to this connection");
-    expect(html).toContain("the installation&#x27;s");
+    expect(html).toContain("How often it is read again");
+    expect(html).toContain("that do not say their own");
+    expect(html).toContain("Applies today");
+    expect(html).toContain("the installation says so");
   });
 
   it("no escribe ningún color: salen del tema", () => {

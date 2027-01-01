@@ -37,6 +37,8 @@ export type WidgetDataState =
       readonly kind: "error";
       readonly reason: DataFailure | DataErrorCause | DataShapeCause | "source" | "internal";
       readonly sourceClass: DataSourceClass | null;
+      /** With `missing_field`, which one, if whoever looks edits the page. */
+      readonly field?: string;
     }
   | { readonly kind: "forbidden" };
 
@@ -64,6 +66,7 @@ function fromPart(part: WidgetDataPart): WidgetDataState {
     kind: "error",
     reason: part.sourceClass ? "source" : (part.shapeCause ?? part.cause ?? "internal"),
     sourceClass: part.sourceClass ?? null,
+    ...(part.field === undefined ? {} : { field: part.field }),
   };
 }
 

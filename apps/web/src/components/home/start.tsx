@@ -65,9 +65,15 @@ export async function SourcesPanel({
 }
 
 const STEPS = [
-  { key: "connect", Icon: Plug, path: "/connections", tint: "text-chart-1" },
-  { key: "query", Icon: Table2, path: "/datasets", tint: "text-chart-2" },
-  { key: "page", Icon: LayoutDashboard, path: "/pages", tint: "text-chart-3" },
+  { key: "connect", Icon: Plug, begin: "/connections/new", review: "/data", tint: "text-chart-1" },
+  { key: "query", Icon: Table2, begin: "/data/bring", review: "/data", tint: "text-chart-2" },
+  {
+    key: "page",
+    Icon: LayoutDashboard,
+    begin: "/pages/new",
+    review: "/pages",
+    tint: "text-chart-3",
+  },
 ] as const;
 
 export type StepStates = Readonly<
@@ -82,7 +88,7 @@ export async function StepsPanel({ slug, states }: { slug: string; states: StepS
   return (
     <Panel title={t("stepsTitle")}>
       <ol className="flex flex-col">
-        {STEPS.map(({ key, Icon, path, tint }) => {
+        {STEPS.map(({ key, Icon, begin, review, tint }) => {
           const { allowed, done } = states[key];
           return (
             <li
@@ -102,7 +108,7 @@ export async function StepsPanel({ slug, states }: { slug: string; states: StepS
               </div>
               {allowed ? (
                 <Link
-                  href={workspaceHref(slug, done ? path : `${path}/new`)}
+                  href={workspaceHref(slug, done ? review : begin)}
                   className={key === next ? buttonPrimary : buttonSecondary}
                 >
                   {t(done ? `steps.${key}.review` : `steps.${key}.action`)}

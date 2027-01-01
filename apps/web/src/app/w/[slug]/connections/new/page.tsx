@@ -36,7 +36,7 @@ export default async function NewConnectionPage({
     definitions.find((d) => d.connectorId === asked) ??
     (asked === undefined && definitions.length === 1 ? definitions[0] : undefined);
 
-  const back = { href: base, label: t("back") };
+  const back = { href: workspaceHref(ctx.workspace.slug, "/data"), label: t("back") };
 
   if (definitions.length === 0) {
     return (

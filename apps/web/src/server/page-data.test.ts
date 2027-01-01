@@ -439,6 +439,44 @@ describe("una página con diez widgets sobre un dataset produce una consulta", (
   });
 });
 
+describe("what the editor proposes and nobody asked for (ADR 0369)", () => {
+  it("brings what is kept and does not read a source that charges for it, compared or not", async () => {
+    const sales = await newDataset(SAMPLE_PORT, 'select * from "tienda"."ventas"', true);
+    const { shape } = sum("sales");
+    const two = [
+      card("plain", "sales", sum("sales")),
+      card("compared", "sales", {
+        ...sum("sales"),
+        shape: {
+          measures: [...(shape?.measures ?? []), { name: "cuenta", agg: "count", field: "monto" }],
+        },
+        compare: { against: { kind: "measure", field: "cuenta" } },
+      }),
+    ];
+    const open = await openPage({ sales }, two);
+    const ask = async (unasked: boolean) => {
+      const provide = pageDataProvider(instance(db), ana, workspaceId, {
+        parallel: 6,
+        registerDenied: ignore,
+        runner,
+        unasked,
+      });
+      return new Map((await collect(provide(open))).map((part) => [part.widget, part]));
+    };
+    const waiting = await ask(true);
+    for (const { id } of two) {
+      expect(waiting.get(String(id))).toMatchObject({ status: "error", cause: "nothing_kept" });
+    }
+    expect(source.activity.queries).toBe(0);
+
+    // Somebody chooses one: from there on the proposals have something to draw, without reading more.
+    expect([...(await ask(false)).values()].map((part) => part.status)).toEqual(["ok", "ok"]);
+    expect(source.activity.queries).toBe(1);
+    expect(rowsOf((await ask(true)).get("plain"))).toEqual([["215.50"]]);
+    expect(source.activity.queries).toBe(1);
+  });
+});
+
 describe("un widget que falla no tira a los demás", () => {
   it("ni su dataset ni su forma", async () => {
     const ventas = await newDataset(SAMPLE_PORT, 'select * from "tienda"."ventas"', false);
@@ -466,17 +504,23 @@ describe("un widget que falla no tira a los demás", () => {
       expectedRevision: draft.revision,
     });
     await saveVersion({ db }, ana, { workspaceId, datasetId: cambia, publish: true });
-    const parts = await collect(
-      pageDataProvider(instance(db), ana, workspaceId, {
-        parallel: 6,
-        registerDenied: ignore,
-        runner,
-      })(open),
-    );
-    const byWidget = new Map(parts.map((p) => [p.widget, p]));
+    const read = async (naming: boolean) => {
+      const options = { parallel: 6, registerDenied: ignore, runner, naming };
+      const parts = await collect(pageDataProvider(instance(db), ana, workspaceId, options)(open));
+      return new Map(parts.map((p) => [p.widget, p]));
+    };
+    const byWidget = await read(false);
     expect(rowsOf(byWidget.get("bien"))).toEqual([["215.50"]]);
     expect(byWidget.get("fuente")).toMatchObject({ status: "error", code: "source_error" });
-    expect(byWidget.get("forma")).toMatchObject({ status: "error", code: "validation_failed" });
+    // Whoever looks at the page is told it cannot be drawn; whoever edits it, for lack of what.
+    const missing = {
+      widget: "forma",
+      status: "error",
+      code: "validation_failed",
+      cause: "missing_field",
+    };
+    expect(byWidget.get("forma")).toEqual(missing);
+    expect((await read(true)).get("forma")).toEqual({ ...missing, field: "monto" });
   });
 });
 

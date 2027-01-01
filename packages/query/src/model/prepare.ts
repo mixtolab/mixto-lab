@@ -18,6 +18,7 @@ import {
   dataModelDateKinds,
   type ModelFormulaKinds,
   validateDataModelQuestion,
+  withOwnColumns,
 } from "@mixto/core/data-model";
 import { openAccessGate } from "../access";
 import { modelError, questionError } from "./errors";
@@ -38,6 +39,7 @@ export interface PreparedTable {
 
 export interface Prepared {
   readonly input: ModelEngineInput;
+  /** With the columns the question brings (ADR 0368). */
   readonly model: DataModel;
   readonly question: DataModelQuestion;
   readonly tables: ReadonlyMap<string, PreparedTable>;
@@ -124,16 +126,25 @@ function pieceOf(path: string): [string, string] {
   return [kind, name.replaceAll("~1", "/").replaceAll("~0", "~")];
 }
 
-export function prepare(input: ModelEngineInput): Prepared {
-  const { model, datasets, subject } = input;
-  const read = validateDataModelQuestion(input.question, model);
+/**
+ * `moments`: the dates of the question whose values turned out to bring their zone (ADR 0368), by
+ * `ownDateKey`.
+ */
+export function prepare(
+  input: ModelEngineInput,
+  moments: ReadonlySet<string> = new Set(),
+): Prepared {
+  const { datasets, subject } = input;
+  const read = validateDataModelQuestion(input.question, input.model);
   if (!read.ok) {
     const unknown = read.problems.find((problem) => problem.reason === "unknown_name");
     if (unknown !== undefined) throw modelError("unknown_name", { name: unknown.params.name });
     const [first] = read.problems;
     throw questionError(first?.reason ?? "invalid_question", { problems: [...read.problems] });
   }
-  const question = read.question;
+  // With the columns the question brings: from here on they are measures and cuts like the others.
+  const { question } = read;
+  const model = withOwnColumns(input.model, question.columns, moments);
 
   const definitions = new Map(
     Object.values(model.tables).flatMap((table) => {

@@ -26,6 +26,7 @@ import {
   type Actor,
   AppError,
   assertCan,
+  can,
   checkDatasetDefinition,
   compareDatasetContents,
   DATASET_DESCRIPTION_MAX_LENGTH,
@@ -241,6 +242,35 @@ async function assertEditor(
   });
   if (current === null) throw new AppError("forbidden", "Not allowed: query.edit");
   return current;
+}
+
+/** What only whoever changes a table can ask of it, and whoever uses it cannot (ADR 0393). */
+export async function assertChangesDataset(
+  deps: Pick<DatasetDeps, "db">,
+  actor: Actor,
+  target: DatasetTarget,
+): Promise<void> {
+  await assertEditor(deps.db, actor, target.workspaceId, target.datasetId);
+}
+
+/**
+ * Reads again whoever asks and checks that they can use the data. Without `query.edit` they reach
+ * what is published and nothing of what is being written (ADR 0393): `writes` says which of the two.
+ */
+async function assertReader(
+  db: DatabaseExecutor,
+  actor: Actor,
+  workspaceId: string,
+  datasetId?: string,
+): Promise<{ writes: boolean }> {
+  const current = await findActor(db, { userId: actor.userId, workspaceId: actor.workspaceId });
+  const resource = {
+    type: "query" as const,
+    workspaceId,
+    ...(datasetId === undefined ? {} : { id: datasetId }),
+  };
+  assertCan(current, "query.use", resource);
+  return { writes: can(current, "query.edit", resource) };
 }
 
 /** The workspace dataset, optionally with a lock until the end of the transaction. */
@@ -603,8 +633,11 @@ export async function listDatasets(
   workspaceId: string,
   filter: DatasetListFilter = {},
 ): Promise<DatasetSummary[]> {
-  await assertEditor(deps.db, actor, workspaceId);
-  const conditions: (SQL | undefined)[] = [eq(dataset.workspaceId, workspaceId)];
+  const { writes } = await assertReader(deps.db, actor, workspaceId);
+  const conditions: (SQL | undefined)[] = [
+    eq(dataset.workspaceId, workspaceId),
+    writes ? undefined : isNotNull(dataset.publishedVersionId),
+  ];
   const folder = filter.folder === undefined ? null : cleanFolder(filter.folder);
   if (folder !== null) {
     conditions.push(
@@ -649,8 +682,8 @@ export async function listDatasets(
       or(
         ilike(dataset.name, pattern),
         ilike(dataset.description, pattern),
-        exists(current),
-        exists(inDraft),
+        // That a query has a text would say what is in it.
+        ...(writes ? [exists(current), exists(inDraft)] : []),
       ),
     );
   }
@@ -674,7 +707,7 @@ export async function findDatasets(
   workspaceId: string,
   wanted: { matches: (texts: readonly (string | null)[]) => boolean; limit: number },
 ): Promise<{ datasets: DatasetSummary[]; total: number }> {
-  await assertEditor(deps.db, actor, workspaceId);
+  const { writes } = await assertReader(deps.db, actor, workspaceId);
   const all = await deps.db
     .select({
       id: dataset.id,
@@ -683,7 +716,12 @@ export async function findDatasets(
       folder: dataset.folder,
     })
     .from(dataset)
-    .where(eq(dataset.workspaceId, workspaceId))
+    .where(
+      and(
+        eq(dataset.workspaceId, workspaceId),
+        writes ? undefined : isNotNull(dataset.publishedVersionId),
+      ),
+    )
     .orderBy(...LIST_ORDER);
   const found = all.filter((d) => wanted.matches([d.name, d.description, d.folder]));
   const ids = found.slice(0, wanted.limit).map((d) => d.id);
@@ -721,8 +759,10 @@ export async function getDataset(
   actor: Actor,
   target: DatasetTarget,
 ): Promise<DatasetSummary> {
-  await assertEditor(deps.db, actor, target.workspaceId, target.datasetId);
+  const { writes } = await assertReader(deps.db, actor, target.workspaceId, target.datasetId);
   const row = await findRow(deps.db, target);
+  // For whoever only uses the data, one that is not published is not there yet.
+  if (!writes && row.publishedVersionId === null) throw notFound();
   const rows = await summaryRows(
     deps.db,
     and(eq(dataset.id, row.id), eq(dataset.workspaceId, row.workspaceId)),
@@ -733,17 +773,30 @@ export async function getDataset(
   return summary;
 }
 
-/** The connections that can be chosen from on creating or moving a dataset. */
+/**
+ * The connections that can be chosen from on creating or moving a dataset. Whoever only uses the data
+ * sees where it comes from: those of some published dataset.
+ */
 export async function listConnectionChoices(
   deps: Pick<DatasetDeps, "db" | "registry">,
   actor: Actor,
   workspaceId: string,
 ): Promise<ConnectionChoice[]> {
-  await assertEditor(deps.db, actor, workspaceId);
+  const { writes } = await assertReader(deps.db, actor, workspaceId);
+  const inUse = deps.db
+    .select({ one: sql`1` })
+    .from(dataset)
+    .where(and(eq(dataset.connectionId, connection.id), isNotNull(dataset.publishedVersionId)));
   const rows = await deps.db
     .select({ id: connection.id, name: connection.name, connectorId: connection.connectorId })
     .from(connection)
-    .where(and(eq(connection.workspaceId, workspaceId), isNull(connection.deletingAt)))
+    .where(
+      and(
+        eq(connection.workspaceId, workspaceId),
+        isNull(connection.deletingAt),
+        writes ? undefined : exists(inUse),
+      ),
+    )
     .orderBy(asc(sql`lower(${connection.name})`), asc(connection.id));
   return rows.map((r) => ({
     ...r,
@@ -1079,6 +1132,19 @@ export async function listVersions(
     rows.map((r) => r.authorId),
   );
   return rows.map((r) => versionSummary(r, authors, row.publishedVersionId));
+}
+
+/** The columns and the values of what is published: what using it needs, without its query. */
+export async function publishedDefinition(
+  deps: Pick<DatasetDeps, "db">,
+  actor: Actor,
+  target: DatasetTarget,
+): Promise<DatasetDefinition> {
+  await assertReader(deps.db, actor, target.workspaceId, target.datasetId);
+  const row = await findRow(deps.db, target);
+  if (row.publishedVersionId === null) throw notFound();
+  const { definition } = await versionRow(deps.db, row.id, row.publishedVersionId);
+  return readDefinition(definition);
 }
 
 export async function getVersion(

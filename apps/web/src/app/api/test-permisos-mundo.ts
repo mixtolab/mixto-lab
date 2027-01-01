@@ -28,6 +28,8 @@ import {
   saveDataModelDraft,
   saveDataModelVersion,
 } from "@/server/data-models";
+import { getDataRequestDeps } from "@/server/data-request-api";
+import { createDataRequest } from "@/server/data-requests";
 import { getDatasetDeps } from "@/server/dataset-api";
 import { createDataset, openDraft, saveDraft, saveVersion } from "@/server/datasets";
 import { getFileDeps, getResourceDeps } from "@/server/file-deps";
@@ -181,6 +183,7 @@ export const ID_KEYS = [
   "modelVersionId",
   "unpublishedModelVersionId",
   "modelDraftRevision",
+  "dataRequestId",
 ] as const;
 export type IdKey = (typeof ID_KEYS)[number];
 export type Ids = Readonly<Record<IdKey, string>>;
@@ -190,7 +193,12 @@ export type Ids = Readonly<Record<IdKey, string>>;
  * whoever asked for it, and each person edits their own draft. For each person of a case their own
  * is built.
  */
-const PERSONAL_KEYS: readonly IdKey[] = ["jobId", "draftRevision", "modelDraftRevision"];
+const PERSONAL_KEYS: readonly IdKey[] = [
+  "jobId",
+  "draftRevision",
+  "modelDraftRevision",
+  "dataRequestId",
+];
 
 /**
  * What is not an id but a value (the revision of the own draft): it is not crossed with that of the
@@ -225,6 +233,12 @@ export function idsUsedBy(build: (ids: Ids) => unknown): IdKey[] {
   });
   build(recorder);
   return ID_KEYS.filter((key) => used.has(key));
+}
+
+/** A request about the data of that person, which says the placeholder of the workspace. */
+async function requestOf(actor: Actor, workspaceId: string, mark: string): Promise<string> {
+  const input = { kind: "data" as const, note: `Falta algo de ${mark}` };
+  return (await createDataRequest(getDataRequestDeps(), actor, workspaceId, input)).id;
 }
 
 /** The file that is uploaded: always of the same length, with the workspace placeholder inside. */
@@ -501,6 +515,7 @@ export async function buildWorkspace(db: Database, needs: readonly IdKey[]): Pro
     resourceConnectionId: absent(),
     resourceTableId: absent(),
     jobId: absent(),
+    dataRequestId: absent(),
   };
   if (wants(FILE_KEYS)) {
     const filesConnectionId = await connect("Archivos", "files", {});
@@ -550,6 +565,7 @@ export async function buildWorkspace(db: Database, needs: readonly IdKey[]): Pro
     ids.savedDatasetId = guarded.id;
   }
   // The owner's long query runs in the process and leaves its run in the history.
+  if (wants(["dataRequestId"])) ids.dataRequestId = await requestOf(owner, workspaceId, mark);
   if (wants(["jobId"])) ids.jobId = await jobOf(owner, workspaceId, connectionId);
   return { slug, workspaceId, owner, ids, marks: [mark, ruleMark] };
 }
@@ -574,6 +590,8 @@ export async function personWith(
   for (const key of PERSONAL_KEYS.filter((k) => used.includes(k))) {
     if (key === "jobId") {
       personal.jobId = await jobOf(actor, home.workspaceId, home.ids.connectionId);
+    } else if (key === "dataRequestId") {
+      personal.dataRequestId = await requestOf(actor, home.workspaceId, home.marks.join(" "));
     } else if (key === "modelDraftRevision") {
       const target = { workspaceId: home.workspaceId, modelId: home.ids.modelId };
       personal.modelDraftRevision = String(

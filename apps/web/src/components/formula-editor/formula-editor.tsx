@@ -14,21 +14,32 @@ import {
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { bracketMatching, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
 import { Compartment, EditorState, Facet, StateField } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView, keymap } from "@codemirror/view";
-import { FORMULA_NAMES, type FormulaFunction, type FormulaNaming } from "@mixto/core/formula";
+import {
+  Decoration,
+  type DecorationSet,
+  EditorView,
+  placeholder as emptyText,
+  keymap,
+} from "@codemirror/view";
+import { FORMULA_NAMES, type FormulaFunction } from "@mixto/core/formula";
 import { Button, Select } from "@mixto/ui";
 import { useTranslations } from "next-intl";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { type Ref, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { codeHighlight, codeTheme } from "@/components/code-editor/theme";
 import { documentNonce } from "@/lib/csp-nonce";
 import {
+  asksAt,
   callAt,
   type FormulaCheck,
   type FormulaName,
+  type FormulaReading,
   type FormulaTextProblem,
+  placementOf,
   problemOf,
+  type Stretch,
   suggestionsAt,
   WRITTEN_FUNCTIONS,
+  writtenAs,
 } from "@/lib/formula-editor/assist";
 import type messages from "../../../messages/es.json";
 
@@ -110,7 +121,7 @@ export interface FormulaEditorProps {
   onChange: (value: string) => void;
   /** What can be named, written as the formula writes it. */
   names: readonly FormulaName[];
-  naming: FormulaNaming;
+  naming: FormulaReading;
   /** What is checked of the already read formula, with the real columns and measures. */
   check?: FormulaCheck | undefined;
   /** The text of a problem, in the language of whoever writes. */
@@ -119,7 +130,24 @@ export interface FormulaEditorProps {
    * The functions that do not go here, like the comparing ones in a widget that does not compare.
    */
   hiddenFunctions?: readonly string[] | undefined;
+  /**
+   * What can be named is touched beside it: it takes only the room of the text, which says this
+   * while it is empty, and one line under it.
+   */
+  placeholder?: string | undefined;
+  handle?: Ref<FormulaHandle> | undefined;
 }
+
+/** What whoever has the names beside the editor does in it. */
+export interface FormulaHandle {
+  /** Writes it where one is, as what is asked for there. */
+  readonly put: (name: FormulaName) => void;
+  /** Starts with that text. Each stretch is an example: what is touched next takes its place. */
+  readonly start: (text: string, stretches: readonly Stretch[]) => void;
+}
+
+/** With a finger, taking the focus would bring up the keyboard over what is being touched. */
+const TOUCHES = "(pointer: coarse)";
 
 /**
  * The formula editor (F3 task 27): the same for a model metric and for a calculated field of the
@@ -136,6 +164,8 @@ export function FormulaEditor({
   check,
   problemText,
   hiddenFunctions = NONE,
+  placeholder,
+  handle,
 }: FormulaEditorProps) {
   const t = useTranslations("formulaEditor");
   const labelId = useId();
@@ -144,6 +174,10 @@ export function FormulaEditor({
   const view = useRef<EditorView | null>(null);
   const [cursor, setCursor] = useState(value.length);
   const [chosen, setChosen] = useState<FormulaFunction | null>(null);
+  /** The last name that was touched, while nothing else is done. */
+  const touched = useRef<Stretch | null>(null);
+  /** The examples that are still to be changed. */
+  const examples = useRef<readonly Stretch[]>([]);
 
   const offered = useMemo(
     () => WRITTEN_FUNCTIONS.filter((fn) => !hiddenFunctions.includes(fn.id)),
@@ -184,13 +218,16 @@ export function FormulaEditor({
             apply: `${fn.text}(`,
             type: "function",
           })),
-        ...found.names.map((one) => ({
-          label: one.label,
-          detail: say(`kind.${one.kind}`),
-          info: one.insert,
-          apply: one.insert,
-          type: "variable",
-        })),
+        ...found.names.map((one) => {
+          const written = writtenAs(one, asksAt(text, found.from));
+          return {
+            label: one.label,
+            detail: say(`kind.${one.kind}`),
+            info: written,
+            apply: written,
+            type: "variable",
+          };
+        }),
       ];
       return options.length === 0
         ? null
@@ -207,6 +244,7 @@ export function FormulaEditor({
         syntaxHighlighting(codeHighlight),
         ruleSlot.current.of(problemRule.of(rule)),
         problemField,
+        ...(placeholder === undefined ? [] : [emptyText(placeholder)]),
         autocompletion({ icons: false, override: [complete] }),
         theme,
         EditorView.lineWrapping,
@@ -228,6 +266,8 @@ export function FormulaEditor({
           if (update.docChanged || update.selectionSet) {
             setCursor(update.state.selection.main.head);
             setChosen(null);
+            touched.current = null;
+            if (update.docChanged) examples.current = [];
           }
         }),
       ],
@@ -278,6 +318,48 @@ export function FormulaEditor({
     current.focus();
   };
 
+  const settle = (current: EditorView) => {
+    if (!window.matchMedia(TOUCHES).matches) current.focus();
+  };
+  useImperativeHandle(handle, () => ({
+    put: (name) => {
+      const current = view.current;
+      if (!current) return;
+      const { from, to } = current.state.selection.main;
+      const placement = placementOf(
+        current.state.doc.toString(),
+        [from, to],
+        name,
+        touched.current,
+      );
+      const end = placement.from + placement.insert.length;
+      const grown = end - placement.to;
+      const rest = examples.current.flatMap(([start, stop]): Stretch[] =>
+        start < placement.to ? [] : [[start + grown, stop + grown]],
+      );
+      const [next, ...later] = rest;
+      current.dispatch({
+        changes: placement,
+        selection: next ? { anchor: next[0], head: next[1] } : { anchor: end },
+        scrollIntoView: true,
+      });
+      touched.current = next ? null : [placement.from, end];
+      examples.current = next ? [next, ...later] : [];
+      settle(current);
+    },
+    start: (text, stretches) => {
+      const current = view.current;
+      if (!current) return;
+      const [first] = stretches;
+      current.dispatch({
+        changes: { from: 0, to: current.state.doc.length, insert: text },
+        selection: first ? { anchor: first[0], head: first[1] } : { anchor: text.length },
+      });
+      examples.current = stretches;
+      settle(current);
+    },
+  }));
+
   const families = [...new Set(offered.map((fn) => fn.family))];
   /** The parts of a function, as its help names them: what goes between its parentheses. */
   const parts = (fn: FormulaFunction) => {
@@ -299,17 +381,32 @@ export function FormulaEditor({
   const now =
     helped && call ? parts(helped)[Math.min(call.argument, parts(helped).length - 1)] : undefined;
 
+  const compact = placeholder !== undefined;
+  /** What is missing goes at the end: it is not wrong, it is still being written. */
+  const unfinished =
+    compact && problem !== null && problem.from > 0 && problem.from >= value.trimEnd().length;
+
   return (
     <div className="flex w-full min-w-0 flex-col gap-1.5">
-      <span id={labelId} className="text-body font-emphasis">
+      <span id={labelId} className={compact ? "sr-only" : "text-body font-emphasis"}>
         {label}
       </span>
       <div ref={host} />
-      <div id={noteId} aria-live="polite" className="text-caption">
+      <div
+        id={noteId}
+        aria-live="polite"
+        // With room for two lines: what is under it does not move while one writes.
+        className={`text-caption ${compact ? "min-h-8" : ""}`}
+      >
         {/* As a form field: the problem or, if none, the help. That it is understood and how it is handled
             with the keyboard is heard by whoever uses a screen reader; by sight the underline is enough. */}
-        {shownProblem !== null ? (
-          <p className="text-danger">{shownProblem}</p>
+        {helped && compact && (problem === null || unfinished) ? (
+          <p className="text-muted-foreground">
+            <code className="font-mono text-foreground">{t(`fn.${helpOf(helped)}.signature`)}</code>{" "}
+            {t(`fn.${helpOf(helped)}.use`)}
+          </p>
+        ) : shownProblem !== null ? (
+          <p className={unfinished ? "text-muted-foreground" : "text-danger"}>{shownProblem}</p>
         ) : hint ? (
           <p className="text-muted-foreground">{hint}</p>
         ) : null}
@@ -319,7 +416,7 @@ export function FormulaEditor({
         <p className="sr-only">{t("keyboard")}</p>
       </div>
 
-      {helped ? (
+      {helped && !compact ? (
         <div className="rounded-theme border bg-muted p-3 text-caption">
           <p className="font-mono">
             <span className="font-emphasis">{helped.text}</span>(
@@ -351,32 +448,34 @@ export function FormulaEditor({
         </div>
       ) : null}
 
-      <details className="text-caption">
-        <summary className="cursor-pointer">{t("functionsLabel")}</summary>
-        <p className="text-muted-foreground">{t("functionsHint")}</p>
-        {families.map((family) => (
-          <div key={family} className="mt-2">
-            <p className="font-emphasis">{t(`families.${family}`)}</p>
-            <div className="flex flex-wrap gap-1">
-              {offered
-                .filter((fn) => fn.family === family)
-                .map((fn) => (
-                  <button
-                    key={fn.id}
-                    type="button"
-                    aria-pressed={chosen === fn}
-                    className="rounded-theme border px-1.5 py-0.5 font-mono hover:bg-accent aria-pressed:bg-accent"
-                    onClick={() => setChosen(fn)}
-                  >
-                    {fn.text}
-                  </button>
-                ))}
+      {compact ? null : (
+        <details className="text-caption">
+          <summary className="cursor-pointer">{t("functionsLabel")}</summary>
+          <p className="text-muted-foreground">{t("functionsHint")}</p>
+          {families.map((family) => (
+            <div key={family} className="mt-2">
+              <p className="font-emphasis">{t(`families.${family}`)}</p>
+              <div className="flex flex-wrap gap-1">
+                {offered
+                  .filter((fn) => fn.family === family)
+                  .map((fn) => (
+                    <button
+                      key={fn.id}
+                      type="button"
+                      aria-pressed={chosen === fn}
+                      className="rounded-theme border px-1.5 py-0.5 font-mono hover:bg-accent aria-pressed:bg-accent"
+                      onClick={() => setChosen(fn)}
+                    >
+                      {fn.text}
+                    </button>
+                  ))}
+              </div>
             </div>
-          </div>
-        ))}
-      </details>
+          ))}
+        </details>
+      )}
 
-      {names.length === 0 ? null : (
+      {compact || names.length === 0 ? null : (
         <Select
           label={t("insertLabel")}
           value=""
