@@ -87,13 +87,10 @@ function columnsOf(
     const column = main.columns[at];
     if (!column) return [];
     const given = chosen.columns[position] ?? DEFAULT_COLUMN;
-    const bar =
-      chosen.bars &&
-      !barred &&
-      given.display === "auto" &&
-      column.role === "measure" &&
-      isNumeric(column);
-    if (bar) barred = true;
+    const figure = column.role === "measure" && isNumeric(column);
+    const bar = chosen.bars && !barred && given.display === "auto" && figure;
+    // Asked for without its bar, the bar does not go to the next one in its place.
+    if (bar || (figure && given.display === "plain")) barred = true;
     const own = bar ? { ...given, display: "bar" as const } : given;
     const previous =
       chosen.showChange && comparedValue(main, 0, name) !== undefined
@@ -152,7 +149,7 @@ function serverCells(
   const cells = new Map<string, string>();
   if (!row) return cells;
   for (const col of cols) {
-    const at = sameName(result, col);
+    const at = col.own.total ? sameName(result, col) : -1;
     if (at >= 0) cells.set(col.id, col.write(row[at]));
   }
   return cells;
@@ -174,7 +171,7 @@ function ownCells(
   const cells = new Map<string, string>();
   let some = false;
   for (const col of cols) {
-    const at = sameName(server, col);
+    const at = col.own.total ? sameName(server, col) : -1;
     if (at < 0) continue;
     const how = col.column.masked ? null : combineOf(server.columns[at]?.agg, col.column.agg);
     const value = how === null ? undefined : combineRows(rows, col.at, how, among, mask);
@@ -243,7 +240,8 @@ export default function Table({ data, format, options, interactions }: WidgetVie
   );
   const trend = useMemo(() => trendsOf(data), [data]);
 
-  const [sort, setSort] = useState<Sort | null>(null);
+  /** The order whoever looks asked for; `undefined`: nothing yet, and that of the page holds. */
+  const [sortByViewer, setSort] = useState<Sort | null | undefined>(undefined);
   const [page, setPage] = useState(1);
   /** What whoever looks changed with respect to what the page brings; `null`: nothing yet. */
   const [hiddenByViewer, setHidden] = useState<ReadonlySet<string> | null>(null);
@@ -281,6 +279,12 @@ export default function Table({ data, format, options, interactions }: WidgetVie
   }, []);
 
   const rows = data?.main.rows ?? NO_ROWS;
+  const startAt =
+    data && chosen.sortBy !== null ? slotIndex(data.main, "columns", chosen.sortBy) : -1;
+  const sort = useMemo<Sort | null>(() => {
+    if (sortByViewer !== undefined) return sortByViewer;
+    return startAt < 0 ? null : { column: startAt, direction: chosen.sortDirection };
+  }, [sortByViewer, startAt, chosen.sortDirection]);
   const sortLocale = sortLocaleOf(format.environment);
   const hidden = useMemo(
     () => hiddenByViewer ?? new Set(all.filter((col) => col.own.hidden).map((col) => col.id)),
@@ -535,16 +539,22 @@ export default function Table({ data, format, options, interactions }: WidgetVie
         texts: {
           open: (name) => t("group.open", { name }),
           close: (name) => t("group.close", { name }),
-          count: (size) => t("group.count", { count: size, text: count(size) }),
+          count: chosen.groupCount
+            ? (size) => t("group.count", { count: size, text: count(size) })
+            : null,
         },
       }
     : null;
   const totals: TotalRow[] = [];
+  // With a name of its own, that is what it is called, and while something is filtered, which one.
+  const own = chosen.totalsName.trim();
   if (filteredCells) {
-    totals.push({ key: "filtered", label: t("totalFiltered"), cells: filteredCells });
+    const label = own === "" ? t("totalFiltered") : t("ownFiltered", { name: own });
+    totals.push({ key: "filtered", label, cells: filteredCells });
   }
-  if (allCells) {
-    totals.push({ key: "all", label: mask ? t("totalAll") : t("total"), cells: allCells });
+  if (allCells && allCells.size > 0) {
+    const label = own === "" ? t("totalAll") : t("ownAll", { name: own });
+    totals.push({ key: "all", label: mask ? label : own || t("total"), cells: allCells });
   }
   const restart = () => {
     setPage(1);
@@ -783,6 +793,7 @@ export default function Table({ data, format, options, interactions }: WidgetVie
           selection={selection}
           touch={touch}
           plain={plain}
+          totalsFirst={chosen.totalsPlace === "start"}
         />
       ) : (
         <Grid
@@ -807,6 +818,9 @@ export default function Table({ data, format, options, interactions }: WidgetVie
           touch={touch}
           plain={plain}
           showHeader={chosen.showHeader}
+          totalsFirst={chosen.totalsPlace === "start"}
+          rowSpace={chosen.rowSpace}
+          striped={chosen.striped}
           flush={(totals.length > 0 || plain) && slice.pageCount === 1}
         />
       )}

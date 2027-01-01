@@ -31,9 +31,9 @@ import type {
 import { levelOf } from "./model-slots";
 import { type ModelChoice, modelDataFor } from "./model-widget";
 import { pruneColumns } from "./own-columns";
-import { optionOf, widgetIn, worthOf } from "./widget-options";
+import { canBring, isCompared, optionOf, widgetIn, worthOf } from "./widget-options";
 
-export { optionOf, widgetIn, worthOf };
+export { canBring, isCompared, optionOf, widgetIn, worthOf };
 
 type Dict = Record<string, unknown>;
 
@@ -169,6 +169,32 @@ export function setPlaceValue(
     while (values.length <= index) values.push(item.fallback);
     values[index] = value;
     writeOption(widget, option, upToChosen(values, item.fallback), []);
+  });
+}
+
+/** What is set of one field by its place, in a list where each one has several values. */
+export const placeItem = (widget: Dict | null, option: string, index: number): Dict =>
+  record(list(optionOf(widget, option))[index]);
+
+/**
+ * A value of one field, in a list where each one has several. Like an option, that of the factory is
+ * not written.
+ */
+export function setPlaceItem(
+  document: DocumentObject,
+  id: string,
+  option: string,
+  index: number,
+  key: string,
+  value: unknown,
+  fallback: unknown,
+): DocumentObject {
+  return changed(document, id, (widget) => {
+    const items = [...list(optionOf(widget, option))];
+    while (items.length <= index) items.push({});
+    const { [key]: _before, ...item } = record(items[index]);
+    items[index] = same(value, fallback) ? item : { ...item, [key]: value };
+    writeOption(widget, option, upToChosen(items, {}), []);
   });
 }
 
@@ -380,8 +406,14 @@ function renumber(
   to: (place: number) => number | null,
   own = false,
 ): void {
-  const [option = "", , key = ""] = path.split(".");
-  const items = list(optionOf(widget, option)).map(record);
+  const [option = "", , key] = path.split(".");
+  const given = optionOf(widget, option);
+  // The option itself is the place: by which column the rows start sorted.
+  if (key === undefined) {
+    if (typeof given === "number") writeOption(widget, option, to(given), null);
+    return;
+  }
+  const items = list(given).map(record);
   if (items.length === 0) return;
   const left = items.flatMap((item) => {
     if (item[key] === null || (own && item[key] === undefined)) return [item];
@@ -421,16 +453,21 @@ export function moveSeries(
     // What goes with each one by its place only moves if every one has its own.
     if (series.paired.some((slot) => ![0, count].includes(list(slots[slot]).length))) return;
     for (const { option, control } of series.options) {
-      if (control.kind !== "values") continue;
-      const { item } = control;
       const values = [...list(optionOf(widget, option))];
-      while (values.length < count) values.push(item.fallback);
-      writeOption(widget, option, upToChosen(moved(values), item.fallback), []);
+      if (control.kind === "items") {
+        while (values.length < count) values.push({});
+        writeOption(widget, option, upToChosen(moved(values), {}), []);
+      } else if (control.kind === "values") {
+        const { item } = control;
+        while (values.length < count) values.push(item.fallback);
+        writeOption(widget, option, upToChosen(moved(values), item.fallback), []);
+      }
     }
     const first = firstPlace(widget, series);
     for (const path of series.places) {
       renumber(widget, path, (place) => first + placeAfter(place - first));
     }
+    for (const { path, own } of series.named ?? []) renumber(widget, path, placeAfter, own);
     for (const slot of [series.slot, ...series.paired]) {
       if (list(slots[slot]).length > 0) slots[slot] = moved(list(slots[slot]));
     }

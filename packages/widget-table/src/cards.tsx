@@ -82,6 +82,7 @@ export function Cards({
   selection,
   touch,
   plain,
+  totalsFirst,
 }: {
   label: string;
   cols: readonly TableColumn[];
@@ -96,6 +97,8 @@ export function Cards({
   touch: RowSelection | null;
   /** Lines instead of cards: the name and its last figure, and the rest below. */
   plain: boolean;
+  /** The total goes over the cards. */
+  totalsFirst: boolean;
 }) {
   const [title, ...rest] = cols;
   const last = plain ? rest.at(-1) : undefined;
@@ -172,18 +175,20 @@ export function Cards({
       </li>,
     );
   }
+  const sums = totals.map((line) => (
+    <li key={line.key} data-total={line.key} data-totals="" className={`${card} bg-muted`}>
+      <p className="m-0 text-body-large font-emphasis">{line.label}</p>
+      <Pairs cols={cols} value={(col) => line.cells.get(col.id) ?? null} />
+    </li>
+  ));
   return (
     <ul
       aria-label={label}
       className={`m-0 flex min-w-0 list-none flex-col p-0 ${plain ? "in-data-mx-cell:-mx-card" : "gap-3"}`}
     >
+      {totalsFirst ? sums : null}
       {items}
-      {totals.map((line) => (
-        <li key={line.key} data-total={line.key} data-totals="" className={`${card} bg-muted`}>
-          <p className="m-0 text-body-large font-emphasis">{line.label}</p>
-          <Pairs cols={cols} value={(col) => line.cells.get(col.id) ?? null} />
-        </li>
-      ))}
+      {totalsFirst ? null : sums}
     </ul>
   );
 }

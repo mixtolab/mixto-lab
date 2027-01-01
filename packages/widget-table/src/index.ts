@@ -7,6 +7,7 @@ import type {
   LocalizedText,
   SlotDeclaration,
   WidgetDefinition,
+  WidgetUpgrade,
   WidgetVersion,
 } from "@mixto/widgets";
 import { ABBREVIATE, ACCENTS, FORMATS, GOOD_WHEN, MAX_DECIMALS } from "@mixto/widgets-kit/choices";
@@ -22,10 +23,12 @@ import { load } from "./client";
 import {
   ALIGNS,
   DEFAULT_PAGE_SIZE,
+  DIRECTIONS,
   DISPLAYS,
   DISPLAYS_V1,
   DISPLAYS_V3,
   DISPLAYS_V5,
+  DISPLAYS_V6,
   HEIGHTS,
   LOOKS,
   MARK_ICONS,
@@ -41,8 +44,11 @@ import {
   MIN_PAGE_SIZE,
   PHONE_MODES,
   ROW_MODES,
+  ROW_SPACES,
   RULE_TONES,
   RULE_WHEN,
+  TOTALS_PLACES,
+  WIDTHS,
 } from "./options";
 
 const t = (es: string, en: string): LocalizedText => ({ es, en });
@@ -462,7 +468,7 @@ const v6 = {
     columns: z
       .array(
         columnV3.extend({
-          display: z.enum(DISPLAYS).default("auto"),
+          display: z.enum(DISPLAYS_V6).default("auto"),
           rules: z
             .array(
               z.strictObject({
@@ -562,42 +568,308 @@ const v7 = {
   },
   options: v6.options.extend({ smooth: z.boolean().default(true) }),
   optionLabels: { ...v6.optionLabels, smooth: t("Minigráficos curvos", "Curved sparklines") },
+} satisfies WidgetVersion;
+
+/** In the order the panel asks for them: what it is called, how it is drawn and what goes with it. */
+const shapeV6 = v6.options.shape.columns.unwrap().element.shape;
+const columnV8 = z.strictObject({
+  label: shapeV6.label,
+  display: z.enum(DISPLAYS).default("auto"),
+  format: shapeV6.format,
+  decimals: shapeV6.decimals,
+  align: shapeV6.align,
+  width: z.enum(WIDTHS).default("auto"),
+  against: shapeV6.against,
+  goodWhen: shapeV6.goodWhen,
+  full: shapeV6.full,
+  upTo: shapeV6.upTo,
+  accent: shapeV6.accent,
+  signed: shapeV6.signed,
+  total: z.boolean().default(true),
+  hidden: shapeV6.hidden,
+  toneBy: shapeV6.toneBy,
+  rules: shapeV6.rules,
+  marks: z
+    .array(
+      z.strictObject({
+        // Left empty, it is the one of what is missing.
+        value: z.string().max(MAX_MARK_LENGTH).default(""),
+        tone: z.enum(MARK_TONES).default("neutral"),
+        icon: z.enum(MARK_ICONS).default("dot"),
+      }),
+    )
+    .max(MAX_MARKS)
+    .default([]),
+  names: shapeV6.names,
+});
+
+/** With the value beside them, and not in their own words. */
+const RULE_WORDS = {
+  above: t("Más de", "More than"),
+  atLeast: t("Desde", "From"),
+  below: t("Menos de", "Less than"),
+  atMost: t("Hasta", "Up to"),
+};
+
+/** What is drawn with the color of the column, and not with that of a name or a state. */
+const COLORED = ["bar", "trend", "progress"];
+/** What is the value as it is written, with or without a bar. */
+const WRITTEN = ["auto", "plain", "bar"];
+const NAMES = ["tile", "avatar", "glyph", "square"];
+
+/**
+ * Version 8 (ADR 0399): each column is moved and set in the panel, one by one, and so is everything
+ * the table decided by itself: the name and the place of its total, its first order, the room of its
+ * rows and the width of each column.
+ */
+const v8 = {
+  ...v7,
+  data: {
+    ...v7.data,
+    slots: {
+      ...v7.data.slots,
+      columns: {
+        ...v7.data.slots.columns,
+        alongside: {
+          options: ["columns"],
+          places: ["views.*.column", "columns.*.toneBy", "sortBy"],
+        },
+      },
+    },
+  },
+  options: v7.options.extend({
+    columns: z.array(columnV8).max(MAX_COLUMNS).default([]),
+    totalsPlace: z.enum(TOTALS_PLACES).default("end"),
+    totalsName: z.string().max(MAX_LABEL_LENGTH).default(""),
+    sortBy: place.nullable().default(null),
+    sortDirection: z.enum(DIRECTIONS).default("descending"),
+    rowSpace: z.enum(ROW_SPACES).default("auto"),
+    striped: z.boolean().default(false),
+    groupCount: z.boolean().default(true),
+  }),
+  optionLabels: {
+    ...v7.optionLabels,
+    "columns.*.width": t("Ancho", "Width"),
+    "columns.*.total": t("Mostrar su total", "Show its total"),
+    totalsPlace: t("Dónde va el total", "Where the total goes"),
+    totalsName: t("Nombre del total (vacío: «Total»)", "Name of the total (empty: “Total”)"),
+    sortBy: t(
+      "Las filas parten ordenadas por (su lugar en la ranura; vacío: como llegan)",
+      "The rows start sorted by (its place in the slot; empty: as they arrive)",
+    ),
+    sortDirection: t("En qué sentido", "In which direction"),
+    rowSpace: t("Alto de las filas", "Row height"),
+    striped: t("Una fila sí y otra no con fondo", "Every other row with a background"),
+    groupCount: t("Decir cuántas filas tiene cada grupo", "Say how many rows each group has"),
+  },
+  valueLabels: {
+    ...v7.valueLabels,
+    "columns.*.display": {
+      ...v7.valueLabels["columns.*.display"],
+      auto: t("Automático", "Automatic"),
+      plain: t("Solo el valor", "Only the value"),
+      change: t("Cambio contra otra medida", "Change against another measure"),
+      bar: t("El valor con una barra", "The value with a bar"),
+    },
+    "columns.*.format": {
+      ...v7.valueLabels["columns.*.format"],
+      auto: t("Automático", "Automatic"),
+    },
+    "columns.*.rules.*.when": RULE_WORDS,
+    "views.*.when": RULE_WORDS,
+    "columns.*.width": {
+      auto: t("Automático", "Automatic"),
+      narrow: t("Angosta", "Narrow"),
+      medium: t("Media", "Medium"),
+      wide: t("Ancha", "Wide"),
+    },
+    totalsPlace: {
+      end: t("Abajo", "At the bottom"),
+      start: t("Arriba", "At the top"),
+    },
+    sortDirection: {
+      descending: t("De mayor a menor", "Largest first"),
+      ascending: t("De menor a mayor", "Smallest first"),
+    },
+    rowSpace: {
+      auto: t("Normal", "Normal"),
+      tight: t("Bajas", "Short"),
+      loose: t("Altas", "Tall"),
+    },
+  },
   panel: {
+    series: {
+      slot: "columns",
+      name: t("Columnas, en su orden", "Columns, in their order"),
+      add: t("Agregar columna", "Add a column"),
+      remove: t("Quitar columna", "Remove the column"),
+      options: ["columns"],
+    },
     sections: [
       {
         label: t("Apariencia", "Appearance"),
-        options: ["look", "showHeader", "headerIcons", "abbreviate", "bars", "smooth"],
+        options: [
+          "look",
+          "rowSpace",
+          "striped",
+          "showHeader",
+          "headerIcons",
+          "abbreviate",
+          "bars",
+          "smooth",
+        ],
       },
       {
         label: t("Filas", "Rows"),
-        options: ["rows", "pageSize", "height", "pinFirst", "phone", "expanded", "showTotals"],
+        options: [
+          "sortBy",
+          "sortDirection",
+          "rows",
+          "pageSize",
+          "height",
+          "pinFirst",
+          "phone",
+          "expanded",
+          "groupCount",
+        ],
       },
+      { label: t("Totales", "Totals"), options: ["showTotals", "totalsName", "totalsPlace"] },
       {
         label: t("Qué puede hacer quien mira", "What whoever looks can do"),
         options: ["search", "sortable", "columnFilters", "chooseColumns", "selectable"],
       },
-      { label: t("Variación", "Change"), options: ["showChange"] },
       { label: t("Vistas", "Views"), options: ["views"] },
     ],
-    code: ["columns"],
+    compared: ["showChange"],
     labels: {
-      columns: t("ajustes de cada columna", "settings of each column"),
+      totalsName: t("Nombre del total", "Name of the total"),
+      sortBy: t("Parten ordenadas por", "They start sorted by"),
+      "views.*.column": t("Columna que se mira", "Column it looks at"),
+      "columns.*.label": t("Nombre", "Name"),
+      "columns.*.display": t("Cómo se dibuja", "How it is drawn"),
+      "columns.*.format": t("Formato", "Format"),
+      "columns.*.decimals": t("Decimales", "Decimals"),
+      "columns.*.against": t("Se compara con", "It is compared with"),
+      "columns.*.accent": t("Color", "Color"),
+      "columns.*.rules": t(
+        "Reglas: gana la primera que se cumple",
+        "Rules: the first one that is met wins",
+      ),
+      "columns.*.rules.*.label": t("Qué dice", "What it says"),
+      "columns.*.rules.*.value": t("Valor", "Value"),
+      "columns.*.rules.*.when": t("Cuándo", "When"),
+      "columns.*.toneBy": t("Las reglas miran", "The rules look at"),
+      "columns.*.marks": t("Estados: cómo se ve cada valor", "States: how each value looks"),
+      "columns.*.marks.*.value": t(
+        "Valor, como viene en los datos",
+        "Value, as it comes in the data",
+      ),
+      "columns.*.full": t("Qué valor es el 100 %", "Which value is 100%"),
+      "columns.*.upTo": t("Hasta cuántas veces la meta", "Up to how many times the goal"),
+      "columns.*.names.*.icon": t("Ícono", "Icon"),
     },
-    add: { views: t("Agregar vista", "Add a view") },
+    empty: {
+      sortBy: t("Como llegan", "As they arrive"),
+      "columns.*.toneBy": t("Su valor", "Its value"),
+      "columns.*.rules.*.label": t("El valor", "The value"),
+      "columns.*.marks.*.value": t("Lo que falta", "What is missing"),
+      "columns.*.names.*.icon": t("Sus iniciales", "Its initials"),
+      totalsName: t("Total", "Total"),
+    },
+    add: {
+      views: t("Agregar vista", "Add a view"),
+      "columns.*.rules": t("Agregar regla", "Add a rule"),
+      "columns.*.marks": t("Agregar estado", "Add a state"),
+      "columns.*.names": t("Agregar nombre", "Add a name"),
+    },
+    ordered: ["views", "columns.*.rules"],
+    ofNumbers: {
+      "columns.*.display": ["bar", "change", "progress"],
+      "columns.*.format": true,
+      "columns.*.decimals": true,
+      "columns.*.signed": true,
+      "columns.*.total": true,
+      "columns.*.goodWhen": true,
+    },
+    needs: {
+      "columns.*.display": { trend: "trend", balance: "trend" },
+      showTotals: { true: "totals" },
+      // Without groups there is nothing to open or to count.
+      expanded: { true: "groups" },
+      groupCount: { true: "groups" },
+    },
+    asks: { totals: { when: { option: "showTotals", is: true }, from: { values: "columns" } } },
     when: {
       // Without a row of names there is nowhere to draw their icons.
       headerIcons: { option: "showHeader", is: true },
       // Page by page, the table is as tall as its rows.
       height: { option: "rows", is: "scroll" },
+      pageSize: { option: "rows", is: "pages" },
+      sortDirection: { option: "sortBy", is: null, not: true },
+      totalsName: { option: "showTotals", is: true },
+      totalsPlace: { option: "showTotals", is: true },
+      // The lines of each row curve while there is one.
+      smooth: { option: "columns.*.display", is: "trend" },
+      "columns.*.total": { option: "showTotals", is: true },
+      "columns.*.accent": { option: "columns.*.display", is: COLORED },
+      "columns.*.against": { option: "columns.*.display", is: ["change", "progress"] },
+      // Under the value, the change against the other period is there only while it is compared.
+      "columns.*.goodWhen": [
+        { option: "columns.*.display", is: [...WRITTEN, "change"] },
+        { option: "columns.*.display", is: "change", orCompared: true },
+      ],
+      "columns.*.full": { option: "columns.*.display", is: "progress" },
+      "columns.*.upTo": { option: "columns.*.display", is: "progress" },
+      "columns.*.marks": { option: "columns.*.display", is: "status" },
+      "columns.*.names": { option: "columns.*.display", is: NAMES },
+      // A rule measures: a name has none of its own, only those of the column it looks at.
+      "columns.*.rules": [
+        { option: "columns.*.display", is: [...WRITTEN, "status", "progress", ...NAMES] },
+        { option: "columns.*.toneBy", is: null, not: true, orOf: "numbers" },
+        // A state looks at its own value and at no other column.
+        { option: "columns.*.display", is: "status", not: true, orOf: "numbers" },
+      ],
+      // A state says something; the rest keep their value and only take the tone.
+      "columns.*.rules.*.label": { option: "columns.*.display", is: "status" },
+      "columns.*.toneBy": [
+        { option: "columns.*.display", is: [...WRITTEN, ...NAMES] },
+        { option: "columns.*.rules", is: null, not: true, orOf: "names" },
+      ],
     },
   },
 } satisfies WidgetVersion;
+
+/**
+ * What is new is off or as it was. One that brought no totals showed none whatever it said, and one
+ * that brought some of them left the other figures without theirs: now that the panel asks for all
+ * of them, it says it (ADR 0399), and it keeps looking the same.
+ */
+const withItsTotals: WidgetUpgrade = (previous) => {
+  const { options, data } = previous;
+  const shown = data?.extra?.totals?.slots?.values;
+  if (data === undefined || shown === undefined) {
+    return { ...previous, options: { ...options, showTotals: false } };
+  }
+  const figures = new Set(
+    [...(data.shape?.measures ?? []), ...(data.shape?.calculated ?? [])].map(({ name }) => name),
+  );
+  const columns = [...(Array.isArray(options.columns) ? options.columns : [])];
+  const without = (data.slots?.columns ?? []).flatMap((name, at) =>
+    typeof name === "string" && figures.has(name) && !shown.includes(name) ? [at] : [],
+  );
+  if (without.length === 0) return previous;
+  for (const at of without) {
+    while (columns.length <= at) columns.push({});
+    columns[at] = { ...columns[at], total: false };
+  }
+  return { ...previous, options: { ...options, columns } };
+};
 
 export const widget: WidgetDefinition = {
   manifest: {
     contract: 1,
     type: "table",
-    version: 7,
+    version: 8,
     name: t("Tabla", "Table"),
     description: t(
       "Las filas de un resultado, con orden, totales, grupos, barras y variaciones.",
@@ -607,7 +879,7 @@ export const widget: WidgetDefinition = {
     category: "tables",
     exports: [],
   },
-  versions: { 1: v1, 2: v2, 3: v3, 4: v4, 5: v5, 6: v6, 7: v7 },
+  versions: { 1: v1, 2: v2, 3: v3, 4: v4, 5: v5, 6: v6, 7: v7, 8: v8 },
   // What is new has a factory value: a table of an earlier version gains it on being converted. A
   // table of version 3 keeps looking the same: without the bar that 4 sets by default.
   upgrades: {
@@ -619,6 +891,7 @@ export const widget: WidgetDefinition = {
     5: (previous) => previous,
     // One made before keeps its straight sparklines.
     6: (previous) => ({ ...previous, options: { smooth: false, ...previous.options } }),
+    7: withItsTotals,
   },
   load,
 };

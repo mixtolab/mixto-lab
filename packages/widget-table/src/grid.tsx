@@ -16,6 +16,7 @@ import {
   type Selection,
   type TableColumn,
 } from "./cell";
+import type { RowSpace, Width } from "./options";
 import { FIRST_PAINT_ROWS, type Group, rowWindow, type Sort } from "./rows";
 
 /** What is written in each column of a total or subtotal, by the column key. */
@@ -39,7 +40,8 @@ export interface GroupView {
   readonly texts: {
     readonly open: (name: string) => string;
     readonly close: (name: string) => string;
-    readonly count: (count: number) => string;
+    /** `null`: how many rows it has is not said. */
+    readonly count: ((count: number) => string) | null;
   };
 }
 
@@ -79,6 +81,11 @@ export interface GridProps {
   readonly plain: boolean;
   /** `false`: only a screen reader says the names of the columns. */
   readonly showHeader: boolean;
+  /** The total goes over the rows, and stays in sight with the names of the columns. */
+  readonly totalsFirst: boolean;
+  readonly rowSpace: RowSpace;
+  /** Every other row carries a tint. */
+  readonly striped: boolean;
   /**
    * Nothing goes below the table and it ends at its total: in a cell it reaches the bottom edge.
    */
@@ -118,6 +125,9 @@ const PINNED_CHOSEN = "sticky left-0 bg-accent";
 /** The row the page shows today: the tint of what is chosen, opaque in the column that stays. */
 const PINNED_SHOWN = "sticky left-0 bg-card bg-linear-to-r from-primary/5 to-primary/5";
 const SHOWN = "bg-primary/5";
+const STRIPE = "bg-muted/50";
+/** The same tint, opaque in the column that stays. */
+const PINNED_STRIPE = "sticky left-0 bg-card bg-linear-to-r from-muted/50 to-muted/50";
 /** A thin line between columns, as in the approved sample (ADR 0296). */
 const COLUMN_LINES =
   "[&_td]:border-r-(length:--mx-border-thin) [&_th]:border-r-(length:--mx-border-thin) [&_td:last-child]:border-r-0 [&_th:last-child]:border-r-0";
@@ -125,6 +135,23 @@ const COLUMN_LINES =
 const PLAIN_ROWS = "[--mx-table-row-height:calc(var(--spacing)*11.5)]";
 /** Without a header it is a list, and its rows go closer. */
 const PLAIN_LIST = "[--mx-table-row-height:calc(var(--spacing)*10)]";
+/** The room somebody chose for the rows, over that of the look. */
+const ROWS: Readonly<Record<RowSpace, string>> = {
+  auto: "",
+  tight: "[--mx-table-row-height:calc(var(--spacing)*8)]",
+  loose: "[--mx-table-row-height:calc(var(--spacing)*14)]",
+};
+/**
+ * The width somebody chose for a column. What is written is cut with an ellipsis; a figure never is,
+ * because half of it is another one: for a number it is only the least it takes.
+ */
+const WIDTH: Readonly<Record<Width, { readonly words: string; readonly figures: string } | null>> =
+  {
+    auto: null,
+    narrow: { words: "w-24", figures: "min-w-16" },
+    medium: { words: "w-44", figures: "min-w-32" },
+    wide: { words: "w-80", figures: "min-w-52" },
+  };
 const PINNED_HEAD = "sticky left-0 bg-table-header";
 const PINNED_FOOT = "sticky left-0 bg-muted";
 
@@ -170,10 +197,36 @@ export function GroupToggle({
         />
       </svg>
       {name}
-      <span className="numeric text-caption font-regular text-muted-foreground">
-        {view.texts.count(group.rows.length)}
-      </span>
+      {view.texts.count === null ? null : (
+        <span className="numeric text-caption font-regular text-muted-foreground">
+          {view.texts.count(group.rows.length)}
+        </span>
+      )}
     </Box>
+  );
+}
+
+/** What a cell has, in the width of its column. */
+function InWidth({
+  col,
+  value,
+  children,
+}: {
+  col: TableColumn;
+  value: unknown;
+  children: ReactNode;
+}): ReactNode {
+  const width = WIDTH[col.own.width];
+  if (width === null) return children;
+  return col.end ? (
+    <span className={`inline-block ${width.figures}`}>{children}</span>
+  ) : (
+    <span
+      className={`inline-block max-w-full truncate align-middle ${width.words}`}
+      title={col.write(value)}
+    >
+      {children}
+    </span>
   );
 }
 
@@ -197,6 +250,9 @@ export function Grid({
   touch,
   plain,
   showHeader,
+  totalsFirst,
+  rowSpace,
+  striped,
   flush,
 }: GridProps) {
   const viewport = useRef<HTMLElement | null>(null);
@@ -228,7 +284,7 @@ export function Grid({
   const body: ReactNode[] = [];
   for (let i = shown.start; i < shown.end; i += 1) {
     const entry = entries[i] ?? 0;
-    const index = offset + i + 2;
+    const index = offset + i + 2 + (totalsFirst ? totals.length : 0);
     if (entry < 0) {
       const group = groupView?.groups[-entry - 1];
       if (!group || !groupView) continue;
@@ -265,7 +321,8 @@ export function Grid({
       ? PINNED_CHOSEN
       : shownToday
         ? PINNED_SHOWN
-        : `${PINNED_BODY} ${touch ? "group-hover/row:bg-accent" : ""}`;
+        : `${striped && (offset + i) % 2 === 1 ? PINNED_STRIPE : PINNED_BODY} ${touch ? "group-hover/row:bg-accent" : ""}`;
+    const tint = striped && !chosen && !shownToday && (offset + i) % 2 === 1 ? STRIPE : "";
     body.push(
       <TableRow
         key={entry}
@@ -277,9 +334,9 @@ export function Grid({
           ? {
               onClick: () => touch.pick(entry),
               "data-shown": shownToday || undefined,
-              className: `${TOUCHED} ${shownToday ? SHOWN : "hover:bg-accent"}`,
+              className: `${TOUCHED} ${tint} ${shownToday ? SHOWN : "hover:bg-accent"}`,
             }
-          : {})}
+          : { className: tint })}
       >
         {cols.map((col, c) => (
           <TableCell
@@ -296,17 +353,23 @@ export function Grid({
                 />
                 {/* A number column stays aligned to the right, with the checkbox on the left. */}
                 <span className={col.end ? "ml-auto" : "min-w-0"}>
-                  <CellContent col={col} row={row} index={entry} context={context} />
+                  <InWidth col={col} value={row[col.at]}>
+                    <CellContent col={col} row={row} index={entry} context={context} />
+                  </InWidth>
                 </span>
               </span>
             ) : c === 0 && groupView ? (
               // Under its group, the row goes one step in.
               <span className="block pl-5">
-                <CellContent col={col} row={row} index={entry} context={context} />
+                <InWidth col={col} value={row[col.at]}>
+                  <CellContent col={col} row={row} index={entry} context={context} />
+                </InWidth>
               </span>
             ) : (
               <Touchable touch={c === 0 ? touch : null} chosen={shownToday}>
-                <CellContent col={col} row={row} index={entry} context={context} />
+                <InWidth col={col} value={row[col.at]}>
+                  <CellContent col={col} row={row} index={entry} context={context} />
+                </InWidth>
               </Touchable>
             )}
           </TableCell>
@@ -315,6 +378,28 @@ export function Grid({
     );
   }
 
+  const sums = totals.map((line, i) => (
+    <tr
+      key={line.key}
+      data-total={line.key}
+      aria-rowindex={totalsFirst ? 2 + i : total + 2 + i}
+      className={`h-(--mx-table-row-height) ${totalsFirst ? "bg-muted text-foreground" : ""} ${i === 0 ? "font-strong" : "text-muted-foreground"}`}
+    >
+      {cols.map((col, c) => (
+        <TableCell
+          key={col.id}
+          numeric={col.end && line.cells.has(col.id)}
+          className={`whitespace-nowrap py-0 ${align(col)} ${c === 0 && pinFirst ? PINNED_FOOT : ""}`}
+        >
+          {c === 0 && totals.length > 1 && line.cells.has(col.id) ? (
+            // With two totals, the name is not lost if the first column also adds.
+            <span className="mr-2 text-caption">{line.label}</span>
+          ) : null}
+          {line.cells.get(col.id) ?? (c === 0 ? line.label : null)}
+        </TableCell>
+      ))}
+    </tr>
+  ));
   const zone = (
     <section
       ref={viewport}
@@ -388,6 +473,7 @@ export function Grid({
               </TableHeader>
             ))}
           </tr>
+          {totalsFirst ? sums : null}
           {/* The rows that fix the width of each column: without height and out of reading. With
               them the column measures the same whichever row is drawn. */}
           <tr aria-hidden data-sizer="">
@@ -412,13 +498,15 @@ export function Grid({
                   .filter((at) => at >= 0)
                   .map((at) => (
                     <div key={at} className="invisible h-0 overflow-hidden whitespace-nowrap">
-                      <CellContent
-                        col={col}
-                        row={rows[at] ?? []}
-                        index={at}
-                        context={context}
-                        still
-                      />
+                      <InWidth col={col} value={null}>
+                        <CellContent
+                          col={col}
+                          row={rows[at] ?? []}
+                          index={at}
+                          context={context}
+                          still
+                        />
+                      </InWidth>
                     </div>
                   ))}
                 {c === 0 && groupView
@@ -440,30 +528,9 @@ export function Grid({
           {body}
           <Spacer count={count - shown.end} span={span} />
         </TableBody>
-        {totals.length > 0 ? (
+        {totals.length > 0 && !totalsFirst ? (
           <tfoot className="sticky bottom-0 layer-sticky border-t-(length:--mx-border-thick) bg-muted text-foreground">
-            {totals.map((line, i) => (
-              <tr
-                key={line.key}
-                data-total={line.key}
-                aria-rowindex={total + 2 + i}
-                className={`h-(--mx-table-row-height) ${i === 0 ? "font-strong" : "text-muted-foreground"}`}
-              >
-                {cols.map((col, c) => (
-                  <TableCell
-                    key={col.id}
-                    numeric={col.end && line.cells.has(col.id)}
-                    className={`whitespace-nowrap py-0 ${align(col)} ${c === 0 && pinFirst ? PINNED_FOOT : ""}`}
-                  >
-                    {c === 0 && totals.length > 1 && line.cells.has(col.id) ? (
-                      // With two totals, the name is not lost if the first column also adds.
-                      <span className="mr-2 text-caption">{line.label}</span>
-                    ) : null}
-                    {line.cells.get(col.id) ?? (c === 0 ? line.label : null)}
-                  </TableCell>
-                ))}
-              </tr>
-            ))}
+            {sums}
           </tfoot>
         ) : null}
       </table>
@@ -475,7 +542,7 @@ export function Grid({
   // which takes up one gap, and the status are always there).
   return (
     <div
-      className={`min-w-0 in-data-mx-cell:-mx-card in-data-mx-under-header:nth-3:-mt-[calc(var(--mx-card-padding)+--spacing(3))] in-data-mx-under-header:nth-3:*:border-t-0 ${plain ? `@container ${showHeader ? PLAIN_ROWS : PLAIN_LIST}` : ""} ${flush ? "in-data-mx-cell:-mb-card" : ""} ${
+      className={`min-w-0 in-data-mx-cell:-mx-card in-data-mx-under-header:nth-3:-mt-[calc(var(--mx-card-padding)+--spacing(3))] in-data-mx-under-header:nth-3:*:border-t-0 ${plain ? "@container" : ""} ${rowSpace !== "auto" ? ROWS[rowSpace] : plain ? (showHeader ? PLAIN_ROWS : PLAIN_LIST) : ""} ${flush ? "in-data-mx-cell:-mb-card" : ""} ${
         virtual
           ? "in-data-mx-cell:relative in-data-mx-cell:min-h-48 in-data-mx-cell:grow in-data-mx-cell:basis-0"
           : ""

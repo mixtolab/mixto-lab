@@ -235,22 +235,19 @@ test("one that still has something in the code is changed on screen, and says wh
 }) => {
   const dataset = await prepararDataset(page);
   const box = { x: 0, y: 0, w: 12, h: 4 };
-  const { pageId } = await crearPagina(page, dataset, "a-table", [
+  const { pageId } = await crearPagina(page, dataset, "a-row", [
     {
       id: "shops",
-      type: "table",
-      typeVersion: 1,
+      type: "kpi-row",
+      typeVersion: 6,
       title: "Shops",
       layout: { phone: box, tablet: box, desktop: box },
       options: {},
       data: {
         dataset: "ventas",
         params: {},
-        shape: {
-          groupBy: ["tienda"],
-          measures: [{ name: "venta", agg: "sum", field: "venta" }],
-        },
-        slots: { columns: ["tienda", "venta"] },
+        shape: { measures: [{ name: "venta", agg: "sum", field: "venta" }] },
+        slots: { values: ["venta"] },
       },
     },
   ]);
@@ -259,11 +256,11 @@ test("one that still has something in the code is changed on screen, and says wh
     .getByRole("button", { name: es.viewer.configure.replace("{name}", "Shops") })
     .press("Enter");
   await look(page).click();
-  const panel = chartLook(page, "Tabla");
+  const panel = chartLook(page, "Fila de indicadores");
   // What no control changes yet is said by its name, with the way to it.
   await expect(
-    panel.getByText(t.restInCode.replace("{options}", "ajustes de cada columna")),
-  ).toBeVisible();
+    panel.getByText(t.restInCode.split("{options}")[0] ?? "", { exact: false }),
+  ).toContainText("ajustes de cada indicador");
   await expect(panel.getByRole("button", { name: t.seeCode })).toBeVisible();
   await panel.getByRole("textbox", { name: t.title }).fill("Every shop");
   await expect(chart(page, "Every shop")).toBeVisible();

@@ -682,3 +682,116 @@ describe("a missing value and an empty text on screen (ADR 0324)", () => {
     expect(plain(render("es", priced, options))).toContain("Otra moneda o unidad");
   });
 });
+
+describe("what the table decided by itself (version 8, ADR 0399)", () => {
+  const rowOf = (html: string, total: string) =>
+    plain(html.match(new RegExp(`<tr[^>]*data-total="${total}".*?</tr>`))?.[0] ?? "").trim();
+
+  it("a figure asked for alone has no bar, and the next one does not take it", () => {
+    const two = result({
+      columns: [
+        { name: "store", type: "text", role: "dimension" },
+        { name: "sales", type: "decimal", role: "measure" },
+        { name: "left", type: "decimal", role: "measure" },
+      ],
+      rows: [["North", "10", "4"]],
+      slots: { columns: ["store", "sales", "left"] },
+    });
+    const bars = (columns: object[]) =>
+      render("en", two, { columns }).match(/data-share=/g)?.length ?? 0;
+    // It is drawn once as a row and once as a card.
+    expect(bars([])).toBe(2);
+    expect(bars([{}, { display: "plain" }])).toBe(0);
+    expect(bars([{}, { display: "plain" }, { display: "bar" }])).toBe(2);
+  });
+
+  it("the total has the name and the place it is given", () => {
+    const usual = render("en", result(), {}, { totals });
+    expect(rowOf(usual, "all")).toMatch(/^Total /);
+    expect(usual.indexOf("<tfoot")).toBeGreaterThan(-1);
+    const own = render(
+      "en",
+      result(),
+      { totalsName: "  All stores ", totalsPlace: "start" },
+      { totals },
+    );
+    expect(rowOf(own, "all")).toMatch(/^All stores /);
+    // Over the rows, with the names of the columns, and only once.
+    expect(own).not.toContain("<tfoot");
+    expect(own.indexOf("data-total=")).toBeLessThan(own.indexOf("<tbody"));
+    expect(own.match(/data-total=/g)).toHaveLength(1);
+    // What a screen reader counts goes on in order: names, total, rows.
+    expect(own).toMatch(/data-total="all" aria-rowindex="2"/);
+    expect(own).toMatch(
+      /<tr[^>]*aria-rowindex="3"[^>]*data-row="0"|data-row="0"[^>]*aria-rowindex="3"/,
+    );
+  });
+
+  it("a column may go without its total, and without any there is no row", () => {
+    const two: WidgetResult = {
+      ...totals,
+      columns: [
+        { name: "venta", type: "decimal", role: "measure", format: "number", decimals: 0 },
+        { name: "visitas", type: "integer", role: "measure", format: "number", decimals: 0 },
+      ],
+      rows: [["1780", 90]],
+      slots: { values: ["venta", "visitas"] },
+    };
+    const main = result({
+      columns: [
+        { name: "tienda", type: "text", role: "dimension" },
+        { name: "venta", type: "decimal", role: "measure", format: "number", decimals: 0 },
+        { name: "visitas", type: "integer", role: "measure", format: "number", decimals: 0 },
+      ],
+      rows: [["Alameda", "1780", 90]],
+      slots: { columns: ["tienda", "venta", "visitas"] },
+    });
+    expect(rowOf(render("en", main, {}, { totals: two }), "all")).toMatch(/1780.* 90$/);
+    const one = render("en", main, { columns: [{}, {}, { total: false }] }, { totals: two });
+    expect(rowOf(one, "all")).toMatch(/1780$/);
+    const none = [{}, { total: false }, { total: false }];
+    expect(render("en", main, { columns: none }, { totals: two })).not.toContain("data-total");
+  });
+
+  it("the rows start in the order that is chosen, and the header says it", () => {
+    expect(drawn(render("en", result()))).toEqual([0, 1, 2]);
+    const most = render("en", result(), { sortBy: 2 });
+    expect(drawn(most)).toEqual([0, 1, 2]);
+    expect(most).toContain('aria-sort="descending"');
+    const least = render("en", result(), { sortBy: 2, sortDirection: "ascending" });
+    expect(drawn(least)).toEqual([2, 1, 0]);
+    expect(least).toContain('aria-sort="ascending"');
+    // A column that is not there orders nothing.
+    expect(drawn(render("en", result(), { sortBy: 9 }))).toEqual([0, 1, 2]);
+  });
+
+  it("a group says how many rows it has, or not", () => {
+    const given = (options: object) => plain(render("en", result(), options, { groups }));
+    expect(given({})).toContain("2 rows");
+    expect(given({ groupCount: false })).not.toContain("2 rows");
+  });
+
+  it("the rows take the room and the tint they are given", () => {
+    const usual = render("en", result());
+    expect(usual).not.toContain("--mx-table-row-height:");
+    expect(usual).not.toContain("bg-muted/50");
+    for (const look of ["card", "plain"]) {
+      const tight = render("en", result(), { look, rowSpace: "tight", striped: true });
+      expect(tight.match(/\[--mx-table-row-height:[^\]]*\]/g), look).toEqual([
+        "[--mx-table-row-height:calc(var(--spacing)*8)]",
+      ]);
+      const tinted = [...tight.matchAll(/<tr[^>]*data-row="(\d)"[^>]*>/g)]
+        .filter(([row]) => row.includes("bg-muted/50"))
+        .map(([, at]) => at);
+      expect(tinted, look).toEqual(["1"]);
+    }
+  });
+
+  it("a column has the width it is given: a text is cut, and a figure never is", () => {
+    const html = render("en", result(), { columns: [{}, { width: "narrow" }, { width: "wide" }] });
+    expect(html).toMatch(/<span class="[^"]*truncate[^"]*w-24[^"]*" title="Alameda">/);
+    const figures = [...html.matchAll(/<span class="([^"]*min-w-52[^"]*)">/g)];
+    expect(figures.length).toBeGreaterThan(0);
+    expect(figures.some(([, classes]) => classes?.includes("truncate"))).toBe(false);
+  });
+});

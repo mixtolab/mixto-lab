@@ -91,6 +91,12 @@ export type EditorAsked = AskedOption & {
 export interface EditorCondition {
   readonly option: string;
   readonly is: readonly PanelConditionValue[];
+  /** It holds with any other value. */
+  readonly not?: boolean | undefined;
+  /** It also holds while the widget is compared with another period. */
+  readonly orCompared?: boolean | undefined;
+  /** It also holds for a column of numbers, or for one that is not. */
+  readonly orOf?: "numbers" | "names" | undefined;
   /** Another one that is enough when this one does not hold. */
   readonly or?: Omit<EditorCondition, "or"> | undefined;
 }
@@ -107,28 +113,44 @@ interface EditorPanelNames {
   readonly empty: LocalizedName | null;
 }
 
+/** What an option asks of the field of the slot it is of, and of what the widget brings. */
+interface EditorPanelAbout {
+  /** It only says something of a number: all of it, or those of its values. */
+  readonly ofNumbers?: true | readonly string[] | null;
+  /** The values that draw an additional shape, by its name. */
+  readonly needs?: Readonly<Record<string, string>>;
+}
+
 /** A value of each one of a list: a reference line, a band. */
-export type EditorPanelField = EditorPanelNames & {
-  readonly key: string;
-  readonly control: PanelValueControl;
-  /** The slot whose column it names a value of: a point of the axis. */
-  readonly slot: string | null;
-  /** It names one of the fields configured one by one, by its place. */
-  readonly place: boolean;
-};
+export type EditorPanelField = EditorPanelNames &
+  EditorPanelAbout & {
+    readonly key: string;
+    readonly control: PanelValueControl;
+    /** The slot whose column it names a value of: a point of the axis. */
+    readonly slot: string | null;
+    /** It names one of the fields configured one by one, by its place. */
+    readonly place: boolean;
+    /** It names one of the fields of this slot alone, by its place. */
+    readonly names?: string | null;
+  };
 
 /** An option in the panel of its type, with the control its schema asks for (ADR 0329). */
-export type EditorPanelOption = EditorPanelNames & {
-  readonly option: string;
-  readonly control: PanelControl;
-  /** Only in a list: what the button that adds one says, and the values of each one. */
-  readonly add: LocalizedName | null;
-  readonly fields: readonly EditorPanelField[];
-  /** A text that may have several lines: its box keeps them. */
-  readonly multiline?: boolean;
-  /** A list whose order is seen: each one can be moved. */
-  readonly ordered?: boolean;
-};
+export type EditorPanelOption = EditorPanelNames &
+  EditorPanelAbout & {
+    readonly option: string;
+    readonly control: PanelControl;
+    /** Only in a list: what the button that adds one says, and the values of each one. */
+    readonly add: LocalizedName | null;
+    readonly fields: readonly EditorPanelField[];
+    /** What of each one is in turn a list, by its key: the rules of a column. */
+    readonly lists?: readonly EditorPanelOption[];
+    /** It names one of the fields of this slot, by its place. */
+    readonly names?: string | null;
+    /** A text that may have several lines: its box keeps them. */
+    readonly multiline?: boolean;
+    /** A list whose order is seen: each one can be moved. */
+    readonly ordered?: boolean;
+  };
 
 /** A slot whose fields are configured one by one: the lines of a chart, or its bars. */
 export interface EditorSeries {
@@ -141,6 +163,15 @@ export interface EditorSeries {
   readonly places: readonly string[];
   /** The slots of the lists that go before: the places of this one go on from theirs. */
   readonly before: readonly string[];
+  /** What names one of this list alone by its place, from 0. */
+  readonly named?: readonly EditorNamed[];
+}
+
+/** An option that names one of the fields of a single slot by its place: `views.*.column`, `sortBy`. */
+export interface EditorNamed {
+  readonly path: string;
+  /** Another field says it of itself: without the one it named it stays, and names none. */
+  readonly own: boolean;
 }
 
 /** An additional shape an option asks for: the figures of the main one, by fewer dimensions. */
@@ -148,6 +179,9 @@ export interface EditorAsk {
   readonly extra: string;
   /** Its slots, which take what the main ones of the same name have. */
   readonly slots: readonly string[];
+  /** The main slot each one takes from, if it is another; and whether it only takes figures. */
+  readonly from?: Readonly<Record<string, string>>;
+  readonly onlyFigures?: readonly string[];
   /** It is asked for while all of these hold. */
   readonly when: readonly EditorCondition[];
   /** The calculations that the type works out by itself. */

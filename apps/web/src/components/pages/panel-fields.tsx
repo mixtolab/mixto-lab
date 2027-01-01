@@ -20,6 +20,24 @@ export type Local = (text: LocalizedName) => string;
 
 /** So few options, and so short, that they are seen better together than inside a list. */
 const TOGETHER = { options: 3, characters: 10 };
+
+/** The values of a closed list with the name each one is read by. */
+export function choiceOptions(
+  control: Extract<PanelValueControl, { kind: "choice" }>,
+  nameOf: (value: string) => string,
+  automatic: string,
+): readonly { readonly value: string; readonly label: string }[] {
+  return [
+    ...(control.nullable ? [{ value: "", label: automatic }] : []),
+    ...control.values.map((one) => ({ value: one, label: nameOf(one) })),
+  ];
+}
+
+/** Whether they are drawn as buttons, one beside the other: they need the whole width. */
+export const areTogether = (options: readonly { readonly label: string }[]): boolean =>
+  options.length <= TOGETHER.options &&
+  options.every(({ label }) => label.length <= TOGETHER.characters);
+
 /** Two fields go side by side here: with less air inside, a date and a common name fit whole. */
 const fieldClass = `${inputClass} px-2!`;
 /** A whole number with so few values is chosen, not written. */
@@ -184,6 +202,7 @@ export function PanelNumber({
     const found = numbers.read(written);
     if (found === null || (control.integer && !Number.isInteger(found))) return undefined;
     if (control.minimum !== null && found < control.minimum) return undefined;
+    if (control.above !== undefined && found <= control.above) return undefined;
     if (control.maximum !== null && found > control.maximum) return undefined;
     return found;
   };
@@ -268,7 +287,7 @@ function PanelColors({
 /** The value of a color nobody chose. */
 const AUTOMATIC = "auto";
 
-const isPalette = (values: readonly string[]): boolean =>
+export const isPalette = (values: readonly string[]): boolean =>
   values.length > 1 &&
   values.every((value) => value === AUTOMATIC || TONES.some((tone) => tone === value));
 
@@ -362,15 +381,9 @@ export function PanelValue({
       />
     );
   }
-  const options = [
-    ...(control.nullable ? [{ value: "", label: placeholder ?? t("automatic") }] : []),
-    ...control.values.map((one) => ({ value: one, label: nameOf(one) })),
-  ];
+  const options = choiceOptions(control, nameOf, placeholder ?? t("automatic"));
   const choose = (next: string) => onChange(next === "" ? null : next);
-  if (
-    options.length <= TOGETHER.options &&
-    options.every((option) => option.label.length <= TOGETHER.characters)
-  ) {
+  if (areTogether(options)) {
     return (
       <PanelField label={label}>
         <Segmented wide label={label} options={options} value={chosen} onChange={choose} />

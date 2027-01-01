@@ -11,7 +11,7 @@ import { createTestDatabase, type TestDatabase } from "@mixto/db/testing";
 import type { PanelValueControl } from "@mixto/widgets";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { emptyPageDocument, parseDocument, writeDocument } from "@/lib/page-editor/document";
-import { setOption } from "@/lib/page-editor/edit-widget";
+import { setOption, setPlaceItem } from "@/lib/page-editor/edit-widget";
 import {
   addWidget,
   aggregationsFor,
@@ -20,7 +20,12 @@ import {
   missingSlots,
   type WidgetChoice,
 } from "@/lib/page-editor/insert-widget";
-import type { DocumentObject, EditorDataset, EditorWidgetType } from "@/lib/page-editor/model";
+import type {
+  DocumentObject,
+  EditorDataset,
+  EditorPanelOption,
+  EditorWidgetType,
+} from "@/lib/page-editor/model";
 import { modelFields, modelJoins, modelTables } from "@/lib/page-editor/model-fields";
 import {
   hasMeasure,
@@ -220,7 +225,93 @@ describe("la galería", () => {
     // What no control can change is said by its name, to go and change it in the code.
     const code = (name: string) => types.find(({ type }) => type === name)?.panel?.code;
     expect(code("kpi-card")).toEqual([]);
-    expect(code("table")?.map(({ en }) => en)).toEqual(["settings of each column"]);
+    expect(code("kpi-row")?.map(({ en }) => en)).toContain("settings of each indicator");
+  });
+
+  // It goes over everything a column can be: its own deadline, for a loaded runner (ADR 0042, point 2).
+  it("publishes whatever is set of a column of the table, and everything else of it", {
+    timeout: 60_000,
+  }, async () => {
+    const { types, dataset } = await editorContext();
+    const type = types.find((one) => one.type === "table");
+    if (type?.panel == null) throw new Error("no panel of the table");
+    const { panel } = type;
+    // Nothing of the table is left to be written in the code (ADR 0399).
+    expect(panel.code).toEqual([]);
+    const options = [...panel.sections.flatMap((section) => section.options), ...panel.compare];
+    const [columns, against] = panel.series;
+    expect([...(columns?.options ?? []), ...options].map(({ option }) => option).sort()).toEqual(
+      Object.keys((type.optionSchema as { properties: object }).properties).sort(),
+    );
+    const added = addWidget(emptyPageDocument("Página"), type, {
+      ...choose(type, dataset),
+      fields: {
+        columns: [
+          { column: "col_text", agg: null },
+          { column: "col_integer", agg: "sum" },
+        ],
+        [against?.slot ?? ""]: [{ column: "col_integer", agg: "avg" }],
+      },
+    });
+    const id = (added.widgets as { id: string }[])[0]?.id ?? "";
+    const published = async (document: DocumentObject, about: string) =>
+      expect((await validate(document)).problems, about).toEqual([]);
+    // One that names a field does it by its place, and there is one in each list.
+    const worth = (one: PanelValueControl, named: boolean): unknown[] =>
+      one.kind === "boolean"
+        ? [true, false]
+        : one.kind === "choice"
+          ? [...one.values]
+          : one.kind === "number"
+            ? named
+              ? [0]
+              : [
+                  one.minimum ?? (one.above === undefined ? -1e15 : one.above + 1e-9),
+                  one.maximum ?? 1e15,
+                  ...(one.nullable ? [null] : []),
+                ]
+            : [one.required ? "a" : "", "x".repeat(one.maximum ?? 1)];
+    /** An item with only what has to be said of it, and one with each value of its own. */
+    const itemsOf = (option: EditorPanelOption): Record<string, unknown>[] => {
+      const base = Object.fromEntries(
+        option.fields.flatMap(({ key, control }) =>
+          control.required ? [[key, control.kind === "number" ? 1 : "a"]] : [],
+        ),
+      );
+      return [
+        base,
+        ...option.fields.flatMap(({ key, control, names }) =>
+          worth(control, names != null).map((value) => ({ ...base, [key]: value })),
+        ),
+      ];
+    };
+    for (const option of options) {
+      const { control, names } = option;
+      if (control.kind === "values") throw new Error(option.option);
+      const tried =
+        control.kind === "items" ? itemsOf(option).map((item) => [item]) : worth(control, !!names);
+      for (const value of tried) {
+        const next = setOption(added, id, option.option, value, control.fallback);
+        await published(next, `${option.option} ${JSON.stringify(value)}`);
+      }
+    }
+    const [column] = columns?.options ?? [];
+    if (column === undefined) throw new Error("no columns");
+    expect(column.lists?.map(({ option }) => option)).toEqual(["rules", "marks", "names"]);
+    for (const index of [0, 1]) {
+      for (const item of itemsOf(column)) {
+        for (const [key, value] of Object.entries(item)) {
+          const next = setPlaceItem(added, id, column.option, index, key, value, undefined);
+          await published(next, `${index} ${key} ${JSON.stringify(value)}`);
+        }
+      }
+      for (const list of column.lists ?? []) {
+        for (const item of itemsOf(list)) {
+          const next = setPlaceItem(added, id, column.option, index, list.option, [item], []);
+          await published(next, `${index} ${list.option} ${JSON.stringify(item)}`);
+        }
+      }
+    }
   });
 
   it("gives the panel ready to draw, with what was declared in one word or in a list", () => {
@@ -476,10 +567,16 @@ describe("la galería", () => {
 
   it("con grupos y medidas, lo que admite total lo trae y queda listo para publicar", async () => {
     const { types, dataset } = await editorContext();
-    const able = types.filter((type) => type.data?.totals != null);
-    expect(able.length).toBeGreaterThan(0);
+    // The total of its figures comes by itself, or because an option of the panel asks for it.
+    const totalOf = (type: EditorWidgetType) => {
+      if (type.data?.totals != null) return type.data.totals;
+      const ask = type.panel?.asks?.find(({ from }) => Object.keys(from ?? {}).length > 0);
+      return ask && { extra: ask.extra, source: Object.values(ask.from ?? {})[0] ?? "" };
+    };
+    const able = types.filter((type) => totalOf(type) !== undefined);
+    expect(able.map(({ type }) => type)).toContain("table");
     for (const type of able) {
-      const source = type.data?.totals?.source ?? "";
+      const source = totalOf(type)?.source ?? "";
       const document = addWidget(emptyPageDocument("Página"), type, {
         ...choose(type, dataset),
         fields: {
@@ -490,7 +587,7 @@ describe("la galería", () => {
         },
       });
       const [widget] = document.widgets as { data: { extra?: Record<string, unknown> } }[];
-      expect(Object.keys(widget?.data.extra ?? {}), type.type).toEqual([type.data?.totals?.extra]);
+      expect(Object.keys(widget?.data.extra ?? {}), type.type).toEqual([totalOf(type)?.extra]);
       const check = await validate(document);
       expect(check.problems, type.type).toEqual([]);
       expect(check.publishable, type.type).toBe(true);

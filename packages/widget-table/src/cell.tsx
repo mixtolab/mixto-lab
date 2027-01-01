@@ -15,7 +15,7 @@ import { partKey } from "@mixto/widgets-kit/parts";
 import { sparkPath } from "@mixto/widgets-kit/spark";
 import { NameMark } from "@mixto/widgets-kit/tint";
 import type { ReactNode } from "react";
-import type { ColumnOptions, MarkTone, RuleTone } from "./options";
+import type { ColumnOptions, Display, MarkTone, RuleTone } from "./options";
 import { type ColumnStats, markOf, ruleOf, ruleTone, safeLink } from "./rows";
 
 /** A column ready to draw: its field, its settings and how it writes its values. */
@@ -182,6 +182,9 @@ function Compared({
   );
 }
 
+/** What is drawn with its change against the other period under it. */
+const COMPARED: ReadonlySet<Display> = new Set(["auto", "plain", "bar"]);
+
 /** The content of the cell of `col` in the row `row`. */
 export function CellContent(props: {
   col: TableColumn;
@@ -193,7 +196,7 @@ export function CellContent(props: {
 }): ReactNode {
   const { col, row, index, context, still = false } = props;
   const drawn = <Drawn col={col} row={row} context={context} still={still} />;
-  const compared = col.own.display === "auto" || col.own.display === "bar";
+  const compared = COMPARED.has(col.own.display);
   if (col.previous === null || !compared) return drawn;
   return (
     <Compared col={col} value={row[col.at]} previous={col.previous(index)} context={context}>

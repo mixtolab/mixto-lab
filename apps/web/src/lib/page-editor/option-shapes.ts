@@ -7,7 +7,7 @@
 import { conditionHolds } from "@mixto/widgets/panel";
 import { isRecord } from "./document";
 import type { DocumentObject, EditorAsk, EditorWidgetType } from "./model";
-import { widgetIn, worthOf } from "./widget-options";
+import { isCompared, widgetIn, worthOf } from "./widget-options";
 
 type Dict = Record<string, unknown>;
 
@@ -33,9 +33,15 @@ const OF_THE_ROWS: ReadonlySet<unknown> = new Set(["share", "cumulative"]);
 function figuresFor(shape: Dict, fields: readonly unknown[], dropped: readonly string[]) {
   const measures = list(shape.measures).map(record);
   const calculated = list(shape.calculated).map(record);
-  const last = Math.max(...fields.map((name) => calculated.findIndex((one) => one.name === name)));
-  // A calculated field may use those that go before it.
-  const used = calculated.slice(0, last + 1);
+  // A calculated field may use those that go before it: of those, only the ones it does use.
+  const used: Dict[] = [];
+  for (const one of calculated.toReversed()) {
+    const { name } = one;
+    const wanted =
+      fields.includes(name) ||
+      (typeof name === "string" && used.some((other) => mentions(other, name)));
+    if (wanted) used.unshift(one);
+  }
   if (used.some((one) => OF_THE_ROWS.has(one.op) || dropped.some((name) => mentions(one, name)))) {
     return null;
   }
@@ -54,9 +60,27 @@ function shapeFor(widget: Dict, type: EditorWidgetType, ask: EditorAsk): Dict | 
   const data = record(widget.data);
   const [shape, main] = [record(data.shape), record(data.slots)];
   const worth = (option: string) => worthOf(widget, type.panel, option);
-  if (!ask.when.every((condition) => conditionHolds(condition, worth))) return null;
+  const about = { compared: isCompared(widget) };
+  if (!ask.when.every((condition) => conditionHolds(condition, worth, about))) return null;
   const groups = list(shape.groupBy);
-  const slots = Object.fromEntries(ask.slots.map((slot) => [slot, list(main[slot])]));
+  const isGroup = (field: unknown) => groups.some((entry) => grouped(entry) === field);
+  const names = groups.map(grouped).filter((name) => typeof name === "string");
+  const slots = Object.fromEntries(
+    ask.slots.map((slot) => {
+      const from = ask.from?.[slot];
+      const fields = list(main[from ?? slot]);
+      if (from === undefined || !ask.onlyFigures?.includes(slot)) return [slot, fields];
+      // Of a slot with everything it takes the figures, and of those the ones that can be gathered:
+      // a share of the total has no total, and it does not leave the others without theirs. The same
+      // figure in two columns has one total.
+      return [
+        slot,
+        [...new Set(fields)].filter(
+          (field) => !isGroup(field) && figuresFor(shape, [field], names) !== null,
+        ),
+      ];
+    }),
+  );
   const shown = Object.values(slots).flat();
   if (Object.values(slots).some((fields) => fields.length === 0)) return null;
   const groupBy = groups.filter((entry) => shown.includes(grouped(entry)));
@@ -93,6 +117,26 @@ function asked(widget: Dict | null, type: EditorWidgetType): ReadonlyMap<string,
   return new Map(asks.map((ask) => [ask.extra, widget && shapeFor(widget, type, ask)]));
 }
 
+/**
+ * Whether a shape is the one that is asked for, maybe with fewer of its figures: it was written
+ * before there was another one. With other rows or another filter it is something else.
+ */
+function isOf(given: unknown, whole: Dict | null | undefined): boolean {
+  if (!isRecord(given) || !whole) return false;
+  const [mine, all] = [record(given.shape), record(whole.shape)];
+  const within = (some: unknown, every: unknown) =>
+    list(some).every((one) => list(every).some((other) => same(one, other)));
+  const rest = ({ measures: _, calculated: __, ...others }: Dict) => others;
+  const [slots, asked] = [record(given.slots), record(whole.slots)];
+  return (
+    same(rest(mine), rest(all)) &&
+    within(mine.measures, all.measures) &&
+    within(mine.calculated, all.calculated) &&
+    Object.keys(given).every((key) => key === "shape" || key === "slots") &&
+    Object.keys(slots).every((slot) => within(slots[slot], asked[slot]))
+  );
+}
+
 /** A widget with what its options need. One that somebody wrote by hand, as it is. */
 function asking(widget: Dict, type: EditorWidgetType, before: Dict | null): Dict {
   const [was, is] = [asked(before, type), asked(widget, type)];
@@ -102,7 +146,7 @@ function asking(widget: Dict, type: EditorWidgetType, before: Dict | null): Dict
   const extra = { ...record(now) };
   for (const [name, shape] of is) {
     // A shape that is not the one that was asked for then was written by somebody, and stays.
-    if (given[name] !== undefined && !same(given[name], was.get(name))) continue;
+    if (given[name] !== undefined && !isOf(given[name], was.get(name))) continue;
     if (shape === null) delete extra[name];
     else extra[name] = shape;
   }

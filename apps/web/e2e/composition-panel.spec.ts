@@ -50,8 +50,7 @@ async function open(page: Page) {
     await page
       .getByRole("button", { name: es.viewer.configure.replace("{name}", title) })
       .press("Enter");
-    const look = page.getByRole("button", { name: es.pages.strip.look, exact: true });
-    if ((await look.getAttribute("aria-pressed")) !== "true") await look.click();
+    await openTool(page, es.pages.strip.look);
     const panel = chartLook(page, type);
     await expect(panel).toBeVisible();
     return panel;
@@ -191,10 +190,8 @@ test("the average of each row and column is asked for from the panel, and comes 
   await page
     .getByRole("button", { name: es.viewer.configure.replace("{name}", "Usual") })
     .press("Enter");
-  const panel = page.getByRole("region", {
-    name: es.pages.panel.label.replace("{name}", "Mapa de calor"),
-  });
   await openTool(page, es.pages.strip.look);
+  const panel = chartLook(page, "Mapa de calor");
   await panel.getByRole("button", { name: "Totales y promedios", exact: true }).click();
   await panel
     .getByRole("combobox", { name: "Total o promedio por" })
