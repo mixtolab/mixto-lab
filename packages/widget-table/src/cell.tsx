@@ -17,6 +17,7 @@ import { NameMark } from "@mixto/widgets-kit/tint";
 import type { ReactNode } from "react";
 import type { ColumnOptions, Display, MarkTone, RuleTone } from "./options";
 import { type ColumnStats, markOf, ruleOf, ruleTone, safeLink } from "./rows";
+import type { Said } from "./said";
 
 /** A column ready to draw: its field, its settings and how it writes its values. */
 export interface TableColumn {
@@ -30,6 +31,12 @@ export interface TableColumn {
   /** It goes on the right, with tabular figures. */
   readonly end: boolean;
   readonly write: (value: unknown) => string;
+  /** Its place in the `columns` slot, where the same field may be twice. */
+  readonly place: number;
+  /** What it says of its value against another one; `null`: it says its value. */
+  readonly said: Said | null;
+  /** Everything a row says in it, to look for it. */
+  readonly words: (row: readonly unknown[]) => string;
   readonly stats: ColumnStats;
   /** The place in the result of its comparison measure, or -1. */
   readonly againstAt: number;
@@ -205,6 +212,58 @@ export function CellContent(props: {
   );
 }
 
+/** How much a value changed against its comparison measure: that of a row, or that of a total. */
+function Change({
+  col,
+  value,
+  other,
+  context,
+}: {
+  col: TableColumn;
+  value: unknown;
+  other: unknown;
+  context: CellContext;
+}) {
+  const delta = context.change(
+    col.column,
+    { format: col.own.format, decimals: col.own.decimals, abbreviate: context.abbreviate },
+    value,
+    other,
+    col.againstColumn,
+    col.own.decimals ?? undefined,
+  );
+  return (
+    <span className="inline-flex">
+      <Delta
+        change={delta.change}
+        text={delta.text}
+        goodWhen={col.own.goodWhen}
+        labels={context.texts.delta}
+        tones={context.texts.tones}
+        note={null}
+      />
+    </span>
+  );
+}
+
+/** What a total says in a column: written, or the two figures whose change it says. */
+export type Sum = { readonly text: string } | { readonly value: unknown; readonly other: unknown };
+
+export const SumContent = ({
+  col,
+  sum,
+  context,
+}: {
+  col: TableColumn;
+  sum: Sum;
+  context: CellContext;
+}): ReactNode =>
+  "text" in sum ? (
+    sum.text
+  ) : (
+    <Change col={col} value={sum.value} other={sum.other} context={context} />
+  );
+
 function Drawn({
   col,
   row,
@@ -309,27 +368,15 @@ function Drawn({
         </span>
       );
     }
-    case "change": {
-      const delta = context.change(
-        col.column,
-        { format: col.own.format, decimals: col.own.decimals, abbreviate: context.abbreviate },
-        value,
-        col.againstAt < 0 ? undefined : row[col.againstAt],
-        col.againstColumn,
-      );
+    case "change":
       return (
-        <span className="inline-flex">
-          <Delta
-            change={delta.change}
-            text={delta.text}
-            goodWhen={col.own.goodWhen}
-            labels={texts.delta}
-            tones={texts.tones}
-            note={null}
-          />
-        </span>
+        <Change
+          col={col}
+          value={value}
+          other={col.againstAt < 0 ? undefined : row[col.againstAt]}
+          context={context}
+        />
       );
-    }
     case "link": {
       const href = safeLink(value);
       // What is not an http or https address is written as text: it never becomes a link.

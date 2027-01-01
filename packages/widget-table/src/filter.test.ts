@@ -48,6 +48,24 @@ const filtered = (at: number, filter: Filter, scale = 1): number[] | null => {
 };
 
 describe("el buscador y los filtros de la tabla", () => {
+  it("a column that says another figure is looked for and filtered by it, and not by its value", () => {
+    // How much of 20 each quantity is: 60 %, 15 %, none and nothing.
+    const part = (row: readonly unknown[]) => (Number(row[1]) > 0 ? Number(row[1]) / 20 : null);
+    const said = {
+      ...text(1),
+      words: (row: readonly unknown[]) => `${Number(part(row) ?? 0) * 100} %`,
+      figure: part,
+    };
+    expect(found({ search: "60", columns: [said] })).toEqual([0]);
+    expect(found({ search: "12", columns: [said] })).toEqual([]);
+    const from = (min: string) =>
+      found({ filters: [{ ...said, filter: { kind: "range", min, max: "" }, scale: 100 }] });
+    expect(from("15")).toEqual([0, 1]);
+    expect(from("50")).toEqual([0]);
+    // The one that says none is in no range.
+    expect(from("-100")).toEqual([0, 1]);
+  });
+
   it("sin nada puesto no hay máscara: se ven todas", () => {
     expect(found({})).toBeNull();
     expect(found({ search: "   " })).toBeNull();

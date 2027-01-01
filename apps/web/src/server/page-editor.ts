@@ -233,6 +233,9 @@ function panelOf(version: WidgetVersion, schema: unknown): EditorPanel | null {
       onlyFigures: Object.entries(version.data?.extra[extra]?.slots ?? {}).flatMap(
         ([slot, { roles }]) => (roles.every((role) => role === "measure") ? [slot] : []),
       ),
+      optional: Object.entries(version.data?.extra[extra]?.slots ?? {}).flatMap(
+        ([slot, { min }]) => (min === 0 ? [slot] : []),
+      ),
       when: conditionsOf(ask.when).map(condition),
       unless: ask.unless ?? [],
     })),

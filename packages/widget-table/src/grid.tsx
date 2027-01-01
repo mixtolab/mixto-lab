@@ -14,13 +14,21 @@ import {
   headerIcon,
   RowCheck,
   type Selection,
+  type Sum,
+  SumContent,
   type TableColumn,
 } from "./cell";
 import type { RowSpace, Width } from "./options";
-import { FIRST_PAINT_ROWS, type Group, rowWindow, type Sort } from "./rows";
+import { FIRST_PAINT_ROWS, type Group, rowWindow, type SortDirection } from "./rows";
 
-/** What is written in each column of a total or subtotal, by the column key. */
-export type Totals = ReadonlyMap<string, string>;
+/** What each column of a total or subtotal says, by the column key. */
+export type Totals = ReadonlyMap<string, Sum>;
+
+/** By which column the rows are sorted: by its key, since the same field may be in two of them. */
+export interface SortedBy {
+  readonly id: string;
+  readonly direction: SortDirection;
+}
 
 /** A foot row: its name and what it says in each column that has a total. */
 export interface TotalRow {
@@ -59,7 +67,7 @@ export interface GridProps {
   readonly offset: number;
   readonly total: number;
   readonly groupView: GroupView | null;
-  readonly sort: Sort | null;
+  readonly sort: SortedBy | null;
   /** `null`: it cannot be sorted. */
   readonly onSort: ((column: TableColumn) => void) | null;
   /** Each column's name carries the icon of what it holds. */
@@ -278,8 +286,13 @@ export function Grid({
   const shown = virtual ? rowWindow(count, first, visible) : { start: 0, end: count };
   const span = Math.max(1, cols.length);
   const align = (col: TableColumn) => (col.end ? "text-right" : "text-left");
-  const sortOf = (col: TableColumn) =>
-    sort?.column === col.at ? sort.direction : ("none" as const);
+  const sortOf = (col: TableColumn) => (sort?.id === col.id ? sort.direction : ("none" as const));
+
+  /** What a total says in a column, or nothing if it has none there. */
+  const sumOf = (cells: Totals, col: TableColumn): ReactNode => {
+    const sum = cells.get(col.id);
+    return sum === undefined ? null : <SumContent col={col} sum={sum} context={context} />;
+  };
 
   const body: ReactNode[] = [];
   for (let i = shown.start; i < shown.end; i += 1) {
@@ -305,7 +318,7 @@ export function Grid({
               {c === 0 ? (
                 <GroupToggle view={groupView} group={group} />
               ) : summary.has(col.id) ? (
-                <span className="font-strong">{summary.get(col.id)}</span>
+                <span className="font-strong">{sumOf(summary, col)}</span>
               ) : null}
             </TableCell>
           ))}
@@ -395,7 +408,7 @@ export function Grid({
             // With two totals, the name is not lost if the first column also adds.
             <span className="mr-2 text-caption">{line.label}</span>
           ) : null}
-          {line.cells.get(col.id) ?? (c === 0 ? line.label : null)}
+          {sumOf(line.cells, col) ?? (c === 0 ? line.label : null)}
         </TableCell>
       ))}
     </tr>

@@ -765,6 +765,123 @@ describe("what the table decided by itself (version 8, ADR 0399)", () => {
     expect(drawn(render("en", result(), { sortBy: 9 }))).toEqual([0, 1, 2]);
   });
 
+  /** What the foot says in each column, its name aside. */
+  const foot = (html: string, key = "all") => rowOf(html, key).replace(/\s+/g, " ").trim();
+  const withGoal = (rows: unknown[][], more: Partial<WidgetResult> = {}): WidgetResult => ({
+    ...totals,
+    columns: [...totals.columns, { ...totals.columns[0], name: "venta_antes" } as never],
+    rows,
+    slots: { values: ["venta"], against: ["venta_antes"] },
+    ...more,
+  });
+  /** The rows as they come from the source: each figure says how it was gathered. */
+  const gathered = (agg: "sum" | "avg", more: Partial<WidgetResult> = {}): WidgetResult =>
+    result({
+      columns: result().columns.map((one) => (one.role === "measure" ? { ...one, agg } : one)),
+      ...more,
+    });
+  const changing = (more: object = {}) => ({
+    columns: [{}, {}, { display: "change", against: 0 }],
+    ...more,
+  });
+
+  it("the total of a change is how much the whole changed, and not the sum of what is compared", () => {
+    // 1780 against 1600, which is not the sum nor the average of the changes of the rows.
+    const html = render("en", result(), changing(), { totals: withGoal([["1780", "1600"]]) });
+    expect(foot(html)).toMatch(/\+11,3 %/);
+    expect(foot(html)).not.toContain("1780");
+    // With the decimals of the column, which its rows follow too.
+    const whole = render(
+      "en",
+      result(),
+      { columns: [{}, {}, { display: "change", against: 0, decimals: 0 }] },
+      { totals: withGoal([["1780", "1600"]]) },
+    );
+    expect(foot(whole)).toMatch(/\+11 %/);
+    expect(plain(whole)).toContain("+50 %");
+    // Against zero there is no change, in the total as in a row.
+    const none = render("en", result(), changing(), { totals: withGoal([["1780", "0"]]) });
+    expect(foot(none)).toContain("No comparison");
+  });
+
+  it("and if the total of the comparison did not come, it is that of its rows while they are all here", () => {
+    // 1000 + 600 + 0.
+    const said = (main: WidgetResult) => foot(render("en", main, changing(), { totals }));
+    expect(said(gathered("sum"))).toMatch(/\+11,3 %/);
+    expect(said(gathered("sum", { truncated: true }))).toMatch(/—$/);
+    // An average of averages is none.
+    expect(said(gathered("avg"))).toMatch(/—$/);
+  });
+
+  it("the total of a progress is how much of its goal the whole made", () => {
+    const options = { columns: [{}, {}, { display: "progress", against: 0 }] };
+    const html = render("en", result(), options, { totals: withGoal([["1780", "2000"]]) });
+    expect(foot(html)).toMatch(/89,0 %/);
+    expect(foot(html)).not.toContain("1780");
+    // In another currency there is no progress: it says what it made.
+    const other = withGoal([["1780", "2000"]]);
+    const columns = result().columns.map((column) =>
+      column.name === "venta_antes" ? { ...column, currency: "USD" } : column,
+    );
+    expect(foot(render("en", result({ columns }), options, { totals: other }))).toContain("1780");
+    // A fixed goal is the one of a row: of a sum it is not said how much of it there is.
+    const fixed = { columns: [{}, {}, { display: "progress", full: 1000 }] };
+    const sum = { ...totals, columns: [{ ...totals.columns[0], agg: "sum" } as never] };
+    expect(foot(render("en", result(), fixed, { totals: sum }))).toContain("1780");
+    const mean = {
+      ...sum,
+      columns: [{ ...totals.columns[0], agg: "avg" } as never],
+      rows: [["590"]],
+    };
+    expect(foot(render("en", result(), fixed, { totals: mean }))).toMatch(/59,0 %/);
+  });
+
+  it("a group says of a change what its rows say", () => {
+    const html = render("en", gathered("sum"), changing(), { groups });
+    // 1480 against 1000 and 300 against 600: of each group, its own rows.
+    const text = plain(html);
+    expect(text).toMatch(/\+48,0 %/);
+    expect(text).toMatch(/-50,0 %/);
+    expect(text).not.toContain("1480");
+  });
+
+  it("a change or a progress sorts by what it says", () => {
+    // +50 %, −50 % and none, which goes at the end whichever way it goes.
+    const main = result({
+      rows: [
+        ["norte", "Alameda", "1500", "1000", null],
+        ["sur", "Bosque", "300", "100", null],
+        ["norte", "Cerro", "2000", "4000", null],
+        ["norte", "Duna", "5000", "0", null],
+      ],
+    });
+    const sorted = (display: string, sortDirection: string) =>
+      drawn(
+        render("en", main, {
+          columns: [{}, {}, { display, against: 0 }],
+          sortBy: 2,
+          sortDirection,
+        }),
+      );
+    expect(sorted("change", "descending")).toEqual([1, 0, 2, 3]);
+    expect(sorted("change", "ascending")).toEqual([2, 0, 1, 3]);
+    expect(sorted("progress", "descending")).toEqual([1, 0, 2, 3]);
+    expect(sorted("auto", "descending")).toEqual([3, 2, 0, 1]);
+  });
+
+  it("the same field in two columns sorts by the one that is chosen, and only that one says it", () => {
+    const main = result({
+      slots: { columns: ["tienda", "venta", "venta"], against: ["venta_antes"] },
+    });
+    const given = (sortBy: number) =>
+      render("en", main, { columns: [{}, {}, { display: "change", against: 0 }], sortBy });
+    expect(given(1).match(/aria-sort="descending"/g)).toHaveLength(1);
+    expect(given(2).match(/aria-sort="descending"/g)).toHaveLength(1);
+    const places = (html: string) => [...html.matchAll(/aria-sort="(\w+)"/g)].map(([, one]) => one);
+    expect(places(given(1))).toEqual(["none", "descending", "none"]);
+    expect(places(given(2))).toEqual(["none", "none", "descending"]);
+  });
+
   it("a group says how many rows it has, or not", () => {
     const given = (options: object) => plain(render("en", result(), options, { groups }));
     expect(given({})).toContain("2 rows");

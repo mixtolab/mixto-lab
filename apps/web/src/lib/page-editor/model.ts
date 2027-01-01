@@ -182,6 +182,8 @@ export interface EditorAsk {
   /** The main slot each one takes from, if it is another; and whether it only takes figures. */
   readonly from?: Readonly<Record<string, string>>;
   readonly onlyFigures?: readonly string[];
+  /** The ones that may go without fields: with nothing to take, the others are asked for anyway. */
+  readonly optional?: readonly string[];
   /** It is asked for while all of these hold. */
   readonly when: readonly EditorCondition[];
   /** The calculations that the type works out by itself. */

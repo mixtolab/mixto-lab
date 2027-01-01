@@ -254,6 +254,12 @@ describe("la galería", () => {
       },
     });
     const id = (added.widgets as { id: string }[])[0]?.id ?? "";
+    // The total of what it is compared with is asked for too: without it a change has no total.
+    const [table] = added.widgets as { data: { extra?: { totals?: { slots: object } } } }[];
+    expect(Object.keys(table?.data.extra?.totals?.slots ?? {}).sort()).toEqual([
+      "against",
+      "values",
+    ]);
     const published = async (document: DocumentObject, about: string) =>
       expect((await validate(document)).problems, about).toEqual([]);
     // One that names a field does it by its place, and there is one in each list.

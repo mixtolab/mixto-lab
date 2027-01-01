@@ -65,7 +65,7 @@ function shapeFor(widget: Dict, type: EditorWidgetType, ask: EditorAsk): Dict | 
   const groups = list(shape.groupBy);
   const isGroup = (field: unknown) => groups.some((entry) => grouped(entry) === field);
   const names = groups.map(grouped).filter((name) => typeof name === "string");
-  const slots = Object.fromEntries(
+  const taken = Object.fromEntries(
     ask.slots.map((slot) => {
       const from = ask.from?.[slot];
       const fields = list(main[from ?? slot]);
@@ -81,7 +81,13 @@ function shapeFor(widget: Dict, type: EditorWidgetType, ask: EditorAsk): Dict | 
       ];
     }),
   );
-  const shown = Object.values(slots).flat();
+  // What may go without fields is not written if it has none, and does not stop the others.
+  const slots = Object.fromEntries(
+    Object.entries(taken).filter(
+      ([slot, fields]) => fields.length > 0 || !ask.optional?.includes(slot),
+    ),
+  );
+  const shown = [...new Set(Object.values(slots).flat())];
   if (Object.values(slots).some((fields) => fields.length === 0)) return null;
   const groupBy = groups.filter((entry) => shown.includes(grouped(entry)));
   // Without groups the rows come as they are, and nobody has said how to gather them.

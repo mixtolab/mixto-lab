@@ -839,6 +839,12 @@
             "max": 30,
             "roles": ["measure"],
             "types": ["integer", "decimal", "float"]
+          },
+          "against": {
+            "min": 0,
+            "max": 30,
+            "roles": ["measure"],
+            "types": ["integer", "decimal", "float"]
           }
         }
       },
