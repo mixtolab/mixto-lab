@@ -3101,8 +3101,23 @@
       "favorite": "Favorite"
     },
     "new": {
+      "from": {
+        "dataset": "Start from a dataset (optional)",
+        "blank": "Blank",
+        "proposal": "Proposal",
+        "hint": "Untick what you do not want. You can change all of it later in the editor; nothing is published yet.",
+        "nothing": "This dataset does not say enough to propose anything. The page is created blank.",
+        "reads": "{name} with {columns}",
+        "typeOf": "Type of {piece}",
+        "kind": {
+          "indicators": "Figures",
+          "series": "Trend and comparison",
+          "composition": "Breakdown",
+          "tables": "Detail"
+        }
+      },
       "title": "New page",
-      "intro": "Give it a name. Then add data and widgets.",
+      "intro": "Give it a name and, if you like, start from a dataset.",
       "name": "Name",
       "address": "Address",
       "addressHint": "The end of the page link: lowercase letters, numbers and hyphens.",

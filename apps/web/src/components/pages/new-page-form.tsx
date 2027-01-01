@@ -15,7 +15,10 @@ import { buttonPrimary, buttonSecondary } from "@/components/state-panel";
 import { workspaceHref } from "@/lib/nav";
 import { createPageClient, type PageApiFailure } from "@/lib/page-editor/client";
 import { emptyPageDocument, isRecord, slugFromName } from "@/lib/page-editor/document";
+import type { EditorDataset, EditorWidgetType } from "@/lib/page-editor/model";
+import { proposedDocument } from "@/lib/page-editor/propose-page";
 import { IconPicker } from "./icon-picker";
+import { StartFromData, useStartFromData } from "./start-from-data";
 
 type Field = "name" | "slug" | "folder";
 type Problem = {
@@ -23,7 +26,17 @@ type Problem = {
   key: "slugTaken" | `${Field}Invalid` | "failed" | "sessionEnded";
 };
 
-export function NewPageForm({ slug }: { slug: string }) {
+export function NewPageForm({
+  slug,
+  ...sources
+}: {
+  slug: string;
+  /** What the person can start a page from: none for whoever does not edit queries. */
+  datasets: readonly EditorDataset[];
+  widgets: readonly EditorWidgetType[];
+  /** The regional format of the workspace: written numbers are read with it (ADR 0229). */
+  formatLocale: { data: string; space: string };
+}) {
   const t = useTranslations("pages.new");
   const errors = useTranslations("pages.editor");
   const router = useRouter();
@@ -35,6 +48,7 @@ export function NewPageForm({ slug }: { slug: string }) {
   const [problem, setProblem] = useState<Problem | null>(null);
   // The address follows the name until the person writes it.
   const slugValue = address ?? slugFromName(name);
+  const start = useStartFromData(sources);
 
   async function create() {
     setBusy(true);
@@ -44,7 +58,16 @@ export function NewPageForm({ slug }: { slug: string }) {
       slug: slugValue,
       folder: folder.trim() === "" ? null : folder,
       icon,
-      document: emptyPageDocument(name.trim()),
+      document:
+        start.dataset === null
+          ? emptyPageDocument(name.trim())
+          : proposedDocument(
+              name.trim(),
+              start.dataset,
+              start.accepted,
+              sources.widgets,
+              start.values,
+            ),
     });
     if (response.ok) {
       router.push(workspaceHref(slug, `/pages/${response.value.page.id}`));
@@ -124,6 +147,7 @@ export function NewPageForm({ slug }: { slug: string }) {
         )}
       </div>
       <IconPicker value={icon} onChange={setIcon} />
+      <StartFromData start={start} />
       {problem !== null && problem.field === null ? (
         <p role="alert" className="text-body text-danger">
           {text(problem)}
@@ -133,7 +157,7 @@ export function NewPageForm({ slug }: { slug: string }) {
         <Link href={workspaceHref(slug, "/pages")} className={buttonSecondary}>
           {t("cancel")}
         </Link>
-        <button type="submit" disabled={busy} className={buttonPrimary}>
+        <button type="submit" disabled={busy || !start.ready} className={buttonPrimary}>
           {t(busy ? "creating" : "create")}
         </button>
       </div>
