@@ -61,7 +61,7 @@ async function sessionOf(userId: string, { identified = true } = {}): Promise<Se
     .values({
       userId,
       token: `token-inventado-${counter}`,
-      expiresAt: new Date(Date.now() + 3_600_000),
+      expiresAt: sql`now() + interval '1 hour'`,
       identifiedAt: identified ? sql`now()` : null,
     })
     .returning({ id: session.id, token: session.token });

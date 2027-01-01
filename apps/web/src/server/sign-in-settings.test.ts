@@ -284,8 +284,8 @@ describe("what an installation brings", () => {
     expect(await impedimentsAt("https://192.0.2.10")).toEqual(["address", "address", null]);
     expect(await impedimentsAt("https://[2001:db8::1]")).toEqual(["address", "address", null]);
     expect(await impedimentsAt("https://servidor")).toEqual(["address", "address", null]);
-    expect(await impedimentsAt("http://localhost:3000")).toEqual([null, "address", null]);
-    expect(await impedimentsAt("http://localhost:47600", "1")).toEqual([null, "desktop", null]);
+    expect(await impedimentsAt("http://localhost")).toEqual([null, "address", null]);
+    expect(await impedimentsAt("http://localhost", "1")).toEqual([null, "desktop", null]);
     here = await installation(db, fakes, { APP_URL: "http://bi.ejemplo.test" });
     expect(await problemOf(save("google"))).toMatchObject({ reason: "provider_not_from_app" });
   });

@@ -32,3 +32,11 @@ names are compared in the base and in the branch, listed as the gate does it: a 
 `npx vitest run -t nothing-is-called-this --reporter=json --outputFile=<file>`. `vitest list` is not enough: it
 says each repeated test once, with the `%s` of its name unfilled. When they are too many to go one by one, they
 are declared by file, with `quita-archivo`.
+
+**And again,** with everything green in `scripts/check-against-main.mjs`. It runs one part of the gate. The
+others, which it does not say, found a port and two readings of the clock written in tests, a test of `main`
+that reads every file of tests (`audit-coverage.test.ts`) and one of `scripts/` that reads every source
+(`walks-affected.test.mjs`). So before pushing, two more things: the tests of `scripts/` that read the whole
+repository, and the files of tests of `main` that go through a folder instead of trying one piece. With more than
+three findings of the same kind in a file, the gate asks for a single line for the whole file
+(`cambia-conducta-archivo`), and one for each test is red.
