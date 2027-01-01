@@ -42,7 +42,7 @@ import { ensureDefaultTheme } from "./seed";
 import { createTestDatabase, type TestDatabase } from "./test-database";
 
 /** Versioned migrations in `packages/db/drizzle`. */
-const MIGRATION_COUNT = 51;
+const MIGRATION_COUNT = 52;
 
 let t: TestDatabase;
 let db: Database;
@@ -170,6 +170,7 @@ describe("migraciones", () => {
         "data_model_draft",
         "data_model_verification",
         "data_model_version",
+        "data_request",
         "dataset",
         "dataset_column_class",
         "dataset_copy",

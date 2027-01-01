@@ -22,6 +22,11 @@ And the same day, with the walks: `main` was merged into a branch whose editor o
 a button, and three walks came with it that waited for it to be open. Ten of them failed, and it was another
 branch that found it: after the merge only the walks of the change were run.
 
+And then in the pull request itself: the checks went red because the tests of `packages/db` keep the exact list
+of tables and the count of migrations, and a new table had been added. Those tests had never been run. The
+packages to test were chosen by hand, by looking at where there was code or a test that changed, and what had
+changed there was a migration.
+
 **Cause.** Only the tests of the folders that had changed were run. The rules that read every file live
 elsewhere, so none of them was next to the change.
 
@@ -36,6 +41,13 @@ and takes a few minutes; the others, seconds:
 pnpm exec vitest run $(node ../../scripts/whole-app-tests.mjs)
 ```
 
+The packages to test are not chosen by hand either. Before opening a pull request, every test of each one that
+changed is run, whatever the file that changed in it:
+
+```sh
+pnpm exec turbo run test --filter='[origin/main]'
+```
+
 After merging `main`, the walks that came with it are run too, with the merge in `HEAD`:
 
 ```sh
@@ -47,6 +59,7 @@ A change to the menu or to the frame runs every walk, built with
 the computer busy most were waits that ran out, and one was not.
 
 **Guarded by.** `scripts/whole-app-tests.test.mjs`, that fails if the command misses one of them,
+`packages/db/src/schema.test.ts`, that fails with a table nobody listed,
 `apps/web/src/app/api/permisos.test.ts`, `apps/web/src/ui-rules.test.ts`,
 `apps/web/src/lib/theme-tailwind.test.ts`,
 `scripts/check-format.mjs` and `apps/web/e2e/componentes.spec.ts`.

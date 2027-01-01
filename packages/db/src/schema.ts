@@ -2568,4 +2568,5 @@ export const F5A_TABLES = [
   "analyst_settings",
   "analyst_turn",
   "sign_in_provider",
+  "data_request",
 ] as const;
