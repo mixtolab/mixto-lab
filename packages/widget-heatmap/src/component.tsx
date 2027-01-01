@@ -8,10 +8,10 @@ import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { SpotCard } from "./card";
 import { paletteOf, scaleOf } from "./color";
-import { type FactKey, Facts, factsOf, ScaleStrip } from "./facts";
+import { Facts, factsOf, ScaleStrip } from "./facts";
 import { layoutOf, type Spot } from "./layout";
 import { HeatMap } from "./map";
-import { readOptions } from "./options";
+import { type FactKey, readOptions } from "./options";
 import { type Cell, readMap } from "./read";
 import { headsOf, sayerOf } from "./say";
 
@@ -68,8 +68,8 @@ export default function Heatmap({
     if (!reading || !scale || !say || !room) return null;
     const heads = headsOf(reading, say.columns, room, write, environment);
     const layout = layoutOf({ reading, chosen, say, heads, room, space: theme.space, height });
-    return { reading, layout, scale, say, palette, chosen, theme, padding: room.inset };
-  }, [reading, chosen, scale, say, room, write, environment, palette, theme, height]);
+    return { reading, layout, scale, say, chosen, theme, padding: room.inset };
+  }, [reading, chosen, scale, say, room, write, environment, theme, height]);
 
   // What was pointed at may not be there with other data.
   // biome-ignore lint/correctness/useExhaustiveDependencies: it is the data that empties it
@@ -96,7 +96,8 @@ export default function Heatmap({
       const near = (scale.to - scale.from) * BAND;
       return ({ value }: Cell) => Math.abs(value - band) <= near;
     }
-    if (key === "out") return ({ value }: Cell) => scale.isOut(value);
+    if (key === "past") return ({ value }: Cell) => scale.isOut(value);
+    if (key === "rest") return ({ value }: Cell) => !scale.isOut(value);
     const end = key === "high" ? reading.high : key === "low" ? reading.low : null;
     return end ? ({ value }: Cell) => value === end.value : null;
   }, [reading, scale, band, key]);
@@ -120,7 +121,7 @@ export default function Heatmap({
   if (reading.cells.length === 0) {
     return frame(<p className={`${PLOT_NOTE} px-card pb-card`}>{t("nothing")}</p>);
   }
-  const facts = chosen.showSummary ? factsOf(reading, say, scale, chosen) : [];
+  const facts = factsOf(reading, say, scale, chosen);
   const notes = [
     reading.repeated > 0 ? t("repeated", { count: reading.repeated }) : null,
     reading.hiddenColumns > 0 ? t("hiddenColumns", { count: reading.hiddenColumns }) : null,
@@ -128,7 +129,9 @@ export default function Heatmap({
   ].filter((note) => note !== null);
   const small = room !== null && room.width < ROOMY;
   const card =
-    spot && chosen.showCard ? <SpotCard spot={spot} reading={reading} say={say} /> : null;
+    spot && chosen.showCard ? (
+      <SpotCard spot={spot} reading={reading} say={say} chosen={chosen} />
+    ) : null;
   const pointed = spot && spot.x !== null && spot.y !== null ? reading.at(spot.x, spot.y) : null;
   const label = t("label");
 

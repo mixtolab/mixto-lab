@@ -10,7 +10,7 @@ const from = (options: Record<string, unknown>) => {
   expect(schema?.parse(made)).toMatchObject(made);
   return made;
 };
-const QUIET = { paint: "more", mark: "none", showSummary: false, sums: "none" };
+const QUIET = { paint: "more", mark: "none", facts: [], sums: "none" };
 
 describe("a heat map made before", () => {
   it("says what it said, and nothing it did not say", () => {

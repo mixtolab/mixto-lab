@@ -7,8 +7,8 @@ import type { WrittenNumbers } from "@mixto/core/format";
  */
 import { Switch, textAreaClass } from "@mixto/ui";
 import type { PanelValueControl } from "@mixto/widgets";
-import { ACCENTS } from "@mixto/widgets-kit/choices";
-import { paletteFill } from "@mixto/widgets-kit/legend";
+import { ACCENTS, TONES } from "@mixto/widgets-kit/choices";
+import { TONE_FILLS } from "@mixto/widgets-kit/legend";
 import { Check } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useId, useState } from "react";
@@ -219,22 +219,25 @@ export function PanelNumber({
 function PanelColors({
   label,
   value,
+  values,
   own,
   names,
   onChange,
 }: {
   label: string;
   value: string;
+  values: readonly string[];
   /** The one it has if none is chosen: that of its place, or a gray (`null`). */
   own: number | null;
   names: (value: string) => string;
   onChange: (value: string) => void;
 }) {
-  const asked = ACCENTS.find((accent) => accent === value);
+  const offered = TONES.filter((tone) => values.includes(tone));
+  const asked = offered.find((tone) => tone === value);
   const chosen = asked ?? (own === null ? AUTOMATIC : ACCENTS[own % ACCENTS.length]);
   const colors: readonly { readonly name: string; readonly fill: string }[] = [
     ...(own === null ? [{ name: AUTOMATIC, fill: "bg-chart-guide" }] : []),
-    ...ACCENTS.map((name, index) => ({ name, fill: paletteFill(index) })),
+    ...offered.map((name) => ({ name, fill: TONE_FILLS[name] })),
   ];
   return (
     <fieldset className="flex min-w-0 flex-col gap-1">
@@ -267,7 +270,7 @@ const AUTOMATIC = "auto";
 
 const isPalette = (values: readonly string[]): boolean =>
   values.length > 1 &&
-  values.every((value) => value === AUTOMATIC || ACCENTS.some((accent) => accent === value));
+  values.every((value) => value === AUTOMATIC || TONES.some((tone) => tone === value));
 
 /** The control of one value of the options. */
 export function PanelValue({
@@ -349,7 +352,14 @@ export function PanelValue({
   const chosen = typeof value === "string" ? value : (control.fallback ?? "");
   if (isPalette(control.values)) {
     return (
-      <PanelColors label={label} value={chosen} own={place} names={nameOf} onChange={onChange} />
+      <PanelColors
+        label={label}
+        value={chosen}
+        values={control.values}
+        own={place}
+        names={nameOf}
+        onChange={onChange}
+      />
     );
   }
   const options = [

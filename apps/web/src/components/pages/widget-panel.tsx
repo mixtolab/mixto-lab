@@ -542,32 +542,21 @@ function SeriesList({ editing, series }: { editing: Editing; series: EditorSerie
             // The place in the slot is the identity of the field: the column may repeat.
             // biome-ignore lint/suspicious/noArrayIndexKey: see above
             <li key={index}>
-              <button
-                type="button"
-                aria-expanded={isOpen}
-                aria-controls={isOpen ? `${body}-${index}` : undefined}
-                className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-accent hover:text-accent-foreground focus-visible:-outline-offset-2"
+              <FoldButton
+                isOpen={isOpen}
+                controls={`${body}-${index}`}
+                title={typeof own === "string" ? own : name}
+                detail={detail}
+                mark={
+                  <SeriesMark
+                    place={first + index}
+                    values={values}
+                    applies={applies}
+                    isGray={isGray}
+                  />
+                }
                 onClick={() => setOpen(isOpen ? null : index)}
-              >
-                <SeriesMark
-                  place={first + index}
-                  values={values}
-                  applies={applies}
-                  isGray={isGray}
-                />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate font-emphasis">
-                    {typeof own === "string" ? own : name}
-                  </span>
-                  {detail === null ? null : (
-                    <span className="truncate text-caption text-muted-foreground">{detail}</span>
-                  )}
-                </span>
-                <ChevronDown
-                  aria-hidden
-                  className={`size-4 shrink-0 motion-colors ${isOpen ? "rotate-180" : ""}`}
-                />
-              </button>
+              />
               {isOpen ? (
                 <div id={`${body}-${index}`} className="flex flex-col gap-3 px-3 pt-1 pb-3">
                   <FieldChoice
@@ -601,27 +590,13 @@ function SeriesList({ editing, series }: { editing: Editing; series: EditorSerie
                     );
                   })}
                   {movable ? (
-                    <div className="flex gap-4">
-                      {([-1, 1] as const).map((step) => (
-                        <button
-                          key={step}
-                          type="button"
-                          disabled={index + step < 0 || index + step >= fields.length}
-                          className="inline-flex min-h-control items-center gap-1.5 font-emphasis text-primary underline-offset-4 hover:underline disabled:pointer-events-none disabled:opacity-50 md:min-h-6"
-                          onClick={() => {
-                            setOpen(index + step);
-                            change(moveSeries(document, id, series, index, index + step));
-                          }}
-                        >
-                          {step < 0 ? (
-                            <ArrowUp aria-hidden className="size-4" />
-                          ) : (
-                            <ArrowDown aria-hidden className="size-4" />
-                          )}
-                          {t(step < 0 ? "moveUp" : "moveDown")}
-                        </button>
-                      ))}
-                    </div>
+                    <MoveButtons
+                      canMove={(step) => index + step >= 0 && index + step < fields.length}
+                      onMove={(step) => {
+                        setOpen(index + step);
+                        change(moveSeries(document, id, series, index, index + step));
+                      }}
+                    />
                   ) : null}
                   {canRemove ? (
                     <button
@@ -644,6 +619,79 @@ function SeriesList({ editing, series }: { editing: Editing; series: EditorSerie
       {next === null && nextMetric === null ? null : (
         <AddButton label={local(series.add)} onClick={add} />
       )}
+    </div>
+  );
+}
+
+/** One of a list that is opened one at a time: what it is, and that there is more inside. */
+function FoldButton({
+  isOpen,
+  controls,
+  title,
+  detail,
+  mark = null,
+  onClick,
+}: {
+  isOpen: boolean;
+  /** The id of what it opens. */
+  controls: string;
+  title: string;
+  detail: string | null;
+  mark?: ReactNode;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={isOpen}
+      aria-controls={isOpen ? controls : undefined}
+      className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-accent hover:text-accent-foreground focus-visible:-outline-offset-2"
+      onClick={onClick}
+    >
+      {mark}
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate font-emphasis">{title}</span>
+        {detail === null ? null : (
+          <span className="truncate text-caption text-muted-foreground">{detail}</span>
+        )}
+      </span>
+      <ChevronDown
+        aria-hidden
+        className={`size-4 shrink-0 motion-colors ${isOpen ? "rotate-180" : ""}`}
+      />
+    </button>
+  );
+}
+
+type Step = -1 | 1;
+
+/** One of a list, one place up or down. */
+function MoveButtons({
+  canMove,
+  onMove,
+}: {
+  canMove: (step: Step) => boolean;
+  onMove: (step: Step) => void;
+}) {
+  const t = useTranslations("pages.panel");
+  return (
+    <div className="flex gap-4">
+      {([-1, 1] as const).map((step) => (
+        <button
+          key={step}
+          type="button"
+          disabled={!canMove(step)}
+          className="inline-flex min-h-control items-center gap-1.5 font-emphasis text-primary underline-offset-4 hover:underline disabled:pointer-events-none disabled:opacity-50 md:min-h-6"
+          onClick={() => onMove(step)}
+        >
+          {step < 0 ? (
+            <ArrowUp aria-hidden className="size-4" />
+          ) : (
+            <ArrowDown aria-hidden className="size-4" />
+          )}
+          {t(step < 0 ? "moveUp" : "moveDown")}
+        </button>
+      ))}
     </div>
   );
 }
@@ -786,6 +834,17 @@ const lacking = (fields: readonly EditorPanelField[], item: Dict) =>
     ({ key, control }) => control.required && (item[key] === undefined || item[key] === ""),
   );
 
+/** What one of a list is called in it: the name it was given or, without one, what it is. */
+function titleOf(fields: readonly EditorPanelField[], item: Dict, local: Local) {
+  const worth = (field: EditorPanelField | undefined) =>
+    field === undefined ? "" : String(item[field.key] ?? field.control.fallback ?? "").trim();
+  const kind = fields.find(({ control }) => control.kind === "choice");
+  const label = kind?.valueLabels[worth(kind)];
+  const what = label ? local(label) : worth(kind);
+  const own = worth(fields.find(({ control, slot }) => control.kind === "text" && slot === null));
+  return own === "" ? { title: what, detail: null } : { title: own, detail: what };
+}
+
 /** What is being written of an item, and the item of the document it comes from (`null`: a new one). */
 interface ItemDraft {
   readonly base: string | null;
@@ -801,13 +860,15 @@ function ItemsField({ editing, option }: { editing: Editing; option: EditorPanel
   const t = useTranslations("pages.panel");
   /** By the place in the list; that of a new one goes after the last. */
   const [drafts, setDrafts] = useState<Readonly<Record<number, ItemDraft>>>({});
+  const [open, setOpen] = useState<number | null>(null);
+  const body = useId();
   if (option.control.kind !== "items") return null;
-  const { maximum } = option.control;
+  const { maximum, fallback } = option.control;
   const { fields } = option;
-  const given = optionOf(widget, option.option);
+  const given = optionOf(widget, option.option) ?? fallback;
   const items = Array.isArray(given) ? given.filter(isDict) : [];
   const store = (next: readonly Dict[], about?: string) =>
-    change(setOption(document, id, option.option, next, []), about);
+    change(setOption(document, id, option.option, next, fallback), about);
   // What was being written of an item that changed from outside (undoing) is worth nothing.
   const baseOf = (index: number) => (index < items.length ? JSON.stringify(items[index]) : null);
   const draftOf = (index: number) => {
@@ -841,35 +902,64 @@ function ItemsField({ editing, option }: { editing: Editing; option: EditorPanel
         }),
       ),
     );
+    setOpen(null);
     if (index < items.length) store(items.toSpliced(index, 1));
   };
+  /** What is still being written has no place among the others to change with. */
+  const settled = (index: number) => index >= 0 && index < items.length && draftOf(index) === null;
+  const move = (index: number, to: number) => {
+    const [one, other] = [items[index], items[to]];
+    if (one && other) store(items.with(index, other).with(to, one));
+    setOpen(to);
+  };
   const full = maximum !== null && rows.length >= maximum;
+  const fieldsAt = (item: Dict, index: number) => {
+    const missing = lacking(fields, item);
+    return (
+      <ItemFields
+        // The place in the list is the identity of the item: two may say the same.
+        key={index}
+        editing={editing}
+        option={option}
+        item={item}
+        note={
+          missing.length === 0
+            ? null
+            : t("incomplete", { fields: missing.map((one) => local(one.label)).join(", ") })
+        }
+        onChange={(next, key) => write(index, next, key)}
+        canMove={(step) => settled(index) && settled(index + step)}
+        onMove={option.ordered ? (step) => move(index, index + step) : null}
+        onRemove={() => remove(index)}
+      />
+    );
+  };
   return (
     <div className="flex flex-col gap-2">
-      {rows.map((item, index) => {
-        const missing = lacking(fields, item);
-        return (
-          <ItemFields
-            // The place in the list is the identity of the item: two may say the same.
-            // biome-ignore lint/suspicious/noArrayIndexKey: see above
-            key={index}
-            editing={editing}
-            option={option}
-            item={item}
-            note={
-              missing.length === 0
-                ? null
-                : t("incomplete", { fields: missing.map((one) => local(one.label)).join(", ") })
-            }
-            onChange={(next, key) => write(index, next, key)}
-            onRemove={() => remove(index)}
-          />
-        );
-      })}
+      {!option.ordered ? (
+        rows.map(fieldsAt)
+      ) : rows.length === 0 ? null : (
+        // Its order is what it says: they are seen one under the other, and opened one at a time.
+        <ul className="divide-y rounded-theme border">
+          {rows.map((item, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: as above
+            <li key={index}>
+              <FoldButton
+                isOpen={open === index}
+                controls={`${body}-${index}`}
+                {...titleOf(fields, item, local)}
+                onClick={() => setOpen(open === index ? null : index)}
+              />
+              {open === index ? <div id={`${body}-${index}`}>{fieldsAt(item, index)}</div> : null}
+            </li>
+          ))}
+        </ul>
+      )}
       {full || added !== null || option.add === null ? null : (
         <AddButton
           label={local(option.add)}
           onClick={() => {
+            setOpen(items.length);
             if (lacking(fields, {}).length === 0) store([...items, {}]);
             else setDrafts({ ...drafts, [items.length]: { base: null, item: {} } });
           }}
@@ -885,6 +975,8 @@ function ItemFields({
   item,
   note,
   onChange,
+  canMove,
+  onMove,
   onRemove,
 }: {
   editing: Editing;
@@ -892,6 +984,9 @@ function ItemFields({
   item: Dict;
   note: string | null;
   onChange: (item: Dict, key: string) => void;
+  canMove: (step: Step) => boolean;
+  /** `null`: the order of the list is not seen. */
+  onMove: ((step: Step) => void) | null;
   onRemove: () => void;
 }) {
   const { type, widget, dataset, choice, numbers, local } = editing;
@@ -905,15 +1000,22 @@ function ItemFields({
       return other && worth(other);
     });
   const shown = option.fields.filter(({ when }) => when.every(holds));
+  // The text that names it and a yes or no take the whole width; the rest goes in pairs, and the one
+  // that is left without a pair takes it too.
+  const isWide = ({ control, slot }: EditorPanelField) =>
+    (control.kind === "text" && slot === null) || control.kind === "boolean";
+  const paired = shown.filter((field) => !isWide(field));
+  const loose = paired.length % 2 === 1 ? paired.at(-1) : undefined;
   return (
-    <fieldset className="flex min-w-0 flex-col gap-3 rounded-theme border p-2">
+    <fieldset
+      className={`flex min-w-0 flex-col gap-3 ${option.ordered ? "px-3 pt-1 pb-3" : "rounded-theme border p-2"}`}
+    >
       <legend className="sr-only">{local(option.label)}</legend>
       <div className="grid grid-cols-2 gap-x-2 gap-y-3">
         {shown.map((field) => {
           const set = (value: unknown) => onChange({ ...item, [field.key]: value }, field.key);
           const label = local(field.label);
-          // The text that names it takes the whole width; the rest goes in pairs.
-          const alone = field.control.kind === "text" && field.slot === null;
+          const alone = isWide(field) || field === loose;
           return (
             <div key={field.key} className={alone ? "col-span-2" : "min-w-0"}>
               {field.place && lists.length > 0 ? (
@@ -953,13 +1055,16 @@ function ItemFields({
           {note}
         </p>
       )}
-      <button
-        type="button"
-        className="min-h-control self-start text-caption font-emphasis text-danger underline-offset-4 hover:underline md:min-h-6"
-        onClick={onRemove}
-      >
-        {t("remove")}
-      </button>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 text-caption">
+        {onMove === null ? null : <MoveButtons canMove={canMove} onMove={onMove} />}
+        <button
+          type="button"
+          className="min-h-control font-emphasis text-danger underline-offset-4 hover:underline md:min-h-6"
+          onClick={onRemove}
+        >
+          {t("remove")}
+        </button>
+      </div>
     </fieldset>
   );
 }

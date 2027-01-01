@@ -3081,6 +3081,8 @@
       "lowOf": "Lowest: {name}",
       "under": "Under {value}",
       "over": "Over {value}",
+      "orMore": "{value} or more",
+      "orLess": "{value} or less",
       "of": "of {count}",
       "ofAll": "of everything",
       "each": "{value} per row",

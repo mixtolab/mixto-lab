@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SpotCard } from "./card";
 import Heatmap from "./component";
 import type { Spot } from "./layout";
-import { DEFAULT_OPTIONS } from "./options";
+import { DEFAULT_OPTIONS, type HeatmapOptions } from "./options";
 import { COLUMNS, ROWS, readMap, WHOLE } from "./read";
 import { sayerOf } from "./say";
 import {
@@ -60,8 +60,59 @@ describe("the heat map", () => {
     expect(text).toMatch(/Highest 30 Evening, Mon/);
     expect(text).toMatch(/Lowest 7 Morning, Tue/);
     expect(text).toMatch(/Total 70 35 per row/);
-    const quiet = draw(CALLS, { showSummary: false, showScale: false }).text;
+    const quiet = draw(CALLS, { facts: [], showScale: false }).text;
     expect(quiet).not.toMatch(/Highest|Lowest/);
+  });
+
+  it("says above what was chosen, in its order and with its name", () => {
+    const facts = [
+      { says: "whole", name: "All week" },
+      { says: "low", name: " Quietest ", detail: false },
+    ];
+    const { text } = draw(CALLS, { facts, sums: "none", showScale: false });
+    expect(text).toMatch(/^All week 70 35 per row Quietest 7 Mon Mon Tue/);
+    expect(text).not.toMatch(/Highest|Lowest|Total/);
+    // Which cell stands out is another choice: it does not take a figure away.
+    expect(draw(CALLS, { mark: "low" }).text).toMatch(/Highest 30/);
+  });
+
+  it("counts what goes past a value and what does not", () => {
+    const facts = [{ says: "rest" }, { says: "past" }, { says: "high", name: "Best" }];
+    const under = { facts, paint: "under", limit: 12 };
+    expect(draw(CALLS, under).text).toMatch(/^12 or more 3 of 4 Under 12 1 of 4 Best 30/);
+    expect(draw(CALLS, { ...under, painted: "over" }).text).toMatch(
+      /^12 or less 2 of 4 Over 12 2 of 4/,
+    );
+    // Without a value that splits there is nothing to count.
+    expect(draw(CALLS, { facts }).text).toMatch(/^Best 30/);
+  });
+
+  it("the total has the name it was given, wherever it is said", () => {
+    const { html, text } = draw(CALLS, { sumsName: "Calls" });
+    expect(text).toMatch(/Calls 70/);
+    expect(html).toContain('title="Calls"');
+    expect(text).not.toContain("Total");
+  });
+
+  it("without bars, what each column comes to is one more row", () => {
+    const { html, text } = draw(CALLS, { showBars: false });
+    expect(html).not.toContain("data-heat-bar");
+    // What is added is not in the scale of its cells.
+    expect(html).not.toContain("data-heat-sum");
+    expect(text).toMatch(/30 – No value 30 Total 42 7 21 70$/);
+    expect(draw(CALLS, { showBars: false, sums: "rows" }).text).toMatch(/No value 30$/);
+  });
+
+  it("the names that were hidden are still heard", () => {
+    const seen = (names: string) => {
+      const { html } = draw(CALLS, { names });
+      const heard = (name: string) => html.includes(`<span class="sr-only">${name}</span>`);
+      return [html.includes("Morning</th>"), heard("Morning"), html.includes("Mon</span></span>")];
+    };
+    expect(seen("both")).toEqual([true, false, true]);
+    expect(seen("rows")).toEqual([true, false, false]);
+    expect(seen("columns")).toEqual([false, true, true]);
+    expect(seen("none")).toEqual([false, true, false]);
   });
 
   it("says it in Spanish too", () => {
@@ -183,7 +234,15 @@ describe("the name of the map says how to choose in it (ADR 0205)", () => {
 });
 
 /** The card of a place, with the texts of the app. */
-function Card({ main, spot }: { main: WidgetResult; spot: Spot }) {
+function Card({
+  main,
+  spot,
+  chosen,
+}: {
+  main: WidgetResult;
+  spot: Spot;
+  chosen: Partial<HeatmapOptions>;
+}) {
   const reading = readMap(main, {}, DEFAULT_OPTIONS);
   const say = sayerOf({
     reading,
@@ -193,11 +252,14 @@ function Card({ main, spot }: { main: WidgetResult; spot: Spot }) {
     t: useTranslations("widgets.heatmap"),
     shared: useTranslations("widgets.shared"),
   });
-  return <SpotCard spot={spot} reading={reading} say={say} />;
+  return (
+    <SpotCard spot={spot} reading={reading} say={say} chosen={{ ...DEFAULT_OPTIONS, ...chosen }} />
+  );
 }
 
 describe("what is said of a place", () => {
-  const said = (spot: Spot, main = CALLS) => textOf(markup(<Card main={main} spot={spot} />));
+  const said = (spot: Spot, main = CALLS, chosen: Partial<HeatmapOptions> = {}) =>
+    textOf(markup(<Card main={main} spot={spot} chosen={chosen} />));
 
   it("names its row and its column, and compares it with both", () => {
     // Of what each one comes to on its own: 40 in 3 cells, and 42 in 2.
@@ -211,6 +273,15 @@ describe("what is said of a place", () => {
       "Morning Total 40 Of the total 57.1% Highest: Wed 21 Lowest: Tue 7",
     );
     expect(said({ x: 2, y: null })).toMatch(/^Wed Total 21 .* Highest: Morning 21$/);
+  });
+
+  it("leaves out what was not wanted in it", () => {
+    expect(said({ x: 0, y: 0 }, CALLS, { showUsual: false })).toBe("Morning, Mon Seen 12");
+    const row = { x: null, y: 0 };
+    expect(said(row, CALLS, { showShare: false })).toBe(
+      "Morning Total 40 Highest: Wed 21 Lowest: Tue 7",
+    );
+    expect(said(row, CALLS, { showEnds: false })).toBe("Morning Total 40 Of the total 57.1%");
   });
 
   it("writes an average as precise as it is, and money as its currency does", () => {

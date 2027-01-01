@@ -103,6 +103,8 @@ export type EditorPanelOption = EditorPanelNames & {
   readonly fields: readonly EditorPanelField[];
   /** A text that may have several lines: its box keeps them. */
   readonly multiline?: boolean;
+  /** A list whose order is seen: each one can be moved. */
+  readonly ordered?: boolean;
 };
 
 /** A slot whose fields are configured one by one: the lines of a chart, or its bars. */

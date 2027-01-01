@@ -33,6 +33,16 @@ export const ACCENTS = ["chart1", "chart2", "chart3", "chart4", "chart5", "chart
 export type Accent = (typeof ACCENTS)[number];
 
 /**
+ * The colors of a scale: the one the theme has for how much there is of something, those of its two
+ * ends for what is low and what is high, or an accent.
+ */
+export const TONES = ["scale", "low", "high", ...ACCENTS] as const;
+export type Tone = (typeof TONES)[number];
+/** Those of one that goes from less to more, and those of each side of one that is split. */
+export const SCALE_TONES = ["scale", "low", ...ACCENTS] as const satisfies readonly Tone[];
+export const SIDE_TONES = ["low", "high", ...ACCENTS] as const satisfies readonly Tone[];
+
+/**
  * The theme class that paints a stroke with each accent. Written whole: that way Tailwind sees
  * them.
  */

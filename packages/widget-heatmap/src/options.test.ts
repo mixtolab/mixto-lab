@@ -9,10 +9,13 @@ describe("las opciones del mapa de calor", () => {
     expect(schema).toBeDefined();
     for (const given of [
       {},
-      { paint: "sides", limit: 0.85, red: "over", mark: "low" },
-      { paint: "under", limit: -3, painted: "over" },
-      { paint: "more", against: "row", scaleFrom: "zero" },
-      { showSummary: false, figures: "none", sums: "rows", showScale: false, showCard: false },
+      { paint: "sides", limit: 0.85, underColor: "high", overColor: "chart3", mark: "low" },
+      { paint: "under", limit: -3, painted: "over", paintedColor: "chart2" },
+      { paint: "more", against: "row", scaleFrom: "zero", color: "chart6" },
+      { facts: [], figures: "none", sums: "rows", showScale: false, showCard: false },
+      { facts: [{ says: "whole" }, { says: "low", name: "Peor mes", detail: false }, {}] },
+      { sumsName: "Todo el año", showBars: false, names: "rows" },
+      { showUsual: false, showShare: false, showEnds: false },
       { order: "figure", maxColumns: 60, maxRows: 40 },
       { maxColumns: 2, maxRows: 2, format: "percent", decimals: 1, abbreviate: "never" },
     ]) {
@@ -28,16 +31,25 @@ describe("las opciones del mapa de calor", () => {
       scaleFrom: "max",
       limit: "85",
       painted: "both",
-      red: "none",
+      color: "red",
+      paintedColor: "auto",
+      underColor: "#ff0000",
+      overColor: null,
       mark: "both",
-      showSummary: "yes",
+      facts: "high",
       figures: "always",
       sums: true,
+      sumsName: "x".repeat(41),
+      showBars: "yes",
+      names: "all",
       showScale: 1,
       order: "name",
       maxColumns: 61,
       maxRows: 41,
       showCard: null,
+      showUsual: 1,
+      showShare: "no",
+      showEnds: {},
       format: "bytes",
       decimals: 2.5,
       abbreviate: "no",
@@ -49,5 +61,11 @@ describe("las opciones del mapa de calor", () => {
     for (const [key, value] of Object.entries(bad)) {
       expect(schema?.safeParse({ [key]: value }).success, key).toBe(false);
     }
+  });
+
+  it("de una lista de cifras se deja la que no dice nada, y no la lista entera", () => {
+    const facts = [{ says: "sum" }, { says: "low", name: 3, detail: "no" }, null];
+    expect(readOptions({ facts }).facts).toEqual([{ says: "low", name: "", detail: true }]);
+    expect(schema?.safeParse({ facts }).success).toBe(false);
   });
 });

@@ -6,7 +6,16 @@
  * again.
  */
 import type { LocalizedText } from "@mixto/widgets";
-import type { Abbreviate, Accent, Differences, FormatChoice, GoodWhen, Headline } from "./choices";
+import type {
+  Abbreviate,
+  Accent,
+  Differences,
+  FormatChoice,
+  GoodWhen,
+  Headline,
+  SCALE_TONES,
+  SIDE_TONES,
+} from "./choices";
 import type { ShadedDays, TablePlace } from "./columns";
 
 const t = (es: string, en: string): LocalizedText => ({ es, en });
@@ -67,6 +76,19 @@ export const ACCENT_VALUE_LABELS = {
   chart5: t("Color 5 del tema", "Theme color 5"),
   chart6: t("Color 6 del tema", "Theme color 6"),
 } as const satisfies Record<Accent, LocalizedText>;
+
+/** The color of a scale (`SCALE_TONES`), and that of each side of one that is split (`SIDE_TONES`). */
+const LOW = t("El de lo bajo en el tema", "That of what is low in the theme");
+export const SCALE_TONE_LABELS = {
+  scale: t("El de las escalas del tema", "That of the scales of the theme"),
+  low: LOW,
+  ...ACCENT_VALUE_LABELS,
+} as const satisfies Record<(typeof SCALE_TONES)[number], LocalizedText>;
+export const SIDE_TONE_LABELS = {
+  low: LOW,
+  high: t("El de lo alto en el tema", "That of what is high in the theme"),
+  ...ACCENT_VALUE_LABELS,
+} as const satisfies Record<(typeof SIDE_TONES)[number], LocalizedText>;
 
 /** Where the table of figures goes, of the charts that have one (ADR 0339). */
 export const TABLE_PLACE_VALUE_LABELS = {

@@ -89,12 +89,18 @@ const TRIED: Readonly<Record<string, readonly unknown[]>> = {
   scaleFrom: ["zero"],
   limit: [0.9, 100],
   painted: ["over"],
-  red: ["over"],
+  color: ["chart2"],
+  paintedColor: ["chart2"],
+  underColor: ["chart2"],
+  overColor: ["chart2"],
   mark: ["low", "none"],
   showScale: [false],
-  showSummary: [false],
+  facts: [[], [{ says: "high", name: "The best" }]],
   figures: ["none"],
   sums: ["rows", "columns", "none"],
+  sumsName: ["Everything"],
+  showBars: [false],
+  names: ["rows", "columns", "none"],
   format: ["number", "percent"],
   decimals: [3],
   abbreviate: ["always"],
@@ -102,9 +108,12 @@ const TRIED: Readonly<Record<string, readonly unknown[]>> = {
   maxRows: [2],
   maxColumns: [3],
   showCard: [false],
+  showUsual: [false],
+  showShare: [false],
+  showEnds: [false],
 };
-/** It is only seen on pointing, in the browser: the page walk tries it. */
-const ON_POINTING = ["showCard"];
+/** They are only seen on pointing: `component.test.tsx` tries them, and the page walk. */
+const ON_POINTING = ["showCard", "showUsual", "showShare", "showEnds"];
 
 const version = widget.versions[2];
 const panel = version?.panel;
@@ -163,7 +172,11 @@ describe("what the averages are asked for with", () => {
     Object.entries(asks)
       .filter(([, { when }]) =>
         conditionsOf(when).every((one) =>
-          conditionHolds(one, (name) => ({ ...defaults, ...options })[name]),
+          conditionHolds(one, (name) => {
+            const [list = "", each, key = ""] = name.split(".");
+            const worth = { ...defaults, ...options }[list];
+            return each && Array.isArray(worth) ? worth.map((item) => item[key]) : worth;
+          }),
         ),
       )
       .map(([name]) => name)
@@ -172,8 +185,10 @@ describe("what the averages are asked for with", () => {
   it("is what the map says, and no more", () => {
     expect(asked({})).toEqual([COLUMNS, ROWS, WHOLE].sort());
     expect(asked({ sums: "rows" })).toEqual([ROWS, WHOLE].sort());
-    expect(asked({ sums: "rows", showSummary: false })).toEqual([ROWS]);
-    expect(asked({ showSummary: false })).toEqual([COLUMNS, ROWS, WHOLE].sort());
-    expect(asked({ sums: "none" })).toEqual([]);
+    expect(asked({ sums: "rows", facts: [] })).toEqual([ROWS]);
+    expect(asked({ sums: "rows", facts: [{ says: "high" }] })).toEqual([ROWS]);
+    expect(asked({ facts: [] })).toEqual([COLUMNS, ROWS, WHOLE].sort());
+    expect(asked({ sums: "none" })).toEqual([WHOLE]);
+    expect(asked({ sums: "none", facts: [] })).toEqual([]);
   });
 });

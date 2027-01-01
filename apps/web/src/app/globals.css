@@ -78,6 +78,8 @@
   --color-chart-sequential-3: var(--mx-chart-sequential-3);
   --color-chart-sequential-4: var(--mx-chart-sequential-4);
   --color-chart-sequential-5: var(--mx-chart-sequential-5);
+  --color-chart-diverging-1: var(--mx-chart-diverging-1);
+  --color-chart-diverging-5: var(--mx-chart-diverging-5);
   --color-table-header: var(--mx-table-header);
   --color-table-header-foreground: var(--mx-table-header-foreground);
   --color-menu: var(--mx-menu);

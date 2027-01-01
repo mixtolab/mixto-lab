@@ -16,18 +16,24 @@ export function widgetIn(document: DocumentObject | null, id: string): Dict | nu
 export const optionOf = (widget: Dict | null, option: string): unknown =>
   record(widget?.options)[option];
 
-/** What an option is worth: what the page says or, if it does not say it, its factory value. */
+/**
+ * What an option is worth: what the page says or, if it does not say it, its factory value. With a
+ * `*`, what each one of a list is worth (`goals.*.kind`).
+ */
 export function worthOf(
   widget: Dict | null,
   panel: EditorPanel | null | undefined,
   option: string,
 ): unknown {
-  const given = optionOf(widget, option);
-  if (given !== undefined) return given;
+  const [name = "", each, key = ""] = option.split(".");
   const placed = [
     ...(panel?.sections.flatMap(({ options }) => options) ?? []),
     ...(panel?.compare ?? []),
   ];
-  const control = placed.find((one) => one.option === option)?.control;
-  return control === undefined || !("fallback" in control) ? undefined : control.fallback;
+  const control = placed.find((one) => one.option === name)?.control;
+  const factory = control === undefined || !("fallback" in control) ? undefined : control.fallback;
+  const worth = optionOf(widget, name) ?? factory;
+  if (each === undefined) return worth;
+  const own = control?.kind === "items" ? control.fields[key]?.fallback : undefined;
+  return list(worth).map((one) => record(one)[key] ?? own);
 }

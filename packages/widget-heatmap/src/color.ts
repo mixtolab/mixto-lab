@@ -4,22 +4,24 @@
  * weighs, so that what is high is seen first.
  */
 import { type ChartTheme, contrastRatio, mixThemeColors } from "@mixto/core";
+import { ACCENTS, TONES, type Tone } from "@mixto/widgets-kit/choices";
 import { toDecimals } from "@mixto/widgets-kit/columns";
-import type { HeatmapOptions, Paint } from "./options";
+import type { HeatmapOptions, Paint, Side } from "./options";
 import type { Reading } from "./read";
 
-/** The colors a scale is made of, from those of the theme. */
+/** The ways of each color a scale may have, from those of the theme. */
 export interface Palette {
   /** From what hardly weighs to the strongest. */
-  readonly more: readonly string[];
-  /** What is neither on one side nor on the other, and the way to each. */
+  readonly more: Readonly<Record<Tone, readonly string[]>>;
+  /** What is neither on one side nor on the other, and the way from it to each color. */
   readonly calm: string;
-  readonly red: readonly string[];
-  readonly blue: readonly string[];
+  readonly away: Readonly<Record<Tone, readonly string[]>>;
 }
 
 const SOFT = 0.38;
 const CALM = 0.045;
+/** How much of an accent there is in its soft shade: the theme only says the strong one. */
+const HALF = 0.5;
 /** What is higher than most weighs a bit less than its share: the highest stands out. */
 const CURVE = 1.15;
 /** What has just gone past the limit is already told apart from what has not. */
@@ -28,17 +30,36 @@ const FIRST = 0.22;
 export function paletteOf({
   sequential,
   diverging,
+  categorical,
   background,
   text,
-}: Pick<ChartTheme, "sequential" | "diverging" | "background" | "text">): Palette {
+}: Pick<ChartTheme, "sequential" | "diverging" | "categorical" | "background" | "text">): Palette {
   const [first = text, second = first, third = second, , last = third] = sequential;
-  const [red = text, softRed = red, , softBlue = text, blue = softBlue] = diverging;
+  const [low = text, softLow = low, , softHigh = text, high = softHigh] = diverging;
   const calm = mixThemeColors(background, text, CALM);
+  const shades = (tone: Tone): readonly [soft: string, strong: string] => {
+    if (tone === "scale") return [second, last];
+    if (tone === "low") return [softLow, low];
+    if (tone === "high") return [softHigh, high];
+    const color = categorical[ACCENTS.indexOf(tone)] ?? last;
+    return [mixThemeColors(background, color, HALF), color];
+  };
+  const each = (way: (soft: string, strong: string) => readonly string[]) =>
+    Object.fromEntries(TONES.map((tone) => [tone, way(...shades(tone))])) as Palette["more"];
+  const paler = (color: string) => mixThemeColors(background, color, SOFT);
   return {
-    more: [mixThemeColors(background, first, SOFT), first, second, third, last],
+    more: {
+      ...each((soft, strong) => [
+        paler(soft),
+        soft,
+        ...[1 / 3, 2 / 3].map((part) => mixThemeColors(soft, strong, part)),
+        strong,
+      ]),
+      // The theme says every step of this one.
+      scale: [paler(first), first, second, third, last],
+    },
     calm,
-    red: [calm, softRed, red],
-    blue: [calm, softBlue, blue],
+    away: each((soft, strong) => [calm, soft, strong]),
   };
 }
 
@@ -58,6 +79,10 @@ export interface Scale {
   readonly to: number;
   /** The value that tells the sides apart; `null`, there are no sides. */
   readonly limit: number | null;
+  /** On which side of it is what goes past it. */
+  readonly past: Side;
+  /** The way of the color, when it says how high each one is; `null`, it says something else. */
+  readonly ramp: readonly string[] | null;
   /** The color of a value; that of a cell, in its row. */
   readonly of: (value: number, row?: number) => string;
   /** Whether it is on the side that is counted: what is painted, or what is under. */
@@ -90,7 +115,18 @@ function limitOf({ cells, low, high, whole }: Reading, kindAverage: boolean): nu
 
 export function scaleOf(
   reading: Reading,
-  chosen: Pick<HeatmapOptions, "paint" | "against" | "scaleFrom" | "limit" | "painted" | "red">,
+  chosen: Pick<
+    HeatmapOptions,
+    | "paint"
+    | "against"
+    | "scaleFrom"
+    | "limit"
+    | "painted"
+    | "color"
+    | "paintedColor"
+    | "underColor"
+    | "overColor"
+  >,
   palette: Palette,
 ): Scale {
   const [low, high] = [reading.low?.value ?? 0, reading.high?.value ?? 0];
@@ -110,13 +146,16 @@ export function scaleOf(
     const [from, to] = zero ? [Math.min(0, low), Math.max(0, high)] : [low, high];
     const part = (value: number, start: number, end: number) =>
       end > start ? Math.min(1, Math.max(0, (value - start) / (end - start))) : 0.5;
-    const shade = (share: number) => along(palette.more, share ** CURVE);
+    const ramp = palette.more[chosen.color];
+    const shade = (share: number) => along(ramp, share ** CURVE);
     return {
       paint,
       own,
       from,
       to,
       limit: null,
+      past: "under",
+      ramp,
       of: (value, row) => {
         if (!own) return shade(part(value, from, to));
         const ends = row === undefined ? undefined : reading.rows[row];
@@ -143,10 +182,14 @@ export function scaleOf(
   const of = (value: number) => {
     const gap = Math.abs(value - limit);
     if (paint === "sides") {
-      const isRed = value < limit === (chosen.red === "under");
-      return along(isRed ? palette.red : palette.blue, gap / furthest);
+      return along(
+        palette.away[value < limit ? chosen.underColor : chosen.overColor],
+        gap / furthest,
+      );
     }
-    return isOut(value) ? along(palette.red, FIRST + (1 - FIRST) * (gap / reach)) : palette.calm;
+    return isOut(value)
+      ? along(palette.away[chosen.paintedColor], FIRST + (1 - FIRST) * (gap / reach))
+      : palette.calm;
   };
   return {
     paint,
@@ -154,6 +197,8 @@ export function scaleOf(
     from,
     to,
     limit,
+    past: under ? "under" : "over",
+    ramp: null,
     of,
     isOut,
     place: (value) => Math.min(1, Math.max(0, (value - from) / span)),
