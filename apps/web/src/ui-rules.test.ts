@@ -73,14 +73,14 @@ describe("colores solo desde el tema", () => {
   };
 
   it("ningún archivo escribe un color", () => {
-    const offenders = files.flatMap(({ file, text }) =>
-      text
-        .replace(MARKS_OF_OTHERS[file] ?? /$^/g, "")
+    const offenders = files.flatMap(({ file, text }) => {
+      const mark = MARKS_OF_OTHERS[file];
+      return (mark ? text.replace(mark, "") : text)
         .split("\n")
         .map((line, i) => ({ line, i }))
         .filter(({ line }) => LITERAL_COLOR.test(line) || PALETTE_CLASS.test(line))
-        .map(({ line, i }) => `${file}:${i + 1}: ${line.trim()}`),
-    );
+        .map(({ line, i }) => `${file}:${i + 1}: ${line.trim()}`);
+    });
     expect(offenders).toEqual([]);
   });
 
