@@ -567,7 +567,10 @@
       "closeSessionsFor": "Cerrar las sesiones abiertas de {name}",
       "closeSessionsConfirm": "Confirmar: cerrar las sesiones de {name}",
       "sessionsClosed": "{count, plural, =0 {{name} no tenía sesiones abiertas.} one {Se cerró # sesión de {name}.} other {Se cerraron # sesiones de {name}.}} Sigue en el espacio.",
-      "removeFor": "Quitar a {name}"
+      "removeFor": "Quitar a {name}",
+      "seen": "Entró por última vez: {when}",
+      "seenToday": "Entró hoy",
+      "notSeen": "Sin entrar desde el {date}"
     },
     "invitations": {
       "title": "Invitar",
@@ -3452,7 +3455,8 @@
       "deletedTitle": "Borradas",
       "restore": "Restaurar",
       "restoreName": "Restaurar {name}",
-      "favorite": "Favorita"
+      "favorite": "Favorita",
+      "usage": "Ver el uso"
     },
     "new": {
       "from": {
@@ -4905,5 +4909,59 @@
     "backToPage": "Volver a la página",
     "startDrop": "También puedes soltar aquí un archivo.",
     "possible": "{count, plural, one {# posible} other {# posibles}}"
+  },
+  "usage": {
+    "back": "Páginas",
+    "limit": "Sin abrir en",
+    "limits": {
+      "d7": "7 días",
+      "d30": "30 días",
+      "d90": "3 meses",
+      "d180": "6 meses"
+    },
+    "groups": {
+      "today": "Hoy",
+      "yesterday": "Ayer",
+      "week": "2 a 7 días",
+      "month": "8 a 30 días",
+      "quarter": "1 a 3 meses",
+      "half": "3 a 6 meses",
+      "older": "Más de 6 meses",
+      "never": "Sin aperturas"
+    },
+    "some": "{count, plural, one {{total, plural, one {La única página no la} other {{shown} de {all} páginas no la}}} other {{shown} de {all} páginas no las}} abrió nadie en {days}",
+    "all": "Todas las páginas se abrieron en {days}",
+    "someSince": "{count, plural, one {{total, plural, one {La única página no se ha} other {{shown} de {all} páginas no se ha}}} other {{shown} de {all} páginas no se han}} abierto desde el {since}",
+    "allSince": "Todas las páginas se han abierto desde el {since}",
+    "counting": "Las aperturas se cuentan desde ese día. En una semana podrás ver las páginas que ya nadie abre.",
+    "total": "En 30 días se abrieron {opens} {count, plural, one {vez} other {veces}}.",
+    "totalUp": "En 30 días se abrieron {opens} {count, plural, one {vez} other {veces}}, {change} más que en los 30 anteriores.",
+    "totalDown": "En 30 días se abrieron {opens} {count, plural, one {vez} other {veces}}, {change} menos que en los 30 anteriores.",
+    "totalSoFar": "Se abrieron {opens} {count, plural, one {vez} other {veces}} desde el {since}, cuando empezaron a contarse.",
+    "since": "Las aperturas se cuentan desde el {since}.",
+    "drawing": "Páginas según la última vez que alguien las abrió",
+    "markOpened": "{name}: {opens} {count, plural, one {vez} other {veces}} en 30 días. Última vez: {when}",
+    "mark": "{name}. Última vez: {when}",
+    "today": "Hoy",
+    "yesterday": "Ayer",
+    "daysAgo": "Hace {count, plural, one {# día} other {# días}}",
+    "neverOpened": "Sin aperturas",
+    "neverOpenedNew": "Sin aperturas, publicada el {date}",
+    "lastTime": "Última vez",
+    "opens": "Veces en 30 días",
+    "people": "Personas",
+    "ready": "Sus datos llegan en",
+    "seconds": "{value} s",
+    "maker": "La hizo",
+    "open": "Abrir",
+    "edit": "Editar",
+    "left": "Sin abrir en {days}",
+    "leftSince": "Sin abrir desde el {since}",
+    "page": "Página",
+    "actions": "Acciones",
+    "emptyTitle": "Todavía no hay páginas publicadas",
+    "emptyBody": "Cuando publiques una, aquí verás cuánto se usa.",
+    "emptyAction": "Ver las páginas",
+    "published": "Publicada el {date}"
   }
 }

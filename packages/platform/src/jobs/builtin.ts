@@ -23,6 +23,7 @@ import {
   jobRun,
   passwordReset,
   pruneAgentActivity,
+  prunePageOpens,
   pruneThrottle,
   session,
 } from "@mixto/db";
@@ -79,6 +80,11 @@ export const RETENTION = {
    * the installation changes it with `QUERY_RUN_RETENTION_DAYS` (ADR 0043).
    */
   queryRunsMs: 90 * DAY,
+  /**
+   * Who opened each page and when (`page_open`, ADR 0401). The screen of use counts 30 days and
+   * compares them with the 30 before; the last opening of each page stays, without its person.
+   */
+  pageOpensMs: 90 * DAY,
 } as const;
 
 export const heartbeatJob: JobDefinition = {
@@ -104,6 +110,8 @@ export interface HousekeepingResult {
   queryRuns: number;
   /** Notes of agent calls that went past their retention (ADR 0281). */
   agentCalls: number;
+  /** Openings of pages that went past their retention (ADR 0401). */
+  pageOpens: number;
 }
 
 export async function housekeeping(
@@ -172,6 +180,7 @@ export async function housekeeping(
   const pruneOptions = { ...(logger ? { logger } : {}), ...(signal ? { signal } : {}) };
   const queryRuns = await pruneQueryRuns(db, now, queryRunsMs, pruneOptions);
   const agentCalls = await pruneAgentActivity(db, now);
+  const pageOpens = await prunePageOpens(db, before(RETENTION.pageOpensMs));
   // The days that already ended leave their audit row (one per day and per workspace, ADR 0116).
   await closePruneDays(db, now, pruneOptions);
   // The cache and the files go last: a cache that does not answer fails the run here, after what
@@ -191,6 +200,7 @@ export async function housekeeping(
     resultFiles,
     queryRuns,
     agentCalls,
+    pageOpens,
   };
 }
 

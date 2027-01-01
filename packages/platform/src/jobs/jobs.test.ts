@@ -12,6 +12,8 @@ import {
   job,
   jobRun,
   member,
+  page,
+  pageOpen,
   passwordReset,
   session,
   user,
@@ -387,6 +389,7 @@ describe("tarea de limpieza", () => {
       resultFiles: 0,
       queryRuns: 0,
       agentCalls: 0,
+      pageOpens: 0,
     });
     expect(RETENTION.queryRunsMs).toBe(90 * day);
     expect(await db.select().from(session)).toHaveLength(1);
@@ -434,6 +437,33 @@ describe("tarea de limpieza", () => {
     const removed = await housekeeping(db, undefined, now);
     expect(removed.agentCalls).toBe(1);
     expect((await db.select().from(agentCall)).map((row) => row.id)).toEqual([recent.id]);
+  });
+
+  it("forgets the openings of pages after ninety days, except the last of each one", async () => {
+    const now = at(200 * 24 * 60 * MINUTE);
+    const day = 24 * 60 * MINUTE;
+    const workspaceId = uuidv7();
+    await db.insert(workspace).values({
+      id: workspaceId,
+      slug: "aperturas",
+      name: "Aperturas",
+      timezone: "Etc/UTC",
+      locale: "es",
+      currency: "XTS",
+      weekStart: 1,
+    });
+    const pageId = uuidv7();
+    await db.insert(page).values({ id: pageId, workspaceId, name: "Ventas", slug: "ventas" });
+    const open = (days: number) => ({
+      workspaceId,
+      pageId,
+      openedAt: new Date(now.getTime() - days * day),
+    });
+    await db.insert(pageOpen).values([open(100), open(95)]);
+    expect((await housekeeping(db, undefined, now)).pageOpens).toBe(1);
+    expect((await db.select().from(pageOpen)).map((row) => row.openedAt)).toEqual([
+      open(95).openedAt,
+    ]);
   });
 
   it("pide al almacén de archivos borrar los temporales de más de un día", async () => {

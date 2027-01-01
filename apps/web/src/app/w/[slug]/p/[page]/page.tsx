@@ -115,6 +115,7 @@ export default async function ViewerRoute({
         dataUrl={`/api/w/${ctx.workspace.slug}/pages/${pageId}/data`}
         imagesUrl={`/api/w/${ctx.workspace.slug}/pages/${pageId}/images`}
         stateUrl={`/api/w/${ctx.workspace.slug}/pages/${pageId}/state`}
+        openUrl={`/api/w/${ctx.workspace.slug}/pages/${pageId}/opened`}
       />
       {/* Other filters are another view: what was said about the last one does not stay. */}
       {analyst ? (

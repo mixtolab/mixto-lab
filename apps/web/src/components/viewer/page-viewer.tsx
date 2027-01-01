@@ -34,6 +34,7 @@ import type { ViewMaxWidth, ViewPage, ViewWidget } from "@/lib/viewer/model";
 import { inReadingOrder } from "@/lib/viewer/reading-order";
 import { WIDGET_LOADERS } from "@/widgets-generated/client";
 import { PreviewNotes } from "./preview-notes";
+import { usePageOpen } from "./use-page-open";
 import { usePageStatus } from "./use-page-status";
 import { ResetValues, useVariableUrl, VariableBar } from "./variable-bar";
 import { type CellEditing, type ViewComponent, WidgetCell } from "./widget-cell";
@@ -68,6 +69,7 @@ export function PageViewer({
   editing,
   imagesUrl,
   stateUrl,
+  openUrl,
   environment,
   pagesPath,
   fallbackLocale,
@@ -83,6 +85,8 @@ export function PageViewer({
   imagesUrl?: string | undefined;
   /** Where the preference of whoever looks is saved; `null` in the editor preview. */
   stateUrl: string | null;
+  /** Where its opening is noted (ADR 0401). Only the published page on its own screen has one. */
+  openUrl?: string | undefined;
   /** Only the editor preview: under which path to open the pages, in another tab. */
   pagesPath?: string | undefined;
   /** The workspace settings with which widgets write their values (ADR 0164). */
@@ -136,6 +140,7 @@ export function PageViewer({
 
   const retry = useCallback((id: string) => controller.current?.request([id]), []);
 
+  usePageOpen(openUrl, page.widgets, data);
   const status = usePageStatus(page, data, format);
   const subtitle =
     page.description === null && status === null ? null : (

@@ -34,6 +34,8 @@ widgets is drawn or says what state it is in.
 - `states`: each widget says whether it is loading, without data, with an error, without permission or
   out of date.
 - `access`: whoever cannot see it receives nothing from it.
+- `use`: how much each published page is used, for whoever builds them: which ones nobody opened in the
+  chosen time, and what to do with them (ADR 0401).
 - `delivery`: the widgets receive their data from the source, also for whoever is only a viewer, and are
   drawn in parts: each one as soon as its own arrives.
 - `controls`: a control chooses the value of a variable, an indicator chooses it with one tap (cross
@@ -62,6 +64,7 @@ widgets is drawn or says what state it is in.
 - In the list, each page's `@pages.list.more` button, with `@pages.list.rename` and
   `@pages.list.duplicate` and `@pages.list.delete`. What was deleted, with `@pages.list.restore` in
   `@pages.list.deletedTitle`.
+- From the list, `@pages.list.usage`: `screen:/w/[slug]/usage`. Only for whoever can edit pages.
 - By its address, `screen:/w/[slug]/p/[page]` (the last part is the short address), and from the name
   in the list if it is published.
 
@@ -119,6 +122,10 @@ widgets is drawn or says what state it is in.
 - **Open.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba/p/<dirección> + ver rol=heading nombre=<título> + captura nombre-de-archivo=pagina`
 - **An unpublished one**, as a viewer: `V manejar --como <lector> abrir ruta=/w/espacio-de-prueba/p/<dirección> + ver rol=heading nombre=@states.notFoundTitle`
 - **On a phone**, the same with `--telefono`.
+- **How much they are used.** Open a published page (recipe above) and then
+  `V manejar --como ana abrir ruta=/w/espacio-de-prueba/usage + ver rol=button "nombre=<título>: 1 vez" parcial=si + clic rol=button "nombre=<título>: 1 vez" parcial=si + ver rol=dialog nombre=<título>`
+  On the first days there is no limit to choose: it is offered when the workspace has counted for that
+  long. Second view: `V base "select p.name, o.ready_ms, o.opened_at from page_open o join page p on p.id = o.page_id order by 3"`.
 - **In parts, as a viewer.** A page with two datasets, one slow (for example, a query with
   `pg_sleep(20)` on the made-up source), with a widget "Total del mes" over the fast one and another
   "Total de los lentos" over the slow one, both with the sum of `monto` (780 in the made-up source),
@@ -182,6 +189,8 @@ widgets is drawn or says what state it is in.
 
 ## Pitfalls
 
+- An opening is noted when the data of the page arrive, or on leaving. Opening it again within a minute
+  is not another one, and neither is the editor: wait, or use another person.
 - In the editor, widgets off screen do not load until you get close: a `ver` of their content needs
   `tecla tecla=End` first.
 - The verification instance has a cap of 20 rows per query: with a longer dataset, the widgets say

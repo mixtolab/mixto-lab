@@ -5,11 +5,12 @@
  * fields. It closes with Escape or a click outside and returns focus to the button.
  */
 import * as Radix from "@radix-ui/react-popover";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement, ReactNode, RefObject } from "react";
 import { popoverContentClass, popoverMenuClass } from "./classes";
 
 export function Popover({
   trigger,
+  anchor,
   label,
   children,
   open,
@@ -18,7 +19,12 @@ export function Popover({
   menu = false,
 }: {
   /** A single button. */
-  trigger: ReactElement;
+  trigger?: ReactElement;
+  /**
+   * Instead of a button, what it opens beside: one of the many marks of a drawing. Whoever uses it
+   * says with `open` when, and the focus goes back to it.
+   */
+  anchor?: RefObject<(Element & { focus(): void }) | null>;
   /** The name of the box, already translated. */
   label: string;
   children: ReactNode;
@@ -34,13 +40,22 @@ export function Popover({
       {...(open === undefined ? {} : { open })}
       {...(onOpenChange === undefined ? {} : { onOpenChange })}
     >
-      <Radix.Trigger asChild>{trigger}</Radix.Trigger>
+      {trigger ? <Radix.Trigger asChild>{trigger}</Radix.Trigger> : null}
+      {anchor ? <Radix.Anchor virtualRef={anchor as RefObject<Element>} /> : null}
       <Radix.Portal>
         <Radix.Content
           align={align}
           sideOffset={4}
           collisionPadding={8}
           aria-label={label}
+          {...(anchor
+            ? {
+                onCloseAutoFocus: (event: Event) => {
+                  event.preventDefault();
+                  anchor.current?.focus();
+                },
+              }
+            : {})}
           className={menu ? popoverMenuClass : popoverContentClass}
         >
           {children}

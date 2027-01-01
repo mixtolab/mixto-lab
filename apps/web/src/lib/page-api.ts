@@ -32,6 +32,12 @@ export const pageVersionInput = z.strictObject({
   baseNumber: z.number().int().min(1),
 });
 
+/** What the viewer says of an opening (ADR 0401): who and when come from the session and the clock. */
+export const pageOpenInput = z.strictObject({
+  /** A day at most: what takes longer was left open, not loading. */
+  readyMs: z.number().int().min(0).max(86_400_000).nullable(),
+});
+
 /** The name, folder and icon of the sheet (ADR 0252 and 0306). The address does not change. */
 export const pageRenameInput = z.strictObject({
   name: z.string().max(1000),

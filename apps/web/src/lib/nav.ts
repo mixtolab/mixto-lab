@@ -42,7 +42,14 @@ export interface NavItem {
 
 export const NAV_SECTIONS: readonly NavSection[] = [
   { id: "home", label: "home", icon: "home", path: "", anyOf: [] },
-  { id: "pages", label: "pages", icon: "pages", path: "/pages", anyOf: ["page.view"] },
+  {
+    id: "pages",
+    label: "pages",
+    icon: "pages",
+    path: "/pages",
+    within: ["/usage"],
+    anyOf: ["page.view"],
+  },
   {
     // The sources, the tables and the models in one place (ADR 0389).
     id: "data",

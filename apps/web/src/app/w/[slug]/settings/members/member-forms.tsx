@@ -36,6 +36,8 @@ export function MemberRow({
   email,
   self,
   joined,
+  seen,
+  away,
   role,
   roleOptions,
   canRemove,
@@ -53,6 +55,10 @@ export function MemberRow({
   self: boolean;
   /** Since when they are in the workspace, already written. */
   joined: string;
+  /** When they last came in, already written. */
+  seen: string;
+  /** They have not come in for months: it is said without opening their row. */
+  away: boolean;
   role: string;
   /** The roles it can be given. With one or none, the role is only said. */
   roleOptions: string[];
@@ -91,16 +97,24 @@ export function MemberRow({
       </>
     ),
   };
+  const line = away ? (
+    <>
+      {email}
+      <span className="block text-caption">{seen}</span>
+    </>
+  ) : (
+    email
+  );
   const roleNote = <span className="text-muted-foreground">{roleName(shownRole)}</span>;
   if (!canChangeRole && !canRemove && !canReset && !canCloseSessions) {
     return (
       <SettingsRow {...row} action={roleNote}>
-        {email}
+        {line}
       </SettingsRow>
     );
   }
   return (
-    <OpenRow {...row} value={email} note={roleNote} open={open} onOpenChange={setOpen}>
+    <OpenRow {...row} value={line} note={roleNote} open={open} onOpenChange={setOpen}>
       <div className="flex flex-col items-start gap-4">
         {canChangeRole ? (
           <form
@@ -202,7 +216,11 @@ export function MemberRow({
         {resetState.created ? (
           <ResetLinkResult userId={userId} created={resetState.created} />
         ) : null}
-        <p className="text-caption text-muted-foreground">{joined}</p>
+        <p className="text-caption text-muted-foreground">
+          {joined}
+          <br />
+          {seen}
+        </p>
       </div>
     </OpenRow>
   );

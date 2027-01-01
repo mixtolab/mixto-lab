@@ -7,6 +7,8 @@ Who is in the workspace and with what role. Each role sees and can do different 
 - `invite`: create an invitation, whose link is shown only once.
 - `accept`: the invited person creates their account with the link.
 - `roles`: change someone's role or remove them, and close their sessions.
+- `last-entry`: when each person last came in, inside their row; in the list, only if it was more than
+  three months ago.
 - `password-link`: generate the link for someone to choose another password.
 - `forbidden`: what whoever lacks the permission sees.
 
@@ -27,6 +29,7 @@ screen and `{{nombre}}` uses it later, also from another session.
 - **Without permission.** With Beto as a viewer: `V manejar --como beto abrir ruta=/w/espacio-de-prueba/settings/members + ver rol=heading nombre=@states.forbiddenTitle`
 - **Password link.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba/settings/members + clic rol=button "nombre=Cambiar Beto Prueba" + clic rol=button "nombre=@settings.members.resetLinkFor{name=Beto Prueba}" + guardar etiqueta=@settings.members.resetLinkLabel como=clave`
 - **Change a role.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba/settings/members + clic rol=button "nombre=Cambiar Beto Prueba" + elegir "etiqueta=@settings.members.changeRole{name=Beto Prueba}" opcion=@roles.editor + recargar + leer`
+- **Last entry.** `V manejar --como ana abrir ruta=/w/espacio-de-prueba/settings/members + clic rol=button "nombre=Cambiar Beto Prueba" + ver texto=@settings.members.seenToday parcial=si`
 - **Remove.** In the same opened row, `@settings.members.removeFor{name=Beto Prueba}` and its
   confirmation.
 

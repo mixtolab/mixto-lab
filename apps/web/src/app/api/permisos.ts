@@ -191,6 +191,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, Partial<Record<HttpMetho
   "api/w/[slug]/pages/[pageId]/data": { POST: needs("page.view") },
   "api/w/[slug]/pages/[pageId]/analyst": { POST: needs("page.view", "agent.use") },
   "api/w/[slug]/pages/[pageId]/favorite": { POST: needs("page.view"), DELETE: needs("page.view") },
+  // The page on screen notes that it was opened (ADR 0401): whoever can open it, and for themselves only.
+  "api/w/[slug]/pages/[pageId]/opened": { POST: needs("page.view") },
   // The images of another origin of the published one (ADR 0212): the same door as the data.
   "api/w/[slug]/pages/[pageId]/images": { GET: needs("page.view") },
   "api/w/[slug]/pages/[pageId]/restore": { POST: needs("page.edit") },

@@ -6,13 +6,21 @@
  * Whoever is not a member gets 404, not 403: that way it is not confirmed that the workspace
  * exists.
  */
-import { type Actor, can, PERMISSIONS, type Permission, type ResourceFor } from "@mixto/core";
-import { findActor } from "@mixto/db";
+import {
+  type Actor,
+  can,
+  createLogger,
+  PERMISSIONS,
+  type Permission,
+  type ResourceFor,
+} from "@mixto/core";
+import { findActor, noteMemberSeen } from "@mixto/db";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { workspaceHref } from "@/lib/nav";
 import { getSession } from "./auth";
 import { LOGIN_PATH } from "./auth/paths";
+import { getConfig } from "./config";
 import { getDb } from "./db";
 import { findWorkspaceBySlug, type WorkspaceRow } from "./workspaces";
 
@@ -62,6 +70,10 @@ export const getWorkspaceContext = cache(async (slug: string): Promise<Workspace
   const membership = await findMembership(slug, viewer.id);
   if (!membership) notFound();
   const { workspace, actor } = membership;
+  // A note that fails does not leave anyone outside.
+  await noteMemberSeen(getDb(), actor).catch((error: unknown) => {
+    createLogger({ level: getConfig().LOG_LEVEL }).warn("access.seen_not_noted", { error });
+  });
   return {
     workspace,
     viewer,

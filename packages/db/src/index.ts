@@ -7,6 +7,7 @@ export * from "./migrate";
 export { checkMigrations, MigrationCheckError } from "./migrate-check";
 export { type CreatedObject, createUnlessPresent, type SqlRunner } from "./migrate-create";
 export { type JournalProblem, MigrationJournalError } from "./migrate-journal";
+export * from "./page-opens";
 export {
   currentQueryDeadline,
   isStatementTimeout,
