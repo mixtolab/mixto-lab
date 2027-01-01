@@ -35,11 +35,16 @@ import {
   overlayTestSide,
   restoreFromMain,
 } from "./arboles.mjs";
+import {
+  behaviourFindings,
+  nodeBehaviourFindings,
+  readRunsOfMain,
+  testsOfMain,
+} from "./cambia-conducta.mjs";
 import { startLoad } from "./carga.mjs";
 import { crossCheck, findingsByFile, readDeclarations, useUnderLoadOnes } from "./declaracion.mjs";
 import { readDescription, UnreadableDescription } from "./descripcion.mjs";
 import {
-  dependentsOf,
   killAll,
   listVitest,
   PARALLEL,
@@ -73,8 +78,6 @@ import {
 import {
   isNodeTest,
   isTestFile,
-  isTestSide,
-  isVitestConfig,
   isWalk,
   packageOf,
   packagesNotOnMain,
@@ -558,40 +561,12 @@ async function execute() {
     const renameMap = new Map(
       changes.filter((c) => c.status === "R").map((c) => [c.previousPath, c.filePath]),
     );
-    const wholePackages = new Set();
-    const byPackage = new Map();
-    const changedNodeTests = new Set();
-    for (const c of changes) {
-      const mainPath = c.status === "A" ? null : (c.previousPath ?? c.filePath);
-      const testSide = isTestSide(c.filePath) || (mainPath !== null && isTestSide(mainPath));
-      if (!testSide) continue;
-      if (mainPath !== null && isNodeTest(mainPath)) {
-        changedNodeTests.add(mainPath);
-        continue;
-      }
-      // The end-to-end tests and their support are not vitest's: they are compared by their list, below.
-      if (mainPath !== null && /(^|\/)(e2e\/|playwright\.config\.)/.test(mainPath)) continue;
-      const pkg = packageOf(mainPath ?? c.filePath, mainPackages);
-      if (pkg === null) continue;
-      if (mainPath === null) {
-        // What the PR adds, main does not have: no test of main uses it. The exception is the vitest
-        // configuration of a package that had none: it changes how all its tests run.
-        if (isVitestConfig(c.filePath)) wholePackages.add(pkg);
-        continue;
-      }
-      if (isTestFile(mainPath)) {
-        const list = byPackage.get(pkg) ?? new Set();
-        list.add(mainPath.slice(pkg.length + 1));
-        byPackage.set(pkg, list);
-      } else if (isVitestConfig(mainPath)) {
-        // A configuration only affects its own package.
-        wholePackages.add(pkg);
-      } else {
-        // A test helper is used by other packages: the ones depending on its own run too.
-        wholePackages.add(pkg);
-        for (const other of dependentsOf(pkg, graphs)) wholePackages.add(other);
-      }
-    }
+    const { jobs: jobsA, nodeOnes: changedNodeTests } = testsOfMain({
+      changes,
+      mainPackages,
+      tipPackages,
+      graphs,
+    });
     const removedPackages = mainPackages.filter((p) => !tipPackages.includes(p));
     for (const removedPackage of removedPackages) {
       for (const filePath of mainFiles.filter(
@@ -605,11 +580,6 @@ async function execute() {
         });
       }
     }
-    const jobsA = [];
-    for (const pkg of mainPackages.filter((p) => tipPackages.includes(p))) {
-      if (wholePackages.has(pkg)) jobsA.push({ pkg, files: [] });
-      else if (byPackage.has(pkg)) jobsA.push({ pkg, files: [...byPackage.get(pkg)] });
-    }
     const outputA = join(tmp, "salida-a");
     const runsA = await runPackages("A", jobsA, filesInMain, {
       tree: treeA,
@@ -618,8 +588,6 @@ async function execute() {
       requireAssertions: false,
       outputFolder: outputA,
     });
-    const failingA = [];
-    const skippedA = [];
     runsA.forEach((run, i) => {
       recordFailure("A", jobsA[i].pkg, run);
       if (run.notFinished) {
@@ -636,42 +604,12 @@ async function execute() {
       }
       if (run.problem) reds.push(run.problem);
       reds.push(...run.switchedOff);
-      const brokenFiles = new Set(run.failedFiles.map((f) => f.file));
-      for (const f of run.failedFiles) {
-        findings.push({
-          kind: "cambia-conducta-archivo",
-          key: f.file,
-          file: f.file,
-          message: `Main's test ${f.file} no longer loads, or one of its hooks fails, with the PR's code: ${f.message.split("\n")[0]}`,
-        });
-      }
-      for (const p of run.tests) {
-        if (p.status === "failed") failingA.push(p);
-        // What was skipped because its file failed is already said above (and is declared by file).
-        else if (p.status !== "passed" && !brokenFiles.has(p.file)) skippedA.push(p);
-      }
     });
-    findings.push(
-      ...findingsByFile(
-        failingA,
-        "cambia-conducta",
-        "cambia-conducta-archivo",
-        "A test of main fails with the PR's code",
-      ),
-    );
-    // A test of main that is skipped with the PR's code stopped checking something: it is declared as
-    // a change of behaviour (the PR's own, in P, can never be skipped).
-    findings.push(
-      ...findingsByFile(
-        skippedA,
-        "cambia-conducta",
-        "cambia-conducta-archivo",
-        "A test of main is skipped with the PR's code",
-      ),
-    );
+    const ofMain = readRunsOfMain(runsA);
+    findings.push(...behaviourFindings(ofMain));
     report.push(
       `A: ${jobsA.length} packages (${jobsA.filter((t) => t.files.length === 0).length} whole); ` +
-        `${runsA.reduce((n, c) => n + c.tests.length, 0)} tests of main; ${failingA.length} fail with the PR's code`,
+        `${runsA.reduce((n, c) => n + c.tests.length, 0)} tests of main; ${ofMain.failing.length} fail with the PR's code`,
     );
 
     // No test of main disappears.
@@ -719,27 +657,20 @@ async function execute() {
     const nodeTipIds = new Set(nodeTestsP.map((p) => p.id));
     // The node:test tests main has in the files the PR changes.
     const nodeMainIds = new Set();
-    if (changedNodeTests.size > 0) {
+    if (changedNodeTests.length > 0) {
       const {
         tests: nodeTestsA,
         problems,
         files: nodeFilesA,
       } = await runNodeFiles("node-A", {
         tree: treeA,
-        files: [...changedNodeTests].filter((r) => existsSync(join(treeA, r))),
+        files: changedNodeTests.filter((r) => existsSync(join(treeA, r))),
         outputFolder: join(tmp, "salida-node-a"),
       });
       recordNodeFailures("A", nodeFilesA);
       reds.push(...problems);
       for (const p of nodeTestsA) nodeMainIds.add(p.id);
-      findings.push(
-        ...findingsByFile(
-          nodeTestsA.filter((p) => p.status === "failed"),
-          "cambia-conducta",
-          "cambia-conducta-archivo",
-          "A test of main (node:test) fails with the PR's code",
-        ),
-      );
+      findings.push(...nodeBehaviourFindings(nodeTestsA));
       const missingNode = nodeTestsA.filter((p) => {
         const newOne = `${renameMap.get(p.file) ?? p.file} :: ${p.name}`;
         return !nodeTipIds.has(newOne);
