@@ -1,4 +1,42 @@
 {
+  "0.4.5": {
+    "en": [
+      {
+        "title": "Settings",
+        "text": "yours and the workspace's, together in one place"
+      },
+      {
+        "title": "Heat map",
+        "text": "it can say the highest, the lowest and where they are"
+      },
+      {
+        "title": "Totals",
+        "text": "give each row and column its total or its average"
+      },
+      {
+        "title": "Colors",
+        "text": "choose what the color of a heat map means"
+      }
+    ],
+    "es": [
+      {
+        "title": "Ajustes",
+        "text": "lo tuyo y lo del espacio de trabajo, en un solo lugar"
+      },
+      {
+        "title": "Mapa de calor",
+        "text": "puede decir el mayor, el menor y dónde están"
+      },
+      {
+        "title": "Totales",
+        "text": "pones el total o el promedio a cada fila y columna"
+      },
+      {
+        "title": "Colores",
+        "text": "eliges qué significa el color de un mapa de calor"
+      }
+    ]
+  },
   "0.4.4": {
     "en": [
       { "title": "In range", "text": "see the zone a figure is in and what it takes to get back" },
