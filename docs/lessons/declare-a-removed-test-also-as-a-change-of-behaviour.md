@@ -28,5 +28,7 @@ Running the file of `main` with the new code lists both:
 **And again,** without touching a test. `apps/web/src/verificar-mixto.test.ts` makes one test of each recipe of
 `.claude/skills/verify-mixto/features/`, named with its whole text: a recipe that changes is a test of `main`
 that disappears. `scripts/check-against-main.mjs` does not look at that, so before opening the pull request the
-names are compared, with `npx vitest list` in the base and in the branch. Too many to go one by one, they are
-declared by file, with `quita-archivo`.
+names are compared in the base and in the branch, listed as the gate does it: a run with a name no test has,
+`npx vitest run -t nothing-is-called-this --reporter=json --outputFile=<file>`. `vitest list` is not enough: it
+says each repeated test once, with the `%s` of its name unfilled. When they are too many to go one by one, they
+are declared by file, with `quita-archivo`.
