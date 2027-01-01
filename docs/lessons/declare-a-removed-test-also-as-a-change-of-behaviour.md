@@ -15,3 +15,7 @@ request or not, and the ones that are gone also with `quita`.
 
 **Guarded by.** `scripts/compuerta.test.mjs`: each thing the gate finds asks for its own line, and what is
 left without one is red.
+
+**It happened again,** the next pull request with a removed file of tests. The panel of a widget passed to
+its new version and the file that tried the old one was declared only as removed (`quita-archivo`). A
+whole file needs both lines too: `quita-archivo` and `cambia-conducta-archivo`.
