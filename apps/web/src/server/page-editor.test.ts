@@ -239,7 +239,7 @@ describe("la galería", () => {
     // Nothing of the table is left to be written in the code (ADR 0399).
     expect(panel.code).toEqual([]);
     const options = [...panel.sections.flatMap((section) => section.options), ...panel.compare];
-    const [columns, against] = panel.series;
+    const [columns] = panel.series;
     expect([...(columns?.options ?? []), ...options].map(({ option }) => option).sort()).toEqual(
       Object.keys((type.optionSchema as { properties: object }).properties).sort(),
     );
@@ -250,7 +250,7 @@ describe("la galería", () => {
           { column: "col_text", agg: null },
           { column: "col_integer", agg: "sum" },
         ],
-        [against?.slot ?? ""]: [{ column: "col_integer", agg: "avg" }],
+        against: [{ column: "col_integer", agg: "avg" }],
       },
     });
     const id = (added.widgets as { id: string }[])[0]?.id ?? "";
