@@ -56,6 +56,8 @@ export interface WidgetPanel {
   readonly gray?: Readonly<Record<string, PanelCondition | null>> | undefined;
   /** What a text left empty says it is worth, if it is not something the type decides: «No title». */
   readonly empty?: Readonly<Record<string, LocalizedText>> | undefined;
+  /** The texts that may have several lines: they are written in a box that keeps them (ADR NNNN). */
+  readonly multiline?: readonly string[] | undefined;
   /** The options whose value is one of the column of a slot: a point of the axis. */
   readonly slotValues?: Readonly<Record<string, string>> | undefined;
 }
@@ -325,6 +327,12 @@ export function panelMisfits(
   for (const [path, slot] of Object.entries(panel.slotValues ?? {})) {
     if (!Object.hasOwn(version.slots, slot)) misfit("slotValues", path);
   }
+  panel.multiline?.forEach((path, i) => {
+    // Only a text of the first level: nothing else is drawn with a box of several lines.
+    if (!version.paths.has(path) || panelControl(version.options, path)?.kind !== "text") {
+      misfit("multiline", i);
+    }
+  });
   const conditions = [
     ...Object.entries(panel.when ?? {}).flatMap(([path, declared]) =>
       conditionsOf(declared)

@@ -269,6 +269,53 @@ describe("la galería", () => {
     }
   });
 
+  it("publishes whatever the panels of the highlighted number and the findings write", async () => {
+    const { types, dataset } = await editorContext();
+    const typeOf = (name: string) => {
+      const type = types.find((one) => one.type === name);
+      if (type?.panel == null) throw new Error(`no panel of ${name}`);
+      return type;
+    };
+    const optionsOf = (name: string) =>
+      (typeOf(name).panel?.sections ?? []).flatMap((section) => section.options);
+    for (const name of ["highlight-number", "findings"]) {
+      expect(typeOf(name).panel?.code, name).toEqual([]);
+      expect(
+        optionsOf(name)
+          .map(({ option }) => option)
+          .sort(),
+        name,
+      ).toEqual(
+        Object.keys((typeOf(name).optionSchema as { properties: object }).properties).sort(),
+      );
+    }
+    // Only the text under the figure has several lines.
+    expect(
+      optionsOf("highlight-number")
+        .filter(({ multiline }) => multiline)
+        .map(({ option }) => option),
+    ).toEqual(["text"]);
+    const text = optionsOf("highlight-number").find(({ option }) => option === "text");
+    if (text?.control.kind !== "text") throw new Error("no text");
+    const number = typeOf("highlight-number");
+    const added = addWidget(emptyPageDocument("Página"), number, choose(number, dataset));
+    const [widget] = added.widgets as { id: string }[];
+    const longest = "a\n".repeat((text.control.maximum ?? 0) / 2);
+    for (const value of ["", "\n", "Line one\nLine two", longest]) {
+      const document = setOption(added, widget?.id ?? "", "text", value, text.control.fallback);
+      expect((await validate(document)).problems, JSON.stringify(value)).toEqual([]);
+      const [written] = document.widgets as { options?: Record<string, unknown> }[];
+      // Left empty it is not written: that of the factory.
+      expect(written?.options?.text).toBe(value === "" ? undefined : value);
+    }
+    // A name with only what cannot be left out, which is what the panel stores first.
+    const names = optionsOf("findings").find(({ option }) => option === "names");
+    if (names?.control.kind !== "items") throw new Error("no names");
+    expect(names.fields.filter(({ control }) => control.required).map(({ key }) => key)).toEqual([
+      "value",
+    ]);
+  });
+
   // It goes over every control of three widgets: its own deadline, for a loaded runner (ADR 0042, point 2).
   it("publishes whatever each control of the gauge, the 100 % bars and the scatter writes", {
     timeout: 30_000,

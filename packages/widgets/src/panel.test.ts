@@ -298,3 +298,17 @@ describe("a panel and its type", () => {
     ]);
   });
 });
+
+describe("a text of several lines (ADR 0380)", () => {
+  it("is declared of a text, and of nothing else", () => {
+    expect(misfits({ multiline: ["note"] })).toEqual([]);
+    expect(misfits({ multiline: [] })).toEqual([]);
+    // A number, a list, what is inside a list and what does not exist have no such box.
+    expect(misfits({ multiline: ["goal", "names", "goals.*.label", "nothing"] })).toEqual([
+      "misfit multiline/0",
+      "misfit multiline/1",
+      "misfit multiline/2",
+      "misfit multiline/3",
+    ]);
+  });
+});

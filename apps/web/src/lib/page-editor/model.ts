@@ -101,6 +101,8 @@ export type EditorPanelOption = EditorPanelNames & {
   /** Only in a list: what the button that adds one says, and the values of each one. */
   readonly add: LocalizedName | null;
   readonly fields: readonly EditorPanelField[];
+  /** A text that may have several lines: its box keeps them. */
+  readonly multiline?: boolean;
 };
 
 /** A slot whose fields are configured one by one: the lines of a chart, or its bars. */
