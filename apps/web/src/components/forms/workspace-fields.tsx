@@ -12,6 +12,7 @@ import { useAppFormat } from "@/lib/use-format";
 import { type FieldErrors, slugify } from "@/lib/workspace-settings";
 import { describedBy, Field, inputClass } from "./field";
 import { KeptSelect } from "./kept-select";
+import { useTypedBefore } from "./typed-before";
 
 export interface WorkspaceFieldValues {
   name: string;
@@ -172,18 +173,21 @@ export function WorkspaceFields({
     return LOCALES.map((l) => ({ value: l, label: names.of(l) ?? l }));
   }, [uiLocale]);
 
+  const rename = (typed: string) => {
+    setName(typed);
+    if (!slugTouched && slugEditable) setSlug(slugify(typed));
+  };
+  const nameTyped = useTypedBefore(rename);
   const nameField = (
     <Field id="ws-name" label={t("name")} error={errors.name}>
       <input
+        ref={nameTyped}
         id="ws-name"
         name="name"
         required
         maxLength={80}
         value={name}
-        onChange={(e) => {
-          setName(e.target.value);
-          if (!slugTouched && slugEditable) setSlug(slugify(e.target.value));
-        }}
+        onChange={(e) => rename(e.target.value)}
         className={inputClass}
         {...describedBy("ws-name", errors.name)}
       />

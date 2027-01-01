@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { describedBy, Field, FormError, inputClass } from "@/components/forms/field";
 import { PasswordInput } from "@/components/forms/password-input";
+import { useTypedBefore } from "@/components/forms/typed-before";
 import { WorkspaceFields } from "@/components/forms/workspace-fields";
 import {
   ArrivedAs,
@@ -51,6 +52,9 @@ export function SetupForm({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const nameField = useTypedBefore(setName);
+  const emailField = useTypedBefore(setEmail);
+  const passwordField = useTypedBefore(setPassword);
   const space = useRef<HTMLDivElement>(null);
   const account = useRef<HTMLDivElement>(null);
   const shown = useRef(step);
@@ -109,6 +113,7 @@ export function SetupForm({
         <div ref={account} hidden={!onAccount} className={onAccount ? "flex flex-col gap-4" : ""}>
           <Field id="owner-name" label={t("ownerName")} error={errors.ownerName}>
             <input
+              ref={nameField}
               id="owner-name"
               name="ownerName"
               required
@@ -122,6 +127,7 @@ export function SetupForm({
           </Field>
           <Field id="owner-email" label={t("email")} error={errors.email}>
             <input
+              ref={emailField}
               id="owner-email"
               name="email"
               type="email"
@@ -140,6 +146,7 @@ export function SetupForm({
             error={errors.password}
           >
             <PasswordInput
+              ref={passwordField}
               id="owner-password"
               name="password"
               required
