@@ -3,6 +3,7 @@ import { listAudit, listAuditActors } from "@mixto/db";
 import { getTranslations } from "next-intl/server";
 import { Forbidden } from "@/components/forbidden";
 import { buttonPrimary, inputClass } from "@/components/forms/classes";
+import { SettingsSection } from "@/components/settings/section";
 import { auditHref, parseAuditQuery } from "@/lib/audit-query";
 import { workspaceHref } from "@/lib/nav";
 import { getAppFormat } from "@/lib/server-format";
@@ -49,12 +50,7 @@ export default async function AuditSettings({
   const base = workspaceHref(ctx.workspace.slug, "/settings/audit");
 
   return (
-    <section className="flex flex-col gap-6">
-      <header>
-        <h2 className="text-subtitle font-strong">{t("title")}</h2>
-        <p className="text-body text-muted-foreground">{t("intro")}</p>
-      </header>
-
+    <SettingsSection title={t("title")} intro={t("intro")} wide>
       {query.staleCursor ? (
         <p role="status" className="rounded-theme border bg-surface p-3 text-body">
           {t("staleCursor")}
@@ -158,6 +154,6 @@ export default async function AuditSettings({
           {t("older")}
         </a>
       ) : null}
-    </section>
+    </SettingsSection>
   );
 }

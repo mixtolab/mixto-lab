@@ -2,14 +2,17 @@
 
 /**
  * Account actions (ADR 0060). Each one reads the session from the cookie again: the person and
- * their session come from there, never from the form. Without a session, to sign in. Seeing and
+ * their session come from there, never from the form. `screen` is the path that shows the form, the
+ * same in Settings of any workspace as outside them (ADR 0382): it is rebuilt, or returned to after
+ * signing in. It comes from the browser, so it is only followed if it is of this app. Without a
+ * session, to sign in. Seeing and
  * closing sessions asks for having identified again recently (ADR 0117): with the password here
  * (`identifyAction`) or with the provider, through the route that starts its sign-in.
  */
 import { createLogger, isAppError } from "@mixto/core";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import { after } from "next/server";
 import { z } from "zod";
 import { fieldErrors } from "@/lib/workspace-settings";
@@ -20,32 +23,31 @@ import {
   PASSWORD_MIN_LENGTH,
   passwordErrorKey,
 } from "@/server/auth";
-import { changeOwnPassword, closeOwnSessions, type SessionRef } from "@/server/auth/account";
+import {
+  changeOwnName,
+  changeOwnPassword,
+  closeOwnSessions,
+  type SessionRef,
+} from "@/server/auth/account";
 import { clientAddress } from "@/server/auth/address";
-import { ACCOUNT_PATH, LOGIN_PATH } from "@/server/auth/paths";
+import { LOGIN_PATH, safeReturnPath } from "@/server/auth/paths";
 import { renderPasswordChangedMail } from "@/server/auth/reset-mail";
 import { getConfig } from "@/server/config";
 import { getDb } from "@/server/db";
 import { getMailer } from "@/server/mail";
 import { identifyWithPassword } from "./identify";
-import type { IdentifyState, PasswordState, SessionsState } from "./types";
+import type { IdentifyState, NameState, PasswordState, SessionsState } from "./types";
 
-const passwordSchema = z
-  .object({
-    currentPassword: z
-      .string()
-      .min(1, "required")
-      .max(PASSWORD_MAX_LENGTH + 1, "tooLong"),
-    password: z
-      .string()
-      .min(PASSWORD_MIN_LENGTH, "passwordShort")
-      .max(PASSWORD_MAX_LENGTH, "tooLong"),
-    passwordConfirm: z.string(),
-  })
-  .refine((v) => v.password === v.passwordConfirm, {
-    path: ["passwordConfirm"],
-    message: "passwordMismatch",
-  });
+const passwordSchema = z.object({
+  currentPassword: z
+    .string()
+    .min(1, "required")
+    .max(PASSWORD_MAX_LENGTH + 1, "tooLong"),
+  password: z
+    .string()
+    .min(PASSWORD_MIN_LENGTH, "passwordShort")
+    .max(PASSWORD_MAX_LENGTH, "tooLong"),
+});
 
 function text(form: FormData, key: string): string {
   const v = form.get(key);
@@ -57,9 +59,9 @@ function text(form: FormData, key: string): string {
  * check that the session still has that token (ADR 0117). If it no longer has a session, it signs
  * in again and then arrives here again.
  */
-async function sessionOrSignIn(): Promise<SessionRef> {
+async function sessionOrSignIn(screen: string): Promise<SessionRef> {
   const presented = await getPresentedSession();
-  if (!presented) redirect(`${LOGIN_PATH}?next=${encodeURIComponent(ACCOUNT_PATH)}`);
+  if (!presented) return signInAgain(screen);
   return {
     userId: presented.current.user.id,
     sessionId: presented.current.session.id,
@@ -67,7 +69,37 @@ async function sessionOrSignIn(): Promise<SessionRef> {
   };
 }
 
-const signInAgain = (): never => redirect(`${LOGIN_PATH}?next=${encodeURIComponent(ACCOUNT_PATH)}`);
+const signInAgain = (screen: string): never =>
+  redirect(`${LOGIN_PATH}?next=${encodeURIComponent(safeReturnPath(screen))}`);
+
+/** Changes the name of whoever asks, in all their workspaces. */
+export async function changeNameAction(
+  screen: string,
+  _previous: NameState,
+  form: FormData,
+): Promise<NameState> {
+  const current = await sessionOrSignIn(screen);
+  const config = getConfig();
+  try {
+    const result = await changeOwnName(getDb(), {
+      userId: current.userId,
+      name: text(form, "name"),
+      address: clientAddress(await headers(), config),
+    });
+    if (!result.ok) return signInAgain(screen);
+    // The name is seen in the frame of the workspace too, not only on this screen.
+    revalidatePath("/", "layout");
+    return { errors: {}, saved: result.name };
+  } catch (error) {
+    if (isAppError(error) && error.code === "validation_failed") {
+      return { errors: { name: error.details.problem === "empty" ? "required" : "tooLong" } };
+    }
+    // A redirect is an exception too: it goes on.
+    unstable_rethrow(error);
+    createLogger({ level: config.LOG_LEVEL }).error("auth.name_change_failed", { error });
+    return { errors: { form: "unexpected" } };
+  }
+}
 
 /**
  * Changes the password of whoever asks, with the current one. Leaves this session open, with a new token and
@@ -75,14 +107,14 @@ const signInAgain = (): never => redirect(`${LOGIN_PATH}?next=${encodeURICompone
  * in case it was not its owner.
  */
 export async function changePasswordAction(
+  screen: string,
   _previous: PasswordState,
   form: FormData,
 ): Promise<PasswordState> {
-  const current = await sessionOrSignIn();
+  const current = await sessionOrSignIn(screen);
   const parsed = passwordSchema.safeParse({
     currentPassword: text(form, "currentPassword"),
     password: text(form, "password"),
-    passwordConfirm: text(form, "passwordConfirm"),
   });
   if (!parsed.success) return { errors: fieldErrors(parsed.error) };
 
@@ -119,7 +151,7 @@ export async function changePasswordAction(
       case "changed_meanwhile":
         return { errors: { currentPassword: "passwordChangedMeanwhile" } };
       case "session_closed":
-        return signInAgain();
+        return signInAgain(screen);
     }
   }
 
@@ -136,7 +168,7 @@ export async function changePasswordAction(
       }
     });
   }
-  revalidatePath(ACCOUNT_PATH);
+  revalidatePath(safeReturnPath(screen));
   return { errors: {}, sessionsClosed: result.sessionsClosed };
 }
 
@@ -145,10 +177,11 @@ export async function changePasswordAction(
  * 0117).
  */
 export async function identifyAction(
+  screen: string,
   _previous: IdentifyState,
   form: FormData,
 ): Promise<IdentifyState> {
-  return identifyWithPassword(form, ACCOUNT_PATH);
+  return identifyWithPassword(form, safeReturnPath(screen));
 }
 
 /**
@@ -157,10 +190,11 @@ export async function identifyAction(
  * recently (SA-15, ADR 0117); if not, it closes nothing and the screen asks for it again.
  */
 export async function closeSessionsAction(
+  screen: string,
   _previous: SessionsState,
   form: FormData,
 ): Promise<SessionsState> {
-  const current = await sessionOrSignIn();
+  const current = await sessionOrSignIn(screen);
   const only = text(form, "only");
   // The submission brings none of the close buttons: nothing is closed.
   if (only === "" && text(form, "others") === "") return { errors: {} };
@@ -186,13 +220,13 @@ export async function closeSessionsAction(
       // it closed nothing. It goes to sign in; if its browser already has the new cookie, from
       // there it goes back to the account.
       case "session_closed":
-        return signInAgain();
+        return signInAgain(screen);
       case "identify_first":
         // The term ran out: the screen is rebuilt and asks to identify again.
-        revalidatePath(ACCOUNT_PATH);
+        revalidatePath(safeReturnPath(screen));
         return { errors: {} };
     }
   }
-  revalidatePath(ACCOUNT_PATH);
+  revalidatePath(safeReturnPath(screen));
   return { errors: {}, closed: result.closed };
 }

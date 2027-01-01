@@ -15,7 +15,6 @@
     "name": "Mixto Lab"
   },
   "shell": {
-    "more": "More",
     "mainNav": "Main navigation",
     "collapse": "Collapse sidebar",
     "expand": "Expand sidebar",
@@ -35,7 +34,6 @@
       "safe": "It takes a few seconds. Your data stay as they are."
     },
     "reload": "Reload the page",
-    "account": "Account",
     "breadcrumb": "Where you are",
     "groups": {
       "data": "Data",
@@ -77,7 +75,7 @@
     "label": "Appearance",
     "light": "Light",
     "dark": "Dark",
-    "system": "Match system"
+    "system": "Match device"
   },
   "locale": {
     "label": "Language",
@@ -267,6 +265,11 @@
       "ownSessions": "Your own sessions are signed out from your account.",
       "theme_changed": "The theme changed while you were looking at it. Reload the page and review it again.",
       "tooManyKeys": "You already have the maximum number of active keys in this workspace. Revoke one first."
+    },
+    "password": {
+      "show": "Show",
+      "hide": "Hide",
+      "typed": "what you type"
     }
   },
   "connections": {
@@ -536,24 +539,17 @@
   },
   "settings": {
     "title": "Settings",
-    "tabs": "Settings sections",
     "general": {
-      "title": "General",
-      "intro": "Workspace name, address and formats."
+      "title": "General"
     },
     "members": {
-      "title": "Members",
-      "intro": "Who is in this workspace and with which role.",
-      "name": "Person",
-      "role": "Role",
-      "joined": "Since",
-      "actions": "Actions",
+      "title": "People",
+      "joined": "In the workspace since {date}",
       "you": "you",
       "changeRole": "Change {name}'s role",
       "remove": "Remove",
       "removeConfirm": "Confirm: remove {name}",
       "cancel": "Cancel",
-      "empty": "There are no members yet.",
       "resetLink": "Create password link",
       "resetLinkFor": "Create a link for {name} to choose another password",
       "resetLinkCreating": "Creating…",
@@ -564,7 +560,8 @@
       "closeSessions": "Sign out sessions",
       "closeSessionsFor": "Sign out all open sessions of {name}",
       "closeSessionsConfirm": "Confirm: sign out {name}'s sessions",
-      "sessionsClosed": "{count, plural, =0 {{name} had no open sessions.} one {# session of {name} was signed out.} other {# sessions of {name} were signed out.}} They are still a member of the workspace."
+      "sessionsClosed": "{count, plural, =0 {{name} had no open sessions.} one {# session of {name} was signed out.} other {# sessions of {name} were signed out.}} They are still in the workspace.",
+      "removeFor": "Remove {name}"
     },
     "invitations": {
       "title": "Invite",
@@ -578,27 +575,26 @@
       "copy": "Copy link",
       "copied": "Copied",
       "pendingTitle": "Pending invitations",
-      "pendingEmpty": "There are no pending invitations.",
-      "expires": "Expires",
+      "expires": "Expires {when}",
       "revoke": "Revoke",
-      "noRoles": "Your role doesn't allow inviting anyone."
+      "noRoles": "Your role doesn't allow inviting anyone.",
+      "revokeFor": "Revoke the invitation of {email}"
     },
     "appearance": {
-      "title": "Appearance",
-      "intro": "The workspace theme. It will be editable later; for now it's read-only.",
+      "title": "Theme",
+      "intro": "The colors and the typeface of the whole workspace, in light and in dark.",
       "light": "Light",
       "dark": "Dark",
-      "radius": "Corner radius",
+      "radius": "Corners",
       "fontSans": "Typeface",
-      "fontMono": "Monospaced typeface",
       "components": {
-        "open": "View the components"
+        "open": "Components"
       },
       "charts": {
-        "open": "See sample charts",
+        "open": "Sample charts",
         "title": "Sample charts",
         "intro": "This is how charts look with the workspace theme and your color mode. The data is made up.",
-        "back": "Back to Appearance",
+        "back": "Theme",
         "bars": "Two series by period",
         "heat": "Intensity by period",
         "time": "One series over time",
@@ -656,10 +652,10 @@
         "sidebarActiveBorder": "Current section border"
       },
       "catalog": {
-        "open": "See all tokens",
+        "open": "All the values",
         "title": "Token catalog",
         "intro": "Every design system value with this workspace theme, in light and dark.",
-        "back": "Back to appearance",
+        "back": "Theme",
         "follows": "follows",
         "groups": {
           "interfaceColors": "Interface colors",
@@ -734,7 +730,11 @@
           "chartFont": "Chart font",
           "chartFontSize": "Chart text size"
         }
-      }
+      },
+      "pixels": "{value} px",
+      "sampleButton": "Save",
+      "colors": "See the {count} colors",
+      "developers": "For those who develop with Mixto Lab"
     },
     "audit": {
       "title": "Audit log",
@@ -815,7 +815,8 @@
         "dataset_saved_refreshed": "Dataset saved copy refreshed",
         "theme_factory_accepted": "New default theme accepted",
         "agent_settings_changed": "Agent switch or limit changed",
-        "analyst_settings_changed": "Analyst model or key changed"
+        "analyst_settings_changed": "Analyst model or key changed",
+        "account_name_changed": "Name changed from the account"
       }
     },
     "agents": {
@@ -1023,7 +1024,6 @@
     },
     "analyst": {
       "title": "Analyst",
-      "heading": "Analyst on the pages",
       "intro": "It tells what it notices on a page and answers questions about it, with the permissions of whoever is looking. It uses the model of the provider you choose, with your key, and the provider bills you.",
       "stateOn": "Published pages show the analyst.",
       "stateOff": "With no key stored, pages do not show the analyst.",
@@ -1039,6 +1039,13 @@
       "remove": "Remove the key",
       "on": "Key stored",
       "off": "No key"
+    },
+    "sections": "Settings sections",
+    "change": "Change",
+    "close": "Close",
+    "values": {
+      "on": "On",
+      "off": "Off"
     }
   },
   "invite": {
@@ -1118,7 +1125,7 @@
       "sentTitle": "Check your email",
       "sentBody": "If there's an account with that email, we sent it a link to choose a new password. It works once and expires in {minutes} minutes.",
       "noMailTitle": "Ask your workspace administrator for a link",
-      "noMailBody": "This installation doesn't send email. Your workspace administrator can create a link for you to choose a new password, from Settings, Members.",
+      "noMailBody": "This installation doesn't send email. Your workspace administrator can create a link for you to choose a new password, from Settings, People.",
       "back": "Back to sign in"
     },
     "reset": {
@@ -1138,30 +1145,26 @@
     "title": "Your account",
     "back": "Back",
     "profile": {
-      "title": "Your details",
       "name": "Name",
-      "email": "Email"
-    },
-    "locale": {
-      "title": "Language",
-      "intro": "This is the interface language in this browser, the same one you choose in the account menu."
+      "email": "Email",
+      "yourName": "Your name",
+      "nameHint": "This is how the other people in your workspaces see you."
     },
     "password": {
       "title": "Password",
-      "intro": "To change it, type your current password first. Changing it signs out your other sessions; this one stays open.",
       "current": "Current password",
       "new": "New password",
-      "newHint": "At least {min} characters.",
-      "confirm": "Repeat the new password",
+      "newHint": "At least {min} characters. Changing it signs out your other sessions.",
       "submit": "Change password",
       "submitting": "Changing…",
       "done": "Your password changed. {count, plural, =0 {You had no other open sessions.} one {# other session was signed out.} other {# other sessions were signed out.}}",
       "blocked": "Too many failed attempts. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
-      "providerOnly": "You sign in with your organization's identity provider, so your account has no password here. Change your password with that provider."
+      "providerOnly": "You sign in with your organization's identity provider, so your account has no password here. It is changed with that provider.",
+      "set": "Active"
     },
     "sessions": {
-      "title": "Open sessions",
-      "intro": "The browsers where your account is open right now. If you don't recognize one, sign out that session and change your password.",
+      "title": "Sessions",
+      "intro": "Where your account is open. If you don't recognize one, sign it out and change your password.",
       "current": "This session",
       "unknownBrowser": "Unidentified browser",
       "started": "Opened {when}",
@@ -1174,7 +1177,6 @@
       "closing": "Signing out…",
       "closed": "{count, plural, =0 {There was nothing to sign out.} one {# session was signed out.} other {# sessions were signed out.}}",
       "onlyThis": "You have no other open sessions.",
-      "signOutHint": "To end this session, sign out of your account.",
       "blocked": "Too many failed attempts. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
       "identifyIntro": "To see and sign out your sessions, first confirm it's you. The confirmation lasts {minutes, plural, one {# minute} other {# minutes}}.",
       "identifyPassword": "Your password",
@@ -1183,7 +1185,18 @@
       "identifyWithProvider": "Confirm with {name}",
       "identifyWithProviderGeneric": "Confirm with your organization account",
       "identifyProviderFailed": "Your identity provider did not confirm it's you. Try again. If it happens again, ask whoever manages your workspace to sign out your sessions.",
-      "identifyNone": "You have no way to confirm it is you from here. If you need to sign out your sessions, ask whoever manages your workspace to do it."
+      "identifyNone": "You have no way to confirm it is you from here. If you need to sign out your sessions, ask whoever manages your workspace to do it.",
+      "browserOn": "{browser} on {system}",
+      "appOn": "An app on {system}"
+    },
+    "signIn": {
+      "title": "How you sign in",
+      "provider": "Your organization account",
+      "linked": "Connected"
+    },
+    "preferences": {
+      "title": "Language and appearance",
+      "intro": "Only for you, in this browser."
     }
   },
   "mail": {
@@ -2363,7 +2376,7 @@
   "uiCatalog": {
     "title": "Component catalog",
     "intro": "Every base piece in its variants and states, with this workspace's theme. Change the theme or the mode and all of it changes. The data is made up.",
-    "back": "Back to Appearance",
+    "back": "Theme",
     "index": "Components",
     "names": {
       "button": "Button",

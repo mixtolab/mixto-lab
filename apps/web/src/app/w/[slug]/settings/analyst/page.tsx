@@ -2,7 +2,7 @@ import { engineCatalog } from "@mixto/agent/pi";
 import { ANALYST_QUESTIONS_PER_DAY_DEFAULT } from "@mixto/core";
 import { getTranslations } from "next-intl/server";
 import { Forbidden } from "@/components/forbidden";
-import { FormPanel } from "@/components/form-panel";
+import { SettingsSection } from "@/components/settings/section";
 import { StatusChip } from "@/components/status-chip";
 import { getAppFormat } from "@/lib/server-format";
 import { getWorkspaceContext } from "@/server/access";
@@ -24,7 +24,7 @@ export default async function AnalystSettings({ params }: { params: Promise<{ sl
     getAnalystSettings(getDb(), ctx.workspace.id),
   ]);
   return (
-    <FormPanel title={t("heading")} titleId="analyst" intro={t("intro")}>
+    <SettingsSection title={t("title")} intro={t("intro")}>
       <div role="status" data-testid="analyst-state" className="flex flex-col items-start gap-1.5">
         <StatusChip tone={analyst ? "success" : "neutral"}>
           {analyst ? t("on") : t("off")}
@@ -39,6 +39,6 @@ export default async function AnalystSettings({ params }: { params: Promise<{ sl
         initial={analyst}
         defaultPerDay={format.number(ANALYST_QUESTIONS_PER_DAY_DEFAULT)}
       />
-    </FormPanel>
+    </SettingsSection>
   );
 }

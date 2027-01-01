@@ -8,7 +8,7 @@ test.beforeEach(async () => {
 
 type Modo = "light" | "dark";
 
-/** Leaves the person's color mode saved, as the account menu does. */
+/** Leaves the person's color mode saved, as Settings does. */
 async function ponerModo(page: Page, modo: Modo): Promise<void> {
   await page.context().addCookies([{ name: "mixto-mode", value: modo, url: "http://localhost" }]);
 }

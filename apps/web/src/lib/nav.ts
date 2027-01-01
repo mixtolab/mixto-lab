@@ -38,14 +38,6 @@ export interface NavItem {
   match: { href: string; exact: boolean };
 }
 
-/** Permissions that open the settings section: one of them is enough. */
-export const SETTINGS_PERMISSIONS = [
-  "workspace.configure",
-  "member.manage",
-  "appearance.edit",
-  "audit.view",
-] as const satisfies readonly WorkspacePermission[];
-
 export const NAV_SECTIONS: readonly NavSection[] = [
   { id: "home", label: "home", icon: "home", path: "", anyOf: [] },
   { id: "pages", label: "pages", icon: "pages", path: "/pages", anyOf: ["page.view"] },
@@ -63,7 +55,8 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     label: "settings",
     icon: "settings",
     path: "/settings",
-    anyOf: SETTINGS_PERMISSIONS,
+    // What is each person's is there too, so there is always something to open (ADR 0382).
+    anyOf: [],
   },
 ];
 
@@ -107,54 +100,90 @@ export function isActive(item: NavItem, pathname: string): boolean {
   return exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
 }
 
-/** Settings sections. */
-export interface SettingsTab {
-  id: "general" | "members" | "appearance" | "agents" | "analyst" | "audit";
-  permission: WorkspacePermission;
+/** A section of Settings: of the person, who always has it, or of the workspace, by permission. */
+export interface SettingsSection {
+  id:
+    | "account"
+    | "preferences"
+    | "sessions"
+    | "general"
+    | "members"
+    | "appearance"
+    | "agents"
+    | "analyst"
+    | "audit";
+  /** Key of its name in the messages. */
+  title:
+    | "account.title"
+    | "account.preferences.title"
+    | "account.sessions.title"
+    | `settings.${"general" | "members" | "appearance" | "agents" | "analyst" | "audit"}.title`;
+  /** Null: it belongs to whoever is looking, in any workspace (ADR 0382). */
+  permission: WorkspacePermission | null;
 }
 
-export const SETTINGS_TABS: readonly SettingsTab[] = [
-  { id: "general", permission: "workspace.configure" },
-  { id: "members", permission: "member.manage" },
-  { id: "appearance", permission: "appearance.edit" },
-  { id: "agents", permission: "agent.configure" },
-  { id: "analyst", permission: "agent.configure" },
-  { id: "audit", permission: "audit.view" },
+/** In the order they are listed: first the person's, then the workspace's. */
+export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
+  { id: "account", title: "account.title", permission: null },
+  { id: "preferences", title: "account.preferences.title", permission: null },
+  { id: "sessions", title: "account.sessions.title", permission: null },
+  { id: "general", title: "settings.general.title", permission: "workspace.configure" },
+  { id: "members", title: "settings.members.title", permission: "member.manage" },
+  { id: "appearance", title: "settings.appearance.title", permission: "appearance.edit" },
+  { id: "agents", title: "settings.agents.title", permission: "agent.configure" },
+  { id: "analyst", title: "settings.analyst.title", permission: "agent.configure" },
+  { id: "audit", title: "settings.audit.title", permission: "audit.view" },
 ];
 
-export function settingsTabs(
-  slug: string,
-  allowed: (permission: WorkspacePermission) => boolean,
-): { id: SettingsTab["id"]; href: string }[] {
-  return SETTINGS_TABS.filter((tab) => allowed(tab.permission)).map((tab) => ({
-    id: tab.id,
-    href: workspaceHref(slug, `/settings/${tab.id}`),
-  }));
+export function settingsHref(slug: string, id?: SettingsSection["id"]): string {
+  return workspaceHref(slug, id ? `/settings/${id}` : "/settings");
 }
 
-/** One place of the phone's bottom bar: a section, or a menu with several. */
+export interface SettingsLink {
+  id: SettingsSection["id"];
+  title: SettingsSection["title"];
+  href: string;
+}
+
+/** The sections a person sees: all of their own, and those of the workspace their role allows. */
+export function settingsLinks(
+  slug: string,
+  allowed: (permission: WorkspacePermission) => boolean,
+): { person: SettingsLink[]; workspace: SettingsLink[] } {
+  const links = (sections: readonly SettingsSection[]) =>
+    sections.map(({ id, title }) => ({ id, title, href: settingsHref(slug, id) }));
+  return {
+    person: links(SETTINGS_SECTIONS.filter((section) => section.permission === null)),
+    workspace: links(
+      SETTINGS_SECTIONS.filter(
+        (section) => section.permission !== null && allowed(section.permission),
+      ),
+    ),
+  };
+}
+
+/** One place of the phone's bottom bar: a section, or the menu of the data ones. */
 export type PhoneEntry =
   | { kind: "link"; item: NavItem }
-  | { kind: "menu"; id: "data" | "more"; items: NavItem[] };
+  | { kind: "menu"; id: "data"; items: NavItem[] };
 
-const PHONE_DIRECT: readonly NavSection["id"][] = ["home", "pages"];
+const PHONE_FIRST: readonly NavSection["id"][] = ["home", "pages"];
 const PHONE_DATA: readonly NavSection["id"][] = ["connections", "datasets", "models"];
 
 /**
- * The bottom bar holds at most four places (ADR 0296): home, pages, the data sections together
- * and the rest under «More». Sections the person may not see leave no place behind, and a data
- * group of one is just that section.
+ * The bottom bar holds at most four places (ADR 0296): home, pages, the data sections together and
+ * Settings (ADR 0382). Sections the person may not see leave no place behind, and a data group of
+ * one is just that section.
  */
 export function phoneNav(items: readonly NavItem[]): PhoneEntry[] {
   const link = (item: NavItem): PhoneEntry => ({ kind: "link", item });
+  const first = items.filter((item) => PHONE_FIRST.includes(item.id));
   const data = items.filter((item) => PHONE_DATA.includes(item.id));
-  const rest = items.filter(
-    (item) => !PHONE_DIRECT.includes(item.id) && !PHONE_DATA.includes(item.id),
-  );
+  const last = items.filter((item) => !first.includes(item) && !data.includes(item));
   return [
-    ...items.filter((item) => PHONE_DIRECT.includes(item.id)).map(link),
+    ...first.map(link),
     ...(data.length > 1 ? [{ kind: "menu", id: "data", items: data } as const] : data.map(link)),
-    ...(rest.length > 0 ? [{ kind: "menu", id: "more", items: rest } as const] : []),
+    ...last.map(link),
   ];
 }
 

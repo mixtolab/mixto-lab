@@ -106,7 +106,8 @@ export function recorridoDelCatalogo(donde: string, medir: (page: Page) => Promi
     await completarPrimerArranque(page);
     await guardarTema(ESPACIO.direccion, ABSURDO);
     await page.goto(`/w/${ESPACIO.direccion}/settings/appearance`);
-    await page.getByRole("link", { name: "Ver todos los tokens" }).click();
+    await page.getByText("Para quien desarrolla con Mixto Lab").click();
+    await page.getByRole("link", { name: "Todos los valores" }).click();
     await page.waitForURL(`**/w/${ESPACIO.direccion}/settings/appearance/catalog`);
     await expect(page.getByRole("heading", { name: "Catálogo de tokens" })).toBeVisible();
     await medir(page);

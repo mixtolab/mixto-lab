@@ -5,7 +5,14 @@
 import es from "../messages/es.json" with { type: "json" };
 import { resetInstallation } from "./db";
 import { expect, test } from "./fixtures";
-import { aceptarInvitacion, completarPrimerArranque, ESPACIO, INVITADO, invitar } from "./helpers";
+import {
+  abrirPersona,
+  aceptarInvitacion,
+  completarPrimerArranque,
+  ESPACIO,
+  INVITADO,
+  invitar,
+} from "./helpers";
 
 test.beforeEach(async () => {
   await resetInstallation();
@@ -62,6 +69,7 @@ test("el rol de un miembro sigue siendo el que se le dio", async ({ page, browse
   await aceptarInvitacion(other, link, INVITADO);
   await other.context().close();
   await page.goto(`/w/${ESPACIO.direccion}/settings/members`);
+  await abrirPersona(page, INVITADO);
   const role = page.getByLabel(es.settings.members.changeRole.replace("{name}", INVITADO.nombre));
   const before = await role.inputValue();
   await role.selectOption("viewer");
@@ -70,5 +78,6 @@ test("el rol de un miembro sigue siendo el que se le dio", async ({ page, browse
   expect(before).not.toBe("viewer");
   await expect.soft(role).toHaveValue("viewer");
   await page.reload();
+  await abrirPersona(page, INVITADO);
   await expect(role).toHaveValue("viewer");
 });

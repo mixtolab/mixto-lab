@@ -1,10 +1,14 @@
-import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
-import { PageHeader } from "@/components/page-header";
-import { settingsTabs } from "@/lib/nav";
+import { settingsHref, settingsLinks } from "@/lib/nav";
 import { getWorkspaceContext } from "@/server/access";
-import { SettingsTabs } from "./settings-tabs";
+import { getDb } from "@/server/db";
+import { settingsValues } from "@/server/settings-values";
+import { SettingsFrame } from "./settings-frame";
 
+/**
+ * Everything that can be set, in one place (ADR 0382): what belongs to the person, which everybody
+ * has, and what belongs to the workspace, which goes by the permission of each section.
+ */
 export default async function SettingsLayout({
   children,
   params,
@@ -13,12 +17,25 @@ export default async function SettingsLayout({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const [ctx, t] = await Promise.all([getWorkspaceContext(slug), getTranslations("settings")]);
+  const ctx = await getWorkspaceContext(slug);
+  const { person, workspace } = settingsLinks(ctx.workspace.slug, ctx.allowed);
+  const values = await settingsValues(
+    getDb(),
+    ctx,
+    workspace.map((link) => link.id),
+  );
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader title={t("title")} />
-      <SettingsTabs tabs={settingsTabs(ctx.workspace.slug, ctx.allowed)} />
-      <div>{children}</div>
-    </div>
+    <SettingsFrame
+      base={settingsHref(ctx.workspace.slug)}
+      groups={[
+        { id: "person", name: ctx.viewer.name || ctx.viewer.email, links: person },
+        ...(workspace.length > 0
+          ? [{ id: "workspace" as const, name: ctx.workspace.name, links: workspace }]
+          : []),
+      ]}
+      values={values}
+    >
+      {children}
+    </SettingsFrame>
   );
 }

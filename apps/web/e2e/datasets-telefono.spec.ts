@@ -203,16 +203,16 @@ test("teléfono (390 px): el editor de datasets, versiones, aviso de cambio y co
   await sinDesbordeHorizontal(page, "pestaña Parámetros con parámetro largo");
 });
 
-test("teléfono (390 px): el contorno de foco de las pestañas de Ajustes no queda recortado", async ({
+test("teléfono (390 px): el contorno de foco de las secciones de Ajustes no queda recortado", async ({
   page,
 }) => {
   await completarPrimerArranque(page);
-  await page.goto(`/w/${ESPACIO.direccion}/settings/general`);
+  await page.goto(`/w/${ESPACIO.direccion}/settings`);
 
   const nav = page.getByRole("navigation", { name: "Secciones de ajustes" });
   const enlaces = nav.getByRole("link");
   await expect(enlaces.first()).toBeVisible();
-  await sinDesbordeHorizontal(page, "pestañas de Ajustes");
+  await sinDesbordeHorizontal(page, "secciones de Ajustes");
 
   // Focus with the keyboard to activate :focus-visible and check that the outline fits inside the
   // box with horizontal scrolling.

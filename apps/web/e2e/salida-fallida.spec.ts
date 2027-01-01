@@ -70,9 +70,9 @@ test("con la base fallando, salir lo dice y deja volver a intentarlo", async ({ 
 
 test("en el teléfono, el aviso de que no se pudo salir se ve entero", async ({ page }) => {
   await completarPrimerArranque(page);
-  await page.goto("/account");
   await page.setViewportSize({ width: 390, height: 844 });
-  const salir = page.getByRole("button", { name: "Salir", exact: true });
+  await page.getByRole("button", { name: "Menú de la cuenta" }).click();
+  const salir = page.getByRole("menuitem", { name: "Salir" });
   await expect(salir).toBeVisible();
   await salidaQueFalla(page, () => salir.click());
   await page.goto("/sign-out-failed");

@@ -81,7 +81,50 @@ export async function salir(page: Page): Promise<void> {
   await page.waitForURL("**/login**");
 }
 
-/** Creates an invitation from Settings, Members, and returns the link the screen shows once. */
+/**
+ * Opens a section of Settings by its name, from whatever screen of a workspace, without reloading. On
+ * a phone the sections are a list of their own, which the bar at the bottom opens.
+ */
+export async function abrirSeccion(page: Page, seccion: string): Promise<void> {
+  const lista = page.getByRole("navigation", { name: "Secciones de ajustes" });
+  await page
+    .getByRole("link", { name: "Ajustes", exact: true })
+    .filter({ visible: true })
+    .last()
+    .click();
+  await lista.getByRole("link", { name: seccion }).click();
+  await expect(page.getByRole("heading", { level: 2, name: seccion, exact: true })).toBeVisible();
+}
+
+/**
+ * Chooses a color mode or a language from Settings as a person does, without reloading, and comes
+ * back to the screen they were on.
+ */
+export async function elegirPreferencia(page: Page, opcion: string): Promise<void> {
+  const antes = page.url();
+  await abrirSeccion(page, "Idioma y apariencia");
+  const guardado = page.waitForResponse((r) => r.request().method() === "POST");
+  await page.getByRole("button", { name: opcion, exact: true }).click();
+  await guardado;
+  while (page.url() !== antes) await page.goBack();
+}
+
+/** Opens the row of a person in Settings, People, where what can be done with them is. */
+export async function abrirPersona(page: Page, persona: Persona): Promise<void> {
+  const boton = page.getByRole("button", { name: `Cambiar ${persona.nombre}`, exact: true });
+  await boton.click();
+  await expect(
+    page
+      .getByRole("listitem")
+      .filter({ hasText: persona.correo })
+      .getByRole("button", {
+        name: `Cerrar ${persona.nombre}`,
+        exact: true,
+      }),
+  ).toHaveAttribute("aria-expanded", "true");
+}
+
+/** Creates an invitation from Settings, People, and returns the link the screen shows once. */
 export async function invitar(page: Page, correo: string, rol: string): Promise<string> {
   await page.goto(`/w/${ESPACIO.direccion}/settings/members`);
   await page.getByLabel("Correo", { exact: true }).fill(correo);

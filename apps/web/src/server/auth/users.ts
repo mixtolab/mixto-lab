@@ -43,6 +43,14 @@ function invalid(field: string, problem: string, extra: Record<string, unknown> 
   });
 }
 
+/** The name of a person, without spaces around. Throws `validation_failed` if it cannot be one. */
+export function assertNameAllowed(value: string): string {
+  const name = value.trim();
+  if (name === "") throw invalid("name", "empty");
+  if (name.length > NAME_MAX_LENGTH) throw invalid("name", "too_long", { max: NAME_MAX_LENGTH });
+  return name;
+}
+
 /**
  * Checks a new password with the rules of `./password-rules`: the length, that it is not one of the
  * common ones and, with `context`, that it is not built from the person's email or name. Throws
@@ -94,10 +102,8 @@ export async function createUserWithPassword(
   input: NewUserInput,
 ): Promise<NewUser> {
   const email = normalizeEmail(input.email);
-  const name = input.name.trim();
   if (!emailSchema.safeParse(email).success) throw invalid("email", "not_an_email");
-  if (name === "") throw invalid("name", "empty");
-  if (name.length > NAME_MAX_LENGTH) throw invalid("name", "too_long", { max: NAME_MAX_LENGTH });
+  const name = assertNameAllowed(input.name);
   assertPasswordAllowed(input.password, { email, name });
 
   const taken = () =>

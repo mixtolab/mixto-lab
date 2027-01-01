@@ -102,6 +102,6 @@ test("un tema sin cambios sigue al de fábrica de hoy y no muestra ningún aviso
   await guardadoAntes({ schemaVersion: 3 });
   await page.goto(APARIENCIA);
   expect(await fondo(page)).toBe(rgb(factoryTheme.light.background));
-  await expect(page.getByRole("heading", { name: "Claro", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tema", exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: TITULO })).toHaveCount(0);
 });

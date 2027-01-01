@@ -7,7 +7,6 @@ import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 import { Logo } from "@/components/logo";
 import { sidebarCookie } from "@/lib/cookie-names";
-import type { Mode } from "@/lib/mode";
 import type { NavItem } from "@/lib/nav";
 import { BottomNavLinks, type ShellPage, SideNav } from "./nav-links";
 import type { CreateAction } from "./shell-menus";
@@ -25,12 +24,11 @@ export interface AppShellProps {
   pages?: readonly ShellPage[];
   /** What the person can create from «Nuevo». */
   createActions?: readonly CreateAction[];
-  mode: Mode;
   /** Sidebar collapsed, as the person left it in this browser. */
   initiallyCollapsed: boolean;
   /** The app goes over https: the bar cookie carries `Secure` and `__Host-` (ADR 0058). */
   secureCookies: boolean;
-  /** Where «Cuenta» leads in the account menu, with where one comes from. */
+  /** Where «Tu cuenta» leads in the account menu. */
   accountHref: string;
   children: ReactNode;
 }
@@ -53,7 +51,6 @@ export function AppShell({
   nav,
   pages = [],
   createActions = [],
-  mode,
   initiallyCollapsed,
   secureCookies,
   accountHref,
@@ -123,13 +120,7 @@ export function AppShell({
         </div>
         <SideNav workspaceSlug={workspace.slug} items={nav} pages={pages} labels={labels} />
         <div className="shrink-0 px-2 pb-2">
-          <UserMenu
-            viewer={viewer}
-            mode={mode}
-            labels={labels}
-            side="top"
-            accountHref={accountHref}
-          />
+          <UserMenu viewer={viewer} labels={labels} side="top" accountHref={accountHref} />
         </div>
       </aside>
 
@@ -148,13 +139,7 @@ export function AppShell({
           <Search aria-hidden className="size-5" />
         </button>
         <div className="shrink-0">
-          <UserMenu
-            viewer={viewer}
-            mode={mode}
-            labels="never"
-            side="bottom"
-            accountHref={accountHref}
-          />
+          <UserMenu viewer={viewer} labels="never" side="bottom" accountHref={accountHref} />
         </div>
       </header>
 

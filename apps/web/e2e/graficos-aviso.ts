@@ -1,7 +1,7 @@
 /**
- * The open tooltip stays there when the screen is asked for again with the same data. Choosing a
- * mode changes the colors instantly and only then asks for the screen again: here that request is
- * held until the tooltip is in view.
+ * The open tooltip stays there when the screen is asked for again with the same data. Whoever follows
+ * their computer sees the colors change at once, and the screen can be asked for again at any time:
+ * here that request is held until the tooltip is in view.
  */
 import { withDatabase } from "./db";
 import { expect, type Page, test } from "./fixtures";
@@ -56,8 +56,11 @@ export function recorridoDelAvisoAlRefrescar(donde: string): void {
       }
       await route.continue();
     });
-    await page.getByRole("button", { name: "Menú de la cuenta" }).click();
-    await page.getByRole("menuitemradio", { name: "Oscuro" }).click();
+    await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+    // The same the app asks for after saving something: this screen has nothing to save.
+    await page.evaluate(() => {
+      (window as unknown as { next: { router: { refresh(): void } } }).next.router.refresh();
+    });
     await expect.poll(() => retenidos).toBeGreaterThan(0);
     await barras.locator("[data-chart]").hover();
     await expect.poll(() => pixelesDelAviso(page)).toBeGreaterThan(500);

@@ -101,9 +101,9 @@ test("connects an agent with what the screen says, sees it get in and revokes it
     await page.getByRole("button", { name: `Sí, revocar la clave ${NAME}` }).click();
     await expect(page.getByText("No hay claves vigentes.")).toBeVisible();
     await expect(headline).toContainText("Ningún agente puede entrar");
-    await expect(page.getByTestId("agent-keys-ended").getByRole("listitem")).toContainText(
-      "Revocada",
-    );
+    await expect(
+      page.getByTestId("agent-keys-ended").getByRole("link", { name: NAME }),
+    ).toContainText("Revocada");
     // What it did is still there.
     await expect(agent).toContainText("fue revocada");
     await expect(agent.getByTestId("agent-calls").getByRole("listitem")).toHaveCount(1);

@@ -51,7 +51,6 @@ const render = (
         rows={rows}
         base="/w/x/settings/agents"
         query={{}}
-        selectedId={null}
         enabled
         toolTitle={(tool) => tool}
         format={appFormat({ locale: "en", timeZone: "UTC" }, (reason) => reason)}

@@ -14,7 +14,7 @@ export async function Forbidden({
   permission,
 }: {
   ctx: WorkspaceContext;
-  permission: Permission | "settings.open";
+  permission: Permission;
 }) {
   await registerPageDenied(
     { userId: ctx.viewer.id, workspaceId: ctx.workspace.id, slug: ctx.workspace.slug },

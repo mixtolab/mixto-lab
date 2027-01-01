@@ -93,7 +93,8 @@ async function referencia(page: Page, chartFont: string) {
     });
     await Promise.all(caras.map((cara) => cara.load()));
   }, chartFont);
-  await otra.getByRole("link", { name: "Ver gráficos de muestra" }).click();
+  await otra.getByText("Para quien desarrolla con Mixto Lab").click();
+  await otra.getByRole("link", { name: "Gráficos de muestra" }).click();
   await otra.waitForURL(`**${muestra}`);
   const hecho = await dibujado(otra);
   await otra.close();

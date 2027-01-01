@@ -9,7 +9,8 @@ format, currency and start of the week).
   pages, the sources to connect and the first steps. While there is no page or no data, it offers a page
   with sample data (`@home.sample.action`), also under the list of pages.
 - `frame`: side bar, top bar, search box and the create menu.
-- `settings`: the entry to Settings, which leads to the first section the role allows.
+- `settings`: Settings, one place for what is the person's and what is the workspace's. Everybody has
+  the first group; the second shows only the sections the role allows.
 - `general`: change the workspace's details.
 
 ## How to get there
@@ -40,4 +41,5 @@ format, currency and start of the week).
   in the evidence.
 - In the top bar, the search box says `@shell.search.open` and the search boxes of the lists,
   `Buscar`: ask for the exact name.
-- `/w/[slug]/settings` draws nothing of its own: it redirects, or says the permission is missing.
+- `/w/[slug]/settings` is the list of sections on a phone, and the account with the list beside it on
+  anything wider.

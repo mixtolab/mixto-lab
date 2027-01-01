@@ -5,7 +5,7 @@
  */
 import type { ThemeColorToken, ThemeMode, ThemeOverrides } from "@mixto/core";
 import { expect, type Page, test } from "./fixtures";
-import { completarPrimerArranque, ESPACIO } from "./helpers";
+import { completarPrimerArranque, ESPACIO, elegirPreferencia } from "./helpers";
 import { guardarTema } from "./temas";
 
 type Locator = ReturnType<Page["locator"]>;
@@ -107,7 +107,8 @@ export function recorridoDeLosGraficos(donde: string, medir: (page: Page) => Pro
     await completarPrimerArranque(page);
     await guardarTema(ESPACIO.direccion, tema("uno"));
     await page.goto(`/w/${ESPACIO.direccion}/settings/appearance`);
-    await page.getByRole("link", { name: "Ver gráficos de muestra" }).click();
+    await page.getByText("Para quien desarrolla con Mixto Lab").click();
+    await page.getByRole("link", { name: "Gráficos de muestra" }).click();
     await page.waitForURL(`**/w/${ESPACIO.direccion}/settings/appearance/charts`);
     await expect(page.getByRole("heading", { name: "Gráficos de muestra" })).toBeVisible();
     // A reload erases this mark.
@@ -118,10 +119,6 @@ export function recorridoDeLosGraficos(donde: string, medir: (page: Page) => Pro
     const seVe = async (nombre: keyof typeof COLORES, modo: ThemeMode) => {
       await expect.poll(() => pintado(barras)).toEqual(enReposo(nombre, modo, DE_BARRAS));
       await expect.poll(() => pintado(calor)).toEqual(enReposo(nombre, modo, DE_CALOR));
-    };
-    const elegirModo = async (opcion: string) => {
-      await page.getByRole("button", { name: "Menú de la cuenta" }).click();
-      await page.getByRole("menuitemradio", { name: opcion }).click();
     };
     /**
      * With the cursor over it the tooltip appears: its background is the theme's, and it goes on
@@ -138,13 +135,13 @@ export function recorridoDeLosGraficos(donde: string, medir: (page: Page) => Pro
     await seVe("uno", "light");
     await avisoCon("uno", "light");
 
-    // The mode, from the account menu.
-    await elegirModo("Oscuro");
+    // The mode, from Settings, and back to the charts.
+    await elegirPreferencia(page, "Oscuro");
     await seVe("uno", "dark");
     await avisoCon("uno", "dark");
 
     // According to the system: it changes on its own, without touching the page.
-    await elegirModo("Según el sistema");
+    await elegirPreferencia(page, "Según el equipo");
     await seVe("uno", "light");
     await page.emulateMedia({ colorScheme: "dark" });
     await seVe("uno", "dark");
@@ -155,7 +152,7 @@ export function recorridoDeLosGraficos(donde: string, medir: (page: Page) => Pro
     // Choosing "Claro" with the system in light does not change the mode: whatever changes is the
     // theme's.
     await guardarTema(ESPACIO.direccion, tema("dos"));
-    await elegirModo("Claro");
+    await elegirPreferencia(page, "Claro");
     await seVe("dos", "light");
     await avisoCon("dos", "light");
 

@@ -1,6 +1,6 @@
 /**
- * The walkthrough of the account screen (ADR 0060; another change, ADR 0117), the same on desktop
- * and on a phone: the person signs in from a second browser; to see and close their sessions they
+ * The walkthrough of what Settings has of each person (ADR 0060, ADR 0382; another change, ADR 0117),
+ * the same on desktop and on a phone: the person signs in from a second browser; to see and close their sessions they
  * first confirm with their password that it is them (without it they see nothing), and on
  * confirming their session gets a new token: the earlier cookie no longer gets in. They close the
  * other one from the list, sign in there again, and change their password by typing the current
@@ -18,6 +18,8 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { withDatabase } from "./db";
 import { expect, type Page } from "./fixtures";
 import {
+  abrirPersona,
+  abrirSeccion,
   aceptarInvitacion,
   completarPrimerArranque,
   ESPACIO,
@@ -30,6 +32,7 @@ import {
 } from "./helpers";
 
 const CLAVE_NUEVA = "otra-clave-larga-inventada-77";
+const NOMBRE_NUEVO = "Anaís Prueba";
 const NAVEGADOR_LARGO = `NavegadorDePrueba/1.0 ${"sinespacios".repeat(30)}`;
 
 /** The page cannot be scrolled sideways: nothing widens it beyond the window. */
@@ -47,9 +50,25 @@ export async function sinDesbordeHorizontal(page: Page, pantalla: string): Promi
 /** Opens the account from the account menu, as the person would. */
 async function abrirCuenta(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Menú de la cuenta" }).click();
-  await page.getByRole("menuitem", { name: "Cuenta" }).click();
-  await page.waitForURL("**/account**");
+  await page.getByRole("menuitem", { name: "Tu cuenta" }).click();
+  await page.waitForURL(`**/w/${ESPACIO.direccion}/settings/account`);
   await expect(page.getByRole("heading", { name: "Tu cuenta" })).toBeVisible();
+}
+
+const irASesiones = (page: Page) => abrirSeccion(page, "Sesiones");
+
+/** Opens the form to change the password, in its row of the account. */
+async function abrirContrasena(page: Page): Promise<void> {
+  await abrirSeccion(page, "Tu cuenta");
+  await page.getByRole("button", { name: "Cambiar Contraseña", exact: true }).click();
+  await expect(page.getByLabel("Contraseña actual")).toBeFocused();
+}
+
+/** Types the current password and the new one, and sends them. */
+async function pedirCambio(page: Page, actual: string, nueva: string): Promise<void> {
+  await page.getByLabel("Contraseña actual").fill(actual);
+  await page.getByLabel("Contraseña nueva", { exact: true }).fill(nueva);
+  await page.getByRole("button", { name: "Cambiar la contraseña" }).click();
 }
 
 /** The field that asks for the password to confirm it is the person (SA-15, ADR 0117). */
@@ -58,11 +77,7 @@ const CONFIRMAR = "Confirmar que soy yo";
 /** What the screen says while the session did not confirm recently who it is. */
 const HAY_QUE_CONFIRMAR = "Para ver y cerrar tus sesiones, primero confirma que eres tú.";
 
-const sesiones = (page: Page) =>
-  page
-    .getByRole("heading", { name: "Sesiones abiertas" })
-    .locator("xpath=../..")
-    .getByRole("listitem");
+const sesiones = (page: Page) => page.getByRole("list", { name: "Sesiones" }).getByRole("listitem");
 
 /** A browser's session cookies, as someone would copy them. */
 const cookiesDeSesion = async (page: Page) =>
@@ -99,10 +114,11 @@ export async function recorrerCuenta(
   // Having the session is not enough: the account does not show or let sessions be closed until the
   // person confirms it is them. Having just signed in does not count.
   await abrirCuenta(page);
+  await medir("cuenta");
+  await irASesiones(page);
   await expect(page.getByText(HAY_QUE_CONFIRMAR)).toBeVisible();
   await expect(sesiones(page)).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Cerrar la sesión abierta/ })).toHaveCount(0);
-  await expect(page.getByText("Contraseña actual")).toBeVisible();
   await medir("cuenta antes de confirmar");
 
   // With another password they see nothing (a single attempt: nothing gets locked), and the other
@@ -149,35 +165,30 @@ export async function recorrerCuenta(
 
   // One of the most used passwords is not accepted, and the screen says why. It does not spend an
   // attempt: it does not get to testing the current one.
-  await page.getByLabel("Contraseña actual").fill(PROPIETARIO.clave);
-  await page.getByLabel("Contraseña nueva", { exact: true }).fill("Password123456!");
-  await page.getByLabel("Repite la contraseña nueva").fill("Password123456!");
-  await page.getByRole("button", { name: "Cambiar la contraseña" }).click();
+  await abrirContrasena(page);
+  await medir("cuenta con el formulario de la contraseña");
+  await pedirCambio(page, PROPIETARIO.clave, "Password123456!");
   await expect(page.getByText("Esa contraseña es de las más usadas")).toBeVisible();
-  await expect(sesiones(page)).toHaveCount(2);
 
   // Without the correct current password nothing changes (a single attempt: the account does not
   // get locked).
-  await page.getByLabel("Contraseña actual").fill("no-es-la-clave-actual-1");
-  await page.getByLabel("Contraseña nueva", { exact: true }).fill(CLAVE_NUEVA);
-  await page.getByLabel("Repite la contraseña nueva").fill(CLAVE_NUEVA);
-  await page.getByRole("button", { name: "Cambiar la contraseña" }).click();
+  await pedirCambio(page, "no-es-la-clave-actual-1", CLAVE_NUEVA);
   await expect(page.getByText("La contraseña actual no es correcta.")).toBeVisible();
-  await expect(sesiones(page)).toHaveCount(2);
   await medir("cuenta con el error de la contraseña actual");
+  await irASesiones(page);
+  await expect(sesiones(page)).toHaveCount(2);
 
   // The cookie of this session before the change, as if someone had copied it.
   const copiada = await cookiesDeSesion(page);
   expect(copiada).toHaveLength(1);
 
-  await page.getByLabel("Contraseña actual").fill(PROPIETARIO.clave);
-  await page.getByLabel("Contraseña nueva", { exact: true }).fill(CLAVE_NUEVA);
-  await page.getByLabel("Repite la contraseña nueva").fill(CLAVE_NUEVA);
-  await page.getByRole("button", { name: "Cambiar la contraseña" }).click();
+  await abrirContrasena(page);
+  await pedirCambio(page, PROPIETARIO.clave, CLAVE_NUEVA);
   // The screen drawn after the change already reads the new cookie: the person stays in.
   await expect(page.getByText("Tu contraseña cambió. Se cerró 1 sesión más.")).toBeVisible();
-  await expect(sesiones(page)).toHaveCount(1);
   await medir("cuenta después de cambiar la contraseña");
+  await irASesiones(page);
+  await expect(sesiones(page)).toHaveCount(1);
 
   // The other session was left out; this one stays in.
   await otraPagina.goto(`/w/${ESPACIO.direccion}`);
@@ -200,15 +211,28 @@ export async function recorrerCuenta(
   await otraPagina.waitForURL(`**/w/${ESPACIO.direccion}`);
   await otro.close();
 
-  // Going back leads to the workspace one came from.
+  // The name is changed in its row, and the whole app says the new one.
   await abrirCuenta(page);
-  await page.getByRole("link", { name: "Volver" }).click();
-  await page.waitForURL(`**/w/${ESPACIO.direccion}`);
+  await page.getByRole("button", { name: "Cambiar Nombre", exact: true }).click();
+  await page.getByLabel("Tu nombre", { exact: true }).fill(NOMBRE_NUEVO);
+  await page.getByRole("button", { name: "Guardar", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Cambiar Nombre", exact: true })).toBeFocused();
+  await page.goto(`/w/${ESPACIO.direccion}`);
+  await enElInicio(page, { ...PROPIETARIO, nombre: NOMBRE_NUEVO });
 
-  // The two actions were left in the workspace audit, with their author.
+  // The addresses the account had before still lead to it (ADR 0382).
+  await page.goto("/account");
+  await expect(page).toHaveURL(new RegExp(`/w/${ESPACIO.direccion}/settings/account$`));
+  await page.goto("/account?reauth=failed");
+  await expect(page).toHaveURL(
+    new RegExp(`/w/${ESPACIO.direccion}/settings/sessions\\?reauth=failed$`),
+  );
+
+  // The three actions were left in the workspace audit, with their author.
   await page.goto(`/w/${ESPACIO.direccion}/settings/audit`);
   const filas = page.getByRole("paragraph");
   await expect(filas.filter({ hasText: /^Contraseña cambiada desde la cuenta$/ })).toHaveCount(1);
+  await expect(filas.filter({ hasText: /^Nombre cambiado desde la cuenta$/ })).toHaveCount(1);
   await expect(filas.filter({ hasText: /^Sesiones cerradas por su dueño$/ })).toHaveCount(1);
   await medir("auditoría");
 }
@@ -226,6 +250,7 @@ export async function cerrarSesionesDeUnMiembro(
   await aceptarInvitacion(paginaInvitada, enlace, INVITADO);
 
   await page.goto(`/w/${ESPACIO.direccion}/settings/members`);
+  await abrirPersona(page, INVITADO);
   await medir("miembros");
   await page
     .getByRole("button", { name: `Cerrar las sesiones abiertas de ${INVITADO.nombre}` })
@@ -237,7 +262,7 @@ export async function cerrarSesionesDeUnMiembro(
   await medir("miembros con la confirmación de cerrar las sesiones");
   await confirmar.click();
   await expect(
-    page.getByText(`Se cerró 1 sesión de ${INVITADO.nombre}. Sigue siendo miembro del espacio.`),
+    page.getByText(`Se cerró 1 sesión de ${INVITADO.nombre}. Sigue en el espacio.`),
   ).toBeVisible();
   await medir("miembros después de cerrar las sesiones");
   // Still in the member list.
@@ -283,9 +308,9 @@ export async function sinSesionYSoloProveedor(
   await page.getByLabel("Correo").fill(PROPIETARIO.correo);
   await page.getByLabel("Contraseña").fill(PROPIETARIO.clave);
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
-  await page.waitForURL("**/account");
+  await page.waitForURL(`**/w/${ESPACIO.direccion}/settings/account`);
   await expect(page.getByRole("heading", { name: "Tu cuenta" })).toBeVisible();
-  await expect(page.getByLabel("Contraseña actual")).toBeVisible();
+  await irASesiones(page);
   // Just signed in with the password, and even so the list asks to confirm.
   await expect(page.getByText(HAY_QUE_CONFIRMAR)).toBeVisible();
   await expect(sesiones(page)).toHaveCount(0);
@@ -328,13 +353,15 @@ export async function sinSesionYSoloProveedor(
       .where(and(inArray(account.userId, owner), eq(account.providerId, "credential")));
   });
   await page.reload();
+  await abrirSeccion(page, "Tu cuenta");
   await expect(
     page.getByText(
       "Entras con el proveedor de identidad de tu organización, así que tu cuenta no tiene una contraseña aquí.",
     ),
   ).toBeVisible();
-  await expect(page.getByLabel("Contraseña actual")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Cambiar la contraseña" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /contraseña/i })).toHaveCount(0);
+  await medir("cuenta de quien entra solo con el proveedor");
+  await irASesiones(page);
   // Without a password or a provider to confirm with: neither field nor button, and the way out
   // they have left.
   await expect(page.getByLabel(CLAVE_PARA_CONFIRMAR, { exact: true })).toHaveCount(0);
@@ -345,7 +372,7 @@ export async function sinSesionYSoloProveedor(
     ),
   ).toBeVisible();
   await expect(sesiones(page)).toHaveCount(0);
-  await medir("cuenta de quien entra solo con el proveedor");
+  await medir("sesiones de quien entra solo con el proveedor");
   await otraPagina.reload();
   await expect(otraPagina).toHaveURL(new RegExp(`/w/${ESPACIO.direccion}$`));
   await otro.close();

@@ -20,8 +20,8 @@ import type { AgentKeyState, FormState } from "../actions";
 import { ConnectAgent } from "./connect-agent";
 
 /**
- * The frame of the agents screen (ADR 0318): the answer and the switch above, the agents, and on
- * the side the detail of one or the panel to connect another.
+ * The frame of the agents screen (ADR 0318): the answer and the switch above, the panel to connect
+ * one when asked for, and the agents. What an agent did opens under its line (ADR 0382).
  *
  * The answer of creating a key lives here, and not in its panel: it arrives together with the list
  * already rebuilt, where nothing asks for the panel any more, and the panel would take with it the
@@ -39,7 +39,6 @@ export function AgentsBoard({
   createKey,
   connect,
   table,
-  detail,
 }: {
   headline: string;
   note: ReactNode;
@@ -58,7 +57,6 @@ export function AgentsBoard({
   >;
   /** Null while no agent has ever been connected. */
   table: ReactNode | null;
-  detail: ReactNode | null;
 }) {
   const t = useTranslations("settings.agents");
   const router = useRouter();
@@ -83,9 +81,9 @@ export function AgentsBoard({
     <div className="@container">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div className="min-w-0 flex-[1_1_26rem]">
-          <h2 data-testid="agents-headline" className="text-heading font-strong text-balance">
+          <h3 data-testid="agents-headline" className="text-body-large font-strong text-balance">
             {headline}
-          </h2>
+          </h3>
           {note ? <p className="text-body text-muted-foreground">{note}</p> : null}
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -119,19 +117,13 @@ export function AgentsBoard({
             startTransition(() => submit(null));
           }
         }}
-        className={
-          table === null
-            ? "max-w-2xl"
-            : "grid grid-cols-[minmax(0,1fr)] items-start gap-4 @5xl:grid-cols-[minmax(0,1fr)_23.75rem]"
-        }
+        className="flex flex-col gap-4"
       >
-        {table}
-        <aside
-          key="side"
-          data-enter="panel"
-          className={`min-w-0 rounded-theme-large border bg-card text-card-foreground ${open ? "@max-5xl:order-first" : detail ? "@max-5xl:hidden" : "hidden"}`}
-        >
-          {open ? (
+        {open ? (
+          <aside
+            data-enter="panel"
+            className="max-w-2xl min-w-0 rounded-theme-large border bg-card text-card-foreground"
+          >
             <ConnectAgent
               {...connect}
               enabled={on}
@@ -140,10 +132,9 @@ export function AgentsBoard({
               pending={creating}
               onClose={table === null ? null : close}
             />
-          ) : (
-            detail
-          )}
-        </aside>
+          </aside>
+        ) : null}
+        {table}
       </div>
     </div>
   );

@@ -9,7 +9,7 @@ import { cookieName } from "../src/lib/cookie-names";
 import { resetInstallation } from "./db";
 import { expect, test } from "./fixtures";
 import { anotarGuiones } from "./guiones";
-import { ESPACIO, entrar, INVITADO } from "./helpers";
+import { abrirPersona, ESPACIO, entrar, INVITADO } from "./helpers";
 import {
   celda,
   comprimidos,
@@ -224,7 +224,7 @@ test("el menú de la cuenta baja al usarlo, se maneja con teclado y, si no llega
   const menu = page.getByRole("menu");
   await expect(menu).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  await expect(menu.getByRole("menuitemradio").first()).toBeFocused();
+  await expect(menu.getByRole("menuitem", { name: es.account.title })).toBeFocused();
   await expect(menu.getByRole("menuitem", { name: es.auth.signOut })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
@@ -291,6 +291,7 @@ test("un lector ve la página publicada; sin publicar no existe para él, y fuer
   // Removed from the workspace, the page stops existing for that person, even if they sign in
   // again.
   await page.goto(`/w/${ESPACIO.direccion}/settings/members`);
+  await abrirPersona(page, INVITADO);
   await page.getByRole("button", { name: "Quitar" }).click();
   await page.getByRole("button", { name: `Confirmar: quitar a ${INVITADO.nombre}` }).click();
   await expect(page.getByText(INVITADO.correo)).toHaveCount(0);

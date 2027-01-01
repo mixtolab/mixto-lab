@@ -99,7 +99,7 @@ export function AgentDetail({
             <bdi>{agent.name}</bdi>
           </h3>
           {revoke}
-          <Link href={base} scroll={false} className={cn(LINK, "text-support @5xl:hidden")}>
+          <Link href={base} scroll={false} className={cn(LINK, "text-support")}>
             {t("detail.close")}
           </Link>
         </div>
